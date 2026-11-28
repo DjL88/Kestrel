@@ -45,6 +45,8 @@ export const is: AreaTranslation<typeof source> = {
   verificationChainDesc: "Sérhæft líkan leggur til hvað er á ljósmynd, þetta tæki staðfestir það og valfrjáls skýjaskoðun er aðeins þriðja, hljóðlát álit á forskoðun. Hún breytir aldrei myndinni þinni eða ákvörðunum þínum.",
   ortWebgpuName: "Skjákort fyrir líkön",
   ortWebgpuDesc: "Aðeins í skjáborðsforritinu. Reynir skjákortið fyrir líkönin á tækinu, með örgjörvann til vara. Enn er ekki sannað að niðurstöður þess séu þær sömu og örgjörvans.",
+  subjectBoxZoomName: "Þysja að greindu myndefni",
+  subjectBoxZoomDesc: "Án útlínu myndefnisins leitar Þysja að auga innan rammans sem myndefnisgreinirinn fann. Auga sem finnst þannig biður þig alltaf að athuga það.",
   focusStackName: "Fókusstöflun",
   focusStackDesc: "Blandar skörpustu hlutum nokkurra mynda í nýja mynd. Frumritunum er ekki breytt.",
   panoramaName: "Víðmyndasamsetning",

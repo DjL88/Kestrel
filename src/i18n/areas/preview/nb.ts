@@ -45,6 +45,8 @@ export const nb: AreaTranslation<typeof source> = {
   verificationChainDesc: "En spesialisert modell foreslår hva som er på et bilde, denne enheten bekrefter det, og en valgfri skysjekk er bare en stille tredje mening om en forhåndsvisning. Den endrer aldri bildet eller avgjørelsene dine.",
   ortWebgpuName: "Grafikkort for modeller",
   ortWebgpuDesc: "Bare i skrivebordsappen. Prøver grafikkortet for modellene på enheten, med prosessoren som reserve. Svarene er ennå ikke bevist å stemme med prosessorens.",
+  subjectBoxZoomName: "Zoom til det funne motivet",
+  subjectBoxZoomDesc: "Uten motivets omriss leter Zoom til øyet innenfor boksen som motivdetektoren fant. Et øye som er funnet slik, ber deg alltid om å sjekke det.",
   focusStackName: "Fokusstabling",
   focusStackDesc: "Blander de skarpeste delene av flere bilder til et nytt bilde. Originalene endres ikke.",
   panoramaName: "Panoramasammenføyning",

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cameraFocusPoint, chooseActualFocus, chooseZoomFocus, cropWeights, focusPoint, focusZoom, padBox, pictureToScreen, subjectBox } from './eyeZoom';
+import { adviceSubject, cameraFocusPoint, chooseActualFocus, chooseZoomFocus, cropWeights, detectorBoxToPicture, eyeOnPicture, focusPoint, focusZoom, padBox, pictureToScreen, subjectBox } from './eyeZoom';
 
 const rect = { left: 100, top: 50, width: 400, height: 400 };
 
@@ -97,4 +97,41 @@ test('padBox grows a box within the picture, and cropWeights reads the subject g
   const weights = cropWeights(grid, { x: 0.25, y: 0, width: 0.5, height: 1 }, 4, 2);
   assert.deepEqual(weights && [...weights], [0, 0, 1, 1, 0, 0, 1, 1]);
   assert.equal(cropWeights({ w: 4, h: 4, data: btoa('short') }, { x: 0, y: 0, width: 1, height: 1 }, 2, 2), null);
+});
+
+test('detectorBoxToPicture turns the detector\'s pixels into fractions, kept inside the picture', () => {
+  assert.deepEqual(detectorBoxToPicture({ x: 100, y: 50, w: 200, h: 100 }, 0.8, 400, 200), { x: 0.25, y: 0.25, width: 0.5, height: 0.5 });
+  const edge = detectorBoxToPicture({ x: -40, y: 150, w: 200, h: 100 }, 0.8, 400, 200)!;
+  assert.deepEqual(edge, { x: 0, y: 0.75, width: 0.4, height: 0.25 });
+});
+
+test('detectorBoxToPicture refuses a doubtful score, damaged numbers or a box that misses the picture', () => {
+  assert.equal(detectorBoxToPicture({ x: 10, y: 10, w: 50, h: 50 }, 0.34, 400, 200), null);
+  assert.equal(detectorBoxToPicture({ x: 10, y: 10, w: 50, h: 50 }, Number.NaN, 400, 200), null);
+  assert.equal(detectorBoxToPicture({ x: Number.NaN, y: 10, w: 50, h: 50 }, 0.8, 400, 200), null);
+  assert.equal(detectorBoxToPicture({ x: 10, y: 10, w: 0, h: 50 }, 0.8, 400, 200), null);
+  assert.equal(detectorBoxToPicture({ x: 500, y: 10, w: 50, h: 50 }, 0.8, 400, 200), null);
+  assert.equal(detectorBoxToPicture(null, 0.8, 400, 200), null);
+  assert.equal(detectorBoxToPicture({ x: 10, y: 10, w: 50, h: 50 }, 0.8, 0, 200), null);
+});
+
+test('eyeOnPicture puts a crop\'s eye back on the whole picture, and without subject weights never says more than possible', () => {
+  const region = { x: 0.5, y: 0.2, width: 0.25, height: 0.5 };
+  const eye = { x: 0.4, y: 0.6, radius: 0.02, confidence: 'likely' as const };
+  assert.deepEqual(eyeOnPicture(eye, region, true), { x: 0.6, y: 0.5, radius: 0.005, confidence: 'likely' });
+  assert.equal(eyeOnPicture(eye, region, false)!.confidence, 'possible');
+  assert.equal(eyeOnPicture(null, region, true), null);
+  // A 'possible' eye is shown as "check it", so Zoom to eye never says "Zoomed to the eye." for a box-only find.
+  const focus = chooseZoomFocus(eyeOnPicture(eye, region, false), region);
+  assert.equal(focus.kind === 'eye' && focus.sure, false);
+  // And 100% does not trust it either: it goes to the subject's middle.
+  assert.equal(chooseActualFocus(null, focus, region).kind, 'subject');
+});
+
+test('adviceSubject gives the colour advice a subject only from the outline, never a detector box alone', () => {
+  const box = { x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
+  assert.deepEqual(adviceSubject({ kind: 'ready', focus: { kind: 'subject', box }, subject: box, subjectSource: 'outline' }), box);
+  assert.equal(adviceSubject({ kind: 'ready', focus: { kind: 'subject', box }, subject: box, subjectSource: 'detectorBox' }), null);
+  assert.equal(adviceSubject({ kind: 'ready', focus: { kind: 'centre' }, subject: null, subjectSource: null }), null);
+  assert.equal(adviceSubject({ kind: 'unavailable' }), null);
 });

@@ -1,27 +1,88 @@
 // Zoom targets, found ahead of time: the subject (the same off-thread detector masks use) and, inside it, the eye (the
 // model-free finder V1 uses). Run in the background as soon as a photo is shown, and for the photos either side of it,
 // from the preview the canvas already shows, so 100% and Zoom to eye are instant. Results are kept per photo and preview,
-// so nothing is searched twice. Only a view ever moves on these: nothing is judged sharp or in focus.
+// so nothing is searched twice. Only a view ever moves on these: nothing is judged sharp or in focus. With the 'Zoom to
+// the subject's box' preview on, a device without the subject outline uses the detector's box (searchZoomTargets).
 
 import { findEye, lumaOf, type EyeCandidate } from '../core/eyeFinder';
-import { GUIDED_RENDER_EDGE } from '../core/subjectGuide';
-import { cropWeights, padBox, subjectBox, type PictureBox } from '../v2/engineClient/eyeZoom';
+import type { SubjectGrid } from '../core/maskTypes';
+import { previewOn } from '../core/previewFeatures';
+import { GUIDED_RENDER_EDGE, type PixelBox } from '../core/subjectGuide';
+import { SUBJECT_MASK_STAND_IN } from '../core/subjectStandIn';
+import { cropWeights, detectorBoxToPicture, eyeOnPicture, padBox, subjectBox, type PictureBox, type SubjectSource } from '../v2/engineClient/eyeZoom';
 
 export interface ZoomTargets {
   /** The eye, 0 to 1 across the whole picture, or null when none stood out. */
   eye: EyeCandidate | null;
   /** The subject's box, 0 to 1 across the whole picture, or null when the detector found no usable subject. */
   subject: PictureBox | null;
+  /** Where the subject's box came from. A detector box alone is never given to the colour advice (eyeZoom.ts). */
+  source: SubjectSource;
+}
+
+/** What one search needs, so the order of looking can be tested without a browser. */
+export interface ZoomSearch {
+  /** The subject outline on the framed picture. Rejects when it cannot run on this device. */
+  outline: () => Promise<{ usable: boolean; grid: SubjectGrid }>;
+  /** The detector's best box, in pixels of the framed picture, or null when it saw nothing. */
+  detectorBox: () => Promise<{ box: PixelBox; score: number } | null>;
+  /** The framed picture's size, which the detector's pixels are counted in. */
+  framed: { width: number; height: number };
+  /** The 'Zoom to the subject's box' preview: when the outline cannot run, use the detector's box instead. */
+  boxWithoutOutline: boolean;
+  /** Luminance of a crop of the whole picture (0 to 1 across it), at the preview's own resolution. */
+  readCrop: (region: PictureBox) => { luma: Float32Array; width: number; height: number };
+}
+
+/**
+ * The subject, from its outline (or, with the preview on and no outline, from the detector's box), then the eye in a
+ * padded crop of it. With the preview off, an outline that cannot run is still a failure, exactly as before.
+ */
+export async function searchZoomTargets(search: ZoomSearch): Promise<ZoomTargets> {
+  let subject: PictureBox | null;
+  let grid: SubjectGrid | null = null;
+  let source: SubjectSource;
+  try {
+    const found = await search.outline();
+    grid = found.grid;
+    subject = found.usable ? subjectBox(found.grid) : null;
+    source = 'outline';
+  } catch (problem) {
+    if (!search.boxWithoutOutline) throw problem;
+    let found: { box: PixelBox; score: number } | null;
+    // No detector either: the outline's own failure is the honest answer (the zoom then goes to the centre).
+    try { found = await search.detectorBox(); } catch { throw problem; }
+    subject = found ? detectorBoxToPicture(found.box, found.score, search.framed.width, search.framed.height) : null;
+    source = 'detectorBox';
+  }
+  if (!subject) return { eye: null, subject: null, source };
+  // A small or distant subject is only a few hundred pixels of a whole-frame search, so its eye was a speck the finder
+  // could not tell from plumage. Searching a padded crop of the subject, from the full preview, gives it real pixels.
+  const region = padBox(subject, 0.12);
+  const crop = search.readCrop(region);
+  const weights = grid ? cropWeights(grid, region, crop.width, crop.height) : null;
+  const eye = findEye({ luma: crop.luma, subject: weights, width: crop.width, height: crop.height });
+  return { subject, eye: eyeOnPicture(eye, region, weights !== null), source };
 }
 
 type Picture = HTMLImageElement | HTMLCanvasElement;
 const sizeOf = (picture: Picture) => picture instanceof HTMLImageElement
   ? { w: picture.naturalWidth, h: picture.naturalHeight } : { w: picture.width, h: picture.height };
 
+/**
+ * TEST SEAM, browser tests only: builds with the subject stand-in (VITE_SUBJECT_MASK_STAND_IN, refused by release
+ * builds) can withhold the outline, as on a device without it, so the detector-box path can be seen working.
+ */
+export const WITHHOLD_OUTLINE_FOR_TESTS_KEY = 'kestrel.test.withhold-subject-outline';
+const outlineWithheldForTests = (): boolean => {
+  if (!SUBJECT_MASK_STAND_IN) return false;
+  try { return localStorage.getItem(WITHHOLD_OUTLINE_FOR_TESTS_KEY) === '1'; } catch { return false; }
+};
+
 /** Find the subject, then look for the eye in a close crop of it at the preview's own resolution. */
-export async function findZoomTargets(picture: Picture): Promise<ZoomTargets> {
+export async function findZoomTargets(picture: Picture, boxWithoutOutline = previewOn('subjectBoxZoom')): Promise<ZoomTargets> {
   const { w, h } = sizeOf(picture);
-  if (!(w > 15 && h > 15)) return { eye: null, subject: null };
+  if (!(w > 15 && h > 15)) return { eye: null, subject: null, source: 'outline' };
   const scale = Math.min(1, GUIDED_RENDER_EDGE / Math.max(w, h));
   const framed = document.createElement('canvas');
   framed.width = Math.max(16, Math.round(w * scale));
@@ -30,30 +91,34 @@ export async function findZoomTargets(picture: Picture): Promise<ZoomTargets> {
   if (!context) throw new Error('Canvas unavailable');
   context.imageSmoothingQuality = 'high';
   context.drawImage(picture, 0, 0, framed.width, framed.height);
-  const { detectSubjectGuided } = await import('./subjectDetector');
-  const found = await detectSubjectGuided(framed);
-  const subject = found.assessment.usable ? subjectBox(found.grid) : null;
-  if (!subject) return { eye: null, subject: null };
-  // A small or distant subject is only a few hundred pixels of a whole-frame search, so its eye was a speck the finder
-  // could not tell from plumage. Searching a padded crop of the subject, from the full preview, gives it real pixels.
-  const region = padBox(subject, 0.12);
-  const sourceW = region.width * w;
-  const sourceH = region.height * h;
-  const cropScale = Math.min(1, 1600 / Math.max(sourceW, sourceH));
-  const crop = document.createElement('canvas');
-  crop.width = Math.max(16, Math.round(sourceW * cropScale));
-  crop.height = Math.max(16, Math.round(sourceH * cropScale));
-  const cropContext = crop.getContext('2d', { willReadFrequently: true });
-  if (!cropContext) throw new Error('Canvas unavailable');
-  cropContext.imageSmoothingQuality = 'high';
-  cropContext.drawImage(picture, region.x * w, region.y * h, sourceW, sourceH, 0, 0, crop.width, crop.height);
-  const weights = cropWeights(found.grid, region, crop.width, crop.height);
-  const luma = lumaOf(cropContext.getImageData(0, 0, crop.width, crop.height).data, crop.width, crop.height);
-  const eye = findEye({ luma, subject: weights, width: crop.width, height: crop.height });
-  return {
-    subject,
-    eye: eye ? { ...eye, x: region.x + eye.x * region.width, y: region.y + eye.y * region.height, radius: eye.radius * region.width } : null,
-  };
+  return searchZoomTargets({
+    outline: async () => {
+      if (outlineWithheldForTests()) throw new Error('The subject outline is withheld for this test.');
+      const { detectSubjectGuided } = await import('./subjectDetector');
+      const found = await detectSubjectGuided(framed);
+      return { usable: found.assessment.usable, grid: found.grid };
+    },
+    detectorBox: async () => {
+      const { findSubject } = await import('./objectDetector');
+      const found = await findSubject(framed);
+      return found ? { box: found.detection.box, score: found.detection.score } : null;
+    },
+    framed: { width: framed.width, height: framed.height },
+    boxWithoutOutline,
+    readCrop: (region) => {
+      const sourceW = region.width * w;
+      const sourceH = region.height * h;
+      const cropScale = Math.min(1, 1600 / Math.max(sourceW, sourceH));
+      const crop = document.createElement('canvas');
+      crop.width = Math.max(16, Math.round(sourceW * cropScale));
+      crop.height = Math.max(16, Math.round(sourceH * cropScale));
+      const cropContext = crop.getContext('2d', { willReadFrequently: true });
+      if (!cropContext) throw new Error('Canvas unavailable');
+      cropContext.imageSmoothingQuality = 'high';
+      cropContext.drawImage(picture, region.x * w, region.y * h, sourceW, sourceH, 0, 0, crop.width, crop.height);
+      return { luma: lumaOf(cropContext.getImageData(0, 0, crop.width, crop.height).data, crop.width, crop.height), width: crop.width, height: crop.height };
+    },
+  });
 }
 
 const KEEP = 48;
@@ -74,7 +139,9 @@ function loadPicture(url: string): Promise<HTMLImageElement> {
 
 /** What was found, or will be, for this photo's preview. Null when the search could not run on this device. */
 export function zoomTargetsFor(photoId: string, previewUrl: string): Promise<ZoomTargets | null> {
-  const key = `${photoId}\u0000${previewUrl}`;
+  // The preview switch is part of the key, so turning it on or off never reuses an answer found the other way.
+  const boxWithoutOutline = previewOn('subjectBoxZoom');
+  const key = `${photoId}\u0000${previewUrl}\u0000${boxWithoutOutline ? 'box' : 'outline'}`;
   const known = found.get(key);
   if (known) {
     found.delete(key);
@@ -84,7 +151,7 @@ export function zoomTargetsFor(photoId: string, previewUrl: string): Promise<Zoo
   const search = queue.then(async () => {
     if (!previewUrl) return null;
     const picture = await loadPicture(previewUrl);
-    return findZoomTargets(picture);
+    return findZoomTargets(picture, boxWithoutOutline);
   }).catch(() => null);
   queue = search;
   found.set(key, search);

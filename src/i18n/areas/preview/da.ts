@@ -45,6 +45,8 @@ export const da: AreaTranslation<typeof source> = {
   verificationChainDesc: "En specialiseret model foreslår, hvad der er på et foto, denne enhed bekræfter det, og et valgfrit skytjek er kun en stille tredje mening om et eksempel. Det ændrer aldrig dit foto eller dine beslutninger.",
   ortWebgpuName: "Grafikkort til modeller",
   ortWebgpuDesc: "Kun i skrivebordsappen. Prøver grafikkortet til modellerne på enheden med processoren som reserve. Dets resultater er endnu ikke bevist at svare til processorens.",
+  subjectBoxZoomName: "Zoom til det fundne motiv",
+  subjectBoxZoomDesc: "Uden motivets omrids søger Zoom til øjet inden for den boks, som motivdetektoren fandt. Et øje, der er fundet sådan, beder dig altid om at tjekke det.",
   focusStackName: "Fokusstabling",
   focusStackDesc: "Blander de skarpeste dele af flere billeder til et nyt billede. Originalerne ændres ikke.",
   panoramaName: "Panoramasammensætning",

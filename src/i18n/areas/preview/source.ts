@@ -45,6 +45,8 @@ export const source = {
   liveShootDesc: "Desktop app only. One panel starts a live shoot from camera Wi-Fi, a folder or USB. It can add a look to each new frame and show the shoot on other screens. Not yet tested with a real camera.",
   ortWebgpuName: "Graphics card for models",
   ortWebgpuDesc: "Desktop app only. Tries the graphics card for the on-device models, with the processor as the fallback. Its answers are not yet proven to match the processor's.",
+  subjectBoxZoomName: "Zoom to the detected subject",
+  subjectBoxZoomDesc: "Without the subject outline, Zoom to eye looks inside the box the subject detector found. An eye found this way always asks you to check it.",
   focusStackName: "Focus stacking",
   focusStackDesc: "Blends the sharpest parts of several photos into a new photo. The originals are not changed.",
   panoramaName: "Panorama stitching",

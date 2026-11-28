@@ -45,6 +45,8 @@ export const de: AreaTranslation<typeof source> = {
   verificationChainDesc: "Ein Spezialmodell schlägt vor, was auf einem Foto zu sehen ist, dieses Gerät bestätigt es, und eine optionale Cloud-Prüfung ist nur eine stille dritte Meinung zu einer Vorschau. Sie ändert nie Ihr Foto oder Ihre Entscheidungen.",
   ortWebgpuName: "Grafikkarte für Modelle",
   ortWebgpuDesc: "Nur Desktop-App. Versucht die Grafikkarte für die Modelle auf dem Gerät, mit dem Prozessor als Rückfall. Ihre Ergebnisse sind noch nicht als gleich mit denen des Prozessors belegt.",
+  subjectBoxZoomName: "Zoom auf das erkannte Motiv",
+  subjectBoxZoomDesc: "Ohne den Motivumriss sucht Zoom aufs Auge im Rahmen, den die Motiverkennung gefunden hat. Ein so gefundenes Auge bittet Sie immer, es zu prüfen.",
   focusStackName: "Fokus-Stacking",
   focusStackDesc: "Verbindet die schärfsten Bereiche mehrerer Fotos zu einem neuen Foto. Die Originale werden nicht verändert.",
   panoramaName: "Panorama-Stitching",

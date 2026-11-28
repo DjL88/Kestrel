@@ -42,6 +42,7 @@ export const PREVIEW_FEATURES = [
   preview('maskBrush', 'kestrel.preview.mask-brush.v1'),
   preview('liveShoot', 'kestrel.preview.live-shoot.v1'),
   preview('ortWebgpu', 'kestrel.preview.ort-webgpu.v1', true),
+  preview('subjectBoxZoom', 'kestrel.preview.subject-box-zoom.v1'),
   // On for everyone since 26 Nov 2026 (see FEATURES). Their switches still exist, so Settings shows them as on.
   preview('focusStack', 'kestrel.preview.focus-stack.v1', false, 'focusStack'),
   preview('panorama', 'kestrel.preview.panorama.v1', false, 'panorama'),
