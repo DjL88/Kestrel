@@ -1,4 +1,6 @@
 import { STRINGS } from '../strings';
+import { previewOn } from '../../../core/previewFeatures';
+import { collageOutputText } from '../../../i18n/areas/collageOutput';
 import React from 'react';
 import type { Photo, PhotoSurfaceProps, Project } from '../contract';
 import type { CollageDocument, CollageFormat, CollagePage, CollageSlot, CollageTemplate } from '../../../core/collage';
@@ -421,7 +423,9 @@ export default function CollageEditor({ document: doc, photos, projects, onBrows
           </label>
           <p className="text-[0.6875rem] text-[var(--text-muted)]">{STRINGS.collage.relayoutNote}</p>
           <p className="text-xs text-[var(--text-secondary)]">
-            {printing ? 'Print layout selected. Export a 300 DPI RGB PDF with 3 mm bleed using verified JPEG or PNG originals. Not certified PDF/X.' :
+            {/* With collage export choices on, the size or print resolution is chosen at export and RAW photos are developed. */}
+            {previewOn('collageExport') ? collageOutputText.rawNote
+              : printing ? 'Print layout selected. Export a 300 DPI RGB PDF with 3 mm bleed using verified JPEG or PNG originals. Not certified PDF/X.' :
               'Social layout selected. Use Export for full-size JPEG or PNG pages from verified originals.'}
           </p>
         </div>
