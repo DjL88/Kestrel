@@ -1413,6 +1413,8 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                   onBack={actions.backToProjects}
                   onOpenPhoto={(id) => { actions.selectPhoto(id); actions.setGridViewOpen(false); }}
                   onToggleFlag={actions.toggleFlag}
+                  onSetDecision={actions.setDecision}
+                  onSetRating={actions.setRating}
                   onSetFilter={actions.setFilmstripFilter}
                   onSetSearch={actions.setFilmstripSearch}
                   onSetSort={actions.setFilmstripSort}
