@@ -38,6 +38,7 @@ import { renderAutoCandidates, type AutoCandidate } from './renderAutoCandidates
 import { engineText } from '../../i18n/areas/engine';
 import type { AutoUnavailable, AutoUnavailableCause } from './autoUnavailable';
 import { timedStep } from '../../providers/previewTiming';
+import { yieldToPage } from '../../core/yieldToPage';
 
 export interface AutoRun {
   plan: AutoPlan;
@@ -181,6 +182,11 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
     if (instanceCount === 1 && segmentation && category === 'wildlife' && !frame.subjectDisputed) species = await withTimeout(identifySubject(analysisCanvas), 15000, () => null);
   }
   if (signal?.aborted) return null;
+  // From here Auto measures and plans on the page. Each step below is a task of its own (yieldToPage), so a click or a
+  // frame waiting behind Auto is handled between steps rather than after all of them: together they held the page for
+  // about 1.4 s on the CI runner, 28 Nov (tests/v2-responsive-under-load.spec.ts). The results are the same.
+  const stillCurrent = async () => { await yieldToPage(); return !signal?.aborted; };
+  if (!await stillCurrent()) return null;
 
   const photographyObservations = observationsFromFrame(frame);
   // Scene tags (golden hour, snow, fog, night, black and white...) are hints that only hold edits back.
@@ -189,6 +195,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   // Marked (inflight:auto:*), so a trace or the stress test shows how long Auto's steps hold the page.
   const natural = timedStep('auto:natural', () => naturalAuto({ pixels: analysis.data, width: analysis.width, height: analysis.height, segmentation, iso: frame.exif?.iso, photographyObservations, sceneHints }));
   if (natural.notes.includes('This preview is too small or too large to analyse.')) return unavailable('too-small');
+  if (!await stillCurrent()) return null;
   // A scene tag InFlight measured itself (style.low-key) is not the person's intent: it never stops a dark subject being
   // lifted (wildlife is usually just underexposed), as in naturalAuto. The person's own tag, night and astro still do.
   const policy = { ...basePolicy, preserveDark: basePolicy.preserveDark || (sceneHints.preserveDark === true && sceneHints.darkMeasuredOnly !== true) };
@@ -216,6 +223,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
     return { ...planned, proposal: guard.edit };
   };
   let naturalPlan = timedStep('auto:plan', () => planGuarded(global));
+  if (!await stillCurrent()) return null;
   let plan = naturalPlan;
   const recipes: Omit<AutoCandidate, 'after'>[] = [];
   const describeEdit = (edit: PhotoEdit, local = false) => acceptedAutoChanges(base, edit, local).map((change) => change.key === 'subjectMask'
@@ -238,6 +246,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
       }
     }
   }
+  if (!await stillCurrent()) return null;
   if (instanceCount === 1 && segmentation && !policy.preserveDark) {
     const local = proposeSubjectAwareAuto({
       pixels: analysis.data, width: analysis.width, height: analysis.height, edit: global, subjectKind: category,
@@ -276,6 +285,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   // Colour match: the species signature on file, only for a confidently named species on a reliable mask. The vision
   // model's expectation (the guardian lane) takes the same SubjectExpectation shape when it is available.
   const expectation = segmentation?.confidence === 'high' ? expectationForSpecies(species) : null;
+  if (!await stillCurrent()) return null;
   let rendered = recipes.length ? timedStep('auto:render', () => renderAutoCandidates(analysisCanvas, base, recipes, subjectInstances.map(instance => instance.mask), expectation)) : { before: '', candidates: [], rejected: [] as string[] };
   // A big dark-subject lift (above the old 1.2-unit ceiling) that the render checks refuse is retried at that ceiling,
   // so a dark photo still gets the gentler lift Auto always offered rather than nothing.
@@ -288,6 +298,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
       if (retry.candidates.length) { rendered = { ...retry, rejected: [...rendered.rejected, ...retry.rejected] }; plan = gentler; naturalPlan = gentler; }
     }
   }
+  if (!await stillCurrent()) return null;
   plan = settleAfterRender({
     plan, naturalPlan, base, recipeCount: recipes.length,
     candidateEdits: rendered.candidates.map((candidate) => candidate.edit), rejected: rendered.rejected,
@@ -297,6 +308,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   plan = { ...plan, base: current };
   // The neutral reference excludes the subject (an orange kingfisher is not a cast) and expects warm light in golden hour.
   const subjectMap = segmentation && segmentation.confidence !== 'low' ? subjectWeights(segmentation.grid, analysis.width, analysis.height) ?? undefined : undefined;
+  if (!await stillCurrent()) return null;
   const castCurve = measureCastCurve({ pixels: analysis.data, width: analysis.width, height: analysis.height, subject: subjectMap, expectWarm: sceneHints.preserveLight === true }) ?? undefined;
   const described = describePlan(plan);
   const reference = segmentation?.confidence === 'high' ? speciesReference(species) : null;
@@ -306,12 +318,14 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   const rejectedWords = rendered.rejected.slice(0, 3).map((reason) => reasonWords(reason) ?? reason);
   const planReason = plan.verdict.kind === 'cannot-improve-safely' ? reasonWords(plan.verdict.reason) : null;
   const coverageNote = instanceCount > 1 && segmentation ? engineText.auto.multipleSubjects : instanceCoverageUnavailable ? engineText.auto.coverageUnavailable : null;
+  if (!await stillCurrent()) return null;
+  const colour = checkColour({ after: { data: analysis.data, width: analysis.width, height: analysis.height }, ...(subjectMap ? { subject: subjectMap } : {}) });
   return {
     ...rendered, plan, improved, ...(alreadyEnhanced ? { alreadyEnhanced } : {}), detail: [...described.detail, ...(improved ? guardNotes : []), ...(planReason && !rendered.candidates.length ? [planReason] : []), ...(rendered.rejected.length ? [engineText.auto.withheld, ...rejectedWords] : []), ...(coverageNote ? [coverageNote] : []), ...(reference ? [engineText.auto.speciesReference(reference.features)] : [])],
     headline: alreadyEnhanced ? engineText.auto.alreadyEnhanced : rendered.candidates.length ? engineText.auto.ready
       : recipes.length ? (rendered.rejected.length ? (reasonWords(rendered.rejected[0]) ?? engineText.auto.noneDifferent) : engineText.auto.noneDifferent) : headlineFor(plan, heldDark),
     source: { stableKey: frame.stableKey, originalSha256: frame.originalSha256, framing: frame.framing },
-    colour: checkColour({ after: { data: analysis.data, width: analysis.width, height: analysis.height }, ...(subjectMap ? { subject: subjectMap } : {}) }),
+    colour,
     ...(castCurve ? { castCurve } : {}),
     leanings: leaned.applied,
     ...cropSuggestionFor(segmentation, analysis.width, analysis.height),
