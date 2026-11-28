@@ -2118,7 +2118,29 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const autoBatchQueued = useRef<{ projectKey: string; ids: Set<string> } | null>(null);
   /** The project's Flight mode as it is now, re-read by the batch before every photo (the top-bar chip can change it mid-run). */
   const flightModeNow = useRef<FlightMode>('copilot');
-  const runAutoBatch = useCallback((projectKey: string, imported: ReadonlySet<string>) => {
+  const runAutoBatch = useCallback((projectKey: string, imported: ReadonlySet<string>) => { void (async () => {
+    // The import commits its photos with setState, and stateRef only catches up on the next render, so right after an
+    // import none of them were here yet: the plan came out empty and the batch silently did nothing (golden path GP-18).
+    // Wait for them, briefly (as followLiveFrame does); a photo that never arrives is simply not in the plan.
+    // While it waits, a placeholder marks the batch as running: a later import queues behind it as usual, and switching
+    // to Solo or Co-pilot, or leaving the project, aborts the wait.
+    if (autoBatchController.current && !autoBatchController.current.signal.aborted) {
+      const queued = autoBatchQueued.current?.projectKey === projectKey ? autoBatchQueued.current : { projectKey, ids: new Set<string>() };
+      imported.forEach((id) => queued.ids.add(id));
+      autoBatchQueued.current = queued;
+      return;
+    }
+    const waiting = new AbortController();
+    autoBatchController.current = waiting;
+    for (let wait = 0; wait < 100; wait += 1) {
+      const current = stateRef.current;
+      if (waiting.signal.aborted || !current || current.shoot.id !== projectKey) break;
+      const present = new Set(current.frames.map((frame) => frame.id));
+      if ([...imported].every((id) => present.has(id))) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (autoBatchController.current === waiting) autoBatchController.current = null;
+    if (waiting.signal.aborted) return;
     const now = stateRef.current;
     if (!now || now.shoot.id !== projectKey || !provider.current || !batchAllowedIn(flightModeNow.current)) return;
     // A second import while a batch runs (or a tethered frame arriving) joins the queue; the running batch is never cancelled.
@@ -2130,7 +2152,14 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }
     const plan = planAutoBatch(now.frames, imported, (frame) => pairsRef.current.rawOf.has(frame.id));
     const flight = v2Text.flight;
-    if (!plan.todo.length) { if (plan.editedElsewhere) setNotice(flight.batchDone(0, 0, plan.editedElsewhere, 0)); return; }
+    if (!plan.todo.length) {
+      if (plan.editedElsewhere) setNotice(flight.batchDone(0, 0, plan.editedElsewhere, 0));
+      // An import queued while this one waited still gets its turn.
+      const queued = autoBatchQueued.current;
+      autoBatchQueued.current = null;
+      if (queued) runAutoBatchRef.current?.(queued.projectKey, queued.ids);
+      return;
+    }
     const controller = new AbortController();
     autoBatchController.current = controller;
     autoBatchEdited.current = 0;
@@ -2198,7 +2227,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         autoBatchQueued.current = null;
         if (queued && !controller.signal.aborted) runAutoBatchRef.current?.(queued.projectKey, queued.ids);
       });
-  }, [editStyleOn, mutate, sayAuto, noteAutoApplied]);
+  })(); }, [editStyleOn, mutate, sayAuto, noteAutoApplied]);
   const runAutoBatchRef = useRef<typeof runAutoBatch | null>(null);
   runAutoBatchRef.current = runAutoBatch;
   const openProjectId = state?.shoot.id;
@@ -2691,13 +2720,15 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const next = cullAfterImport(afterImport.current.mode, afterImport.current.canCull, importedFrames.length, outcome, live);
         if (next === 'run') void afterImport.current.run();
         // Auto-pilot also edits the new photos in the background (a preview, off unless `flightBatch` is on).
-        if (afterImport.current.mode === 'autopilot' && importedFrames.length) afterImport.current.edit?.(projectKey, new Set(importedFrames.map((frame) => frame.id)));
+        // The project stores each new photo as `${importId}-${id}` (src/core/projects.ts): use those ids, or nothing matches.
+        const storedId = (frame: PhotoFrame) => `${importId}-${frame.id}`;
+        if (afterImport.current.mode === 'autopilot' && importedFrames.length) afterImport.current.edit?.(projectKey, new Set(importedFrames.map(storedId)));
         if (next === 'run') { /* started above */ }
         else if (!live && outcome === 'done' && !warnings.length && next === 'offer') setNotice(engineText.workspace.cullOffer);
         else if (!live && outcome === 'done' && !warnings.length && next === 'switched-off') setNotice(engineText.workspace.cullSwitchedOff);
         // Live shoot: show the frame that just landed, so the photographer sees each shot as it arrives.
         const newest = live ? importedFrames.at(-1) : undefined;
-        if (newest) followLiveFrame.current?.(newest.id);
+        if (newest) followLiveFrame.current?.(storedId(newest));
       }
       return true;
     } catch (reason) {
