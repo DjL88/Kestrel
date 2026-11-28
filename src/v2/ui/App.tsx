@@ -554,6 +554,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   React.useSyncExternalStore(subscribePreviews, previewsVersion, previewsVersion);
   const livePanelOn = previewOn('liveShoot') && Boolean(actions.startLiveShoot && actions.stopLiveShoot);
   const [livePanelOpen, setLivePanelOpen] = useState(false);
+  const livePanelOpener = useRef<HTMLElement | null>(null);
   // A live shoot belongs to the project it started in: leaving the project closes the panel (the workspace stops the shoot).
   useEffect(() => { setLivePanelOpen(false); }, [store.activeProjectId]);
   // Compare with exactly two photos selected shows them side by side; with one, it stays before and after.
@@ -1577,7 +1578,10 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                 onOpenShootRoom={tetheredProject && !livePanelOn ? actions.openShootRoom : undefined}
                 onCloseShootRoom={actions.closeShootRoom}
                 onTetherCamera={tetheredProject && !livePanelOn ? actions.tetherCamera : undefined}
-                onOpenLiveShoot={tetheredProject && livePanelOn ? () => setLivePanelOpen(true) : undefined}
+                onOpenLiveShoot={tetheredProject && livePanelOn ? () => {
+                  livePanelOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                  setLivePanelOpen(true);
+                } : undefined}
                 focusRow={filmstripFocus}
                 onSetFocusRow={(on) => actions.updateSettings({ filmstripFocus: on })}
                 liveFolder={store.liveFolder}
@@ -1791,7 +1795,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
       {livePanelOn && livePanelOpen && tetheredProject && (
         <LiveShootPanel looks={store.looks} liveFolder={store.liveFolder} shootRoom={store.shootRoom} liveShootLook={store.liveShootLook}
           usbAvailable={Boolean(actions.tetherCamera)} onStart={actions.startLiveShoot!} onStop={actions.stopLiveShoot!}
-          onClose={() => setLivePanelOpen(false)} />
+          onClose={() => { setLivePanelOpen(false); requestAnimationFrame(() => livePanelOpener.current?.focus()); }} />
       )}
       {store.collage && store.exportOpen && <React.Suspense fallback={null}><CollageExportDialog key={store.activeProjectId} document={store.collage} onClose={() => actions.setExportOpen(false)} onExport={actions.exportCollage} /></React.Suspense>}
       <React.Suspense fallback={null}><ExportDialog key={JSON.stringify([activePhoto?.id, activePhoto?.activeGroupId])}

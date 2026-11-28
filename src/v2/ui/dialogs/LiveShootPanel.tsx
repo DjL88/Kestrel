@@ -36,8 +36,11 @@ export default function LiveShootPanel({ looks, liveFolder, shootRoom, liveShoot
   const [busy, setBusy] = React.useState(false);
   const running = Boolean(liveFolder);
   const headingRef = React.useRef<HTMLHeadingElement>(null);
-  React.useEffect(() => { headingRef.current?.focus(); }, []);
-  const close = React.useCallback(() => { if (running) onStop(); onClose(); }, [running, onStop, onClose]);
+  // Focus starts on the heading, and goes back to it when the view swaps between starting and running, so it is never
+  // dropped on the page (Escape keeps closing the panel).
+  React.useEffect(() => { headingRef.current?.focus(); }, [running]);
+  // Closing always stops: a start still waiting on a picker or the camera is cancelled, and a running shoot ends.
+  const close = React.useCallback(() => { onStop(); onClose(); }, [onStop, onClose]);
   const update = (next: LiveShootChoice) => { setChoice(next); saveLiveShootChoice(deviceStorage(), next); };
   const ftp = liveFolder?.ftp;
   const sources: Array<{ id: LiveShootSource; label: string; hint: string }> = [
@@ -113,7 +116,8 @@ export default function LiveShootPanel({ looks, liveFolder, shootRoom, liveShoot
         </>
       ) : (
         <>
-          <p role="status" data-testid="live-shoot-running" className="font-medium">{T.running(liveFolder!.imported)}</p>
+          {/* Not a live region: a screen reader hears the heading when the shoot starts, not every frame that arrives. */}
+          <p data-testid="live-shoot-running" className="font-medium">{T.running(liveFolder!.imported)}</p>
           {liveShootLook && <p data-testid="live-shoot-look-on">{T.lookOn(liveShootLook)}</p>}
           {ftp && (
             <div className="space-y-2 rounded border border-[var(--border-subtle)] p-3" data-testid="live-shoot-ftp">

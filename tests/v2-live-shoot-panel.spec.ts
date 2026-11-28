@@ -13,8 +13,8 @@ test.beforeEach(({}, testInfo) => {
 
 type Call = { cmd: string; args: Record<string, unknown> | null };
 
-async function desktopStandIn(page: Page, options: { preview: boolean; ftpPort?: number }) {
-  await page.addInitScript(({ preview, ftpPort }) => {
+async function desktopStandIn(page: Page, options: { preview: boolean; ftpPort?: number; pickerDelayMs?: number }) {
+  await page.addInitScript(({ preview, ftpPort, pickerDelayMs }) => {
     try { if (preview) localStorage.setItem('kestrel.preview.live-shoot.v1', '1'); } catch { /* storage blocked */ }
     const calls: Array<{ cmd: string; args: unknown }> = [];
     let callback = 0;
@@ -27,7 +27,7 @@ async function desktopStandIn(page: Page, options: { preview: boolean; ftpPort?:
       invoke: async (cmd: string, args: Record<string, unknown> | undefined) => {
         calls.push({ cmd, args: args && !(args instanceof Uint8Array) ? JSON.parse(JSON.stringify(args)) : null });
         switch (cmd) {
-          case 'plugin:dialog|open': return '/Shoots/Inbox';
+          case 'plugin:dialog|open': await new Promise((resolve) => setTimeout(resolve, pickerDelayMs ?? 0)); return '/Shoots/Inbox';
           case 'plugin:fs|read_dir': return [];
           case 'ftp_inbox_start': return { port: ftpPort ?? (args?.port as number), addresses: ['192.168.1.20'] };
           case 'shoot_room_start': return { port: 8765, addresses: ['192.168.1.20'] };
@@ -120,4 +120,37 @@ test('when the saved port is taken the panel says which port this shoot uses', a
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
   await expect.poll(async () => (await calls(page)).some((call) => call.cmd === 'ftp_inbox_stop')).toBe(true);
+});
+
+test('closing the panel while a start is still waiting switches off whatever that start opens', async ({ page }) => {
+  await desktopStandIn(page, { preview: true, pickerDelayMs: 1500 });
+  const studio = await tetheredProject(page);
+  await studio.getByTestId('filmstrip-live-shoot').click();
+  const panel = page.getByTestId('live-shoot-panel');
+  await panel.getByTestId('live-shoot-source-ftp').check();
+  await panel.getByTestId('live-shoot-room').check();
+  await panel.getByTestId('live-shoot-start').click();
+  // Close while the folder picker is still open (the start has not finished).
+  await panel.getByTestId('live-shoot-close').click();
+  await expect(panel).toHaveCount(0);
+  // The start finishes afterwards: the inbox it opened is switched off again, and no watch or room is left running.
+  await expect.poll(async () => (await calls(page)).map((call) => call.cmd).filter((cmd) => cmd.startsWith('ftp_inbox_')), { timeout: 10_000 })
+    .toEqual(['ftp_inbox_start', 'ftp_inbox_stop']);
+  expect((await calls(page)).some((call) => call.cmd === 'shoot_room_start')).toBe(false);
+  await expect(studio.getByTestId('filmstrip-live-folder')).toHaveCount(0);
+});
+
+test('focus stays in the panel when the shoot starts, and returns to the Live shoot button when it closes', async ({ page }) => {
+  await desktopStandIn(page, { preview: true });
+  const studio = await tetheredProject(page);
+  const opener = studio.getByTestId('filmstrip-live-shoot');
+  await opener.click();
+  const panel = page.getByTestId('live-shoot-panel');
+  await panel.getByTestId('live-shoot-source-ftp').check();
+  await panel.getByTestId('live-shoot-start').click();
+  await expect(panel.getByTestId('live-shoot-running')).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Live shoot' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(opener).toBeFocused();
 });

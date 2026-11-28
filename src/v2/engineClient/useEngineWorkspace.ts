@@ -496,6 +496,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // Live shoot (hot folder): the folder being watched, how it is going, and how to stop it.
   // Live shoot panel (preview): the look added to each frame that arrives, and its name for the panel.
   const liveLook = useRef<LookPreset | null>(null);
+  /** Counts Live shoot starts and stops; a start that finds it changed while it waited undoes itself. */
+  const liveStartToken = useRef(0);
   const [liveLookName, setLiveLookName] = useState<string | null>(null);
   const [liveFolder, setLiveFolder] = useState<{ projectId: string; name: string; imported: number; arriving: number; problem: boolean; ftp?: FtpInbox; tether?: { camera: string; fetching: string | null } } | null>(null);
   // The USB tether feeding the watched folder, while one is running (desktop app, preview).
@@ -3741,31 +3743,39 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     // the client room; one stop that ends the watch and switches the FTP inbox and the room off.
     ...(isDesktopApp() && canWatchFolder() ? {
       startLiveShoot: async (choice) => {
+        const projectId = stateRef.current?.shoot.id;
         const title = stateRef.current?.shoot.title;
-        if (title === undefined) return false;
+        if (!projectId || title === undefined) return false;
+        // A stop, or leaving the project, while this start waits on a picker or the camera makes it stale: whatever it
+        // started is switched off again, so closing the panel mid-start never leaves an inbox, tether or watch running.
+        const token = ++liveStartToken.current;
+        const stale = () => token !== liveStartToken.current || stateRef.current?.shoot.id !== projectId;
         const look = choice.lookId ? looks.find((entry) => entry.id === choice.lookId) ?? null : null;
         let started = false;
         try {
           if (choice.source === 'ftp' && canReceiveFromCamera()) {
             const inbox = await startFtpInbox(ftpCredentials((() => { try { return window.localStorage; } catch { return null; } })()));
+            if (inbox && stale()) { void stopFtpInbox(); return false; }
             if (inbox) { startLiveFolder(desktopHotFolder(inbox.folder), inbox); started = true; }
           } else if (choice.source === 'usb' && canTetherUsb() && workflowPreviewOn('usbTether')) {
             started = await startUsbLive();
+            if (started && stale()) { stopLiveFolder(); return false; }
           } else if (choice.source === 'folder') {
             const source = await chooseHotFolder();
+            if (source && stale()) return false;
             if (source) { startLiveFolder(source); started = true; }
           }
         } catch (error) {
-          setNotice(error instanceof Error ? error.message : String(error));
+          if (!stale()) setNotice(error instanceof Error ? error.message : String(error));
           return false;
         }
-        if (!started) return false;
+        if (!started || stale()) { if (started) stopLiveFolder(); return false; }
         liveLook.current = look;
         setLiveLookName(look?.name ?? null);
         if (choice.room && canOpenShootRoom()) void shootRoom.open(title);
         return true;
       },
-      stopLiveShoot: () => { stopLiveFolder(); shootRoom.close(); },
+      stopLiveShoot: () => { liveStartToken.current++; stopLiveFolder(); shootRoom.close(); },
     } : {}),
     importDroppedPhotos: (files) => { if (files.length) void importPhotos(files); },
     backUpProjectNow: () => {
