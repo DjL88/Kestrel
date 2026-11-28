@@ -22,6 +22,7 @@ Run everything from `scripts/` (`cd scripts`); the examples use `python3 -m mask
 | `matte/` | The no-model soft-edge matte: focus map, trimap, closed-form matting (Levin 2008). Research prototype, not wired in. |
 | `matte/regions.py` | Tonal-and-colour zones: the picture cut along the editor's own brightness-range boundaries (`TONAL_PRESETS`) and coarse hue sectors, as candidate regions that narrow the trimap's uncertain band. |
 | `afpoints.py` | The camera's AF area (centre, size, mode, focus result, subject-detection mode) read from RAW metadata with `exiftool` (read-only), turned to the preview's orientation as `src/core/cameraFocus.ts` does. Used by the matte to pick the sharp piece that is the subject. There are no eye coordinates in Nikon files. |
+| `seg/` | Pilot: a tiny U-Net (about 220 k parameters) trained from scratch on the owner's pool masks only, scored on the held-out photos as another source. `data.py`, `augment.py`, `curve_report.py` need numpy, scipy and Pillow; `model.py`, `train.py`, `learning_curve.py` need PyTorch (not installed by this repository: ask before installing). The loader refuses held-out photos and masks that did not start clean. |
 | `bench_synth.py`, `synth.py` | Controlled failure-mode run on procedural scenes with a true alpha (also a sharp pillar in the focal plane, and the AF box for it). |
 | `bench_cues.py` | Plain matte against + zones, + AF box, + both, on fresh synthetic scenes. |
 | `blend_check.py` | Is the soft alpha good enough to blend an original and a strongly smoothed copy without a halo? Measures rim and bite in px against the true alpha. |
@@ -93,6 +94,18 @@ output. About 15 % of the photos start blank (`--blank-share`) so the effect of 
 `.json` records `start_source`, `start_provenance` and `unchanged`. Pool masks are never scored against and never mixed with the held-out masks.
 For more resolution (half the held-out subjects are under 0.5 % of the frame: under about 60 px across at 1024 px) add `--edge 2048` to `select_pool.py` and to the matte
 command; the fixer zooms with the wheel.
+
+## Pilot net (needs PyTorch)
+
+```bash
+cd scripts
+M=~/code/kestrel-test-photos/maskstick
+python3 -m maskstick.seg.learning_curve --out $M/own --reference shipped=$M/proposals/shipped --reference matte=$M/proposals/matte
+```
+
+Trains on 10, 20 and all of the pool's saved masks (3 seeds, `rgb` and `rgb+focus` inputs), predicts the held-out photos only after training, and
+writes `learning-curve.md`. Use a Python with PyTorch (for example a venv: `uv venv venv && uv pip install --python venv/bin/python torch numpy scipy pillow`).
+`--scales 0.5 1 2` repeats it at half, native and double magnification of the same labels. Held-out photos and masks are used only to score finished runs.
 
 ## Tests
 

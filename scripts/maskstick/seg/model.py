@@ -1,0 +1,48 @@
+"""A tiny U-Net, random initialisation, no pretrained weights of any kind. Needs PyTorch.
+
+About 220 thousand parameters: four resolutions (1, 1/2, 1/4, 1/8), two 3x3 convolutions per block, group normalisation (so a batch of
+crops and a whole photo behave alike), bilinear upsampling then concatenation (no transposed convolutions, so no checkerboard).
+"""
+from __future__ import annotations
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+def block(i: int, o: int) -> nn.Sequential:
+    return nn.Sequential(
+        nn.Conv2d(i, o, 3, padding=1, bias=False), nn.GroupNorm(4, o), nn.ReLU(inplace=True),
+        nn.Conv2d(o, o, 3, padding=1, bias=False), nn.GroupNorm(4, o), nn.ReLU(inplace=True))
+
+
+class TinyUNet(nn.Module):
+    def __init__(self, in_ch: int = 3, widths: tuple[int, int, int, int] = (16, 32, 48, 64)):
+        super().__init__()
+        a, b, c, d = widths
+        self.e1, self.e2, self.e3, self.mid = block(in_ch, a), block(a, b), block(b, c), block(c, d)
+        self.d3, self.d2, self.d1 = block(d + c, c), block(c + b, b), block(b + a, a)
+        self.head = nn.Conv2d(a, 1, 1)
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        """Logits, same height and width as x (which must be a multiple of 8 on both sides: see `pad8`)."""
+        e1 = self.e1(x)
+        e2 = self.e2(F.max_pool2d(e1, 2))
+        e3 = self.e3(F.max_pool2d(e2, 2))
+        m = self.mid(F.max_pool2d(e3, 2))
+        up = lambda t: F.interpolate(t, scale_factor=2, mode="bilinear", align_corners=False)  # noqa: E731
+        d3 = self.d3(torch.cat([up(m), e3], 1))
+        d2 = self.d2(torch.cat([up(d3), e2], 1))
+        d1 = self.d1(torch.cat([up(d2), e1], 1))
+        return self.head(d1)
+
+
+def parameter_count(model: nn.Module) -> int:
+    return sum(p.numel() for p in model.parameters())
+
+
+def pad8(x: torch.Tensor) -> tuple[torch.Tensor, tuple[int, int]]:
+    """Reflect-pad height and width up to a multiple of 8; returns the padded tensor and the original (h, w)."""
+    h, w = x.shape[-2:]
+    ph, pw = (-h) % 8, (-w) % 8
+    return (F.pad(x, (0, pw, 0, ph), mode="reflect") if ph or pw else x), (h, w)
