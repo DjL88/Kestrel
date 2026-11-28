@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useMenuPlacement } from '../utils/menuPlacement';
 import type { AssistMode, DockPosition, PanelId, PanelLayoutState } from '../contract';
 import { STRINGS } from '../strings';
 import BrandIcon, { type BrandIconName, assistModeIconName } from '../icons/BrandIcon';
@@ -50,6 +51,8 @@ export default function Rail({
   hand = 'right',
 }: RailProps) {
   const [contextPos, setContextPos] = useState<{ x: number; y: number } | null>(null);
+  const contextRef = useRef<HTMLDivElement>(null);
+  const contextStyle = useMenuPlacement(contextRef, contextPos);
 
   useEffect(() => {
     if (!contextPos) return;
@@ -91,9 +94,8 @@ export default function Rail({
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const x = Math.min(e.clientX, window.innerWidth - 280);
-    const y = Math.min(e.clientY, window.innerHeight - 360);
-    setContextPos({ x: Math.max(8, x), y: Math.max(8, y) });
+    // Measured and kept on screen by useMenuPlacement.
+    setContextPos({ x: e.clientX, y: e.clientY });
   };
 
   return (
@@ -164,8 +166,9 @@ export default function Rail({
           role="menu"
           aria-label={STRINGS.rail.contextMenuTitle}
           onMouseDown={(e) => e.stopPropagation()}
-          className="fixed z-50 w-64 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-2 shadow-[var(--shadow-popover)]"
-          style={{ left: contextPos.x, top: contextPos.y }}
+          ref={contextRef}
+          className="fixed z-50 w-64 max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised)] p-2 shadow-[var(--shadow-popover)]"
+          style={contextStyle}
         >
           <p className="px-2 pb-1.5 text-[0.6875rem] font-semibold text-[var(--text-secondary)]">
             {STRINGS.rail.contextMenuTitle}

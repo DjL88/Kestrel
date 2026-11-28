@@ -1,4 +1,5 @@
 import { STRINGS } from '../strings';
+import { useMenuPlacement } from '../utils/menuPlacement';
 import React from 'react';
 import type { Photo, PhotoSurfaceProps, Project } from '../contract';
 import type { CollageDocument, CollageFormat, CollagePage, CollageSlot, CollageTemplate } from '../../../core/collage';
@@ -81,12 +82,12 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
       onClose();
     }
   };
-  const x = Math.max(8, Math.min(menu.x, window.innerWidth - 248));
-  const y = Math.max(8, Math.min(menu.y, window.innerHeight - 40 - menu.items.length * 36));
+  // Measured and kept on screen (above or left of the pointer when there is no room), not estimated from the item count.
+  const placed = useMenuPlacement(ref, menu);
   return (
     <div ref={ref} role="menu" aria-label={menu.title} onKeyDown={move} data-testid="collage-context-menu"
-      className="fixed z-[95] w-60 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised,var(--bg-surface))] p-1 text-sm text-[var(--text-primary)] shadow-[var(--shadow-panel)]"
-      style={{ left: x, top: y }}>
+      className="fixed z-[95] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised,var(--bg-surface))] p-1 text-sm text-[var(--text-primary)] shadow-[var(--shadow-panel)]"
+      style={placed}>
       {menu.items.map((item, i) => item === 'divider'
         ? <div key={`d${i}`} role="separator" className="my-1 border-t border-[var(--border-subtle)]" />
         : <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
