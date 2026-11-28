@@ -89,7 +89,10 @@ test('[GP-18] Auto-pilot edits the photos of a new import in the background, wit
   // Auto-pilot says what it changed, in words, with no click on any photo, and the batch shows in Tasks.
   await expect(page.getByText(/Auto-pilot changed: .*Exposure/).first()).toBeVisible({ timeout: 180_000 });
   await root.getByRole('button', { name: /^Tasks/ }).first().click();
-  await expect(page.getByText('Auto-pilot: editing the new photos').first()).toBeVisible({ timeout: 60_000 });
+  // The batch is under Active while it runs and under Completed once it has finished: it must be in one of them.
+  const batch = page.getByText('Auto-pilot: editing the new photos').first();
+  if (!await batch.isVisible()) await page.getByRole('region', { name: 'Processing tasks' }).getByRole('tab', { name: /^Completed/ }).click();
+  await expect(batch).toBeVisible({ timeout: 60_000 });
   await page.keyboard.press('Escape');
   testInfo.annotations.push({ type: 'evidence', description: `Auto-pilot batch finished ${((Date.now() - started) / 1000).toFixed(1)} s after import` });
   const adjust = root.getByRole('button', { name: 'Adjust', exact: true }).first();
