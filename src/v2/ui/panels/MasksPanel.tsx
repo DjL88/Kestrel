@@ -105,7 +105,8 @@ export default function MasksPanel({
         {STRINGS.masks.subtitle}
       </p>
 
-      <p role="status" className="text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">{STRINGS.panelWords.maskStatus}</p>
+      {/* It says brush painting is not connected, which is only true while the Mask brush preview is off. */}
+      {!brushOn && <p role="status" className="text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">{STRINGS.panelWords.maskStatus}</p>}
 
       {/* Two groups of ways to add a mask (Dave, 27 Nov), each a labelled region in keyboard order: Smart, where
           InFlight finds the area, then Manual, where you draw it. Spot removal replaces pixels, so it is in Enhance. */}
@@ -414,9 +415,6 @@ export default function MasksPanel({
         </div>
       </div>
 
-      <p className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
-        Subject/Background detection and adjustable Oval/Gradient masks work on this device. Automatic Sky detection and Brush/Eraser painting remain unavailable.
-      </p>
     </div>
   );
 }
