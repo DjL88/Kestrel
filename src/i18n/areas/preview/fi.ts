@@ -33,6 +33,8 @@ export const fi: AreaTranslation<typeof source> = {
   usbTetherDesc: "Vain työpöytäsovelluksessa. Kuvaa USB:llä kytketyllä kameralla ja tallentaa jokaisen kuvan valitsemaasi kansioon. Kokeiltu toistaiseksi vain simuloidulla kameralla.",
   collageExportName: "Kollaasin vientivalinnat",
   collageExportDesc: "Vie kollaasi kaksinkertaisena tai valitsemasi kokoisena. Valitse albumille 240, 300 tai 360 DPI. Näe ensin jokaisen ikkunan todelliset pikselit ja käytä InFlightin kehittämiä RAW-kuvia. Mitään ei suurenneta kertomatta.",
+  maskBrushName: "Maskisivellin",
+  maskBrushDesc: "Maalaa maski käsin kuvaan tai tarkenna kohde- tai taustamaskia siveltimellä ja pyyhekumilla kohdassa Maskit. Vedot kuuluvat peruttavaan muokkaukseen; alkuperäistä tiedostoa ei koskaan muuteta.",
   liveShootName: "Suoran kuvauksen paneeli",
   liveShootDesc: "Vain työpöytäsovelluksessa. Yksi paneeli aloittaa suoran kuvauksen kameran Wi-Fistä, kansiosta tai USB:stä. Se voi antaa jokaiselle uudelle kuvalle tyylin ja näyttää kuvauksen muilla näytöillä. Ei vielä testattu oikealla kameralla.",
   tapForPhotoName: "Napauta kuvaa piilottaaksesi palkit",

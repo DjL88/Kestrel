@@ -33,6 +33,8 @@ export const it: AreaTranslation<typeof source> = {
   usbTetherDesc: "Solo app desktop. Scatta con una fotocamera collegata via USB e salva ogni immagine in una cartella a sua scelta. Finora provato solo con una fotocamera simulata.",
   collageExportName: "Opzioni di esportazione del collage",
   collageExportDesc: "Esporti un collage al doppio della dimensione o a una dimensione scelta. Scelga 240, 300 o 360 DPI per un album. Veda prima i pixel reali di ogni finestra e usi foto RAW sviluppate da InFlight. Nulla viene ingrandito senza dirlo.",
+  maskBrushName: "Pennello maschera",
+  maskBrushDesc: "Dipinga a mano una maschera sulla foto, o affini una maschera del soggetto o dello sfondo, con pennello e gomma in Maschere. Le pennellate fanno parte della modifica reversibile; il file originale non viene mai modificato.",
   liveShootName: "Pannello scatto in diretta",
   liveShootDesc: "Solo app desktop. Un solo pannello avvia uno scatto in diretta dal Wi-Fi della fotocamera, da una cartella o via USB. Può dare uno stile a ogni nuova foto e mostrare lo scatto su altri schermi. Non ancora provato con una fotocamera reale.",
   tapForPhotoName: "Tocca la foto per nascondere le barre",

@@ -33,6 +33,8 @@ export const pt: AreaTranslation<typeof source> = {
   usbTetherDesc: "Só na aplicação de ambiente de trabalho. Fotografa com uma câmara ligada por USB e guarda cada imagem numa pasta à sua escolha. Até agora só testado com uma câmara simulada.",
   collageExportName: "Opções de exportação da colagem",
   collageExportDesc: "Exporte uma colagem com o dobro do tamanho ou um tamanho à escolha. Escolha 240, 300 ou 360 PPP para um álbum. Veja primeiro os píxeis reais de cada janela e use fotografias RAW reveladas pelo InFlight. Nada é ampliado sem o dizer.",
+  maskBrushName: "Pincel de máscara",
+  maskBrushDesc: "Pinte uma máscara à mão sobre a fotografia, ou afine uma máscara de motivo ou de fundo, com o pincel e a borracha em Máscaras. As pinceladas fazem parte da edição reversível; o ficheiro original nunca é alterado.",
   liveShootName: "Painel de sessão em direto",
   liveShootDesc: "Só na aplicação de ambiente de trabalho. Um único painel inicia uma sessão em direto pelo Wi-Fi da câmara, uma pasta ou USB. Pode dar um estilo a cada nova fotografia e mostrar a sessão noutros ecrãs. Ainda não foi testado com uma câmara real.",
   tapForPhotoName: "Toque na fotografia para ocultar as barras",

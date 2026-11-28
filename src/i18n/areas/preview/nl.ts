@@ -33,6 +33,8 @@ export const nl: AreaTranslation<typeof source> = {
   usbTetherDesc: "Alleen in de desktop-app. Fotografeert met een camera die via USB is aangesloten en bewaart elk beeld in een map naar keuze. Tot nu toe alleen met een gesimuleerde camera geprobeerd.",
   collageExportName: "Exportkeuzes voor collages",
   collageExportDesc: "Exporteer een collage op twee keer het formaat of op een formaat naar keuze. Kies 240, 300 of 360 DPI voor een album. Zie eerst de echte pixels van elk venster en gebruik RAW-foto's die InFlight ontwikkelt. Niets wordt vergroot zonder dat te zeggen.",
+  maskBrushName: "Maskerpenseel",
+  maskBrushDesc: "Schilder met de hand een masker op de foto, of verfijn een onderwerp- of achtergrondmasker, met het penseel en de gum in Maskers. De streken horen bij de omkeerbare bewerking; het originele bestand wordt nooit gewijzigd.",
   liveShootName: "Paneel voor live fotograferen",
   liveShootDesc: "Alleen in de desktop-app. Eén paneel start live fotograferen via camera-wifi, een map of USB. Het kan elke nieuwe foto een look geven en de sessie op andere schermen tonen. Nog niet getest met een echte camera.",
   tapForPhotoName: "Tik op de foto om de balken te verbergen",
