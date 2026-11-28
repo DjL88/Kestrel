@@ -84,7 +84,7 @@ export const CHECKS = [
   {
     id: 'GP-08', group: 'Finish batch', weight: 5, fast: false,
     what: 'Finish best: choose the best N, N% or all photos and edit them in one batch, best first, ending in words.',
-    how: 'Automated once it is on main: tests/v2-finish-best.spec.ts (preview switch kestrel.preview.finish-best.v1). NOT BUILT until PR #1912 merges.',
+    how: 'Automated: tests/v2-finish-best.spec.ts (the test switches on its own preview, kestrel.preview.finish-best.v1).',
     expect: 'One chooser, one batch that edits the best photos first, and a plain-words summary when it ends.',
     requires: ['src/v2/ui/dialogs/FinishBestDialog.tsx'],
     spec: { file: 'tests/v2-finish-best.spec.ts', grep: 'chooser takes focus', projects: D },
@@ -92,7 +92,7 @@ export const CHECKS = [
   {
     id: 'GP-09', group: 'Finish batch', weight: 4, fast: false,
     what: 'The finished batch opens in one review place (not one photo at a time).',
-    how: 'Automated once it is on main: the same tests/v2-finish-best.spec.ts test ends in the review dialog. NOT BUILT until PR #1912 merges.',
+    how: 'Automated: the same tests/v2-finish-best.spec.ts test ends in the review dialog.',
     expect: 'A review dialog lists the finished photos together after the batch.',
     requires: ['src/v2/ui/dialogs/FinishReviewDialog.tsx'],
     spec: { file: 'tests/v2-finish-best.spec.ts', grep: 'chooser takes focus', projects: D },
