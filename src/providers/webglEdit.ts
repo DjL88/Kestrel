@@ -1,5 +1,5 @@
 import { CURVE_LUT_SIZE, MIXER_HUE_DEGREES, MIXER_LUMINANCE_EV, MIXER_SATURATION } from '../core/curveMixer';
-import { DETAIL_CORE, detailParams, editParams, hasDetail, type PhotoEdit } from '../core/photoEdits';
+import { DETAIL_CORE, SHOULDER_KNEE, detailParams, editParams, hasDetail, type PhotoEdit } from '../core/photoEdits';
 
 const CURVE_VEC4S = Math.ceil(CURVE_LUT_SIZE / 4);
 
@@ -17,6 +17,10 @@ precision highp float;
 uniform sampler2D src;
 uniform vec3 channelGain;
 uniform float brightness, colour, contrast, highlights, shadows, blackPoint, whitePoint, vibrance;
+// Highlight-safe tone (process 2, src/core/photoEdits.ts): the roll-off's bend for these gains and the contrast
+// S-curve's sharpness. Both 0 for the first process, and then the lines below that read them do nothing.
+uniform float shoulder, contrastU;
+uniform bool contrastSoft;
 // Tone curve: the same CURVE_LUT_SIZE table the CPU reads, four entries per vec4. Colour mixer: 24 values, six vec4s.
 uniform bool useCurve, useMixer, useGrade;
 // Colour grading (src/core/colourGrade.ts gradePixel): shadow, midtone and highlight offsets and the balance pivot.
@@ -38,6 +42,11 @@ vec3 toEncoded(vec3 v) {
   return mix(1.055 * pow(v, vec3(1.0 / 2.4)) - 0.055, v * 12.92, lessThanEqual(v, vec3(0.0031308)));
 }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+// Mirrors contrastCurve in src/core/photoEdits.ts.
+float contrastCurve(float v) {
+  float s = 0.5 + 0.5 * tanh(contrastU * (2.0 * v - 1.0)) / tanh(contrastU);
+  return contrastSoft ? 2.0 * v - s : s;
+}
 float curveAt(int i) { return curveLut[i / 4][i % 4]; }
 float applyCurve(float v) {
   float at = clamp(v, 0.0, 1.0) * float(${CURVE_LUT_SIZE - 1});
@@ -94,6 +103,13 @@ void main() {
   vec4 texel = texture(src, uv);
   vec3 c = toLinear(texel.rgb) * channelGain;
   if (useCalib) c = max(calib * c, vec3(0.0));
+  if (shoulder > 0.0) {
+    float peak = max(c.r, max(c.g, c.b));
+    if (peak > ${SHOULDER_KNEE.toFixed(4)}) {
+      float over = peak - ${SHOULDER_KNEE.toFixed(4)};
+      c *= min(1.0, ${SHOULDER_KNEE.toFixed(4)} + shoulder * over / (over + shoulder)) / peak;
+    }
+  }
   if (highlights != 0.0 || shadows != 0.0 || blackPoint != 0.0 || whitePoint != 1.0) {
     c = (c - blackPoint) / (whitePoint - blackPoint);
     float perceived = toEncoded(vec3(luma(c))).r;
@@ -122,7 +138,17 @@ void main() {
   c = vec3(y) + (c - vec3(y)) * saturation;
   if (useMixer) c = mixColour(c);
   vec3 e = toEncoded(c);
-  if (contrast != 1.0) e = clamp(0.5 + (e - 0.5) * contrast, 0.0, 1.0);
+  if (contrastU > 0.0) {
+    float high = max(e.r, max(e.g, e.b));
+    float low = min(e.r, min(e.g, e.b));
+    float top = contrastCurve(high);
+    if (high > low) {
+      float bottom = contrastCurve(low);
+      e = vec3(bottom) + (top - bottom) * ((e - vec3(low)) / (high - low));
+    } else {
+      e = vec3(top);
+    }
+  } else if (contrast != 1.0) e = clamp(0.5 + (e - 0.5) * contrast, 0.0, 1.0);
   if (useGrade) {
     float l = luma(e);
     float ws = 1.0 - smoothstep(0.0, gradePivot, l);
@@ -264,7 +290,9 @@ export function renderEditOnGpu(target: HTMLCanvasElement, edit: PhotoEdit, imag
       brightness: params.brightness, colour: params.colour, contrast: params.contrast,
       highlights: params.highlights, shadows: params.shadows, blackPoint: params.blackPoint,
       whitePoint: params.whitePoint, vibrance: params.vibrance,
+      shoulder: params.shoulder, contrastU: params.contrastU,
     })) gl.uniform1f(gl.getUniformLocation(program, name), value);
+    gl.uniform1i(gl.getUniformLocation(program, 'contrastSoft'), params.contrastSoft ? 1 : 0);
     gl.uniform1i(gl.getUniformLocation(program, 'useCurve'), params.curve ? 1 : 0);
     if (params.curve) {
       const padded = new Float32Array(CURVE_VEC4S * 4);

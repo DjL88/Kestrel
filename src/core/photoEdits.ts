@@ -86,6 +86,14 @@ export interface PhotoEdit {
   masks?: Mask[];
   /** Spot healing: areas covered with pixels copied from nearby in the same photo (src/core/heal.ts). Never generated. */
   heal?: HealSpot[];
+  /**
+   * Which tone maths draws this recipe. Absent is the first process, unchanged: Exposure and Contrast stop hard at white
+   * and black. 2 is highlight-safe tone: a gain rolls off into white keeping its hue, and Contrast is an S-curve that
+   * keeps its hue and never clips. The number travels with the recipe, so a photo always draws the way it was edited.
+   * It governs the whole-photo tone only: a mask's own adjustments use the first process on every path (screen, export,
+   * 16-bit master and Auto's checks), so they all agree.
+   */
+  process?: 2;
 }
 
 export const DEFAULT_EDIT: PhotoEdit = { exposure: 0, warmth: 0, colour: 0 };
@@ -141,21 +149,63 @@ const smoothstep = (low: number, high: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * Highlight-safe tone (process 2), part one: where a gain starts to roll off, in linear light (about 66% on screen).
+ * Below the knee a lift is exactly the gain asked for; above it the brightest channel bends towards white and reaches
+ * it only where the source itself was white, and the other two channels follow in proportion, so the hue is kept.
+ */
+export const SHOULDER_KNEE = 0.4;
+
+/**
+ * The bend of that roll-off for a gain whose white lands at `peak` (the largest channel gain): y = knee + b·x / (x + b)
+ * for x above the knee, with slope 1 at the knee and y = 1 exactly at `peak`. 0 when nothing can pass white.
+ */
+export function shoulderBend(peak: number): number {
+  if (!(peak > 1)) return 0;
+  const reach = peak - SHOULDER_KNEE;
+  const room = 1 - SHOULDER_KNEE;
+  return room * reach / (reach - room);
+}
+
+/**
+ * Highlight-safe tone, part two: Contrast as an S-curve through black, mid-grey (0.5 on screen) and white whose slope at
+ * mid-grey is the contrast factor, so mid-tones answer the slider exactly as before and the ends bend instead of
+ * clipping. This solves u / tanh(u) = slope for the curve's sharpness u (slope above 1).
+ */
+export function contrastSharpness(slope: number): number {
+  if (!(slope > 1)) return 0;
+  let low = 0, high = 8;
+  for (let i = 0; i < 48; i += 1) {
+    const mid = (low + high) / 2;
+    if (mid / Math.tanh(mid) < slope) low = mid; else high = mid;
+  }
+  return (low + high) / 2;
+}
+
 /** Shader-ready constants. The CPU path and the GPU shader both read these, so they cannot drift apart. */
 export function editParams(edit: PhotoEdit) {
   const gain = 2 ** (edit.exposure * 0.4);
   const warmth = edit.warmth * 0.08;
   const tint = (edit.tint ?? 0) * 0.12;
   const wb = isNeutralWhiteBalance(edit.whiteBalance) ? [1, 1, 1] : whiteBalanceGains(edit.whiteBalance!.asShotK, edit.whiteBalance!.kelvin);
+  const channelGain = [gain * wb[0] * (1 + warmth) * (1 + tint), gain * wb[1] * (1 - tint * (0.2848 / 0.7152)), gain * wb[2] * (1 - warmth) * (1 + tint)] as const;
+  const contrast = 1 + (edit.contrast ?? 0) * 0.35;
+  const safe = edit.process === 2;
   return {
     // On a neutral pixel, balance the magenta gains against green's linear luma weight.
-    channelGain: [gain * wb[0] * (1 + warmth) * (1 + tint), gain * wb[1] * (1 - tint * (0.2848 / 0.7152)), gain * wb[2] * (1 - warmth) * (1 + tint)] as const,
+    channelGain,
+    // Process 2 only (0 otherwise, and then the first process's maths runs). `shoulder` is the roll-off's bend for these
+    // gains. `contrastU` is the S-curve's sharpness; `contrastSoft` says the slider is below zero, where the same curve
+    // is mirrored (less contrast in the mid-tones, black and white kept where they are).
+    shoulder: safe ? shoulderBend(Math.max(channelGain[0], channelGain[1], channelGain[2])) : 0,
+    contrastU: safe && contrast !== 1 ? contrastSharpness(contrast > 1 ? contrast : 2 - contrast) : 0,
+    contrastSoft: safe && contrast < 1,
     // A bounded monotonic midtone curve: pure black and white stay in place,
     // unlike exposure which multiplies scene-linear light in EV stops.
     brightness: (edit.brightness ?? 0) * 0.11,
     // Colour -2 is fully monochrome. Other slider positions keep their existing scale.
     colour: edit.colour === -2 ? -1 : edit.colour * 0.2,
-    contrast: 1 + (edit.contrast ?? 0) * 0.35,
+    contrast,
     highlights: (edit.highlights ?? 0) * 0.3,
     shadows: (edit.shadows ?? 0) * 0.3,
     blackPoint: -(edit.blacks ?? 0) * 0.02,
@@ -314,12 +364,18 @@ export function decodeEncoded(value: number): number {
   return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
 }
 
+/** The process 2 contrast curve on one display value (0 to 1). `soft` mirrors it for a slider below zero. */
+export function contrastCurve(value: number, sharpness: number, soft: boolean): number {
+  const s = 0.5 + 0.5 * Math.tanh(sharpness * (2 * value - 1)) / Math.tanh(sharpness);
+  return soft ? 2 * value - s : s;
+}
+
 /**
  * The whole-photo tone edit for one pixel: linear light in, display-encoded 0 to 1 out (written to `out`). The single
  * source of the maths for 8-bit previews and higher-precision exports alike; the GPU shader mirrors it.
  */
 function tonePixel(red: number, green: number, blue: number, p: EditParams, out: Float32Array): void {
-  const { channelGain, brightness, colour, contrast, highlights, shadows, blackPoint, whitePoint, vibrance, curve, mixer, grade, channelLuts, calibration: m } = p;
+  const { channelGain, brightness, colour, contrast, highlights, shadows, blackPoint, whitePoint, vibrance, curve, mixer, grade, channelLuts, calibration: m, shoulder, contrastU } = p;
   red *= channelGain[0];
   green *= channelGain[1];
   blue *= channelGain[2];
@@ -328,6 +384,17 @@ function tonePixel(red: number, green: number, blue: number, p: EditParams, out:
     red = Math.max(0, m[0] * r + m[1] * g + m[2] * b);
     green = Math.max(0, m[3] * r + m[4] * g + m[5] * b);
     blue = Math.max(0, m[6] * r + m[7] * g + m[8] * b);
+  }
+  if (shoulder > 0) {
+    // Highlight-safe gain: the brightest channel rolls off into white and the other two keep their share of it.
+    const peak = Math.max(red, green, blue);
+    if (peak > SHOULDER_KNEE) {
+      const over = peak - SHOULDER_KNEE;
+      const scale = Math.min(1, SHOULDER_KNEE + shoulder * over / (over + shoulder)) / peak;
+      red *= scale;
+      green *= scale;
+      blue *= scale;
+    }
   }
   if (highlights !== 0 || shadows !== 0 || blackPoint !== 0 || whitePoint !== 1) {
     const range = whitePoint - blackPoint;
@@ -375,7 +442,20 @@ function tonePixel(red: number, green: number, blue: number, p: EditParams, out:
   out[0] = encodeLinear(red);
   out[1] = encodeLinear(green);
   out[2] = encodeLinear(blue);
-  if (contrast !== 1) {
+  if (contrastU > 0) {
+    // Highlight-safe contrast: the S-curve places the brightest and darkest channel, and the middle one keeps its place
+    // between them, so the colour keeps its hue while it gains or loses depth.
+    const high = Math.max(out[0], out[1], out[2]);
+    const low = Math.min(out[0], out[1], out[2]);
+    const top = contrastCurve(high, contrastU, p.contrastSoft);
+    const span = high - low;
+    if (span > 0) {
+      const bottom = contrastCurve(low, contrastU, p.contrastSoft);
+      for (let c = 0; c < 3; c += 1) out[c] = bottom + (top - bottom) * ((out[c] - low) / span);
+    } else {
+      out[0] = top; out[1] = top; out[2] = top;
+    }
+  } else if (contrast !== 1) {
     for (let c = 0; c < 3; c += 1) out[c] = Math.min(1, Math.max(0, 0.5 + (out[c] - 0.5) * contrast));
   }
   if (grade) gradePixel(out, grade);

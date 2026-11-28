@@ -68,6 +68,7 @@ function recipeIsValid(value: unknown): boolean {
     (edit.denoise !== undefined && !number(edit.denoise, 0, 2)) ||
     (edit.denoiseLuminance !== undefined && !number(edit.denoiseLuminance, 0, 2)) ||
     (edit.denoiseZones !== undefined && !validDenoiseZones(edit.denoiseZones)) ||
+    (edit.process !== undefined && edit.process !== 2) ||
     (edit.trueDetailAi !== undefined && !validTrueDetailAi(edit.trueDetailAi)) ||
     (edit.curve !== undefined && !validCurve(edit.curve)) || (edit.mixer !== undefined && !validMixer(edit.mixer)) ||
     (edit.grade !== undefined && !validGrade(edit.grade)) || (edit.channelCurves !== undefined && !validChannelCurves(edit.channelCurves)) ||

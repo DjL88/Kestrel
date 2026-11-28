@@ -61,4 +61,8 @@ export const is: AreaTranslation<typeof source> = {
   editStyleDesc: "Sjálfvirkt hallast að þeirri vinnslu sem þú heldur, afturkallar eða leiðréttir, lærð aðeins á þessu tæki og ekki fyrr en eftir fimm samkvæm dæmi.",
   cullWarmupName: "Hraðara val",
   cullWarmupDesc: "Undirbýr næstu og fyrri mynd í bakgrunni meðan þú velur. Hún skrifar ekkert.",
+  instagramReadyName: "Tilbúin fyrir Instagram",
+  instagramReadyDesc: "Bætir við einum hnappi sem vinnur mynd með Auto, sker hana fyrir Instagram og vistar 1.080 pixla JPEG. Þín eigin vinnsla og skurður halda sér.",
+  safeToneName: "Tónn sem hlífir ljósustu svæðum",
+  safeToneDesc: "Ný vinnsla lýsir án þess að klippa: Lýsing rennur mjúklega út í hvítt og Birtuskil sveigjast, klippa aldrei. Myndir sem þú hefur þegar unnið halda útliti sínu.",
 };

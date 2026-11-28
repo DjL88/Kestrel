@@ -87,7 +87,7 @@ export function thumbRgb16(image: Rgb16Image): Thumb {
 const EXPORT_EDIT_KEYS = new Set([
   'exposure', 'warmth', 'tint', 'colour', 'brightness', 'contrast', 'highlights',
   'shadows', 'whites', 'blacks', 'vibrance', 'texture', 'clarity',
-  'sharpen', 'denoise', 'denoiseLuminance', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal',
+  'sharpen', 'denoise', 'denoiseLuminance', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal', 'process',
 ]);
 
 /** Stop rather than quietly export a future or malformed edit that this
@@ -107,6 +107,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
         return `The saved "${key}" adjustment is invalid, so no 16-bit TIFF was made.`;
       }
     }
+    if (edit.process !== undefined && edit.process !== 2) return 'This photo was edited with a newer tone process, so no 16-bit TIFF was made.';
     if (edit.denoiseZones !== undefined && !validDenoiseZones(edit.denoiseZones)) return 'The saved denoise by tone is invalid, so no 16-bit TIFF was made.';
     if (edit.curve !== undefined && !validCurve(edit.curve)) return 'The saved tone curve is invalid, so no 16-bit TIFF was made.';
     if (edit.whiteBalance !== undefined && !validWhiteBalance(edit.whiteBalance)) return 'The saved white balance is invalid, so no 16-bit TIFF was made.';

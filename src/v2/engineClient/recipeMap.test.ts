@@ -236,3 +236,20 @@ test('taking a look off puts back only the sliders that look set', () => {
   assert.deepEqual(removeLookPatch(look), { exposure: 0, shadows: 0, temperature: 0 });
   assert.deepEqual(removeLookPatch(undefined), {}, 'no look on the photo: nothing to undo');
 });
+
+test('Highlight-safe tone: with the preview on, a photo with no tone edit takes process 2 with its first change', () => {
+  // Off (the default): nothing is stamped, exactly as before.
+  assert.equal(applyRecipePatch(undefined, { exposure: 1 }, false).edit.process, undefined);
+  assert.equal(applyRecipePatch(undefined, { exposure: 1 }).edit.process, undefined, 'the switch is off unless this device turned it on');
+  // On: a first tone change stamps it, and later changes keep it.
+  const first = applyRecipePatch(undefined, { exposure: 1 }, true).edit;
+  assert.equal(first.process, 2);
+  assert.equal(applyRecipePatch(first, { contrast: 20 }, false).edit.process, 2, 'the recipe keeps its process when the switch goes off');
+  // A photo that already has a tone look in the first process keeps it: its look never changes by itself.
+  const older = applyRecipePatch(undefined, { exposure: 1, contrast: 30 }, false).edit;
+  assert.equal(applyRecipePatch(older, { shadows: 10 }, true).edit.process, undefined);
+  // Masks and noise reduction are not a tone look, so such a photo still takes process 2 with its first tone change.
+  assert.equal(applyRecipePatch({ exposure: 0, warmth: 0, colour: 0, denoise: 1 }, { exposure: 0.5 }, true).edit.process, 2);
+  // The sliders read the same either way: the process is not a slider.
+  assert.deepEqual(editToRecipe(first), editToRecipe({ ...first, process: undefined }));
+});

@@ -1,5 +1,6 @@
 import { DENOISE_ZONES, hasDenoiseZones } from '../../core/denoiseZones';
-import type { PhotoEdit } from '../../core/photoEdits';
+import { isNeutralTone, type PhotoEdit } from '../../core/photoEdits';
+import { previewOn } from '../../core/previewFeatures';
 import { isNeutralWhiteBalance, validWhiteBalance } from '../../core/asShotWhite';
 import { isNeutralCurve, isNeutralMixer, validCurve, validMixer, type ColourMixer, type CurvePoint } from '../../core/curveMixer';
 import { isNeutralChannelCurves, isNeutralGrade, validChannelCurves, validGrade, CURVE_CHANNELS, type ChannelCurves, type ColourGrade } from '../../core/colourGrade';
@@ -125,8 +126,14 @@ function recipeToGrade(source: ColourGradeRecipe | undefined): ColourGrade | und
     balance: round(clamp(Number.isFinite(source.balance) ? source.balance : 0, -100, 100) / 100, 4) };
 }
 
-export function applyRecipePatch(edit: PhotoEdit | undefined, patch: Partial<EditRecipe>): { edit: PhotoEdit; unmapped: (typeof UNMAPPED_KEYS)[number][] } {
+/**
+ * `safeTone` is the Highlight-safe tone preview (off by default; read from this device's switch unless a caller passes
+ * it). With it on, a photo that has no tone edit yet takes process 2 with its first change, so its whole recipe is drawn
+ * one way. A photo that already has a tone look keeps the process it was made in: its look never changes by itself.
+ */
+export function applyRecipePatch(edit: PhotoEdit | undefined, patch: Partial<EditRecipe>, safeTone: boolean = previewOn('safeTone')): { edit: PhotoEdit; unmapped: (typeof UNMAPPED_KEYS)[number][] } {
   const next: PhotoEdit = { exposure: 0, warmth: 0, colour: 0, ...edit };
+  if (safeTone && next.process !== 2 && isNeutralTone(next)) next.process = 2;
   if (patch.exposure !== undefined) next.exposure = round(clamp(patch.exposure, -5, 5) / EV_PER_STEP, 4);
   if (patch.temperature !== undefined) next.warmth = toStep(patch.temperature);
   if (patch.tint !== undefined && Number.isFinite(patch.tint)) {

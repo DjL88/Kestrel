@@ -31,6 +31,8 @@ const KEYS: Record<string, string> = {
   ownSpecies: 'kestrel.preview.own-species.v1',
   usbTether: 'kestrel.preview.usb-tether.v1',
   maskBrush: 'kestrel.preview.mask-brush.v1',
+  instagramReady: 'kestrel.preview.instagram-ready.v1',
+  safeTone: 'kestrel.preview.safe-tone.v1',
   liveShoot: 'kestrel.preview.live-shoot.v1',
   tapForPhoto: 'kestrel.preview.tap-for-photo.v1',
   cloudOriginals: 'kestrel.preview.cloud-originals.v1',

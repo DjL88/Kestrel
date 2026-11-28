@@ -61,4 +61,8 @@ export const es: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto se inclina hacia las ediciones que conserva, deshace o corrige, aprendidas solo en este dispositivo y tras cinco ejemplos coherentes.",
   cullWarmupName: "Selección más rápida",
   cullWarmupDesc: "Prepara en segundo plano la foto siguiente y la anterior mientras selecciona. No escribe nada.",
+  instagramReadyName: "Lista para Instagram",
+  instagramReadyDesc: "Añade un botón que edita una foto con Auto, la encuadra para Instagram y guarda un JPEG de 1.080 píxeles. Se conservan sus propias ediciones y encuadres.",
+  safeToneName: "Tono que protege las luces",
+  safeToneDesc: "Las ediciones nuevas aclaran sin recortar: la exposición se suaviza hacia el blanco y el contraste se curva, nunca corta. Las fotos ya editadas conservan su aspecto.",
 };

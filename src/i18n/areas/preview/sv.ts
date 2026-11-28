@@ -61,4 +61,8 @@ export const sv: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto lutar mot de redigeringar du behåller, ångrar eller rättar, inlärda bara på den här enheten och först efter fem samstämmiga exempel.",
   cullWarmupName: "Snabbare urval",
   cullWarmupDesc: "Förbereder nästa och föregående bild i bakgrunden medan du gör urval. Den skriver ingenting.",
+  instagramReadyName: "Klar för Instagram",
+  instagramReadyDesc: "Lägger till en knapp som redigerar en bild med Auto, beskär den för Instagram och sparar en JPEG på 1 080 pixlar. Dina egna redigeringar och beskärningar behålls.",
+  safeToneName: "Ton som skonar högdagrar",
+  safeToneDesc: "Nya redigeringar ljusar upp utan att klippa: Exponering rullar mjukt av mot vitt och Kontrast böjer i stället för att skära. Bilder som du redan har redigerat behåller sitt utseende.",
 };

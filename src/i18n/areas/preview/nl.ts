@@ -61,4 +61,8 @@ export const nl: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto neigt naar de bewerkingen die u bewaart, ongedaan maakt of corrigeert, alleen op dit apparaat geleerd en pas na vijf consistente voorbeelden.",
   cullWarmupName: "Sneller selecteren",
   cullWarmupDesc: "Bereidt op de achtergrond de volgende en vorige foto voor terwijl u selecteert. Het schrijft niets.",
+  instagramReadyName: "Klaar voor Instagram",
+  instagramReadyDesc: "Voegt één knop toe die een foto met Auto bewerkt, hem kadert voor Instagram en een JPEG van 1.080 pixels opslaat. Uw eigen bewerkingen en kaders blijven behouden.",
+  safeToneName: "Toon die hooglichten spaart",
+  safeToneDesc: "Nieuwe bewerkingen maken lichter zonder af te kappen: de belichting loopt zacht uit naar wit en het contrast buigt, het kapt nooit. Foto's die u al hebt bewerkt, houden hun uiterlijk.",
 };

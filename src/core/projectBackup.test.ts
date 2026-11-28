@@ -243,3 +243,18 @@ test('portable restore never opens a removed photo but retains it for recovery',
   project.selectedFrameId = project.frames[2].id;
   assert.equal(restoreProjectBackup(encodeProjectBackup(project), 'restored').selectedFrameId, project.frames[2].id);
 });
+
+test('the tone process survives portable backups, and a process this build does not know is refused', () => {
+  const project = createDemoShootState(1);
+  const edit = { ...DEFAULT_EDIT, exposure: 2.5, contrast: 0.6, process: 2 as const };
+  project.frames[0].edit = edit;
+  const restored = restoreProjectBackup(encodeProjectBackup(project), 'restored');
+  assert.deepEqual(restored.frames[0].edit, edit);
+
+  const unknown = JSON.parse(encodeProjectBackup(project));
+  unknown.project.frames[0].edit.process = 3;
+  assert.throws(() => restoreProjectBackup(JSON.stringify(unknown), 'unknown'), /invalid catalogue data/);
+  const older = JSON.parse(encodeProjectBackup(project));
+  delete older.project.frames[0].edit.process;
+  assert.equal(restoreProjectBackup(JSON.stringify(older), 'old').frames[0].edit?.process, undefined, 'older projects keep the first process');
+});
