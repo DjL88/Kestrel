@@ -5,6 +5,50 @@ import BrandIcon from '../icons/BrandIcon';
 import FinishBestButton, { type FinishBestEntry } from './FinishBestButton';
 import { SearchNote } from './SearchNote';
 import { viewPhotos } from '../utils/studioMath';
+import { useLongPress } from '../../../components/useLongPress';
+import { phoneCullText } from '../../../i18n/areas/phoneCull';
+import PhoneTileMenu from './PhoneTileMenu';
+
+const HINT_KEY = 'kestrel.phoneGrid.holdHintSeen.v1';
+
+/** One photo in the phone grid: tap opens it, the flag button flags it, and press-and-hold (or Shift+F10, the menu key or
+ * a right-click) opens its menu for Set aside and Stars. */
+function PhoneGridTile({ photo, active, onOpen, onToggleFlag, onMenu }: {
+  photo: Photo; active: boolean; onOpen: () => void; onToggleFlag: (photoIds: string[]) => void; onMenu?: () => void;
+}) {
+  const press = useLongPress(() => onMenu?.(), Boolean(onMenu));
+  const isFlagged = photo.decision === 'keep';
+  const stateWord = STRINGS.filmstrip.tileStates[photo.state];
+  return (
+    <li role="option" aria-selected={active} data-thumb-id={photo.id} data-testid="phone-grid-tile"
+      className={`relative aspect-square overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-surface)] ${active ? 'ring-2 ring-[var(--brand-accent)]' : ''}`}>
+      <button type="button" onClick={onOpen} aria-label={`${photo.title}, ${stateWord}`} {...press}
+        aria-haspopup={onMenu ? 'menu' : undefined}
+        onContextMenu={onMenu ? (event) => { event.preventDefault(); onMenu(); } : undefined}
+        onKeyDown={onMenu ? (event) => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); onMenu(); } } : undefined}
+        className="v2-no-callout block h-full w-full text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-accent)]">
+        <img src={photo.thumbUrl} alt="" referrerPolicy="no-referrer" draggable={false}
+          className={`h-full w-full object-cover ${photo.state === 'unavailable' || photo.decision === 'reject' ? 'opacity-65' : ''}`} />
+        {photo.state !== 'ready' && (
+          <span className="absolute inset-x-0 bottom-0 truncate bg-[var(--bg-scrim)] px-1 py-0.5 text-[0.625rem] font-medium text-white">{stateWord}</span>
+        )}
+        {photo.decision === 'reject' && photo.state === 'ready' && (
+          <span className="absolute inset-x-0 bottom-0 truncate bg-[var(--bg-scrim)] px-1 py-0.5 text-[0.625rem] font-medium text-white" data-testid="phone-grid-set-aside">{STRINGS.filmstrip.filterSetAside}</span>
+        )}
+        {photo.rating > 0 && (
+          <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded bg-[var(--bg-scrim)] px-1 text-[0.625rem] font-semibold tabular-nums text-white" aria-label={`Rating ${photo.rating} of 5`}>
+            <BrandIcon name="star-filled" size={9} />{photo.rating}
+          </span>
+        )}
+      </button>
+      <button type="button" onClick={() => onToggleFlag([photo.id])} aria-pressed={isFlagged}
+        aria-label={`${isFlagged ? STRINGS.filmstrip.unflagAction : STRINGS.filmstrip.flagAction} ${photo.filename}`}
+        className={`v2-hit absolute right-1 top-1 inline-flex h-7 w-7 items-center justify-center rounded-full ${isFlagged ? 'bg-[var(--brand-accent)] text-[var(--text-on-accent)]' : 'text-white/85 [filter:drop-shadow(0_1px_2px_rgb(0_0_0/0.8))]'}`}>
+        <BrandIcon name={isFlagged ? 'flag' : 'flag-off'} size={13} />
+      </button>
+    </li>
+  );
+}
 
 const FILTERS: FilmstripFilter[] = ['all', 'to-review', 'flagged', 'set-aside'];
 const SORTS: PhotoSort[] = ['shoot', 'captured-oldest', 'captured-newest', 'filename', 'rating', 'best'];
@@ -16,7 +60,7 @@ const SORTS: PhotoSort[] = ['shoot', 'captured-oldest', 'captured-newest', 'file
  */
 export default function PhoneGridPage({
   projectName, photos, activePhotoId, filter, search, sort, minRating, pictureIds = null,
-  onBack, onOpenPhoto, onToggleFlag, onSetFilter, onSetSearch, onSetSort, onSetMinRating,
+  onBack, onOpenPhoto, onToggleFlag, onSetDecision, onSetRating, onSetFilter, onSetSearch, onSetSort, onSetMinRating,
   onImport, onRunAutoCull, finishBest, onOpenRemoved, onExport, cvdGuidance, onToggleCvdGuidance,
 }: {
   projectName: string;
@@ -30,6 +74,9 @@ export default function PhoneGridPage({
   onBack: () => void;
   onOpenPhoto: (photoId: string) => void;
   onToggleFlag: (photoIds: string[]) => void;
+  /** Press-and-hold menu: Set aside or put back, and stars. Absent: tiles have no menu (as before). */
+  onSetDecision?: (photoIds: string[], decision: 'reject' | 'unreviewed') => void;
+  onSetRating?: (photoIds: string[], rating: number) => void;
   onSetFilter: (filter: FilmstripFilter) => void;
   onSetSearch: (q: string) => void;
   onSetSort: (sort: PhotoSort) => void;
@@ -44,6 +91,11 @@ export default function PhoneGridPage({
   onToggleCvdGuidance?: () => void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [tileMenu, setTileMenu] = useState<string | null>(null);
+  // A one-line hint until the menu has been used once on this device (then it is remembered and no longer shown).
+  const [hintSeen, setHintSeenState] = useState(() => { try { return localStorage.getItem(HINT_KEY) === '1'; } catch { return false; } });
+  const setHintSeen = (seen: boolean) => { setHintSeenState(seen); try { if (seen) localStorage.setItem(HINT_KEY, '1'); } catch { /* storage blocked */ } };
+  const menuPhoto = tileMenu ? photos.find((photo) => photo.id === tileMenu) : undefined;
   const [searching, setSearching] = useState(Boolean(search));
   const menuRef = useRef<HTMLDivElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
@@ -183,35 +235,20 @@ export default function PhoneGridPage({
         ) : visible.length === 0 ? (
           <p className="p-6 text-center text-sm text-[var(--text-muted)]">{STRINGS.filmstrip.nothingMatches}</p>
         ) : (
+          <>
+          {onSetDecision && onSetRating && !hintSeen && <p className="px-1 pb-1 text-xs text-[var(--text-secondary)]" data-testid="phone-grid-hold-hint">{phoneCullText.hint}</p>}
           <ul role="listbox" aria-label={STRINGS.photoGrid.allPhotosGridView} className="grid grid-cols-3 gap-1">
-            {visible.map((photo) => {
-              const isFlagged = photo.decision === 'keep';
-              const stateWord = STRINGS.filmstrip.tileStates[photo.state];
-              return (
-                <li key={photo.id} role="option" aria-selected={photo.id === activePhotoId} data-thumb-id={photo.id} data-testid="phone-grid-tile"
-                  className={`relative aspect-square overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-surface)] ${photo.id === activePhotoId ? 'ring-2 ring-[var(--brand-accent)]' : ''}`}>
-                  <button type="button" onClick={() => onOpenPhoto(photo.id)} aria-label={`${photo.title}, ${stateWord}`}
-                    className="v2-no-callout block h-full w-full text-left focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--brand-accent)]">
-                    <img src={photo.thumbUrl} alt="" referrerPolicy="no-referrer" draggable={false}
-                      className={`h-full w-full object-cover ${photo.state === 'unavailable' ? 'opacity-65' : ''}`} />
-                    {photo.state !== 'ready' && (
-                      <span className="absolute inset-x-0 bottom-0 truncate bg-[var(--bg-scrim)] px-1 py-0.5 text-[0.625rem] font-medium text-white">{stateWord}</span>
-                    )}
-                    {photo.rating > 0 && (
-                      <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded bg-[var(--bg-scrim)] px-1 text-[0.625rem] font-semibold tabular-nums text-white" aria-label={`Rating ${photo.rating} of 5`}>
-                        <BrandIcon name="star-filled" size={9} />{photo.rating}
-                      </span>
-                    )}
-                  </button>
-                  <button type="button" onClick={() => onToggleFlag([photo.id])} aria-pressed={isFlagged}
-                    aria-label={`${isFlagged ? STRINGS.filmstrip.unflagAction : STRINGS.filmstrip.flagAction} ${photo.filename}`}
-                    className={`v2-hit absolute right-1 top-1 inline-flex h-7 w-7 items-center justify-center rounded-full ${isFlagged ? 'bg-[var(--brand-accent)] text-[var(--text-on-accent)]' : 'text-white/85 [filter:drop-shadow(0_1px_2px_rgb(0_0_0/0.8))]'}`}>
-                    <BrandIcon name={isFlagged ? 'flag' : 'flag-off'} size={13} />
-                  </button>
-                </li>
-              );
-            })}
+            {visible.map((photo) => (
+              <PhoneGridTile key={photo.id} photo={photo} active={photo.id === activePhotoId}
+                onOpen={() => onOpenPhoto(photo.id)} onToggleFlag={onToggleFlag}
+                onMenu={onSetDecision && onSetRating ? () => { setTileMenu(photo.id); setHintSeen(true); } : undefined} />
+            ))}
           </ul>
+          </>
+        )}
+        {menuPhoto && onSetDecision && onSetRating && (
+          <PhoneTileMenu photo={menuPhoto} onToggleFlag={onToggleFlag} onSetDecision={onSetDecision} onSetRating={onSetRating}
+            onClose={() => setTileMenu(null)} />
         )}
       </div>
     </section>
