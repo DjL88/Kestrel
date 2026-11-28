@@ -33,6 +33,8 @@ export const da: AreaTranslation<typeof source> = {
   usbTetherDesc: "Kun i skrivebordsappen. Fotograferer med et kamera tilsluttet via USB og gemmer hvert billede i en mappe, du vælger. Hidtil kun prøvet med et simuleret kamera.",
   collageExportName: "Eksportvalg for collager",
   collageExportDesc: "Eksportér en collage i dobbelt størrelse eller en størrelse, du vælger. Vælg 240, 300 eller 360 DPI til et album. Se først de rigtige pixel i hvert vindue, og brug RAW-fotos fremkaldt af InFlight. Intet forstørres uden at sige det.",
+  liveShootName: "Panel til livefotografering",
+  liveShootDesc: "Kun i skrivebordsappen. Ét panel starter en livefotografering fra kameraets wi-fi, en mappe eller USB. Det kan give hvert nyt billede et look og vise fotograferingen på andre skærme. Endnu ikke testet med et rigtigt kamera.",
   tapForPhotoName: "Tryk på fotoet for at skjule bjælkerne",
   tapForPhotoDesc: "På en berøringsskærm skjuler ét tryk på fotoet bjælker og paneler, så fotoet får hele skærmen. Endnu et tryk bringer dem tilbage.",
   cloudOriginalsName: "Fulde originaler i skyen",

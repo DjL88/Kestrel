@@ -33,6 +33,8 @@ export const de: AreaTranslation<typeof source> = {
   usbTetherDesc: "Nur Desktop-App. Fotografiert mit einer per USB angeschlossenen Kamera und speichert jedes Bild in einen Ordner Ihrer Wahl. Bisher nur mit einer simulierten Kamera erprobt.",
   collageExportName: "Collage-Exportoptionen",
   collageExportDesc: "Exportieren Sie eine Collage in doppelter oder in einer gewählten Größe. Wählen Sie 240, 300 oder 360 DPI für ein Album. Sehen Sie vorher die echten Pixel jedes Fensters und verwenden Sie von InFlight entwickelte RAW-Fotos. Nichts wird ohne Hinweis vergrößert.",
+  liveShootName: "Live-Shooting-Feld",
+  liveShootDesc: "Nur Desktop-App. Ein Feld startet ein Live-Shooting über Kamera-WLAN, einen Ordner oder USB. Es kann jedem neuen Bild einen Look geben und das Shooting auf anderen Bildschirmen zeigen. Noch nicht mit einer echten Kamera getestet.",
   tapForPhotoName: "Foto antippen, um die Leisten auszublenden",
   tapForPhotoDesc: "Auf einem Touchscreen blendet ein Tippen auf das Foto Leisten und Bereiche aus, sodass das Foto den ganzen Bildschirm hat. Ein weiteres Tippen bringt sie zurück.",
   cloudOriginalsName: "Volle Originale in der Cloud",

@@ -59,6 +59,7 @@ import { DEFAULT_HEAL_RADIUS, MAX_HEAL_SPOTS } from '../../core/heal';
 import { healText } from '../../i18n/areas/heal';
 import type { HealCandidate } from './shell/HealLayer';
 import { previewOn, previewsVersion, subscribePreviews } from '../../core/previewFeatures';
+import LiveShootPanel from './dialogs/LiveShootPanel';
 import { isDesktopApp, isMobileShell } from '../../providers/desktopShell';
 import { useCloudTopUp } from './useCloudTopUp';
 import { applyAccountSetup, onSetupBridge, takeSetupAgain, takeSetupResult } from '../setupBridge';
@@ -552,6 +553,12 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   // Collage export choices (a preview): export size or print resolution, every window's pixels, and RAW photos.
   React.useSyncExternalStore(subscribePreviews, previewsVersion, previewsVersion);
   const collageChoicesOn = previewOn('collageExport') && Boolean(actions.checkCollageExport);
+  // Live shoot panel (desktop app, a preview): one place to start and stop a live shoot.
+  const livePanelOn = previewOn('liveShoot') && Boolean(actions.startLiveShoot && actions.stopLiveShoot);
+  const [livePanelOpen, setLivePanelOpen] = useState(false);
+  const livePanelOpener = useRef<HTMLElement | null>(null);
+  // A live shoot belongs to the project it started in: leaving the project closes the panel (the workspace stops the shoot).
+  useEffect(() => { setLivePanelOpen(false); }, [store.activeProjectId]);
   // Compare with exactly two photos selected shows them side by side; with one, it stays before and after.
   const pairPhotos = React.useMemo(() => {
     if (!store.compareMode || store.collage || store.selectedPhotoIds.length !== 2) return null;
@@ -1565,13 +1572,18 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                 onImportFolder={actions.importFolder}
                 // Live shooting (watch a folder, show on other screens, camera Wi-Fi, USB) belongs to a Tethered shoot
                 // project (owner, 26 Nov). A live session already running elsewhere can still be seen and stopped.
-                onWatchFolder={tetheredProject ? actions.watchFolder : undefined}
+                // With the Live shoot panel preview on, one Live shoot button opens the panel in place of the four.
+                onWatchFolder={tetheredProject && !livePanelOn ? actions.watchFolder : undefined}
                 onStopWatchingFolder={actions.stopWatchingFolder}
-                onReceiveFromCamera={tetheredProject ? actions.receiveFromCamera : undefined}
+                onReceiveFromCamera={tetheredProject && !livePanelOn ? actions.receiveFromCamera : undefined}
                 shootRoom={store.shootRoom}
-                onOpenShootRoom={tetheredProject ? actions.openShootRoom : undefined}
+                onOpenShootRoom={tetheredProject && !livePanelOn ? actions.openShootRoom : undefined}
                 onCloseShootRoom={actions.closeShootRoom}
-                onTetherCamera={tetheredProject ? actions.tetherCamera : undefined}
+                onTetherCamera={tetheredProject && !livePanelOn ? actions.tetherCamera : undefined}
+                onOpenLiveShoot={tetheredProject && livePanelOn ? () => {
+                  livePanelOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                  setLivePanelOpen(true);
+                } : undefined}
                 focusRow={filmstripFocus}
                 onSetFocusRow={(on) => actions.updateSettings({ filmstripFocus: on })}
                 liveFolder={store.liveFolder}
@@ -1783,6 +1795,11 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
       {enlargement && <React.Suspense fallback={null}><EnlargementPreview result={enlargement.result} onClose={closeEnlargement}
         formatLabel={store.photos.find((photo) => photo.id === enlargement.photoId)?.sizes.find((size) => size.id === enlargement.sizeId)?.label ?? ''} /></React.Suspense>}
       {store.collage && store.exportOpen && <React.Suspense fallback={null}><CollageExportDialog key={store.activeProjectId} document={store.collage} onClose={() => actions.setExportOpen(false)} onExport={actions.exportCollage} onCheck={collageChoicesOn ? actions.checkCollageExport : undefined} /></React.Suspense>}
+      {livePanelOn && livePanelOpen && tetheredProject && (
+        <LiveShootPanel looks={store.looks} liveFolder={store.liveFolder} shootRoom={store.shootRoom} liveShootLook={store.liveShootLook}
+          usbAvailable={Boolean(actions.tetherCamera)} onStart={actions.startLiveShoot!} onStop={actions.stopLiveShoot!}
+          onClose={() => { setLivePanelOpen(false); requestAnimationFrame(() => livePanelOpener.current?.focus()); }} />
+      )}
       <React.Suspense fallback={null}><ExportDialog key={JSON.stringify([activePhoto?.id, activePhoto?.activeGroupId])}
         open={store.exportOpen && !store.collage}
         photo={activePhoto}

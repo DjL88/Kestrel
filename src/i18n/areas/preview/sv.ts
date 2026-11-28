@@ -33,6 +33,8 @@ export const sv: AreaTranslation<typeof source> = {
   usbTetherDesc: "Bara i skrivbordsappen. Fotograferar med en kamera ansluten via USB och sparar varje bild i en mapp du väljer. Hittills bara prövat med en simulerad kamera.",
   collageExportName: "Exportval för collage",
   collageExportDesc: "Exportera ett collage i dubbel storlek eller en storlek du väljer. Välj 240, 300 eller 360 DPI för ett album. Se först de verkliga pixlarna i varje fönster och använd RAW-foton framkallade av InFlight. Inget förstoras utan att det sägs.",
+  liveShootName: "Panel för livefotografering",
+  liveShootDesc: "Bara i skrivbordsappen. En panel startar en livefotografering från kamerans wifi, en mapp eller USB. Den kan ge varje ny bild en look och visa fotograferingen på andra skärmar. Ännu inte testat med en riktig kamera.",
   tapForPhotoName: "Tryck på fotot för att dölja fälten",
   tapForPhotoDesc: "På en pekskärm döljer ett tryck på fotot fälten och panelerna så att fotot får hela skärmen. Ett tryck till tar tillbaka dem.",
   cloudOriginalsName: "Fulla original i molnet",
