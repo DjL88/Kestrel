@@ -53,8 +53,8 @@ It is not part of the required CI job. Run it by hand, or from the manual "Golde
 
 | ID | Check | How | Expected | Weight | Kind |
 |---|---|---|---|---|---|
-| GP-08 | Finish best: choose the best N, N% or all photos and edit them in one batch, best first, ending in words. | Automated once it is on main: tests/v2-finish-best.spec.ts (preview switch kestrel.preview.finish-best.v1). NOT BUILT until PR #1912 merges. | One chooser, one batch that edits the best photos first, and a plain-words summary when it ends. | 5 | Browser |
-| GP-09 | The finished batch opens in one review place (not one photo at a time). | Automated once it is on main: the same tests/v2-finish-best.spec.ts test ends in the review dialog. NOT BUILT until PR #1912 merges. | A review dialog lists the finished photos together after the batch. | 4 | Browser |
+| GP-08 | Finish best: choose the best N, N% or all photos and edit them in one batch, best first, ending in words. | Automated: tests/v2-finish-best.spec.ts (the test switches on its own preview, kestrel.preview.finish-best.v1). | One chooser, one batch that edits the best photos first, and a plain-words summary when it ends. | 5 | Browser |
+| GP-09 | The finished batch opens in one review place (not one photo at a time). | Automated: the same tests/v2-finish-best.spec.ts test ends in the review dialog. | A review dialog lists the finished photos together after the batch. | 4 | Browser |
 | GP-10 | Auto lifts a dim subject on a dark background in one click, says so, and Undo takes it back. | Automated: tests/v2-auto-edit-button.spec.ts. | The subject is brighter after Auto, a plain-words note appears, and Undo restores the original look. | 3 | Browser (fast) |
 | GP-11 | Denoise runs without freezing the editor, and in a worker. | Automated: tests/v2-denoise-responsive.spec.ts. | The editor keeps responding while denoise runs; the work is on a worker thread. | 2 | Browser |
 | GP-12 | Subject and gradient masks cover the photo and follow selection, hide and panel dismissal. | Automated: tests/v2-mask-coverage.spec.ts. | Real oval and gradient masks cover what they should and clear when dismissed. | 2 | Browser |
