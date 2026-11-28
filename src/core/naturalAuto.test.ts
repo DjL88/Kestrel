@@ -351,3 +351,23 @@ test('an already well-exposed subject is not pushed by the bigger dark-subject l
   const natural = naturalAuto({ pixels: scene.pixels, width: scene.width, height: scene.height, segmentation: high(scene) });
   assert.ok(natural.edit.exposure <= 1.2, `a modest exposure only: ${natural.edit.exposure}`);
 });
+
+test('a dark, nearly colourless photo can be lifted: 8-bit rounding of its tiny colour is not "pushed too far"', () => {
+  const width = 160, height = 120, before = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const texture = 0.5 + 0.35 * Math.sin(x * 0.9) * Math.cos(y * 0.7);
+    const v = Math.round(255 * Math.pow(texture * 0.07, 1 / 2.2));
+    before.set([v, Math.round(v * 0.98), Math.round(v * 0.96), 255], (y * width + x) * 4);
+  }
+  const after = renderRecipePreview(before, width, height, { ...DEFAULT_EDIT, exposure: 2.5, contrast: 0.25 });
+  const verdict = assessNaturalAuto(before, after, width, height);
+  assert.notEqual(verdict.reason, 'Subject colours would be pushed too far');
+});
+
+test('a coloured subject that really is pushed too far is still refused', () => {
+  const width = 160, height = 120, before = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i++) before.set([90, 70, 40, 255], i * 4);
+  const after = new Uint8ClampedArray(before);
+  for (let i = 0; i < width * height; i++) after.set([200, 90, 10, 255], i * 4);
+  assert.equal(assessNaturalAuto(before, after, width, height).safe, false);
+});

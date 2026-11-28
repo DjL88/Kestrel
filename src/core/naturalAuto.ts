@@ -547,6 +547,9 @@ export interface NaturalGate { safe: boolean; reason: string }
  * Objective checks for an automatic recipe, on top of the existing clipping and hue guard. These are preview
  * measurements, not proof of RAW colour accuracy. They block, rather than judge taste.
  */
+/** Mean max-minus-min channel spread (0 to 1) a subject needs before 'colours pushed too far' can be judged: about 5 of 255 levels. */
+const MIN_SUBJECT_COLOURFULNESS = 0.02;
+
 export function assessNaturalAuto(
   before: Uint8ClampedArray, after: Uint8ClampedArray, width: number, height: number,
   segmentation?: NaturalAutoInput['segmentation'],
@@ -599,7 +602,9 @@ export function assessNaturalAuto(
   if (sCount >= 32) {
     if ((sClipAfter - sClipBefore) / sCount > 0.005) return { safe: false, reason: 'The subject would lose highlight detail' };
     const lift = sLumBefore > 0 ? Math.max(1, sLumAfter / sLumBefore) : 1;
-    if (sChromaBefore > 0 && sChromaAfter / sChromaBefore / lift > 1.12) return { safe: false, reason: 'Subject colours would be pushed too far' };
+    // Only a subject that HAS colour can be pushed too far: on a nearly colourless one (a dark, grey-ish frame) the colourfulness
+    // is a few levels of 8-bit rounding, and its ratio after a lift is quantisation noise, not saturation.
+    if (sChromaBefore / sCount >= MIN_SUBJECT_COLOURFULNESS && sChromaAfter / sChromaBefore / lift > 1.12) return { safe: false, reason: 'Subject colours would be pushed too far' };
     if (hueCount >= 32 && hueDrift / hueCount > 6) return { safe: false, reason: 'Subject colours would shift' };
   }
   if (bgPixels >= 64 && bgColourBefore / bgPixels > 0.1 && bgColourAfter / bgColourBefore / Math.max(1, bgLumBefore > 0 ? bgLumAfter / bgLumBefore : 1) > 1.12) {
