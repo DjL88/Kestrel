@@ -31,6 +31,8 @@ export const da: AreaTranslation<typeof source> = {
   cloudRecipeDesc: "Sender et smart eksempel på 2.560 px af et billede til skyen og får redigeringsindstillinger tilbage, som kan fortrydes. Det kræver en forbindelse og sender billeddata, så lad det være slået fra for at beholde alt på denne enhed.",
   usbTetherName: "USB-tethering",
   usbTetherDesc: "Kun i skrivebordsappen. Fotograferer med et kamera tilsluttet via USB og gemmer hvert billede i en mappe, du vælger. Hidtil kun prøvet med et simuleret kamera.",
+  maskBrushName: "Maskepensel",
+  maskBrushDesc: "Mal en maske i hånden på fotoet, eller forfin en motiv- eller baggrundsmaske, med pensel og viskelæder under Masker. Strøgene er en del af den redigering, der kan fortrydes; den originale fil ændres aldrig.",
   liveShootName: "Panel til livefotografering",
   liveShootDesc: "Kun i skrivebordsappen. Ét panel starter en livefotografering fra kameraets wi-fi, en mappe eller USB. Det kan give hvert nyt billede et look og vise fotograferingen på andre skærme. Endnu ikke testet med et rigtigt kamera.",
   tapForPhotoName: "Tryk på fotoet for at skjule bjælkerne",

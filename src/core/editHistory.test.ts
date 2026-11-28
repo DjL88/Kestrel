@@ -187,3 +187,13 @@ test('first overlay can be undone, redone and restored to an empty checkpoint af
   assert.deepEqual(stepEdit(stepEdit(reopened, -1), 1).overlay, added.overlay);
   assert.equal(jumpToStep(reopened, 0).overlay, undefined);
 });
+
+test('an edit marked as its own step is never merged into a quick edit before it (a brush stroke)', () => {
+  const [frame] = generateDemoShootFrames(1);
+  const brush = (n: number) => ({ id: 'b', kind: 'brush' as const, invert: false, feather: 0.6, edit: {}, strokes: Array.from({ length: n }, () => ({ points: [0.5, 0.5], radius: 0.05, erase: false })) });
+  const merged = recordEdit(recordEdit(frame, { edit: { masks: [brush(1)] } as never }, 1000), { edit: { masks: [brush(2)] } as never }, 1100);
+  assert.equal(merged.editHistory?.steps.length, 1, 'two quick mask edits merge by default');
+  const own = recordEdit(recordEdit(frame, { edit: { masks: [brush(1)] } as never }, 1000, undefined, true), { edit: { masks: [brush(2)] } as never }, 1100, undefined, true);
+  assert.equal(own.editHistory?.steps.length, 2, 'two quick strokes are two steps');
+  assert.equal((stepEdit(own, -1).edit?.masks?.[0] as { strokes: unknown[] }).strokes.length, 1, 'one Undo takes back one stroke');
+});
