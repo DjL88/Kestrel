@@ -1,4 +1,5 @@
 import { planFilmstrip } from '../../engineClient/burstGroups';
+import { useMenuPlacement } from '../utils/menuPlacement';
 import { readGesture } from '../../../core/gestureSettings';
 import EdgeProgress from './EdgeProgress';
 import FinishBestButton from './FinishBestButton';
@@ -216,6 +217,8 @@ export default function Filmstrip({
   }, []);
   const [expandedBursts, setExpandedBursts] = useState<Set<string>>(() => new Set());
   const [tileMenu, setTileMenu] = useState<{ x: number; y: number; photoId: string } | null>(null);
+  const tileMenuRef = useRef<HTMLDivElement>(null);
+  const tileMenuStyle = useMenuPlacement(tileMenuRef, tileMenu);
   const [removeConfirm, setRemoveConfirm] = useState<string[] | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
   const resizeStart = useRef<{ y: number; h: number } | null>(null);
@@ -876,7 +879,9 @@ export default function Filmstrip({
             e.stopPropagation();
           }}
           className="fixed z-50 w-56 max-h-[min(70dvh,16rem)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised)] py-1.5 shadow-[var(--shadow-popover)] md:max-h-[70vh]"
-          style={{ left: Math.max(8, Math.min(tileMenu.x, window.innerWidth - 232)), top: Math.max(8, Math.min(tileMenu.y, window.innerHeight - 270)) }}
+          ref={tileMenuRef}
+          // Measured, then placed on screen: above the pointer when there is no room below (it went off the page).
+          style={tileMenuStyle}
         >
           <p className="px-3 py-1 text-[0.6875rem] text-[var(--text-muted)]">
             {selectedPhotoIds.includes(tileMenu.photoId) && selectedPhotoIds.length > 1
