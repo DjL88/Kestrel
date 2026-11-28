@@ -63,7 +63,8 @@ function FilmstripTile({ photo, stack, active, selected, quietBadges, collageMod
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
-        actions.contextMenu(Math.min(e.clientX, window.innerWidth - 200), Math.max(12, e.clientY - 120), photo.id);
+        // The menu measures itself and stays on screen (useMenuPlacement), so it opens at the pointer itself.
+        actions.contextMenu(e.clientX, e.clientY, photo.id);
       }}
       onPointerDown={(event) => actions.longPressStart(event, photo.id)}
       onPointerMove={actions.longPressMove}
