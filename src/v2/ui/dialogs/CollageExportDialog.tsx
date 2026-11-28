@@ -47,7 +47,7 @@ export default function CollageExportDialog({document:doc,onClose,onExport,onChe
    {soft>0&&<p role="status" data-testid="collage-soft-summary" className="text-sm">{collageOutputText.lowSummary(soft)}</p>}
    {error&&<p role="alert" className="text-sm">{error}</p>}
    {!onExport&&<p role="status">{STRINGS.collageExport.unavailable}</p>}
-   <button type="button" className="w-full min-h-11 rounded bg-[var(--brand-accent)] font-semibold text-[var(--text-on-accent)] disabled:opacity-50" disabled={busy||!onExport||invalidRange||(format==='pdf'&&!paper)} data-testid="collage-export-run" onClick={async()=>{if(!onExport)return;setBusy(true);setError('');try{await onExport(onCheck?{...base,output,...(soft?{acceptLowResolution:true}:{})}:base);onClose();}catch(reason){setError(reason instanceof Error?reason.message:STRINGS.collageExport.failed);}finally{setBusy(false);}}}>{busy?STRINGS.collageExport.preparing:soft?collageOutputText.exportAnyway(soft):STRINGS.collageExport.export}</button>
+   <button type="button" className="w-full min-h-11 rounded bg-[var(--brand-accent)] font-semibold text-[var(--text-on-accent)] disabled:opacity-50" disabled={busy||!onExport||invalidRange||(format==='pdf'&&!paper)} data-testid="collage-export-run" onClick={async()=>{if(!onExport)return;setBusy(true);setError('');try{await onExport(onCheck?{...base,output,...(soft?{acceptLowResolution:true,shownLowWindows:checks.filter(check=>check.low).map(check=>`${check.page}:${check.window}`)}:{})}:base);onClose();}catch(reason){setError(reason instanceof Error?reason.message:STRINGS.collageExport.failed);}finally{setBusy(false);}}}>{busy?STRINGS.collageExport.preparing:soft?collageOutputText.exportAnyway(soft):STRINGS.collageExport.export}</button>
   </section>
  </div>;
 }

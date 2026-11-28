@@ -28,4 +28,5 @@ export const ga: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `Níl aon íomhá ag ${filename} a forbraíodh ó shonraí an bhraiteora, agus ní úsáidtear réamhamharc leabaithe an cheamara riamh i gcolláis.`,
   done: `Easpórtáladh an colláis. Níor athraíodh do bhunchomhaid.`,
   doneSoft: (n: number) => plural(n, { one: `Easpórtáladh an colláis. Méadaíodh ${n} fhuinneog nó tá sí faoi bhun an taifigh priontála, mar a taispeánadh roimh an easpórtáil. Níor athraíodh do bhunchomhaid.`, other: `Easpórtáladh an colláis. Méadaíodh ${n} fhuinneog nó tá siad faoi bhun an taifigh priontála, mar a taispeánadh roimh an easpórtáil. Níor athraíodh do bhunchomhaid.` }),
+  doneFound: (names: string) => `Easpórtáladh an colláis. Bhí níos lú picteilíní ag na fuinneoga seo ná mar a theastaigh don mhéid, rud nárbh eol roimh an easpórtáil: ${names}. Níor athraíodh do bhunchomhaid.`,
 };

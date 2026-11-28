@@ -28,4 +28,5 @@ export const gd: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `Chan eil dealbh aig ${filename} a chaidh a leasachadh o dhàta a' mhothaicheir, agus cha chleachdar ro-shealladh a' chamara a-riamh ann an co-chruinneachadh.`,
   done: `Chaidh an co-chruinneachadh às-phortadh. Cha deach na dealbhan tùsail agad atharrachadh.`,
   doneSoft: (n: number) => plural(n, { one: `Chaidh an co-chruinneachadh às-phortadh. Chaidh ${n} uinneag a mheudachadh no tha i fo dhùmhlachd a' chlò-bhualaidh, mar a chaidh a shealltainn ron às-phortadh. Cha deach na dealbhan tùsail agad atharrachadh.`, other: `Chaidh an co-chruinneachadh às-phortadh. Chaidh ${n} uinneagan a mheudachadh no tha iad fo dhùmhlachd a' chlò-bhualaidh, mar a chaidh a shealltainn ron às-phortadh. Cha deach na dealbhan tùsail agad atharrachadh.` }),
+  doneFound: (names: string) => `Chaidh an co-chruinneachadh às-phortadh. Bha nas lugha de phiogsailean aig na h-uinneagan seo na bha a dhìth air a' mheud, rud nach robh fios air ron às-phortadh: ${names}. Cha deach na dealbhan tùsail agad atharrachadh.`,
 };

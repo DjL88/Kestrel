@@ -28,4 +28,5 @@ export const nl: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `${filename} heeft geen beeld dat uit de sensorgegevens is ontwikkeld, en een ingesloten cameravoorbeeld wordt nooit in een collage gebruikt.`,
   done: `Collage geëxporteerd. Uw originelen zijn ongewijzigd.`,
   doneSoft: (n: number) => plural(n, { one: `Collage geëxporteerd. ${n} venster is vergroot of ligt onder de afdrukresolutie, zoals voor het exporteren getoond. Uw originelen zijn ongewijzigd.`, other: `Collage geëxporteerd. ${n} vensters zijn vergroot of liggen onder de afdrukresolutie, zoals voor het exporteren getoond. Uw originelen zijn ongewijzigd.` }),
+  doneFound: (names: string) => `Collage geëxporteerd. Deze vensters hadden minder pixels dan het formaat nodig had, wat voor het exporteren niet bekend was: ${names}. Uw originelen zijn ongewijzigd.`,
 };

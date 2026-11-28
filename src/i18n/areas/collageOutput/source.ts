@@ -35,4 +35,5 @@ export const source = {
     one: `Collage exported. ${n} window was enlarged or below the print resolution, as shown before export. Your originals are unchanged.`,
     other: `Collage exported. ${n} windows were enlarged or below the print resolution, as shown before export. Your originals are unchanged.`,
   }),
+  doneFound: (names: string) => `Collage exported. These windows had fewer pixels than the size needed, which was not known before export: ${names}. Your originals are unchanged.`,
 };

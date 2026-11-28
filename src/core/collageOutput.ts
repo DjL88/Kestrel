@@ -125,3 +125,17 @@ export function checkCollageWindows(
   }
   return checks;
 }
+
+/**
+ * How much to scale a photograph before drawing it in a window (1 = its own pixels). With the window's size and zoom
+ * known (the export choices preview), it keeps exactly what the window needs plus 2% for rounding, never fewer, so a
+ * zoomed window or a panorama in a square window is not enlarged behind the pre-export check. A print page always uses
+ * the photograph's own pixels. Without a window size the earlier rule applies: at most 1.5 x the page's long edge.
+ * `deviceFit` is the device canvas limit and always wins.
+ */
+export function collageSourceScale(source: { width: number; height: number }, need: { width: number; height: number; zoom: number } | null,
+  options: { print: boolean; pageLongEdge: number; deviceFit: number }): number {
+  if (options.print) return Math.min(options.deviceFit, 1);
+  if (need) return Math.min(options.deviceFit, 1, Math.max(need.width / source.width, need.height / source.height) * Math.max(1, need.zoom) * 1.02);
+  return Math.min(options.deviceFit, 1, options.pageLongEdge * 1.5 / Math.max(source.width, source.height));
+}

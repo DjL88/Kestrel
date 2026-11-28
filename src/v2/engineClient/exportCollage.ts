@@ -1,6 +1,6 @@
 import { COLLAGE_FORMATS, collageExportPages, readCollage } from '../../core/collage';
 import { renderCollagePage, encodeCollagePage, type CollageWindowDrawn } from '../../core/collagePageRender';
-import { collageSocialSize, type CollageOutput } from '../../core/collageOutput';
+import { collageSourceScale, type CollageOutput } from '../../core/collageOutput';
 import { collagePdf, type PdfRasterPage } from '../../core/collagePdf';
 import { planCollagePrint } from '../../core/collagePrint';
 import { applyCanvasExportEdit } from '../../core/canvasEdit';
@@ -22,6 +22,9 @@ export interface CollageExportRequest {
  output?: CollageOutput;
  /** The person saw which windows are enlarged or below the print resolution and chose to export anyway. */
  acceptLowResolution?: boolean;
+ /** The windows shown as softer before export, as "page:window" (window 0 is the background). Any other softer window
+  * found while exporting is named in the notice afterwards. */
+ shownLowWindows?: string[];
 }
 /** A window as drawn in the exported file, with its 1-based page number. */
 export type CollageExportedWindow = CollageWindowDrawn & { page: number };
@@ -43,7 +46,7 @@ export async function exportCollage(state:CullingState, provider:BrowserPreviewP
  const limit=maxCanvasPixels({userAgent:navigator.userAgent,platform:navigator.platform,maxTouchPoints:navigator.maxTouchPoints});
  for(const page of pages){
   signal?.throwIfAborted();
-  const canvas=await renderCollagePage(doc,page,async id=>{
+  const canvas=await renderCollagePage(doc,page,async (id,need)=>{
    signal?.throwIfAborted();
    const frame=state.frames.find(f=>f.id===id&&f.removedAt==null);
    if(!frame)throw new Error('Reconnect or replace the missing photograph on this page.');
@@ -56,9 +59,10 @@ export async function exportCollage(state:CullingState, provider:BrowserPreviewP
    // it is genuinely decoded, then downsampled for the required composition.
    // The print renderer subsequently checks the *actual* developed pixel count.
    const scaledForDevice=fitScale(size.width,size.height,limit);
-   const social=!print&&output?.kind==='social'?collageSocialSize(doc.format,output.scale):COLLAGE_FORMATS[doc.format];
-   const longestEdge=print?Infinity:Math.max(social.width,social.height);
-   const scale=Math.min(scaledForDevice,print?1:Math.min(1,longestEdge*1.5/Math.max(size.width,size.height)));
+   // With the export choices preview, a window keeps exactly the pixels it needs at its size and zoom (2% to spare for
+   // rounding), never fewer, so the pre-export check stays true. Without it, the earlier 1.5 x page-edge cap applies.
+   const scale=collageSourceScale(size,output&&need?need:null,{print,deviceFit:scaledForDevice,
+     pageLongEdge:Math.max(COLLAGE_FORMATS[doc.format].width,COLLAGE_FORMATS[doc.format].height)});
    const picture=document.createElement('canvas');
    try{
     drawFramedPhoto(image,picture,framing,{scale,colourSpace:'srgb'});

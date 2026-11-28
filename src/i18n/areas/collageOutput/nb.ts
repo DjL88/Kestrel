@@ -28,4 +28,5 @@ export const nb: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `${filename} har ikke noe bilde fremkalt fra sensordataene, og en innebygd forhåndsvisning fra kameraet brukes aldri i en collage.`,
   done: `Collagen er eksportert. Originalene dine er uendret.`,
   doneSoft: (n: number) => plural(n, { one: `Collagen er eksportert. ${n} vindu ble forstørret eller ligger under utskriftsoppløsningen, som vist før eksporten. Originalene dine er uendret.`, other: `Collagen er eksportert. ${n} vinduer ble forstørret eller ligger under utskriftsoppløsningen, som vist før eksporten. Originalene dine er uendret.` }),
+  doneFound: (names: string) => `Collagen er eksportert. Disse vinduene hadde færre piksler enn størrelsen trengte, noe som ikke var kjent før eksporten: ${names}. Originalene dine er uendret.`,
 };

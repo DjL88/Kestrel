@@ -3022,9 +3022,15 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
               throw new DOMException('The collage save was cancelled.', 'AbortError');
             ctx.acknowledgeCommitted();
             // With the export choices preview on, say how many windows were enlarged or printed below the chosen resolution.
-            const soft = result.windows.filter((window) => window.low).length;
+            // Windows found softer only once their pixels were decoded (not shown before export) are named, so nothing
+            // is enlarged or printed below the resolution without saying which.
+            const soft = result.windows.filter((window) => window.low);
+            const shown = new Set(submitted.shownLowWindows ?? []);
+            const found = soft.filter((window) => !shown.has(`${window.page}:${window.window}`));
+            const names = found.map((window) => collageOutputText.window(window.page, window.window,
+              source.frames.find((frame) => frame.id === window.photoId)?.filename ?? window.photoId)).join('; ');
             ctx.commitIfCurrent(() => setNotice(submitted.output
-              ? (soft ? collageOutputText.doneSoft(soft) : collageOutputText.done)
+              ? (found.length ? collageOutputText.doneFound(names) : soft.length ? collageOutputText.doneSoft(soft.length) : collageOutputText.done)
               : 'Collage export prepared. Your originals are unchanged.'));
           },
         });

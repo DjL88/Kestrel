@@ -28,4 +28,5 @@ export const pt: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `${filename} não tem uma imagem revelada a partir dos dados do sensor, e uma pré-visualização incorporada da câmara nunca é usada numa colagem.`,
   done: `Colagem exportada. Os seus originais não foram alterados.`,
   doneSoft: (n: number) => plural(n, { one: `Colagem exportada. ${n} janela foi ampliada ou ficou abaixo da resolução de impressão, como mostrado antes da exportação. Os seus originais não foram alterados.`, other: `Colagem exportada. ${n} janelas foram ampliadas ou ficaram abaixo da resolução de impressão, como mostrado antes da exportação. Os seus originais não foram alterados.` }),
+  doneFound: (names: string) => `Colagem exportada. Estas janelas tinham menos píxeis do que o tamanho precisava, o que não se sabia antes da exportação: ${names}. Os seus originais não foram alterados.`,
 };

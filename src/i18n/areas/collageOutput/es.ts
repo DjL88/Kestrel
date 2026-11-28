@@ -28,4 +28,5 @@ export const es: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `${filename} no tiene una imagen revelada a partir de los datos del sensor, y en un collage nunca se usa una vista previa integrada de la cámara.`,
   done: `Collage exportado. Sus originales no han cambiado.`,
   doneSoft: (n: number) => plural(n, { one: `Collage exportado. ${n} ventana se amplió o quedó por debajo de la resolución de impresión, como se mostró antes de exportar. Sus originales no han cambiado.`, other: `Collage exportado. ${n} ventanas se ampliaron o quedaron por debajo de la resolución de impresión, como se mostró antes de exportar. Sus originales no han cambiado.` }),
+  doneFound: (names: string) => `Collage exportado. Estas ventanas tenían menos píxeles de los que necesitaba el tamaño, algo que no se sabía antes de exportar: ${names}. Sus originales no han cambiado.`,
 };

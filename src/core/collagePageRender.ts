@@ -15,7 +15,9 @@ export interface CollageRenderOptions {
  /** Told about every window drawn, so the export can say which were enlarged or below the print resolution. */
  onWindow?: (drawn: CollageWindowDrawn) => void;
 }
-export async function renderCollagePage(doc: CollageDocument, page: CollagePage, load: (id:string)=>Promise<CollageImage>, print=false, options:CollageRenderOptions={}):Promise<HTMLCanvasElement>{
+/** What a window needs from its photograph: its output size and zoom, so the loader keeps enough pixels and no more. */
+export interface CollageNeed { width: number; height: number; zoom: number }
+export async function renderCollagePage(doc: CollageDocument, page: CollagePage, load: (id:string, need?:CollageNeed)=>Promise<CollageImage>, print=false, options:CollageRenderOptions={}):Promise<HTMLCanvasElement>{
  const format=COLLAGE_FORMATS[doc.format];
  const dpi=options.output?.kind==='print'?options.output.dpi:300;
  const plan=format.unit==='mm'?planCollagePrint(doc.format,dpi,print?3:0):null;
@@ -39,7 +41,7 @@ export async function renderCollagePage(doc: CollageDocument, page: CollagePage,
  try{
  if(page.backgroundPhotoId){
   // A background photograph covers the whole page, bleed included, behind the windows.
-  const source=await load(page.backgroundPhotoId);
+  const source=await load(page.backgroundPhotoId,{width,height,zoom:1});
   try{
    if(options.output)report(0,page.backgroundPhotoId,source,{width,height},1);
    const cover=coverCrop(source.width,source.height,width,height);
@@ -48,9 +50,9 @@ export async function renderCollagePage(doc: CollageDocument, page: CollagePage,
  }
  for(const slot of page.slots){
   if(!slot.photoId)continue;
-  const source=await load(slot.photoId);
+  const w=tw*Math.max(1,slot.width-page.gap)/100,h=th*Math.max(1,slot.height-page.gap)/100;
+  const source=await load(slot.photoId,{width:w,height:h,zoom:Math.max(1,slot.zoom??1)});
   try{
-   const w=tw*Math.max(1,slot.width-page.gap)/100,h=th*Math.max(1,slot.height-page.gap)/100;
    if(print&&plan){
     const ppi=printSlotResolution(source,{width:w/tw*plan.trimWidthMm,height:h/th*plan.trimHeightMm})/(options.output?Math.max(1,slot.zoom??1):1);
     const warning=printResolutionMessage(ppi,dpi);if(warning&&!options.acceptLowResolution)throw new Error(warning);

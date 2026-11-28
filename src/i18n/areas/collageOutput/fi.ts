@@ -28,4 +28,5 @@ export const fi: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `Tiedostolla ${filename} ei ole kennon tiedoista kehitettyä kuvaa, eikä kameran upotettua esikatselukuvaa koskaan käytetä kollaasissa.`,
   done: `Kollaasi viety. Alkuperäiset kuvasi ovat ennallaan.`,
   doneSoft: (n: number) => plural(n, { one: `Kollaasi viety. ${n} ikkuna suurennettiin tai jäi alle tulostustarkkuuden, kuten ennen vientiä näytettiin. Alkuperäiset kuvasi ovat ennallaan.`, other: `Kollaasi viety. ${n} ikkunaa suurennettiin tai jäi alle tulostustarkkuuden, kuten ennen vientiä näytettiin. Alkuperäiset kuvasi ovat ennallaan.` }),
+  doneFound: (names: string) => `Kollaasi viety. Näissä ikkunoissa oli vähemmän pikseleitä kuin koko vaati, mikä ei ollut tiedossa ennen vientiä: ${names}. Alkuperäiset kuvasi ovat ennallaan.`,
 };

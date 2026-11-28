@@ -28,4 +28,5 @@ export const is: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `${filename} hefur enga mynd framkallaða úr gögnum myndflögunnar, og innbyggð forskoðun myndavélarinnar er aldrei notuð í klippimynd.`,
   done: `Klippimynd flutt út. Frumritin þín eru óbreytt.`,
   doneSoft: (n: number) => plural(n, { one: `Klippimynd flutt út. ${n} gluggi var stækkaður eða er undir prentupplausn, eins og sýnt var fyrir útflutning. Frumritin þín eru óbreytt.`, other: `Klippimynd flutt út. ${n} gluggar voru stækkaðir eða eru undir prentupplausn, eins og sýnt var fyrir útflutning. Frumritin þín eru óbreytt.` }),
+  doneFound: (names: string) => `Klippimynd flutt út. Þessir gluggar höfðu færri díla en stærðin þurfti, sem var ekki vitað fyrir útflutning: ${names}. Frumritin þín eru óbreytt.`,
 };

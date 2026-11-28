@@ -55,6 +55,7 @@ export default function CollageOutputChoices({ format, output, onChange, checks,
               <label className="text-sm">{T.customEdge}
                 <input data-testid="collage-custom-edge" className="ml-2 w-24 rounded border p-1" type="number" inputMode="numeric"
                   min={CUSTOM_EDGE_MIN} max={CUSTOM_EDGE_MAX} step={1} value={edgeText}
+                  onBlur={() => { const edge = customLongEdge(Number(edgeText)); setEdgeText(String(edge ?? CUSTOM_EDGE_MIN)); if (edge === null) onChange({ kind: 'social', scale: { kind: 'custom', longEdge: CUSTOM_EDGE_MIN } }); }}
                   onChange={(event) => {
                     setEdgeText(event.target.value);
                     const edge = customLongEdge(Number(event.target.value));

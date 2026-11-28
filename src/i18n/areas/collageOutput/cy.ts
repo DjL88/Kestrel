@@ -28,4 +28,5 @@ export const cy: AreaTranslation<typeof source> = {
   embedded: (filename: string) => `Nid oes gan ${filename} lun wedi'i ddatblygu o ddata'r synhwyrydd, ac ni ddefnyddir rhagolwg mewnol y camera byth mewn collage.`,
   done: `Collage wedi'i allforio. Mae eich gwreiddiolion heb eu newid.`,
   doneSoft: (n: number) => plural(n, { one: `Collage wedi'i allforio. Cafodd ${n} ffenestr ei chwyddo neu mae o dan y cydraniad argraffu, fel y dangoswyd cyn allforio. Mae eich gwreiddiolion heb eu newid.`, other: `Collage wedi'i allforio. Cafodd ${n} ffenestr eu chwyddo neu maent o dan y cydraniad argraffu, fel y dangoswyd cyn allforio. Mae eich gwreiddiolion heb eu newid.` }),
+  doneFound: (names: string) => `Collage wedi'i allforio. Roedd gan y ffenestri hyn lai o bicseli nag yr oedd y maint eu hangen, ac nid oedd hynny'n hysbys cyn allforio: ${names}. Mae eich gwreiddiolion heb eu newid.`,
 };

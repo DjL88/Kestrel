@@ -106,9 +106,9 @@ test('a collage with a RAW photo exports at twice the size, after saying which w
   expect(download.suggestedFilename()).toMatch(/\.jpg$/);
   const bytes = await readFile((await download.path())!);
   expect(jpegSize(bytes)).toEqual([2160, 2160]);
-  // After export the decoded pixels were checked too: the tall window (1868 px) enlarges the 1600 px-high PNG a little,
-  // so the notice counts both windows rather than only the one known beforehand.
-  await expect(page.getByText(/Collage exported\. 2 windows were enlarged or below the print resolution/)).toBeVisible({ timeout: 15_000 });
+  // After export the decoded pixels were checked too: the tall window (1868 px) enlarges the 1600 px-high PNG a little.
+  // Its size was not known before export, so the notice names it rather than claiming everything was shown beforehand.
+  await expect(page.getByText(/not known before export: Page 1, window 2: .*large\.png/)).toBeVisible({ timeout: 15_000 });
 });
 
 test('an album PDF takes the chosen print resolution and warns per window instead of stopping', async ({ page }) => {

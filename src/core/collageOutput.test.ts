@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCollage, changeCollageTemplate, type CollageDocument } from './collage.ts';
 import {
-  CUSTOM_EDGE_MAX, CUSTOM_EDGE_MIN, checkCollageWindows, collagePageGeometry, collageSocialSize, customLongEdge, isPrintDpi, measureWindow,
+  CUSTOM_EDGE_MAX, CUSTOM_EDGE_MIN, checkCollageWindows, collageSourceScale, collagePageGeometry, collageSocialSize, customLongEdge, isPrintDpi, measureWindow,
 } from './collageOutput.ts';
 
 test('social pages export at their own size, twice it, or a chosen long edge, keeping their shape', () => {
@@ -67,4 +67,20 @@ test('a background photograph is checked as window 0 over the whole page', () =>
   assert.deepEqual(checks[0].windowPx, { width: 1080, height: 1080 });
   assert.equal(checks[0].window, 0);
   assert.equal(checks[0].low, true);
+});
+
+test('a window keeps the pixels its size and zoom need: no hidden enlargement for a zoomed window or a panorama', () => {
+  const page = { print: false, pageLongEdge: 1080, deviceFit: 1 };
+  const drawn = (source: { width: number; height: number }, need: { width: number; height: number; zoom: number }) => {
+    const s = collageSourceScale(source, need, page);
+    const w = Math.round(source.width * s), h = Math.round(source.height * s);
+    return Math.max(need.width / w, need.height / h) * need.zoom;   // enlargement actually drawn
+  };
+  // The review's two cases: under the old 1.5x page-edge cap both were drawn enlarged 2x after a check that said "enough".
+  assert.ok(drawn({ width: 6000, height: 4000 }, { width: 1080, height: 1080, zoom: 2 }) <= 1.001);
+  assert.ok(drawn({ width: 9000, height: 3000 }, { width: 1080, height: 1080, zoom: 1 }) <= 1.001);
+  assert.equal(collageSourceScale({ width: 300, height: 200 }, { width: 1080, height: 1080, zoom: 1 }, page), 1, 'never scaled up');
+  assert.equal(collageSourceScale({ width: 6000, height: 4000 }, { width: 1080, height: 1080, zoom: 1 }, { ...page, deviceFit: 0.1 }), 0.1, 'device limit wins');
+  assert.equal(collageSourceScale({ width: 6000, height: 4000 }, null, { ...page, print: true }), 1, 'print keeps every pixel');
+  assert.equal(collageSourceScale({ width: 6000, height: 4000 }, null, page), 1620 / 6000, 'without a window size the old cap applies');
 });
