@@ -1,7 +1,8 @@
 """A tiny U-Net, random initialisation, no pretrained weights of any kind. Needs PyTorch.
 
-About 220 thousand parameters: four resolutions (1, 1/2, 1/4, 1/8), two 3x3 convolutions per block, group normalisation (so a batch of
-crops and a whole photo behave alike), bilinear upsampling then concatenation (no transposed convolutions, so no checkerboard).
+About 220 thousand parameters: four resolutions (1, 1/2, 1/4, 1/8), two 3x3 convolutions per block, batch normalisation (group
+normalisation is the alternative: it behaves the same on a batch of crops and on a whole photo, but it runs about twice as slowly on
+the Apple GPU), bilinear upsampling then concatenation (no transposed convolutions, so no checkerboard).
 """
 from __future__ import annotations
 
@@ -10,18 +11,19 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-def block(i: int, o: int) -> nn.Sequential:
+def block(i: int, o: int, norm: str = "bn") -> nn.Sequential:
+    make = (lambda c: nn.BatchNorm2d(c)) if norm == "bn" else (lambda c: nn.GroupNorm(4, c))
     return nn.Sequential(
-        nn.Conv2d(i, o, 3, padding=1, bias=False), nn.GroupNorm(4, o), nn.ReLU(inplace=True),
-        nn.Conv2d(o, o, 3, padding=1, bias=False), nn.GroupNorm(4, o), nn.ReLU(inplace=True))
+        nn.Conv2d(i, o, 3, padding=1, bias=False), make(o), nn.ReLU(inplace=True),
+        nn.Conv2d(o, o, 3, padding=1, bias=False), make(o), nn.ReLU(inplace=True))
 
 
 class TinyUNet(nn.Module):
-    def __init__(self, in_ch: int = 3, widths: tuple[int, int, int, int] = (16, 32, 48, 64)):
+    def __init__(self, in_ch: int = 3, widths: tuple[int, int, int, int] = (16, 32, 48, 64), norm: str = "bn"):
         super().__init__()
         a, b, c, d = widths
-        self.e1, self.e2, self.e3, self.mid = block(in_ch, a), block(a, b), block(b, c), block(c, d)
-        self.d3, self.d2, self.d1 = block(d + c, c), block(c + b, b), block(b + a, a)
+        self.e1, self.e2, self.e3, self.mid = block(in_ch, a, norm), block(a, b, norm), block(b, c, norm), block(c, d, norm)
+        self.d3, self.d2, self.d1 = block(d + c, c, norm), block(c + b, b, norm), block(b + a, a, norm)
         self.head = nn.Conv2d(a, 1, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:

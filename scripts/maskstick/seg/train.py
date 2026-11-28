@@ -32,7 +32,7 @@ def pick_device(name: str = "auto") -> torch.device:
     return torch.device("cpu")
 
 
-def loss_fn(logits: torch.Tensor, y: torch.Tensor, w: torch.Tensor, pos_weight: float = 3.0) -> torch.Tensor:
+def loss_fn(logits: torch.Tensor, y: torch.Tensor, w: torch.Tensor, pos_weight: float = 1.0) -> torch.Tensor:
     """Weighted BCE (ignored pixels have weight 0, subject pixels count `pos_weight` times) plus a soft Dice over the batch."""
     weight = w * (1 + (pos_weight - 1) * y)
     bce = (F.binary_cross_entropy_with_logits(logits, y, reduction="none") * weight).sum() / w.sum().clamp(min=1.0)
@@ -42,20 +42,22 @@ def loss_fn(logits: torch.Tensor, y: torch.Tensor, w: torch.Tensor, pos_weight: 
     return bce + dice
 
 
-def train(samples: list[Sample], *, iters: int = 1200, batch_size: int = 12, size: int = 192, lr: float = 2e-3, seed: int = 0,
-          with_focus: bool = False, base_scale: float = 1.0, device: torch.device | None = None, workers: int = 4, log_every: int = 200) -> TinyUNet:
+def train(samples: list[Sample], *, iters: int = 2500, batch_size: int = 12, size: int = 192, lr: float = 2e-3, seed: int = 0,
+          with_focus: bool = False, base_scale: float = 1.0, device: torch.device | None = None, workers: int = 4, log_every: int = 200,
+          pos_weight: float = 1.0, p_subject: float = 0.5, norm: str = "bn") -> TinyUNet:
     """Random-init training with heavy augmentation. Deterministic given the seed (up to the device's own arithmetic)."""
     device = device or pick_device()
     torch.manual_seed(seed)
-    model = TinyUNet(4 if with_focus else 3).to(device)
+    model = TinyUNet(4 if with_focus else 3, norm=norm).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=lr, total_steps=iters, pct_start=0.1)
 
     def make(it: int):
         rng = np.random.default_rng([seed, it])
-        return augment.batch(samples, rng, batch_size, size, with_focus=with_focus, base_scale=base_scale)
+        return augment.batch(samples, rng, batch_size, size, with_focus=with_focus, base_scale=base_scale, p_subject=p_subject)
 
     started = time.time()
+    recent: list[float] = []
     with ThreadPoolExecutor(workers) as pool:
         pending = [pool.submit(make, it) for it in range(min(iters, workers * 2))]
         for it in range(iters):
@@ -68,12 +70,13 @@ def train(samples: list[Sample], *, iters: int = 1200, batch_size: int = 12, siz
             x, y, w = (torch.from_numpy(a).to(device) for a in (x, y, w))
             model.train()
             opt.zero_grad(set_to_none=True)
-            loss = loss_fn(model(x), y, w)
+            loss = loss_fn(model(x), y, w, pos_weight)
             loss.backward()
+            recent.append(loss.item())
             opt.step()
             sched.step()
             if log_every and (it % log_every == 0 or it == iters - 1):
-                print(f"  iter {it:5d}/{iters} loss {loss.item():.3f}  {time.time() - started:.0f}s", flush=True)
+                print(f"  iter {it:5d}/{iters} loss {np.mean(recent[-100:]):.3f} (mean of the last 100)  {time.time() - started:.0f}s", flush=True)
     return model
 
 
@@ -119,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--variant", choices=["rgb", "rgb+focus"], default="rgb")
     ap.add_argument("--base-scale", type=float, default=1.0)
-    ap.add_argument("--iters", type=int, default=1200)
+    ap.add_argument("--iters", type=int, default=2500)
     ap.add_argument("--device", default="auto")
     ap.add_argument("--out", required=True)
     a = ap.parse_args(argv)

@@ -97,15 +97,29 @@ command; the fixer zooms with the wheel.
 
 ## Pilot net (needs PyTorch)
 
+A 227 thousand parameter U-Net, random initialisation, trained only on the owner's pool masks (never on the held-out photos), scored on the
+held-out masks as another source. Use a Python with PyTorch, for example a venv outside the repo:
+
+```bash
+uv venv --python /usr/bin/python3 --system-site-packages $M/venv     # reuses numpy, scipy and Pillow
+uv pip install --python $M/venv/bin/python torch                       # torch 2.8.0 plus 8 dependencies, about 385 MB
+```
+
 ```bash
 cd scripts
 M=~/code/kestrel-test-photos/maskstick
-python3 -m maskstick.seg.learning_curve --out $M/own --reference shipped=$M/proposals/shipped --reference matte=$M/proposals/matte
+# choose settings on the POOL only (hold back 16 of the pool's own masks; the held-out photos are never read)
+$M/venv/bin/python -m maskstick.seg.validate --val 16 --seeds 0 --variant rgb+focus
+# the learning curve: train on 10, 20, 40 and all masks of a frozen snapshot of the pool, predict the held-out photos, score them
+$M/venv/bin/python -m maskstick.seg.learning_curve --out $M/own --ks 10 20 40 0 --seeds 0 1 --reference shipped=$M/proposals/shipped --reference matte=$M/proposals/matte
+$M/venv/bin/python -m maskstick.seg.learning_curve --out $M/own --report-only --reference shipped=$M/proposals/shipped --reference matte=$M/proposals/matte
 ```
 
-Trains on 10, 20 and all of the pool's saved masks (3 seeds, `rgb` and `rgb+focus` inputs), predicts the held-out photos only after training, and
-writes `learning-curve.md`. Use a Python with PyTorch (for example a venv: `uv venv venv && uv pip install --python venv/bin/python torch numpy scipy pillow`).
-`--scales 0.5 1 2` repeats it at half, native and double magnification of the same labels. Held-out photos and masks are used only to score finished runs.
+Settings fixed before the learning curve (and not tuned on the held-out set): batch normalisation, 2500 iterations, batch 12 crops of 192 px, AdamW
+with a one-cycle learning rate peaking at 2e-3, loss = BCE + soft Dice on the pixels that count (pos_weight 1), half the crops centred on the subject.
+`--variants rgb rgb+focus` compares plain RGB with RGB plus the classical focus map; `--scales 0.5 1 2` repeats the runs at half, native and double
+magnification of the same labels. The owner keeps labelling while this runs, so train on a frozen copy of `gt-pool` (`gt-pool-snap-83` is the copy used
+for the reported run); a run folder that already exists is reused unless `--force`.
 
 ## Tests
 

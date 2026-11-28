@@ -201,5 +201,18 @@ class CurveReportTests(unittest.TestCase):
         self.assertEqual([out[k]["n"] for k in ("no subject", "under 0.5 % of frame", "0.5 to 2 %", "2 % or more")], [1, 2, 1, 1])
 
 
+class FinishedRunsTests(unittest.TestCase):
+    def test_finds_run_folders_by_their_provenance_note(self):
+        from .seg.learning_curve import finished_runs
+        with tempfile.TemporaryDirectory() as r:
+            os.makedirs(os.path.join(r, "own-rgb-x1-k10-seed0"))
+            write_json(os.path.join(r, "own-rgb-x1-k10-seed0", "PROVENANCE.json"), {"source": "own-tiny-unet", "clean": True, "variant": "rgb", "base_scale": 1.0, "masks": 10, "seed": 0})
+            os.makedirs(os.path.join(r, "shipped"))
+            write_json(os.path.join(r, "shipped", "PROVENANCE.json"), {"source": "shipped", "clean": False})  # not a run of the net
+            os.makedirs(os.path.join(r, "empty"))
+            self.assertEqual(finished_runs(r), [{"name": "own-rgb-x1-k10-seed0", "variant": "rgb", "scale": 1.0, "k": 10, "seed": 0}])
+            self.assertEqual(finished_runs(os.path.join(r, "nope")), [])
+
+
 if __name__ == "__main__":
     unittest.main()

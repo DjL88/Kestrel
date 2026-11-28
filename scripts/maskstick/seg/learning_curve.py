@@ -18,12 +18,24 @@ from . import curve_report
 from .data import load_pool, nested_subsets
 
 
+def finished_runs(out: str) -> list[dict]:
+    """Every run folder in `out` with its predictions and provenance note (written by train.write_predictions)."""
+    runs = []
+    for name in sorted(os.listdir(out)) if os.path.isdir(out) else []:
+        note_path = os.path.join(out, name, "PROVENANCE.json")
+        if os.path.exists(note_path):
+            with open(note_path) as f:
+                note = json.load(f)
+            if "variant" in note:
+                runs.append({"name": name, "variant": note["variant"], "scale": note["base_scale"], "k": note["masks"], "seed": note["seed"]})
+    return runs
+
+
 def main(argv: list[str] | None = None) -> int:
-    from .train import pick_device, train, write_predictions  # imports torch
     home = os.path.expanduser("~/code/kestrel-test-photos/maskstick")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--pool-manifest", default=os.path.join(home, "pool.json"))
-    ap.add_argument("--pool-gt", default=os.path.join(home, "gt-pool"))
+    ap.add_argument("--pool-gt", default=os.path.join(home, "gt-pool-snap-83"), help="a frozen snapshot of the owner's pool masks (the live folder keeps changing while the owner labels)")
     ap.add_argument("--heldout", default=os.path.join(home, "heldout.json"))
     ap.add_argument("--heldout-gt", default=os.path.join(home, "gt"))
     ap.add_argument("--out", default=os.path.join(home, "own"))
@@ -32,15 +44,24 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--variants", nargs="+", default=["rgb", "rgb+focus"], choices=["rgb", "rgb+focus"])
     ap.add_argument("--scales", type=float, nargs="+", default=[1.0], help="base scale: 0.5 half-size view, 1 native, 2 magnified")
-    ap.add_argument("--iters", type=int, default=1200)
+    ap.add_argument("--iters", type=int, default=2500)
     ap.add_argument("--device", default="auto")
     ap.add_argument("--force", action="store_true")
+    ap.add_argument("--report-only", action="store_true", help="train nothing: score every finished run found in --out and write the report")
     a = ap.parse_args(argv)
 
     truth, _ = S.load_ground_truth(a.heldout_gt)
-    device = pick_device(a.device)
     runs = []
-    for variant, scale, k, seed in itertools.product(a.variants, a.scales, a.ks, a.seeds):
+    if a.report_only:
+        for run in finished_runs(a.out):
+            run["rows"] = S.score_source(run["name"], os.path.join(a.out, run["name"]), truth, missing="empty")["rows"]
+            runs.append(run)
+        plan = []
+    else:
+        from .train import pick_device, train, write_predictions  # imports torch
+        device = pick_device(a.device)
+        plan = list(itertools.product(a.variants, a.scales, a.ks, a.seeds))
+    for variant, scale, k, seed in plan:
         pool = nested_subsets(load_pool(a.pool_manifest, a.pool_gt, a.heldout), seed)
         used = pool[:k] if k else pool
         name = f"own-{variant}-x{scale:g}-k{len(used)}-seed{seed}"
