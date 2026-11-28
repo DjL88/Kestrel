@@ -15,7 +15,9 @@ import { DEFAULT_EDIT, type PhotoEdit } from './photoEdits';
 export const CAST_VISIBLE = 0.008;
 const CLEAR = 0.018;
 /** Temperature / Tint steps measured (PhotoEdit units, 50 slider points each). */
-const STEPS = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
+const STEPS = [-1, -0.5, 0, 0.5, 1];
+/** The neutral reference needs no detail: it is measured on a picture of at most this many pixels on the long side, so the page is never held (the whole measurement is under 10 ms). */
+const MEASURE_EDGE = 160;
 export const SLIDER_PER_STEP = 50;
 
 interface Vec { a: number; b: number }
@@ -40,19 +42,38 @@ function neutralVec(data: Uint8ClampedArray, width: number, height: number, subj
   return { v: count ? { a: a / count, b: b / count } : { a: 0, b: 0 }, share: count / Math.max(1, n) };
 }
 
+/** Nearest-neighbour shrink (pixels and the subject weights together) to at most MEASURE_EDGE on the long side. */
+function shrink(pixels: Uint8ClampedArray, width: number, height: number, subject?: Float32Array) {
+  const scale = Math.min(1, MEASURE_EDGE / Math.max(width, height));
+  if (scale === 1) return { pixels, width, height, subject };
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const out = new Uint8ClampedArray(w * h * 4);
+  const subj = subject ? new Float32Array(w * h) : undefined;
+  for (let y = 0; y < h; y += 1) {
+    const sy = Math.min(height - 1, Math.floor(((y + 0.5) / h) * height));
+    for (let x = 0; x < w; x += 1) {
+      const sx = Math.min(width - 1, Math.floor(((x + 0.5) / w) * width));
+      const from = (sy * width + sx) * 4, to = (y * w + x) * 4;
+      out[to] = pixels[from]; out[to + 1] = pixels[from + 1]; out[to + 2] = pixels[from + 2]; out[to + 3] = 255;
+      if (subj && subject) subj[y * w + x] = subject[sy * width + sx];
+    }
+  }
+  return { pixels: out, width: w, height: h, subject: subj };
+}
+
 export function measureCastCurve(input: { pixels: Uint8ClampedArray; width: number; height: number; subject?: Float32Array; expectWarm?: boolean }): CastCurve | null {
-  const { pixels, width, height, subject } = input;
-  if (!(width > 0 && height > 0) || pixels.length !== width * height * 4) return null;
+  if (!(input.width > 0 && input.height > 0) || input.pixels.length !== input.width * input.height * 4) return null;
+  const { pixels, width, height, subject } = shrink(input.pixels, input.width, input.height, input.subject);
   const at = (edit: Partial<PhotoEdit>) => neutralVec(renderRecipePreview(pixels, width, height, { ...DEFAULT_EDIT, ...edit }), width, height, subject);
   const base = at({});
   if (base.share < 0.05) return null;
   return { share: base.share, expectWarm: Boolean(input.expectWarm),
-    warmth: STEPS.map((x) => at({ warmth: x }).v), tint: STEPS.map((x) => at({ tint: x }).v) };
+    warmth: STEPS.map((x) => (x === 0 ? base.v : at({ warmth: x }).v)), tint: STEPS.map((x) => (x === 0 ? base.v : at({ tint: x }).v)) };
 }
 
 const lerp = (curve: Vec[], x: number): Vec => {
   const t = Math.min(1, Math.max(-1, x));
-  const f = (t + 1) / 0.25;
+  const f = (t + 1) / 0.5;
   const i = Math.min(STEPS.length - 2, Math.floor(f));
   const k = f - i;
   return { a: curve[i].a * (1 - k) + curve[i + 1].a * k, b: curve[i].b * (1 - k) + curve[i + 1].b * k };
@@ -61,7 +82,7 @@ const lerp = (curve: Vec[], x: number): Vec => {
 /** The neutral lean (a, b) the picture would have with this Temperature and Tint, read off the measured ladder. */
 export function castAt(curve: CastCurve, warmth: number, tint: number): Vec {
   const w = lerp(curve.warmth, warmth), t = lerp(curve.tint, tint);
-  const w0 = curve.warmth[4], t0 = curve.tint[4];
+  const w0 = curve.warmth[2], t0 = curve.tint[2];
   // Both axes' shifts add to the unedited lean (small shifts: the ladders are measured one axis at a time).
   return { a: w0.a + (w.a - w0.a) + (t.a - t0.a), b: w0.b + (w.b - w0.b) + (t.b - t0.b) };
 }

@@ -68,10 +68,20 @@ test('expected warm light is called natural, with no fix', () => {
 
 test('a cast no reachable correction can fix is said plainly, with no useless nudge', () => {
   const stuck = { a: 0.02, b: 0.02 };
-  const curve: CastCurve = { share: 0.5, expectWarm: false, warmth: Array(9).fill(stuck), tint: Array(9).fill(stuck) };
+  const curve: CastCurve = { share: 0.5, expectWarm: false, warmth: Array(5).fill(stuck), tint: Array(5).fill(stuck) };
   const found = castFindingFor(curve, DEFAULT_EDIT);
   assert.ok(found && found.id === 'cast' && found.status === 'left');
   const verdict = colourVerdict({ palette: [], monochrome: false, findings: [found!] });
   assert.equal(verdict.kind, 'castLeft');
   assert.equal(verdict.fix, undefined);
+});
+
+test('measuring the cast is cheap: a 640 px analysis picture is measured in well under 100 ms (it runs on the page)', () => {
+  const w = 640, h = 427, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i++) data.set([130 + (i % 9), 120, 108, 255], i * 4);
+  const start = performance.now();
+  const curve = measureCastCurve({ pixels: data, width: w, height: h });
+  const took = performance.now() - start;
+  assert.ok(curve);
+  assert.ok(took < 100, `took ${took.toFixed(0)} ms`);
 });

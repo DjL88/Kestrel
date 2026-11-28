@@ -10,6 +10,9 @@ test('Co-pilot renders a local edit preview and only changes the photo after App
   await page.getByLabel('Project name', { exact: true }).fill('Local edit preview');
   await studio.getByRole('dialog').getByRole('button', { name: /create|start|new project/i }).last().click();
   await studio.getByRole('button', { name: 'Import', exact: true }).waitFor();
+  // An underexposed photo under warm (tungsten) light. It must carry clear colour: a near-grey picture is measured as
+  // black and white by the background scene check (src/core/sceneTags.ts), and whether that tag landed before the check
+  // below decided what Auto offered (no Natural candidate once it had), so the test passed or failed on timing.
   const pixels = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 160;
@@ -20,7 +23,7 @@ test('Co-pilot renders a local edit preview and only changes the photo after App
       const i = (y * 160 + x) * 4;
       const texture = 0.5 + 0.35 * Math.sin(x * 0.9) * Math.cos(y * 0.7);
       const v = Math.round(255 * Math.pow(texture * 0.07, 1 / 2.2));
-      image.data.set([v, Math.round(v * 0.98), Math.round(v * 0.96), 255], i);
+      image.data.set([v, Math.round(v * 0.82), Math.round(v * 0.6), 255], i);
     }
     context.putImageData(image, 0, 0);
     return canvas.toDataURL('image/png').split(',')[1];
