@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendProjectPhotos, createEmptyProject, filterProjects, projectSearchText, sortProjects } from './projects';
+import { appendProjectPhotos, createEmptyProject, filterProjects, importedFrameIds, projectSearchText, sortProjects, storedFrameId } from './projects';
 import { generateDemoShootFrames } from './cullingEngine';
 
 test('adding photos is additive, keeps decisions, and deduplicates originals across imports', () => {
@@ -255,4 +255,30 @@ test('out-of-order photo arrivals retain stable original capture indices and fin
   }
   assert.equal(byKey.get('photo-3')!.decision, 'keep');
   assert.ok([...byKey.values()].filter((frame) => frame.burstCount === 4).length >= 4);
+});
+
+test('importedFrameIds names exactly the photos an import added or brought back, asked before or after they arrive', () => {
+  const [kept, revivedPhoto, fresh] = generateDemoShootFrames(3).map((frame, index) => ({ ...frame, id: `file-${index + 1}-${frame.filename}` }));
+  // A project holding one photo, and one the person removed earlier.
+  const earlier = appendProjectPhotos(createEmptyProject('shoot', 'Stags'), [kept, revivedPhoto], 'old');
+  const project = { ...earlier, frames: earlier.frames.map((frame) => frame.stableKey === revivedPhoto.stableKey ? { ...frame, removedAt: 0 } : frame) };
+  const removedId = project.frames.find((frame) => frame.removedAt != null)!.id;
+  const incoming = [revivedPhoto, fresh];
+
+  const before = importedFrameIds(project, incoming, 'imp');
+  assert.deepEqual(before, [removedId, storedFrameId('imp', fresh)], 'the removed photo comes back under its old id');
+  const after = appendProjectPhotos(project, incoming, 'imp', { sequenceBase: 2 });
+  assert.deepEqual(importedFrameIds(after, incoming, 'imp'), before, 'the same ids once the photos are in the project');
+  const arrived = new Set(after.frames.filter((frame) => !project.frames.some((old) => old.id === frame.id && old.removedAt == null)).map((frame) => frame.id));
+  assert.deepEqual(new Set(before), arrived, 'every id names a photo this import added, and every such photo is named');
+  assert.ok(!before.includes(fresh.id), 'never the id the photo was read under');
+  // Without the project only the new photos' ids are known.
+  assert.deepEqual(importedFrameIds(null, [fresh], 'imp'), [storedFrameId('imp', fresh)]);
+});
+
+test('a photo added and then removed during the same import keeps its stored id', () => {
+  const [photo] = generateDemoShootFrames(1);
+  const added = appendProjectPhotos(createEmptyProject('shoot', 'Stags'), [photo], 'imp');
+  const removed = { ...added, frames: added.frames.map((frame) => ({ ...frame, removedAt: 5 })) };
+  assert.deepEqual(importedFrameIds(removed, [photo], 'imp'), [storedFrameId('imp', photo)]);
 });

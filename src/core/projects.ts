@@ -15,6 +15,32 @@ export function createEmptyProject(
   };
 }
 
+/** The id a new photo of one import is stored under: the import's id, then the photo's own id. Only appendProjectPhotos
+ * gives out these ids; anything that has to find the photo afterwards uses importedFrameIds, never its own copy of it. */
+export function storedFrameId(importId: string, frame: Pick<PhotoFrame, 'id'>): string {
+  return `${importId}-${frame.id}`;
+}
+
+/**
+ * The id each incoming photo has in the project once appendProjectPhotos has added it, asked before or after it was
+ * added: a photo removed earlier comes back under its old id, and any other new photo is stored under storedFrameId.
+ * Without the project (it is not open here), only the new photos' ids can be known.
+ */
+export function importedFrameIds(
+  project: Pick<CullingState, 'frames'> | null | undefined, incoming: readonly Pick<PhotoFrame, 'id' | 'stableKey'>[], importId: string,
+): string[] {
+  const frames = project?.frames ?? [];
+  const ids = new Set(frames.map((frame) => frame.id));
+  const shownByKey = new Map(frames.filter((frame) => frame.removedAt == null).map((frame) => [frame.stableKey, frame.id]));
+  // The same choice appendProjectPhotos makes: the last removed photo with that key is the one brought back.
+  const removedByKey = new Map(frames.filter((frame) => frame.removedAt != null).map((frame) => [frame.stableKey, frame.id]));
+  return incoming.map((frame) => {
+    const stored = storedFrameId(importId, frame);
+    if (ids.has(stored)) return stored;
+    return shownByKey.get(frame.stableKey) ?? removedByKey.get(frame.stableKey) ?? stored;
+  });
+}
+
 /** Removal timestamps are optional, not booleans: 0 is a valid removed marker. */
 export function appendProjectPhotos(
   project: CullingState, incoming: PhotoFrame[], importId: string,
@@ -36,7 +62,7 @@ export function appendProjectPhotos(
     }
     added.push({
       ...frame,
-      id: `${importId}-${frame.id}`,
+      id: storedFrameId(importId, frame),
       // During out-of-order asynchronous imports, preserve the filename/camera
       // capture position rather than assigning a new number by I/O completion.
       // Other workflows keep the historical append-based numbering.
