@@ -11,6 +11,8 @@ export interface ExportProfile {
   allowUpscale?: boolean;
   /** Added to the file name, so different formats of one photo never share a name. */
   suffix?: string;
+  /** Output sharpening for a picture made smaller for a screen, 0 to 1 (src/core/outputSharpen.ts). Absent = none. */
+  outputSharpen?: number;
 }
 
 export const EXPORT_PROFILES: readonly ExportProfile[] = [

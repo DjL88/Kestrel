@@ -1316,6 +1316,10 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
             onSetAssistMode={actions.setAssistMode}
             onExport={() => actions.setExportOpen(true)}
             onQuickExport={store.screen === 'editor' && !store.collage && activePhoto ? quickExport : undefined}
+            // Instagram-ready (a preview, off by default): the chosen photos, or the one on the canvas.
+            instagramReady={previewOn('instagramReady') && actions.instagramReady && store.screen === 'editor' && !store.collage && activePhoto
+              ? { onRun: () => { void actions.instagramReady?.run(store.selectedPhotoIds.length ? store.selectedPhotoIds : [activePhoto.id]); } }
+              : undefined}
             onPrint={store.screen === 'editor' && !store.collage && activePhoto && actions.previewEnlargement ? () => openPrint(activePhoto.id, store.activeSizeId) : undefined}
             // Sharing with other people is paused (COLLABORATION_UI): no Share button. Store in the cloud takes its place,
             // for a signed-in Pro account only; anyone else sees no button there at all.

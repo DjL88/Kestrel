@@ -26,6 +26,8 @@ export interface ExportFormat {
   maxBytes?: number;
   /** Explicit, conventional upsampling for a custom export only. */
   allowUpscale?: boolean;
+  /** Output sharpening for a picture made smaller for a screen, 0 to 1 (src/core/outputSharpen.ts). Absent = none. */
+  outputSharpen?: number;
 }
 
 export const PLATFORMS: readonly { id: SocialIconId; label: string }[] = [
@@ -83,7 +85,8 @@ export function formatById(id: string): ExportFormat | undefined {
 export function toProfile(format: ExportFormat): ExportProfile {
   return { id: format.id, label: format.label, prefix: format.prefix, width: format.width, height: format.height,
     quality: format.quality, format: format.format, maxBytes: format.maxBytes, suffix: fileSuffix(format),
-    allowUpscale: format.id === 'custom' && format.allowUpscale === true };
+    allowUpscale: format.id === 'custom' && format.allowUpscale === true,
+    ...(format.outputSharpen ? { outputSharpen: format.outputSharpen } : {}) };
 }
 
 /** What tells one format of a photo from another in a file name: its shape, or its size for custom and keep-shape formats. */

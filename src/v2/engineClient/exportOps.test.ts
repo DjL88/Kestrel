@@ -413,3 +413,19 @@ test('mixed original and developed exports refuse a request with every chosen fo
   assert.ok('jobs' in originals);
   assert.deepEqual(originals.originals, ['p1']);
 });
+
+test('output sharpening is carried on every job when asked for, absent otherwise, and a bad amount is refused', () => {
+  const plain = planExport(request(), frames, [size('a'), size('b')]);
+  assert.ok('jobs' in plain);
+  assert.ok(plain.jobs.every((job) => job.format.outputSharpen === undefined));
+  const sharp = planExport(request({ outputSharpen: 0.55 }), frames, [size('a'), size('b')]);
+  assert.ok('jobs' in sharp);
+  assert.ok(sharp.jobs.every((job) => job.format.outputSharpen === 0.55));
+  // Zero is "none": nothing is put on the job.
+  const zero = planExport(request({ outputSharpen: 0 }), frames, [size('a')]);
+  assert.ok('jobs' in zero && zero.jobs.every((job) => job.format.outputSharpen === undefined));
+  for (const bad of [-0.1, 1.5, Number.NaN]) {
+    const refused = planExport(request({ outputSharpen: bad }), frames, [size('a')]);
+    assert.ok('error' in refused, `amount ${bad} is refused`);
+  }
+});

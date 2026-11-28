@@ -10,6 +10,7 @@ import { readCrops, DEFAULT_CROP } from './cropOps';
 import { framedSize, DEFAULT_FRAMING, type PhotoFraming } from '../../core/photoFraming';
 import type { CropTransform, ExportRequest, SizePreset } from '../ui/contract';
 import { effectiveOutputSize } from '../ui/utils/studioMath';
+import { validOutputSharpen } from '../../core/outputSharpen';
 
 export interface ExportFrameInfo extends Pick<PhotoFrame, 'edit' | 'v2EditGroups'> { id: string; filename: string; isDemo?: boolean; removedAt?: number; sizeCrops?: unknown; formats?: unknown; formatSplits?: unknown; splitFrames?: unknown; splitPanOffset?: unknown; exif?: { width?: number; height?: number }; framing?: PhotoFraming }
 /** 'edited' is the photo with its recipe (and overlay if asked). 'unedited' is the same framing with no edit at all, developed to JPEG: it is not the original file. */
@@ -107,6 +108,8 @@ export function planExport(request: ExportRequest, frames: readonly ExportFrameI
   if (developedRequested && (!Number.isFinite(quality) || quality < 0 || quality > 1)) return { error: 'Choose a JPEG quality from 0 to 100%.' };
   const maxEdge = request.maxLongestEdgePx;
   if (maxEdge !== undefined && (!Number.isFinite(maxEdge) || maxEdge < 0)) return { error: 'Choose a valid maximum size, or leave it at full size.' };
+  const sharpen = request.outputSharpen;
+  if (sharpen !== undefined && !validOutputSharpen(sharpen)) return { error: 'Choose an output sharpening amount from 0 to 100%.' };
   const jobs: ExportJob[] = [];
   for (const frame of developedRequested ? chosen : []) {
     const variants: ExportVariant[] = [];
@@ -146,6 +149,7 @@ export function planExport(request: ExportRequest, frames: readonly ExportFrameI
       jobs.push({ frameId: frame.id, variants, size: capped, crop: movedCrop, ...(sections > 1 ? { sections: sections as 2 | 3 | 4 | 5 } : {}), format: {
         id: size.id, label: size.label, width: capped.width, height: capped.height, fit: 'fill', quality, format,
         prefix: `${size.id.replace(SAFE_PREFIX, '_').slice(0, 24)}_`,
+        ...(sharpen ? { outputSharpen: sharpen } : {}),
       } });
     }
   }

@@ -726,6 +726,11 @@ export interface ExportRequest {
   brandKitId?: string;
   /** Captions and credits (IPTC) written into each JPEG or PNG, with code replacements. Absent = none. */
   captions?: import('../../core/captionTemplate').CaptionTemplate;
+  /**
+   * Output sharpening, 0 to 1, for edited and unedited copies that come out smaller than the photo (a screen-size
+   * export). It runs last, on the finished pixels, never on text or a watermark. Absent or 0 = none.
+   */
+  outputSharpen?: number;
 }
 
 /** How a photo is drawn. The engine supplies this so the canvas shows real, developed pixels; without it the UI falls back
@@ -1020,6 +1025,8 @@ export interface WorkspaceActions {
   applyCullRules?: (rules: CullRulesView) => number;
   /** Finish my best (a preview off by default; present only while it is on): plan, run and review one best-first batch. */
   finishBest?: import('../engineClient/useFinishBest').FinishBestControl;
+  /** Instagram-ready (a preview): Auto, the Instagram frame and the export of the chosen photos in one press. Absent in the sample workspace. */
+  instagramReady?: import('../engineClient/useInstagramReady').InstagramReadyControl;
   reconnectOriginal: (photoId: string) => void;
   /** Save a lossless DNG copy of a Nikon HE/HE* NEF (desktop). The original is only read. */
   saveDngCopy: (photoId: string) => void;

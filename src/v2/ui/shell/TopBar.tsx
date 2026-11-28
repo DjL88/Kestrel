@@ -1,5 +1,5 @@
 import { formatBytes } from '../../../core/cloudPlan';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { CANVAS_TIPS_EVENT } from '../utils/canvasTips';
 import type { AssistMode, DockPosition, PanelId, ThemeMode } from '../contract';
 import { STRINGS } from '../strings';
@@ -7,6 +7,8 @@ import { chordLabel, type Keymap } from '../commands/keymap';
 import BrandIcon, { BrandLogo } from '../icons/BrandIcon';
 import FlightModeChip from './FlightModeChip';
 import { useIsPro } from '../../../components/BrandLogo';
+import { instagramReadyText } from '../../../i18n/areas/instagramReady';
+import { instagramReadyBusy } from '../../engineClient/instagramReadyStore';
 
 interface TopBarProps {
   /**
@@ -39,6 +41,8 @@ interface TopBarProps {
   onExport: () => void;
   /** File > Export again with last settings (G09). Absent: not offered (no photo, or a collage). */
   onQuickExport?: () => void;
+  /** Instagram-ready (a preview): one press edits, frames and saves the chosen photos for Instagram. Absent = no button. */
+  instagramReady?: { onRun: () => void };
   /** Print and soft proof the shown photo. */
   onPrint?: () => void;
   /** Opens Share (shared projects, #1387). Absent: no Share button. */
@@ -106,6 +110,7 @@ export default function TopBar({
   onSetAssistMode,
   onExport,
   onQuickExport,
+  instagramReady,
   onPrint,
   onShare,
   onPortfolio,
@@ -139,6 +144,7 @@ export default function TopBar({
   hasActivePhoto = true,
 }: TopBarProps) {
   const isPro = useIsPro();
+  const instagramBusy = useSyncExternalStore(instagramReadyBusy.subscribe, instagramReadyBusy.getSnapshot, instagramReadyBusy.getSnapshot);
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const menuTriggers = useRef<Partial<Record<Exclude<OpenMenu, null>, HTMLButtonElement | null>>>({});
@@ -533,6 +539,20 @@ export default function TopBar({
           >
             <BrandIcon name="link" size={15} />
             <span className="v2-phone-label">{STRINGS.share.button}</span>
+          </button>
+        )}
+        {instagramReady && (
+          // Busy is said in words to assistive technology (aria-busy) and the button cannot be pressed twice.
+          <button
+            type="button"
+            onClick={instagramReady.onRun}
+            disabled={instagramBusy}
+            aria-busy={instagramBusy}
+            title={instagramReadyText.hint}
+            data-testid="instagram-ready-button"
+            className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-md)] border border-[var(--border-default)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)] disabled:opacity-70 md:h-9 md:px-3.5"
+          >
+            <span>{instagramReadyText.button}</span>
           </button>
         )}
         <button

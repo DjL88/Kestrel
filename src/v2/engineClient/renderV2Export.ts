@@ -19,6 +19,7 @@ import type { Rgb16Image } from '../../core/master16';
 import { ditherRgb16ToRgba8, downscaleRgb16 } from '../../core/rgb16Output';
 import { blankRgb16, copyRgb16, cropRgb16, drawRgb16, enlargeRgb16, fillRgb16, overlayRgba8OnRgb16, rgb8To16 } from '../../core/compose16';
 import { encodePng16, provePng } from '../../core/png16';
+import { sharpenForScreen } from '../../core/outputSharpen';
 
 /** Everything the overlay needs, resolved by the caller from the same description the canvas draws. */
 export interface OverlayDraw {
@@ -171,6 +172,25 @@ function drawContinuousInsideBorders16(output: Rgb16Image, picture: Rgb16Image, 
   for (let i = 0; i < sectionCount; i += 1) {
     copyRgb16(joined, { x: i * inner.width, y: 0, width: inner.width, height: inner.height }, output, i * sectionWidth + inner.x, inner.y);
   }
+}
+
+/**
+ * Where output sharpening may work: the picture, never a border. One area per section when there is a border (each
+ * taken in by one pixel so the border's edge is kept exactly), the whole output when there is none. A format set to
+ * show the whole picture inside the frame ('auto') has bars of border colour in places only the drawing knows, so it
+ * is not sharpened at all.
+ */
+export function sharpenAreas(
+  output: { width: number; height: number }, picture: { width: number; height: number }, crop: CropTransform, sectionCount: number,
+): { x: number; y: number; width: number; height: number }[] {
+  if (crop.borderPlacement === 'auto') return [];
+  const border = crop.borderWidth ?? 0;
+  if (!(border > 0)) return [{ x: 0, y: 0, width: output.width, height: output.height }];
+  const sectionWidth = output.width / sectionCount;
+  const { inner } = planBorderFrame(sectionWidth, output.height, picture.width, picture.height,
+    { placement: crop.borderPlacement ?? 'all', borderPercent: border, fit: 'cover' });
+  return Array.from({ length: sectionCount }, (_, i) => ({ x: i * sectionWidth + inner.x + 1, y: inner.y + 1, width: inner.width - 2, height: inner.height - 2 }))
+    .filter((area) => area.width >= 3 && area.height >= 3);
 }
 
 function setSpacing(context: CanvasRenderingContext2D, px: number) {
@@ -367,6 +387,11 @@ export async function renderV2Export(
     const output16 = blankRgb16(layout.width, layout.height);
     drawContinuousInsideBorders16(output16, sized, crop, sectionCount);
     signal?.throwIfAborted();
+    // Output sharpening: only for a copy that came out smaller than the picture, on the finished pixels, before any text.
+    if (profile.outputSharpen && scale < 1) {
+      for (const area of sharpenAreas(output16, sized, crop, sectionCount)) sharpenForScreen(output16.data, output16.width, output16.height, 3, 65535, profile.outputSharpen, area);
+      signal?.throwIfAborted();
+    }
     if (overlay) {
       await Promise.all(overlay.rows.map((row) => document.fonts?.load(`${row.weight} 16px ${row.family}`).catch(() => [])));
       signal?.throwIfAborted();
@@ -427,6 +452,15 @@ export async function renderV2Export(
     signal?.throwIfAborted();
     output.width = layout.width; output.height = layout.height;
     drawContinuousInsideBorders(output, picture, crop, sectionCount);
+    // Output sharpening: only for a copy that came out smaller than the picture, on the finished pixels, before any text.
+    if (profile.outputSharpen && scale < 1) {
+      const context = output.getContext('2d', { willReadFrequently: true });
+      if (!context) throw new Error('Canvas unavailable');
+      const finished = context.getImageData(0, 0, output.width, output.height);
+      for (const area of sharpenAreas(output, picture, crop, sectionCount)) sharpenForScreen(finished.data, output.width, output.height, 4, 255, profile.outputSharpen, area);
+      context.putImageData(finished, 0, 0);
+      signal?.throwIfAborted();
+    }
     if (overlay) {
       await Promise.all(overlay.rows.map((row) => document.fonts?.load(`${row.weight} 16px ${row.family}`).catch(() => [])));
       signal?.throwIfAborted();

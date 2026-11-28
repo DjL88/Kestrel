@@ -91,6 +91,7 @@ import { useWorkspace } from '../ui/stub';
 import { EngineSurface } from './EngineSurface';
 import { featureAccess, featurePlan } from './featureMap';
 import { workflowPreviewOn } from './workflowPreview';
+import { useInstagramReady } from './useInstagramReady';
 import { previewOn, previewsVersion, subscribePreviews } from '../../core/previewFeatures';
 import { useFinishBest } from './useFinishBest';
 import { recordCullObservations, rescoreFromObservations, type ScanEvidence } from '../../core/cullObservationStore';
@@ -2056,6 +2057,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // Finish my best (a preview, off by default): the batch, its review and its Undo live in useFinishBest.
   const finishBestOn = can('finishBest') || workflowPreviewOn('finishBest');
   const finishBest = useFinishBest({ stateRef, mutate, provider, editStyleOn, say: setNotice, projectId: state?.shoot.id });
+  // Instagram-ready (a preview, off by default): Auto, the Instagram frame and the export in one press (useInstagramReady).
+  const instagramReady = useInstagramReady({ stateRef, mutate, provider, editStyleOn, say: setNotice, runExport: runExportAction });
   const pendingStyle = useRef(new Map<string, { base: PhotoEdit; applied: PhotoEdit; multipliers: Partial<Record<StyleKey, number>> }>());
   const noteAutoApplied = useCallback((frameId: string, run: AutoRun, applied: PhotoEdit) => {
     if (!editStyleOn) return;
@@ -3973,6 +3976,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     },
     ...(cullRulesOn ? { rankCulling, applyCullRules: applyCullRulesFor } : {}),
     ...(finishBestOn ? { finishBest } : {}),
+    // Always handed over; the button is shown only while its preview is switched on (App.tsx reads the switch).
+    instagramReady,
     ...(cloudRecipeOn ? {
       prepareCloudRecipe: prepareCloudRecipeFor,
       sendCloudRecipe: (photoId: string, choice: 'send' | 'alternative') => sendCloudRecipeFor(photoId, choice),
