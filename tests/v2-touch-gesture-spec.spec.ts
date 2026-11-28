@@ -32,16 +32,31 @@ async function openPhotos(page: Page, count = 3) {
   return studio;
 }
 
-const touch = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', points: Array<{ x: number; y: number; id?: number }>) =>
-  cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : points });
+/** `at`: when the finger did it, in seconds since the epoch (the event's own time stamp). Left out: now. */
+const touch = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', points: Array<{ x: number; y: number; id?: number }>, at?: number) =>
+  cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : points, ...(at === undefined ? {} : { timestamp: at }) });
 
-async function tap(cdp: CDPSession, x: number, y: number) {
-  await touch(cdp, 'touchStart', [{ x, y }]);
-  await touch(cdp, 'touchEnd', []);
+async function tap(cdp: CDPSession, x: number, y: number, at?: number) {
+  await touch(cdp, 'touchStart', [{ x, y }], at);
+  await touch(cdp, 'touchEnd', [], at === undefined ? undefined : at + 0.04);
 }
 
+/** An element's box once it has stopped changing: two reads 100 ms apart agree (a bar, a panel or Crop may still be moving it). */
+async function steadyBox(page: Page, testId: string) {
+  const read = async () => (await page.getByTestId(testId).boundingBox())!;
+  let box = await read();
+  await expect.poll(async () => {
+    const now = await read();
+    const still = Math.abs(now.x - box.x) < 0.5 && Math.abs(now.y - box.y) < 0.5 && Math.abs(now.width - box.width) < 0.5 && Math.abs(now.height - box.height) < 0.5;
+    box = now;
+    return still;
+  }, { intervals: [100] }).toBe(true);
+  return box;
+}
+
+/** The middle of an element once it has stopped moving. */
 async function centreOf(page: Page, testId: string) {
-  const box = (await page.getByTestId(testId).boundingBox())!;
+  const box = await steadyBox(page, testId);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
 }
 
@@ -54,10 +69,15 @@ async function pinch(cdp: CDPSession, centre: { x: number; y: number }, from: nu
 }
 
 const GESTURES_KEY = 'inflight.v2.gestures';
-const doubleTap = async (page: Page, cdp: CDPSession, x: number, y: number) => {
-  await tap(cdp, x, y);
-  await page.waitForTimeout(90);
-  await tap(cdp, x, y);
+/**
+ * Two taps 90 ms apart, as a finger makes them. The gap is carried by the touches' own time stamps, which is what the
+ * app reads (src/core/touchGestures.ts), so a busy test machine that is slow to deliver the second tap does not turn the
+ * gesture into two single taps (it failed that way on the 2-core CI runner, 28 Nov).
+ */
+const doubleTap = async (_page: Page, cdp: CDPSession, x: number, y: number) => {
+  const at = Date.now() / 1000;
+  await tap(cdp, x, y, at);
+  await tap(cdp, x, y, at + 0.09);
 };
 const useGestures = (page: Page, choices: Record<string, string>) => page.addInitScript(([key, value]) => localStorage.setItem(key, value), [GESTURES_KEY, JSON.stringify(choices)]);
 const useDoubleTapFor = (page: Page, action: string) => useGestures(page, { 'canvas.doubleTap': action });
@@ -117,8 +137,10 @@ test.describe('phone: canvas and Crop', () => {
     const { x, y } = await centreOf(page, 'canvas-frame');
     await doubleTap(page, cdp, x, y);
     await expect(page.getByTestId('crop-ghost')).toBeVisible();
-    await page.waitForTimeout(400);
-    await doubleTap(page, cdp, x, y);
+    // Crop is open once its window has settled; the second double-tap lands on the picture where it now is.
+    await steadyBox(page, 'crop-ghost');
+    const inCrop = await centreOf(page, 'canvas-frame');
+    await doubleTap(page, cdp, inCrop.x, inCrop.y);
     await expect(page.getByTestId('crop-ghost')).toHaveCount(0);
   });
 
@@ -172,8 +194,10 @@ test.describe('phone: canvas and Crop', () => {
     const start = await ghostWidth();
     await pinch(cdp, { x, y }, 20, 90);
     await expect.poll(ghostWidth).toBeGreaterThan(start * 1.2);
-    await page.waitForTimeout(400);
-    await doubleTap(page, cdp, x, y);
+    // The pinch has finished moving the picture before the double-tap (the window's transform no longer changes).
+    await steadyBox(page, 'crop-ghost');
+    const inCrop = await centreOf(page, 'canvas-frame');
+    await doubleTap(page, cdp, inCrop.x, inCrop.y);
     await expect.poll(ghostWidth).toBeLessThanOrEqual(start + 1);
     await expect(page.getByTestId('crop-ghost')).toBeVisible();
   });
