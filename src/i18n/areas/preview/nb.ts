@@ -33,6 +33,8 @@ export const nb: AreaTranslation<typeof source> = {
   usbTetherDesc: "Bare i skrivebordsappen. Fotograferer med et kamera koblet til via USB og lagrer hvert bilde i en mappe du velger. Så langt bare prøvd med et simulert kamera.",
   maskBrushName: "Maskepensel",
   maskBrushDesc: "Mal en maske for hånd på bildet, eller finjuster en motiv- eller bakgrunnsmaske, med pensel og viskelær under Masker. Strøkene er en del av redigeringen som kan angres; originalfilen endres aldri.",
+  liveShootName: "Panel for livefotografering",
+  liveShootDesc: "Bare i skrivebordsappen. Ett panel starter en livefotografering fra kameraets wifi, en mappe eller USB. Det kan gi hvert nye bilde en look og vise fotograferingen på andre skjermer. Ennå ikke testet med et ekte kamera.",
   tapForPhotoName: "Trykk på bildet for å skjule linjene",
   tapForPhotoDesc: "På en berøringsskjerm skjuler ett trykk på bildet linjer og paneler, slik at bildet får hele skjermen. Et nytt trykk henter dem tilbake.",
   cloudOriginalsName: "Fulle originaler i skyen",

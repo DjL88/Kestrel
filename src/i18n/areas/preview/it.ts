@@ -33,6 +33,8 @@ export const it: AreaTranslation<typeof source> = {
   usbTetherDesc: "Solo app desktop. Scatta con una fotocamera collegata via USB e salva ogni immagine in una cartella a sua scelta. Finora provato solo con una fotocamera simulata.",
   maskBrushName: "Pennello maschera",
   maskBrushDesc: "Dipinga a mano una maschera sulla foto, o affini una maschera del soggetto o dello sfondo, con pennello e gomma in Maschere. Le pennellate fanno parte della modifica reversibile; il file originale non viene mai modificato.",
+  liveShootName: "Pannello scatto in diretta",
+  liveShootDesc: "Solo app desktop. Un solo pannello avvia uno scatto in diretta dal Wi-Fi della fotocamera, da una cartella o via USB. Può dare uno stile a ogni nuova foto e mostrare lo scatto su altri schermi. Non ancora provato con una fotocamera reale.",
   tapForPhotoName: "Tocca la foto per nascondere le barre",
   tapForPhotoDesc: "Su uno schermo tattile, un tocco sulla foto nasconde barre e pannelli, così la foto occupa tutto lo schermo. Un altro tocco le riporta.",
   cloudOriginalsName: "Originali completi nel cloud",

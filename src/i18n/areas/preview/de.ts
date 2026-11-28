@@ -33,6 +33,8 @@ export const de: AreaTranslation<typeof source> = {
   usbTetherDesc: "Nur Desktop-App. Fotografiert mit einer per USB angeschlossenen Kamera und speichert jedes Bild in einen Ordner Ihrer Wahl. Bisher nur mit einer simulierten Kamera erprobt.",
   maskBrushName: "Maskenpinsel",
   maskBrushDesc: "Malen Sie eine Maske von Hand auf das Foto oder verfeinern Sie eine Motiv- oder Hintergrundmaske, mit Pinsel und Radierer unter Masken. Die Striche gehören zur umkehrbaren Bearbeitung; die Originaldatei wird nie verändert.",
+  liveShootName: "Live-Shooting-Feld",
+  liveShootDesc: "Nur Desktop-App. Ein Feld startet ein Live-Shooting über Kamera-WLAN, einen Ordner oder USB. Es kann jedem neuen Bild einen Look geben und das Shooting auf anderen Bildschirmen zeigen. Noch nicht mit einer echten Kamera getestet.",
   tapForPhotoName: "Foto antippen, um die Leisten auszublenden",
   tapForPhotoDesc: "Auf einem Touchscreen blendet ein Tippen auf das Foto Leisten und Bereiche aus, sodass das Foto den ganzen Bildschirm hat. Ein weiteres Tippen bringt sie zurück.",
   cloudOriginalsName: "Volle Originale in der Cloud",
