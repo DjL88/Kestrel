@@ -7,6 +7,13 @@
 Folders hold one 8-bit grey PNG per photo, named <key>.png. A ground-truth folder may also hold <key>.json written by
 the fixer (status, start_source, seconds). Predictions are any size with the photo's aspect; they are resized to the
 ground truth. Nothing is uploaded and nothing outside --out is written.
+
+Two things a head-to-head against fixed masks cannot settle by itself, and so are reported next to it:
+  * a photo saved with zero strokes makes its START source look perfect (the mask was accepted as the truth), so the report
+    gives the accept-unchanged rate per start source and repeats the paired comparison without those photos;
+  * `--picks DIR --manifest heldout.json` reads the blind A/B picks (picker.py) and gives win rates with a sign-test interval
+    per stratum: the comparison that does not depend on where each photo started.
+`--gt`/`--source` and `--picks` can be used together or alone.
 """
 from __future__ import annotations
 
@@ -51,6 +58,11 @@ def load_ground_truth(gt_dir: str) -> tuple[dict[str, dict], list[str]]:
     return out, skipped
 
 
+def is_unchanged(meta: dict) -> bool:
+    """Saved without a single stroke: the start mask was accepted as it was (or, with a blank start, nothing was painted)."""
+    return meta.get("status", "ok") == "ok" and meta.get("strokes") == 0
+
+
 def score_source(name: str, pred_dir: str, truth: dict[str, dict], missing: str = "error") -> dict:
     """Per-photo rows for one source. `missing` is 'error' (stop), 'skip' (leave the photo out) or 'empty' (score as an empty mask)."""
     rows: dict[str, dict] = {}
@@ -69,6 +81,7 @@ def score_source(name: str, pred_dir: str, truth: dict[str, dict], missing: str 
         row = M.score_pair(alpha, item["gt"])
         start = item["meta"].get("start_source")
         row["anchored"] = start == name  # the owner began from this source's own mask: its score is flattered
+        row["unchanged"] = is_unchanged(item["meta"])
         if "seconds" in item["meta"]:
             row["owner_seconds"] = item["meta"]["seconds"]
         rows[key] = row
@@ -140,11 +153,91 @@ def af_on_subject(truth: dict[str, dict], af: dict[str, dict]) -> dict:
             "share_inside": float(np.mean(share)) if share else float("nan"), "unusable": reasons}
 
 
+def unchanged_report(truth: dict[str, dict]) -> dict:
+    """Per start source: photos started from it, saved unchanged, the rate, and the owner's median seconds."""
+    groups: dict[str, dict] = {}
+    for item in truth.values():
+        meta = item["meta"]
+        g = groups.setdefault(meta.get("start_source") or "blank", {"started": 0, "unchanged": 0, "seconds": []})
+        g["started"] += 1
+        g["unchanged"] += int(is_unchanged(meta))
+        if isinstance(meta.get("seconds"), (int, float)):
+            g["seconds"].append(float(meta["seconds"]))
+    return {name: {"started": g["started"], "unchanged": g["unchanged"], "rate": g["unchanged"] / g["started"],
+                   "median_seconds": float(np.median(g["seconds"])) if g["seconds"] else float("nan")} for name, g in sorted(groups.items())}
+
+
+def empty_subject(truth: dict[str, dict], tiny: float = 0.0005) -> dict:
+    """Fixed masks with no subject pixels at all, and with almost none (under `tiny` of the frame): the owner should confirm them."""
+    exact, small = [], []
+    for key, item in truth.items():
+        subject, _ = M.split_ground_truth(item["gt"])
+        share = float(np.count_nonzero(subject)) / subject.size
+        if share == 0:
+            exact.append(key)
+        elif share < tiny:
+            small.append(key)
+    return {"empty": sorted(exact), "tiny": sorted(small), "tiny_threshold": tiny}
+
+
+def pick_strata(manifest: dict) -> dict[str, set[str]]:
+    """Photo sets to report win rates on: everything, then by focus statistic and by lens."""
+    photos = manifest["photos"]
+    strata = {"all photos": {p["key"] for p in photos},
+              "defocused background (focus statistic)": {p["key"] for p in photos if p.get("likely_defocused")},
+              "sharp or busy background (focus statistic)": {p["key"] for p in photos if not p.get("likely_defocused")}}
+    for group in sorted({p.get("lens_group") for p in photos if p.get("lens_group")}):
+        strata[f"lens: {group}"] = {p["key"] for p in photos if p.get("lens_group") == group}
+    return strata
+
+
+def sign_test(wins_a: int, wins_b: int) -> dict:
+    """Two-sided exact sign test on the decided photos (ties dropped) and a 95 % Clopper-Pearson interval for A's share of them."""
+    from scipy.stats import binomtest
+    n = wins_a + wins_b
+    if n == 0:
+        return {"n": 0, "share": float("nan"), "lo": float("nan"), "hi": float("nan"), "p": float("nan")}
+    res = binomtest(wins_a, n, 0.5)
+    ci = res.proportion_ci(confidence_level=0.95, method="exact")
+    return {"n": n, "share": wins_a / n, "lo": float(ci.low), "hi": float(ci.high), "p": float(res.pvalue)}
+
+
+def load_picks(picks_dir: str) -> dict[str, dict]:
+    out = {}
+    for name in sorted(os.listdir(picks_dir)):
+        if name.endswith(".json"):
+            with open(os.path.join(picks_dir, name)) as f:
+                out[name[:-5]] = json.load(f)
+    return out
+
+
+def pick_report(picks: dict[str, dict], manifest: dict, a: str | None = None, b: str | None = None) -> dict:
+    """Win rates of source `a` against `b` from the blind picks, per stratum. Default: the two sources in the picks, alphabetical."""
+    names = sorted({r["left"] for r in picks.values()} | {r["right"] for r in picks.values()})
+    if len(names) != 2:
+        raise ValueError(f"the picks name {len(names)} sources, expected 2: {names}")
+    a, b = a or names[0], b or names[1]
+    rows = []
+    for stratum, keys in pick_strata(manifest).items():
+        for label, only_both_made in (("", False), (" (both made a mask)", True)):
+            sel = [r for k, r in picks.items() if k in keys and (not only_both_made or all(r["made"].values()))]
+            if only_both_made and stratum != "all photos":
+                continue
+            wins_a, wins_b = sum(r["winner"] == a for r in sel), sum(r["winner"] == b for r in sel)
+            rows.append({"stratum": stratum + label, "photos": len(sel), "a_better": wins_a, "b_better": wins_b,
+                         "both_fine": sum(r["winner"] == "both" for r in sel), "neither": sum(r["winner"] == "neither" for r in sel),
+                         **sign_test(wins_a, wins_b)})
+    ms = [r["ms"] for r in picks.values() if "ms" in r]
+    return {"a": a, "b": b, "rows": rows, "n_picked": len(picks), "n_manifest": len(manifest["photos"]),
+            "median_seconds": float(np.median(ms)) / 1000 if ms else float("nan")}
+
+
 def fmt(v: float, digits: int = 3) -> str:
     return "n/a" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.{digits}f}"
 
 
-def markdown(results: list[dict], compare: tuple[str, str] | None, skipped: list[str], af_rate: dict | None = None) -> str:
+def markdown(results: list[dict], compare: tuple[str, str] | None, skipped: list[str], af_rate: dict | None = None,
+             truth: dict[str, dict] | None = None) -> str:
     lines = ["# Mask measuring stick", ""]
     n = max((len(r["rows"]) for r in results), default=0)
     lines.append(f"Photos scored: {n}. Skipped by the owner: {len(skipped)}. Boundary F is at 2, 4 and 8 px of the ground truth's own size.")
@@ -157,7 +250,8 @@ def markdown(results: list[dict], compare: tuple[str, str] | None, skipped: list
                      f"{fmt(s['effort_strokes'], 1)} | {fmt(s['effort_regions'], 1)} | {fmt(s['iou_unanchored'])} (n={s['n_unanchored']}) | {fmt(s['f4_unanchored'])} |")
     lines.append("")
     lines.append("`strokes to fix` is a proxy (lower is better). `not own-start` leaves out photos where the owner began from that source's own mask, "
-                 "because starting from a mask flatters it.")
+                 "because starting from a mask flatters it. **Each source's `not own-start` columns use different photos** (the photos the other source "
+                 "or a blank start began), so do not compare them across rows.")
     if compare:
         a = next(r for r in results if r["name"] == compare[0])
         b = next(r for r in results if r["name"] == compare[1])
@@ -168,6 +262,37 @@ def markdown(results: list[dict], compare: tuple[str, str] | None, skipped: list
             lines.append(f"| {col} | {fmt(d['mean'], 3)} | {fmt(d['lo'], 3)} to {fmt(d['hi'], 3)} | {d['wins']} | {d['losses']} | {d['ties']} |")
         lines.append("")
         lines.append("A difference counts only when its interval stays on one side of zero. For `effort_strokes` a negative difference is better.")
+        changed_a = {k: v for k, v in a["rows"].items() if not v["unchanged"]}
+        changed_b = {k: v for k, v in b["rows"].items() if not v["unchanged"]}
+        both_changed = sorted(set(changed_a) & set(changed_b))
+        if len(both_changed) < len(a["rows"]):
+            lines += ["", f"### The same, leaving out the {len(a['rows']) - len(both_changed)} photos saved with zero strokes (n={len(both_changed)})", "",
+                      "| metric | mean difference | 95 % interval | wins | losses | ties |", "|---|---|---|---|---|---|"]
+            for col in ["iou", "f2", "f4", "f8", "effort_strokes"]:
+                d = bootstrap_difference({k: a["rows"][k] for k in both_changed}, {k: b["rows"][k] for k in both_changed}, col)
+                lines.append(f"| {col} | {fmt(d['mean'], 3)} | {fmt(d['lo'], 3)} to {fmt(d['hi'], 3)} | {d['wins']} | {d['losses']} | {d['ties']} |")
+            lines.append("")
+            lines.append("Photos the owner accepted unchanged are copies of their start source's mask, so that source scores perfectly on them by construction. "
+                         "Leaving them out removes that, but it selects photos whose start mask needed corrections, so it is biased against whichever source "
+                         "started more photos. Neither this table nor the one above settles the head-to-head when the start source varies by photo; "
+                         "the blind A/B picks (`--picks`) do.")
+    if truth is not None:
+        started = unchanged_report(truth)
+        lines += ["", "## Starting masks and unchanged saves", "",
+                  "| start source | photos started | saved with zero strokes | rate | median seconds |", "|---|---|---|---|---|"]
+        for name, g in started.items():
+            lines.append(f"| {name} | {g['started']} | {g['unchanged']} | {fmt(g['rate'] * 100, 0)} % | {fmt(g['median_seconds'], 0)} |")
+        lines.append("")
+        lines.append("A high rate for one source can mean its masks were good, or that accepting was quicker than checking. It cannot tell which: "
+                     "use the blind A/B picks (`--picks`) for the head-to-head.")
+        flagged = empty_subject(truth)
+        if flagged["empty"] or flagged["tiny"]:
+            lines += ["", "## Fixed masks to confirm", "",
+                      f"{len(flagged['empty'])} saved masks have no subject pixels and {len(flagged['tiny'])} have almost none (under {flagged['tiny_threshold'] * 100:.2f} % of the frame). "
+                      "Each is either a photo with no subject, a very small one, or a mask that was saved before it was painted. Please re-open and confirm:", ""]
+            for label, keys in (("empty", flagged["empty"]), ("almost empty", flagged["tiny"])):
+                for k in keys:
+                    lines.append(f"- {label}: `{k}` (`python3 -m maskstick.fixer ... --only {k[:12]}`)")
     for r in results:
         check = effort_check(r["rows"])
         if check["n"]:
@@ -184,36 +309,73 @@ def markdown(results: list[dict], compare: tuple[str, str] | None, skipped: list
     return "\n".join(lines) + "\n"
 
 
+def pick_markdown(report: dict) -> str:
+    a, b = report["a"], report["b"]
+    lines = ["# Blind A/B picks", "",
+             f"{report['n_picked']} of {report['n_manifest']} photos picked; median {fmt(report['median_seconds'], 1)} s per photo. "
+             f"Sides were randomised per photo and unlabelled. \"{a} better\" and \"{b} better\" are the owner's choices; the sign test uses only those "
+             f"(both-fine and neither are ties) and the interval is for {a}'s share of the decided photos (exact, 95 %).", "",
+             f"| stratum | photos | {a} better | {b} better | both fine | neither | {a} share of decided (95 % interval) | sign-test p |",
+             "|---|---|---|---|---|---|---|---|"]
+    for r in report["rows"]:
+        share = "n/a" if r["n"] == 0 else f"{r['share'] * 100:.0f} % ({r['lo'] * 100:.0f} to {r['hi'] * 100:.0f} %, n={r['n']})"
+        lines.append(f"| {r['stratum']} | {r['photos']} | {r['a_better']} | {r['b_better']} | {r['both_fine']} | {r['neither']} | {share} | {fmt(r['p'], 3)} |")
+    lines += ["", "An interval that includes 50 % means these picks cannot say which is better. Small strata have wide intervals: read them as hints, not results.",
+              "A high \"neither\" count means both sources fail on those photos, whichever wins the rest."]
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--gt", required=True, help="folder of hand-fixed masks (<key>.png, optional <key>.json)")
-    ap.add_argument("--source", action="append", required=True, metavar="NAME=DIR", help="a mask source; repeat for several")
+    ap.add_argument("--gt", help="folder of hand-fixed masks (<key>.png, optional <key>.json)")
+    ap.add_argument("--source", action="append", default=[], metavar="NAME=DIR", help="a mask source; repeat for several")
+    ap.add_argument("--picks", help="folder of blind A/B picks (picker.py); needs --manifest")
+    ap.add_argument("--manifest", help="the held-out manifest, for the strata of the picks")
     ap.add_argument("--compare", nargs=2, metavar=("A", "B"), help="paired difference A minus B")
     ap.add_argument("--missing", choices=["error", "skip", "empty"], default="error")
     ap.add_argument("--af", help="afpoints.json (afpoints.py): also report how often the AF box lies on the owner's subject")
     ap.add_argument("--out", help="folder for report.md and report.json")
     a = ap.parse_args(argv)
 
-    truth, skipped = load_ground_truth(a.gt)
-    if not truth:
-        print("No ground-truth masks found. Run the fixer first.", file=sys.stderr)
-        return 2
+    if not a.gt and not a.picks:
+        ap.error("give --gt with --source, or --picks with --manifest")
+    if a.gt and not a.source:
+        ap.error("--gt needs at least one --source")
+    if a.picks and not a.manifest:
+        ap.error("--picks needs --manifest")
+    text, extras = "", {}
     results = []
-    for spec in a.source:
-        name, _, folder = spec.partition("=")
-        results.append(score_source(name, folder, truth, a.missing))
-    af_rate = None
-    if a.af:
-        with open(a.af) as f:
-            af_rate = af_on_subject(truth, json.load(f))
-    text = markdown(results, tuple(a.compare) if a.compare else None, skipped, af_rate)
+    if a.gt:
+        truth, skipped = load_ground_truth(a.gt)
+        if not truth:
+            print("No ground-truth masks found. Run the fixer first.", file=sys.stderr)
+            return 2
+        for spec in a.source:
+            name, _, folder = spec.partition("=")
+            results.append(score_source(name, folder, truth, a.missing))
+        af_rate = None
+        if a.af:
+            with open(a.af) as f:
+                af_rate = af_on_subject(truth, json.load(f))
+        text += markdown(results, tuple(a.compare) if a.compare else None, skipped, af_rate, truth)
+        extras["unchanged_by_start_source"] = unchanged_report(truth)
+        extras["fixed_masks_to_confirm"] = empty_subject(truth)
+    if a.picks:
+        with open(a.manifest) as f:
+            manifest = json.load(f)
+        report = pick_report(load_picks(a.picks), manifest, *(a.compare or (None, None)))
+        text += ("\n" if text else "") + pick_markdown(report)
+        extras["picks"] = report
     print(text)
     if a.out:
         os.makedirs(a.out, exist_ok=True)
         with open(os.path.join(a.out, "report.md"), "w") as f:
             f.write(text)
-        with open(os.path.join(a.out, "report.json"), "w") as f:
-            json.dump({r["name"]: {"summary": summarise(r["rows"]), "rows": r["rows"], "missing": r["missing"]} for r in results}, f, indent=1)
+        if results:
+            with open(os.path.join(a.out, "report.json"), "w") as f:
+                json.dump({r["name"]: {"summary": summarise(r["rows"]), "rows": r["rows"], "missing": r["missing"]} for r in results}, f, indent=1)
+        with open(os.path.join(a.out, "checks.json"), "w") as f:
+            json.dump(extras, f, indent=1)
     return 0
 
 

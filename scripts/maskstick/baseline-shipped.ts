@@ -200,6 +200,11 @@ async function main() {
   }
   writeFileSync(join(outDir, 'refusals.json'), JSON.stringify(refusals, null, 1));
   writeFileSync(join(outDir, 'paths.json'), JSON.stringify(paths, null, 1));
+  // The pool-mode fixer refuses any start folder without clean=true: these masks are U²-Net-P's output (DUTS-trained weights, licence-RED).
+  writeFileSync(join(outDir, 'PROVENANCE.json'), JSON.stringify({
+    source: 'shipped-u2netp', clean: false,
+    reason: 'Output of the shipped U²-Net-P model (and YOLOX box). Third-party weights: never a starting point for masks that may become training labels.',
+  }, null, 1));
 }
 
 main().catch((e) => { console.error(e); process.exit(1); });

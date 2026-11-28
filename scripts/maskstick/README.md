@@ -14,7 +14,9 @@ Run everything from `scripts/` (`cd scripts`); the examples use `python3 -m mask
 |---|---|
 | `metrics.py` | Mean IoU, soft IoU, boundary F-score at 2, 4 and 8 px, and an effort-to-fix proxy (error regions + outline length, in the spirit of IS-Net's HCE). |
 | `score.py` | Scores one or more mask folders against the fixed masks; paired bootstrap difference between two sources; flags photos where the owner started from that source's mask. |
-| `select_heldout.py` | Picks the frozen held-out previews from the owner-pairs index (metadata and focus statistics only, nobody has to look). |
+| `select_heldout.py` | Picks the frozen held-out previews from the owner-pairs index (metadata and focus statistics only, nobody has to look). Leaves out previews stored sideways. |
+| `picker.py`, `pick.html` | Blind A/B picker: the two sources' masks side by side, unlabelled, sides randomised per photo; Left / Right / Both fine / Neither (about 5 s a photo). `score.py --picks` turns the picks into win rates with a sign-test interval per stratum. No access to the ground-truth folder. |
+| `select_pool.py` | Picks a training pool (about 300 owner photos) disjoint from the held-out set (not the same photo, not taken within 15 minutes of one), by metadata and focus statistics only; extracts missing previews from the RAWs (read-only, upright). |
 | `fixer.py`, `fixer.html` | A small local paint-and-save helper (loopback only) for fixing masks, with a "can't tell" edge band. |
 | `baseline-shipped.ts` | Headless replica of the shipped default mask path (YOLOX box, U²-Net-P, guided-filter outline, the editor's own mask evaluator). |
 | `matte/` | The no-model soft-edge matte: focus map, trimap, closed-form matting (Levin 2008). Research prototype, not wired in. |
@@ -56,6 +58,41 @@ the effort proxy against the owner's real seconds, so the proxy can be trusted o
 
 Photos the owner marks "can't judge" are left out and listed. Add other sources (a new model, a retuned matte) by writing
 their masks into another folder and adding `--source name=DIR`: the same photos, same scorer, same numbers.
+
+## A/B picks (the head-to-head that does not depend on where each photo started)
+
+```bash
+cd scripts
+M=~/code/kestrel-test-photos/maskstick
+python3 -m maskstick.picker --manifest $M/heldout.json \
+  --proposals shipped=$M/proposals/shipped --proposals matte=$M/proposals/matte --out $M/picks
+# open http://127.0.0.1:8766 : arrow keys, left = Left is better, right = Right is better, up = Both fine, down = Neither is good
+python3 -m maskstick.score --picks $M/picks --manifest $M/heldout.json --compare matte shipped --out $M/report-picks
+```
+
+`score.py` also reports, for the fixed masks, how often each start source was accepted with zero strokes (`--gt ... --source ...`) and lists
+masks with no or almost no subject pixels to re-confirm: `python3 -m maskstick.fixer ... --only <key prefix> ...` re-opens just those photos.
+Two head-to-head tables are biased in ways the report states: a photo saved unchanged is a perfect score for its start source, and leaving
+those photos out selects photos whose start mask needed work. Only the blind picks avoid both.
+
+## Training pool (masks that may become labels)
+
+```bash
+cd scripts
+M=~/code/kestrel-test-photos/maskstick
+python3 -m maskstick.select_pool --heldout $M/heldout.json                 # pool.json, pool-previews/, pool-raws.tsv (about 1 minute)
+python3 -m maskstick.afpoints --raws $M/pool-raws.tsv --out $M/pool-afpoints.json
+python3 -m maskstick.matte.pipeline --previews $M/pool-previews --keys $M/pool.json --af $M/pool-afpoints.json --workers 8 --out $M/pool-proposals/matte-af
+python3 -m maskstick.fixer --pool --manifest $M/pool.json --heldout $M/heldout.json --proposals matte-af=$M/pool-proposals/matte-af --gt $M/gt-pool --port 8767
+```
+
+`--pool` is strict on purpose. It needs a pool manifest, the held-out manifest (to prove no photo is in both), and it refuses any start folder
+without a `PROVENANCE.json` saying `"clean": true`. The matte writes one; `baseline-shipped.ts` writes one saying `false`, so the shipped
+U²-Net-P masks (or any other third-party model's) can never be a starting point: an unchanged save would be a verbatim copy of that model's
+output. About 15 % of the photos start blank (`--blank-share`) so the effect of the start masks on the labels can be measured. Each saved
+`.json` records `start_source`, `start_provenance` and `unchanged`. Pool masks are never scored against and never mixed with the held-out masks.
+For more resolution (half the held-out subjects are under 0.5 % of the frame: under about 60 px across at 1024 px) add `--edge 2048` to `select_pool.py` and to the matte
+command; the fixer zooms with the wheel.
 
 ## Tests
 

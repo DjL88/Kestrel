@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Which mask is better?</title>
+<style>
+  :root { --bg:#14161a; --panel:#1e2127; --ink:#eef0f3; --muted:#aab0ba; --line:#4a505c; --accent:#ffd24a; }
+  @media (prefers-color-scheme: light) { :root { --bg:#f2f3f5; --panel:#fff; --ink:#15171a; --muted:#505763; --line:#9aa1ad; --accent:#8a5a00; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.4 system-ui, sans-serif; display:flex; flex-direction:column; height:100vh; }
+  header, footer { background:var(--panel); border-bottom:1px solid var(--line); padding:8px 12px; display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; }
+  footer { border-top:1px solid var(--line); border-bottom:0; color:var(--muted); font-size:14px; }
+  button { font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px 14px; cursor:pointer; }
+  button:focus-visible { outline:3px solid var(--accent); outline-offset:1px; }
+  button.pick { font-weight:600; min-width:9em; }
+  button[aria-pressed="true"] { border-color:var(--accent); box-shadow:inset 0 0 0 2px var(--accent); }
+  button[aria-pressed="true"]::before { content:"\2713\00a0"; }
+  kbd { border:1px solid var(--line); border-radius:4px; padding:0 5px; font-size:13px; }
+  #stage { flex:1; display:grid; grid-template-columns:1fr 1fr; gap:6px; padding:6px; min-height:0; background:#000; }
+  .panel { position:relative; min-height:0; display:flex; flex-direction:column; align-items:center; justify-content:center; }
+  .panel h2 { position:absolute; top:6px; left:8px; margin:0; padding:2px 10px; font-size:15px; background:rgba(0,0,0,.7); color:#fff; border-radius:4px; z-index:1; }
+  .panel canvas { max-width:100%; max-height:100%; object-fit:contain; }
+  .note { position:absolute; bottom:8px; left:8px; padding:2px 10px; background:rgba(0,0,0,.75); color:#fff; border-radius:4px; font-size:14px; display:none; }
+  .count { color:var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <strong>Which mask is better?</strong><span class="count" id="count"></span>
+  <button class="pick" id="left" aria-pressed="false">&larr; Left is better</button>
+  <button class="pick" id="right" aria-pressed="false">Right is better &rarr;</button>
+  <button class="pick" id="both" aria-pressed="false">&uarr; Both fine</button>
+  <button class="pick" id="neither" aria-pressed="false">&darr; Neither is good</button>
+  <button id="back">Back (Backspace)</button>
+  <span id="status" role="status" aria-live="polite"></span>
+</header>
+<div id="stage">
+  <div class="panel"><h2>Left</h2><canvas id="cl"></canvas><span class="note" id="nl">No mask on this side</span></div>
+  <div class="panel"><h2>Right</h2><canvas id="cr"></canvas><span class="note" id="nr">No mask on this side</span></div>
+</div>
+<footer>
+  <span>The subject is the main animal or object. A good mask covers all of it, none of the background, and follows the edge. Mask = red tint with a yellow outline. Hold <kbd>P</kbd> to see the photo alone. Judge at a glance; there is no right answer to agonise over.</span>
+</footer>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let queue = [], index = 0, shownAt = 0, hold = false, busy = false;
+const panels = { left: $('cl'), right: $('cr') };
+const say = (t) => { $('status').textContent = t; };
+
+function load(src) { return new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; }); }
+
+function paint(canvas, photo, mask) {
+  const w = photo.naturalWidth, h = photo.naturalHeight; canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(photo, 0, 0);
+  const m = document.createElement('canvas'); m.width = w; m.height = h;
+  const mc = m.getContext('2d', { willReadFrequently: true }); mc.drawImage(mask, 0, 0, w, h);
+  const a = mc.getImageData(0, 0, w, h).data, img = ctx.getImageData(0, 0, w, h), d = img.data;
+  const solid = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) solid[i] = a[i * 4] >= 128 ? 1 : 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, p = i * 4, alpha = a[p] / 255;
+    if (alpha > 0) { const t = 0.45 * alpha; d[p] = d[p] * (1 - t) + 255 * t; d[p + 1] = d[p + 1] * (1 - t) + 70 * t; d[p + 2] = d[p + 2] * (1 - t) + 70 * t; }
+    if (solid[i] && x > 0 && y > 0 && x < w - 1 && y < h - 1 && (!solid[i - 1] || !solid[i + 1] || !solid[i - w] || !solid[i + w])) { d[p] = 255; d[p + 1] = 230; d[p + 2] = 0; }
+  }
+  ctx.putImageData(img, 0, 0);
+  canvas.dataset.plain = '';
+  return { photo };
+}
+
+async function show(i) {
+  busy = true; index = i; const key = queue[i].key; say('Loading...');
+  for (const b of document.querySelectorAll('.pick')) b.setAttribute('aria-pressed', String(queue[i].choice === b.id));
+  $('count').textContent = `${i + 1} of ${queue.length}, ${queue.filter((q) => q.done).length} done`;
+  const [photo, ml, mr, info] = await Promise.all([load(`/photo/${key}`), load(`/mask/${key}/left`), load(`/mask/${key}/right`), fetch(`/info/${key}`).then((r) => r.json())]);
+  paint(panels.left, photo, ml); paint(panels.right, photo, mr);
+  $('nl').style.display = info.left_made ? 'none' : 'block'; $('nr').style.display = info.right_made ? 'none' : 'block';
+  panels.left._photo = photo; panels.right._photo = photo; panels.left._mask = ml; panels.right._mask = mr;
+  say(queue[i].done ? 'You picked this one before; picking again replaces it.' : '');
+  shownAt = performance.now(); busy = false;
+}
+
+async function pick(choice) {
+  if (busy || !queue.length) return; busy = true;
+  const ms = Math.round(performance.now() - shownAt), key = queue[index].key;
+  const r = await fetch(`/save/${key}?choice=${choice}&ms=${ms}`, { method: 'POST' });
+  if (!r.ok) { say('Save failed: ' + await r.text()); busy = false; return; }
+  queue[index].done = true; queue[index].choice = choice; busy = false;
+  if (index + 1 < queue.length) await show(index + 1); else { $('count').textContent = `all ${queue.length} done`; say('That was the last photo. Thank you.'); }
+}
+
+for (const id of ['left', 'right', 'both', 'neither']) $(id).addEventListener('click', () => pick(id));
+$('back').addEventListener('click', () => index > 0 && show(index - 1));
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowLeft') { e.preventDefault(); pick('left'); }
+  else if (e.key === 'ArrowRight') { e.preventDefault(); pick('right'); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); pick('both'); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); pick('neither'); }
+  else if (e.key === 'Backspace') { e.preventDefault(); if (index > 0) show(index - 1); }
+  else if (e.key.toLowerCase() === 'p' && !hold) {
+    hold = true;
+    for (const c of Object.values(panels)) { const ctx = c.getContext('2d'); ctx.drawImage(c._photo, 0, 0); }
+  }
+});
+window.addEventListener('keyup', (e) => {
+  if (e.key.toLowerCase() === 'p') { hold = false; if (queue.length && !busy) { paint(panels.left, panels.left._photo, panels.left._mask); paint(panels.right, panels.right._photo, panels.right._mask); } }
+});
+(async () => {
+  queue = await (await fetch('/api/queue')).json();
+  const first = queue.findIndex((q) => !q.done);
+  await show(first < 0 ? 0 : first);
+})().catch((e) => say('Could not start: ' + e.message));
+</script>
+</body>
+</html>

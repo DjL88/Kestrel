@@ -69,13 +69,15 @@ def stable_order(key: str, salt: str = "maskstick-heldout-v1") -> str:
     return hashlib.sha256((salt + key).encode()).hexdigest()
 
 
-def choose(candidates: list[dict], n: int, defocused_share: float = 2 / 3) -> list[dict]:
-    """Round-robin over (likelihood, lens group) strata, honouring the trip and burst limits. Deterministic."""
+def choose(candidates: list[dict], n: int, defocused_share: float = 2 / 3, max_per_trip: int = MAX_PER_TRIP,
+           min_gap: float = MIN_GAP_SECONDS) -> list[dict]:
+    """Round-robin over (likelihood, lens group) strata, honouring the trip and burst limits. Deterministic.
+    If the strata cannot fill the quotas, the shortfall is filled from whatever is left (limits still apply)."""
     strata: dict[tuple[str, str], list[dict]] = defaultdict(list)
     for c in candidates:
         strata[("easy" if c["likely_defocused"] else "hard", c["lens_group"])].append(c)
     for rows in strata.values():
-        rows.sort(key=lambda c: stable_order(c["key"]))
+        rows.sort(key=lambda c: (c.get("priority", 0), stable_order(c["key"])))  # candidates with a preview already first
     quota = {"easy": round(n * defocused_share), "hard": n - round(n * defocused_share)}
     chosen: list[dict] = []
     per_trip: dict[str, int] = defaultdict(int)
@@ -83,9 +85,9 @@ def choose(candidates: list[dict], n: int, defocused_share: float = 2 / 3) -> li
     taken = {"easy": 0, "hard": 0}
 
     def ok(c: dict) -> bool:
-        if per_trip[c["trip"]] >= MAX_PER_TRIP:
+        if per_trip[c["trip"]] >= max_per_trip:
             return False
-        return not (c["time"] is not None and any(abs(c["time"] - t) < MIN_GAP_SECONDS for t in times))
+        return not (c["time"] is not None and any(abs(c["time"] - t) < min_gap for t in times))
 
     progress = True
     while len(chosen) < n and progress:
@@ -105,6 +107,21 @@ def choose(candidates: list[dict], n: int, defocused_share: float = 2 / 3) -> li
                             times.append(c["time"])
                         progress = True
                         break
+    quota = {"easy": n, "hard": n}  # fill any shortfall from what is left
+    progress = True
+    while len(chosen) < n and progress:
+        progress = False
+        for key_, rows in sorted(strata.items()):
+            while rows and len(chosen) < n:
+                c = rows.pop(0)
+                if ok(c):
+                    chosen.append(c)
+                    per_trip[c["trip"]] += 1
+                    taken["easy" if c["likely_defocused"] else "hard"] += 1
+                    if c["time"] is not None:
+                        times.append(c["time"])
+                    progress = True
+                    break
     return chosen
 
 
@@ -122,21 +139,15 @@ def interleave(chosen: list[dict]) -> list[dict]:
     return out
 
 
-def main(argv: list[str] | None = None) -> int:
-    home = os.path.expanduser("~/code/kestrel-test-photos")
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--pairs-dir", default=os.path.join(home, "owner-pairs"))
-    ap.add_argument("--out", default=os.path.join(home, "maskstick"))
-    ap.add_argument("--n", type=int, default=40)
-    ap.add_argument("--suffix", default="_raw")
-    a = ap.parse_args(argv)
-
-    previews = os.path.join(a.pairs_dir, "previews")
-    with open(os.path.join(a.pairs_dir, "pairs.json")) as f:
+def load_candidates(pairs_dir: str, suffix: str = "_raw") -> tuple[list[dict], int, str]:
+    """Every usable owner-pairs preview with its metadata and focus statistics, the number left out for being sideways, and the
+    previews folder. Previews whose shape disagrees with the RAW's EXIF Orientation are left out."""
+    previews = os.path.join(pairs_dir, "previews")
+    with open(os.path.join(pairs_dir, "pairs.json")) as f:
         pairs = {p["raw_hash"] + "_" + p["img_hash"]: p for p in json.load(f) if p.get("status") == "confident"}
     when: dict[str, float | None] = {}
     orientation: dict[str, int | None] = {}
-    with open(os.path.join(a.pairs_dir, "index.jsonl")) as f:
+    with open(os.path.join(pairs_dir, "index.jsonl")) as f:
         for line in f:
             row = json.loads(line)
             if row.get("kind") == "raw" and row.get("hash"):
@@ -144,11 +155,10 @@ def main(argv: list[str] | None = None) -> int:
                 orientation[row["hash"]] = row.get("Orientation")
     candidates = []
     sideways = 0
-    started = time.time()
     for name in sorted(os.listdir(previews)):
-        if not name.endswith(a.suffix + ".jpg"):
+        if not name.endswith(suffix + ".jpg"):
             continue
-        key = name[: -len(a.suffix + ".jpg")]
+        key = name[: -len(suffix + ".jpg")]
         pair = pairs.get(key)
         if pair is None:
             continue
@@ -159,11 +169,26 @@ def main(argv: list[str] | None = None) -> int:
             continue
         trip = os.path.basename(os.path.dirname(pair["raw"]))
         candidates.append({
-            "key": key, "raw_hash": pair["raw_hash"], "trip": trip, "time": when.get(pair["raw_hash"]),
+            "key": key, "raw_hash": pair["raw_hash"], "trip": trip, "time": when.get(pair["raw_hash"]), "raw_path": pair["raw"],
+            "orientation": orientation.get(pair["raw_hash"]),
             "lens": (pair.get("lens") or "").strip(), "lens_group": lens_group(pair.get("lens")), "focal": pair.get("focal"),
             "iso": pair.get("iso"), "f": pair.get("f"), "model": pair.get("model"), **stats,
             "likely_defocused": stats["blurred_share"] >= 0.45 and stats["separability"] >= 0.55,
         })
+    return candidates, sideways, previews
+
+
+def main(argv: list[str] | None = None) -> int:
+    home = os.path.expanduser("~/code/kestrel-test-photos")
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--pairs-dir", default=os.path.join(home, "owner-pairs"))
+    ap.add_argument("--out", default=os.path.join(home, "maskstick"))
+    ap.add_argument("--n", type=int, default=40)
+    ap.add_argument("--suffix", default="_raw")
+    a = ap.parse_args(argv)
+
+    candidates, sideways, previews = load_candidates(a.pairs_dir, a.suffix)
+    started = time.time()
     chosen = interleave(choose(candidates, a.n))
     os.makedirs(a.out, exist_ok=True)
     keys = [c["key"] for c in chosen]
@@ -172,7 +197,7 @@ def main(argv: list[str] | None = None) -> int:
         "version": 1, "frozen": True, "keys_sha256": digest, "created": datetime.now().strftime("%Y-%m-%d"),
         "note": "Held-out for the mask measuring stick. Never train on, tune against, or fine-tune from these photos or their masks.",
         "previews": previews, "suffix": a.suffix, "candidates_considered": len(candidates), "excluded_sideways_previews": sideways,
-        "photos": [{k: v for k, v in c.items() if k != "time"} for c in chosen],
+        "photos": [{k: v for k, v in c.items() if k not in ("time", "raw_path", "orientation", "priority")} for c in chosen],
     }
     with open(os.path.join(a.out, "heldout.json"), "w") as f:
         json.dump(manifest, f, indent=1)
