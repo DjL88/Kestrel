@@ -85,6 +85,8 @@ import { readSidecarRatings } from '../../providers/importRatings';
 import { folderNameOf, linkedRangeOpener, linkedReader, pickedFromFile, pickedKey, pickFolderNatively, pickPhotosNatively, type PickedPhoto } from '../../providers/linkedOriginals';
 import { applyDesktopRelink, framesNeedingRelink, pickRelinkFolder, planDesktopRelink, tauriRelinkFs } from './desktopRelink';
 import { getLocalFileKey, loadLocalFileListShoot, rehydrateLocalFramesFromStore } from '../../providers/localShootLoader';
+import { beginImportTimings, endImportTimings, timedImportStep } from '../../providers/importTimingRecorder';
+import { importRoute } from '../../core/importTimings';
 import { hashOriginalBytes, isSameOriginalBytes } from '../../core/originalFileIdentity';
 import type { EditRecipe, LookPreset, HubViewState, OverlaySettings, PhotoHistogram, WatermarkPreset, Project, TaskInfo, WorkspaceActions, WorkspaceStore } from '../ui/contract';
 import { useWorkspace } from '../ui/stub';
@@ -2607,6 +2609,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     const controller = new AbortController();
     importController.current = controller;
     setImporting(true);
+    // Step timings for Settings → Build information (held in memory only; they never change what the import does).
+    beginImportTimings(additions.length, importRoute({ desktop: isDesktopApp(), mobile: isMobileShell(), linked: additions.some((file) => Boolean(file.path)) }));
+    let timingOutcome: 'done' | 'failed' | 'cancelled' = 'failed';
     const importId = newId().slice(0, 8);
     const sequenceBase = target.frames.reduce((max, frame) => Math.max(max, frame.sequenceIndex), 0);
     const importedFrames: PhotoFrame[] = [];
@@ -2638,8 +2643,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       async (position) => {
         // Which project's provider registered this photo's original while it was read (the read may run ahead of its turn).
         const readIn = provider.current;
-        const result = await loadLocalFileListShoot([additions[order[position]]], sourceProvider, sourceCatalogue,
-          undefined, { allowPartial: true, signal: controller.signal });
+        const result = await timedImportStep('load-one', () => loadLocalFileListShoot([additions[order[position]]], sourceProvider, sourceCatalogue,
+          undefined, { allowPartial: true, signal: controller.signal }));
         return { result, readIn };
       });
     try {
@@ -2669,7 +2674,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
             if (committedKeys.has(key)) continue; // A retried group does not add its finished photos twice.
             ctx.stage(engineText.workspace.importReadStage);
             let taken;
-            try { taken = await reads.take(entry.position); } catch (reason) { ctx.checkCancelled(); failed.push(reason instanceof Error ? reason.message : entry.file.name); continue; }
+            try { taken = await timedImportStep('take-wait', () => reads.take(entry.position)); } catch (reason) { ctx.checkCancelled(); failed.push(reason instanceof Error ? reason.message : entry.file.name); continue; }
             const { result, readIn } = taken;
             ctx.checkCancelled();
             // Read before the project was left and reopened: its original was registered in the provider of the time,
@@ -2716,6 +2721,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       controller.signal.addEventListener('abort', () => ticket.cancel(), { once: true });
       if (controller.signal.aborted) ticket.cancel();
       const outcome = await ticket.finished;
+      timingOutcome = outcome;
+      endImportTimings(outcome, importedFrames.length);
       initialImportFinished = true;
       if (importedFrames.length) handoff.add(projectKey, importBatch([], [...importedFrames]));
       // Every photo read is in its project (or held for it). What was not read is recorded until a later import
@@ -2744,6 +2751,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       setNotice(reason instanceof Error ? reason.message : engineText.workspace.importFailed);
       return true;
     } finally {
+      endImportTimings(timingOutcome, importedFrames.length);
       controller.abort();
       if (importingInto.current === projectKey) importingInto.current = null;
       if (importController.current === controller) importController.current = null;

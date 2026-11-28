@@ -61,4 +61,6 @@ export const is: AreaTranslation<typeof source> = {
   editStyleDesc: "Sjálfvirkt hallast að þeirri vinnslu sem þú heldur, afturkallar eða leiðréttir, lærð aðeins á þessu tæki og ekki fyrr en eftir fimm samkvæm dæmi.",
   cullWarmupName: "Hraðara val",
   cullWarmupDesc: "Undirbýr næstu og fyrri mynd í bakgrunni meðan þú velur. Hún skrifar ekkert.",
+  importTimingsName: "Innflutningstímar",
+  importTimingsDesc: "Bætir hnappi við Upplýsingar um smíð sem afritar hve langan tíma hvert skref síðasta innflutnings tók. Engar myndir eða skráaheiti fylgja.",
 };

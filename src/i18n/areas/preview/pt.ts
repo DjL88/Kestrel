@@ -61,4 +61,6 @@ export const pt: AreaTranslation<typeof source> = {
   editStyleDesc: "O Auto inclina-se para as edições que mantém, anula ou corrige, aprendidas só neste dispositivo e após cinco exemplos coerentes.",
   cullWarmupName: "Seleção mais rápida",
   cullWarmupDesc: "Prepara em segundo plano a foto seguinte e a anterior enquanto seleciona. Não escreve nada.",
+  importTimingsName: "Tempos de importação",
+  importTimingsDesc: "Acrescenta a Informações da compilação um botão que copia quanto demorou cada passo da última importação. Não inclui fotografias nem nomes de ficheiros.",
 };

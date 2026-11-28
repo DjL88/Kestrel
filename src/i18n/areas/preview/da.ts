@@ -61,4 +61,6 @@ export const da: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto hælder mod de redigeringer, du beholder, fortryder eller retter, lært kun på denne enhed og først efter fem ensartede eksempler.",
   cullWarmupName: "Hurtigere udvælgelse",
   cullWarmupDesc: "Forbereder det næste og forrige billede i baggrunden, mens du udvælger. Den skriver intet.",
+  importTimingsName: "Importtider",
+  importTimingsDesc: "Tilføjer en knap under Buildoplysninger, der kopierer, hvor lang tid hvert trin i den seneste import tog. Fotos og filnavne er ikke med.",
 };

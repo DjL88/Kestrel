@@ -37,6 +37,7 @@ const KEYS: Record<string, string> = {
   phoneTwoPages: 'kestrel.preview.phone-two-pages.v1',
   verificationChain: 'kestrel.preview.verification-chain.v1',
   ortWebgpu: 'kestrel.preview.ort-webgpu.v1',
+  importTimings: 'kestrel.preview.import-timings.v1',
   focusStack: 'kestrel.preview.focus-stack.v1',
   panorama: 'kestrel.preview.panorama.v1',
   hdrMerge: 'kestrel.preview.hdr-merge.v1',

@@ -61,4 +61,6 @@ export const ga: AreaTranslation<typeof source> = {
   editStyleDesc: "Claonann Auto i dtreo na n-eagarthóireachtaí a choinníonn tú, a chealaíonn tú nó a cheartaíonn tú, foghlamtha ar an ngléas seo amháin agus tar éis cúig shampla comhsheasmhacha amháin.",
   cullWarmupName: "Roghnú níos tapúla",
   cullWarmupDesc: "Ullmhaíonn sé an chéad ghrianghraf eile agus an ceann roimhe sa chúlra agus tú ag roghnú. Ní scríobhann sé aon rud.",
+  importTimingsName: "Amanna iompórtála",
+  importTimingsDesc: "Cuireann sé cnaipe le hEolas faoin leagan tógála a chóipeálann an fad a thóg gach céim den iompórtáil dheireanach. Níl aon ghrianghraf ná ainm comhaid san áireamh.",
 };

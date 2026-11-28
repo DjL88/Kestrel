@@ -61,4 +61,6 @@ export const fi: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto kallistuu niihin muokkauksiin, jotka säilytät, kumoat tai korjaat, opittuna vain tällä laitteella ja vasta viiden johdonmukaisen esimerkin jälkeen.",
   cullWarmupName: "Nopeampi valinta",
   cullWarmupDesc: "Valmistelee seuraavan ja edellisen kuvan taustalla, kun valitset kuvia. Se ei kirjoita mitään.",
+  importTimingsName: "Tuonnin ajat",
+  importTimingsDesc: "Lisää Koontiversion tiedot -kohtaan painikkeen, joka kopioi viimeisimmän tuonnin kunkin vaiheen keston. Kuvia tai tiedostonimiä ei ole mukana.",
 };

@@ -61,4 +61,6 @@ export const de: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto neigt zu den Bearbeitungen, die Sie behalten, rückgängig machen oder korrigieren, auf diesem Gerät gelernt, erst nach fünf übereinstimmenden Beispielen.",
   cullWarmupName: "Schnelleres Aussortieren",
   cullWarmupDesc: "Bereitet im Hintergrund das nächste und das vorige Foto vor, während Sie aussortieren. Es schreibt nichts.",
+  importTimingsName: "Importzeiten",
+  importTimingsDesc: "Fügt unter Build-Informationen eine Schaltfläche hinzu, die kopiert, wie lange jeder Schritt des letzten Imports gedauert hat. Fotos und Dateinamen sind nicht enthalten.",
 };

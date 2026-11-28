@@ -61,4 +61,6 @@ export const nl: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto neigt naar de bewerkingen die u bewaart, ongedaan maakt of corrigeert, alleen op dit apparaat geleerd en pas na vijf consistente voorbeelden.",
   cullWarmupName: "Sneller selecteren",
   cullWarmupDesc: "Bereidt op de achtergrond de volgende en vorige foto voor terwijl u selecteert. Het schrijft niets.",
+  importTimingsName: "Importtijden",
+  importTimingsDesc: "Voegt bij Buildinformatie een knop toe die kopieert hoe lang elke stap van de laatste import duurde. Foto's en bestandsnamen worden niet meegenomen.",
 };

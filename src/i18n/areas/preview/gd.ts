@@ -61,4 +61,6 @@ export const gd: AreaTranslation<typeof source> = {
   editStyleDesc: "Bidh Auto a' lùbadh a dh'ionnsaigh nan deasachaidhean a chumas tu, a neo-dhèanas tu no a cheartaicheas tu, air an ionnsachadh air an inneal seo a-mhàin agus dìreach às dèidh còig eisimpleirean co-chòrdail.",
   cullWarmupName: "Taghadh nas luaithe",
   cullWarmupDesc: "Ullaichidh e an ath dhealbh agus am fear roimhe sa chùlaibh fhad 's a tha thu a' taghadh. Cha sgrìobh e dad.",
+  importTimingsName: "Amannan an ion-phortaidh",
+  importTimingsDesc: "Cuiridh e putan ri Fiosrachadh mun togail a nì lethbhreac de dè cho fada 's a thug gach ceum dhen ion-phortadh mu dheireadh. Chan eil dealbhan no ainmean fhaidhlichean na lùib.",
 };

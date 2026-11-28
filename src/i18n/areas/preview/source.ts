@@ -61,4 +61,6 @@ export const source = {
   editStyleDesc: "Auto leans towards the edits you keep, undo or correct, learnt on this device only after five consistent examples.",
   cullWarmupName: "Faster culling",
   cullWarmupDesc: "Prepares the next and previous photos in the background while you cull. It writes nothing.",
+  importTimingsName: "Import timings",
+  importTimingsDesc: "Adds a button to Build information that copies how long each step of the last import took. No photos or file names are included.",
 };
