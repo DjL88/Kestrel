@@ -1,4 +1,5 @@
 import { planFilmstrip } from '../../engineClient/burstGroups';
+import { useMenuPlacement } from '../utils/menuPlacement';
 import { readGesture } from '../../../core/gestureSettings';
 import EdgeProgress from './EdgeProgress';
 import FinishBestButton from './FinishBestButton';
@@ -15,6 +16,7 @@ import { STRINGS } from '../strings';
 import { PHOTO_DRAG_TYPE, draggedPhotoIds } from '../utils/photoDrag';
 import ProBadge, { useProHidden } from './ProBadge';
 import PictureSourceBadge from './PictureSourceBadge';
+import { livePanelText } from '../../../i18n/areas/livePanel';
 import BrandIcon from '../icons/BrandIcon';
 import { viewPhotos } from '../utils/studioMath';
 import { TagFilterSelect } from './TagFilterSelect';
@@ -78,6 +80,8 @@ interface FilmstripProps {
   onCloseShootRoom?: () => void;
   liveFolder?: { name: string; imported: number; arriving: number; problem: boolean; ftp?: LiveFtpInbox; tether?: LiveTether } | null;
   onTetherCamera?: () => void;
+  /** Live shoot panel (desktop app, preview): one button that opens it, in place of the separate start buttons. */
+  onOpenLiveShoot?: () => void;
   /** Import and sorting work under way, shown as a thin line along the top edge (absent or null: nothing running). */
   activity?: import('../utils/edgeActivity').EdgeActivity | null;
   onRunAutoCull: () => void;
@@ -168,6 +172,7 @@ export default function Filmstrip({
   onOpenShootRoom,
   onCloseShootRoom,
   onTetherCamera,
+  onOpenLiveShoot,
   liveFolder,
   activity = null,
   onRunAutoCull,
@@ -212,6 +217,8 @@ export default function Filmstrip({
   }, []);
   const [expandedBursts, setExpandedBursts] = useState<Set<string>>(() => new Set());
   const [tileMenu, setTileMenu] = useState<{ x: number; y: number; photoId: string } | null>(null);
+  const tileMenuRef = useRef<HTMLDivElement>(null);
+  const tileMenuStyle = useMenuPlacement(tileMenuRef, tileMenu);
   const [removeConfirm, setRemoveConfirm] = useState<string[] | null>(null);
   const [moving, setMoving] = useState<string[] | null>(null);
   const resizeStart = useRef<{ y: number; h: number } | null>(null);
@@ -630,6 +637,15 @@ export default function Filmstrip({
             </button>
           )}
 
+          {onOpenLiveShoot && (
+            <button type="button" onClick={onOpenLiveShoot} data-testid="filmstrip-live-shoot"
+              className="inline-flex h-7 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[0.6875rem] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
+              title={livePanelText.openHint}>
+              <BrandIcon name="camera-settings" size={13} />
+              <span>{livePanelText.open}</span>
+            </button>
+          )}
+
           {onChooseFromProject && (
             <button type="button" onClick={onChooseFromProject} data-testid="filmstrip-from-project"
               className="inline-flex h-7 items-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface-raised)] px-2 text-[0.6875rem] font-medium text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)] whitespace-nowrap"
@@ -863,7 +879,9 @@ export default function Filmstrip({
             e.stopPropagation();
           }}
           className="fixed z-50 w-56 max-h-[min(70dvh,16rem)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised)] py-1.5 shadow-[var(--shadow-popover)] md:max-h-[70vh]"
-          style={{ left: Math.max(8, Math.min(tileMenu.x, window.innerWidth - 232)), top: Math.max(8, Math.min(tileMenu.y, window.innerHeight - 270)) }}
+          ref={tileMenuRef}
+          // Measured, then placed on screen: above the pointer when there is no room below (it went off the page).
+          style={tileMenuStyle}
         >
           <p className="px-3 py-1 text-[0.6875rem] text-[var(--text-muted)]">
             {selectedPhotoIds.includes(tileMenu.photoId) && selectedPhotoIds.length > 1

@@ -58,6 +58,10 @@ import { radiusToSize, sizeToRadius } from '../engineClient/healOps';
 import { DEFAULT_HEAL_RADIUS, MAX_HEAL_SPOTS } from '../../core/heal';
 import { healText } from '../../i18n/areas/heal';
 import type { HealCandidate } from './shell/HealLayer';
+import type { BrushCanvasState } from './shell/BrushLayer';
+import { DEFAULT_BRUSH_SIZE, brushRadius, stepBrushSize } from './utils/brushStroke';
+import { previewOn, previewsVersion, subscribePreviews } from '../../core/previewFeatures';
+import LiveShootPanel from './dialogs/LiveShootPanel';
 import { isDesktopApp, isMobileShell } from '../../providers/desktopShell';
 import { useCloudTopUp } from './useCloudTopUp';
 import { applyAccountSetup, onSetupBridge, takeSetupAgain, takeSetupResult } from '../setupBridge';
@@ -378,6 +382,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   const [healShown, setHealShown] = useState(false);
   const [healUi, setHealUi] = useState<{ photoId: string; placing: boolean; selectedId: string | null; note?: string; busy?: boolean; candidates?: HealCandidate[] } | null>(null);
   const [healSize, setHealSize] = useState(() => radiusToSize(DEFAULT_HEAL_RADIUS));
+  const [brushSize, setBrushSize] = useState(DEFAULT_BRUSH_SIZE);
   // The selected mask's hatched coverage overlay (O). Its outline stays on the canvas either way.
   const [maskOverlayVisible, setMaskOverlayVisible] = useState(true);
   // A line round the mask by default, so the edit inside stays visible; the hatched area is one press away.
@@ -548,6 +553,27 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
     onMoveSource: (spotId: string, source: { sx: number; sy: number }) => actions.updateHealSpot?.(activePhoto.id, spotId, { source }),
     onStopPlacing: () => setHealUi((current) => (current ? { ...current, placing: false } : current)),
   } : undefined), [healShown, activePhoto, actions, healFor, healSize, placeHealSpot, coverCandidates]);
+  // The mask brush (a preview): paints the brush, subject or background mask open in the Masks panel.
+  React.useSyncExternalStore(subscribePreviews, previewsVersion, previewsVersion);
+  const brushOn = previewOn('maskBrush') && Boolean(actions.paintMask);
+  const brushLayer = brushOn && activePhoto && maskGuide?.photoId === activePhoto.id
+    ? activePhoto.masks.find((layer) => layer.id === maskGuide.maskId && layer.visible) : undefined;
+  const paintMask = actions.paintMask;
+  const brushCanvas = React.useMemo<BrushCanvasState | undefined>(() => (
+    paintMask && activePhoto && brushLayer && (brushLayer.type === 'brush' || brushLayer.type === 'subject' || brushLayer.type === 'background')
+      && (store.activeMaskTool === 'brush' || store.activeMaskTool === 'eraser') ? {
+      name: brushLayer.name,
+      erase: store.activeMaskTool === 'eraser',
+      radius: brushRadius(brushSize),
+      onStroke: (points: number[], erase: boolean) => paintMask(activePhoto.id, brushLayer.id, { points, radius: brushRadius(brushSize), erase }),
+      onResize: (step: 1 | -1) => setBrushSize((size) => stepBrushSize(size, step)),
+    } : undefined), [paintMask, activePhoto, brushLayer, store.activeMaskTool, brushSize]);
+  // Live shoot panel (desktop app, a preview): one place to start and stop a live shoot.
+  const livePanelOn = previewOn('liveShoot') && Boolean(actions.startLiveShoot && actions.stopLiveShoot);
+  const [livePanelOpen, setLivePanelOpen] = useState(false);
+  const livePanelOpener = useRef<HTMLElement | null>(null);
+  // A live shoot belongs to the project it started in: leaving the project closes the panel (the workspace stops the shoot).
+  useEffect(() => { setLivePanelOpen(false); }, [store.activeProjectId]);
   // Compare with exactly two photos selected shows them side by side; with one, it stays before and after.
   const pairPhotos = React.useMemo(() => {
     if (!store.compareMode || store.collage || store.selectedPhotoIds.length !== 2) return null;
@@ -971,6 +997,9 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
             onPreviewMask={setMaskGuide}
             tapSelect={store.tapSelect}
             tapActions={actions}
+            brushOn={brushOn}
+            brushSize={brushSize}
+            onSetBrushSize={setBrushSize}
           />
           </div>
         );
@@ -1466,6 +1495,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                   onTapSelect={actions.tapSelectAt}
                   neutralPick={neutralPick}
                   heal={healCanvas}
+                  brush={brushCanvas}
                   onOpenFormats={activePhoto ? () => {
                     actions.setPanelVisible('formats', true);
                     setAddingFormatFor(activePhoto.id);
@@ -1561,13 +1591,18 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                 onImportFolder={actions.importFolder}
                 // Live shooting (watch a folder, show on other screens, camera Wi-Fi, USB) belongs to a Tethered shoot
                 // project (owner, 26 Nov). A live session already running elsewhere can still be seen and stopped.
-                onWatchFolder={tetheredProject ? actions.watchFolder : undefined}
+                // With the Live shoot panel preview on, one Live shoot button opens the panel in place of the four.
+                onWatchFolder={tetheredProject && !livePanelOn ? actions.watchFolder : undefined}
                 onStopWatchingFolder={actions.stopWatchingFolder}
-                onReceiveFromCamera={tetheredProject ? actions.receiveFromCamera : undefined}
+                onReceiveFromCamera={tetheredProject && !livePanelOn ? actions.receiveFromCamera : undefined}
                 shootRoom={store.shootRoom}
-                onOpenShootRoom={tetheredProject ? actions.openShootRoom : undefined}
+                onOpenShootRoom={tetheredProject && !livePanelOn ? actions.openShootRoom : undefined}
                 onCloseShootRoom={actions.closeShootRoom}
-                onTetherCamera={tetheredProject ? actions.tetherCamera : undefined}
+                onTetherCamera={tetheredProject && !livePanelOn ? actions.tetherCamera : undefined}
+                onOpenLiveShoot={tetheredProject && livePanelOn ? () => {
+                  livePanelOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                  setLivePanelOpen(true);
+                } : undefined}
                 focusRow={filmstripFocus}
                 onSetFocusRow={(on) => actions.updateSettings({ filmstripFocus: on })}
                 liveFolder={store.liveFolder}
@@ -1778,6 +1813,11 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
       {printing && <React.Suspense fallback={null}><PrintDialog result={printing.result} onClose={closePrint} /></React.Suspense>}
       {enlargement && <React.Suspense fallback={null}><EnlargementPreview result={enlargement.result} onClose={closeEnlargement}
         formatLabel={store.photos.find((photo) => photo.id === enlargement.photoId)?.sizes.find((size) => size.id === enlargement.sizeId)?.label ?? ''} /></React.Suspense>}
+      {livePanelOn && livePanelOpen && tetheredProject && (
+        <LiveShootPanel looks={store.looks} liveFolder={store.liveFolder} shootRoom={store.shootRoom} liveShootLook={store.liveShootLook}
+          usbAvailable={Boolean(actions.tetherCamera)} onStart={actions.startLiveShoot!} onStop={actions.stopLiveShoot!}
+          onClose={() => { setLivePanelOpen(false); requestAnimationFrame(() => livePanelOpener.current?.focus()); }} />
+      )}
       {store.collage && store.exportOpen && <React.Suspense fallback={null}><CollageExportDialog key={store.activeProjectId} document={store.collage} onClose={() => actions.setExportOpen(false)} onExport={actions.exportCollage} /></React.Suspense>}
       <React.Suspense fallback={null}><ExportDialog key={JSON.stringify([activePhoto?.id, activePhoto?.activeGroupId])}
         open={store.exportOpen && !store.collage}

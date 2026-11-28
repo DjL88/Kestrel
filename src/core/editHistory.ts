@@ -44,7 +44,11 @@ function classify(before: Snapshot, after: Snapshot): EditKind {
   return fields[0] === 'denoise' || fields[0] === 'denoiseLuminance' || DETAIL_CONTROLS.some(({ key }) => key === fields[0]) ? 'detail' : 'tone';
 }
 
-export function recordEdit(frame: PhotoFrame, patch: Snapshot, at: number, why?: EditWhy): PhotoFrame {
+/**
+ * Record an edit as a History step. Quick edits of the same kind (within 550 ms) normally merge into one step, so a slider
+ * drag is one Undo. `ownStep` keeps this edit as its own step, never merged into the one before (a brush stroke).
+ */
+export function recordEdit(frame: PhotoFrame, patch: Snapshot, at: number, why?: EditWhy, ownStep = false): PhotoFrame {
   // Preserve legacy two-frame projects when adding an unrelated edit:
   // old catalogues stored a top-level splitFrames flag, not formatSplits.
   // Record a real per-format baseline (or an explicit empty one) so Undo,
@@ -69,7 +73,7 @@ export function recordEdit(frame: PhotoFrame, patch: Snapshot, at: number, why?:
   // never swallow a separate tone/edit step when the person acts quickly.
   const note = why && validWhy(why) ? { why: { by: why.by, ...(why.notes?.length ? { notes: why.notes.slice(0, MAX_WHY_NOTES) } : {}) } } : {};
   // A step Auto or an import made is always its own step, so History can say why and one Undo takes it back.
-  if (!why && !last?.why && last && history?.cursor === history?.steps.length && last.kind === kind &&
+  if (!ownStep && !why && !last?.why && last && history?.cursor === history?.steps.length && last.kind === kind &&
       isOverlayChange === lastOverlayChange && !isSplitChange && !lastSplitChange &&
       at >= last.at && at - last.at < 550) {
     steps.pop();

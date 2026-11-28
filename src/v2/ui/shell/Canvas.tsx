@@ -27,6 +27,7 @@ import type {
   WatermarkPreset,
 } from '../contract';
 import { STRINGS } from '../strings';
+import SplitMenu from './SplitMenu';
 import BrandIcon from '../icons/BrandIcon';
 import PictureSourceBadge from './PictureSourceBadge';
 import CompareSplit from './CompareSplit';
@@ -42,6 +43,7 @@ import { getAdvice, subscribeAdvice } from '../../engineClient/adviceStore';
 import { adviceGate, readAdviceChoice, writeAdviceChoice, type AdviceChoice } from '../../../core/adviceSetting';
 import { adviceFocus } from '../utils/adviceFocus';
 import HealLayer, { type HealCanvasState } from './HealLayer';
+import BrushLayer, { type BrushCanvasState } from './BrushLayer';
 import TapSelectLayer from './TapSelectLayer';
 import { MAX_SPLIT_FRAMES, type SplitFrameCount } from '../../engineClient/formatSplitOps';
 import { isMobileShell } from '../../../providers/desktopShell';
@@ -96,6 +98,8 @@ interface CanvasProps {
   neutralPick?: { onPick: (at: { x: number; y: number }) => void; onCancel: () => void };
   /** Spot healing circles and placing, while the Masks panel shows them. Escape stops placing. */
   heal?: HealCanvasState & { onStopPlacing: () => void };
+  /** The mask brush, while Brush or Eraser is on and a brush, subject or background mask is open (Masks panel). */
+  brush?: BrushCanvasState;
   photo: Photo | null;
   activeSizeId: string;
   selectedSizeIds: string[];
@@ -221,6 +225,7 @@ export default function Canvas({
   onTapSelect,
   neutralPick,
   heal,
+  brush,
   photo,
   activeSizeId,
   selectedSizeIds,
@@ -1250,7 +1255,7 @@ export default function Canvas({
         // One clean tap gives the photo the whole screen, or brings the bars back. Tools that use a tap on the picture
         // (tap to select, heal, the neutral picker) keep it; so does anything the tap landed on that is a control.
         const onControl = e.target instanceof Element && e.target.closest('button, a, input, select, textarea, [role="button"], [role="slider"]');
-        if (tapTogglesCanvasOnly && !onControl && !neutralPick && !heal?.placing && tapSession?.photoId !== photo.id
+        if (tapTogglesCanvasOnly && !onControl && !neutralPick && !heal?.placing && !brush && tapSession?.photoId !== photo.id
           && isTap(e.clientX - swipe.x, e.clientY - swipe.y, e.timeStamp - swipe.t)) {
           if (tapToggleTimer.current !== null) {
             window.clearTimeout(tapToggleTimer.current); tapToggleTimer.current = null; // second tap: a double tap, not ours
@@ -1510,10 +1515,12 @@ export default function Canvas({
   const selectedShape = selectedMask?.geometry ? { ...selectedMask, geometry: selectedMask.geometry } : undefined;
   const tapping = tapSession?.photoId === photo.id && onTapSelect ? tapSession : undefined;
   const healing = heal && (heal.placing || heal.spots.length || heal.candidates?.length) ? heal : undefined;
-  const renderMaskOutline = (selectedShape && onSetMaskGeometry) || tapping || healing
+  const painting = brush && selectedMask && !tapping && !healing?.placing ? brush : undefined;
+  const renderMaskOutline = (selectedShape && onSetMaskGeometry) || tapping || healing || painting
     ? (picture: { width: number; height: number }) => (
       <>
         {healing && !tapping && <HealLayer picture={picture} {...healing} />}
+        {painting && selectedMask && <BrushLayer key={selectedMask.id} picture={picture} {...painting} />}
         {selectedShape && onSetMaskGeometry && !tapping && !healing?.placing && (
           <MaskOutlineLayer picture={picture} name={selectedShape.name} geometry={selectedShape.geometry} feather={selectedShape.feather}
             onChange={(field, value) => onSetMaskGeometry(photo.id, selectedShape.id, field, value)} />
@@ -2090,17 +2097,18 @@ export default function Canvas({
             {!compareMode && renderOverlaysInsideFrame(activeSize, true)}
           </div>
 
-          {/* "+" Split-Frame canvas affordance directly beside the frame */}
+          {/* Split: one labelled menu (Split this frame, Duplicate this frame, Resize this frame) beside the frame */}
+          {/* The same 40 px footprint the old round button had, so the frame is centred exactly as before; the labelled button overflows it. */}
           {features.splitFrames && (
-            <button
-              type="button"
-              onClick={() => changeSplitCount(activeSize.id, 2)}
-              title={STRINGS.canvas.splitFrameAdd}
-              aria-label={STRINGS.canvas.splitFrameAdd}
-              className="hidden sm:flex h-10 w-10 items-center justify-center rounded-full border border-[var(--border-default)] bg-[var(--bg-surface)] text-[var(--text-secondary)] shadow-md transition-colors hover:border-[var(--brand-accent)] hover:text-[var(--brand-accent)]"
-            >
-              <BrandIcon name="frame-add" size={18} />
-            </button>
+            <div className="relative hidden h-10 w-10 shrink-0 sm:block">
+              <div className="absolute left-0 top-1/2 -translate-y-1/2">
+              <SplitMenu
+                onSplit={splitCountFor(activeSize.id) < MAX_SPLIT_FRAMES ? () => changeSplitCount(activeSize.id, Math.max(2, splitCountFor(activeSize.id) + 1)) : undefined}
+                onDuplicate={onDuplicateSize ? () => onDuplicateSize(activeSize.id) : undefined}
+                onResize={onOpenFormats}
+              />
+              </div>
+            </div>
           )}
         </div>
       </div>
