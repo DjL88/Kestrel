@@ -551,6 +551,10 @@ export interface Photo {
     colourVerdict?: import('../../core/colourVerdict').ColourVerdict;
     kelvinEstimate: string;
     suggestions: AssistSuggestion[];
+    /** With no suggestion: what was measured, in plain words, and why that left nothing safe to offer. */
+    measured?: string;
+    /** With no suggestion: a bounded lift can still be applied by choice ('Lift anyway'). */
+    canLiftAnyway?: boolean;
   };
 }
 
@@ -1035,6 +1039,8 @@ export interface WorkspaceActions {
   setAssistMode: (mode: AssistMode) => void;
   runDeepVisionReview: (photoId: string) => void;
   applyAssistSuggestion: (photoId: string, suggestionId: string) => void;
+  /** Applies the bounded lift Auto's checks held back, because the person chose it. One undoable step; says highlights may clip. */
+  liftAnyway?: (photoId: string) => void;
   requestLocalAuto?: (photoId: string) => void;
   /** One-click Auto: checks the photo on this device and applies Natural Auto as one undoable step, or says why not. */
   autoEdit?: (photoId: string) => void;

@@ -22,6 +22,8 @@ export const sv: AreaTranslation<typeof source> = {
     cannotImprove: 'Det går inte att förbättra säkert, så inget ändrades.',
     withheld: 'Ett redigeringsförslag hölls tillbaka eftersom det inte klarade en kontroll.',
     alreadyEnhanced: 'Redan förbättrad: Autos senaste resultat ligger kvar på det här fotot och en ny körning skulle inte ändra något. Ångra det, eller flytta ett reglage och kör Auto igen.',
+    measured: (s, lo, hi, b, l) => `Motivets ljushet ${s} % (mål ${lo} till ${hi} %). Ljusaste detalj ${b} % (gräns ${l} %). Ingen ändring klarade alla säkerhetskontroller.`,
+    liftAnywayNote: 'Ljusades ändå upp, på ditt val: de ljusaste partierna kan förlora detaljer. Ångra tar tillbaka det.',
     guard: {
       held: 'Att ljusa upp fotot skulle bränna ut högdagrarna, så det lämnades som det är.',
       recovered: 'Högdagrarna drogs ned något så att uppljusningen inte bränner ut dem.',

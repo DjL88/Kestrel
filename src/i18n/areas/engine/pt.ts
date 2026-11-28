@@ -22,6 +22,8 @@ export const pt: AreaTranslation<typeof source> = {
     cannotImprove: 'Não é possível melhorar com segurança, por isso nada foi alterado.',
     withheld: 'Uma edição sugerida foi retida porque falhou uma verificação.',
     alreadyEnhanced: 'Já melhorada: o último resultado do Auto continua nesta foto e executá-lo de novo não mudaria nada. Anule-o, ou mova um controlo e execute o Auto outra vez.',
+    measured: (s, lo, hi, b, l) => `Luminosidade do motivo ${s} % (alvo ${lo} a ${hi} %). Detalhe mais brilhante ${b} % (limite ${l} %). Nenhuma alteração passou em todas as verificações de segurança.`,
+    liftAnywayNote: 'Clareado mesmo assim, por sua escolha: as zonas mais claras podem perder detalhe. Anular repõe.',
     guard: {
       held: 'Clarear esta foto queimaria as altas luzes, por isso foi deixada como está.',
       recovered: 'As altas luzes foram reduzidas um pouco para que o clareamento não as queime.',

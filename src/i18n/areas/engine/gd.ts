@@ -22,6 +22,8 @@ export const gd: AreaTranslation<typeof source> = {
     cannotImprove: 'Cha ghabh seo leasachadh gu sàbhailte, mar sin cha deach dad atharrachadh.',
     withheld: 'Chaidh deasachadh a chaidh a mholadh a chumail air ais oir dh’fhàillig e dearbhadh.',
     alreadyEnhanced: 'Air a leasachadh mar-thà: tha toradh mu dheireadh Auto fhathast air an dealbh seo, agus cha atharraicheadh e dad ma ruitheadh e a-rithist. Neo-dhèan e, no gluais sleamhnachan agus ruith Auto a-rithist.',
+    measured: (s, lo, hi, b, l) => `Soilleireachd a’ chuspair ${s}% (targaid ${lo} gu ${hi}%). Am mion-fhiosrachadh as soilleire ${b}% (crìoch ${l}%). Cha deach atharrachadh sam bith tro gach sgrùdadh sàbhailteachd.`,
+    liftAnywayNote: 'Chaidh a shoilleireachadh co-dhiù, a rèir do thaghaidh: faodaidh na raointean as soilleire mion-fhiosrachadh a chall. Bheir Neo-dhèan air ais e.',
     guard: {
       held: 'Loisgeadh e na solais àrda nan deigheadh an dealbh seo a shoilleireachadh, mar sin dh’fhàgadh e mar a tha e.',
       recovered: 'Chaidh na solais àrda a tharraing sìos beagan gus nach loisg an soilleireachadh iad.',

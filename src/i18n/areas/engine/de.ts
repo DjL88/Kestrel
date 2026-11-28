@@ -22,6 +22,8 @@ export const de: AreaTranslation<typeof source> = {
     cannotImprove: 'Das lässt sich nicht sicher verbessern, daher wurde nichts geändert.',
     withheld: 'Ein Bearbeitungsvorschlag wurde zurückgehalten, weil er eine Prüfung nicht bestanden hat.',
     alreadyEnhanced: 'Bereits optimiert: Das letzte Auto-Ergebnis liegt noch auf diesem Foto, ein erneuter Lauf würde nichts ändern. Machen Sie es rückgängig oder bewegen Sie einen Regler und starten Sie Auto erneut.',
+    measured: (s, lo, hi, b, l) => `Motivhelligkeit ${s} % (Ziel ${lo} bis ${hi} %). Hellste Details ${b} % (Grenze ${l} %). Keine Änderung hat alle Sicherheitsprüfungen bestanden.`,
+    liftAnywayNote: 'Trotzdem aufgehellt, auf Ihren Wunsch: Die hellsten Bereiche können Details verlieren. Rückgängig macht es ungeschehen.',
     guard: {
       held: 'Das Aufhellen würde die Lichter ausbrennen, daher wurde das Foto unverändert gelassen.',
       recovered: 'Die Lichter wurden etwas zurückgenommen, damit die Aufhellung sie nicht ausbrennt.',

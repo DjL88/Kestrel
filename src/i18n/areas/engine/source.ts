@@ -28,6 +28,8 @@ export const source = {
     cannotImprove: 'Cannot improve this safely, so nothing was changed.',
     withheld: 'A suggested edit was held back because it failed a check.',
     alreadyEnhanced: 'Already enhanced: Auto\'s last result is still on this photo, and running it again would change nothing. Undo it, or move a slider and run Auto again.',
+    measured: (s: number, lo: number, hi: number, b: number, l: number) => `Subject lightness ${s}% (target ${lo} to ${hi}%). Brightest detail ${b}% (limit ${l}%). No change passed every safety check.`,
+    liftAnywayNote: 'Lifted anyway, by your choice: the brightest areas may lose detail. Undo takes it back.',
     guard: {
       held: 'Lifting this photo would blow out its highlights, so it was left as it is.',
       recovered: 'The highlights were pulled back a little so the lift does not blow them out.',

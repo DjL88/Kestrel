@@ -887,6 +887,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
             } : undefined}
             onRunDeepVisionReview={actions.runDeepVisionReview}
             onApplySuggestion={actions.applyAssistSuggestion}
+            onLiftAnyway={editLocked ? undefined : actions.liftAnyway}
             onNudgeWarmth={editLocked ? undefined : nudgeWarmth}
             onUndo={editLocked ? undefined : actions.undo}
             cloudEdits={store.cloudEdits && actions.setCloudEdits && actions.runCloudEdits && actions.cloudConsent && actions.setCloudConsent ? {

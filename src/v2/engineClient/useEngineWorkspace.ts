@@ -3994,6 +3994,14 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       void runExportAction(request);
     },
     applyAssistSuggestion: applyAuto,
+    liftAnyway: (photoId: string) => {
+      const assist = assists[photoId];
+      const lift = assist?.run.liftAnyway;
+      const frame = stateRef.current?.frames.find((candidate) => candidate.id === photoId);
+      if (!assist || !lift || !frame || !matchesAutoSource(assist.run, frame) || !sameRecipe(frame.edit ?? DEFAULT_EDIT, assist.run.plan.base)) { setNotice(engineText.workspace.suggestionStale); return; }
+      editFrames([photoId], (latest) => sameRecipe(latest.edit ?? DEFAULT_EDIT, assist.run.plan.base) ? lift : latest.edit, { by: 'auto', notes: [assist.run.measured ?? '', engineText.auto.liftAnywayNote].filter(Boolean) });
+      setNotice(engineText.auto.liftAnywayNote);
+    },
     ...(editStyleOn ? { resetEditStyle: forgetEditStyle } : {}),
     requestLocalAuto: (photoId) => setAutoRequest((last) => ({ photoId, sequence: (last?.sequence ?? 0) + 1 })),
     autoEdit: (photoId) => {

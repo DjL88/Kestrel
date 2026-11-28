@@ -22,6 +22,8 @@ export const is: AreaTranslation<typeof source> = {
     cannotImprove: 'Ekki er hægt að bæta þetta á öruggan hátt, svo engu var breytt.',
     withheld: 'Tillögu að breytingu var haldið aftur af því að hún stóðst ekki prófun.',
     alreadyEnhanced: 'Þegar bætt: síðasta niðurstaða Auto er enn á þessari mynd og ný keyrsla breytti engu. Afturkallaðu hana, eða færðu sleða og keyrðu Auto aftur.',
+    measured: (s, lo, hi, b, l) => `Birta myndefnisins ${s}% (markmið ${lo} til ${hi}%). Bjartasta smáatriðið ${b}% (mörk ${l}%). Engin breyting stóðst allar öryggisathuganir.`,
+    liftAnywayNote: 'Lýst samt, að þínu vali: björtustu svæðin geta misst smáatriði. Afturkalla færir það til baka.',
     guard: {
       held: 'Að lýsa þessa mynd myndi brenna út ljósu svæðin, svo henni var haldið óbreyttri.',
       recovered: 'Ljósu svæðin voru dregin lítillega niður svo lýsingin brenni þau ekki út.',
