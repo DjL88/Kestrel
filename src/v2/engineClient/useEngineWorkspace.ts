@@ -1110,7 +1110,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, activeRasterKey]);
   const editTargets = (photoId: string) => (selected.includes(photoId) ? selected : [photoId]);
-  const editFrames = useCallback((ids: string[], change: (frame: PhotoFrame) => PhotoEdit | undefined, why?: EditWhy) => {
+  const editFrames = useCallback((ids: string[], change: (frame: PhotoFrame) => PhotoEdit | undefined, why?: EditWhy, ownStep = false) => {
     const at = Date.now();
     mutate((current) => ({
       ...current,
@@ -1118,7 +1118,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       frames: current.frames.map((frame) => {
         if (!ids.includes(frame.id)) return frame;
         const edit = change(frame);
-        return syncEditGroup(recordEdit(frame, { edit: edit && !isEmptyEdit(edit) ? edit : undefined }, at, why));
+        return syncEditGroup(recordEdit(frame, { edit: edit && !isEmptyEdit(edit) ? edit : undefined }, at, why, ownStep));
       }),
     }));
   }, [mutate]);
@@ -3880,7 +3880,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         if (target && isPaintable(target) && 'strokes' in target && target.strokes.length >= MAX_BRUSH_STROKES) setNotice(brushText.full(MAX_BRUSH_STROKES));
         return;
       }
-      editMasks(photoId, (current) => addMaskStroke(current, maskId, stroke));
+      // Its own History step, even when strokes follow each other quickly.
+      editFrames([photoId], (latest) => ({ ...(latest.edit ?? DEFAULT_EDIT), masks: addMaskStroke(latest.edit?.masks, maskId, stroke) }), undefined, true);
     },
     // As in the owner's design: starting an export closes the dialog; progress and the result continue in Tasks.
     runExport: (request) => {

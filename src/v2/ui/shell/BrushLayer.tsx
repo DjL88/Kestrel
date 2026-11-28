@@ -24,6 +24,15 @@ interface Props extends BrushCanvasState {
 type CoalescingEvent = PointerEvent & { getCoalescedEvents?: () => PointerEvent[] };
 
 /**
+ * Once a pen has been used on the brush, fingers stop painting for the rest of the session, even after the layer is
+ * remounted (another photo, another mask), so a resting palm never leaves a mark. Kept outside the component for that.
+ */
+const pen = { seen: false, down: false };
+
+/** Alt on its own erases for a moment. AltGr (Ctrl+Alt on Windows, used to type [ and ] on many layouts) does not. */
+const altAlone = (event: { altKey: boolean; ctrlKey: boolean }) => event.altKey && !event.ctrlKey;
+
+/**
  * Paints the open brush, subject or background mask on the photo. Drag to paint, hold Alt to erase for a moment, [ and ]
  * change the size. The ring shows the brush: solid to paint, dashed to erase, so the mode never depends on colour. White on a
  * dark halo reads on any photograph. With the keyboard the arrow keys move the brush and Space or Enter paints a dab.
@@ -38,8 +47,6 @@ export default function BrushLayer({ picture, name, erase, radius, onStroke, onR
   const [hover, setHover] = React.useState<{ x: number; y: number } | null>(null);
   const [keyboard, setKeyboard] = React.useState<{ x: number; y: number } | null>(null);
   const [altHeld, setAltHeld] = React.useState(false);
-  const penSeen = React.useRef(false);
-  const penDown = React.useRef(false);
   const resize = React.useRef(onResize);
   resize.current = onResize;
   const commit = React.useRef(onStroke);
@@ -48,8 +55,10 @@ export default function BrushLayer({ picture, name, erase, radius, onStroke, onR
   // [ and ] resize, and Alt shows the erase ring, wherever focus is (but never while typing in a field).
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      setAltHeld(event.altKey);
-      if (event.type !== 'keydown' || event.ctrlKey || event.metaKey || isTypingTarget(event.target)) return;
+      setAltHeld(altAlone(event));
+      // Ctrl or Cmd shortcuts are left alone; AltGr (Ctrl and Alt together) types [ and ] on many keyboards, so it counts.
+      const shortcut = (event.ctrlKey && !event.altKey) || event.metaKey;
+      if (event.type !== 'keydown' || event.repeat || shortcut || isTypingTarget(event.target)) return;
       if (event.key === '[' || event.key === ']') {
         event.preventDefault();
         resize.current(event.key === ']' ? 1 : -1);
@@ -113,7 +122,9 @@ export default function BrushLayer({ picture, name, erase, radius, onStroke, onR
         if (moved) { event.preventDefault(); event.stopPropagation(); setKeyboard(moved); return; }
         if (event.key === ' ' || event.key === 'Enter') {
           event.preventDefault(); event.stopPropagation();
-          commit.current([at.x, at.y], erasing(event.altKey));
+          // One dab per press: a held key does not repeat dabs (it would fill the mask's stroke limit in seconds).
+          if (event.repeat) return;
+          commit.current([at.x, at.y], erasing(altAlone(event)));
         }
       }}>
       <desc>{T.help}</desc>
@@ -121,22 +132,22 @@ export default function BrushLayer({ picture, name, erase, radius, onStroke, onR
       <rect data-testid="brush-paint-layer" x={0} y={0} width={width} height={height} fill="transparent"
         style={{ pointerEvents: 'all', cursor: 'crosshair', touchAction: 'none' }}
         onPointerDown={(event) => {
-          if (event.pointerType === 'pen') { penSeen.current = true; penDown.current = true; }
+          if (event.pointerType === 'pen') { pen.seen = true; pen.down = true; }
           const native = event.nativeEvent;
-          if (!event.isPrimary || native.button > 0 || !mayPaintPointer(native, penDown.current, !penSeen.current)) return;
+          if (!event.isPrimary || native.button > 0 || !mayPaintPointer(native, pen.down, !pen.seen)) return;
           event.stopPropagation(); event.preventDefault();
           (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
           const inverse = matrix();
           if (!inverse) return;
           const points = appendStrokePoints([], [toPhoto(inverse, event.clientX, event.clientY)], aspect);
-          live.current = { pointerId: event.pointerId, points, erase: erasing(event.altKey) };
+          live.current = { pointerId: event.pointerId, points, erase: erasing(altAlone(event)) };
           setDrawn({ points, erase: live.current.erase });
         }}
         onPointerMove={(event) => {
           const inverse = matrix();
           if (!inverse) return;
           setHover(toPhoto(inverse, event.clientX, event.clientY));
-          setAltHeld(event.altKey);
+          setAltHeld(altAlone(event));
           const stroke = live.current;
           if (!stroke || stroke.pointerId !== event.pointerId || !stylusIsInContact(event.nativeEvent)) return;
           event.stopPropagation();
@@ -149,13 +160,13 @@ export default function BrushLayer({ picture, name, erase, radius, onStroke, onR
           setDrawn({ points, erase: stroke.erase });
         }}
         onPointerUp={(event) => {
-          if (event.pointerType === 'pen') penDown.current = false;
+          if (event.pointerType === 'pen') pen.down = false;
           if (live.current?.pointerId !== event.pointerId) return;
           event.stopPropagation();
           finish(true);
         }}
         onPointerCancel={(event) => {
-          if (event.pointerType === 'pen') penDown.current = false;
+          if (event.pointerType === 'pen') pen.down = false;
           if (live.current?.pointerId === event.pointerId) finish(false);
         }}
         onPointerLeave={(event) => { if (!live.current && event.pointerType !== 'touch') setHover(null); }}

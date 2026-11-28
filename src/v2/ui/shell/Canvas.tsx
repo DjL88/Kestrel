@@ -1520,7 +1520,7 @@ export default function Canvas({
     ? (picture: { width: number; height: number }) => (
       <>
         {healing && !tapping && <HealLayer picture={picture} {...healing} />}
-        {painting && <BrushLayer picture={picture} {...painting} />}
+        {painting && selectedMask && <BrushLayer key={selectedMask.id} picture={picture} {...painting} />}
         {selectedShape && onSetMaskGeometry && !tapping && !healing?.placing && (
           <MaskOutlineLayer picture={picture} name={selectedShape.name} geometry={selectedShape.geometry} feather={selectedShape.feather}
             onChange={(field, value) => onSetMaskGeometry(photo.id, selectedShape.id, field, value)} />

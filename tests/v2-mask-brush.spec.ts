@@ -143,6 +143,18 @@ test('the keyboard paints too: arrow keys move the brush and Space paints a dab'
   await layer.focus();
   await expect(studio.getByTestId('brush-ring')).toBeVisible();
   await page.keyboard.press('Shift+ArrowLeft');
-  await page.keyboard.press('Space');
+  // Holding Space paints one dab, not one for every key repeat.
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.down('Space');
+  await page.keyboard.up('Space');
   await expect(studio.getByRole('button', { name: /Brush mask.*1 brush stroke/ })).toBeVisible();
+  // Two quick dabs are two History steps: one Undo takes back only the last.
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Space');
+  await expect(studio.getByRole('button', { name: /Brush mask.*3 brush strokes/ })).toBeVisible();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(studio.getByRole('button', { name: /Brush mask.*2 brush strokes/ })).toBeVisible();
 });
