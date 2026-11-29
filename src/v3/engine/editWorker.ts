@@ -143,6 +143,7 @@ async function run(job: EditJob) {
     return;
   }
   try {
+    post({ type: 'started', job: job.job });
     if (job.type === 'analyse') await analyse(job);
     else if (job.type === 'render') await render(job);
     else await exportOne(job);

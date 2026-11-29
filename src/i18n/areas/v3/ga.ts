@@ -94,6 +94,9 @@ export const ga: AreaTranslation<typeof source> = {
   reasonWellExposed: "Nochtadh maith",
   reasonDark: "Tá an t-ábhar dorcha",
   reasonBright: "Tá an t-ábhar geal",
+  reasonSharpSomewhere: "Tá cuid den ghrianghraf géar",
+  reasonFrameDark: "Tá an grianghraf dorcha",
+  reasonFrameBright: "Tá an grianghraf geal",
   reasonClipped: "Tá roinnt áiteanna bánghlan nó dubhghlan",
   reasonNoisy: "Is furasta an torann a fheiceáil",
   reasonStandsOut: "Seasann an t-ábhar amach ón gcúlra",
@@ -122,6 +125,7 @@ export const ga: AreaTranslation<typeof source> = {
   summaryEdited: "Curtha in eagar le hUathoibríoch. {edited} curtha in eagar, {left} fágtha mar a tógadh iad mar nár éirigh leis na seiceálacha. Is aon Cealaigh amháin gach ceann.",
   summaryEditedAll: "Curtha in eagar le hUathoibríoch: {edited}. Is aon Cealaigh amháin gach ceann.",
   summaryWorking: "{done} as {total} á gcur in eagar…",
+  summaryFailed: "Níorbh fhéidir eagarthóireacht a dhéanamh: {count}. Is féidir triail eile a bhaint as gach ceann.",
 
   picksList: "Do roghanna",
   statusNone: "Gan tosú",

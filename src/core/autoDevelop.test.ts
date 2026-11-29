@@ -175,3 +175,18 @@ test('recipeAtStrength: 0 is the photo as shot, 1 is the recipe, between is a bl
   recipeAtStrength(recipe, 0.3);
   assert.deepEqual(recipe, copy);
 });
+
+test('own denoise is set from the ISO alone: the renderer adds the lift, so it is never counted twice', () => {
+  // Stored slider = denoiseBudget(iso, 0) - 0.6; ownDenoiseStrength then multiplies by the lift budget at render time.
+  for (const [iso, expected] of [[3200, 0.6], [6400, 0.8]] as const) {
+    for (const median of [18, 35]) {
+      const scene = darkBackgroundBird(median);
+      const result = run(scene, subjectOf(scene, 'high'), iso);
+      if (result.recipe.exposure > 0) {
+        assert.equal(result.recipe.denoiseOwn, expected, `ISO ${iso}, lift ${result.recipe.exposure}: ${result.recipe.denoiseOwn}`);
+        const rendered = Math.min(1, (expected / 2) * Math.min(2, 1 + 0.3 * Math.min(4, result.recipe.exposure * 0.4)));
+        assert.ok(rendered < 0.95, `rendered strength ${rendered} should not sit at the cap`);
+      }
+    }
+  }
+});

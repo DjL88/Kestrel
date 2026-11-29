@@ -148,6 +148,8 @@ export interface V3EditState {
   auto: V3AutoResult | null;
   /** Current recipe (auto, then the person's changes). Undo history is in the engine. */
   recipe: PhotoEdit | null;
+  /** Strength of the automatic edit behind the current recipe, 0..1 (follows Undo, Redo, Reset and reopening). */
+  strength: number;
   /** Object URLs of the review previews (long edge ~2560 px), from the 16-bit develop. */
   beforeUrl: string | null;
   afterUrl: string | null;
@@ -210,8 +212,8 @@ export interface V3Snapshot {
   lastPick: V3PickSummary | null;
   /** The RAW decoder runs in this browser (WASM present). */
   canDevelopRaw: boolean;
-  /** HEIC decodes in this browser. */
-  canDecodeHeic: boolean;
+  /** HEIC decodes in this browser: null until a HEIC has been tried (unknown stays unknown). */
+  canDecodeHeic: boolean | null;
 }
 
 export interface V3Engine {

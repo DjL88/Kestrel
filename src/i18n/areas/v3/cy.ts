@@ -94,6 +94,9 @@ export const cy: AreaTranslation<typeof source> = {
   reasonWellExposed: "Wedi'i atguddio'n dda",
   reasonDark: "Mae'r gwrthrych yn dywyll",
   reasonBright: "Mae'r gwrthrych yn olau",
+  reasonSharpSomewhere: "Mae rhan o'r llun yn finiog",
+  reasonFrameDark: "Mae'r llun yn dywyll",
+  reasonFrameBright: "Mae'r llun yn olau",
   reasonClipped: "Mae rhai mannau'n wyn pur neu'n ddu pur",
   reasonNoisy: "Mae'r sŵn yn hawdd ei weld",
   reasonStandsOut: "Mae'r gwrthrych yn sefyll allan o'r cefndir",
@@ -122,6 +125,7 @@ export const cy: AreaTranslation<typeof source> = {
   summaryEdited: "Wedi'u golygu gydag Auto. {edited} wedi'u golygu, {left} wedi'u gadael fel y'u tynnwyd am na phasiodd y gwiriadau. Mae pob un yn un Dadwneud.",
   summaryEditedAll: "Wedi'u golygu gydag Auto: {edited}. Mae pob un yn un Dadwneud.",
   summaryWorking: "Yn golygu {done} o {total}…",
+  summaryFailed: "Methu golygu: {count}. Gallwch roi cynnig arall ar bob un.",
 
   picksList: "Eich dewisiadau",
   statusNone: "Heb ddechrau",

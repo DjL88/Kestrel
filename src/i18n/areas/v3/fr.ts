@@ -94,6 +94,9 @@ export const fr: AreaTranslation<typeof source> = {
   reasonWellExposed: "Bien exposée",
   reasonDark: "Le sujet est sombre",
   reasonBright: "Le sujet est clair",
+  reasonSharpSomewhere: "Une partie de la photo est nette",
+  reasonFrameDark: "La photo est sombre",
+  reasonFrameBright: "La photo est claire",
   reasonClipped: "Certaines zones sont blanc pur ou noir pur",
   reasonNoisy: "Le bruit se voit facilement",
   reasonStandsOut: "Le sujet se détache de l'arrière-plan",
@@ -122,6 +125,7 @@ export const fr: AreaTranslation<typeof source> = {
   summaryEdited: "Retouchées avec Auto. {edited} retouchées, {left} laissées telles quelles car les contrôles n'ont pas réussi. Chacune s'annule en une fois.",
   summaryEditedAll: "Retouchées avec Auto : {edited}. Chacune s'annule en une fois.",
   summaryWorking: "Retouche de {done} sur {total}…",
+  summaryFailed: "Retouche impossible : {count}. Vous pouvez réessayer pour chacune.",
 
   picksList: "Vos choix",
   statusNone: "Pas commencée",

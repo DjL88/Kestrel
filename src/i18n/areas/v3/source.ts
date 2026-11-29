@@ -100,6 +100,9 @@ export const source = {
   reasonWellExposed: "Well exposed",
   reasonDark: "The subject is dark",
   reasonBright: "The subject is bright",
+  reasonSharpSomewhere: "Part of the photo is sharp",
+  reasonFrameDark: "The photo is dark",
+  reasonFrameBright: "The photo is bright",
   reasonClipped: "Some areas are pure white or pure black",
   reasonNoisy: "Noise is easy to see",
   reasonStandsOut: "The subject stands out from the background",
@@ -131,6 +134,7 @@ export const source = {
   summaryEdited: "Edited with Auto. {edited} edited, {left} left as shot because the checks did not pass. Each is one Undo.",
   summaryEditedAll: "Edited with Auto: {edited}. Each is one Undo.",
   summaryWorking: "Editing {done} of {total}…",
+  summaryFailed: "Could not be edited: {count}. You can try each one again.",
 
   // Edit best: the list of picks
   picksList: "Your picks",

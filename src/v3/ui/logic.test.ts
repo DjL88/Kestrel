@@ -3,13 +3,15 @@ import assert from 'node:assert/strict';
 import { gridGeometry, gridWindow, scrollToReveal, tilePosition } from './gridWindow';
 import { chooseKeyAction, editKeyAction, moveSelection } from './keys';
 import { clampCount, coarseProgress, fill, shutterText, signed } from './format';
-import { filterCounts, picksInOrder, visiblePhotos } from './filters';
+import { filterCounts, isEditing, picksInOrder, visiblePhotos } from './filters';
 import { SLIDERS, sliderPatch, sliderValue } from './sliders';
 import { fileStatuses } from './exportStatus';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { DEFAULT_EDIT } from '../../core/photoEdits';
+import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
+import { autoDevelop, type AutoDevelopInput } from '../../core/autoDevelop';
+import { darkBackgroundBird, underexposedFlat, woodlandDarkBird } from '../../core/syntheticScenes';
 import { source } from '../../i18n/areas/v3/source';
 
 const none = { inField: false, onButton: false };
@@ -68,6 +70,12 @@ test('keys: P/X/U decide, 0-5 rate, arrows move, Space opens large, and fields k
   assert.deepEqual(chooseKeyAction({ key: '4' }, none), { type: 'rating', value: 4 });
   assert.deepEqual(chooseKeyAction({ key: '0' }, none), { type: 'rating', value: 0 });
   assert.equal(chooseKeyAction({ key: '6' }, none), null);
+  // AZERTY (French): the top row types '&', 'é', ... and needs Shift for digits. Both ways rate.
+  assert.deepEqual(chooseKeyAction({ key: '1', code: 'Digit1', shiftKey: true }, none), { type: 'rating', value: 1 });
+  assert.deepEqual(chooseKeyAction({ key: '&', code: 'Digit1' }, none), { type: 'rating', value: 1 });
+  assert.deepEqual(chooseKeyAction({ key: 'à', code: 'Digit0' }, none), { type: 'rating', value: 0 });
+  assert.deepEqual(chooseKeyAction({ key: '5', code: 'Numpad5' }, none), { type: 'rating', value: 5 });
+  assert.equal(chooseKeyAction({ key: '§', code: 'Digit6' }, none), null);
   assert.deepEqual(chooseKeyAction({ key: 'ArrowDown' }, none), { type: 'move', dx: 0, dy: 1 });
   assert.deepEqual(chooseKeyAction({ key: ' ' }, none), { type: 'toggleLarge' });
   assert.deepEqual(chooseKeyAction({ key: 'Escape' }, none), { type: 'closeLarge' });
@@ -169,11 +177,13 @@ test('sliders: ranges come from the editor limits, values are clamped and rounde
   const KNOB_LIMITS = knobLimits();
   assert.ok(KNOB_LIMITS.exposure && KNOB_LIMITS.warmth, 'KNOB_LIMITS found in enhanceRecipe.ts');
   const exposure = SLIDERS.find((spec) => spec.field === 'exposure')!;
-  assert.deepEqual([exposure.min, exposure.max], [...KNOB_LIMITS.exposure]);
+  // Wider than KNOB_LIMITS.exposure: Auto's guided dark lift reaches 5 units (2 EV), and the renderer accepts it.
+  assert.deepEqual([exposure.min, exposure.max], [-5, 5]);
+  assert.ok(exposure.min <= KNOB_LIMITS.exposure[0] && exposure.max >= KNOB_LIMITS.exposure[1]);
   const warmth = SLIDERS.find((spec) => spec.field === 'warmth')!;
   assert.deepEqual([warmth.min, warmth.max], [...KNOB_LIMITS.warmth]);
   assert.deepEqual(SLIDERS.map((spec) => spec.field), ['exposure', 'shadows', 'highlights', 'warmth', 'vibrance', 'denoiseOwn']);
-  assert.deepEqual(sliderPatch(exposure, 9), { exposure: KNOB_LIMITS.exposure[1] });
+  assert.deepEqual(sliderPatch(exposure, 9), { exposure: 5 });
   assert.deepEqual(sliderPatch(exposure, 0.333), { exposure: 0.35 });
   const noise = SLIDERS.find((spec) => spec.field === 'denoiseOwn')!;
   assert.deepEqual(sliderPatch(noise, -1), { denoiseOwn: 0 });
@@ -196,7 +206,7 @@ test('export: each file shows waiting, exporting, saved or failed from the engin
 
 test('words: every reason, step and message key the engine and core send has V3 words', () => {
   const keys = [
-    'reasonSharpSubject', 'reasonSoft', 'reasonFocusMissed', 'reasonFocusHit', 'reasonWellExposed', 'reasonDark', 'reasonBright',
+    'reasonSharpSubject', 'reasonSharpSomewhere', 'reasonFrameDark', 'reasonFrameBright', 'reasonSoft', 'reasonFocusMissed', 'reasonFocusHit', 'reasonWellExposed', 'reasonDark', 'reasonBright',
     'reasonClipped', 'reasonNoisy', 'reasonStandsOut', 'reasonWouldClip', 'reasonWouldLoseDetail', 'reasonColourShift', 'reasonNoSafeEdit',
     'didLift', 'didDarken', 'didShadows', 'didHighlights', 'didContrast', 'didWarmth', 'didVibrance', 'didSubjectLift', 'didSubjectDetail',
     'didDenoise', 'didBackgroundDenoise', 'didGuardHighlights', 'didNothing',
@@ -210,4 +220,31 @@ test('words: every reason, step and message key the engine and core send has V3 
   for (const [key, text] of Object.entries(source)) {
     for (const match of text.matchAll(/\{([^}]*)\}/g)) assert.match(match[1], /^[a-z]+$/, `${key}: placeholder {${match[1]}}`);
   }
+});
+
+test('sliders: every value Auto writes lies inside its Fine-tune slider, so a nudge never halves the edit', () => {
+  const scenes = [darkBackgroundBird(18), darkBackgroundBird(25), darkBackgroundBird(35), darkBackgroundBird(50), underexposedFlat(), woodlandDarkBird()];
+  const subjectOf = (scene: ReturnType<typeof darkBackgroundBird>): NonNullable<AutoDevelopInput['subject']> => ({
+    grid: scene.grid, weights: Float32Array.from(scene.subject), box: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 },
+    confidence: 'high', method: 'focus-and-separation', coverage: scene.subject.reduce((a, b) => a + b, 0) / scene.subject.length,
+  });
+  let biggestLift = 0;
+  for (const scene of scenes) {
+    for (const iso of [400, 3200, 6400]) {
+      for (const subject of [subjectOf(scene), null]) {
+        const { recipe } = autoDevelop({ rgba: scene.pixels, width: scene.width, height: scene.height, iso, subject });
+        biggestLift = Math.max(biggestLift, recipe.exposure);
+        for (const spec of SLIDERS) {
+          const value = sliderValue(recipe as PhotoEdit, spec.field);
+          assert.ok(value >= spec.min && value <= spec.max, `${scene.name} ISO ${iso}: ${spec.field} ${value} outside ${spec.min}..${spec.max}`);
+        }
+      }
+    }
+  }
+  assert.ok(biggestLift > 2.5, `a decisive lift past the old 2.5 limit is covered (largest ${biggestLift})`);
+});
+
+test('filters: only queued, developing and editing picks count as work in progress', () => {
+  assert.deepEqual(['none', 'queued', 'developing', 'editing', 'ready', 'left-as-shot', 'failed'].map((status) => isEditing(status as never)),
+    [false, true, true, true, false, false, false]);
 });

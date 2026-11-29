@@ -39,6 +39,7 @@ function ensureWorker(): Worker {
   started.onerror = (event) => {
     // The worker itself died (for example, out of memory): fail what was waiting and start afresh next time.
     event.preventDefault();
+    if (worker !== started) return; // already stopped and replaced
     for (const pending of waiting.values()) pending.reject(new Error('The RAW decoder ran out of room for this file. InFlight keeps using the preview stored in the file.'));
     waiting.clear();
     started.terminate();
@@ -48,12 +49,44 @@ function ensureWorker(): Worker {
   return started;
 }
 
-function ask(message: Record<string, unknown>, transfer: Transferable[]): Promise<Reply> {
+/** A develop that ran past its time limit: the decoder was stopped, so later files start on a fresh one. */
+export class RawDevelopTimedOut extends Error {
+  constructor() {
+    super('The RAW decoder took too long with this file and was stopped.');
+    this.name = 'RawDevelopTimedOut';
+  }
+}
+
+/**
+ * Stop the decoder now: what it is working on is rejected with `error`, and the next request starts a fresh worker.
+ * A stalled or very slow file would otherwise hold the one-at-a-time queue for every later file.
+ */
+function stopWorker(error: Error) {
+  const stopped = worker;
+  worker = null;
+  stopped?.terminate();
+  const pending = [...waiting.values()];
+  waiting.clear();
+  for (const wait of pending) wait.reject(error);
+}
+
+export interface RawAskOptions {
+  /** Time allowed once the decoder starts this file; time spent waiting behind other files does not count. */
+  timeoutMs?: number;
+}
+
+function ask(message: Record<string, unknown>, transfer: Transferable[], options: RawAskOptions = {}): Promise<Reply> {
   const run = () => new Promise<Reply>((resolve, reject) => {
     if (!wasmUrl) { reject(new Error('This build cannot develop RAW files in the browser.')); return; }
     const id = (nextId += 1);
-    waiting.set(id, { resolve, reject });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const done = () => { if (timer) { clearTimeout(timer); timer = null; } };
+    waiting.set(id, { resolve: (reply) => { done(); resolve(reply); }, reject: (error) => { done(); reject(error); } });
     ensureWorker().postMessage({ ...message, id, url: new URL(wasmUrl, location.href).href }, transfer);
+    const limit = options.timeoutMs;
+    if (limit !== undefined && Number.isFinite(limit) && limit > 0) {
+      timer = setTimeout(() => { timer = null; if (waiting.has(id)) stopWorker(new RawDevelopTimedOut()); }, limit);
+    }
   });
   const result = queue.then(run, run);
   queue = result.catch(() => undefined);
@@ -68,10 +101,13 @@ export async function developRawInBrowser(file: Blob): Promise<Blob> {
   return new Blob([reply.jpeg], { type: 'image/jpeg' });
 }
 
-/** Develop a RAW file to its full-size 16-bit picture in the browser (see `parseRgb16`). Rejects with a plain message. */
-export async function developRaw16InBrowser(file: Blob): Promise<ArrayBuffer> {
+/**
+ * Develop a RAW file to its full-size 16-bit picture in the browser (see `parseRgb16`). Rejects with a plain message.
+ * With `timeoutMs`, a develop still running that long after it started is stopped (`RawDevelopTimedOut`).
+ */
+export async function developRaw16InBrowser(file: Blob, options: RawAskOptions = {}): Promise<ArrayBuffer> {
   const bytes = await file.arrayBuffer();
-  const reply = await ask({ type: 'develop16', bytes }, [bytes]);
+  const reply = await ask({ type: 'develop16', bytes }, [bytes], options);
   if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
   return reply.picture;
 }

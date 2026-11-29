@@ -9,6 +9,8 @@
 
 export interface KeyInput {
   key: string;
+  /** The physical key ('Digit1', 'Numpad1'), so star keys work where the top row needs Shift for digits (AZERTY). */
+  code?: string;
   ctrlKey?: boolean;
   metaKey?: boolean;
   altKey?: boolean;
@@ -54,7 +56,10 @@ export function chooseKeyAction(event: KeyInput, context: KeyContext): ChooseAct
     case 'PageDown': return { type: 'page', direction: 1 };
     default: break;
   }
-  if (/^[0-5]$/.test(key) && !event.shiftKey) return { type: 'rating', value: Number(key) };
+  // Stars: the digit typed (with or without Shift, as AZERTY needs Shift for top-row digits), or the physical digit key.
+  if (/^[0-5]$/.test(key)) return { type: 'rating', value: Number(key) };
+  const physical = /^(?:Digit|Numpad)([0-5])$/.exec(event.code ?? '');
+  if (physical) return { type: 'rating', value: Number(physical[1]) };
   return null;
 }
 

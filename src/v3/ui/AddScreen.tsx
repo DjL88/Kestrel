@@ -37,7 +37,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onContinue }: {
         <ul className="v3-plain-list">
           <li>{T.acceptedRaw}</li>
           <li>{T.acceptedJpeg}</li>
-          <li>{snapshot.canDecodeHeic ? T.acceptedHeic : T.acceptedHeicNo}</li>
+          <li>{snapshot.canDecodeHeic === false ? T.acceptedHeicNo : T.acceptedHeic}</li>
           <li>{T.acceptedOther}</li>
         </ul>
         {!snapshot.canDevelopRaw && (

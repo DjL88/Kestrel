@@ -94,6 +94,9 @@ export const fi: AreaTranslation<typeof source> = {
   reasonWellExposed: "Hyvin valotettu",
   reasonDark: "Kohde on tumma",
   reasonBright: "Kohde on vaalea",
+  reasonSharpSomewhere: "Osa kuvasta on terävä",
+  reasonFrameDark: "Kuva on tumma",
+  reasonFrameBright: "Kuva on vaalea",
   reasonClipped: "Osa alueista on puhtaan valkoisia tai mustia",
   reasonNoisy: "Kohina näkyy selvästi",
   reasonStandsOut: "Kohde erottuu taustasta",
@@ -122,6 +125,7 @@ export const fi: AreaTranslation<typeof source> = {
   summaryEdited: "Muokattu Autolla. {edited} muokattu, {left} jätetty ennalleen, koska tarkistukset eivät menneet läpi. Jokainen kumoutuu yhdellä Kumoa-painalluksella.",
   summaryEditedAll: "Muokattu Autolla: {edited}. Jokainen kumoutuu yhdellä Kumoa-painalluksella.",
   summaryWorking: "Muokataan {done}/{total}…",
+  summaryFailed: "Ei voitu muokata: {count}. Voit yrittää jokaista uudelleen.",
 
   picksList: "Valitsemasi kuvat",
   statusNone: "Ei aloitettu",

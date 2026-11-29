@@ -7,19 +7,18 @@
  * under one lock, and the developed buffer is handed straight to the edit worker, which lets it go after shrinking.
  */
 import type {
-  V3AutoResult, V3Decision, V3EditState, V3Engine, V3ExportProgress, V3ExportRequest, V3Kind, V3Photo,
+  V3AutoResult, V3Decision, V3EditState, V3Engine, V3Exif, V3ExportProgress, V3ExportRequest, V3Kind, V3Photo,
   V3PickRequest, V3PickSummary, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { groupShoot, type GroupInput } from '../../core/cullGrouping';
 import { choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
-import { recipeAtStrength } from '../../core/autoDevelop';
 import { extractRawPreview } from '../../core/nefPreview';
-import { developRaw16InBrowser, webRawAvailable } from '../../providers/rawWasm';
+import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import {
-  clamp, countsOf, detectKind, editOrder, exportFileName, kindFromName, originalLook, patchKey, patchRecipe, photoKey,
-  poolSize, UndoHistory, type EditStep, type PersistedPhoto,
+  clamp, countsOf, detectKind, editOrder, exportFileName, kindFromName, mergeManual, originalLook, patchKey, patchRecipe,
+  photoKey, poolSize, recipeWithStrength, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { downloadBlob, DOWNLOAD_GAP_MS, pause } from './export';
@@ -44,15 +43,20 @@ interface Rec {
   history: UndoHistory<EditStep> | null;
   /** Strength of the automatic edit behind the current recipe. */
   strength: number;
-  /** A recipe from an earlier session, shown until the photo is edited here. */
+  /** A recipe from an earlier session, shown until the photo is edited here, and its hand changes. */
   restoredRecipe: PhotoEdit | null;
+  restoredManual: Partial<PhotoEdit> | undefined;
+  /** A picked photo whose recipe came back from an earlier session: it is edited again once it has been measured. */
+  editRestored: boolean;
+  /** A RAW with no preview inside has been developed from its sensor data for measuring (tried once). */
+  sensorMeasureTried: boolean;
   touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
   renderTimer: ReturnType<typeof setTimeout> | null;
   renderSeq: number;
 }
 
 const emptyEdit = (): V3EditState => ({
-  status: 'none', progress: 0, auto: null, recipe: null, beforeUrl: null, afterUrl: null, maskUrl: null,
+  status: 'none', progress: 0, auto: null, recipe: null, strength: 1, beforeUrl: null, afterUrl: null, maskUrl: null,
   fromSensor: false, pixels: null, message: null,
 });
 
@@ -62,12 +66,6 @@ function keyOf(error: unknown, fallback: string): string {
   return /^(msg|problem)[A-Z][A-Za-z0-9]*$/.test(message) ? message : fallback;
 }
 
-function withTimeout<T>(promise: Promise<T>, ms: number, key: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | null = null;
-  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(key)), ms); });
-  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
-}
-
 export function createV3Engine(): V3Engine {
   const recs: Rec[] = [];
   const byId = new Map<string, Rec>();
@@ -75,7 +73,8 @@ export function createV3Engine(): V3Engine {
   const listeners = new Set<() => void>();
   const store = openPhotoStore();
   const canDevelopRaw = webRawAvailable();
-  let canDecodeHeic = false;
+  /** Unknown (null) until a HEIC has been decoded or has failed to decode. */
+  let canDecodeHeic: boolean | null = null;
   let lastPick: V3PickSummary | null = null;
   let nextId = 0;
   let nextOrder = 0;
@@ -139,6 +138,7 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- persistence
 
   const currentRecipe = (rec: Rec): PhotoEdit | null => rec.history?.present.recipe ?? rec.restoredRecipe;
+  const currentManual = (rec: Rec): Partial<PhotoEdit> | undefined => (rec.history ? rec.history.present.manual : rec.restoredManual);
 
   const persist = (rec: Rec) => {
     if (disposed) return;
@@ -146,6 +146,8 @@ export function createV3Engine(): V3Engine {
       decision: rec.photo.decision, rating: rec.photo.rating, picked: rec.photo.picked,
       recipe: currentRecipe(rec), strength: rec.strength,
     };
+    const manual = currentManual(rec);
+    if (manual && Object.keys(manual).length) value.manual = manual;
     store.write(rec.key, value);
   };
 
@@ -158,10 +160,22 @@ export function createV3Engine(): V3Engine {
     if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
     if (!rec.touched.edit && !rec.history && saved.recipe) {
       rec.restoredRecipe = saved.recipe;
+      rec.restoredManual = saved.manual;
       rec.strength = saved.strength;
-      patch.edit = { ...rec.photo.edit, recipe: saved.recipe };
+      patch.edit = { ...rec.photo.edit, recipe: saved.recipe, strength: saved.strength };
+      rec.editRestored = true;
     }
     setPhoto(rec, patch);
+    editRestoredPick(rec);
+  };
+
+  /** A pick that came back with its recipe from an earlier session is rendered again once it has been measured. */
+  const editRestoredPick = (rec: Rec) => {
+    if (!rec.editRestored || !live(rec) || rec.photo.stage === 'arriving') return;
+    if (rec.photo.stage !== 'measured' || rec.touched.edit) { rec.editRestored = false; return; }
+    if (!rec.photo.picked) return; // not a pick now: edited if it is picked again by hand
+    rec.editRestored = false;
+    if (waitingForEdit(rec)) queueEdit(rec, false);
   };
 
   // ---------------------------------------------------------------- measure pool
@@ -210,17 +224,58 @@ export function createV3Engine(): V3Engine {
       clearTimeout(run.timer);
       const { rec } = run;
       if (live(rec)) {
-        if (reply.type === 'measured') {
-          if (rec.kind === 'heic' && !canDecodeHeic) canDecodeHeic = true;
-          setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
+        if (reply.type === 'failed' && reply.problem === 'problemNoPreview' && rec.kind === 'raw' && canDevelopRaw && !rec.sensorMeasureTried) {
+          // No preview inside the RAW, but this browser develops RAW: measure a picture developed from the sensor data.
+          rec.sensorMeasureTried = true;
+          void measureFromSensor(rec, reply.exif);
         } else {
-          setPhoto(rec, { stage: 'unreadable', exif: reply.exif, problem: reply.problem });
+          applyMeasure(rec, reply);
         }
-        scheduleRegroup();
       }
     }
     pumpMeasure();
   };
+
+  const applyMeasure = (rec: Rec, reply: MeasureReply) => {
+    if (reply.type === 'measured') {
+      if (rec.kind === 'heic') canDecodeHeic = true;
+      setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
+    } else {
+      if (rec.kind === 'heic' && reply.problem === 'problemHeicNotSupported' && canDecodeHeic === null) canDecodeHeic = false;
+      setPhoto(rec, { stage: 'unreadable', exif: reply.exif, problem: reply.problem });
+    }
+    scheduleRegroup();
+    editRestoredPick(rec);
+  };
+
+  /**
+   * A RAW with no embedded preview, measured from a picture developed from its sensor data. The develop is full size,
+   * so it runs under the one-at-a-time lock, which is held until a measure worker of its own has shrunk the picture.
+   */
+  const measureFromSensor = (rec: Rec, exif: V3Exif) => runHeavy(async () => {
+    if (!live(rec)) return;
+    let reply: MeasureReply;
+    try {
+      const sensor = await developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS });
+      if (!live(rec)) return;
+      reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
+    } catch {
+      reply = { type: 'failed', job: 0, exif, problem: 'problemNoPreview' };
+    }
+    if (!live(rec)) return;
+    applyMeasure(rec, reply.type === 'failed' ? { ...reply, problem: 'problemNoPreview' } : reply);
+  });
+
+  /** One measure in a worker of its own, stopped afterwards (or when it runs out of time). */
+  const measureOnce = (job: MeasureJob, transfer: Transferable[]) => new Promise<MeasureReply>((resolve, reject) => {
+    const worker = new Worker(new URL('./measureWorker.ts', import.meta.url), { type: 'module' });
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const end = () => { if (timer) clearTimeout(timer); timer = null; worker.terminate(); };
+    timer = setTimeout(() => { end(); reject(new Error('problemMeasureTimedOut')); }, MEASURE_TIMEOUT_MS);
+    worker.onmessage = (event: MessageEvent<MeasureReply>) => { end(); resolve(event.data); };
+    worker.onerror = (event) => { event.preventDefault(); end(); reject(new Error('problemCouldNotRead')); };
+    worker.postMessage(job, transfer);
+  });
 
   const dispatch = async (slot: Slot, rec: Rec) => {
     const job = (nextJob += 1);
@@ -231,6 +286,7 @@ export function createV3Engine(): V3Engine {
         picture = await decodeHeifForDisplay(rec.file);
       } catch {
         slot.job = null;
+        if (canDecodeHeic === null) canDecodeHeic = false;
         if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemHeicNotSupported' }); scheduleRegroup(); }
         pumpMeasure();
         return;
@@ -290,6 +346,7 @@ export function createV3Engine(): V3Engine {
       };
       const rec: Rec = {
         id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
+        restoredManual: undefined, editRestored: false, sensorMeasureTried: false,
         touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
       };
       recs.push(rec);
@@ -384,6 +441,7 @@ export function createV3Engine(): V3Engine {
     if (rec.photo.picked === picked) return;
     setPhoto(rec, { picked });
     if (!picked) unqueue(rec);
+    else editRestoredPick(rec);
     persist(rec);
   };
 
@@ -391,7 +449,7 @@ export function createV3Engine(): V3Engine {
 
   // ---------------------------------------------------------------- edit worker
 
-  interface Waiting { resolve: (reply: EditReply) => void; reject: (error: Error) => void; onProgress?: (progress: number) => void }
+  interface Waiting { resolve: (reply: EditReply) => void; reject: (error: Error) => void; onStarted: () => void; onProgress?: (progress: number) => void }
   let editWorker: Worker | null = null;
   const editWaiting = new Map<number, Waiting>();
 
@@ -411,6 +469,7 @@ export function createV3Engine(): V3Engine {
       const reply = event.data;
       const wait = editWaiting.get(reply.job);
       if (!wait) return;
+      if (reply.type === 'started') { wait.onStarted(); return; }
       if (reply.type === 'progress') { wait.onProgress?.(reply.progress); return; }
       editWaiting.delete(reply.job);
       if (reply.type === 'error') wait.reject(new Error(reply.message));
@@ -427,14 +486,24 @@ export function createV3Engine(): V3Engine {
   const askEdit = (job: EditJob & { job: number }, transfer: Transferable[], timeoutMs: number, onProgress?: (progress: number) => void): Promise<EditReply> => {
     if (disposed) return Promise.reject(new Error('msgEditFailed'));
     const worker = ensureEditWorker();
-    const reply = new Promise<EditReply>((resolve, reject) => {
-      editWaiting.set(job.job, { resolve, reject, onProgress });
+    return new Promise<EditReply>((resolve, reject) => {
+      // The time limit starts when the worker begins this job, never while it only waits behind a long export or
+      // analyse. A job that has started and stalls blocks every later one in the worker's queue: start afresh.
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const done = () => { if (timer) { clearTimeout(timer); timer = null; } };
+      editWaiting.set(job.job, {
+        resolve: (value) => { done(); resolve(value); },
+        reject: (error) => { done(); reject(error); },
+        onStarted: () => {
+          if (timer) return;
+          timer = setTimeout(() => {
+            timer = null;
+            if (editWaiting.has(job.job) && editWorker === worker) failEditWorker('msgEditTimedOut');
+          }, timeoutMs);
+        },
+        onProgress,
+      });
       worker.postMessage(job, transfer);
-    });
-    return withTimeout(reply, timeoutMs, 'msgEditTimedOut').catch((error: unknown) => {
-      // A stalled job blocks every later one in the worker's queue: start afresh.
-      if (keyOf(error, '') === 'msgEditTimedOut' && editWaiting.has(job.job)) failEditWorker('msgEditTimedOut');
-      throw error;
     });
   };
 
@@ -452,7 +521,11 @@ export function createV3Engine(): V3Engine {
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
-          const buffer = await withTimeout(developRaw16InBrowser(rec.file), DEVELOP_TIMEOUT_MS, 'msgDevelopTimedOut');
+          // The limit counts from when the decoder starts this file; a develop that runs past it is stopped, so the
+          // next file gets a fresh decoder rather than waiting behind it.
+          const buffer = await developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch((error: unknown) => {
+            throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error;
+          });
           return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null };
         } catch (error) {
           // An export is never made from the camera's embedded preview: it says the RAW could not be developed.
@@ -505,7 +578,8 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     setEdit(rec, { status: 'editing', progress: 0.2 });
     const job = (nextJob += 1);
-    const base = rec.history?.present ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength } : null);
+    const base: EditStep | null = rec.history?.present
+      ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual } : null);
     let reply: EditReply;
     try {
       reply = await askEdit({
@@ -523,12 +597,13 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     const old = rec.photo.edit;
     revoke(old.beforeUrl); revoke(old.afterUrl); revoke(old.maskUrl);
-    if (!rec.history) rec.history = new UndoHistory<EditStep>({ recipe: reply.recipe, strength: base?.strength ?? 1 });
+    if (!rec.history) rec.history = new UndoHistory<EditStep>({ recipe: reply.recipe, strength: base?.strength ?? 1, manual: base?.manual });
     rec.strength = rec.history.present.strength;
     rec.restoredRecipe = null;
+    rec.restoredManual = undefined;
     const auto: V3AutoResult = reply.auto;
     setEdit(rec, {
-      status: auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto, recipe: rec.history.present.recipe,
+      status: auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto, recipe: rec.history.present.recipe, strength: rec.strength,
       beforeUrl: urlFor(reply.before), afterUrl: urlFor(reply.after), maskUrl: reply.mask ? urlFor(reply.mask) : null,
       fromSensor: opened.fromSensor, pixels: reply.pixels, message: opened.message,
     });
@@ -607,16 +682,17 @@ export function createV3Engine(): V3Engine {
 
   /** Apply a new edit step (one Undo step, or merged into the last one while a control is being dragged). */
   const applyStep = (rec: Rec, step: EditStep, coalesce?: string) => {
-    if (!rec.history) rec.history = new UndoHistory<EditStep>({ recipe: currentRecipe(rec) ?? originalLook(), strength: rec.strength });
+    if (!rec.history) rec.history = new UndoHistory<EditStep>({ recipe: currentRecipe(rec) ?? originalLook(), strength: rec.strength, manual: currentManual(rec) });
     rec.touched.edit = true;
     rec.restoredRecipe = null;
+    rec.restoredManual = undefined;
     rec.history.push(step, coalesce);
     showStep(rec, rec.history.present);
   };
 
   const showStep = (rec: Rec, step: EditStep) => {
     rec.strength = step.strength;
-    setEdit(rec, { recipe: step.recipe });
+    setEdit(rec, { recipe: step.recipe, strength: step.strength });
     persist(rec);
     scheduleRender(rec);
   };
@@ -625,7 +701,7 @@ export function createV3Engine(): V3Engine {
     const rec = byId.get(id);
     if (!rec || !patch || typeof patch !== 'object') return;
     const base = currentRecipe(rec) ?? originalLook();
-    applyStep(rec, { recipe: patchRecipe(base, patch), strength: rec.strength }, patchKey(patch));
+    applyStep(rec, { recipe: patchRecipe(base, patch), strength: rec.strength, manual: mergeManual(currentManual(rec), patch) }, patchKey(patch));
   };
 
   const setStrength = (id: string, strength: number) => {
@@ -633,7 +709,8 @@ export function createV3Engine(): V3Engine {
     const auto = rec?.photo.edit.auto;
     if (!rec || !auto || !Number.isFinite(strength)) return;
     const s = clamp(strength, 0, 1);
-    applyStep(rec, { recipe: recipeAtStrength(auto.recipe, s), strength: s }, 'strength');
+    // Strength scales only the automatic edit: the person's hand changes stay on top, exactly as they set them.
+    applyStep(rec, { recipe: recipeWithStrength(auto.recipe, s, currentManual(rec)), strength: s }, 'strength');
   };
 
   const undo = (id: string) => {
@@ -651,7 +728,7 @@ export function createV3Engine(): V3Engine {
   const resetEdit = (id: string) => {
     const rec = byId.get(id);
     if (!rec) return;
-    applyStep(rec, { recipe: { ...DEFAULT_EDIT }, strength: 0 });
+    applyStep(rec, { recipe: { ...DEFAULT_EDIT }, strength: 0, manual: {} });
   };
 
   // ---------------------------------------------------------------- export
@@ -710,8 +787,15 @@ export function createV3Engine(): V3Engine {
     running.clear();
     measureQueue.length = 0;
     editQueue.length = 0;
-    // Measure workers busy on a forgotten photo finish and are ignored; the edit worker drops its working copies.
-    for (const slot of slots) slot.job = null;
+    // A measure worker still busy on a forgotten photo is stopped and replaced, so a new photo never shares it with an
+    // orphaned (perhaps stalled) job. The edit worker drops its working copies.
+    for (let index = 0; index < slots.length; index += 1) {
+      const slot = slots[index];
+      if (slot.job === null) continue;
+      slot.job = null;
+      slot.worker.terminate();
+      slots[index] = startSlot();
+    }
     if (editWorker) editWorker.postMessage({ type: 'forget' } satisfies EditJob);
     recs.length = 0;
     byId.clear();
@@ -730,10 +814,10 @@ export function createV3Engine(): V3Engine {
   const dispose = () => {
     if (disposed) return;
     void store.flush();
-    forgetAll();
-    disposed = true;
     for (const slot of slots) slot.worker.terminate();
     slots.length = 0;
+    forgetAll();
+    disposed = true;
     failEditWorker('msgEditFailed');
     if (notifyTimer) clearTimeout(notifyTimer);
     if (notifyFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(notifyFrame);

@@ -3,6 +3,7 @@
  * No DOM, no workers, no storage: everything here is unit-tested under Node (`helpers.test.ts`).
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
+import { recipeAtStrength } from '../../core/autoDevelop';
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
 import type { V3Box, V3Decision, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
@@ -112,8 +113,26 @@ export function exportFileName(name: string, format: 'jpeg' | 'tiff16', used: Se
 
 // ------------------------------------------------------------------ undo history
 
-/** One step of a photo's edit: the recipe and the strength of the automatic edit it came from. */
-export interface EditStep { recipe: PhotoEdit; strength: number }
+/**
+ * One step of a photo's edit: the recipe, the strength of the automatic edit it came from, and the person's own hand
+ * changes on top (kept apart so Strength scales only the automatic part and never throws the hand changes away).
+ */
+export interface EditStep { recipe: PhotoEdit; strength: number; manual?: Partial<PhotoEdit> }
+
+/** Hand changes after one more patch: the patch's keys replace earlier ones; an undefined value removes the key. */
+export function mergeManual(manual: Partial<PhotoEdit> | undefined, patch: Partial<PhotoEdit>): Partial<PhotoEdit> {
+  const next: Record<string, unknown> = { ...(manual ?? {}) };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === undefined) delete next[key];
+    else next[key] = value;
+  }
+  return next as Partial<PhotoEdit>;
+}
+
+/** The recipe at a strength of the automatic edit, with the person's hand changes laid on top unchanged. */
+export function recipeWithStrength(auto: PhotoEdit, strength: number, manual: Partial<PhotoEdit> | undefined): PhotoEdit {
+  return patchRecipe(recipeAtStrength(auto, clamp(strength, 0, 1)), manual ?? {});
+}
 
 /**
  * A per-photo undo history. `push` with the same `coalesce` key within `windowMs` of the last push replaces the top
@@ -185,6 +204,18 @@ export interface PersistedPhoto {
   picked: boolean;
   recipe: PhotoEdit | null;
   strength: number;
+  /** The person's hand changes on top of the automatic edit (absent when there are none). */
+  manual?: Partial<PhotoEdit>;
+}
+
+/** Hand changes read back: only plain keys with finite numbers survive. */
+function sanitiseManual(value: unknown): Partial<PhotoEdit> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const out: Record<string, number> = {};
+  for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
+    if (/^[A-Za-z]+$/.test(key) && typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+  }
+  return Object.keys(out).length ? (out as Partial<PhotoEdit>) : null;
 }
 
 /** A stored value read back, checked field by field; anything malformed is dropped rather than trusted. */
@@ -197,7 +228,8 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
   const recipe = v.recipe && typeof v.recipe === 'object' && !Array.isArray(v.recipe) && isRecipeShape(v.recipe as Record<string, unknown>)
     ? (v.recipe as PhotoEdit) : null;
   const strength = typeof v.strength === 'number' && Number.isFinite(v.strength) ? clamp(v.strength, 0, 1) : 1;
-  return { decision, rating, picked, recipe, strength };
+  const manual = recipe ? sanitiseManual(v.manual) : null;
+  return { decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}) };
 }
 
 function isRecipeShape(recipe: Record<string, unknown>): boolean {

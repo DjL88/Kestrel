@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   countsOf, detectKind, editOrder, exportFileName, fitLongEdge, focusBoxFrom, kindFromHead, kindFromName, patchKey,
-  patchRecipe, photoKey, poolSize, sanitisePersisted, UndoHistory, type EditStep,
+  mergeManual, patchRecipe, photoKey, poolSize, recipeWithStrength, sanitisePersisted, UndoHistory, type EditStep,
 } from './helpers';
 import type { V3EditState, V3Photo } from '../contract';
 
@@ -168,7 +168,7 @@ test('undo history of edit steps holds the recipe objects as given', () => {
 });
 
 const edit = (status: V3EditState['status']): V3EditState => ({
-  status, progress: 0, auto: null, recipe: null, beforeUrl: null, afterUrl: null, maskUrl: null, fromSensor: false, pixels: null, message: null,
+  status, progress: 0, auto: null, recipe: null, strength: 1, beforeUrl: null, afterUrl: null, maskUrl: null, fromSensor: false, pixels: null, message: null,
 });
 const photo = (id: string, stage: V3Photo['stage'], picked = false, status: V3EditState['status'] = 'none', score?: number): V3Photo => ({
   id, name: `${id}.jpg`, size: 1, kind: 'jpeg', stage, exif: {}, thumbUrl: null,
@@ -229,4 +229,24 @@ test('engine files never use file-system write APIs or name model paths', () => 
     const source = readFileSync(path, 'utf8');
     for (const word of banned) assert.equal(source.includes(word), false, `${name} mentions ${word}`);
   }
+});
+
+test('Strength scales only the automatic edit: hand changes stay on top and survive Undo history steps', () => {
+  const auto = { exposure: 4, warmth: 0.2, colour: 0, shadows: 1 };
+  const manual = mergeManual(mergeManual(undefined, { exposure: 4.4 }), { warmth: 0.5 });
+  assert.deepEqual(manual, { exposure: 4.4, warmth: 0.5 });
+  const at80 = recipeWithStrength(auto, 0.8, manual);
+  assert.equal(at80.exposure, 4.4, 'the hand exposure is kept');
+  assert.equal(at80.warmth, 0.5, 'the hand warmth is kept');
+  assert.equal(at80.shadows, 0.8, 'the automatic part is scaled');
+  assert.deepEqual(recipeWithStrength(auto, 1, undefined), auto);
+  assert.deepEqual(mergeManual({ exposure: 1 }, { exposure: undefined }), {});
+});
+
+test('stored hand changes are checked: only plain keys with finite numbers, and only with a recipe', () => {
+  const recipe = { exposure: 1, warmth: 0, colour: 0 };
+  assert.deepEqual(sanitisePersisted({ recipe, strength: 0.5, manual: { exposure: 1.2, warmth: 'x', __proto__x: 1, shadows: Infinity } })?.manual,
+    { exposure: 1.2 });
+  assert.equal(sanitisePersisted({ recipe, manual: { warmth: 'x' } })?.manual, undefined);
+  assert.equal(sanitisePersisted({ recipe: null, manual: { exposure: 1 } })?.manual, undefined);
 });

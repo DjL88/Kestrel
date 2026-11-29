@@ -132,9 +132,13 @@ function validGrid(grid: SubjectGrid | undefined): grid is SubjectGrid {
 
 // ------------------------------------------------------------------ denoise
 
-/** InFlight's own denoise (0..2) for a lift at an ISO, from `denoiseBudget` (1..2): about 0.5 at ISO 800 with a small lift, 1.2 at ISO 6400 lifted 1.6 EV. */
-function ownDenoiseFor(iso: number, liftEv: number): number {
-  return clamp(tenth(denoiseBudget(iso, liftEv) - 0.6), 0.3, 1.6);
+/**
+ * InFlight's own denoise slider (0..2) for an ISO, from `denoiseBudget` with no lift: 0.4 at ISO 800, 0.6 at ISO 3200,
+ * 0.8 at ISO 6400. The lift is left out on purpose: the renderer (`ownDenoiseStrength` in noiseReduction.ts) already
+ * raises the strength for the recipe's exposure lift, so counting it here too would run any decisive lift at full strength.
+ */
+function ownDenoiseFor(iso: number): number {
+  return clamp(tenth(denoiseBudget(iso, 0) - 0.6), 0.3, 1.6);
 }
 
 /** Extra grain reduction for the background (0..2); the subject keeps most of its fine texture. */
@@ -289,7 +293,7 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
     const masks: Mask[] = [];
     let own = 0;
     if (liftUnits > 0 && iso >= DENOISE_ISO) {
-      own = ownDenoiseFor(iso, liftEv);
+      own = ownDenoiseFor(iso);
       if (found) {
         const { background, subject } = backgroundDenoiseFor(iso, liftEv);
         const back = createSubjectMask(`${DENOISE_ID}-background`, found.grid, key, found.confidence);

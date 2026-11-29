@@ -94,6 +94,9 @@ export const da: AreaTranslation<typeof source> = {
   reasonWellExposed: "Godt eksponeret",
   reasonDark: "Motivet er mørkt",
   reasonBright: "Motivet er lyst",
+  reasonSharpSomewhere: "En del af billedet er skarpt",
+  reasonFrameDark: "Billedet er mørkt",
+  reasonFrameBright: "Billedet er lyst",
   reasonClipped: "Nogle områder er helt hvide eller helt sorte",
   reasonNoisy: "Støjen er let at se",
   reasonStandsOut: "Motivet skiller sig ud fra baggrunden",
@@ -122,6 +125,7 @@ export const da: AreaTranslation<typeof source> = {
   summaryEdited: "Redigeret med Auto. {edited} redigeret, {left} ladet være som taget, fordi kontrollerne ikke bestod. Hvert er ét Fortryd.",
   summaryEditedAll: "Redigeret med Auto: {edited}. Hvert er ét Fortryd.",
   summaryWorking: "Redigerer {done} af {total}…",
+  summaryFailed: "Kunne ikke redigeres: {count}. Du kan prøve igen med hvert enkelt.",
 
   picksList: "Dine valgte",
   statusNone: "Ikke startet",

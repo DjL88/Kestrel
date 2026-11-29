@@ -94,6 +94,9 @@ export const gd: AreaTranslation<typeof source> = {
   reasonWellExposed: "Nochdadh math",
   reasonDark: "Tha an cuspair dorcha",
   reasonBright: "Tha an cuspair soilleir",
+  reasonSharpSomewhere: "Tha pàirt dhen dealbh geur",
+  reasonFrameDark: "Tha an dealbh dorcha",
+  reasonFrameBright: "Tha an dealbh soilleir",
   reasonClipped: "Tha cuid a dh’àiteachan geal glan no dubh glan",
   reasonNoisy: "Tha an gràinne furasta fhaicinn",
   reasonStandsOut: "Tha an cuspair a’ seasamh a-mach bhon chùlaibh",
@@ -122,6 +125,7 @@ export const gd: AreaTranslation<typeof source> = {
   summaryEdited: "Air an deasachadh le Fèin-obrachail. {edited} air an deasachadh, {left} air am fàgail mar a chaidh an togail oir cha do shoirbhich na sgrùdaidhean. Tha gach tè na aon Neo-dhèan.",
   summaryEditedAll: "Air an deasachadh le Fèin-obrachail: {edited}. Tha gach tè na aon Neo-dhèan.",
   summaryWorking: "A’ deasachadh {done} à {total}…",
+  summaryFailed: "Cha b' urrainn a dheasachadh: {count}. 'S urrainn dhut feuchainn a-rithist le gach fear.",
 
   picksList: "Do roghainnean",
   statusNone: "Gun tòiseachadh",

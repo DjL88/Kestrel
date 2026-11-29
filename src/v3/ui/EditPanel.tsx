@@ -8,11 +8,11 @@ import { Icon } from './Icons';
 import { SLIDERS, sliderPatch, sliderValue } from './sliders';
 import { T, known, percent, say, signedValue } from './text';
 
-export function EditPanel({ engine, photo, strength, onStrength }: {
+export function EditPanel({ engine, photo, strength }: {
   engine: V3Engine;
   photo: V3Photo;
+  /** The engine's strength of the automatic edit, as a percentage. */
   strength: number;
-  onStrength: (value: number) => void;
 }) {
   const { edit } = photo;
   const auto = edit.auto;
@@ -26,7 +26,7 @@ export function EditPanel({ engine, photo, strength, onStrength }: {
 
       <section aria-label={T.strength} className="v3-panel-block">
         <CommitSlider label={T.strength} min={0} max={100} step={1} value={strength} format={percent} disabled={!ready || !auto}
-          onCommit={(value) => { onStrength(value); engine.setStrength(photo.id, value / 100); }} />
+          onCommit={(value) => engine.setStrength(photo.id, value / 100)} />
       </section>
 
       <section aria-labelledby="v3-tune-title" className="v3-panel-block">
@@ -45,7 +45,7 @@ export function EditPanel({ engine, photo, strength, onStrength }: {
         <button type="button" className="v3-button" disabled={!ready} aria-keyshortcuts="Control+Shift+Z" onClick={() => engine.redo(photo.id)}>
           <Icon name="redo" /><span>{T.redo}</span>
         </button>
-        <button type="button" className="v3-button v3-quiet" disabled={!ready} onClick={() => { onStrength(0); engine.resetEdit(photo.id); }}>
+        <button type="button" className="v3-button v3-quiet" disabled={!ready} onClick={() => engine.resetEdit(photo.id)}>
           <Icon name="reset" /><span>{T.resetOriginal}</span>
         </button>
       </div>

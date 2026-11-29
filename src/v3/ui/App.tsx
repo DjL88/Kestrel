@@ -13,7 +13,7 @@ import { FilePickers, type FilePickersHandle } from './FilePickers';
 import { StepsBar, type Screen } from './StepsBar';
 import { dragHasFiles, filesFromDrop } from './drop';
 import { coarseProgress } from './format';
-import { isSettled } from './filters';
+import { isEditing, isSettled } from './filters';
 import { T, say } from './text';
 import { useSnapshot } from './useEngine';
 import { useTheme } from './useMedia';
@@ -45,7 +45,7 @@ export default function App({ engine }: { engine: V3Engine }) {
     const { total, measured, arriving } = snapshot.counts;
     if (arriving > 0 || snapshot.importing) return say('measuring', { done: coarseProgress(measured, total), total });
     const pickPhotos = snapshot.photos.filter((photo) => photo.picked);
-    const working = pickPhotos.some((photo) => ['queued', 'developing', 'editing'].includes(photo.edit.status));
+    const working = pickPhotos.some((photo) => isEditing(photo.edit.status));
     if (working) {
       const settled = pickPhotos.filter((photo) => isSettled(photo.edit.status)).length;
       return say('summaryWorking', { done: coarseProgress(settled, pickPhotos.length), total: pickPhotos.length });

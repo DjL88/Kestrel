@@ -94,6 +94,9 @@ export const nb: AreaTranslation<typeof source> = {
   reasonWellExposed: "Godt eksponert",
   reasonDark: "Motivet er mørkt",
   reasonBright: "Motivet er lyst",
+  reasonSharpSomewhere: "En del av bildet er skarpt",
+  reasonFrameDark: "Bildet er mørkt",
+  reasonFrameBright: "Bildet er lyst",
   reasonClipped: "Noen områder er helt hvite eller helt svarte",
   reasonNoisy: "Støyen er lett å se",
   reasonStandsOut: "Motivet skiller seg ut fra bakgrunnen",
@@ -122,6 +125,7 @@ export const nb: AreaTranslation<typeof source> = {
   summaryEdited: "Redigert med Auto. {edited} redigert, {left} latt være som tatt fordi kontrollene ikke besto. Hvert er én Angre.",
   summaryEditedAll: "Redigert med Auto: {edited}. Hvert er én Angre.",
   summaryWorking: "Redigerer {done} av {total}…",
+  summaryFailed: "Kunne ikke redigeres: {count}. Du kan prøve igjen med hvert enkelt.",
 
   picksList: "Dine valgte",
   statusNone: "Ikke startet",

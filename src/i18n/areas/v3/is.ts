@@ -94,6 +94,9 @@ export const is: AreaTranslation<typeof source> = {
   reasonWellExposed: "Vel lýst",
   reasonDark: "Myndefnið er dökkt",
   reasonBright: "Myndefnið er bjart",
+  reasonSharpSomewhere: "Hluti myndarinnar er skarpur",
+  reasonFrameDark: "Myndin er dökk",
+  reasonFrameBright: "Myndin er ljós",
   reasonClipped: "Sum svæði eru hreint hvít eða hreint svört",
   reasonNoisy: "Suðið sést vel",
   reasonStandsOut: "Myndefnið sker sig úr bakgrunninum",
@@ -122,6 +125,7 @@ export const is: AreaTranslation<typeof source> = {
   summaryEdited: "Unnið með Auto. {edited} unnar, {left} látnar óbreyttar því prófanirnar stóðust ekki. Hverja má afturkalla í einu skrefi.",
   summaryEditedAll: "Unnið með Auto: {edited}. Hverja má afturkalla í einu skrefi.",
   summaryWorking: "Vinn {done} af {total}…",
+  summaryFailed: "Ekki tókst að breyta: {count}. Þú getur reynt aftur við hverja og eina.",
 
   picksList: "Valdar myndir",
   statusNone: "Ekki hafið",

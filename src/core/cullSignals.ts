@@ -389,7 +389,10 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
   }
   // A gentle S-curve: soft frames fall away quickly, very sharp frames do not run away with the score.
   const sharpPoints = 55 * clamp01(effective < 0.6 ? (effective / 0.6) ** 1.3 * 0.82 : 0.82 + (effective - 0.6) * 0.45);
-  if (effective >= 0.6) notes.push({ key: 'reasonSharpSubject', weight: sharpPoints });
+  // "The subject" only when the camera's focus box says where the subject is. Without it the sharpest blocks may be a
+  // branch or the background, so the words stay about the photo, never a subject that was not found.
+  const knownSubject = focus !== null;
+  if (effective >= 0.6) notes.push({ key: knownSubject ? 'reasonSharpSubject' : 'reasonSharpSomewhere', weight: sharpPoints });
   else if (effective < 0.35) notes.push({ key: 'reasonSoft', weight: -(55 - sharpPoints) });
 
   let focusPoints = 0;
@@ -405,7 +408,9 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
     // A mid-toned subject with a poor exposure score lost it to clipping, which has its own reason.
     const fromClipping = tone !== null && tone >= 0.22 && tone <= 0.7;
     const dark = tone !== null ? tone < 0.46 : light < 0.55;
-    if (!fromClipping) notes.push({ key: dark ? 'reasonDark' : 'reasonBright', weight: -(20 - exposurePoints) });
+    const subjectWords = knownSubject && tone !== null;
+    const key = dark ? (subjectWords ? 'reasonDark' : 'reasonFrameDark') : (subjectWords ? 'reasonBright' : 'reasonFrameBright');
+    if (!fromClipping) notes.push({ key, weight: -(20 - exposurePoints) });
   }
 
   // Clipping: blown highlights (skies, white plumage) cost most; deep black backgrounds very little.

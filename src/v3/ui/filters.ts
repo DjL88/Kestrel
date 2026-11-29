@@ -54,6 +54,9 @@ export function picksInOrder<P extends Pick<V3Photo, 'picked' | 'measures'>>(pho
     .map(({ photo }) => photo);
 }
 
+/** An edit waiting in the queue or under way. */
+export const isEditing = (status: V3EditStatus) => status === 'queued' || status === 'developing' || status === 'editing';
+
 /** A finished edit: ready to check or deliberately left as shot. */
 export const isSettled = (status: V3EditStatus) => status === 'ready' || status === 'left-as-shot';
 

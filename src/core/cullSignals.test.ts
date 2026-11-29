@@ -126,7 +126,9 @@ test('a sharp textured subject on a soft background outscores the same frame out
   assert.ok(soft.peakSharpness < 0.35, `soft peak ${soft.peakSharpness}`);
   const a = scoreCull(sharp), b = scoreCull(soft);
   assert.ok(a.score > b.score + 25, `${a.score} vs ${b.score}`);
-  assert.ok(a.reasons.includes('reasonSharpSubject'));
+  assert.ok(a.reasons.includes('reasonSharpSomewhere'), 'no focus box: the sharp part is never called the subject');
+  assert.ok(!a.reasons.includes('reasonSharpSubject'));
+  assert.ok(scoreCull(measure(SUBJECT, SUBJECT_BOX)).reasons.includes('reasonSharpSubject'), 'with a focus box it is the subject');
   assert.ok(b.reasons.includes('reasonSoft'));
   assert.ok(!a.reasons.includes('reasonSoft'));
 });
@@ -217,7 +219,7 @@ test('a well-lit subject on a dark background is well exposed, not "dark"', () =
   const m = measure(night);
   assert.ok(m.exposure > 0.75, `exposure ${m.exposure}`);
   const s = scoreCull(m);
-  assert.ok(!s.reasons.includes('reasonDark'), s.reasons.join());
+  assert.ok(!s.reasons.includes('reasonDark') && !s.reasons.includes('reasonFrameDark'), s.reasons.join());
   assert.ok(s.reasons.includes('reasonWellExposed'));
 });
 
@@ -225,18 +227,21 @@ test('an underexposed subject is dark, an overexposed one is bright', () => {
   const dim = withSubject(softBackground(6, [10, 12, 10], 5), 260, 170, 70, 50, 7, 22, 12);
   const d = measure(dim);
   assert.ok(d.exposure < 0.5, `dim exposure ${d.exposure}`);
-  assert.ok(scoreCull(d).reasons.includes('reasonDark'));
+  assert.ok(scoreCull(d).reasons.includes('reasonFrameDark'), 'no focus box: the photo is dark, not "the subject"');
+  assert.ok(scoreCull({ ...d, focusSharpness: 0.7 }).reasons.includes('reasonDark'));
   const hot = withSubject(softBackground(8, [225, 228, 230], 10), 260, 170, 70, 50, 9, 228, 20);
   const b = measure(hot);
   assert.ok(b.exposure < 0.5, `hot exposure ${b.exposure}`);
-  assert.ok(scoreCull(b).reasons.includes('reasonBright'));
+  assert.ok(scoreCull(b).reasons.includes('reasonFrameBright'));
+  assert.ok(scoreCull({ ...b, focusSharpness: 0.7 }).reasons.includes('reasonBright'));
   assert.ok(scoreCull(measure(SUBJECT)).score > scoreCull(d).score);
 });
 
 test('without the subject tone, dark or bright falls back to the frame lightness', () => {
   const m: CullMeasures = { peakSharpness: 0.8, focusSharpness: null, exposure: 0.2, clippedHighlights: 0, clippedShadows: 0.3, noise: 1, separation: 0.3, dhash: '0'.repeat(16), meanLab: [0.25, 0, 0] };
-  assert.ok(scoreCull(m).reasons.includes('reasonDark'));
-  assert.ok(scoreCull({ ...m, clippedShadows: 0, meanLab: [0.9, 0, 0] }).reasons.includes('reasonBright'));
+  assert.ok(scoreCull(m).reasons.includes('reasonFrameDark'));
+  assert.ok(scoreCull({ ...m, clippedShadows: 0, meanLab: [0.9, 0, 0] }).reasons.includes('reasonFrameBright'));
+  assert.ok(scoreCull({ ...m, focusSharpness: 0.8 }).reasons.includes('reasonFrameDark'), 'no subject tone: frame words even with a box');
 });
 
 test('a blown sky is penalised as clipped', () => {
@@ -328,7 +333,7 @@ test('scores are 0..100 and survive missing or nonsense numbers', () => {
   const worst = scoreCull({ peakSharpness: 0, focusSharpness: null, exposure: 0, clippedHighlights: 1, clippedShadows: 0, noise: 30, separation: 0, dhash: '', meanLab: [1, 0, 0], subjectTone: 1 });
   assert.equal(worst.score, 0);
   for (const key of [...s.reasons, ...best.reasons, ...worst.reasons]) {
-    assert.ok(['reasonSharpSubject', 'reasonSoft', 'reasonFocusMissed', 'reasonFocusHit', 'reasonWellExposed', 'reasonDark', 'reasonBright', 'reasonClipped', 'reasonNoisy', 'reasonStandsOut'].includes(key), key);
+    assert.ok(['reasonSharpSubject', 'reasonSharpSomewhere', 'reasonFrameDark', 'reasonFrameBright', 'reasonSoft', 'reasonFocusMissed', 'reasonFocusHit', 'reasonWellExposed', 'reasonDark', 'reasonBright', 'reasonClipped', 'reasonNoisy', 'reasonStandsOut'].includes(key), key);
   }
 });
 
@@ -363,6 +368,6 @@ test('reasons come most telling first and include both strengths and weaknesses'
     const i = (y * W + x) * 3; return [SUBJECT.rgb[i], SUBJECT.rgb[i + 1], SUBJECT.rgb[i + 2]];
   });
   const s = scoreCull(measure(sky));
-  assert.equal(s.reasons[0], 'reasonSharpSubject');
+  assert.equal(s.reasons[0], 'reasonSharpSomewhere');
   assert.ok(s.reasons.includes('reasonClipped'));
 });

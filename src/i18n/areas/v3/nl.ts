@@ -94,6 +94,9 @@ export const nl: AreaTranslation<typeof source> = {
   reasonWellExposed: "Goed belicht",
   reasonDark: "Het onderwerp is donker",
   reasonBright: "Het onderwerp is licht",
+  reasonSharpSomewhere: "Een deel van de foto is scherp",
+  reasonFrameDark: "De foto is donker",
+  reasonFrameBright: "De foto is licht",
   reasonClipped: "Sommige delen zijn puur wit of puur zwart",
   reasonNoisy: "Ruis is goed te zien",
   reasonStandsOut: "Het onderwerp komt los van de achtergrond",
@@ -122,6 +125,7 @@ export const nl: AreaTranslation<typeof source> = {
   summaryEdited: "Bewerkt met Auto. {edited} bewerkt, {left} gelaten zoals genomen omdat de controles niet slaagden. Elke foto is één keer Ongedaan maken.",
   summaryEditedAll: "Bewerkt met Auto: {edited}. Elke foto is één keer Ongedaan maken.",
   summaryWorking: "Bewerkt: {done} van {total}…",
+  summaryFailed: "Kon niet worden bewerkt: {count}. Je kunt het bij elke foto opnieuw proberen.",
 
   picksList: "Je gekozen foto's",
   statusNone: "Niet begonnen",

@@ -94,6 +94,9 @@ export const de: AreaTranslation<typeof source> = {
   reasonWellExposed: "Gut belichtet",
   reasonDark: "Das Motiv ist dunkel",
   reasonBright: "Das Motiv ist hell",
+  reasonSharpSomewhere: "Ein Teil des Fotos ist scharf",
+  reasonFrameDark: "Das Foto ist dunkel",
+  reasonFrameBright: "Das Foto ist hell",
   reasonClipped: "Manche Bereiche sind reines Weiß oder reines Schwarz",
   reasonNoisy: "Das Rauschen ist gut zu sehen",
   reasonStandsOut: "Das Motiv hebt sich vom Hintergrund ab",
@@ -122,6 +125,7 @@ export const de: AreaTranslation<typeof source> = {
   summaryEdited: "Mit Auto bearbeitet. {edited} bearbeitet, {left} wie aufgenommen gelassen, weil die Prüfungen nicht bestanden wurden. Jedes ist ein Rückgängig-Schritt.",
   summaryEditedAll: "Mit Auto bearbeitet: {edited}. Jedes ist ein Rückgängig-Schritt.",
   summaryWorking: "Bearbeitet: {done} von {total}…",
+  summaryFailed: "Nicht bearbeitet: {count}. Sie können es bei jedem erneut versuchen.",
 
   picksList: "Ihre Auswahl",
   statusNone: "Nicht begonnen",

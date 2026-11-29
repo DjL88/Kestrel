@@ -25,8 +25,6 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [before, setBefore] = useState(false);
   const [showMask, setShowMask] = useState(false);
-  // The Strength slider's position per pick (the engine keeps the recipe and its Undo history).
-  const [strengths, setStrengths] = useState<ReadonlyMap<string, number>>(new Map());
   const index = Math.max(0, picks.findIndex((photo) => photo.id === currentId));
   const current = picks[index] ?? null;
 
@@ -73,7 +71,8 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
   }
 
   const status = current.edit.status;
-  const strength = strengths.get(current.id) ?? 100;
+  // The engine's own strength, so the slider follows Undo, Redo, Reset and reopening.
+  const strength = Math.round((Number.isFinite(current.edit.strength) ? current.edit.strength : 1) * 100);
   return (
     <div className="v3-edit">
       <EditSummary snapshot={snapshot} picks={picks} />
@@ -91,8 +90,7 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
         )}
       </section>
       <aside className="v3-edit-side" aria-label={T.whatItDid}>
-        <EditPanel engine={engine} photo={current} strength={strength}
-          onStrength={(value) => setStrengths((map) => new Map(map).set(current.id, value))} />
+        <EditPanel engine={engine} photo={current} strength={strength} />
         <button type="button" className="v3-primary v3-wide" onClick={onExport}><Icon name="export" /><span>{T.goExport}</span></button>
         <p className="v3-keys">{T.editKeysHelp}</p>
       </aside>

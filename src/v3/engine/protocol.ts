@@ -13,6 +13,8 @@ export interface MeasureJob {
   kind: V3Kind;
   /** A picture to measure instead of the file (a decoded HEIC). */
   picture?: Blob;
+  /** A RAW developed from its sensor data (the decoder's rgb16 layout, handed over), for a RAW with no preview inside. */
+  sensor?: ArrayBuffer;
 }
 
 export type MeasureReply =
@@ -53,6 +55,8 @@ export interface ForgetJob { type: 'forget'; id?: string }
 export type EditJob = AnalyseJob | RenderJob | ExportJob | ForgetJob;
 
 export type EditReply =
+  /** The worker has begun this job (its time limit starts now, not while it waits behind others). */
+  | { type: 'started'; job: number }
   | { type: 'progress'; job: number; step: 'decoding' | 'subject' | 'auto' | 'rendering' | 'encoding'; progress: number }
   | {
     type: 'analysed'; job: number; id: string; auto: V3AutoResult; recipe: PhotoEdit;

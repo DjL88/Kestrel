@@ -94,6 +94,9 @@ export const sv: AreaTranslation<typeof source> = {
   reasonWellExposed: "Väl exponerad",
   reasonDark: "Motivet är mörkt",
   reasonBright: "Motivet är ljust",
+  reasonSharpSomewhere: "En del av bilden är skarp",
+  reasonFrameDark: "Bilden är mörk",
+  reasonFrameBright: "Bilden är ljus",
   reasonClipped: "Vissa delar är helt vita eller helt svarta",
   reasonNoisy: "Bruset syns tydligt",
   reasonStandsOut: "Motivet sticker ut från bakgrunden",
@@ -122,6 +125,7 @@ export const sv: AreaTranslation<typeof source> = {
   summaryEdited: "Redigerade med Auto. {edited} redigerade, {left} lämnade som de togs eftersom kontrollerna inte klarades. Var och en är ett Ångra.",
   summaryEditedAll: "Redigerade med Auto: {edited}. Var och en är ett Ångra.",
   summaryWorking: "Redigerar {done} av {total}…",
+  summaryFailed: "Kunde inte redigeras: {count}. Du kan försöka igen med var och en.",
 
   picksList: "Dina valda",
   statusNone: "Inte påbörjad",

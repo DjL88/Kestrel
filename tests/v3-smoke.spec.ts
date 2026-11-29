@@ -53,3 +53,18 @@ test('V3 never asks for a model file', async ({ page }) => {
   await expect(page.getByTestId('v3-tile').first()).toBeVisible({ timeout: 60_000 });
   expect(modelRequests).toEqual([]);
 });
+
+test('V3 measures a RAW with no preview inside from its sensor data, rather than calling it unreadable', async ({ page }) => {
+  // tests/fixtures/synthetic-z8.dng is a lawful synthetic mosaic with no embedded JPEG.
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  const canDevelop = await page.evaluate(() => typeof WebAssembly !== 'undefined' && typeof Worker !== 'undefined');
+  test.skip(!canDevelop, 'this browser cannot run the RAW decoder');
+  await page.getByTestId('v3-add-input').setInputFiles([
+    { name: 'synthetic-z8.dng', mimeType: 'image/x-adobe-dng', buffer: readFileSync('tests/fixtures/synthetic-z8.dng') },
+  ]);
+  const tile = page.getByTestId('v3-tile').first();
+  await expect(tile).toBeVisible({ timeout: 60_000 });
+  await expect(tile.locator('img')).toBeVisible({ timeout: 120_000 });
+  await expect(tile).not.toHaveAttribute('aria-label', /could not read/i);
+});

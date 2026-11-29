@@ -2,7 +2,7 @@
  * Screen 4, Export: which photos (every finished pick by default), JPEG full size, JPEG 2048 px or 16-bit TIFF, the
  * JPEG quality, then progress with each file's status and any failures listed plainly. Each file is a download.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { V3Engine, V3ExportProgress, V3ExportRequest, V3Snapshot } from '../contract';
 import { CommitSlider } from './CommitSlider';
 import { statusWord } from './editStatus';
@@ -45,6 +45,8 @@ export function ExportScreen({ engine, snapshot }: { engine: V3Engine; snapshot:
   const [outcome, setOutcome] = useState<'done' | 'stopped' | null>(null);
   const [runIds, setRunIds] = useState<string[]>([]);
   const abort = useRef<AbortController | null>(null);
+  // Leaving this screen stops an export after the file in hand, so it is never left running with no way to stop it.
+  useEffect(() => () => abort.current?.abort(), []);
 
   const ids = picks.filter((photo) => chosen.has(photo.id)).map((photo) => photo.id);
   const names = useMemo(() => new Map(snapshot.photos.map((photo) => [photo.id, photo.name])), [snapshot.photos]);
