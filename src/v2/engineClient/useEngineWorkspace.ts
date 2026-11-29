@@ -9,7 +9,9 @@ import { isEmptyEdit, DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits
 import { sameRecipe } from '../../core/naturalAuto';
 import { newId } from '../../core/ids';
 import { exportCollage } from './exportCollage';
-import { createCollage, MAX_COLLAGE_SELECTION, readCollage } from '../../core/collage';
+import { checkCollageWindows } from '../../core/collageOutput';
+import { collageOutputText } from '../../i18n/areas/collageOutput';
+import { collageExportPages, createCollage, MAX_COLLAGE_SELECTION, readCollage } from '../../core/collage';
 import { PHOTO_ACCEPT } from '../../core/rawFormats';
 import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, moveFrames, setArchived, setTrashed, trashExpired } from '../../core/projects';
 import { tasks } from '../../core/taskStore';
@@ -69,6 +71,7 @@ import { useVisualGrouping } from './useVisualGrouping';
 import { isDesktopApp, isMobileShell } from '../../providers/desktopShell';
 import { canWatchFolder, chooseHotFolder, desktopHotFolder, watchHotFolder, type HotFolderSource } from '../../providers/hotFolderWatch';
 import { canReceiveFromCamera, startFtpInbox, stopFtpInbox, type FtpInbox } from '../../providers/ftpInbox';
+import { ftpCredentials } from '../../core/liveShootSettings';
 import { canOpenShootRoom } from '../../providers/shootRoom';
 import { useShootRoom } from './useShootRoom';
 import { canTetherUsb, startUsbTether, type UsbTether } from '../../providers/usbTether';
@@ -90,7 +93,7 @@ import { useWorkspace } from '../ui/stub';
 import { EngineSurface } from './EngineSurface';
 import { featureAccess, featurePlan } from './featureMap';
 import { workflowPreviewOn } from './workflowPreview';
-import { previewsVersion, subscribePreviews } from '../../core/previewFeatures';
+import { previewOn, previewsVersion, subscribePreviews } from '../../core/previewFeatures';
 import { useFinishBest } from './useFinishBest';
 import { recordCullObservations, rescoreFromObservations, type ScanEvidence } from '../../core/cullObservationStore';
 import { applyCullRules, proposedKeepers, rankWithRules, type CullRules } from '../../core/cullRules';
@@ -177,11 +180,12 @@ import { useTapSelect } from './useTapSelect';
 import { addHealSpot as addSpot, canAddHealSpot, nextHealSource, removeHealSpot as removeSpot, sizeToRadius, updateHealSpot as changeSpot } from './healOps';
 import { applyHeal, findHealSources } from '../../core/heal';
 import { findSpotCandidates } from '../../core/healCandidates';
-import { canAddMask, removeMask, setMaskEdit, setMaskFeather, setMaskGeometry, setMaskInvert, setMaskParts, setMaskTonalRange, toggleMask } from './maskOps';
+import { addMaskStroke, canAddMask, isPaintable, MAX_BRUSH_STROKES, removeMask, setMaskEdit, setMaskFeather, setMaskGeometry, setMaskInvert, setMaskParts, setMaskTonalRange, toggleMask } from './maskOps';
 import { guardianDoubtsSubjectMask, subjectMaskShapeKey, verifyFrameMasks } from './maskVerify';
 import { maskAdvice, maskVerificationKey } from './maskVerificationCommit';
 import { commitSubjectMask, subjectMaskTarget } from './subjectMaskCommit';
 import { createMask, createSubjectMask, createTonalMask, framingKey, hasActiveMasks, type Mask } from '../../core/maskTypes';
+import { brushText } from '../../i18n/areas/brush';
 import { v2Text } from '../../i18n/areas/v2';
 import { lastProjectFrom, onLaunchIntent, openableProjectIds, resolveLaunchIntent, takeLaunchIntent } from '../launchIntent';
 import { forgetLaunchProject, forgetLaunchProjectsExcept, writeLastProject, writeSlideshow } from '../../providers/launchMemory';
@@ -493,6 +497,11 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   useEffect(() => { surfaceBridge.set(state?.frames ?? [], provider.current); }, [state?.frames]);
   const importController = useRef<AbortController | null>(null);
   // Live shoot (hot folder): the folder being watched, how it is going, and how to stop it.
+  // Live shoot panel (preview): the look added to each frame that arrives, and its name for the panel.
+  const liveLook = useRef<LookPreset | null>(null);
+  /** Counts Live shoot starts and stops; a start that finds it changed while it waited undoes itself. */
+  const liveStartToken = useRef(0);
+  const [liveLookName, setLiveLookName] = useState<string | null>(null);
   const [liveFolder, setLiveFolder] = useState<{ projectId: string; name: string; imported: number; arriving: number; problem: boolean; ftp?: FtpInbox; tether?: { camera: string; fetching: string | null } } | null>(null);
   // The USB tether feeding the watched folder, while one is running (desktop app, preview).
   const usbTether = useRef<UsbTether | null>(null);
@@ -1109,7 +1118,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeId, activeRasterKey]);
   const editTargets = (photoId: string) => (selected.includes(photoId) ? selected : [photoId]);
-  const editFrames = useCallback((ids: string[], change: (frame: PhotoFrame) => PhotoEdit | undefined, why?: EditWhy) => {
+  const editFrames = useCallback((ids: string[], change: (frame: PhotoFrame) => PhotoEdit | undefined, why?: EditWhy, ownStep = false) => {
     const at = Date.now();
     mutate((current) => ({
       ...current,
@@ -1117,7 +1126,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       frames: current.frames.map((frame) => {
         if (!ids.includes(frame.id)) return frame;
         const edit = change(frame);
-        return syncEditGroup(recordEdit(frame, { edit: edit && !isEmptyEdit(edit) ? edit : undefined }, at, why));
+        return syncEditGroup(recordEdit(frame, { edit: edit && !isEmptyEdit(edit) ? edit : undefined }, at, why, ownStep));
       }),
     }));
   }, [mutate]);
@@ -1694,14 +1703,22 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
 
   const tapSelect = useTapSelect({ stateRef, provider, editFrames, setNotice, onScreen: screen === 'editor' && !importing ? activeId : null });
 
-  /** Reuse actual area/gradient masks from the shared engine. Sky detection and brush painting are intentionally gated. */
+  /** Reuse actual area, gradient and brush masks from the shared engine. Sky detection is not offered; the brush is a preview. */
   const addMask = useCallback(async (photoId: string, type: 'subject' | 'sky' | 'background' | 'brush' | 'area' | 'gradient') => {
     if (type === 'sky') { setNotice(engineText.workspace.skyUnavailable); return; }
-    if (type === 'brush') { setNotice(engineText.workspace.brushUnavailable); return; }
+    if (type === 'brush' && !previewOn('maskBrush')) { setNotice(engineText.workspace.brushUnavailable); return; }
     const project = stateRef.current;
     const frame = project?.frames.find((candidate) => candidate.id === photoId && !candidate.removedAt);
     if (!project || !frame) return;
     if (!canAddMask(frame.edit?.masks)) { setNotice(engineText.workspace.masksFull); return; }
+    if (type === 'brush') {
+      // An empty brush mask: it selects nothing until the person paints on the photo (Masks › Brush, a preview).
+      const shape = createMask('brush', newId());
+      editFrames([photoId], (latest) => canAddMask(latest.edit?.masks)
+        ? ({ ...(latest.edit ?? DEFAULT_EDIT), masks: [...(latest.edit?.masks ?? []), shape] }) : latest.edit);
+      setNotice(brushText.added);
+      return;
+    }
     if (type === 'area' || type === 'gradient') {
       const shape = createMask(type === 'area' ? 'radial' : 'linear', newId());
       editFrames([photoId], (latest) => canAddMask(latest.edit?.masks)
@@ -1737,7 +1754,25 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const { width, height } = framedSize(image.naturalWidth, image.naturalHeight, framing);
         const framed = document.createElement('canvas');
         drawFramedPhoto(image, framed, framing, { scale: Math.min(1, GUIDED_RENDER_EDGE / Math.max(width, height)) });
-        const { grid, assessment, detail, boxFinding } = await detectSubjectGuided(framed);
+        // The outline model may be switched off or missing (licence-red models are off in the beta): fall back to the allowed
+        // detectors' box and a soft area, labelled approximate. Never an outline, never silently.
+        let approximate = false;
+        let found: Awaited<ReturnType<typeof detectSubjectGuided>>;
+        try {
+          found = await detectSubjectGuided(framed, { signal: ctx.signal });
+        } catch (reason) {
+          ctx.checkCancelled();
+          if (reason instanceof DOMException && reason.name === 'AbortError') throw reason;
+          const area = await import('../../providers/approximateSubject').then((m) => m.detectSubjectApproximate(framed, ctx.signal)).catch(() => null);
+          ctx.checkCancelled();
+          if (!area) {
+            ctx.commitIfCurrent(() => setNotice(engineText.workspace.subjectNoneFound));
+            return;
+          }
+          approximate = true;
+          found = { grid: area.grid, assessment: area.assessment, detail: null, guide: area.guide, boxFinding: area.boxFinding };
+        }
+        const { grid, assessment, detail, boxFinding } = found;
         ctx.checkCancelled();
         if (!assessment.usable) {
           ctx.commitIfCurrent(() => setNotice(assessment.reason));
@@ -1745,11 +1780,11 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         }
         // Desktop with the fine-edge pack (BiRefNet-lite): its finer edges, only when it found the same subject. The
         // built-in U²-Netp mask stays otherwise, and always on phones and in browsers.
-        const refined = await import('../../providers/fineEdgeMask').then((m) => m.refineSubjectGrid(framed, grid, detail, ctx.signal)).catch(() => null);
+        const refined = approximate ? null : await import('../../providers/fineEdgeMask').then((m) => m.refineSubjectGrid(framed, grid, detail, ctx.signal)).catch(() => null);
         ctx.checkCancelled();
         const mask = {
           ...createSubjectMask(newId(), refined?.grid ?? grid, framingKey(framing), assessment.confidence, refined?.detail ?? detail),
-          invert: type === 'background', feather: 0.5,
+          invert: type === 'background', feather: approximate ? 0.8 : 0.5, ...(approximate ? { approximate: true } : {}),
         };
         const latest = stateRef.current;
         if (!latest || !subjectMaskTarget(latest, project.shoot.id, frame)) {
@@ -1765,7 +1800,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
               size: Math.max(boxFinding.detection.box.w, boxFinding.detection.box.h),
               sharpness: boxFinding.sharpness }).confidence] ?? ''
           : '';
-        ctx.commitIfCurrent(() => setNotice(type === 'subject' ? engineText.workspace.subjectMaskAdded(confidence) : engineText.workspace.backgroundMaskAdded(confidence)));
+        ctx.commitIfCurrent(() => setNotice(approximate ? engineText.workspace.subjectApproximate : type === 'subject' ? engineText.workspace.subjectMaskAdded(confidence) : engineText.workspace.backgroundMaskAdded(confidence)));
       },
     }).then(ticket => ticket.finished).then(result => {
       if (result === 'failed') setNotice(engineText.workspace.subjectFailed);
@@ -2112,7 +2147,29 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const autoBatchQueued = useRef<{ projectKey: string; ids: Set<string> } | null>(null);
   /** The project's Flight mode as it is now, re-read by the batch before every photo (the top-bar chip can change it mid-run). */
   const flightModeNow = useRef<FlightMode>('copilot');
-  const runAutoBatch = useCallback((projectKey: string, imported: ReadonlySet<string>) => {
+  const runAutoBatch = useCallback((projectKey: string, imported: ReadonlySet<string>) => { void (async () => {
+    // The import commits its photos with setState, and stateRef only catches up on the next render, so right after an
+    // import none of them were here yet: the plan came out empty and the batch silently did nothing (golden path GP-18).
+    // Wait for them, briefly (as followLiveFrame does); a photo that never arrives is simply not in the plan.
+    // While it waits, a placeholder marks the batch as running: a later import queues behind it as usual, and switching
+    // to Solo or Co-pilot, or leaving the project, aborts the wait.
+    if (autoBatchController.current && !autoBatchController.current.signal.aborted) {
+      const queued = autoBatchQueued.current?.projectKey === projectKey ? autoBatchQueued.current : { projectKey, ids: new Set<string>() };
+      imported.forEach((id) => queued.ids.add(id));
+      autoBatchQueued.current = queued;
+      return;
+    }
+    const waiting = new AbortController();
+    autoBatchController.current = waiting;
+    for (let wait = 0; wait < 100; wait += 1) {
+      const current = stateRef.current;
+      if (waiting.signal.aborted || !current || current.shoot.id !== projectKey) break;
+      const present = new Set(current.frames.map((frame) => frame.id));
+      if ([...imported].every((id) => present.has(id))) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    if (autoBatchController.current === waiting) autoBatchController.current = null;
+    if (waiting.signal.aborted) return;
     const now = stateRef.current;
     if (!now || now.shoot.id !== projectKey || !provider.current || !batchAllowedIn(flightModeNow.current)) return;
     // A second import while a batch runs (or a tethered frame arriving) joins the queue; the running batch is never cancelled.
@@ -2124,7 +2181,14 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }
     const plan = planAutoBatch(now.frames, imported, (frame) => pairsRef.current.rawOf.has(frame.id));
     const flight = v2Text.flight;
-    if (!plan.todo.length) { if (plan.editedElsewhere) setNotice(flight.batchDone(0, 0, plan.editedElsewhere, 0)); return; }
+    if (!plan.todo.length) {
+      if (plan.editedElsewhere) setNotice(flight.batchDone(0, 0, plan.editedElsewhere, 0));
+      // An import queued while this one waited still gets its turn.
+      const queued = autoBatchQueued.current;
+      autoBatchQueued.current = null;
+      if (queued) runAutoBatchRef.current?.(queued.projectKey, queued.ids);
+      return;
+    }
     const controller = new AbortController();
     autoBatchController.current = controller;
     autoBatchEdited.current = 0;
@@ -2192,7 +2256,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         autoBatchQueued.current = null;
         if (queued && !controller.signal.aborted) runAutoBatchRef.current?.(queued.projectKey, queued.ids);
       });
-  }, [editStyleOn, mutate, sayAuto, noteAutoApplied]);
+  })(); }, [editStyleOn, mutate, sayAuto, noteAutoApplied]);
   const runAutoBatchRef = useRef<typeof runAutoBatch | null>(null);
   runAutoBatchRef.current = runAutoBatch;
   const openProjectId = state?.shoot.id;
@@ -2685,13 +2749,15 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const next = cullAfterImport(afterImport.current.mode, afterImport.current.canCull, importedFrames.length, outcome, live);
         if (next === 'run') void afterImport.current.run();
         // Auto-pilot also edits the new photos in the background (a preview, off unless `flightBatch` is on).
-        if (afterImport.current.mode === 'autopilot' && importedFrames.length) afterImport.current.edit?.(projectKey, new Set(importedFrames.map((frame) => frame.id)));
+        // The project stores each new photo as `${importId}-${id}` (src/core/projects.ts): use those ids, or nothing matches.
+        const storedId = (frame: PhotoFrame) => `${importId}-${frame.id}`;
+        if (afterImport.current.mode === 'autopilot' && importedFrames.length) afterImport.current.edit?.(projectKey, new Set(importedFrames.map(storedId)));
         if (next === 'run') { /* started above */ }
         else if (!live && outcome === 'done' && !warnings.length && next === 'offer') setNotice(engineText.workspace.cullOffer);
         else if (!live && outcome === 'done' && !warnings.length && next === 'switched-off') setNotice(engineText.workspace.cullSwitchedOff);
         // Live shoot: show the frame that just landed, so the photographer sees each shot as it arrives.
         const newest = live ? importedFrames.at(-1) : undefined;
-        if (newest) followLiveFrame.current?.(newest.id);
+        if (newest) followLiveFrame.current?.(storedId(newest));
       }
       return true;
     } catch (reason) {
@@ -2730,6 +2796,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     usbTether.current?.stop();
     usbTether.current = null;
     setLiveFolder((current) => { if (current?.ftp) void stopFtpInbox(); return null; });
+    liveLook.current = null;
+    setLiveLookName(null);
   }, []);
 
   const startLiveFolder = useCallback((source: HotFolderSource, ftp?: FtpInbox) => {
@@ -2743,10 +2811,42 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     watchHotFolder(source, {
       signal: controller.signal,
       // Frames for a project that is no longer open are left for the next look (the watch stops when the project closes).
-      onReady: (photos) => (stateRef.current?.shoot.id === projectId ? importPhotos(photos, undefined, true) : Promise.resolve(false)),
+      // With a next-capture look chosen in the Live shoot panel, each new frame arrives with that look as its own edit
+      // (Looks › None or Reset takes it off; the original file is never changed).
+      onReady: (photos) => {
+        if (stateRef.current?.shoot.id !== projectId) return Promise.resolve(false);
+        const look = liveLook.current;
+        const lookEdit = look ? applyRecipePatch(undefined, look.recipeDelta).edit : undefined;
+        return importPhotos(photos, look && lookEdit ? () => ({ edit: lookEdit, appliedLookId: look.id }) : undefined, true);
+      },
       onStatus: (status) => { if (!controller.signal.aborted) setLiveFolder((current) => ({ projectId, name: source.name, ...status, ...(ftp ? { ftp } : {}), ...(current?.tether ? { tether: current.tether } : {}) })); },
     });
   }, [importPhotos]);
+
+  // USB tether (desktop app, preview): the camera's own PTP link saves each new frame into a chosen folder, which is
+  // then watched like any hot folder. True when the tether started.
+  const startUsbLive = async (): Promise<boolean> => {
+    try {
+      const tether = await startUsbTether((status) => {
+        setLiveFolder((current) => (current ? { ...current, tether: { camera: status.camera, fetching: status.fetching?.name ?? null } } : current));
+      });
+      if (tether === 'noCamera') { setNotice(V2_STRINGS.liveShoot.usbNoCamera); return false; }
+      if (!tether) return false;
+      startLiveFolder(desktopHotFolder(tether.folder));
+      usbTether.current = tether;
+      setLiveFolder((current) => (current ? { ...current, tether: { camera: tether.camera, fetching: null } } : current));
+      void tether.ended.then((reason) => {
+        if (usbTether.current !== tether) return;
+        usbTether.current = null;
+        setLiveFolder((current) => { if (!current) return current; const { tether: _ended, ...rest } = current; return rest; });
+        if (reason) setNotice(V2_STRINGS.liveShoot.usbEnded(tether.camera, reason));
+      });
+      return true;
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : String(error));
+      return false;
+    }
+  };
 
   // Leaving the project (or closing InFlight's editor) ends the watch: a live shoot belongs to the project it started in.
   useEffect(() => {
@@ -3019,7 +3119,17 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
             if (!await saveExportFile(result.blob, result.name, ctx.signal))
               throw new DOMException('The collage save was cancelled.', 'AbortError');
             ctx.acknowledgeCommitted();
-            ctx.commitIfCurrent(() => setNotice('Collage export prepared. Your originals are unchanged.'));
+            // With the export choices preview on, say how many windows were enlarged or printed below the chosen resolution.
+            // Windows found softer only once their pixels were decoded (not shown before export) are named, so nothing
+            // is enlarged or printed below the resolution without saying which.
+            const soft = result.windows.filter((window) => window.low);
+            const shown = new Set(submitted.shownLowWindows ?? []);
+            const found = soft.filter((window) => !shown.has(`${window.page}:${window.window}`));
+            const names = found.map((window) => collageOutputText.window(window.page, window.window,
+              source.frames.find((frame) => frame.id === window.photoId)?.filename ?? window.photoId)).join('; ');
+            ctx.commitIfCurrent(() => setNotice(submitted.output
+              ? (found.length ? collageOutputText.doneFound(names) : soft.length ? collageOutputText.doneSoft(soft.length) : collageOutputText.done)
+              : 'Collage export prepared. Your originals are unchanged.'));
           },
         });
         const outcome = await ticket.finished;
@@ -3030,6 +3140,21 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         setNotice(message);
         throw new Error(message);
       } finally { collageExportRunning.current = false; }
+    },
+    checkCollageExport: (request) => {
+      // Before anything is rendered: each window's size at the chosen output against the photograph's recorded pixels
+      // (after its own crop and turn). The renderer checks the decoded pixels again, so an unknown size is never guessed.
+      const current = stateRef.current;
+      const doc = current ? readCollage(current.shoot.collage) : null;
+      if (!current || !doc || !request.output) return [];
+      const pages = collageExportPages(doc, request.allPages, request.range);
+      return checkCollageWindows(doc, pages, (photoId) => {
+        const frame = current.frames.find((candidate) => candidate.id === photoId && candidate.removedAt == null);
+        if (!frame) return null;
+        // A decoded, verified JPEG/PNG size first, then the size the file records. Never the screen preview's size.
+        const size = originalFormatSize(frame, verifiedRasterRef.current[`${frame.stableKey}|${frame.originalSha256 ?? ''}`]);
+        return size ? { ...size, filename: frame.filename } : null;
+      }, request.output);
     },
     addEditGroup: (photoId) => {
       const id = `group-${newId().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 24)}`;
@@ -3388,7 +3513,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       const withMode = mode ? { ...withCloud, shoot: { ...withCloud.shoot, assistMode: mode } } : withCloud;
       const created = kind === 'collage' ? { ...withMode, shoot: { ...withMode.shoot, collage: createCollage() } }
         : kind === 'tethered' ? { ...withMode, shoot: { ...withMode.shoot, projectType: 'tethered' as const } } : withMode;
-      void catalogue.current!.saveProject(created).then(() => enterProject(created), () => setNotice('InFlight could not create the project.'));
+      // The project list is read again too: the studio takes the open project's kind (a Tethered shoot's live buttons)
+      // from it, so a new Tethered shoot showed none of them until it was reopened.
+      void catalogue.current!.saveProject(created).then(() => { enterProject(created); void loadHub(); }, () => setNotice('InFlight could not create the project.'));
     },
     createCollageFromSelection: (photoIds) => {
       const source = stateRef.current;
@@ -3695,23 +3822,45 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     // USB tether (desktop app, preview): the camera's own PTP link saves each new frame into a chosen folder, which is
     // then watched like any hot folder, so USB frames join the same live pipeline as Wi-Fi and tether-app frames.
     ...(canTetherUsb() && workflowPreviewOn('usbTether') ? {
-      tetherCamera: () => {
-        void startUsbTether((status) => {
-          setLiveFolder((current) => (current ? { ...current, tether: { camera: status.camera, fetching: status.fetching?.name ?? null } } : current));
-        }).then((tether) => {
-          if (tether === 'noCamera') { setNotice(V2_STRINGS.liveShoot.usbNoCamera); return; }
-          if (!tether) return;
-          startLiveFolder(desktopHotFolder(tether.folder));
-          usbTether.current = tether;
-          setLiveFolder((current) => (current ? { ...current, tether: { camera: tether.camera, fetching: null } } : current));
-          void tether.ended.then((reason) => {
-            if (usbTether.current !== tether) return;
-            usbTether.current = null;
-            setLiveFolder((current) => { if (!current) return current; const { tether: _ended, ...rest } = current; return rest; });
-            if (reason) setNotice(V2_STRINGS.liveShoot.usbEnded(tether.camera, reason));
-          });
-        }).catch((error: unknown) => setNotice(error instanceof Error ? error.message : String(error)));
+      tetherCamera: () => { void startUsbLive(); },
+    } : {}),
+    // Live shoot panel (desktop app, preview): one start for camera Wi-Fi, a folder or USB, with a next-capture look and
+    // the client room; one stop that ends the watch and switches the FTP inbox and the room off.
+    ...(isDesktopApp() && canWatchFolder() ? {
+      startLiveShoot: async (choice) => {
+        const projectId = stateRef.current?.shoot.id;
+        const title = stateRef.current?.shoot.title;
+        if (!projectId || title === undefined) return false;
+        // A stop, or leaving the project, while this start waits on a picker or the camera makes it stale: whatever it
+        // started is switched off again, so closing the panel mid-start never leaves an inbox, tether or watch running.
+        const token = ++liveStartToken.current;
+        const stale = () => token !== liveStartToken.current || stateRef.current?.shoot.id !== projectId;
+        const look = choice.lookId ? looks.find((entry) => entry.id === choice.lookId) ?? null : null;
+        let started = false;
+        try {
+          if (choice.source === 'ftp' && canReceiveFromCamera()) {
+            const inbox = await startFtpInbox(ftpCredentials((() => { try { return window.localStorage; } catch { return null; } })()));
+            if (inbox && stale()) { void stopFtpInbox(); return false; }
+            if (inbox) { startLiveFolder(desktopHotFolder(inbox.folder), inbox); started = true; }
+          } else if (choice.source === 'usb' && canTetherUsb() && workflowPreviewOn('usbTether')) {
+            started = await startUsbLive();
+            if (started && stale()) { stopLiveFolder(); return false; }
+          } else if (choice.source === 'folder') {
+            const source = await chooseHotFolder();
+            if (source && stale()) return false;
+            if (source) { startLiveFolder(source); started = true; }
+          }
+        } catch (error) {
+          if (!stale()) setNotice(error instanceof Error ? error.message : String(error));
+          return false;
+        }
+        if (!started || stale()) { if (started) stopLiveFolder(); return false; }
+        liveLook.current = look;
+        setLiveLookName(look?.name ?? null);
+        if (choice.room && canOpenShootRoom()) void shootRoom.open(title);
+        return true;
       },
+      stopLiveShoot: () => { liveStartToken.current++; stopLiveFolder(); shootRoom.close(); },
     } : {}),
     importDroppedPhotos: (files) => { if (files.length) void importPhotos(files); },
     backUpProjectNow: () => {
@@ -3862,6 +4011,18 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     },
     setMaskTonalRange: (photoId, maskId, end, value) => editMasks(photoId, masks => setMaskTonalRange(masks, maskId, end, value)),
     setMaskInvert: (photoId, maskId, invert) => editMasks(photoId, masks => setMaskInvert(masks, maskId, invert)),
+    paintMask: (photoId, maskId, stroke) => {
+      // One stroke is one History step. A stroke the mask cannot take (full, or not a paintable mask) records nothing.
+      const frame = stateRef.current?.frames.find((candidate) => candidate.id === photoId);
+      const masks = frame?.edit?.masks;
+      if (!frame || addMaskStroke(masks, maskId, stroke) === masks) {
+        const target = masks?.find((mask) => mask.id === maskId);
+        if (target && isPaintable(target) && 'strokes' in target && target.strokes.length >= MAX_BRUSH_STROKES) setNotice(brushText.full(MAX_BRUSH_STROKES));
+        return;
+      }
+      // Its own History step, even when strokes follow each other quickly.
+      editFrames([photoId], (latest) => ({ ...(latest.edit ?? DEFAULT_EDIT), masks: addMaskStroke(latest.edit?.masks, maskId, stroke) }), undefined, true);
+    },
     // As in the owner's design: starting an export closes the dialog; progress and the result continue in Tasks.
     runExport: (request) => {
       stub.actions.setExportOpen(false);
@@ -3878,6 +4039,14 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       void runExportAction(request);
     },
     applyAssistSuggestion: applyAuto,
+    liftAnyway: (photoId: string) => {
+      const assist = assists[photoId];
+      const lift = assist?.run.liftAnyway;
+      const frame = stateRef.current?.frames.find((candidate) => candidate.id === photoId);
+      if (!assist || !lift || !frame || !matchesAutoSource(assist.run, frame) || !sameRecipe(frame.edit ?? DEFAULT_EDIT, assist.run.plan.base)) { setNotice(engineText.workspace.suggestionStale); return; }
+      editFrames([photoId], (latest) => sameRecipe(latest.edit ?? DEFAULT_EDIT, assist.run.plan.base) ? lift : latest.edit, { by: 'auto', notes: [assist.run.measured ?? '', engineText.auto.liftAnywayNote].filter(Boolean) });
+      setNotice(engineText.auto.liftAnywayNote);
+    },
     ...(editStyleOn ? { resetEditStyle: forgetEditStyle } : {}),
     requestLocalAuto: (photoId) => setAutoRequest((last) => ({ photoId, sequence: (last?.sequence ?? 0) + 1 })),
     autoEdit: (photoId) => {
@@ -4516,12 +4685,13 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     tapSelect: tapSelect.state,
     lastActionNotice: notice ?? stub.store.lastActionNotice,
     shootRoom: shootRoom.room,
-    liveFolder: liveFolder && liveFolder.projectId === state?.shoot.id ? { name: liveFolder.name, imported: liveFolder.imported, arriving: liveFolder.arriving, problem: liveFolder.problem, ...(liveFolder.ftp ? { ftp: { addresses: liveFolder.ftp.addresses, port: liveFolder.ftp.port, user: liveFolder.ftp.user, password: liveFolder.ftp.password } } : {}), ...(liveFolder.tether ? { tether: { camera: liveFolder.tether.camera, fetching: liveFolder.tether.fetching } } : {}) } : null,
+    liveShootLook: liveFolder && liveFolder.projectId === state?.shoot.id ? liveLookName : null,
+    liveFolder: liveFolder && liveFolder.projectId === state?.shoot.id ? { name: liveFolder.name, imported: liveFolder.imported, arriving: liveFolder.arriving, problem: liveFolder.problem, ...(liveFolder.ftp ? { ftp: { addresses: liveFolder.ftp.addresses, port: liveFolder.ftp.port, user: liveFolder.ftp.user, password: liveFolder.ftp.password, ...(liveFolder.ftp.portChanged ? { portChanged: true } : {}) } } : {}), ...(liveFolder.tether ? { tether: { camera: liveFolder.tether.camera, fetching: liveFolder.tether.fetching } } : {}) } : null,
     quickStart: quickStart && quickStart.projectId === state?.shoot.id && screen === 'editor' ? { phase: quickStart.phase, photoId: quickStart.photoId } : null,
     lightroomOffer: lightroomOffer && lightroomPending.current?.projectId === state?.shoot.id ? lightroomOffer : null,
     backup: state ? { state: backupStatus.state, at: backupStatus.at } : null,
     searchPictureIds,
-  }), [looks, searchPictureIds, backupStatus.state, backupStatus.at, stub.store, can, savedUi, assistMode, autoStatus, deviceFonts, watermarkLibrary, templates, brandKits, brandKitsOn, screen, hubState, projects, state?.shoot.id, state?.shoot.collage, state?.undoStack.length, state?.redoStack.length, activeFrame, denoiseStatus, clipboard, photos, removedPhotos, removedOpen, activeId, selected, taskList, taskHistory, clock, notice, lightroomOffer, quickStart, tapSelect.state, speciesPlace, externalEdits.store, aiSettings, aiOpinion, proposalView]);
+  }), [liveFolder, liveLookName, shootRoom.room, looks, searchPictureIds, backupStatus.state, backupStatus.at, stub.store, can, savedUi, assistMode, autoStatus, deviceFonts, watermarkLibrary, templates, brandKits, brandKitsOn, screen, hubState, projects, state?.shoot.id, state?.shoot.collage, state?.undoStack.length, state?.redoStack.length, activeFrame, denoiseStatus, clipboard, photos, removedPhotos, removedOpen, activeId, selected, taskList, taskHistory, clock, notice, lightroomOffer, quickStart, tapSelect.state, speciesPlace, externalEdits.store, aiSettings, aiOpinion, proposalView]);
 
   return { store, actions };
 }

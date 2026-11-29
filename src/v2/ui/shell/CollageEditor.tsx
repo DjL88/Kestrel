@@ -1,4 +1,7 @@
 import { STRINGS } from '../strings';
+import { previewOn } from '../../../core/previewFeatures';
+import { collageOutputText } from '../../../i18n/areas/collageOutput';
+import { useMenuPlacement } from '../utils/menuPlacement';
 import React from 'react';
 import type { Photo, PhotoSurfaceProps, Project } from '../contract';
 import type { CollageDocument, CollageFormat, CollagePage, CollageSlot, CollageTemplate } from '../../../core/collage';
@@ -81,12 +84,12 @@ function ContextMenu({ menu, onClose }: { menu: MenuState; onClose: () => void }
       onClose();
     }
   };
-  const x = Math.max(8, Math.min(menu.x, window.innerWidth - 248));
-  const y = Math.max(8, Math.min(menu.y, window.innerHeight - 40 - menu.items.length * 36));
+  // Measured and kept on screen (above or left of the pointer when there is no room), not estimated from the item count.
+  const placed = useMenuPlacement(ref, menu);
   return (
     <div ref={ref} role="menu" aria-label={menu.title} onKeyDown={move} data-testid="collage-context-menu"
-      className="fixed z-[95] w-60 rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised,var(--bg-surface))] p-1 text-sm text-[var(--text-primary)] shadow-[var(--shadow-panel)]"
-      style={{ left: x, top: y }}>
+      className="fixed z-[95] w-60 max-h-[calc(100dvh-16px)] overflow-y-auto rounded-[var(--radius-md)] border border-[var(--border-default)] bg-[var(--bg-surface-raised,var(--bg-surface))] p-1 text-sm text-[var(--text-primary)] shadow-[var(--shadow-panel)]"
+      style={placed}>
       {menu.items.map((item, i) => item === 'divider'
         ? <div key={`d${i}`} role="separator" className="my-1 border-t border-[var(--border-subtle)]" />
         : <button key={item.label} type="button" role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
@@ -421,7 +424,9 @@ export default function CollageEditor({ document: doc, photos, projects, onBrows
           </label>
           <p className="text-[0.6875rem] text-[var(--text-muted)]">{STRINGS.collage.relayoutNote}</p>
           <p className="text-xs text-[var(--text-secondary)]">
-            {printing ? 'Print layout selected. Export a 300 DPI RGB PDF with 3 mm bleed using verified JPEG or PNG originals. Not certified PDF/X.' :
+            {/* With collage export choices on, the size or print resolution is chosen at export and RAW photos are developed. */}
+            {previewOn('collageExport') ? collageOutputText.rawNote
+              : printing ? 'Print layout selected. Export a 300 DPI RGB PDF with 3 mm bleed using verified JPEG or PNG originals. Not certified PDF/X.' :
               'Social layout selected. Use Export for full-size JPEG or PNG pages from verified originals.'}
           </p>
         </div>

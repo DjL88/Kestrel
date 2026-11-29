@@ -115,16 +115,28 @@ test('?v2 + holds a found eye where it is on screen, step after step', async ({ 
     const r = pics.sort((a, b) => b.getBoundingClientRect().width - a.getBoundingClientRect().width)[0].getBoundingClientRect();
     return { x: r.left + (1930 / 2400) * r.width, y: r.top + (520 / 1600) * r.height, width: r.width };
   });
+  // Where the eye is once the picture has stopped moving: two reads 100 ms apart agree. A zoom step is drawn over a few
+  // frames (and the picture can be swapped for a sharper one), so a read at a fixed time could land mid-step on a slow
+  // runner (59 px off on CI, 28 Nov) although the step itself ends with the eye held.
+  const settledEye = async () => {
+    let last = await eyeAt();
+    await expect.poll(async () => {
+      const now = await eyeAt();
+      const still = Math.abs(now.x - last.x) < 0.5 && Math.abs(now.y - last.y) < 0.5 && Math.abs(now.width - last.width) < 0.5;
+      last = now;
+      return still;
+    }, { intervals: [100] }).toBe(true);
+    return last;
+  };
   const zoomIn = root.getByRole('button', { name: 'Zoom in', exact: true });
-  const start = await eyeAt();
+  const start = await settledEye();
   for (let step = 1; step <= 4; step += 1) {
     const was = await zoom.textContent();
     await zoomIn.click();
     await expect(zoom).not.toHaveText(was!);
-    await page.waitForTimeout(150);
-    const now = await eyeAt();
+    const now = await settledEye();
     // Found from the preview, so within a few pixels of where it was drawn; the hold itself is exact.
-    expect(Math.hypot(now.x - start.x, now.y - start.y), `+ step ${step}: the eye moved`).toBeLessThanOrEqual(40);
+    expect(Math.hypot(now.x - start.x, now.y - start.y), `+ step ${step} (${was} to ${await zoom.textContent()}): the eye moved from ${Math.round(start.x)},${Math.round(start.y)} to ${Math.round(now.x)},${Math.round(now.y)}`).toBeLessThanOrEqual(40);
   }
   expect((await eyeAt()).width).toBeGreaterThan(start.width * 2);
 });

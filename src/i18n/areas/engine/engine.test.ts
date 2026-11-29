@@ -39,3 +39,9 @@ test('the Info panel gets a subject kind in words and the plain name', () => {
   assert.equal(photo.speciesLabel, 'Red Kite');
   assert.equal(photo.speciesName, 'Red Kite');
 });
+
+import { engineText as engineWords } from './index';
+test('the measured empty-state sentence names the numbers it was given', () => {
+  const said = engineWords.auto.measured(18, 30, 85, 97, 98);
+  for (const n of ['18', '30', '85', '97', '98']) assert.ok(said.includes(n), `${n} in: ${said}`);
+});

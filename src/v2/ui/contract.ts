@@ -396,6 +396,8 @@ export interface MaskLayer {
   parts?: MaskLayerPart[];
   /** The mask's own selection is swapped: what was selected is not, and the rest is. */
   invert?: boolean;
+  /** Brush, subject and background masks only: how many brush strokes paint or erase it. */
+  strokes?: number;
   visible: boolean;
   /** Edge softness, 0 to 100. */
   feather: number;
@@ -549,6 +551,10 @@ export interface Photo {
     colourVerdict?: import('../../core/colourVerdict').ColourVerdict;
     kelvinEstimate: string;
     suggestions: AssistSuggestion[];
+    /** With no suggestion: what was measured, in plain words, and why that left nothing safe to offer. */
+    measured?: string;
+    /** With no suggestion: a bounded lift can still be applied by choice ('Lift anyway'). */
+    canLiftAnyway?: boolean;
   };
 }
 
@@ -892,6 +898,8 @@ export interface WorkspaceStore {
   /** Live shoot room: the links other screens on this network open, and how many frames are showing there. */
   shootRoom?: { links: { address: string; url: string }[]; shown: number } | null;
   liveFolder?: { name: string; imported: number; arriving: number; problem: boolean; ftp?: LiveFtpInbox; tether?: LiveTether } | null;
+  /** Live shoot panel (preview): the look added to each frame as it arrives, by name, while a live shoot runs. */
+  liveShootLook?: string | null;
   /** The open project's automatic backup, as last reported. Absent when no project is open. */
   backup?: { state: 'idle' | 'working' | 'ok' | 'partial' | 'failed'; at?: number } | null;
   /** Optional engine-supplied renderer for the canvas (see PhotoSurfaceProps). */
@@ -902,7 +910,7 @@ export interface WorkspaceStore {
 export interface LiveTether { camera: string; fetching: string | null }
 
 /** What to type into a Wi-Fi camera's FTP transfer settings while InFlight's inbox is on (desktop app). */
-export interface LiveFtpInbox { addresses: string[]; port: number; user: string; password: string }
+export interface LiveFtpInbox { addresses: string[]; port: number; user: string; password: string; /** The saved port was taken, so this shoot listens on another. */ portChanged?: boolean }
 
 export interface WorkspaceActions {
   // Navigation & Projects
@@ -922,6 +930,8 @@ export interface WorkspaceActions {
   /** Merge the chosen bracket into a new linked 16-bit HDR photo, as a background task (preview, behind its flag). */
   hdrMergePhotos?: (photoIds: string[]) => void;
   exportCollage?: (request: import('../engineClient/exportCollage').CollageExportRequest) => Promise<void>;
+  /** Collage export choices (preview): each window's pixels at the chosen size, before anything is rendered. */
+  checkCollageExport?: (request: import('../engineClient/exportCollage').CollageExportRequest) => import('../../core/collageOutput').CollageWindowCheck[];
   updateCollage?: (document: import('../../core/collage').CollageDocument) => void;
   browseCollageProjectPhotos?: (sourceProjectId: string) => Promise<Array<{ id: string; filename: string }>>;
   addCollageProjectPhotos?: (sourceProjectId: string, photoIds: string[]) => Promise<void>;
@@ -979,6 +989,13 @@ export interface WorkspaceActions {
   closeShootRoom?: () => void;
   /** Live shoot over USB: save each frame the connected camera takes into a chosen folder and watch it (desktop app, preview). */
   tetherCamera?: () => void;
+  /**
+   * Live shoot panel (desktop app, preview): start from camera Wi-Fi (the device's saved FTP credentials), a folder, or USB,
+   * with an optional next-capture look and the client room. False when nothing started (a picker was cancelled).
+   */
+  startLiveShoot?: (choice: import('../../core/liveShootSettings').LiveShootChoice) => Promise<boolean>;
+  /** End the live shoot: stop watching, and switch the FTP inbox and the client room off. */
+  stopLiveShoot?: () => void;
   importDroppedPhotos: (files: File[]) => void;
   /** Back the open project up now to this device (and its chosen place), checking the saved copy reads back the same. */
   backUpProjectNow: () => void;
@@ -1024,6 +1041,8 @@ export interface WorkspaceActions {
   setAssistMode: (mode: AssistMode) => void;
   runDeepVisionReview: (photoId: string) => void;
   applyAssistSuggestion: (photoId: string, suggestionId: string) => void;
+  /** Applies the bounded lift Auto's checks held back, because the person chose it. One undoable step; says highlights may clip. */
+  liftAnyway?: (photoId: string) => void;
   requestLocalAuto?: (photoId: string) => void;
   /** One-click Auto: checks the photo on this device and applies Natural Auto as one undoable step, or says why not. */
   autoEdit?: (photoId: string) => void;
@@ -1193,7 +1212,7 @@ export interface WorkspaceActions {
   /** True when a font of this name is installed on this device. */
   hasDeviceFont: (fontName: string) => boolean;
 
-  // Genuine non-destructive masks; brush painting still requires canvas coordinate integration.
+  // Genuine non-destructive masks. Brush painting goes through paintMask (Masks › Brush, a preview).
   setActiveMaskTool: (tool: WorkspaceStore['activeMaskTool']) => void;
   addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>) => void;
   /** Tap-to-select: download the optional pack (the person's choice), start on a photo, tap, and finish. */
@@ -1208,6 +1227,11 @@ export interface WorkspaceActions {
   setMaskEdit: (photoId: string, maskId: string, key: string, value: number) => void;
   setMaskFeather: (photoId: string, maskId: string, percent: number) => void;
   setMaskGeometry: (photoId: string, maskId: string, field: MaskGeometryField, value: number) => void;
+  /**
+   * Add one brush stroke to a brush, subject or background mask (one History step). Points are x, y pairs 0 to 1 across the
+   * framed photo; the radius is in widths of the photo. Absent where the engine has no brush.
+   */
+  paintMask?: (photoId: string, maskId: string, stroke: { points: number[]; radius: number; erase: boolean }) => void;
   /** Combine other masks into this one, in order; an empty list removes every part. */
   setMaskParts: (photoId: string, maskId: string, parts: MaskLayerPart[]) => void;
   /** Add a mask that picks pixels by brightness (shadows, highlights, blacks, whites or a custom range). */
