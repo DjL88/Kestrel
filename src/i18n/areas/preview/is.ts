@@ -71,4 +71,6 @@ export const is: AreaTranslation<typeof source> = {
   quickImportDesc: "Myndir birtast og má velja áður en frumritin eru fullathuguð. Útflutningur og Auto bíða eftir athuguninni.",
   cullWarmupName: "Hraðara val",
   cullWarmupDesc: "Undirbýr næstu og fyrri mynd í bakgrunni meðan þú velur. Hún skrifar ekkert.",
+  selectSimilarName: "Velja svipað svæði",
+  selectSimilarDesc: "Bætir Velja svipað svæði við Grímur. Snerting velur aðliggjandi díla með svipuðum lit og birtu. Það finnur ekki viðfangsefnið.",
 };
