@@ -13,6 +13,12 @@ export interface LiveAutoEnv {
   hidden(frame: PhotoFrame): boolean;
   /** The photo on the canvas, and with `withSelection` (while the import runs) the selected photos: never edited by the queue. */
   onScreen(state: CullingState, frameId: string, withSelection: boolean): boolean;
+  /**
+   * Quick add: this photo's whole original is still being checked. While the import runs such a photo waits, so the
+   * queue never asks for an extra whole-file read (or holds the processor for one) in the middle of the import; once the
+   * import has ended it is checked first and then edited (autoEditPhoto's `prove`).
+   */
+  pendingOriginal?(frame: PhotoFrame): boolean;
   /** Auto-pilot is still the project's mode. */
   allowed(): boolean;
   /** Check one photo and write its edit (src/v2/engineClient/autoEditPhoto.ts, with the on-screen check at write time). */
@@ -126,7 +132,10 @@ export function createLiveAutoPilot(env: LiveAutoEnv): LiveAutoPilot {
     if (!state || state.shoot.id !== current.projectKey) return;
     // While importing the selection is the person's too (they may be culling it); afterwards only the canvas photo is.
     const withSelection = current.importing;
-    const pick = nextLiveAuto(state.frames, current.pending, { onScreen: (frame) => env.onScreen(state, frame.id, withSelection), hidden: env.hidden });
+    const pick = nextLiveAuto(state.frames, current.pending, {
+      onScreen: (frame) => env.onScreen(state, frame.id, withSelection), hidden: env.hidden,
+      waiting: (frame) => current.importing && env.pendingOriginal?.(frame) === true,
+    });
     for (const key of pick.editedElsewhere) { current.pending.delete(key); current.count.elsewhere += 1; }
     const frame = pick.next;
     if (!frame) {

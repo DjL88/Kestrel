@@ -38,7 +38,12 @@ export interface LivePick {
 export function nextLiveAuto(
   frames: readonly PhotoFrame[],
   pending: ReadonlySet<string>,
-  options: { onScreen?: (frame: PhotoFrame) => boolean; hidden?: (frame: PhotoFrame) => boolean } = {},
+  options: {
+    onScreen?: (frame: PhotoFrame) => boolean;
+    hidden?: (frame: PhotoFrame) => boolean;
+    /** Not yet: a photo whose original is still being checked waits (in the queue, uncounted) while this is true for it. */
+    waiting?: (frame: PhotoFrame) => boolean;
+  } = {},
 ): LivePick {
   const editedElsewhere: string[] = [];
   const onScreen: string[] = [];
@@ -50,6 +55,7 @@ export function nextLiveAuto(
     if (!batchMayEdit(frame, options.hidden)) continue;
     if (frame.exif?.editStatus?.kind === 'edited-elsewhere') { editedElsewhere.push(frame.stableKey); continue; }
     if (options.onScreen?.(frame)) { onScreen.push(frame.stableKey); continue; }
+    if (options.waiting?.(frame)) continue;
     candidates.push(frame);
   }
   return { next: prioritizePhotoProcessing(candidates)[0], editedElsewhere, missing: pending.size - present.size, onScreen };

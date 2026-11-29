@@ -1,11 +1,14 @@
-import type { LastProject } from '../core/launchWelcome';
+import { validToReview, type LastProject } from '../core/launchWelcome';
 
 /**
  * The bridge from the launch welcome (which lives in the splash layer, outside the V2 React tree) into V2.
  * The welcome calls requestLaunch; the workspace takes the intent once and resolves it against the projects it has
  * loaded. A single pending intent is held at module level, so it survives whichever side is ready first.
  */
-export type LaunchIntent = { kind: 'project'; id: string } | { kind: 'projects' };
+export type LaunchIntent =
+  /** carryOnReviewing: only the welcome's "pick up" card asks for it, to open on the next photo still to review. */
+  | { kind: 'project'; id: string; carryOnReviewing?: boolean }
+  | { kind: 'projects' };
 
 let pending: LaunchIntent | null = null;
 const listeners = new Set<() => void>();
@@ -45,9 +48,10 @@ export function resolveLaunchIntent(
 }
 
 /** Pure: the remembered-project snapshot, with an ISO `editedAt`. Null when the timestamp is not a usable date. */
-export function lastProjectFrom(input: { id: string; name: string; photoCount: number; lastUpdatedAt: number }): LastProject | null {
+export function lastProjectFrom(input: { id: string; name: string; photoCount: number; lastUpdatedAt: number; toReview?: number }): LastProject | null {
   if (!Number.isFinite(input.lastUpdatedAt)) return null;
   const date = new Date(input.lastUpdatedAt);
   if (Number.isNaN(date.getTime())) return null;
-  return { id: input.id, name: input.name, photoCount: input.photoCount, editedAt: date.toISOString() };
+  const toReview = validToReview(input.toReview);
+  return { id: input.id, name: input.name, photoCount: input.photoCount, editedAt: date.toISOString(), ...(toReview !== undefined ? { toReview } : {}) };
 }
