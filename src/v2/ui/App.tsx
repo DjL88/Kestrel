@@ -43,6 +43,7 @@ import { firebaseAuth, isSignInConfigured, onSignedInChange } from '../../provid
 import { CANVAS_ZOOM_EVENT } from './utils/canvasTrackpadZoom';
 import { nudgeSliderInUse, trackSliderInUse } from './utils/sliderNudge';
 import { nextToReview } from '../../core/savedViews';
+import type { PhotoStepDetail } from '../../core/photoStep';
 import { workflowText } from '../../i18n/areas/workflow';
 import type { SavedViewsControl } from './shell/PhotoViewControls';
 import { chordLabel, effectiveKeymap, keyAlreadyHandled, loadKeymap, saveKeymap, type SavedKeymap } from './commands/keymap';
@@ -665,10 +666,14 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   const selectAllShown = React.useCallback(() => actions.selectAllPhotos(shownPhotoIds), [actions, shownPhotoIds]);
 
   // Settings → Keyboard: after a rating or decision on one photo, move on to the next, as when culling in Photo Mechanic
-  // or Lightroom with Caps Lock on. A choice on several selected photos never moves.
+  // or Lightroom with Caps Lock on. A choice on several selected photos never moves. With "the next photo still to
+  // review" chosen, the filmstrip skips photos already flagged or set aside (it works out the target, so quick presses
+  // never lose a step).
+  const showNoneToReviewAhead = React.useCallback(() => actions.showNotice?.(workflowText.noneAhead), [actions]);
   const advanceAfterDecision = (ids: string[]) => {
     if (store.settings.advanceAfterDecision && ids.length === 1 && ids[0] === activePhoto?.id) {
-      window.dispatchEvent(new CustomEvent('inflight:photo-step', { detail: { delta: 1 } }));
+      const detail: PhotoStepDetail = { delta: 1, mode: store.settings.advanceTo === 'to-review' ? 'to-review' : 'next' };
+      window.dispatchEvent(new CustomEvent('inflight:photo-step', { detail }));
     }
   };
   const runCommand = React.useCallback((command: CommandDefinition) => {
@@ -724,7 +729,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
       case 'file.export': actions.setExportOpen(true); break;
       case 'app.settings': actions.setSettingsOpen(true); break;
     }
-  }, [store.selectedPhotoIds, store.gridViewOpen, store.filmstripCollapsed, store.compareMode, store.collage, store.settings.advanceAfterDecision, store.features.nextToReview, shownPhotos, activePhoto, actions, pairPhotos, editLocked, selectAllShown]);
+  }, [store.selectedPhotoIds, store.gridViewOpen, store.filmstripCollapsed, store.compareMode, store.collage, store.settings.advanceAfterDecision, store.settings.advanceTo, store.features.nextToReview, shownPhotos, activePhoto, actions, pairPhotos, editLocked, selectAllShown]);
 
   // File > Export again with last settings (G09): the wizard's last settings on the current selection, through the same
   // request builder, so it gives exactly the files the wizard would. Nothing exported yet: open the wizard instead.
@@ -1580,6 +1585,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                 onSetFilter={actions.setFilmstripFilter}
                 onSetSearch={actions.setFilmstripSearch}
                 onSelectPhoto={selectShownPhoto}
+                onNoneToReviewAhead={showNoneToReviewAhead}
                 onClearSelection={actions.clearSelection}
                 onToggleFlag={actions.toggleFlag}
                 onSetRating={actions.setRating}

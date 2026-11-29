@@ -750,6 +750,7 @@ export function useWorkspace(): { store: WorkspaceStore; actions: WorkspaceActio
       hideProFeatures: false,
       advancedControls: false,
       advanceAfterDecision: false,
+      advanceTo: 'next',
       swipeBetweenPhotos: true,
       gamepadEnabled: true,
     },
