@@ -76,6 +76,8 @@ import type { FeedbackRequest } from './shell/ContributorFeedback';
 import { describeFeedbackScreen, describeFeedbackTarget } from '../../core/feedbackTarget';
 import { activeLanguage } from '../../core/locale';
 import { useThumbnailsOnScreen } from './utils/useThumbnailsOnScreen';
+import { useCullDone } from './shell/useCullDone';
+import CullDoneCard from './shell/CullDoneCard';
 
 // Only the projects list is needed to start. The editor (shell, panels and dialogs) is its own set of chunks, fetched in
 // the background once the list has drawn (preloadEditorParts), so opening a project does not wait for it either.
@@ -146,7 +148,11 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   accountPanel?: React.ReactNode;
   serviceBase?: string;
 } = {}) {
-  const { store, actions } = useStore();
+  const { store, actions: workspaceActions } = useStore();
+  // End of a cull (preview 'shootMoments'): every flag and decision a child makes goes through these actions, so the
+  // card knows the last decision was the person's own.
+  const { actions, cullDone, on: cullDoneOn } = useCullDone(workspaceActions, store.photos,
+    store.screen === 'editor' && !store.collage ? store.activeProjectId : null);
   // The Co-pilot panel is named after the Flight mode in use (Dave, 27 Nov: it said "Co-pilot" in Auto-pilot).
   const panelTitle = (id: PanelId) => (id === 'copilot' ? STRINGS.topBar.assistModes[store.assistMode] : PANEL_TITLES[id]);
   // The tiles on screen (filmstrip or grid) get their thumbnails first.
@@ -1582,6 +1588,16 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                 />
               )}
 
+              {/* The status line stays mounted in Canvas only too, so the end of a cull made there is announced. */}
+              {cullDoneOn && <CullDoneCard state={cullDone} showCard={!canvasOnlyShown && !store.collage}
+                onShowFlagged={() => {
+                  // Every flagged photo, as the card counted them: the search, star and tag filters are cleared too.
+                  actions.setFilmstripSearch('');
+                  actions.setFilmstripMinRating(0);
+                  actions.setFilmstripTag?.(null);
+                  actions.setFilmstripFilter('flagged');
+                  actions.setFilmstripSort('best');
+                }} />}
               {!canvasOnlyShown && (!phoneTwoPages || composingCollage) && <Filmstrip
                 photos={store.photos}
                 activePhoto={activePhoto}

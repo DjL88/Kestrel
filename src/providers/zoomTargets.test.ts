@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { searchZoomTargets, type ZoomSearch } from './zoomTargets';
-import { findEye } from '../core/eyeFinder';
+import { findEye, lumaOf } from '../core/eyeFinder';
 import { padBox, type PictureBox } from '../v2/engineClient/eyeZoom';
 import { parseSwitchDoc, setOwnerSwitches } from '../core/featureSwitches';
 import { previewKey, previewOn } from '../core/previewFeatures';
@@ -172,4 +172,22 @@ test('the detector\'s box is counted in the framed picture\'s pixels, which are 
   assert.ok(Math.abs(half.eye.x - full.eye.x) < 1e-9 && Math.abs(half.eye.y - full.eye.y) < 1e-9);
   assert.ok(Math.abs(half.eye.x * W - EYE.x) <= 2 * EYE.r && Math.abs(half.eye.y * H - EYE.y) <= 2 * EYE.r);
   assert.equal(half.eye.confidence, 'possible');
+});
+
+test('a crop read as RGBA pixels, as the app reads it (the eye search then runs in the subject steps worker), finds the same eye as its brightness', async () => {
+  const rgbaOf = (crop: { luma: Float32Array; width: number; height: number }) => {
+    const rgba = new Uint8ClampedArray(crop.width * crop.height * 4);
+    for (let i = 0; i < crop.luma.length; i += 1) { const v = Math.round(crop.luma[i] * 255); rgba.set([v, v, v, 255], i * 4); }
+    return { rgba, width: crop.width, height: crop.height };
+  };
+  const luma = picture([EYE]);
+  for (const outline of [async () => ({ usable: true, grid: bodyGrid() }), noOutline]) {
+    const asPixels = await searchZoomTargets(search({ outline, readCrop: (region) => rgbaOf(cropOf(luma, region)) }));
+    const asBrightness = await searchZoomTargets(search({ outline, readCrop: (region) => {
+      const crop = rgbaOf(cropOf(luma, region));
+      return { luma: lumaOf(crop.rgba, crop.width, crop.height), width: crop.width, height: crop.height };
+    } }));
+    assert.ok(asPixels.eye, 'the eye is found');
+    assert.deepEqual(asPixels, asBrightness);
+  }
 });

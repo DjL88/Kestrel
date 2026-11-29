@@ -42,7 +42,7 @@ export const da: AreaTranslation<typeof source> = {
   liveShootName: "Panel til livefotografering",
   liveShootDesc: "Kun i skrivebordsappen. Ét panel starter en livefotografering fra kameraets wi-fi, en mappe eller USB. Det kan give hvert nyt billede et look og vise fotograferingen på andre skærme. Endnu ikke testet med et rigtigt kamera.",
   shootMomentsName: "Status for fotograferingen",
-  shootMomentsDesc: "Projektlisten viser, hvor mange fotos i hvert projekt der mangler gennemsyn, og hvor mange der er redigeret. Kortet »Fortsæt, hvor du slap« viser, hvor mange der mangler, og åbner det næste.",
+  shootMomentsDesc: "Projektlisten viser, hvor mange fotos i hvert projekt der mangler gennemsyn, og hvor mange der er redigeret. Kortet »Fortsæt, hvor du slap« viser, hvor mange der mangler, og åbner det næste. Fortæller, når hvert foto i et projekt har din beslutning, og foreslår, hvad du kan gøre bagefter. Intet bliver besluttet for dig.",
   tapForPhotoName: "Tryk på fotoet for at skjule bjælkerne",
   tapForPhotoDesc: "På en berøringsskærm skjuler ét tryk på fotoet bjælker og paneler, så fotoet får hele skærmen. Endnu et tryk bringer dem tilbage.",
   cloudOriginalsName: "Fulde originaler i skyen",
