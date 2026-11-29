@@ -67,3 +67,35 @@ test('a write the project refuses at the last moment (changed meanwhile) is left
   d.write = () => false;
   assert.equal(await autoEditPhoto(ctx, d), 'left');
 });
+
+test('Quick add: a photo still being checked is proven first, then the proven photo is analysed and written', async () => {
+  const { d, written } = deps(improved, () => false);
+  const proven = { ...frame, originalSha256: 'a'.repeat(64) } as PhotoFrame;
+  const order: string[] = [];
+  d.prove = async (photo) => { order.push(`prove ${photo.id}`); return proven; };
+  d.analyse = async (photo) => { order.push(photo === proven ? 'analyse proven' : 'analyse stale'); return improved; };
+  d.write = (photo) => { written.push(photo === proven ? 'proven' : 'stale'); return true; };
+  assert.equal(await autoEditPhoto(ctx, d), 'edited');
+  assert.deepEqual(order, ['prove p1', 'analyse proven']);
+  assert.deepEqual(written, ['proven']);
+});
+
+test('Quick add: an original that changed or cannot be read is left, says why, and is never analysed', async () => {
+  const { d, said, written } = deps(improved, () => false);
+  let analysed = false;
+  d.prove = async () => 'P_1.jpg is not the file that was added.';
+  d.analyse = async () => { analysed = true; return improved; };
+  assert.equal(await autoEditPhoto(ctx, d), 'left');
+  assert.equal(analysed, false);
+  assert.deepEqual([said, written], [['P_1.jpg is not the file that was added.'], []]);
+});
+
+test('Quick add: a photo opened while its original was checked waits, and is not analysed', async () => {
+  const { d } = deps(improved, (step) => step >= 1);
+  let analysed = false;
+  d.prove = async (photo) => photo;
+  d.analyse = async () => { analysed = true; return improved; };
+  assert.equal(await autoEditPhoto(ctx, d), 'deferred');
+  assert.equal(analysed, false);
+});
+

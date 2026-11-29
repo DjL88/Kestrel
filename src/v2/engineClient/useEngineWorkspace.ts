@@ -2475,6 +2475,18 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     return autoEditPhoto(ctx, {
       live, untouched,
       onScreen: (id) => { const now = stateRef.current; return !now || onScreenNow(now, id, withSelection ? selectedRef.current : []); },
+      // Quick add: Auto works only on a proven original. A photo still being checked waits while the import runs (the
+      // queue's pendingOriginal); after it, its check is brought forward here, one photo at a time, before Auto looks at
+      // it. One that changed or cannot be read is left, and says so.
+      prove: async (frame, signal) => {
+        if (!isFingerprintPending(frame)) return frame;
+        await ensureChecked([frame], signal);
+        const now = live();
+        if (!now) return frame;
+        if (now.originalMismatch) return originalCheckText.changedNotice(now.filename);
+        if (isFingerprintPending(now)) return originalCheckText.unreadable(now.filename);
+        return now;
+      },
       analyse: (frame, signal) => runAuto(frame, provider.current!, signal, editStyleOn ? learnedLeanings(loadEditStyle()) : []),
       sayUnchanged: (id, text) => sayAuto(id, 'unchanged', text, { mode: 'autopilot' }),
       // Only reached once the photo was checked, on the project as it is now, to be off screen and untouched. The commit is
@@ -2497,6 +2509,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     holdGroup: (key, onCancel) => engineScheduler.holdGroup(key, onCancel),
     state: () => stateRef.current,
     hidden: (frame) => pairsRef.current.rawOf.has(frame.id),
+    pendingOriginal: (frame) => isFingerprintPending(frame) && !frame.originalMismatch,
     onScreen: (current, id, withSelection) => onScreenNow(current, id, withSelection ? selectedRef.current : []),
     allowed: () => batchAllowedIn(flightModeNow.current) && Boolean(provider.current),
     editPhoto: (projectKey, frameId, ctx, withSelection) => liveAutoEdit.current(projectKey, frameId, ctx, withSelection),

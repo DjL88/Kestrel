@@ -17,7 +17,7 @@ const photo = (n: number, extra: Partial<PhotoFrame> = {}): PhotoFrame =>
   ({ id: `imp-${n}`, stableKey: `key-${n}`, filename: `P_${n}.jpg`, sequenceIndex: n, decision: 'unreviewed', exif: {}, ...extra }) as unknown as PhotoFrame;
 
 /** A workspace with one open project, a real scheduler (one heavy slot, as in a browser) and a pretend clock. */
-function workspace(options: { checkMs?: number; outcome?: (id: string) => AutoEditOutcome; during?: (id: string) => void } = {}) {
+function workspace(options: { checkMs?: number; outcome?: (id: string) => AutoEditOutcome; during?: (id: string) => void; pendingOriginal?: (frame: PhotoFrame) => boolean } = {}) {
   const store = createTaskStore();
   const scheduler = createEngineScheduler({ taskStore: store, limits: { cpu: 1, gpu: 1, io: 1 }, watchdogMs: 0 });
   let clock = 0;
@@ -32,6 +32,7 @@ function workspace(options: { checkMs?: number; outcome?: (id: string) => AutoEd
     holdGroup: (key, onCancel) => scheduler.holdGroup(key, onCancel),
     state: () => state,
     hidden: () => false,
+    pendingOriginal: options.pendingOriginal,
     // The canvas photo when one is chosen (onScreenNow would also take the first photo), and the selection when asked.
     onScreen: (current, id, withSelection) => (current.selectedFrameId != null && onScreenNow(current, id)) || (withSelection && selection.includes(id)),
     allowed: () => mode === 'autopilot',
@@ -280,3 +281,20 @@ test('photos committed at the very end of the import are still edited when they 
   assert.deepEqual(w.order.sort(), ['auto:imp-1', 'auto:imp-2']);
   assert.deepEqual(w.notices, [v2Text.flight.batchDone(2, 0, 0, 0)]);
 });
+
+test('Quick add: a photo whose original is still being checked waits while the import runs, and is edited after it', async () => {
+  const w = workspace({ checkMs: 10, pendingOriginal: (frame) => frame.id === 'imp-1' });
+  w.state.frames = [photo(1), photo(2)];
+  // Importing: photo 1 is first in order but still being checked, so the queue takes photo 2 and leaves photo 1 waiting
+  // (never an extra whole-file read, or a held processor slot, in the middle of the import).
+  w.pilot.feed('p1', ['key-1', 'key-2']);
+  await until(() => w.order.length === 1, 'one photo checked while importing');
+  await pause(20);
+  assert.deepEqual(w.order, ['auto:imp-2']);
+  // The import ends: photo 1 now goes too (autoEditPhoto proves its original first), and both are counted as edited.
+  w.pilot.importEnded('p1');
+  await until(() => w.notices.length > 0, 'the queue drained');
+  assert.deepEqual(w.order, ['auto:imp-2', 'auto:imp-1']);
+  assert.deepEqual(w.notices, [v2Text.flight.batchDone(2, 0, 0, 0)]);
+});
+
