@@ -35,6 +35,8 @@ interface CoPilotPanelProps {
   colourVerdict?: Omit<ColourVerdictLineProps, 'photoId' | 'verdict' | 'words'>;
   /** The one-click Auto button, its status line, Before/After and Undo. Lives here, with the Flight mode (moved from Adjust). */
   autoEdit?: Omit<AutoEditButtonProps, 'photoId'>;
+  /** Apply the bounded lift the checks held back, by choice. */
+  onLiftAnyway?: (photoId: string) => void;
   /** Cloud edits for the whole project. Absent while cloud edit settings are off. */
   cloudEdits?: CloudEditsProjectCardProps;
   /** Takes back the last edit. Shown beside "Applied". */
@@ -79,6 +81,7 @@ export default function CoPilotPanel({
   onNudgeWarmth,
   colourVerdict,
   autoEdit,
+  onLiftAnyway,
   onUndo,
   cloudEdits,
   onDismissSuggestion,
@@ -140,6 +143,13 @@ export default function CoPilotPanel({
         {suggestions.length === 0 ? (
           <p className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-3 text-xs text-[var(--text-muted)]">
             {reviewPending ? STRINGS.copilot.waitingForReview : photo.assistCritique.subjectNote || STRINGS.copilot.noLocalSuggestions}
+            {!reviewPending && photo.assistCritique.measured && <span data-testid="copilot-measured" className="mt-1.5 block text-[var(--text-secondary)]">{photo.assistCritique.measured}</span>}
+            {!reviewPending && photo.assistCritique.canLiftAnyway && onLiftAnyway && (
+              <button type="button" data-testid="copilot-lift-anyway" title={STRINGS.copilot.liftAnywayHint} onClick={() => onLiftAnyway(photo.id)}
+                className="mt-2 inline-flex min-h-11 items-center rounded-[var(--radius-sm)] border border-[var(--border-default)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] hover:bg-[var(--bg-surface-hover)]">
+                {STRINGS.copilot.liftAnyway}
+              </button>
+            )}
           </p>
         ) : (
           <div className="space-y-2">
