@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DEFAULT_EDIT, applyPhotoEdit, type PhotoEdit } from './photoEdits';
 import { editRgb16, type Rgb16Image } from './master16';
-import { ditherRgb16ToRgba8, downscaleRgb16 } from './rgb16Output';
+import { ditherRgb16ToRgba8, downscaleRgb16, downscaleRgb16InLight } from './rgb16Output';
+import { decodeSrgb16, encodeSrgb16 } from './linearRgb16';
 
 const grey = (width: number, height: number, at: (x: number, y: number) => number): Rgb16Image => {
   const data = new Uint16Array(width * height * 3);
@@ -103,4 +104,66 @@ test('a strong lift of a smooth sky shows no steps on the canvas: dithered, not 
   assert.ok(plain.worst > 0.4, `plain ${plain.worst}`);
   assert.ok(dithered.worst < 0.2, `dithered ${dithered.worst}`);
   assert.ok(dithered.widest * 2 < plain.widest, `bands ${dithered.widest} vs ${plain.widest}`);
+});
+
+test('resizing in light averages the light, so fine bright detail keeps its brightness', () => {
+  // Half black, half white: the light is half, which displays as 188 of 255, not the 128 of 255 that averaging
+  // the encoded values gives.
+  const halves = grey(2, 1, (x) => [0, 65535][x]);
+  assert.deepEqual(Array.from(downscaleRgb16InLight(halves, 1, 1).data), Array(3).fill(encodeSrgb16(0.5)));
+  assert.equal(Math.round(encodeSrgb16(0.5) / 257), 188);
+  assert.equal(downscaleRgb16(halves, 1, 1).data[0], 32768);
+
+  // A three-pixel catchlight (250 of 255) in a dark eye (25 of 255), made six times smaller.
+  const eye = grey(60, 60, (x, y) => (x >= 28 && x < 31 && y >= 28 && y < 31 ? 250 : 25) * 257);
+  const peak = (image: Rgb16Image) => Math.max(...image.data) / 257;
+  const lit = peak(downscaleRgb16InLight(eye, 10, 10)), dim = peak(downscaleRgb16(eye, 10, 10));
+  assert.ok(lit > 90 && lit < 100, `in light ${lit}`);
+  assert.ok(dim > 45 && dim < 55, `encoded ${dim}`);
+});
+
+test('resizing in light keeps the total light, an even area exactly, and a same-size picture as it is', () => {
+  // Every code survives decode then encode, so an even area of any value comes back as itself.
+  for (let code = 0; code < 65536; code += 1) assert.equal(encodeSrgb16(decodeSrgb16(code)), code);
+  for (const value of [0, 1, 257, 12345, 32768, 65534, 65535]) {
+    assert.ok(downscaleRgb16InLight(grey(97, 61, () => value), 13, 7).data.every((sample) => sample === value), `value ${value}`);
+  }
+  // The mean light of the small picture is the mean light of the large one (to rounding); the encoded average loses some.
+  let seed = 7;
+  const next = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return seed / 4294967296; };
+  const noisy = grey(120, 90, () => Math.floor(next() * 65536));
+  const meanLight = (image: Rgb16Image) => { let sum = 0; for (const sample of image.data) sum += decodeSrgb16(sample); return sum / image.data.length; };
+  const before = meanLight(noisy);
+  assert.ok(Math.abs(meanLight(downscaleRgb16InLight(noisy, 40, 30)) - before) < 1e-5);
+  assert.ok(before - meanLight(downscaleRgb16(noisy, 40, 30)) > 0.02);
+
+  const image = grey(4, 2, (x) => [0, 65535, 1000, 3000][x]);
+  const same = downscaleRgb16InLight(image, 4, 2);
+  assert.deepEqual(same.data, image.data);
+  assert.notEqual(same.data, image.data);
+  assert.throws(() => downscaleRgb16InLight(image, 8, 2), /Invalid/);
+  assert.throws(() => downscaleRgb16InLight({ width: 4, height: 2, data: new Uint16Array(5) }, 2, 1), /Invalid/);
+});
+
+test('resizing in light weights a partly covered pixel by the share of it that is covered', () => {
+  // 3 pixels to 2: each output pixel is one whole source pixel and half of the middle one, in light.
+  const strip = grey(3, 1, (x) => [0, 30000, 60000][x]);
+  const light = [0, 30000, 60000].map(decodeSrgb16);
+  const want = [encodeSrgb16((light[0] + 0.5 * light[1]) / 1.5), encodeSrgb16((0.5 * light[1] + light[2]) / 1.5)];
+  assert.deepEqual(Array.from(downscaleRgb16InLight(strip, 2, 1).data.filter((_, i) => i % 3 === 0)), want);
+  // Checked against a plain sum over every source pixel's overlap, for an awkward ratio in both directions.
+  let seed = 3;
+  const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const source = grey(17, 11, () => Math.floor(next() * 65536));
+  const out = downscaleRgb16InLight(source, 5, 4);
+  for (let y = 0; y < 4; y += 1) for (let x = 0; x < 5; x += 1) {
+    const x0 = x * 17 / 5, x1 = (x + 1) * 17 / 5, y0 = y * 11 / 4, y1 = (y + 1) * 11 / 4;
+    let sum = 0;
+    for (let sy = 0; sy < 11; sy += 1) for (let sx = 0; sx < 17; sx += 1) {
+      const w = Math.max(0, Math.min(x1, sx + 1) - Math.max(x0, sx)) * Math.max(0, Math.min(y1, sy + 1) - Math.max(y0, sy));
+      if (w > 0) sum += decodeSrgb16(source.data[(sy * 17 + sx) * 3]) * w;
+    }
+    const expected = encodeSrgb16(sum / ((17 / 5) * (11 / 4)));
+    assert.ok(Math.abs(out.data[(y * 5 + x) * 3] - expected) <= 1, `pixel ${x},${y}`);
+  }
 });

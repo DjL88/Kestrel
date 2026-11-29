@@ -182,3 +182,34 @@ test('the ten-minute option stops by itself, plainly', async () => {
   await expect(page.locator('#done-text'), /That was ten minutes, as you asked/);
   await context.close();
 });
+
+test('edit cards from one file: before above after, the four verdicts save steps and recipe; nothing else is picked', async () => {
+  const { page, context, errors } = await open();
+  const files = {}; const items = [];
+  for (let i = 0; i < 4; i++) {
+    files[`v${i}.before.jpg`] = `data:image/jpeg;base64,${(await photo(page, i + 1, { w: 120, h: 80 })).toString('base64')}`;
+    files[`v${i}.after.jpg`] = `data:image/jpeg;base64,${(await photo(page, i + 7, { w: 120, h: 80 })).toString('base64')}`;
+    items.push({ item_id: `v3-${i}`, image: `v${i}.after.jpg`, task: 'edit', candidate_id: `e${i}`,
+      candidate: { kind: 'before_after', before: `v${i}.before.jpg`, steps: [{ key: 'didLift', value: 0.4 }], recipe: { exposure: 0.4 }, source: 'inflight-v3-auto' } });
+  }
+  const pack = upload('inflight-v3-judge.json', Buffer.from(JSON.stringify({ format: 'inflight-swipe-cards/1', items, files })), 'application/json');
+  await pickPack(page, 'edit', [pack]);
+  await page.locator('#stage canvas').first().waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#stage canvas').count(), 2);
+  const text = await page.locator('#stage').innerText();
+  assert.ok(text.indexOf('Before') >= 0 && text.indexOf('Before') < text.indexOf('After'), text);
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowLeft');
+  await page.getByRole('button', { name: /^Too strong/ }).click();
+  await page.getByRole('button', { name: /^Too weak/ }).click();
+  await page.locator('#done').waitFor({ state: 'visible' });
+  const rows = verdicts(await exportText(page));
+  assert.deepEqual(rows.map((r) => r.verdict), ['good', 'bad', 'too_strong', 'too_weak']);
+  for (const r of rows) {
+    assert.equal(r.task, 'edit'); assert.equal(r.candidate.kind, 'before_after'); assert.equal(r.candidate.source, 'inflight-v3-auto');
+    assert.deepEqual(r.candidate.steps, [{ key: 'didLift', value: 0.4 }]); assert.deepEqual(r.candidate.recipe, { exposure: 0.4 });
+  }
+  assert.ok(!(await page.content()).includes('didLift'), 'steps are never shown');
+  assert.deepEqual(errors, []);
+  await context.close();
+});

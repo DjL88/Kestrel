@@ -1,4 +1,4 @@
-# Cards pack: cull, crop and mask cards
+# Cards pack: cull, crop, mask and edit cards
 
 A **pack** is a folder you pick on the phone with the same file picker as photos: `cards.json` plus every picture it names (and any mask PNGs). Pick them **all together**. Nothing is uploaded; names are used only to match a card to its picture and are never saved.
 
@@ -27,6 +27,8 @@ Try it with no real photos: `node tools/swipe/demo/make-demo-pack.mjs ~/code/kes
 - `candidate.source` is a free label for the producer. It is **saved with the answer but never shown** (blind judging).
 - A picture may have several candidates: give each its own `candidate_id`. A card is identified by `task + item_id + candidate_id`, and finished cards are skipped when the pack is picked again.
 - Optional per item: `round` (integer, also allowed at the top), `model_score` and `uncertainty` (0 to 1), `holdout` (true for the never-trained hold-out set). They are saved with the answer and drive the order; see [LEARNING-LOOP.md](LEARNING-LOOP.md).
+- **Edit card** (`task: "edit"`): `image` is the edited picture and `candidate` is `{ "kind": "before_after", "before": "p1.before.jpg", "steps": [{ "key": "didLift", "value": 0.4 }], "recipe": { ... } }`. `before` is a bare file name in the same pick. `steps` and `recipe` (at most 100,000 characters as JSON) are saved with the answer but never shown. InFlight V3's **Send to Swipe to judge** makes these; see [docs/v3/JUDGING.md](../../docs/v3/JUDGING.md).
+- **One-file packs**: an optional top-level `files` maps a bare file name to a `data:image/jpeg|png|webp;base64,...` URL, so the manifest can carry its own pictures and you pick just that one file. A picked file of the same name wins. Anything else in `files` (a path, a web address) is refused and counted, never fetched.
 - Bad items are skipped and counted, not fatal. The pictures should already be small (at most 1,024 px) and free of metadata; the app shrinks anything bigger.
 
 ## The cards
@@ -36,6 +38,7 @@ Try it with no real photos: `node tools/swipe/demo/make-demo-pack.mjs ~/code/kes
 | `cull` | the photo alone (a `candidate` is optional) | keep, reject, maybe; unsure. Tick any reasons first: blurry, bad exposure, subject too small, eyes closed, bad composition, duplicate, other (keys 1 to 7) |
 | `crop` | the photo with the proposed crop as a **double dashed outline** (dark and light dashes, outside dimmed), and the cropped result below | good, bad, too tight, too loose; cuts the subject; unsure |
 | `mask` | the photo with the subject outlined by a **double stroke** (dark outer, light inner) and a faint tint | good, wrong thing, close, missed; unsure |
+| `edit` | the photo **before** (top) and **after** the automatic edit (below), each with a caption | good edit, bad edit, too strong, too weak; unsure |
 
 Every swipe is also a labelled button, and keys are printed on the buttons.
 

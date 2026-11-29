@@ -7,7 +7,7 @@
  * under one lock, and the developed buffer is handed straight to the edit worker, which lets it go after shrinking.
  */
 import type {
-  V3AutoResult, V3Decision, V3EditState, V3Engine, V3Exif, V3ExportProgress, V3ExportRequest, V3Kind, V3Photo,
+  V3AutoResult, V3Decision, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3Kind, V3Photo,
   V3PickRequest, V3PickSummary, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
@@ -17,11 +17,12 @@ import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import {
-  clamp, countsOf, detectKind, editOrder, exportFileName, kindFromName, mergeManual, originalLook, patchKey, patchRecipe,
+  clamp, countsOf, detectKind, editOrder, kindFromName, mergeManual, originalLook, patchKey, patchRecipe,
   photoKey, poolSize, recipeWithStrength, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
-import { downloadBlob, DOWNLOAD_GAP_MS, pause } from './export';
+import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { formatFileName, holdFor } from './formats';
 import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
 
 const HEAD_BYTES = 64;
@@ -166,6 +167,7 @@ export function createV3Engine(): V3Engine {
       rec.editRestored = true;
     }
     setPhoto(rec, patch);
+    if (patch.decision !== undefined || patch.rating !== undefined) scheduleRegroup();
     editRestoredPick(rec);
   };
 
@@ -370,7 +372,12 @@ export function createV3Engine(): V3Engine {
     const measured = recs.filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures);
     const inputs: GroupInput[] = measured.map((rec) => {
       const m = rec.photo.measures!;
-      return { id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score };
+      const camera = [rec.photo.exif.make, rec.photo.exif.model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
+      return {
+        id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
+        ...(camera ? { camera } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score,
+        decision: rec.photo.decision, rating: rec.photo.rating,
+      };
     });
     let places: Map<string, { groupId: string; groupRank: number; groupSize: number; scene: number }>;
     try {
@@ -399,6 +406,8 @@ export function createV3Engine(): V3Engine {
     if (decision === 'reject' && rec.photo.picked) { patch.picked = false; rec.touched.picked = true; unqueue(rec); }
     setPhoto(rec, patch);
     persist(rec);
+    // The person's choice holds its burst's first place, so the suggestion tiers follow it.
+    scheduleRegroup();
   };
 
   const setRating = (id: string, rating: number) => {
@@ -407,6 +416,7 @@ export function createV3Engine(): V3Engine {
     rec.touched.rating = true;
     setPhoto(rec, { rating: clamp(Math.round(rating), 0, 5) });
     persist(rec);
+    scheduleRegroup();
   };
 
   const pick = (request: V3PickRequest): V3PickSummary => {
@@ -735,10 +745,11 @@ export function createV3Engine(): V3Engine {
 
   const exportPhotos = async (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress> => {
     const ids = [...new Set(request.photoIds)];
-    const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [] };
-    const report = () => { try { onProgress({ ...progress, failed: [...progress.failed] }); } catch { /* the caller's own error */ } };
+    const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
+    const report = () => { try { onProgress({ ...progress, failed: [...progress.failed], files: [...files] }); } catch { /* the caller's own error */ } };
     const used = new Set<string>();
-    const longEdge = request.longEdge && request.longEdge > 0 ? Math.round(request.longEdge) : null;
+    const formats = exportFormatsOf(request);
+    const files: V3ExportedFile[] = [];
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
     report();
@@ -761,11 +772,17 @@ export function createV3Engine(): V3Engine {
           const reply = await runHeavy(async () => {
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);
-            return askEdit({ type: 'export', job: (nextJob += 1), source: opened.source, recipe, format, longEdge, quality }, opened.transfer, EXPORT_TIMEOUT_MS);
+            const hold = holdFor(rec.photo.edit.auto?.subject, rec.photo.exif.focusBox);
+            return askEdit({ type: 'export', job: (nextJob += 1), source: opened.source, recipe, format, quality, formats, hold }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length);
           });
           if (reply.type !== 'exported') throw new Error('msgExportFailed');
-          downloadBlob(reply.file, exportFileName(rec.file.name, format, used));
-          await pause(DOWNLOAD_GAP_MS);
+          for (const out of reply.files) {
+            const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
+            downloadBlob(out.file, name);
+            files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit });
+            report();
+            await pause(DOWNLOAD_GAP_MS);
+          }
         } catch (error) {
           const key = keyOf(error, 'msgExportFailed');
           progress.failed.push({ id, message: key === 'msgEditTimedOut' ? 'msgExportTimedOut' : key === 'msgEditFailed' ? 'msgExportFailed' : key });
@@ -776,7 +793,7 @@ export function createV3Engine(): V3Engine {
     }
     progress.current = null;
     report();
-    return { ...progress, failed: [...progress.failed] };
+    return { ...progress, failed: [...progress.failed], files: [...files] };
   };
 
   // ---------------------------------------------------------------- clear and dispose

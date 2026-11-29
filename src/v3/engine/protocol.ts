@@ -1,6 +1,7 @@
 /** Messages between the V3 engine and its workers. Types only. */
 import type { PhotoEdit } from '../../core/photoEdits';
-import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3Kind, V3Measures } from '../contract';
+import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures } from '../contract';
+import type { V3Hold } from './formats';
 
 // ------------------------------------------------------------------ measure worker
 
@@ -46,9 +47,15 @@ export interface ExportJob {
   source: EditSource;
   recipe: PhotoEdit;
   format: V3ExportFormat;
-  longEdge: number | null;
   quality: number;
+  /** Every format to make from this one develop (formats.ts plans each on the edited picture). */
+  formats: V3FormatId[];
+  /** What the crops hold: the subject (medium/high confidence) and the camera's AF box. */
+  hold: V3Hold;
 }
+
+/** One file from an export job. */
+export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
 
 export interface ForgetJob { type: 'forget'; id?: string }
 
@@ -65,5 +72,5 @@ export type EditReply =
   | { type: 'rendered'; job: number; id: string; after: Blob }
   /** The worker no longer holds this photo's working copy (memory): develop it again. */
   | { type: 'missing'; job: number; id: string }
-  | { type: 'exported'; job: number; file: Blob; width: number; height: number }
+  | { type: 'exported'; job: number; files: ExportedOutput[] }
   | { type: 'error'; job: number; message: string };

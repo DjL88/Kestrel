@@ -26,6 +26,13 @@ async function openStudio(page: Page) {
 
 /** How close the strongest pixel of each icon gets to the icon's own colour, from 0 (invisible) to 1 (full strength). */
 async function iconStrengths(page: Page) {
+  // Measure the settled studio: until the web fonts load, text beside an icon has a fallback width, so a right-aligned
+  // bar (the zoom bar's Fit) puts the icon at a fractional x and its 1x line is shared between two columns. That was a
+  // timing flake on CI (fit at 15 px: 76%), not what a person sees once the page has loaded.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
   const icons = page.locator('.inflight-v2 [data-icon]');
   const results: { name: string; size: number; strength: number }[] = [];
   for (const icon of await icons.all()) {
