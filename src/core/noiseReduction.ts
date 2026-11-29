@@ -8,8 +8,17 @@ import { ownDenoise } from './ownDenoiseImage';
 /** Stops of light per exposure unit (the same 0.4 the editor and Auto use). */
 const EXPOSURE_EV_PER_UNIT = 0.4;
 
-/** Strength 0 to 1 for the camera-aware denoise: the 0 to 2 slider halved, then raised for an exposure lift (the noise shows more once brightened), never above 1. */
-export const ownDenoiseStrength = (edit: PhotoEdit) => Math.min(1, noiseStrength(edit.denoiseOwn) * denoiseBudget(undefined, Math.max(0, edit.exposure ?? 0) * EXPOSURE_EV_PER_UNIT));
+/**
+ * Strength 0 to 1 for the camera-aware denoise: the 0 to 2 slider halved, then raised for an exposure lift (the noise
+ * shows more once brightened), never above 1. It is kept to steps of 1/40 (any non-zero strength is at least one step),
+ * so a small exposure or strength change does not make a new denoise: the V3 editor keeps the denoised picture and
+ * re-renders only the tone while the strength is unchanged. Preview and export read this same value.
+ */
+export const OWN_STRENGTH_STEPS = 40;
+export const ownDenoiseStrength = (edit: PhotoEdit) => {
+  const s = Math.min(1, noiseStrength(edit.denoiseOwn) * denoiseBudget(undefined, Math.max(0, edit.exposure ?? 0) * EXPOSURE_EV_PER_UNIT));
+  return s > 0 ? Math.max(1, Math.round(s * OWN_STRENGTH_STEPS)) / OWN_STRENGTH_STEPS : 0;
+};
 
 /** How strongly the colour filter blends in for a slider position of 0 to 2. */
 export const noiseStrength = (denoise: number | undefined) => Math.min(1, Math.max(0, (denoise ?? 0) / 2));

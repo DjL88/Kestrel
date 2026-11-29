@@ -101,14 +101,26 @@ test('denoise scales with ISO and never appears at low ISO', () => {
   assert.ok(mid.denoise.global > 0 && high.denoise.global > mid.denoise.global, `${mid.denoise.global} -> ${high.denoise.global}`);
 });
 
-test('a well-exposed frame is left alone: looks good, no change', () => {
-  for (const scene of [darkBackgroundBird(130), closeRobinGreen()]) {
-    const result = run(scene, subjectOf(scene, 'high'), 400);
-    assert.equal(result.verdict, 'looks-good', `${scene.name}: ${JSON.stringify(result.recipe)}`);
-    assert.deepEqual(result.recipe, DEFAULT_EDIT);
-    assert.deepEqual(result.steps, [{ key: 'didNothing' }]);
-    assert.equal(result.reason, null);
-  }
+test('a well-exposed frame with its full tonal range is left alone: looks good, no change', () => {
+  const scene = darkBackgroundBird(130);
+  const result = run(scene, subjectOf(scene, 'high'), 400);
+  assert.equal(result.verdict, 'looks-good', `${scene.name}: ${JSON.stringify(result.recipe)}`);
+  assert.deepEqual(result.recipe, DEFAULT_EDIT);
+  assert.deepEqual(result.steps, [{ key: 'didNothing' }]);
+  assert.equal(result.reason, null);
+});
+
+test('a well-exposed but flat frame gets only the minimal finishing edit: no lift, no colour change', () => {
+  const scene = closeRobinGreen();
+  const result = run(scene, subjectOf(scene, 'high'), 400);
+  assert.notEqual(result.verdict, 'left-as-shot');
+  const r = result.recipe;
+  assert.equal(r.exposure, 0);
+  assert.equal(r.warmth, 0);
+  assert.equal(r.tint, undefined);
+  assert.ok((r.contrast ?? 0) <= 0.3 && (r.whites ?? 0) <= 1 && (r.blacks ?? 0) >= -1, JSON.stringify(r));
+  for (const m of r.masks ?? []) assert.ok(!m.edit.exposure && !m.edit.shadows, 'no subject lift on a well-exposed frame');
+  assertExportable(result);
 });
 
 test('a bright background is not lifted; a trusted subject is lifted locally instead', () => {
@@ -189,4 +201,20 @@ test('own denoise is set from the ISO alone: the renderer adds the lift, so it i
       }
     }
   }
+});
+
+test('a well-exposed frame at ISO 6400 is denoised without a lift (own denoise and colour noise); at ISO 400 it is not', () => {
+  const scene = darkBackgroundBird(130);
+  const high = run(scene, subjectOf(scene, 'high'), 6400);
+  assert.equal(high.verdict, 'improved');
+  assert.ok(!(high.recipe.exposure > 0), 'no lift');
+  assert.ok((high.recipe.denoiseOwn ?? 0) > 0 && (high.recipe.denoise ?? 0) > 0, JSON.stringify(high.recipe));
+  assert.ok(high.steps.some((s) => s.key === 'didDenoise'));
+  assertExportable(high);
+  const low = run(scene, subjectOf(scene, 'high'), 400);
+  assert.equal(low.recipe.denoiseOwn, undefined);
+  assert.equal(low.recipe.denoise, undefined);
+  // Colour noise reduction grows with ISO and stays within its limit.
+  const higher = run(scene, subjectOf(scene, 'high'), 25600);
+  assert.ok((higher.recipe.denoise ?? 0) >= (high.recipe.denoise ?? 0) && (higher.recipe.denoise ?? 0) <= 1.2);
 });

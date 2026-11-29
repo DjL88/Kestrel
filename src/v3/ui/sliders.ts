@@ -8,12 +8,12 @@
  */
 import type { PhotoEdit } from '../../core/photoEdits';
 
-export type SliderField = 'exposure' | 'shadows' | 'highlights' | 'warmth' | 'vibrance' | 'denoiseOwn';
+export type SliderField = 'exposure' | 'contrast' | 'shadows' | 'highlights' | 'whites' | 'blacks' | 'warmth' | 'tint' | 'vibrance' | 'denoiseOwn';
 
 export interface SliderSpec {
   field: SliderField;
   /** Key of the label in the `v3` words. */
-  label: 'sliderExposure' | 'sliderShadows' | 'sliderHighlights' | 'sliderWarmth' | 'sliderVibrance' | 'sliderNoise';
+  label: 'sliderExposure' | 'sliderContrast' | 'sliderShadows' | 'sliderHighlights' | 'sliderWhites' | 'sliderBlacks' | 'sliderWarmth' | 'sliderTint' | 'sliderVibrance' | 'sliderNoise';
   min: number;
   max: number;
   step: number;
@@ -23,14 +23,20 @@ export interface SliderSpec {
 export const EXPOSURE_LIMITS: readonly [number, number] = [-5, 5];
 /** `KNOB_LIMITS.warmth` in enhanceRecipe.ts. */
 export const WARMTH_LIMITS: readonly [number, number] = [-1, 1];
+/** Tint in photoEdits.ts runs from -2 to 2; Auto writes at most ±0.5 (autoFinish.ts), so ±1 is plenty by hand. */
+export const TINT_LIMITS: readonly [number, number] = [-1, 1];
 /** Tone controls in photoEdits.ts run from -2 to 2. */
 const TONE: readonly [number, number] = [-2, 2];
 
 export const SLIDERS: readonly SliderSpec[] = [
   { field: 'exposure', label: 'sliderExposure', min: EXPOSURE_LIMITS[0], max: EXPOSURE_LIMITS[1], step: 0.05 },
+  { field: 'contrast', label: 'sliderContrast', min: TONE[0], max: TONE[1], step: 0.05 },
   { field: 'shadows', label: 'sliderShadows', min: TONE[0], max: TONE[1], step: 0.05 },
   { field: 'highlights', label: 'sliderHighlights', min: TONE[0], max: TONE[1], step: 0.05 },
+  { field: 'whites', label: 'sliderWhites', min: TONE[0], max: TONE[1], step: 0.05 },
+  { field: 'blacks', label: 'sliderBlacks', min: TONE[0], max: TONE[1], step: 0.05 },
   { field: 'warmth', label: 'sliderWarmth', min: WARMTH_LIMITS[0], max: WARMTH_LIMITS[1], step: 0.05 },
+  { field: 'tint', label: 'sliderTint', min: TINT_LIMITS[0], max: TINT_LIMITS[1], step: 0.05 },
   { field: 'vibrance', label: 'sliderVibrance', min: TONE[0], max: TONE[1], step: 0.05 },
   { field: 'denoiseOwn', label: 'sliderNoise', min: 0, max: 2, step: 0.05 },
 ];

@@ -10,9 +10,14 @@
  *   (formatsRender.ts) as JPEG or 16-bit TIFF.
  *
  * At most one full-size picture is alive here at a time; working copies are kept for the last few photos only.
+ *
+ * Renders are fast after the first: the slow part at high ISO (the own denoise and the other noise reduction,
+ * master16.ts `editStageRgb16`) is kept per photo with the settings it was made with (`editStageKey`), so moving a tone
+ * slider re-renders only the tone (`finishStageRgb16`; stagedRender.ts). The result is value for value what `editRgb16` gives.
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { encodeTiff16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image } from '../../core/master16';
+import { renderWorking, type StageCache } from './stagedRender';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength } from '../../core/autoDevelop';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
@@ -27,6 +32,8 @@ const KEEP_WORKING = 6;
 const PREVIEW_QUALITY = 0.9;
 
 const working = new Map<string, Rgb16Image>();
+/** Denoised working copies, for the photos most recently rendered (stagedRender.ts). */
+const staged: StageCache = new Map();
 
 function post(reply: EditReply, transfer: Transferable[] = []) {
   self.postMessage(reply, transfer);
@@ -50,13 +57,9 @@ async function openFull(source: EditSource): Promise<Rgb16Image> {
   }
 }
 
-function copyOf(picture: Rgb16Image): Rgb16Image {
-  return { width: picture.width, height: picture.height, data: picture.data.slice() };
-}
-
-async function renderJpeg(picture: Rgb16Image, recipe: PhotoEdit): Promise<Blob> {
+async function renderJpeg(id: string | null, picture: Rgb16Image, recipe: PhotoEdit): Promise<Blob> {
   if (master16Blocker(recipe, undefined)) throw new Error('msgEditNotSupported');
-  const result = frameAndEditRgb16(copyOf(picture), 0, recipe, undefined);
+  const result = renderWorking(staged, id, picture, recipe);
   return encodeRgba(rgb16ToRgba(result), result.width, result.height, 'image/jpeg', PREVIEW_QUALITY);
 }
 
@@ -82,6 +85,7 @@ async function analyse(job: AnalyseJob) {
   const work = shrinkRgb16(full, WORKING_EDGE);
   full = null; // the full-size picture goes now; only the working copy is kept
   keep(job.id, work);
+  staged.delete(job.id);
 
   post({ type: 'progress', job: job.job, step: 'subject', progress: 0.3 });
   const small = shrinkRgb16(work, ANALYSIS_EDGE);
@@ -102,8 +106,8 @@ async function analyse(job: AnalyseJob) {
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 
   post({ type: 'progress', job: job.job, step: 'rendering', progress: 0.7 });
-  const before = await renderJpeg(work, DEFAULT_EDIT);
-  const after = await renderJpeg(work, recipe);
+  const before = await renderJpeg(null, work, DEFAULT_EDIT);
+  const after = await renderJpeg(job.id, work, recipe);
   const mask = found && found.confidence !== 'low' && found.weights.length === small.width * small.height
     ? await maskOverlay(rgba, small.width, small.height, found.weights) : null;
   post({ type: 'analysed', job: job.job, id: job.id, auto, recipe, before, after, mask, pixels });
@@ -113,7 +117,7 @@ async function render(job: RenderJob) {
   const work = working.get(job.id);
   if (!work) { post({ type: 'missing', job: job.job, id: job.id }); return; }
   keep(job.id, work);
-  const after = await renderJpeg(work, job.recipe);
+  const after = await renderJpeg(job.id, work, job.recipe);
   post({ type: 'rendered', job: job.job, id: job.id, after });
 }
 
@@ -136,7 +140,7 @@ async function exportOne(job: ExportJob) {
 
 async function run(job: EditJob) {
   if (job.type === 'forget') {
-    if (job.id) working.delete(job.id); else working.clear();
+    if (job.id) { working.delete(job.id); staged.delete(job.id); } else { working.clear(); staged.clear(); }
     return;
   }
   try {

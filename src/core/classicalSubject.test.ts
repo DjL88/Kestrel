@@ -179,3 +179,13 @@ test('no learned model: the finder imports only the mask types and the guided fi
   assert.deepEqual(imports.sort(), ['./guidedFilter', './maskTypes']);
   assert.ok(!/onnx|\/models\/|fetch\(/i.test(source));
 });
+
+test('a sharp region covering much of the frame is a landscape, not a subject: low confidence', async () => {
+  const { notALandscape, LANDSCAPE_COVERAGE } = await import('./classicalSubject');
+  assert.equal(notALandscape('sharp-region', 0.6, 'medium'), 'low');
+  assert.equal(notALandscape('sharp-region', LANDSCAPE_COVERAGE + 0.01, 'high'), 'low');
+  // A sharp region of subject size, or a subject found from colour separation too, keeps its confidence.
+  assert.equal(notALandscape('sharp-region', 0.2, 'medium'), 'medium');
+  assert.equal(notALandscape('focus-and-separation', 0.6, 'medium'), 'medium');
+  assert.equal(notALandscape('focus-box', 0.6, 'high'), 'high');
+});

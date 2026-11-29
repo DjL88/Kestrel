@@ -86,7 +86,7 @@ export function thumbRgb16(image: Rgb16Image): Thumb {
 
 /** Why this edit cannot go through the 16-bit export yet, in plain words, or null when it can. */
 const EXPORT_EDIT_KEYS = new Set([
-  'exposure', 'warmth', 'tint', 'colour', 'brightness', 'contrast', 'highlights',
+  'exposure', 'warmth', 'tint', 'rolloff', 'colour', 'brightness', 'contrast', 'highlights',
   'shadows', 'whites', 'blacks', 'vibrance', 'texture', 'clarity',
   'sharpen', 'denoise', 'denoiseLuminance', 'denoiseOwn', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal',
 ]);
@@ -104,7 +104,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     for (const key of EXPORT_EDIT_KEYS) {
       if (key === 'masks' || key === 'denoiseZones' || key === 'heal' || key === 'curve' || key === 'mixer' || key === 'whiteBalance' || key === 'grade' || key === 'channelCurves' || key === 'calibration' || key === 'vignette' || key === 'grain' || key === 'captureSharpen') continue;
       const value = edit[key as keyof PhotoEdit];
-      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || ((key === 'denoiseLuminance' || key === 'denoiseOwn') && (value < 0 || value > 2)))) {
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || (key === 'rolloff' && (value < 0 || value > 1)) || ((key === 'denoiseLuminance' || key === 'denoiseOwn') && (value < 0 || value > 2)))) {
         return `The saved "${key}" adjustment is invalid, so no 16-bit TIFF was made.`;
       }
     }
@@ -391,6 +391,17 @@ export function applyToneMasksRgb16(image: Rgb16Image, masks: readonly Mask[] | 
 /** Apply the edit in place: conservative chroma denoise, tone/colour,
  * global Texture/Clarity/Sharpening and then the same local mask ordering as screen. */
 export function editRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number; y: number; r?: number }): void {
+  editStageRgb16(image, edit, lens);
+  finishStageRgb16(image, edit);
+}
+
+/**
+ * Everything `editRgb16` does to a picture before tone, in its order: lens, colour fringes, healing and the whole-photo
+ * noise reduction (own denoise, colour noise, luminance noise). It is the slow part at high ISO, and it depends only on
+ * the fields in `editStageKey`, so a caller re-rendering the same photo with new tone can keep its result
+ * (src/v3/engine/editWorker.ts). `editStageRgb16` then `finishStageRgb16` is exactly `editRgb16`.
+ */
+export function editStageRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number; y: number; r?: number }): void {
   const { data } = image;
   const context = { aspect: image.height / image.width, view: { x: 0, y: 0, w: 1, h: 1 }, lensCentre: lens };
   applyLensCorrection(data, image.width, image.height, 3, edit.lens, context);
@@ -403,6 +414,17 @@ export function editRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number
   if (chroma > 0) denoiseChromaRgb16(data, image.width, image.height, chroma, (edit.denoise ?? 0) > 1 ? 2 : 1);
   const luma = noiseStrength(edit.denoiseLuminance);
   if (luma > 0 || hasDenoiseZones(edit.denoiseZones)) denoiseLuminance(data, image.width, image.height, luma, undefined, edit.denoiseZones);
+}
+
+/** What `editStageRgb16`'s result depends on: two recipes with the same key give the same staged picture. */
+export function editStageKey(edit: PhotoEdit): string {
+  return JSON.stringify([ownDenoiseStrength(edit), noiseStrength(edit.denoise), (edit.denoise ?? 0) > 1, noiseStrength(edit.denoiseLuminance),
+    edit.denoiseZones ?? null, edit.lens ?? null, edit.lateralCa ?? null, edit.defringe ?? null, edit.heal ?? null]);
+}
+
+/** The rest of `editRgb16` after `editStageRgb16`: dehaze, capture detail, tone and colour, detail, masks and finishing. */
+export function finishStageRgb16(image: Rgb16Image, edit: PhotoEdit): void {
+  const { data } = image;
   applyDehaze(data, image.width, image.height, 3, 65535, edit.dehaze);
   applyCaptureDetailRgb16(data, image.width, image.height, edit, Math.max(image.width, image.height));
   applyToneRgb16(data, edit);

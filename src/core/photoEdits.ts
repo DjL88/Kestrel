@@ -33,6 +33,12 @@ export interface PhotoEdit {
   colour: number;
   /** Green to magenta, -2 to 2. Absent in older projects = neutral. */
   tint?: number;
+  /**
+   * Highlight shoulder, 0 to 1: after the exposure gain, the brightest tones are compressed smoothly towards white
+   * instead of clipping, with each pixel's colour ratios kept. 1 fits up to 2 EV above white into the top of the range.
+   * Absent (or 0) = no shoulder, exactly the maths before it existed.
+   */
+  rolloff?: number;
   /** Perceptual midtone adjustment, distinct from exposure EV. Absent in older projects = neutral. */
   brightness?: number;
   contrast?: number;
@@ -99,7 +105,7 @@ export const EDIT_CHOICES = [
 ] as const;
 
 export function isNeutralTone(edit: PhotoEdit): boolean {
-  return edit.exposure === 0 && edit.warmth === 0 && edit.colour === 0 && !edit.tint && TONE_CONTROLS.every(({ key }) => !edit[key])
+  return edit.exposure === 0 && edit.warmth === 0 && edit.colour === 0 && !edit.tint && !shoulderParams(edit.rolloff) && TONE_CONTROLS.every(({ key }) => !edit[key])
     && isNeutralCurve(edit.curve) && isNeutralMixer(edit.mixer) && isNeutralWhiteBalance(edit.whiteBalance)
     && isNeutralGrade(edit.grade) && isNeutralChannelCurves(edit.channelCurves) && isNeutralCalibration(edit.calibration);
 }
@@ -143,6 +149,30 @@ const smoothstep = (low: number, high: number, x: number) => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * The highlight shoulder for a `rolloff` of 0 to 1, or null when there is none (absent, 0, or not a finite number).
+ * The knee (linear light, where compression starts) falls from 1 to 0.5 and the headroom (the linear value that lands
+ * on white) rises from 1 to 4 (2 EV) as rolloff goes from 0 to 1. Below the knee nothing changes.
+ */
+export function shoulderParams(rolloff: number | undefined): { knee: number; head: number } | null {
+  if (typeof rolloff !== 'number' || !Number.isFinite(rolloff) || rolloff <= 0) return null;
+  const r = Math.min(1, rolloff);
+  return { knee: 1 - 0.5 * r, head: 2 ** (2 * r) };
+}
+
+/**
+ * The shoulder on one value (the pixel's brightest channel, linear light): identity up to the knee, then a rational
+ * curve with slope 1 at the knee that reaches 1 exactly at the headroom, monotonic and never above 1. The GPU shader
+ * (webglEdit.ts) uses the same formula.
+ */
+export function shoulderCurve(x: number, knee: number, head: number): number {
+  if (x <= knee) return x;
+  if (x >= head) return 1;
+  const slope = (head - knee) / (1 - knee);
+  const t = (x - knee) / (head - knee);
+  return knee + (1 - knee) * ((slope * t) / (1 + (slope - 1) * t));
+}
+
 /** Shader-ready constants. The CPU path and the GPU shader both read these, so they cannot drift apart. */
 export function editParams(edit: PhotoEdit) {
   const gain = 2 ** (edit.exposure * 0.4);
@@ -155,6 +185,8 @@ export function editParams(edit: PhotoEdit) {
     // A bounded monotonic midtone curve: pure black and white stay in place,
     // unlike exposure which multiplies scene-linear light in EV stops.
     brightness: (edit.brightness ?? 0) * 0.11,
+    // The highlight shoulder, or null for none (then the maths is exactly as before rolloff existed).
+    shoulder: shoulderParams(edit.rolloff),
     // Colour -2 is fully monochrome. Other slider positions keep their existing scale.
     colour: edit.colour === -2 ? -1 : edit.colour * 0.2,
     contrast: 1 + (edit.contrast ?? 0) * 0.35,
@@ -321,7 +353,7 @@ export function decodeEncoded(value: number): number {
  * source of the maths for 8-bit previews and higher-precision exports alike; the GPU shader mirrors it.
  */
 function tonePixel(red: number, green: number, blue: number, p: EditParams, out: Float32Array): void {
-  const { channelGain, brightness, colour, contrast, highlights, shadows, blackPoint, whitePoint, vibrance, curve, mixer, grade, channelLuts, calibration: m } = p;
+  const { channelGain, brightness, colour, contrast, highlights, shadows, blackPoint, whitePoint, vibrance, curve, mixer, grade, channelLuts, calibration: m, shoulder } = p;
   red *= channelGain[0];
   green *= channelGain[1];
   blue *= channelGain[2];
@@ -330,6 +362,16 @@ function tonePixel(red: number, green: number, blue: number, p: EditParams, out:
     red = Math.max(0, m[0] * r + m[1] * g + m[2] * b);
     green = Math.max(0, m[3] * r + m[4] * g + m[5] * b);
     blue = Math.max(0, m[6] * r + m[7] * g + m[8] * b);
+  }
+  if (shoulder) {
+    // On the brightest channel, so no channel clips and the colour's ratios are kept.
+    const peak = Math.max(red, green, blue);
+    if (peak > shoulder.knee) {
+      const k = shoulderCurve(peak, shoulder.knee, shoulder.head) / peak;
+      red *= k;
+      green *= k;
+      blue *= k;
+    }
   }
   if (highlights !== 0 || shadows !== 0 || blackPoint !== 0 || whitePoint !== 1) {
     const range = whitePoint - blackPoint;
