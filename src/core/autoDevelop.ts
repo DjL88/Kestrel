@@ -427,6 +427,15 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
     if (built && !gentler) gentler = built;
     if (gentler && share !== 1) return gentler.result;
   }
+  // A well-exposed frame whose finishing edit only passed at half strength: the black point and contrast are what most
+  // often push a subject's colours too far, and halving everything also halves a cast correction. So the edit without
+  // them is tried at full strength first (the CC0 Pentax DNG: its blue-green cast is then corrected fully).
+  if (wellExposed && (num(global.blacks) < 0 || num(global.contrast) > 0)) {
+    const { blacks: _blacks, contrast: _contrast, ...withoutPoints } = global;
+    const built = sameRecipe(DEFAULT_EDIT, withoutPoints) ? null : build(withoutPoints);
+    if (built?.outcome === 'full') return built.result;
+    if (built && !gentler) gentler = built;
+  }
   if (gentler) return gentler.result;
   if (lastReason === LOOKS_GOOD) return denoiseOnly(iso, asShot('looks-good', null));
   return denoiseOnly(iso, asShot('left-as-shot', guard && !guard.satisfied && wantedUnits > 0 && !lastReason ? 'reasonWouldClip' : reasonKey(lastReason)));
