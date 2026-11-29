@@ -33,6 +33,7 @@ export default defineConfig(({ command }) => {
         input: {
           main: path.resolve(import.meta.dirname, 'index.html'),
           v3: path.resolve(import.meta.dirname, 'v3.html'),
+          v4proto: path.resolve(import.meta.dirname, 'v4proto.html'),
         },
       },
     },

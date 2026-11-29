@@ -1,0 +1,58 @@
+/* InFlight V4 prototype, on top of v3.css. Scoped to .v4-root. Calm: one accent, patterns and words not colour alone. */
+
+.v4-top-tools { margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.v4-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.v4-root select, .v4-root input[type="text"] {
+  min-height: 36px; padding: 4px 8px; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--bg-surface); color: var(--text-primary); font: inherit;
+}
+
+/* Colour-vision view: photos only, never the interface. */
+.v4-vision-red-green img, .v4-vision-red-green .v4-share-preview { filter: url(#v4-vision-red-green); }
+.v4-vision-blue-yellow img, .v4-vision-blue-yellow .v4-share-preview { filter: url(#v4-vision-blue-yellow); }
+
+/* Edit */
+.v4-edit { grid-template-columns: 220px minmax(0, 1fr) 340px; grid-template-areas: "picks main side"; }
+.v4-edit-focus { grid-template-columns: minmax(0, 1fr) 340px; grid-template-areas: "main side"; }
+.v4-frame { min-height: 320px; }
+.v4-picture { position: relative; display: inline-block; line-height: 0; max-width: 100%; }
+.v4-picture > .v4-photo { max-width: 100%; max-height: calc(100dvh - 260px); object-fit: contain; display: block; }
+.v4-overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.v4-segmented { display: inline-flex; flex-wrap: wrap; gap: 0; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); padding: 0; margin: 0; overflow: hidden; }
+.v4-segmented label { display: inline-flex; align-items: center; min-height: 36px; padding: 4px 10px; cursor: pointer; font-size: 13px; border-right: 1px solid var(--border-subtle); }
+.v4-segmented label:last-of-type { border-right: 0; }
+.v4-segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.v4-segmented label.is-on { background: var(--brand-accent-soft); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.v4-segmented label:focus-within { outline: 3px solid var(--brand-accent); outline-offset: -3px; }
+.v4-legend { font-size: 13px; color: var(--text-secondary); }
+.v4-source { font-size: 13px; font-weight: 600; }
+
+.v4-helper, .v4-adjust, .v4-place, .v4-share {
+  display: flex; flex-direction: column; gap: 10px; padding: 12px; margin: 0;
+  border-radius: var(--radius-md); background: var(--bg-surface); border: 1px solid var(--border-subtle);
+}
+.v4-suggestions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.v4-suggestion { padding: 10px 0; border-top: 1px solid var(--border-subtle); }
+.v4-suggestion:first-child { border-top: 0; padding-top: 0; }
+.v4-suggestion-title { font-weight: 650; }
+.v4-suggestion-reason { font-size: 13px; color: var(--text-secondary); margin: 2px 0 8px; }
+.v4-applied { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.v4-group-head {
+  display: flex; gap: 8px; align-items: center; width: 100%; min-height: 40px; padding: 4px 6px; text-align: left;
+  background: transparent; border: 0; font-weight: 650; color: inherit; font-size: 15px;
+}
+.v4-group + .v4-group { border-top: 1px solid var(--border-subtle); }
+
+/* Export */
+.v4-export { display: flex; flex-direction: column; }
+.v4-export-extra { display: grid; gap: 12px; padding: 0 16px 32px; grid-template-columns: minmax(0, 320px) minmax(0, 1fr); align-items: start; max-width: 1100px; }
+.v4-share-preview { max-width: 100%; max-height: 420px; border: 1px solid var(--border-subtle); align-self: flex-start; }
+
+/* Focus mode: only the photo and the current step. */
+.v4-focus .v4-place { display: none; }
+
+@media (max-width: 900px) {
+  .v4-edit, .v4-edit-focus { grid-template-columns: minmax(0, 1fr); grid-template-areas: "main" "side" "picks"; }
+  .v4-export-extra { grid-template-columns: minmax(0, 1fr); }
+  .v4-top-tools { margin-left: 0; }
+}

@@ -222,7 +222,9 @@ test('the walker does catch a real model path (proved on V2 code, which uses mod
 });
 
 test('V3 reaches no learned model, no model file, and core never imports V3', () => {
-  const roots = filesUnder(v3Dir);
+  // The V4 prototype (src/v4proto) runs on the same engine and must stay model-free too.
+  const v4Dir = join(repo, 'src', 'v4proto');
+  const roots = [...filesUnder(v3Dir), ...(existsSync(v4Dir) ? filesUnder(v4Dir) : [])];
   const main = join(v3Dir, 'main.tsx');
   if (existsSync(main) && !roots.includes(main)) roots.unshift(main);
   assert.ok(roots.length > 0, 'src/v3 has at least contract.ts');

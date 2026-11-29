@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DEFAULT_EDIT } from './photoEdits';
+import { colourPatches, findConfusions, simulateColour, svgMatrixValues } from './colourVision';
+import { measureLook } from './photoLook';
+import { MAX_SHOWN, shownSuggestions, suggest } from './helperSuggestions';
+import { placeJob } from './jobPlacement';
+import { cameraText, detailsLine, shutterText } from './photoDetails';
+
+function picture(width: number, height: number, paint: (x: number, y: number) => [number, number, number]) {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const [r, g, b] = paint(x, y);
+    const i = (y * width + x) * 4;
+    data[i] = r; data[i + 1] = g; data[i + 2] = b; data[i + 3] = 255;
+  }
+  return { data, width, height };
+}
+
+test('colour vision: grey stays grey, red and green move together under red-green', () => {
+  const grey = simulateColour('red-green', 128, 128, 128);
+  for (const c of grey) assert.ok(Math.abs(c - 128) <= 2);
+  assert.equal(svgMatrixValues('red-green').split(' ').length, 20);
+});
+
+test('colour vision: an orange-red bird on green grass is flagged for red-green, not for blue-yellow', () => {
+  const p = picture(64, 64, (x) => (x < 32 ? [200, 90, 40] : [95, 120, 40]));
+  const patches = colourPatches(p.data, p.width, p.height);
+  assert.ok(patches.length >= 2, JSON.stringify(patches));
+  assert.ok(findConfusions(patches, 'red-green').length >= 1);
+  assert.equal(findConfusions(patches, 'blue-yellow').length, 0);
+});
+
+test('look: clipping, subject lightness and sharpness are measured', () => {
+  const p = picture(64, 64, (x, y) => (x > 48 ? [255, 255, 255] : (x + y) % 2 ? [40, 40, 40] : [60, 60, 60]));
+  const subject = new Float32Array(64 * 64);
+  for (let y = 24; y < 40; y += 1) for (let x = 24; x < 40; x += 1) subject[y * 64 + x] = 1;
+  const look = measureLook({ ...p, subject });
+  assert.ok(look.clippedHighlights > 0.2);
+  assert.ok(look.subjectL !== null && look.backgroundL !== null && look.subjectL < look.backgroundL);
+  assert.equal(look.sharpness.length, look.blocksX * look.blocksY);
+});
+
+test('helper: suggests recovering clipped highlights and brightening a dark subject; never more than three shown', () => {
+  const p = picture(64, 64, (x) => (x > 40 ? [255, 255, 255] : [50, 50, 50]));
+  const subject = new Float32Array(64 * 64);
+  for (let y = 20; y < 44; y += 1) for (let x = 10; x < 30; x += 1) subject[y * 64 + x] = 1;
+  const look = measureLook({ ...p, subject });
+  const all = suggest({ look, recipe: DEFAULT_EDIT, iso: 6400, noise: 6, vision: 'off', confusions: [] });
+  const ids = all.map((s) => s.id);
+  assert.ok(ids.includes('highlights'));
+  assert.ok(ids.includes('subject'));
+  assert.ok(ids.includes('noise'));
+  const highlights = all.find((s) => s.id === 'highlights')!;
+  assert.ok((highlights.patch!.highlights as number) < 0);
+  for (const s of all) assert.ok(!/!/.test(s.title + s.reason), 'no exclamation marks');
+  const { shown } = shownSuggestions(all, new Set(['highlights']));
+  assert.ok(shown.length <= MAX_SHOWN);
+  assert.ok(!shown.some((s) => s.id === 'highlights'), 'set aside stays aside');
+});
+
+test('helper: a well exposed, contrasty picture gets no tone suggestions', () => {
+  const p = picture(64, 64, (x) => { const v = Math.round(20 + (x / 63) * 220); return [v, v, v]; });
+  const look = measureLook(p);
+  const all = suggest({ look, recipe: DEFAULT_EDIT, vision: 'off', confusions: [] });
+  assert.deepEqual(all.filter((s) => ['highlights', 'shadows', 'dark', 'bright', 'flat'].includes(s.id)), []);
+});
+
+test('helper: a blue lean under a big blue sky is not called a colour cast', () => {
+  const p = picture(64, 64, (x, y) => (y < 48 ? [90, 140, 215] : [180, 185, 200]));
+  const look = measureLook(p);
+  const withSky = suggest({ look, recipe: DEFAULT_EDIT, vision: 'off', confusions: [], blueShare: 0.75 });
+  assert.ok(!withSky.some((s) => s.id === 'cast'));
+});
+
+test('helper: a lit subject on a black background (low key) is not told to brighten or lift the blacks', () => {
+  const p = picture(64, 64, (x, y) => (x > 20 && x < 44 && y > 20 && y < 44 ? [150, 140, 120] : [2, 2, 2]));
+  const subject = new Float32Array(64 * 64);
+  for (let y = 21; y < 44; y += 1) for (let x = 21; x < 44; x += 1) subject[y * 64 + x] = 1;
+  const all = suggest({ look: measureLook({ ...p, subject }), recipe: DEFAULT_EDIT, vision: 'off', confusions: [] });
+  assert.deepEqual(all.filter((s) => ['dark', 'shadows'].includes(s.id)), []);
+});
+
+test('jobs: always this computer unless the cloud is connected, agreed and chosen', () => {
+  const off = { connected: false, consented: false, online: true };
+  const r = placeJob({ kind: 'export', photos: 200, cloud: off, chosen: 'cloud' });
+  assert.equal(r.place, 'local');
+  assert.equal(r.cloudAvailable, false);
+  assert.equal(r.cloudWouldHelp, true);
+  const on = { connected: true, consented: true, online: true };
+  assert.equal(placeJob({ kind: 'export', photos: 200, cloud: on }).place, 'local', 'never automatic');
+  assert.equal(placeJob({ kind: 'export', photos: 200, cloud: on, chosen: 'cloud' }).place, 'cloud');
+  assert.equal(placeJob({ kind: 'export', photos: 200, cloud: { ...on, online: false }, chosen: 'cloud' }).place, 'local');
+});
+
+test('details line: only what the file says', () => {
+  assert.equal(shutterText(1 / 3200), '1/3200 s');
+  assert.equal(cameraText('NIKON CORPORATION', 'NIKON Z 8'), 'Nikon Z 8');
+  assert.equal(detailsLine({ make: 'NIKON CORPORATION', model: 'NIKON Z 8', focalLength: 600, fNumber: 6.3, exposureTime: 1 / 3200, iso: 1600 }),
+    'Nikon Z 8 · 600 mm · f/6.3 · 1/3200 s · ISO 1,600');
+  assert.equal(detailsLine({}), '');
+});

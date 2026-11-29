@@ -50,6 +50,7 @@ export default defineConfig(({ mode }) => {
         input: {
           index: path.resolve(import.meta.dirname, 'v2-proto.html'),
           v3: path.resolve(import.meta.dirname, 'v3.html'),
+          v4proto: path.resolve(import.meta.dirname, 'v4proto.html'),
         },
       },
     },
