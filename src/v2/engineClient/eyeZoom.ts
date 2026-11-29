@@ -163,23 +163,8 @@ export function padBox(box: PictureBox, share: number): PictureBox {
   return { x: x0, y: y0, width: Math.max(0, x1 - x0), height: Math.max(0, y1 - y0) };
 }
 
-/** Subject weights (0 to 1) for a crop of the picture, `width` × `height` pixels, read from the whole-picture grid. */
-export function cropWeights(grid: SubjectGrid, region: PictureBox, width: number, height: number): Float32Array | null {
-  const { w, h, data } = grid;
-  if (!(Number.isInteger(w) && Number.isInteger(h) && w > 0 && h > 0 && width > 0 && height > 0)) return null;
-  let decoded: string;
-  try { decoded = atob(data); } catch { return null; }
-  if (decoded.length !== w * h) return null;
-  const weights = new Float32Array(width * height);
-  for (let y = 0; y < height; y += 1) {
-    const gy = Math.min(h - 1, Math.max(0, Math.floor((region.y + ((y + 0.5) / height) * region.height) * h)));
-    for (let x = 0; x < width; x += 1) {
-      const gx = Math.min(w - 1, Math.max(0, Math.floor((region.x + ((x + 0.5) / width) * region.width) * w)));
-      weights[y * width + x] = decoded.charCodeAt(gy * w + gx) / 255;
-    }
-  }
-  return weights;
-}
+// Subject weights for a crop (cropWeights) live in src/core/eyeCrop.ts, so the subject steps worker can use them too.
+export { cropWeights } from '../../core/eyeCrop';
 
 /**
  * Where the subject's box came from: the subject outline, or only the detector's box (the 'Zoom to the detected subject'

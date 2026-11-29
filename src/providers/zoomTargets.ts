@@ -5,13 +5,15 @@
 // the detected subject' preview (subjectBoxZoom) on, a device without the subject outline uses the detector's box
 // (searchZoomTargets), unless the owner has switched the subject finder off.
 
-import { findEye, lumaOf, type EyeCandidate } from '../core/eyeFinder';
+import type { EyeCandidate } from '../core/eyeFinder';
 import { ownerSwitchOff } from '../core/featureSwitches';
 import type { SubjectGrid } from '../core/maskTypes';
 import { previewOn } from '../core/previewFeatures';
 import { GUIDED_RENDER_EDGE, type PixelBox } from '../core/subjectGuide';
 import { SUBJECT_MASK_STAND_IN } from '../core/subjectStandIn';
-import { cropWeights, detectorBoxToPicture, eyeOnPicture, padBox, subjectBox, type PictureBox, type SubjectSource } from '../v2/engineClient/eyeZoom';
+import { eyeInCrop } from '../core/eyeCrop';
+import { detectorBoxToPicture, eyeOnPicture, padBox, subjectBox, type PictureBox, type SubjectSource } from '../v2/engineClient/eyeZoom';
+import { subjectStep } from './subjectSteps';
 
 export interface ZoomTargets {
   /** The eye, 0 to 1 across the whole picture, or null when none stood out. */
@@ -32,8 +34,11 @@ export interface ZoomSearch {
   framed: { width: number; height: number };
   /** The 'Zoom to the detected subject' preview (subjectBoxZoom): when the outline cannot run, use the detector's box instead. */
   boxWithoutOutline: boolean;
-  /** Luminance of a crop of the whole picture (0 to 1 across it), at the preview's own resolution. */
-  readCrop: (region: PictureBox) => { luma: Float32Array; width: number; height: number };
+  /**
+   * A crop of the whole picture (0 to 1 across it), at the preview's own resolution: its luminance, or (in the app) its
+   * RGBA pixels, whose brightness and eye search then run in the subject steps worker (subjectSteps.ts).
+   */
+  readCrop: (region: PictureBox) => { luma: Float32Array; width: number; height: number } | { rgba: Uint8ClampedArray; width: number; height: number };
 }
 
 /**
@@ -64,9 +69,10 @@ export async function searchZoomTargets(search: ZoomSearch): Promise<ZoomTargets
   // could not tell from plumage. Searching a padded crop of the subject, from the full preview, gives it real pixels.
   const region = padBox(subject, 0.12);
   const crop = search.readCrop(region);
-  const weights = grid ? cropWeights(grid, region, crop.width, crop.height) : null;
-  const eye = findEye({ luma: crop.luma, subject: weights, width: crop.width, height: crop.height });
-  return { subject, eye: eyeOnPicture(eye, region, weights !== null), source };
+  const found = 'rgba' in crop
+    ? await subjectStep({ type: 'eye', rgba: crop.rgba, width: crop.width, height: crop.height, grid, region })
+    : eyeInCrop(crop.luma, crop.width, crop.height, grid, region);
+  return { subject, eye: eyeOnPicture(found.eye, region, found.weighted), source };
 }
 
 type Picture = HTMLImageElement | HTMLCanvasElement;
@@ -120,7 +126,8 @@ export async function findZoomTargets(picture: Picture, boxWithoutOutline = prev
       if (!cropContext) throw new Error('Canvas unavailable');
       cropContext.imageSmoothingQuality = 'high';
       cropContext.drawImage(picture, region.x * w, region.y * h, sourceW, sourceH, 0, 0, crop.width, crop.height);
-      return { luma: lumaOf(cropContext.getImageData(0, 0, crop.width, crop.height).data, crop.width, crop.height), width: crop.width, height: crop.height };
+      // The pixels only: their brightness and the eye search run in the subject steps worker (searchZoomTargets).
+      return { rgba: cropContext.getImageData(0, 0, crop.width, crop.height).data, width: crop.width, height: crop.height };
     },
   });
 }
