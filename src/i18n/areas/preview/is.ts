@@ -61,6 +61,8 @@ export const is: AreaTranslation<typeof source> = {
   brandKitsDesc: "Setur vistað merki, liti og textastíl á útflutning í einu skrefi. Geymt á þessu tæki.",
   editStyleName: "Læra vinnslustíl minn",
   editStyleDesc: "Sjálfvirkt hallast að þeirri vinnslu sem þú heldur, afturkallar eða leiðréttir, lærð aðeins á þessu tæki og ekki fyrr en eftir fimm samkvæm dæmi.",
+  quickImportName: "Hröð viðbót",
+  quickImportDesc: "Myndir birtast og má velja áður en frumritin eru fullathuguð. Útflutningur og Auto bíða eftir athuguninni.",
   cullWarmupName: "Hraðara val",
   cullWarmupDesc: "Undirbýr næstu og fyrri mynd í bakgrunni meðan þú velur. Hún skrifar ekkert.",
 };

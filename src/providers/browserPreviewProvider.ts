@@ -154,10 +154,12 @@ export class BrowserPreviewProvider implements PreviewProvider {
     this.registerLinked(stableKey, info);
   }
 
-  /** True while this photo's linked original is registered as Quick add, still being checked. */
-  isPendingLinked(stableKey: string): boolean {
+  /** Where the background check reads a Quick add photo from: its path (desktop) or the file held here (browser). */
+  pendingOriginalSource(stableKey: string): { path: string } | { blob: Blob } | null {
     const linked = this.linked.get(stableKey);
-    return Boolean(linked?.pending && !linked.sha256);
+    if (linked) return linked.pending && !linked.sha256 && linked.path ? { path: linked.path } : null;
+    const blob = this.localBlobs.get(stableKey);
+    return blob ? { blob } : null;
   }
 
   /**

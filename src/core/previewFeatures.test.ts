@@ -33,6 +33,7 @@ const KEYS: Record<string, string> = {
   collageExport: 'kestrel.preview.collage-export.v1',
   maskBrush: 'kestrel.preview.mask-brush.v1',
   liveShoot: 'kestrel.preview.live-shoot.v1',
+  quickImport: 'kestrel.preview.quick-import.v1',
   tapForPhoto: 'kestrel.preview.tap-for-photo.v1',
   cloudOriginals: 'kestrel.preview.cloud-originals.v1',
   phoneTwoPages: 'kestrel.preview.phone-two-pages.v1',

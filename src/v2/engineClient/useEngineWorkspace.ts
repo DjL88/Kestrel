@@ -94,6 +94,11 @@ import { EngineSurface } from './EngineSurface';
 import { featureAccess, featurePlan } from './featureMap';
 import { workflowPreviewOn } from './workflowPreview';
 import { previewOn, previewsVersion, subscribePreviews } from '../../core/previewFeatures';
+import { applyOriginalCheck, isFingerprintPending, pendingOriginals, quickImportGroups, readImportIdentity } from '../../core/pendingFingerprint';
+import { createOriginalChecks, type OriginalChecks } from './originalChecks';
+import { confirmPendingOriginal, observePendingOriginal } from '../../providers/pendingOriginalCheck';
+import { onPendingDigest } from '../../providers/linkedOriginals';
+import { originalCheckText } from '../../i18n/areas/originalCheck';
 import { useFinishBest } from './useFinishBest';
 import { recordCullObservations, rescoreFromObservations, type ScanEvidence } from '../../core/cullObservationStore';
 import { applyCullRules, proposedKeepers, rankWithRules, type CullRules } from '../../core/cullRules';
@@ -492,6 +497,50 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const [removedOpen, setRemovedOpen] = useState(false);
   const stateRef = useRef<CullingState | null>(null);
   stateRef.current = state;
+  // Quick add (preview `quickImport`): photos added before their whole original was fingerprinted are checked in the
+  // background, once each. Export, Auto and the cull wait for the photos they need (ensureChecked). With the preview off
+  // no photo is ever pending, so none of this does anything.
+  const originalChecks = useRef<OriginalChecks | null>(null);
+  const checkOutcomes = useRef<{ stableKey: string; identity: import('../../core/types').ImportIdentity; outcome: import('../../core/pendingFingerprint').PendingOutcome }[]>([]);
+  const checkFlush = useRef<number | null>(null);
+  if (!originalChecks.current) {
+    const pendingFrame = (stableKey: string) => stateRef.current?.frames.find((frame) =>
+      frame.stableKey === stableKey && isFingerprintPending(frame) && !frame.originalMismatch && frame.removedAt == null);
+    originalChecks.current = createOriginalChecks({
+      pendingFor: (stableKey) => readImportIdentity(pendingFrame(stableKey)?.importIdentity),
+      observe: (stableKey) => observePendingOriginal(provider.current!, stableKey),
+      apply: (stableKey, identity, outcome) => {
+        const filename = pendingFrame(stableKey)?.filename;
+        if (outcome.kind === 'checked' && filename) confirmPendingOriginal(provider.current!, stableKey, filename, outcome.sha256, identity);
+        // Outcomes that land close together are written in one project update (one redraw and one save, not sixty).
+        checkOutcomes.current.push({ stableKey, identity, outcome });
+        if (checkFlush.current === null) {
+          checkFlush.current = window.setTimeout(() => {
+            checkFlush.current = null;
+            const batch = checkOutcomes.current.splice(0);
+            setState((current) => (current ? batch.reduce((next, item) => applyOriginalCheck(next, item.stableKey, item.identity, item.outcome), current) : current));
+          }, 100);
+        }
+      },
+    });
+  }
+  // A photo opened (read whole) while still pending hands its fingerprint over, so it is not read a second time.
+  useEffect(() => onPendingDigest((stableKey, identity, sha256) => originalChecks.current?.offer(stableKey, identity, sha256)), []);
+  /** Check these photos' originals now, one at a time, and wait until the project shows the result. */
+  const ensureChecked = useCallback(async (frames: readonly PhotoFrame[], signal?: AbortSignal) => {
+    const settled: string[] = [];
+    for (const { stableKey } of pendingOriginals(frames)) {
+      if (signal?.aborted) return;
+      const result = await originalChecks.current!.ensure(stableKey);
+      if (result === 'checked' || result === 'changed') settled.push(stableKey);
+    }
+    // The result is written with setState and stateRef catches up on the next render: wait for it briefly.
+    for (let wait = 0; wait < 100 && !signal?.aborted; wait += 1) {
+      const live = stateRef.current?.frames ?? [];
+      if (!live.some((frame) => settled.includes(frame.stableKey) && isFingerprintPending(frame) && !frame.originalMismatch)) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }, []);
   const maskInFlight = useRef(new Set<string>());
   const exportEnv = useRef<ExportEnv>({ fonts: [], presets: [], auto: {}, textAllowed: false, markAllowed: false });
   useEffect(() => { surfaceBridge.set(state?.frames ?? [], provider.current); }, [state?.frames]);
@@ -1150,6 +1199,59 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       frame.stableKey === stableKey && frame.rawCodec !== codec ? { ...frame, rawCodec: codec } : frame) } : current)),
   });
 
+  // Quick add: the background check of originals added before their whole fingerprint was known. One file at a time
+  // ('io'), below thumbnails (priority 1) so tiles still fill first, and pauseable. On the desktop app it waits until the
+  // import has finished: its whole-file reads would otherwise take turns on the disk with the import's own reads and make
+  // both slower on a spinning drive. A photo someone needs sooner (export, Auto, the cull) is checked at once instead.
+  // Reopening a project with photos still pending starts it again. Each photo is tried once per visit to the project.
+  const pendingCheckCount = useMemo(() => (state ? pendingOriginals(state.frames).length : 0), [state?.frames]);
+  const checkRun = useRef<{ projectId: string; ticket: SchedulerTicket | null } | null>(null);
+  const checkTried = useRef(new Set<string>());
+  const [checkRound, setCheckRound] = useState(0);
+  // While originals are being checked, the quiet background analysis (species, tags, burst refining) waits, as it does
+  // during an import: it competes for the same processor and would otherwise stretch the check out several times.
+  const [checkingOriginals, setCheckingOriginals] = useState(false);
+  useEffect(() => {
+    const id = projectId;
+    if (!id || !pendingCheckCount || checkRun.current) return;
+    if (importing && isDesktopApp()) return;
+    const tried = (stableKey: string, head: string) => `${id}|${stableKey}|${head}`;
+    const items = pendingOriginals(stateRef.current?.frames ?? []).filter((item) => !checkTried.current.has(tried(item.stableKey, item.identity.headSha256)));
+    if (!items.length) return;
+    for (const item of items) checkTried.current.add(tried(item.stableKey, item.identity.headSha256));
+    const run = { projectId: id, ticket: null as SchedulerTicket | null };
+    checkRun.current = run;
+    setCheckingOriginals(true);
+    const words = originalCheckText;
+    // In a browser the files are already in memory, so three are fingerprinted at once (as the import used to); the
+    // desktop app reads whole files from the disk one at a time across the app anyway, so it checks one per item.
+    const groups = inGroups(items, isDesktopApp() ? 1 : 3);
+    void engineScheduler.submit({
+      title: words.task(items.length), kind: 'other', resource: 'io', priority: 0, pauseable: groups.length > 1,
+      group: { key: `original-checks:${id}`, title: words.group },
+      items: groups, snapshot: { projectId: id },
+      itemId: (group) => group.map((item) => item.stableKey).join('+'),
+      itemLabel: (group) => group.map((item) => item.filename).join(', '),
+      runItem: async (group, _, ctx) => {
+        ctx.checkCancelled();
+        if (stateRef.current?.shoot.id !== id) return;
+        ctx.stage(words.stage);
+        const results = await Promise.all(group.map((item) => originalChecks.current!.ensure(item.stableKey)));
+        ctx.checkCancelled();
+        const unreadable = group.filter((_, index) => results[index] === 'unreadable');
+        if (unreadable.length) throw new Error(words.unreadable(unreadable.map((item) => item.filename).join(', ')));
+      },
+    }).then((ticket) => { run.ticket = ticket; return ticket.finished; }).catch(() => undefined).finally(() => {
+      if (checkRun.current === run) { checkRun.current = null; setCheckingOriginals(false); }
+      setCheckRound((round) => round + 1);
+    });
+  }, [projectId, pendingCheckCount, importing, checkRound]);
+  // Leaving the project stops its check; the photos stay pending and are checked when it is opened again.
+  useEffect(() => () => {
+    const run = checkRun.current;
+    if (run && run.projectId === projectId) { run.ticket?.cancel(); checkTried.current.clear(); }
+  }, [projectId]);
+
   // Photos read before vehicle tags joined the shared tag store get their tags once when the project opens; nothing is
   // written when they already match.
   const shootId = state?.shoot.id;
@@ -1166,7 +1268,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // person can change, and it never changes a decision). The species check is the Pro feature `speciesId`.
   useSpeciesScan({
     projectId: state?.shoot.id ?? '', frames: state?.frames ?? [], provider: provider.current,
-    active: screen === 'editor' && Boolean(state) && !importing && can('speciesId'),
+    active: screen === 'editor' && Boolean(state) && !importing && !checkingOriginals && can('speciesId'),
     area: state?.settings?.speciesArea,
     // Whether a photo may be from elsewhere is checked only while the place is unanswered and not yet asked, and not on
     // phones or low-memory devices (the world's birds and mammals take about 20 MB while it runs).
@@ -1184,7 +1286,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // look-alike frames without capture times group. Never changes a decision; paused while photos are being imported.
   useVisualGrouping({
     projectId: state?.shoot.id ?? '', frames: state?.frames ?? [], provider: provider.current,
-    active: screen === 'editor' && Boolean(state) && !importing, onScreen: activeId,
+    active: screen === 'editor' && Boolean(state) && !importing && !checkingOriginals, onScreen: activeId,
     onEmbedded: (frameId, embedding) => setState((current) => (current ? { ...current, frames: current.frames.map((frame) =>
       frame.id === frameId ? { ...frame, visualEmbedding: embedding } : frame) } : current)),
     onBatchDone: () => setState((current) => {
@@ -1198,7 +1300,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // are added. Never changes a decision, rating or edit; paused while photos are being imported.
   useSceneTags({
     projectId: state?.shoot.id ?? '', frames: state?.frames ?? [], provider: provider.current,
-    active: screen === 'editor' && Boolean(state) && !importing, onScreen: activeId,
+    active: screen === 'editor' && Boolean(state) && !importing && !checkingOriginals, onScreen: activeId,
     onTagged: (frameId, update) => setState((current) => (current ? { ...current, frames: current.frames.map((frame) =>
       frame.id === frameId && frame.removedAt == null ? update(frame) : frame) } : current)),
   });
@@ -1282,13 +1384,41 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     setNotice(engineText.workspace.destinationUnavailable);
   }, []);
 
+  // Quick add: an export needs every chosen photo's whole fingerprint, so those still being checked are checked first.
+  // A photo whose original changed or could not be read is never exported from the wrong file: the export says so.
+  const runCheckedExport = useCallback(async (request: ExportRequest) => {
+    const before = stateRef.current;
+    if (!before) return;
+    const ids = new Set(request.photoIds);
+    const unchecked = pendingOriginals(before.frames.filter((frame) => ids.has(frame.id)));
+    if (unchecked.length) {
+      setNotice(originalCheckText.waitExport(unchecked.length));
+      await ensureChecked(before.frames.filter((frame) => ids.has(frame.id)));
+    }
+    const unproven = (stateRef.current?.frames ?? []).filter((frame) => ids.has(frame.id) && isFingerprintPending(frame));
+    if (unproven.length) { setNotice(originalCheckText.notExported(unproven.slice(0, 3).map((frame) => frame.filename).join(', '))); return; }
+    await runExportAction(request);
+  }, [ensureChecked, runExportAction]);
+
   const runAutoCull = useCallback(async () => {
-    const current = stateRef.current;
-    if (!current) return;
+    const before = stateRef.current;
+    if (!before) return;
     if (!can('smartCulling')) { setNotice(engineText.workspace.cullSwitchedOff); return; }
     if (cullController.current) { setNotice(engineText.workspace.cullRunning); return; }
+    // Quick add: the cull compares originals (exact copies) and stores what it saw against each one's fingerprint, so
+    // photos still being checked are checked first. One whose original changed stays for review, never judged.
+    const unchecked = pendingOriginals(before.frames.filter((frame) => frame.decision === 'unreviewed' && !frame.isDemo && !frame.virtualCopy));
+    if (unchecked.length) {
+      const waiting = new AbortController();
+      cullController.current = waiting;
+      setNotice(originalCheckText.waitCull(unchecked.length));
+      try { await ensureChecked(before.frames, waiting.signal); } finally { if (cullController.current === waiting) cullController.current = null; }
+      if (waiting.signal.aborted) return;
+    }
+    const current = stateRef.current;
+    if (!current || current.shoot.id !== before.shoot.id) return;
     const candidates = current.frames.filter(frame =>
-      frame.removedAt == null && frame.decision === 'unreviewed' && !frame.isDemo && !frame.virtualCopy);
+      frame.removedAt == null && frame.decision === 'unreviewed' && !frame.isDemo && !frame.virtualCopy && !isFingerprintPending(frame));
     if (!candidates.length) { setNotice(engineText.workspace.cullNothing); return; }
     const controller = new AbortController();
     cullController.current = controller;
@@ -1372,7 +1502,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       controller.abort();
       if (cullController.current === controller) cullController.current = null;
     }
-  }, [can]);
+  }, [can, ensureChecked]);
 
   /** Text and watermark overlays stay with the photograph and are reversible in its saved history. */
   const changeOverlay = useCallback((photoId: string, change: (overlay: OverlaySettings) => OverlaySettings) => {
@@ -2168,6 +2298,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       if ([...imported].every((id) => present.has(id))) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    // Quick add: Auto edits only photos whose original is proven, so the new photos are checked first.
+    const toCheck = (stateRef.current?.frames ?? []).filter((frame) => imported.has(frame.id));
+    if (!waiting.signal.aborted && pendingOriginals(toCheck).length) await ensureChecked(toCheck, waiting.signal);
     if (autoBatchController.current === waiting) autoBatchController.current = null;
     if (waiting.signal.aborted) return;
     const now = stateRef.current;
@@ -2322,6 +2455,16 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     const frame = activeFrame;
     const manual = autoRequest?.photoId === frame.id && autoRequest.sequence > lastAutoRequest.current;
     if (!manual && assistMode === 'solo') return;
+    // Quick add: Auto looks only at a proven original. The open photo is checked now, ahead of the others; this runs
+    // again when its fingerprint lands. One whose original changed is left alone, and a press of Auto says why.
+    if (isFingerprintPending(frame)) {
+      if (!frame.originalMismatch) void originalChecks.current?.ensure(frame.stableKey);
+      else if (manual) {
+        lastAutoRequest.current = autoRequest!.sequence;
+        setNotice(originalCheckText.changedNotice(frame.filename));
+      }
+      return;
+    }
     const previous = assists[frame.id];
     if (!manual && previous && matchesAutoSource(previous.run, frame) &&
         (sameRecipe(previous.run.plan.base, frame.edit ?? DEFAULT_EDIT) || previous.safeApplied === frame.edit ||
@@ -2628,6 +2771,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     importController.current = controller;
     setImporting(true);
     const importId = newId().slice(0, 8);
+    // Quick add (preview): photos are added once their first bytes are fingerprinted; the whole file is checked after.
+    const quick = previewOn('quickImport');
     const sequenceBase = target.frames.reduce((max, frame) => Math.max(max, frame.sequenceIndex), 0);
     const importedFrames: PhotoFrame[] = [];
     let initialImportFinished = false;
@@ -2659,14 +2804,16 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         // Which project's provider registered this photo's original while it was read (the read may run ahead of its turn).
         const readIn = provider.current;
         const result = await loadLocalFileListShoot([additions[order[position]]], sourceProvider, sourceCatalogue,
-          undefined, { allowPartial: true, signal: controller.signal });
+          undefined, { allowPartial: true, signal: controller.signal, ...(quick ? { quickImport: true } : {}) });
         return { result, readIn };
       });
     try {
       // An actual scheduler item for each small group of photographs: complete each original's fingerprint, preview and
       // catalogue registration before advancing. This releases the CPU slot at each group boundary so someone can
       // continue editing while 300 files import.
-      const groups = inGroups(order.map((index, position) => ({ index, position, file: additions[index] })), IMPORT_GROUP_SIZE);
+      // Quick add commits the first photo on its own, so the first tile does not wait for a whole group to be read.
+      const entries = order.map((index, position) => ({ index, position, file: additions[index] }));
+      const groups = quick ? quickImportGroups(entries, IMPORT_GROUP_SIZE) : inGroups(entries, IMPORT_GROUP_SIZE);
       const ticket = await engineScheduler.submit({
         title: engineText.workspace.importTask(additions.length),
         // Above background work (the open photo's Co-pilot check 8, culling 5, RAW develop 9-10), which otherwise took
@@ -4036,7 +4183,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           mutate((current) => applyBrandKitToProject(current, kit, request.photoIds, at).state);
         }
       }
-      void runExportAction(request);
+      void runCheckedExport(request);
     },
     applyAssistSuggestion: applyAuto,
     liftAnyway: (photoId: string) => {
@@ -4579,7 +4726,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const actions = useMemo(() => ({ ...stub.actions, ...unconnected, ...real, ...tapSelect.actions }) as WorkspaceActions,
     // `real` and `unconnected` are rebuilt each render and only close over stable refs and setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tapSelect.actions, stub.actions, editStyleOn, forgetEditStyle, looks, userLooks, updateUserLooks, templates, updateTemplates, brandKits, brandKitsOn, updateBrandKits, watermarkLibrary, applyAuto, changeOverlay, changeCrops, stub.store.selectedSizeIds, addMask, editMasks, runAutoCull, runExportAction, runDeepVisionReviewAction, activeId, activeFrame, clipboard, selected, applyPatch, editFrames, enterProject, openProject, backToProjects, decide, importPhotos, loadHub, reconnectOriginal, agreeAiOpinion, askAiOpinion, cancelAiOpinion, applyAiOpinion, applyProposal, closeProposal]);
+    [tapSelect.actions, stub.actions, editStyleOn, forgetEditStyle, looks, userLooks, updateUserLooks, templates, updateTemplates, brandKits, brandKitsOn, updateBrandKits, watermarkLibrary, applyAuto, changeOverlay, changeCrops, stub.store.selectedSizeIds, addMask, editMasks, runAutoCull, runExportAction, runCheckedExport, runDeepVisionReviewAction, activeId, activeFrame, clipboard, selected, applyPatch, editFrames, enterProject, openProject, backToProjects, decide, importPhotos, loadHub, reconnectOriginal, agreeAiOpinion, askAiOpinion, cancelAiOpinion, applyAiOpinion, applyProposal, closeProposal]);
 
   exportEnv.current = { fonts: mergeFonts(deviceFonts), presets: watermarkLibrary, auto: watermarkAuto, textAllowed: featureAccess(can).overlayText, markAllowed: featureAccess(can).watermarkCustom };
   // Species names in the person's language (about 2.6 MB with every group) are fetched once, and only when a photo in

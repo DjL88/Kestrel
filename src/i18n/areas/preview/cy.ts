@@ -61,6 +61,8 @@ export const cy: AreaTranslation<typeof source> = {
   brandKitsDesc: "Yn rhoi logo, lliwiau ac arddull testun wedi'u cadw ar allforiad mewn un cam. Cedwir ar y ddyfais hon.",
   editStyleName: "Dysgu fy arddull golygu",
   editStyleDesc: "Mae Auto yn pwyso tuag at y golygiadau rydych yn eu cadw, yn eu dadwneud neu'n eu cywiro, a ddysgir ar y ddyfais hon yn unig. Dim ond ar ôl pum enghraifft gyson y mae'n dechrau.",
+  quickImportName: "Ychwanegu cyflym",
+  quickImportDesc: "Mae lluniau'n ymddangos a gellir eu dewis cyn i'r gwreiddiolion gael eu gwirio'n llawn. Mae allforio ac Auto yn aros am y gwiriad.",
   cullWarmupName: "Dewis cyflymach",
   cullWarmupDesc: "Yn paratoi'r llun nesaf a'r un blaenorol yn y cefndir wrth i chi ddewis. Nid yw'n ysgrifennu dim.",
 };
