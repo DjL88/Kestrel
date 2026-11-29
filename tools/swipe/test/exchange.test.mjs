@@ -59,7 +59,7 @@ test('sw.js and the app agree on the version', () => {
 });
 
 test('the app files make no network calls and use no libraries', () => {
-  const files = ['app.js', 'sw.js', 'lib/prepare.js', 'lib/store.js', 'lib/exchange.js', 'lib/cards.js', 'lib/pack.js', 'lib/draw.js', 'index.html'];
+  const files = ['app.js', 'sw.js', 'lib/prepare.js', 'lib/store.js', 'lib/exchange.js', 'lib/cards.js', 'lib/pack.js', 'lib/draw.js', 'lib/order.js', 'lib/stats.js', 'index.html'];
   for (const f of files) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
     assert.ok(!/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|EventSource|https?:\/\/(?!www\.w3\.org)/.test(src.replace(/\/\/.*$/gm, '')) || f === 'sw.js', `${f} contains a network call`);

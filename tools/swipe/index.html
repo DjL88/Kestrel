@@ -23,25 +23,30 @@
 
   <main id="main" tabindex="-1">
     <section id="start" aria-labelledby="start-h">
-      <h2 id="start-h">Teach it your taste</h2>
+      <h2 id="start-h">What shall we judge today?</h2>
       <p class="note">Your photos stay on this phone. They are opened here, shrunk here, and never uploaded. Only your answers are saved, and you choose when to share them.</p>
 
       <fieldset class="modes">
-        <legend>What would you like to do?</legend>
+        <legend>Choose one</legend>
         <label><input type="radio" name="mode" value="pick" checked> <span><strong>Pick the best</strong> of four versions of one photo</span></label>
         <label><input type="radio" name="mode" value="judge"> <span><strong>Judge one photo</strong>: swipe or tap what is right or wrong with it</span></label>
         <label><input type="radio" name="mode" value="ab"> <span><strong>Compare two</strong> versions side by side</span></label>
+        <label><input type="radio" name="mode" value="cull"> <span><strong>Cull</strong>: keep, reject or maybe, with reasons (needs a cards pack)</span></label>
         <label><input type="radio" name="mode" value="crop"> <span><strong>Judge crops</strong>: is the proposed crop good? (needs a cards pack)</span></label>
         <label><input type="radio" name="mode" value="mask"> <span><strong>Judge cut-outs</strong>: does the outline fit the subject? (needs a cards pack)</span></label>
       </fieldset>
 
+      <p class="options">
+        <label><input type="checkbox" id="ten-minutes"> A ten-minute session (it stops by itself)</label>
+        <label><input type="checkbox" id="skip-agreed"> Skip cards the model is already sure about (packs only)</label>
+      </p>
       <p class="reviewer"><label for="reviewer">Who is judging?</label> <input id="reviewer" type="text" maxlength="40" autocomplete="off" placeholder="Your name or initials"></p>
       <div class="actions">
         <button id="choose" class="primary" type="button">Choose photos</button>
         <input id="files" type="file" accept="image/*" multiple hidden>
         <input id="pack-files" type="file" accept="image/*,.json,application/json" multiple hidden>
       </div>
-      <p class="note">For crops and cut-outs, pick the <code>cards.json</code> file and all of its pictures together.</p>
+      <p class="note">For cull, crops and cut-outs, pick the <code>cards.json</code> file and all of its pictures together.</p>
       <p id="start-status" class="note" role="status"></p>
 
       <h3>Your answers</h3>

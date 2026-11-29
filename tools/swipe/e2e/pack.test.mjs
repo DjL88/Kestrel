@@ -129,3 +129,56 @@ test('phone ergonomics for the new cards: 44 px targets, every swipe has a butto
   assert.ok(requests.every((u) => u.startsWith(h.origin) || u.startsWith('blob:') || u.startsWith('data:')), requests.join(' '));
   await context.close();
 });
+
+test('cull cards: keep, reject, maybe with reasons; held-out and model fields are recorded; reasons reset each card', async () => {
+  const { page, context, errors } = await open();
+  const imgs = []; const items = [];
+  for (let i = 0; i < 4; i++) {
+    imgs.push(upload(`c${i}.jpg`, await photo(page, i + 1, { w: 160, h: 100 })));
+    items.push({ item_id: `c${i}`, image: `c${i}.jpg`, task: 'cull', model_score: 0.7, uncertainty: 0.4 + i / 10, holdout: i === 0, round: 3, candidate: { kind: 'photo', source: 'cull-v1' } });
+  }
+  await page.locator('#reviewer').fill('Alex'); await page.locator('#reviewer').dispatchEvent('change');
+  await pickPack(page, 'cull', [cardsJson(items), ...imgs]);
+  await page.locator('#stage canvas').first().waitFor({ state: 'visible' });
+  assert.equal(await page.locator('#stage canvas').count(), 1);
+  assert.equal(await page.locator('#controls .reason').count(), 7);
+  // reasons are words with a tick box, state exposed to assistive tech, not colour alone
+  await page.getByRole('button', { name: /^.{0,3}Blurry/ }).click();
+  await page.keyboard.press('7');
+  assert.equal(await page.locator('#controls .reason[aria-pressed="true"]').count(), 2);
+  assert.match(await page.locator('#controls .reason[aria-pressed="true"]').first().innerText(), /☑/);
+  await page.getByRole('button', { name: /^Reject/ }).click();
+  await page.locator('#stage[data-card="2"]').waitFor();
+  assert.equal(await page.locator('#controls .reason[aria-pressed="true"]').count(), 0, 'reasons reset for the next card');
+  await page.keyboard.press('ArrowRight');                            // keep
+  await page.keyboard.press('ArrowUp');                               // maybe
+  await page.keyboard.press('u');
+  await page.locator('#done').waitFor({ state: 'visible' });
+  const rows = verdicts(await exportText(page));
+  assert.equal(rows.length, 4);
+  const byItem = Object.fromEntries(rows.map((r) => [r.item_id, r]));
+  const first = rows[0];
+  assert.deepEqual(rows.map((r) => r.verdict).sort(), ['keep', 'maybe', 'reject', 'skip']);
+  const rejected = rows.find((r) => r.verdict === 'reject');
+  assert.deepEqual([...rejected.tags].sort(), ['blurry', 'other']);
+  assert.ok(rows.every((r) => r.task === 'cull' && r.reviewer === 'Alex' && r.model_score === 0.7 && typeof r.uncertainty === 'number' && r.round === 3));
+  assert.equal(byItem.c0.holdout, true); assert.equal(byItem.c1.holdout, false);
+  assert.equal(first.candidate.kind, 'photo');
+  assert.deepEqual(errors, []);
+  await context.close();
+});
+
+test('the ten-minute option stops by itself, plainly', async () => {
+  const { page, context } = await phone(h).then(async (p) => { await p.page.goto(h.origin + '/?tenMinutes=0.02'); await p.page.waitForSelector('html[data-ready="1"]'); return p; });
+  const imgs = []; const items = [];
+  for (let i = 0; i < 6; i++) { imgs.push(upload(`t${i}.jpg`, await photo(page, i + 1))); items.push({ item_id: `t${i}`, image: `t${i}.jpg`, task: 'cull' }); }
+  await page.check('#ten-minutes');
+  await pickPack(page, 'cull', [cardsJson(items), ...imgs]);
+  await page.locator('#stage canvas').first().waitFor({ state: 'visible' });
+  await page.getByRole('button', { name: /^Keep/ }).click();
+  await page.waitForTimeout(1500);                                   // 0.02 minutes is 1.2 seconds
+  await page.keyboard.press('ArrowRight');
+  await page.locator('#done').waitFor({ state: 'visible' });
+  await expect(page.locator('#done-text'), /That was ten minutes, as you asked/);
+  await context.close();
+});

@@ -75,6 +75,8 @@ node tools/swipe/ingest-labels.mjs ~/code/kestrel-test-photos/swipe
 node tools/swipe/ingest-labels.mjs ~/code/kestrel-test-photos/swipe --photos ~/Pictures/MyPhotos
 ```
 
+With `--owner <name>` it also writes `ingested/labels/` (owner-only, consensus, per reviewer, and the separate held-out set) and prints per-reviewer counts, agreement, Cohen's kappa, disagreements and the weekly progress line; see [LEARNING-LOOP.md](LEARNING-LOOP.md).
+
 It reads every `*.jsonl` export in that folder (not sub-folders), merges them, removes duplicates and undone answers, and prints counts per mode and verdict, counts per **condition** (the biggest change a version made, e.g. `exposure+`, `warmth-`; how often each was picked or what it was called), and a **consistency score** from the re-shown photos (same answer; and for Judge, on the same side, good versus not good). With fewer than 20 repeats it says the number is only a rough hint.
 
 It writes `ingested/merged.jsonl` and `ingested/report.json` in the folder (or `--out <dir>`; `--no-write` to only print, `--json` for the report as JSON).
@@ -85,10 +87,11 @@ Honest limit: iOS can convert HEIC to JPEG when choosing from the Photos library
 
 ## Crop and mask cards
 
-Pick **Judge crops** or **Judge cut-outs**, press *Choose photos*, and pick `cards.json` **together with all its pictures**. Crops show the photo with the proposed box as a double dashed outline plus the cropped result; masks show a double-stroke outline (never colour alone). The format, with normalised boxes, polygons and alpha PNG masks, is in [CARDS-FORMAT.md](CARDS-FORMAT.md). `node demo/make-demo-pack.mjs <folder>` writes a synthetic pack to try. **Who is judging?** on the start screen is saved on every answer (several people can use the tool; each uses their own name).
+Pick **Cull**, **Judge crops** or **Judge cut-outs**, press *Choose photos*, and pick `cards.json` **together with all its pictures**. Crops show the photo with the proposed box as a double dashed outline plus the cropped result; masks show a double-stroke outline (never colour alone). The format, with normalised boxes, polygons and alpha PNG masks, is in [CARDS-FORMAT.md](CARDS-FORMAT.md). `node demo/make-demo-pack.mjs <folder>` writes a synthetic pack to try. **Who is judging?** on the start screen is saved on every answer (several people can use the tool; each uses their own name).
 
 ## More
 
+- [LEARNING-LOOP.md](LEARNING-LOOP.md): the round-by-round plan, ordering by uncertainty, the hold-out set, reviewers and the weekly progress line.
 - [TRAINING-NOTES.md](TRAINING-NOTES.md): how answers become training data, and the dangers.
 - [FUTURE-SYNC.md](FUTURE-SYNC.md): how optional sync of labels (never images) to your own Firebase could be added later. Docs only.
 

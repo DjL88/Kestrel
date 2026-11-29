@@ -3,7 +3,7 @@
 // verdict and condition and how consistent the answers were, and (with --photos) matches answered photos to local files
 // to write a training manifest. It only ever READS photos; it never changes, moves or writes next to them.
 //
-//   node ingest-labels.mjs <folder> [--photos <root>] [--out <dir>] [--no-write] [--json]
+//   node ingest-labels.mjs <folder> [--photos <root>] [--owner <name>] [--out <dir>] [--no-write] [--json]
 import { readdir, readFile, writeFile, mkdir } from 'node:fs/promises';
 import { join, relative, extname, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -12,6 +12,7 @@ import { parseExport } from './lib/exchange.js';
 import { mergeRecords, consistency, countsByVerdict } from './lib/records.js';
 import { primaryCondition } from './lib/colour.js';
 import { readExif, readSize } from './lib/exif.js';
+import { reviewerReport, labelSets, progressLines, heldOutAgreement } from './lib/stats.js';
 
 const PHOTO_EXT = new Set(['.jpg', '.jpeg', '.heic', '.heif']);
 
@@ -125,10 +126,19 @@ export function formatReport(rep) {
     L.push('', `Per candidate source (${task}; hidden from the judge):`);
     for (const [src, t] of Object.entries(rows).sort()) L.push(`    ${src.padEnd(16)} shown ${String(t.shown).padStart(4)}  ${Object.entries(t.verdicts).map(([k, n]) => `${k} ${n}`).join(', ')}`);
   }
+  const ppl = rep.people;
+  if (ppl && Object.keys(ppl.reviewers).length) {
+    L.push('', 'Reviewers:');
+    for (const [name, x] of Object.entries(ppl.reviewers).sort()) L.push(`  ${name.padEnd(14)} ${String(x.answers).padStart(5)} answers (${x.skips} skipped), about ${x.minutes} min; ${Object.entries(x.byTask).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+    for (const p of ppl.pairwise) L.push(`  ${p.a} and ${p.b}: ${p.n} shared cards, agree ${pct(p.agreement)}, Cohen's kappa ${p.kappa === null ? 'n/a' : p.kappa.toFixed(2)}${p.n < 20 ? ' (too few shared cards to trust)' : ''}`);
+    if (ppl.disagreements.length) { L.push(`  Disagreements: ${ppl.disagreements.length} (listed in disagreements.jsonl; first five:)`); for (const d of ppl.disagreements.slice(0, 5)) L.push(`    ${d.card}: ${d.reviewers.map((n) => `${n} ${d[n]}`).join(' / ')}`); }
+  }
+  if (rep.progress?.length) { L.push('', 'Progress on held-out cards (never trained on):'); for (const l of rep.progress) L.push(`  ${l}`); }
   const c = rep.consistency;
   L.push('', `Consistency (photos shown again later, answers other than skip): ${c.comparable} comparable of ${c.pairs} repeats`);
   L.push(`  Same answer: ${pct(c.rate)}${c.judgeSameSideRate !== null ? `; judge answers on the same side (good vs not good): ${pct(c.judgeSameSideRate)}` : ''}`);
   if (c.comparable < 20) L.push('  (Fewer than 20 repeats: treat this as a rough hint, not a measurement.)');
+  if (rep.labels) L.push('', `Label sets written to ${rep.labels.dir}: consensus ${rep.labels.consensus} (unresolved ${rep.labels.unresolved}), held-out ${rep.labels.holdout} (never for training)${rep.labels.owner !== null ? `, owner-only ${rep.labels.owner}` : ''}, per reviewer ${Object.entries(rep.labels.reviewers).map(([k, v]) => `${k} ${v}`).join(', ') || 'none'}`);
   if (rep.match) {
     const m = rep.match;
     L.push('', `Photos folder: ${m.photosIndexed} photos indexed (read only). Answered photos: ${m.items}`);
@@ -138,14 +148,14 @@ export function formatReport(rep) {
   return L.join('\n');
 }
 
-export async function ingest(folder, { photos = null, out = null, write = true } = {}) {
+export async function ingest(folder, { photos = null, out = null, write = true, owner = null } = {}) {
   const { files, lists, bad, ignored } = await readExports(folder);
   const recordsRead = lists.reduce((n, l) => n + l.filter((r) => r.type === 'verdict').length, 0);
   const effective = mergeRecords(...lists);
   const rep = {
     files, bad, ignored, recordsRead, verdicts: effective.length,
     duplicates: recordsRead - new Set(lists.flat().filter((r) => r.type === 'verdict').map((r) => r.id)).size,
-    byMode: countsByVerdict(effective), conditions: conditionTable(effective), sources: sourceTable(effective), consistency: consistency(effective), match: null,
+    byMode: countsByVerdict(effective), conditions: conditionTable(effective), sources: sourceTable(effective), people: reviewerReport(effective), progress: progressLines(effective), heldOut: heldOutAgreement(effective), consistency: consistency(effective), match: null,
   };
   const outDir = out || join(folder, 'ingested');
   let manifestLines = null;
@@ -159,6 +169,15 @@ export async function ingest(folder, { photos = null, out = null, write = true }
     await mkdir(outDir, { recursive: true });
     await writeFile(join(outDir, 'merged.jsonl'), effective.map((r) => JSON.stringify(r)).join('\n') + (effective.length ? '\n' : ''));
     if (manifestLines) { await writeFile(join(outDir, 'training-manifest.jsonl'), manifestLines.join('\n') + (manifestLines.length ? '\n' : '')); rep.match.manifest = join(outDir, 'training-manifest.jsonl'); }
+    const sets = labelSets(effective, { owner });
+    const jl = (list) => list.map((r) => JSON.stringify(r)).join('\n') + (list.length ? '\n' : '');
+    const labelDir = join(outDir, 'labels'); await mkdir(join(labelDir, 'by-reviewer'), { recursive: true });
+    await writeFile(join(labelDir, 'consensus.jsonl'), jl(sets.consensus));
+    await writeFile(join(labelDir, 'holdout.jsonl'), jl(sets.holdout));
+    if (owner) await writeFile(join(labelDir, 'owner-only.jsonl'), jl(sets.owner));
+    for (const [name, list] of Object.entries(sets.byReviewer)) await writeFile(join(labelDir, 'by-reviewer', `${name.replace(/[^A-Za-z0-9_-]+/g, '_')}.jsonl`), jl(list));
+    await writeFile(join(outDir, 'disagreements.jsonl'), jl(rep.people.disagreements));
+    rep.labels = { dir: labelDir, consensus: sets.consensus.length, holdout: sets.holdout.length, owner: owner ? sets.owner.length : null, unresolved: sets.unresolved.length, reviewers: Object.fromEntries(Object.entries(sets.byReviewer).map(([k, v]) => [k, v.length])) };
     await writeFile(join(outDir, 'report.json'), JSON.stringify(rep, null, 2) + '\n');
   }
   return { rep, effective };
@@ -167,10 +186,10 @@ export async function ingest(folder, { photos = null, out = null, write = true }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const args = process.argv.slice(2);
   const take = (flag) => { const i = args.indexOf(flag); if (i < 0) return null; const [, v] = args.splice(i, 2); return v ?? null; };
-  const photos = take('--photos'); const out = take('--out');
+  const photos = take('--photos'); const out = take('--out'); const owner = take('--owner');
   const noWrite = args.includes('--no-write'); const asJson = args.includes('--json');
   const folder = args.find((a) => !a.startsWith('--'));
-  if (!folder) { console.error('Usage: node ingest-labels.mjs <folder> [--photos <root>] [--out <dir>] [--no-write] [--json]'); process.exit(2); }
-  const { rep } = await ingest(resolve(folder), { photos: photos && resolve(photos), out: out && resolve(out), write: !noWrite });
+  if (!folder) { console.error('Usage: node ingest-labels.mjs <folder> [--photos <root>] [--owner <name>] [--out <dir>] [--no-write] [--json]'); process.exit(2); }
+  const { rep } = await ingest(resolve(folder), { photos: photos && resolve(photos), out: out && resolve(out), write: !noWrite, owner });
   console.log(asJson ? JSON.stringify(rep, null, 2) : formatReport(rep));
 }

@@ -1,6 +1,6 @@
 {
   "name": "inflight-swipe",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "Personal, local-first swipe tool for quick colour and tone judgements on a phone. No network, no build step.",
   "type": "module",

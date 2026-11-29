@@ -17,7 +17,7 @@ test('a good manifest is read; crop boxes are normalised x, y, w, h and must sta
 });
 
 test('bad items are skipped with a plain sentence, not fatal; wrong files are refused', () => {
-  const r = parseCards(manifest([crop, { ...crop, candidate_id: 'c2', candidate: { kind: 'box', box: [2, 0, 1, 1] } }, { ...crop }, { item_id: 'x', image: 'x.jpg', task: 'cull', candidate: {} }]));
+  const r = parseCards(manifest([crop, { ...crop, candidate_id: 'c2', candidate: { kind: 'box', box: [2, 0, 1, 1] } }, { ...crop }, { item_id: 'x', image: 'x.jpg', task: 'edit', candidate: {} }]));
   assert.equal(r.items.length, 1); assert.equal(r.problems.length, 3);
   assert.equal(parseCards('{nope').ok, false);
   assert.equal(parseCards(JSON.stringify({ format: 'something/else', items: [] })).ok, false);

@@ -6,7 +6,8 @@ import { planOrder } from './lib/queue.js';
 import { planCard, reshufflePlan } from './lib/plan.js';
 import { readSource, prepareImage, renderVariant } from './lib/prepare.js';
 import { buildExport, parseExport } from './lib/exchange.js';
-import { PACK_TASKS, TASK_CONTROLS, SWIPE_DIRS } from './lib/cards.js';
+import { PACK_TASKS, TASK_CONTROLS, SWIPE_DIRS, CULL_REASONS } from './lib/cards.js';
+import { orderCards } from './lib/order.js';
 import { loadPack, decodeMask } from './lib/pack.js';
 import { drawCropOverlay, drawCropped, drawMaskOverlay } from './lib/draw.js';
 
@@ -14,6 +15,8 @@ const $ = (id) => document.getElementById(id);
 const PRELOAD = 5;
 // 25 minutes. `?breakMinutes=0.05` shortens it, for testing only.
 const BREAK_MINUTES = Number(new URLSearchParams(location.search).get('breakMinutes')) || 25;
+// `?tenMinutes=0.02` shortens the ten-minute option, for testing only.
+const TEN_MINUTES = Number(new URLSearchParams(location.search).get('tenMinutes')) || 10;
 const SWIPE_PX = 70;
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -111,7 +114,8 @@ async function buildPackNow(pos) {
     const { bytes, srcHash } = await readSource(it.imageFile);
     const img = await prepareImage(it.imageFile, bytes, { linear: false });
     let canvases;
-    if (it.task === 'crop') canvases = [drawCropOverlay(img.canvas, it.candidate.box), drawCropped(img.canvas, it.candidate.box)];
+    if (it.task === 'cull') canvases = [img.canvas];
+    else if (it.task === 'crop') canvases = [drawCropOverlay(img.canvas, it.candidate.box), drawCropped(img.canvas, it.candidate.box)];
     else canvases = [await drawMaskOverlay(img.canvas, it.candidate, it.maskFile ? await decodeMask(it.maskFile) : null)];
     const { linear, canvas, ...meta } = img;
     return { entry, key: it.key, srcHash, item: it, canvases, meta };
@@ -152,6 +156,7 @@ async function showCurrent() {
   $('break').hidden = sessionMinutes() < S.nextBreak;
   for (;;) {
     if (S.pos >= S.order.length) { finishBatch(true); return; }
+    if (S.limit && (activeNow() - S.batchStart) / 60000 >= S.limit) { S.timeUp = true; finishBatch(true); return; }
     preload();
     const card = await build(S.pos);
     if (token !== S.token) return;
@@ -170,12 +175,12 @@ function render(card) {
   stage.dataset.card = String(++S.cards); // counts cards shown (lets tests wait for the next one)
   const { mode } = S; const n = card.canvases.length;
   if (mode === 'judge' || isPack(mode)) {
-    const wrap = document.createElement('div'); wrap.className = isPack(mode) ? 'card settle pack' : 'card settle';
+    const wrap = document.createElement('div'); wrap.className = mode === 'cull' ? 'card settle pack single' : isPack(mode) ? 'card settle pack' : 'card settle';
     const captions = mode === 'crop' ? ['The photo, with the proposed crop outlined', 'The crop on its own']
-      : ['The photo, with the cut-out outlined'];
+      : mode === 'cull' ? ['The photo to keep or reject'] : ['The photo, with the cut-out outlined'];
     card.canvases.forEach((c, i) => {
       c.setAttribute('role', 'img'); c.setAttribute('aria-label', captions[i] || 'The photo to judge');
-      if (isPack(mode)) {
+      if (isPack(mode) && mode !== 'cull') {
         const fig = document.createElement('figure'); const cap = document.createElement('figcaption'); cap.textContent = captions[i];
         fig.append(c, cap); wrap.append(fig);
       } else wrap.append(c);
@@ -195,6 +200,18 @@ function render(card) {
     stage.append(grid);
   }
   const controls = $('controls'); controls.replaceChildren();
+  S.reasons = new Set();
+  if (mode === 'cull') {
+    const row = document.createElement('div'); row.className = 'reasons'; row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Reasons (optional): tick any, then choose Keep, Reject or Maybe');
+    CULL_REASONS.forEach(([id, label], i) => {
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'reason'; b.setAttribute('aria-pressed', 'false'); b.dataset.reason = id;
+      const mark = document.createElement('span'); mark.className = 'tick'; mark.setAttribute('aria-hidden', 'true'); mark.textContent = '☐';
+      b.append(mark, ` ${label} `); const k = document.createElement('span'); k.className = 'key'; k.textContent = `(${i + 1})`; b.append(k);
+      b.addEventListener('click', () => toggleReason(id));
+      row.append(b);
+    });
+    controls.append(row);
+  }
   for (const c of MODE_CONTROLS[mode]) {
     const b = document.createElement('button'); b.type = 'button';
     b.append(c.label, ' ');
@@ -209,6 +226,13 @@ function render(card) {
   preload(); updateProgress();
 }
 
+function toggleReason(id) {
+  if (!S.reasons) return;
+  if (S.reasons.has(id)) S.reasons.delete(id); else S.reasons.add(id);
+  const b = document.querySelector(`#controls .reason[data-reason="${id}"]`);
+  if (b) { const on = S.reasons.has(id); b.setAttribute('aria-pressed', String(on)); b.querySelector('.tick').textContent = on ? '☑' : '☐'; }
+}
+
 // ---- answering
 function answer(fields) {
   const card = S.current; if (!card || $('play').hidden) return;
@@ -216,12 +240,12 @@ function answer(fields) {
   const { entry, plan, meta, srcHash, item } = card;
   const ms = Math.min(120000, Math.round(activeNow() - S.shownAt));
   if (S.sessionStart === null) S.sessionStart = activeNow() - ms;
-  const pack = item ? { task: item.task, cardKey: item.key, round: item.round, candidate: { candidate_id: item.candidateId, ...item.candidate } } : {};
+  const pack = item ? { task: item.task, cardKey: item.key, round: item.round, holdout: item.holdout, model_score: item.modelScore, uncertainty: item.uncertainty, candidate: { candidate_id: item.candidateId, ...item.candidate } } : {};
   const { rec, saved } = store.addVerdictNow({
     mode: S.mode, itemId: item ? item.itemId : `i_${srcHash.slice(0, 16)}`, hash: meta.hash, srcHash, ...pack,
     width: meta.width, height: meta.height, thumbWidth: meta.thumbWidth, thumbHeight: meta.thumbHeight, captured: meta.captured,
     variants: plan ? plan.variants.map((v, pos) => ({ pos, key: v.key, params: v.params })) : [],
-    verdict: fields.verdict, picked: fields.picked ?? null, tags: fields.tags || [], ms,
+    verdict: fields.verdict, picked: fields.picked ?? null, tags: [...(fields.tags || []), ...(S.mode === 'cull' && ['reject', 'maybe', 'keep'].includes(fields.verdict) ? [...(S.reasons || [])] : [])], ms,
     reshowOf: entry.reshow ? S.firstRecord.get(entry.index) ?? null : null,
   });
   saved.catch(() => say($('notice'), 'That answer could not be saved on this phone. Please export soon.'));
@@ -272,6 +296,7 @@ document.addEventListener('keydown', (e) => {
   if ($('play').hidden || e.ctrlKey || e.metaKey || e.altKey || e.target.matches?.('input, textarea')) return;
   const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
   if (k === 'z' || k === 'Backspace') { e.preventDefault(); undo(); return; }
+  if (S.mode === 'cull' && /^[1-7]$/.test(k)) { e.preventDefault(); toggleReason(CULL_REASONS[+k - 1][0]); return; }
   if (S.mode === 'judge' || isPack(S.mode)) {
     const c = MODE_CONTROLS[S.mode].find((x) => x.key === k);
     if (c) { e.preventDefault(); answer({ verdict: c.id, tags: c.tags || [] }); }
@@ -301,7 +326,9 @@ async function startBatch(files) {
   S.planByIndex = new Map(); S.planByPos = new Map(); S.firstRecord = new Map(); S.built = new Map(); S.chain = Promise.resolve();
   S.done = store.doneSources(S.mode);
   S.rand = mulberry32(seedFrom(`${store.sessionId}:${S.mode}:${S.files.length}:${S.done.size}`));
-  S.order = planOrder(S.files.length, { rand: S.rand });
+  const base = isPack(S.mode) ? orderCards(S.items, { rand: S.rand, skipAgreed: $('skip-agreed').checked }) : null;
+  S.limit = $('ten-minutes').checked ? TEN_MINUTES : 0; S.timeUp = false; S.batchStart = activeNow();
+  S.order = planOrder(base ? base.length : S.files.length, { rand: S.rand, base });
   if (S.sessionStart === null) S.sessionStart = activeNow();
   $('stage').replaceChildren(); $('controls').replaceChildren(); // no leftover card from the last batch
   say($('notice'), ''); show('play'); $('main').focus();
@@ -315,6 +342,7 @@ function finishBatch(completed) {
   if (completed) {
     const bits = [`${plural(store.sessionCount(), 'answer', 'answers')} so far this time.`];
     if (S.already) bits.push(`${(isPack(S.mode) ? plural(S.already, 'card was', 'cards were') : plural(S.already, 'photo was', 'photos were'))} skipped because you had already done ${S.already === 1 ? 'it' : 'them'}.`);
+    if (S.timeUp) bits.push('That was ten minutes, as you asked. Well done: stopping here is fine.');
     if (S.packNote) bits.push(S.packNote);
     if (S.failed) bits.push(`${plural(S.failed, 'photo', 'photos')} could not be opened here.`);
     say($('done-text'), bits.join(' ')); show('done');
