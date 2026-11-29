@@ -51,6 +51,9 @@ async function sample(page: Page, src: string, points: Array<[number, number]>) 
 test('oval mask: outline with handles, keyboard overlay toggle with a text label, dragging moves the saved shape', async ({ page }) => {
   const { root, frame } = await openPhoto(page);
   await root.getByRole('button', { name: 'Oval area', exact: true }).click();
+  // A new oval starts small and, when small, keeps only its move and size handles; widen it to see all three.
+  await root.getByTestId('v2-mask-geometry-rx').fill('0.2');
+  await root.getByTestId('v2-mask-geometry-ry').fill('0.12');
 
   const outline = frame.getByTestId('mask-outline');
   await expect(outline).toBeVisible();
