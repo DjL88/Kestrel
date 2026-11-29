@@ -18,7 +18,8 @@ import { effectiveAlpha, lumaFromRgb16 } from './masks';
 import { blendSrgb16 } from './linearRgb16';
 import { hasDenoiseZones, validDenoiseZones } from './denoiseZones';
 import { denoiseLuminance } from './luminanceDenoise';
-import { noiseStrength } from './noiseReduction';
+import { ownDenoiseRgb16 } from './ownDenoiseImage';
+import { noiseStrength, ownDenoiseStrength } from './noiseReduction';
 import { denoiseChromaRgb16 } from './chromaDenoise16';
 import { isDenoisePair, denoiseMembers, denoiseEyes, applySubjectDenoise16 } from './subjectDenoise16';
 
@@ -87,7 +88,7 @@ export function thumbRgb16(image: Rgb16Image): Thumb {
 const EXPORT_EDIT_KEYS = new Set([
   'exposure', 'warmth', 'tint', 'colour', 'brightness', 'contrast', 'highlights',
   'shadows', 'whites', 'blacks', 'vibrance', 'texture', 'clarity',
-  'sharpen', 'denoise', 'denoiseLuminance', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal',
+  'sharpen', 'denoise', 'denoiseLuminance', 'denoiseOwn', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal',
 ]);
 
 /** Stop rather than quietly export a future or malformed edit that this
@@ -103,7 +104,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     for (const key of EXPORT_EDIT_KEYS) {
       if (key === 'masks' || key === 'denoiseZones' || key === 'heal' || key === 'curve' || key === 'mixer' || key === 'whiteBalance' || key === 'grade' || key === 'channelCurves' || key === 'calibration' || key === 'vignette' || key === 'grain' || key === 'captureSharpen') continue;
       const value = edit[key as keyof PhotoEdit];
-      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || (key === 'denoiseLuminance' && (value < 0 || value > 2)))) {
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || ((key === 'denoiseLuminance' || key === 'denoiseOwn') && (value < 0 || value > 2)))) {
         return `The saved "${key}" adjustment is invalid, so no 16-bit TIFF was made.`;
       }
     }
@@ -395,6 +396,9 @@ export function editRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number
   applyLensCorrection(data, image.width, image.height, 3, edit.lens, context);
   applyFringe(data, image.width, image.height, 3, edit, context);
   applyHeal(data, image.width, image.height, 3, 65535, edit.heal, context, Math.max(image.width, image.height));
+  // Camera-aware denoise first, on the original pixels, the same engine and guard as the preview.
+  const own = ownDenoiseStrength(edit);
+  if (own > 0) data.set(ownDenoiseRgb16(image, { strength: own, guard: true }).data);
   const chroma = noiseStrength(edit.denoise);
   if (chroma > 0) denoiseChromaRgb16(data, image.width, image.height, chroma, (edit.denoise ?? 0) > 1 ? 2 : 1);
   const luma = noiseStrength(edit.denoiseLuminance);
