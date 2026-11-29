@@ -21,9 +21,10 @@ const f = (v: number, d = 2) => Number.isFinite(v) ? v.toFixed(d) : 'n/a';
 const med = (v: number[]) => { const s = [...v].filter(Number.isFinite).sort((a, b) => a - b); return s.length ? s[s.length >> 1] : NaN; };
 const camShort = (c: string) => c.includes('Z5') ? 'Z5 II' : 'Z 8';
 const band = (iso: number) => iso <= 400 ? 'Control (ISO 400 and below)' : iso < 12800 ? 'ISO 6400 to 12799' : 'ISO 12800 and above';
-const VARIANTS = ['conventional-auto', 'conventional-strong', 'own-0.25-unguarded', 'own-0.5-unguarded', 'own-1-unguarded', 'own-1'];
-const label = (v: string) => ({ 'conventional-auto': 'Conventional (Auto luminance)', 'conventional-strong': 'Conventional strong (1.0 + 1.0)', 'own-0.25-unguarded': 'Own 0.25', 'own-0.5-unguarded': 'Own 0.5', 'own-1-unguarded': 'Own 1.0', 'own-1': 'Own 1.0 + guard' } as Record<string, string>)[v] ?? v;
+const VARIANTS = ['conventional-auto', 'conventional-strong', 'own-0.25-unguarded', 'own-0.5-unguarded', 'own-1-unguarded', 'own-1', 'own-auto'];
+const label = (v: string) => ({ 'conventional-auto': 'Conventional (Auto luminance)', 'conventional-strong': 'Conventional strong (1.0 + 1.0)', 'own-0.25-unguarded': 'Own 0.25', 'own-0.5-unguarded': 'Own 0.5', 'own-1-unguarded': 'Own 1.0', 'own-1': 'Own 1.0 + guard', 'own-auto': 'Own at Auto strength + guard' } as Record<string, string>)[v] ?? v;
 const run = (r: Res, v: string) => r.runs.find(x => x.variant === v)!;
+const has = (r: Res, v: string) => r.runs.some(x => x.variant === v);
 const DETAIL = 0.9, WORST = 0.4, OVERSHOOT = 3, DE_MED = 1, DE_P95 = 2;
 /** Advisory flatness flag: a flat block lost most of its 8-bit levels and gained many equal neighbours. Not proof of banding; the contact sheet decides. */
 const plateau = (x: Run) => x.banding.zeroDiffShare - x.banding.zeroDiffBefore > 0.25 && x.banding.levels / x.banding.levelsBefore < 0.6;
@@ -51,6 +52,7 @@ for (const cam of ['Z 8', 'Z5 II']) for (const b of ['Control (ISO 400 and below
   L.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|');
   for (const v of VARIANTS) {
     const xs = rs.map(r => run(r, v)).filter(Boolean);
+    if (!xs.length) continue;
     L.push(`| ${label(v)} | ${f(med(xs.map(x => x.noise.sigmaY)))} | ${f(med(xs.map(x => x.noise.sigmaCb)))} / ${f(med(xs.map(x => x.noise.sigmaCr)))} | ${f(med(xs.map(x => x.noise.stabY)))} | ${f(med(xs.map(x => x.detail.kept)))} / ${f(Math.min(...xs.map(x => x.detail.kept)))} | ${f(Math.min(...xs.map(x => x.detail.worstBlock)))} | ${f(med(xs.map(x => x.detail.edgeKept)))} | ${f(Math.max(...xs.map(x => x.detail.overshootP999)), 1)} | ${f(Math.max(...xs.map(x => x.drift.medianDE)))} | ${xs.filter(x => x.guardDetailPass).length}/${xs.length} | ${xs.filter(x => fails(x).some(s => !/^detail|^worst/.test(s))).length}/${xs.length} | ${f(med(xs.map(x => x.ms)) / 1000, 1)} | ${Math.max(...xs.map(x => x.peakRssMB))} |`);
   }
   L.push('');
@@ -60,13 +62,13 @@ L.push('## Pass and fail by frame\n');
 L.push('"Guard pass" = detail kept >= 0.90 and worst block >= 0.40. "Flags" lists the harness thresholds a result missed. Own 1.0 + guard shows the strength the guard actually allowed.\n');
 L.push('| Id | Camera | ISO | Shutter | Variant | Guard strength | Detail kept | Worst block | Edge kept | Luma noise before -> after | Flags |');
 L.push('|---|---|---|---|---|---|---|---|---|---|---|');
-for (const r of [...all].sort((a, b) => camShort(a.camera).localeCompare(camShort(b.camera)) || a.iso - b.iso)) for (const v of VARIANTS) {
+for (const r of [...all].sort((a, b) => camShort(a.camera).localeCompare(camShort(b.camera)) || a.iso - b.iso)) for (const v of VARIANTS.filter(v => has(r, v))) {
   const x = run(r, v); const fl = fails(x);
   L.push(`| ${r.id} | ${camShort(r.camera)} | ${r.iso} | 1/${Math.round(1 / r.shutter)} | ${label(v)} | ${x.effectiveStrength ?? ''}${x.guardReduced ? ' (reduced)' : ''} | ${f(x.detail.kept)} | ${f(x.detail.worstBlock)} | ${f(x.detail.edgeKept)} | ${f(r.noiseBefore.sigmaY)} -> ${f(x.noise.sigmaY)} | ${fl.join('; ') || 'none'} |`);
 }
 
 L.push('\n## Failures by index id\n');
-const failList = all.flatMap(r => VARIANTS.map(v => ({ r, v, x: run(r, v) })).filter(({ x }) => fails(x).length));
+const failList = all.flatMap(r => VARIANTS.filter(v => has(r, v)).map(v => ({ r, v, x: run(r, v) })).filter(({ x }) => fails(x).length));
 const byVariant = (v: string) => failList.filter(e => e.v === v);
 for (const v of VARIANTS) { const e = byVariant(v); L.push(`- **${label(v)}**: ${e.length} of ${all.length} frames flagged${e.length ? ': ' + e.map(({ r, x }) => `${r.id} (${fails(x).join(', ')})`).join('; ') : ''}`); }
 
@@ -80,9 +82,9 @@ L.push(`\nAcross the pairs with at least 3 usable blocks (${ratios.length}): med
 
 L.push('## What Auto passes (#1993 budget)\n');
 L.push('Auto sets `denoiseLuminance` = 0.2 + 0.1 x lift + 0.1 x log2(ISO / 1600), clamped 0.2 to 0.8, from ISO 1600 with a lift. If that value were handed to the own core as `denoiseOwn`, the strength would be value / 2 x `denoiseBudget(iso, 0.4 x lift)`. Here for a lift of 0.5 and 1.0 edit units:\n');
-L.push('| Camera | ISO | Auto luminance (lift 0.5) | Budget factor | Own strength (lift 0.5) | Own strength (lift 1.0) | Guard allowed for own 1.0 |');
-L.push('|---|---|---|---|---|---|---|');
-for (const r of [...all].sort((a, b) => a.iso - b.iso)) L.push(`| ${camShort(r.camera)} | ${r.iso} | ${r.auto.luminance} | ${r.auto.budgetAtLift0_5} | ${r.auto.ownStrengthAtLift0_5} | ${r.auto.ownStrengthAtLift1} | ${run(r, 'own-1').effectiveStrength} |`);
+L.push('| Camera | ISO | Auto luminance (lift 0.5) | Budget factor | Own strength (lift 0.5) | Own strength (lift 1.0) | Guard allowed for own 1.0 | Own at Auto strength: strength kept / detail kept / luma noise after |');
+L.push('|---|---|---|---|---|---|---|---|');
+for (const r of [...all].sort((a, b) => a.iso - b.iso)) L.push(`| ${camShort(r.camera)} | ${r.iso} | ${r.auto.luminance} | ${r.auto.budgetAtLift0_5} | ${r.auto.ownStrengthAtLift0_5} | ${r.auto.ownStrengthAtLift1} | ${run(r, 'own-1').effectiveStrength} | ${has(r, 'own-auto') ? `${run(r, 'own-auto').effectiveStrength} / ${f(run(r, 'own-auto').detail.kept)} / ${f(run(r, 'own-auto').noise.sigmaY)}` : 'n/a'} |`);
 
 L.push('\n## Full-size runtime and memory\n');
 L.push('| Camera | MP | Develop (s) | Conventional (s) | Own (s, median of the four runs) | Peak MB |');
