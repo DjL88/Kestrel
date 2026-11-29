@@ -57,13 +57,18 @@ export function estimateNoiseModel(rgba: Uint8ClampedArray, width: number, heigh
   return estimateNoiseModelFrom((x, y) => SRGB_TO_LINEAR[rgba[(y * width + x) * 4 + 1]], (x, y) => { const v = rgba[(y * width + x) * 4 + 1]; return v === 0 || v === 255; }, width, height);
 }
 
+/** About this many pixels' worth of blocks are read for the noise model; larger frames are sampled on a grid. */
+const NOISE_READ_PIXELS = 6_000_000;
+
 /** The same reading from any source: `green(x, y)` is linear light, `clipped(x, y)` marks black or white clipped samples. */
 export function estimateNoiseModelFrom(green: (x: number, y: number) => number, clipped: (x: number, y: number) => boolean, width: number, height: number): NoiseModel | null {
   const B = 8, BINS = 10, lo = 0.004, span = Math.log2(1 / lo);
   const bins: { mean: number; variance: number }[][] = Array.from({ length: BINS }, () => []);
   const d: number[] = [];
   const tile = new Float32Array(B * B);
-  for (let by = 0; by + B <= height; by += B) for (let bx = 0; bx + B <= width; bx += B) {
+  // A big frame has far more blocks than the fit needs: read every k-th block each way so the reading stays about a quarter second at 45 MP.
+  const skip = Math.max(1, Math.ceil(Math.sqrt(width * height / NOISE_READ_PIXELS)));
+  for (let by = 0; by + B <= height; by += B * skip) for (let bx = 0; bx + B <= width; bx += B * skip) {
     let sum = 0, clips = 0; d.length = 0;
     for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) {
       if (clipped(bx + x, by + y)) clips++;
@@ -148,44 +153,57 @@ function pad(p: Float32Array, w: number, h: number, n: number): Float32Array {
   return out;
 }
 
+/** exp(-t) for t in [0, 40] by linear interpolation on a 1/64 grid (relative error under 4e-5): the weight function without a Math.exp per pixel per offset. */
+const EXP_STEP = 64, EXP_MAX = 40;
+const EXP_TABLE = (() => { const t = new Float32Array(EXP_MAX * EXP_STEP + 2); for (let i = 0; i < t.length; i++) t[i] = Math.exp(-i / EXP_STEP); return t; })();
+
 /**
  * Patch-based weighted average over a square search window. `planes` are the guide planes (each with its own sd) the
  * patch distance is read from; the same weights then average every plane in `apply`. `tau` is per pixel (the strength).
+ * The patch distance is built row by row from three small rolling rows, so the working set stays in cache whatever the tile size.
  */
-function nonLocal(guides: { plane: Float32Array; sigma: number }[], apply: Float32Array[], w: number, h: number, R: number, tau: Float32Array): Float32Array[] {
+function nonLocal(guides: { plane: Float32Array; sigma: number }[], apply: Float32Array[], w: number, h: number, R: number, tau: Float32Array, sparseFrom = R + 1): Float32Array[] {
   const n = R + 1, W = w + 2 * n;
   const gp = guides.map(g => pad(g.plane, w, h, n)), ap = apply.map(a => pad(a, w, h, n));
   const inv = guides.map(g => 1 / (g.sigma * g.sigma * guides.length));
-  const ww = w + 2, hh = h + 2;
-  const d2 = new Float32Array(ww * hh), hs = new Float32Array(w * hh);
+  const ww = w + 2, hh = h + 2, G = gp.length, A = ap.length;
+  const ring = [new Float32Array(w), new Float32Array(w), new Float32Array(w)], drow = new Float32Array(ww);
   const num = apply.map(a => Float32Array.from(a)), den = new Float32Array(w * h).fill(1);
+  const invTau = new Float32Array(w * h), cut = new Float32Array(w * h);
+  for (let p = 0; p < w * h; p++) { invTau[p] = 1 / tau[p]; cut[p] = 24 * tau[p] + 0.5; }
+  const P0 = gp[0], k0 = inv[0], A0 = ap[0], A1 = ap[1], N0 = num[0], N1 = num[1];
   for (let dy = -R; dy <= R; dy++) for (let dx = -R; dx <= R; dx++) {
     if (!dx && !dy) continue;
-    d2.fill(0);
-    for (let g = 0; g < gp.length; g++) {
-      const P = gp[g], k = inv[g];
-      for (let y = 0; y < hh; y++) {
-        const row = (y + n - 1) * W + n - 1, o = row + dy * W + dx;
-        for (let x = 0; x < ww; x++) { const df = P[row + x] - P[o + x]; d2[y * ww + x] += df * df * k; }
+    if (Math.max(Math.abs(dx), Math.abs(dy)) >= sparseFrom && ((dx + dy) & 1)) continue;   // far out, every other offset (a checkerboard): the average loses little and the search costs a third less
+    const shift = dy * W + dx;
+    for (let y = 0; y < hh; y++) {
+      const row = (y + n - 1) * W + n - 1, o = row + shift;
+      for (let x = 0; x < ww; x++) { const df = P0[row + x] - P0[o + x]; drow[x] = df * df * k0; }
+      for (let g = 1; g < G; g++) {
+        const P = gp[g], k = inv[g];
+        for (let x = 0; x < ww; x++) { const df = P[row + x] - P[o + x]; drow[x] += df * df * k; }
       }
-    }
-    for (let y = 0; y < hh; y++) for (let x = 0; x < w; x++) { const i = y * ww + x; hs[y * w + x] = d2[i] + d2[i + 1] + d2[i + 2]; }
-    for (let y = 0; y < h; y++) {
-      const row = (y + n) * W + n;
+      const hs = ring[y % 3];
+      for (let x = 0; x < w; x++) hs[x] = drow[x] + drow[x + 1] + drow[x + 2];
+      if (y < 2) continue;
+      const yy = y - 2, ra = ring[yy % 3], rb = ring[(yy + 1) % 3], rc = ring[(yy + 2) % 3], at = (yy + n) * W + n + shift, p0 = yy * w;
       for (let x = 0; x < w; x++) {
-        const dm = (hs[y * w + x] + hs[(y + 1) * w + x] + hs[(y + 2) * w + x]) / 9;
-        // Noise alone gives a mean of 2 (in sd squared); only the excess counts as a difference.
-        const excess = dm - 2;
-        if (excess > 24 * tau[y * w + x] + 0.5) continue;
-        const wgt = excess <= 0 ? 1 : Math.exp(-excess / tau[y * w + x]);
-        const p = y * w + x;
+        const excess = (ra[x] + rb[x] + rc[x]) / 9 - 2;   // noise alone gives a mean of 2 (in sd squared); only the excess counts as a difference
+        const p = p0 + x;
+        if (excess > cut[p]) continue;
+        let wgt = 1;
+        if (excess > 0) { const t = excess * invTau[p] * EXP_STEP, i = t | 0, f = t - i; wgt = EXP_TABLE[i] * (1 - f) + EXP_TABLE[i + 1] * f; }
         den[p] += wgt;
-        for (let a = 0; a < ap.length; a++) num[a][p] += wgt * ap[a][row + (dy) * W + x + dx];
+        if (A === 1) N0[p] += wgt * A0[at + x];
+        else if (A === 2) { N0[p] += wgt * A0[at + x]; N1[p] += wgt * A1[at + x]; }
+        else for (let a = 0; a < A; a++) num[a][p] += wgt * ap[a][at + x];
       }
     }
   }
   return num.map(plane => { for (let p = 0; p < plane.length; p++) plane[p] /= den[p]; return plane; });
 }
+
+export type TileOptions = Pick<OwnDenoiseOptions, 'strength' | 'chromaShare' | 'zones' | 'detailRestore' | 'search'>;
 
 export interface OwnDenoiseOptions {
   /** 0 to 1; the `denoiseLuminance / 2` scale. */
@@ -199,6 +217,8 @@ export interface OwnDenoiseOptions {
   detailRestore?: number;
   /** A noise model from elsewhere (e.g. a per-camera profile); skips the blind reading. */
   model?: NoiseModel;
+  /** 'fast' looks over a smaller neighbourhood (luminance 5 x 5 instead of 7 x 7, colour 7 x 7 instead of 9 x 9): about 1.8 times quicker, for live previews. Default 'full'. */
+  search?: 'full' | 'fast';
 }
 
 /** Noise sd of the three stabilised planes (luminance and the two colour axes). Read once per picture so tiles agree. */
@@ -231,8 +251,8 @@ export function planeSigmasOf(lin: Float32Array, width: number, height: number, 
  * preview, the 16-bit master and the tiled runs, so all of them do the same maths. `sigmas` fixes the noise reading so
  * tiles of one picture agree; without it the block's own reading is used.
  */
-export function denoiseLinear(lin: Float32Array, width: number, height: number, model: NoiseModel, options: Pick<OwnDenoiseOptions, 'strength' | 'chromaShare' | 'zones' | 'detailRestore'>, sigmas?: PlaneSigmas): Float32Array {
-  const n = width * height, s = options.strength, zoned = hasDenoiseZones(options.zones);
+export function denoiseLinear(lin: Float32Array, width: number, height: number, model: NoiseModel, options: TileOptions, sigmas?: PlaneSigmas): Float32Array {
+  const n = width * height, s = options.strength, fast = options.search === 'fast', zoned = hasDenoiseZones(options.zones);
   const { Y, U, V } = stabilisedPlanes(lin, n, model);
   const sig = sigmas ?? { y: planeSigma(Y, width, height), u: planeSigma(U, width, height), v: planeSigma(V, width, height) };
   const bright = new Float32Array(n);
@@ -247,7 +267,7 @@ export function denoiseLinear(lin: Float32Array, width: number, height: number, 
     localChroma[p] = 0.05 + 6 * Math.min(1, sp * share) ** 1.5;
   }
   // Luminance.
-  const [Yd] = nonLocal([{ plane: Y, sigma: sig.y }], [Y], width, height, 3, local);
+  const [Yd] = nonLocal([{ plane: Y, sigma: sig.y }], [Y], width, height, fast ? 2 : 3, local, 3);
   const restore = options.detailRestore ?? 1;
   if (restore > 0) for (let p = 0; p < n; p++) {
     const residual = Y[p] - Yd[p];
@@ -255,7 +275,7 @@ export function denoiseLinear(lin: Float32Array, width: number, height: number, 
   }
   // Colour: the same weighted averaging with a wider search, guided by luminance and colour together so it never
   // averages across an edge in either. (An earlier half-resolution version added error in flat areas and was dropped.)
-  const [U2, V2] = nonLocal([{ plane: Yd, sigma: sig.y }, { plane: U, sigma: sig.u }, { plane: V, sigma: sig.v }], [U, V], width, height, 4, localChroma);
+  const [U2, V2] = nonLocal([{ plane: Yd, sigma: sig.y }, { plane: U, sigma: sig.u }, { plane: V, sigma: sig.v }], [U, V], width, height, fast ? 3 : 4, localChroma, 3);
   const out = new Float32Array(lin.length);
   for (let p = 0; p < n; p++) {
     const y = Yd[p], u = U2[p], v = V2[p];

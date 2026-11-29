@@ -20,7 +20,8 @@ import jpeg from 'jpeg-js';
 import { applyNoiseReduction } from '../../src/core/noiseReduction';
 import { DEFAULT_EDIT } from '../../src/core/photoEdits';
 import { denoiseBudget, estimateNoiseModelFrom, type NoiseModel } from '../../src/core/ownDenoise';
-import { GUARD_MIN_DETAIL, GUARD_MIN_WORST_BLOCK, ownDenoiseRgb16 } from '../../src/core/ownDenoiseImage';
+import { createTilePool } from './pool';
+import { GUARD_MIN_DETAIL, GUARD_MIN_WORST_BLOCK, ownDenoiseRgb16, ownDenoiseRgb16Parallel } from '../../src/core/ownDenoiseImage';
 import { decodeSrgb16 } from '../../src/core/linearRgb16';
 import { BLOCK, blockPixels, chooseBlocks, cropRgb8, readBanding, readBurst, readDetail, readDrift, readNoise, scanBlocks, type Block, type Frame16 } from './metrics';
 
@@ -56,7 +57,7 @@ const autoLuminance = (iso: number, exposure: number) => iso >= 1600 && exposure
 /** The own-core strength that value would give: slider / 2, times the ISO and lift budget (noiseReduction.ownDenoiseStrength). */
 const autoOwnStrength = (iso: number, exposure: number) => Math.min(1, autoLuminance(iso, exposure) / 2 * denoiseBudget(iso, 0.4 * exposure));
 
-function frameJob(e: Entry, bin: string, out: string, work: string) {
+async function frameJob(e: Entry, bin: string, out: string, work: string) {
   const t0 = Date.now();
   const { frame: before, ms: decodeMs } = develop(bin, e.path, join(work, `${e.id}.rgb16`));
   const baseRss = rssMB();
@@ -71,9 +72,11 @@ function frameJob(e: Entry, bin: string, out: string, work: string) {
   type Run = { name: string; frame: Frame16; ms: number; rss: number; effective: number | null; guarded: boolean | null; note: string | null };
   const runs: Run[] = [];
   let model: NoiseModel | null = null;
-  const own = (strength: number, guard: boolean): Run => {
+  const threads = Number(arg('threads') ?? 0), pool = threads > 1 ? createTilePool(threads) : null;
+  const own = async (strength: number, guard: boolean): Promise<Run> => {
     const t = Date.now();
-    const r = ownDenoiseRgb16({ width: before.width, height: before.height, data: before.data }, { strength, guard, iso: e.iso });
+    const input = { width: before.width, height: before.height, data: before.data }, o = { strength, guard, iso: e.iso };
+    const r = pool ? await ownDenoiseRgb16Parallel(input, { ...o, runner: pool.run, concurrency: threads }) : ownDenoiseRgb16(input, o);
     model = model ?? r.model;
     return { name: `own-${strength}${guard ? '' : '-unguarded'}`, frame: { width: before.width, height: before.height, data: r.data }, ms: Date.now() - t, rss: rssMB(), effective: r3(r.strength), guarded: r.guarded, note: r.note };
   };
@@ -84,7 +87,7 @@ function frameJob(e: Entry, bin: string, out: string, work: string) {
   };
   const exposure = 0.5; // a typical Auto lift in edit units (0.2 EV), reported with the budget; the runs below use fixed strengths.
   const lum = autoLuminance(e.iso, exposure);
-  const variants: (() => Run)[] = [
+  const variants: (() => Run | Promise<Run>)[] = [
     () => own(0.5, false),
     () => conv('conventional-auto', { denoiseLuminance: lum || 0.2 }),
     () => conv('conventional-strong', { denoise: 1, denoiseLuminance: 1 }),
@@ -93,7 +96,7 @@ function frameJob(e: Entry, bin: string, out: string, work: string) {
   const results: Record<string, unknown>[] = [];
   let modelBlind: NoiseModel | null = null;
   for (const make of variants) {
-    const run = make();
+    const run = await make();
     if (!modelBlind) {
       modelBlind = model ?? estimateNoiseModelFrom((x, y) => decodeSrgb16(before.data[(y * before.width + x) * 3 + 1]), (x, y) => { const v = before.data[(y * before.width + x) * 3 + 1]; return v === 0 || v === 65535; }, before.width, before.height);
       if (!modelBlind) throw new Error('no noise model');
@@ -106,6 +109,7 @@ function frameJob(e: Entry, bin: string, out: string, work: string) {
       guardDetailPass: detail.kept >= GUARD_MIN_DETAIL && detail.worstBlock >= GUARD_MIN_WORST_BLOCK });
     grab(run.name, run.frame);
   }
+  await pool?.close();
   const noiseBefore = readNoise(before, pick.flat, modelBlind!);
   // Contact sheet order: before | conventional-auto | own 0.25 | own 0.5 | own 1.
   const order = ['before', 'conventional-auto', 'own-0.25-unguarded', 'own-0.5-unguarded', 'own-1-unguarded', 'own-1'];
@@ -131,7 +135,7 @@ async function main() {
   const out = need('out'), work = need('work'), bin = need('develop'), sel: Entry[] = JSON.parse(readFileSync(need('selection'), 'utf8'));
   mkdirSync(join(out, 'results'), { recursive: true }); mkdirSync(join(out, 'sheets'), { recursive: true }); mkdirSync(work, { recursive: true });
   const only = arg('only');
-  if (only) { const e = sel.find(s => s.id === only); if (!e) throw new Error('unknown id'); frameJob(e, bin, out, work); return; }
+  if (only) { const e = sel.find(s => s.id === only); if (!e) throw new Error('unknown id'); await frameJob(e, bin, out, work); return; }
   const jobs = Number(arg('jobs') ?? 3), queue = sel.filter(s => !existsSync(join(out, 'results', `${s.id}.json`))).sort((a, b) => b.camera.localeCompare(a.camera));
   const failures: string[] = [];
   let running = 0;
