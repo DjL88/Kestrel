@@ -39,6 +39,8 @@ export const source = {
   tapForPhotoDesc: "On a touch screen, one tap on the photo hides the bars and panels so the photo has the whole screen. Another tap brings them back.",
   usbTetherName: "USB tethering",
   usbTetherDesc: "Desktop app only. Shoots with a camera plugged in by USB and saves each frame to a folder you choose. Tried only with a simulated camera so far.",
+  collageExportName: "Collage export choices",
+  collageExportDesc: "Export a collage at twice its size or at a size you choose. Choose 240, 300 or 360 DPI for an album. See the real pixels of every window first, and use RAW photos developed by InFlight. Nothing is enlarged without saying so.",
   maskBrushName: "Mask brush",
   maskBrushDesc: "Paint a mask by hand on the photo, or refine a subject or background mask, with Brush and Eraser in Masks. Strokes are part of the reversible edit; the original file is never changed.",
   liveShootName: "Live shoot panel",

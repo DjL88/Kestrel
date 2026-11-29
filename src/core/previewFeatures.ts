@@ -40,6 +40,7 @@ export const PREVIEW_FEATURES = [
   preview('phoneTwoPages', 'kestrel.preview.phone-two-pages.v1'),
   preview('tapForPhoto', 'kestrel.preview.tap-for-photo.v1'),
   preview('usbTether', 'kestrel.preview.usb-tether.v1'),
+  preview('collageExport', 'kestrel.preview.collage-export.v1'),
   preview('maskBrush', 'kestrel.preview.mask-brush.v1'),
   preview('liveShoot', 'kestrel.preview.live-shoot.v1'),
   preview('ortWebgpu', 'kestrel.preview.ort-webgpu.v1', true),
