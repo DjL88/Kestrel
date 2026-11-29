@@ -57,6 +57,18 @@ export function estimateNoiseModel(rgba: Uint8ClampedArray, width: number, heigh
   return estimateNoiseModelFrom((x, y) => SRGB_TO_LINEAR[rgba[(y * width + x) * 4 + 1]], (x, y) => { const v = rgba[(y * width + x) * 4 + 1]; return v === 0 || v === 255; }, width, height);
 }
 
+/**
+ * Median block variance of the quietest `share` of 8 x 8 blocks of pure noise, as a share of the true variance (lag 3, MAD reading,
+ * Monte Carlo over 20,000 Gaussian blocks; the unit test reruns it). Without this the blind reading sat 20 to 25 % low in sd on real frames
+ * and 16 to 29 % low on synthetic noise.
+ */
+const QUIETEST_READS: [number, number][] = [[0, 0.5], [0.05, 0.55], [0.1, 0.594], [0.2, 0.671], [0.3, 0.73], [0.5, 0.82], [1, 1.014]];
+export function quietestReadsLow(share: number): number {
+  const s = Math.min(1, Math.max(0, share));
+  for (let i = 1; i < QUIETEST_READS.length; i++) if (s <= QUIETEST_READS[i][0]) { const [x0, y0] = QUIETEST_READS[i - 1], [x1, y1] = QUIETEST_READS[i]; return y0 + (y1 - y0) * (s - x0) / (x1 - x0); }
+  return 1;
+}
+
 /** About this many pixels' worth of blocks are read for the noise model; larger frames are sampled on a grid. */
 const NOISE_READ_PIXELS = 6_000_000;
 
@@ -91,7 +103,8 @@ export function estimateNoiseModelFrom(green: (x: number, y: number) => number, 
     if (bin.length < 6) continue;
     bin.sort((p, q) => p.variance - q.variance);
     const quiet = bin.slice(0, Math.max(3, Math.floor(bin.length * 0.2)));
-    pts.push({ x: quiet.reduce((s, p) => s + p.mean, 0) / quiet.length, y: median(quiet.map(p => p.variance)) });
+    // Taking the quietest blocks keeps texture out of the reading but reads low even on pure noise; undo that by the amount it reads low.
+    pts.push({ x: quiet.reduce((s, p) => s + p.mean, 0) / quiet.length, y: median(quiet.map(p => p.variance)) / quietestReadsLow(quiet.length / bin.length) });
   }
   if (pts.length < 3) return null;
   // Texture only ever ADDS variance, so fit a line, drop the points well above it, and fit again.
