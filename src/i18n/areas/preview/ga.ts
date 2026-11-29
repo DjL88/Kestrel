@@ -73,6 +73,8 @@ export const ga: AreaTranslation<typeof source> = {
   quickImportDesc: "Feictear grianghraif agus is féidir iad a roghnú sula seiceáiltear na bunleaganacha go hiomlán. Fanann easpórtáil agus Auto leis an seiceáil.",
   cullWarmupName: "Roghnú níos tapúla",
   cullWarmupDesc: "Ullmhaíonn sé an chéad ghrianghraf eile agus an ceann roimhe sa chúlra agus tú ag roghnú. Ní scríobhann sé aon rud.",
+  importTimingsName: "Amanna iompórtála",
+  importTimingsDesc: "Cuireann sé cnaipe le hEolas faoin leagan tógála a chóipeálann an fad a thóg gach céim den iompórtáil dheireanach. Níl aon ghrianghraf ná ainm comhaid san áireamh.",
   selectSimilarName: "Roghnaigh limistéar cosúil",
   selectSimilarDesc: "Cuireann sé Roghnaigh limistéar cosúil le Maisc. Roghnaíonn tapáil picteilíní tadhlacha de dhath agus de ghile cosúil. Ní aimsíonn sé an t-ábhar.",
 };

@@ -73,6 +73,8 @@ export const nb: AreaTranslation<typeof source> = {
   quickImportDesc: "Bilder vises og kan velges ut før originalene er helt kontrollert. Eksport og Auto venter på kontrollen.",
   cullWarmupName: "Raskere utvalg",
   cullWarmupDesc: "Forbereder neste og forrige bilde i bakgrunnen mens du velger ut. Den skriver ingenting.",
+  importTimingsName: "Importtider",
+  importTimingsDesc: "Legger til en knapp under Byggeinformasjon som kopierer hvor lang tid hvert trinn i den siste importen tok. Bilder og filnavn er ikke med.",
   selectSimilarName: "Velg lignende område",
   selectSimilarDesc: "Legger til Velg lignende område under Masker. Et trykk velger tilstøtende piksler med lignende farge og lysstyrke. Det finner ikke motivet.",
 };

@@ -50,6 +50,7 @@ export const PREVIEW_FEATURES = [
   preview('selectSimilar', 'kestrel.preview.select-similar.v1'),
   preview('quickImport', 'kestrel.preview.quick-import.v1'),
   preview('ortWebgpu', 'kestrel.preview.ort-webgpu.v1', true),
+  preview('importTimings', 'kestrel.preview.import-timings.v1'),
   preview('subjectBoxZoom', 'kestrel.preview.subject-box-zoom.v1'),
   // On for everyone since 26 Nov 2026 (see FEATURES). Their switches still exist, so Settings shows them as on.
   preview('focusStack', 'kestrel.preview.focus-stack.v1', false, 'focusStack'),

@@ -1,5 +1,5 @@
 import { isHeifFile, PHOTO_EXTENSIONS } from '../core/rawFormats';
-import { nativeFingerprint } from './nativeImportIo';
+import { nativeFingerprint, type WholeFileReadTiming } from './nativeImportIo';
 import { assignBurstGroups } from '../core/cullingEngine';
 import { spreadPhotoOrder } from '../core/photoProcessingOrder';
 import { completeImportChunk } from '../core/progressiveImportChunk';
@@ -15,6 +15,7 @@ import { appCopiesAvailable, copyIntoAppStorage } from './appStorageCopies';
 import { headBlob, materialize, openLinkedRange, type RangeBlob } from './rangeBlob';
 import { hashOriginalBytes, isSameOriginalBytes } from '../core/originalFileIdentity';
 import { editStatusWithSidecar, sidecarIndex } from './editStatusSidecar';
+import { recordImportSpan, startImportStep, timedImportStep } from './importTimingRecorder';
 
 const SUPPORTED_EXTENSIONS = new Set(PHOTO_EXTENSIONS);
 
@@ -57,6 +58,12 @@ function frameFor(file: PickedPhoto, stableKey: string, idx: number, exif: ExifM
   };
 }
 
+/** The desktop app's fingerprint read, as two steps: waiting for its turn, then the read itself. */
+function nativeReadTimed({ askedAt, turnAt, doneAt }: WholeFileReadTiming): void {
+  recordImportSpan('fingerprint-queue', askedAt, turnAt);
+  recordImportSpan('fingerprint-native', turnAt, doneAt);
+}
+
 /**
  * Desktop import of a linked original by ranged reads: the embedded preview for the offline cache, and EXIF from the
  * first 1 MiB (identical to the whole file on 120/120 real photos). Returns null when the photo cannot be used, so the
@@ -76,6 +83,8 @@ async function importLinkedWithoutFullRead(
   let exif: ExifMetadata;
   let originalSha256: string | undefined;
   let importIdentity: ImportIdentity | undefined;
+  // Timed on its own (and the fingerprint below), so the drive's share of an import shows in Build information.
+  const headDone = startImportStep('head');
   try {
     range = await openLinkedRange(file.path, file.size);
     head = await headBlob(range.blob);
@@ -84,11 +93,12 @@ async function importLinkedWithoutFullRead(
     await range?.close().catch(() => undefined);
     range = null;
   }
+  headDone();
   try {
     if (!source || !head) {
       let whole: File;
       try {
-        whole = await file.read();
+        whole = await timedImportStep('read', () => file.read());
       } catch {
         return null;
       }
@@ -105,13 +115,21 @@ async function importLinkedWithoutFullRead(
       if (quick) importIdentity = { size: file.size, lastModified: file.lastModified, headSha256: await hashOriginalHead(head.size >= Math.min(file.size, IMPORT_HEAD_BYTES) ? head : source) };
       // The app reads it itself when it can: one call at the drive's speed, not a seek and a read per MiB across the
       // bridge, which made a 2,000-RAW folder import at about 4 photos a minute.
-      else originalSha256 = await nativeFingerprint(file.path, file.size) ?? await hashOriginalBytes(source);
+      // Timed inside its turn: the wait behind other photos' reads and the app's own read are recorded apart, and only
+      // when the app answered (a fallback is timed as the page's own fingerprint).
+      else {
+        const hashed = source;
+        originalSha256 = await nativeFingerprint(file.path, file.size, nativeReadTimed)
+          ?? await timedImportStep('fingerprint', () => hashOriginalBytes(hashed));
+      }
     } catch {
       // A failed or short ranged read cannot establish identity; do not register the photo.
       return null;
     }
     // A HEIF's EXIF item can sit anywhere in the file, so a HEIC (a few megabytes) is read whole for it.
-    exif = await parseImageExif(isHeifFile(file.name) ? await materialize(source) : head, file.name);
+    const exifSource = source;
+    const exifHead = head;
+    exif = await timedImportStep('exif', async () => parseImageExif(isHeifFile(file.name) ? await materialize(exifSource) : exifHead, file.name));
     // A NAS file may be replaced or still copying while we hash or parse it.
     // Reject before registering any linked reader or offline preview, not afterwards.
     try {
@@ -128,7 +146,8 @@ async function importLinkedWithoutFullRead(
       previewProvider.registerLinked(stableKey, { read: linkedReader(file.path, file.name, file.lastModified, file.size, originalSha256!), openRange: linkedRangeOpener(file.path, file.size, originalSha256!), size: file.size, lastModified: file.lastModified, path: file.path, sha256: originalSha256 });
     }
     try {
-      if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, source)) uncachedPreviewKeys.push(stableKey);
+      const previewSource = source;
+      if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, previewSource))) uncachedPreviewKeys.push(stableKey);
     } catch {
       uncachedPreviewKeys.push(stableKey);
     }
@@ -203,7 +222,7 @@ export async function loadLocalFileListShoot(
         let originalSha256: string | undefined;
         let importIdentity: ImportIdentity | undefined;
         try {
-          opened = await file.read();
+          opened = await timedImportStep('read', () => file.read());
           // A file that changed while being opened is not the chosen original.
           // Never show a stale/corrupt half-transfer as a successfully imported photo.
           if (opened.size !== file.size || opened.lastModified !== file.lastModified) {
@@ -212,7 +231,10 @@ export async function loadLocalFileListShoot(
           // A metadata key is only a lookup hint, NOT proof of byte identity.
           // Hash browser originals as they are imported so later reselects can be checked.
           if (quick) importIdentity = { size: opened.size, lastModified: opened.lastModified, headSha256: await hashOriginalHead(opened, options.signal) };
-          else originalSha256 = await hashOriginalBytes(opened, options.signal);
+          else {
+            const read = opened;
+            originalSha256 = await timedImportStep('fingerprint', () => hashOriginalBytes(read, options.signal));
+          }
         } catch {
           return null;
         }
@@ -220,29 +242,29 @@ export async function loadLocalFileListShoot(
           // Stays where it is on the disk: nothing is copied into the app, and it is read again when needed.
           previewProvider.registerLinked(stableKey, { read: linkedReader(file.path, file.name, file.lastModified, file.size, originalSha256!), openRange: linkedRangeOpener(file.path, file.size, originalSha256!), size: file.size, lastModified: file.lastModified, path: file.path, sha256: originalSha256 });
           try {
-            if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, opened)) uncachedPreviewKeys.push(stableKey);
+            if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, opened))) uncachedPreviewKeys.push(stableKey);
           } catch {
             uncachedPreviewKeys.push(stableKey);
           }
         } else {
           // Phone and tablet apps keep their own copy of photos that cannot be reached again after a restart, so the
           // project never has to ask for them again. Photos that can be reconnected where they are are not copied.
-          const copy = !file.reconnectable && appCopiesAvailable() ? await copyIntoAppStorage(stableKey, opened, file.name) : null;
+          const copy = !file.reconnectable && appCopiesAvailable() ? await timedImportStep('app-copy', () => copyIntoAppStorage(stableKey, opened, file.name)) : null;
           if (copy) {
             copiedPaths.set(stableKey, copy);
             previewProvider.registerLinked(stableKey, { read: linkedReader(copy, file.name, file.lastModified, file.size, originalSha256!), openRange: linkedRangeOpener(copy, file.size, originalSha256!), size: file.size, lastModified: file.lastModified });
             try {
-              if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, opened)) uncachedPreviewKeys.push(stableKey);
+              if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, opened))) uncachedPreviewKeys.push(stableKey);
             } catch {
               uncachedPreviewKeys.push(stableKey);
             }
           } else {
           previewProvider.registerBlob(stableKey, opened);
-          const saved = await store.saveLocalFileBlob(stableKey, opened);
+          const saved = await timedImportStep('idb-copy', () => store.saveLocalFileBlob(stableKey, opened));
           if (!saved) {
             unstoredKeys.push(stableKey);
             try {
-              if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, opened)) uncachedPreviewKeys.push(stableKey);
+              if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, opened))) uncachedPreviewKeys.push(stableKey);
             } catch {
               uncachedPreviewKeys.push(stableKey);
             }
@@ -250,7 +272,7 @@ export async function loadLocalFileListShoot(
           }
         }
 
-        const exif = await parseImageExif(opened, file.name);
+        const exif = await timedImportStep('exif', () => parseImageExif(opened, file.name));
         const editStatus = await editStatusWithSidecar(exif.editStatus, file.name, file.path, sidecars);
         if (editStatus) exif.editStatus = editStatus;
         const copiedTo = copiedPaths.get(stableKey);

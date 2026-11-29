@@ -73,6 +73,8 @@ export const source = {
   quickImportDesc: "Photos appear and can be culled before their originals are fully checked. Export and Auto wait for the check.",
   cullWarmupName: "Faster culling",
   cullWarmupDesc: "Prepares the next and previous photos in the background while you cull. It writes nothing.",
+  importTimingsName: "Import timings",
+  importTimingsDesc: "Adds a button to Build information that copies how long each step of the last import took. No photos or file names are included.",
   selectSimilarName: "Select similar area",
   selectSimilarDesc: "Adds Select similar area to Masks. A tap selects touching pixels of similar colour and brightness. It does not find the subject.",
 };

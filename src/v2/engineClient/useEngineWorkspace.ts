@@ -87,6 +87,8 @@ import { readSidecarRatings } from '../../providers/importRatings';
 import { folderNameOf, linkedRangeOpener, linkedReader, pickedFromFile, pickedKey, pickFolderNatively, pickPhotosNatively, type PickedPhoto } from '../../providers/linkedOriginals';
 import { applyDesktopRelink, framesNeedingRelink, pickRelinkFolder, planDesktopRelink, tauriRelinkFs } from './desktopRelink';
 import { getLocalFileKey, loadLocalFileListShoot, rehydrateLocalFramesFromStore } from '../../providers/localShootLoader';
+import { beginImportTimings, endImportTimings, importTimingsWaiting, timedImportStep } from '../../providers/importTimingRecorder';
+import { importRoute } from '../../core/importTimings';
 import { hashOriginalBytes, isSameOriginalBytes } from '../../core/originalFileIdentity';
 import type { EditRecipe, LookPreset, HubViewState, OverlaySettings, PhotoHistogram, WatermarkPreset, Project, TaskInfo, WorkspaceActions, WorkspaceStore, MaskPlacement } from '../ui/contract';
 import { useWorkspace } from '../ui/stub';
@@ -2931,6 +2933,12 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     const controller = new AbortController();
     importController.current = controller;
     setImporting(true);
+    // Step timings for Settings → Build information (held in memory only; they never change what the import does). A
+    // live shoot's arriving frames are not timed, so one frame never replaces the figures of the import before it.
+    const timed = !live;
+    if (timed) beginImportTimings(additions.length, importRoute({ desktop: isDesktopApp(), mobile: isMobileShell(), linked: additions.some((file) => Boolean(file.path)) }));
+    let timingOutcome: 'done' | 'failed' | 'cancelled' = 'failed';
+    let stopWatchingTask = () => {};
     // A new import: Auto-pilot while importing may run for it, even if its queue was cancelled for the last one.
     liveAuto.current?.importStarted(projectKey);
     // The photos this import added or brought back (never ones the project already had): Auto-pilot's live queue edits
@@ -2969,8 +2977,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       async (position) => {
         // Which project's provider registered this photo's original while it was read (the read may run ahead of its turn).
         const readIn = provider.current;
-        const result = await loadLocalFileListShoot([additions[order[position]]], sourceProvider, sourceCatalogue,
-          undefined, { allowPartial: true, signal: controller.signal, ...(quick ? { quickImport: true } : {}) });
+        const result = await timedImportStep('load-one', () => loadLocalFileListShoot([additions[order[position]]], sourceProvider, sourceCatalogue,
+          undefined, { allowPartial: true, signal: controller.signal, ...(quick ? { quickImport: true } : {}) }));
         return { result, readIn };
       });
     try {
@@ -3004,7 +3012,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
             if (committedKeys.has(key)) continue; // A retried group does not add its finished photos twice.
             ctx.stage(engineText.workspace.importReadStage);
             let taken;
-            try { taken = await reads.take(entry.position); } catch (reason) { ctx.checkCancelled(); failed.push(reason instanceof Error ? reason.message : entry.file.name); continue; }
+            try { taken = await timedImportStep('take-wait', () => reads.take(entry.position)); } catch (reason) { ctx.checkCancelled(); failed.push(reason instanceof Error ? reason.message : entry.file.name); continue; }
             const { result, readIn } = taken;
             ctx.checkCancelled();
             // Read before the project was left and reopened: its original was registered in the provider of the time,
@@ -3069,7 +3077,20 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       });
       controller.signal.addEventListener('abort', () => ticket.cancel(), { once: true });
       if (controller.signal.aborted) ticket.cancel();
+      if (timed) {
+        // Time the task spent paused, or waiting while other tasks ran, is kept apart from the import's own time.
+        const watch = () => {
+          const state = engineScheduler.list().find((task) => task.id === ticket.taskId)?.state;
+          if (state === 'running') importTimingsWaiting(false);
+          else if (state === 'queued' || state === 'paused') importTimingsWaiting(true);
+        };
+        stopWatchingTask = engineScheduler.subscribe(watch);
+        watch();
+      }
       const outcome = await ticket.finished;
+      timingOutcome = outcome;
+      stopWatchingTask();
+      if (timed) endImportTimings(outcome, importedFrames.length);
       initialImportFinished = true;
       if (importedFrames.length) handoff.add(projectKey, importBatch([], [...importedFrames]));
       // Every photo read is in its project (or held for it). What was not read is recorded until a later import
@@ -3102,6 +3123,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       setNotice(reason instanceof Error ? reason.message : engineText.workspace.importFailed);
       return true;
     } finally {
+      stopWatchingTask();
+      if (timed) endImportTimings(timingOutcome, importedFrames.length);
       controller.abort();
       if (importingInto.current === projectKey) importingInto.current = null;
       if (importController.current === controller) importController.current = null;

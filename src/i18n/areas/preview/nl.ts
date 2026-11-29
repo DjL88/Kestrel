@@ -73,6 +73,8 @@ export const nl: AreaTranslation<typeof source> = {
   quickImportDesc: "Foto's verschijnen en zijn te selecteren voordat de originelen helemaal zijn gecontroleerd. Exporteren en Auto wachten op de controle.",
   cullWarmupName: "Sneller selecteren",
   cullWarmupDesc: "Bereidt op de achtergrond de volgende en vorige foto voor terwijl u selecteert. Het schrijft niets.",
+  importTimingsName: "Importtijden",
+  importTimingsDesc: "Voegt bij Buildinformatie een knop toe die kopieert hoe lang elke stap van de laatste import duurde. Foto's en bestandsnamen worden niet meegenomen.",
   selectSimilarName: "Vergelijkbaar gebied selecteren",
   selectSimilarDesc: "Voegt Vergelijkbaar gebied selecteren toe aan Maskers. Een tik selecteert aangrenzende pixels met vergelijkbare kleur en helderheid. Het onderwerp wordt niet gevonden.",
 };

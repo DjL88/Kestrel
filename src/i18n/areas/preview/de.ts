@@ -73,6 +73,8 @@ export const de: AreaTranslation<typeof source> = {
   quickImportDesc: "Fotos erscheinen und lassen sich aussortieren, bevor die Originale ganz geprüft sind. Export und Auto warten auf die Prüfung.",
   cullWarmupName: "Schnelleres Aussortieren",
   cullWarmupDesc: "Bereitet im Hintergrund das nächste und das vorige Foto vor, während Sie aussortieren. Es schreibt nichts.",
+  importTimingsName: "Importzeiten",
+  importTimingsDesc: "Fügt unter Build-Informationen eine Schaltfläche hinzu, die kopiert, wie lange jeder Schritt des letzten Imports gedauert hat. Fotos und Dateinamen sind nicht enthalten.",
   selectSimilarName: "Ähnlichen Bereich auswählen",
   selectSimilarDesc: "Fügt Ähnlichen Bereich auswählen zu Masken hinzu. Ein Tippen wählt angrenzende Pixel ähnlicher Farbe und Helligkeit. Das Motiv wird nicht erkannt.",
 };

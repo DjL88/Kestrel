@@ -30,6 +30,7 @@ import FlightModePicker from '../panels/FlightModePicker';
 import { projectsText } from '../../../i18n/areas/projects';
 import { previewText } from '../../../i18n/areas/preview';
 import PreviewFeaturesSettings from './PreviewFeaturesSettings';
+import ImportTimingsReadout from './ImportTimingsReadout';
 import { readBuildInfo } from '../../../core/buildInfo';
 import { ModelsSection } from '../panels/ModelsSection';
 
@@ -755,6 +756,7 @@ export default function SettingsDialog({
                     <dd className="select-text break-all font-mono text-[var(--text-primary)]">{BUILD.builtAt ?? projectsText.licence.unavailable}</dd>
                   </dl>
                   {BUILD.modified && <p role="note" className="text-xs font-medium text-[var(--text-primary)]">⚠ {STRINGS.settingsMore.buildModified}</p>}
+                  <ImportTimingsReadout revision={BUILD.revision} builtAt={BUILD.builtAt} />
                 </section>
                 <section aria-labelledby="credits-title" data-testid="v2-credits" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-4">
                   <h3 id="credits-title" className="text-xs font-semibold text-[var(--text-primary)]">{STRINGS.adjust.lens.creditsHeading}</h3>

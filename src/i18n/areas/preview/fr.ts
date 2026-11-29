@@ -73,6 +73,8 @@ export const fr: AreaTranslation<typeof source> = {
   quickImportDesc: "Les photos apparaissent et peuvent être triées avant la vérification complète des originaux. L'export et Auto attendent la vérification.",
   cullWarmupName: "Tri plus rapide",
   cullWarmupDesc: "Prépare en arrière-plan la photo suivante et la précédente pendant que vous triez. Rien n'est écrit.",
+  importTimingsName: "Durées d'importation",
+  importTimingsDesc: "Ajoute à Informations sur la version un bouton qui copie la durée de chaque étape de la dernière importation. Aucune photo ni aucun nom de fichier n'est inclus.",
   selectSimilarName: "Sélectionner une zone similaire",
   selectSimilarDesc: "Ajoute Sélectionner une zone similaire aux Masques. Un toucher sélectionne les pixels voisins de couleur et de luminosité proches. Ne trouve pas le sujet.",
 };
