@@ -6,7 +6,7 @@ import { DEFAULT_EDIT, type PhotoEdit } from './photoEdits';
 import { mergeAutoSuggestion } from './autoEnhance';
 import { naturalAuto, sameRecipe } from './naturalAuto';
 import { planAuto } from './unifiedAuto';
-import { guardHighlights, withoutLift } from './autoHighlightGuard';
+import { guardHighlights, guardHighlightsOnPage, withoutLift } from './autoHighlightGuard';
 import type { PhotoFrame } from './types';
 
 const frameWith = (edit: PhotoEdit | undefined, ...steps: { edit: PhotoEdit; why?: boolean }[]): PhotoFrame => {
@@ -132,4 +132,13 @@ test('when the guard fails only the lift is dropped: warmth, vibrance and highli
   assert.equal(kept.shadows, undefined);
   assert.equal(kept.warmth, 0.3); assert.equal(kept.vibrance, 0.2); assert.equal(kept.highlights, -0.4);
   assert.deepEqual(kept.masks?.[0].edit, { vibrance: 0.1 });
+});
+
+test('the on-page guard gives the same answer as the plain one and pauses before every render', async () => {
+  const pixels = scene(235, 120, 30);
+  const input = { pixels, width: W, height: H, base: DEFAULT_EDIT, proposal: { ...DEFAULT_EDIT, exposure: 3 } };
+  let pauses = 0;
+  const onPage = await guardHighlightsOnPage(input, async () => { pauses += 1; });
+  assert.deepEqual(onPage, guardHighlights(input));
+  assert.ok(pauses >= 3, `paused ${pauses} times`);
 });
