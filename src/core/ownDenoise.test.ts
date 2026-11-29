@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addSensorNoise, makeChart, noiseFreeReference, peakElectrons, readNoiseElectrons, toDisplayFloat, toRgba8, type LinearImage } from './denoiseEvalScene';
+import { addSensorNoise, gaussian, makeChart, rng, noiseFreeReference, peakElectrons, readNoiseElectrons, toDisplayFloat, toRgba8, type LinearImage } from './denoiseEvalScene';
 import { evaluateDenoise } from './denoiseEvalMetrics';
-import { denoiseBudget, denoiseLinear, encode8, estimateNoiseModel, noiseModelFromIso, planeSigmasOf, SRGB_TO_LINEAR } from './ownDenoise';
+import { denoiseBudget, denoiseLinear, quietestReadsLow, encode8, estimateNoiseModel, noiseModelFromIso, planeSigmasOf, SRGB_TO_LINEAR } from './ownDenoise';
 import { detailKeptStabilised, guardedOwnDenoise, ownDenoise, ownDenoiseRgb16, ownDenoiseRgb16Parallel, runTileTask, type TileTask } from './ownDenoiseImage';
 
 const chart = makeChart(128);
@@ -176,4 +176,24 @@ test("'fast' search is a cheaper approximation: still removes most noise, never 
   const dense = ownDenoise(noisy, 192, 192, { strength: 0.5, search: 'dense' }).pixels;
   let dd = 0; for (let p = 0; p < full.length; p++) dd += Math.abs(full[p] - dense[p]);
   assert.ok(dd / full.length < 1.5, `dense and default searches agree closely (${dd / full.length})`);
+});
+
+test('the blind noise reading no longer reads low: the quietest-blocks bias is corrected', () => {
+  // The constant: quietest fifth of pure-noise 8 x 8 blocks reads about 0.67 of the true variance.
+  const random = rng(5), med = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s[s.length >> 1]; }, vars: number[] = [];
+  for (let n = 0; n < 6000; n++) {
+    const t = Array.from({ length: 64 }, () => gaussian(random)), d: number[] = [];
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { if (x + 3 < 8) d.push(t[y * 8 + x] - t[y * 8 + x + 3]); if (y + 3 < 8) d.push(t[y * 8 + x] - t[(y + 3) * 8 + x]); }
+    const c = med(d), mad = med(d.map(v => Math.abs(v - c)));
+    vars.push((1.4826 * mad / Math.SQRT2) ** 2);
+  }
+  vars.sort((a, b) => a - b);
+  assert.ok(Math.abs(med(vars.slice(0, Math.floor(vars.length * 0.2))) - quietestReadsLow(0.2)) < 0.04, 'table matches a fresh simulation');
+  // On a synthetic chart with independent noise the fitted sd lands within 15 % of the truth at high ISO (it was 16 to 29 % low).
+  const big = makeChart(512).image;
+  for (const iso of [6400, 12800, 25600]) {
+    const m = estimateNoiseModel(toRgba8(addSensorNoise(big, { iso, seed: 8 })), 512, 512)!, peak = peakElectrons(iso), read = readNoiseElectrons(iso);
+    const ratio = Math.sqrt((m.a * 0.3 + m.b) / (0.3 / peak + (read / peak) ** 2));
+    assert.ok(ratio > 0.85 && ratio < 1.15, `ISO ${iso}: sd ratio ${ratio}`);
+  }
 });
