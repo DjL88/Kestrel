@@ -33,6 +33,8 @@ export const nb: AreaTranslation<typeof source> = {
   usbTetherDesc: "Bare i skrivebordsappen. Fotograferer med et kamera koblet til via USB og lagrer hvert bilde i en mappe du velger. Så langt bare prøvd med et simulert kamera.",
   collageExportName: "Eksportvalg for collager",
   collageExportDesc: "Eksporter en collage i dobbel størrelse eller en størrelse du velger. Velg 240, 300 eller 360 DPI for et album. Se først de virkelige pikslene i hvert vindu, og bruk RAW-bilder fremkalt av InFlight. Ingenting forstørres uten at det sies.",
+  ownDenoiseName: "Kamerabevisst støyreduksjon",
+  ownDenoiseDesc: "Måler kornet i selve bildet og jevner det ut etter lysstyrke, sterkest i skyggene. Fine detaljer sjekkes først, og styrken settes ned hvis detaljer ville gått tapt. Den kjører før skarphet og er tregere på store bilder.",
   maskBrushName: "Maskepensel",
   maskBrushDesc: "Mal en maske for hånd på bildet, eller finjuster en motiv- eller bakgrunnsmaske, med pensel og viskelær under Masker. Strøkene er en del av redigeringen som kan angres; originalfilen endres aldri.",
   liveShootName: "Panel for livefotografering",

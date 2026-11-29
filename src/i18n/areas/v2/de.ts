@@ -1248,6 +1248,10 @@ export const de: AreaTranslation<typeof source> = {
       highlights: 'Lichter',
       whites: 'Weiß',
     },
+    ownDenoise: {
+      heading: "Kamerabewusste Entrauschung",
+      hint: "Misst das Rauschen in Ihrem Foto selbst und glättet es Helligkeitsstufe für Helligkeitsstufe, am stärksten in den Tiefen. Feine Details werden zuerst geprüft, und die Stärke wird verringert, wenn Details verloren gingen. Sie läuft vor dem Schärfen und ist bei großen Fotos langsamer.",
+    },
     upscaleHeading: 'Hochskalieren & Details',
     upscaleFactor: 'Ausgabeskalierung',
     detailRecovery: 'Feine Feder- und Texturwiederherstellung',

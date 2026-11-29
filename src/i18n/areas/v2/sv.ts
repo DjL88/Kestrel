@@ -1248,6 +1248,10 @@ export const sv: AreaTranslation<typeof source> = {
       highlights: 'Högdagrar',
       whites: 'Vita',
     },
+    ownDenoise: {
+      heading: "Kameramedveten brusreducering",
+      hint: "Mäter kornet i själva fotot och jämnar ut det efter ljusstyrka, starkast i skuggorna. Fina detaljer kontrolleras först, och styrkan sänks om detaljer skulle gå förlorade. Den körs före skärpning och är långsammare på stora foton.",
+    },
     upscaleHeading: 'Uppskalning och detaljer',
     upscaleFactor: 'Utdataskala',
     detailRecovery: 'Fin återställning av fjädrar och textur',

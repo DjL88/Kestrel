@@ -35,12 +35,12 @@ export function denoiseBudget(iso: number | undefined, liftEv = 0): number {
   return Math.min(2, 1 + 0.12 * isoStops + 0.3 * Math.max(0, Math.min(4, liftEv)));
 }
 
-const SRGB_TO_LINEAR = (() => {
+export const SRGB_TO_LINEAR = (() => {
   const t = new Float32Array(256);
   for (let v = 0; v < 256; v++) { const c = v / 255; t[v] = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }
   return t;
 })();
-const encode8 = (v: number) => { const c = v <= 0 ? 0 : v >= 1 ? 1 : v; return 255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055); };
+export const encode8 = (v: number) => { const c = v <= 0 ? 0 : v >= 1 ? 1 : v; return 255 * (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055); };
 
 function median(values: number[]): number {
   if (!values.length) return 0;
@@ -54,19 +54,26 @@ function median(values: number[]): number {
  * quietest fifth, so feathers and fur do not pass as noise. Returns null when too few brightness bins can be read.
  */
 export function estimateNoiseModel(rgba: Uint8ClampedArray, width: number, height: number): NoiseModel | null {
+  return estimateNoiseModelFrom((x, y) => SRGB_TO_LINEAR[rgba[(y * width + x) * 4 + 1]], (x, y) => { const v = rgba[(y * width + x) * 4 + 1]; return v === 0 || v === 255; }, width, height);
+}
+
+/** The same reading from any source: `green(x, y)` is linear light, `clipped(x, y)` marks black or white clipped samples. */
+export function estimateNoiseModelFrom(green: (x: number, y: number) => number, clipped: (x: number, y: number) => boolean, width: number, height: number): NoiseModel | null {
   const B = 8, BINS = 10, lo = 0.004, span = Math.log2(1 / lo);
   const bins: { mean: number; variance: number }[][] = Array.from({ length: BINS }, () => []);
   const d: number[] = [];
+  const tile = new Float32Array(B * B);
   for (let by = 0; by + B <= height; by += B) for (let bx = 0; bx + B <= width; bx += B) {
-    let sum = 0, clipped = 0; d.length = 0;
+    let sum = 0, clips = 0; d.length = 0;
     for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) {
-      const i = ((by + y) * width + bx + x) * 4 + 1, v = rgba[i];
-      if (v === 0 || v === 255) clipped++;
-      const lin = SRGB_TO_LINEAR[v]; sum += lin;
-      if (x + LAG < B) d.push(lin - SRGB_TO_LINEAR[rgba[i + 4 * LAG]]);
-      if (y + LAG < B) d.push(lin - SRGB_TO_LINEAR[rgba[i + width * 4 * LAG]]);
+      if (clipped(bx + x, by + y)) clips++;
+      const lin = green(bx + x, by + y); tile[y * B + x] = lin; sum += lin;
     }
-    if (clipped > B * B / 8) continue;
+    for (let y = 0; y < B; y++) for (let x = 0; x < B; x++) {
+      if (x + LAG < B) d.push(tile[y * B + x] - tile[y * B + x + LAG]);
+      if (y + LAG < B) d.push(tile[y * B + x] - tile[(y + LAG) * B + x]);
+    }
+    if (clips > B * B / 8) continue;
     const m = sum / (B * B);
     if (m < lo) continue;
     const centre = median(d), mad = median(d.map(v => Math.abs(v - centre)));
@@ -107,7 +114,7 @@ function fitLine(pts: { x: number; y: number }[]): NoiseModel {
   return { a, b };
 }
 
-const gat = (v: number, m: NoiseModel) => 2 * Math.sqrt(Math.max(0, v / m.a + 0.375 + m.b / (m.a * m.a)));
+export const gat = (v: number, m: NoiseModel) => 2 * Math.sqrt(Math.max(0, v / m.a + 0.375 + m.b / (m.a * m.a)));
 /** Asymptotically unbiased inverse (Makitalo and Foi) for a denoised stabilised value. */
 function gatInverse(d: number, m: NoiseModel): number {
   const D = Math.max(d, 1e-3), z = D * D / 4 + 0.25 * Math.sqrt(1.5) / D - 1.375 / (D * D) + 0.625 * Math.sqrt(1.5) / (D * D * D) - 0.125 - m.b / (m.a * m.a);
@@ -115,7 +122,7 @@ function gatInverse(d: number, m: NoiseModel): number {
 }
 
 /** Robust noise sd of a plane from neighbour differences: the median over 8 x 8 blocks' own readings, quietest third. */
-function planeSigma(p: Float32Array, w: number, h: number): number {
+export function planeSigma(p: Float32Array, w: number, h: number): number {
   const reads: number[] = [], d: number[] = [];
   for (let by = 0; by + 8 <= h; by += 8) for (let bx = 0; bx + 8 <= w; bx += 8) {
     d.length = 0;
@@ -194,28 +201,42 @@ export interface OwnDenoiseOptions {
   model?: NoiseModel;
 }
 
-export interface OwnDenoiseResult { pixels: Uint8ClampedArray; model: NoiseModel | null; strength: number; note: string | null }
+/** Noise sd of the three stabilised planes (luminance and the two colour axes). Read once per picture so tiles agree. */
+export interface PlaneSigmas { y: number; u: number; v: number }
+
+/** Pixels each way a tile must look beyond its edge for its interior to equal the whole-picture result. */
+export const TILE_HALO = 10;
 
 const smoothstep = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
+const SQ3 = Math.sqrt(3), SQ2 = Math.SQRT2, SQ6 = Math.sqrt(6);
 
-export function ownDenoise(rgba: Uint8ClampedArray, width: number, height: number, options: OwnDenoiseOptions): OwnDenoiseResult {
-  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 16 || height < 16 || width * height > 80_000_000 || rgba.length !== width * height * 4) throw new RangeError('Invalid denoise input.');
-  const s = options.strength;
-  if (!Number.isFinite(s) || s < 0 || s > 1) throw new RangeError('Strength must be 0 to 1.');
-  const zoned = hasDenoiseZones(options.zones);
-  if (!s && !zoned) return { pixels: new Uint8ClampedArray(rgba), model: null, strength: 0, note: null };
-  const model = options.model ?? estimateNoiseModel(rgba, width, height) ?? (options.iso ? noiseModelFromIso(options.iso) : null);
-  if (!model) return { pixels: new Uint8ClampedArray(rgba), model: null, strength: 0, note: 'The noise could not be read, so nothing was changed.' };
-  const n = width * height;
-  // Stabilise every channel, then split into orthonormal luminance and two colour axes (each has unit noise if the channels do).
-  const Y = new Float32Array(n), U = new Float32Array(n), V = new Float32Array(n), bright = new Float32Array(n);
-  const sq3 = Math.sqrt(3), sq2 = Math.SQRT2, sq6 = Math.sqrt(6);
+/** Stabilised, orthonormal planes of a linear RGB block (three floats per pixel): luminance, and two colour axes. */
+function stabilisedPlanes(lin: Float32Array, n: number, model: NoiseModel) {
+  const Y = new Float32Array(n), U = new Float32Array(n), V = new Float32Array(n);
   for (let p = 0; p < n; p++) {
-    const r = gat(SRGB_TO_LINEAR[rgba[p * 4]], model), g = gat(SRGB_TO_LINEAR[rgba[p * 4 + 1]], model), b = gat(SRGB_TO_LINEAR[rgba[p * 4 + 2]], model);
-    Y[p] = (r + g + b) / sq3; U[p] = (r - b) / sq2; V[p] = (r + b - 2 * g) / sq6;
-    bright[p] = (0.2126 * rgba[p * 4] + 0.7152 * rgba[p * 4 + 1] + 0.0722 * rgba[p * 4 + 2]) / 255;
+    const r = gat(lin[p * 3], model), g = gat(lin[p * 3 + 1], model), b = gat(lin[p * 3 + 2], model);
+    Y[p] = (r + g + b) / SQ3; U[p] = (r - b) / SQ2; V[p] = (r + b - 2 * g) / SQ6;
   }
-  const sigY = planeSigma(Y, width, height), sigU = planeSigma(U, width, height), sigV = planeSigma(V, width, height);
+  return { Y, U, V };
+}
+
+/** Reads the noise sd of the stabilised planes from a block of linear pixels. */
+export function planeSigmasOf(lin: Float32Array, width: number, height: number, model: NoiseModel): PlaneSigmas {
+  const { Y, U, V } = stabilisedPlanes(lin, width * height, model);
+  return { y: planeSigma(Y, width, height), u: planeSigma(U, width, height), v: planeSigma(V, width, height) };
+}
+
+/**
+ * The denoise on linear light: `lin` is three floats per pixel (0 to 1), the result likewise. The engine behind the 8-bit
+ * preview, the 16-bit master and the tiled runs, so all of them do the same maths. `sigmas` fixes the noise reading so
+ * tiles of one picture agree; without it the block's own reading is used.
+ */
+export function denoiseLinear(lin: Float32Array, width: number, height: number, model: NoiseModel, options: Pick<OwnDenoiseOptions, 'strength' | 'chromaShare' | 'zones' | 'detailRestore'>, sigmas?: PlaneSigmas): Float32Array {
+  const n = width * height, s = options.strength, zoned = hasDenoiseZones(options.zones);
+  const { Y, U, V } = stabilisedPlanes(lin, n, model);
+  const sig = sigmas ?? { y: planeSigma(Y, width, height), u: planeSigma(U, width, height), v: planeSigma(V, width, height) };
+  const bright = new Float32Array(n);
+  for (let p = 0; p < n; p++) bright[p] = encode8(0.2126 * lin[p * 3] + 0.7152 * lin[p * 3 + 1] + 0.0722 * lin[p * 3 + 2]) / 255;
   // Local strength: global plus tonal zones, as the existing grain denoise does (0 to 2 scale halved).
   const zoneRaw = zoned ? zoneStrengths(options.zones) : [], scratch = new Float32Array(5);
   const local = new Float32Array(n), localChroma = new Float32Array(n);
@@ -226,74 +247,24 @@ export function ownDenoise(rgba: Uint8ClampedArray, width: number, height: numbe
     localChroma[p] = 0.05 + 6 * Math.min(1, sp * share) ** 1.5;
   }
   // Luminance.
-  const [Yd] = nonLocal([{ plane: Y, sigma: sigY }], [Y], width, height, 3, local);
+  const [Yd] = nonLocal([{ plane: Y, sigma: sig.y }], [Y], width, height, 3, local);
   const restore = options.detailRestore ?? 1;
   if (restore > 0) for (let p = 0; p < n; p++) {
     const residual = Y[p] - Yd[p];
-    Yd[p] += residual * restore * smoothstep((Math.abs(residual) / sigY - 2.2) / 2);
+    Yd[p] += residual * restore * smoothstep((Math.abs(residual) / sig.y - 2.2) / 2);
   }
   // Colour: the same weighted averaging with a wider search, guided by luminance and colour together so it never
   // averages across an edge in either. (An earlier half-resolution version added error in flat areas and was dropped.)
-  const [U2, V2] = nonLocal([{ plane: Yd, sigma: sigY }, { plane: U, sigma: sigU }, { plane: V, sigma: sigV }], [U, V], width, height, 4, localChroma);
-  // Back to RGB and to 8 bits.
-  const out = new Uint8ClampedArray(rgba.length);
+  const [U2, V2] = nonLocal([{ plane: Yd, sigma: sig.y }, { plane: U, sigma: sig.u }, { plane: V, sigma: sig.v }], [U, V], width, height, 4, localChroma);
+  const out = new Float32Array(lin.length);
   for (let p = 0; p < n; p++) {
     const y = Yd[p], u = U2[p], v = V2[p];
-    const r = y / sq3 + u / sq2 + v / sq6, g = y / sq3 - 2 * v / sq6, b = y / sq3 - u / sq2 + v / sq6;
-    out[p * 4] = Math.round(encode8(gatInverse(r, model))); out[p * 4 + 1] = Math.round(encode8(gatInverse(g, model))); out[p * 4 + 2] = Math.round(encode8(gatInverse(b, model)));
-    out[p * 4 + 3] = rgba[p * 4 + 3];
+    out[p * 3] = gatInverse(y / SQ3 + u / SQ2 + v / SQ6, model);
+    out[p * 3 + 1] = gatInverse(y / SQ3 - 2 * v / SQ6, model);
+    out[p * 3 + 2] = gatInverse(y / SQ3 - u / SQ2 + v / SQ6, model);
   }
-  return { pixels: out, model, strength: s, note: null };
+  return out;
 }
 
-/** Built-in quality guard: the share of real structure that must survive overall, and in the worst well-structured 32 px block. */
-export const GUARD_MIN_DETAIL = 0.9, GUARD_MIN_WORST_BLOCK = 0.4;
-const GUARD_STEPS = [1, 0.75, 0.55, 0.35, 0.2, 0.12, 0.06] as const;
+export interface OwnDenoiseResult { pixels: Uint8ClampedArray; model: NoiseModel | null; strength: number; note: string | null }
 
-/**
- * Full-resolution detail kept, judged where noise is uniform. Both pictures go through the same variance-stabilising
- * transform (green channel), so one noise sd serves the whole frame; a step only counts as structure above 4.5 noise
- * deviations, so noise that was removed is not mistaken for detail that was lost. Same idea as the regional guardian's
- * measure (`scoreRegion`), which assumes one noise level for the whole picture and so misreads dark-and-bright frames.
- */
-export function detailKeptStabilised(before: Uint8ClampedArray, after: Uint8ClampedArray, width: number, height: number, model: NoiseModel): { ratio: number; worstBlock: number; blocks: number } {
-  const a = new Float32Array(width * height), c = new Float32Array(width * height);
-  for (let p = 0; p < a.length; p++) { a[p] = gat(SRGB_TO_LINEAR[before[p * 4 + 1]], model); c[p] = gat(SRGB_TO_LINEAR[after[p * 4 + 1]], model); }
-  const floor = 4.5 * planeSigma(a, width, height), block = 32;
-  let baseline = 0, kept = 0, worst = 1, blocks = 0;
-  for (let by = 0; by < height; by += block) for (let bx = 0; bx < width; bx += block) {
-    let old = 0, keep = 0, edges = 0;
-    for (let y = by; y < Math.min(height, by + block); y++) for (let x = bx; x < Math.min(width, bx + block); x++) {
-      const p = y * width + x;
-      for (const d of [1, 3]) for (const q of [x + d < width ? p + d : -1, y + d < height ? p + d * width : -1]) {
-        if (q < 0) continue;
-        const step = Math.abs(a[p] - a[q]);
-        if (step < floor) continue;
-        old += step; keep += Math.min(step, Math.abs(c[p] - c[q])); edges++;
-      }
-    }
-    if (edges < 24) continue;
-    baseline += old; kept += keep; blocks++;
-    worst = Math.min(worst, keep / old);
-  }
-  return { ratio: baseline ? kept / baseline : 1, worstBlock: worst, blocks };
-}
-
-/**
- * Runs `ownDenoise`, compares full-resolution detail before and after (`detailKeptStabilised`) and backs the strength off
- * until detail is kept. If no strength keeps it, the original comes back untouched and the note says so.
- */
-export function guardedOwnDenoise(rgba: Uint8ClampedArray, width: number, height: number, options: OwnDenoiseOptions): OwnDenoiseResult & { guarded: boolean } {
-  for (const factor of GUARD_STEPS) {
-    const result = ownDenoise(rgba, width, height, { ...options, strength: options.strength * factor, zones: factor === 1 ? options.zones : scaleZones(options.zones, factor) });
-    if (!result.model) return { ...result, guarded: false };
-    const score = detailKeptStabilised(rgba, result.pixels, width, height, result.model);
-    if (score.ratio >= GUARD_MIN_DETAIL && score.worstBlock >= GUARD_MIN_WORST_BLOCK) return { ...result, guarded: factor < 1, note: factor < 1 ? 'Strength was reduced to keep fine detail.' : result.note };
-  }
-  return { pixels: new Uint8ClampedArray(rgba), model: null, strength: 0, note: 'Fine detail would have been lost at every strength, so nothing was changed.', guarded: true };
-}
-
-function scaleZones(zones: DenoiseZones | undefined, factor: number): DenoiseZones | undefined {
-  if (!zones) return zones;
-  return Object.fromEntries(Object.entries(zones).map(([k, v]) => [k, (v as number) * factor]));
-}

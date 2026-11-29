@@ -1248,6 +1248,10 @@ export const es: AreaTranslation<typeof source> = {
       highlights: 'Luces',
       whites: 'Blancos',
     },
+    ownDenoise: {
+      heading: "Reducción de ruido según la cámara",
+      hint: "Mide el grano de la propia foto y lo suaviza según el brillo, con más fuerza en las sombras. Primero se comprueban los detalles finos y la intensidad baja si se fueran a perder. Se aplica antes del enfoque y es más lenta en fotos grandes.",
+    },
     upscaleHeading: 'Ampliación y detalle',
     upscaleFactor: 'Escala de salida',
     detailRecovery: 'Recuperación fina de plumas y texturas',

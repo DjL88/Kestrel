@@ -1248,6 +1248,10 @@ export const fr: AreaTranslation<typeof source> = {
       highlights: 'Hautes lumières',
       whites: 'Blancs',
     },
+    ownDenoise: {
+      heading: "Réduction du bruit selon l'appareil",
+      hint: "Mesure le grain de la photo elle-même et le lisse selon la luminosité, plus fortement dans les ombres. Les détails fins sont vérifiés d'abord et l'intensité baisse si des détails risquaient d'être perdus. Elle agit avant la netteté et est plus lente sur les grandes photos.",
+    },
     upscaleHeading: 'Agrandissement et détails',
     upscaleFactor: 'Échelle de sortie',
     detailRecovery: 'Récupération fine des plumes et textures',

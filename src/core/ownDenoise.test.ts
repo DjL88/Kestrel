@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addSensorNoise, makeChart, noiseFreeReference, peakElectrons, readNoiseElectrons, toDisplayFloat, toRgba8, type LinearImage } from './denoiseEvalScene';
 import { evaluateDenoise } from './denoiseEvalMetrics';
-import { denoiseBudget, detailKeptStabilised, estimateNoiseModel, guardedOwnDenoise, noiseModelFromIso, ownDenoise } from './ownDenoise';
+import { denoiseBudget, denoiseLinear, encode8, estimateNoiseModel, noiseModelFromIso, planeSigmasOf, SRGB_TO_LINEAR } from './ownDenoise';
+import { detailKeptStabilised, guardedOwnDenoise, ownDenoise, ownDenoiseRgb16 } from './ownDenoiseImage';
 
 const chart = makeChart(128);
 const noisyAt = (iso: number, bayer = false, size = 128) => toRgba8(addSensorNoise(size === 128 ? chart.image : makeChart(size).image, { iso, seed: 4, bayer }));
@@ -114,4 +115,40 @@ test('the quality guard measures detail on a common noise scale and backs streng
 
 test('large sizes stay valid and tiny ones are refused', () => {
   assert.throws(() => ownDenoise(new Uint8ClampedArray(8 * 8 * 4), 8, 8, { strength: 0.5 }), RangeError);
+});
+
+test('a tiled run equals the whole-picture engine and leaves no seam; RGB16 matches the 8-bit preview', () => {
+  const size = 832, big = makeChart(832), noisy = toRgba8(addSensorNoise(big.image, { iso: 6400, seed: 2 }));
+  const options = { strength: 0.4 };
+  const tiled = ownDenoise(noisy, size, size, options);
+  assert.ok(tiled.model);
+  // Whole-picture engine at the same model and the same noise reading.
+  const lin = new Float32Array(size * size * 3);
+  for (let p = 0; p < size * size; p++) for (let c = 0; c < 3; c++) lin[p * 3 + c] = SRGB_TO_LINEAR[noisy[p * 4 + c]];
+  const whole = denoiseLinear(lin, size, size, tiled.model!, options, planeSigmasOf(lin, size, size, tiled.model!));
+  let sum = 0, seam = 0, seamN = 0, other = 0, otherN = 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) for (let c = 0; c < 3; c++) {
+    const d = Math.abs(tiled.pixels[(y * size + x) * 4 + c] - encode8(whole[(y * size + x) * 3 + c]));
+    sum += d;
+    if (x === 767 || x === 768) { seam += d; seamN++; } else { other += d; otherN++; }
+  }
+  assert.ok(sum / (size * size * 3) < 0.6, `mean difference ${sum / (size * size * 3)} levels`);
+  assert.ok(seam / seamN < other / otherN * 1.6 + 0.1, 'no extra difference along the tile seam');
+  // 16-bit master: the same picture widened to 16 bits comes back within a level of the 8-bit preview.
+  const data = new Uint16Array(size * size * 3);
+  for (let p = 0; p < size * size; p++) for (let c = 0; c < 3; c++) data[p * 3 + c] = noisy[p * 4 + c] * 257;
+  const before16 = new Uint16Array(data);
+  const master = ownDenoiseRgb16({ width: size, height: size, data }, { ...options, model: tiled.model! });
+  let diff = 0;
+  for (let p = 0; p < size * size; p++) for (let c = 0; c < 3; c++) diff += Math.abs(master.data[p * 3 + c] / 257 - tiled.pixels[p * 4 + c]);
+  assert.ok(diff / (size * size * 3) < 0.35, `16-bit differs from 8-bit by ${diff / (size * size * 3)} levels`);
+  assert.deepEqual(data, before16, 'the master passed in is untouched');
+});
+
+test('RGB16 strength 0 and unreadable noise return the master unchanged', () => {
+  const data = new Uint16Array(64 * 64 * 3).fill(40000);
+  assert.deepEqual(ownDenoiseRgb16({ width: 64, height: 64, data }, { strength: 0 }).data, data);
+  const r = ownDenoiseRgb16({ width: 64, height: 64, data }, { strength: 0.5 });
+  assert.deepEqual(r.data, data);
+  assert.match(r.note ?? '', /could not be read/);
 });

@@ -1,5 +1,6 @@
 import { BASELINE_DENOISERS, type EvalDenoiser } from './denoiseEval';
-import { denoiseBudget, guardedOwnDenoise, ownDenoise } from './ownDenoise';
+import { denoiseBudget } from './ownDenoise';
+import { guardedOwnDenoise, ownDenoise } from './ownDenoiseImage';
 
 /** InFlight's own denoise, judged blind: the noise is read from the picture, ISO is only a fallback. */
 export const OWN_DENOISERS: readonly EvalDenoiser[] = [0.35, 0.6].map(strength => ({

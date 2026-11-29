@@ -1248,6 +1248,10 @@ export const is: AreaTranslation<typeof source> = {
       highlights: 'Hápunktar',
       whites: 'Hvítt',
     },
+    ownDenoise: {
+      heading: "Myndavélarmeðvituð suðminnkun",
+      hint: "Mælir kornin í myndinni sjálfri og sléttir þau eftir birtustigi, mest í skuggunum. Fínar upplýsingar eru kannaðar fyrst og styrkurinn lækkaður ef upplýsingar myndu glatast. Þetta keyrir áður en skerpt er og er hægara á stórum myndum.",
+    },
     upscaleHeading: 'Stækkun og smáatriði',
     upscaleFactor: 'Úttakskvarði',
     detailRecovery: 'Fín endurheimt fjaðra og áferðar',
