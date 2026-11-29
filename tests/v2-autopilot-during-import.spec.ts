@@ -229,3 +229,62 @@ test('RAW: a photo checked during the import is shown from InFlight\'s own devel
   const notice = await page.getByText(/Auto-pilot finished\. Edited: \d+\./).first().textContent();
   testInfo.annotations.push({ type: 'evidence', description: `After the queue: ${notice}` });
 });
+
+
+const HEAD_BYTES = 1024 * 1024;
+type Holds = { __holdChecks?: Promise<void>; __releaseChecks?: () => void };
+/** Hold every read past a file's first MiB (only Quick add's whole-file check makes one) until `releaseChecks`. */
+async function holdChecks(page: Page) {
+  await page.addInitScript((head) => {
+    const w = window as unknown as Holds;
+    w.__holdChecks = new Promise<void>((resolve) => { w.__releaseChecks = resolve; });
+    const slice = Blob.prototype.slice;
+    Blob.prototype.slice = function (this: Blob & { __from?: number }, start?: number, end?: number, type?: string) {
+      const out = slice.call(this, start, end, type) as Blob & { __from?: number };
+      try { Object.defineProperty(out, '__from', { value: (this.__from ?? 0) + Math.max(0, start ?? 0) }); } catch { /* left unmarked */ }
+      return out;
+    };
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function (this: Blob & { __from?: number }) {
+      const hold = w.__holdChecks;
+      if (hold && (this.__from ?? 0) >= head) await hold;
+      return read.call(this);
+    };
+  }, HEAD_BYTES);
+}
+async function releaseChecks(page: Page) {
+  await page.evaluate(() => { const w = window as unknown as Holds; const go = w.__releaseChecks; w.__holdChecks = undefined; go?.(); });
+}
+
+test('with Quick add on too, Auto-pilot waits for each original to be checked, then edits the photo', async ({ page }) => {
+  test.setTimeout(300_000);
+  await previewOn(page, 'flight-batch', 'flight-batch-live', 'quick-import');
+  await holdChecks(page);
+  await page.route(/\.(onnx|ort)(\?|$)/, (route) => route.abort());
+  await newProject(page, 'Live Auto-pilot Quick add');
+  const root = studio(page);
+  await root.getByTestId('flight-chip-autopilot').click();
+  const N = 12;
+  // Padded past the first MiB, so the whole-file check is a read the test can hold (a JPEG ends at its own end marker).
+  const files = (await dimPhotos(page, N, 'QUICK')).map((file) => ({ ...file, buffer: Buffer.concat([file.buffer, Buffer.alloc(2 * HEAD_BYTES)]) }));
+  const picker = page.waitForEvent('filechooser');
+  await root.getByRole('button', { name: 'Import', exact: true }).first().click();
+  await (await picker).setFiles(files);
+  const strip = photoStrip(page);
+  await expect(strip.getByRole('option')).toHaveCount(N, { timeout: 120_000 });
+  // Every original is still unchecked: Auto-pilot must not have edited (or given up on) any photo meanwhile.
+  await expect(root.getByText('Checking original').first()).toBeVisible();
+  await page.waitForTimeout(4_000);
+  await expect(page.getByText(/Auto-pilot finished/), 'Auto-pilot waits for the checks rather than finishing without them').toHaveCount(0);
+  await releaseChecks(page);
+  const finished = page.getByText(/Auto-pilot finished\. Edited: (\d+)\./).first();
+  await expect(finished).toBeVisible({ timeout: 240_000 });
+  const edited = Number((await finished.textContent())!.match(/Edited: (\d+)/)![1]);
+  // The photo on screen is the person's; every other dim photo is lifted once its original is proven.
+  expect(edited, 'photos added with Quick add are edited once checked, not dropped').toBeGreaterThanOrEqual(N - 2);
+  await root.getByRole('button', { name: 'History' }).first().click();
+  await strip.getByRole('option').nth(N - 1).click();
+  const steps = root.getByRole('list', { name: 'History' }).locator(':scope > li');
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(1).getByRole('button').first()).toContainText(/^Auto/);
+});

@@ -16,6 +16,7 @@ import type { PhotoFrame, ShootDescriptor } from '../../core/types';
 import type { EditStatus } from '../../core/editStatus';
 import type { CameraAfAreaMode, CameraFocus } from '../../core/cameraFocus';
 import { computeCullCounts } from '../../core/cullingEngine';
+import { projectProgress } from '../../core/projectProgress';
 import type { Photo, Project, TaskInfo, TileState } from '../ui/contract';
 import { createDefaultSizes, createEditGroups } from '../ui/stub';
 import { editToRecipe } from './recipeMap';
@@ -427,6 +428,10 @@ export function frameToPhoto(frame: PhotoFrame, urls: FrameUrls | undefined, ext
   };
 }
 
+/**
+ * One project for the project list. Pure. What is left to do is always counted (cheap, from the frames already loaded);
+ * the list shows it only while the preview 'shootMoments' is on, so switching it needs no reload.
+ */
 export function shootToProject(shoot: ShootDescriptor, frames: readonly PhotoFrame[], coverUrl = '', sampleUrls: readonly string[] = []): Project {
   const live = frames.filter((frame) => !frame.removedAt);
   return {
@@ -442,6 +447,7 @@ export function shootToProject(shoot: ShootDescriptor, frames: readonly PhotoFra
     folderPath: shoot.folderName ?? '',
     archived: Boolean(shoot.archivedAt),
     trashed: Boolean(shoot.trashedAt),
+    progress: projectProgress(frames),
   };
 }
 

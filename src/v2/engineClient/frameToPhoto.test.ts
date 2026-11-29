@@ -77,6 +77,25 @@ test('a project counts live photos and flagged photos, and ignores removed ones'
   assert.equal(project.name, 'Moor');
 });
 
+test('a project counts what is left to do over the photos shown, a RAW+JPEG pair once', () => {
+  const shoot = { id: 'p1', title: 'Moor', sourceKind: 'local-files' as const, totalFrames: 0, createdAt: 0, lastUpdatedAt: Date.UTC(2026, 10, 22) };
+  const frames = [
+    frame({ decision: 'keep', edit: { exposure: 0.4, warmth: 0, colour: 0 } }),
+    frame({ id: 'f2', decision: 'unreviewed', removedAt: 5 }),
+    frame({ id: 'f3' }),
+    frame({ id: 'f4', decision: 'reject' }),
+  ];
+  const project = shootToProject(shoot, frames);
+  assert.deepEqual(project.progress, { shown: 3, toReview: 1, edited: 1 });
+  assert.equal(project.photoCount, 3);
+  // The hidden JPEG of a pair has no decision of its own to make: the flagged RAW decides the shot.
+  const paired = shootToProject(shoot, [
+    frame({ id: 'r1', filename: 'DSC_0100.NEF', decision: 'keep' }),
+    frame({ id: 'j1', filename: 'DSC_0100.JPG', decision: 'unreviewed' }),
+  ]);
+  assert.deepEqual(paired.progress, { shown: 1, toReview: 0, edited: 0 });
+});
+
 test('a photo with no stored video zoom gets the neutral default, switched off', () => {
   const photo = frameToPhoto(frame(), undefined);
   assert.deepEqual(photo.videoZoom, { enabled: false, focalX: 50, focalY: 50, direction: 'in', durationSec: 6 });

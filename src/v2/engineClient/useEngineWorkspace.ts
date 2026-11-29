@@ -13,7 +13,7 @@ import { checkCollageWindows } from '../../core/collageOutput';
 import { collageOutputText } from '../../i18n/areas/collageOutput';
 import { collageExportPages, createCollage, MAX_COLLAGE_SELECTION, readCollage } from '../../core/collage';
 import { PHOTO_ACCEPT } from '../../core/rawFormats';
-import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, moveFrames, setArchived, setTrashed, trashExpired } from '../../core/projects';
+import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, importedFrameIds, moveFrames, photosShown, setArchived, setTrashed, trashExpired } from '../../core/projects';
 import { tasks } from '../../core/taskStore';
 import { createSaveGuard, type SaveGuard } from '../../core/saveGuard';
 import { engineScheduler, type ScheduledContext, type SchedulerTicket } from '../../core/engineScheduler';
@@ -218,6 +218,7 @@ import { buildPreviewFilterCss, formatOverlayRowText } from '../ui/utils/studioM
 import { loadImage } from '../../providers/loadImage';
 import { deliverExport, describeExport } from './exportDelivery';
 import { rawJpegPairs, withPartners } from '../../core/rawJpegPairs';
+import { carryOnReviewingId, projectProgress, shownFrames } from '../../core/projectProgress';
 import { recountBursts, withPairedJpeg } from './pairedPhotos';
 import { backUpProjectNow, useAutoBackup, useBackupStatus } from '../../providers/autoBackup';
 import { saveProjectBackupFile } from '../../providers/projectBackupFile';
@@ -359,11 +360,23 @@ function rememberLastProject(project: Pick<CullingState, 'shoot' | 'frames'>): v
     name: project.shoot.title,
     photoCount: computeCullCounts(project.frames.filter((frame) => !frame.removedAt)).all,
     lastUpdatedAt: project.shoot.lastUpdatedAt,
+    // The card says how many are still to review (preview 'shootMoments'): one number, kept on this device only, counted
+    // over the photos shown (a RAW+JPEG pair once), as the project's own "to review" count is.
+    ...(previewOn('shootMoments') ? { toReview: projectProgress(project.frames).toReview } : {}),
   });
   if (!last) return;
   // The card shows a few of the project's own photos (owner, 26 Nov: it showed a folder icon), as references only.
   const keys = pickResumePhotos(project.frames).map(hubPreviewKey);
   writeLastProject(keys.length ? { ...last, thumbs: { keys, developVersion: DEVELOP_VERSION } } : last);
+}
+
+/**
+ * The project as "carry on reviewing" opens it: on the next photo still to review, in the order a project opens in
+ * (shoot order, every photo, a RAW shown once beside its JPEG). Only the selection changes; nothing is decided.
+ */
+function carryOnReviewing(project: CullingState): CullingState {
+  const target = carryOnReviewingId(shownFrames(project.frames), project.selectedFrameId);
+  return target && target !== project.selectedFrameId ? { ...project, selectedFrameId: target } : project;
 }
 
 /** Your looks share the Looks list with the built-in ones, so their ids carry a prefix no built-in uses. */
@@ -758,7 +771,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
 
   const projectsRef = useRef<Project[]>([]);
   projectsRef.current = projects;
-  const openProject = useCallback(async (id: string) => {
+  /** carryOnReviewing (the welcome's "pick up" card only): open on the next photo still to review, in the order shown. */
+  const openProject = useCallback(async (id: string, options: { carryOnReviewing?: boolean } = {}) => {
     const request = ++openRequest.current;
     const store = catalogue.current!;
     const restored = new BrowserPreviewProvider();
@@ -776,7 +790,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       // catalogue does not require a connected drive or a full RAW decode.
       await rehydrateLocalFramesFromStore(project.frames, restored, store, { checkPaths: false });
       if (request !== openRequest.current) return;
-      enterProject(project, restored);
+      enterProject(options.carryOnReviewing ? carryOnReviewing(project) : project, restored);
       entered = true;
     } catch {
       if (request === openRequest.current) {
@@ -799,7 +813,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       if (!intent) return;
       const { open, notice: why } = resolveLaunchIntent(intent, openableProjectIds(projectsRef.current));
       if (why === 'missing-project') setNotice(v2Text.welcome.missingProject);
-      if (open) void openProject(open);
+      if (open) void openProject(open, { carryOnReviewing: intent.kind === 'project' && intent.carryOnReviewing === true });
     };
     consume();
     return onLaunchIntent(consume);
@@ -821,6 +835,13 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [slideshowFrames, slideshowProject]);
+  // With 'Shoot moments' on, the card's "still to review" count is also written as the page closes, so a decision made in
+  // the last second before closing is never missed (the moment's wait above would otherwise lose it).
+  useEffect(() => {
+    const flush = () => { const current = stateRef.current; if (current && previewOn('shootMoments')) rememberLastProject(current); };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
 
   // The opened project is on screen: add the photos an import finished while it was opening. Their originals were
   // registered in the provider of the time, so register them in this project's provider first (from the stored copy or
@@ -2380,8 +2401,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     for (let wait = 0; wait < 100; wait += 1) {
       const current = stateRef.current;
       if (waiting.signal.aborted || !current || current.shoot.id !== projectKey) break;
-      const present = new Set(current.frames.map((frame) => frame.id));
-      if ([...imported].every((id) => present.has(id))) break;
+      // Shown, not only present: a photo the import brings back keeps its old id, so it is here before the import's
+      // update lands, still marked removed, and the plan would leave it out.
+      if (photosShown(current.frames, imported)) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     // Quick add: Auto edits only photos whose original is proven, so the new photos are checked first.
@@ -2477,6 +2499,18 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     return autoEditPhoto(ctx, {
       live, untouched,
       onScreen: (id) => { const now = stateRef.current; return !now || onScreenNow(now, id, withSelection ? selectedRef.current : []); },
+      // Quick add: Auto works only on a proven original. A photo still being checked waits while the import runs (the
+      // queue's pendingOriginal); after it, its check is brought forward here, one photo at a time, before Auto looks at
+      // it. One that changed or cannot be read is left, and says so.
+      prove: async (frame, signal) => {
+        if (!isFingerprintPending(frame)) return frame;
+        await ensureChecked([frame], signal);
+        const now = live();
+        if (!now) return frame;
+        if (now.originalMismatch) return originalCheckText.changedNotice(now.filename);
+        if (isFingerprintPending(now)) return originalCheckText.unreadable(now.filename);
+        return now;
+      },
       analyse: (frame, signal) => runAuto(frame, provider.current!, signal, editStyleOn ? learnedLeanings(loadEditStyle()) : []),
       sayUnchanged: (id, text) => sayAuto(id, 'unchanged', text, { mode: 'autopilot' }),
       // Only reached once the photo was checked, on the project as it is now, to be off screen and untouched. The commit is
@@ -2499,6 +2533,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     holdGroup: (key, onCancel) => engineScheduler.holdGroup(key, onCancel),
     state: () => stateRef.current,
     hidden: (frame) => pairsRef.current.rawOf.has(frame.id),
+    pendingOriginal: (frame) => isFingerprintPending(frame) && !frame.originalMismatch,
     onScreen: (current, id, withSelection) => onScreenNow(current, id, withSelection ? selectedRef.current : []),
     allowed: () => batchAllowedIn(flightModeNow.current) && Boolean(provider.current),
     editPhoto: (projectKey, frameId, ctx, withSelection) => liveAutoEdit.current(projectKey, frameId, ctx, withSelection),
@@ -3011,7 +3046,10 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           if (frames.length) ctx.commitIfCurrent(() => {
             if (ctx.signal.aborted) return;
             importedFrames.push(...frames);
-            for (const frame of frames) importingIds.current.add(frame.id);
+            // The ids these photos have in the project (src/core/projects.ts), not the ids they were read under: the
+            // tiles look them up by those, and a photo removed earlier comes back under its old id.
+            const onScreen = stateRef.current?.shoot.id === projectKey ? stateRef.current : null;
+            for (const id of importedFrameIds(onScreen, frames, importId)) importingIds.current.add(id);
             for (const key of keys) { committedKeys.add(key); pendingNames.delete(key); }
             // One update for the whole group. To the project, wherever it is: on screen, closed (written to its catalogue)
             // or reopening (held). Failed-only retry can happen long after the initial batch finished; recompute burst
@@ -3066,19 +3104,19 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const next = cullAfterImport(afterImport.current.mode, afterImport.current.canCull, importedFrames.length, outcome, live);
         if (next === 'run') void afterImport.current.run();
         // Auto-pilot also edits the new photos in the background (a preview, off unless `flightBatch` is on).
-        // The project stores each new photo as `${importId}-${id}` (src/core/projects.ts): use those ids, or nothing matches.
-        const storedId = (frame: PhotoFrame) => `${importId}-${frame.id}`;
+        // The project stores each new photo under another id (src/core/projects.ts): use those ids, or nothing matches.
+        const storedIds = importedFrameIds(stateRef.current, importedFrames, importId);
         // With Auto-pilot while importing on, the live queue already has them: it carries on at the batch's low priority.
         if (afterImport.current.mode === 'autopilot' && importedFrames.length) {
           if (afterImport.current.live) afterImport.current.live.importEnded(projectKey, [...addedKeys]);
-          else afterImport.current.edit?.(projectKey, new Set(importedFrames.map(storedId)));
+          else afterImport.current.edit?.(projectKey, new Set(storedIds));
         }
         if (next === 'run') { /* started above */ }
         else if (!live && outcome === 'done' && !warnings.length && next === 'offer') setNotice(engineText.workspace.cullOffer);
         else if (!live && outcome === 'done' && !warnings.length && next === 'switched-off') setNotice(engineText.workspace.cullSwitchedOff);
         // Live shoot: show the frame that just landed, so the photographer sees each shot as it arrives.
-        const newest = live ? importedFrames.at(-1) : undefined;
-        if (newest) followLiveFrame.current?.(storedId(newest));
+        const newest = live ? storedIds.at(-1) : undefined;
+        if (newest) followLiveFrame.current?.(newest);
       }
       return true;
     } catch (reason) {
@@ -3101,11 +3139,12 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // is never pulled away by the next arrival.
   followLiveFrame.current = (photoId: string) => {
     void (async () => {
-      for (let wait = 0; !stateRef.current?.frames.some((frame) => frame.id === photoId) && wait < 100; wait++) {
+      // Shown, not only present: a frame brought back keeps its old id and is still marked removed until it lands.
+      for (let wait = 0; !photosShown(stateRef.current?.frames ?? [], [photoId]) && wait < 100; wait++) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const current = stateRef.current;
-      if (!current?.frames.some((frame) => frame.id === photoId)) return;
+      if (!current || !photosShown(current.frames, [photoId])) return;
       const atNewest = current.selectedFrameId == null || current.selectedFrameId === lastFollowed.current || lastFollowed.current === null;
       lastFollowed.current = photoId;
       if (!atNewest) return;
@@ -3439,6 +3478,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         return;
       }
     }
+    // The card's "still to review" count as the project is left, not as it was a moment ago (preview 'shootMoments').
+    if (current && previewOn('shootMoments')) rememberLastProject(current);
     setState(null); setScreen('hub'); setSelected([]);
     if (leavingProject.current === leaving) leavingProject.current = null;
     await loadHub();

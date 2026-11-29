@@ -41,6 +41,8 @@ export const is: AreaTranslation<typeof source> = {
   maskBrushDesc: "Málaðu grímu í höndunum á myndina, eða fínstilltu viðfangs- eða bakgrunnsgrímu, með pensli og strokleðri í Grímum. Strokurnar eru hluti af breytingunni sem má afturkalla; upprunalegu skránni er aldrei breytt.",
   liveShootName: "Gluggi fyrir beina myndatöku",
   liveShootDesc: "Aðeins í skjáborðsforritinu. Einn gluggi byrjar beina myndatöku úr Wi-Fi myndavélar, möppu eða USB. Hann getur gefið hverri nýrri mynd útlit og sýnt myndatökuna á öðrum skjám. Ekki enn prófað með raunverulegri myndavél.",
+  shootMomentsName: "Staða myndatökunnar",
+  shootMomentsDesc: "Verkefnalistinn sýnir hve margar myndir í hverju verkefni eru eftir til yfirferðar og hve margar hafa verið unnar. Spjaldið „Haltu áfram þar sem frá var horfið“ sýnir hve margar eru eftir og opnar þá næstu.",
   tapForPhotoName: "Pikkaðu á myndina til að fela stikurnar",
   tapForPhotoDesc: "Á snertiskjá felur eitt pikk á myndina stikur og spjöld svo myndin fái allan skjáinn. Annað pikk kemur þeim aftur.",
   cloudOriginalsName: "Full frumrit í skýinu",

@@ -46,6 +46,7 @@ export const PREVIEW_FEATURES = [
   preview('ownDenoise', 'kestrel.preview.own-denoise.v1'),
   preview('maskBrush', 'kestrel.preview.mask-brush.v1'),
   preview('liveShoot', 'kestrel.preview.live-shoot.v1'),
+  preview('shootMoments', 'kestrel.preview.shoot-moments.v1'),
   preview('selectSimilar', 'kestrel.preview.select-similar.v1'),
   preview('quickImport', 'kestrel.preview.quick-import.v1'),
   preview('ortWebgpu', 'kestrel.preview.ort-webgpu.v1', true),

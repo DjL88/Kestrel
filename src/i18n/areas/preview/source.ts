@@ -49,6 +49,8 @@ export const source = {
   maskBrushDesc: "Paint a mask by hand on the photo, or refine a subject or background mask, with Brush and Eraser in Masks. Strokes are part of the reversible edit; the original file is never changed.",
   liveShootName: "Live shoot panel",
   liveShootDesc: "Desktop app only. One panel starts a live shoot from camera Wi-Fi, a folder or USB. It can add a look to each new frame and show the shoot on other screens. Not yet tested with a real camera.",
+  shootMomentsName: "Shoot moments",
+  shootMomentsDesc: "The project list says how many photos in each project are still to review, and how many are edited. The ‘Pick up where you left off’ card says how many are still to review and opens on the next one.",
   ortWebgpuName: "Graphics card for models",
   ortWebgpuDesc: "Desktop app only. Tries the graphics card for the on-device models, with the processor as the fallback. Its answers are not yet proven to match the processor's.",
   subjectBoxZoomName: "Zoom to the detected subject",

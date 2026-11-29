@@ -93,3 +93,14 @@ test('re-importing a folder: a photo the project already had is never fed, one b
   // The project not open: nothing to compare with, so the import's own list stands.
   assert.deepEqual(freshImportKeys([{ stableKey: 'key-n4' }], null, added), ['key-n4']);
 });
+
+test('a photo waiting for its original to be checked is passed over, not counted, and picked once it may go', () => {
+  const frames = [frame('p1'), frame('p2')];
+  const waiting = (entry: PhotoFrame) => entry.id === 'p1';
+  const pick = nextLiveAuto(frames, keys(...frames), { waiting });
+  assert.equal(pick.next?.id, 'p2');
+  assert.deepEqual([pick.onScreen, pick.editedElsewhere, pick.missing], [[], [], 0]);
+  assert.equal(nextLiveAuto([frames[0]], keys(frames[0]), { waiting }).next, undefined);
+  assert.equal(nextLiveAuto([frames[0]], keys(frames[0]), { waiting: () => false }).next?.id, 'p1');
+});
+
