@@ -70,6 +70,14 @@ test('high ISO is honoured: no shadow lift and no local sharpen', () => {
   assert.equal(result.subjectEdit?.sharpen, undefined);
 });
 
+test('high ISO with a lift gets a bounded luminance denoise tied to the lift; low ISO gets none (Dec 2026 real-photo evaluation)', () => {
+  const scene = underexposedFlat();
+  const high = run(scene, true, 6400);
+  assert.ok(high.edit.exposure > 0);
+  assert.ok(high.edit.denoiseLuminance! >= 0.2 && high.edit.denoiseLuminance! <= 0.8);
+  assert.equal(run(scene, true, 200).edit.denoiseLuminance, undefined);
+});
+
 test('close robin with green bokeh: no neon greens, no global contrast, sharpening only inside the subject mask', () => {
   const scene = closeRobinGreen();
   const plain = run(scene);
