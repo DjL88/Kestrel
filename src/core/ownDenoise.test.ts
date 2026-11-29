@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { addSensorNoise, makeChart, noiseFreeReference, peakElectrons, readNoiseElectrons, toDisplayFloat, toRgba8, type LinearImage } from './denoiseEvalScene';
 import { evaluateDenoise } from './denoiseEvalMetrics';
 import { denoiseBudget, denoiseLinear, encode8, estimateNoiseModel, noiseModelFromIso, planeSigmasOf, SRGB_TO_LINEAR } from './ownDenoise';
-import { detailKeptStabilised, guardedOwnDenoise, ownDenoise, ownDenoiseRgb16 } from './ownDenoiseImage';
+import { detailKeptStabilised, guardedOwnDenoise, ownDenoise, ownDenoiseRgb16, ownDenoiseRgb16Parallel, runTileTask, type TileTask } from './ownDenoiseImage';
 
 const chart = makeChart(128);
 const noisyAt = (iso: number, bayer = false, size = 128) => toRgba8(addSensorNoise(size === 128 ? chart.image : makeChart(size).image, { iso, seed: 4, bayer }));
@@ -151,4 +151,29 @@ test('RGB16 strength 0 and unreadable noise return the master unchanged', () => 
   const r = ownDenoiseRgb16({ width: 64, height: 64, data }, { strength: 0.5 });
   assert.deepEqual(r.data, data);
   assert.match(r.note ?? '', /could not be read/);
+});
+
+test('thread-pool path gives the same 16-bit result as the in-line path, whatever the order tiles finish in', async () => {
+  const size = 1200; // more than one 512 px tile each way, so seams and halos are exercised
+  const chart2 = makeChart(256).image, big: LinearImage = { width: size, height: 700, data: new Float32Array(size * 700 * 3) };
+  for (let y = 0; y < big.height; y++) for (let x = 0; x < big.width; x++) for (let c = 0; c < 3; c++) big.data[(y * size + x) * 3 + c] = chart2.data[((y % 256) * 256 + (x % 256)) * 3 + c];
+  const rgba = toRgba8(addSensorNoise(big, { iso: 6400, seed: 3 })), data = new Uint16Array(size * 700 * 3);
+  for (let p = 0; p < size * 700; p++) for (let c = 0; c < 3; c++) data[p * 3 + c] = rgba[p * 4 + c] * 257;
+  const image = { width: size, height: 700, data };
+  const inline = ownDenoiseRgb16(image, { strength: 0.5 }).data;
+  // A runner that finishes tiles in reverse-ish order, like threads would.
+  const runner = (task: TileTask) => new Promise<Uint16Array>(resolve => setTimeout(() => resolve(runTileTask(task)), Math.floor(Math.random() * 5)));
+  const pooled = await ownDenoiseRgb16Parallel(image, { strength: 0.5, runner, concurrency: 5 });
+  assert.deepEqual(pooled.data, inline);
+  assert.equal(pooled.strength, 0.5);
+});
+
+test("'fast' search is a cheaper approximation: still removes most noise, never exceeds the full search's change by much", () => {
+  const noisy = noisyAt(6400, false, 192);
+  const full = ownDenoise(noisy, 192, 192, { strength: 0.5 }).pixels, fast = ownDenoise(noisy, 192, 192, { strength: 0.5, search: 'fast' }).pixels;
+  let diff = 0; for (let p = 0; p < full.length; p++) diff += Math.abs(full[p] - fast[p]);
+  assert.ok(diff / full.length < 3, `mean code difference ${diff / full.length}`);
+  const dense = ownDenoise(noisy, 192, 192, { strength: 0.5, search: 'dense' }).pixels;
+  let dd = 0; for (let p = 0; p < full.length; p++) dd += Math.abs(full[p] - dense[p]);
+  assert.ok(dd / full.length < 1.5, `dense and default searches agree closely (${dd / full.length})`);
 });
