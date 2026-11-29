@@ -29,6 +29,7 @@ import type {
 } from './contract';
 import { buildHistogramData, computeMultiSelection, getActiveGroup } from './utils/studioMath';
 import { chooseFormatSelection } from './utils/formatSelection';
+import { defaultOval, EYE_CLICK_SHARE, ovalFitToBox } from '../../core/ovalPlacement';
 
 const DEFAULT_CROP: CropTransform = {
   zoom: 1,
@@ -750,6 +751,7 @@ export function useWorkspace(): { store: WorkspaceStore; actions: WorkspaceActio
       hideProFeatures: false,
       advancedControls: false,
       advanceAfterDecision: false,
+      advanceTo: 'next',
       swipeBetweenPhotos: true,
       gamepadEnabled: true,
     },
@@ -1939,8 +1941,8 @@ export function useWorkspace(): { store: WorkspaceStore; actions: WorkspaceActio
       setStore((prev) => ({ ...prev, activeMaskTool }));
     },
 
-    addMaskLayer: (photoId, type) => {
-      logAction('addMaskLayer', { photoId, type });
+    addMaskLayer: (photoId, type, placement) => {
+      logAction('addMaskLayer', { photoId, type, placement });
       const names: Record<MaskLayer['type'], string> = {
         subject: 'Subject (Auto)',
         sky: 'Sky',
@@ -1955,12 +1957,24 @@ export function useWorkspace(): { store: WorkspaceStore; actions: WorkspaceActio
         masks: [
           ...photo.masks,
           { id: `mask-${Date.now()}`, name: names[type], type, visible: true, feather: 20, edit: {},
-            ...(type === 'area' ? { geometry: { kind: 'radial' as const, cx: 0.5, cy: 0.5, rx: 0.25, ry: 0.18, angle: 0 } }
+            ...(type === 'area' ? { geometry: { kind: 'radial' as const, ...(placement?.oval ?? (placement?.fitBox ? ovalFitToBox(placement.fitBox, 2 / 3) : null) ?? defaultOval(2 / 3, placement?.at ?? null)) } }
               : type === 'gradient' ? { geometry: { kind: 'linear' as const, x1: 0.5, y1: 0.12, x2: 0.5, y2: 0.55 } } : {}),
           },
         ],
       }));
       showNotice(`Added ${names[type]} mask layer`);
+    },
+
+    // The stub has no eye finder: it places an eye mask only where the person clicked, and otherwise says none was found.
+    addEyeMask: async (photoId, at) => {
+      logAction('addEyeMask', { photoId, at });
+      if (!at) return 'no-eye';
+      updatePhotoById(photoId, (photo) => ({
+        ...photo,
+        masks: [...photo.masks, { id: `eye-placed-${Date.now()}`, name: 'Eye', type: 'area' as const, visible: true, feather: 60, edit: {},
+          geometry: { kind: 'radial' as const, ...defaultOval(2 / 3, at, EYE_CLICK_SHARE) } }],
+      }));
+      return 'done';
     },
 
     toggleMaskLayer: (photoId, maskId) => {

@@ -9,7 +9,7 @@ import { observationsFromFrame, preservationPolicy } from '../../core/photograph
 import { sceneHintsFromPhotoTags } from '../../core/photoTagHints';
 import { mergeAutoSuggestion } from '../../core/autoEnhance';
 import { stripAutoLayer } from '../../core/autoLayer';
-import { guardHighlights, withoutLift } from '../../core/autoHighlightGuard';
+import { guardHighlightsOnPage, withoutLift } from '../../core/autoHighlightGuard';
 import { leanProposal, type Leaning } from '../../core/editStyle';
 import { acceptedAutoChanges } from '../../core/autoSuggestionSummary';
 import { proposeSubjectAwareAuto, type InsightSubjectKind } from '../../core/insightSubjectAuto';
@@ -214,10 +214,10 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   // The highlight guard (src/core/autoHighlightGuard.ts): every plan is measured on its lifted render and bounded, so a
   // lift that rescues a dark subject cannot blow a bright sky. What it had to do is said in the detail lines.
   const guardNotes: string[] = [];
-  const planGuarded = (proposal: PhotoEdit): AutoPlan => {
+  const planGuarded = async (proposal: PhotoEdit): Promise<AutoPlan> => {
     const planned = planAuto({ ...input, proposal });
     if (planned.verdict.kind !== 'improved') return planned;
-    const guard = guardHighlights({ pixels: analysis.data, width: analysis.width, height: analysis.height, base, proposal: planned.proposal });
+    const guard = await guardHighlightsOnPage({ pixels: analysis.data, width: analysis.width, height: analysis.height, base, proposal: planned.proposal }, yieldToPage);
     if (guard.action === 'none') return planned;
     if (!guard.satisfied) {
       // Only the lift is dropped; warmth, vibrance, highlight and contrast fixes unrelated to it are kept (and re-checked).
@@ -226,14 +226,14 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
         guardNotes.push(engineText.auto.guard.held);
         return { ...planned, proposal: base, verdict: { kind: 'cannot-improve-safely', reason: 'Lifting this photo would blow out its highlights, so it was left as it is' } };
       }
-      const recheck = guardHighlights({ pixels: analysis.data, width: analysis.width, height: analysis.height, base, proposal: kept });
+      const recheck = await guardHighlightsOnPage({ pixels: analysis.data, width: analysis.width, height: analysis.height, base, proposal: kept }, yieldToPage);
       guardNotes.push(engineText.auto.guard.liftDropped);
       return { ...planned, proposal: recheck.satisfied ? recheck.edit : kept };
     }
     guardNotes.push(guard.action === 'recovered' ? engineText.auto.guard.recovered : guard.action === 'zoned' ? engineText.auto.guard.zoned : engineText.auto.guard.liftedLess);
     return { ...planned, proposal: guard.edit };
   };
-  let naturalPlan = timedStep('auto:plan', () => planGuarded(global));
+  let naturalPlan = await planGuarded(global);
   if (!await stillCurrent()) return null;
   let plan = naturalPlan;
   const recipes: Omit<AutoCandidate, 'after'>[] = [];
@@ -264,7 +264,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
       segmentation, maskId: newId(), framingKey: framingKey(framing), extra: natural.subjectEdit,
     });
     if (local.usedMask) {
-      const subjectPlan = planGuarded(local.edit);
+      const subjectPlan = await planGuarded(local.edit);
       if (subjectPlan.verdict.kind === 'improved' && (subjectPlan.proposal.masks?.length ?? 0) > (base.masks?.length ?? 0)) {
         plan = subjectPlan;
         recipes.push({ id: 'subject', edit: subjectPlan.proposal, summary: describeEdit(subjectPlan.proposal, true) });
@@ -276,7 +276,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
     const local = proposeGroupSubjectAuto(analysis.data, analysis.width, analysis.height, global, subjects,
       subjects.map(() => newId()), (frame.exif?.iso ?? 0) >= 1600);
     if (local !== global) {
-      const subjectPlan = planGuarded(local);
+      const subjectPlan = await planGuarded(local);
       if (subjectPlan.verdict.kind === 'improved' && (subjectPlan.proposal.masks?.length ?? 0) > (base.masks?.length ?? 0)) {
         recipes.push({ id: 'subject', edit: subjectPlan.proposal, summary: describeEdit(subjectPlan.proposal, true) });
         plan = subjectPlan;
@@ -302,7 +302,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   // so a dark photo still gets the gentler lift Auto always offered rather than nothing.
   const bigLift = natural.edit.exposure > BIG_LIFT_FALLBACK_UNITS;
   if (bigLift && recipes.length && !rendered.candidates.length && recipes.some(recipe => recipe.id === 'natural')) {
-    const gentler = planGuarded({ ...global, exposure: Math.min(global.exposure ?? 0, BIG_LIFT_FALLBACK_UNITS) });
+    const gentler = await planGuarded({ ...global, exposure: Math.min(global.exposure ?? 0, BIG_LIFT_FALLBACK_UNITS) });
     if (gentler.verdict.kind === 'improved') {
       const retry = renderAutoCandidates(analysisCanvas, base, [{ id: 'natural', edit: gentler.proposal, summary: describeEdit(gentler.proposal) }],
         subjectInstances.map(instance => instance.mask), expectation);

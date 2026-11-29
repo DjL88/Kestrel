@@ -22,6 +22,7 @@ import { viewPhotos } from '../utils/studioMath';
 import { TagFilterSelect } from './TagFilterSelect';
 import { DecisionFilter, ViewOptions } from './PhotoViewControls';
 import { SearchNote } from './SearchNote';
+import { photoStepTarget, type PhotoStepDetail } from '../../../core/photoStep';
 
 /** English only while the Culling Assistant is a preview (x-std-cull-rules); moves into the V2 i18n area before it is switched on. */
 const CULL_ASSISTANT_LABEL = 'Culling Assistant';
@@ -55,6 +56,8 @@ interface FilmstripProps {
   onSetFilter: (filter: FilmstripFilter) => void;
   onSetSearch: (q: string) => void;
   onSelectPhoto: (photoId: string, modifiers?: { ctrl?: boolean; shift?: boolean }) => void;
+  /** A step to the next photo still to review found none ahead in the photos shown: the photo stays, and the person is told. */
+  onNoneToReviewAhead?: () => void;
   onClearSelection: () => void;
   onToggleFlag: (photoIds: string[]) => void;
   onSetRating: (photoIds: string[], rating: number) => void;
@@ -152,6 +155,7 @@ export default function Filmstrip({
   onSetFilter,
   onSetSearch,
   onSelectPhoto,
+  onNoneToReviewAhead,
   onClearSelection,
   onToggleFlag,
   onSetRating,
@@ -327,22 +331,22 @@ export default function Filmstrip({
   const visiblePhotos = useMemo(() => viewPhotos(photos, { filter, search, minRating, sort, tag: tagFilter, pictureIds }),
     [photos, filter, search, minRating, sort, tagFilter, pictureIds]);
   // Next and previous photo (a macro pad dial or command search) step through the photos shown here, so the filter and rating filter are respected.
-  const stepRef = useRef({ visiblePhotos, activePhoto, onSelectPhoto });
-  stepRef.current = { visiblePhotos, activePhoto, onSelectPhoto };
+  const stepRef = useRef({ visiblePhotos, activePhoto, onSelectPhoto, onNoneToReviewAhead });
+  stepRef.current = { visiblePhotos, activePhoto, onSelectPhoto, onNoneToReviewAhead };
   useEffect(() => {
+    // detail.mode 'to-review' (Settings > Keyboard, after a decision): skip photos that already have a flag or set aside.
     const onStep = (event: Event) => {
-      const delta = (event as CustomEvent<{ delta?: number }>).detail?.delta;
+      const detail = (event as CustomEvent<PhotoStepDetail>).detail;
+      const delta = detail?.delta;
       if (delta !== 1 && delta !== -1) return;
-      const { visiblePhotos: list, activePhoto: current, onSelectPhoto: select } = stepRef.current;
-      if (list.length === 0) return;
-      const index = list.findIndex((photo) => photo.id === current?.id);
-      const next = list[Math.min(list.length - 1, Math.max(0, index < 0 ? (delta === 1 ? 0 : list.length - 1) : index + delta))];
-      if (next && next.id !== current?.id) {
-        select(next.id);
+      const { visiblePhotos: list, activePhoto: current, onSelectPhoto: select, onNoneToReviewAhead: noneAhead } = stepRef.current;
+      const result = photoStepTarget(list, current?.id, delta, detail.mode === 'to-review' ? 'to-review' : 'next');
+      if (result.kind === 'move') {
+        select(result.photo.id);
         // Two quick presses can arrive before the next render. Move on from the photo just chosen, not the one still
         // on screen, so no step is lost and a following flag or rating lands on the photo the culler expects.
-        stepRef.current = { ...stepRef.current, activePhoto: next };
-      }
+        stepRef.current = { ...stepRef.current, activePhoto: result.photo };
+      } else if (result.kind === 'none-to-review' && delta === 1) noneAhead?.();
     };
     window.addEventListener('inflight:photo-step', onStep);
     return () => window.removeEventListener('inflight:photo-step', onStep);

@@ -41,6 +41,8 @@ export interface SwitchableFeature {
   licence: LicenceNote;
   /** Default for each scope when the owner has made no choice and none is known (offline, first run). Default true: as shipped. */
   defaultOn?: boolean;
+  /** Scopes that are off by default for a reason other than the licence (for example a measured quality result). Only the owner turns them on. */
+  offByDefault?: { scopes: readonly SwitchScope[]; reason: string };
   /** What switching it off does, in plain words (shown before the owner confirms). */
   offEffect: string;
   /** Catalogue / session ids of models this switch stops from loading or downloading (src/providers/modelCatalogue.ts). */
@@ -60,15 +62,18 @@ export const SWITCHABLE_FEATURES: readonly SwitchableFeature[] = [
     offEffect: 'Shows “not available right now”. The download is hidden and an installed copy is not loaded. The ordinary mask edge is used.', modelIds: ['birefnet-lite-w16'] },
   { id: 'tap-to-select', name: 'Tap to select a subject', description: 'The optional download that lets a tap outline a subject.', owner: OWNER, licence: red('Trained from SA-1B (research purposes only) and ImageNet; no weights licence stated.'), defaultOn: false, scopes: ['device'],
     offEffect: 'Shows “not available right now”. The download is hidden and an installed copy is not loaded.', modelIds: ['efficientsam-ti-fp16'] },
-  { id: 'learned-denoise', name: 'Learned noise removal', description: 'The optional download that removes noise with a trained model.', owner: OWNER, licence: amber('MIT code, but no weights licence; SIDD dataset says MIT but is silent on rights in the scenes.'), scopes: ['device', 'cloud'],
-    offEffect: 'The download is hidden and an installed copy is not loaded. The ordinary noise sliders keep working. In the cloud, new noise-removal jobs are refused with a calm message.', modelIds: ['nafnet-sidd-w32-w16'] },
+  { id: 'learned-denoise', name: 'Learned noise removal', description: 'The optional download that removes noise with a trained model (NAFNet). Off by default: the ordinary noise removal is what people get.', owner: OWNER,
+    licence: amber('MIT code, but no weights licence; SIDD dataset says MIT but is silent on rights in the scenes. Also off by default on quality (owner decision 29 Nov 2026): measured on the TrueDetail benchmark it kept 36% of fine contrast against 94% for the conventional path and failed the full-resolution detail check on every subject crop.'),
+    scopes: ['device', 'cloud'],
+    offByDefault: { scopes: ['device'], reason: 'NAFNet-SIDD kept 36% of fine contrast against 94% for the conventional TrueDetail path and failed the full-resolution detail check on every subject crop (owner decision 29 Nov 2026).' },
+    offEffect: 'The download is hidden and an installed copy is not loaded. The ordinary noise sliders and the built-in TrueDetail keep working. In the cloud, new noise-removal jobs are refused with a calm message.', modelIds: ['nafnet-sidd-w32-w16'] },
   { id: 'species-id', name: 'Species identification', description: 'On-device models that suggest a bird or animal name, and the check that confirms it.', owner: OWNER, licence: red('BioCLIP data includes iNat21 (non-commercial) and BIOSCAN (CC BY-NC-SA); BioCLIP 2 cannot be shown clean. Species vectors share the verdict.'), defaultOn: false, scopes: ['device'],
     offEffect: 'There is no automatic species suggestion: the person chooses from the short nearby-species list. The species downloads are hidden.',
     modelIds: ['bioclip-image-int8', 'bioclip2-image-fp16'], features: ['speciesId'] },
   { id: 'category-gate', name: 'Category check and text search (CLIP)', description: 'The model that checks a photo shows an animal before species are suggested, and powers search by description.', owner: OWNER, scopes: ['device'], licence: amber('OpenAI\'s model card calls deployed use out of scope and the training data is undisclosed; MIT tag. Leaning red.'),
     offEffect: 'The category check and search by description stop. Species suggestions, if on, no longer wait for the check.', modelIds: ['clip-gate', 'clip-vit-b32-text-int8', 'clip-vit-b32-vision-uint8'] },
   { id: 'subject-detector', name: 'Subject finder', description: 'The models that find the bird, animal or aircraft in a photo (used for culling and crops).', owner: OWNER, licence: amber('Apache-2.0 code; YOLOX weights licence not stated, RF-DETR Nano is Apache-2.0 but inherits DINOv2 and COCO caveats. Low risk.'), scopes: ['device'],
-    offEffect: 'The app stops loading the finder models. Culling and crops work without automatic subject boxes.', modelIds: ['yolox-tiny', 'rfdetr-nano-fp16'], features: ['subjectDetection'] },
+    offEffect: 'The app stops loading the finder models. Culling and crops work without automatic subject boxes.', modelIds: ['yolox-tiny', 'rfdetr-nano-fp16'], features: ['subjectDetection'], previews: ['subjectBoxZoom'] },
   { id: 'photo-similarity', name: 'Similar-photo grouping', description: 'The model that groups near-identical frames.', owner: OWNER, licence: amber('DINOv2 is Apache-2.0 for code and weights; training data terms not confirmed. Low risk.'), scopes: ['device'],
     offEffect: 'Near-identical frames are not grouped. Everything else in culling works.', modelIds: ['dinov2-small-fp16'] },
   { id: 'markings-reader', name: 'Reading registrations and rings', description: 'The model that reads text such as aircraft registrations.', owner: OWNER, licence: amber('PP-OCRv5 is Apache-2.0; training data not described. Low risk.'), scopes: ['device'],
@@ -122,10 +127,15 @@ export function parseSwitchDoc(raw: unknown): SwitchDoc {
 // Browser-test builds only (playwright configs): the licence-red models stay on so the existing model specs still run.
 // Never set in a build people install: the default there is the licence audit's.
 const TEST_BUILD_RED_ON = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_KESTREL_TEST_RED_MODELS_ON === '1';
-export const defaultOn = (id: string): boolean => TEST_BUILD_RED_ON || BY_ID.get(id)?.defaultOn !== false;
+export const defaultOn = (id: string, scope?: SwitchScope): boolean => {
+  if (TEST_BUILD_RED_ON) return true;
+  const feature = BY_ID.get(id);
+  if (feature?.defaultOn === false) return false;
+  return !(scope && feature?.offByDefault?.scopes.includes(scope));
+};
 
 /** Effective state of a switch given a list. An explicit choice wins; otherwise the feature's default. */
-export const switchedOff = (doc: SwitchDoc, id: string, scope: SwitchScope): boolean => (doc[id]?.[scope] ?? defaultOn(id)) === false;
+export const switchedOff = (doc: SwitchDoc, id: string, scope: SwitchScope): boolean => (doc[id]?.[scope] ?? defaultOn(id, scope)) === false;
 
 // ---- This device's copy ----------------------------------------------------------------------------------------
 

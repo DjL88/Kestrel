@@ -1,5 +1,6 @@
 import type { CullSuggestion } from './autoCull';
 import type { PhotoFrame } from './types';
+import { isFingerprintPending } from './pendingFingerprint';
 
 export interface CullPreviewEvidence {
   result: CullSuggestion;
@@ -43,7 +44,9 @@ export class ImportCullCache {
       typeof info.lastModified === 'number' && Number.isFinite(info.lastModified) && info.lastModified >= 0;
   }
 
-  put(frame: Pick<PhotoFrame, 'id' | 'stableKey' | 'originalSha256'>, info: OriginalVersion | undefined, evidence: CullPreviewEvidence): void {
+  put(frame: Pick<PhotoFrame, 'id' | 'stableKey' | 'originalSha256'> & Partial<Pick<PhotoFrame, 'fingerprintPending'>>, info: OriginalVersion | undefined, evidence: CullPreviewEvidence): void {
+    // An original still being checked (Quick add) is not a proven identity: never cache evidence against it.
+    if (isFingerprintPending(frame)) return;
     if (!this.healthy || !this.validVersion(info) || this.capacity < 1 ||
         !frame.id.startsWith(`${this.importId}-`) || !frame.stableKey ||
         evidence.result.frameId !== frame.id ||
@@ -62,10 +65,11 @@ export class ImportCullCache {
 
   get(
     projectId: string,
-    frame: Pick<PhotoFrame, 'id' | 'stableKey' | 'originalSha256'>,
+    frame: Pick<PhotoFrame, 'id' | 'stableKey' | 'originalSha256'> & Partial<Pick<PhotoFrame, 'fingerprintPending'>>,
     info: OriginalVersion | undefined,
     modelHash: string,
   ): CullPreviewEvidence | undefined {
+    if (isFingerprintPending(frame)) return undefined;
     if (!this.healthy || projectId !== this.projectId || modelHash !== this.modelHash ||
         !this.validVersion(info)) return undefined;
     const entry = this.records.get(frame.id);

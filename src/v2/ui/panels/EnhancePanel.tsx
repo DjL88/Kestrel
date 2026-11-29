@@ -7,6 +7,7 @@ import InfoPopover from '../shell/InfoPopover';
 import { getActiveGroup } from '../utils/studioMath';
 import { UNMAPPED_KEYS } from '../../engineClient/recipeMap';
 import type { TrueDetailJob } from '../utils/trueDetailJob';
+import { previewOn, previewsVersion, subscribePreviews } from '../../../core/previewFeatures';
 
 /** A displayed Enhance control is enabled only if the real engine can honour its value. */
 import { MONTHLY_PHOTO_ALLOWANCE } from '../../../core/cloudPlan';
@@ -50,6 +51,9 @@ export default function EnhancePanel({
   cloudEnabled = false,
 }: EnhancePanelProps) {
   const runButton = React.useRef<HTMLButtonElement>(null);
+  // Off unless this device's preview switch is on (Settings, Preview features); redraws when it changes.
+  React.useSyncExternalStore(subscribePreviews, previewsVersion, previewsVersion);
+  const ownDenoiseShown = previewOn('ownDenoise');
   if (!photo) {
     return <p className="text-xs text-[var(--text-muted)]">{STRINGS.panelWords.selectToEnhance}</p>;
   }
@@ -193,6 +197,27 @@ export default function EnhancePanel({
             onChange={(value) => onUpdateRecipe(photo.id, { denoiseLuminance: value })}
           />
         </div>
+
+        {/* InFlight's own camera-aware denoise (a preview, off by default): reads this photo's own noise, runs before sharpening. */}
+        {ownDenoiseShown && (
+          <div className="space-y-1.5" data-testid="own-denoise">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1 text-xs text-[var(--text-primary)]">
+                <label htmlFor="denoise-own">{STRINGS.enhance.ownDenoise.heading}</label>
+                <InfoPopover title={STRINGS.enhance.ownDenoise.heading} body={STRINGS.enhance.ownDenoise.hint} />
+              </span>
+              {!hideReadouts && (
+                <span className="font-mono text-[0.6875rem] text-[var(--text-secondary)] tabular-nums">{recipe.denoiseOwn ?? 0}</span>
+              )}
+            </div>
+            <HeldRange
+              id="denoise-own"
+              testId="v2-enhance-own-denoise"
+              value={recipe.denoiseOwn ?? 0}
+              onChange={(value) => onUpdateRecipe(photo.id, { denoiseOwn: value })}
+            />
+          </div>
+        )}
 
         {/* Classical (non-AI) grain denoise added by tonal zone, on top of the slider above: smooth weights, no seams. */}
         <details data-testid="denoise-zones" className="rounded-[var(--radius-sm)] border border-[var(--border-subtle)] px-2.5 py-1.5">

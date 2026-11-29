@@ -1,3 +1,4 @@
+import { readImportIdentity } from './pendingFingerprint';
 import { validDenoiseZones } from './denoiseZones';
 import { MAX_EDIT_HISTORY_STEPS, validWhy, type EditKind } from './editHistory';
 import { parseSpeciesArea } from './speciesArea';
@@ -67,6 +68,7 @@ function recipeIsValid(value: unknown): boolean {
       edit[key] !== undefined && !number(edit[key], -2, 2)) ||
     (edit.denoise !== undefined && !number(edit.denoise, 0, 2)) ||
     (edit.denoiseLuminance !== undefined && !number(edit.denoiseLuminance, 0, 2)) ||
+    (edit.denoiseOwn !== undefined && !number(edit.denoiseOwn, 0, 2)) ||
     (edit.denoiseZones !== undefined && !validDenoiseZones(edit.denoiseZones)) ||
     (edit.trueDetailAi !== undefined && !validTrueDetailAi(edit.trueDetailAi)) ||
     (edit.curve !== undefined && !validCurve(edit.curve)) || (edit.mixer !== undefined && !validMixer(edit.mixer)) ||
@@ -104,6 +106,11 @@ function frameIsValid(value: unknown): value is PhotoFrame {
   // Older projects may legitimately have no fingerprint and must be reverified on reconnect.
   if (value.originalSha256 !== undefined &&
       (typeof value.originalSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(value.originalSha256))) return false;
+  // Quick add: a photo whose whole fingerprint was still being checked. It must not also claim a fingerprint.
+  if (value.fingerprintPending !== undefined && (value.fingerprintPending !== true || value.originalSha256 !== undefined ||
+      !readImportIdentity(value.importIdentity))) return false;
+  if (value.fingerprintPending === undefined && value.importIdentity !== undefined) return false;
+  if (value.originalMismatch !== undefined && (value.originalMismatch !== true || value.fingerprintPending !== true)) return false;
   if (value.rating !== undefined && (!number(value.rating, 0, 5) || !Number.isInteger(value.rating))) return false;
   if (value.removedAt !== undefined && !number(value.removedAt, 0)) return false;
   if (value.tags !== undefined && (!Array.isArray(value.tags) || value.tags.length > 24 || !value.tags.every(text))) return false;
