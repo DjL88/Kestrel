@@ -15,7 +15,8 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 
 export type IconName =
   | 'best' | 'good' | 'review' | 'waiting' | 'keep' | 'reject' | 'burst' | 'pick' | 'star' | 'starFilled'
-  | 'add' | 'folder' | 'tick' | 'warning' | 'left' | 'right' | 'undo' | 'redo' | 'reset' | 'export' | 'mask' | 'eye' | 'sensor';
+  | 'add' | 'folder' | 'tick' | 'warning' | 'left' | 'right' | 'undo' | 'redo' | 'reset' | 'export' | 'mask' | 'eye' | 'sensor'
+  | 'zoomIn' | 'zoomOut' | 'fit' | 'drop' | 'choose' | 'edit' | 'shield' | 'restart';
 
 export function Icon({ name, size }: { name: IconName; size?: number }) {
   switch (name) {
@@ -42,6 +43,14 @@ export function Icon({ name, size }: { name: IconName; size?: number }) {
     case 'mask': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" /></Svg>;
     case 'eye': return <Svg size={size}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="1" /></Svg>;
     case 'sensor': return <Svg size={size}><rect x="5" y="5" width="14" height="14" rx="2" /><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4" /></Svg>;
+    case 'zoomIn': return <Svg size={size}><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4M11 8v6M8 11h6" /></Svg>;
+    case 'zoomOut': return <Svg size={size}><circle cx="11" cy="11" r="7" /><path d="m20 20-4-4M8 11h6" /></Svg>;
+    case 'fit': return <Svg size={size}><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></Svg>;
+    case 'drop': return <Svg size={size}><path d="M12 15V3M7 8l5-5 5 5" /><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" /></Svg>;
+    case 'choose': return <Svg size={size}><rect x="3" y="3" width="7" height="7" rx="1.5" /><rect x="14" y="3" width="7" height="7" rx="1.5" /><rect x="3" y="14" width="7" height="7" rx="1.5" /><path d="m14 17 2 2 4-4" /></Svg>;
+    case 'edit': return <Svg size={size}><path d="M6 4v16M12 4v16M18 4v16" /><circle cx="6" cy="9" r="2" /><circle cx="12" cy="15" r="2" /><circle cx="18" cy="8" r="2" /></Svg>;
+    case 'shield': return <Svg size={size}><path d="M12 3 4 6v6c0 4.5 3.4 8.3 8 9 4.6-.7 8-4.5 8-9V6Z" /><path d="m9 12 2 2 4-4" /></Svg>;
+    case 'restart': return <Svg size={size}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></Svg>;
     default: return null;
   }
 }

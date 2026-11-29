@@ -68,3 +68,115 @@ test('V3 measures a RAW with no preview inside from its sensor data, rather than
   await expect(tile.locator('img')).toBeVisible({ timeout: 120_000 });
   await expect(tile).not.toHaveAttribute('aria-label', /could not read/i);
 });
+
+// Screens, zoom and gestures (phone and tablet design). Synthetic pictures drawn in the page, nothing from a camera.
+async function addDrawnPhotos(page: import('@playwright/test').Page, count: number) {
+  const pictures = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 600; canvas.height = 400;
+    const g = canvas.getContext('2d')!;
+    const gradient = g.createLinearGradient(0, 0, 600, 400);
+    gradient.addColorStop(0, ['#2b4a6f', '#1f3b2a', '#5a3a2a', '#3a2a40'][i % 4]); gradient.addColorStop(1, '#d9b37a');
+    g.fillStyle = gradient; g.fillRect(0, 0, 600, 400);
+    g.fillStyle = '#111'; g.fillRect(60 + i * 110, 60 + (i % 2) * 140, 180, 140);
+    g.fillStyle = '#c86a2a'; g.beginPath(); g.arc(200 + i * 70, 200, 40, 0, Math.PI * 2); g.fill();
+    return canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+  }), count);
+  await page.getByTestId('v3-add-input').setInputFiles(pictures.map((data, i) => ({ name: `drawn-${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') })));
+  await expect(page.getByTestId('v3-tile')).toHaveCount(count, { timeout: 60_000 });
+}
+
+/** A one-finger flick or a two-finger pinch on an element, through the browser's own touch input (Chromium). */
+async function touch(page: import('@playwright/test').Page, selector: string, kind: 'swipe-left' | 'pinch-out') {
+  const box = (await page.locator(selector).first().boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  const cdp = await page.context().newCDPSession(page);
+  if (kind === 'swipe-left') {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 100, y }] });
+    for (let k = 1; k <= 6; k += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 100 - k * 35, y }] });
+  } else {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 20, y, id: 1 }, { x: x + 20, y, id: 2 }] });
+    for (let k = 1; k <= 6; k += 1) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x - 20 - k * 5, y, id: 1 }, { x: x + 20 + k * 5, y, id: 2 }] });
+    }
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await cdp.detach();
+}
+
+test('V3 Add screen says how it works, and the steps sit at the bottom on a phone', async ({ page }, testInfo) => {
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('heading', { name: 'How it works' })).toBeVisible();
+  const steps = page.getByRole('navigation', { name: 'Steps' });
+  await expect(steps.getByRole('button', { name: /Add/ })).toHaveAttribute('aria-current', 'step');
+  const box = (await steps.boundingBox())!;
+  const viewport = page.viewportSize()!;
+  if (testInfo.project.name === 'phone') expect(box.y + box.height).toBeGreaterThan(viewport.height - 4);
+  else expect(box.y).toBeLessThan(80);
+});
+
+test('V3 Choose: the large view opens, zooms with + and -, and shows the decisions under the photo', async ({ page }, testInfo) => {
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await addDrawnPhotos(page, 3);
+  const first = page.getByTestId('v3-tile').first();
+  if (testInfo.project.name === 'phone') {
+    await first.tap(); // a phone opens the photo large straight away
+  } else {
+    await first.click();
+    await page.keyboard.press('Space');
+  }
+  const large = page.getByTestId('v3-large');
+  await expect(large).toBeVisible();
+  await expect(large.getByText('Zoom 100%')).toBeVisible();
+  await page.keyboard.press('+');
+  await expect(large.getByText('Zoom 150%')).toBeVisible();
+  await large.getByRole('button', { name: 'Fit' }).click();
+  await expect(large.getByText('Zoom 100%')).toBeVisible();
+  const keep = large.getByRole('button', { name: /^Keep/ });
+  await keep.click();
+  await expect(keep).toHaveAttribute('aria-pressed', 'true');
+  // The words for the decision reach the grid too (never colour alone).
+  await large.getByRole('button', { name: 'Back to the grid' }).click();
+  await expect(large).toBeHidden();
+  await expect(page.getByTestId('v3-tile').filter({ hasText: 'Kept' })).toHaveCount(1);
+});
+
+test('V3 phone: swipe moves to the next photo and a pinch zooms the large view', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'touch gestures are checked on the phone project');
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await addDrawnPhotos(page, 3);
+  // Show every frame, so three drawn pictures are three photos even if they look like one burst.
+  await page.getByLabel('Group bursts').uncheck();
+  await page.getByTestId('v3-tile').first().tap();
+  const large = page.getByTestId('v3-large');
+  await expect(large.getByText(/^1 of 3/)).toBeVisible();
+  await touch(page, '.v3-large-picture', 'swipe-left');
+  await expect(large.getByText(/^2 of 3/)).toBeVisible();
+  await touch(page, '.v3-large-picture', 'pinch-out');
+  await expect(large.getByText(/Zoom (1[5-9]\d|[2-4]\d\d)%/)).toBeVisible();
+});
+
+test('V3 Edit best: press and hold the photo for before, and zoom with the keys', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'the mouse hold is checked on desktop; the phone uses the same handler');
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await addDrawnPhotos(page, 2);
+  await page.getByRole('button', { name: /^Edit my best/ }).click();
+  const label = page.getByTestId('v3-view-label');
+  await expect(label).toHaveText('After', { timeout: 90_000 });
+  const frame = page.locator('.v3-picture-frame');
+  const box = (await frame.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await expect(label).toHaveText('Before');
+  await page.mouse.up();
+  await expect(label).toHaveText('After');
+  await page.keyboard.press('+');
+  await expect(page.getByText('Zoom 150%')).toBeVisible();
+  await page.keyboard.press('0');
+  await expect(page.getByText('Zoom 100%')).toBeVisible();
+});

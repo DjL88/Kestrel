@@ -179,6 +179,23 @@ export const source = {
   fromSensor: "From the RAW sensor data, 16-bit",
   pixels: "{width} × {height} pixels",
 
+  // Screens, zoom and gestures (phone and tablet)
+  stepDone: "done",
+  dropZone: "Drop photos or a folder here",
+  howHeading: "How it works",
+  howAdd: "Add photos or a folder. They stay where they are.",
+  howChoose: "Every photo is measured and sorted into Best, Good and Review. You decide what to keep.",
+  howEdit: "Your best photos are edited carefully. Hold the photo to compare it with the original.",
+  howExport: "Save full-size copies. Your originals are never changed.",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  zoomFit: "Fit",
+  zoomLevel: "Zoom {value}%",
+  zoomKeys: "+ and - zoom, 0 fits.",
+  gestureHintEdit: "Swipe for the next pick, pinch to zoom, and hold the photo to see before.",
+  gestureHintChoose: "Swipe for the next photo and pinch to zoom.",
+  photoPosition: "{index} of {total}",
+
   // Edit best: what it did
   whatItDid: "What it did",
   verdictImproved: "Improved",
