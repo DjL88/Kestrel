@@ -41,6 +41,8 @@ export const source = {
   usbTetherDesc: "Desktop app only. Shoots with a camera plugged in by USB and saves each frame to a folder you choose. Tried only with a simulated camera so far.",
   collageExportName: "Collage export choices",
   collageExportDesc: "Export a collage at twice its size or at a size you choose. Choose 240, 300 or 360 DPI for an album. See the real pixels of every window first, and use RAW photos developed by InFlight. Nothing is enlarged without saying so.",
+  ownDenoiseName: "Camera-aware denoise",
+  ownDenoiseDesc: "Measures the grain in your photo itself and smooths it brightness by brightness, strongest in the shadows. Fine detail is checked first, and the strength backs off if detail would be lost. It runs before sharpening and is slower on large photos.",
   maskBrushName: "Mask brush",
   maskBrushDesc: "Paint a mask by hand on the photo, or refine a subject or background mask, with Brush and Eraser in Masks. Strokes are part of the reversible edit; the original file is never changed.",
   liveShootName: "Live shoot panel",

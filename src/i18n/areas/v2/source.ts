@@ -1286,6 +1286,10 @@ export const source = {
       highlights: "Highlights",
       whites: "Whites",
     },
+    ownDenoise: {
+      heading: "Camera-aware denoise",
+      hint: "Measures the grain in your photo itself and smooths it brightness by brightness, strongest in the shadows. Fine detail is checked first, and the strength backs off if detail would be lost. It runs before sharpening and is slower on large photos.",
+    },
     upscaleHeading: 'Upscaling & Detail',
     upscaleFactor: 'Output scale',
     detailRecovery: 'Fine feather & texture recovery',
@@ -2388,6 +2392,22 @@ export const source = {
     resizeHeight: (n: string) => `Resize ${n} height`,
     moveStart: (n: string) => `Move ${n} start`,
     moveEnd: (n: string) => `Move ${n} end`,
+  },
+  maskPlace: {
+    ovalLayer: 'Place an oval: click for a small one, or drag to draw it',
+    drawOval: 'Draw oval on photo',
+    drawHint: 'Click the photo for a small oval, or drag to draw one. Esc cancels.',
+    cancel: 'Cancel',
+    fitToSubject: 'Fit to subject',
+    fitToSubjectHelp: 'Sizes this oval to the subject box InFlight found. The box is rough, so check it.',
+    eye: 'Eye',
+    eyeHelp: 'Adds a small feathered oval over the eye InFlight can find. It changes nothing until you use a slider.',
+    eyeLooking: 'Looking for the eye…',
+    eyeNone: 'No eye found. Click the eye to place one.',
+    eyeApproximate: 'Approximate eye area',
+    eyePlaced: 'Eye area placed by you',
+    eyeTry: 'This mask changes nothing by itself. Try the Exposure, Clarity or Sharpen sliders.',
+    eyeLayer: 'Click the eye to place the mask',
   },
   // Overlays: text rows, the field picker, placement and the guided watermark flow
   overlayKit: {

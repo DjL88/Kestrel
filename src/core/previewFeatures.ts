@@ -41,6 +41,7 @@ export const PREVIEW_FEATURES = [
   preview('tapForPhoto', 'kestrel.preview.tap-for-photo.v1'),
   preview('usbTether', 'kestrel.preview.usb-tether.v1'),
   preview('collageExport', 'kestrel.preview.collage-export.v1'),
+  preview('ownDenoise', 'kestrel.preview.own-denoise.v1'),
   preview('maskBrush', 'kestrel.preview.mask-brush.v1'),
   preview('liveShoot', 'kestrel.preview.live-shoot.v1'),
   preview('selectSimilar', 'kestrel.preview.select-similar.v1'),

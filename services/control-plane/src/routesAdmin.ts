@@ -472,8 +472,8 @@ export function adminRoutes(ctx: AppContext): Route[] {
       const features = SWITCHABLE_FEATURES.map((f) => ({
         id: f.id, name: f.name, description: f.description, owner: f.owner, offEffect: f.offEffect, scopes: f.scopes,
         licence: f.licence,
-        device: { applies: f.scopes.includes('device'), on: record[f.id]?.device ?? defaultOn(f.id), default: defaultOn(f.id) },
-        cloud: { applies: f.scopes.includes('cloud'), on: record[f.id]?.cloud ?? defaultOn(f.id), default: defaultOn(f.id) },
+        device: { applies: f.scopes.includes('device'), on: record[f.id]?.device ?? defaultOn(f.id, 'device'), default: defaultOn(f.id, 'device') },
+        cloud: { applies: f.scopes.includes('cloud'), on: record[f.id]?.cloud ?? defaultOn(f.id, 'cloud'), default: defaultOn(f.id, 'cloud') },
         changedBy: record[f.id]?.by ?? null, changedAtMs: record[f.id]?.atMs ?? null,
       }));
       return adminDone(claims, 'feature-switches.read', '', { features });

@@ -33,6 +33,8 @@ export const is: AreaTranslation<typeof source> = {
   usbTetherDesc: "Aðeins í skjáborðsforritinu. Myndar með myndavél sem er tengd með USB og vistar hverja mynd í möppu að þínu vali. Aðeins reynt með hermdri myndavél til þessa.",
   collageExportName: "Útflutningsval klippimynda",
   collageExportDesc: "Fluttu klippimynd út í tvöfaldri stærð eða stærð sem þú velur. Veldu 240, 300 eða 360 DPI fyrir albúm. Sjáðu fyrst raunverulega díla hvers glugga og notaðu RAW-myndir framkallaðar af InFlight. Ekkert er stækkað án þess að það sé sagt.",
+  ownDenoiseName: "Myndavélarmeðvituð suðminnkun",
+  ownDenoiseDesc: "Mælir kornin í myndinni sjálfri og sléttir þau eftir birtustigi, mest í skuggunum. Fínar upplýsingar eru kannaðar fyrst og styrkurinn lækkaður ef upplýsingar myndu glatast. Þetta keyrir áður en skerpt er og er hægara á stórum myndum.",
   maskBrushName: "Grímupensill",
   maskBrushDesc: "Málaðu grímu í höndunum á myndina, eða fínstilltu viðfangs- eða bakgrunnsgrímu, með pensli og strokleðri í Grímum. Strokurnar eru hluti af breytingunni sem má afturkalla; upprunalegu skránni er aldrei breytt.",
   liveShootName: "Gluggi fyrir beina myndatöku",

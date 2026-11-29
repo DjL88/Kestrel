@@ -33,6 +33,8 @@ export const cy: AreaTranslation<typeof source> = {
   usbTetherDesc: "Yr ap bwrdd gwaith yn unig. Yn tynnu lluniau gyda chamera wedi'i blygio i mewn drwy USB ac yn cadw pob ffrâm mewn ffolder o'ch dewis. Dim ond gyda chamera efelychiedig y'i profwyd hyd yma.",
   collageExportName: "Dewisiadau allforio collage",
   collageExportDesc: "Allforiwch collage ar ddwywaith ei faint neu ar faint a ddewiswch. Dewiswch 240, 300 neu 360 DPI ar gyfer albwm. Gwelwch bicseli go iawn pob ffenestr yn gyntaf, a defnyddiwch luniau RAW wedi'u datblygu gan InFlight. Ni chaiff dim ei chwyddo heb ddweud.",
+  ownDenoiseName: "Lleihau sŵn sy'n deall y camera",
+  ownDenoiseDesc: "Mesur y graen yn eich llun ei hun a'i lyfnhau fesul disgleirdeb, yn gryfaf yn y cysgodion. Gwirir manylion mân yn gyntaf, a lleihaeir y cryfder os collid manylion. Mae'n rhedeg cyn miniogi ac yn arafach ar luniau mawr.",
   maskBrushName: "Brwsh masg",
   maskBrushDesc: "Peintiwch fasg â llaw ar y llun, neu mireiniwch fasg gwrthrych neu gefndir, gyda'r brwsh a'r rhwbiwr yn Masgiau. Mae'r strociau'n rhan o'r golygiad y gellir ei ddadwneud; nid yw'r ffeil wreiddiol byth yn cael ei newid.",
   liveShootName: "Panel saethu byw",

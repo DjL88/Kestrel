@@ -33,6 +33,8 @@ export const de: AreaTranslation<typeof source> = {
   usbTetherDesc: "Nur Desktop-App. Fotografiert mit einer per USB angeschlossenen Kamera und speichert jedes Bild in einen Ordner Ihrer Wahl. Bisher nur mit einer simulierten Kamera erprobt.",
   collageExportName: "Collage-Exportoptionen",
   collageExportDesc: "Exportieren Sie eine Collage in doppelter oder in einer gewählten Größe. Wählen Sie 240, 300 oder 360 DPI für ein Album. Sehen Sie vorher die echten Pixel jedes Fensters und verwenden Sie von InFlight entwickelte RAW-Fotos. Nichts wird ohne Hinweis vergrößert.",
+  ownDenoiseName: "Kamerabewusste Entrauschung",
+  ownDenoiseDesc: "Misst das Rauschen in Ihrem Foto selbst und glättet es Helligkeitsstufe für Helligkeitsstufe, am stärksten in den Tiefen. Feine Details werden zuerst geprüft, und die Stärke wird verringert, wenn Details verloren gingen. Sie läuft vor dem Schärfen und ist bei großen Fotos langsamer.",
   maskBrushName: "Maskenpinsel",
   maskBrushDesc: "Malen Sie eine Maske von Hand auf das Foto oder verfeinern Sie eine Motiv- oder Hintergrundmaske, mit Pinsel und Radierer unter Masken. Die Striche gehören zur umkehrbaren Bearbeitung; die Originaldatei wird nie verändert.",
   liveShootName: "Live-Shooting-Feld",

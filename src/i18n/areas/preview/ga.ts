@@ -33,6 +33,8 @@ export const ga: AreaTranslation<typeof source> = {
   usbTetherDesc: "Aip deisce amháin. Glacann sé grianghraif le ceamara atá plugáilte isteach trí USB agus sábhálann sé gach fráma i bhfillteán a roghnaíonn tú. Níor triaileadh ach le ceamara insamhlaithe go dtí seo.",
   collageExportName: "Roghanna easpórtála collás",
   collageExportDesc: "Easpórtáil colláis ag faoi dhó a mhéide nó ag méid a roghnaíonn tú. Roghnaigh 240, 300 nó 360 DPI d'albam. Féach ar fhíorphicteilíní gach fuinneoige ar dtús, agus úsáid grianghraif RAW a d'fhorbair InFlight. Ní mhéadaítear aon rud gan é a rá.",
+  ownDenoiseName: "Laghdú torainn atá feasach ar an gceamara",
+  ownDenoiseDesc: "Tomhaiseann sé an grán i do ghrianghraf féin agus mínítear é de réir gile, is láidre sna scáthanna. Seiceáiltear mionsonraí ar dtús, agus laghdaítear an neart má chaillfí sonraí. Ritheann sé roimh ghéarú agus tá sé níos moille ar ghrianghraif mhóra.",
   maskBrushName: "Scuaibín maisc",
   maskBrushDesc: "Péinteáil masc de láimh ar an ngrianghraf, nó beachtaigh masc ábhair nó cúlra, leis an scuaibín agus an scriosán i Maisc. Is cuid den eagarthóireacht inaisiompaithe iad na stríoca; ní athraítear an bunchomhad riamh.",
   liveShootName: "Painéal grianghrafadóireachta beo",
