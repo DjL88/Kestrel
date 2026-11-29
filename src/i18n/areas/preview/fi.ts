@@ -37,6 +37,8 @@ export const fi: AreaTranslation<typeof source> = {
   maskBrushDesc: "Maalaa maski käsin kuvaan tai tarkenna kohde- tai taustamaskia siveltimellä ja pyyhekumilla kohdassa Maskit. Vedot kuuluvat peruttavaan muokkaukseen; alkuperäistä tiedostoa ei koskaan muuteta.",
   liveShootName: "Suoran kuvauksen paneeli",
   liveShootDesc: "Vain työpöytäsovelluksessa. Yksi paneeli aloittaa suoran kuvauksen kameran Wi-Fistä, kansiosta tai USB:stä. Se voi antaa jokaiselle uudelle kuvalle tyylin ja näyttää kuvauksen muilla näytöillä. Ei vielä testattu oikealla kameralla.",
+  shootMomentsName: "Kuvauksen vaiheet",
+  shootMomentsDesc: "Rauhallisia huomioita kuvauksen etenemisestä: mitä projektiluettelossa on vielä tarkistettavana, ja hiljainen huomautus, kun jokaisella kuvalla on päätös.",
   tapForPhotoName: "Napauta kuvaa piilottaaksesi palkit",
   tapForPhotoDesc: "Kosketusnäytöllä yksi napautus kuvaan piilottaa palkit ja paneelit, jolloin kuva saa koko näytön. Toinen napautus tuo ne takaisin.",
   cloudOriginalsName: "Täydet alkuperäiset pilveen",

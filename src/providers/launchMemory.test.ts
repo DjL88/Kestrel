@@ -69,6 +69,26 @@ test('last project round-trips', () => {
   assert.deepEqual(readLastProject(s), project);
 });
 
+test('the "still to review" count round-trips; an older snapshot without it still loads', () => {
+  const { local, s } = setup();
+  writeLastProject({ ...project, toReview: 3 }, s);
+  assert.equal(readLastProject(s)?.toReview, 3);
+  writeLastProject({ ...project, toReview: 0 }, s);
+  assert.equal(readLastProject(s)?.toReview, 0);
+  local.setItem('inflight.launch.lastProject', JSON.stringify(project));
+  assert.deepEqual(readLastProject(s), project);
+});
+
+test('a damaged "still to review" count is dropped and the rest of the snapshot kept', () => {
+  const { local, s } = setup();
+  for (const bad of [-1, 2.5, '3', null, 'NaN', true]) {
+    local.setItem('inflight.launch.lastProject', JSON.stringify({ ...project, toReview: bad }));
+    const read = readLastProject(s);
+    assert.deepEqual(read, project, String(bad));
+    assert.ok(read && !('toReview' in read));
+  }
+});
+
 test('flags round-trip and default to false', () => {
   const { s } = setup();
   assert.equal(launchedBefore(s), false);

@@ -575,6 +575,11 @@ export interface Project {
   archived?: boolean;
   /** Deleted: shown only in Recently deleted until restored or removed for good after 30 days. */
   trashed?: boolean;
+  /**
+   * What is left to do, said in words on the project list (preview 'shootMoments'; absent when it is off). Counted over
+   * the same photos as photoCount. No export count: only a requested download is recorded, not a file written.
+   */
+  progress?: { toReview: number; edited: number };
 }
 
 export interface TaskInfo {

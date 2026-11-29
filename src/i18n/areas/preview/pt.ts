@@ -37,6 +37,8 @@ export const pt: AreaTranslation<typeof source> = {
   maskBrushDesc: "Pinte uma máscara à mão sobre a fotografia, ou afine uma máscara de motivo ou de fundo, com o pincel e a borracha em Máscaras. As pinceladas fazem parte da edição reversível; o ficheiro original nunca é alterado.",
   liveShootName: "Painel de sessão em direto",
   liveShootDesc: "Só na aplicação de ambiente de trabalho. Um único painel inicia uma sessão em direto pelo Wi-Fi da câmara, uma pasta ou USB. Pode dar um estilo a cada nova fotografia e mostrar a sessão noutros ecrãs. Ainda não foi testado com uma câmara real.",
+  shootMomentsName: "Momentos da sessão",
+  shootMomentsDesc: "Notas calmas sobre o ponto em que está uma sessão: o que falta rever na lista de projetos, e uma nota discreta quando cada fotografia tem uma decisão.",
   tapForPhotoName: "Toque na fotografia para ocultar as barras",
   tapForPhotoDesc: "Num ecrã tátil, um toque na fotografia oculta as barras e os painéis para que a fotografia ocupe todo o ecrã. Outro toque volta a mostrá-los.",
   cloudOriginalsName: "Originais completos na nuvem",

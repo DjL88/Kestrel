@@ -16,6 +16,7 @@ import type { PhotoFrame, ShootDescriptor } from '../../core/types';
 import type { EditStatus } from '../../core/editStatus';
 import type { CameraAfAreaMode, CameraFocus } from '../../core/cameraFocus';
 import { computeCullCounts } from '../../core/cullingEngine';
+import { projectProgress } from '../../core/projectProgress';
 import type { Photo, Project, TaskInfo, TileState } from '../ui/contract';
 import { createDefaultSizes, createEditGroups } from '../ui/stub';
 import { editToRecipe } from './recipeMap';
@@ -426,8 +427,16 @@ export function frameToPhoto(frame: PhotoFrame, urls: FrameUrls | undefined, ext
   };
 }
 
-export function shootToProject(shoot: ShootDescriptor, frames: readonly PhotoFrame[], coverUrl = '', sampleUrls: readonly string[] = []): Project {
+/**
+ * One project for the project list. Pure: whether to say what is left to do (preview 'shootMoments') is passed in by the
+ * caller, which reads the switch once per list.
+ */
+export function shootToProject(
+  shoot: ShootDescriptor, frames: readonly PhotoFrame[], coverUrl = '', sampleUrls: readonly string[] = [],
+  options: { progress?: boolean } = {},
+): Project {
   const live = frames.filter((frame) => !frame.removedAt);
+  const progress = options.progress ? projectProgress(live) : null;
   return {
     id: shoot.id,
     kind: shoot.collage ? 'collage' : shoot.projectType === 'tethered' ? 'tethered' : 'photography',
@@ -441,6 +450,7 @@ export function shootToProject(shoot: ShootDescriptor, frames: readonly PhotoFra
     folderPath: shoot.folderName ?? '',
     archived: Boolean(shoot.archivedAt),
     trashed: Boolean(shoot.trashedAt),
+    ...(progress ? { progress: { toReview: progress.toReview, edited: progress.edited } } : {}),
   };
 }
 

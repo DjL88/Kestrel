@@ -77,6 +77,20 @@ test('a project counts live photos and flagged photos, and ignores removed ones'
   assert.equal(project.name, 'Moor');
 });
 
+test('the project list says what is left to do only when asked, over the same photos as the photo count', () => {
+  const shoot = { id: 'p1', title: 'Moor', sourceKind: 'local-files' as const, totalFrames: 0, createdAt: 0, lastUpdatedAt: Date.UTC(2026, 10, 22) };
+  const frames = [
+    frame({ decision: 'keep', edit: { exposure: 0.4, warmth: 0, colour: 0 } }),
+    frame({ id: 'f2', decision: 'unreviewed', removedAt: 5 }),
+    frame({ id: 'f3' }),
+    frame({ id: 'f4', decision: 'reject' }),
+  ];
+  assert.equal('progress' in shootToProject(shoot, frames), false, 'off: nothing new on the project');
+  const project = shootToProject(shoot, frames, '', [], { progress: true });
+  assert.deepEqual(project.progress, { toReview: 1, edited: 1 });
+  assert.equal(project.photoCount, 3);
+});
+
 test('a photo with no stored video zoom gets the neutral default, switched off', () => {
   const photo = frameToPhoto(frame(), undefined);
   assert.deepEqual(photo.videoZoom, { enabled: false, focalX: 50, focalY: 50, direction: 'in', durationSec: 6 });

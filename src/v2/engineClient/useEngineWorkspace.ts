@@ -205,6 +205,7 @@ import { buildPreviewFilterCss, formatOverlayRowText } from '../ui/utils/studioM
 import { loadImage } from '../../providers/loadImage';
 import { deliverExport, describeExport } from './exportDelivery';
 import { rawJpegPairs, withPartners } from '../../core/rawJpegPairs';
+import { carryOnReviewingId } from '../../core/projectProgress';
 import { recountBursts, withPairedJpeg } from './pairedPhotos';
 import { backUpProjectNow, useAutoBackup, useBackupStatus } from '../../providers/autoBackup';
 import { saveProjectBackupFile } from '../../providers/projectBackupFile';
@@ -341,16 +342,30 @@ const USER_LOOKS_KEY = 'kestrel.v2.userLooks';
 
 /** The launch welcome's "pick up where you left off" snapshot for a project, built with lastProjectFrom. */
 function rememberLastProject(project: Pick<CullingState, 'shoot' | 'frames'>): void {
+  const counts = computeCullCounts(project.frames.filter((frame) => !frame.removedAt));
   const last = lastProjectFrom({
     id: project.shoot.id,
     name: project.shoot.title,
-    photoCount: computeCullCounts(project.frames.filter((frame) => !frame.removedAt)).all,
+    photoCount: counts.all,
     lastUpdatedAt: project.shoot.lastUpdatedAt,
+    // The card says how many are still to review (preview 'shootMoments'): one number, kept on this device only.
+    ...(previewOn('shootMoments') ? { toReview: counts.unreviewed } : {}),
   });
   if (!last) return;
   // The card shows a few of the project's own photos (owner, 26 Nov: it showed a folder icon), as references only.
   const keys = pickResumePhotos(project.frames).map(hubPreviewKey);
   writeLastProject(keys.length ? { ...last, thumbs: { keys, developVersion: DEVELOP_VERSION } } : last);
+}
+
+/**
+ * The project as "carry on reviewing" opens it: on the next photo still to review, in the order a project opens in
+ * (shoot order, every photo, a RAW shown once beside its JPEG). Only the selection changes; nothing is decided.
+ */
+function carryOnReviewing(project: CullingState): CullingState {
+  const { rawOf } = rawJpegPairs(project.frames);
+  const shown = project.frames.filter((frame) => !frame.removedAt && !rawOf.has(frame.id));
+  const target = carryOnReviewingId(shown, project.selectedFrameId);
+  return target && target !== project.selectedFrameId ? { ...project, selectedFrameId: target } : project;
 }
 
 /** Your looks share the Looks list with the built-in ones, so their ids carry a prefix no built-in uses. */
@@ -534,6 +549,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const loadHub = useCallback(async () => {
     setHubState('loading');
     const nextUrls: string[] = [];
+    // Say what is left to do in each project (preview, off by default), read once for the whole list.
+    const progress = previewOn('shootMoments');
     try {
       const store = catalogue.current!;
       const listed = (await store.listProjects()).filter((shoot: ShootDescriptor) => !shoot.inbox);
@@ -552,7 +569,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const url = previews.cover ? URL.createObjectURL(previews.cover) : '';
         const samples = previews.samples.map((blob) => URL.createObjectURL(blob));
         nextUrls.push(...(url ? [url] : []), ...samples);
-        return shootToProject(shoot, frames, url, samples);
+        return shootToProject(shoot, frames, url, samples, { progress });
       }));
       hubCoverUrls.current.forEach((url) => URL.revokeObjectURL(url));
       hubCoverUrls.current = nextUrls;
@@ -566,6 +583,14 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }
   }, []);
   useEffect(() => { void loadHub(); }, [loadHub]);
+  // Turning 'Shoot moments' on or off in Settings shows (or hides) what is left to do in each project straight away.
+  const shootMomentsOn = previewOn('shootMoments');
+  const shootMomentsSeen = useRef(shootMomentsOn);
+  useEffect(() => {
+    if (shootMomentsSeen.current === shootMomentsOn) return;
+    shootMomentsSeen.current = shootMomentsOn;
+    void loadHub();
+  }, [shootMomentsOn, loadHub]);
   /** Puts a project in Recently deleted (a time) or takes it back out (undefined); everything else is unchanged. */
   const setProjectTrashed = useCallback((id: string, at: number | undefined) => {
     void (async () => {
@@ -686,7 +711,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
 
   const projectsRef = useRef<Project[]>([]);
   projectsRef.current = projects;
-  const openProject = useCallback(async (id: string) => {
+  /** carryOnReviewing (the welcome's "pick up" card only): open on the next photo still to review, in the order shown. */
+  const openProject = useCallback(async (id: string, options: { carryOnReviewing?: boolean } = {}) => {
     const request = ++openRequest.current;
     const store = catalogue.current!;
     const restored = new BrowserPreviewProvider();
@@ -704,7 +730,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       // catalogue does not require a connected drive or a full RAW decode.
       await rehydrateLocalFramesFromStore(project.frames, restored, store, { checkPaths: false });
       if (request !== openRequest.current) return;
-      enterProject(project, restored);
+      enterProject(options.carryOnReviewing ? carryOnReviewing(project) : project, restored);
       entered = true;
     } catch {
       if (request === openRequest.current) {
@@ -727,7 +753,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       if (!intent) return;
       const { open, notice: why } = resolveLaunchIntent(intent, openableProjectIds(projectsRef.current));
       if (why === 'missing-project') setNotice(v2Text.welcome.missingProject);
-      if (open) void openProject(open);
+      if (open) void openProject(open, { carryOnReviewing: intent.kind === 'project' && intent.carryOnReviewing === true });
     };
     consume();
     return onLaunchIntent(consume);

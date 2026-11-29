@@ -37,6 +37,8 @@ export const cy: AreaTranslation<typeof source> = {
   maskBrushDesc: "Peintiwch fasg â llaw ar y llun, neu mireiniwch fasg gwrthrych neu gefndir, gyda'r brwsh a'r rhwbiwr yn Masgiau. Mae'r strociau'n rhan o'r golygiad y gellir ei ddadwneud; nid yw'r ffeil wreiddiol byth yn cael ei newid.",
   liveShootName: "Panel saethu byw",
   liveShootDesc: "Yr ap bwrdd gwaith yn unig. Mae un panel yn dechrau saethu byw o Wi-Fi'r camera, ffolder neu USB. Gall roi golwg i bob llun newydd a dangos y saethu ar sgriniau eraill. Heb ei brofi gyda chamera go iawn eto.",
+  shootMomentsName: "Camau'r saethu",
+  shootMomentsDesc: "Nodiadau tawel am ble mae saethu wedi cyrraedd: beth sydd ar ôl i'w adolygu ar restr y prosiectau, a nodyn tawel pan fydd gan bob llun benderfyniad.",
   tapForPhotoName: "Tapio'r llun i guddio'r bariau",
   tapForPhotoDesc: "Ar sgrin gyffwrdd, mae un tap ar y llun yn cuddio'r bariau a'r paneli fel bod y llun yn cael y sgrin gyfan. Mae tap arall yn eu dod yn ôl.",
   cloudOriginalsName: "Y lluniau gwreiddiol llawn yn y cwmwl",

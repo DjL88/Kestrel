@@ -45,3 +45,21 @@ test('a project in Recently deleted is not openable from the welcome, so its sta
   assert.deepEqual(ids, ['a', 'c']);
   assert.deepEqual(resolveLaunchIntent({ kind: 'project', id: 'b' }, ids), { open: null, notice: 'missing-project' });
 });
+
+test('the snapshot keeps a "still to review" count only when it is a whole number, 0 or more', () => {
+  const ts = Date.UTC(2026, 10, 20, 8);
+  assert.equal(lastProjectFrom({ id: 'a', name: 'Dawn', photoCount: 12, lastUpdatedAt: ts, toReview: 3 })?.toReview, 3);
+  assert.equal(lastProjectFrom({ id: 'a', name: 'Dawn', photoCount: 12, lastUpdatedAt: ts, toReview: 0 })?.toReview, 0);
+  for (const bad of [-1, 1.5, NaN, Infinity]) {
+    const snapshot = lastProjectFrom({ id: 'a', name: 'Dawn', photoCount: 12, lastUpdatedAt: ts, toReview: bad });
+    assert.ok(snapshot && !('toReview' in snapshot), String(bad));
+  }
+  assert.ok(!('toReview' in lastProjectFrom({ id: 'a', name: 'Dawn', photoCount: 12, lastUpdatedAt: ts })!));
+});
+
+test('carrying on reviewing travels with the intent and still resolves like any project intent', () => {
+  requestLaunch({ kind: 'project', id: 'a', carryOnReviewing: true });
+  const intent = takeLaunchIntent();
+  assert.deepEqual(intent, { kind: 'project', id: 'a', carryOnReviewing: true });
+  assert.deepEqual(resolveLaunchIntent(intent!, ['a']), { open: 'a', notice: null });
+});

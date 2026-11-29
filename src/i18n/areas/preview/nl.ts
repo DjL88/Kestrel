@@ -37,6 +37,8 @@ export const nl: AreaTranslation<typeof source> = {
   maskBrushDesc: "Schilder met de hand een masker op de foto, of verfijn een onderwerp- of achtergrondmasker, met het penseel en de gum in Maskers. De streken horen bij de omkeerbare bewerking; het originele bestand wordt nooit gewijzigd.",
   liveShootName: "Paneel voor live fotograferen",
   liveShootDesc: "Alleen in de desktop-app. Eén paneel start live fotograferen via camera-wifi, een map of USB. Het kan elke nieuwe foto een look geven en de sessie op andere schermen tonen. Nog niet getest met een echte camera.",
+  shootMomentsName: "Stand van de shoot",
+  shootMomentsDesc: "Rustige notities over hoe ver een shoot is: wat er nog te beoordelen is in de projectlijst, en een stille melding als elke foto een beslissing heeft.",
   tapForPhotoName: "Tik op de foto om de balken te verbergen",
   tapForPhotoDesc: "Op een aanraakscherm verbergt één tik op de foto de balken en panelen, zodat de foto het hele scherm heeft. Nog een tik brengt ze terug.",
   cloudOriginalsName: "Volledige originelen in de cloud",

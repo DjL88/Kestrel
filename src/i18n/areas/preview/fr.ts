@@ -37,6 +37,8 @@ export const fr: AreaTranslation<typeof source> = {
   maskBrushDesc: "Peignez un masque à la main sur la photo, ou affinez un masque de sujet ou d'arrière-plan, avec le pinceau et la gomme dans Masques. Les coups de pinceau font partie de la retouche réversible ; le fichier original n'est jamais modifié.",
   liveShootName: "Panneau de prise de vue en direct",
   liveShootDesc: "Application de bureau uniquement. Un seul panneau lance une prise de vue en direct par le Wi-Fi de l'appareil, un dossier ou l'USB. Il peut ajouter un rendu à chaque nouvelle image et afficher la séance sur d'autres écrans. Pas encore testé avec un vrai appareil.",
+  shootMomentsName: "Étapes du reportage",
+  shootMomentsDesc: "Des notes calmes sur l'avancée d'un reportage : ce qui reste à trier dans la liste des projets, et une note discrète quand chaque photo a sa décision.",
   tapForPhotoName: "Touchez la photo pour masquer les barres",
   tapForPhotoDesc: "Sur un écran tactile, un seul toucher sur la photo masque les barres et les panneaux pour que la photo occupe tout l'écran. Un autre toucher les ramène.",
   cloudOriginalsName: "Originaux complets dans le cloud",

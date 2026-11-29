@@ -11,6 +11,7 @@ import { hdrArea } from './hdr';
 import { brushArea } from './brush';
 import { healArea } from './heal';
 import { libraryArea } from './library';
+import { hubProgressArea } from './hubProgress';
 import { livePanelArea } from './livePanel';
 import { looksArea } from './looks';
 import { panoArea } from './pano';
@@ -32,4 +33,4 @@ import { welcomeArea } from './welcome';
  * folder: `source.ts` (British English), one file per language, and `index.ts`, which exports the area's words for
  * the session's language and an `AreaEntry`.
  */
-export const AREAS: AreaEntry[] = [aiReviewArea, appArea, brushArea, collageOutputArea, colourArea, editorArea, emailArea, engineArea, exportArea, hdrArea, healArea, libraryArea, livePanelArea, looksArea, panoArea, phoneCullArea, photoTagsArea, previewArea, projectsArea, speciesAreaArea, stackArea, v2Area, vehiclesArea, verificationArea, viewerArea, welcomeArea, workflowArea];
+export const AREAS: AreaEntry[] = [aiReviewArea, appArea, brushArea, collageOutputArea, colourArea, editorArea, emailArea, engineArea, exportArea, hdrArea, healArea, hubProgressArea, libraryArea, livePanelArea, looksArea, panoArea, phoneCullArea, photoTagsArea, previewArea, projectsArea, speciesAreaArea, stackArea, v2Area, vehiclesArea, verificationArea, viewerArea, welcomeArea, workflowArea];
