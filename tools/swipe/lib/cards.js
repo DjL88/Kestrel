@@ -11,10 +11,16 @@
 // `candidate.source` is a free label for the producer. It is saved but never shown (blind judging).
 export const CARDS_FORMAT = 'inflight-swipe-cards/1';
 export const TASKS = ['cull', 'crop', 'mask', 'edit', 'colour'];
-export const PACK_TASKS = ['crop', 'mask'];
+export const PACK_TASKS = ['cull', 'crop', 'mask'];
+// Reasons the person can tick on a cull card before choosing keep, reject or maybe.
+export const CULL_REASONS = [['blurry', 'Blurry'], ['bad_exposure', 'Bad exposure'], ['subject_too_small', 'Subject too small'], ['eyes_closed', 'Eyes closed'], ['bad_composition', 'Bad composition'], ['duplicate', 'Duplicate'], ['other', 'Other']];
 
 // verdict ids, labels and keys per pack task; swipes are the first four of each, in the order right, left, up, down
 export const TASK_CONTROLS = {
+  cull: [
+    { id: 'keep', label: 'Keep', key: 'ArrowRight', shown: '→' }, { id: 'reject', label: 'Reject', key: 'ArrowLeft', shown: '←' },
+    { id: 'maybe', label: 'Maybe', key: 'ArrowUp', shown: '↑' }, { id: 'skip', label: 'Unsure, skip', key: 'u', shown: 'U' },
+  ],
   crop: [
     { id: 'good', label: 'Good', key: 'ArrowRight', shown: '→' }, { id: 'bad', label: 'Bad', key: 'ArrowLeft', shown: '←' },
     { id: 'too_tight', label: 'Too tight', key: 'ArrowUp', shown: '↑' }, { id: 'too_loose', label: 'Too loose', key: 'ArrowDown', shown: '↓' },
@@ -33,8 +39,10 @@ const num01 = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v 
 
 // Checks one candidate. Returns a cleaned copy, or null when it cannot be drawn.
 export function cleanCandidate(task, c) {
+  if (task === 'cull') c = c && typeof c === 'object' ? c : {};
   if (!c || typeof c !== 'object') return null;
   const source = typeof c.source === 'string' ? c.source : undefined;
+  if (task === 'cull') return { kind: 'photo', ...(source ? { source } : {}) };
   if (task === 'crop') {
     if (c.kind !== 'box' || !Array.isArray(c.box) || c.box.length !== 4 || !c.box.every(num01)) return null;
     const [x, y, w, h] = c.box;

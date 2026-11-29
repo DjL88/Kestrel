@@ -46,3 +46,12 @@ main:focus-visible { outline: none; }
 [hidden] { display: none !important; }
 @media (prefers-reduced-motion: no-preference) { .card.settle { transition: transform .15s ease-out; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+.options { display: grid; gap: 4px; margin: 8px 0; }
+.options label { display: flex; gap: 12px; align-items: center; min-height: 44px; }
+.options input { width: 24px; height: 24px; flex: none; }
+.reasons { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-bottom: 4px; }
+.reason[aria-pressed="true"] { border-color: var(--accent); background: #26467a; font-weight: 600; }
+.reason .tick { font-size: 1.1rem; }
+.reason .key { color: var(--muted); font-size: .85rem; }
+.card.pack.single canvas { max-height: 46dvh; }
