@@ -65,6 +65,8 @@ export const nb: AreaTranslation<typeof source> = {
   brandKitsDesc: "Legger en lagret logo, farger og tekststil på en eksport i ett trinn. Lagres på denne enheten.",
   editStyleName: "Lær redigeringsstilen min",
   editStyleDesc: "Auto heller mot redigeringene du beholder, angrer eller retter, lært bare på denne enheten og først etter fem samsvarende eksempler.",
+  quickImportName: "Rask tillegging",
+  quickImportDesc: "Bilder vises og kan velges ut før originalene er helt kontrollert. Eksport og Auto venter på kontrollen.",
   cullWarmupName: "Raskere utvalg",
   cullWarmupDesc: "Forbereder neste og forrige bilde i bakgrunnen mens du velger ut. Den skriver ingenting.",
 };

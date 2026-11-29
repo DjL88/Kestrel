@@ -65,6 +65,8 @@ export const gd: AreaTranslation<typeof source> = {
   brandKitsDesc: "Cuiridh e suaicheantas, dathan agus stoidhle teacsa a shàbhail thu air às-phortadh ann an aon cheum. Air an cumail air an inneal seo.",
   editStyleName: "Ionnsaich mo stoidhle deasachaidh",
   editStyleDesc: "Bidh Auto a' lùbadh a dh'ionnsaigh nan deasachaidhean a chumas tu, a neo-dhèanas tu no a cheartaicheas tu, air an ionnsachadh air an inneal seo a-mhàin agus dìreach às dèidh còig eisimpleirean co-chòrdail.",
+  quickImportName: "Cur ris luath",
+  quickImportDesc: "Nochdaidh dealbhan agus gabhaidh an taghadh mus tèid na tùsailean a sgrùdadh gu tur. Fuirichidh às-phortadh agus Auto ris an sgrùdadh.",
   cullWarmupName: "Taghadh nas luaithe",
   cullWarmupDesc: "Ullaichidh e an ath dhealbh agus am fear roimhe sa chùlaibh fhad 's a tha thu a' taghadh. Cha sgrìobh e dad.",
 };

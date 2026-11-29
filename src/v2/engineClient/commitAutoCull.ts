@@ -4,6 +4,7 @@ import type { CullingState, PhotoFrame } from '../../core/types';
 import { v2Text } from '../../i18n/areas/v2';
 import type { PictureSource } from '../../core/pictureSource';
 import { isRawPreviewFile } from '../../core/rawFormats';
+import { isFingerprintPending } from '../../core/pendingFingerprint';
 
 /** Check the live catalogue and keeper budget again after background analysis. */
 export function commitAutoCull(
@@ -25,7 +26,8 @@ export function commitAutoCull(
   const current = uniqueFrames(state.frames);
   const eligible = results.filter(({ frameId }) => {
     const before = sources.get(frameId), after = current.get(frameId);
-    return after && before && isCullOriginal(after) && after.decision === 'unreviewed' && before.stableKey === after.stableKey &&
+    // An original still being checked (Quick add) is not proven: undefined === undefined must not pass as a match.
+    return after && before && !isFingerprintPending(before) && !isFingerprintPending(after) && isCullOriginal(after) && after.decision === 'unreviewed' && before.stableKey === after.stableKey &&
       before.originalSha256 === after.originalSha256;
   });
   const keepers = countOriginalKeepers(state.frames);

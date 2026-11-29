@@ -4,6 +4,7 @@ import { PLACES_LANE } from '../../core/places';
 import { PLACES_REVISION, SCENE_FACETS, SCENE_LANE, sceneRevision, sceneTagCandidates, sceneTagWork } from '../../core/sceneTags';
 import { encodeVector } from '../../core/textSearch';
 import type { PhotoFrame } from '../../core/types';
+import { sameOriginal } from '../../core/pendingFingerprint';
 import type { BrowserPreviewProvider } from '../../providers/browserPreviewProvider';
 import { gateAvailable } from '../../providers/categoryGate';
 import { pictureForAnalysis } from '../../providers/pictureForAnalysis';
@@ -64,7 +65,7 @@ export function useSceneTags({ projectId, frames, provider, active, onScreen, on
         const at = Date.now();
         latest.current.onTagged(frame.id, (live) => {
           // Tags worked out for an older file at the same place are not written.
-          if (live.stableKey !== frame.stableKey || live.originalSha256 !== frame.originalSha256) return live;
+          if (!sameOriginal(frame, live)) return live;
           let next = live;
           if (places) next = mergePhotoTags(next, PLACES_LANE, ['place', 'landmark'], places, PLACES_REVISION, at);
           if (scene) next = mergePhotoTags(next, SCENE_LANE, SCENE_FACETS, scene.tags, sceneRevision(scene.withModel), at);
