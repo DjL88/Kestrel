@@ -479,8 +479,20 @@ export function createEngineScheduler(options: {
     members: Map<number, { state: MemberState; done: number; total: number; items: TaskItemInfo[]; cancel: () => void }>;
     closed: boolean;
     detail?: string;
+    /** Paused from its row while held open: a job that joins it waits, paused, until Resume. */
+    paused: boolean;
   }
   const openGroups = new Map<string, Group>();
+  /**
+   * Holds on a group key (holdGroup): while one is held, its row stays open between jobs instead of finishing when the
+   * last one ends, so a queue that adds one photo at a time keeps one row. Each hold learns when the row is cancelled.
+   */
+  const groupHolds = new Map<string, Set<{ onCancel?: () => void }>>();
+  const held = (key: string) => (groupHolds.get(key)?.size ?? 0) > 0;
+  const closeGroup = (group: Group) => {
+    group.closed = true;
+    if (openGroups.get(group.key) === group) openGroups.delete(group.key);
+  };
   /** The jobs a grouped row stands for, or null when the id is an ordinary task. */
   const membersOf = (id: number): number[] | null => { const group = groupsByTask.get(id); return group ? [...group.members.keys()] : null; };
   const groupsByTask = new Map<number, Group>();
@@ -496,9 +508,10 @@ export function createEngineScheduler(options: {
       group.handle.transition(next);
       return;
     }
+    // Held open (holdGroup): the row waits for the next job instead of finishing.
+    if (!group.closed && held(group.key)) { group.handle.transition(group.paused ? 'paused' : 'queued'); return; }
     // Every member has ended: the row finishes once, and the next job with this key starts a new row.
-    group.closed = true;
-    if (openGroups.get(group.key) === group) openGroups.delete(group.key);
+    closeGroup(group);
     group.handle.transition('running');
     group.handle.progress(done, total);
     const failed = members.filter(m => m.state === 'failed').length;
@@ -512,10 +525,18 @@ export function createEngineScheduler(options: {
     let group!: Group;
     const handle = store.enqueue(title, {
       total: 0, kind, location: 'local', priority, pauseable: true,
-      // Cancel on the row stops every job in it.
-      cancel: () => { for (const member of [...group.members.values()]) member.cancel(); },
+      // Cancel on the row stops every job in it, and tells whoever held it open.
+      cancel: () => {
+        const wasHeld = held(key);
+        closeGroup(group);
+        for (const member of [...group.members.values()]) member.cancel();
+        if (!wasHeld) return;
+        const holds = [...groupHolds.get(key)!];
+        groupHolds.delete(key);
+        for (const hold of holds) hold.onCancel?.();
+      },
     });
-    group = { key, handle, members: new Map(), closed: false };
+    group = { key, handle, members: new Map(), closed: false, paused: false };
     openGroups.set(key, group);
     groupsByTask.set(handle.id, group);
     while (groupsByTask.size > 50) groupsByTask.delete(groupsByTask.keys().next().value!);
@@ -661,6 +682,8 @@ export function createEngineScheduler(options: {
     };
     jobs.set(handle.id, job);
     updateItems(job);
+    // A job joining a held row the person paused waits, paused, like the rest of that row.
+    if (group?.paused && held(group.key)) { job.paused = true; handle.transition('paused', 'Paused before the next photograph'); }
     if (completed.size) {
       handle.transition('running');
       publishProgress(job);
@@ -731,7 +754,10 @@ export function createEngineScheduler(options: {
     pause: (id: number) => {
       const members = membersOf(id);
       if (!members) return pause(id);
+      const group = groupsByTask.get(id)!;
+      // A held row pauses as a whole: what runs now finishes, and the next job to join waits.
       let any = false;
+      if (!group.closed && held(group.key) && !group.paused) { group.paused = true; any = true; }
       for (const member of members) {
         const job = jobs.get(member);
         if (!job || job.cancelled || job.paused) continue;
@@ -741,9 +767,35 @@ export function createEngineScheduler(options: {
         job.handle.transition('paused', 'Paused before the next photograph');
         any = true;
       }
+      if (any && held(group.key)) refreshGroup(group);
       return any;
     },
-    resume: (id: number) => (membersOf(id)?.map(member => resume(member)).some(Boolean) ?? resume(id)),
+    resume: (id: number) => {
+      const members = membersOf(id);
+      if (!members) return resume(id);
+      const group = groupsByTask.get(id)!;
+      const wasPaused = group.paused;
+      group.paused = false;
+      const any = members.map(member => resume(member)).some(Boolean) || wasPaused;
+      if (wasPaused && !group.closed) refreshGroup(group);
+      return any;
+    },
+    /**
+     * Keep the row of this group key open between its jobs until the returned release is called (a queue that submits
+     * one photo at a time, as the photos arrive). Cancel on the row calls `onCancel` and ends the hold.
+     */
+    holdGroup: (key: string, onCancel?: () => void): (() => void) => {
+      const hold = { onCancel };
+      if (!groupHolds.has(key)) groupHolds.set(key, new Set());
+      groupHolds.get(key)!.add(hold);
+      return () => {
+        const holds = groupHolds.get(key);
+        if (!holds?.delete(hold)) return;
+        if (!holds.size) groupHolds.delete(key);
+        const group = openGroups.get(key);
+        if (group && !held(key)) { group.paused = false; refreshGroup(group); }
+      };
+    },
     jumpQueue: (id: number) => (membersOf(id)?.map(member => jumpQueue(member)).some(Boolean) ?? jumpQueue(id)),
     startNow: (id: number) => (membersOf(id)?.map(member => startNow(member)).some(Boolean) ?? startNow(id)),
     reorder: (ids: readonly number[]) => reorder(ids.flatMap(id => membersOf(id)?.filter(member => jobs.has(member) && !jobs.get(member)!.active) ?? [id])),
