@@ -196,6 +196,7 @@ test('the blind noise reading no longer reads low: the quietest-blocks bias is c
     const ratio = Math.sqrt((m.a * 0.3 + m.b) / (0.3 / peak + (read / peak) ** 2));
     assert.ok(ratio > 0.85 && ratio < 1.15, `ISO ${iso}: sd ratio ${ratio}`);
   }
+});
 
 test('the local guard protects detailed blocks and still cleans smooth ones, and tiling does not change it', () => {
   const size = 832, noisy = toRgba8(addSensorNoise(makeChart(size).image, { iso: 25600, seed: 5 }));
