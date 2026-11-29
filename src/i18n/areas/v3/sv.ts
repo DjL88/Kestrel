@@ -97,6 +97,7 @@ export const sv: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "En del av bilden är skarp",
   reasonFrameDark: "Bilden är mörk",
   reasonFrameBright: "Bilden är ljus",
+  reasonTooPlain: "För enhetlig för att bedöma skärpan",
   reasonClipped: "Vissa delar är helt vita eller helt svarta",
   reasonNoisy: "Bruset syns tydligt",
   reasonStandsOut: "Motivet sticker ut från bakgrunden",

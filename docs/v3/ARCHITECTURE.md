@@ -45,17 +45,23 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
 export function dhashDistance(a: string, b: string): number;                                      // 0..64
 ```
 Reason keys (all exist in the `v3` area): `reasonSharpSubject`, `reasonSoft`, `reasonFocusMissed`, `reasonFocusHit`,
-`reasonWellExposed`, `reasonDark`, `reasonBright`, `reasonClipped`, `reasonNoisy`, `reasonStandsOut`.
+`reasonWellExposed`, `reasonDark`, `reasonBright`, `reasonClipped`, `reasonNoisy`, `reasonStandsOut`, `reasonTooPlain`.
+Optional extra measure `coarseContrast` (spread of the block means after a plane fit): with nothing sharp and
+`coarseContrast < 3` the frame is too plain to judge (V1's "flat" rule: lens cap, white card, plain sky) and says
+`reasonTooPlain`, never `reasonSoft`. The score is unchanged.
 
 ### `src/core/cullGrouping.ts`
 ```ts
-export interface GroupInput { id: string; order: number; takenAt?: number; dhash: string; meanLab: [number, number, number]; score: number }
+export interface GroupInput { id: string; order: number; takenAt?: number; dhash: string; meanLab: [number, number, number]; score: number;
+  camera?: string; decision?: 'keep' | 'reject' | null; rating?: number }
 export interface GroupPlace { groupId: string; groupRank: number; groupSize: number; scene: number }
 export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace>;
 ```
 Burst: consecutive by time (gap ≤ 1.5 s) or, with no time, consecutive by order; split when the difference hash
 distance > 18. Near-duplicates (distance ≤ 6) join a group even across a small time gap (≤ 10 s). Scene: new when the
-gap ≥ 60 s or the mean OKLab colour jumps (ΔE > 0.12) between groups. Rank within a group by score.
+gap ≥ 60 s or the mean OKLab colour jumps (ΔE > 0.12) between groups. From V1: two known, different camera bodies are
+never grouped (a frame continues the latest burst from its own body; a missing tag is unknown, not different). Rank
+within a group: the person's own choice first (stars, then kept), rejected last, then by score.
 
 ### `src/core/varietyPick.ts`
 Copied byte-for-byte from `origin/v2.2` (exports `scenesOf`, `pickWithVariety`, `shareOut`, `SCENE_PAUSE_MS`,

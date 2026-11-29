@@ -97,6 +97,7 @@ export const nb: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "En del av bildet er skarpt",
   reasonFrameDark: "Bildet er mørkt",
   reasonFrameBright: "Bildet er lyst",
+  reasonTooPlain: "For ensartet til å vurdere skarphet",
   reasonClipped: "Noen områder er helt hvite eller helt svarte",
   reasonNoisy: "Støyen er lett å se",
   reasonStandsOut: "Motivet skiller seg ut fra bakgrunnen",

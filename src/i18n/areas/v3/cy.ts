@@ -97,6 +97,7 @@ export const cy: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "Mae rhan o'r llun yn finiog",
   reasonFrameDark: "Mae'r llun yn dywyll",
   reasonFrameBright: "Mae'r llun yn olau",
+  reasonTooPlain: "Rhy blaen i farnu pa mor finiog yw'r llun",
   reasonClipped: "Mae rhai mannau'n wyn pur neu'n ddu pur",
   reasonNoisy: "Mae'r sŵn yn hawdd ei weld",
   reasonStandsOut: "Mae'r gwrthrych yn sefyll allan o'r cefndir",

@@ -97,6 +97,7 @@ export const is: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "Hluti myndarinnar er skarpur",
   reasonFrameDark: "Myndin er dökk",
   reasonFrameBright: "Myndin er ljós",
+  reasonTooPlain: "Of einsleitt til að meta skerpu",
   reasonClipped: "Sum svæði eru hreint hvít eða hreint svört",
   reasonNoisy: "Suðið sést vel",
   reasonStandsOut: "Myndefnið sker sig úr bakgrunninum",
