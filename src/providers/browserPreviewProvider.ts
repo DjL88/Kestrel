@@ -34,6 +34,11 @@ export interface LinkedInfo {
   read: () => Promise<Blob>; size: number; lastModified: number; openRange?: (options?: { headBytes?: number }) => Promise<LinkedRange>;
   /** Desktop app: where the original is, and the SHA-256 of the bytes added, so the app can make its disk previews itself. */
   path?: string; sha256?: string;
+  /**
+   * Quick add: the photo's whole fingerprint is still being checked, so `sha256` is absent and the app does not build disk
+   * previews from the path yet (that needs the fingerprint). `read` and `openRange` check what was added instead.
+   */
+  pending?: import('../core/types').ImportIdentity;
 }
 
 /** What making one photo's disk previews found out, for the labels and the white-balance control. */
@@ -142,6 +147,32 @@ export class BrowserPreviewProvider implements PreviewProvider {
     }
     // A newly accessible original must replace a low-resolution offline fallback.
     if (this.offlineFullKeys.has(stableKey)) this.invalidateFullPreview(stableKey);
+  }
+
+  /** Quick add: a linked photo whose whole fingerprint is not known yet (see LinkedInfo.pending). */
+  registerPendingLinked(stableKey: string, info: Omit<LinkedInfo, 'sha256' | 'pending'> & { pending: import('../core/types').ImportIdentity }): void {
+    this.registerLinked(stableKey, info);
+  }
+
+  /** True while this photo's linked original is registered as Quick add, still being checked. */
+  isPendingLinked(stableKey: string): boolean {
+    const linked = this.linked.get(stableKey);
+    return Boolean(linked?.pending && !linked.sha256);
+  }
+
+  /**
+   * The background check proved a Quick add photo's whole fingerprint: from now on its readers check that fingerprint,
+   * and the app may build disk previews from its path. Pictures already shown stay (they came from the same bytes), so
+   * nothing flickers. Does nothing for a photo registered again since (another reader, another drive).
+   */
+  confirmLinkedFingerprint(stableKey: string, sha256: string, verified: Pick<LinkedInfo, 'read' | 'openRange'>): boolean {
+    const linked = this.linked.get(stableKey);
+    if (!linked?.pending || linked.sha256) return false;
+    linked.sha256 = sha256;
+    linked.read = verified.read;
+    linked.openRange = verified.openRange;
+    delete linked.pending;
+    return true;
   }
 
   /** Retry a reconnected disk without changing catalogue decisions or edits. */
