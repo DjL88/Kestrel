@@ -6,6 +6,8 @@ import { PHOTO_EXTENSIONS } from '../core/rawFormats';
 import { isDesktopApp } from './desktopShell';
 import { discoverPhotoPaths } from './nativeFolderDiscovery';
 import { nativeFingerprint, nativePhotoStats } from './nativeImportIo';
+import { hashOriginalHead, IMPORT_HEAD_BYTES } from '../core/pendingFingerprint';
+import type { ImportIdentity } from '../core/types';
 
 /**
  * A photo InFlight knows about without holding it: where it is, and how to read it when it is needed.
@@ -63,16 +65,104 @@ export function linkedSourceMatches(expectedSize: number | undefined, actualSize
   return Number.isSafeInteger(expectedSize) && expectedSize > 0 && expectedSize === actualSize;
 }
 
-/** Compare the bytes actually read, not the file's mutable name/size/time metadata. */
-/** Uses the system SHA-256 when there is one: the JavaScript version froze the screen for about a second per RAW read. */
-export async function linkedBytesMatchImportedOriginal(bytes: Uint8Array, expectedOriginalSha256: string): Promise<boolean> {
+/** SHA-256 of bytes in memory, with the system SHA-256 when there is one. */
+async function digestHex(bytes: Uint8Array): Promise<string> {
   const subtle = globalThis.crypto?.subtle;
-  if (!subtle) return isSameOriginalBytes(expectedOriginalSha256, sha256Plain(bytes));
+  if (!subtle) return sha256Plain(bytes);
   // Bytes read from a file are never in a SharedArrayBuffer; the cast only narrows the declared type for digest().
   const digest = new Uint8Array(await subtle.digest('SHA-256', bytes as Uint8Array<ArrayBuffer>));
   let hex = '';
   for (const byte of digest) hex += byte.toString(16).padStart(2, '0');
-  return isSameOriginalBytes(expectedOriginalSha256, hex);
+  return hex;
+}
+
+/** Compare the bytes actually read, not the file's mutable name/size/time metadata. */
+/** Uses the system SHA-256 when there is one: the JavaScript version froze the screen for about a second per RAW read. */
+export async function linkedBytesMatchImportedOriginal(bytes: Uint8Array, expectedOriginalSha256: string): Promise<boolean> {
+  return isSameOriginalBytes(expectedOriginalSha256, await digestHex(bytes));
+}
+
+/**
+ * Quick add: a whole read of a photo whose fingerprint is still being checked hands its fingerprint to the background
+ * check, so a photo opened early is read once, not twice. The check still decides; this only offers what was read.
+ */
+type PendingDigestListener = (stableKey: string, identity: ImportIdentity, sha256: string) => void;
+const pendingDigestListeners = new Set<PendingDigestListener>();
+export function onPendingDigest(listener: PendingDigestListener): () => void {
+  pendingDigestListeners.add(listener);
+  return () => { pendingDigestListeners.delete(listener); };
+}
+function offerPendingDigest(stableKey: string, identity: ImportIdentity, sha256: string): void {
+  for (const listener of [...pendingDigestListeners]) { try { listener(stableKey, identity, sha256); } catch { /* one listener must not stop the rest */ } }
+}
+
+/** The file at a pending photo's path still has the size and modified time it had when added. */
+const pendingStatMatches = (identity: ImportIdentity, info: { size: number; mtime: Date | null }) =>
+  info.size === identity.size && !(identity.lastModified && info.mtime && info.mtime.getTime() !== identity.lastModified);
+
+/**
+ * Reader for a Quick add photo whose whole fingerprint is not known yet. It refuses a file whose size, modified time or
+ * first bytes differ from what was added, and offers the whole fingerprint of what it read to the background check.
+ */
+export function pendingLinkedReader(stableKey: string, path: string, name: string, identity: ImportIdentity): () => Promise<File> {
+  return async () => {
+    const fs = await import('@tauri-apps/plugin-fs');
+    const before = await fs.stat(path);
+    if (!pendingStatMatches(identity, before)) {
+      throw new Error('Linked original differs from the imported photo. Reconnect the original before editing.');
+    }
+    const bytes = await fs.readFile(path);
+    const after = await fs.stat(path);
+    if (before.size !== after.size || bytes.byteLength !== after.size || !pendingStatMatches(identity, after)) {
+      throw new Error('Linked original changed during reading. Retry or reconnect the original.');
+    }
+    if (!isSameOriginalBytes(identity.headSha256, await digestHex(bytes.subarray(0, Math.min(bytes.byteLength, IMPORT_HEAD_BYTES))))) {
+      throw new Error('Linked original bytes do not match the imported photo. Reconnect the genuine original.');
+    }
+    offerPendingDigest(stableKey, identity, await digestHex(bytes));
+    return new File([bytes], name, { lastModified: identity.lastModified });
+  };
+}
+
+/**
+ * Ranged reader for a Quick add photo whose whole fingerprint is not known yet: the same as linkedRangeOpener, except
+ * that verify() checks the size, time and first bytes against what was added and offers the whole fingerprint it read.
+ */
+export function pendingLinkedRangeOpener(stableKey: string, path: string, identity: ImportIdentity): (options?: { headBytes?: number }) => Promise<LinkedRange> {
+  return async (options) => {
+    const fs = await import('@tauri-apps/plugin-fs');
+    const before = await fs.stat(path);
+    if (!pendingStatMatches(identity, before)) {
+      throw new Error('Linked original differs from the imported photo. Reconnect the original before editing.');
+    }
+    const range = await openLinkedRange(path, before.size, '', options?.headBytes);
+    const unchanged = async () => { try { return pendingStatMatches(identity, await fs.stat(path)); } catch { return false; } };
+    const headMatches = async () => isSameOriginalBytes(identity.headSha256, await hashOriginalHead(range.blob));
+    return {
+      blob: range.blob,
+      close: range.close,
+      unchanged,
+      verifyNatively: async () => {
+        try {
+          if (!await unchanged() || !await headMatches()) return false;
+          const actual = await nativeFingerprint(path, before.size);
+          if (!actual) return null;
+          if (!await unchanged()) return false;
+          offerPendingDigest(stableKey, identity, actual);
+          return true;
+        } catch { return false; }
+      },
+      verify: async () => {
+        try {
+          if (!await unchanged() || !await headMatches()) return false;
+          const actual = await nativeFingerprint(path, before.size) ?? await hashOriginalBytes(range.blob);
+          if (!await unchanged()) return false;
+          offerPendingDigest(stableKey, identity, actual);
+          return true;
+        } catch { return false; }
+      },
+    };
+  };
 }
 
 /** Reader for a photo already in a project, given its saved path and the name, size and time it had when added. */

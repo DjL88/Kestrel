@@ -21,3 +21,12 @@ test('the photo on screen goes first, then starred photos, then the rest across 
   assert.equal(new Set(queue.map((f) => f.id)).size, 10);
 });
 
+
+test('Quick add: a RAW still being checked waits for its fingerprint, then joins the queue', () => {
+  const base = { exif: {}, sequenceIndex: 1, decision: 'unreviewed' as const, burstGroupId: null, burstIndex: 1, burstCount: 1, isDemo: false, sourceKind: 'file' as const };
+  const checked = { ...base, id: 'a', stableKey: 'a', filename: 'a.NEF', originalSha256: 'a'.repeat(64) };
+  const pending = { ...base, id: 'b', stableKey: 'b', filename: 'b.NEF', fingerprintPending: true as const, importIdentity: { size: 1, lastModified: 0, headSha256: 'b'.repeat(64) } };
+  assert.deepEqual(developQueue([checked, pending], () => false).map((frame) => frame.id), ['a']);
+  const { fingerprintPending: _p, importIdentity: _i, ...done } = pending;
+  assert.deepEqual(developQueue([checked, { ...done, originalSha256: 'c'.repeat(64) }], () => false).map((frame) => frame.id).sort(), ['a', 'b']);
+});

@@ -48,3 +48,21 @@ test('invalid grids and repeated mask identifiers leave history untouched', () =
   const empty = project(source);
   assert.equal(commitSubjectMask(empty, 'project', source, { ...mask, grid: { ...mask.grid, data: 'A' } }, 3000), empty);
 });
+
+test('Quick add: a mask found while the photo was still being checked is kept once the check proves the original', () => {
+  const identity = { size: 3_000_000, lastModified: 1_700_000_000_000, headSha256: 'b'.repeat(64) };
+  const pendingSource: PhotoFrame = { ...source, fingerprintPending: true, importIdentity: identity };
+  const checked = project({ ...source, originalSha256: 'a'.repeat(64) });
+  assert.notEqual(commitSubjectMask(checked, 'project', pendingSource, mask, 3000), checked, 'the check landed during inference');
+  const still = project(pendingSource);
+  assert.notEqual(commitSubjectMask(still, 'project', pendingSource, mask, 3000), still, 'still being checked');
+  for (const state of [
+    project({ ...pendingSource, originalMismatch: true }),
+    project({ ...pendingSource, importIdentity: { ...identity, size: 1 } }),
+  ]) {
+    assert.equal(commitSubjectMask(state, 'project', pendingSource, mask, 3000), state, 'the check found another file');
+  }
+  const proven = project(pendingSource);
+  assert.equal(commitSubjectMask(proven, 'project', { ...source, originalSha256: 'a'.repeat(64) }, mask, 3000), proven,
+    'proven when inference started, pending now: refused');
+});

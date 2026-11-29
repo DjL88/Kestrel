@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14161a">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Swipe">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data:; style-src 'self'; script-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>InFlight Swipe</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="icon" href="icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <a class="skip" href="#main">Skip to the main content</a>
+  <header class="bar">
+    <h1>InFlight Swipe</h1>
+    <p id="progress" class="progress" aria-live="polite"></p>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <section id="start" aria-labelledby="start-h">
+      <h2 id="start-h">Teach it your taste</h2>
+      <p class="note">Your photos stay on this phone. They are opened here, shrunk here, and never uploaded. Only your answers are saved, and you choose when to share them.</p>
+
+      <fieldset class="modes">
+        <legend>What would you like to do?</legend>
+        <label><input type="radio" name="mode" value="pick" checked> <span><strong>Pick the best</strong> of four versions of one photo</span></label>
+        <label><input type="radio" name="mode" value="judge"> <span><strong>Judge one photo</strong>: swipe or tap what is right or wrong with it</span></label>
+        <label><input type="radio" name="mode" value="ab"> <span><strong>Compare two</strong> versions side by side</span></label>
+      </fieldset>
+
+      <div class="actions">
+        <button id="choose" class="primary" type="button">Choose photos</button>
+        <input id="files" type="file" accept="image/*" multiple hidden>
+      </div>
+      <p id="start-status" class="note" role="status"></p>
+
+      <h3>Your answers</h3>
+      <p id="saved" class="note"></p>
+      <div class="actions">
+        <button id="export" type="button">Export answers</button>
+        <button id="import" type="button">Import an earlier export</button>
+        <input id="import-file" type="file" accept=".jsonl,.json,.txt,text/plain,application/json" hidden>
+      </div>
+      <p id="exchange-status" class="note" role="status"></p>
+    </section>
+
+    <section id="play" hidden aria-label="Photo card">
+      <p id="notice" class="notice" role="status"></p>
+      <div id="stage" class="stage"></div>
+      <div id="controls" class="controls" role="group" aria-label="Your answer"></div>
+      <div class="actions row">
+        <button id="undo" type="button">Undo</button>
+        <button id="finish" type="button">Stop for now</button>
+      </div>
+    </section>
+
+    <section id="done" hidden aria-live="polite">
+      <h2>That is the lot for this batch</h2>
+      <p id="done-text" class="note"></p>
+      <div class="actions">
+        <button id="done-export" class="primary" type="button">Export answers</button>
+        <button id="done-back" type="button">Back to the start</button>
+      </div>
+    </section>
+
+    <aside id="break" class="break" hidden role="status">
+      <p>You have been at this for a while. A short break might be nice. Your answers are saved.</p>
+      <div class="actions row">
+        <button id="break-on" type="button">Carry on</button>
+        <button id="break-stop" type="button">Stop for now</button>
+      </div>
+    </aside>
+  </main>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

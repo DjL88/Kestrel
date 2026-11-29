@@ -89,12 +89,31 @@ export interface CaptureStamp {
   offsetDigitized?: string;
 }
 
+/** Quick add: what a photo's original looked like when it was added, before its whole fingerprint was known. */
+export interface ImportIdentity {
+  size: number;
+  lastModified: number;
+  /** SHA-256 of the first IMPORT_HEAD_BYTES (or the whole file when smaller), in lower-case hex. */
+  headSha256: string;
+}
+
 export interface PhotoFrame {
   id: string;
   /** Stable catalogue identifier (relative path / deterministic key across relinks) */
   stableKey: string;
   /** SHA-256 of the originally imported file bytes; required to authenticate browser reselects. Older projects may not have this. */
   originalSha256?: string;
+  /**
+   * Quick add (preview): the photo was added before its whole original was fingerprinted. While set, `originalSha256` is
+   * absent and the photo is NOT a proven identity: nothing that compares identities may treat two pending photos (or a
+   * pending photo and a legacy one) as the same original. The background check sets `originalSha256` and clears this.
+   */
+  fingerprintPending?: true;
+  /** What was known about the original when it was added in Quick add: its size, modified time and a fingerprint of its
+   * first bytes. The background check refuses the original when any of these differ. Absent once the check has finished. */
+  importIdentity?: ImportIdentity;
+  /** The background check found the original was not the file that was added (Quick add). The photo stays unproven. */
+  originalMismatch?: true;
   filename: string;
   sequenceIndex: number;
   decision: CullDecision;

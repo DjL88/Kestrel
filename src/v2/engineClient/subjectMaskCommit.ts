@@ -1,4 +1,5 @@
 import { recordEdit } from '../../core/editHistory';
+import { sameOriginal } from '../../core/pendingFingerprint';
 import { framingKey, validMasks, type Mask } from '../../core/maskTypes';
 import { DEFAULT_EDIT } from '../../core/photoEdits';
 import type { CullingState, PhotoFrame } from '../../core/types';
@@ -10,7 +11,7 @@ export function subjectMaskTarget(state: CullingState, projectId: string, source
   if (state.shoot.id !== projectId) return undefined;
   const frame = state.frames.find(candidate => candidate.id === source.id);
   if (!frame || frame.removedAt != null || frame.stableKey !== source.stableKey ||
-      frame.originalSha256 !== source.originalSha256 || framingKey(frame.framing) !== framingKey(source.framing) ||
+      !sameOriginal(source, frame) || framingKey(frame.framing) !== framingKey(source.framing) ||
       readEditGroups(frame).activeId !== readEditGroups(source).activeId ||
       frame.editVersions?.activeId !== source.editVersions?.activeId ||
       !canAddMask(frame.edit?.masks)) return undefined;

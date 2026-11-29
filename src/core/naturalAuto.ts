@@ -44,7 +44,7 @@ export interface NaturalAutoInput {
 }
 
 export type GlobalAutoEdit = Pick<PhotoEdit, 'exposure' | 'warmth'> &
-  Required<Pick<PhotoEdit, 'shadows' | 'highlights' | 'contrast' | 'vibrance'>>;
+  Required<Pick<PhotoEdit, 'shadows' | 'highlights' | 'contrast' | 'vibrance'>> & Pick<PhotoEdit, 'denoiseLuminance'>;
 
 export interface SceneReport {
   kind: SceneKind;
@@ -264,6 +264,8 @@ export const LOW_KEY_TARGET = 0.36;
 export const LOW_KEY_LIT = 0.5;
 /** The most Auto lifts a genuinely dark subject, in slider units (5 units is 2 EV, the owner's own edit of a dark kingfisher). */
 export const DARK_LIFT_MAX_UNITS = 5;
+/** A dim lit subject on a black scene (the owner's kingfishers) is lifted by up to this much; the highlight guard still decides what stays. 12 Dec 2026 real-photo evaluation: 1.2 units left them at 0.07 -> 0.08 median lightness. */
+export const LOW_KEY_LIFT_MAX_UNITS = 2.5;
 
 export function naturalAuto(input: NaturalAutoInput): NaturalAutoResult {
   const { pixels, width, height } = input;
@@ -374,7 +376,7 @@ export function naturalAuto(input: NaturalAutoInput): NaturalAutoResult {
     if (refMedian > 0 && refMedian < LOW_KEY_DIM) {
       const wanted = toLinear(LOW_KEY_TARGET) / Math.max(toLinear(refMedian), 1e-4);
       const headroom = refP98 > 0 ? toLinear(0.96) / Math.max(toLinear(refP98), 1e-4) : wanted;
-      gain = clamp(Math.min(wanted, Math.max(1, headroom)), 1, 2 ** (1.2 * EV_PER_UNIT));
+      gain = clamp(Math.min(wanted, Math.max(1, headroom)), 1, 2 ** (LOW_KEY_LIFT_MAX_UNITS * EV_PER_UNIT));
     }
   } else if (refMedian < darkThreshold && refMedian > 0) {
     const wanted = toLinear(target) / Math.max(toLinear(refMedian), 1e-4);
@@ -423,7 +425,8 @@ export function naturalAuto(input: NaturalAutoInput): NaturalAutoResult {
         'Dark areas are noisy or out of focus, so they are not lifted into grey.');
     } else {
       const p05 = toPerceptual(Math.min(1, toLinear(ref.at(0.05)) * appliedGain));
-      edit.shadows = clamp(round(((0.12 - p05) / 0.12) * 0.8), 0, 0.6);
+      // A genuinely dark subject on a clean frame gets a deeper shadow lift (the owner's best dark edits use about +1).
+      edit.shadows = clamp(round(((0.12 - p05) / 0.12) * 0.8), 0, refMedian < 0.2 ? 0.9 : 0.6);
       if (edit.shadows < 0.1) edit.shadows = 0;
       else notes.push('Dark areas hold detail, so shadows open slightly.');
     }
@@ -462,9 +465,17 @@ export function naturalAuto(input: NaturalAutoInput): NaturalAutoResult {
   if (scene.warmRich >= 0.02) notes.push('Warm feather colours are already rich, so they are not boosted.');
   else if (scene.vividGreen >= 0.1) notes.push('Greens are already strong, so vibrance is left alone.');
   else if (scene.meanChroma < 0.02) notes.push('The photo is close to monochrome, so colour is left alone.');
-  else if (scene.meanChroma < 0.15 && scene.referenceChroma < 0.35) {
-    edit.vibrance = 0.25;
+  else if (scene.meanChroma < 0.1 && scene.referenceChroma < 0.35) {
+    // The owner's best edits add less colour than middling ones, so a muted frame gets a lighter nudge, and only when it is clearly muted.
+    edit.vibrance = 0.15;
     notes.push('Colours are muted, so vibrance goes up gently. Saturation is untouched.');
+  }
+
+  // Noise budget: a lift at high ISO raises grain with it, so the luminance denoise follows both (0 to 2, gentle).
+  if (highIso && edit.exposure > 0) {
+    const iso = input.iso ?? 0;
+    edit.denoiseLuminance = clamp(roundTenth(0.2 + 0.1 * edit.exposure + 0.1 * Math.log2(iso / 1600)), 0.2, 0.8);
+    notes.push('High ISO and a lift: a little noise reduction goes with it.');
   }
 
   // No global sharpening, clarity or texture: they would crunch bokeh. A clean, sharp subject may get a light local touch.
@@ -626,7 +637,7 @@ export function assessNaturalAuto(
 /** Scale every suggested value, global and local, so a failed recipe can be retried at half strength. */
 export function scaleRecipe(base: PhotoEdit, proposal: PhotoEdit, factor: number): PhotoEdit {
   const out: PhotoEdit = { ...proposal };
-  for (const key of ['exposure', 'warmth', 'shadows', 'highlights', 'contrast', 'vibrance'] as const) {
+  for (const key of ['exposure', 'warmth', 'shadows', 'highlights', 'contrast', 'vibrance', 'denoiseLuminance'] as const) {
     const from = base[key] ?? 0, to = proposal[key] ?? 0;
     if (to !== from) out[key] = round(from + (to - from) * factor);
   }

@@ -24,6 +24,8 @@ const layerName = (mask: Mask): string => {
     const eye = /-eye-(\d+)$/.exec(mask.id);
     if (eye) return `Eye ${eye[1]} · Gentle denoise`;
   }
+  // The Eye mask (Masks › Eye): its id says whether the finder placed it or the person did (the panel words that).
+  if (mask.kind === 'radial' && /^eye-(detected|placed)-/.test(mask.id)) return 'Eye';
   if (mask.kind === 'tonal') return { shadows: 'Shadows', highlights: 'Highlights', blacks: 'Blacks', whites: 'Whites', range: 'Brightness range' }[mask.band];
   return mask.kind === 'subject' ? (mask.invert ? 'Background' : 'Subject') : mask.kind === 'brush' ? 'Brush mask' : mask.kind === 'linear' ? 'Gradient' : 'Round area';
 };
