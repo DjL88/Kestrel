@@ -29,7 +29,7 @@ import type {
 } from './contract';
 import { buildHistogramData, computeMultiSelection, getActiveGroup } from './utils/studioMath';
 import { chooseFormatSelection } from './utils/formatSelection';
-import { defaultOval, ovalFitToBox } from '../../core/ovalPlacement';
+import { defaultOval, EYE_CLICK_SHARE, ovalFitToBox } from '../../core/ovalPlacement';
 
 const DEFAULT_CROP: CropTransform = {
   zoom: 1,
@@ -1962,6 +1962,18 @@ export function useWorkspace(): { store: WorkspaceStore; actions: WorkspaceActio
         ],
       }));
       showNotice(`Added ${names[type]} mask layer`);
+    },
+
+    // The stub has no eye finder: it places an eye mask only where the person clicked, and otherwise says none was found.
+    addEyeMask: async (photoId, at) => {
+      logAction('addEyeMask', { photoId, at });
+      if (!at) return 'no-eye';
+      updatePhotoById(photoId, (photo) => ({
+        ...photo,
+        masks: [...photo.masks, { id: `eye-placed-${Date.now()}`, name: 'Eye', type: 'area' as const, visible: true, feather: 60, edit: {},
+          geometry: { kind: 'radial' as const, ...defaultOval(2 / 3, at, EYE_CLICK_SHARE) } }],
+      }));
+      return 'done';
     },
 
     toggleMaskLayer: (photoId, maskId) => {

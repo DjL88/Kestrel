@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { defaultOval, ovalFitToBox, ovalFromDrag, visibleCentre } from './ovalPlacement.ts';
+import { defaultOval, eyeOval, EYE_CLICK_SHARE, ovalFitToBox, ovalFromDrag, visibleCentre } from './ovalPlacement.ts';
 
 test('a new oval is small: about 12% of the shorter side, centred where asked', () => {
   const landscape = defaultOval(2 / 3, { x: 0.3, y: 0.4 });
@@ -43,3 +43,15 @@ test('the visible centre is the middle of the part of the picture on screen', ()
   assert.equal(visibleCentre(view, { x: 2000, y: 0, width: 10, height: 10 }), null);
 });
 
+test('an eye oval is small and round, sized from the detected eye, and refuses a bad eye', () => {
+  const eye = eyeOval({ x: 0.62, y: 0.31, radius: 0.01 }, 2 / 3)!;
+  assert.deepEqual([eye.cx, eye.cy], [0.62, 0.31]);
+  assert.equal(eye.rx, 0.015);
+  assert.equal(eye.ry, eye.rx);
+  assert.equal(eyeOval({ x: 0.5, y: 0.5, radius: 0.0001 }, 1)!.rx, 0.005, 'never vanishingly small');
+  assert.equal(eyeOval({ x: 0.5, y: 0.5, radius: 0.5 }, 1)!.rx, 0.06, 'never as big as the subject');
+  assert.equal(eyeOval({ x: 1.4, y: 0.5, radius: 0.01 }, 1), null);
+  assert.equal(eyeOval({ x: Number.NaN, y: 0.5, radius: 0.01 }, 1), null);
+  // A click on an eye starts at half the default oval.
+  assert.ok(defaultOval(2 / 3, { x: 0.5, y: 0.5 }, EYE_CLICK_SHARE).rx < defaultOval(2 / 3, { x: 0.5, y: 0.5 }).rx);
+});

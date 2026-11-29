@@ -2400,6 +2400,14 @@ export const source = {
     cancel: 'Cancel',
     fitToSubject: 'Fit to subject',
     fitToSubjectHelp: 'Sizes this oval to the subject box InFlight found. The box is rough, so check it.',
+    eye: 'Eye',
+    eyeHelp: 'Adds a small feathered oval over the eye InFlight can find. It changes nothing until you use a slider.',
+    eyeLooking: 'Looking for the eye…',
+    eyeNone: 'No eye found. Click the eye to place one.',
+    eyeApproximate: 'Approximate eye area',
+    eyePlaced: 'Eye area placed by you',
+    eyeTry: 'This mask changes nothing by itself. Try the Exposure, Clarity or Sharpen sliders.',
+    eyeLayer: 'Click the eye to place the mask',
   },
   // Overlays: text rows, the field picker, placement and the guided watermark flow
   overlayKit: {
