@@ -14,10 +14,25 @@ import { focusBoxFrom } from './helpers';
 import type { MeasureJob, MeasureReply } from './protocol';
 
 const MEASURE_EDGE = 512;
+/**
+ * A JPEG's EXIF (APP1, at most 64 KB) sits at the start of the file. Reading only this much spares the reader the rest of
+ * a large file, and the 4 MB scan for edit history that V3 does not use. Nothing found in the head: the whole file.
+ */
+const JPEG_EXIF_HEAD_BYTES = 256 * 1024;
 
-async function readExif(file: Blob, name: string): Promise<V3Exif> {
+type ImageMeta = Awaited<ReturnType<typeof parseImageExif>>;
+
+async function readMeta(file: Blob, name: string, kind: MeasureJob['kind']): Promise<ImageMeta> {
+  if (kind === 'jpeg' && file.size > JPEG_EXIF_HEAD_BYTES) {
+    const head = await parseImageExif(file.slice(0, JPEG_EXIF_HEAD_BYTES), name);
+    if (head.camera || head.capturedAtMs !== undefined || head.capturedAtUtcMs !== undefined || head.iso) return head;
+  }
+  return parseImageExif(file, name);
+}
+
+async function readExif(file: Blob, name: string, kind: MeasureJob['kind']): Promise<V3Exif> {
   try {
-    const meta = await parseImageExif(file, name);
+    const meta = await readMeta(file, name, kind);
     const exif: V3Exif = {};
     if (meta.camera) exif.model = meta.camera;
     if (meta.lens) exif.lens = meta.lens;
@@ -54,7 +69,7 @@ function fromSensor(buffer: ArrayBuffer): { canvas: OffscreenCanvas; pixels: Rgb
 }
 
 async function measure(job: MeasureJob): Promise<MeasureReply> {
-  const exif = await readExif(job.file, job.name);
+  const exif = await readExif(job.file, job.name, job.kind);
   let decoded;
   if (job.sensor) {
     try {
