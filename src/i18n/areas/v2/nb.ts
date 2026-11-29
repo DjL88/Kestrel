@@ -2304,6 +2304,14 @@ export const nb: AreaTranslation<typeof source> = {
     moveStart: (n) => `Flytt starten av ${n}`,
     moveEnd: (n) => `Flytt slutten av ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Plasser en oval: klikk for en liten, eller dra for å tegne den',
+    drawOval: 'Tegn oval på bildet',
+    drawHint: 'Klikk på bildet for en liten oval, eller dra for å tegne en. Esc avbryter.',
+    cancel: 'Avbryt',
+    fitToSubject: 'Tilpass til motivet',
+    fitToSubjectHelp: 'Tilpasser denne ovalen til motivboksen InFlight fant. Boksen er unøyaktig, så sjekk den.',
+  },
   overlayKit: {
     wmAddOther: "Legg til min egen andre versjon",
     capitals: 'Store bokstaver',

@@ -2304,6 +2304,14 @@ export const pt: AreaTranslation<typeof source> = {
     moveStart: (n) => `Mover o início de ${n}`,
     moveEnd: (n) => `Mover o fim de ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Colocar uma oval: clique para uma pequena ou arraste para a desenhar',
+    drawOval: 'Desenhar oval na fotografia',
+    drawHint: 'Clique na fotografia para uma oval pequena ou arraste para desenhar uma. Esc cancela.',
+    cancel: 'Cancelar',
+    fitToSubject: 'Ajustar ao motivo',
+    fitToSubjectHelp: 'Ajusta esta oval à caixa do motivo que o InFlight encontrou. A caixa é aproximada, por isso verifique-a.',
+  },
   overlayKit: {
     wmAddOther: "Adicionar a minha outra versão",
     capitals: 'Maiúsculas',

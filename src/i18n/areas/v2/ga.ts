@@ -2307,6 +2307,14 @@ export const ga: AreaTranslation<typeof source> = {
     moveStart: (n) => `Bog tús ${n}`,
     moveEnd: (n) => `Bog deireadh ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Cuir ubhchruth i dtreo: cliceáil le haghaidh ceann beag, nó tarraing chun ceann a tharraingt',
+    drawOval: 'Tarraing ubhchruth ar an ngrianghraf',
+    drawHint: 'Cliceáil ar an ngrianghraf le haghaidh ubhchruth bheag, nó tarraing chun ceann a tharraingt. Cealaíonn Esc.',
+    cancel: 'Cealaigh',
+    fitToSubject: 'Oiriúnaigh don ábhar',
+    fitToSubjectHelp: 'Oiriúnaíonn sé seo an ubhchruth do bhosca an ábhair a fuair InFlight. Is garbh an bosca é, mar sin seiceáil é.',
+  },
   overlayKit: {
     wmAddOther: "Cuir mo leagan eile féin leis",
     capitals: 'Ceannlitreacha',

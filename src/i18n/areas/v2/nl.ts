@@ -2304,6 +2304,14 @@ export const nl: AreaTranslation<typeof source> = {
     moveStart: (n) => `Begin van ${n} verplaatsen`,
     moveEnd: (n) => `Einde van ${n} verplaatsen`,
   },
+  maskPlace: {
+    ovalLayer: 'Plaats een ovaal: klik voor een kleine, of sleep om er een te tekenen',
+    drawOval: 'Ovaal op de foto tekenen',
+    drawHint: 'Klik op de foto voor een kleine ovaal, of sleep om er een te tekenen. Esc annuleert.',
+    cancel: 'Annuleren',
+    fitToSubject: 'Aanpassen aan onderwerp',
+    fitToSubjectHelp: 'Past deze ovaal aan op het onderwerpkader dat InFlight vond. Het kader is globaal, dus controleer het.',
+  },
   overlayKit: {
     wmAddOther: "Mijn eigen andere versie toevoegen",
     capitals: 'Hoofdletters',

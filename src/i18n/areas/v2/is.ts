@@ -2304,6 +2304,14 @@ export const is: AreaTranslation<typeof source> = {
     moveStart: (n) => `Færa upphaf ${n}`,
     moveEnd: (n) => `Færa enda ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Setja sporöskju: smelltu fyrir litla eða dragðu til að teikna hana',
+    drawOval: 'Teikna sporöskju á ljósmyndina',
+    drawHint: 'Smelltu á ljósmyndina fyrir litla sporöskju eða dragðu til að teikna eina. Esc hættir við.',
+    cancel: 'Hætta við',
+    fitToSubject: 'Laga að myndefni',
+    fitToSubjectHelp: 'Stillir þessa sporöskju að myndefnisrammanum sem InFlight fann. Ramminn er grófur, svo athugaðu hann.',
+  },
   overlayKit: {
     wmAddOther: "Bæta við minni eigin hinni útgáfu",
     capitals: 'Hástafir',

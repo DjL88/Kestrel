@@ -88,7 +88,7 @@ import { folderNameOf, linkedRangeOpener, linkedReader, pickedFromFile, pickedKe
 import { applyDesktopRelink, framesNeedingRelink, pickRelinkFolder, planDesktopRelink, tauriRelinkFs } from './desktopRelink';
 import { getLocalFileKey, loadLocalFileListShoot, rehydrateLocalFramesFromStore } from '../../providers/localShootLoader';
 import { hashOriginalBytes, isSameOriginalBytes } from '../../core/originalFileIdentity';
-import type { EditRecipe, LookPreset, HubViewState, OverlaySettings, PhotoHistogram, WatermarkPreset, Project, TaskInfo, WorkspaceActions, WorkspaceStore } from '../ui/contract';
+import type { EditRecipe, LookPreset, HubViewState, OverlaySettings, PhotoHistogram, WatermarkPreset, Project, TaskInfo, WorkspaceActions, WorkspaceStore, MaskPlacement } from '../ui/contract';
 import { useWorkspace } from '../ui/stub';
 import { EngineSurface } from './EngineSurface';
 import { featureAccess, featurePlan } from './featureMap';
@@ -185,6 +185,7 @@ import { guardianDoubtsSubjectMask, subjectMaskShapeKey, verifyFrameMasks } from
 import { maskAdvice, maskVerificationKey } from './maskVerificationCommit';
 import { commitSubjectMask, subjectMaskTarget } from './subjectMaskCommit';
 import { createMask, createSubjectMask, createTonalMask, framingKey, hasActiveMasks, type Mask } from '../../core/maskTypes';
+import { defaultOval, ovalFitToBox } from '../../core/ovalPlacement';
 import { brushText } from '../../i18n/areas/brush';
 import { v2Text } from '../../i18n/areas/v2';
 import { lastProjectFrom, onLaunchIntent, openableProjectIds, resolveLaunchIntent, takeLaunchIntent } from '../launchIntent';
@@ -1704,7 +1705,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const tapSelect = useTapSelect({ stateRef, provider, editFrames, setNotice, onScreen: screen === 'editor' && !importing ? activeId : null });
 
   /** Reuse actual area, gradient and brush masks from the shared engine. Sky detection is not offered; the brush is a preview. */
-  const addMask = useCallback(async (photoId: string, type: 'subject' | 'sky' | 'background' | 'brush' | 'area' | 'gradient') => {
+  const addMask = useCallback(async (photoId: string, type: 'subject' | 'sky' | 'background' | 'brush' | 'area' | 'gradient', placement?: MaskPlacement) => {
     if (type === 'sky') { setNotice(engineText.workspace.skyUnavailable); return; }
     if (type === 'brush' && !previewOn('maskBrush')) { setNotice(engineText.workspace.brushUnavailable); return; }
     const project = stateRef.current;
@@ -1720,7 +1721,10 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       return;
     }
     if (type === 'area' || type === 'gradient') {
-      const shape = createMask(type === 'area' ? 'radial' : 'linear', newId());
+      const base = createMask(type === 'area' ? 'radial' : 'linear', newId());
+      // A new oval is small and where the person pointed (or the middle of what is on screen): see core/ovalPlacement.ts.
+      const framed = framedSize(frame.exif.width || 3, frame.exif.height || 2, frame.framing ?? DEFAULT_FRAMING);
+      const shape = type === 'area' ? { ...base, ...(placement?.oval ?? (placement?.fitBox ? ovalFitToBox(placement.fitBox, framed.height / Math.max(1, framed.width)) : null) ?? defaultOval(framed.height / Math.max(1, framed.width), placement?.at ?? null)) } as typeof base : base;
       editFrames([photoId], (latest) => canAddMask(latest.edit?.masks)
         ? ({ ...(latest.edit ?? DEFAULT_EDIT), masks: [...(latest.edit?.masks ?? []), shape] }) : latest.edit);
       setNotice(type === 'area' ? engineText.workspace.ovalAdded : engineText.workspace.gradientAdded);
@@ -3997,7 +4001,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       });
     },
     runAutoCull: () => { void runAutoCull(); },
-    addMaskLayer: (photoId, type) => { void addMask(photoId, type); },
+    addMaskLayer: (photoId, type, placement) => { void addMask(photoId, type, placement); },
     toggleMaskLayer: (photoId, maskId) => editMasks(photoId, (masks) => toggleMask(masks, maskId)),
     removeMaskLayer: (photoId, maskId) => editMasks(photoId, (masks) => removeMask(masks, maskId)),
     setMaskEdit: (photoId, maskId, key, value) => editMasks(photoId, (masks) => setMaskEdit(masks, maskId, key, value)),

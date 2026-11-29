@@ -2304,6 +2304,14 @@ export const it: AreaTranslation<typeof source> = {
     moveStart: (n) => `Sposta l’inizio di ${n}`,
     moveEnd: (n) => `Sposta la fine di ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Posiziona un ovale: fai clic per uno piccolo o trascina per disegnarlo',
+    drawOval: 'Disegna un ovale sulla foto',
+    drawHint: 'Fai clic sulla foto per un ovale piccolo o trascina per disegnarne uno. Esc annulla.',
+    cancel: 'Annulla',
+    fitToSubject: 'Adatta al soggetto',
+    fitToSubjectHelp: 'Adatta questo ovale al riquadro del soggetto trovato da InFlight. Il riquadro è approssimativo, quindi controllalo.',
+  },
   overlayKit: {
     wmAddOther: "Aggiungi la mia altra versione",
     capitals: 'Maiuscole',

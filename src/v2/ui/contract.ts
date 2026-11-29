@@ -382,6 +382,16 @@ export interface HealSpotChange {
   visible?: boolean;
 }
 
+/** Where a new oval mask starts: 0 to 1 across the framed photo, radii in widths of the photo. Absent means the photo's middle. */
+export interface MaskPlacement {
+  /** A point (a click or tap, or the middle of what is on screen): the oval is small and centred there. */
+  at?: { x: number; y: number };
+  /** An oval the person drew by dragging (or chose with Fit to subject): used as it is. */
+  oval?: { cx: number; cy: number; rx: number; ry: number; angle: number };
+  /** Fit to subject: a new oval round this box (the subject InFlight found, 0 to 1 across the photo). Always the person's choice. */
+  fitBox?: { x: number; y: number; width: number; height: number };
+}
+
 export interface MaskLayerPart { id: string; mode: 'add' | 'subtract' | 'intersect' }
 
 export interface MaskLayer {
@@ -1214,7 +1224,8 @@ export interface WorkspaceActions {
 
   // Genuine non-destructive masks. Brush painting goes through paintMask (Masks › Brush, a preview).
   setActiveMaskTool: (tool: WorkspaceStore['activeMaskTool']) => void;
-  addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>) => void;
+  /** `placement` says where a new oval goes (where the person clicked, the middle of what is on screen, or an oval they drew). */
+  addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>, placement?: MaskPlacement) => void;
   /** Tap-to-select: download the optional pack (the person's choice), start on a photo, tap, and finish. */
   downloadTapSelect?: () => void;
   startTapSelect?: (photoId: string) => void;

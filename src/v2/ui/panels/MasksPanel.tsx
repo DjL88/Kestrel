@@ -1,5 +1,5 @@
 import React from 'react';
-import type { MaskGeometryField, MaskLayer, MaskLayerPart, Photo, TapSelectState, WorkspaceActions, WorkspaceStore } from '../contract';
+import type { MaskGeometryField, MaskLayer, MaskLayerPart, MaskPlacement, Photo, TapSelectState, WorkspaceActions, WorkspaceStore } from '../contract';
 import { EFFICIENTSAM_TI, optionalModelBytes } from '../../../core/optionalModels';
 import { MAX_MASK_PARTS } from '../../../core/maskTypes';
 import { STRINGS } from '../strings';
@@ -7,6 +7,7 @@ import BrandIcon, { type BrandIconName } from '../icons/BrandIcon';
 import { MASK_SLIDERS } from '../../engineClient/maskOps';
 import { brushText } from '../../../i18n/areas/brush';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '../utils/brushStroke';
+import { canvasViewVersion, getCanvasView, subscribeCanvasView } from '../utils/canvasView';
 
 interface MasksPanelProps {
   photo: Photo | null;
@@ -14,7 +15,7 @@ interface MasksPanelProps {
   detecting?: boolean;
   activeMaskTool: WorkspaceStore['activeMaskTool'];
   onSetMaskTool: (tool: WorkspaceStore['activeMaskTool']) => void;
-  onAddMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>) => void;
+  onAddMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>, placement?: MaskPlacement) => void;
   onToggleMaskLayer: (photoId: string, maskId: string) => void;
   onRemoveMaskLayer: (photoId: string, maskId: string) => void;
   onSetMaskEdit: (photoId: string, maskId: string, key: string, value: number) => void;
@@ -33,6 +34,10 @@ interface MasksPanelProps {
   /** Brush size, 1 to 100. */
   brushSize?: number;
   onSetBrushSize?: (size: number) => void;
+  /** Drawing a new oval on the photo (click for a small one, or drag), and leaving that. */
+  placing?: 'oval' | 'eye' | null;
+  onStartPlacing?: (mode: 'oval' | 'eye') => void;
+  onStopPlacing?: () => void;
 }
 
 /** The masks a brush paints on: brush masks, and subject or background masks (paint adds, erase removes). */
@@ -59,6 +64,9 @@ export default function MasksPanel({
   brushOn = false,
   brushSize = 20,
   onSetBrushSize,
+  placing = null,
+  onStartPlacing,
+  onStopPlacing,
 }: MasksPanelProps) {
   const [openId, setOpenId] = React.useState<string | null>(null);
   const seen = React.useRef<{ photoId: string; ids: string[] } | null>(null);
@@ -73,6 +81,10 @@ export default function MasksPanel({
     }
     seen.current = { photoId: photo.id, ids };
   }, [photo?.id, photo?.masks]);
+  // The canvas's view and what it has found (its subject box), read when needed. Placing stops when the panel closes.
+  React.useSyncExternalStore(subscribeCanvasView, canvasViewVersion, canvasViewVersion);
+  const subjectBox = getCanvasView()?.subject() ?? null;
+  React.useEffect(() => () => onStopPlacing?.(), [onStopPlacing]);
   const previewId = photo?.masks.find(layer => layer.id === openId && layer.visible)?.id;
   const openLayer = photo?.masks.find(layer => layer.id === previewId);
   const brushActive = activeMaskTool === 'brush' || activeMaskTool === 'eraser';
@@ -183,7 +195,11 @@ export default function MasksPanel({
                 : STRINGS.panelWords.addShapeMask}
               onClick={() => {
                 onSetMaskTool(tool.id);
-                if (tool.id === 'area' || tool.id === 'gradient') onAddMaskLayer(photo.id, tool.id);
+                if (tool.id === 'area') {
+                  // Small, and in the middle of what is on screen (not the middle of a zoomed-in photo).
+                  const at = getCanvasView()?.visibleCentre();
+                  onAddMaskLayer(photo.id, 'area', at ? { at } : undefined);
+                } else if (tool.id === 'gradient') onAddMaskLayer(photo.id, tool.id);
                 // Brush paints on the open brush, subject or background mask; with none open it starts a new brush mask.
                 if (tool.id === 'brush' && !paintableLayer(openLayer)) onAddMaskLayer(photo.id, 'brush');
               }}
@@ -199,6 +215,29 @@ export default function MasksPanel({
             );
           })}
         </div>
+        {onStartPlacing && (
+          <div className="space-y-1.5">
+            <button type="button" data-testid="mask-draw-oval" aria-pressed={placing === 'oval'}
+              onClick={() => (placing === 'oval' ? onStopPlacing?.() : onStartPlacing('oval'))}
+              className={`flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border text-xs font-medium ${placing === 'oval'
+                ? 'border-[var(--brand-accent)] bg-[var(--brand-accent-soft)] text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
+              <BrandIcon name={placing === 'oval' ? 'close' : 'plus'} size={12} />
+              <span>{placing === 'oval' ? STRINGS.maskPlace.cancel : STRINGS.maskPlace.drawOval}</span>
+            </button>
+            {placing === 'oval' && <p role="status" data-testid="mask-place-hint" className="text-[0.6875rem] leading-relaxed text-[var(--text-primary)]">{STRINGS.maskPlace.drawHint}</p>}
+            {subjectBox && (
+              <>
+                <button type="button" data-testid="mask-fit-subject" aria-describedby="mask-fit-subject-help"
+                  onClick={() => onAddMaskLayer(photo.id, 'area', { fitBox: subjectBox })}
+                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  <BrandIcon name="find-subject" size={14} /><span>{STRINGS.maskPlace.fitToSubject}</span>
+                </button>
+                <p id="mask-fit-subject-help" className="text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">{STRINGS.maskPlace.fitToSubjectHelp}</p>
+              </>
+            )}
+          </div>
+        )}
         {brushOn && <p className="text-[0.6875rem] leading-relaxed text-[var(--text-secondary)]">{brushText.refine}</p>}
         {brushOn && brushActive && (
           <div data-testid="mask-brush-controls" className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5">

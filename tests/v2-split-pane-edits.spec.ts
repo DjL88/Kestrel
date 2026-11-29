@@ -73,6 +73,9 @@ for (const count of [2, 3] as const) {
     // A mask: an oval over the middle of the composition, which crosses the pane seams.
     await root.getByRole('button', { name: 'Masks', exact: true }).first().click();
     await root.getByRole('button', { name: 'Oval area', exact: true }).click();
+    // A new oval starts small (12% of the shorter side); this one needs to be wide enough to cross the pane seams.
+    await root.getByTestId('v2-mask-geometry-rx').fill('0.25');
+    await root.getByTestId('v2-mask-geometry-ry').fill('0.18');
 
     await root.getByTestId('split-menu-button').click();
 

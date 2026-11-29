@@ -2305,6 +2305,14 @@ export const gd: AreaTranslation<typeof source> = {
     moveStart: (n) => `Gluais toiseach ${n}`,
     moveEnd: (n) => `Gluais deireadh ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Cuir oval an àite: briog airson fear beag, no slaod airson fear a tharraing',
+    drawOval: 'Tarraing oval air an dealbh',
+    drawHint: 'Briog air an dealbh airson oval bheag, no slaod airson fear a tharraing. Cuiridh Esc dheth e.',
+    cancel: 'Sguir dheth',
+    fitToSubject: 'Freagair don chuspair',
+    fitToSubjectHelp: 'Bidh seo ag atharrachadh meud an oval gu bogsa a’ chuspair a lorg InFlight. Tha am bogsa garbh, mar sin thoir sùil air.',
+  },
   overlayKit: {
     wmAddOther: "Cuir an tionndadh eile agam fhèin ris",
     capitals: 'Litrichean mòra',
