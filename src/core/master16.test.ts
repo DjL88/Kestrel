@@ -466,3 +466,20 @@ test('shrinkRgb16 averages whole blocks and never invents a level', () => {
   assert.notEqual(same.data, small.data, 'a copy, never the caller’s buffer');
   assert.deepEqual(Array.from(same.data), Array.from(small.data));
 });
+
+test('camera-aware denoise is accepted by the 16-bit export, validated, and runs in editRgb16', async () => {
+  const { addSensorNoise, makeChart, toRgba8 } = await import('./denoiseEvalScene');
+  const { DEFAULT_EDIT } = await import('./photoEdits');
+  assert.equal(master16Blocker({ ...DEFAULT_EDIT, denoiseOwn: 0.8 }, undefined), null);
+  assert.match(master16Blocker({ ...DEFAULT_EDIT, denoiseOwn: 3 }, undefined) ?? '', /invalid/);
+  assert.match(master16Blocker({ ...DEFAULT_EDIT, denoiseOwn: Number.NaN }, undefined) ?? '', /invalid/);
+  const px = toRgba8(addSensorNoise(makeChart(128).image, { iso: 12800, seed: 5 }));
+  const data = new Uint16Array(128 * 128 * 3);
+  for (let p = 0; p < 128 * 128; p++) for (let c = 0; c < 3; c++) data[p * 3 + c] = px[p * 4 + c] * 257;
+  const before = new Uint16Array(data);
+  editRgb16({ width: 128, height: 128, data }, { ...DEFAULT_EDIT, denoiseOwn: 0.8 });
+  assert.notDeepEqual(data, before);
+  const none = new Uint16Array(before);
+  editRgb16({ width: 128, height: 128, data: none }, DEFAULT_EDIT);
+  assert.deepEqual(none, before, 'a recipe without the field is untouched');
+});

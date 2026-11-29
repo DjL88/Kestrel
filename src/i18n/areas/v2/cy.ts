@@ -1248,6 +1248,10 @@ export const cy: AreaTranslation<typeof source> = {
       highlights: 'Goleuadau',
       whites: 'Gwynion',
     },
+    ownDenoise: {
+      heading: "Lleihau sŵn sy'n deall y camera",
+      hint: "Mesur y graen yn eich llun ei hun a'i lyfnhau fesul disgleirdeb, yn gryfaf yn y cysgodion. Gwirir manylion mân yn gyntaf, a lleihaeir y cryfder os collid manylion. Mae'n rhedeg cyn miniogi ac yn arafach ar luniau mawr.",
+    },
     upscaleHeading: 'Chwyddo a manylder',
     upscaleFactor: 'Graddfa allbwn',
     detailRecovery: 'Adfer plu a gwead manwl',

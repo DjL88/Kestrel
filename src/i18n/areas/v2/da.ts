@@ -1248,6 +1248,10 @@ export const da: AreaTranslation<typeof source> = {
       highlights: 'Højlys',
       whites: 'Hvide',
     },
+    ownDenoise: {
+      heading: "Kamerabevidst støjreduktion",
+      hint: "Måler kornene i selve dit foto og udjævner dem lysstyrke for lysstyrke, kraftigst i skyggerne. Fine detaljer kontrolleres først, og styrken skrues ned, hvis detaljer ville gå tabt. Det kører før skærpning og er langsommere på store fotos.",
+    },
     upscaleHeading: 'Opskalering og detaljer',
     upscaleFactor: 'Outputskala',
     detailRecovery: 'Fin gendannelse af fjer og tekstur',

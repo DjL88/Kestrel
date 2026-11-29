@@ -1248,6 +1248,10 @@ export const pt: AreaTranslation<typeof source> = {
       highlights: 'Realces',
       whites: 'Brancos',
     },
+    ownDenoise: {
+      heading: "Redução de ruído consciente da câmara",
+      hint: "Mede o grão na própria foto e suaviza-o por luminosidade, com mais força nas sombras. Os detalhes finos são verificados primeiro e a intensidade diminui se fossem perder-se. Atua antes da nitidez e é mais lenta em fotos grandes.",
+    },
     upscaleHeading: 'Ampliação e detalhe',
     upscaleFactor: 'Escala de saída',
     detailRecovery: 'Recuperação fina de penas e texturas',

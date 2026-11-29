@@ -1251,6 +1251,10 @@ export const ga: AreaTranslation<typeof source> = {
       highlights: 'Buaicsoilse',
       whites: 'Bána',
     },
+    ownDenoise: {
+      heading: "Laghdú torainn atá feasach ar an gceamara",
+      hint: "Tomhaiseann sé an grán i do ghrianghraf féin agus mínítear é de réir gile, is láidre sna scáthanna. Seiceáiltear mionsonraí ar dtús, agus laghdaítear an neart má chaillfí sonraí. Ritheann sé roimh ghéarú agus tá sé níos moille ar ghrianghraif mhóra.",
+    },
     upscaleHeading: 'Méadú agus mionsonraí',
     upscaleFactor: 'Scála an aschuir',
     detailRecovery: 'Athshlánú mín cleití agus uigeachta',

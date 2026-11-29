@@ -1248,6 +1248,10 @@ export const it: AreaTranslation<typeof source> = {
       highlights: 'Alte luci',
       whites: 'Bianchi',
     },
+    ownDenoise: {
+      heading: "Riduzione del rumore in base alla fotocamera",
+      hint: "Misura la grana nella foto stessa e la leviga in base alla luminosità, con più forza nelle ombre. I dettagli fini vengono controllati prima e l'intensità si riduce se andassero persi. Agisce prima della nitidezza ed è più lenta sulle foto grandi.",
+    },
     upscaleHeading: 'Ingrandimento e dettaglio',
     upscaleFactor: 'Scala di uscita',
     detailRecovery: 'Recupero fine di piume e texture',

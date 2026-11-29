@@ -1286,6 +1286,10 @@ export const source = {
       highlights: "Highlights",
       whites: "Whites",
     },
+    ownDenoise: {
+      heading: "Camera-aware denoise",
+      hint: "Measures the grain in your photo itself and smooths it brightness by brightness, strongest in the shadows. Fine detail is checked first, and the strength backs off if detail would be lost. It runs before sharpening and is slower on large photos.",
+    },
     upscaleHeading: 'Upscaling & Detail',
     upscaleFactor: 'Output scale',
     detailRecovery: 'Fine feather & texture recovery',

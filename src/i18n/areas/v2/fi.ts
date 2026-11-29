@@ -1249,6 +1249,10 @@ export const fi: AreaTranslation<typeof source> = {
       highlights: 'Valot',
       whites: 'Valkoiset',
     },
+    ownDenoise: {
+      heading: "Kameraa ymmärtävä kohinanpoisto",
+      hint: "Mittaa kuvan oman rakeisuuden ja tasoittaa sitä kirkkaus kerrallaan, voimakkaimmin varjoissa. Hienot yksityiskohdat tarkistetaan ensin, ja voimakkuutta pienennetään, jos yksityiskohtia katoaisi. Se toimii ennen terävöintiä ja on hitaampi suurissa kuvissa.",
+    },
     upscaleHeading: 'Skaalaus ja yksityiskohdat',
     upscaleFactor: 'Tulosteen skaala',
     detailRecovery: 'Höyhenten ja pintojen hieno palautus',

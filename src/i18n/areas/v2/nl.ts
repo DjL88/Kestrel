@@ -1248,6 +1248,10 @@ export const nl: AreaTranslation<typeof source> = {
       highlights: 'Hoge lichten',
       whites: 'Witten',
     },
+    ownDenoise: {
+      heading: "Camerabewuste ruisreductie",
+      hint: "Meet de korrel in je foto zelf en egaliseert die per helderheid, het sterkst in de schaduwen. Fijne details worden eerst gecontroleerd en de sterkte gaat omlaag als details verloren zouden gaan. Het werkt vóór het verscherpen en is trager bij grote foto's.",
+    },
     upscaleHeading: 'Opschalen & detail',
     upscaleFactor: 'Uitvoerschaal',
     detailRecovery: 'Fijn herstel van veren en textuur',
