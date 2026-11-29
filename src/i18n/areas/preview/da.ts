@@ -19,6 +19,8 @@ export const da: AreaTranslation<typeof source> = {
   finishBestDesc: "Sig \"bedste 50\", \"bedste 10 %\" eller \"alle\", og appen redigerer de billeder på denne enhed, de bedste først, i ét parti. Derefter viser den en gennemgang, hvor du beholder eller fortryder hvert enkelt.",
   flightBatchName: "Autopilot i baggrunden",
   flightBatchDesc: "Efter en import redigerer autopiloten de nye billeder i baggrunden, de bedste først, hver med ét fortryd-trin. Dine originaler ændres aldrig.",
+  flightBatchLiveName: "Autopilot under import",
+  flightBatchLiveDesc: "Under en lang import redigerer autopiloten nogle af de billeder, der allerede er kommet, de bedste først. Resten følger bagefter. Importen kan tage lidt længere tid. Kræver »Autopilot i baggrunden«.",
   cullRulesName: "Udvælgelsesregler",
   cullRulesDesc: "Udvælgelsesassistenten arbejder ud fra gemte målinger af hvert billede og giver dig skydere til regler. Den foreslår, og du bestemmer.",
   cullMaskSharpnessName: "Skarphed inde i motivet",

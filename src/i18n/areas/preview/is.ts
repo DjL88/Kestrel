@@ -19,6 +19,8 @@ export const is: AreaTranslation<typeof source> = {
   finishBestDesc: "Segðu \"bestu 50\", \"bestu 10%\" eða \"allar\" og forritið vinnur þær myndir á þessu tæki, þær bestu fyrst, í einni lotu. Síðan sýnir það yfirferð þar sem þú heldur eða afturkallar hverja og eina.",
   flightBatchName: "Sjálfstýring í bakgrunni",
   flightBatchDesc: "Eftir innflutning vinnur sjálfstýringin nýju myndirnar í bakgrunni, þær bestu fyrst, hverja með einu afturkalla-skrefi. Frumritunum þínum er aldrei breytt.",
+  flightBatchLiveName: "Sjálfstýring meðan flutt er inn",
+  flightBatchLiveDesc: "Í löngum innflutningi vinnur sjálfstýringin nokkrar myndir sem eru þegar komnar, þær bestu fyrst. Hinar fylgja á eftir. Innflutningurinn getur tekið aðeins lengri tíma. Þarf „Sjálfstýring í bakgrunni“.",
   cullRulesName: "Valreglur",
   cullRulesDesc: "Valaðstoðin vinnur út frá vistuðum mælingum á hverri mynd og gefur þér rennistikur fyrir reglur. Hún stingur upp á og þú ákveður.",
   cullMaskSharpnessName: "Skerpa inni í myndefninu",

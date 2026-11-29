@@ -19,6 +19,8 @@ export const de: AreaTranslation<typeof source> = {
   finishBestDesc: "Sagen Sie „beste 50“, „beste 10 %“ oder „alle“, und die App bearbeitet diese Fotos auf diesem Gerät, die besten zuerst, in einem Stapel. Danach zeigt sie eine Durchsicht, in der Sie jedes behalten oder rückgängig machen.",
   flightBatchName: "Autopilot im Hintergrund",
   flightBatchDesc: "Nach einem Import bearbeitet der Autopilot die neuen Fotos im Hintergrund, die besten zuerst, jeweils mit einem Rückgängig-Schritt. Ihre Originale werden nie verändert.",
+  flightBatchLiveName: "Autopilot während des Imports",
+  flightBatchLiveDesc: "Während eines langen Imports bearbeitet der Autopilot einige schon eingetroffene Fotos, die besten zuerst. Die übrigen folgen danach. Der Import kann etwas länger dauern. Braucht „Autopilot im Hintergrund“.",
   cullRulesName: "Auswahlregeln",
   cullRulesDesc: "Der Auswahl-Assistent arbeitet mit gespeicherten Messwerten jedes Fotos und gibt Ihnen Regler für Regeln. Er schlägt vor, Sie entscheiden.",
   cullMaskSharpnessName: "Schärfe im Motiv",

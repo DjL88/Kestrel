@@ -19,6 +19,8 @@ export const gd: AreaTranslation<typeof source> = {
   finishBestDesc: "Abair \"an 50 as fheàrr\", \"an 10% as fheàrr\" no \"na h-uile\" agus deasaichidh an app na dealbhan sin air an inneal seo, an fheadhainn as fheàrr an toiseach, ann an aon bhaidse. An uairsin seallaidh e lèirmheas far an cùm no an neo-dhèan thu gach fear.",
   flightBatchName: "Fèin-phìleat sa chùlaibh",
   flightBatchDesc: "Às dèidh in-mhalairt, bidh am fèin-phìleat a' deasachadh nan dealbhan ùra sa chùlaibh, an fheadhainn as fheàrr an toiseach, aon cheum neo-dhèanamh gach fear. Cha tèid na tùsan agad atharrachadh gu bràth.",
+  flightBatchLiveName: "Fèin-phìleat rè in-mhalairt",
+  flightBatchLiveDesc: "Rè in-mhalairt fhada, bidh am fèin-phìleat a' deasachadh cuid de na dealbhan a tha air ruigsinn, an fheadhainn as fheàrr an toiseach. Thig an còrr às a dèidh. Faodaidh an in-mhalairt beagan nas fhaide a thoirt. Feumaidh e 'Fèin-phìleat sa chùlaibh'.",
   cullRulesName: "Riaghailtean taghaidh",
   cullRulesDesc: "Bidh neach-cuideachaidh an taghaidh ag obair o mheasaidhean a shàbhail e de gach dealbh agus a' toirt sleamhnagan riaghailtean dhut. Mholas e agus cho-dhùin thusa.",
   cullMaskSharpnessName: "Geuraichead am broinn a' chuspair",

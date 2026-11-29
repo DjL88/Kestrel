@@ -24,6 +24,7 @@ const KEYS: Record<string, string> = {
   onImageAdvice: 'kestrel.preview.on-image-advice.v1',
   finishBest: 'kestrel.preview.finish-best.v1',
   flightBatch: 'kestrel.preview.flight-batch.v1',
+  flightBatchLive: 'kestrel.preview.flight-batch-live.v1',
   cullRules: 'kestrel.preview.cull-rules.v1',
   cullMaskSharpness: 'kestrel.preview.cullMaskSharpness.v1',
   cloudRecipe: 'kestrel.preview.cloudRecipe.v1',

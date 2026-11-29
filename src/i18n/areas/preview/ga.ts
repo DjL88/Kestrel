@@ -19,6 +19,8 @@ export const ga: AreaTranslation<typeof source> = {
   finishBestDesc: "Abair \"an 50 is fearr\", \"an 10% is fearr\" nó \"gach ceann\" agus cuireann an aip eagar ar na grianghraif sin ar an ngléas seo, na cinn is fearr ar dtús, i mbaisc amháin. Ansin taispeánann sí athbhreithniú inar féidir leat gach ceann a choinneáil nó a chealú.",
   flightBatchName: "Féin-phíolóta sa chúlra",
   flightBatchDesc: "Tar éis iompórtála, cuireann an fèin-phíolóta eagar ar na grianghraif nua sa chúlra, na cinn is fearr ar dtús, céim chealaithe amháin an ceann. Ní athraítear do bhunchóipeanna go deo.",
+  flightBatchLiveName: "Féin-phíolóta le linn iompórtála",
+  flightBatchLiveDesc: "Le linn iompórtála fada, cuireann an féin-phíolóta eagar ar roinnt grianghraf atá tagtha cheana, na cinn is fearr ar dtús. Leanann an chuid eile ina dhiaidh. D'fhéadfadh an iompórtáil beagán níos faide a thógáil. Teastaíonn 'Féin-phíolóta sa chúlra'.",
   cullRulesName: "Rialacha roghnúcháin",
   cullRulesDesc: "Oibríonn an cúntóir roghnúcháin ó thomhais stóráilte de gach grianghraf agus tugann sé sleamhnáin rialacha duit. Molann sé agus socraíonn tusa.",
   cullMaskSharpnessName: "Géire taobh istigh den ábhar",

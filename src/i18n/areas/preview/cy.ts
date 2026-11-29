@@ -19,6 +19,8 @@ export const cy: AreaTranslation<typeof source> = {
   finishBestDesc: "Dywedwch \"50 gorau\", \"10% gorau\" neu \"y cyfan\" ac mae'r ap yn golygu'r lluniau hynny ar y ddyfais hon, y gorau gyntaf, mewn un swp. Yna mae'n dangos adolygiad lle byddwch yn cadw neu'n dadwneud pob un.",
   flightBatchName: "Peilot awtomatig yn y cefndir",
   flightBatchDesc: "Ar ôl mewnforio, mae'r peilot awtomatig yn golygu'r lluniau newydd yn y cefndir, y gorau gyntaf, un cam dadwneud yr un. Ni chaiff eich gwreiddiolion byth eu newid.",
+  flightBatchLiveName: "Peilot awtomatig wrth fewnforio",
+  flightBatchLiveDesc: "Yn ystod mewnforio hir, mae'r peilot awtomatig yn golygu rhai lluniau sydd wedi cyrraedd, y gorau gyntaf. Daw'r gweddill wedyn. Gall mewnforio gymryd ychydig yn hirach. Angen 'Peilot awtomatig yn y cefndir'.",
   cullRulesName: "Rheolau dewis",
   cullRulesDesc: "Mae'r cynorthwyydd dewis yn gweithio o fesuriadau wedi'u cadw o bob llun ac yn rhoi llithryddion rheolau i chi. Mae'n awgrymu a chi sy'n penderfynu.",
   cullMaskSharpnessName: "Miniogrwydd y tu mewn i'r pwnc",
