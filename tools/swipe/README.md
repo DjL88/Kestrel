@@ -85,6 +85,24 @@ With `--photos <root>` it also reads (never modifies, never writes next to) the 
 
 Honest limit: iOS can convert HEIC to JPEG when choosing from the Photos library, which changes the bytes; then matching falls back to the capture time and size. Bursts taken in the same second at the same size are ambiguous.
 
+## Getting your own RAW photos onto the phone: `export-previews.mjs`
+
+Cameras store a small JPEG preview inside every RAW file. This script reads **only that preview** (no RAW decoding, nothing written to the drive), shrinks it to 1,024 px, drops its metadata, and writes JPEGs plus a `cards.json` for **Cull**.
+
+```bash
+node tools/swipe/export-previews.mjs "/Volumes/D J Leitch Photography" --out ~/code/kestrel-test-photos/swipe/previews-2026-11 --count 2000 --seed 1
+node tools/swipe/export-previews.mjs "/Volumes/D J Leitch Photography" --out ~/code/kestrel-test-photos/swipe/previews-2026-11 --more 1000 --seed 1
+```
+
+- **A spread, not the first 2,000.** The sample is random and stratified: spread across the shoots (folders) and file types, with big folders not drowning small ones. The same `--seed` always gives the same order, so `--count` can be re-run (it carries on where it stopped; finished files are skipped) and `--more 1000` adds the next 1,000. Use the same `--seed` and output folder each time.
+- **Fast.** Several photos at once (all your cores, `--jobs N` to change) and it reads a few hundred kilobytes per photo. It prints photos per second and the number per camera.
+- **Honest about what it cannot do.** A file with no usable preview is skipped and counted with the reason, never faked: for example some Nikon **HE/HE\*** NEFs embed only a tiny 160 px thumbnail (anything under `--min-edge`, default 512, is refused). Those photos need a real RAW decode, which this tool does not do, so they are missing from the sample; the summary tells you how many.
+- **Needs** `sips` (built into macOS) or ImageMagick (`magick` or `convert`) to shrink. If the preview is already 1,024 px or less and upright it is copied without re-encoding.
+- **Output** folder: `cards.json`, one `i_<hash>.jpg` per photo (upright, no Exif, GPS or date), and Mac-only notes `export-index.jsonl` (which RAW each came from, camera, capture date), `export-failed.jsonl` and `export-state.json`. Keep the Mac-only files; **do not pick them on the phone**.
+- It refuses to write inside the RAW folder.
+
+To judge them: copy the output folder to the phone (AirDrop, or iCloud Drive / Files), open InFlight Swipe, choose **Cull**, press *Choose photos* and pick `cards.json` and all the `.jpg` files together. JPEG and HEIC photos from the phone itself need no preparation: pick them directly with Pick, Judge or Compare.
+
 ## Crop and mask cards
 
 Pick **Cull**, **Judge crops** or **Judge cut-outs**, press *Choose photos*, and pick `cards.json` **together with all its pictures**. Crops show the photo with the proposed box as a double dashed outline plus the cropped result; masks show a double-stroke outline (never colour alone). The format, with normalised boxes, polygons and alpha PNG masks, is in [CARDS-FORMAT.md](CARDS-FORMAT.md). `node demo/make-demo-pack.mjs <folder>` writes a synthetic pack to try. **Who is judging?** on the start screen is saved on every answer (several people can use the tool; each uses their own name).
@@ -114,6 +132,7 @@ index.html style.css app.js      the page
 lib/                             colour maths, store, export, EXIF, queue, plan, prepare (pure where possible)
 sw.js manifest.webmanifest icons Home Screen and offline
 serve.mjs                        tiny static server for the Mac
-ingest-labels.mjs                Mac-side merge, report, matching
+ingest-labels.mjs                Mac-side merge, report, matching, label sets
+export-previews.mjs              Mac-side: RAW embedded previews to Cull cards
 test/ e2e/                       unit and browser tests
 ```
