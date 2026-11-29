@@ -186,6 +186,13 @@ fn raw_files(args: &[String]) -> Vec<PathBuf> {
     files
 }
 
+/// The default look, or with `KESTREL_SHARPEN` / `KESTREL_FLAT` (capture sharpening amount, flat-area smoothing) set.
+fn look_from_env() -> kestrel_raw::scene_develop::Look {
+    let get = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok());
+    let base = kestrel_raw::scene_develop::Look::default();
+    kestrel_raw::scene_develop::Look { sharpen: get("KESTREL_SHARPEN").unwrap_or(base.sharpen), flat_smoothing: get("KESTREL_FLAT").unwrap_or(base.flat_smoothing), ..base }
+}
+
 struct CropResult { kind: &'static str, b05: f32, b1: f32, grad: f32, noise: f32, mean_diff: f32, halo_ours: f32, halo_jpeg: f32 }
 
 fn main() {
@@ -213,12 +220,27 @@ fn main() {
         let camera = format!("{} {}", raw.camera.make, raw.camera.model);
         let t = Instant::now();
         let lens = kestrel_raw::correct_sensor(&bytes, &mut raw);
-        let developed = match kestrel_raw::develop_corrected(&raw, &lens, &kestrel_raw::scene_develop::Look::default(), false) {
+        let developed = match kestrel_raw::develop_corrected(&raw, &lens, &look_from_env(), false) {
             Ok(Some(d)) => d,
             Ok(None) => { println!("\n{name} ({camera}): not handled by Kestrel's own develop (fallback path), skipped"); continue }
             Err(error) => { println!("\n{name} ({camera}): develop failed: {error}"); continue }
         };
         let develop_s = t.elapsed().as_secs_f32();
+        if std::env::var_os("KESTREL_REPORT_TIMING").is_some() {
+            // The cost of capture sharpening and flat-area smoothing alone: the same develop without them, twice each.
+            let plain = kestrel_raw::scene_develop::Look { sharpen: 0.0, flat_smoothing: 0.0, ..Default::default() };
+            let mut times = [f32::MAX; 2];
+            for _ in 0..2 {
+                for (k, look) in [plain, look_from_env()].iter().enumerate() {
+                    let t = Instant::now();
+                    let _ = kestrel_raw::develop_corrected(&raw, &lens, look, false);
+                    times[k] = times[k].min(t.elapsed().as_secs_f32());
+                }
+            }
+            let mp = developed.width() as f32 * developed.height() as f32 / 1e6;
+            println!("  timing (best of 2): develop without capture sharpening {:.2} s, with {:.2} s: +{:.2} s ({:.2} s per 24 MP)",
+                times[0], times[1], times[1] - times[0], (times[1] - times[0]) * 24.0 / mp);
+        }
         let megapixels = developed.width() as f32 * developed.height() as f32 / 1e6;
         println!("\n{name}: {camera}, {decoder:?}, {}x{} ({megapixels:.1} MP), lens: {}", developed.width(), developed.height(),
             if lens.is_empty() { "none".to_string() } else { lens.summary() });

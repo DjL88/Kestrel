@@ -9,7 +9,7 @@ import { isFingerprintPending } from './pendingFingerprint';
  */
 
 /** Raise when the develop changes, so pictures stored by an older one are made again. */
-export const DEVELOP_VERSION = 2; // 2: steady As shot white balance (no hue swings on white birds) and noise-matched colour smoothing
+export const DEVELOP_VERSION = 3; // 2: steady As shot white balance (no hue swings on white birds) and noise-matched colour smoothing; 3: camera-match develop (lens geometry before sharpening, Richardson-Lucy capture sharpening, As shot look with radial shading). Matches kestrel-raw LOOK_VERSION 4.
 
 /**
  * The RAW photos still to develop, in the order to do them: the one on screen first, then starred and kept photos, then
