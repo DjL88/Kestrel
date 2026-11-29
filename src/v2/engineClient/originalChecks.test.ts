@@ -57,3 +57,25 @@ test('an unreadable original stays pending; a whole read elsewhere can still set
   h.checks.offer('b', { ...identity, headSha256: '1'.repeat(64) }, SHA);
   assert.equal(isFingerprintPending(h.state().frames[1]), true, 'an offer for other first bytes is ignored');
 });
+
+test('each read says when it starts and how it ended, once, so a tile never claims a check nothing is doing', async () => {
+  let state: CullingState = { ...createEmptyProject('p', 'Shoot'), frames: [pending('a'), pending('b')] };
+  const events: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const checks = createOriginalChecks({
+    pendingFor: (key) => state.frames.find((f) => f.stableKey === key && isFingerprintPending(f))?.importIdentity ?? null,
+    observe: async (key) => { if (key === 'b') return null; await gate; return seen(); },
+    apply: (key, id, outcome) => { state = applyOriginalCheck(state, key, id, outcome); },
+    started: (key) => events.push(`start ${key}`),
+    settled: (key, result) => events.push(`${result} ${key}`),
+  });
+  const a = checks.ensure('a');
+  const again = checks.ensure('a');
+  assert.equal(checks.isRunning('a'), true);
+  assert.equal(await checks.ensure('b'), 'unreadable');
+  release();
+  await Promise.all([a, again]);
+  assert.equal(checks.isRunning('a'), false);
+  assert.deepEqual(events, ['start a', 'start b', 'unreadable b', 'checked a']);
+});

@@ -29,6 +29,9 @@ export function buildSnapshot(title: string, frames: PhotoFrame[], now: Date, pr
   const seen = new Set<string>();
   for (const frame of frames) {
     if (frame.removedAt != null || frame.virtualCopy || frame.isDemo || seen.has(frame.stableKey)) continue;
+    // A Quick add photo still being checked has no fingerprint, which would read as "legacy, never hashed" on another
+    // device. It is left out until its check has finished; the next snapshot carries it with its fingerprint.
+    if (isFingerprintPending(frame)) continue;
     seen.add(frame.stableKey);
     const photo: SyncedPhoto = { key: frame.stableKey, decision: frame.decision };
     const identity = identityOf(frame);

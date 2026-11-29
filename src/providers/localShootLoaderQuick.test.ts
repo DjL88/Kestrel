@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { loadLocalFileListShoot, rehydrateLocalFramesFromStore } from './localShootLoader';
 import type { BrowserCatalogueStore } from './browserCatalogueStore';
 import type { BrowserPreviewProvider } from './browserPreviewProvider';
-import { hashOriginalHead } from '../core/pendingFingerprint';
+import { hashOriginalHead, IMPORT_HEAD_BYTES } from '../core/pendingFingerprint';
+import { EXIF_HEAD_BYTES } from './rangeBlob';
 import { hashOriginalBytes } from '../core/originalFileIdentity';
 
 const file = (index: number, byte = index) =>
@@ -58,4 +59,8 @@ test('reopening restores a pending photo only when the stored copy still has its
   assert.equal(allFound, false);
   assert.equal(fresh.blobs.has(frames.find((frame) => frame.filename === 'DSC_4.JPG')!.stableKey), true);
   assert.equal(fresh.blobs.has(second.stableKey), false, 'a changed copy is never attached');
+});
+
+test('Quick add fingerprints the same first bytes the check compares: the EXIF head covers them', () => {
+  assert.ok(EXIF_HEAD_BYTES >= IMPORT_HEAD_BYTES);
 });

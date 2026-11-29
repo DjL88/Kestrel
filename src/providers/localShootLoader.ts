@@ -5,7 +5,7 @@ import { spreadPhotoOrder } from '../core/photoProcessingOrder';
 import { completeImportChunk } from '../core/progressiveImportChunk';
 import { parseImageExif } from '../core/exifParser';
 import type { ExifMetadata, ImportIdentity, PhotoFrame, ShootDescriptor } from '../core/types';
-import { hashOriginalHead, isFingerprintPending, readImportIdentity } from '../core/pendingFingerprint';
+import { hashOriginalHead, IMPORT_HEAD_BYTES, isFingerprintPending, readImportIdentity } from '../core/pendingFingerprint';
 import type { BrowserCatalogueStore } from './browserCatalogueStore';
 import type { BrowserPreviewProvider } from './browserPreviewProvider';
 import { linkedReader, linkedRangeOpener, pendingLinkedRangeOpener, pendingLinkedReader, pickedFromFile, pickedKey, type PickedPhoto } from './linkedOriginals';
@@ -101,7 +101,8 @@ async function importLinkedWithoutFullRead(
     try {
       // Quick add: the first 1 MiB is already in memory for EXIF; the whole file is read by the background check, after
       // the import, so the first tiles do not wait for every RAW to be read whole.
-      if (quick) importIdentity = { size: file.size, lastModified: file.lastModified, headSha256: await hashOriginalHead(head) };
+      // The head read for EXIF covers the bytes the check compares; if it ever did not, the original's own start is read.
+      if (quick) importIdentity = { size: file.size, lastModified: file.lastModified, headSha256: await hashOriginalHead(head.size >= Math.min(file.size, IMPORT_HEAD_BYTES) ? head : source) };
       // The app reads it itself when it can: one call at the drive's speed, not a seek and a read per MiB across the
       // bridge, which made a 2,000-RAW folder import at about 4 photos a minute.
       else originalSha256 = await nativeFingerprint(file.path, file.size) ?? await hashOriginalBytes(source);

@@ -452,9 +452,10 @@ export interface Photo {
   state: TileState;
   decision: DecisionState;
   originalConnected: boolean;
-  /** Quick add (preview): the whole original is still being checked, or the check found it is not the file that was
-   * added. Shown in words and an icon on the tile. Absent for every photo once checked, and always with the preview off. */
-  originalCheck?: 'checking' | 'changed';
+  /** Quick add (preview): the whole original is still to be checked, the check found it is not the file that was added,
+   * or a check could not read it or was stopped ('unchecked': nothing is checking it now). Shown in words and an icon on
+   * the tile. Absent for every photo once checked, and always with the preview off. */
+  originalCheck?: 'checking' | 'changed' | 'unchecked';
   rating: number; // 0 to 5
   speciesLabel?: string;
   /** The species name shown is InFlight's own suggestion, so 'Detect subject' is offered. */

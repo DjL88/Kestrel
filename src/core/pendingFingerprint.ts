@@ -64,8 +64,11 @@ export function judgePendingOriginal(identity: ImportIdentity, seen: PendingObse
   return { kind: 'checked', sha256: seen.sha256 };
 }
 
-const sameIdentity = (a: ImportIdentity | undefined, b: ImportIdentity) =>
-  !!a && a.size === b.size && a.lastModified === b.lastModified && a.headSha256 === b.headSha256;
+/** The same size, modified time and first-bytes fingerprint as when the photo was added. */
+export function sameImportIdentity(a: ImportIdentity | undefined, b: ImportIdentity): boolean {
+  return !!a && a.size === b.size && a.lastModified === b.lastModified && a.headSha256 === b.headSha256;
+}
+const sameIdentity = sameImportIdentity;
 
 /**
  * Write a check's outcome to every photo of this original that is still pending with the same identity (a virtual copy
@@ -82,6 +85,25 @@ export function applyOriginalCheck(state: CullingState, stableKey: string, ident
     return { ...rest, originalSha256: outcome.sha256 };
   });
   return changed ? { ...state, frames } : state;
+}
+
+type OriginalRef = Pick<PhotoFrame, 'stableKey' | 'originalSha256' | 'fingerprintPending' | 'importIdentity' | 'originalMismatch'>;
+
+/**
+ * Is `frame` still the same original that `source` was worked out from (a mask, tags, a cloud offer)? Same as comparing
+ * fingerprints, with Quick add's pending state: a result started while the photo was pending still applies once its
+ * check lands and proves the file is the one that was added, and never to a photo whose check found another file.
+ * A photo that was proven when the work started never matches one that is pending now.
+ */
+export function sameOriginal(source: OriginalRef, frame: OriginalRef): boolean {
+  if (frame.stableKey !== source.stableKey || frame.originalMismatch || source.originalMismatch) return false;
+  const sourcePending = isFingerprintPending(source);
+  if (isFingerprintPending(frame)) {
+    const identity = readImportIdentity(source.importIdentity);
+    return sourcePending && !!identity && sameIdentity(frame.importIdentity, identity);
+  }
+  if (sourcePending) return typeof frame.originalSha256 === 'string' && HEX64.test(frame.originalSha256);
+  return frame.originalSha256 === source.originalSha256;
 }
 
 /** The originals still to check, once each, in the order the photos are in (removed and mismatched photos are not). */

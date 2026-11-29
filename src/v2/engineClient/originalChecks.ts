@@ -12,6 +12,8 @@ export interface OriginalChecks {
   ensure(stableKey: string): Promise<CheckResult>;
   /** A whole read elsewhere (opening the photo) already fingerprinted this original: accept it without reading again. */
   offer(stableKey: string, identity: ImportIdentity, sha256: string): void;
+  /** A read of this original is going on now. */
+  isRunning(stableKey: string): boolean;
 }
 
 export interface OriginalCheckDeps {
@@ -21,6 +23,10 @@ export interface OriginalCheckDeps {
   observe(stableKey: string): Promise<PendingObservation | null>;
   /** Write the outcome to the project (and the provider). Called once per finished check. */
   apply(stableKey: string, identity: ImportIdentity, outcome: PendingOutcome): void;
+  /** A read of this original starts (so the tile says it is being checked again). */
+  started?(stableKey: string): void;
+  /** How a read ended, whoever asked for it. */
+  settled?(stableKey: string, result: CheckResult): void;
 }
 
 const same = (a: ImportIdentity, b: ImportIdentity) => a.size === b.size && a.lastModified === b.lastModified && a.headSha256 === b.headSha256;
@@ -32,6 +38,7 @@ export function createOriginalChecks(deps: OriginalCheckDeps): OriginalChecks {
     if (found) return found;
     const identity = deps.pendingFor(stableKey);
     if (!identity) return Promise.resolve('not-pending');
+    deps.started?.(stableKey);
     const work = (async (): Promise<CheckResult> => {
       let seen: PendingObservation | null;
       try { seen = await deps.observe(stableKey); } catch { return 'unreadable'; }
@@ -42,12 +49,13 @@ export function createOriginalChecks(deps: OriginalCheckDeps): OriginalChecks {
       const outcome = judgePendingOriginal(identity, seen);
       deps.apply(stableKey, identity, outcome);
       return outcome.kind;
-    })().finally(() => { running.delete(stableKey); });
+    })().finally(() => { running.delete(stableKey); }).then((result) => { deps.settled?.(stableKey, result); return result; });
     running.set(stableKey, work);
     return work;
   };
   return {
     ensure,
+    isRunning: (stableKey) => running.has(stableKey),
     offer(stableKey, identity, sha256) {
       const now = deps.pendingFor(stableKey);
       if (!now || !same(now, identity)) return;

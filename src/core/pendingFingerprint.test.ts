@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   applyOriginalCheck, hashOriginalHead, IMPORT_HEAD_BYTES, isFingerprintPending, judgePendingOriginal, pendingOriginals,
-  quickImportGroups, readImportIdentity,
+  quickImportGroups, readImportIdentity, sameOriginal,
 } from './pendingFingerprint';
+import { duplicateAnchorKeys } from './duplicateAnchors';
 import { hashOriginalBytes } from './originalFileIdentity';
 import { currentCullObservation, recordCullObservations, CULL_OBSERVATION_VERSION } from './cullObservationStore';
 import { ImportCullCache } from './importCullCache';
@@ -154,4 +155,30 @@ test('Quick add commits the first photo on its own, then groups as before', () =
   assert.deepEqual(quickImportGroups([1], 6), [[1]]);
   assert.deepEqual(quickImportGroups([], 6), []);
   assert.deepEqual(quickImportGroups([1, 2, 3], 6, 2).map((g) => g.length), [2, 1]);
+});
+
+test('a pending photo is left out of the sync snapshot until it is checked, so it never stands in for a legacy one', () => {
+  const snapshot = buildSnapshot('x', [pending('a', { decision: 'keep' }), frame('b', { originalSha256: SHA, decision: 'keep' })], new Date('2026-11-15T10:00:00Z'));
+  assert.deepEqual(snapshot.photos.map((photo) => photo.key), ['b']);
+  assert.equal(planApply([frame('a')], snapshot).matching, 0, 'another device does not take the pending photo as legacy');
+});
+
+test('sameOriginal: work started while pending still applies once the check proves the file, never once it finds another', () => {
+  const before = pending('a');
+  assert.equal(sameOriginal(before, before), true, 'still pending, same identity');
+  assert.equal(sameOriginal(before, frame('a', { originalSha256: SHA })), true, 'checked since: the same file');
+  assert.equal(sameOriginal(before, pending('a', { originalMismatch: true })), false, 'the check found another file');
+  assert.equal(sameOriginal(before, pending('a', { importIdentity: identity({ size: 1 }) })), false, 'added again as another file');
+  assert.equal(sameOriginal(before, pending('b')), false, 'another photo');
+  assert.equal(sameOriginal(frame('a', { originalSha256: SHA }), pending('a')), false, 'proven then, pending now');
+  assert.equal(sameOriginal(frame('a', { originalSha256: SHA }), frame('a', { originalSha256: 'c'.repeat(64) })), false);
+  assert.equal(sameOriginal(frame('a', { originalSha256: SHA }), frame('a', { originalSha256: SHA })), true);
+  assert.equal(sameOriginal(frame('a'), frame('a')), true, 'legacy photos compare as before');
+  assert.equal(sameOriginal(before, frame('a')), false, 'pending then, no fingerprint now: not proven');
+});
+
+test('a pending keeper never anchors a duplicate rejection', () => {
+  const sizes = new Map([['a', 10], ['b', 10]]);
+  assert.deepEqual(duplicateAnchorKeys([frame('a', { decision: 'keep' })], new Set([10]), (key) => sizes.get(key)), ['a']);
+  assert.deepEqual(duplicateAnchorKeys([pending('a', { decision: 'keep' })], new Set([10]), (key) => sizes.get(key)), []);
 });
