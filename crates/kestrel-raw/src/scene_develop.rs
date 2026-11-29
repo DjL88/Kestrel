@@ -867,7 +867,9 @@ impl CaptureSharpening {
         blur_plane(&l, rw, rh, &self.smooth_kernel, &mut tmp, &mut smooth);
         let detail = local_detail(&l, &smooth, rw, rh);
         // Damped Richardson-Lucy on scene-linear luminance (display luminance through the inverse sRGB curve).
-        let est = if self.amount > 0.0 {
+        // Skipped where nothing in the tile stands above the noise (skies, out-of-focus backgrounds): the result is the same.
+        let any_detail = (0..th).any(|y| (0..tw).any(|x| { let i = (y + y0 - ry0) * rw + x + x0 - rx0; detail[i] / self.noise[bin_of(l[i])] > GATE_FROM }));
+        let est = if self.amount > 0.0 && any_detail {
             let obs: Vec<f32> = l.iter().map(|&v| self.to_linear[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize] + RL_OFFSET).collect();
             let mut est = obs.clone();
             let (mut blurred, mut ratio, mut back) = (Vec::new(), vec![0f32; obs.len()], Vec::new());
