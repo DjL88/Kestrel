@@ -48,7 +48,10 @@ export type MaskShape =
        * fallback, so older versions of InFlight still read the mask.
        */
       detail?: SubjectDetail;
-      /** A soft area inside the object detector's box, made when the outline model was unavailable. Never an outline: labelled approximate. */
+      /**
+       * A soft area inside the object detector's box, made when the outline model was unavailable, or an area chosen by
+       * Select similar area (similar colour and brightness, no model). Never an outline: labelled approximate.
+       */
       approximate?: boolean };
 
 export type TonalBand = 'shadows' | 'highlights' | 'blacks' | 'whites' | 'range';

@@ -63,4 +63,6 @@ export const de: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto neigt zu den Bearbeitungen, die Sie behalten, rückgängig machen oder korrigieren, auf diesem Gerät gelernt, erst nach fünf übereinstimmenden Beispielen.",
   cullWarmupName: "Schnelleres Aussortieren",
   cullWarmupDesc: "Bereitet im Hintergrund das nächste und das vorige Foto vor, während Sie aussortieren. Es schreibt nichts.",
+  selectSimilarName: "Ähnlichen Bereich auswählen",
+  selectSimilarDesc: "Fügt Ähnlichen Bereich auswählen zu Masken hinzu. Ein Tippen wählt angrenzende Pixel ähnlicher Farbe und Helligkeit. Das Motiv wird nicht erkannt.",
 };

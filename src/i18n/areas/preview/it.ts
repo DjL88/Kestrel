@@ -63,4 +63,6 @@ export const it: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto si orienta verso le modifiche che lei tiene, annulla o corregge, apprese solo su questo dispositivo e dopo cinque esempi coerenti.",
   cullWarmupName: "Selezione più rapida",
   cullWarmupDesc: "Prepara in secondo piano la foto successiva e quella precedente mentre seleziona. Non scrive nulla.",
+  selectSimilarName: "Seleziona area simile",
+  selectSimilarDesc: "Aggiunge Seleziona area simile a Maschere. Un tocco seleziona i pixel vicini di colore e luminosità simili. Non trova il soggetto.",
 };

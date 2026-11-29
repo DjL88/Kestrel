@@ -15,6 +15,11 @@ test('layers are read from the masks: a subject, its inverse as the background, 
   assert.equal(masksToLayers(undefined).length, 0);
 });
 
+test('a Select similar area mask is named for what it is, never "Subject"', () => {
+  const layers = masksToLayers([{ ...createSubjectMask('similar-1', grid, 'k', 'low'), approximate: true }, subject('similar-2', true)]);
+  assert.deepEqual(layers.map((layer) => [layer.name, layer.type]), [['Similar area', 'subject'], ['Similar area', 'background']]);
+});
+
 test('a slider is held inside its range, and zero reads as unset', () => {
   let masks = setMaskEdit([subject('a')], 'a', 'exposure', 9);
   assert.equal(masks[0].edit.exposure, 2);

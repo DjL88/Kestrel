@@ -63,4 +63,6 @@ export const cy: AreaTranslation<typeof source> = {
   editStyleDesc: "Mae Auto yn pwyso tuag at y golygiadau rydych yn eu cadw, yn eu dadwneud neu'n eu cywiro, a ddysgir ar y ddyfais hon yn unig. Dim ond ar ôl pum enghraifft gyson y mae'n dechrau.",
   cullWarmupName: "Dewis cyflymach",
   cullWarmupDesc: "Yn paratoi'r llun nesaf a'r un blaenorol yn y cefndir wrth i chi ddewis. Nid yw'n ysgrifennu dim.",
+  selectSimilarName: "Dewis ardal debyg",
+  selectSimilarDesc: "Yn ychwanegu Dewis ardal debyg at Masgiau. Mae tap yn dewis picseli cyfagos o liw a disgleirdeb tebyg. Nid yw'n dod o hyd i'r gwrthrych.",
 };

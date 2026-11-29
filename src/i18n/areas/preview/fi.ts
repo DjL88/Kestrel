@@ -63,4 +63,6 @@ export const fi: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto kallistuu niihin muokkauksiin, jotka säilytät, kumoat tai korjaat, opittuna vain tällä laitteella ja vasta viiden johdonmukaisen esimerkin jälkeen.",
   cullWarmupName: "Nopeampi valinta",
   cullWarmupDesc: "Valmistelee seuraavan ja edellisen kuvan taustalla, kun valitset kuvia. Se ei kirjoita mitään.",
+  selectSimilarName: "Valitse samankaltainen alue",
+  selectSimilarDesc: "Lisää Maskeihin Valitse samankaltainen alue. Napautus valitsee vierekkäiset pikselit, joiden väri ja kirkkaus ovat samankaltaiset. Se ei löydä kohdetta.",
 };

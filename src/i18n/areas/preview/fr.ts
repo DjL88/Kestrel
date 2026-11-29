@@ -63,4 +63,6 @@ export const fr: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto penche vers les retouches que vous gardez, annulez ou corrigez, apprises sur cet appareil seulement après cinq exemples cohérents.",
   cullWarmupName: "Tri plus rapide",
   cullWarmupDesc: "Prépare en arrière-plan la photo suivante et la précédente pendant que vous triez. Rien n'est écrit.",
+  selectSimilarName: "Sélectionner une zone similaire",
+  selectSimilarDesc: "Ajoute Sélectionner une zone similaire aux Masques. Un toucher sélectionne les pixels voisins de couleur et de luminosité proches. Ne trouve pas le sujet.",
 };

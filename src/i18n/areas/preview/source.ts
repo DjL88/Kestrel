@@ -63,4 +63,6 @@ export const source = {
   editStyleDesc: "Auto leans towards the edits you keep, undo or correct, learnt on this device only after five consistent examples.",
   cullWarmupName: "Faster culling",
   cullWarmupDesc: "Prepares the next and previous photos in the background while you cull. It writes nothing.",
+  selectSimilarName: "Select similar area",
+  selectSimilarDesc: "Adds Select similar area to Masks. A tap selects touching pixels of similar colour and brightness. It does not find the subject.",
 };

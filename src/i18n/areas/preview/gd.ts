@@ -63,4 +63,6 @@ export const gd: AreaTranslation<typeof source> = {
   editStyleDesc: "Bidh Auto a' lùbadh a dh'ionnsaigh nan deasachaidhean a chumas tu, a neo-dhèanas tu no a cheartaicheas tu, air an ionnsachadh air an inneal seo a-mhàin agus dìreach às dèidh còig eisimpleirean co-chòrdail.",
   cullWarmupName: "Taghadh nas luaithe",
   cullWarmupDesc: "Ullaichidh e an ath dhealbh agus am fear roimhe sa chùlaibh fhad 's a tha thu a' taghadh. Cha sgrìobh e dad.",
+  selectSimilarName: "Tagh raon coltach",
+  selectSimilarDesc: "Cuiridh seo Tagh raon coltach ri Masgan. Taghaidh suathadh piogsailean ri thaobh a chèile le dath is soilleireachd coltach. Cha lorg e an cuspair.",
 };

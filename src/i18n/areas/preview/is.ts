@@ -63,4 +63,6 @@ export const is: AreaTranslation<typeof source> = {
   editStyleDesc: "Sjálfvirkt hallast að þeirri vinnslu sem þú heldur, afturkallar eða leiðréttir, lærð aðeins á þessu tæki og ekki fyrr en eftir fimm samkvæm dæmi.",
   cullWarmupName: "Hraðara val",
   cullWarmupDesc: "Undirbýr næstu og fyrri mynd í bakgrunni meðan þú velur. Hún skrifar ekkert.",
+  selectSimilarName: "Velja svipað svæði",
+  selectSimilarDesc: "Bætir Velja svipað svæði við Grímur. Snerting velur aðliggjandi díla með svipuðum lit og birtu. Það finnur ekki viðfangsefnið.",
 };

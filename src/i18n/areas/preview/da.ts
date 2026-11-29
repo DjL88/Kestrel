@@ -63,4 +63,6 @@ export const da: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto hælder mod de redigeringer, du beholder, fortryder eller retter, lært kun på denne enhed og først efter fem ensartede eksempler.",
   cullWarmupName: "Hurtigere udvælgelse",
   cullWarmupDesc: "Forbereder det næste og forrige billede i baggrunden, mens du udvælger. Den skriver intet.",
+  selectSimilarName: "Vælg lignende område",
+  selectSimilarDesc: "Tilføjer Vælg lignende område under Masker. Et tryk vælger tilstødende pixels med lignende farve og lysstyrke. Det finder ikke motivet.",
 };

@@ -63,4 +63,6 @@ export const nl: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto neigt naar de bewerkingen die u bewaart, ongedaan maakt of corrigeert, alleen op dit apparaat geleerd en pas na vijf consistente voorbeelden.",
   cullWarmupName: "Sneller selecteren",
   cullWarmupDesc: "Bereidt op de achtergrond de volgende en vorige foto voor terwijl u selecteert. Het schrijft niets.",
+  selectSimilarName: "Vergelijkbaar gebied selecteren",
+  selectSimilarDesc: "Voegt Vergelijkbaar gebied selecteren toe aan Maskers. Een tik selecteert aangrenzende pixels met vergelijkbare kleur en helderheid. Het onderwerp wordt niet gevonden.",
 };
