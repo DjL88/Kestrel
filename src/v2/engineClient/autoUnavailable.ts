@@ -1,5 +1,6 @@
 import type { PhotoFrame } from '../../core/types';
 import { v2Text } from '../../i18n/areas/v2';
+import { isFingerprintPending } from '../../core/pendingFingerprint';
 
 /**
  * Why Auto (Co-pilot's on-device check, Auto-pilot) did not look at a photo. Before this, runAuto returned null and the
@@ -18,7 +19,8 @@ export function isAutoUnavailable(value: unknown): value is AutoUnavailable {
 }
 
 export function autoUnavailableMatches(result: AutoUnavailable, frame: PhotoFrame): boolean {
-  return frame.removedAt == null && result.source.stableKey === frame.stableKey &&
+  // A photo whose original is still being checked (Quick add) matches nothing: both fingerprints would be undefined.
+  return frame.removedAt == null && !isFingerprintPending(frame) && result.source.stableKey === frame.stableKey &&
     result.source.originalSha256 === frame.originalSha256 && result.source.framing === frame.framing;
 }
 

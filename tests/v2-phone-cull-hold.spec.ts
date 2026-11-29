@@ -14,13 +14,16 @@ async function phoneGrid(page: Page) {
   return { studio, grid };
 }
 
-/** A finger held still on the photo for longer than the long-press time, then lifted. */
+/**
+ * A finger held still on the photo until its menu opens, then lifted, as on a phone. (Lifting after a fixed wait lost the
+ * race on a busy CI runner: the lift could be handled before the long-press timer, which then counts as a tap.)
+ */
 async function holdTile(page: Page, tile: Locator) {
   const photo = tile.getByRole('button').first();
   const box = (await photo.boundingBox())!;
   const at = { clientX: box.x + box.width / 2, clientY: box.y + box.height / 2, pointerType: 'touch', isPrimary: true, bubbles: true, pointerId: 7 };
   await photo.dispatchEvent('pointerdown', at);
-  await page.waitForTimeout(700);
+  await expect(page.getByTestId('phone-tile-menu')).toBeVisible();
   await photo.dispatchEvent('pointerup', at);
 }
 

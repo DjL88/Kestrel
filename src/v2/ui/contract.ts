@@ -221,6 +221,8 @@ export interface EditRecipe {
   denoiseLuminance: number; // 0 to 100
   /** Classical grain denoise added per tonal zone, each 0 to 100, on top of denoiseLuminance. Absent or empty = none. */
   denoiseZones?: Partial<Record<'blacks' | 'shadows' | 'mids' | 'highlights' | 'whites', number>>;
+  /** InFlight's own camera-aware denoise (a preview), 0 to 100. Absent = off. */
+  denoiseOwn?: number;
   denoiseColour: number; // 0 to 100
   upscaleFactor: 1 | 2 | 4;
   detailRecovery: number; // 0 to 100
@@ -382,6 +384,16 @@ export interface HealSpotChange {
   visible?: boolean;
 }
 
+/** Where a new oval mask starts: 0 to 1 across the framed photo, radii in widths of the photo. Absent means the photo's middle. */
+export interface MaskPlacement {
+  /** A point (a click or tap, or the middle of what is on screen): the oval is small and centred there. */
+  at?: { x: number; y: number };
+  /** An oval the person drew by dragging (or chose with Fit to subject): used as it is. */
+  oval?: { cx: number; cy: number; rx: number; ry: number; angle: number };
+  /** Fit to subject: a new oval round this box (the subject InFlight found, 0 to 1 across the photo). Always the person's choice. */
+  fitBox?: { x: number; y: number; width: number; height: number };
+}
+
 export interface MaskLayerPart { id: string; mode: 'add' | 'subtract' | 'intersect' }
 
 export interface MaskLayer {
@@ -452,6 +464,10 @@ export interface Photo {
   state: TileState;
   decision: DecisionState;
   originalConnected: boolean;
+  /** Quick add (preview): the whole original is still to be checked, the check found it is not the file that was added,
+   * or a check could not read it or was stopped ('unchecked': nothing is checking it now). Shown in words and an icon on
+   * the tile. Absent for every photo once checked, and always with the preview off. */
+  originalCheck?: 'checking' | 'changed' | 'unchecked';
   rating: number; // 0 to 5
   speciesLabel?: string;
   /** The species name shown is InFlight's own suggestion, so 'Detect subject' is offered. */
@@ -1214,7 +1230,14 @@ export interface WorkspaceActions {
 
   // Genuine non-destructive masks. Brush painting goes through paintMask (Masks › Brush, a preview).
   setActiveMaskTool: (tool: WorkspaceStore['activeMaskTool']) => void;
-  addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>) => void;
+  /** `placement` says where a new oval goes (where the person clicked, the middle of what is on screen, or an oval they drew). */
+  addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>, placement?: MaskPlacement) => void;
+  /**
+   * Add an Eye mask: a small feathered oval over the eye the existing finder (Zoom to eye) has, or over `at` (0 to 1 across the
+   * photo) when the person clicked the eye. Resolves 'no-eye' when it found none and nothing was added; the panel then asks for a click.
+   * The mask carries no adjustments of its own.
+   */
+  addEyeMask?: (photoId: string, at?: { x: number; y: number }) => Promise<'done' | 'no-eye'>;
   /** Tap-to-select: download the optional pack (the person's choice), start on a photo, tap, and finish. */
   downloadTapSelect?: () => void;
   startTapSelect?: (photoId: string) => void;

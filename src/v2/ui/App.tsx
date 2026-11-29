@@ -59,6 +59,7 @@ import { DEFAULT_HEAL_RADIUS, MAX_HEAL_SPOTS } from '../../core/heal';
 import { healText } from '../../i18n/areas/heal';
 import type { HealCandidate } from './shell/HealLayer';
 import type { BrushCanvasState } from './shell/BrushLayer';
+import type { PlaceCanvasState } from './shell/PlaceLayer';
 import { DEFAULT_BRUSH_SIZE, brushRadius, stepBrushSize } from './utils/brushStroke';
 import { previewOn, previewsVersion, subscribePreviews } from '../../core/previewFeatures';
 import LiveShootPanel from './dialogs/LiveShootPanel';
@@ -567,6 +568,22 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   const brushLayer = brushOn && activePhoto && maskGuide?.photoId === activePhoto.id
     ? activePhoto.masks.find((layer) => layer.id === maskGuide.maskId && layer.visible) : undefined;
   const paintMask = actions.paintMask;
+  // Placing a new oval on the photo: click or tap for a small one there, or drag to draw it (Masks panel › Draw oval on photo).
+  const [placeMode, setPlaceMode] = useState<'oval' | 'eye' | null>(null);
+  const startPlacing = React.useCallback((mode: 'oval' | 'eye') => setPlaceMode(mode), []);
+  const stopPlacing = React.useCallback(() => setPlaceMode(null), []);
+  useEffect(() => { setPlaceMode(null); }, [activePhoto?.id]);
+  const placeCanvas = React.useMemo<PlaceCanvasState | undefined>(() => (placeMode && activePhoto ? {
+    mode: placeMode,
+    hint: placeMode === 'eye' ? STRINGS.maskPlace.eyeNone : STRINGS.maskPlace.drawHint,
+    onPlace: (at) => {
+      if (placeMode === 'eye') void actions.addEyeMask?.(activePhoto.id, at);
+      else actions.addMaskLayer(activePhoto.id, 'area', { at });
+      setPlaceMode(null);
+    },
+    onDraw: (oval) => { actions.addMaskLayer(activePhoto.id, 'area', { oval }); setPlaceMode(null); },
+    onCancel: () => setPlaceMode(null),
+  } : undefined), [placeMode, activePhoto, actions]);
   const brushCanvas = React.useMemo<BrushCanvasState | undefined>(() => (
     paintMask && activePhoto && brushLayer && (brushLayer.type === 'brush' || brushLayer.type === 'subject' || brushLayer.type === 'background')
       && (store.activeMaskTool === 'brush' || store.activeMaskTool === 'eraser') ? {
@@ -1009,6 +1026,10 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
             brushOn={brushOn}
             brushSize={brushSize}
             onSetBrushSize={setBrushSize}
+            placing={placeMode}
+            onStartPlacing={startPlacing}
+            onStopPlacing={stopPlacing}
+            onAddEyeMask={actions.addEyeMask}
           />
           </div>
         );
@@ -1507,6 +1528,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                   neutralPick={neutralPick}
                   heal={healCanvas}
                   brush={brushCanvas}
+                  place={placeCanvas}
                   onOpenFormats={activePhoto ? () => {
                     actions.setPanelVisible('formats', true);
                     setAddingFormatFor(activePhoto.id);
