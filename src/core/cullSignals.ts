@@ -24,6 +24,13 @@ export interface CullMeasures {
    * back to the frame's mean lightness.
    */
   subjectTone?: number;
+  /**
+   * Optional extra (not part of the V3 contract): how much the picture varies at a coarse scale, as the standard
+   * deviation (8-bit luma) of the block means once a tilted plane (a sky gradient) is taken out. Near zero for a lens
+   * cap, a white card or a plain sky; large for any real subject, even a badly defocused one. With nothing sharp as
+   * well, the frame is too plain to judge sharpness (V1's "flat" rule), and the reason says so instead of "soft".
+   */
+  coarseContrast?: number;
 }
 
 // ---------------------------------------------------------------- tuning
@@ -44,6 +51,10 @@ const BLACK_CLIP = 3;
 const FOCUS_EXPAND = 0.25;
 /** Noise sigma reported at most when too little of the frame is flat to measure it. */
 const UNCERTAIN_NOISE_CAP = 3;
+/** Coarse contrast (8-bit luma, see `coarseContrast`) below which a frame with nothing sharp is "too plain to judge". */
+export const PLAIN_COARSE_CONTRAST = 3;
+/** Peak sharpness (0..1) below which nothing in the frame counts as sharp: the same cut as REGION_MIN_PEAK. */
+const PLAIN_PEAK = 1 - Math.exp(-REGION_MIN_PEAK / SHARPNESS_SCALE);
 
 const SRGB_TO_LINEAR = (() => {
   const table = new Float32Array(256);
@@ -85,8 +96,34 @@ const EMPTY_HASH = '0000000000000000';
 function neutral(): CullMeasures {
   return {
     peakSharpness: 0, focusSharpness: null, exposure: 0, clippedHighlights: 0, clippedShadows: 0, noise: 0,
-    separation: 0, dhash: EMPTY_HASH, meanLab: [0, 0, 0], subjectTone: 0,
+    separation: 0, dhash: EMPTY_HASH, meanLab: [0, 0, 0], subjectTone: 0, coarseContrast: 0,
   };
+}
+
+/** Standard deviation of the block means after a least-squares plane a + b·x + c·y is removed. */
+function residualAfterPlane(values: Float64Array, bw: number, bh: number): number {
+  const n = bw * bh;
+  if (n < 4) return 0;
+  // Centred coordinates make the normal equations separate (the grid is symmetric about its centre).
+  const cx = (bw - 1) / 2, cy = (bh - 1) / 2;
+  let mean = 0, sxz = 0, syz = 0, sxx = 0, syy = 0;
+  for (let y = 0; y < bh; y += 1) for (let x = 0; x < bw; x += 1) mean += values[y * bw + x];
+  mean /= n;
+  for (let y = 0; y < bh; y += 1) {
+    for (let x = 0; x < bw; x += 1) {
+      const z = values[y * bw + x] - mean, u = x - cx, v = y - cy;
+      sxz += u * z; syz += v * z; sxx += u * u; syy += v * v;
+    }
+  }
+  const b = sxx ? sxz / sxx : 0, c = syy ? syz / syy : 0;
+  let ss = 0;
+  for (let y = 0; y < bh; y += 1) {
+    for (let x = 0; x < bw; x += 1) {
+      const r = values[y * bw + x] - mean - b * (x - cx) - c * (y - cy);
+      ss += r * r;
+    }
+  }
+  return Math.sqrt(ss / n);
 }
 
 /** 9x8 area-averaged luma, each row's eight left > right comparisons, as 16 hex characters (row-major, MSB first). */
@@ -187,6 +224,7 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   const perBlock = B * B;
   const perCell = C * C;
   for (let i = 0; i < blocks; i += 1) { blockLuma[i] /= perBlock; blockWhite[i] /= perBlock; blockClipped[i] /= perBlock; }
+  const coarseContrast = residualAfterPlane(blockLuma, bw, bh);
 
   // ---- pass 2: Laplacian energy per block (4-neighbour, interior pixels)
   const energy = new Float64Array(blocks);
@@ -350,7 +388,7 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
 
   return {
     peakSharpness, focusSharpness, exposure, clippedHighlights, clippedShadows, noise, separation,
-    dhash: differenceHash(luma, w, h), meanLab, subjectTone: tone,
+    dhash: differenceHash(luma, w, h), meanLab, subjectTone: tone, coarseContrast,
   };
 }
 
@@ -392,8 +430,11 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
   // "The subject" only when the camera's focus box says where the subject is. Without it the sharpest blocks may be a
   // branch or the background, so the words stay about the photo, never a subject that was not found.
   const knownSubject = focus !== null;
+  // V1's "flat" rule: a frame with nothing sharp and almost no coarse structure either (a lens cap, a white card, a
+  // plain sky, a failed preview) is not "soft"; there is simply nothing to judge. Same score, honest words.
+  const plain = finite(m.coarseContrast) && m.coarseContrast < PLAIN_COARSE_CONTRAST && peak < PLAIN_PEAK;
   if (effective >= 0.6) notes.push({ key: knownSubject ? 'reasonSharpSubject' : 'reasonSharpSomewhere', weight: sharpPoints });
-  else if (effective < 0.35) notes.push({ key: 'reasonSoft', weight: -(55 - sharpPoints) });
+  else if (effective < 0.35) notes.push({ key: plain ? 'reasonTooPlain' : 'reasonSoft', weight: -(55 - sharpPoints) });
 
   let focusPoints = 0;
   if (focusHit) { focusPoints = 5; notes.push({ key: 'reasonFocusHit', weight: 12 }); }

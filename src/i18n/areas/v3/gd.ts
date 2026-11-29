@@ -97,6 +97,7 @@ export const gd: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "Tha pàirt dhen dealbh geur",
   reasonFrameDark: "Tha an dealbh dorcha",
   reasonFrameBright: "Tha an dealbh soilleir",
+  reasonTooPlain: "Ro shìmplidh airson geurad a mheasadh",
   reasonClipped: "Tha cuid a dh’àiteachan geal glan no dubh glan",
   reasonNoisy: "Tha an gràinne furasta fhaicinn",
   reasonStandsOut: "Tha an cuspair a’ seasamh a-mach bhon chùlaibh",

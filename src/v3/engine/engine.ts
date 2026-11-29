@@ -166,6 +166,7 @@ export function createV3Engine(): V3Engine {
       rec.editRestored = true;
     }
     setPhoto(rec, patch);
+    if (patch.decision !== undefined || patch.rating !== undefined) scheduleRegroup();
     editRestoredPick(rec);
   };
 
@@ -370,7 +371,12 @@ export function createV3Engine(): V3Engine {
     const measured = recs.filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures);
     const inputs: GroupInput[] = measured.map((rec) => {
       const m = rec.photo.measures!;
-      return { id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score };
+      const camera = [rec.photo.exif.make, rec.photo.exif.model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
+      return {
+        id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
+        ...(camera ? { camera } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score,
+        decision: rec.photo.decision, rating: rec.photo.rating,
+      };
     });
     let places: Map<string, { groupId: string; groupRank: number; groupSize: number; scene: number }>;
     try {
@@ -399,6 +405,8 @@ export function createV3Engine(): V3Engine {
     if (decision === 'reject' && rec.photo.picked) { patch.picked = false; rec.touched.picked = true; unqueue(rec); }
     setPhoto(rec, patch);
     persist(rec);
+    // The person's choice holds its burst's first place, so the suggestion tiers follow it.
+    scheduleRegroup();
   };
 
   const setRating = (id: string, rating: number) => {
@@ -407,6 +415,7 @@ export function createV3Engine(): V3Engine {
     rec.touched.rating = true;
     setPhoto(rec, { rating: clamp(Math.round(rating), 0, 5) });
     persist(rec);
+    scheduleRegroup();
   };
 
   const pick = (request: V3PickRequest): V3PickSummary => {

@@ -97,6 +97,7 @@ export const ga: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "Tá cuid den ghrianghraf géar",
   reasonFrameDark: "Tá an grianghraf dorcha",
   reasonFrameBright: "Tá an grianghraf geal",
+  reasonTooPlain: "Ró-shimplí chun géire a mheas",
   reasonClipped: "Tá roinnt áiteanna bánghlan nó dubhghlan",
   reasonNoisy: "Is furasta an torann a fheiceáil",
   reasonStandsOut: "Seasann an t-ábhar amach ón gcúlra",
