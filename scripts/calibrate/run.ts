@@ -117,11 +117,13 @@ for (const [i, photo] of photos.entries()) {
   if ((i + 1) % 25 === 0 || i + 1 === photos.length) console.log(`  measured ${i + 1} of ${photos.length} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
 }
 
-// The app's grouping and tiers (engine.ts regroup), from the measures alone: your ratings are not fed in, so the
-// comparison with them is fair.
+// The app's grouping and tiers (engine.ts regroup), from the measures and camera body alone: your ratings and decisions
+// are not fed in (the app would put a rated frame first in its burst), so the comparison with them is fair.
 const measured = items.filter((it) => it.measures);
 const inputs: GroupInput[] = measured.map((it) => ({
   id: it.slug, order: it.order, ...(it.info?.takenAt !== undefined ? { takenAt: it.info.takenAt } : {}),
+  // The camera body, as the app passes it (measureWorker's exif.model is this label), so two bodies never share a burst.
+  ...(it.info?.camera ? { camera: it.info.camera } : {}),
   dhash: it.measures!.dhash, meanLab: it.measures!.meanLab, score: it.measures!.score,
 }));
 const places = groupShoot(inputs);
@@ -224,7 +226,7 @@ const groups: SheetGroup[] = [...groupsById.values()]
 
 const settings = [
   `Folder read: ${basename(FOLDER)}${RECURSIVE ? ' and its sub-folders' : ''}${MASKS ? `; masks from ${basename(MASKS)}` : ''}.`,
-  `Culling: every photo, measured on its embedded preview (RAW) or the picture itself, at ${MEASURE_EDGE} px, by src/core/cullSignals.ts; grouped by src/core/cullGrouping.ts; tiered by src/core/shootPicks.ts. Your ratings were not given to InFlight.`,
+  `Culling: every photo, measured on its embedded preview (RAW) or the picture itself, at ${MEASURE_EDGE} px, by src/core/cullSignals.ts; grouped by src/core/cullGrouping.ts; tiered by src/core/shootPicks.ts. Your ratings were not given to InFlight (in the app, a photo you rated or kept is put first in its burst; here the order comes from the pictures alone, so the comparison is fair).`,
   `Developed in full: ${chosen.length} of ${measured.length} (${developArg === 'all' ? 'all' : `--develop ${developArg}`}), the top frame of each burst first, then rated photos.`,
   `Subject and auto edit: src/core/classicalSubject.ts and src/core/autoDevelop.ts on a ${1024} px copy of a ${2560} px working copy, strength 1, as the V3 edit worker does; the after is rendered at full size by src/core/master16.ts.`,
   `RAW against camera JPEG: scripts/raw-gate/metrics.ts (detail and edges on the 8 sharpest 100 % crops; noise on flat tiles; colour and tone over the frame in OKLab).`,
