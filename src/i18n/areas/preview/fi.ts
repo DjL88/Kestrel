@@ -25,6 +25,8 @@ export const fi: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Mittaa valinnassa terävyyden vain kohteen ääriviivan sisältä eikä sen laatikosta. Ilman käyttökelpoista ääriviivaa laatikon mittaus säilyy.",
   enhanceLoopName: "Paranna tarkistuksilla",
   enhanceLoopDesc: "Auto mittaa kuvan, noudattaa lähteistettyjä muokkausohjeita, tekee oman muokkauksensa, tarkistaa todellisen tuloksen ja säätää sitä enintään viisi kertaa. Sitten se tarjoaa kolme vaihtoehtoa ja suosikin. Kaikki pysyy tällä laitteella, eikä alkuperäistä muuteta koskaan.",
+  ownAiCompanionName: "Tunnisteet ja kuvatekstit tekoälypalvelultasi",
+  ownAiCompanionDesc: "Valinnainen, ja vain jos olet ottanut käyttöön oman tekoälypalvelusi. Voit pyytää sitä ehdottamaan tunnisteita ja kirjoittamaan kuvatekstin yksi kuva kerrallaan. Pieni esikatselu (noin 1 024 px, ilman sijaintia tai tiedostotietoja) lähetetään palvelulle vain, kun painat painiketta. Mitään ei julkaista, eikä mitään lisätä, ennen kuin hyväksyt sen.",
   ownSpeciesName: "Oma lajimalli (tutkimus)",
   ownSpeciesDesc: "Ehdottaa linnun nimeä pienellä mallilla, joka on koulutettu vain yhden valokuvaajan kuvilla. Se tuntee vain muutaman lajin, ei usein sano mitään ja voi erehtyä. Kaikki pysyy tässä laitteessa.",
   cloudRecipeName: "Pilven muokkausasetukset",

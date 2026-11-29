@@ -25,6 +25,8 @@ export const de: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Misst beim Aussortieren die Schärfe nur innerhalb der Motivkontur statt im Rahmen. Ohne brauchbare Kontur bleibt der Rahmenwert.",
   enhanceLoopName: "Verbessern mit Prüfungen",
   enhanceLoopDesc: "Auto misst das Foto, folgt den belegten Bearbeitungsregeln, rendert seine eigene Bearbeitung, prüft das tatsächliche Ergebnis und passt es höchstens fünfmal an. Danach bietet es drei Optionen mit einem Favoriten an. Alles bleibt auf diesem Gerät, das Original wird nie verändert.",
+  ownAiCompanionName: "Tags und Bildunterschriften von Ihrem KI-Anbieter",
+  ownAiCompanionDesc: "Optional und nur, wenn Sie Ihren eigenen KI-Anbieter eingerichtet haben. Sie können ihn, Foto für Foto, bitten, Tags vorzuschlagen und eine Bildunterschrift zu schreiben. Eine kleine Vorschau (etwa 1.024 px, ohne Standort oder Dateiangaben) geht nur an diesen Anbieter, wenn Sie die Taste drücken. Nichts wird veröffentlicht, und nichts wird hinzugefügt, bevor Sie zustimmen.",
   ownSpeciesName: "Eigenes Artenmodell (Forschung)",
   ownSpeciesDesc: "Schlägt einen Vogelnamen vor, mit einem kleinen Modell, das nur mit den Fotos eines Fotografen trainiert wurde. Es kennt nur wenige Arten, sagt oft nichts und kann sich irren. Alles bleibt auf diesem Gerät.",
   cloudRecipeName: "Bearbeitung aus der Cloud",

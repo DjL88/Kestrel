@@ -25,6 +25,8 @@ export const nb: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Måler ved utvalg skarpheten bare inne i motivets omriss i stedet for rammen. Uten et brukbart omriss beholdes rammemålet.",
   enhanceLoopName: "Forbedre med kontroller",
   enhanceLoopDesc: "Auto måler bildet, følger de kildebelagte redigeringsrådene, lager sin egen redigering, sjekker det faktiske resultatet og justerer det høyst fem ganger. Deretter tilbyr den tre alternativer med en favoritt. Alt blir på denne enheten, og originalen endres aldri.",
+  ownAiCompanionName: "Merkelapper og bildetekster fra KI-leverandøren din",
+  ownAiCompanionDesc: "Valgfritt, og bare hvis du har satt opp din egen KI-leverandør. Du kan be den, ett bilde om gangen, om å foreslå merkelapper og skrive en bildetekst. En liten forhåndsvisning (rundt 1 024 px, uten sted eller filopplysninger) sendes bare til leverandøren når du trykker på knappen. Ingenting publiseres, og ingenting legges til før du godtar det.",
   ownSpeciesName: "Egen artsmodell (forskning)",
   ownSpeciesDesc: "Foreslår et fuglenavn med en liten modell som bare er trent på én fotografs bilder. Den kjenner bare noen få arter, sier ofte ingenting og kan ta feil. Alt blir på denne enheten.",
   cloudRecipeName: "Redigeringsinnstillinger i skyen",

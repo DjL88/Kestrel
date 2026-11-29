@@ -28,6 +28,7 @@ const KEYS: Record<string, string> = {
   cullMaskSharpness: 'kestrel.preview.cullMaskSharpness.v1',
   cloudRecipe: 'kestrel.preview.cloudRecipe.v1',
   enhanceLoop: 'kestrel.preview.enhance-loop.v1',
+  ownAiCompanion: 'kestrel.preview.own-ai-companion.v1',
   ownSpecies: 'kestrel.preview.own-species.v1',
   usbTether: 'kestrel.preview.usb-tether.v1',
   collageExport: 'kestrel.preview.collage-export.v1',

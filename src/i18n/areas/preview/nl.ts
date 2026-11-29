@@ -25,6 +25,8 @@ export const nl: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Meet bij het selecteren de scherpte alleen binnen de omtrek van het onderwerp in plaats van binnen het kader. Zonder bruikbare omtrek blijft de kadermeting.",
   enhanceLoopName: "Verbeteren met controles",
   enhanceLoopDesc: "Auto meet de foto, volgt de bronvermelde bewerkingsrichtlijnen, maakt een eigen bewerking, controleert het echte resultaat en past het hooguit vijf keer aan. Daarna biedt het drie opties met een favoriet. Alles blijft op dit apparaat en het origineel wordt nooit gewijzigd.",
+  ownAiCompanionName: "Labels en bijschriften van je AI-aanbieder",
+  ownAiCompanionDesc: "Optioneel, en alleen als je je eigen AI-aanbieder hebt ingesteld. Je kunt hem, foto voor foto, vragen labels voor te stellen en een bijschrift te schrijven. Een kleine voorvertoning (ongeveer 1.024 px, zonder locatie of bestandsgegevens) gaat alleen naar die aanbieder als je op de knop drukt. Er wordt niets geplaatst en niets toegevoegd tot je het accepteert.",
   ownSpeciesName: "Eigen soortenmodel (onderzoek)",
   ownSpeciesDesc: "Stelt een vogelnaam voor met een klein model dat alleen op de foto's van één fotograaf is getraind. Het kent maar een paar soorten, zegt vaak niets en kan fout zitten. Alles blijft op dit apparaat.",
   cloudRecipeName: "Bewerkinstellingen uit de cloud",

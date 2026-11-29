@@ -30,6 +30,8 @@ export const WORKFLOW_PREVIEW_KEYS = {
   onImageAdvice: previewKey('onImageAdvice'),
   /** Closed enhance loop: Auto measures, follows the cited guidance, renders, checks and tweaks, then offers three options (src/core/enhanceLoop.ts). */
   enhanceLoop: previewKey('enhanceLoop'),
+  /** Tag suggestions and a caption from the person's OWN AI provider, one photo at a time, only when asked (src/core/aiCompanion.ts). */
+  ownAiCompanion: previewKey('ownAiCompanion'),
   /** Verification chain: specialist proposes, this device confirms, cloud is a quiet third opinion on previews (src/core/verificationTrail.ts). */
   verificationChain: previewKey('verificationChain'),
 } satisfies Partial<Record<PreviewId, string>>;

@@ -25,6 +25,8 @@ export const fr: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Lors du tri, mesure la netteté uniquement à l'intérieur du contour du sujet plutôt que de son cadre. Sans contour exploitable, la mesure du cadre est conservée.",
   enhanceLoopName: "Améliorer avec contrôles",
   enhanceLoopDesc: "Auto mesure la photo, suit les conseils de retouche cités, produit sa propre retouche, contrôle le résultat réel et l'ajuste jusqu'à cinq fois. Il propose ensuite trois options avec un favori. Tout reste sur cet appareil et l'original n'est jamais modifié.",
+  ownAiCompanionName: "Étiquettes et légendes de votre fournisseur d'IA",
+  ownAiCompanionDesc: "Facultatif, et seulement si vous avez configuré votre propre fournisseur d'IA. Vous pouvez lui demander, photo par photo, de suggérer des étiquettes et de rédiger une légende. Un petit aperçu (environ 1 024 px, sans lieu ni détails de fichier) n'est envoyé à ce fournisseur que lorsque vous appuyez sur le bouton. Rien n'est publié et rien n'est ajouté tant que vous ne l'avez pas accepté.",
   ownSpeciesName: "Modèle d'espèces maison (recherche)",
   ownSpeciesDesc: "Propose un nom d'oiseau avec un petit modèle entraîné sur les photos d'un seul photographe. Il ne connaît que quelques espèces, ne dit souvent rien et peut se tromper. Tout reste sur cet appareil.",
   cloudRecipeName: "Réglages de retouche dans le cloud",

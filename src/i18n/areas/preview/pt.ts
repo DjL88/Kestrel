@@ -25,6 +25,8 @@ export const pt: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Ao selecionar, mede a nitidez apenas dentro do contorno do motivo em vez da sua caixa. Sem um contorno utilizável, mantém-se a medição da caixa.",
   enhanceLoopName: "Melhorar com verificações",
   enhanceLoopDesc: "O Auto mede a foto, segue as orientações de edição citadas, gera a sua própria edição, verifica o resultado real e ajusta-o até cinco vezes. Depois oferece três opções com uma favorita. Tudo fica neste dispositivo e o original nunca é alterado.",
+  ownAiCompanionName: "Etiquetas e legendas do seu fornecedor de IA",
+  ownAiCompanionDesc: "Opcional, e só se tiver configurado o seu próprio fornecedor de IA. Pode pedir-lhe, foto a foto, que sugira etiquetas e escreva uma legenda. Uma pré-visualização pequena (cerca de 1.024 px, sem localização nem dados do ficheiro) só é enviada a esse fornecedor quando prime o botão. Nada é publicado e nada é adicionado até aceitar.",
   ownSpeciesName: "Modelo próprio de espécies (investigação)",
   ownSpeciesDesc: "Sugere o nome de uma ave com um modelo pequeno treinado apenas com as fotografias de um fotógrafo. Conhece poucas espécies, muitas vezes não diz nada e pode enganar-se. Tudo fica neste dispositivo.",
   cloudRecipeName: "Definições de edição na nuvem",

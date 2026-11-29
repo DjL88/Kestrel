@@ -25,6 +25,8 @@ export const ga: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Agus tú ag roghnú, tomhaiseann sé an ghéire taobh istigh de imlíne an ábhair amháin in ionad a boise. Gan imlíne inúsáidte, coinnítear tomhas na boise.",
   enhanceLoopName: "Feabhsaigh le seiceálacha",
   enhanceLoopDesc: "Tomhaiseann Auto an grianghraf, leanann sé an treoir eagarthóireachta, déanann sé a eagarthóireacht féin, seiceálann sé an toradh iarbhír agus athraíonn sé é suas le cúig huaire. Ansin tairgeann sé trí rogha le ceann is fearr leat. Fanann gach rud ar an ngléas seo agus ní athraítear an bunchóip choíche.",
+  ownAiCompanionName: "Clibeanna agus fotheidil ó do sholáthraí AI",
+  ownAiCompanionDesc: "Roghnach, agus mura bhfuil do sholáthraí AI féin socraithe agat. Is féidir leat iarraidh air, grianghraf amháin ag an am, clibeanna a mholadh agus fotheideal a scríobh. Ní sheoltar réamhamharc beag (thart ar 1,024 px, gan suíomh ná sonraí comhaid) chuig an soláthraí sin ach nuair a bhrúnn tú an cnaipe. Ní phostáiltear tada, agus ní chuirtear tada leis go nglacfaidh tú leis.",
   ownSpeciesName: "Múnla speiceas féin (taighde)",
   ownSpeciesDesc: "Molann sé ainm éin le múnla beag a hoileadh ar ghrianghraif grianghrafadóra amháin. Níl aithne aige ach ar bheagán speiceas, ní deir sé aon rud go minic, agus d'fhéadfadh sé a bheith mícheart. Fanann gach rud ar an ngléas seo.",
   cloudRecipeName: "Socruithe eagarthóireachta sa scamall",

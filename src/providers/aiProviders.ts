@@ -116,7 +116,7 @@ export function consentFor(version: string, settings: Pick<AiProviderSettings, '
 }
 
 /** The HTTP request for Gemini and OpenAI-compatible providers. Pure, so it can be tested. */
-export function buildAiRequest(settings: AiProviderSettings, prompt: string, jpegBase64: string): { url: string; init: RequestInit } {
+export function buildAiRequest(settings: AiProviderSettings, prompt: string, jpegBase64: string, schema: object = AI_REVIEW_SCHEMA): { url: string; init: RequestInit } {
   const json = { 'content-type': 'application/json' };
   if (settings.kind === 'gemini') {
     const model = settings.model.replace(/^models\//, '');
@@ -135,7 +135,7 @@ export function buildAiRequest(settings: AiProviderSettings, prompt: string, jpe
         { type: 'text', text: prompt },
         { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${jpegBase64}` } },
       ] }],
-      response_format: { type: 'json_schema', json_schema: { name: 'colour_review', schema: AI_REVIEW_SCHEMA } },
+      response_format: { type: 'json_schema', json_schema: { name: 'answer', schema } },
     };
     const headers: Record<string, string> = { ...json };
     if (settings.key.trim()) headers.authorization = `Bearer ${settings.key.trim()}`;
@@ -179,7 +179,7 @@ async function send(url: string, init: RequestInit, signal?: AbortSignal, fetche
 }
 
 /** Claude, through Anthropic's own SDK (loaded only when chosen), with structured output and refusal fallback. */
-async function askClaude(settings: AiProviderSettings, prompt: string, jpegBase64: string, signal: AbortSignal | undefined, fetcher: typeof fetch): Promise<string> {
+async function askClaude(settings: AiProviderSettings, prompt: string, jpegBase64: string, signal: AbortSignal | undefined, fetcher: typeof fetch, schema: object): Promise<string> {
   const { default: Anthropic } = await import('@anthropic-ai/sdk');
   // The person's own key, used from their own device: there is no InFlight server in between.
   const client = new Anthropic({ apiKey: settings.key.trim(), dangerouslyAllowBrowser: true, timeout: AI_REQUEST_TIMEOUT_MS, maxRetries: 1, fetch: fetcher });
@@ -189,7 +189,7 @@ async function askClaude(settings: AiProviderSettings, prompt: string, jpegBase6
       max_tokens: 2000,
       betas: ['server-side-fallback-2026-07-01'],
       fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: AI_REVIEW_SCHEMA as unknown as Record<string, unknown> } },
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: schema as Record<string, unknown> } },
       messages: [{ role: 'user', content: [
         { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: jpegBase64 } },
         { type: 'text', text: prompt },
@@ -209,33 +209,47 @@ async function askClaude(settings: AiProviderSettings, prompt: string, jpegBase6
 }
 
 /**
- * Ask the chosen provider for a review of one small JPEG (base64). Returns only a checked answer; throws an
+ * Ask the chosen provider one question about one small JPEG (base64) and return the answer checked by `parse`. Throws an
  * AiReviewError when it can't (no consent, bad key, offline, refused, or an answer that isn't the expected shape).
+ * InFlight's own AI (`inflight`) only ever answers the colour review; other questions refuse it with 'setup'.
  */
-export async function askForReview(settings: AiProviderSettings, consentVersion: string, prompt: string, jpegBase64: string, signal?: AbortSignal, given?: typeof fetch): Promise<AiReview> {
+export async function askForJson<T>(
+  settings: AiProviderSettings, consentVersion: string, prompt: string, jpegBase64: string,
+  parse: (text: string) => T | null, schema: object, signal?: AbortSignal, given?: typeof fetch,
+): Promise<T> {
   // The owner can switch the second opinion off (src/core/featureSwitches.ts): no request is made, calmly.
   if (ownerSwitchOff('own-ai-second-opinion')) throw new AiReviewError('switchedOff');
   if (settings.consent !== consentFor(consentVersion, settings)) throw new AiReviewError('setup');
-  if (settings.kind === 'inflight') return askInFlight(prompt, jpegBase64, signal, given);
+  if (settings.kind === 'inflight') throw new AiReviewError('setup');
   if (settings.kind !== 'openai' && !settings.key.trim()) throw new AiReviewError('setup');
   if (settings.kind === 'openai' && !settings.model.trim()) throw new AiReviewError('setup');
   const fetcher = given ?? await defaultFetch();
   let text: string | null;
   if (settings.kind === 'anthropic') {
-    text = await askClaude(settings, prompt, jpegBase64, signal, fetcher);
+    text = await askClaude(settings, prompt, jpegBase64, signal, fetcher, schema);
   } else {
     // Gemini picks a suitable model for the key when none is given (the species helper's own choice).
     const pick = async () => (await import('./onlineHelper')).checkKey(settings.key.trim(), fetcher, signal);
     const resolved = settings.kind === 'gemini' && !settings.model.trim() ? { ...settings, model: (await pick()).model } : settings;
-    const { url, init } = buildAiRequest(resolved, prompt, jpegBase64);
+    const { url, init } = buildAiRequest(resolved, prompt, jpegBase64, schema);
     const { status, body } = await send(url, init, signal, fetcher);
     if (status === 401 || status === 403) throw new AiReviewError('key');
     if (status < 200 || status >= 300) throw new AiReviewError('other', `The provider answered with status ${status}.`);
     text = readAiAnswer(settings.kind, body);
   }
-  const review = text ? parseAiReview(text) : null;
-  if (!review) throw new AiReviewError('unreadable');
-  return review;
+  const answer = text ? parse(text) : null;
+  if (answer === null) throw new AiReviewError('unreadable');
+  return answer;
+}
+
+/** Ask the chosen provider for a colour review of one small JPEG. InFlight's own AI is handled here, not in `askForJson`. */
+export async function askForReview(settings: AiProviderSettings, consentVersion: string, prompt: string, jpegBase64: string, signal?: AbortSignal, given?: typeof fetch): Promise<AiReview> {
+  if (settings.kind === 'inflight') {
+    if (ownerSwitchOff('own-ai-second-opinion')) throw new AiReviewError('switchedOff');
+    if (settings.consent !== consentFor(consentVersion, settings)) throw new AiReviewError('setup');
+    return askInFlight(prompt, jpegBase64, signal, given);
+  }
+  return askForJson(settings, consentVersion, prompt, jpegBase64, parseAiReview, AI_REVIEW_SCHEMA, signal, given);
 }
 
 /**

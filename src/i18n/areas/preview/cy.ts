@@ -25,6 +25,8 @@ export const cy: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Wrth ddewis, mae'n mesur miniogrwydd y tu mewn i amlinell y pwnc yn unig yn lle ei flwch. Heb amlinell ddefnyddiadwy, cedwir mesur y blwch.",
   enhanceLoopName: "Gwella gyda gwiriadau",
   enhanceLoopDesc: "Mae Auto yn mesur y llun, yn dilyn y canllawiau golygu, yn creu ei olygiad ei hun, yn gwirio'r canlyniad go iawn ac yn ei addasu hyd at bum gwaith. Yna mae'n cynnig tri dewis gydag ffefryn. Mae popeth yn aros ar y ddyfais hon ac nid yw'r gwreiddiol byth yn newid.",
+  ownAiCompanionName: "Tagiau a chapsiynau gan eich darparwr AI",
+  ownAiCompanionDesc: "Dewisol, a dim ond os ydych wedi sefydlu eich darparwr AI eich hun. Gallwch ofyn iddo, un llun ar y tro, awgrymu tagiau ac ysgrifennu capsiwn. Dim ond pan fyddwch yn pwyso'r botwm yr anfonir rhagolwg bach (tua 1,024 picsel, heb leoliad na manylion ffeil) at y darparwr hwnnw. Ni chaiff dim ei bostio, ac ni chaiff dim ei ychwanegu nes i chi ei dderbyn.",
   ownSpeciesName: "Model rhywogaethau ein hunain (ymchwil)",
   ownSpeciesDesc: "Yn awgrymu enw aderyn gyda model bach wedi'i hyfforddi ar luniau un ffotograffydd yn unig. Dim ond ychydig o rywogaethau mae'n eu hadnabod, mae'n aml yn dweud dim, a gall fod yn anghywir. Mae popeth yn aros ar y ddyfais hon.",
   cloudRecipeName: "Gosodiadau golygu yn y cwmwl",

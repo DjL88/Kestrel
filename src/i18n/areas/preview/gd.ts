@@ -25,6 +25,8 @@ export const gd: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Aig àm taghaidh, tomhaisidh e a' gheuraichead am broinn oir a' chuspair a-mhàin an àite a bhogsa. Às aonais oir a ghabhas cleachdadh, cumar tomhas a' bhogsa.",
   enhanceLoopName: "Leasaich le dearbhaidhean",
   enhanceLoopDesc: "Bidh Auto a’ tomhas na dealbh, a’ leantainn an stiùiridh deasachaidh, a’ dèanamh deasachadh dheth fhèin, a’ dearbhadh an toraidh fhìor agus ga atharrachadh suas gu còig tursan. An uairsin tha e a’ tabhann trì roghainnean le fear as fheàrr. Fuiridh a h-uile càil air an uidheam seo agus chan atharraich an tùs gu bràth.",
+  ownAiCompanionName: "Tagaichean is fo-thiotalan o do sholaraiche AI",
+  ownAiCompanionDesc: "Roghainneil, agus a-mhàin ma tha thu air do sholaraiche AI fhèin a shuidheachadh. Faodaidh tu iarraidh air, aon dealbh aig an àm, tagaichean a mholadh agus fo-thiotal a sgrìobhadh. Cha tèid ro-shealladh beag (timcheall air 1,024 px, gun àite no fiosrachadh faidhle) a chur chun an t-solaraiche sin ach nuair a bhrùthas tu am putan. Cha tèid dad a phostadh, agus cha tèid dad a chur ris gus an gabh thu ris.",
   ownSpeciesName: "Modail ghnèithean fhèin (rannsachadh)",
   ownSpeciesDesc: "Mol e ainm eun le modail bheag a chaidh a thrèanadh air dealbhan aon dhealbhadair a-mhàin. Chan eil eòlas aige ach air beagan ghnèithean, gu tric chan eil e ag ràdh dad, agus faodaidh e a bhith ceàrr. Fuirichidh a h-uile càil air an uidheam seo.",
   cloudRecipeName: "Roghainnean deasachaidh sa neul",

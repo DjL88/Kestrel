@@ -25,6 +25,8 @@ export const source = {
   cullMaskSharpnessDesc: "When culling, measures sharpness only inside the subject's outline instead of its box. Without a usable outline the box measure is kept.",
   enhanceLoopName: "Enhance with checks",
   enhanceLoopDesc: "Auto measures the photo, follows the cited editing guidance, renders its own edit, checks the actual result and adjusts it, at most five times. It then offers three options with a favourite. Everything stays on this device and the original is never changed.",
+  ownAiCompanionName: "Tags and captions from your AI provider",
+  ownAiCompanionDesc: "Optional, and only if you have set up your own AI provider. You can ask it, one photo at a time, to suggest tags and to write a caption. A small preview (about 1,024 px, with no location or file details) goes to that provider only when you press the button. Nothing is posted, and nothing is added until you accept it.",
   ownSpeciesName: "Own species model (research)",
   ownSpeciesDesc: "Suggests a bird name using a small model trained on one photographer's photos. It knows only a few species, often says nothing, and can be wrong. Everything stays on this device.",
   cloudRecipeName: "Cloud edit settings",

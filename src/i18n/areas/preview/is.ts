@@ -25,6 +25,8 @@ export const is: AreaTranslation<typeof source> = {
   cullMaskSharpnessDesc: "Mælir við val skerpuna aðeins innan útlínu myndefnisins í stað rammans. Án nothæfrar útlínu helst mæling rammans.",
   enhanceLoopName: "Bæta með athugunum",
   enhanceLoopDesc: "Auto mælir myndina, fylgir heimildatilvitnuðum klippileiðbeiningum, býr til eigin breytingu, athugar raunverulega niðurstöðu og lagar hana í mesta lagi fimm sinnum. Síðan býður það þrjá valkosti með uppáhaldi. Allt helst á þessu tæki og upprunalega myndin breytist aldrei.",
+  ownAiCompanionName: "Merki og myndatextar frá gervigreindarveitunni þinni",
+  ownAiCompanionDesc: "Valfrjálst, og aðeins ef þú hefur sett upp þína eigin gervigreindarveitu. Þú getur beðið hana, eina mynd í einu, um að stinga upp á merkjum og skrifa myndatexta. Lítil forskoðun (um 1.024 px, án staðsetningar eða skráarupplýsinga) fer aðeins til veitunnar þegar þú ýtir á hnappinn. Engu er deilt og engu bætt við fyrr en þú samþykkir það.",
   ownSpeciesName: "Eigið tegundalíkan (rannsókn)",
   ownSpeciesDesc: "Stingur upp á fuglsheiti með litlu líkani sem er aðeins þjálfað á myndum eins ljósmyndara. Það þekkir fáar tegundir, segir oft ekkert og getur skjátlast. Allt helst á þessu tæki.",
   cloudRecipeName: "Vinnslustillingar í skýinu",
