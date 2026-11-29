@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { searchZoomTargets, type ZoomSearch } from './zoomTargets';
 import { findEye } from '../core/eyeFinder';
 import { padBox, type PictureBox } from '../v2/engineClient/eyeZoom';
+import { parseSwitchDoc, setOwnerSwitches } from '../core/featureSwitches';
+import { previewKey, previewOn } from '../core/previewFeatures';
 
 // A synthetic picture (luma only): pale sky, a soft grey body, and optional dark spots (an eye with a catchlight, or
 // plumage spots). The "framed" picture the detector sees is the same size, so its boxes are in these pixels.
@@ -127,4 +129,47 @@ test('a box running off the frame edge is kept inside the picture, and its padde
   const crop = asked as PictureBox;
   assert.ok(crop.x >= 0 && crop.y >= 0 && crop.x + crop.width <= 1 + 1e-9 && crop.y + crop.height <= 1 + 1e-9, JSON.stringify(crop));
   if (found.eye) assert.equal(found.eye.confidence, 'possible');
+});
+
+test('with the owner\'s subject-finder switch off, the preview reads as off and the detector is never asked', async () => {
+  const storage = { getItem: (key: string) => (key === previewKey('subjectBoxZoom') ? '1' : null) };
+  assert.equal(previewOn('subjectBoxZoom', storage), true);
+  setOwnerSwitches(parseSwitchDoc({ 'subject-detector': { device: false } }));
+  try {
+    assert.equal(previewOn('subjectBoxZoom', storage), false);
+    // Even if the preview were read as on before the switch arrived, the search itself refuses to ask the detector:
+    // the outline's own failure stands, so no subject is found and the zoom goes to the centre.
+    const s = search({ boxWithoutOutline: true });
+    await assert.rejects(searchZoomTargets(s), /subject mask model/);
+    assert.equal(s.boxAsked(), 0);
+  } finally {
+    setOwnerSwitches(null);
+  }
+  const s = search();
+  assert.ok((await searchZoomTargets(s)).subject);
+  assert.equal(s.boxAsked(), 1);
+});
+
+test('a detector box that is nearly the whole frame gives no subject, so no eye is searched for (the zoom goes to the centre)', async () => {
+  let read = 0;
+  const found = await searchZoomTargets(search({
+    detectorBox: async () => ({ box: { x: 0, y: 0, w: W, h: H }, score: 0.8 }),
+    readCrop: (region) => { read += 1; return cropOf(picture([EYE]), region); },
+  }));
+  assert.deepEqual(found, { eye: null, subject: null, source: 'detectorBox' });
+  assert.equal(read, 0);
+});
+
+test('the detector\'s box is counted in the framed picture\'s pixels, which are smaller than the preview the eye is read from', async () => {
+  const full = await searchZoomTargets(search());
+  // In the app the detector sees a copy scaled down for speed, while the crop is read from the full preview.
+  const half = await searchZoomTargets(search({
+    framed: { width: W / 2, height: H / 2 },
+    detectorBox: async () => ({ box: { x: BOX.box.x / 2, y: BOX.box.y / 2, w: BOX.box.w / 2, h: BOX.box.h / 2 }, score: BOX.score }),
+  }));
+  assert.ok(full.subject && half.subject && full.eye && half.eye);
+  for (const key of ['x', 'y', 'width', 'height'] as const) assert.ok(Math.abs(half.subject[key] - full.subject[key]) < 1e-9, key);
+  assert.ok(Math.abs(half.eye.x - full.eye.x) < 1e-9 && Math.abs(half.eye.y - full.eye.y) < 1e-9);
+  assert.ok(Math.abs(half.eye.x * W - EYE.x) <= 2 * EYE.r && Math.abs(half.eye.y * H - EYE.y) <= 2 * EYE.r);
+  assert.equal(half.eye.confidence, 'possible');
 });

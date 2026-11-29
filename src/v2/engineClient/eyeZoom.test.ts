@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adviceSubject, cameraFocusPoint, chooseActualFocus, chooseZoomFocus, cropWeights, detectorBoxToPicture, eyeOnPicture, focusPoint, focusZoom, padBox, pictureToScreen, subjectBox } from './eyeZoom';
+import { adviceFocus } from '../ui/utils/adviceFocus';
+import { adviceSubject, cameraFocusPoint, chooseActualFocus, chooseZoomFocus, cropWeights, detectorBoxToPicture, eyeOnPicture, focusPoint, focusZoom, padBox, pictureToScreen, sharedZoomFocus, subjectBox } from './eyeZoom';
 
 const rect = { left: 100, top: 50, width: 400, height: 400 };
 
@@ -115,6 +116,15 @@ test('detectorBoxToPicture refuses a doubtful score, damaged numbers or a box th
   assert.equal(detectorBoxToPicture({ x: 10, y: 10, w: 50, h: 50 }, 0.8, 0, 200), null);
 });
 
+test('detectorBoxToPicture refuses a box that is nearly the whole frame, which is not a subject to search for an eye in', () => {
+  assert.equal(detectorBoxToPicture({ x: 0, y: 0, w: 400, h: 200 }, 0.8, 400, 200), null);
+  // Running past the edges is kept inside the picture first, and still refused.
+  assert.equal(detectorBoxToPicture({ x: -20, y: -10, w: 440, h: 220 }, 0.8, 400, 200), null);
+  // 0.95 × 0.95 (about 0.90 of the frame) is kept; 0.96 × 0.96 (about 0.92, just over the bar) is refused.
+  assert.ok(detectorBoxToPicture({ x: 10, y: 5, w: 380, h: 190 }, 0.8, 400, 200));
+  assert.equal(detectorBoxToPicture({ x: 8, y: 4, w: 384, h: 192 }, 0.8, 400, 200), null);
+});
+
 test('eyeOnPicture puts a crop\'s eye back on the whole picture, and without subject weights never says more than possible', () => {
   const region = { x: 0.5, y: 0.2, width: 0.25, height: 0.5 };
   const eye = { x: 0.4, y: 0.6, radius: 0.02, confidence: 'likely' as const };
@@ -124,7 +134,7 @@ test('eyeOnPicture puts a crop\'s eye back on the whole picture, and without sub
   // A 'possible' eye is shown as "check it", so Zoom to eye never says "Zoomed to the eye." for a box-only find.
   const focus = chooseZoomFocus(eyeOnPicture(eye, region, false), region);
   assert.equal(focus.kind === 'eye' && focus.sure, false);
-  // And 100% does not trust it either: it goes to the subject's middle.
+  // Given one, 100% would not trust it either (it would go to the subject's middle); and it is not given one (below).
   assert.equal(chooseActualFocus(null, focus, region).kind, 'subject');
 });
 
@@ -134,4 +144,26 @@ test('adviceSubject gives the colour advice a subject only from the outline, nev
   assert.equal(adviceSubject({ kind: 'ready', focus: { kind: 'subject', box }, subject: box, subjectSource: 'detectorBox' }), null);
   assert.equal(adviceSubject({ kind: 'ready', focus: { kind: 'centre' }, subject: null, subjectSource: null }), null);
   assert.equal(adviceSubject({ kind: 'unavailable' }), null);
+});
+
+test('sharedZoomFocus keeps a detector-box result to Zoom to eye: 100%, zoom-in and the focus ring see nothing found', () => {
+  const box = { x: 0.2, y: 0.2, width: 0.3, height: 0.3 };
+  const eye = { kind: 'eye' as const, x: 0.3, y: 0.3, sure: false };
+  const shown = { width: 800, height: 600 };
+  // From the outline: passed on unchanged, so the ring and 100% behave as before.
+  const outline = { focus: eye, subject: box, subjectSource: 'outline' as const };
+  assert.deepEqual(sharedZoomFocus(outline), { focus: eye, subject: box });
+  assert.equal(adviceFocus(undefined, shown, sharedZoomFocus(outline)?.focus ?? null)?.kind, 'eyeMaybe');
+  // From a detector box alone: nothing, so no ring is drawn and 100% goes to the middle, exactly as with the preview off.
+  for (const focus of [eye, { kind: 'subject' as const, box }]) {
+    const fromBox = { focus, subject: box, subjectSource: 'detectorBox' as const };
+    assert.equal(sharedZoomFocus(fromBox), null);
+    assert.equal(adviceFocus(undefined, shown, sharedZoomFocus(fromBox)?.focus ?? null), null);
+    const known = sharedZoomFocus(fromBox);
+    assert.equal(chooseActualFocus(null, known?.focus ?? null, known?.subject ?? null).kind, 'centre');
+  }
+  // The camera's own focus point still wins for 100%, whatever the look-ahead found.
+  assert.equal(chooseActualFocus({ x: 0.4, y: 0.5 }, null, null).kind, 'camera');
+  assert.equal(sharedZoomFocus(null), null);
+  assert.deepEqual(sharedZoomFocus({ focus: { kind: 'centre' }, subject: null, subjectSource: null }), { focus: { kind: 'centre' }, subject: null });
 });

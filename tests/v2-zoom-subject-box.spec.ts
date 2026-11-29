@@ -52,10 +52,14 @@ test('?v2 without the subject outline and with the preview on, Zoom to eye uses 
   const note = root.getByTestId('eye-note');
   // A box-only eye is a 'possible' one: "Check it", never "Zoomed to the eye."
   await expect(note).toContainText(kind === 'eye' ? 'Zoomed to what looks most like the eye. Check it.' : 'No eye stood out clearly, so zoomed to the subject.', { timeout: 30000 });
+  // Hold the note straight away (it closes itself after a few seconds unless it has focus), so the checks below read it.
+  const dismiss = note.getByRole('button', { name: 'Dismiss' });
+  await dismiss.focus();
+  await expect(note).toBeVisible();
   await expect(note).not.toContainText('Zoomed to the eye.');
   await expect(zoom).not.toHaveText(/^Fit/);
   // Keyboard: the note can be dismissed from the keyboard, and the view stays where it went.
-  await note.getByRole('button', { name: 'Dismiss' }).focus();
+  await expect(dismiss).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(note).toHaveCount(0);
 });

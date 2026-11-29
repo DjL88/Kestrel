@@ -1,8 +1,9 @@
 // Zoom to eye for the V2 canvas: find the subject's eye in the picture on screen (the same model-free finder V1 uses),
 // and say where it is on screen. With no eye it goes to the subject, and with no subject to the centre. 100% goes first
 // to where the camera says it focused. It only moves the view. It never says an eye is sharp or in focus. When the
-// subject outline cannot run, the 'Zoom to the subject's box' preview uses the detector's box instead; an eye found
-// that way is only ever 'possible', and the box is never handed to the colour advice.
+// subject outline cannot run, the 'Zoom to the detected subject' preview (subjectBoxZoom) uses the detector's box
+// instead; an eye found that way is only ever 'possible', and the box is used by Zoom to eye alone (never by 100%, the
+// zoom-in step, the on-image focus ring or the colour advice).
 
 import type { EyeCandidate } from '../../core/eyeFinder';
 import type { SubjectGrid } from '../../core/maskTypes';
@@ -181,8 +182,8 @@ export function cropWeights(grid: SubjectGrid, region: PictureBox, width: number
 }
 
 /**
- * Where the subject's box came from: the subject outline, or only the detector's box (the 'Zoom to the subject's box'
- * preview, when the outline cannot run). A box alone is a rough place to look, not the subject's shape.
+ * Where the subject's box came from: the subject outline, or only the detector's box (the 'Zoom to the detected subject'
+ * preview, subjectBoxZoom, when the outline cannot run). A box alone is a rough place to look, not the subject's shape.
  */
 export type SubjectSource = 'outline' | 'detectorBox';
 
@@ -192,8 +193,14 @@ export type FocusLookup = { kind: 'ready'; focus: ZoomFocus; subject: PictureBox
 export const DETECTOR_BOX_MIN_SCORE = GUIDE_MIN_SCORE;
 
 /**
+ * Above this share of the frame a box is not a subject but most of the picture: searched with no outline, the eye
+ * finder then picks a spot almost anywhere. The same bar as the outline's own check and the approximate subject area.
+ */
+export const DETECTOR_BOX_MAX_COVERAGE = 0.92;
+
+/**
  * The detector's box, in pixels of the `width` × `height` picture it was found on, as 0 to 1 across that picture and
- * kept inside it. Null for a doubtful score, damaged numbers or a box that misses the picture.
+ * kept inside it. Null for a doubtful score, damaged numbers, a box that misses the picture or one that is nearly all of it.
  */
 export function detectorBoxToPicture(box: { x: number; y: number; w: number; h: number } | null | undefined, score: number, width: number, height: number): PictureBox | null {
   if (!box || !(width > 0 && height > 0)) return null;
@@ -202,6 +209,7 @@ export function detectorBoxToPicture(box: { x: number; y: number; w: number; h: 
   const x0 = Math.max(0, box.x / width), y0 = Math.max(0, box.y / height);
   const x1 = Math.min(1, (box.x + box.w) / width), y1 = Math.min(1, (box.y + box.h) / height);
   if (!(x1 > x0 && y1 > y0)) return null;
+  if ((x1 - x0) * (y1 - y0) > DETECTOR_BOX_MAX_COVERAGE) return null;
   return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
 }
 
@@ -226,6 +234,17 @@ export function eyeOnPicture(eye: EyeCandidate | null, region: PictureBox, withS
  */
 export function adviceSubject(lookup: FocusLookup): PictureBox | null {
   return lookup.kind === 'ready' && lookup.subjectSource === 'outline' ? lookup.subject : null;
+}
+
+/**
+ * What 100%, the zoom-in step and the on-image focus ring may use of a look-ahead result. The preview only changes
+ * Zoom to eye: a result from a detector box alone counts as nothing found for them, so they behave exactly as without
+ * the preview (100% and zoom-in go to the middle, and no ring is drawn).
+ */
+export function sharedZoomFocus(found: { focus: ZoomFocus; subject: PictureBox | null; subjectSource: SubjectSource | null } | null):
+  { focus: ZoomFocus; subject: PictureBox | null } | null {
+  if (!found || found.subjectSource === 'detectorBox') return null;
+  return { focus: found.focus, subject: found.subject };
 }
 
 /**

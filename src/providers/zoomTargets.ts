@@ -2,9 +2,11 @@
 // model-free finder V1 uses). Run in the background as soon as a photo is shown, and for the photos either side of it,
 // from the preview the canvas already shows, so 100% and Zoom to eye are instant. Results are kept per photo and preview,
 // so nothing is searched twice. Only a view ever moves on these: nothing is judged sharp or in focus. With the 'Zoom to
-// the subject's box' preview on, a device without the subject outline uses the detector's box (searchZoomTargets).
+// the detected subject' preview (subjectBoxZoom) on, a device without the subject outline uses the detector's box
+// (searchZoomTargets), unless the owner has switched the subject finder off.
 
 import { findEye, lumaOf, type EyeCandidate } from '../core/eyeFinder';
+import { ownerSwitchOff } from '../core/featureSwitches';
 import type { SubjectGrid } from '../core/maskTypes';
 import { previewOn } from '../core/previewFeatures';
 import { GUIDED_RENDER_EDGE, type PixelBox } from '../core/subjectGuide';
@@ -28,7 +30,7 @@ export interface ZoomSearch {
   detectorBox: () => Promise<{ box: PixelBox; score: number } | null>;
   /** The framed picture's size, which the detector's pixels are counted in. */
   framed: { width: number; height: number };
-  /** The 'Zoom to the subject's box' preview: when the outline cannot run, use the detector's box instead. */
+  /** The 'Zoom to the detected subject' preview (subjectBoxZoom): when the outline cannot run, use the detector's box instead. */
   boxWithoutOutline: boolean;
   /** Luminance of a crop of the whole picture (0 to 1 across it), at the preview's own resolution. */
   readCrop: (region: PictureBox) => { luma: Float32Array; width: number; height: number };
@@ -48,7 +50,9 @@ export async function searchZoomTargets(search: ZoomSearch): Promise<ZoomTargets
     subject = found.usable ? subjectBox(found.grid) : null;
     source = 'outline';
   } catch (problem) {
-    if (!search.boxWithoutOutline) throw problem;
+    // The owner's switch for the subject finder also covers this path (its preview is listed under it, so previewOn is
+    // already off): checked again here, so the detector is never asked while it is switched off.
+    if (!search.boxWithoutOutline || ownerSwitchOff('subject-detector')) throw problem;
     let found: { box: PixelBox; score: number } | null;
     // No detector either: the outline's own failure is the honest answer (the zoom then goes to the centre).
     try { found = await search.detectorBox(); } catch { throw problem; }
