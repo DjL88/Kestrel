@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   NO_SWITCHES, SWITCHABLE_FEATURES, assertModelAllowed, ownerSwitchOff, ownerSwitchOffForFeature, ownerSwitchOffForModel, ownerSwitchOffForPreview,
-  parseSwitchDoc, setOwnerSwitches, SwitchedOffError, switchableFeature,
+  parseSwitchDoc, setOwnerSwitches, SwitchedOffError, switchableFeature, switchedOff,
 } from './featureSwitches';
 import { FEATURE_NAMES, evaluateFeature, featureAvailable } from './features';
 import { PREVIEW_FEATURES, previewOn } from './previewFeatures';
@@ -36,13 +36,19 @@ test('with no list at all (offline, first run) amber and green features are as s
   for (const name of ['u2netp', 'birefnet-lite-w16', 'efficientsam-ti-fp16', 'efficientsam-ti-fp16.decoder', 'bioclip-image-int8', 'bioclip2-image-fp16']) assert.equal(ownerSwitchOffForModel(name), true, name);
   assert.equal(featureAvailable('speciesId', full), false);
   // Amber and green stay on: denoise, CLIP, detectors, similarity, previews.
-  for (const name of ['nafnet-sidd-w32-w16', 'clip-gate', 'clip-vit-b32-text-int8', 'yolox-tiny', 'rfdetr-nano-fp16', 'dinov2-small-fp16', 'markings-reader']) assert.equal(ownerSwitchOffForModel(name), false, name);
+  for (const name of ['clip-gate', 'clip-vit-b32-text-int8', 'yolox-tiny', 'rfdetr-nano-fp16', 'dinov2-small-fp16', 'markings-reader']) assert.equal(ownerSwitchOffForModel(name), false, name);
   assert.equal(ownerSwitchOffForPreview('enhanceLoop'), false);
   for (const f of SWITCHABLE_FEATURES) {
     assert.ok(f.licence.reason && f.licence.reportDate === '2026-11-28', f.id);
-    assert.equal(f.defaultOn === false, f.licence.verdict === 'red', `${f.id}: only red is off by default`);
+    assert.equal(f.defaultOn === false, f.licence.verdict === 'red', `${f.id}: only red is off by default for the whole feature`);
   }
   assert.equal(switchableFeature('learned-denoise')?.licence.verdict, 'amber');
+  // Learned denoise (NAFNet) is off on this device by default for a measured quality reason, not the licence; the cloud scope has no neural model and stays on.
+  assert.equal(ownerSwitchOffForModel('nafnet-sidd-w32-w16'), true);
+  assert.equal(ownerSwitchOff('learned-denoise'), true);
+  assert.equal(switchedOff(NO_SWITCHES, 'learned-denoise', 'cloud'), false);
+  assert.match(switchableFeature('learned-denoise')?.offByDefault?.reason ?? '', /36%.*94%/);
+  assert.equal(SWITCHABLE_FEATURES.filter((f) => f.offByDefault).map((f) => f.id).join(), 'learned-denoise', 'only the owner-decided features are off by default for a non-licence reason');
   assert.equal(switchableFeature('category-gate')?.licence.verdict, 'amber');
 });
 
@@ -100,4 +106,12 @@ test('the device copy is replaced whole by each new verified list, so switching 
   assert.equal(ownerSwitchOffForModel('dinov2-small-fp16'), true);
   setOwnerSwitches(parseSwitchDoc({}));
   assert.equal(ownerSwitchOffForModel('dinov2-small-fp16'), false);
+});
+
+test('the owner can still switch learned denoise on for this device, and reset puts it back off', () => {
+  setOwnerSwitches(parseSwitchDoc({ 'learned-denoise': { device: true } }));
+  assert.equal(ownerSwitchOffForModel('nafnet-sidd-w32-w16'), false);
+  setOwnerSwitches(parseSwitchDoc({}));
+  assert.equal(ownerSwitchOffForModel('nafnet-sidd-w32-w16'), true);
+  setOwnerSwitches(null);
 });

@@ -1,19 +1,21 @@
 import { isHeifFile, PHOTO_EXTENSIONS } from '../core/rawFormats';
-import { nativeFingerprint } from './nativeImportIo';
+import { nativeFingerprint, type WholeFileReadTiming } from './nativeImportIo';
 import { assignBurstGroups } from '../core/cullingEngine';
 import { spreadPhotoOrder } from '../core/photoProcessingOrder';
 import { completeImportChunk } from '../core/progressiveImportChunk';
 import { parseImageExif } from '../core/exifParser';
-import type { ExifMetadata, PhotoFrame, ShootDescriptor } from '../core/types';
+import type { ExifMetadata, ImportIdentity, PhotoFrame, ShootDescriptor } from '../core/types';
+import { hashOriginalHead, IMPORT_HEAD_BYTES, isFingerprintPending, readImportIdentity } from '../core/pendingFingerprint';
 import type { BrowserCatalogueStore } from './browserCatalogueStore';
 import type { BrowserPreviewProvider } from './browserPreviewProvider';
-import { linkedReader, linkedRangeOpener, pickedFromFile, pickedKey, type PickedPhoto } from './linkedOriginals';
+import { linkedReader, linkedRangeOpener, pendingLinkedRangeOpener, pendingLinkedReader, pickedFromFile, pickedKey, type PickedPhoto } from './linkedOriginals';
 import { checkOriginalPaths } from './originalPathStatus';
 import { isDesktopApp } from './desktopShell';
 import { appCopiesAvailable, copyIntoAppStorage } from './appStorageCopies';
 import { headBlob, materialize, openLinkedRange, type RangeBlob } from './rangeBlob';
 import { hashOriginalBytes, isSameOriginalBytes } from '../core/originalFileIdentity';
 import { editStatusWithSidecar, sidecarIndex } from './editStatusSidecar';
+import { recordImportSpan, startImportStep, timedImportStep } from './importTimingRecorder';
 
 const SUPPORTED_EXTENSIONS = new Set(PHOTO_EXTENSIONS);
 
@@ -56,6 +58,12 @@ function frameFor(file: PickedPhoto, stableKey: string, idx: number, exif: ExifM
   };
 }
 
+/** The desktop app's fingerprint read, as two steps: waiting for its turn, then the read itself. */
+function nativeReadTimed({ askedAt, turnAt, doneAt }: WholeFileReadTiming): void {
+  recordImportSpan('fingerprint-queue', askedAt, turnAt);
+  recordImportSpan('fingerprint-native', turnAt, doneAt);
+}
+
 /**
  * Desktop import of a linked original by ranged reads: the embedded preview for the offline cache, and EXIF from the
  * first 1 MiB (identical to the whole file on 120/120 real photos). Returns null when the photo cannot be used, so the
@@ -64,14 +72,19 @@ function frameFor(file: PickedPhoto, stableKey: string, idx: number, exif: ExifM
 async function importLinkedWithoutFullRead(
   file: PickedPhoto & { path: string }, stableKey: string,
   previewProvider: BrowserPreviewProvider, uncachedPreviewKeys: string[],
-): Promise<{ exif: ExifMetadata; originalSha256: string } | null> {
+  /** Quick add: fingerprint only the first bytes now; the background check fingerprints the whole file later. */
+  quick = false,
+): Promise<{ exif: ExifMetadata; originalSha256?: string; importIdentity?: ImportIdentity } | null> {
   // Reading the first 1 MiB doubles as a check that ranged reading works on this drive. If opening or reading fails
   // (an unusual share, an older app permission), the whole file is read instead: a photo is never dropped for it.
   let range: Awaited<ReturnType<typeof openLinkedRange>> | null = null;
   let source: Blob | RangeBlob | null = null;
   let head: Blob | null = null;
   let exif: ExifMetadata;
-  let originalSha256: string;
+  let originalSha256: string | undefined;
+  let importIdentity: ImportIdentity | undefined;
+  // Timed on its own (and the fingerprint below), so the drive's share of an import shows in Build information.
+  const headDone = startImportStep('head');
   try {
     range = await openLinkedRange(file.path, file.size);
     head = await headBlob(range.blob);
@@ -80,11 +93,12 @@ async function importLinkedWithoutFullRead(
     await range?.close().catch(() => undefined);
     range = null;
   }
+  headDone();
   try {
     if (!source || !head) {
       let whole: File;
       try {
-        whole = await file.read();
+        whole = await timedImportStep('read', () => file.read());
       } catch {
         return null;
       }
@@ -95,15 +109,27 @@ async function importLinkedWithoutFullRead(
     // Fingerprint exact bytes before exposing a linked original or cached preview.
     // RangeBlob hashes in bounded 1 MiB slices and rejects truncated reads.
     try {
+      // Quick add: the first 1 MiB is already in memory for EXIF; the whole file is read by the background check, after
+      // the import, so the first tiles do not wait for every RAW to be read whole.
+      // The head read for EXIF covers the bytes the check compares; if it ever did not, the original's own start is read.
+      if (quick) importIdentity = { size: file.size, lastModified: file.lastModified, headSha256: await hashOriginalHead(head.size >= Math.min(file.size, IMPORT_HEAD_BYTES) ? head : source) };
       // The app reads it itself when it can: one call at the drive's speed, not a seek and a read per MiB across the
       // bridge, which made a 2,000-RAW folder import at about 4 photos a minute.
-      originalSha256 = await nativeFingerprint(file.path, file.size) ?? await hashOriginalBytes(source);
+      // Timed inside its turn: the wait behind other photos' reads and the app's own read are recorded apart, and only
+      // when the app answered (a fallback is timed as the page's own fingerprint).
+      else {
+        const hashed = source;
+        originalSha256 = await nativeFingerprint(file.path, file.size, nativeReadTimed)
+          ?? await timedImportStep('fingerprint', () => hashOriginalBytes(hashed));
+      }
     } catch {
       // A failed or short ranged read cannot establish identity; do not register the photo.
       return null;
     }
     // A HEIF's EXIF item can sit anywhere in the file, so a HEIC (a few megabytes) is read whole for it.
-    exif = await parseImageExif(isHeifFile(file.name) ? await materialize(source) : head, file.name);
+    const exifSource = source;
+    const exifHead = head;
+    exif = await timedImportStep('exif', async () => parseImageExif(isHeifFile(file.name) ? await materialize(exifSource) : exifHead, file.name));
     // A NAS file may be replaced or still copying while we hash or parse it.
     // Reject before registering any linked reader or offline preview, not afterwards.
     try {
@@ -114,13 +140,18 @@ async function importLinkedWithoutFullRead(
     } catch {
       return null;
     }
-    previewProvider.registerLinked(stableKey, { read: linkedReader(file.path, file.name, file.lastModified, file.size, originalSha256!), openRange: linkedRangeOpener(file.path, file.size, originalSha256!), size: file.size, lastModified: file.lastModified, path: file.path, sha256: originalSha256 });
+    if (importIdentity) {
+      previewProvider.registerPendingLinked(stableKey, { read: pendingLinkedReader(stableKey, file.path, file.name, importIdentity), openRange: pendingLinkedRangeOpener(stableKey, file.path, importIdentity), size: file.size, lastModified: file.lastModified, path: file.path, pending: importIdentity });
+    } else {
+      previewProvider.registerLinked(stableKey, { read: linkedReader(file.path, file.name, file.lastModified, file.size, originalSha256!), openRange: linkedRangeOpener(file.path, file.size, originalSha256!), size: file.size, lastModified: file.lastModified, path: file.path, sha256: originalSha256 });
+    }
     try {
-      if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, source)) uncachedPreviewKeys.push(stableKey);
+      const previewSource = source;
+      if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, previewSource))) uncachedPreviewKeys.push(stableKey);
     } catch {
       uncachedPreviewKeys.push(stableKey);
     }
-    return { exif, originalSha256 };
+    return importIdentity ? { exif, importIdentity } : { exif, originalSha256 };
   } finally {
     await range?.close().catch(() => undefined);
   }
@@ -135,7 +166,10 @@ export async function loadLocalFileListShoot(
    * onFrameReady: only partial/manual import, after this original is fully registered
    * and its EXIF and previews are available. Other files may still be reading.
    */
-  options: { allowPartial?: boolean; signal?: AbortSignal; onFrameReady?: (frame: PhotoFrame) => void } = {},
+  /** quickImport: Quick add (preview). Only the first bytes are fingerprinted now; the photo is returned pending
+   * (`fingerprintPending`, `importIdentity`) and the caller checks the whole original in the background. Phone and
+   * tablet app copies and other linked paths are still fingerprinted whole here. */
+  options: { allowPartial?: boolean; signal?: AbortSignal; onFrameReady?: (frame: PhotoFrame) => void; quickImport?: boolean } = {},
 ): Promise<{ shoot: ShootDescriptor; frames: PhotoFrame[]; storedAllBlobs: boolean; unstoredKeys: string[]; uncachedPreviewKeys: string[]; failedNames: string[]; stopped: boolean }> {
   // A folder pick brings the .xmp sidecars along: they say whether a photo was edited in another app.
   const sidecars = sidecarIndex(files);
@@ -173,16 +207,22 @@ export async function loadLocalFileListShoot(
         if (file.path && isDesktopApp()) {
           // Stays where it is on the disk: nothing is copied into the app, and it is read again when needed.
           // Only the embedded preview and the EXIF are read here, not the whole RAW (about 3 MB of a 29 MB NEF).
-          const imported = await importLinkedWithoutFullRead(file as PickedPhoto & { path: string }, stableKey, previewProvider, uncachedPreviewKeys);
+          const imported = await importLinkedWithoutFullRead(file as PickedPhoto & { path: string }, stableKey, previewProvider, uncachedPreviewKeys, options.quickImport === true);
           if (imported === null) return null;
           const editStatus = await editStatusWithSidecar(imported.exif.editStatus, file.name, file.path, sidecars);
           const exif = editStatus ? { ...imported.exif, editStatus } : imported.exif;
-          return { ...frameFor(file, stableKey, idx, exif), originalSha256: imported.originalSha256 };
+          return imported.importIdentity
+            ? { ...frameFor(file, stableKey, idx, exif), fingerprintPending: true, importIdentity: imported.importIdentity }
+            : { ...frameFor(file, stableKey, idx, exif), originalSha256: imported.originalSha256 };
         }
+        // Quick add in a browser: the picked file is held as it is (and stored for reopening), so only its first bytes are
+        // fingerprinted now. A phone or tablet app copy, and a linked path, are still fingerprinted whole here.
+        const quick = options.quickImport === true && !file.path && (file.reconnectable === true || !appCopiesAvailable());
         let opened: File;
         let originalSha256: string | undefined;
+        let importIdentity: ImportIdentity | undefined;
         try {
-          opened = await file.read();
+          opened = await timedImportStep('read', () => file.read());
           // A file that changed while being opened is not the chosen original.
           // Never show a stale/corrupt half-transfer as a successfully imported photo.
           if (opened.size !== file.size || opened.lastModified !== file.lastModified) {
@@ -190,7 +230,11 @@ export async function loadLocalFileListShoot(
           }
           // A metadata key is only a lookup hint, NOT proof of byte identity.
           // Hash browser originals as they are imported so later reselects can be checked.
-          originalSha256 = await hashOriginalBytes(opened, options.signal);
+          if (quick) importIdentity = { size: opened.size, lastModified: opened.lastModified, headSha256: await hashOriginalHead(opened, options.signal) };
+          else {
+            const read = opened;
+            originalSha256 = await timedImportStep('fingerprint', () => hashOriginalBytes(read, options.signal));
+          }
         } catch {
           return null;
         }
@@ -198,29 +242,29 @@ export async function loadLocalFileListShoot(
           // Stays where it is on the disk: nothing is copied into the app, and it is read again when needed.
           previewProvider.registerLinked(stableKey, { read: linkedReader(file.path, file.name, file.lastModified, file.size, originalSha256!), openRange: linkedRangeOpener(file.path, file.size, originalSha256!), size: file.size, lastModified: file.lastModified, path: file.path, sha256: originalSha256 });
           try {
-            if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, opened)) uncachedPreviewKeys.push(stableKey);
+            if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, opened))) uncachedPreviewKeys.push(stableKey);
           } catch {
             uncachedPreviewKeys.push(stableKey);
           }
         } else {
           // Phone and tablet apps keep their own copy of photos that cannot be reached again after a restart, so the
           // project never has to ask for them again. Photos that can be reconnected where they are are not copied.
-          const copy = !file.reconnectable && appCopiesAvailable() ? await copyIntoAppStorage(stableKey, opened, file.name) : null;
+          const copy = !file.reconnectable && appCopiesAvailable() ? await timedImportStep('app-copy', () => copyIntoAppStorage(stableKey, opened, file.name)) : null;
           if (copy) {
             copiedPaths.set(stableKey, copy);
             previewProvider.registerLinked(stableKey, { read: linkedReader(copy, file.name, file.lastModified, file.size, originalSha256!), openRange: linkedRangeOpener(copy, file.size, originalSha256!), size: file.size, lastModified: file.lastModified });
             try {
-              if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, opened)) uncachedPreviewKeys.push(stableKey);
+              if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, opened))) uncachedPreviewKeys.push(stableKey);
             } catch {
               uncachedPreviewKeys.push(stableKey);
             }
           } else {
           previewProvider.registerBlob(stableKey, opened);
-          const saved = await store.saveLocalFileBlob(stableKey, opened);
+          const saved = await timedImportStep('idb-copy', () => store.saveLocalFileBlob(stableKey, opened));
           if (!saved) {
             unstoredKeys.push(stableKey);
             try {
-              if (!await previewProvider.cacheOfflinePreviews(stableKey, file.name, opened)) uncachedPreviewKeys.push(stableKey);
+              if (!await timedImportStep('previews', () => previewProvider.cacheOfflinePreviews(stableKey, file.name, opened))) uncachedPreviewKeys.push(stableKey);
             } catch {
               uncachedPreviewKeys.push(stableKey);
             }
@@ -228,11 +272,12 @@ export async function loadLocalFileListShoot(
           }
         }
 
-        const exif = await parseImageExif(opened, file.name);
+        const exif = await timedImportStep('exif', () => parseImageExif(opened, file.name));
         const editStatus = await editStatusWithSidecar(exif.editStatus, file.name, file.path, sidecars);
         if (editStatus) exif.editStatus = editStatus;
         const copiedTo = copiedPaths.get(stableKey);
         const frame = frameFor(copiedTo ? { ...file, path: copiedTo } : file, stableKey, idx, exif);
+        if (importIdentity) return { ...frame, fingerprintPending: true, importIdentity };
         return originalSha256 ? { ...frame, originalSha256 } : frame;
       },
       // A slow 29 MB NEF must not delay ready neighbours in its 4-file
@@ -403,7 +448,10 @@ export async function linkablePaths(
   stat: (path: string) => Promise<{ size: number }>,
   concurrency = 8,
 ): Promise<Set<string>> {
-  const pending = frames.filter((frame) => frame.sourcePath && typeof frame.originalSha256 === 'string');
+  // A Quick add photo still being checked has no fingerprint yet: what was added (size, time, first bytes) stands in, and
+  // its readers check that. One the check found changed is not linked again.
+  const pending = frames.filter((frame) => frame.sourcePath && (typeof frame.originalSha256 === 'string' ||
+    (isFingerprintPending(frame) && !frame.originalMismatch && readImportIdentity(frame.importIdentity))));
   const ok = new Set<string>();
   let cursor = 0;
   await Promise.all(Array.from({ length: Math.min(concurrency, pending.length) }, async () => {
@@ -439,6 +487,15 @@ export async function rehydrateLocalFramesFromStore(
       : new Set<string>();
     for (const frame of candidates) {
       if (!verified.has(frame.stableKey)) { allFound = false; continue; }
+      const identity = isFingerprintPending(frame) ? readImportIdentity(frame.importIdentity) : null;
+      if (identity) {
+        previewProvider.registerPendingLinked(frame.stableKey, {
+          read: pendingLinkedReader(frame.stableKey, frame.sourcePath!, frame.filename, identity),
+          openRange: pendingLinkedRangeOpener(frame.stableKey, frame.sourcePath!, identity),
+          size: identity.size, lastModified: identity.lastModified, path: frame.sourcePath, pending: identity,
+        });
+        continue;
+      }
       previewProvider.registerLinked(frame.stableKey, {
         read: linkedReader(frame.sourcePath!, frame.filename, lastModifiedOf(frame.stableKey), sizeOf(frame.stableKey) || undefined, frame.originalSha256!),
         openRange: linkedRangeOpener(frame.sourcePath!, sizeOf(frame.stableKey) || undefined, frame.originalSha256!),
@@ -456,6 +513,21 @@ export async function rehydrateLocalFramesFromStore(
       // A stableKey is only filename/size/mtime metadata. Even IndexedDB's
       // persisted blob may be stale or replaced with different bytes.
       const candidates = frames.filter((frame) => !frame.isDemo && frame.stableKey === key);
+      // Quick add: a photo whose whole fingerprint was still being checked is restored only when the stored copy has the
+      // size and first bytes it had when added. It stays pending; the background check fingerprints it whole.
+      if (candidates.some(isFingerprintPending)) {
+        const identities = [...new Set(candidates.map((frame) => JSON.stringify(readImportIdentity(frame.importIdentity))))];
+        const identity = identities.length === 1 ? readImportIdentity(candidates[0].importIdentity) : null;
+        if (!identity || !candidates.every(isFingerprintPending) || candidates.some((frame) => frame.originalMismatch)) return false;
+        try {
+          const blob = await store.loadLocalFileBlob(key);
+          if (!blob || blob.size !== identity.size || !isSameOriginalBytes(identity.headSha256, await hashOriginalHead(blob))) return false;
+          previewProvider.registerBlob(key, blob);
+          return true;
+        } catch {
+          return false;
+        }
+      }
       const expected = [...new Set(candidates.map((frame) => frame.originalSha256))];
       if (expected.length !== 1 || typeof expected[0] !== 'string') return false;
       try {

@@ -16,6 +16,7 @@ import type { PhotoFrame, ShootDescriptor } from '../../core/types';
 import type { EditStatus } from '../../core/editStatus';
 import type { CameraAfAreaMode, CameraFocus } from '../../core/cameraFocus';
 import { computeCullCounts } from '../../core/cullingEngine';
+import { projectProgress } from '../../core/projectProgress';
 import type { Photo, Project, TaskInfo, TileState } from '../ui/contract';
 import { createDefaultSizes, createEditGroups } from '../ui/stub';
 import { editToRecipe } from './recipeMap';
@@ -282,7 +283,7 @@ export function tileStateFor(urls: FrameUrls | undefined, beingImported = true):
  * not record says "Not recorded" (or is left empty), never an invented value. The edit, size and mask parts start as the
  * UI's neutral defaults; they are connected to the real recipe in a later step.
  */
-export interface PhotoExtras { /** The import now running is adding this photo (it says Importing until its thumbnail arrives). */ beingImported?: boolean; pixelSize?: { width: number; height: number }; /** Measured from a connected, decoded JPEG/PNG original, not EXIF or a preview. */ verifiedOriginalSize?: { width: number; height: number }; assist?: AssistState; /** Auto tried and could not look at this photo, with the reason. */ autoUnavailable?: AutoUnavailable; watermarkAuto?: 'light-on-dark' | 'dark-on-light'; histogram?: PhotoHistogram; originalConnected?: boolean; /** What the provider recorded for each address (BrowserPreviewProvider.pictureSourceOf). */ sources?: { preview?: PictureSource; thumb?: PictureSource }; dngCopy?: boolean; /** The develop is being made now; otherwise offered when it can be made here. */ fullDevelop?: 'possible' | 'running' }
+export interface PhotoExtras { /** The import now running is adding this photo (it says Importing until its thumbnail arrives). */ beingImported?: boolean; pixelSize?: { width: number; height: number }; /** Measured from a connected, decoded JPEG/PNG original, not EXIF or a preview. */ verifiedOriginalSize?: { width: number; height: number }; assist?: AssistState; /** Auto tried and could not look at this photo, with the reason. */ autoUnavailable?: AutoUnavailable; watermarkAuto?: 'light-on-dark' | 'dark-on-light'; histogram?: PhotoHistogram; originalConnected?: boolean; /** Quick add: a check of this pending original could not read it or was stopped, and nothing is checking it now. */ originalUnchecked?: boolean; /** What the provider recorded for each address (BrowserPreviewProvider.pictureSourceOf). */ sources?: { preview?: PictureSource; thumb?: PictureSource }; dngCopy?: boolean; /** The develop is being made now; otherwise offered when it can be made here. */ fullDevelop?: 'possible' | 'running' }
 
 /** Decoded JPEG/PNG pixel size (after framing), or null when not measured. */
 function verifiedFormatSize(frame: PhotoFrame, verifiedOriginalSize?: { width: number; height: number }): { width: number; height: number } | null {
@@ -348,7 +349,8 @@ export function frameToPhoto(frame: PhotoFrame, urls: FrameUrls | undefined, ext
     thumbUrl: thumb,
     state: tileStateFor(urls, extras.beingImported ?? true),
     decision: frame.decision,
-    originalConnected: extras.originalConnected ?? !urls?.failed,
+    originalConnected: frame.originalMismatch ? false : extras.originalConnected ?? !urls?.failed,
+    ...(frame.fingerprintPending ? { originalCheck: frame.originalMismatch ? 'changed' as const : extras.originalUnchecked ? 'unchecked' as const : 'checking' as const } : {}),
     rating: Number.isFinite(rating) ? Math.max(0, Math.min(5, Math.round(rating))) : 0,
     speciesLabel: speciesLabelOf(frame),
     ...(speciesAutoOf(frame) ? { speciesAuto: true } : {}),
@@ -426,6 +428,10 @@ export function frameToPhoto(frame: PhotoFrame, urls: FrameUrls | undefined, ext
   };
 }
 
+/**
+ * One project for the project list. Pure. What is left to do is always counted (cheap, from the frames already loaded);
+ * the list shows it only while the preview 'shootMoments' is on, so switching it needs no reload.
+ */
 export function shootToProject(shoot: ShootDescriptor, frames: readonly PhotoFrame[], coverUrl = '', sampleUrls: readonly string[] = []): Project {
   const live = frames.filter((frame) => !frame.removedAt);
   return {
@@ -441,6 +447,7 @@ export function shootToProject(shoot: ShootDescriptor, frames: readonly PhotoFra
     folderPath: shoot.folderName ?? '',
     archived: Boolean(shoot.archivedAt),
     trashed: Boolean(shoot.trashedAt),
+    progress: projectProgress(frames),
   };
 }
 

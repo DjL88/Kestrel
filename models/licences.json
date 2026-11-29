@@ -88,13 +88,13 @@
         "nafnet-sidd-w32-w16.onnx"
       ],
       "feature": "Learned noise reduction pack",
-      "where": "installer",
-      "shipDefault": true,
+      "where": "download",
+      "shipDefault": false,
       "codeLicence": "MIT (plus Apache-2.0 for BasicSR)",
       "weightsLicence": "not stated (Google Drive / Baidu only)",
       "trainingData": "SIDD train; dataset authors state MIT, nothing on rights in the photographed scenes",
       "verdict": "amber",
-      "reason": "Dataset owners state MIT, but there is no weights licence and scene rights are unstated. Email Megvii and the SIDD authors to upgrade.",
+      "reason": "Dataset owners state MIT, but there is no weights licence and scene rights are unstated. Email Megvii and the SIDD authors to upgrade. Also OFF by default on quality (owner decision 29 Nov 2026): on the TrueDetail benchmark it kept 36% of fine contrast against 94% for the conventional path and failed the full-resolution detail check on every subject crop. Not in the installer; the conventional denoise is what people get.",
       "sources": [
         "https://github.com/megvii-research/NAFNet",
         "https://abdokamel.github.io/sidd/"

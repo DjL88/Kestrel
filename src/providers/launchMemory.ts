@@ -1,4 +1,4 @@
-import type { LastProject, LaunchProfile } from '../core/launchWelcome';
+import { validToReview, type LastProject, type LaunchProfile } from '../core/launchWelcome';
 import { asSlideshowSnapshot, type SlideshowSnapshot } from '../core/welcomeSlideshow';
 import { isDeviceKey } from '../v2/engineClient/eraseDeviceData';
 
@@ -61,6 +61,9 @@ function asProject(value: unknown): LastProject | null {
     const keys = thumbs.keys.filter((key): key is string => typeof key === 'string' && key.length > 0).slice(0, 3);
     if (keys.length) project.thumbs = { keys, developVersion: thumbs.developVersion };
   }
+  // Copied only when valid: an older snapshot (no count) or a damaged one still loads, with the count unknown.
+  const toReview = validToReview(v.toReview);
+  if (toReview !== undefined) project.toReview = toReview;
   return project;
 }
 

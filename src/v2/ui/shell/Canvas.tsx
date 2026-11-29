@@ -44,12 +44,15 @@ import { adviceGate, readAdviceChoice, writeAdviceChoice, type AdviceChoice } fr
 import { adviceFocus } from '../utils/adviceFocus';
 import HealLayer, { type HealCanvasState } from './HealLayer';
 import BrushLayer, { type BrushCanvasState } from './BrushLayer';
+import PlaceLayer, { type PlaceCanvasState } from './PlaceLayer';
+import { notifyCanvasView, registerCanvasView } from '../utils/canvasView';
+import { visibleCentre } from '../../../core/ovalPlacement';
 import TapSelectLayer from './TapSelectLayer';
 import { MAX_SPLIT_FRAMES, type SplitFrameCount } from '../../engineClient/formatSplitOps';
 import { isMobileShell } from '../../../providers/desktopShell';
 import { captureElement, screenshotName } from '../utils/captureElement';
 import { noticeDurationMs } from '../utils/noticeTiming';
-import { cameraFocusPoint, chooseActualFocus, focusOnScreen, focusZoom, lookForZoomFocus, pictureIn, warmZoomTargets, type PictureBox, type ZoomFocus } from '../../engineClient/eyeZoom';
+import { cameraFocusPoint, chooseActualFocus, focusOnScreen, focusZoom, lookForZoomFocus, pictureIn, sharedZoomFocus, warmZoomTargets, type PictureBox, type SubjectSource, type ZoomFocus } from '../../engineClient/eyeZoom';
 import { shouldDevelopOnZoom } from '../utils/zoomFullDevelop';
 import {
 
@@ -100,6 +103,8 @@ interface CanvasProps {
   heal?: HealCanvasState & { onStopPlacing: () => void };
   /** The mask brush, while Brush or Eraser is on and a brush, subject or background mask is open (Masks panel). */
   brush?: BrushCanvasState;
+  /** Placing a new oval or eye mask by clicking or dragging on the photo (Masks panel). Esc cancels. */
+  place?: PlaceCanvasState;
   photo: Photo | null;
   activeSizeId: string;
   selectedSizeIds: string[];
@@ -226,6 +231,7 @@ export default function Canvas({
   neutralPick,
   heal,
   brush,
+  place,
   photo,
   activeSizeId,
   selectedSizeIds,
@@ -521,8 +527,9 @@ export default function Canvas({
   useEffect(() => { setEyeNote(null); setZoomMenuOpen(false); }, [photo?.id]);
   // Zoom to eye and 100% look ahead: as soon as a photo is shown (and for the photos either side of it), find the eye,
   // else the subject, else the centre, from the preview, so the zoom menu can name where it will go and both zooms are
-  // instant. Only the view moves; nothing is judged sharp.
-  const [zoomFocus, setZoomFocus] = useState<{ photoId: string; focus: ZoomFocus; subject: PictureBox | null } | null>(null);
+  // instant. Only the view moves; nothing is judged sharp. A result from a detector box alone (the 'Zoom to the detected
+  // subject' preview) is for Zoom to eye only: sharedZoomFocus keeps it from 100%, zoom-in and the focus ring.
+  const [zoomFocus, setZoomFocus] = useState<{ photoId: string; focus: ZoomFocus; subject: PictureBox | null; subjectSource: SubjectSource | null } | null>(null);
   const focusSearch = useRef<{ photoId: string; promise: Promise<ZoomFocus | null> } | null>(null);
   const findZoomFocus = (photoId: string): Promise<ZoomFocus | null> => {
     if (focusSearch.current?.photoId === photoId) return focusSearch.current.promise;
@@ -530,13 +537,41 @@ export default function Canvas({
     if (!previewUrl) return Promise.resolve(null);
     const promise = lookForZoomFocus(photoId, previewUrl).then((lookup) => {
       if (lookup.kind !== 'ready') { if (focusSearch.current?.photoId === photoId) focusSearch.current = null; return null; }
-      setZoomFocus((current) => (focusSearch.current?.photoId === photoId ? { photoId, focus: lookup.focus, subject: lookup.subject } : current));
+      setZoomFocus((current) => (focusSearch.current?.photoId === photoId ? { photoId, focus: lookup.focus, subject: lookup.subject, subjectSource: lookup.subjectSource } : current));
       return lookup.focus;
     });
     focusSearch.current = { photoId, promise };
     return promise;
   };
   const focusKind = zoomFocus && zoomFocus.photoId === photo?.id ? zoomFocus.focus.kind : null;
+  // What the Masks panel reads from the canvas: the middle of what is on screen, the subject box, and the eye the existing
+  // finder (Zoom to eye) has. Registered once; it reads the latest values through refs.
+  const subjectNow = zoomFocus && zoomFocus.photoId === photo?.id ? zoomFocus.subject : null;
+  const viewRef = useRef({ subject: subjectNow, photoId: photo?.id ?? null });
+  viewRef.current = { subject: subjectNow, photoId: photo?.id ?? null };
+  useEffect(() => { notifyCanvasView(); }, [subjectNow, photo?.id]);
+  useEffect(() => {
+    registerCanvasView({
+      visibleCentre: () => {
+        const stage = stageRef.current;
+        const frame = stage?.querySelector('[data-testid="canvas-frame"]');
+        if (!stage || !frame) return null;
+        const picture = anchorRect(frame);
+        const view = stage.getBoundingClientRect();
+        return visibleCentre({ x: view.left, y: view.top, width: view.width, height: view.height }, { x: picture.left, y: picture.top, width: picture.width, height: picture.height });
+      },
+      subject: () => viewRef.current.subject,
+      findEye: async () => {
+        const shown = photoRef.current;
+        if (!shown?.previewUrl) return null;
+        const { zoomTargetsFor } = await import('../../../providers/zoomTargets');
+        const targets = await zoomTargetsFor(shown.id, shown.previewUrl);
+        const eye = photoRef.current?.id === shown.id ? targets?.eye : null;
+        return eye ? { x: eye.x, y: eye.y, radius: eye.radius, sure: eye.confidence === 'likely' } : null;
+      },
+    });
+    return () => registerCanvasView(null);
+  }, []);
   useEffect(() => {
     const photoId = photo?.id;
     if (!photoId) return;
@@ -1516,12 +1551,13 @@ export default function Canvas({
   const tapping = tapSession?.photoId === photo.id && onTapSelect ? tapSession : undefined;
   const healing = heal && (heal.placing || heal.spots.length || heal.candidates?.length) ? heal : undefined;
   const painting = brush && selectedMask && !tapping && !healing?.placing ? brush : undefined;
-  const renderMaskOutline = (selectedShape && onSetMaskGeometry) || tapping || healing || painting
+  const renderMaskOutline = (selectedShape && onSetMaskGeometry) || tapping || healing || painting || place
     ? (picture: { width: number; height: number }) => (
       <>
+        {place && !tapping && <PlaceLayer picture={picture} {...place} />}
         {healing && !tapping && <HealLayer picture={picture} {...healing} />}
         {painting && selectedMask && <BrushLayer key={selectedMask.id} picture={picture} {...painting} />}
-        {selectedShape && onSetMaskGeometry && !tapping && !healing?.placing && (
+        {selectedShape && onSetMaskGeometry && !tapping && !healing?.placing && !place && (
           <MaskOutlineLayer picture={picture} name={selectedShape.name} geometry={selectedShape.geometry} feather={selectedShape.feather}
             onChange={(field, value) => onSetMaskGeometry(photo.id, selectedShape.id, field, value)} />
         )}
@@ -1558,7 +1594,7 @@ export default function Canvas({
     flag: features.onImageAdvice === true, choice: adviceChoice, mode: assistMode, hasAdvice: !!advice,
     comparing: compareMode || holdingOriginal, singleLayout: canvasLayoutMode === 'single',
   });
-  const adviceFound = zoomFocus && zoomFocus.photoId === photo.id ? zoomFocus.focus : null;
+  const adviceFound = zoomFocus && zoomFocus.photoId === photo.id ? sharedZoomFocus(zoomFocus)?.focus ?? null : null;
   const renderCanvasMarks = (picture: { width: number; height: number }) => {
     const marks = (renderPickLayer ?? renderMaskOutline)?.(picture);
     const adviceMarks = adviceShowing && advice && activeSize.kind === 'photo'
@@ -1705,7 +1741,7 @@ export default function Canvas({
       if (next < canvasZoom) held = holdTowardsFit(next);
       else if (next > canvasZoom) {
         const frame = stage.querySelector('[data-testid="canvas-frame"]');
-        const known = photo && zoomFocus && zoomFocus.photoId === photo.id ? zoomFocus.focus : null;
+        const known = photo && zoomFocus && zoomFocus.photoId === photo.id ? sharedZoomFocus(zoomFocus)?.focus ?? null : null;
         const focus: ZoomFocus = known && known.kind !== 'camera' ? known : { kind: 'centre' };
         const at = frame && activeSize.kind === 'photo' && !compareMode ? focusOnScreen(frame, focus) : null;
         const inView = at && at.clientX >= rect.left && at.clientX <= rect.left + stage.clientWidth && at.clientY >= rect.top && at.clientY <= rect.top + stage.clientHeight;
@@ -1730,7 +1766,7 @@ export default function Canvas({
     const frame = stage?.querySelector('[data-testid="canvas-frame"]');
     const picture = frame ? pictureIn(frame) : null;
     const shown = picture ? (picture instanceof HTMLImageElement ? { width: picture.naturalWidth, height: picture.naturalHeight } : { width: picture.width, height: picture.height }) : null;
-    const known = zoomFocus && zoomFocus.photoId === photo.id ? zoomFocus : null;
+    const known = zoomFocus && zoomFocus.photoId === photo.id ? sharedZoomFocus(zoomFocus) : null;
     const cameraPoint = activeSize.kind === 'photo' && !compareMode ? cameraFocusPoint(photo.cameraFocus?.area, shown) : null;
     // Zoom to focus point: the camera's own AF point and nothing else (Dave, 27 Nov).
     if (cameraPointOnly && !cameraPoint) return;

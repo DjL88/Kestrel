@@ -9,15 +9,22 @@ import { expect, test } from '@playwright/test';
  * files cost memory once, but every byte is still read and fingerprinted, as with real files. They are dropped on the
  * editor exactly as a person drags them in. Measured in the page: first photo, first 20 thumbnails drawn, all photos,
  * photos per minute, and the longest gap between animation frames (how long the screen froze).
+ * KESTREL_IMPORT_KIND=jpeg drops plain JPEGs of the same embedded picture instead. Each run also prints a table of the
+ * import's own step timings (the `inflight:import:*` measures that Settings → Build information summarises).
  */
 const COUNT = Number(process.env.KESTREL_IMPORT_COUNT || 200);
 const MEGABYTES = Number(process.env.KESTREL_IMPORT_MB || 30);
+const KIND = process.env.KESTREL_IMPORT_KIND === 'jpeg' ? 'jpeg' : 'nef';
+/** KESTREL_QUICK_IMPORT=1 turns the Quick add preview on. allCheckedSeconds counts tiles drawn, so keep the count under
+ * the strip's windowing threshold (150) for it to mean every photo. */
+const QUICK = process.env.KESTREL_QUICK_IMPORT === '1';
 
 test('import throughput: synthetic NEFs dropped on a new project', async ({ page }, testInfo) => {
   test.skip(!process.env.KESTREL_IMPORT_BENCH, 'Benchmark: set KESTREL_IMPORT_BENCH=1 to run.');
   test.skip(testInfo.project.name === 'phone', 'Desktop layout only.');
   test.setTimeout(4 * 60 * 60 * 1000);
 
+  if (QUICK) await page.addInitScript(() => localStorage.setItem('kestrel.preview.quick-import.v1', '1'));
   await page.goto('/?v2', { waitUntil: 'domcontentloaded' });
   const root = page.locator('.inflight-v2');
   await expect(root.getByText('No projects yet')).toBeVisible({ timeout: 60_000 });
@@ -27,7 +34,7 @@ test('import throughput: synthetic NEFs dropped on a new project', async ({ page
   const strip = root.getByRole('listbox', { name: 'Project photographs' });
   await expect(root.getByTestId('tasks-wheel')).toBeVisible({ timeout: 60_000 });
 
-  const result = await page.evaluate(async ({ count, megabytes }) => {
+  const result = await page.evaluate(async ({ count, megabytes, kind, quick }) => {
     // One full-size embedded JPEG, like a Z 8's (8256 x 5504 is 45 MP; 6048 x 4024 keeps the page within memory).
     const canvas = document.createElement('canvas');
     canvas.width = 6048; canvas.height = 4024;
@@ -72,9 +79,10 @@ test('import throughput: synthetic NEFs dropped on a new project', async ({ page
       return buffer;
     };
     const JPEG_AT = 512;
-    const files = Array.from({ length: count }, (_, index) =>
-      new File([header(index, JPEG_AT), jpeg, padding], `DSC_${String(index + 1).padStart(4, '0')}.NEF`,
-        { type: '', lastModified: Date.UTC(2026, 10, 1) + index * 600_000 }));
+    const files = Array.from({ length: count }, (_, index) => (kind === 'jpeg'
+      ? new File([jpeg], `DSC_${String(index + 1).padStart(4, '0')}.JPG`, { type: 'image/jpeg', lastModified: Date.UTC(2026, 10, 1) + index * 600_000 })
+      : new File([header(index, JPEG_AT), jpeg, padding], `DSC_${String(index + 1).padStart(4, '0')}.NEF`,
+        { type: '', lastModified: Date.UTC(2026, 10, 1) + index * 600_000 })));
 
     // Responsiveness: the longest gap between animation frames while the import runs.
     let last = performance.now(), worstGap = 0, frames = 0, running = true;
@@ -92,7 +100,8 @@ test('import throughput: synthetic NEFs dropped on a new project', async ({ page
     target.dispatchEvent(new DragEvent('dragover', { dataTransfer: transfer, bubbles: true, cancelable: true }));
     target.dispatchEvent(new DragEvent('drop', { dataTransfer: transfer, bubbles: true, cancelable: true }));
 
-    const marks: Record<string, number | null> = { firstPhoto: null, first20Thumbs: null, all: null };
+    const marks: Record<string, number | null> = { firstPhoto: null, first20Thumbs: null, all: null, allChecked: null };
+    const stillChecking = () => listbox()?.querySelectorAll('[data-testid="original-check"]').length ?? 0;
     const progress: { seconds: number; photos: number; thumbs: number }[] = [];
     const limitMs = 3.5 * 60 * 60 * 1000;
     let lastProgress = 0;
@@ -102,26 +111,48 @@ test('import throughput: synthetic NEFs dropped on a new project', async ({ page
       if (marks.firstPhoto === null && photos > 0) marks.firstPhoto = elapsed;
       if (marks.first20Thumbs === null && thumbs >= Math.min(20, count)) marks.first20Thumbs = elapsed;
       if (elapsed - lastProgress >= 10_000) { progress.push({ seconds: Math.round(elapsed / 1000), photos, thumbs }); lastProgress = elapsed; }
-      if (photos >= count) { marks.all = elapsed; break; }
+      if (photos >= count && marks.all === null) marks.all = elapsed;
+      if (photos >= count && !stillChecking()) { marks.allChecked = elapsed; break; }
       // Stalled: nothing new for 10 minutes.
       const recent = progress.slice(-60);
       if (recent.length === 60 && recent[0].photos === photos) break;
     }
     running = false;
     const total = marks.all ?? performance.now() - started;
+    // The import's own step timings: count, mean, median, longest and total for each step.
+    const byStep = new Map<string, number[]>();
+    for (const entry of performance.getEntriesByType('measure')) {
+      if (!entry.name.startsWith('inflight:import:')) continue;
+      const list = byStep.get(entry.name) ?? [];
+      list.push(entry.duration);
+      byStep.set(entry.name, list);
+    }
+    const stages: Record<string, { n: number; meanMs: number; p50Ms: number; maxMs: number; totalS: number }> = {};
+    for (const [name, list] of byStep) {
+      list.sort((a, b) => a - b);
+      const sum = list.reduce((a, b) => a + b, 0);
+      stages[name.slice('inflight:import:'.length)] = {
+        n: list.length, meanMs: Math.round(sum / list.length), p50Ms: Math.round(list[Math.floor(list.length / 2)]),
+        maxMs: Math.round(list[list.length - 1]), totalS: +(sum / 1000).toFixed(1),
+      };
+    }
     return {
-      count, megabytes, embeddedJpegBytes: jpeg.size,
+      kind, count, megabytes: kind === 'jpeg' ? +(jpeg.size / 1024 / 1024).toFixed(1) : megabytes, embeddedJpegBytes: jpeg.size,
       firstPhotoSeconds: marks.firstPhoto && +(marks.firstPhoto / 1000).toFixed(1),
       first20ThumbnailsSeconds: marks.first20Thumbs && +(marks.first20Thumbs / 1000).toFixed(1),
       allSeconds: marks.all && +(marks.all / 1000).toFixed(1),
+      // With Quick add off every photo is checked as it is added, so this equals allSeconds.
+      allCheckedSeconds: marks.allChecked && +(marks.allChecked / 1000).toFixed(1),
+      quickImport: quick,
       photosArrived: photoCount(),
       photosPerMinute: +((photoCount() / total) * 60_000).toFixed(1),
       longestFrozenMs: Math.round(worstGap), frames,
-      progress,
+      progress, stages,
     };
-  }, { count: COUNT, megabytes: MEGABYTES });
+  }, { count: COUNT, megabytes: MEGABYTES, kind: KIND, quick: QUICK });
 
   console.log(`IMPORT BENCH ${JSON.stringify(result)}`);
+  console.table(result.stages);
   await testInfo.attach('import-throughput.json', { body: JSON.stringify(result, null, 2), contentType: 'application/json' });
   expect(result.photosArrived).toBeGreaterThan(0);
   void strip;

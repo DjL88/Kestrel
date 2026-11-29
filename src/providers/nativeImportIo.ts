@@ -46,9 +46,44 @@ export function oneWholeFileReadAtATime<T>(read: () => Promise<T>): Promise<T> {
   return turn;
 }
 
-/** The original's SHA-256 (lower-case hex), read once by the app; null when the app can't, so the caller reads it itself. */
-export async function nativeFingerprint(path: string, size?: number): Promise<string | null> {
-  const answer = await oneWholeFileReadAtATime(() => call<{ sha256: string; size: number }>('photo_fingerprint', { path, size: size ?? null }));
-  if (!answer || !/^[0-9a-f]{64}$/.test(answer.sha256) || (size !== undefined && answer.size !== size)) return null;
+/** Clock readings (ms) around one whole-file read: when it was asked for, when its turn came, and when it finished. */
+export interface WholeFileReadTiming { askedAt: number; turnAt: number; doneAt: number }
+
+const clockNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+/**
+ * A whole-file read in its turn, with the time spent waiting for the turn (other photos' reads ahead of it) kept apart
+ * from the read itself, so neither is mistaken for the other. `clock` is for tests.
+ */
+export async function timedWholeFileRead<T>(read: () => Promise<T>, clock: () => number = clockNow): Promise<{ value: T; timing: WholeFileReadTiming }> {
+  const askedAt = clock();
+  let turnAt = askedAt;
+  let doneAt = askedAt;
+  const value = await oneWholeFileReadAtATime(async () => {
+    turnAt = clock();
+    try { return await read(); } finally { doneAt = clock(); }
+  });
+  return { value, timing: { askedAt, turnAt, doneAt } };
+}
+
+type FingerprintAnswer = { sha256: string; size: number } | null;
+
+/**
+ * The fingerprint from an answer by the app, or null when the answer is missing or does not fit. `onTimed` hears the
+ * read's timing only when a usable answer came back: a fallback to the page's own hash is not the app's read.
+ */
+export async function fingerprintInTurn(ask: () => Promise<FingerprintAnswer>, size: number | undefined,
+  onTimed?: (timing: WholeFileReadTiming) => void, clock: () => number = clockNow): Promise<string | null> {
+  const { value: answer, timing } = await timedWholeFileRead(ask, clock);
+  if (!answer || typeof answer.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(answer.sha256) || (size !== undefined && answer.size !== size)) return null;
+  try { onTimed?.(timing); } catch { /* timing never changes the answer */ }
   return answer.sha256;
+}
+
+/**
+ * The original's SHA-256 (lower-case hex), read once by the app; null when the app can't, so the caller reads it itself.
+ * `onTimed` (optional) hears how long it waited for its turn and how long the app's read took, when it answered.
+ */
+export async function nativeFingerprint(path: string, size?: number, onTimed?: (timing: WholeFileReadTiming) => void): Promise<string | null> {
+  return fingerprintInTurn(() => call<{ sha256: string; size: number }>('photo_fingerprint', { path, size: size ?? null }), size, onTimed);
 }

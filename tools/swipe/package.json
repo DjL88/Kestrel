@@ -1,0 +1,12 @@
+{
+  "name": "inflight-swipe",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal, local-first swipe tool for quick colour and tone judgements on a phone. No network, no build step.",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "test:e2e": "node --test --test-concurrency=1 \"e2e/*.test.mjs\""
+  }
+}

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyNoiseReduction, hasNoiseReduction, noiseStrength } from './noiseReduction';
+import { applyNoiseReduction, hasNoiseReduction, noiseStrength, ownDenoiseStrength } from './noiseReduction';
+import { addSensorNoise, makeChart, toDisplayFloat, toRgba8 } from './denoiseEvalScene';
 import { DEFAULT_EDIT, isEmptyEdit, isNeutralEdit } from './photoEdits';
 import { sanitiseEdit } from './presets';
 
@@ -50,4 +51,20 @@ test('a noise-reduction-only edit counts as an edit, and survives being saved as
 test('exposure past 2 is kept in a preset, up to +/-12.5', () => {
   assert.equal(sanitiseEdit({ exposure: 5 }).exposure, 5);
   assert.equal(sanitiseEdit({ exposure: 99 }).exposure, 12.5);
+});
+
+test('camera-aware denoise: absent means exactly the old behaviour, present removes noise and honours the exposure lift', () => {
+  const chart = makeChart(128), noisy = toRgba8(addSensorNoise(chart.image, { iso: 12800, seed: 3 }));
+  const plain = applyNoiseReduction(noisy, 128, 128, { ...DEFAULT_EDIT, denoise: 0.8, denoiseLuminance: 0.5 });
+  const sameAsBefore = applyNoiseReduction(noisy, 128, 128, { ...DEFAULT_EDIT, denoise: 0.8, denoiseLuminance: 0.5, denoiseOwn: 0 });
+  assert.deepEqual(sameAsBefore, plain);
+  assert.equal(hasNoiseReduction({ ...DEFAULT_EDIT, denoiseOwn: 0.6 }), true);
+  assert.equal(applyNoiseReduction(noisy, 128, 128, DEFAULT_EDIT), noisy);
+  const own = applyNoiseReduction(noisy, 128, 128, { ...DEFAULT_EDIT, denoiseOwn: 0.8 });
+  const reference = toDisplayFloat(chart.image);
+  const error = (px: Uint8ClampedArray) => { let s = 0, n = 0; for (let p = 0; p < px.length / 4; p++) if (chart.masks.flat[p]) { s += (px[p * 4 + 1] - reference[p * 3 + 1]) ** 2; n++; } return Math.sqrt(s / n); };
+  assert.ok(error(own) < error(noisy) * 0.6, 'flat-area noise is clearly lower with the camera-aware denoise on');
+  assert.ok(error(own) < error(plain), 'and lower than the shipped colour and grain filters at this setting');
+  assert.ok(ownDenoiseStrength({ ...DEFAULT_EDIT, denoiseOwn: 0.6, exposure: 4 }) > ownDenoiseStrength({ ...DEFAULT_EDIT, denoiseOwn: 0.6 }), 'a lifted frame gets more denoise');
+  assert.ok(ownDenoiseStrength({ ...DEFAULT_EDIT, denoiseOwn: 2, exposure: 4 }) <= 1);
 });

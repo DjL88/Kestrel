@@ -63,6 +63,7 @@ export function editToRecipe(edit: PhotoEdit | undefined): EditRecipe {
     sharpen: toSlider(edit.sharpen),
     denoiseColour: toSlider(edit.denoise),
     denoiseLuminance: toSlider(edit.denoiseLuminance),
+    ...(edit.denoiseOwn ? { denoiseOwn: toSlider(edit.denoiseOwn) } : {}),
     ...(hasDenoiseZones(edit.denoiseZones) ? { denoiseZones: Object.fromEntries(DENOISE_ZONES.filter((zone) => edit.denoiseZones?.[zone]).map((zone) => [zone, toSlider(edit.denoiseZones![zone])])) } : {}),
     detailRecovery: round(clamp((edit.texture ?? 0) * SLIDER_PER_STEP, 0, 100), 2),
     upscaleFactor: edit.upscale ?? 1,
@@ -147,6 +148,11 @@ export function applyRecipePatch(edit: PhotoEdit | undefined, patch: Partial<Edi
     const value = round(clamp(patch.denoiseLuminance, 0, 100) / SLIDER_PER_STEP, 4);
     if (value === 0) delete next.denoiseLuminance;
     else next.denoiseLuminance = value;
+  }
+  if (patch.denoiseOwn !== undefined && Number.isFinite(patch.denoiseOwn)) {
+    const value = round(clamp(patch.denoiseOwn, 0, 100) / SLIDER_PER_STEP, 4);
+    if (value === 0) delete next.denoiseOwn;
+    else next.denoiseOwn = value;
   }
   if (patch.denoiseZones !== undefined) {
     const zones: Partial<Record<typeof DENOISE_ZONES[number], number>> = {};

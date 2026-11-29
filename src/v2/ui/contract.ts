@@ -221,6 +221,8 @@ export interface EditRecipe {
   denoiseLuminance: number; // 0 to 100
   /** Classical grain denoise added per tonal zone, each 0 to 100, on top of denoiseLuminance. Absent or empty = none. */
   denoiseZones?: Partial<Record<'blacks' | 'shadows' | 'mids' | 'highlights' | 'whites', number>>;
+  /** InFlight's own camera-aware denoise (a preview), 0 to 100. Absent = off. */
+  denoiseOwn?: number;
   denoiseColour: number; // 0 to 100
   upscaleFactor: 1 | 2 | 4;
   detailRecovery: number; // 0 to 100
@@ -382,6 +384,16 @@ export interface HealSpotChange {
   visible?: boolean;
 }
 
+/** Where a new oval mask starts: 0 to 1 across the framed photo, radii in widths of the photo. Absent means the photo's middle. */
+export interface MaskPlacement {
+  /** A point (a click or tap, or the middle of what is on screen): the oval is small and centred there. */
+  at?: { x: number; y: number };
+  /** An oval the person drew by dragging (or chose with Fit to subject): used as it is. */
+  oval?: { cx: number; cy: number; rx: number; ry: number; angle: number };
+  /** Fit to subject: a new oval round this box (the subject InFlight found, 0 to 1 across the photo). Always the person's choice. */
+  fitBox?: { x: number; y: number; width: number; height: number };
+}
+
 export interface MaskLayerPart { id: string; mode: 'add' | 'subtract' | 'intersect' }
 
 export interface MaskLayer {
@@ -452,6 +464,10 @@ export interface Photo {
   state: TileState;
   decision: DecisionState;
   originalConnected: boolean;
+  /** Quick add (preview): the whole original is still to be checked, the check found it is not the file that was added,
+   * or a check could not read it or was stopped ('unchecked': nothing is checking it now). Shown in words and an icon on
+   * the tile. Absent for every photo once checked, and always with the preview off. */
+  originalCheck?: 'checking' | 'changed' | 'unchecked';
   rating: number; // 0 to 5
   speciesLabel?: string;
   /** The species name shown is InFlight's own suggestion, so 'Detect subject' is offered. */
@@ -575,6 +591,12 @@ export interface Project {
   archived?: boolean;
   /** Deleted: shown only in Recently deleted until restored or removed for good after 30 days. */
   trashed?: boolean;
+  /**
+   * What is left to do, said in words on the project list only while the preview 'shootMoments' is on. Counted over the
+   * photos shown (a RAW+JPEG pair once), as the photo grid's own counts are. No export count: only a requested download
+   * is recorded, not a file written. Absent for a project not built from its frames (nothing is said).
+   */
+  progress?: { shown: number; toReview: number; edited: number };
 }
 
 export interface TaskInfo {
@@ -682,6 +704,11 @@ export interface WorkspaceSettings {
   advancedControls: boolean;
   /** Move to the next photo after a rating or decision on one photo (culling). */
   advanceAfterDecision: boolean;
+  /**
+   * Where that move goes: 'next' is the neighbouring photo; 'to-review' is the next photo shown with no flag or set aside
+   * yet, so a re-cull skips photos already decided. Unset (older settings): 'next'.
+   */
+  advanceTo?: 'next' | 'to-review';
   /** A quick one-finger flick across the photo steps to the next or previous photo (touch screens). On by default. */
   swipeBetweenPhotos: boolean;
   /** Game controllers (Gamepad API) run commands: Settings > Keyboard > Game controller. On unless turned off; nothing happens until a controller is connected. */
@@ -735,7 +762,11 @@ export interface ExportRequest {
 /** How a photo is drawn. The engine supplies this so the canvas shows real, developed pixels; without it the UI falls back
  * to a plain image with a CSS filter. 'original' is the photo with no edit, 'edited' is with its recipe. */
 /** One tap on the framed photo, as shares (0 to 1) of its width and height. */
-export interface TapPoint { x: number; y: number; add: boolean }
+export interface TapPoint {
+  x: number; y: number; add: boolean;
+  /** Select similar area only: how this tap grew ('object' unless the person chose Sky or background). */
+  scope?: 'object' | 'background';
+}
 
 export interface TapSelectState {
   /** 'unavailable': this build does not offer the pack; 'not-downloaded': offered, the person has not chosen to download it. */
@@ -744,9 +775,15 @@ export interface TapSelectState {
   downloadProgress?: number;
   /** Plain words for the last failure. */
   message?: string;
+  /** Select similar area (a preview, no model) is offered while the pack is not ready. */
+  similar?: boolean;
   /** The photo being selected on, if any. Each subject is its own reversible subject mask. */
   session?: {
     photoId: string;
+    /** 'model': the tap-to-select pack. 'similar': Select similar area, by colour and brightness, no model. */
+    engine?: 'model' | 'similar';
+    /** Select similar area: how the next taps grow. 'object' unless the person chose Sky or background. */
+    scope?: 'object' | 'background';
     /** 'reading': the model is reading the photo once (the slow step); 'working': answering a tap. */
     phase: 'reading' | 'ready' | 'working' | 'failed';
     mode: 'add' | 'remove';
@@ -1214,12 +1251,22 @@ export interface WorkspaceActions {
 
   // Genuine non-destructive masks. Brush painting goes through paintMask (Masks › Brush, a preview).
   setActiveMaskTool: (tool: WorkspaceStore['activeMaskTool']) => void;
-  addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>) => void;
+  /** `placement` says where a new oval goes (where the person clicked, the middle of what is on screen, or an oval they drew). */
+  addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>, placement?: MaskPlacement) => void;
+  /**
+   * Add an Eye mask: a small feathered oval over the eye the existing finder (Zoom to eye) has, or over `at` (0 to 1 across the
+   * photo) when the person clicked the eye. Resolves 'no-eye' when it found none and nothing was added; the panel then asks for a click.
+   * The mask carries no adjustments of its own.
+   */
+  addEyeMask?: (photoId: string, at?: { x: number; y: number }) => Promise<'done' | 'no-eye'>;
   /** Tap-to-select: download the optional pack (the person's choice), start on a photo, tap, and finish. */
   downloadTapSelect?: () => void;
-  startTapSelect?: (photoId: string) => void;
+  /** 'similar' starts Select similar area (by colour and brightness, no model) instead of the pack. */
+  startTapSelect?: (photoId: string, engine?: 'model' | 'similar') => void;
   tapSelectAt?: (photoId: string, tap: TapPoint) => void;
   setTapSelectMode?: (mode: 'add' | 'remove') => void;
+  /** Select similar area: 'background' follows gentle colour changes such as a sky; 'object' is the default. */
+  setTapSelectScope?: (scope: 'object' | 'background') => void;
   newTapSubject?: () => void;
   finishTapSelect?: () => void;
   toggleMaskLayer: (photoId: string, maskId: string) => void;

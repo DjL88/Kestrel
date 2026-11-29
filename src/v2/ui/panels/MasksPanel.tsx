@@ -1,5 +1,5 @@
 import React from 'react';
-import type { MaskGeometryField, MaskLayer, MaskLayerPart, Photo, TapSelectState, WorkspaceActions, WorkspaceStore } from '../contract';
+import type { MaskGeometryField, MaskLayer, MaskLayerPart, MaskPlacement, Photo, TapSelectState, WorkspaceActions, WorkspaceStore } from '../contract';
 import { EFFICIENTSAM_TI, optionalModelBytes } from '../../../core/optionalModels';
 import { MAX_MASK_PARTS } from '../../../core/maskTypes';
 import { STRINGS } from '../strings';
@@ -7,6 +7,8 @@ import BrandIcon, { type BrandIconName } from '../icons/BrandIcon';
 import { MASK_SLIDERS } from '../../engineClient/maskOps';
 import { brushText } from '../../../i18n/areas/brush';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '../utils/brushStroke';
+import { selectSimilarText } from '../../../i18n/areas/selectSimilar';
+import { canvasViewVersion, getCanvasView, subscribeCanvasView } from '../utils/canvasView';
 
 interface MasksPanelProps {
   photo: Photo | null;
@@ -14,7 +16,7 @@ interface MasksPanelProps {
   detecting?: boolean;
   activeMaskTool: WorkspaceStore['activeMaskTool'];
   onSetMaskTool: (tool: WorkspaceStore['activeMaskTool']) => void;
-  onAddMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>) => void;
+  onAddMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>, placement?: MaskPlacement) => void;
   onToggleMaskLayer: (photoId: string, maskId: string) => void;
   onRemoveMaskLayer: (photoId: string, maskId: string) => void;
   onSetMaskEdit: (photoId: string, maskId: string, key: string, value: number) => void;
@@ -27,12 +29,18 @@ interface MasksPanelProps {
   onPreviewMask?: (selection: { photoId: string; maskId: string } | null) => void;
   /** Tap to select (optional pack); absent where the engine does not offer it. */
   tapSelect?: TapSelectState;
-  tapActions?: Pick<WorkspaceActions, 'downloadTapSelect' | 'startTapSelect' | 'setTapSelectMode' | 'newTapSubject' | 'finishTapSelect'>;
+  tapActions?: Pick<WorkspaceActions, 'downloadTapSelect' | 'startTapSelect' | 'setTapSelectMode' | 'setTapSelectScope' | 'newTapSubject' | 'finishTapSelect'>;
   /** The mask brush can paint (its preview is on and the engine has it). Off: Brush and Eraser stay disabled. */
   brushOn?: boolean;
   /** Brush size, 1 to 100. */
   brushSize?: number;
   onSetBrushSize?: (size: number) => void;
+  /** Drawing a new oval on the photo (click for a small one, or drag), and leaving that. */
+  placing?: 'oval' | 'eye' | null;
+  onStartPlacing?: (mode: 'oval' | 'eye') => void;
+  onStopPlacing?: () => void;
+  /** Adds an Eye mask (found by the existing eye finder, or where the person clicked). */
+  onAddEyeMask?: (photoId: string) => Promise<'done' | 'no-eye'>;
 }
 
 /** The masks a brush paints on: brush masks, and subject or background masks (paint adds, erase removes). */
@@ -59,6 +67,10 @@ export default function MasksPanel({
   brushOn = false,
   brushSize = 20,
   onSetBrushSize,
+  placing = null,
+  onStartPlacing,
+  onStopPlacing,
+  onAddEyeMask,
 }: MasksPanelProps) {
   const [openId, setOpenId] = React.useState<string | null>(null);
   const seen = React.useRef<{ photoId: string; ids: string[] } | null>(null);
@@ -73,10 +85,16 @@ export default function MasksPanel({
     }
     seen.current = { photoId: photo.id, ids };
   }, [photo?.id, photo?.masks]);
+  // The canvas's view and what it has found (its subject box), read when needed. Placing stops when the panel closes.
+  React.useSyncExternalStore(subscribeCanvasView, canvasViewVersion, canvasViewVersion);
+  const subjectBox = getCanvasView()?.subject() ?? null;
+  React.useEffect(() => () => onStopPlacing?.(), [onStopPlacing]);
   const previewId = photo?.masks.find(layer => layer.id === openId && layer.visible)?.id;
   const openLayer = photo?.masks.find(layer => layer.id === previewId);
   const brushActive = activeMaskTool === 'brush' || activeMaskTool === 'eraser';
   // The detection asked for last, so only its row says it is working (Dave, 27 Nov: the row looked done before it ran).
+  const [eyeState, setEyeState] = React.useState<'idle' | 'looking'>('idle');
+  React.useEffect(() => setEyeState('idle'), [photo?.id]);
   const [asked, setAsked] = React.useState<Exclude<MaskLayer['type'], 'tonal'> | null>(null);
   React.useEffect(() => setAsked(null), [photo?.id]);
   React.useEffect(() => {
@@ -168,7 +186,7 @@ export default function MasksPanel({
         <h3 id="masks-manual-heading" className="text-xs font-semibold text-[var(--text-primary)]">
           {STRINGS.masks.manualToolsHeading}
         </h3>
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <div className="grid grid-cols-3 gap-1.5">
           {manualTools.map((tool) => {
             const paints = tool.id === 'brush' || tool.id === 'eraser';
             return (
@@ -183,7 +201,11 @@ export default function MasksPanel({
                 : STRINGS.panelWords.addShapeMask}
               onClick={() => {
                 onSetMaskTool(tool.id);
-                if (tool.id === 'area' || tool.id === 'gradient') onAddMaskLayer(photo.id, tool.id);
+                if (tool.id === 'area') {
+                  // Small, and in the middle of what is on screen (not the middle of a zoomed-in photo).
+                  const at = getCanvasView()?.visibleCentre();
+                  onAddMaskLayer(photo.id, 'area', at ? { at } : undefined);
+                } else if (tool.id === 'gradient') onAddMaskLayer(photo.id, tool.id);
                 // Brush paints on the open brush, subject or background mask; with none open it starts a new brush mask.
                 if (tool.id === 'brush' && !paintableLayer(openLayer)) onAddMaskLayer(photo.id, 'brush');
               }}
@@ -198,7 +220,55 @@ export default function MasksPanel({
             </button>
             );
           })}
+          {onAddEyeMask && (
+            <button type="button" data-testid="mask-tool-eye" disabled={eyeState === 'looking'} aria-busy={eyeState === 'looking' || undefined}
+              title={STRINGS.maskPlace.eyeHelp}
+              onClick={() => {
+                setEyeState('looking');
+                void onAddEyeMask(photo.id).then((result) => {
+                  // Nothing found: say so, and let the person click the eye.
+                  if (result === 'no-eye') onStartPlacing?.('eye');
+                }).finally(() => setEyeState('idle'));
+              }}
+              className="disabled:cursor-wait disabled:opacity-60 flex flex-col items-center justify-center gap-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-input)] py-2.5 text-[0.6875rem] font-medium text-[var(--text-secondary)] transition-colors hover:text-[var(--text-primary)]">
+              <BrandIcon name="eye" size={16} />
+              <span>{STRINGS.maskPlace.eye}</span>
+            </button>
+          )}
         </div>
+        {onStartPlacing && (
+          <div className="space-y-1.5">
+            <button type="button" data-testid="mask-draw-oval" aria-pressed={placing === 'oval'}
+              onClick={() => (placing === 'oval' ? onStopPlacing?.() : onStartPlacing('oval'))}
+              className={`flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border text-xs font-medium ${placing === 'oval'
+                ? 'border-[var(--brand-accent)] bg-[var(--brand-accent-soft)] text-[var(--text-primary)]'
+                : 'border-[var(--border-subtle)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'}`}>
+              <BrandIcon name={placing === 'oval' ? 'close' : 'plus'} size={12} />
+              <span>{placing === 'oval' ? STRINGS.maskPlace.cancel : STRINGS.maskPlace.drawOval}</span>
+            </button>
+            {eyeState === 'looking' && <p role="status" data-testid="mask-eye-status" className="text-[0.6875rem] leading-relaxed text-[var(--text-primary)]">{STRINGS.maskPlace.eyeLooking}</p>}
+            {placing === 'eye' && (
+              <div className="space-y-1.5">
+                <p role="status" data-testid="mask-eye-none" className="text-[0.6875rem] leading-relaxed text-[var(--text-primary)]">{STRINGS.maskPlace.eyeNone}</p>
+                <button type="button" onClick={() => onStopPlacing?.()} data-testid="mask-eye-cancel"
+                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  <BrandIcon name="close" size={12} /><span>{STRINGS.maskPlace.cancel}</span>
+                </button>
+              </div>
+            )}
+            {placing === 'oval' && <p role="status" data-testid="mask-place-hint" className="text-[0.6875rem] leading-relaxed text-[var(--text-primary)]">{STRINGS.maskPlace.drawHint}</p>}
+            {subjectBox && (
+              <>
+                <button type="button" data-testid="mask-fit-subject" aria-describedby="mask-fit-subject-help"
+                  onClick={() => onAddMaskLayer(photo.id, 'area', { fitBox: subjectBox })}
+                  className="flex min-h-9 w-full items-center justify-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
+                  <BrandIcon name="find-subject" size={14} /><span>{STRINGS.maskPlace.fitToSubject}</span>
+                </button>
+                <p id="mask-fit-subject-help" className="text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">{STRINGS.maskPlace.fitToSubjectHelp}</p>
+              </>
+            )}
+          </div>
+        )}
         {brushOn && <p className="text-[0.6875rem] leading-relaxed text-[var(--text-secondary)]">{brushText.refine}</p>}
         {brushOn && brushActive && (
           <div data-testid="mask-brush-controls" className="space-y-2 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5">
@@ -279,14 +349,21 @@ export default function MasksPanel({
                 </div>
                 {expanded && (
                   <div className="space-y-2 border-t border-[var(--border-subtle)] px-2.5 py-2.5">
+                    {/* The Eye mask: where it came from, in words, and a pointer to the sliders. It changes nothing by itself. */}
+                    {/^eye-(detected|placed)-/.test(layer.id) && (
+                      <div data-testid="v2-eye-note" className="space-y-1 rounded-[var(--radius-sm)] border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2 text-[0.6875rem] leading-relaxed">
+                        <p className="font-semibold text-[var(--text-primary)]">{layer.id.startsWith('eye-detected-') ? STRINGS.maskPlace.eyeApproximate : STRINGS.maskPlace.eyePlaced}</p>
+                        <p className="text-[var(--text-secondary)]">{STRINGS.maskPlace.eyeTry}</p>
+                      </div>
+                    )}
                     {layer.geometry && (() => {
                       const shape = layer.geometry;
                       const geometryRows: Array<{ key: MaskGeometryField; label: string; value: number; min: number; max: number; step: number }> = shape.kind === 'radial'
                         ? [
                           { key: 'cx', label: STRINGS.panelWords.centreLeftRight, value: shape.cx, min: 0, max: 1, step: 0.01 },
                           { key: 'cy', label: STRINGS.panelWords.centreUpDown, value: shape.cy, min: 0, max: 1, step: 0.01 },
-                          { key: 'rx', label: STRINGS.panelWords.halfWidth, value: shape.rx, min: 0.01, max: 1, step: 0.01 },
-                          { key: 'ry', label: STRINGS.panelWords.halfHeight, value: shape.ry, min: 0.01, max: 1, step: 0.01 },
+                          { key: 'rx', label: STRINGS.panelWords.halfWidth, value: shape.rx, min: 0.005, max: 1, step: 0.005 },
+                          { key: 'ry', label: STRINGS.panelWords.halfHeight, value: shape.ry, min: 0.005, max: 1, step: 0.005 },
                           { key: 'angle', label: STRINGS.panelWords.rotateDegrees, value: shape.angle, min: -180, max: 180, step: 1 },
                         ] : [
                           { key: 'x1', label: STRINGS.panelWords.startLeftRight, value: shape.x1, min: 0, max: 1, step: 0.01 },
@@ -303,7 +380,7 @@ export default function MasksPanel({
                           <label key={row.key} className="block space-y-1 text-[0.6875rem] text-[var(--text-secondary)]">
                             <span className="flex justify-between gap-2">
                               <span>{row.label}</span>
-                              <span className="font-mono tabular-nums">{row.key === 'angle' ? `${row.value}°` : `${Math.round(row.value * 100)}%`}</span>
+                              <span className="font-mono tabular-nums">{row.key === 'angle' ? `${row.value}°` : `${row.key === 'rx' || row.key === 'ry' ? (row.value * 100).toFixed(1) : Math.round(row.value * 100)}%`}</span>
                             </span>
                             <input type="range" className="inflight-slider"
                               data-testid={`v2-mask-geometry-${row.key}`}
@@ -449,7 +526,7 @@ function TapSelectSection({ photo, state, actions }: { photo: Photo; state: TapS
           <BrandIcon name="find-subject" size={14} /><span>{words.tool}</span>
         </button>
       )}
-      {state.pack === 'ready' && session && (
+      {state.pack === 'ready' && session && session.engine !== 'similar' && (
         <div className="space-y-2">
           <p role="status" className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
             {session.phase === 'reading' ? words.reading : session.phase === 'working' ? words.working : session.phase === 'failed' ? (state.message ?? words.failed) : session.refining ? words.refining : words.ready}
@@ -470,6 +547,69 @@ function TapSelectSection({ photo, state, actions }: { photo: Photo; state: TapS
           </div>
         </div>
       )}
+      {(state.similar || session?.engine === 'similar') && (
+        <SimilarAreaControls photo={photo} state={state} session={session?.engine === 'similar' ? session : undefined} actions={actions}
+          plain={plain} chosen={chosen} />
+      )}
     </section>
+  );
+}
+
+/**
+ * Select similar area (preview, no model): offered while the tap-to-select pack is not ready. The words say what it does,
+ * selecting touching pixels of similar colour and brightness, and never that it finds a subject. Every state is in words.
+ */
+function SimilarAreaControls({ photo, state, session, actions, plain, chosen }: {
+  photo: Photo; state: TapSelectState; session: NonNullable<TapSelectState['session']> | undefined;
+  actions: NonNullable<MasksPanelProps['tapActions']>; plain: string; chosen: string;
+}) {
+  const T = selectSimilarText;
+  const words = STRINGS.tapSelect;
+  const scope = session?.scope ?? 'object';
+  const settled = Boolean(session) && session!.phase !== 'reading' && session!.phase !== 'failed';
+  return (
+    <div data-testid="select-similar" role="group" aria-labelledby="select-similar-heading" className="space-y-2 pt-1">
+      <h4 id="select-similar-heading" className="text-xs font-semibold text-[var(--text-primary)]">{T.tool}</h4>
+      <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">{T.about}</p>
+      {!session && (
+        <button type="button" className={plain} onClick={() => actions.startTapSelect?.(photo.id, 'similar')}>
+          <BrandIcon name="select-area" size={14} /><span>{T.start}</span>
+        </button>
+      )}
+      {session && (
+        <>
+          <p role="status" data-testid="select-similar-status" className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            {session.phase === 'reading' ? T.reading : session.phase === 'working' ? T.working : session.phase === 'failed' ? (state.message ?? T.failed)
+              : `${T.ready} ${T.nextTap(scope === 'object' ? T.scopeObject : T.scopeBackground)}`}
+          </p>
+          {settled && <p className="text-[11px] text-[var(--text-muted)]">{T.removeHint} {T.keyboard}</p>}
+          {session.subjects.length > 0 && <p className="text-[11px] text-[var(--text-muted)]">{T.areas(session.subjects.length)}</p>}
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={T.scope}>
+            {/* The chosen one carries a tick as well as its colour, and the status line names it in words. */}
+            {(['object', 'background'] as const).map((option) => (
+              <button key={option} type="button" aria-pressed={scope === option} className={scope === option ? chosen : plain} disabled={!settled}
+                data-testid={`select-similar-scope-${option}`} onClick={() => actions.setTapSelectScope?.(option)}>
+                <span aria-hidden="true" className="inline-block w-3 font-semibold">{scope === option ? '✓' : ''}</span>
+                <span>{option === 'object' ? T.scopeObject : T.scopeBackground}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">{T.scopeNote}</p>
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={T.tool}>
+            <button type="button" aria-pressed={session.mode === 'add'} className={session.mode === 'add' ? chosen : plain}
+              disabled={!settled} onClick={() => actions.setTapSelectMode?.('add')}>
+              <span aria-hidden="true" className="font-mono">+</span><span>{words.addMode}</span>
+            </button>
+            <button type="button" aria-pressed={session.mode === 'remove'} className={session.mode === 'remove' ? chosen : plain}
+              disabled={!settled || session.subjects.length === 0} onClick={() => actions.setTapSelectMode?.('remove')}>
+              <span aria-hidden="true" className="font-mono">−</span><span>{words.removeMode}</span>
+            </button>
+            <button type="button" className={plain} disabled={session.phase !== 'ready' || session.subjects.length === 0 || session.active >= session.subjects.length}
+              onClick={() => actions.newTapSubject?.()}>{T.newArea}</button>
+            <button type="button" className={plain} onClick={() => actions.finishTapSelect?.()}>{words.done}</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

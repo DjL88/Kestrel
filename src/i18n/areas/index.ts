@@ -10,17 +10,22 @@ import { exportArea } from './export';
 import { hdrArea } from './hdr';
 import { brushArea } from './brush';
 import { healArea } from './heal';
+import { importTimingsArea } from './importTimings';
 import { libraryArea } from './library';
+import { hubProgressArea } from './hubProgress';
 import { livePanelArea } from './livePanel';
+import { originalCheckArea } from './originalCheck';
 import { looksArea } from './looks';
 import { panoArea } from './pano';
 import { workflowArea } from './workflow';
 import { phoneCullArea } from './phoneCull';
 import { photoTagsArea } from './photoTags';
 import { previewArea } from './preview';
+import { shootMomentsArea } from './shootMoments';
 import { speciesAreaArea } from './speciesArea';
 import { stackArea } from './stack';
 import { projectsArea } from './projects';
+import { selectSimilarArea } from './selectSimilar';
 import { v2Area } from './v2';
 import { vehiclesArea } from './vehicles';
 import { verificationArea } from './verification';
@@ -32,4 +37,4 @@ import { welcomeArea } from './welcome';
  * folder: `source.ts` (British English), one file per language, and `index.ts`, which exports the area's words for
  * the session's language and an `AreaEntry`.
  */
-export const AREAS: AreaEntry[] = [aiReviewArea, appArea, brushArea, collageOutputArea, colourArea, editorArea, emailArea, engineArea, exportArea, hdrArea, healArea, libraryArea, livePanelArea, looksArea, panoArea, phoneCullArea, photoTagsArea, previewArea, projectsArea, speciesAreaArea, stackArea, v2Area, vehiclesArea, verificationArea, viewerArea, welcomeArea, workflowArea];
+export const AREAS: AreaEntry[] = [aiReviewArea, appArea, brushArea, collageOutputArea, colourArea, editorArea, emailArea, engineArea, exportArea, hdrArea, healArea, hubProgressArea, importTimingsArea, libraryArea, livePanelArea, looksArea, originalCheckArea, panoArea, phoneCullArea, photoTagsArea, previewArea, projectsArea, selectSimilarArea, shootMomentsArea, speciesAreaArea, stackArea, v2Area, vehiclesArea, verificationArea, viewerArea, welcomeArea, workflowArea];

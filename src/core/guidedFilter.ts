@@ -66,6 +66,65 @@ export function guidedFilter(guide: Float32Array, mask: Float32Array, width: num
   return out;
 }
 
+/**
+ * The colour form of the guided filter (He, Sun and Tang, 2010, section 3.5): inside each window the mask is a
+ * straight-line function of the photo's red, green and blue together, through each window's 3 × 3 colour covariance.
+ * Two areas of the same brightness but different colour (a brown bird on green grass) still give the mask an edge,
+ * which the brightness-only filter cannot see. `guide` is three planes (0 to 1), each width × height. Returns a new
+ * mask clamped to 0 to 1, or null when the inputs don't match.
+ */
+export function guidedFilterColour(guide: readonly [Float32Array, Float32Array, Float32Array], mask: Float32Array, width: number, height: number,
+  radius: number, epsilon: number): Float32Array | null {
+  const count = width * height;
+  if (!(width > 0 && height > 0) || mask.length !== count || guide.length !== 3 || guide.some((plane) => plane.length !== count)) return null;
+  if (!(radius >= 1) || !(epsilon > 0)) return null;
+  const r = Math.round(radius);
+  const [R, G, B] = guide;
+  for (let i = 0; i < count; i += 1) if (!Number.isFinite(R[i] + G[i] + B[i] + mask[i])) return null;
+  const mean = (fill: (i: number) => number) => {
+    const plane = new Float32Array(count);
+    for (let i = 0; i < count; i += 1) plane[i] = fill(i);
+    return boxMean(plane, width, height, r);
+  };
+  const mR = boxMean(R, width, height, r), mG = boxMean(G, width, height, r), mB = boxMean(B, width, height, r);
+  const mP = boxMean(mask, width, height, r);
+  const mRP = mean((i) => R[i] * mask[i]), mGP = mean((i) => G[i] * mask[i]), mBP = mean((i) => B[i] * mask[i]);
+  const mRR = mean((i) => R[i] * R[i]), mRG = mean((i) => R[i] * G[i]), mRB = mean((i) => R[i] * B[i]);
+  const mGG = mean((i) => G[i] * G[i]), mGB = mean((i) => G[i] * B[i]), mBB = mean((i) => B[i] * B[i]);
+  const aR = new Float32Array(count), aG = new Float32Array(count), aB = new Float32Array(count), b = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) {
+    const r0 = mR[i], g0 = mG[i], b0 = mB[i];
+    // Window covariance of the colour (with epsilon on the diagonal) and of colour with mask.
+    const srr = mRR[i] - r0 * r0 + epsilon, srg = mRG[i] - r0 * g0, srb = mRB[i] - r0 * b0;
+    const sgg = mGG[i] - g0 * g0 + epsilon, sgb = mGB[i] - g0 * b0, sbb = mBB[i] - b0 * b0 + epsilon;
+    const cr = mRP[i] - r0 * mP[i], cg = mGP[i] - g0 * mP[i], cb = mBP[i] - b0 * mP[i];
+    // Inverse of the symmetric 3 × 3 matrix by cofactors.
+    const i00 = sgg * sbb - sgb * sgb, i01 = srb * sgb - srg * sbb, i02 = srg * sgb - srb * sgg;
+    const i11 = srr * sbb - srb * srb, i12 = srb * srg - srr * sgb, i22 = srr * sgg - srg * srg;
+    const det = srr * i00 + srg * i01 + srb * i02;
+    if (!(Math.abs(det) > 1e-18)) { aR[i] = 0; aG[i] = 0; aB[i] = 0; b[i] = mP[i]; continue; }
+    aR[i] = (i00 * cr + i01 * cg + i02 * cb) / det;
+    aG[i] = (i01 * cr + i11 * cg + i12 * cb) / det;
+    aB[i] = (i02 * cr + i12 * cg + i22 * cb) / det;
+    b[i] = mP[i] - aR[i] * r0 - aG[i] * g0 - aB[i] * b0;
+  }
+  const maR = boxMean(aR, width, height, r), maG = boxMean(aG, width, height, r), maB = boxMean(aB, width, height, r);
+  const mb = boxMean(b, width, height, r);
+  const out = new Float32Array(count);
+  for (let i = 0; i < count; i += 1) out[i] = Math.min(1, Math.max(0, maR[i] * R[i] + maG[i] * G[i] + maB[i] * B[i] + mb[i]));
+  return out;
+}
+
+/**
+ * Keep a refined mask only where the coarse one was unsure (strictly between `low` and `high`); everywhere else the
+ * coarse value stays, so a refinement can move an edge but never punch holes in a sure inside or add a halo far out.
+ */
+export function bandLimit(coarse: Float32Array, refined: Float32Array, low: number, high: number): Float32Array {
+  const out = new Float32Array(coarse.length);
+  for (let i = 0; i < coarse.length; i += 1) out[i] = coarse[i] > low && coarse[i] < high ? refined[i] : coarse[i];
+  return out;
+}
+
 /** Bilinear resample of a square model map (size × size) to width × height. */
 export function resampleMap(map: Float32Array, size: number, width: number, height: number): Float32Array {
   const out = new Float32Array(width * height);

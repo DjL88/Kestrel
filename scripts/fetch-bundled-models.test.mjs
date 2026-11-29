@@ -36,7 +36,7 @@ test('the desktop pack list is valid, and a pack is bundled only when every one 
   assert.deepEqual(completePacks(twoFiles, new Set(['a.onnx', 'c.onnx'])), ['q'], 'a pack with a missing half is left out');
   const bundled = completePacks(packs, new Set(packs.map((e) => e.file)));
   assert.ok(!bundled.includes('efficientsam-ti-fp16') && !bundled.includes('birefnet-lite-w16'), 'RED packs are not in the default installer');
-  assert.ok(bundled.includes('nafnet-sidd-w32-w16'));
+  assert.ok(!bundled.includes('nafnet-sidd-w32-w16'), 'NAFNet learned denoise is off by default and out of the installer (owner, 29 Nov 2026)');
 });
 
 test('the desktop pack pins match the app\'s own pins', async () => {

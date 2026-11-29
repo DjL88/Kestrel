@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  cardToReview,
   chooseWelcome,
   emailNextStep,
   profileFromSession,
@@ -56,4 +57,13 @@ test('emailNextStep decisions', () => {
   assert.equal(emailNextStep('create', 'in-use'), 'say-wrong-password');
   assert.equal(emailNextStep('signIn', 'offline'), 'show-error');
   assert.equal(emailNextStep('create', 'weak-password'), 'show-error');
+});
+
+test('cardToReview: the pick-up card says what is left only with the preview on and photos still to review', () => {
+  assert.equal(cardToReview({ toReview: 38 }, true), 38);
+  assert.equal(cardToReview({ toReview: 38 }, false), null, 'preview off: the card is unchanged');
+  assert.equal(cardToReview({ toReview: 0 }, true), null, 'none left: the card is unchanged');
+  assert.equal(cardToReview({}, true), null, 'unknown stays unknown');
+  assert.equal(cardToReview({ toReview: -2 }, true), null);
+  assert.equal(cardToReview({ toReview: 1.5 }, true), null);
 });

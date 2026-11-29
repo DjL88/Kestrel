@@ -1,0 +1,35 @@
+name: InFlight Swipe
+# The standalone phone tool in tools/swipe has its own tests (it is not part of the app's npm test or build).
+# Runs only when that folder (or this file) changes. Playwright is installed on its own, so the repository's
+# dependencies are not needed.
+on:
+  push:
+    branches: [main]
+    paths: ['tools/swipe/**', '.github/workflows/swipe.yml']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths: ['tools/swipe/**', '.github/workflows/swipe.yml']
+  workflow_dispatch:
+concurrency:
+  group: swipe-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  swipe:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Unit tests
+        run: cd tools/swipe && npm test
+      - name: Install Playwright (Chromium only)
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund --prefix "$RUNNER_TEMP/pw" playwright@1.65.1
+          node "$RUNNER_TEMP/pw/node_modules/playwright/cli.js" install --with-deps chromium
+      - name: Browser tests (phone viewport, synthetic images)
+        run: cd tools/swipe && NODE_PATH="$RUNNER_TEMP/pw/node_modules" npm run test:e2e

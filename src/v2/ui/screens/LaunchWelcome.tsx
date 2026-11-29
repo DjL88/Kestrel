@@ -2,7 +2,9 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboard
 import '../tokens.css';
 import { STRINGS } from '../strings';
 import BrandIcon from '../icons/BrandIcon';
-import type { LastProject, LaunchProfile, WelcomeState } from '../../../core/launchWelcome';
+import { cardToReview, type LastProject, type LaunchProfile, type WelcomeState } from '../../../core/launchWelcome';
+import { previewOn } from '../../../core/previewFeatures';
+import { hubProgressText } from '../../../i18n/areas/hubProgress';
 import type { LaunchIntent } from '../../launchIntent';
 import { markLaunched, readProfile, readSlideshow, setSkipChosen, skipChosen, slideshowOff } from '../../../providers/launchMemory';
 import { slideshowDots, slideshowForProject, slideshowWanted } from '../../../core/welcomeSlideshow';
@@ -79,15 +81,18 @@ function useResumeThumbs(thumbs: LastProject['thumbs'], load: LoadPreview = load
   return urls;
 }
 
-function ProjectCard({ project, highlighted, labelId, onOpen, buttonRef }: {
+function ProjectCard({ project, highlighted, labelId, onOpen, buttonRef, toReview }: {
   project: LastProject; highlighted: boolean; labelId?: string; onOpen: () => void; buttonRef?: RefObject<HTMLButtonElement | null>;
+  /** Photos still to review, when the card says so (see cardToReview). */
+  toReview: number | null;
 }) {
   const nameId = useId();
+  const progressId = useId();
   const when = editedOn(project.editedAt);
   const thumbs = useResumeThumbs(project.thumbs);
   return (
     <button ref={buttonRef} type="button" onClick={onOpen} data-testid="welcome-last-project"
-      aria-labelledby={labelId ? `${labelId} ${nameId}` : nameId}
+      aria-labelledby={labelId ? `${labelId} ${nameId}` : nameId} aria-describedby={toReview !== null ? progressId : undefined}
       className={`flex min-h-16 w-full items-center gap-3 rounded-[var(--radius-lg)] border p-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-accent)] ${
         highlighted ? 'border-[var(--brand-accent)] bg-[var(--brand-accent-soft)]' : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)]'}`}>
       {thumbs.length > 0 ? (
@@ -104,6 +109,11 @@ function ProjectCard({ project, highlighted, labelId, onOpen, buttonRef }: {
       <span className="min-w-0 flex-1">
         <span id={nameId} className="block truncate text-sm font-semibold text-[var(--text-primary)]">{project.name}</span>
         <span className="block text-xs text-[var(--text-muted)]">{STRINGS.hub.photosCount(project.photoCount)}{when ? ` · ${when}` : ''}</span>
+        {toReview !== null && (
+          <span id={progressId} className="block text-xs tabular-nums text-[var(--text-secondary)]" data-testid="welcome-last-project-progress">
+            {hubProgressText.stillToReview(toReview)} · {hubProgressText.opensOnNext}
+          </span>
+        )}
       </span>
       <BrandIcon name="chevron-right" size={18} className={`${highlighted ? 'text-[var(--brand-accent)]' : 'text-[var(--text-muted)]'}`} />
     </button>
@@ -166,7 +176,10 @@ export default function LaunchWelcome({ state, profile, lastProject, isPro, onli
     (target ?? primaryRef.current)?.focus();
   }, [signingIn, view]);
 
-  const openProject = () => { if (lastProject) onDone({ kind: 'project', id: lastProject.id }); };
+  // Read once: the welcome shows for a moment at launch, and the card and what it opens must agree.
+  const [toReview] = useState(() => (lastProject ? cardToReview(lastProject, previewOn('shootMoments')) : null));
+  // Only this card carries on reviewing (opens on the next photo still to review); every other way in opens as before.
+  const openProject = () => { if (lastProject) onDone({ kind: 'project', id: lastProject.id, ...(toReview !== null ? { carryOnReviewing: true } : {}) }); };
   const goToProjects = () => onDone({ kind: 'projects' });
   const continueAsGuest = () => {
     if (setupWanted()) { setSetup(true); return; }
@@ -256,7 +269,7 @@ export default function LaunchWelcome({ state, profile, lastProject, isPro, onli
         )}
 
         {!signingIn && view === 'guest' && lastProject && (
-          <div className="mt-4 w-full"><ProjectCard project={lastProject} highlighted={false} onOpen={openProject} /></div>
+          <div className="mt-4 w-full"><ProjectCard project={lastProject} highlighted={false} onOpen={openProject} toReview={toReview} /></div>
         )}
 
         <div className="min-h-6 flex-1" />
@@ -275,7 +288,7 @@ export default function LaunchWelcome({ state, profile, lastProject, isPro, onli
             {lastProject && (
               <>
                 <span id={pickUpId} className="self-start text-[11px] uppercase tracking-[0.06em] text-[var(--text-muted)]">{t.pickUp}</span>
-                <ProjectCard project={lastProject} highlighted labelId={pickUpId} onOpen={openProject} buttonRef={primaryRef} />
+                <ProjectCard project={lastProject} highlighted labelId={pickUpId} onOpen={openProject} buttonRef={primaryRef} toReview={toReview} />
               </>
             )}
             <button ref={lastProject ? undefined : primaryRef} type="button" onClick={goToProjects}
