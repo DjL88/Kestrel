@@ -1250,8 +1250,8 @@ export const gd: AreaTranslation<typeof source> = {
       whites: 'Geala',
     },
     ownDenoise: {
-      heading: "Lùghdachadh fuaim a tha mothachail air a' chamara",
-      hint: "Tomhaisidh e an grèin san dealbh fhèin agus rèitichidh e i a rèir soilleireachd, as làidire anns na faileasan. Thèid mion-fhiosrachadh a sgrùdadh an toiseach, agus thèid an neart a lùghdachadh ma chaillear mion-fhiosrachadh. Ruithidh e ro gheuradh agus tha e nas slaodaiche air dealbhan mòra.",
+      heading: "Lùghdachadh gràinne a tha mothachail air a' chamara",
+      hint: "Tomhaisidh e an gràinne san dealbh fhèin agus rèitichidh e i a rèir soilleireachd, as làidire anns na faileasan. Thèid mion-fhiosrachadh a sgrùdadh an toiseach, agus thèid an neart a lùghdachadh ma chaillear mion-fhiosrachadh. Ruithidh e ro gheuradh agus tha e nas slaodaiche air dealbhan mòra.",
     },
     upscaleHeading: 'Meudachadh is mion-fhiosrachadh',
     upscaleFactor: 'Sgèile an às-chuir',
