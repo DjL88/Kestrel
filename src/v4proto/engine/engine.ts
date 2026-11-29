@@ -77,7 +77,7 @@ interface Rec {
 
 const emptyView = (): EditView => ({
   status: 'idle', recipe: ORIGINAL, autoNotes: [], history: { labels: [], position: 0 }, beforeUrl: null, afterUrl: null,
-  pixels: null, source: null, message: null, look: null,
+  pixels: null, full: null, source: null, message: null, look: null,
 });
 
 export function createEngine(): Engine & {
@@ -284,14 +284,14 @@ export function createEngine(): Engine & {
     updateView(rec, { status: 'working', message: rec.photo.kind === 'raw' ? 'Developing from the RAW sensor data.' : 'Opening the photo.' });
     try {
       const { source, from, transfer } = await developSource(rec);
-      const opened = await developer.ask<{ width: number; height: number }>({ type: 'open', id, source }, transfer);
+      const opened = await developer.ask<{ width: number; height: number; full: { width: number; height: number } }>({ type: 'open', id, source }, transfer);
       rec.opened = true;
       if (rec.history.length === 0 && rec.auto) {
         rec.history = [{ label: 'Automatic edit', recipe: rec.auto.recipe }];
         rec.position = 1;
         save(rec);
       }
-      updateView(rec, { source: from, pixels: { width: opened.width, height: opened.height }, autoNotes: rec.auto?.notes ?? [] });
+      updateView(rec, { source: from, pixels: { width: opened.width, height: opened.height }, full: opened.full, autoNotes: rec.auto?.notes ?? [] });
       syncView(rec);
       await renderNow(rec, true);
     } catch (error) {
@@ -405,7 +405,7 @@ export function createEngine(): Engine & {
           const format = FORMATS.find((f) => f.id === formatId)!;
           onProgress({ ...progress, current: `${rec.photo.name} · ${format.label}` });
           try {
-            const pixels = rec.view.pixels ?? { width: 3, height: 2 };
+            const pixels = rec.view.full ?? rec.view.pixels ?? { width: 3, height: 2 };
             const subject = subjectOf(rec);
             const focus = rec.framing[formatId] ?? (subject ? { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2 } : null);
             const crop = formatCrop(format, pixels.width, pixels.height, focus);

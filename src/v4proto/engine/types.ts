@@ -139,6 +139,8 @@ export interface EditView {
   afterUrl: string | null;
   /** Developed size, and whether pixels came from the RAW sensor data or a JPEG/PNG. */
   pixels: { width: number; height: number } | null;
+  /** The photo's own full size, which exports keep (never downsized). */
+  full: { width: number; height: number } | null;
   source: 'sensor' | 'file' | null;
   message: string | null;
   /** The shown preview's pixels, small (≤320 px), for advice and overlays. */

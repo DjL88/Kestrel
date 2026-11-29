@@ -5,7 +5,7 @@
  *
  * Messages (each carries a job number, answered once):
  *   measure { pixels | blob }                      -> measured { measures, thumb, small }
- *   open    { id, pixels | blob }                  -> opened { width, height }
+ *   open    { id, pixels | blob }                  -> opened { width, height, full }
  *   render  { id, recipe, subject }                -> rendered { after, before?, look }
  *   export  { pixels | blob, recipe, subject, format, quality, longEdge } -> exported { blob }
  * `pixels` is a 16-bit RGB picture from the RAW adapter ({ width, height, data: Uint16Array }); `blob` is a file
@@ -29,7 +29,8 @@ const LOOK_EDGE = 320;
 const working = new Map<string, { image: LinearImage; draft: LinearImage }>();
 const MAX_WORKING = 4;
 
-async function decode(source: Source, longEdge: number | null): Promise<LinearImage> {
+/** Decodes to linear light, at most `longEdge` on the long side; `full` is the source's own size. */
+async function decode(source: Source, longEdge: number | null): Promise<LinearImage & { full: { width: number; height: number } }> {
   if ('pixels' in source) {
     const { width, height, data } = source.pixels;
     const lut = srgb16ToLinear();
@@ -47,7 +48,7 @@ async function decode(source: Source, longEdge: number | null): Promise<LinearIm
         const o = (y * w + x) * 3; out[o] = r / c; out[o + 1] = g / c; out[o + 2] = b / c;
       }
     }
-    return expandDisplay({ width: w, height: h, data: out });
+    return { ...expandDisplay({ width: w, height: h, data: out }), full: { width, height } };
   }
   const bitmap = await createImageBitmap(source.blob, { imageOrientation: 'from-image' });
   const scale = longEdge ? Math.min(1, longEdge / Math.max(bitmap.width, bitmap.height)) : 1;
@@ -56,11 +57,12 @@ async function decode(source: Source, longEdge: number | null): Promise<LinearIm
   const g = canvas.getContext('2d')!;
   g.imageSmoothingQuality = 'high';
   g.drawImage(bitmap, 0, 0, w, h);
+  const full = { width: bitmap.width, height: bitmap.height };
   bitmap.close();
   const rgba = g.getImageData(0, 0, w, h).data;
   const out = new Float32Array(w * h * 3);
   for (let i = 0, j = 0; i < out.length; i += 3, j += 4) { out[i] = SRGB_TO_LINEAR[rgba[j]]; out[i + 1] = SRGB_TO_LINEAR[rgba[j + 1]]; out[i + 2] = SRGB_TO_LINEAR[rgba[j + 2]]; }
-  return expandDisplay({ width: w, height: h, data: out });
+  return { ...expandDisplay({ width: w, height: h, data: out }), full };
 }
 
 async function small(source: Source, edge: number): Promise<{ data: Uint8ClampedArray; width: number; height: number }> {
@@ -118,7 +120,7 @@ self.onmessage = async (event: MessageEvent<Job>) => {
       const image = await decode(job.source, WORKING_EDGE);
       if (working.size >= MAX_WORKING) working.delete(working.keys().next().value!);
       working.set(job.id, { image, draft: halve(image) });
-      self.postMessage({ type: 'opened', job: job.job, width: image.width, height: image.height });
+      self.postMessage({ type: 'opened', job: job.job, width: image.width, height: image.height, full: image.full });
     } else if (job.type === 'render') {
       const entry = working.get(job.id);
       if (!entry) throw new Error('not-open');

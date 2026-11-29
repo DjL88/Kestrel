@@ -25,8 +25,6 @@ function FormatCard({ engine, photo, format, url, size }: { engine: V4Engine; ph
   const imgW = width / crop.w, imgH = height / crop.h;
   const drag = useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
   const keeps = keepsSubject(crop, subject);
-  const full = formatPixels(crop, 1, 1);
-  void full;
   return (
     <figure className="v4-card" style={{ margin: 0 }}>
       <div className="shape" style={{ width, height }} role="img"
@@ -121,8 +119,11 @@ export function ExportScreen({ engine }: { engine: V4Engine }) {
   if (!photo || !view) return <main className="v4-main"><section className="v4-add"><p>Nothing to export yet.</p></section></main>;
   const size = view.pixels ?? { width: 3, height: 2 };
   const fullSize = (f: Format) => {
-    const crop = formatCrop(f, size.width, size.height, null);
-    return f.ratio === null ? 'full size' : `${Math.round(crop.w * 100)}% × ${Math.round(crop.h * 100)}% of full size`;
+    const base = view.full ?? size;
+    const crop = formatCrop(f, base.width, base.height, null);
+    if (!view.full) return f.ratio === null ? 'full size' : `${Math.round(crop.w * 100)}% × ${Math.round(crop.h * 100)}% of full size`;
+    const px = formatPixels(crop, view.full.width, view.full.height);
+    return `${px.width.toLocaleString('en-GB')} × ${px.height.toLocaleString('en-GB')} px`;
   };
 
   return (
