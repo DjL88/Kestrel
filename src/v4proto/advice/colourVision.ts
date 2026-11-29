@@ -7,7 +7,7 @@
  * deuteranopia matrix (the most common form); protanopia is close enough for advice. Blue-yellow uses tritanopia.
  * Pure maths, no DOM, no model. It describes how colours may look; it never says a colour in the photo is wrong.
  */
-import { familyOf, toOklab, type ColourFamily } from './colourCheck';
+import { colourName, srgbToOklab as toOklab, type ColourName as ColourFamily } from '../develop/colour';
 
 export type VisionMode = 'off' | 'red-green' | 'blue-yellow';
 
@@ -76,7 +76,6 @@ const MIN_NORMAL_DISTANCE = 0.1;
 /** Simulated this close: likely to look alike. */
 const MAX_SIMULATED_DISTANCE = 0.09;
 
-const NEUTRAL: ReadonlySet<ColourFamily> = new Set(['grey', 'black', 'white']);
 
 const distance = (p: readonly number[], q: readonly number[]) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]);
 
@@ -85,8 +84,7 @@ export function familyMap(data: Uint8ClampedArray | Uint8Array, width: number, h
   const out: (ColourFamily | null)[] = new Array(width * height);
   for (let i = 0; i < width * height; i += 1) {
     const [L, a, b] = toOklab(data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
-    const family = familyOf(L, a, b);
-    out[i] = NEUTRAL.has(family) ? null : family;
+    out[i] = colourName(L, a, b);
   }
   return out;
 }

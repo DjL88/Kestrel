@@ -1,93 +1,98 @@
 /**
- * InFlight V4 prototype (/v4proto): the reset concept from INFLIGHT-PLAN.md. Four steps (Add, Choose, Edit, Export)
- * over the one shared engine (the V3 engine, unchanged), with one helper in Edit, colour-vision guidance built in, a
- * Focus setting, on-photo overlays, a local-or-cloud choice for heavy jobs, and a framed share copy with the photo's
- * details. Classical maths only: no learned model is reached (src/v3/noModels.test.ts walks this folder too).
- *
- * Calm by rule: the steps bar, Colour vision and Focus are in the same place on every screen; nothing moves or appears
+ * InFlight V4 prototype: Add, Choose, Edit, Export on one engine, with one helper, colour-vision guidance and Focus.
+ * The top bar is the same on every screen; each screen has one main button, bottom right; nothing moves or appears
  * unless the person asks; no pop-ups.
  */
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { V3Engine } from '../../v3/contract';
-import type { VisionMode } from '../../core/colourVision';
-import { AddScreen } from '../../v3/ui/AddScreen';
-import { ChooseScreen } from '../../v3/ui/ChooseScreen';
-import { FilePickers, type FilePickersHandle } from '../../v3/ui/FilePickers';
-import { dragHasFiles, filesFromDrop } from '../../v3/ui/drop';
-import { useSnapshot } from '../../v3/ui/useEngine';
-import { useTheme } from '../../v3/ui/useMedia';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import type { V4Engine } from '../engine/engine';
+import type { VisionMode } from '../advice/colourVision';
+import { svgMatrixValues } from '../advice/colourVision';
+import { AddScreen } from './AddScreen';
+import { ChooseScreen } from './ChooseScreen';
 import { EditScreen } from './EditScreen';
 import { ExportScreen } from './ExportScreen';
-import { TopBar, type Screen } from './TopBar';
-import { VisionFilters } from './VisionFilters';
 
-const VISION_KEY = 'inflight.v4.vision';
-const FOCUS_KEY = 'inflight.v4.focus';
+export type Screen = 'add' | 'choose' | 'edit' | 'export';
+
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private window */ } };
 
-export default function App({ engine }: { engine: V3Engine }) {
-  const snapshot = useSnapshot(engine);
-  const theme = useTheme();
-  const [screen, setScreen] = useState<Screen>('add');
-  const [vision, setVisionState] = useState<VisionMode>(() => (read(VISION_KEY) as VisionMode | null) ?? 'off');
-  const [focus, setFocusState] = useState(() => read(FOCUS_KEY) === '1');
-  const pickers = useRef<FilePickersHandle>(null);
-  const hasPhotos = snapshot.photos.length > 0;
-
-  const setVision = (mode: VisionMode) => { setVisionState(mode); write(VISION_KEY, mode); };
-  const setFocus = (on: boolean) => { setFocusState(on); write(FOCUS_KEY, on ? '1' : '0'); };
-
-  useEffect(() => { if (!hasPhotos) setScreen('add'); }, [hasPhotos]);
-
-  const addFiles = useCallback((files: readonly File[]) => {
-    if (files.length === 0) return;
-    engine.addFiles(files);
-    setScreen((current) => (current === 'add' ? 'choose' : current));
-  }, [engine]);
-  useDropAnywhere(addFiles);
-
-  return (
-    <div className={`inflight-v2 v3-root v4-root${focus ? ' v4-focus' : ''}${vision !== 'off' ? ` v4-vision-${vision}` : ''}`} data-v2-theme={theme}>
-      <VisionFilters />
-      <TopBar
-        screen={screen}
-        canChoose={hasPhotos}
-        canEdit={snapshot.counts.picks > 0}
-        onScreen={setScreen}
-        vision={vision}
-        onVision={setVision}
-        focus={focus}
-        onFocus={setFocus}
-      />
-      <main className="v3-main" id="v4-main">
-        {screen === 'add' && (
-          <AddScreen
-            snapshot={snapshot}
-            onAddPhotos={() => pickers.current?.openFiles()}
-            onAddFolder={() => pickers.current?.openFolder()}
-            onContinue={hasPhotos ? () => setScreen('choose') : undefined}
-          />
-        )}
-        {screen === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={() => setScreen('edit')} />}
-        {screen === 'edit' && <EditScreen engine={engine} snapshot={snapshot} vision={vision} focus={focus} onChoose={() => setScreen('choose')} onExport={() => setScreen('export')} />}
-        {screen === 'export' && <ExportScreen engine={engine} snapshot={snapshot} />}
-      </main>
-      <FilePickers ref={pickers} onFiles={addFiles} />
-    </div>
-  );
+export function useSnapshot(engine: V4Engine) {
+  return useSyncExternalStore((l) => engine.subscribe(l), () => engine.snapshot());
 }
 
-function useDropAnywhere(addFiles: (files: readonly File[]) => void) {
+/** Which photos go on to Edit: the ones the person kept, else the suggested best. */
+export function editList(engine: V4Engine) {
+  const photos = engine.snapshot().photos.filter((p) => p.state === 'ready');
+  const kept = photos.filter((p) => p.decision === 'keep');
+  return kept.length > 0 ? kept : photos.filter((p) => p.tier === 'best');
+}
+
+export default function App({ engine }: { engine: V4Engine }) {
+  const snap = useSnapshot(engine);
+  const [screen, setScreen] = useState<Screen>('add');
+  const [vision, setVisionState] = useState<VisionMode>(() => (read('inflight.v4.vision') as VisionMode | null) ?? 'off');
+  const [focus, setFocusState] = useState(() => read('inflight.v4.focus') === '1');
+  const setVision = (v: VisionMode) => { setVisionState(v); write('inflight.v4.vision', v); };
+  const setFocus = (v: boolean) => { setFocusState(v); write('inflight.v4.focus', v ? '1' : '0'); };
+  const editable = editList(engine);
+
+  const addFiles = useCallback((files: readonly File[]) => {
+    const images = files.filter((f) => !f.name.startsWith('.'));
+    if (images.length === 0) return;
+    engine.addFiles(images);
+    setScreen((s) => (s === 'add' ? 'choose' : s));
+  }, [engine]);
+
   useEffect(() => {
-    const over = (event: DragEvent) => { if (dragHasFiles(event)) event.preventDefault(); };
-    const drop = (event: DragEvent) => {
-      if (!event.dataTransfer || !dragHasFiles(event)) return;
-      event.preventDefault();
-      void filesFromDrop(event.dataTransfer).then(addFiles);
-    };
-    window.addEventListener('dragover', over);
-    window.addEventListener('drop', drop);
+    const over = (e: DragEvent) => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); };
+    const drop = (e: DragEvent) => { if (!e.dataTransfer?.files.length) return; e.preventDefault(); addFiles([...e.dataTransfer.files]); };
+    window.addEventListener('dragover', over); window.addEventListener('drop', drop);
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
   }, [addFiles]);
+
+  const steps: { id: Screen; label: string; enabled: boolean; done: boolean }[] = [
+    { id: 'add', label: 'Add', enabled: true, done: snap.counts.total > 0 },
+    { id: 'choose', label: 'Choose', enabled: snap.counts.total > 0, done: snap.counts.kept > 0 },
+    { id: 'edit', label: 'Edit', enabled: editable.length > 0, done: false },
+    { id: 'export', label: 'Export', enabled: editable.length > 0, done: false },
+  ];
+
+  return (
+    <div className={`v4${focus ? ' focus' : ''}${vision !== 'off' ? ` cv-${vision}` : ''}`}>
+      <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
+        <filter id="v4-cv-red-green" colorInterpolationFilters="linearRGB"><feColorMatrix type="matrix" values={svgMatrixValues('red-green')} /></filter>
+        <filter id="v4-cv-blue-yellow" colorInterpolationFilters="linearRGB"><feColorMatrix type="matrix" values={svgMatrixValues('blue-yellow')} /></filter>
+      </svg>
+      <header className="v4-top">
+        <h1 className="v4-brand" data-testid="v4-heading">InFlight</h1>
+        <nav aria-label="Steps">
+          <ol className="v4-steps">
+            {steps.map((step, i) => (
+              <li key={step.id}>
+                <button type="button" className="v4-step" aria-current={screen === step.id ? 'step' : undefined} disabled={!step.enabled} onClick={() => setScreen(step.id)}>
+                  <span className="num" aria-hidden="true">{i + 1}</span><span>{step.label}</span>
+                  {step.done && screen !== step.id && <span className="done" aria-label="done">✓</span>}
+                </button>
+              </li>
+            ))}
+          </ol>
+        </nav>
+        <div className="v4-tools">
+          <label>Colour vision
+            <select value={vision} onChange={(e) => setVision(e.currentTarget.value as VisionMode)} data-testid="v4-vision">
+              <option value="off">Off</option>
+              <option value="red-green">Red-green</option>
+              <option value="blue-yellow">Blue-yellow</option>
+            </select>
+          </label>
+          <button type="button" className="btn" aria-pressed={focus} onClick={() => setFocus(!focus)}>{focus ? 'Focus: on' : 'Focus: off'}</button>
+        </div>
+      </header>
+      {screen === 'add' && <AddScreen engine={engine} onFiles={addFiles} onNext={() => setScreen('choose')} />}
+      {screen === 'choose' && <ChooseScreen engine={engine} onNext={() => setScreen('edit')} />}
+      {screen === 'edit' && <EditScreen engine={engine} vision={vision} focus={focus} onNext={() => setScreen('export')} onBack={() => setScreen('choose')} />}
+      {screen === 'export' && <ExportScreen engine={engine} />}
+    </div>
+  );
 }

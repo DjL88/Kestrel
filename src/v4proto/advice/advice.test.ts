@@ -1,11 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_EDIT } from './photoEdits';
+import { ORIGINAL } from '../engine/types';
 import { colourPatches, findConfusions, simulateColour, svgMatrixValues } from './colourVision';
-import { measureLook } from './photoLook';
-import { MAX_SHOWN, shownSuggestions, suggest } from './helperSuggestions';
-import { placeJob } from './jobPlacement';
-import { cameraText, detailsLine, shutterText } from './photoDetails';
+import { measureLook } from './look';
+import { MAX_SHOWN, shownSuggestions, suggest } from './helper';
+import { placeJob } from '../engine/placement';
+import { cameraText, detailsLine, shutterText } from './details';
 
 function picture(width: number, height: number, paint: (x: number, y: number) => [number, number, number]) {
   const data = new Uint8ClampedArray(width * height * 4);
@@ -46,13 +46,14 @@ test('helper: suggests recovering clipped highlights and brightening a dark subj
   const subject = new Float32Array(64 * 64);
   for (let y = 20; y < 44; y += 1) for (let x = 10; x < 30; x += 1) subject[y * 64 + x] = 1;
   const look = measureLook({ ...p, subject });
-  const all = suggest({ look, recipe: DEFAULT_EDIT, iso: 6400, noise: 6, vision: 'off', confusions: [] });
+  const all = suggest({ look, recipe: ORIGINAL, subjectTrusted: true, iso: 6400, noise: 6, vision: 'off', confusions: [] });
   const ids = all.map((s) => s.id);
   assert.ok(ids.includes('highlights'));
   assert.ok(ids.includes('subject'));
   assert.ok(ids.includes('noise'));
+  for (const s of all) if (s.apply) assert.notDeepEqual(s.apply(ORIGINAL), ORIGINAL);
   const highlights = all.find((s) => s.id === 'highlights')!;
-  assert.ok((highlights.patch!.highlights as number) < 0);
+  assert.ok(highlights.apply!(ORIGINAL).sliders.highlights < 0);
   for (const s of all) assert.ok(!/!/.test(s.title + s.reason), 'no exclamation marks');
   const { shown } = shownSuggestions(all, new Set(['highlights']));
   assert.ok(shown.length <= MAX_SHOWN);
@@ -62,14 +63,14 @@ test('helper: suggests recovering clipped highlights and brightening a dark subj
 test('helper: a well exposed, contrasty picture gets no tone suggestions', () => {
   const p = picture(64, 64, (x) => { const v = Math.round(20 + (x / 63) * 220); return [v, v, v]; });
   const look = measureLook(p);
-  const all = suggest({ look, recipe: DEFAULT_EDIT, vision: 'off', confusions: [] });
+  const all = suggest({ look, recipe: ORIGINAL, subjectTrusted: true, vision: 'off', confusions: [] });
   assert.deepEqual(all.filter((s) => ['highlights', 'shadows', 'dark', 'bright', 'flat'].includes(s.id)), []);
 });
 
 test('helper: a blue lean under a big blue sky is not called a colour cast', () => {
   const p = picture(64, 64, (x, y) => (y < 48 ? [90, 140, 215] : [180, 185, 200]));
   const look = measureLook(p);
-  const withSky = suggest({ look, recipe: DEFAULT_EDIT, vision: 'off', confusions: [], blueShare: 0.75 });
+  const withSky = suggest({ look, recipe: ORIGINAL, subjectTrusted: true, vision: 'off', confusions: [], blueShare: 0.75 });
   assert.ok(!withSky.some((s) => s.id === 'cast'));
 });
 
@@ -77,7 +78,7 @@ test('helper: a lit subject on a black background (low key) is not told to brigh
   const p = picture(64, 64, (x, y) => (x > 20 && x < 44 && y > 20 && y < 44 ? [150, 140, 120] : [2, 2, 2]));
   const subject = new Float32Array(64 * 64);
   for (let y = 21; y < 44; y += 1) for (let x = 21; x < 44; x += 1) subject[y * 64 + x] = 1;
-  const all = suggest({ look: measureLook({ ...p, subject }), recipe: DEFAULT_EDIT, vision: 'off', confusions: [] });
+  const all = suggest({ look: measureLook({ ...p, subject }), recipe: ORIGINAL, subjectTrusted: true, vision: 'off', confusions: [] });
   assert.deepEqual(all.filter((s) => ['dark', 'shadows'].includes(s.id)), []);
 });
 

@@ -3,7 +3,7 @@
  * Feeds the one helper (helperSuggestions.ts) and the on-photo overlays (clipping, focus, colour vision).
  * Pure classical maths: no DOM, no model. Every number is something a person can check on the picture.
  */
-import { toOklab } from './colourCheck';
+import { srgbToOklab as toOklab } from '../develop/colour';
 
 export interface LookInput {
   data: Uint8ClampedArray | Uint8Array;

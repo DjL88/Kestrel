@@ -1,104 +1,187 @@
 /**
- * Export: the full-size export (the shared V3 export: full-size JPEG, 2048 px JPEG or 16-bit TIFF, originals never
- * changed), where the job runs, and a framed share copy with the photo's details read from the file.
+ * Export: every format side by side on one board (as shot, 4:5, square, 9:16 and more), each framed around the
+ * subject; drag inside a format to move its framing, double-click to reset it. Then where the job runs, and a framed
+ * copy with the photo's details. One main button: export the chosen photos in the chosen formats, full size.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { V3Engine, V3Photo, V3Snapshot } from '../../v3/contract';
-import { placeJob } from '../../core/jobPlacement';
-import { detailsLine } from '../../core/photoDetails';
-import { ExportScreen as SharedExport } from '../../v3/ui/ExportScreen';
-import { picksInOrder } from '../../v3/ui/filters';
-import { JobPlaceChoice, NO_CLOUD } from './JobPlaceChoice';
+import { useEffect, useRef, useState } from 'react';
+import type { V4Engine } from '../engine/engine';
+import { FORMATS, DEFAULT_FORMATS, formatCrop, formatPixels, keepsSubject, type Format, type FormatId } from '../engine/formats';
+import { placeJob, type CloudState } from '../engine/placement';
+import type { ExportProgress, Photo } from '../engine/types';
+import { detailsLine } from '../advice/details';
+import { editList, useSnapshot } from './App';
 
-export function ExportScreen({ engine, snapshot }: { engine: V3Engine; snapshot: V3Snapshot }) {
-  const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
-  const megapixels = picks.reduce((sum, p) => sum + (p.edit.pixels ? (p.edit.pixels.width * p.edit.pixels.height) / 1e6 : 0), 0);
-  const placement = placeJob({ kind: 'export', photos: picks.length, megapixels, cloud: NO_CLOUD });
+const CARD_HEIGHT = 220;
+const NO_CLOUD: CloudState = { connected: false, consented: false, online: typeof navigator === 'undefined' ? true : navigator.onLine };
+
+function FormatCard({ engine, photo, format, url, size }: { engine: V4Engine; photo: Photo; format: Format; url: string; size: { width: number; height: number } }) {
+  const subject = photo.measures?.subject.known ? photo.measures.subject.value : null;
+  const own = engine.framing(photo.id)[format.id];
+  const focus = own ?? (subject ? { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2 } : null);
+  const crop = formatCrop(format, size.width, size.height, focus);
+  const ratio = (crop.w * size.width) / (crop.h * size.height);
+  const height = ratio > 1.4 ? CARD_HEIGHT * 0.8 : CARD_HEIGHT;
+  const width = height * ratio;
+  const imgW = width / crop.w, imgH = height / crop.h;
+  const drag = useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
+  const keeps = keepsSubject(crop, subject);
+  const full = formatPixels(crop, 1, 1);
+  void full;
   return (
-    <div className="v4-export">
-      <SharedExport engine={engine} snapshot={snapshot} />
-      <div className="v4-export-extra">
-        <JobPlaceChoice placement={placement} what={`Exporting up to ${picks.length === 1 ? '1 photo' : `${picks.length} photos`}`} />
-        <ShareCard picks={picks.filter((p) => p.edit.afterUrl)} />
+    <figure className="v4-card" style={{ margin: 0 }}>
+      <div className="shape" style={{ width, height }} role="img"
+        aria-label={`${format.label} framing preview. Drag to move the framing.`}
+        onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, fx: crop.x + crop.w / 2, fy: crop.y + crop.h / 2 }; }}
+        onPointerMove={(e) => {
+          if (!drag.current || format.ratio === null) return;
+          const fx = drag.current.fx - (e.clientX - drag.current.x) / imgW, fy = drag.current.fy - (e.clientY - drag.current.y) / imgH;
+          engine.setFraming(photo.id, format.id, { x: Math.min(1, Math.max(0, fx)), y: Math.min(1, Math.max(0, fy)) });
+        }}
+        onPointerUp={() => { drag.current = null; }}
+        onDoubleClick={() => engine.setFraming(photo.id, format.id, null)}>
+        <img className="photo" src={url} alt="" style={{ width: imgW, height: imgH, left: -crop.x * imgW, top: -crop.y * imgH }} draggable={false} />
       </div>
-    </div>
+      <figcaption className="cap">
+        <b>{format.label}</b>
+        <span className="muted">{format.use}</span>
+        <span className="muted">{Math.round(crop.w * 100)}% × {Math.round(crop.h * 100)}% of the frame{own ? ' · moved by you' : ''}</span>
+        {keeps === false && <span>The subject is cut at this shape.</span>}
+      </figcaption>
+    </figure>
   );
 }
 
-type Shape = 'shot' | '4:5' | '1:1';
-
-function ShareCard({ picks }: { picks: V3Photo[] }) {
-  const [id, setId] = useState<string | null>(null);
-  const [title, setTitle] = useState('');
-  const [shape, setShape] = useState<Shape>('shot');
-  const [showDetails, setShowDetails] = useState(true);
+function Framed({ photo, url }: { photo: Photo; url: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const photo = picks.find((p) => p.id === id) ?? picks[0] ?? null;
-  const details = photo ? detailsLine(photo.exif) : '';
-
+  const [title, setTitle] = useState('');
+  const [withDetails, setWithDetails] = useState(true);
+  const details = detailsLine(photo.exif);
   useEffect(() => {
-    const c = canvas.current;
-    if (!c || !photo?.edit.afterUrl) return;
     const image = new Image();
     image.onload = () => {
+      const c = canvas.current; if (!c) return;
       const w = image.naturalWidth, h = image.naturalHeight;
       const border = Math.round(Math.max(w, h) * 0.03);
-      const textBand = (title || (showDetails && details)) ? Math.round(Math.max(w, h) * 0.07) : 0;
-      let cw = w + border * 2, ch = h + border * 2 + textBand;
-      if (shape === '4:5') { const target = cw / 0.8; if (target > ch) ch = Math.round(target); else cw = Math.round(ch * 0.8); }
-      if (shape === '1:1') { cw = ch = Math.max(cw, ch); }
-      c.width = cw; c.height = ch;
+      const band = title || (withDetails && details) ? Math.round(Math.max(w, h) * 0.075) : 0;
+      c.width = w + border * 2; c.height = h + border * 2 + band;
       const g = c.getContext('2d')!;
-      g.fillStyle = '#ffffff'; g.fillRect(0, 0, cw, ch);
-      const x = Math.round((cw - w) / 2), y = Math.round((ch - textBand - h) / 2);
-      g.drawImage(image, x, y);
-      g.fillStyle = '#1d1d1b'; g.textAlign = 'center'; g.textBaseline = 'middle';
-      const size = Math.max(14, Math.round(textBand * 0.3));
-      const base = y + h + textBand / 2;
-      if (title) { g.font = `600 ${size}px "Plus Jakarta Sans", system-ui, sans-serif`; g.fillText(title, cw / 2, showDetails && details ? base - size * 0.6 : base); }
-      if (showDetails && details) {
-        g.fillStyle = '#55534d'; g.font = `400 ${Math.round(size * 0.75)}px Inter, system-ui, sans-serif`;
-        g.fillText(details, cw / 2, title ? base + size * 0.6 : base);
-      }
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(image, border, border);
+      const size = Math.max(14, Math.round(band * 0.3));
+      g.textAlign = 'center'; g.textBaseline = 'middle';
+      const y = border + h + band / 2 + border / 2;
+      if (title) { g.fillStyle = '#1d1c1a'; g.font = `700 ${size}px "Atkinson Hyperlegible", system-ui, sans-serif`; g.fillText(title, c.width / 2, withDetails && details ? y - size * 0.6 : y); }
+      if (withDetails && details) { g.fillStyle = '#5d5a53'; g.font = `400 ${Math.round(size * 0.75)}px "Atkinson Hyperlegible", system-ui, sans-serif`; g.fillText(details, c.width / 2, title ? y + size * 0.6 : y); }
     };
-    image.src = photo.edit.afterUrl;
-  }, [photo, title, shape, showDetails, details]);
-
-  if (!photo) return null;
+    image.src = url;
+  }, [url, title, withDetails, details]);
   const save = () => canvas.current?.toBlob((blob) => {
     if (!blob) return;
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = photo.name.replace(/\.[^.]+$/, '') + '-framed.jpg';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    a.href = URL.createObjectURL(blob); a.download = `${photo.name.replace(/\.[^.]+$/, '')}-framed.jpg`; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   }, 'image/jpeg', 0.92);
+  return (
+    <section className="v4-panel" aria-labelledby="v4-framed" data-testid="v4-framed">
+      <h2 id="v4-framed">Framed copy with details</h2>
+      <p className="small muted">White border, an optional title you type, and the camera settings read from the file. Review size (long edge up to 2,048 px), for sharing.</p>
+      <label className="v4-row small">Title <input type="text" value={title} maxLength={80} placeholder="For example: Red kite, Gigrin" onChange={(e) => setTitle(e.currentTarget.value)} /></label>
+      <label className="v4-check small"><input type="checkbox" checked={withDetails} onChange={(e) => setWithDetails(e.currentTarget.checked)} />{details ? details : 'No camera settings in this file'}</label>
+      <canvas ref={canvas} className="v4-framed photo" aria-label="Preview of the framed copy" />
+      <div><button type="button" className="btn" onClick={save}>Save framed copy</button></div>
+    </section>
+  );
+}
+
+export function ExportScreen({ engine }: { engine: V4Engine }) {
+  useSnapshot(engine);
+  const photos = editList(engine);
+  const [index, setIndex] = useState(0);
+  const [formats, setFormats] = useState<FormatId[]>([...DEFAULT_FORMATS]);
+  const [quality, setQuality] = useState(92);
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<ExportProgress | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const photo = photos[Math.min(index, photos.length - 1)] ?? null;
+  const view = photo ? engine.edit(photo.id) : null;
+  useEffect(() => { if (photo) void engine.openEdit(photo.id); }, [engine, photo?.id]);
+  useEffect(() => () => abort.current?.abort(), []);
+  const placement = placeJob({ kind: 'export', photos: photos.length * formats.length, cloud: NO_CLOUD });
+
+  const start = async () => {
+    const controller = new AbortController();
+    abort.current = controller;
+    setRunning(true);
+    for (const p of photos) await engine.openEdit(p.id);
+    const result = await engine.exportFormats(photos.map((p) => p.id), formats, quality / 100, setProgress, controller.signal);
+    setProgress(result);
+    setRunning(false);
+  };
+
+  if (!photo || !view) return <main className="v4-main"><section className="v4-add"><p>Nothing to export yet.</p></section></main>;
+  const size = view.pixels ?? { width: 3, height: 2 };
+  const fullSize = (f: Format) => {
+    const crop = formatCrop(f, size.width, size.height, null);
+    return f.ratio === null ? 'full size' : `${Math.round(crop.w * 100)}% × ${Math.round(crop.h * 100)}% of full size`;
+  };
 
   return (
-    <section className="v4-share" aria-labelledby="v4-share-title" data-testid="v4-share">
-      <h2 id="v4-share-title" className="v3-small-heading">Framed copy with details</h2>
-      <p className="v3-muted v3-small">A copy for sharing at review size (long edge up to 2,560 px), with a white border and the camera settings from the file. Use Export above for full size.</p>
-      <label className="v4-inline"><span>Photo</span>
-        <select value={photo.id} onChange={(e) => setId(e.currentTarget.value)}>
-          {picks.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
-      </label>
-      <label className="v4-inline"><span>Title (optional)</span>
-        <input type="text" value={title} maxLength={80} placeholder="For example: Puffin, Skomer" onChange={(e) => setTitle(e.currentTarget.value)} />
-      </label>
-      <label className="v4-inline"><span>Shape</span>
-        <select value={shape} onChange={(e) => setShape(e.currentTarget.value as Shape)}>
-          <option value="shot">As shot</option>
-          <option value="4:5">4:5 (portrait posts)</option>
-          <option value="1:1">Square</option>
-        </select>
-      </label>
-      <label className="v3-check">
-        <input type="checkbox" checked={showDetails} onChange={(e) => setShowDetails(e.currentTarget.checked)} />
-        <span>Camera settings{details ? `: ${details}` : ' (none in this file)'}</span>
-      </label>
-      <canvas ref={canvas} className="v4-share-preview" aria-label="Preview of the framed copy" />
-      <button type="button" className="v3-button" onClick={save}>Save framed copy</button>
-    </section>
+    <>
+      <main className="v4-main">
+        <div className="v4-export">
+          <section className="v4-stage" aria-labelledby="v4-board-title">
+            <div className="v4-row">
+              <h2 id="v4-board-title" className="grow">Formats, side by side</h2>
+              <button type="button" className="btn quiet" disabled={index === 0} onClick={() => setIndex(index - 1)}>← Previous photo</button>
+              <span className="muted small">{index + 1} of {photos.length}</span>
+              <button type="button" className="btn quiet" disabled={index >= photos.length - 1} onClick={() => setIndex(index + 1)}>Next photo →</button>
+            </div>
+            <div className="v4-board" data-testid="v4-board">
+              {view.afterUrl
+                ? FORMATS.filter((f) => formats.includes(f.id)).map((f) => <FormatCard key={f.id} engine={engine} photo={photo} format={f} url={view.afterUrl!} size={size} />)
+                : <p className="muted">Preparing the photo.</p>}
+            </div>
+            <p className="small muted">Each shape is framed around the subject. Drag inside a shape to move its framing; double-click to put it back. Framing is saved for this photo only.</p>
+            {view.afterUrl && <Framed photo={photo} url={view.afterUrl} />}
+          </section>
+          <aside className="v4-stage">
+            <section className="v4-panel" aria-labelledby="v4-which">
+              <h2 id="v4-which">Formats to export</h2>
+              <div className="v4-checks">
+                {FORMATS.map((f) => (
+                  <label key={f.id}><input type="checkbox" checked={formats.includes(f.id)} onChange={(e) => setFormats(e.currentTarget.checked ? [...formats, f.id] : formats.filter((x) => x !== f.id))} />{f.label}</label>
+                ))}
+              </div>
+              <ul className="v4-list small muted">{FORMATS.filter((f) => formats.includes(f.id)).map((f) => <li key={f.id}>{f.label}: {fullSize(f)}, JPEG</li>)}</ul>
+              <label className="v4-slider small">
+                <span className="head"><span>JPEG quality</span><span>{quality}%</span></span>
+                <input type="range" min={60} max={100} value={quality} onChange={(e) => setQuality(Number(e.currentTarget.value))} />
+              </label>
+              <p className="small muted">Never downsized. Originals are not changed. Each file is saved to your Downloads folder.</p>
+            </section>
+            <fieldset className="v4-panel hide-in-focus" data-testid="v4-place" style={{ margin: 0 }}>
+              <legend className="sr">Where this runs</legend>
+              <h2>Where this runs</h2>
+              <label className="v4-check"><input type="radio" name="place" checked readOnly />This computer (works offline)</label>
+              <label className="v4-check"><input type="radio" name="place" disabled />InFlight cloud{placement.cloudWouldHelp ? ' (likely quicker for this many files)' : ''}</label>
+              <p className="small muted">{placement.cloudNote}</p>
+            </fieldset>
+            {progress && (
+              <section className="v4-panel" aria-live="polite">
+                <h2>Progress</h2>
+                <p>{running ? `Saved ${progress.done} of ${progress.total}${progress.current ? `. Now: ${progress.current}` : ''}.` : `Done: ${progress.done - progress.failed.length} of ${progress.total} saved.`}</p>
+                <div className="v4-progress" aria-hidden="true"><span style={{ width: `${Math.round((progress.done / Math.max(1, progress.total)) * 100)}%` }} /></div>
+                {progress.failed.length > 0 && <p>{progress.failed.length} could not be saved.</p>}
+                {running && <button type="button" className="btn" onClick={() => abort.current?.abort()}>Stop after this file</button>}
+              </section>
+            )}
+          </aside>
+        </div>
+      </main>
+      <footer className="v4-foot">
+        <span className="grow v4-status">{photos.length} photo{photos.length === 1 ? '' : 's'} × {formats.length} format{formats.length === 1 ? '' : 's'} = {photos.length * formats.length} files</span>
+        <button type="button" className="btn main" disabled={running || formats.length === 0} onClick={() => void start()}>Export {photos.length * formats.length} files</button>
+      </footer>
+    </>
   );
 }

@@ -1,152 +1,223 @@
 /**
  * Edit: the photo as large as the screen allows, one overlay at a time, the one helper (Suggestions), Adjust (one
- * group open at a time) and Undo. Keys: ← → move between picks, hold \ for before, Ctrl+Z / Ctrl+Shift+Z.
- * Focus mode hides the pick list and the summary, leaving the photo and the current step.
+ * group open at a time) and the list of changes with Undo. Every photo starts with the automatic edit, explained in
+ * plain lines, and Undo goes back to the original. Keys: ← → photos, hold \ for before, Ctrl+Z / Ctrl+Shift+Z.
  */
 import { useEffect, useMemo, useState } from 'react';
-import type { V3Engine, V3Snapshot } from '../../v3/contract';
-import type { VisionMode } from '../../core/colourVision';
-import { findConfusions } from '../../core/colourVision';
-import { suggest } from '../../core/helperSuggestions';
-import { picksInOrder } from '../../v3/ui/filters';
-import { editKeyAction, isBeforeKey } from '../../v3/ui/keys';
-import { keyContext } from '../../v3/ui/keyContext';
-import { PicksList } from '../../v3/ui/PicksList';
-import { AdjustPanel } from './AdjustPanel';
-import { HelperPanel } from './HelperPanel';
+import type { V4Engine } from '../engine/engine';
+import { RANGES, type Recipe, type SliderKey } from '../engine/types';
+import { colourPatches, familyMap, findConfusions, type VisionMode } from '../advice/colourVision';
+import { measureLook } from '../advice/look';
+import { shownSuggestions, suggest } from '../advice/helper';
+import { editList, useSnapshot } from './App';
 import { OVERLAYS, OverlayCanvas, overlayLegend, type OverlayKind } from './Overlays';
-import { useLook } from './useLook';
 
-export function EditScreen({ engine, snapshot, vision, focus, onChoose, onExport }: {
-  engine: V3Engine;
-  snapshot: V3Snapshot;
-  vision: VisionMode;
-  focus: boolean;
-  onChoose: () => void;
-  onExport: () => void;
-}) {
-  const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
+const GROUPS: { name: string; sliders: { key: SliderKey; label: string; step: number }[] }[] = [
+  { name: 'Light', sliders: [
+    { key: 'exposure', label: 'Exposure (stops)', step: 0.05 }, { key: 'contrast', label: 'Contrast', step: 0.05 },
+    { key: 'highlights', label: 'Highlights', step: 0.05 }, { key: 'shadows', label: 'Shadows', step: 0.05 },
+    { key: 'whites', label: 'Whites', step: 0.05 }, { key: 'blacks', label: 'Blacks', step: 0.05 }] },
+  { name: 'Colour', sliders: [
+    { key: 'temperature', label: 'Temperature', step: 0.02 }, { key: 'tint', label: 'Tint', step: 0.02 },
+    { key: 'vibrance', label: 'Vibrance', step: 0.05 }, { key: 'saturation', label: 'Saturation', step: 0.05 }] },
+  { name: 'Presence', sliders: [
+    { key: 'texture', label: 'Texture', step: 0.05 }, { key: 'clarity', label: 'Clarity', step: 0.05 },
+    { key: 'dehaze', label: 'Dehaze', step: 0.05 }] },
+  { name: 'Detail and noise', sliders: [
+    { key: 'sharpen', label: 'Sharpening', step: 0.05 }, { key: 'noise', label: 'Noise reduction', step: 0.05 },
+    { key: 'colourNoise', label: 'Colour noise reduction', step: 0.05 }] },
+];
+
+const fmt = (key: SliderKey, v: number) => (key === 'exposure' ? `${v > 0 ? '+' : ''}${v.toFixed(2)}` : `${v > 0 && RANGES[key][0] < 0 ? '+' : ''}${Math.round(v * 100)}`);
+const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'SELECT');
+
+function Slider({ label, k, value, step, disabled, onCommit }: { label: string; k: SliderKey; value: number; step: number; disabled: boolean; onCommit: (v: number) => void }) {
+  const [live, setLive] = useState<number | null>(null);
+  const shown = live ?? value;
+  const commit = () => { if (live !== null && live !== value) onCommit(live); setLive(null); };
+  const id = `v4-s-${k}`;
+  return (
+    <div className="v4-slider">
+      <div className="head"><label htmlFor={id}>{label}</label><span>{fmt(k, shown)}</span></div>
+      <input id={id} type="range" min={RANGES[k][0]} max={RANGES[k][1]} step={step} value={shown} disabled={disabled}
+        onChange={(e) => setLive(Number(e.currentTarget.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+        onDoubleClick={() => onCommit(0)} />
+    </div>
+  );
+}
+
+export function EditScreen({ engine, vision, focus, onNext, onBack }: { engine: V4Engine; vision: VisionMode; focus: boolean; onNext: () => void; onBack: () => void }) {
+  useSnapshot(engine);
+  const photos = editList(engine);
   const [currentId, setCurrentId] = useState<string | null>(null);
   const [before, setBefore] = useState(false);
   const [overlay, setOverlay] = useState<OverlayKind>('none');
-  const [setAside, setSetAside] = useState<Record<string, string[]>>({});
-  const [applied, setApplied] = useState<Record<string, string | null>>({});
-  const index = Math.max(0, picks.findIndex((photo) => photo.id === currentId));
-  const current = picks[index] ?? null;
-  const measured = useLook(current);
+  const [open, setOpen] = useState<string | null>(null);
+  const [aside, setAside] = useState<Record<string, string[]>>({});
+  const index = Math.max(0, photos.findIndex((p) => p.id === currentId));
+  const photo = photos[index] ?? null;
+  const view = photo ? engine.edit(photo.id) : null;
 
+  useEffect(() => { if (photo) void engine.openEdit(photo.id); }, [engine, photo?.id]);
+
+  const measured = useMemo(() => {
+    if (!view?.look) return null;
+    const { data, width, height, subject } = view.look;
+    return { look: measureLook({ data, width, height, subject }), patches: colourPatches(data, width, height), families: familyMap(data, width, height) };
+  }, [view?.look]);
   const confusions = useMemo(() => (measured && vision !== 'off' ? findConfusions(measured.patches, vision) : []), [measured, vision]);
+  const m = photo?.measures;
   const suggestions = useMemo(() => {
-    if (!measured || !current?.edit.recipe) return [];
-    return suggest({ look: measured.look, recipe: current.edit.recipe, iso: current.exif.iso, noise: current.measures?.noise ?? null, vision, confusions,
-      blueShare: measured.patches.filter((p) => p.family === 'blue' || p.family === 'teal').reduce((sum, p) => sum + p.share, 0) });
-  }, [measured, current, vision, confusions]);
+    if (!measured || !view || !photo) return [];
+    return suggest({
+      look: measured.look, recipe: view.recipe, iso: photo.exif.iso, noise: m?.noise.known ? m.noise.value : null, vision, confusions,
+      blueShare: measured.patches.filter((p) => p.family === 'blue' || p.family === 'teal').reduce((s, p) => s + p.share, 0),
+      subjectSharpness: m?.subjectSharpness.known ? m.subjectSharpness.value : null,
+      subjectTrusted: Boolean(m?.subject.known && m.subject.confidence !== 'low'),
+    });
+  }, [measured, view?.recipe, photo, vision, confusions]);
 
-  const go = (delta: number) => {
-    if (picks.length === 0) return;
-    const next = picks[Math.max(0, Math.min(picks.length - 1, index + delta))];
-    setCurrentId(next.id);
-    setBefore(false);
-  };
-
+  const go = (d: number) => { const next = photos[Math.max(0, Math.min(photos.length - 1, index + d))]; if (next) { setCurrentId(next.id); setBefore(false); } };
   useEffect(() => {
-    const down = (event: KeyboardEvent) => {
-      const action = editKeyAction(event, keyContext(event.target));
-      if (!action || !current) return;
-      event.preventDefault();
-      switch (action.type) {
-        case 'previous': go(-1); break;
-        case 'next': go(1); break;
-        case 'beforeDown': setBefore(true); break;
-        case 'toggleMask': setOverlay((o) => (o === 'none' ? 'focus' : 'none')); break;
-        case 'undo': engine.undo(current.id); break;
-        case 'redo': engine.redo(current.id); break;
-      }
+    const down = (e: KeyboardEvent) => {
+      if (!photo || inField(e.target)) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) engine.redo(photo.id); else engine.undo(photo.id); return; }
+      if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === '\\') setBefore(true); else return;
+      e.preventDefault();
     };
-    const up = (event: KeyboardEvent) => { if (isBeforeKey(event.key)) setBefore(false); };
-    window.addEventListener('keydown', down);
-    window.addEventListener('keyup', up);
+    const up = (e: KeyboardEvent) => { if (e.key === '\\') setBefore(false); };
+    window.addEventListener('keydown', down); window.addEventListener('keyup', up);
     return () => { window.removeEventListener('keydown', down); window.removeEventListener('keyup', up); };
   });
 
-  if (!current) {
-    return (
-      <section className="v3-empty-screen">
-        <p>No picks yet. Choose some photos first.</p>
-        <button type="button" className="v3-primary" onClick={onChoose}>Choose</button>
-      </section>
-    );
+  if (!photo || !view) {
+    return <main className="v4-main"><section className="v4-add"><p>No photos to edit yet. Keep some on Choose first.</p><button type="button" className="btn main" onClick={onBack}>Back to Choose</button></section></main>;
   }
 
-  const edit = current.edit;
-  const shown = before ? (edit.beforeUrl ?? edit.afterUrl) : edit.afterUrl;
-  const picture = shown ?? current.thumbUrl;
-  const ready = edit.status === 'ready' || edit.status === 'left-as-shot';
-  const working = edit.status === 'queued' || edit.status === 'developing' || edit.status === 'editing';
-  const legend = overlayLegend(overlay, measured, confusions[0] ?? null, vision !== 'off');
+  const ready = view.status === 'ready';
+  const picture = before ? (view.beforeUrl ?? view.afterUrl) : view.afterUrl;
+  const legend = overlayLegend(overlay, measured?.look ?? null, confusions[0] ?? null, vision !== 'off');
+  const setAsideHere = new Set(aside[photo.id] ?? []);
+  const { shown, more } = shownSuggestions(suggestions, setAsideHere);
+  const setSlider = (key: SliderKey, value: number, label: string) => {
+    const recipe: Recipe = { ...view.recipe, sliders: { ...view.recipe.sliders, [key]: Math.round(value * 100) / 100 } };
+    engine.change(photo.id, `${label} ${fmt(key, recipe.sliders[key])}`, recipe);
+  };
+  const similar = photos.filter((p) => p.id !== photo.id && p.exif.model === photo.exif.model && Math.abs((p.exif.takenAt ?? 0) - (photo.exif.takenAt ?? 0)) < 15 * 60_000);
 
   return (
-    <div className={`v3-edit v4-edit${focus ? ' v4-edit-focus' : ''}`}>
-      {!focus && <PicksList picks={picks} currentId={current.id} onChoose={(id) => { setCurrentId(id); setBefore(false); }} />}
-      <section className="v3-edit-main" aria-label={current.name}>
-        <div className="v3-edit-bar">
-          <button type="button" className="v3-button v3-quiet" onClick={() => go(-1)} disabled={index === 0}>← Previous</button>
-          <span className="v3-edit-position">Photo {index + 1} of {picks.length} · {current.name}</span>
-          <button type="button" className="v3-button v3-quiet" onClick={() => go(1)} disabled={index >= picks.length - 1}>Next →</button>
+    <>
+      <main className="v4-main">
+        <div className={`v4-edit${focus ? ' focus' : ''}`}>
+          {!focus && (
+            <nav aria-label="Photos to edit">
+              <ol className="v4-strip">
+                {photos.map((p, i) => (
+                  <li key={p.id}><button type="button" aria-current={p.id === photo.id} onClick={() => { setCurrentId(p.id); setBefore(false); }}>
+                    {p.thumbUrl && <img className="photo" src={p.thumbUrl} alt="" />}<span className="name">{i + 1}. {p.name}{p.edited ? '' : ''}</span>
+                  </button></li>
+                ))}
+              </ol>
+            </nav>
+          )}
+          <section className="v4-stage" aria-label={photo.name}>
+            <div className="v4-row">
+              <button type="button" className="btn quiet" onClick={() => go(-1)} disabled={index === 0}>← Previous</button>
+              <span className="grow muted">Photo {index + 1} of {photos.length} · {photo.name}</span>
+              <button type="button" className="btn quiet" onClick={() => go(1)} disabled={index >= photos.length - 1}>Next →</button>
+            </div>
+            <div className="v4-frame">
+              {picture ? (
+                <span className="v4-picture">
+                  <img className="photo" src={picture} alt={photo.name} draggable={false} />
+                  {!before && <OverlayCanvas kind={overlay} look={measured?.look ?? null} families={measured?.families ?? null} confusion={confusions[0] ?? null} />}
+                </span>
+              ) : <span className="muted">{view.message ?? 'Opening the photo.'}</span>}
+              {picture && <span className="v4-label">{before ? 'Before' : 'After'}</span>}
+              {view.status === 'working' && picture && <span className="v4-working">Updating</span>}
+            </div>
+            <div className="v4-row">
+              <button type="button" className="btn" aria-pressed={before} disabled={!view.afterUrl}
+                onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)}
+                onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setBefore(true); } }} onKeyUp={() => setBefore(false)}>
+                Hold for before <kbd>\</kbd>
+              </button>
+              <fieldset className="v4-seg" aria-label="Overlay">
+                <legend className="sr">Overlay</legend>
+                {OVERLAYS.map((o) => (
+                  <label key={o.kind} className={overlay === o.kind ? 'on' : undefined}>
+                    <input type="radio" name="v4-overlay" checked={overlay === o.kind} onChange={() => setOverlay(o.kind)} />{o.label}
+                  </label>
+                ))}
+              </fieldset>
+            </div>
+            {legend && <p className="v4-legend" data-testid="v4-legend">{legend}</p>}
+            <p className="v4-source">
+              {view.source === 'sensor' ? 'Developed from the RAW sensor data' : photo.kind === 'raw' ? 'Embedded preview only (the RAW could not be developed here)' : `From the ${photo.kind.toUpperCase()} file`}
+              {view.pixels ? ` · working copy ${view.pixels.width.toLocaleString('en-GB')} × ${view.pixels.height.toLocaleString('en-GB')}, export at full size` : ''}
+            </p>
+          </section>
+          <aside className="v4-stage" aria-label="Suggestions and adjustments">
+            <section className="v4-panel" data-testid="v4-helper" aria-labelledby="v4-sug-title">
+              <h2 id="v4-sug-title">Suggestions{shown.length ? ` (${shown.length} of ${shown.length + more})` : ''}</h2>
+              {!ready && !measured ? <p className="muted small">Looking at the picture.</p>
+                : shown.length === 0 ? <p className="muted small">Nothing to suggest for this photo.</p>
+                  : (
+                    <ul className="v4-sugs">
+                      {shown.map((s) => (
+                        <li key={s.id} className="v4-sug" data-kind={s.id}>
+                          <p className="t">{s.title}</p>
+                          <p className="r">{s.reason}</p>
+                          <div className="v4-row">
+                            {s.apply ? (
+                              <>
+                                <button type="button" className="btn" onClick={() => { engine.change(photo.id, s.label, s.apply!(view.recipe)); setAside((a) => ({ ...a, [photo.id]: [...(a[photo.id] ?? []), s.id] })); }}>Apply</button>
+                                <button type="button" className="btn quiet" onClick={() => setAside((a) => ({ ...a, [photo.id]: [...(a[photo.id] ?? []), s.id] }))}>Not now</button>
+                              </>
+                            ) : <button type="button" className="btn quiet" onClick={() => setAside((a) => ({ ...a, [photo.id]: [...(a[photo.id] ?? []), s.id] }))}>OK</button>}
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+            </section>
+            <section className="v4-panel" aria-label="Adjust">
+              {GROUPS.map((group) => (
+                <div key={group.name} className="v4-group">
+                  <button type="button" aria-expanded={open === group.name} onClick={() => setOpen(open === group.name ? null : group.name)}>
+                    <span aria-hidden="true">{open === group.name ? '▾' : '▸'}</span>{group.name}
+                  </button>
+                  {open === group.name && group.sliders.map((s) => (
+                    <Slider key={s.key} k={s.key} label={s.label} step={s.step} value={view.recipe.sliders[s.key]} disabled={!view.pixels}
+                      onCommit={(v) => setSlider(s.key, v, s.label)} />
+                  ))}
+                </div>
+              ))}
+            </section>
+            <section className="v4-panel hide-in-focus" aria-labelledby="v4-changes">
+              <h2 id="v4-changes">Changes</h2>
+              {view.history.labels.length === 0 ? <p className="muted small">Original.</p> : (
+                <ol className="v4-history">
+                  {view.history.labels.map((label, i) => <li key={`${label}-${i}`} className={i >= view.history.position ? 'future' : undefined}>{label}</li>)}
+                </ol>
+              )}
+              {view.autoNotes.length > 0 && view.history.labels[0] === 'Automatic edit' && (
+                <details><summary className="small">What the automatic edit did</summary><ul className="v4-notes">{view.autoNotes.map((n) => <li key={n}>{n}</li>)}</ul></details>
+              )}
+              <div className="v4-row">
+                <button type="button" className="btn" disabled={view.history.position === 0} onClick={() => engine.undo(photo.id)}>Undo</button>
+                <button type="button" className="btn" disabled={view.history.position >= view.history.labels.length} onClick={() => engine.redo(photo.id)}>Redo</button>
+                <button type="button" className="btn quiet" disabled={view.history.position === 0} onClick={() => engine.change(photo.id, 'Back to original', { ...view.recipe, sliders: { ...view.recipe.sliders, ...Object.fromEntries(Object.keys(view.recipe.sliders).map((k) => [k, 0])) }, subject: null })}>Back to original</button>
+              </div>
+            </section>
+          </aside>
         </div>
-        <div className="v3-picture-frame v4-frame">
-          {picture ? (
-            <span className="v4-picture">
-              <img src={picture} alt={current.name} draggable={false} className="v4-photo" />
-              {!before && <OverlayCanvas kind={overlay} measured={measured} confusion={confusions[0] ?? null} />}
-            </span>
-          ) : <span className="v3-muted">No preview yet.</span>}
-          {edit.afterUrl && <span className="v3-picture-label">{before ? 'Before' : 'After'}</span>}
-          {working && <span className="v3-picture-working"><span>{edit.status === 'developing' ? 'Developing from the RAW sensor data.' : edit.status === 'editing' ? 'Working out the edit.' : 'Waiting its turn.'}</span></span>}
-        </div>
-        <div className="v3-picture-tools">
-          <button type="button" className="v3-button" aria-pressed={before} disabled={!edit.afterUrl}
-            onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)}
-            onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setBefore(true); } }}
-            onKeyUp={() => setBefore(false)}>Hold for before (\)</button>
-          <fieldset className="v4-segmented" aria-label="Overlay">
-            <legend className="v3-sr-only">Overlay</legend>
-            {OVERLAYS.map((o) => (
-              <label key={o.kind} className={overlay === o.kind ? 'is-on' : undefined}>
-                <input type="radio" name="v4-overlay" value={o.kind} checked={overlay === o.kind} onChange={() => setOverlay(o.kind)} />
-                <span>{o.label}</span>
-              </label>
-            ))}
-          </fieldset>
-        </div>
-        {legend && <p className="v4-legend" data-testid="v4-legend">{legend}</p>}
-        <p className="v4-source">
-          {ready ? (edit.fromSensor ? `Developed from RAW · 16-bit${edit.pixels ? ` · ${edit.pixels.width.toLocaleString('en-GB')} × ${edit.pixels.height.toLocaleString('en-GB')}` : ''}`
-            : current.kind === 'raw' ? 'Embedded preview only (the RAW could not be developed in this browser).' : `From the ${current.kind.toUpperCase()} file · 8-bit`) : ''}
-        </p>
-        {(edit.status === 'none' || edit.status === 'failed') && (
-          <p><button type="button" className="v3-button" onClick={() => engine.editNow(current.id)}>Edit this photo now</button></p>
-        )}
-      </section>
-      <aside className="v3-edit-side">
-        <HelperPanel
-          engine={engine}
-          photo={current}
-          all={suggestions}
-          setAside={new Set(setAside[current.id] ?? [])}
-          onSetAside={(id) => setSetAside((all) => ({ ...all, [current.id]: [...(all[current.id] ?? []), id] }))}
-          applied={applied[current.id] ?? null}
-          onApplied={(id) => setApplied((all) => ({ ...all, [current.id]: id }))}
-          measuring={ready && !measured}
-        />
-        <AdjustPanel engine={engine} photo={current} />
-        <div className="v3-row v3-history">
-          <button type="button" className="v3-button" disabled={!ready} onClick={() => engine.undo(current.id)}>Undo</button>
-          <button type="button" className="v3-button" disabled={!ready} onClick={() => engine.redo(current.id)}>Redo</button>
-          <button type="button" className="v3-button v3-quiet" disabled={!ready} onClick={() => engine.resetEdit(current.id)}>Back to original</button>
-        </div>
-        <button type="button" className="v3-primary v3-wide" onClick={onExport}>Next: Export</button>
-      </aside>
-    </div>
+      </main>
+      <footer className="v4-foot">
+        <span className="grow v4-status">Every change is one Undo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>). Originals are never changed.</span>
+        {similar.length > 0 && <button type="button" className="btn hide-in-focus" onClick={() => engine.copyRecipe(photo.id, similar.map((p) => p.id))}>Copy this edit to {similar.length} similar</button>}
+        <button type="button" className="btn main" onClick={onNext}>Next: Export</button>
+      </footer>
+    </>
   );
 }
