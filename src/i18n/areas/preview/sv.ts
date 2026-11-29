@@ -38,7 +38,7 @@ export const sv: AreaTranslation<typeof source> = {
   liveShootName: "Panel för livefotografering",
   liveShootDesc: "Bara i skrivbordsappen. En panel startar en livefotografering från kamerans wifi, en mapp eller USB. Den kan ge varje ny bild en look och visa fotograferingen på andra skärmar. Ännu inte testat med en riktig kamera.",
   shootMomentsName: "Läget i fotograferingen",
-  shootMomentsDesc: "Lugna anteckningar om hur långt en fotografering har kommit: vad som är kvar att granska i projektlistan, och en stilla notis när varje foto har ett beslut.",
+  shootMomentsDesc: "Projektlistan visar hur många foton i varje projekt som är kvar att granska och hur många som är redigerade. Kortet ”Fortsätt där du slutade” visar hur många som är kvar och öppnar nästa.",
   tapForPhotoName: "Tryck på fotot för att dölja fälten",
   tapForPhotoDesc: "På en pekskärm döljer ett tryck på fotot fälten och panelerna så att fotot får hela skärmen. Ett tryck till tar tillbaka dem.",
   cloudOriginalsName: "Fulla original i molnet",

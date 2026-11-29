@@ -38,7 +38,7 @@ export const nb: AreaTranslation<typeof source> = {
   liveShootName: "Panel for livefotografering",
   liveShootDesc: "Bare i skrivebordsappen. Ett panel starter en livefotografering fra kameraets wifi, en mappe eller USB. Det kan gi hvert nye bilde en look og vise fotograferingen på andre skjermer. Ennå ikke testet med et ekte kamera.",
   shootMomentsName: "Status for fotograferingen",
-  shootMomentsDesc: "Rolige notater om hvor langt en fotografering har kommet: hva som gjenstår å gå gjennom i prosjektlisten, og en stille merknad når hvert bilde har en avgjørelse.",
+  shootMomentsDesc: "Prosjektlisten viser hvor mange bilder i hvert prosjekt som gjenstår å gå gjennom, og hvor mange som er redigert. Kortet «Fortsett der du slapp» viser hvor mange som gjenstår, og åpner det neste.",
   tapForPhotoName: "Trykk på bildet for å skjule linjene",
   tapForPhotoDesc: "På en berøringsskjerm skjuler ett trykk på bildet linjer og paneler, slik at bildet får hele skjermen. Et nytt trykk henter dem tilbake.",
   cloudOriginalsName: "Fulle originaler i skyen",

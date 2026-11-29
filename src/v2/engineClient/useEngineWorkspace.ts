@@ -205,7 +205,7 @@ import { buildPreviewFilterCss, formatOverlayRowText } from '../ui/utils/studioM
 import { loadImage } from '../../providers/loadImage';
 import { deliverExport, describeExport } from './exportDelivery';
 import { rawJpegPairs, withPartners } from '../../core/rawJpegPairs';
-import { carryOnReviewingId } from '../../core/projectProgress';
+import { carryOnReviewingId, projectProgress, shownFrames } from '../../core/projectProgress';
 import { recountBursts, withPairedJpeg } from './pairedPhotos';
 import { backUpProjectNow, useAutoBackup, useBackupStatus } from '../../providers/autoBackup';
 import { saveProjectBackupFile } from '../../providers/projectBackupFile';
@@ -342,14 +342,14 @@ const USER_LOOKS_KEY = 'kestrel.v2.userLooks';
 
 /** The launch welcome's "pick up where you left off" snapshot for a project, built with lastProjectFrom. */
 function rememberLastProject(project: Pick<CullingState, 'shoot' | 'frames'>): void {
-  const counts = computeCullCounts(project.frames.filter((frame) => !frame.removedAt));
   const last = lastProjectFrom({
     id: project.shoot.id,
     name: project.shoot.title,
-    photoCount: counts.all,
+    photoCount: computeCullCounts(project.frames.filter((frame) => !frame.removedAt)).all,
     lastUpdatedAt: project.shoot.lastUpdatedAt,
-    // The card says how many are still to review (preview 'shootMoments'): one number, kept on this device only.
-    ...(previewOn('shootMoments') ? { toReview: counts.unreviewed } : {}),
+    // The card says how many are still to review (preview 'shootMoments'): one number, kept on this device only, counted
+    // over the photos shown (a RAW+JPEG pair once), as the project's own "to review" count is.
+    ...(previewOn('shootMoments') ? { toReview: projectProgress(project.frames).toReview } : {}),
   });
   if (!last) return;
   // The card shows a few of the project's own photos (owner, 26 Nov: it showed a folder icon), as references only.
@@ -362,9 +362,7 @@ function rememberLastProject(project: Pick<CullingState, 'shoot' | 'frames'>): v
  * (shoot order, every photo, a RAW shown once beside its JPEG). Only the selection changes; nothing is decided.
  */
 function carryOnReviewing(project: CullingState): CullingState {
-  const { rawOf } = rawJpegPairs(project.frames);
-  const shown = project.frames.filter((frame) => !frame.removedAt && !rawOf.has(frame.id));
-  const target = carryOnReviewingId(shown, project.selectedFrameId);
+  const target = carryOnReviewingId(shownFrames(project.frames), project.selectedFrameId);
   return target && target !== project.selectedFrameId ? { ...project, selectedFrameId: target } : project;
 }
 
@@ -549,8 +547,6 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const loadHub = useCallback(async () => {
     setHubState('loading');
     const nextUrls: string[] = [];
-    // Say what is left to do in each project (preview, off by default), read once for the whole list.
-    const progress = previewOn('shootMoments');
     try {
       const store = catalogue.current!;
       const listed = (await store.listProjects()).filter((shoot: ShootDescriptor) => !shoot.inbox);
@@ -569,7 +565,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const url = previews.cover ? URL.createObjectURL(previews.cover) : '';
         const samples = previews.samples.map((blob) => URL.createObjectURL(blob));
         nextUrls.push(...(url ? [url] : []), ...samples);
-        return shootToProject(shoot, frames, url, samples, { progress });
+        return shootToProject(shoot, frames, url, samples);
       }));
       hubCoverUrls.current.forEach((url) => URL.revokeObjectURL(url));
       hubCoverUrls.current = nextUrls;
@@ -583,14 +579,6 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }
   }, []);
   useEffect(() => { void loadHub(); }, [loadHub]);
-  // Turning 'Shoot moments' on or off in Settings shows (or hides) what is left to do in each project straight away.
-  const shootMomentsOn = previewOn('shootMoments');
-  const shootMomentsSeen = useRef(shootMomentsOn);
-  useEffect(() => {
-    if (shootMomentsSeen.current === shootMomentsOn) return;
-    shootMomentsSeen.current = shootMomentsOn;
-    void loadHub();
-  }, [shootMomentsOn, loadHub]);
   /** Puts a project in Recently deleted (a time) or takes it back out (undefined); everything else is unchanged. */
   const setProjectTrashed = useCallback((id: string, at: number | undefined) => {
     void (async () => {
@@ -775,6 +763,13 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [slideshowFrames, slideshowProject]);
+  // With 'Shoot moments' on, the card's "still to review" count is also written as the page closes, so a decision made in
+  // the last second before closing is never missed (the moment's wait above would otherwise lose it).
+  useEffect(() => {
+    const flush = () => { const current = stateRef.current; if (current && previewOn('shootMoments')) rememberLastProject(current); };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
 
   // The opened project is on screen: add the photos an import finished while it was opening. Their originals were
   // registered in the provider of the time, so register them in this project's provider first (from the stored copy or
@@ -3107,6 +3102,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         return;
       }
     }
+    // The card's "still to review" count as the project is left, not as it was a moment ago (preview 'shootMoments').
+    if (current && previewOn('shootMoments')) rememberLastProject(current);
     setState(null); setScreen('hub'); setSelected([]);
     if (leavingProject.current === leaving) leavingProject.current = null;
     await loadHub();

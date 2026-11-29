@@ -71,20 +71,43 @@ test('the project list says what is left to review only with the preview on, on 
   const meta = desktop ? '2 photos · 1 flagged' : '2 photos · 0 flagged';
   await expect(row).toContainText(meta);
   await expect(row.getByTestId('project-progress')).toHaveCount(0);
+  // The photo count and date line, word for word, and whether it fits its box, to compare with the preview on.
+  const metaLine = row.locator('p').first();
+  const metaText = await metaLine.textContent();
+  const metaFits = () => metaLine.evaluate((line) => line.scrollWidth <= line.clientWidth);
+  expect(await metaFits()).toBe(true);
 
   // On: what is left, in words, on a line of its own under the photo count.
   await setPreview(page, true);
   await page.goto('/?v2');
   await expect(row.getByTestId('project-progress')).toHaveText(desktop ? '1 to review' : '2 to review', { timeout: 20_000 });
   await expect(row).toContainText(meta);
+  // The line above is untouched: the same words, and still not cut off.
+  expect(await metaLine.textContent()).toBe(metaText);
+  expect(await metaFits()).toBe(true);
   // Plain text: no progress bar, no meter.
   await expect(row.locator('progress, [role="progressbar"], [role="meter"]')).toHaveCount(0);
   // Nothing runs off the side, on a phone included.
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+
+  // Desktop (flagging by key needs the desktop photo grid): with every photo decided the row says so, in words.
+  if (!desktop) return;
+  const root = page.locator('.inflight-v2');
+  await row.getByRole('button', { name: 'Heron pool', exact: true }).click();
+  const grid = root.getByRole('listbox', { name: 'Project photographs' });
+  const second = grid.getByRole('option').nth(1);
+  await expect(second).toBeVisible({ timeout: 20_000 });
+  await second.click();
+  await expect(second).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('f');
+  await expect(root.getByRole('button', { name: 'Unflag DSC_0002.jpg' })).toHaveCount(1);
+  await root.getByRole('button', { name: 'Back to projects' }).first().click();
+  await expect(row.getByTestId('project-progress')).toHaveText('All decided', { timeout: 20_000 });
+  await expect(row).toContainText('2 photos · 2 flagged');
 });
 
 test('the pick-up card says how many are still to review and opens on the next one; with the preview off it is unchanged', async ({ page }, testInfo) => {
-  test.skip(testInfo.project.name !== 'desktop', 'The card and what it opens are the same on every screen; checked once, where a tile can be flagged by key.');
+  test.skip(testInfo.project.name !== 'desktop', 'Flagging a photo by key needs the desktop photo grid; the phone card is checked from a remembered count below.');
   test.setTimeout(120_000);
   await page.goto('/?v2');
   await setPreview(page, true);
@@ -132,4 +155,45 @@ test('the pick-up card says how many are still to review and opens on the next o
   await card.click();
   await expect(splash).toHaveCount(0, { timeout: 10_000 });
   await expect(selected).toHaveAttribute('data-photo-id', ids[0], { timeout: 20_000 });
+});
+
+test('the pick-up card says what is left on every screen, in a long language too, without running off the side', async ({ page }) => {
+  // A remembered count, as the app writes it (the project need not exist: the card is not pressed here).
+  await page.addInitScript(([key, profile]) => {
+    if (sessionStorage.getItem('test-seeded')) return;
+    sessionStorage.setItem('test-seeded', '1');
+    localStorage.setItem(key, '1');
+    localStorage.setItem('inflight.launch.profile', JSON.stringify(profile));
+    localStorage.setItem('inflight.launch.lastProject', JSON.stringify({
+      id: 'loch-at-dusk', name: 'Loch at dusk', photoCount: 12, editedAt: '2026-11-20T08:00:00.000Z', toReview: 2,
+    }));
+  }, [PREVIEW_KEY, PROFILE] as const);
+  const splash = page.getByTestId('splash');
+  const card = splash.getByTestId('welcome-last-project');
+  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+
+  await page.goto('/?v2&stub=1&splash=1');
+  await expect(card).toContainText('Loch at dusk');
+  await expect(splash.getByTestId('welcome-last-project-progress')).toHaveText('2 photos still to review · Opens on the next photo to review');
+  await expect(card).toHaveAccessibleDescription('2 photos still to review · Opens on the next photo to review');
+  await expect(card).toContainText('12 photos');
+  expect(await fits()).toBe(true);
+
+  // German, among the longest drafts: the line wraps inside the card rather than pushing the page wider.
+  await page.evaluate(() => localStorage.setItem('kestrel-language', 'de'));
+  await page.goto('/?v2&stub=1&splash=1');
+  await expect(splash.getByTestId('welcome-last-project-progress')).toHaveText('2 Fotos noch zu prüfen · Öffnet beim nächsten Foto, das zu prüfen ist');
+  await expect(card).toHaveAccessibleDescription('2 Fotos noch zu prüfen · Öffnet beim nächsten Foto, das zu prüfen ist');
+  expect(await fits()).toBe(true);
+  expect(await card.evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true);
+
+  // Nothing left to review: the card is as it is without the preview.
+  await page.evaluate(() => {
+    const last = JSON.parse(localStorage.getItem('inflight.launch.lastProject')!);
+    localStorage.setItem('inflight.launch.lastProject', JSON.stringify({ ...last, toReview: 0 }));
+    localStorage.setItem('kestrel-language', 'en-GB');
+  });
+  await page.goto('/?v2&stub=1&splash=1');
+  await expect(card).toContainText('Loch at dusk');
+  await expect(splash.getByTestId('welcome-last-project-progress')).toHaveCount(0);
 });

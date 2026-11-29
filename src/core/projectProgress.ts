@@ -1,28 +1,55 @@
-import { computeCullCounts } from './cullingEngine';
 import { isEdited } from './editedState';
+import { rawJpegPairs } from './rawJpegPairs';
 import { nextToReview } from './savedViews';
 import type { PhotoFrame } from './types';
 
 /**
+ * The photos a project shows, in shoot order: photos still in the project, with the JPEG half of a RAW+JPEG pair left out
+ * (it is shown once, as its RAW). The same set the photo grid, its "to review" count and "carry on reviewing" use, so
+ * every count of what is left agrees with what the person sees. A virtual copy is shown as its own photo.
+ */
+export function shownFrames<T extends PhotoFrame>(frames: readonly T[]): T[] {
+  const { rawOf } = rawJpegPairs(frames);
+  return frames.filter((frame) => frame.removedAt == null && !rawOf.has(frame.id));
+}
+
+/**
  * Where a shoot has got to, in counts the project list and the launch welcome can say in words (preview 'shootMoments').
- * Pure: no DOM, React or storage. Photos taken out of the project are not counted; a virtual copy counts as its own
- * photo, as the project list's photo count already does.
+ * Pure: no DOM, React or storage. Counted over the photos shown (shownFrames), so a RAW+JPEG pair counts once, by its
+ * RAW: a hidden JPEG left without a decision never keeps a project "to review".
  *
  * Exports are deliberately not counted: what is stored is only that a download was asked for, not that a file was written.
  */
 export interface ProjectProgress {
-  /** Every photo still in the project (the same number as the project list's photo count). */
-  all: number;
-  /** Photos with no decision yet: neither flagged nor set aside. */
+  /** Photos shown in the project (a RAW+JPEG pair once). */
+  shown: number;
+  /** Shown photos with no decision yet: neither flagged nor set aside. */
   toReview: number;
-  /** Photos with adjustments, local masks or a crop. */
+  /** Shown photos with adjustments, local masks or a crop. */
   edited: number;
 }
 
-export function projectProgress(frames: readonly Pick<PhotoFrame, 'removedAt' | 'decision' | 'edit' | 'framing'>[]): ProjectProgress {
-  const live = frames.filter((frame) => frame.removedAt == null);
-  const counts = computeCullCounts(live as PhotoFrame[]);
-  return { all: counts.all, toReview: counts.unreviewed, edited: live.filter((frame) => isEdited(frame)).length };
+export function projectProgress(frames: readonly PhotoFrame[]): ProjectProgress {
+  const shown = shownFrames(frames);
+  let toReview = 0;
+  let edited = 0;
+  for (const frame of shown) {
+    if (frame.decision !== 'keep' && frame.decision !== 'reject') toReview += 1;
+    if (isEdited(frame)) edited += 1;
+  }
+  return { shown: shown.length, toReview, edited };
+}
+
+/**
+ * What the project list says about a project's progress: 'all-decided' or the number still to review, then the number
+ * edited when there are any. Null for a project with no photos (nothing to say) or when no progress is known.
+ */
+export type ProgressPart = { kind: 'toReview'; count: number } | { kind: 'allDecided' } | { kind: 'edited'; count: number };
+export function progressParts(progress: Pick<ProjectProgress, 'shown' | 'toReview' | 'edited'> | null | undefined): ProgressPart[] | null {
+  if (!progress || progress.shown <= 0) return null;
+  const parts: ProgressPart[] = [progress.toReview > 0 ? { kind: 'toReview', count: progress.toReview } : { kind: 'allDecided' }];
+  if (progress.edited > 0) parts.push({ kind: 'edited', count: progress.edited });
+  return parts;
 }
 
 /**

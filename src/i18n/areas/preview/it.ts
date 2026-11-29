@@ -38,7 +38,7 @@ export const it: AreaTranslation<typeof source> = {
   liveShootName: "Pannello scatto in diretta",
   liveShootDesc: "Solo app desktop. Un solo pannello avvia uno scatto in diretta dal Wi-Fi della fotocamera, da una cartella o via USB. Può dare uno stile a ogni nuova foto e mostrare lo scatto su altri schermi. Non ancora provato con una fotocamera reale.",
   shootMomentsName: "Momenti dello scatto",
-  shootMomentsDesc: "Note tranquille su dove è arrivato un servizio: cosa resta da rivedere nell'elenco dei progetti, e una nota discreta quando ogni foto ha una decisione.",
+  shootMomentsDesc: "L'elenco dei progetti indica quante foto restano da rivedere in ogni progetto e quante sono modificate. La scheda «Riprendi da dove avevi lasciato» indica quante restano da rivedere e apre la successiva.",
   tapForPhotoName: "Tocca la foto per nascondere le barre",
   tapForPhotoDesc: "Su uno schermo tattile, un tocco sulla foto nasconde barre e pannelli, così la foto occupa tutto lo schermo. Un altro tocco le riporta.",
   cloudOriginalsName: "Originali completi nel cloud",

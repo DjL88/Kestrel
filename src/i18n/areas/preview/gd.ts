@@ -38,7 +38,7 @@ export const gd: AreaTranslation<typeof source> = {
   liveShootName: "Leòsan togail bheò",
   liveShootDesc: "Dìreach san app deasg. Tòisichidh aon leòsan togail bheò o Wi-Fi a' chamara, pasgan no USB. 'S urrainn dha coltas a chur air gach dealbh ùr agus an togail a shealltainn air sgrìnichean eile. Cha deach a dhearbhadh le fìor chamara fhathast.",
   shootMomentsName: "Ìrean na togail",
-  shootMomentsDesc: "Notaichean ciùin mu far a bheil togail air ruighinn: na tha air fhàgail ri sgrùdadh air liosta nam pròiseactan, agus nota sàmhach nuair a bhios co-dhùnadh aig gach dealbh.",
+  shootMomentsDesc: "Tha liosta nam pròiseactan ag innse cia mheud dealbh anns gach pròiseact a tha air fhàgail ri sgrùdadh, agus cia mheud a chaidh a dheasachadh. Tha a' chairt ‘Lean ort far na stad thu’ ag innse cia mheud a tha air fhàgail agus a' fosgladh an ath fhear.",
   tapForPhotoName: "Thoir gnogadh air an dealbh gus na bàraichean fhalach",
   tapForPhotoDesc: "Air sgrìon-suathaidh, falaichidh aon ghnogadh air an dealbh na bàraichean is na pannailean gus an tèid an sgrìon gu lèir a thoirt don dealbh. Bheir gnogadh eile air ais iad.",
   cloudOriginalsName: "Tùsan slàna sa chrann-sgòth",

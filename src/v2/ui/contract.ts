@@ -576,10 +576,11 @@ export interface Project {
   /** Deleted: shown only in Recently deleted until restored or removed for good after 30 days. */
   trashed?: boolean;
   /**
-   * What is left to do, said in words on the project list (preview 'shootMoments'; absent when it is off). Counted over
-   * the same photos as photoCount. No export count: only a requested download is recorded, not a file written.
+   * What is left to do, said in words on the project list only while the preview 'shootMoments' is on. Counted over the
+   * photos shown (a RAW+JPEG pair once), as the photo grid's own counts are. No export count: only a requested download
+   * is recorded, not a file written. Absent for a project not built from its frames (nothing is said).
    */
-  progress?: { toReview: number; edited: number };
+  progress?: { shown: number; toReview: number; edited: number };
 }
 
 export interface TaskInfo {

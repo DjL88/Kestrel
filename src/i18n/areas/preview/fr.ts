@@ -38,7 +38,7 @@ export const fr: AreaTranslation<typeof source> = {
   liveShootName: "Panneau de prise de vue en direct",
   liveShootDesc: "Application de bureau uniquement. Un seul panneau lance une prise de vue en direct par le Wi-Fi de l'appareil, un dossier ou l'USB. Il peut ajouter un rendu à chaque nouvelle image et afficher la séance sur d'autres écrans. Pas encore testé avec un vrai appareil.",
   shootMomentsName: "Étapes du reportage",
-  shootMomentsDesc: "Des notes calmes sur l'avancée d'un reportage : ce qui reste à trier dans la liste des projets, et une note discrète quand chaque photo a sa décision.",
+  shootMomentsDesc: "La liste des projets indique combien de photos restent à trier dans chaque projet, et combien sont retouchées. La carte « Reprendre là où vous vous étiez arrêté » indique combien restent à trier et ouvre la suivante.",
   tapForPhotoName: "Touchez la photo pour masquer les barres",
   tapForPhotoDesc: "Sur un écran tactile, un seul toucher sur la photo masque les barres et les panneaux pour que la photo occupe tout l'écran. Un autre toucher les ramène.",
   cloudOriginalsName: "Originaux complets dans le cloud",

@@ -428,15 +428,11 @@ export function frameToPhoto(frame: PhotoFrame, urls: FrameUrls | undefined, ext
 }
 
 /**
- * One project for the project list. Pure: whether to say what is left to do (preview 'shootMoments') is passed in by the
- * caller, which reads the switch once per list.
+ * One project for the project list. Pure. What is left to do is always counted (cheap, from the frames already loaded);
+ * the list shows it only while the preview 'shootMoments' is on, so switching it needs no reload.
  */
-export function shootToProject(
-  shoot: ShootDescriptor, frames: readonly PhotoFrame[], coverUrl = '', sampleUrls: readonly string[] = [],
-  options: { progress?: boolean } = {},
-): Project {
+export function shootToProject(shoot: ShootDescriptor, frames: readonly PhotoFrame[], coverUrl = '', sampleUrls: readonly string[] = []): Project {
   const live = frames.filter((frame) => !frame.removedAt);
-  const progress = options.progress ? projectProgress(live) : null;
   return {
     id: shoot.id,
     kind: shoot.collage ? 'collage' : shoot.projectType === 'tethered' ? 'tethered' : 'photography',
@@ -450,7 +446,7 @@ export function shootToProject(
     folderPath: shoot.folderName ?? '',
     archived: Boolean(shoot.archivedAt),
     trashed: Boolean(shoot.trashedAt),
-    ...(progress ? { progress: { toReview: progress.toReview, edited: progress.edited } } : {}),
+    progress: projectProgress(frames),
   };
 }
 

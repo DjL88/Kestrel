@@ -3,6 +3,8 @@ import type { Project } from '../contract';
 import { STRINGS } from '../strings';
 import BrandIcon from '../icons/BrandIcon';
 import { hubProgressText } from '../../../i18n/areas/hubProgress';
+import { previewOn } from '../../../core/previewFeatures';
+import { progressParts, type ProgressPart } from '../../../core/projectProgress';
 
 /** How the Projects page lays out its projects. Remembered on this device only. */
 export type HubLayout = 'list' | 'tiles';
@@ -79,19 +81,21 @@ function Meta({ project }: { project: Project }) {
   );
 }
 
+const progressWords = (part: ProgressPart) =>
+  part.kind === 'toReview' ? hubProgressText.toReview(part.count) : part.kind === 'edited' ? hubProgressText.edited(part.count) : hubProgressText.allDecided;
+
 /**
  * What is left to do (preview 'Shoot moments'), on its own line so the date above never runs off a phone. Plain words and
- * numbers, no bar or colour. Nothing to show for an empty project, or while the preview is off (no progress given).
+ * numbers, no bar or colour. Nothing while the preview is off, for an empty project, or with no progress known. The
+ * screen redraws when a preview is switched (App subscribes), so switching needs no reload of the list.
  */
 function Progress({ project, tile }: { project: Project; tile?: boolean }) {
-  const progress = project.progress;
-  if (!progress || project.photoCount === 0) return null;
-  const parts = [progress.toReview > 0 ? hubProgressText.toReview(progress.toReview) : hubProgressText.allDecided];
-  if (progress.edited > 0) parts.push(hubProgressText.edited(progress.edited));
+  const parts = previewOn('shootMoments') ? progressParts(project.progress) : null;
+  if (!parts) return null;
   return (
     <p data-testid="project-progress"
       className={`mt-0.5 tabular-nums text-[var(--text-secondary)] ${tile ? 'truncate text-[11px]' : 'text-xs'}`}>
-      {parts.join(' · ')}
+      {parts.map(progressWords).join(' · ')}
     </p>
   );
 }

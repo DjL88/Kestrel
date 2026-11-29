@@ -38,7 +38,7 @@ export const es: AreaTranslation<typeof source> = {
   liveShootName: "Panel de sesión en directo",
   liveShootDesc: "Solo en la aplicación de escritorio. Un solo panel inicia una sesión en directo por el wifi de la cámara, una carpeta o USB. Puede añadir un estilo a cada foto nueva y mostrar la sesión en otras pantallas. Aún no se ha probado con una cámara real.",
   shootMomentsName: "Momentos de la sesión",
-  shootMomentsDesc: "Notas tranquilas sobre cómo va una sesión: lo que queda por revisar en la lista de proyectos, y un aviso discreto cuando cada foto tiene su decisión.",
+  shootMomentsDesc: "La lista de proyectos indica cuántas fotos quedan por revisar en cada proyecto y cuántas están editadas. La tarjeta «Continúa donde lo dejaste» indica cuántas quedan por revisar y abre la siguiente.",
   tapForPhotoName: "Toque la foto para ocultar las barras",
   tapForPhotoDesc: "En una pantalla táctil, un toque en la foto oculta las barras y los paneles para que la foto ocupe toda la pantalla. Otro toque las devuelve.",
   cloudOriginalsName: "Originales completos en la nube",

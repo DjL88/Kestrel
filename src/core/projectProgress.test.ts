@@ -1,12 +1,21 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { carryOnReviewingId, projectProgress } from './projectProgress';
+import { carryOnReviewingId, progressParts, projectProgress, shownFrames } from './projectProgress';
 import { DEFAULT_EDIT } from './photoEdits';
 import { DEFAULT_FRAMING } from './photoFraming';
 import type { PhotoFrame } from './types';
 
-type Frame = Pick<PhotoFrame, 'removedAt' | 'decision' | 'edit' | 'framing'>;
-const frame = (patch: Partial<Frame> = {}): Frame => ({ decision: 'unreviewed', ...patch });
+let seq = 0;
+/** A photo with just what the counts read; each gets its own file name, so none pair up unless asked. */
+const frame = (patch: Partial<PhotoFrame> = {}): PhotoFrame => {
+  seq += 1;
+  return { id: `f${seq}`, filename: `IMG_${seq}.jpg`, sourcePath: `/shoot/IMG_${seq}.jpg`, decision: 'unreviewed', isDemo: false, ...patch } as PhotoFrame;
+};
+/** One shot written as both a RAW and a JPEG: the JPEG is not shown as a photo of its own. */
+const pair = (raw: Partial<PhotoFrame>, jpeg: Partial<PhotoFrame>): PhotoFrame[] => [
+  frame({ filename: 'DSC_0100.NEF', sourcePath: '/shoot/DSC_0100.NEF', ...raw }),
+  frame({ filename: 'DSC_0100.JPG', sourcePath: '/shoot/DSC_0100.JPG', ...jpeg }),
+];
 
 test('counts what is left to review and what is edited, over the photos still in the project', () => {
   const progress = projectProgress([
@@ -17,7 +26,7 @@ test('counts what is left to review and what is edited, over the photos still in
     frame({ decision: 'keep', edit: { ...DEFAULT_EDIT, exposure: 0.5 } }),
     frame({ edit: { ...DEFAULT_EDIT, exposure: 0.5 }, removedAt: 3 }),
   ]);
-  assert.deepEqual(progress, { all: 4, toReview: 1, edited: 1 });
+  assert.deepEqual(progress, { shown: 4, toReview: 1, edited: 1 });
 });
 
 test('a neutral edit is not counted as edited; a crop is', () => {
@@ -29,14 +38,44 @@ test('a neutral edit is not counted as edited; a crop is', () => {
   assert.equal(progress.edited, 1);
 });
 
-test('a virtual copy counts as its own photo, as the project list photo count does', () => {
+test('a virtual copy counts as its own photo, as the photo grid shows it', () => {
   const original = frame({ decision: 'keep' });
-  const copy = frame();
-  assert.deepEqual(projectProgress([original, copy]), { all: 2, toReview: 1, edited: 0 });
+  const copy = frame({ filename: original.filename, sourcePath: original.sourcePath, virtualCopy: { originalFrameId: original.id, number: 1 } });
+  assert.deepEqual(projectProgress([original, copy]), { shown: 2, toReview: 1, edited: 0 });
+});
+
+test('a RAW+JPEG pair counts once, by its RAW: a hidden JPEG left without a decision is not "to review"', () => {
+  assert.deepEqual(projectProgress(pair({ decision: 'keep' }, { decision: 'unreviewed' })), { shown: 1, toReview: 0, edited: 0 });
+  assert.deepEqual(projectProgress(pair({}, {})), { shown: 1, toReview: 1, edited: 0 });
+  const twenty = Array.from({ length: 20 }, (_, i) => [
+    frame({ filename: `A_${i}.CR3`, sourcePath: `/s/A_${i}.CR3` }),
+    frame({ filename: `A_${i}.jpg`, sourcePath: `/s/A_${i}.jpg` }),
+  ]).flat();
+  assert.equal(projectProgress(twenty).toReview, 20, 'twenty undecided pairs are twenty photos to review, as the grid says');
+});
+
+test('shown photos leave out removed ones and the JPEG half of a pair, in shoot order', () => {
+  const [raw, jpeg] = pair({}, {});
+  const loose = frame();
+  const gone = frame({ removedAt: 1 });
+  assert.deepEqual(shownFrames([raw, gone, jpeg, loose]).map((f) => f.id), [raw.id, loose.id]);
 });
 
 test('an empty project has nothing to review', () => {
-  assert.deepEqual(projectProgress([]), { all: 0, toReview: 0, edited: 0 });
+  assert.deepEqual(projectProgress([]), { shown: 0, toReview: 0, edited: 0 });
+});
+
+test('the project list says the number to review, or "all decided", then the number edited when there are any', () => {
+  assert.deepEqual(progressParts({ shown: 5, toReview: 2, edited: 0 }), [{ kind: 'toReview', count: 2 }]);
+  assert.deepEqual(progressParts({ shown: 5, toReview: 0, edited: 0 }), [{ kind: 'allDecided' }]);
+  assert.deepEqual(progressParts({ shown: 5, toReview: 0, edited: 3 }), [{ kind: 'allDecided' }, { kind: 'edited', count: 3 }]);
+  assert.deepEqual(progressParts({ shown: 5, toReview: 1, edited: 1 }), [{ kind: 'toReview', count: 1 }, { kind: 'edited', count: 1 }]);
+});
+
+test('a project with no photos, or no progress known, says nothing (never "all decided")', () => {
+  assert.equal(progressParts({ shown: 0, toReview: 0, edited: 0 }), null);
+  assert.equal(progressParts(null), null);
+  assert.equal(progressParts(undefined), null);
 });
 
 const shown = [
@@ -69,4 +108,10 @@ test('with nothing left to review, the photo they had open stays: nothing is gue
   assert.equal(carryOnReviewingId(decided, 'b'), 'b');
   assert.equal(carryOnReviewingId(decided, null), null);
   assert.equal(carryOnReviewingId([], 'x'), 'x');
+});
+
+test('a hidden JPEG never becomes the photo carry on reviewing opens on', () => {
+  const frames = [...pair({ decision: 'keep' }, { decision: 'unreviewed' }), frame({ decision: 'keep' })];
+  const view = shownFrames(frames);
+  assert.equal(carryOnReviewingId(view, frames[0].id), frames[0].id, 'nothing shown is left: the open photo stays');
 });
