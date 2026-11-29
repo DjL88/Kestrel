@@ -24,7 +24,7 @@ import { editGestureActive, onEditGestureEnd } from '../../providers/editGesture
 import { setAdvice } from './adviceStore';
 import { measureAdviceFor } from './adviceMeasure';
 import { startAdviceRun } from './adviceRun';
-import { lookForZoomFocus } from './eyeZoom';
+import { adviceSubject, lookForZoomFocus } from './eyeZoom';
 import { stackFocusOffThread } from '../../providers/focusStackOffThread';
 import { stitchPanoramaOffThread } from '../../providers/panoramaOffThread';
 import { panoramaRecipe, type PanoramaRecipe } from '../../core/panoramaRecipe';
@@ -1527,7 +1527,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       photoId: frame.id,
       getUrl: () => provider.current!.getFullPreviewUrl(frame, 'selected'),
       loadPicture: async (url) => (histogramSource.current?.url === url ? (await histogramSource.current.picture).element : loadImage(url)),
-      findSubject: async (url) => { const found = await lookForZoomFocus(frame.id, url); return found.kind === 'ready' ? found.subject : null; },
+      // Only a subject from its outline: a detector box alone leaves the colour "unknown" rather than measure background.
+      findSubject: async (url) => adviceSubject(await lookForZoomFocus(frame.id, url)),
       measure: (image, subject) => measureAdviceFor(image, frame.edit ?? EMPTY_EDIT, frame.framing, subject),
       publish: (advice) => setAdvice(frame.id, advice),
       gestureActive: editGestureActive,

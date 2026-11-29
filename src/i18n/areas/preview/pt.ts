@@ -49,6 +49,8 @@ export const pt: AreaTranslation<typeof source> = {
   verificationChainDesc: "Um modelo especializado propõe o que há numa fotografia, este dispositivo confirma-o e uma verificação opcional na nuvem é apenas uma terceira opinião discreta sobre uma pré-visualização. Nunca altera a sua fotografia nem as suas decisões.",
   ortWebgpuName: "Placa gráfica para os modelos",
   ortWebgpuDesc: "Só na aplicação de ambiente de trabalho. Tenta a placa gráfica para os modelos no dispositivo, com o processador como alternativa. Ainda não está provado que os resultados coincidam com os do processador.",
+  subjectBoxZoomName: "Zoom para o motivo detetado",
+  subjectBoxZoomDesc: "Sem o contorno do motivo, Zoom ao olho procura dentro da caixa que o detetor de motivos encontrou. Um olho encontrado assim pede sempre que o verifique.",
   focusStackName: "Empilhamento de foco",
   focusStackDesc: "Junta as partes mais nítidas de várias fotos numa foto nova. Os originais não são alterados.",
   panoramaName: "Costura de panoramas",

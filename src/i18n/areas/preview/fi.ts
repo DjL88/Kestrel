@@ -49,6 +49,8 @@ export const fi: AreaTranslation<typeof source> = {
   verificationChainDesc: "Erikoismalli ehdottaa, mitä kuvassa on, tämä laite vahvistaa sen, ja valinnainen pilvitarkistus on vain hiljainen kolmas mielipide esikatselusta. Se ei koskaan muuta kuvaasi tai päätöksiäsi.",
   ortWebgpuName: "Näytönohjain malleille",
   ortWebgpuDesc: "Vain työpöytäsovelluksessa. Kokeilee näytönohjainta laitteen malleille, varana suoritin. Sen tulosten ei ole vielä todistettu vastaavan suorittimen tuloksia.",
+  subjectBoxZoomName: "Zoomaus tunnistettuun kohteeseen",
+  subjectBoxZoomDesc: "Ilman kohteen ääriviivaa Zoomaa silmään etsii kohteentunnistimen löytämästä laatikosta. Näin löydetty silmä pyytää aina tarkistamaan sen.",
   focusStackName: "Tarkennuspinoaminen",
   focusStackDesc: "Yhdistää usean kuvan terävimmät kohdat uudeksi kuvaksi. Alkuperäisiä ei muuteta.",
   panoramaName: "Panoraamojen yhdistäminen",

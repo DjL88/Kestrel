@@ -49,6 +49,8 @@ export const ga: AreaTranslation<typeof source> = {
   verificationChainDesc: "Molann samhail speisialta cad atá i ngrianghraf, deimhníonn an gléas seo é, agus ní thugann seiceáil roghnach scamall ach tríú tuairim chiúin ar réamhamharc. Ní athraíonn sé do ghrianghraf ná do chinntí go deo.",
   ortWebgpuName: "Cárta grafaicí do mhúnlaí",
   ortWebgpuDesc: "Aip deisce amháin. Triaileann sé an cárta grafaicí do na múnlaí ar an ngléas, leis an bpróiseálaí mar chúltaca. Níl sé cruthaithe go fóill go bhfuil a thorthaí ar aon dul le torthaí an phróiseálaí.",
+  subjectBoxZoomName: "Zúmáil chuig an ábhar a aimsíodh",
+  subjectBoxZoomDesc: "Gan imlíne an ábhair, cuardaíonn Zúmáil chuig an tsúil laistigh den bhosca a d'aimsigh an brathadóir ábhair. Iarrann súil a aimsítear mar seo ort í a sheiceáil i gcónaí.",
   focusStackName: "Cruachadh fócais",
   focusStackDesc: "Cumascann sé na codanna is géire de roinnt grianghraf ina ngrianghraf nua. Ní athraítear na bunchóipeanna.",
   panoramaName: "Fuáil panarama",

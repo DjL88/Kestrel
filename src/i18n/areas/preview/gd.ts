@@ -49,6 +49,8 @@ export const gd: AreaTranslation<typeof source> = {
   verificationChainDesc: "Molaidh modail shònraichte dè a tha ann an dealbh, daingnichidh an uidheam seo e, agus chan eil ann an sgrùdadh roghainneil sa chrann-sgòth ach treas beachd sàmhach air ro-shealladh. Chan atharraich e do dhealbh no do cho-dhùnaidhean a-chaoidh.",
   ortWebgpuName: "Cairt grafaigs airson modailean",
   ortWebgpuDesc: "Dìreach san app deasg. Feuchaidh e a' chairt grafaigs airson nam modailean air an inneal, leis a' phròiseasar mar chùl-taic. Chan eil e fhathast air a dhearbhadh gu bheil na freagairtean aige co-ionann ri an fheadhainn aig a' phròiseasar.",
+  subjectBoxZoomName: "Sùm chun a' chuspair a chaidh a lorg",
+  subjectBoxZoomDesc: "Às aonais oir a' chuspair, lorgaidh Sùm chun na sùla taobh a-staigh a' bhogsa a lorg lorgair nan cuspairean. Iarraidh sùil a lorgar mar seo ort an-còmhnaidh sùil a thoirt oirre.",
   focusStackName: "Càrnadh fòcais",
   focusStackDesc: "Measgaichidh e na pàirtean as geura de ghrunn dhealbhan gu dealbh ùr. Cha tèid na tùsan atharrachadh.",
   panoramaName: "Fuaigheal panorama",

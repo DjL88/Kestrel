@@ -49,6 +49,8 @@ export const it: AreaTranslation<typeof source> = {
   verificationChainDesc: "Un modello specializzato propone che cosa c'è in una foto, questo dispositivo lo conferma e un controllo facoltativo nel cloud è solo un terzo parere discreto su un'anteprima. Non cambia mai la tua foto né le tue decisioni.",
   ortWebgpuName: "Scheda grafica per i modelli",
   ortWebgpuDesc: "Solo app desktop. Prova la scheda grafica per i modelli sul dispositivo, con il processore come alternativa. Non è ancora dimostrato che i suoi risultati coincidano con quelli del processore.",
+  subjectBoxZoomName: "Zoom sul soggetto rilevato",
+  subjectBoxZoomDesc: "Senza il contorno del soggetto, Zoom sull’occhio cerca nel riquadro trovato dal rilevatore di soggetti. Un occhio trovato così le chiede sempre di controllarlo.",
   focusStackName: "Focus stacking",
   focusStackDesc: "Fonde le parti più nitide di più foto in una nuova foto. Gli originali non vengono modificati.",
   panoramaName: "Unione panoramica",

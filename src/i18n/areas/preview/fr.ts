@@ -49,6 +49,8 @@ export const fr: AreaTranslation<typeof source> = {
   verificationChainDesc: "Un modèle spécialisé propose ce que contient une photo, cet appareil le confirme, et une vérification facultative dans le cloud n'est qu'un troisième avis discret sur un aperçu. Elle ne modifie jamais votre photo ni vos décisions.",
   ortWebgpuName: "Carte graphique pour les modèles",
   ortWebgpuDesc: "Application de bureau uniquement. Essaie la carte graphique pour les modèles sur l'appareil, avec le processeur en secours. Ses résultats ne sont pas encore prouvés identiques à ceux du processeur.",
+  subjectBoxZoomName: "Zoom sur le sujet détecté",
+  subjectBoxZoomDesc: "Sans le contour du sujet, Zoom sur l’œil cherche dans le cadre trouvé par le détecteur de sujet. Un œil trouvé ainsi vous demande toujours de le vérifier.",
   focusStackName: "Empilement de mise au point",
   focusStackDesc: "Fusionne les parties les plus nettes de plusieurs photos en une nouvelle photo. Les originaux ne sont pas modifiés.",
   panoramaName: "Assemblage panoramique",

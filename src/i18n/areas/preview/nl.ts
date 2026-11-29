@@ -49,6 +49,8 @@ export const nl: AreaTranslation<typeof source> = {
   verificationChainDesc: "Een gespecialiseerd model stelt voor wat er op een foto staat, dit apparaat bevestigt het, en een optionele cloudcontrole is slechts een rustige derde mening over een voorbeeld. Het wijzigt nooit uw foto of uw beslissingen.",
   ortWebgpuName: "Grafische kaart voor modellen",
   ortWebgpuDesc: "Alleen in de desktop-app. Probeert de grafische kaart voor de modellen op het apparaat, met de processor als terugval. Het is nog niet bewezen dat de uitkomsten gelijk zijn aan die van de processor.",
+  subjectBoxZoomName: "Zoom naar het gevonden onderwerp",
+  subjectBoxZoomDesc: "Zonder de omtrek van het onderwerp zoekt Zoom naar oog binnen het kader dat de onderwerpdetector vond. Een oog dat zo is gevonden, vraagt u altijd het te controleren.",
   focusStackName: "Focus stacking",
   focusStackDesc: "Voegt de scherpste delen van meerdere foto's samen tot een nieuwe foto. De originelen worden niet gewijzigd.",
   panoramaName: "Panorama's samenvoegen",

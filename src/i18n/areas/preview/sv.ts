@@ -49,6 +49,8 @@ export const sv: AreaTranslation<typeof source> = {
   verificationChainDesc: "En specialiserad modell föreslår vad som finns på ett foto, den här enheten bekräftar det, och en valfri molnkontroll är bara en lugn tredje åsikt om en förhandsvisning. Den ändrar aldrig ditt foto eller dina beslut.",
   ortWebgpuName: "Grafikkort för modeller",
   ortWebgpuDesc: "Bara i skrivbordsappen. Provar grafikkortet för modellerna på enheten, med processorn som reserv. Dess svar är ännu inte bevisade stämma med processorns.",
+  subjectBoxZoomName: "Zooma till det hittade motivet",
+  subjectBoxZoomDesc: "Utan motivets kontur letar Zooma till ögat inom rutan som motivdetektorn hittade. Ett öga som hittas så ber dig alltid att kontrollera det.",
   focusStackName: "Fokusstackning",
   focusStackDesc: "Blandar de skarpaste delarna av flera bilder till en ny bild. Originalen ändras inte.",
   panoramaName: "Panoramasammanfogning",

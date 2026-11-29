@@ -49,6 +49,8 @@ export const cy: AreaTranslation<typeof source> = {
   verificationChainDesc: "Mae model arbenigol yn awgrymu beth sydd mewn llun, mae'r ddyfais hon yn ei gadarnhau, a dim ond trydydd barn dawel ar ragolwg yw'r gwiriad cwmwl dewisol. Nid yw byth yn newid eich llun na'ch penderfyniadau.",
   ortWebgpuName: "Cerdyn graffeg ar gyfer modelau",
   ortWebgpuDesc: "Yr ap bwrdd gwaith yn unig. Yn rhoi cynnig ar y cerdyn graffeg ar gyfer y modelau ar y ddyfais, gyda'r prosesydd wrth gefn. Nid yw wedi'i brofi eto bod ei atebion yn cyfateb i rai'r prosesydd.",
+  subjectBoxZoomName: "Chwyddo i'r gwrthrych a ganfuwyd",
+  subjectBoxZoomDesc: "Heb amlinell y gwrthrych, mae Chwyddo i’r llygad yn chwilio yn y blwch a ganfu'r synhwyrydd gwrthrych. Mae llygad a geir fel hyn bob amser yn gofyn i chi ei wirio.",
   focusStackName: "Pentyrru ffocws",
   focusStackDesc: "Yn cyfuno rhannau miniocaf sawl llun yn llun newydd. Ni chaiff y gwreiddiolion eu newid.",
   panoramaName: "Pwytho panorama",
