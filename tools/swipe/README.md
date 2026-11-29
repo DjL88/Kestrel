@@ -44,6 +44,8 @@ Find the Mac's address with `ipconfig getifaddr en0` (Wi-Fi), then open `http://
 
 **C. Any static host** (your own, over HTTPS): upload the contents of `tools/swipe/` except `test/`, `e2e/`, `demo/`, the `.md` files, `serve.mjs`, `ingest-labels.mjs` and `package.json`. Nothing else is needed. The page never calls the host back, so there is nothing to configure.
 
+**D. Private, on the owner's V2Proto preview** (HTTPS, behind the Google sign-in): once the owner has published a `main` commit that includes this tool, open `https://<your-hosting-site>/V2Proto/swipe/` on the phone, sign in with the owner's Google account, and Add to Home Screen. It opens offline after that one visit. Details and limits: `docs/V2PROTO-DEPLOY.md`, "InFlight Swipe at /V2Proto/swipe/". Merging never publishes it; the owner's *Publish to V2Proto* button does.
+
 ### Add to Home Screen, and offline use: please read
 
 The page works over plain `http://` on your Wi-Fi, but **the service worker (which makes it open with no network) only works over HTTPS or on `localhost`**. Over `http://192.168.x.x:8000/` it simply will not register: the app still works while the page is open, it just will not reopen offline, and the page says so. For offline use, use a static host with HTTPS.
@@ -131,6 +133,7 @@ The tests use only generated images. **A real phone has not been tested**: HEIC 
 index.html style.css app.js      the page
 lib/                             colour maths, store, export, EXIF, queue, plan, prepare (pure where possible)
 sw.js manifest.webmanifest icons Home Screen and offline
+package-static.mjs               copies only the hosted files (used by the V2Proto image build)
 serve.mjs                        tiny static server for the Mac
 ingest-labels.mjs                Mac-side merge, report, matching, label sets
 export-previews.mjs              Mac-side: RAW embedded previews to Cull cards

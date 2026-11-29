@@ -31,7 +31,7 @@ const allowedOrigins = new Set([...siteOrigins(), ...(process.env.V2PROTO_ALLOWE
   .map(s => s.trim()).filter(s => /^https:\/\/[^/]+$/.test(s)));
 const rootPath = '/V2Proto';
 const lifetime = 12 * 60 * 60 * 1000;
-const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.ico': 'image/x-icon', '.onnx': 'application/octet-stream' };
+const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.ico': 'image/x-icon', '.onnx': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
 const keysCache = { until: 0, keys: [] };
 const sign = value => createHmac('sha256', secret).update(value).digest('base64url');
 function sessionToken(email) {
@@ -117,11 +117,13 @@ const server = createServer(async (req, res) => {
   let decoded;
   try { decoded = decodeURIComponent(pathname.slice(rootPath.length)); } catch { send(res, 400, 'Bad path'); return; }
   if (decoded.includes('\\') || decoded.includes('\0')) { send(res, 400, 'Bad path'); return; }
-  const requested = decoded === '' || decoded === '/' ? 'v2-proto.html' : decoded.replace(/^\//, '');
+  // A folder path (for example /V2Proto/swipe/) opens that folder's index.html.
+  const requested = decoded === '' || decoded === '/' ? 'v2-proto.html' : decoded.endsWith('/') ? decoded.replace(/^\//, '') + 'index.html' : decoded.replace(/^\//, '');
   const file = resolve(root, requested);
   if (!file.startsWith(root + sep)) { send(res, 403, 'Forbidden'); return; }
   try {
     const info = await stat(file);
+    if (info.isDirectory() && !pathname.endsWith('/')) { send(res, 302, '', 'text/plain; charset=utf-8', { Location: pathname + '/' }); return; }
     if (!info.isFile()) { send(res, 404, 'Not found'); return; }
     const content = await readFile(file);
     send(res, 200, req.method === 'HEAD' ? '' : content, mime[extname(file)] || 'application/octet-stream', { 'Cache-Control': file.includes('/assets/') ? 'private, max-age=300' : 'no-store' });
