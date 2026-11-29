@@ -67,8 +67,11 @@ function median(values: number[]) { const s = [...values].sort((a, b) => a - b);
 
 function readSigmas(f: Frame, model: NoiseModel): PlaneSigmas {
   const reads = sampleBlocks(f.width, f.height).map(b => planeSigmasOf(readRegion(f, b.x, b.y, b.w, b.h), b.w, b.h, model));
-  return { y: median(reads.map(r => r.y)), u: median(reads.map(r => r.u)), v: median(reads.map(r => r.v)) };
+  return { y: median(reads.map(r => r.y)), u: median(reads.map(r => r.u)), v: median(reads.map(r => r.v)), g: median(reads.map(r => r.g)) };
 }
+
+/** A 32 px block counts as 'well structured' only with this many real steps: at 24, the noise tails of a flat block at ISO 25600 (about 0.6% of its steps pass 4.5 sd) qualified and made the worst block read near 0 for any denoise. */
+const MIN_BLOCK_EDGES = 64;
 
 /** Detail kept on a common noise scale; see `detailKeptStabilised`. Inputs are linear green planes. */
 export function detailKeptLinear(before: Float32Array, after: Float32Array, width: number, height: number, model: NoiseModel): { ratio: number; worstBlock: number; blocks: number } {
@@ -86,7 +89,7 @@ export function detailKeptLinear(before: Float32Array, after: Float32Array, widt
         old += step; keep += Math.min(step, Math.abs(c[p] - c[q])); edges++;
       }
     }
-    if (edges < 24) continue;
+    if (edges < MIN_BLOCK_EDGES) continue;
     baseline += old; kept += keep; blocks++;
     worst = Math.min(worst, keep / old);
   }
@@ -106,6 +109,8 @@ export function detailKeptStabilised(before: Uint8ClampedArray, after: Uint8Clam
 
 /** Built-in quality guard: the share of real structure that must survive overall, and in the worst well-structured 32 px block. */
 export const GUARD_MIN_DETAIL = 0.9, GUARD_MIN_WORST_BLOCK = 0.4;
+/** The global safety limit that stays on top of the local protection (a picture that still fails it gets a lower strength, or none). */
+const SAFETY_MIN_DETAIL = 0.6, SAFETY_MIN_WORST_BLOCK = 0.15;
 const GUARD_STEPS = [1, 0.75, 0.55, 0.35, 0.2, 0.12, 0.06] as const;
 
 /** Strength of the local protection: each 16 px block ends up keeping about this share of its structure. */
@@ -204,6 +209,8 @@ async function runTilesParallel(image: Rgb16Image, out: Uint16Array, su: Setup, 
 /** Largest strength factor at which every guard block keeps its detail, or 0 when none does. */
 function guardFactor(f: Frame, su: Setup, options: OwnDenoiseOptions & GuardOption): number {
   const blocks = guardBlocks(f);
+  // The local protection does the fine work, so the global limit is a safety net: looser than the report's thresholds.
+  const minDetail = options.guard ? SAFETY_MIN_DETAIL : GUARD_MIN_DETAIL, minWorst = options.guard ? SAFETY_MIN_WORST_BLOCK : GUARD_MIN_WORST_BLOCK;
   for (const factor of GUARD_STEPS) {
     let ok = true;
     for (const b of blocks) {
@@ -213,7 +220,7 @@ function guardFactor(f: Frame, su: Setup, options: OwnDenoiseOptions & GuardOpti
       const before = new Float32Array(b.w * b.h), after = new Float32Array(b.w * b.h);
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) { const i = ((b.y - y0 + y) * bw + b.x - x0 + x) * 3 + 1; before[y * b.w + x] = lin[i]; after[y * b.w + x] = out[i]; }
       const score = detailKeptLinear(before, after, b.w, b.h, su.model);
-      if (!(score.ratio >= GUARD_MIN_DETAIL && score.worstBlock >= GUARD_MIN_WORST_BLOCK)) { ok = false; break; }
+      if (!(score.ratio >= minDetail && score.worstBlock >= minWorst)) { ok = false; break; }
     }
     if (ok) return factor;
   }

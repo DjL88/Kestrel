@@ -222,7 +222,7 @@ test('protectDetail hands back just enough of the original where structure was l
   // Left half: fine stripes 8 sd tall that denoising halved; right half: flat (noise-only differences, below the 4.5 sd floor).
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const p = y * w + x, stripe = x < 32 ? (x % 2 ? 8 : 0) : 0.3 * ((x * 7 + y * 3) % 5 - 2); Y[p] = stripe; Yd[p] = x < 32 ? stripe / 2 : 0; }
   const out = Float32Array.from(Yd);
-  protectDetail(Y, out, w, h, 1, 0.93);
+  protectDetail(Y, out, [[Y, out]], w, h, 1, 0.93);
   const kept = (a: Float32Array) => { let o = 0, k = 0; for (let y = 0; y < h; y++) for (let x = 2; x < 28; x++) { const st = Math.abs(Y[y * w + x] - Y[y * w + x + 1]); o += st; k += Math.min(st, Math.abs(a[y * w + x] - a[y * w + x + 1])); } return k / o; };
   assert.ok(kept(Yd) < 0.55 && kept(out) > 0.88, `kept ${kept(Yd)} -> ${kept(out)}`);
   for (let y = 0; y < h; y++) for (let x = 40; x < 56; x++) assert.equal(out[y * w + x], Yd[y * w + x], 'the flat half keeps the full denoise');
