@@ -65,6 +65,8 @@ export const nl: AreaTranslation<typeof source> = {
   brandKitsDesc: "Zet een opgeslagen logo, kleuren en tekststijl in één stap op een export. Blijft op dit apparaat.",
   editStyleName: "Mijn bewerkstijl leren",
   editStyleDesc: "Auto neigt naar de bewerkingen die u bewaart, ongedaan maakt of corrigeert, alleen op dit apparaat geleerd en pas na vijf consistente voorbeelden.",
+  quickImportName: "Snel toevoegen",
+  quickImportDesc: "Foto's verschijnen en zijn te selecteren voordat de originelen helemaal zijn gecontroleerd. Exporteren en Auto wachten op de controle.",
   cullWarmupName: "Sneller selecteren",
   cullWarmupDesc: "Bereidt op de achtergrond de volgende en vorige foto voor terwijl u selecteert. Het schrijft niets.",
   importTimingsName: "Importtijden",

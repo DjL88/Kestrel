@@ -65,6 +65,8 @@ export const source = {
   brandKitsDesc: "Puts a saved logo, colours and text style on an export in one step. Kept on this device.",
   editStyleName: "Learn my editing style",
   editStyleDesc: "Auto leans towards the edits you keep, undo or correct, learnt on this device only after five consistent examples.",
+  quickImportName: "Quick add",
+  quickImportDesc: "Photos appear and can be culled before their originals are fully checked. Export and Auto wait for the check.",
   cullWarmupName: "Faster culling",
   cullWarmupDesc: "Prepares the next and previous photos in the background while you cull. It writes nothing.",
   importTimingsName: "Import timings",

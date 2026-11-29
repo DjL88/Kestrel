@@ -18,6 +18,8 @@ export function duplicateAnchorKeys(
   const keys: string[] = [];
   for (const frame of frames) {
     if (frame.decision !== 'keep' || frame.removedAt != null || frame.isDemo || frame.virtualCopy) continue;
+    // A Quick add keeper whose whole original is not checked yet proves nothing about another photo's bytes.
+    if (frame.fingerprintPending === true) continue;
     const size = sizeOf(frame.stableKey);
     if (!isDuplicateScanSize(size) || !candidateSizes.has(size)) continue;
     if (seen.has(frame.stableKey)) continue;

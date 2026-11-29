@@ -1,4 +1,5 @@
 import type { PhotoFrame } from './types';
+import { isFingerprintPending } from './pendingFingerprint';
 
 /**
  * What follows a photo between devices through a sync folder: the decision, rating, tags and edit, matched by the photo's
@@ -28,6 +29,9 @@ export function buildSnapshot(title: string, frames: PhotoFrame[], now: Date, pr
   const seen = new Set<string>();
   for (const frame of frames) {
     if (frame.removedAt != null || frame.virtualCopy || frame.isDemo || seen.has(frame.stableKey)) continue;
+    // A Quick add photo still being checked has no fingerprint, which would read as "legacy, never hashed" on another
+    // device. It is left out until its check has finished; the next snapshot carries it with its fingerprint.
+    if (isFingerprintPending(frame)) continue;
     seen.add(frame.stableKey);
     const photo: SyncedPhoto = { key: frame.stableKey, decision: frame.decision };
     const identity = identityOf(frame);
@@ -116,6 +120,9 @@ function matcher(frames: readonly PhotoFrame[], snapshot: ProjectSnapshot) {
   const localIdentity = uniqueIndex(eligible, identityOf);
   const candidate = (frame: PhotoFrame): SyncedPhoto | undefined => {
     if (frame.removedAt != null || frame.virtualCopy || frame.isDemo) return undefined;
+    // No fingerprint here means "legacy, never hashed" below. A Quick add photo still being checked is neither legacy nor
+    // proven, so it matches nothing until its check has finished.
+    if (isFingerprintPending(frame)) return undefined;
     const exact = localKey.get(frame.stableKey) === frame ? byKey.get(frame.stableKey) : undefined;
     if (frame.originalSha256 !== undefined) {
       if (!SHA.test(frame.originalSha256)) return undefined;

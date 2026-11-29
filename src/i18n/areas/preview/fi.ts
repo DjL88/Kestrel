@@ -65,6 +65,8 @@ export const fi: AreaTranslation<typeof source> = {
   brandKitsDesc: "Lisää viennin kuvaan tallennetun logon, värit ja tekstityylin yhdellä vaiheella. Säilyvät tällä laitteella.",
   editStyleName: "Opi muokkaustyylini",
   editStyleDesc: "Auto kallistuu niihin muokkauksiin, jotka säilytät, kumoat tai korjaat, opittuna vain tällä laitteella ja vasta viiden johdonmukaisen esimerkin jälkeen.",
+  quickImportName: "Nopea lisäys",
+  quickImportDesc: "Kuvat näkyvät ja niitä voi valita ennen kuin alkuperäiset on tarkistettu kokonaan. Vienti ja Auto odottavat tarkistusta.",
   cullWarmupName: "Nopeampi valinta",
   cullWarmupDesc: "Valmistelee seuraavan ja edellisen kuvan taustalla, kun valitset kuvia. Se ei kirjoita mitään.",
   importTimingsName: "Tuonnin ajat",

@@ -58,7 +58,9 @@ test('a new import replaces the last one', async () => {
 test('a step timed elsewhere is recorded from its own clock readings, and waits are kept apart', () => {
   resetImportTimings();
   beginImportTimings(1, 'desktop app, linked from disk');
-  const at = performance.now();
+  // At least 300 ms into the clock: in a freshly started test process `now - 300` would be negative, and a measure
+  // cannot start before the clock's origin.
+  const at = Math.max(performance.now(), 1_000);
   recordImportSpan('fingerprint-queue', at - 300, at - 100);
   recordImportSpan('fingerprint-native', at - 100, at);
   importTimingsWaiting(true);
