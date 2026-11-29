@@ -13,7 +13,7 @@ import { checkCollageWindows } from '../../core/collageOutput';
 import { collageOutputText } from '../../i18n/areas/collageOutput';
 import { collageExportPages, createCollage, MAX_COLLAGE_SELECTION, readCollage } from '../../core/collage';
 import { PHOTO_ACCEPT } from '../../core/rawFormats';
-import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, moveFrames, setArchived, setTrashed, trashExpired } from '../../core/projects';
+import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, importedFrameIds, moveFrames, photosShown, setArchived, setTrashed, trashExpired } from '../../core/projects';
 import { tasks } from '../../core/taskStore';
 import { createSaveGuard, type SaveGuard } from '../../core/saveGuard';
 import { engineScheduler, type ScheduledContext, type SchedulerTicket } from '../../core/engineScheduler';
@@ -2378,8 +2378,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     for (let wait = 0; wait < 100; wait += 1) {
       const current = stateRef.current;
       if (waiting.signal.aborted || !current || current.shoot.id !== projectKey) break;
-      const present = new Set(current.frames.map((frame) => frame.id));
-      if ([...imported].every((id) => present.has(id))) break;
+      // Shown, not only present: a photo the import brings back keeps its old id, so it is here before the import's
+      // update lands, still marked removed, and the plan would leave it out.
+      if (photosShown(current.frames, imported)) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     // Quick add: Auto edits only photos whose original is proven, so the new photos are checked first.
@@ -3016,7 +3017,10 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           if (frames.length) ctx.commitIfCurrent(() => {
             if (ctx.signal.aborted) return;
             importedFrames.push(...frames);
-            for (const frame of frames) importingIds.current.add(frame.id);
+            // The ids these photos have in the project (src/core/projects.ts), not the ids they were read under: the
+            // tiles look them up by those, and a photo removed earlier comes back under its old id.
+            const onScreen = stateRef.current?.shoot.id === projectKey ? stateRef.current : null;
+            for (const id of importedFrameIds(onScreen, frames, importId)) importingIds.current.add(id);
             for (const key of keys) { committedKeys.add(key); pendingNames.delete(key); }
             // One update for the whole group. To the project, wherever it is: on screen, closed (written to its catalogue)
             // or reopening (held). Failed-only retry can happen long after the initial batch finished; recompute burst
@@ -3058,19 +3062,19 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const next = cullAfterImport(afterImport.current.mode, afterImport.current.canCull, importedFrames.length, outcome, live);
         if (next === 'run') void afterImport.current.run();
         // Auto-pilot also edits the new photos in the background (a preview, off unless `flightBatch` is on).
-        // The project stores each new photo as `${importId}-${id}` (src/core/projects.ts): use those ids, or nothing matches.
-        const storedId = (frame: PhotoFrame) => `${importId}-${frame.id}`;
+        // The project stores each new photo under another id (src/core/projects.ts): use those ids, or nothing matches.
+        const storedIds = importedFrameIds(stateRef.current, importedFrames, importId);
         // With Auto-pilot while importing on, the live queue already has them: it carries on at the batch's low priority.
         if (afterImport.current.mode === 'autopilot' && importedFrames.length) {
           if (afterImport.current.live) afterImport.current.live.importEnded(projectKey, [...addedKeys]);
-          else afterImport.current.edit?.(projectKey, new Set(importedFrames.map(storedId)));
+          else afterImport.current.edit?.(projectKey, new Set(storedIds));
         }
         if (next === 'run') { /* started above */ }
         else if (!live && outcome === 'done' && !warnings.length && next === 'offer') setNotice(engineText.workspace.cullOffer);
         else if (!live && outcome === 'done' && !warnings.length && next === 'switched-off') setNotice(engineText.workspace.cullSwitchedOff);
         // Live shoot: show the frame that just landed, so the photographer sees each shot as it arrives.
-        const newest = live ? importedFrames.at(-1) : undefined;
-        if (newest) followLiveFrame.current?.(storedId(newest));
+        const newest = live ? storedIds.at(-1) : undefined;
+        if (newest) followLiveFrame.current?.(newest);
       }
       return true;
     } catch (reason) {
@@ -3091,11 +3095,12 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // is never pulled away by the next arrival.
   followLiveFrame.current = (photoId: string) => {
     void (async () => {
-      for (let wait = 0; !stateRef.current?.frames.some((frame) => frame.id === photoId) && wait < 100; wait++) {
+      // Shown, not only present: a frame brought back keeps its old id and is still marked removed until it lands.
+      for (let wait = 0; !photosShown(stateRef.current?.frames ?? [], [photoId]) && wait < 100; wait++) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const current = stateRef.current;
-      if (!current?.frames.some((frame) => frame.id === photoId)) return;
+      if (!current || !photosShown(current.frames, [photoId])) return;
       const atNewest = current.selectedFrameId == null || current.selectedFrameId === lastFollowed.current || lastFollowed.current === null;
       lastFollowed.current = photoId;
       if (!atNewest) return;
