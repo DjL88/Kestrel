@@ -42,7 +42,7 @@ export const ga: AreaTranslation<typeof source> = {
   liveShootName: "Painéal grianghrafadóireachta beo",
   liveShootDesc: "Aip deisce amháin. Tosaíonn painéal amháin grianghrafadóireacht bheo ó Wi-Fi an cheamara, ó fhillteán nó ó USB. Is féidir leis cuma a chur ar gach grianghraf nua agus an seisiún a thaispeáint ar scáileáin eile. Níor tástáladh fós le fíorcheamara.",
   shootMomentsName: "Céimeanna an tseisiúin",
-  shootMomentsDesc: "Insíonn liosta na dtionscadal cé mhéad grianghraf i ngach tionscadal atá fágtha le hathbhreithniú, agus cé mhéad atá curtha in eagar. Insíonn an cárta ‘Lean ort ón áit ar stop tú’ cé mhéad atá fágtha agus osclaíonn sé an chéad cheann eile.",
+  shootMomentsDesc: "Insíonn liosta na dtionscadal cé mhéad grianghraf i ngach tionscadal atá fágtha le hathbhreithniú, agus cé mhéad atá curtha in eagar. Insíonn an cárta ‘Lean ort ón áit ar stop tú’ cé mhéad atá fágtha agus osclaíonn sé an chéad cheann eile. Insíonn sé nuair atá do chinneadh ag gach grianghraf i dtionscadal, agus molann sé an chéad chéim eile. Ní chinntear aon rud ar do shon.",
   tapForPhotoName: "Tapáil an grianghraf chun na barraí a cheilt",
   tapForPhotoDesc: "Ar scáileán tadhaill, ceilt aon tapáil amháin ar an ngrianghraf na barraí agus na painéil ionas go bhfuil an scáileán ar fad ag an ngrianghraf. Tugann tapáil eile ar ais iad.",
   cloudOriginalsName: "Bunchóipeanna iomlána sa scamall",
