@@ -27,10 +27,11 @@ substitutions:
   _MICROSOFT_SIGN_IN: ''
 steps:
   # The Firebase web SDK in package-lock.json requires Node 24.12 or newer.
+  # models:fetch first: the species unit tests read lists that are no longer in git (#1766); GitHub CI fetches them the same way.
   - name: node:24-bookworm
     entrypoint: sh
     env: ['KESTREL_BUILD_REVISION=${_REVISION}']
-    args: ['-c', 'npm ci --include=optional && npm run lint && npm test && node --test services/v2proto/server.test.mjs && npm run build']
+    args: ['-c', 'npm ci --include=optional && npm run models:fetch && npm run lint && npm test && node --test services/v2proto/server.test.mjs && npm run build']
   - name: gcr.io/cloud-builders/docker
     args:
       - build
