@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planExport } from './exportOps.ts';
+import { longestEdgeFor, planExport } from './exportOps.ts';
 import { DEFAULT_EDIT } from '../../core/photoEdits';
 import { DEFAULT_CROP } from './cropOps.ts';
 import { createDefaultSizes } from '../ui/stub.ts';
@@ -428,4 +428,44 @@ test('output sharpening is carried on every job when asked for, absent otherwise
     const refused = planExport(request({ outputSharpen: bad }), frames, [size('a')]);
     assert.ok('error' in refused, `amount ${bad} is refused`);
   }
+});
+
+test('a photo with its own plan exports its own sizes and limit; the others follow the request', () => {
+  const sizes = [size('a'), size('b', { width: 3000, height: 2000 })];
+  const plan = planExport(request({ sizeIds: ['a'], perPhoto: { p2: { sizeIds: ['b'], maxLongestEdgePx: 1500 } } }), frames, sizes);
+  assert.ok('jobs' in plan);
+  assert.deepEqual(plan.jobs.map((job) => [job.frameId, job.format.id, job.size.width, job.size.height]),
+    [['p1', 'a', 1080, 1350], ['p2', 'b', 1500, 1000]]);
+  // The request's own limit does not reach a photo that has its own plan, even one that sets no limit.
+  const capped = planExport(request({ sizeIds: ['a'], maxLongestEdgePx: 675, perPhoto: { p2: { sizeIds: ['b'] } } }), frames, sizes);
+  assert.ok('jobs' in capped);
+  assert.deepEqual(capped.jobs.map((job) => [job.frameId, job.size.width, job.size.height]), [['p1', 540, 675], ['p2', 3000, 2000]]);
+  assert.equal(longestEdgeFor({ maxLongestEdgePx: 675, perPhoto: { p2: { sizeIds: ['b'] } } }, 'p1'), 675);
+  assert.equal(longestEdgeFor({ maxLongestEdgePx: 675, perPhoto: { p2: { sizeIds: ['b'] } } }, 'p2'), undefined);
+  assert.equal(longestEdgeFor({ maxLongestEdgePx: 675, perPhoto: { p2: { sizeIds: ['b'], maxLongestEdgePx: 1080 } } }, 'p2'), 1080);
+  // A name every object has is not a plan for a photo of that name.
+  assert.equal(longestEdgeFor({ maxLongestEdgePx: 675, perPhoto: {} }, 'constructor'), 675);
+  // A photo's own plan with nothing in it exports nothing for that photo; with every photo empty, that is said.
+  const none = planExport(request({ photoIds: ['p1'], sizeIds: ['a'], perPhoto: { p1: { sizeIds: [] } } }), frames, sizes);
+  assert.deepEqual(none, { error: 'Choose at least one size to export.' });
+  // A size switched off on the photo is still skipped, own plan or not.
+  const off = planExport(request({ photoIds: ['p1'], sizeIds: [], perPhoto: { p1: { sizeIds: ['a'] } } }), frames, [size('a', { enabled: false })]);
+  assert.deepEqual(off, { error: 'None of the selected sizes is enabled on the chosen photos.' });
+  for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    const refused = planExport(request({ sizeIds: ['a'], perPhoto: { p2: { sizeIds: ['b'], maxLongestEdgePx: bad } } }), frames, sizes);
+    assert.ok('error' in refused, `limit ${bad} is refused`);
+  }
+  // Without perPhoto nothing changes.
+  const plain = planExport(request(), frames, sizes);
+  assert.ok('jobs' in plain);
+  assert.equal(plain.jobs.length, 4);
+});
+
+test('resizing in light is carried on a job only when the request asks for it', () => {
+  const plain = planExport(request(), frames, [size('a')]);
+  assert.ok('jobs' in plain && plain.jobs.every((job) => job.format.resizeInLight === undefined));
+  const lit = planExport(request({ resizeInLight: true }), frames, [size('a')]);
+  assert.ok('jobs' in lit && lit.jobs.every((job) => job.format.resizeInLight === true));
+  const off = planExport(request({ resizeInLight: false }), frames, [size('a')]);
+  assert.ok('jobs' in off && off.jobs.every((job) => job.format.resizeInLight === undefined));
 });

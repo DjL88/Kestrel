@@ -150,3 +150,16 @@ test('custom enlargement is opt-in and never enables it for built-in destination
   assert.equal(exportScale(320, 400, social), 1);
   assert.equal(exportScale(800, 1000, social), 1);
 });
+
+test('a profile carries output sharpening and the light resize only when its format asks for them', () => {
+  const format = formatById('ig-45')!;
+  assert.deepEqual([format.width, format.height], [1080, 1350]);
+  const plain = toProfile(format);
+  assert.equal(plain.width, format.width);
+  assert.equal(plain.outputSharpen, undefined);
+  assert.equal(plain.resizeInLight, undefined);
+  const screen = toProfile({ ...format, outputSharpen: 0.55, resizeInLight: true });
+  assert.equal(screen.outputSharpen, 0.55);
+  assert.equal(screen.resizeInLight, true);
+  assert.equal(toProfile({ ...format, outputSharpen: 0, resizeInLight: false }).resizeInLight, undefined);
+});

@@ -12,7 +12,7 @@ import { readVerifiedExportOriginal } from './verifiedOriginalCopy';
 import type { PhotoFrame } from '../../core/types';
 import type { BrowserPreviewProvider } from '../../providers/browserPreviewProvider';
 import type { ExportRequest } from '../ui/contract';
-import { originalExportCheck, originalExportSize, type ExportJob, type ExportPlan } from './exportOps';
+import { longestEdgeFor, originalExportCheck, originalExportSize, type ExportJob, type ExportPlan } from './exportOps';
 import { createSplitRenderCache } from './splitRenderCache';
 import { master16Blocker } from '../../core/master16';
 import { DEFAULT_EDIT } from '../../core/photoEdits';
@@ -247,7 +247,7 @@ export async function renderExportJob({ frame, job, variant, request, provider, 
     const upscale = job.format.id === ORIGINAL_FORMAT_ID && variant.kind === 'edited' ? variant.edit.upscale : undefined;
     const scaledOriginal = nativeSize || upscale === 2 || upscale === 4;
     const outputSize = scaledOriginal
-      ? originalExportSize(nativeSize ?? job.size, upscale, job.sections ?? 1, request.maxLongestEdgePx)
+      ? originalExportSize(nativeSize ?? job.size, upscale, job.sections ?? 1, longestEdgeFor(request, job.frameId))
       : job.size;
     const outputFormat = scaledOriginal ? { ...job.format, ...outputSize } : job.format;
     const overlay = variant.kind === 'unedited' ? null : await buildOverlay(frame, request);

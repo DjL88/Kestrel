@@ -1,5 +1,5 @@
 import type { Rgb16Image } from './master16';
-import { downscaleRgb16 } from './rgb16Output';
+import { downscaleRgb16, downscaleRgb16InLight } from './rgb16Output';
 import { resampleLanczos3 } from './upscaleResample';
 
 /**
@@ -61,6 +61,8 @@ export interface Placement16 {
   centreX: number; centreY: number; rotateRad: number; scaleX: number; scaleY: number;
   drawWidth: number; drawHeight: number;
   clip: Rect16;
+  /** Shrink by averaging light rather than encoded values (downscaleRgb16InLight). Absent = as before. */
+  inLight?: boolean;
 }
 
 /**
@@ -78,7 +80,7 @@ export function drawRgb16(target: Rgb16Image, picture: Rgb16Image, placement: Pl
   if (shownWidth < picture.width - 0.5 || shownHeight < picture.height - 0.5) {
     const w = Math.max(1, Math.min(picture.width, Math.round(shownWidth)));
     const h = Math.max(1, Math.min(picture.height, Math.round(shownHeight)));
-    if (w < picture.width || h < picture.height) source = downscaleRgb16(picture, w, h);
+    if (w < picture.width || h < picture.height) source = (placement.inLight ? downscaleRgb16InLight : downscaleRgb16)(picture, w, h);
   }
   const sw = source.width, sh = source.height, src = source.data;
   const cos = Math.cos(rotateRad), sin = Math.sin(rotateRad);

@@ -63,6 +63,22 @@ test('drawing smaller area-averages first, and keeps 16-bit values', () => {
   assert.equal(px(out, 0, 0)[0], Math.round(r / 16));
 });
 
+test('drawing smaller in light uses the light average, and only when asked', () => {
+  // Alternate black and white columns, drawn at a quarter of the size.
+  const picture = blankRgb16(40, 20);
+  for (let y = 0; y < 20; y += 1) for (let x = 0; x < 40; x += 1) picture.data.fill(x % 2 ? 65535 : 0, (y * 40 + x) * 3, (y * 40 + x) * 3 + 3);
+  const plain = blankRgb16(10, 5), lit = blankRgb16(10, 5);
+  drawRgb16(plain, picture, { ...identity(plain, picture), drawWidth: 10, drawHeight: 5 });
+  drawRgb16(lit, picture, { ...identity(lit, picture), drawWidth: 10, drawHeight: 5, inLight: true });
+  assert.equal(px(plain, 3, 2)[0], 32768);
+  assert.equal(Math.round(px(lit, 3, 2)[0] / 257), 188);
+  // At its own size nothing is averaged, so the two are the same picture.
+  const a = blankRgb16(40, 20), b = blankRgb16(40, 20);
+  drawRgb16(a, picture, identity(a, picture));
+  drawRgb16(b, picture, { ...identity(b, picture), inLight: true });
+  assert.deepEqual(a.data, b.data);
+});
+
 test('an overlay changes only the pixels it covers, and blends like source-over', () => {
   const picture = ramp(4, 1);
   const before = picture.data.slice();

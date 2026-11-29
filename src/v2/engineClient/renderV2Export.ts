@@ -16,7 +16,7 @@ import { planBorderFrame } from './borderFrameLayout';
 import { upscaleCanvasInPlace } from './upscaleCanvas';
 import { cappedContinuousLayout, continuousExportLayout, numberedSectionFilename } from './continuousExport';
 import type { Rgb16Image } from '../../core/master16';
-import { ditherRgb16ToRgba8, downscaleRgb16 } from '../../core/rgb16Output';
+import { ditherRgb16ToRgba8, downscaleRgb16, downscaleRgb16InLight } from '../../core/rgb16Output';
 import { blankRgb16, copyRgb16, cropRgb16, drawRgb16, enlargeRgb16, fillRgb16, overlayRgba8OnRgb16, rgb8To16 } from '../../core/compose16';
 import { encodePng16, provePng } from '../../core/png16';
 import { sharpenForScreen } from '../../core/outputSharpen';
@@ -139,8 +139,8 @@ function cssColour16(colour: string): [number, number, number] {
   return rgb8To16([r, g, b]);
 }
 
-/** `draw`, in 16 bits: the same border plan and the same placement, on RGB16 pixels. */
-function draw16(target: Rgb16Image, picture: Rgb16Image, crop: CropTransform) {
+/** `draw`, in 16 bits: the same border plan and the same placement, on RGB16 pixels. `inLight` shrinks by averaging light. */
+function draw16(target: Rgb16Image, picture: Rgb16Image, crop: CropTransform, inLight = false) {
   const border = crop.borderWidth ?? 0;
   const geometry = planBorderFrame(target.width, target.height, picture.width, picture.height,
     { placement: crop.borderPlacement ?? 'all', borderPercent: border, fit: crop.borderPlacement === 'auto' ? 'contain' : 'cover' });
@@ -153,13 +153,14 @@ function draw16(target: Rgb16Image, picture: Rgb16Image, crop: CropTransform) {
     drawWidth: crop.borderPlacement === 'auto' ? geometry.photo.width : place.drawWidth,
     drawHeight: crop.borderPlacement === 'auto' ? geometry.photo.height : place.drawHeight,
     clip: { x: inner.x + place.clip.x, y: inner.y + place.clip.y, width: place.clip.width, height: place.clip.height },
+    ...(inLight ? { inLight: true } : {}),
   });
 }
 
 /** `drawContinuousInsideBorders`, in 16 bits: one picture across the inner viewports, then shared out between the frames. */
-function drawContinuousInsideBorders16(output: Rgb16Image, picture: Rgb16Image, crop: CropTransform, sectionCount: SplitFrameCount) {
+function drawContinuousInsideBorders16(output: Rgb16Image, picture: Rgb16Image, crop: CropTransform, sectionCount: SplitFrameCount, inLight = false) {
   if (sectionCount === 1 || (!(crop.borderWidth && crop.borderWidth > 0) && crop.borderPlacement !== 'auto')) {
-    draw16(output, picture, crop);
+    draw16(output, picture, crop, inLight);
     return;
   }
   const sectionWidth = output.width / sectionCount;
@@ -167,7 +168,7 @@ function drawContinuousInsideBorders16(output: Rgb16Image, picture: Rgb16Image, 
     { placement: crop.borderPlacement ?? 'all', borderPercent: crop.borderWidth, fit: crop.borderPlacement === 'auto' ? 'contain' : 'cover' });
   const { inner } = geometry;
   const joined = blankRgb16(inner.width * sectionCount, inner.height);
-  draw16(joined, picture, { ...crop, borderWidth: 0 });
+  draw16(joined, picture, { ...crop, borderWidth: 0 }, inLight);
   fillRgb16(output, cssColour16(crop.borderColour ?? '#ffffff'));
   for (let i = 0; i < sectionCount; i += 1) {
     copyRgb16(joined, { x: i * inner.width, y: 0, width: inner.width, height: inner.height }, output, i * sectionWidth + inner.x, inner.y);
@@ -376,7 +377,9 @@ export async function renderV2Export(
   const name = exportFilename(frame.filename, profile, false);
   const mimeType = profile.format === 'png' ? 'image/png' : 'image/jpeg';
   if (precise) {
-    let sized = downscaleRgb16(precise, Math.max(1, Math.round(fw * scale)), Math.max(1, Math.round(fh * scale)));
+    // A profile may ask for the smaller copy to be averaged as light (a screen-size export); otherwise as before.
+    const inLight = profile.resizeInLight === true;
+    let sized = (inLight ? downscaleRgb16InLight : downscaleRgb16)(precise, Math.max(1, Math.round(fw * scale)), Math.max(1, Math.round(fh * scale)));
     signal?.throwIfAborted();
     // Picture layers, on the whole framed picture as the canvas path does, blended into the 16-bit pixels.
     await applyFrameLayers16(sized, frame.overlay, true, frame.edit?.masks);
@@ -385,7 +388,7 @@ export async function renderV2Export(
     if (up !== 1 && scale >= 1) sized = enlargeRgb16(sized, up as 2 | 4, signal);
     signal?.throwIfAborted();
     const output16 = blankRgb16(layout.width, layout.height);
-    drawContinuousInsideBorders16(output16, sized, crop, sectionCount);
+    drawContinuousInsideBorders16(output16, sized, crop, sectionCount, inLight);
     signal?.throwIfAborted();
     // Output sharpening: only for a copy that came out smaller than the picture, on the finished pixels, before any text.
     if (profile.outputSharpen && scale < 1) {

@@ -74,6 +74,17 @@ function importedDimensions(frame: ExportFrameInfo): { width: number; height: nu
   return framedSize(width, height, frame.framing ?? DEFAULT_FRAMING);
 }
 
+/** A request's own plan for one photo, when it has one. */
+function ownPlan(request: Pick<ExportRequest, 'perPhoto'>, photoId: string): { sizeIds: string[]; maxLongestEdgePx?: number } | undefined {
+  return request.perPhoto && Object.hasOwn(request.perPhoto, photoId) ? request.perPhoto[photoId] : undefined;
+}
+
+/** The longest-edge limit for one photo of a request: its own when the request gives it one, else the request's. */
+export function longestEdgeFor(request: Pick<ExportRequest, 'maxLongestEdgePx' | 'perPhoto'>, photoId: string): number | undefined {
+  const own = ownPlan(request, photoId);
+  return own ? own.maxLongestEdgePx : request.maxLongestEdgePx;
+}
+
 /**
  * Turns a V2 export request into one render job per photo and size, or says plainly what cannot be exported yet.
  * Anything the exported file would not honour is refused rather than dropped, so the file always matches what was asked for.
@@ -98,8 +109,10 @@ export function planExport(request: ExportRequest, frames: readonly ExportFrameI
   const pendingRasterSize = { width: 1, height: 1 };
   const sizesFor = (frame: ExportFrameInfo) => applyFormats(sizes, frame.formats, importedDimensions(frame) ??
     (!frame.isDemo && fullResolutionRasterFormat(frame.filename) ? pendingRasterSize : null));
-  const allSizes = chosen.flatMap(sizesFor);
-  const picked = [...new Map(allSizes.filter((size) => size.kind === 'photo' && request.sizeIds.includes(size.id)).map((size) => [size.id, size])).values()];
+  // A photo with its own plan exports its own sizes; every other photo exports the request's.
+  const wanted = (frame: ExportFrameInfo) => ownPlan(request, frame.id)?.sizeIds ?? request.sizeIds;
+  const allSizes = chosen.flatMap((frame) => sizesFor(frame).filter((size) => size.kind === 'photo' && wanted(frame).includes(size.id)));
+  const picked = [...new Map(allSizes.map((size) => [size.id, size])).values()];
   if (developedRequested && !picked.length) return { error: 'Choose at least one size to export.' };
 
   const format = request.fileFormat ?? 'jpeg';
@@ -108,6 +121,14 @@ export function planExport(request: ExportRequest, frames: readonly ExportFrameI
   if (developedRequested && (!Number.isFinite(quality) || quality < 0 || quality > 1)) return { error: 'Choose a JPEG quality from 0 to 100%.' };
   const maxEdge = request.maxLongestEdgePx;
   if (maxEdge !== undefined && (!Number.isFinite(maxEdge) || maxEdge < 0)) return { error: 'Choose a valid maximum size, or leave it at full size.' };
+  for (const frame of chosen) {
+    const own = ownPlan(request, frame.id);
+    if (!own) continue;
+    if (!Array.isArray(own.sizeIds) || own.sizeIds.some((id) => typeof id !== 'string')
+        || (own.maxLongestEdgePx !== undefined && (!Number.isFinite(own.maxLongestEdgePx) || own.maxLongestEdgePx < 0))) {
+      return { error: 'Choose a valid maximum size, or leave it at full size.' };
+    }
+  }
   const sharpen = request.outputSharpen;
   if (sharpen !== undefined && !validOutputSharpen(sharpen)) return { error: 'Choose an output sharpening amount from 0 to 100%.' };
   const jobs: ExportJob[] = [];
@@ -127,7 +148,10 @@ export function planExport(request: ExportRequest, frames: readonly ExportFrameI
     const crops = readCrops(frame.sizeCrops);
     // A photo exports the formats it has: its own custom formats exist only on it, and one it has switched off is skipped.
     const own = new Map(sizesFor(frame).map((size) => [size.id, size]));
+    const sizeIds = wanted(frame);
+    const edge = longestEdgeFor(request, frame.id);
     for (const selected of picked) {
+      if (!sizeIds.includes(selected.id)) continue;
       // Identical format IDs may be saved with different dimensions on each photo.
       // Resolve from this photo, never use the last matching size from another frame.
       const size = own.get(selected.id);
@@ -137,7 +161,7 @@ export function planExport(request: ExportRequest, frames: readonly ExportFrameI
       const sections = splitFrameCount(splitState, size.id);
       // The cap applies to the COMPLETE composition, not each panel in isolation.
       // Otherwise two 1080px panels could defeat a 1200px export limit.
-      const combined = capLongestEdge({ width: size.width * sections, height: size.height }, maxEdge);
+      const combined = capLongestEdge({ width: size.width * sections, height: size.height }, edge);
       if (size.width * sections > 20000 || combined.width < sections) {
         return { error: `${size.label} split is too wide for a safe export at these dimensions. Choose a smaller format or a larger output limit.` };
       }
@@ -150,6 +174,7 @@ export function planExport(request: ExportRequest, frames: readonly ExportFrameI
         id: size.id, label: size.label, width: capped.width, height: capped.height, fit: 'fill', quality, format,
         prefix: `${size.id.replace(SAFE_PREFIX, '_').slice(0, 24)}_`,
         ...(sharpen ? { outputSharpen: sharpen } : {}),
+        ...(request.resizeInLight === true ? { resizeInLight: true } : {}),
       } });
     }
   }

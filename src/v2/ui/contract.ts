@@ -731,6 +731,17 @@ export interface ExportRequest {
    * export). It runs last, on the finished pixels, never on text or a watermark. Absent or 0 = none.
    */
   outputSharpen?: number;
+  /**
+   * Make a smaller copy by averaging light itself, not its display encoding, so fine bright detail (a catchlight,
+   * spray, sparkle) keeps its brightness. Sensor RAW exports only; other photos are resized as before. Absent = as before.
+   */
+  resizeInLight?: boolean;
+  /**
+   * Photos that export their own sizes, held to their own longest edge, in place of `sizeIds` and `maxLongestEdgePx`.
+   * Keyed by photo ID. A photo not listed follows the request. Lets one export (one folder question, one task) carry
+   * photos that each need a different format.
+   */
+  perPhoto?: Record<string, { sizeIds: string[]; maxLongestEdgePx?: number }>;
 }
 
 /** How a photo is drawn. The engine supplies this so the canvas shows real, developed pixels; without it the UI falls back

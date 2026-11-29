@@ -13,6 +13,8 @@ export interface ExportProfile {
   suffix?: string;
   /** Output sharpening for a picture made smaller for a screen, 0 to 1 (src/core/outputSharpen.ts). Absent = none. */
   outputSharpen?: number;
+  /** Make a smaller copy by averaging light, not its display encoding (src/core/rgb16Output.ts). Sensor RAW exports only. Absent = as before. */
+  resizeInLight?: boolean;
 }
 
 export const EXPORT_PROFILES: readonly ExportProfile[] = [
