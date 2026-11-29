@@ -9,6 +9,8 @@ export const cy: AreaTranslation<typeof source> = {
   none: `Does dim wedi'i fewnforio ers agor yr ap.`,
   running: (n: number) => plural(n, { one: `Mae mewnforio ${n} llun yn dal i redeg. Mae copïo nawr yn rhoi'r amseroedd hyd yma.`, other: `Mae mewnforio ${n} llun yn dal i redeg. Mae copïo nawr yn rhoi'r amseroedd hyd yma.` }),
   finished: (n: number, seconds: string) => plural(n, { one: `Mewnforio diwethaf: ${n} llun wedi'i ychwanegu mewn ${seconds} eiliad.`, other: `Mewnforio diwethaf: ${n} llun wedi'u hychwanegu mewn ${seconds} eiliad.` }),
+  stopped: (n: number, seconds: string) => plural(n, { one: `Cafodd y mewnforio diwethaf ei atal: ${n} llun wedi'i ychwanegu mewn ${seconds} eiliad.`, other: `Cafodd y mewnforio diwethaf ei atal: ${n} llun wedi'u hychwanegu mewn ${seconds} eiliad.` }),
+  failed: (n: number, seconds: string) => plural(n, { one: `Roedd problemau gyda'r mewnforio diwethaf: ${n} llun wedi'i ychwanegu mewn ${seconds} eiliad. Doedd dim modd ychwanegu rhai lluniau.`, other: `Roedd problemau gyda'r mewnforio diwethaf: ${n} llun wedi'u hychwanegu mewn ${seconds} eiliad. Doedd dim modd ychwanegu rhai lluniau.` }),
   copy: `Copïo amseroedd mewnforio`,
   copied: `Amseroedd mewnforio wedi'u copïo.`,
   copyFailed: `Methu copïo. Dewiswch yr amseroedd isod a'u copïo.`,

@@ -9,6 +9,8 @@ export const fr: AreaTranslation<typeof source> = {
   none: `Rien n'a été importé depuis l'ouverture de l'application.`,
   running: (n: number) => plural(n, { one: `Une importation de ${n} photo est encore en cours. Copier maintenant donne les durées obtenues jusqu'ici.`, other: `Une importation de ${n} photos est encore en cours. Copier maintenant donne les durées obtenues jusqu'ici.` }),
   finished: (n: number, seconds: string) => plural(n, { one: `Dernière importation : ${n} photo ajoutée en ${seconds} secondes.`, other: `Dernière importation : ${n} photos ajoutées en ${seconds} secondes.` }),
+  stopped: (n: number, seconds: string) => plural(n, { one: `Dernière importation arrêtée : ${n} photo ajoutée en ${seconds} secondes.`, other: `Dernière importation arrêtée : ${n} photos ajoutées en ${seconds} secondes.` }),
+  failed: (n: number, seconds: string) => plural(n, { one: `Dernière importation avec des problèmes : ${n} photo ajoutée en ${seconds} secondes. Certaines photos n'ont pas pu être ajoutées.`, other: `Dernière importation avec des problèmes : ${n} photos ajoutées en ${seconds} secondes. Certaines photos n'ont pas pu être ajoutées.` }),
   copy: `Copier les durées d'importation`,
   copied: `Durées d'importation copiées.`,
   copyFailed: `Copie impossible. Sélectionnez les durées ci-dessous et copiez-les.`,

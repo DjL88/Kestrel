@@ -9,6 +9,8 @@ export const da: AreaTranslation<typeof source> = {
   none: `Der er ikke importeret noget, siden appen blev åbnet.`,
   running: (n: number) => plural(n, { one: `En import af ${n} foto kører stadig. Kopierer du nu, får du tiderne indtil videre.`, other: `En import af ${n} fotos kører stadig. Kopierer du nu, får du tiderne indtil videre.` }),
   finished: (n: number, seconds: string) => plural(n, { one: `Seneste import: ${n} foto tilføjet på ${seconds} sekunder.`, other: `Seneste import: ${n} fotos tilføjet på ${seconds} sekunder.` }),
+  stopped: (n: number, seconds: string) => plural(n, { one: `Seneste import blev stoppet: ${n} foto tilføjet på ${seconds} sekunder.`, other: `Seneste import blev stoppet: ${n} fotos tilføjet på ${seconds} sekunder.` }),
+  failed: (n: number, seconds: string) => plural(n, { one: `Seneste import havde problemer: ${n} foto tilføjet på ${seconds} sekunder. Nogle fotos kunne ikke tilføjes.`, other: `Seneste import havde problemer: ${n} fotos tilføjet på ${seconds} sekunder. Nogle fotos kunne ikke tilføjes.` }),
   copy: `Kopiér importtider`,
   copied: `Importtider kopieret.`,
   copyFailed: `Kunne ikke kopiere. Markér tiderne nedenfor, og kopiér dem.`,

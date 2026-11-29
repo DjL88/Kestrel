@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   IMPORT_STAGES, MAX_SAMPLES_PER_STAGE, createImportTimingLog, finishImportTimingLog, formatImportTimings, importRoute,
-  photosPerMinute, platformName, recordImportStage, summariseImportTimings,
+  markImportWaiting, photosPerMinute, platformName, recordImportStage, summariseImportTimings,
 } from './importTimings';
 
 test('step names never change: reports from different builds are compared by them', () => {
-  assert.deepEqual([...IMPORT_STAGES], ['load-one', 'take-wait', 'read', 'head', 'fingerprint-native', 'fingerprint', 'exif', 'previews', 'app-copy', 'idb-copy']);
+  assert.deepEqual([...IMPORT_STAGES], ['load-one', 'take-wait', 'read', 'head', 'fingerprint-queue', 'fingerprint-native', 'fingerprint', 'exif', 'previews', 'app-copy', 'idb-copy']);
 });
 
 test('a summary gives count, mean, median, longest and total per step, in the fixed step order', () => {
@@ -76,6 +76,7 @@ test('the copied report is a plain table with the build, and says that steps ove
   assert.ok(lines.includes('photos: 2 picked, 2 added'));
   assert.ok(lines.includes('outcome: done'));
   assert.ok(lines.includes('elapsed: 2.0 s'));
+  assert.ok(lines.includes('paused or waiting for other tasks: 0.0 s'));
   assert.ok(lines.includes('photos per minute: 60.0'));
   const header = lines.find((line) => line.startsWith('step'));
   assert.ok(header && /n\s+mean ms\s+median ms\s+max ms\s+total s/.test(header));
@@ -104,4 +105,39 @@ test('route and platform names', () => {
   assert.equal(platformName('Mozilla/5.0 (Linux; Android 14; Pixel 8)'), 'Android');
   assert.equal(platformName('Mozilla/5.0 (X11; Linux x86_64)'), 'Linux');
   assert.equal(platformName(''), 'unknown');
+});
+
+test('time paused or waiting for other tasks is reported on its own and left out of photos per minute', () => {
+  const log = createImportTimingLog(10, 0, 'desktop app, linked from disk');
+  markImportWaiting(log, true, 0); // queued behind another task at the start
+  markImportWaiting(log, false, 5_000);
+  markImportWaiting(log, false, 6_000); // running again: no change
+  markImportWaiting(log, true, 20_000); // the person paused it
+  markImportWaiting(log, true, 30_000); // still paused: the wait keeps its start
+  const running = summariseImportTimings(log, 50_000);
+  assert.equal(running.waitingS, 35, 'an open wait counts up to now');
+  markImportWaiting(log, false, 80_000);
+  finishImportTimingLog(log, 'done', 10, 95_000);
+  markImportWaiting(log, true, 96_000); // after the finish: ignored
+  const summary = summariseImportTimings(log, 200_000);
+  assert.equal(summary.elapsedS, 95);
+  assert.equal(summary.waitingS, 65);
+  assert.equal(photosPerMinute(summary), 20, '10 photos in the 30 s it was working, not in 95 s');
+  const text = formatImportTimings(summary);
+  assert.match(text, /^elapsed: 95\.0 s$/m);
+  assert.match(text, /^paused or waiting for other tasks: 65\.0 s$/m);
+  assert.match(text, /^photos per minute: 20\.0 \(not counting paused or waiting time\)$/m);
+});
+
+test('a wait still open when the import finishes ends with it, and an import that only waited has no rate', () => {
+  const log = createImportTimingLog(2, 1_000, 'browser');
+  markImportWaiting(log, true, 1_000);
+  finishImportTimingLog(log, 'cancelled', 0, 4_000);
+  const summary = summariseImportTimings(log, 9_000);
+  assert.equal(summary.waitingS, 3);
+  assert.equal(photosPerMinute(summary), null);
+  const busy = createImportTimingLog(1, 0, 'browser');
+  markImportWaiting(busy, true, 0);
+  finishImportTimingLog(busy, 'done', 1, 2_000);
+  assert.equal(photosPerMinute(summariseImportTimings(busy, 0)), null, 'no working time, so no rate rather than a division by nothing');
 });

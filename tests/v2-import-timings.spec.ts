@@ -42,9 +42,7 @@ async function importPhotos(page: Page) {
     target.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
   }, COUNT);
   await expect(root.getByRole('listbox', { name: 'Project photographs' }).getByRole('option')).toHaveCount(COUNT, { timeout: 60_000 });
-  // The task finishes just after the last photo arrives.
   await expect(root.getByRole('button', { name: 'Back to projects' })).toBeVisible();
-  await page.waitForTimeout(500);
   await root.getByRole('button', { name: 'Back to projects' }).click();
 }
 
@@ -91,7 +89,8 @@ test.describe('after an import', () => {
     expect(text).toMatch(/^route: browser$/m);
     expect(text).toMatch(/^photos: 3 picked, 3 added$/m);
     expect(text).toMatch(/^outcome: done$/m);
-    expect(text).toMatch(/^photos per minute: \d+\.\d$/m);
+    expect(text).toMatch(/^paused or waiting for other tasks: \d+\.\d s$/m);
+    expect(text).toMatch(/^photos per minute: \d+\.\d( \(not counting paused or waiting time\))?$/m);
     for (const step of ['load-one', 'take-wait', 'read', 'fingerprint', 'exif', 'idb-copy']) {
       expect(text, step).toMatch(new RegExp(`^${step}\\s+3\\s+\\d+\\s+\\d+\\s+\\d+\\s+\\d+\\.\\d$`, 'm'));
     }

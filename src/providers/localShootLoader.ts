@@ -1,5 +1,5 @@
 import { isHeifFile, PHOTO_EXTENSIONS } from '../core/rawFormats';
-import { nativeFingerprint } from './nativeImportIo';
+import { nativeFingerprint, type WholeFileReadTiming } from './nativeImportIo';
 import { assignBurstGroups } from '../core/cullingEngine';
 import { spreadPhotoOrder } from '../core/photoProcessingOrder';
 import { completeImportChunk } from '../core/progressiveImportChunk';
@@ -14,7 +14,7 @@ import { appCopiesAvailable, copyIntoAppStorage } from './appStorageCopies';
 import { headBlob, materialize, openLinkedRange, type RangeBlob } from './rangeBlob';
 import { hashOriginalBytes, isSameOriginalBytes } from '../core/originalFileIdentity';
 import { editStatusWithSidecar, sidecarIndex } from './editStatusSidecar';
-import { startImportStep, timedImportStep } from './importTimingRecorder';
+import { recordImportSpan, startImportStep, timedImportStep } from './importTimingRecorder';
 
 const SUPPORTED_EXTENSIONS = new Set(PHOTO_EXTENSIONS);
 
@@ -55,6 +55,12 @@ function frameFor(file: PickedPhoto, stableKey: string, idx: number, exif: ExifM
     sourceKind: 'file',
     ...(file.path ? { sourcePath: file.path } : {}),
   };
+}
+
+/** The desktop app's fingerprint read, as two steps: waiting for its turn, then the read itself. */
+function nativeReadTimed({ askedAt, turnAt, doneAt }: WholeFileReadTiming): void {
+  recordImportSpan('fingerprint-queue', askedAt, turnAt);
+  recordImportSpan('fingerprint-native', turnAt, doneAt);
 }
 
 /**
@@ -101,8 +107,10 @@ async function importLinkedWithoutFullRead(
     try {
       // The app reads it itself when it can: one call at the drive's speed, not a seek and a read per MiB across the
       // bridge, which made a 2,000-RAW folder import at about 4 photos a minute.
+      // Timed inside its turn: the wait behind other photos' reads and the app's own read are recorded apart, and only
+      // when the app answered (a fallback is timed as the page's own fingerprint).
       const hashed = source;
-      originalSha256 = await timedImportStep('fingerprint-native', () => nativeFingerprint(file.path, file.size))
+      originalSha256 = await nativeFingerprint(file.path, file.size, nativeReadTimed)
         ?? await timedImportStep('fingerprint', () => hashOriginalBytes(hashed));
     } catch {
       // A failed or short ranged read cannot establish identity; do not register the photo.

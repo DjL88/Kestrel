@@ -4,7 +4,8 @@
  * clock readings, and nothing here touches photos, file names or paths.
  *
  * The figures are wall-clock times per step. Several photos are read at once, so step totals can add up to more than
- * the import's elapsed time; the report says so rather than presenting them as a share of it.
+ * the import's elapsed time; the report says so rather than presenting them as a share of it. Time the import spent
+ * paused, or waiting while other tasks ran, is kept apart and left out of the photos-per-minute figure.
  */
 
 /** The steps one photo goes through on import. Never rename one: reports from different builds are compared by name. */
@@ -13,7 +14,8 @@ export const IMPORT_STAGES = [
   'take-wait', // how long the import waited for a photo's read to finish when its turn came
   'read', // opening the whole original (browser, or desktop when ranged reading is unavailable)
   'head', // desktop: opening the original for ranged reading and reading its first 1 MiB
-  'fingerprint-native', // desktop: the app reading the whole original to fingerprint it
+  'fingerprint-queue', // desktop: waiting for the one-at-a-time whole-file read (other photos' reads ahead of this one)
+  'fingerprint-native', // desktop: once its turn came, the app reading and fingerprinting the whole original (only when it answered)
   'fingerprint', // fingerprinting the original's bytes on the page
   'exif', // reading the capture details
   'previews', // making the offline thumbnail and review copy
@@ -44,9 +46,13 @@ export interface ImportTimingLog {
   /** Photos added to the project, once finished. */
   added?: number;
   outcome?: ImportOutcome;
-  /** Where the photos came from, in the report's own words: 'desktop' or 'browser'. */
+  /** Where the photos came from, in the report's own words (see importRoute). */
   route: string;
   stages: Map<ImportStage, StageTally>;
+  /** Time (ms) the import's task was paused or waiting for other tasks, not counting a wait still open. */
+  waitingMs: number;
+  /** Clock reading when the current wait began; absent while the task runs. */
+  waitingSince?: number;
 }
 
 /** Where an import's photos came from, in the report's words. */
@@ -67,7 +73,21 @@ export function platformName(userAgent: string): string {
 }
 
 export function createImportTimingLog(picked: number, startedAt: number, route: string): ImportTimingLog {
-  return { startedAt, picked: Math.max(0, Math.floor(picked)), route, stages: new Map() };
+  return { startedAt, picked: Math.max(0, Math.floor(picked)), route, stages: new Map(), waitingMs: 0 };
+}
+
+/**
+ * The import's task was paused or set aside for other tasks (`waiting` true), or is running again (false), at `at`.
+ * Repeating the same state changes nothing; a finished log is left as it is.
+ */
+export function markImportWaiting(log: ImportTimingLog, waiting: boolean, at: number): void {
+  if (log.endedAt !== undefined || !Number.isFinite(at)) return;
+  if (waiting) {
+    if (log.waitingSince === undefined) log.waitingSince = Math.max(log.startedAt, at);
+  } else if (log.waitingSince !== undefined) {
+    log.waitingMs += Math.max(0, at - log.waitingSince);
+    log.waitingSince = undefined;
+  }
 }
 
 /** Add one step's duration. A finished log, an unknown step or a nonsense duration is ignored, never thrown. */
@@ -83,9 +103,11 @@ export function recordImportStage(log: ImportTimingLog, stage: ImportStage, ms: 
 
 export function finishImportTimingLog(log: ImportTimingLog, outcome: ImportOutcome, added: number, endedAt: number): void {
   if (log.endedAt !== undefined) return;
+  const end = Math.max(log.startedAt, endedAt);
+  markImportWaiting(log, false, end);
   log.outcome = outcome;
   log.added = Math.max(0, Math.floor(added));
-  log.endedAt = Math.max(log.startedAt, endedAt);
+  log.endedAt = end;
 }
 
 export interface ImportStageRow {
@@ -107,6 +129,8 @@ export interface ImportTimingSummary {
   route: string;
   /** Seconds from start to finish, or to `now` while it is still running. */
   elapsedS: number;
+  /** Seconds of that the import was paused or waiting while other tasks ran. */
+  waitingS: number;
   rows: ImportStageRow[];
 }
 
@@ -135,6 +159,8 @@ export function summariseImportTimings(log: ImportTimingLog, now: number): Impor
     });
   }
   const end = log.endedAt ?? Math.max(log.startedAt, now);
+  const openWait = log.waitingSince !== undefined ? Math.max(0, end - log.waitingSince) : 0;
+  const waitingMs = Math.min(end - log.startedAt, log.waitingMs + openWait);
   return {
     picked: log.picked,
     ...(log.added !== undefined ? { added: log.added } : {}),
@@ -142,14 +168,19 @@ export function summariseImportTimings(log: ImportTimingLog, now: number): Impor
     running: log.endedAt === undefined,
     route: log.route,
     elapsedS: round1((end - log.startedAt) / 1000),
+    waitingS: round1(waitingMs / 1000),
     rows,
   };
 }
 
-/** Photos added per minute, or null when it cannot be worked out honestly (still running, nothing added, no time). */
+/**
+ * Photos added per minute of the time the import was actually working (elapsed less paused or waiting), or null when it
+ * cannot be worked out honestly (still running, nothing added, no working time).
+ */
 export function photosPerMinute(summary: ImportTimingSummary): number | null {
-  if (summary.running || !summary.added || summary.elapsedS <= 0) return null;
-  return round1((summary.added / summary.elapsedS) * 60);
+  const working = summary.elapsedS - summary.waitingS;
+  if (summary.running || !summary.added || working <= 0) return null;
+  return round1((summary.added / working) * 60);
 }
 
 /**
@@ -164,8 +195,9 @@ export function formatImportTimings(summary: ImportTimingSummary, build: { revis
   lines.push(`photos: ${summary.picked} picked, ${summary.added ?? 'unknown'} added`);
   lines.push(`outcome: ${summary.running ? 'still running' : summary.outcome ?? 'unknown'}`);
   lines.push(`elapsed: ${summary.elapsedS.toFixed(1)} s`);
+  lines.push(`paused or waiting for other tasks: ${summary.waitingS.toFixed(1)} s`);
   const rate = photosPerMinute(summary);
-  lines.push(`photos per minute: ${rate === null ? 'unknown' : rate.toFixed(1)}`);
+  lines.push(`photos per minute: ${rate === null ? 'unknown' : rate.toFixed(1)}${rate !== null && summary.waitingS > 0 ? ' (not counting paused or waiting time)' : ''}`);
   lines.push('');
   if (!summary.rows.length) {
     lines.push('No steps were recorded.');

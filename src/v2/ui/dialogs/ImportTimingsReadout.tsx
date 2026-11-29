@@ -20,28 +20,34 @@ function seconds(value: number): string {
  */
 export default function ImportTimingsReadout({ revision, builtAt }: { revision: string | null; builtAt: string | null }) {
   useSyncExternalStore(subscribePreviews, previewsVersion, previewsVersion);
-  useSyncExternalStore(subscribeImportTimings, importTimingsVersion, importTimingsVersion);
-  const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
-  const [report, setReport] = useState<string | null>(null);
+  const version = useSyncExternalStore(subscribeImportTimings, importTimingsVersion, importTimingsVersion);
+  // A copy's result belongs to the import it was made from: a new import (or its finish) clears it.
+  const [copied, setCopied] = useState<{ version: number; status: 'copied' | 'failed'; report: string } | null>(null);
   if (!previewOn('importTimings')) return null;
+  const status = copied && copied.version === version ? copied.status : 'idle';
+  const report = copied && copied.version === version ? copied.report : null;
 
   const summary = lastImportTimings();
+  const added = summary?.added ?? 0;
+  const took = summary ? seconds(summary.elapsedS) : '';
   const line = !summary ? t.none
     : summary.running ? t.running(summary.picked)
-    : t.finished(summary.added ?? 0, seconds(summary.elapsedS));
+    : summary.outcome === 'cancelled' ? t.stopped(added, took)
+    : summary.outcome === 'failed' ? t.failed(added, took)
+    : t.finished(added, took);
 
   const copy = async () => {
     const latest = lastImportTimings();
     if (!latest) return;
     const text = formatImportTimings(latest, { revision, builtAt, platform: platformName(typeof navigator === 'undefined' ? '' : navigator.userAgent) });
-    setReport(text);
+    const from = importTimingsVersion();
     try {
       if (!navigator.clipboard?.writeText) throw new Error('No clipboard');
       await navigator.clipboard.writeText(text);
-      setStatus('copied');
+      setCopied({ version: from, status: 'copied', report: text });
     } catch {
       // Shown in full instead, to select and copy by hand.
-      setStatus('failed');
+      setCopied({ version: from, status: 'failed', report: text });
     }
   };
 
