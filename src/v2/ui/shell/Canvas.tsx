@@ -52,7 +52,7 @@ import { MAX_SPLIT_FRAMES, type SplitFrameCount } from '../../engineClient/forma
 import { isMobileShell } from '../../../providers/desktopShell';
 import { captureElement, screenshotName } from '../utils/captureElement';
 import { noticeDurationMs } from '../utils/noticeTiming';
-import { cameraFocusPoint, chooseActualFocus, focusOnScreen, focusZoom, lookForZoomFocus, pictureIn, warmZoomTargets, type PictureBox, type ZoomFocus } from '../../engineClient/eyeZoom';
+import { cameraFocusPoint, chooseActualFocus, focusOnScreen, focusZoom, lookForZoomFocus, pictureIn, sharedZoomFocus, warmZoomTargets, type PictureBox, type SubjectSource, type ZoomFocus } from '../../engineClient/eyeZoom';
 import { shouldDevelopOnZoom } from '../utils/zoomFullDevelop';
 import {
 
@@ -527,8 +527,9 @@ export default function Canvas({
   useEffect(() => { setEyeNote(null); setZoomMenuOpen(false); }, [photo?.id]);
   // Zoom to eye and 100% look ahead: as soon as a photo is shown (and for the photos either side of it), find the eye,
   // else the subject, else the centre, from the preview, so the zoom menu can name where it will go and both zooms are
-  // instant. Only the view moves; nothing is judged sharp.
-  const [zoomFocus, setZoomFocus] = useState<{ photoId: string; focus: ZoomFocus; subject: PictureBox | null } | null>(null);
+  // instant. Only the view moves; nothing is judged sharp. A result from a detector box alone (the 'Zoom to the detected
+  // subject' preview) is for Zoom to eye only: sharedZoomFocus keeps it from 100%, zoom-in and the focus ring.
+  const [zoomFocus, setZoomFocus] = useState<{ photoId: string; focus: ZoomFocus; subject: PictureBox | null; subjectSource: SubjectSource | null } | null>(null);
   const focusSearch = useRef<{ photoId: string; promise: Promise<ZoomFocus | null> } | null>(null);
   const findZoomFocus = (photoId: string): Promise<ZoomFocus | null> => {
     if (focusSearch.current?.photoId === photoId) return focusSearch.current.promise;
@@ -536,7 +537,7 @@ export default function Canvas({
     if (!previewUrl) return Promise.resolve(null);
     const promise = lookForZoomFocus(photoId, previewUrl).then((lookup) => {
       if (lookup.kind !== 'ready') { if (focusSearch.current?.photoId === photoId) focusSearch.current = null; return null; }
-      setZoomFocus((current) => (focusSearch.current?.photoId === photoId ? { photoId, focus: lookup.focus, subject: lookup.subject } : current));
+      setZoomFocus((current) => (focusSearch.current?.photoId === photoId ? { photoId, focus: lookup.focus, subject: lookup.subject, subjectSource: lookup.subjectSource } : current));
       return lookup.focus;
     });
     focusSearch.current = { photoId, promise };
@@ -1593,7 +1594,7 @@ export default function Canvas({
     flag: features.onImageAdvice === true, choice: adviceChoice, mode: assistMode, hasAdvice: !!advice,
     comparing: compareMode || holdingOriginal, singleLayout: canvasLayoutMode === 'single',
   });
-  const adviceFound = zoomFocus && zoomFocus.photoId === photo.id ? zoomFocus.focus : null;
+  const adviceFound = zoomFocus && zoomFocus.photoId === photo.id ? sharedZoomFocus(zoomFocus)?.focus ?? null : null;
   const renderCanvasMarks = (picture: { width: number; height: number }) => {
     const marks = (renderPickLayer ?? renderMaskOutline)?.(picture);
     const adviceMarks = adviceShowing && advice && activeSize.kind === 'photo'
@@ -1740,7 +1741,7 @@ export default function Canvas({
       if (next < canvasZoom) held = holdTowardsFit(next);
       else if (next > canvasZoom) {
         const frame = stage.querySelector('[data-testid="canvas-frame"]');
-        const known = photo && zoomFocus && zoomFocus.photoId === photo.id ? zoomFocus.focus : null;
+        const known = photo && zoomFocus && zoomFocus.photoId === photo.id ? sharedZoomFocus(zoomFocus)?.focus ?? null : null;
         const focus: ZoomFocus = known && known.kind !== 'camera' ? known : { kind: 'centre' };
         const at = frame && activeSize.kind === 'photo' && !compareMode ? focusOnScreen(frame, focus) : null;
         const inView = at && at.clientX >= rect.left && at.clientX <= rect.left + stage.clientWidth && at.clientY >= rect.top && at.clientY <= rect.top + stage.clientHeight;
@@ -1765,7 +1766,7 @@ export default function Canvas({
     const frame = stage?.querySelector('[data-testid="canvas-frame"]');
     const picture = frame ? pictureIn(frame) : null;
     const shown = picture ? (picture instanceof HTMLImageElement ? { width: picture.naturalWidth, height: picture.naturalHeight } : { width: picture.width, height: picture.height }) : null;
-    const known = zoomFocus && zoomFocus.photoId === photo.id ? zoomFocus : null;
+    const known = zoomFocus && zoomFocus.photoId === photo.id ? sharedZoomFocus(zoomFocus) : null;
     const cameraPoint = activeSize.kind === 'photo' && !compareMode ? cameraFocusPoint(photo.cameraFocus?.area, shown) : null;
     // Zoom to focus point: the camera's own AF point and nothing else (Dave, 27 Nov).
     if (cameraPointOnly && !cameraPoint) return;

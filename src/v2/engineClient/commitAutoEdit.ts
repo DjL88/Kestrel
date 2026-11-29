@@ -3,6 +3,7 @@ import { readEditGroups, syncEditGroup } from './editGroupState';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { CullingState, PhotoFrame } from '../../core/types';
 import { v2Text } from '../../i18n/areas/v2';
+import { isFingerprintPending } from '../../core/pendingFingerprint';
 
 /**
  * Compare against the catalogue at write time, after any intervening manual edits. Normally the photo must still be the
@@ -26,7 +27,8 @@ export function commitAutoEdit(
   const frame = state.frames[index];
   // The batch runs long after the import: a photo rejected since is a decision that is kept, never edited over.
   if (options.anyPhoto && (frame?.decision === 'reject' || frame?.exif?.rejectedByMetadata || (frame && autopilotSkipsEditedElsewhere(frame)))) return state;
-  if (!frame || frame.removedAt != null || (options.replace ? frame.edit !== examined.edit : frame.edit) || frame.editHistory !== examined.editHistory ||
+  // An original still being checked (Quick add) is not proven: Auto's edit waits for the check, never matches on undefined.
+  if (!frame || isFingerprintPending(frame) || isFingerprintPending(examined) || frame.removedAt != null || (options.replace ? frame.edit !== examined.edit : frame.edit) || frame.editHistory !== examined.editHistory ||
       frame.framing !== examined.framing || frame.stableKey !== examined.stableKey ||
       frame.originalSha256 !== examined.originalSha256 ||
       readEditGroups(frame).activeId !== readEditGroups(examined).activeId ||
