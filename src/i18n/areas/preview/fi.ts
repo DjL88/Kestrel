@@ -71,4 +71,6 @@ export const fi: AreaTranslation<typeof source> = {
   quickImportDesc: "Kuvat näkyvät ja niitä voi valita ennen kuin alkuperäiset on tarkistettu kokonaan. Vienti ja Auto odottavat tarkistusta.",
   cullWarmupName: "Nopeampi valinta",
   cullWarmupDesc: "Valmistelee seuraavan ja edellisen kuvan taustalla, kun valitset kuvia. Se ei kirjoita mitään.",
+  selectSimilarName: "Valitse samankaltainen alue",
+  selectSimilarDesc: "Lisää Maskeihin Valitse samankaltainen alue. Napautus valitsee vierekkäiset pikselit, joiden väri ja kirkkaus ovat samankaltaiset. Se ei löydä kohdetta.",
 };

@@ -756,7 +756,11 @@ export interface ExportRequest {
 /** How a photo is drawn. The engine supplies this so the canvas shows real, developed pixels; without it the UI falls back
  * to a plain image with a CSS filter. 'original' is the photo with no edit, 'edited' is with its recipe. */
 /** One tap on the framed photo, as shares (0 to 1) of its width and height. */
-export interface TapPoint { x: number; y: number; add: boolean }
+export interface TapPoint {
+  x: number; y: number; add: boolean;
+  /** Select similar area only: how this tap grew ('object' unless the person chose Sky or background). */
+  scope?: 'object' | 'background';
+}
 
 export interface TapSelectState {
   /** 'unavailable': this build does not offer the pack; 'not-downloaded': offered, the person has not chosen to download it. */
@@ -765,9 +769,15 @@ export interface TapSelectState {
   downloadProgress?: number;
   /** Plain words for the last failure. */
   message?: string;
+  /** Select similar area (a preview, no model) is offered while the pack is not ready. */
+  similar?: boolean;
   /** The photo being selected on, if any. Each subject is its own reversible subject mask. */
   session?: {
     photoId: string;
+    /** 'model': the tap-to-select pack. 'similar': Select similar area, by colour and brightness, no model. */
+    engine?: 'model' | 'similar';
+    /** Select similar area: how the next taps grow. 'object' unless the person chose Sky or background. */
+    scope?: 'object' | 'background';
     /** 'reading': the model is reading the photo once (the slow step); 'working': answering a tap. */
     phase: 'reading' | 'ready' | 'working' | 'failed';
     mode: 'add' | 'remove';
@@ -1245,9 +1255,12 @@ export interface WorkspaceActions {
   addEyeMask?: (photoId: string, at?: { x: number; y: number }) => Promise<'done' | 'no-eye'>;
   /** Tap-to-select: download the optional pack (the person's choice), start on a photo, tap, and finish. */
   downloadTapSelect?: () => void;
-  startTapSelect?: (photoId: string) => void;
+  /** 'similar' starts Select similar area (by colour and brightness, no model) instead of the pack. */
+  startTapSelect?: (photoId: string, engine?: 'model' | 'similar') => void;
   tapSelectAt?: (photoId: string, tap: TapPoint) => void;
   setTapSelectMode?: (mode: 'add' | 'remove') => void;
+  /** Select similar area: 'background' follows gentle colour changes such as a sky; 'object' is the default. */
+  setTapSelectScope?: (scope: 'object' | 'background') => void;
   newTapSubject?: () => void;
   finishTapSelect?: () => void;
   toggleMaskLayer: (photoId: string, maskId: string) => void;

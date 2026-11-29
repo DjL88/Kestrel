@@ -71,4 +71,6 @@ export const cy: AreaTranslation<typeof source> = {
   quickImportDesc: "Mae lluniau'n ymddangos a gellir eu dewis cyn i'r gwreiddiolion gael eu gwirio'n llawn. Mae allforio ac Auto yn aros am y gwiriad.",
   cullWarmupName: "Dewis cyflymach",
   cullWarmupDesc: "Yn paratoi'r llun nesaf a'r un blaenorol yn y cefndir wrth i chi ddewis. Nid yw'n ysgrifennu dim.",
+  selectSimilarName: "Dewis ardal debyg",
+  selectSimilarDesc: "Yn ychwanegu Dewis ardal debyg at Masgiau. Mae tap yn dewis picseli cyfagos o liw a disgleirdeb tebyg. Nid yw'n dod o hyd i'r gwrthrych.",
 };

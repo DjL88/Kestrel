@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guidedFilter, resampleMap } from './guidedFilter';
+import { bandLimit, guidedFilter, guidedFilterColour, resampleMap } from './guidedFilter';
 
 const W = 64, H = 32;
 
@@ -65,4 +65,48 @@ test('resampling a model map keeps its values and corners', () => {
   const out = resampleMap(map, 2, 4, 4);
   assert.ok(out[0] < 0.01 && out[3] > 0.99 && out[12] > 0.99 && out[15] < 0.01);
   assert.ok(out.every((v) => v >= 0 && v <= 1));
+});
+
+/** Two colours of the same brightness (a brown bird on green grass, roughly): red-green at x < 40, green-red beyond. */
+function colourScene() {
+  const planes: [Float32Array, Float32Array, Float32Array] = [new Float32Array(W * H), new Float32Array(W * H), new Float32Array(W * H)];
+  const mask = new Float32Array(W * H);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const i = y * W + x;
+    const left = x < 40;
+    planes[0][i] = left ? 0.62 : 0.38; planes[1][i] = left ? 0.38 : 0.55; planes[2][i] = left ? 0.3 : 0.0518; // 0.442 brightness on both sides
+    mask[i] = Math.min(1, Math.max(0, (44 - x) / 10));
+  }
+  return { planes, mask };
+}
+
+test('the colour form finds an edge between two colours of the same brightness, which the brightness form cannot', () => {
+  const { planes, mask } = colourScene();
+  const grey = new Float32Array(W * H);
+  for (let i = 0; i < grey.length; i += 1) grey[i] = 0.299 * planes[0][i] + 0.587 * planes[1][i] + 0.114 * planes[2][i];
+  const colour = guidedFilterColour(planes, mask, W, H, 4, 1e-3)!;
+  const brightness = guidedFilter(grey, mask, W, H, 4, 1e-3)!;
+  const error = (values: Float32Array) => { let e = 0; for (let x = 30; x < 50; x += 1) e += Math.abs(values[16 * W + x] - (x < 40 ? 1 : 0)); return e; };
+  assert.ok(error(colour) < error(brightness) * 0.7, `colour ${error(colour).toFixed(2)} vs brightness ${error(brightness).toFixed(2)}`);
+  // The sharpest step of the colour result sits exactly on the colour edge (between x = 39 and 40).
+  let sharpest = 0, where = -1;
+  for (let x = 30; x < 50; x += 1) { const step = colour[16 * W + x] - colour[16 * W + x + 1]; if (step > sharpest) { sharpest = step; where = x; } }
+  assert.equal(where, 39);
+  assert.ok(sharpest > 0.25, `step ${sharpest.toFixed(2)}`);
+  for (const v of colour) assert.ok(v >= 0 && v <= 1);
+});
+
+test('the colour form leaves a flat area\'s mask as it was, and refuses inputs that do not match', () => {
+  const flat: [Float32Array, Float32Array, Float32Array] = [new Float32Array(W * H).fill(0.4), new Float32Array(W * H).fill(0.5), new Float32Array(W * H).fill(0.2)];
+  const mask = new Float32Array(W * H).fill(0.7);
+  const out = guidedFilterColour(flat, mask, W, H, 3, 1e-3)!;
+  for (const v of out) assert.ok(Math.abs(v - 0.7) < 1e-4);
+  assert.equal(guidedFilterColour(flat, new Float32Array(3), W, H, 3, 1e-3), null);
+  assert.equal(guidedFilterColour(flat, mask, W, H, 0, 1e-3), null);
+});
+
+test('bandLimit keeps the refinement only where the coarse mask was unsure', () => {
+  const coarse = new Float32Array([0, 0.02, 0.5, 0.98, 1]);
+  const refined = new Float32Array([0.4, 0.4, 0.1, 0.4, 0.4]);
+  assert.deepEqual([...bandLimit(coarse, refined, 0.03, 0.97)].map((v) => Number(v.toFixed(2))), [0, 0.02, 0.1, 0.98, 1]);
 });

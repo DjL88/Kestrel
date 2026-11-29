@@ -71,4 +71,6 @@ export const it: AreaTranslation<typeof source> = {
   quickImportDesc: "Le foto compaiono e si possono selezionare prima del controllo completo degli originali. Esportazione e Auto aspettano il controllo.",
   cullWarmupName: "Selezione più rapida",
   cullWarmupDesc: "Prepara in secondo piano la foto successiva e quella precedente mentre seleziona. Non scrive nulla.",
+  selectSimilarName: "Seleziona area simile",
+  selectSimilarDesc: "Aggiunge Seleziona area simile a Maschere. Un tocco seleziona i pixel vicini di colore e luminosità simili. Non trova il soggetto.",
 };

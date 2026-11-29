@@ -71,4 +71,6 @@ export const gd: AreaTranslation<typeof source> = {
   quickImportDesc: "Nochdaidh dealbhan agus gabhaidh an taghadh mus tèid na tùsailean a sgrùdadh gu tur. Fuirichidh às-phortadh agus Auto ris an sgrùdadh.",
   cullWarmupName: "Taghadh nas luaithe",
   cullWarmupDesc: "Ullaichidh e an ath dhealbh agus am fear roimhe sa chùlaibh fhad 's a tha thu a' taghadh. Cha sgrìobh e dad.",
+  selectSimilarName: "Tagh raon coltach",
+  selectSimilarDesc: "Cuiridh seo Tagh raon coltach ri Masgan. Taghaidh suathadh piogsailean ri thaobh a chèile le dath is soilleireachd coltach. Cha lorg e an cuspair.",
 };

@@ -48,7 +48,10 @@ export type MaskShape =
        * fallback, so older versions of InFlight still read the mask.
        */
       detail?: SubjectDetail;
-      /** A soft area inside the object detector's box, made when the outline model was unavailable. Never an outline: labelled approximate. */
+      /**
+       * A soft area inside the object detector's box, made when the outline model was unavailable, or an area chosen by
+       * Select similar area (similar colour and brightness, no model). Never an outline: labelled approximate.
+       */
       approximate?: boolean };
 
 export type TonalBand = 'shadows' | 'highlights' | 'blacks' | 'whites' | 'range';
@@ -134,6 +137,15 @@ export function framingKey(framing: { ratio: number | null; turns: number; strai
 export function createBrushStroke(points: number[], radius: number, erase: boolean, inverted: boolean): BrushStroke {
   return { points: points.map((value) => Math.round(value * 10000) / 10000), radius, erase: erase !== inverted };
 }
+
+/** Select similar area's masks (src/v2/engineClient/useTapSelect.ts) carry this id prefix. */
+export const SIMILAR_MASK_PREFIX = 'similar-';
+
+/**
+ * A mask made by Select similar area: an area of similar colour and brightness, never a found subject. Kept out of
+ * anything that treats a subject-kind mask as the subject, and named for what it is.
+ */
+export const isSimilarAreaMask = (mask: Pick<Mask, 'id' | 'kind'>): boolean => mask.kind === 'subject' && mask.id.startsWith(SIMILAR_MASK_PREFIX);
 
 export function createSubjectMask(id: string, grid: SubjectGrid, key: string, confidence: 'high' | 'medium' | 'low', detail?: SubjectDetail | null): Extract<Mask, { kind: 'subject' }> {
   return { id, kind: 'subject', grid, framingKey: key, confidence, strokes: [], invert: false, feather: 0.5, edit: {}, ...(detail ? { detail } : {}) };
