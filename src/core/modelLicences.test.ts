@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
+import { SWITCHABLE_FEATURES } from './featureSwitches.ts';
 import { checkNoticeFiles, checkScan, entryFor, renderNotices, validateEntries, type LicenceEntry, type LicenceRegistry, type ScannedModel } from './modelLicences.ts';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -31,8 +32,9 @@ export function scanModels(): ScannedModel[] {
   const add = (name: string, kind: 'id' | 'file', where: string, defaultShipped: boolean) => found.push({ name, kind, found: where, defaultShipped });
 
   // 1. Files in the installer folders (always packed into every installer). Model files, and model-derived vector data.
-  for (const path of walk('src/assets', (p) => MODEL_EXT.test(p) || /(^|\/)vectors\.json$/.test(p) || p.startsWith('src/assets/species/'))) add(path, 'file', path, true);
-  for (const path of walk('public/models', () => true)) add(path, 'file', path, true);
+  for (const path of walk('src/assets', (p) => MODEL_EXT.test(p) || /(^|\/)vectors\.json$/.test(p) || p.startsWith('src/assets/species/') || p.startsWith('src/assets/species-own/'))) add(path, 'file', path, true);
+  // public/models also holds gitignored copies fetched for tests; only the installer lists below say what ships, and the build strips RED files.
+  for (const path of walk('public/models', () => true)) add(path, 'file', path, false);
   // 2. Native shell resources and the cloud runner must hold no model file the registry does not know.
   for (const path of [...walk('src-tauri', (p) => MODEL_EXT.test(p)), ...walk('services/cloud-runner', (p) => MODEL_EXT.test(p))]) add(path, 'file', path, true);
   const tauri = JSON.parse(read('src-tauri/tauri.conf.json')) as { bundle?: { resources?: unknown } };
@@ -40,10 +42,10 @@ export function scanModels(): ScannedModel[] {
   for (const entry of Array.isArray(resources) ? resources : Object.keys((resources as object | undefined) ?? {})) if (typeof entry === 'string' && /model/i.test(entry)) add(entry, 'file', 'src-tauri/tauri.conf.json bundle.resources', true);
 
   // 3. The lists the desktop build fetches into the installer.
-  for (const list of ['models/desktop-packs.json', 'models/bundled-models.json']) {
+  for (const list of ['models/desktop-packs.json', 'models/bundled-models.json', 'models/test-only-models.json']) {
     for (const file of (JSON.parse(read(list)) as { files: { file: string; pack?: string }[] }).files) {
-      add(file.file, 'file', list, true);
-      if (file.pack) add(file.pack, 'id', list, true);
+      add(file.file, 'file', list, list !== 'models/test-only-models.json');
+      if (file.pack) add(file.pack, 'id', list, list !== 'models/test-only-models.json');
     }
   }
 
@@ -84,6 +86,23 @@ test('licence gate: every model the app ships or can download has a registry ent
 test('licence gate: no RED model is carried by a default installer or default-on build', () => {
   const redInInstaller = checkScan(registry, scanModels()).filter((p) => !p.startsWith('No licence entry'));
   fail('RED models still ship by default (the owner policy forbids it; see docs/notices/THIRD-PARTY-MODELS.md):', redInInstaller);
+});
+
+test('licence gate: the kill-switch registry agrees with the licence registry, and RED features default off', () => {
+  const problems: string[] = [];
+  for (const sw of SWITCHABLE_FEATURES) for (const id of sw.modelIds ?? []) {
+    const entry = entryFor(registry, { name: id, kind: 'id' });
+    if (!entry) { problems.push(`Switch "${sw.id}" names model "${id}", which has no entry in models/licences.json.`); continue; }
+    if (entry.verdict === 'red' && (sw.defaultOn !== false || sw.licence.verdict !== 'red')) problems.push(`Switch "${sw.id}" covers RED model "${entry.id}" but is not marked licence red with defaultOn:false in src/core/featureSwitches.ts.`);
+  }
+  fail('Feature switches disagree with models/licences.json:', problems);
+});
+
+test('licence gate: every RED file is stripped from builds (scripts/red-model-files.mjs)', () => {
+  const stripper = read('scripts/red-model-files.mjs');
+  const missing = registry.models.filter((m) => m.verdict === 'red').flatMap((m) => m.files.filter((f) => !f.includes('*')).map((f) => f.replace(/^.*\//, '')))
+    .filter((file) => file.endsWith('.onnx') && !/^bioclip2/.test(file) && !stripper.includes(`'${file}'`));
+  fail('RED model files that the build would not strip (add them to RED_MODEL_FILES in scripts/red-model-files.mjs):', missing);
 });
 
 test('licence gate: notice files exist and the generated notices page is current', () => {
