@@ -97,6 +97,7 @@ export const it: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "Una parte della foto è nitida",
   reasonFrameDark: "La foto è scura",
   reasonFrameBright: "La foto è chiara",
+  reasonTooPlain: "Troppo uniforme per giudicare la nitidezza",
   reasonClipped: "Alcune zone sono bianco puro o nero puro",
   reasonNoisy: "Il rumore si vede facilmente",
   reasonStandsOut: "Il soggetto si stacca dallo sfondo",

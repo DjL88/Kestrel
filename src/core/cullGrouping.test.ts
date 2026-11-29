@@ -112,3 +112,65 @@ test('groups of a long shoot are deterministic', () => {
   const groups = new Set([...a.values()].map((p) => p.groupId));
   assert.equal(groups.size, 30);
 });
+
+// ---------------------------------------------------------------- V1's rules: camera bodies and the person's choice
+
+const body = (item: GroupInput, camera: string | undefined): GroupInput => (camera ? { ...item, camera } : item);
+
+test('two camera bodies shooting the same scene with interleaved shutters make one burst each', () => {
+  order = 0;
+  const items: GroupInput[] = [];
+  for (let i = 0; i < 4; i += 1) {
+    items.push(body(shot(`z8-${i}`, i * 100, near(A, i), 50 + i), 'NIKON Z 8'));
+    items.push(body(shot(`z5-${i}`, 50 + i * 100, near(A, 8 + i), 60 - i), 'NIKON Z 5II'));
+  }
+  const g = groupShoot(items);
+  for (let i = 0; i < 4; i += 1) {
+    assert.equal(g.get(`z8-${i}`)!.groupId, 'z8-0', `z8-${i}`);
+    assert.equal(g.get(`z5-${i}`)!.groupId, 'z5-0', `z5-${i}`);
+  }
+  assert.equal(g.get('z8-3')!.groupRank, 0, 'each body has its own best frame');
+  assert.equal(g.get('z5-0')!.groupRank, 0);
+});
+
+test('two bodies on different subjects, interleaved, still give each body its whole burst', () => {
+  order = 0;
+  const items: GroupInput[] = [];
+  for (let i = 0; i < 5; i += 1) {
+    items.push(body(shot(`a${i}`, i * 120, near(A, i % 3)), 'Z 8'));
+    items.push(body(shot(`b${i}`, 60 + i * 120, near(B, i % 3)), 'Z 5II'));
+  }
+  const g = groupShoot(items);
+  assert.equal(new Set(['a0', 'a1', 'a2', 'a3', 'a4'].map((id) => g.get(id)!.groupId)).size, 1);
+  assert.equal(new Set(['b0', 'b1', 'b2', 'b3', 'b4'].map((id) => g.get(id)!.groupId)).size, 1);
+  assert.notEqual(g.get('a0')!.groupId, g.get('b0')!.groupId);
+});
+
+test('a missing camera tag is unknown, not a different body: it never splits a burst', () => {
+  order = 0;
+  const items = [0, 1, 2, 3, 4, 5].map((i) => body(shot(`m${i}`, i * 100, near(A, i)), i % 2 ? undefined : 'NIKON Z 8'));
+  const g = groupShoot(items);
+  assert.equal(new Set(items.map((item) => g.get(item.id)!.groupId)).size, 1);
+});
+
+test('a near-duplicate from another body does not join the first body\'s group', () => {
+  order = 0;
+  const g = groupShoot([body(shot('x1', 0, A), 'Z 8'), body(shot('x2', 3000, near(A, 2)), 'Z 5II'), body(shot('x3', 6000, near(A, 1)), 'Z 8')]);
+  assert.equal(g.get('x3')!.groupId, 'x1', 'same body rejoins');
+  assert.equal(g.get('x2')!.groupId, 'x2', 'other body stays apart');
+});
+
+test('the person\'s own choice holds first place in its burst; a rejected frame drops to last', () => {
+  order = 0;
+  const items = [shot('k1', 0, A, 90), shot('k2', 100, near(A, 1), 70), shot('k3', 200, near(A, 2), 80)];
+  const untouched = groupShoot(items);
+  assert.deepEqual(['k1', 'k3', 'k2'].map((id) => untouched.get(id)!.groupRank), [0, 1, 2]);
+  const kept = groupShoot([items[0], { ...items[1], decision: 'keep' }, items[2]]);
+  assert.equal(kept.get('k2')!.groupRank, 0, 'kept by the person: no other frame is suggested above it');
+  const starred = groupShoot([{ ...items[0], decision: 'keep' }, { ...items[1], rating: 3 }, items[2]]);
+  assert.equal(starred.get('k2')!.groupRank, 0, 'stars outrank a plain keep');
+  const rejected = groupShoot([{ ...items[0], decision: 'reject' }, items[1], items[2]]);
+  assert.equal(rejected.get('k3')!.groupRank, 0, 'the next best takes over');
+  assert.equal(rejected.get('k1')!.groupRank, 2, 'rejected is last');
+  assert.equal(rejected.get('k1')!.groupId, 'k1', 'groups and ids do not move with decisions');
+});

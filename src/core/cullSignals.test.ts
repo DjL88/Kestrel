@@ -157,7 +157,9 @@ test('heavy grain on a flat frame is noise, not sharpness', () => {
     assert.ok(m.peakSharpness < 0.15, `sigma ${sigma}: peak ${m.peakSharpness}`);
     assert.ok(Math.abs(m.noise - sigma) < sigma * 0.35, `sigma ${sigma}: noise estimate ${m.noise}`);
     const s = scoreCull(m, 6400);
-    assert.ok(s.reasons.includes('reasonSoft'));
+    // A grainy grey card has nothing to judge: V1's flat rule says so rather than calling it soft.
+    assert.ok(s.reasons.includes('reasonTooPlain'), s.reasons.join(', '));
+    assert.ok(!s.reasons.includes('reasonSharpSomewhere'));
     assert.ok(s.score < 40, `noisy flat score ${s.score}`);
   }
   const clean = measure(flat);
@@ -370,4 +372,40 @@ test('reasons come most telling first and include both strengths and weaknesses'
   const s = scoreCull(measure(sky));
   assert.equal(s.reasons[0], 'reasonSharpSomewhere');
   assert.ok(s.reasons.includes('reasonClipped'));
+});
+
+// ---------------------------------------------------------------- V1's "flat" rule: nothing to judge is not "soft"
+
+test('a frame with nothing in it (lens cap, white card, plain sky) is too plain to judge, not "soft"', () => {
+  const frames = {
+    black: pic(W, H, () => [1, 1, 1]),
+    white: pic(W, H, () => [254, 254, 254]),
+    grey: addNoise(pic(W, H, () => [120, 120, 120]), 2, 11),
+    sky: addNoise(pic(W, H, (x, y) => [110 + y / 6, 150 + y / 7, 205 + y / 20]), 1.5, 12),
+  };
+  for (const [name, frame] of Object.entries(frames)) {
+    const m = measure(frame);
+    assert.ok((m.coarseContrast ?? 99) < 3, `${name}: coarse contrast ${m.coarseContrast}`);
+    const { reasons } = scoreCull(m);
+    assert.ok(reasons.includes('reasonTooPlain'), `${name}: ${reasons.join(', ')}`);
+    assert.ok(!reasons.includes('reasonSoft'), `${name}: never called soft`);
+  }
+});
+
+test('a badly defocused subject still reads as soft: its shape is coarse structure, not a plain frame', () => {
+  const veryBlurred = blur(SUBJECT, 8, 3);
+  const m = measure(veryBlurred);
+  assert.ok((m.coarseContrast ?? 0) >= 3, `coarse contrast ${m.coarseContrast}`);
+  const { reasons } = scoreCull(m);
+  assert.ok(reasons.includes('reasonSoft'), reasons.join(', '));
+  assert.ok(!reasons.includes('reasonTooPlain'));
+});
+
+test('the plain-frame words change no score, and measures stored without coarseContrast still say "soft"', () => {
+  const m = measure(pic(W, H, () => [120, 120, 120]));
+  const { coarseContrast: _dropped, ...old } = m;
+  const now = scoreCull(m), before = scoreCull(old as CullMeasures);
+  assert.equal(now.score, before.score);
+  assert.ok(before.reasons.includes('reasonSoft'));
+  assert.ok(now.reasons.includes('reasonTooPlain'));
 });

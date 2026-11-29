@@ -97,6 +97,7 @@ export const da: AreaTranslation<typeof source> = {
   reasonSharpSomewhere: "En del af billedet er skarpt",
   reasonFrameDark: "Billedet er mørkt",
   reasonFrameBright: "Billedet er lyst",
+  reasonTooPlain: "For ensartet til at bedømme skarpheden",
   reasonClipped: "Nogle områder er helt hvide eller helt sorte",
   reasonNoisy: "Støjen er let at se",
   reasonStandsOut: "Motivet skiller sig ud fra baggrunden",

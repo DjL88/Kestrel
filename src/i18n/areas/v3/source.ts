@@ -103,6 +103,7 @@ export const source = {
   reasonSharpSomewhere: "Part of the photo is sharp",
   reasonFrameDark: "The photo is dark",
   reasonFrameBright: "The photo is bright",
+  reasonTooPlain: "Too plain to judge sharpness",
   reasonClipped: "Some areas are pure white or pure black",
   reasonNoisy: "Noise is easy to see",
   reasonStandsOut: "The subject stands out from the background",
