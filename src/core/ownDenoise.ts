@@ -248,7 +248,7 @@ export function ownDenoise(rgba: Uint8ClampedArray, width: number, height: numbe
 
 /** Built-in quality guard: the share of real structure that must survive overall, and in the worst well-structured 32 px block. */
 export const GUARD_MIN_DETAIL = 0.9, GUARD_MIN_WORST_BLOCK = 0.4;
-const GUARD_STEPS = [1, 0.75, 0.55, 0.35, 0.2] as const;
+const GUARD_STEPS = [1, 0.75, 0.55, 0.35, 0.2, 0.12, 0.06] as const;
 
 /**
  * Full-resolution detail kept, judged where noise is uniform. Both pictures go through the same variance-stabilising
