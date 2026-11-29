@@ -9,7 +9,9 @@ import { isEmptyEdit, DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits
 import { sameRecipe } from '../../core/naturalAuto';
 import { newId } from '../../core/ids';
 import { exportCollage } from './exportCollage';
-import { createCollage, MAX_COLLAGE_SELECTION, readCollage } from '../../core/collage';
+import { checkCollageWindows } from '../../core/collageOutput';
+import { collageOutputText } from '../../i18n/areas/collageOutput';
+import { collageExportPages, createCollage, MAX_COLLAGE_SELECTION, readCollage } from '../../core/collage';
 import { PHOTO_ACCEPT } from '../../core/rawFormats';
 import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, moveFrames, setArchived, setTrashed, trashExpired } from '../../core/projects';
 import { tasks } from '../../core/taskStore';
@@ -1752,7 +1754,25 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const { width, height } = framedSize(image.naturalWidth, image.naturalHeight, framing);
         const framed = document.createElement('canvas');
         drawFramedPhoto(image, framed, framing, { scale: Math.min(1, GUIDED_RENDER_EDGE / Math.max(width, height)) });
-        const { grid, assessment, detail, boxFinding } = await detectSubjectGuided(framed);
+        // The outline model may be switched off or missing (licence-red models are off in the beta): fall back to the allowed
+        // detectors' box and a soft area, labelled approximate. Never an outline, never silently.
+        let approximate = false;
+        let found: Awaited<ReturnType<typeof detectSubjectGuided>>;
+        try {
+          found = await detectSubjectGuided(framed, { signal: ctx.signal });
+        } catch (reason) {
+          ctx.checkCancelled();
+          if (reason instanceof DOMException && reason.name === 'AbortError') throw reason;
+          const area = await import('../../providers/approximateSubject').then((m) => m.detectSubjectApproximate(framed, ctx.signal)).catch(() => null);
+          ctx.checkCancelled();
+          if (!area) {
+            ctx.commitIfCurrent(() => setNotice(engineText.workspace.subjectNoneFound));
+            return;
+          }
+          approximate = true;
+          found = { grid: area.grid, assessment: area.assessment, detail: null, guide: area.guide, boxFinding: area.boxFinding };
+        }
+        const { grid, assessment, detail, boxFinding } = found;
         ctx.checkCancelled();
         if (!assessment.usable) {
           ctx.commitIfCurrent(() => setNotice(assessment.reason));
@@ -1760,11 +1780,11 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         }
         // Desktop with the fine-edge pack (BiRefNet-lite): its finer edges, only when it found the same subject. The
         // built-in U²-Netp mask stays otherwise, and always on phones and in browsers.
-        const refined = await import('../../providers/fineEdgeMask').then((m) => m.refineSubjectGrid(framed, grid, detail, ctx.signal)).catch(() => null);
+        const refined = approximate ? null : await import('../../providers/fineEdgeMask').then((m) => m.refineSubjectGrid(framed, grid, detail, ctx.signal)).catch(() => null);
         ctx.checkCancelled();
         const mask = {
           ...createSubjectMask(newId(), refined?.grid ?? grid, framingKey(framing), assessment.confidence, refined?.detail ?? detail),
-          invert: type === 'background', feather: 0.5,
+          invert: type === 'background', feather: approximate ? 0.8 : 0.5, ...(approximate ? { approximate: true } : {}),
         };
         const latest = stateRef.current;
         if (!latest || !subjectMaskTarget(latest, project.shoot.id, frame)) {
@@ -1780,7 +1800,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
               size: Math.max(boxFinding.detection.box.w, boxFinding.detection.box.h),
               sharpness: boxFinding.sharpness }).confidence] ?? ''
           : '';
-        ctx.commitIfCurrent(() => setNotice(type === 'subject' ? engineText.workspace.subjectMaskAdded(confidence) : engineText.workspace.backgroundMaskAdded(confidence)));
+        ctx.commitIfCurrent(() => setNotice(approximate ? engineText.workspace.subjectApproximate : type === 'subject' ? engineText.workspace.subjectMaskAdded(confidence) : engineText.workspace.backgroundMaskAdded(confidence)));
       },
     }).then(ticket => ticket.finished).then(result => {
       if (result === 'failed') setNotice(engineText.workspace.subjectFailed);
@@ -3099,7 +3119,17 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
             if (!await saveExportFile(result.blob, result.name, ctx.signal))
               throw new DOMException('The collage save was cancelled.', 'AbortError');
             ctx.acknowledgeCommitted();
-            ctx.commitIfCurrent(() => setNotice('Collage export prepared. Your originals are unchanged.'));
+            // With the export choices preview on, say how many windows were enlarged or printed below the chosen resolution.
+            // Windows found softer only once their pixels were decoded (not shown before export) are named, so nothing
+            // is enlarged or printed below the resolution without saying which.
+            const soft = result.windows.filter((window) => window.low);
+            const shown = new Set(submitted.shownLowWindows ?? []);
+            const found = soft.filter((window) => !shown.has(`${window.page}:${window.window}`));
+            const names = found.map((window) => collageOutputText.window(window.page, window.window,
+              source.frames.find((frame) => frame.id === window.photoId)?.filename ?? window.photoId)).join('; ');
+            ctx.commitIfCurrent(() => setNotice(submitted.output
+              ? (found.length ? collageOutputText.doneFound(names) : soft.length ? collageOutputText.doneSoft(soft.length) : collageOutputText.done)
+              : 'Collage export prepared. Your originals are unchanged.'));
           },
         });
         const outcome = await ticket.finished;
@@ -3110,6 +3140,21 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         setNotice(message);
         throw new Error(message);
       } finally { collageExportRunning.current = false; }
+    },
+    checkCollageExport: (request) => {
+      // Before anything is rendered: each window's size at the chosen output against the photograph's recorded pixels
+      // (after its own crop and turn). The renderer checks the decoded pixels again, so an unknown size is never guessed.
+      const current = stateRef.current;
+      const doc = current ? readCollage(current.shoot.collage) : null;
+      if (!current || !doc || !request.output) return [];
+      const pages = collageExportPages(doc, request.allPages, request.range);
+      return checkCollageWindows(doc, pages, (photoId) => {
+        const frame = current.frames.find((candidate) => candidate.id === photoId && candidate.removedAt == null);
+        if (!frame) return null;
+        // A decoded, verified JPEG/PNG size first, then the size the file records. Never the screen preview's size.
+        const size = originalFormatSize(frame, verifiedRasterRef.current[`${frame.stableKey}|${frame.originalSha256 ?? ''}`]);
+        return size ? { ...size, filename: frame.filename } : null;
+      }, request.output);
     },
     addEditGroup: (photoId) => {
       const id = `group-${newId().replace(/[^a-z0-9]/gi, '').toLowerCase().slice(0, 24)}`;
@@ -3994,6 +4039,14 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       void runExportAction(request);
     },
     applyAssistSuggestion: applyAuto,
+    liftAnyway: (photoId: string) => {
+      const assist = assists[photoId];
+      const lift = assist?.run.liftAnyway;
+      const frame = stateRef.current?.frames.find((candidate) => candidate.id === photoId);
+      if (!assist || !lift || !frame || !matchesAutoSource(assist.run, frame) || !sameRecipe(frame.edit ?? DEFAULT_EDIT, assist.run.plan.base)) { setNotice(engineText.workspace.suggestionStale); return; }
+      editFrames([photoId], (latest) => sameRecipe(latest.edit ?? DEFAULT_EDIT, assist.run.plan.base) ? lift : latest.edit, { by: 'auto', notes: [assist.run.measured ?? '', engineText.auto.liftAnywayNote].filter(Boolean) });
+      setNotice(engineText.auto.liftAnywayNote);
+    },
     ...(editStyleOn ? { resetEditStyle: forgetEditStyle } : {}),
     requestLocalAuto: (photoId) => setAutoRequest((last) => ({ photoId, sequence: (last?.sequence ?? 0) + 1 })),
     autoEdit: (photoId) => {

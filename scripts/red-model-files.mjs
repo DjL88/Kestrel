@@ -7,7 +7,7 @@ import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const RED_MODEL_FILES = [
-  'bioclip-image-int8.onnx', 'bioclip.txt',
+  'bioclip-image-int8.onnx', 'bioclip.txt', 'u2netp.onnx',
   'birefnet-lite-w16.onnx',
   'efficientsam-ti-encoder-fp16.onnx', 'efficientsam-ti-decoder-fp16.onnx',
   'species-world.json', 'species-mammals.json', 'species-reptiles.json', 'species-amphibians.json', 'species-odonata.json', 'species-lepidoptera.json',
