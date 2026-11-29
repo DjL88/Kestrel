@@ -186,6 +186,8 @@ export function assistCritiqueFor(assist: AssistState | undefined, currentEdit =
     ...(colour && colourAreas(colour).length ? { colourAreas: colourAreas(colour) } : {}),
     kelvinEstimate: '',
     suggestions,
+    ...(!suggestions.length && run.measured ? { measured: run.measured } : {}),
+    ...(!suggestions.length && run.liftAnyway && fromBase ? { canLiftAnyway: true } : {}),
   };
 }
 

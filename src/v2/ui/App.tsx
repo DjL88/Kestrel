@@ -553,8 +553,10 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
     onMoveSource: (spotId: string, source: { sx: number; sy: number }) => actions.updateHealSpot?.(activePhoto.id, spotId, { source }),
     onStopPlacing: () => setHealUi((current) => (current ? { ...current, placing: false } : current)),
   } : undefined), [healShown, activePhoto, actions, healFor, healSize, placeHealSpot, coverCandidates]);
-  // The mask brush (a preview): paints the brush, subject or background mask open in the Masks panel.
+  // Collage export choices (a preview): export size or print resolution, every window's pixels, and RAW photos.
   React.useSyncExternalStore(subscribePreviews, previewsVersion, previewsVersion);
+  const collageChoicesOn = previewOn('collageExport') && Boolean(actions.checkCollageExport);
+  // The mask brush (a preview): paints the brush, subject or background mask open in the Masks panel.
   const brushOn = previewOn('maskBrush') && Boolean(actions.paintMask);
   const brushLayer = brushOn && activePhoto && maskGuide?.photoId === activePhoto.id
     ? activePhoto.masks.find((layer) => layer.id === maskGuide.maskId && layer.visible) : undefined;
@@ -887,6 +889,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
             } : undefined}
             onRunDeepVisionReview={actions.runDeepVisionReview}
             onApplySuggestion={actions.applyAssistSuggestion}
+            onLiftAnyway={editLocked ? undefined : actions.liftAnyway}
             onNudgeWarmth={editLocked ? undefined : nudgeWarmth}
             onUndo={editLocked ? undefined : actions.undo}
             cloudEdits={store.cloudEdits && actions.setCloudEdits && actions.runCloudEdits && actions.cloudConsent && actions.setCloudConsent ? {
@@ -1815,12 +1818,12 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
       {printing && <React.Suspense fallback={null}><PrintDialog result={printing.result} onClose={closePrint} /></React.Suspense>}
       {enlargement && <React.Suspense fallback={null}><EnlargementPreview result={enlargement.result} onClose={closeEnlargement}
         formatLabel={store.photos.find((photo) => photo.id === enlargement.photoId)?.sizes.find((size) => size.id === enlargement.sizeId)?.label ?? ''} /></React.Suspense>}
+      {store.collage && store.exportOpen && <React.Suspense fallback={null}><CollageExportDialog key={store.activeProjectId} document={store.collage} onClose={() => actions.setExportOpen(false)} onExport={actions.exportCollage} onCheck={collageChoicesOn ? actions.checkCollageExport : undefined} /></React.Suspense>}
       {livePanelOn && livePanelOpen && tetheredProject && (
         <LiveShootPanel looks={store.looks} liveFolder={store.liveFolder} shootRoom={store.shootRoom} liveShootLook={store.liveShootLook}
           usbAvailable={Boolean(actions.tetherCamera)} onStart={actions.startLiveShoot!} onStop={actions.stopLiveShoot!}
           onClose={() => { setLivePanelOpen(false); requestAnimationFrame(() => livePanelOpener.current?.focus()); }} />
       )}
-      {store.collage && store.exportOpen && <React.Suspense fallback={null}><CollageExportDialog key={store.activeProjectId} document={store.collage} onClose={() => actions.setExportOpen(false)} onExport={actions.exportCollage} /></React.Suspense>}
       <React.Suspense fallback={null}><ExportDialog key={JSON.stringify([activePhoto?.id, activePhoto?.activeGroupId])}
         open={store.exportOpen && !store.collage}
         photo={activePhoto}

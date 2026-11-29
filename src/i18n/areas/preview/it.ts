@@ -31,6 +31,8 @@ export const it: AreaTranslation<typeof source> = {
   cloudRecipeDesc: "Invia al cloud un'anteprima intelligente da 2.560 px di una foto e riceve impostazioni di modifica annullabili. Richiede una connessione e invia dati della foto: lo lasci disattivato per tenere tutto su questo dispositivo.",
   usbTetherName: "Tethering USB",
   usbTetherDesc: "Solo app desktop. Scatta con una fotocamera collegata via USB e salva ogni immagine in una cartella a sua scelta. Finora provato solo con una fotocamera simulata.",
+  collageExportName: "Opzioni di esportazione del collage",
+  collageExportDesc: "Esporti un collage al doppio della dimensione o a una dimensione scelta. Scelga 240, 300 o 360 DPI per un album. Veda prima i pixel reali di ogni finestra e usi foto RAW sviluppate da InFlight. Nulla viene ingrandito senza dirlo.",
   maskBrushName: "Pennello maschera",
   maskBrushDesc: "Dipinga a mano una maschera sulla foto, o affini una maschera del soggetto o dello sfondo, con pennello e gomma in Maschere. Le pennellate fanno parte della modifica reversibile; il file originale non viene mai modificato.",
   liveShootName: "Pannello scatto in diretta",
