@@ -50,11 +50,13 @@ pub struct Look {
     /// Luminance smoothing where the photo holds only noise (out-of-focus backgrounds, skies): 0 = none, 1 = the full
     /// sigma-1 blur there. Detail above the noise is never smoothed.
     pub flat_smoothing: f32,
+    /// The capture blur sigma in full-size pixels; 0 = this camera's default (`capture_sigma`).
+    pub capture_sigma: f32,
 }
 
 impl Default for Look {
     fn default() -> Self {
-        Self { baseline_ev: 1.3, shoulder_start: 0.62, path_to_white: 0.3, contrast: 0.25, saturation: 1.15, chroma_denoise: 1.0, sharpen: 1.0, flat_smoothing: 0.85 }
+        Self { baseline_ev: 1.3, shoulder_start: 0.62, path_to_white: 0.3, contrast: 0.25, saturation: 1.15, chroma_denoise: 1.0, sharpen: 1.0, flat_smoothing: 0.85, capture_sigma: 0.0 }
     }
 }
 
@@ -65,8 +67,9 @@ impl Default for Look {
 pub const LOOK_VERSION: u32 = 4;
 
 /// The capture blur sigma for this file, in pixels of the picture being refined (half for the half-size develop).
-fn psf_sigma(raw: &RawImage, half: bool) -> f32 {
-    capture_sigma(&raw.camera.make, &raw.camera.model) * if half { 0.5 } else { 1.0 }
+fn psf_sigma(raw: &RawImage, look: &Look, half: bool) -> f32 {
+    let sigma = if look.capture_sigma > 0.0 { look.capture_sigma } else { capture_sigma(&raw.camera.make, &raw.camera.model) };
+    sigma * if half { 0.5 } else { 1.0 }
 }
 
 /// A missing as-shot white balance may be rendered neutral, but malformed supplied
@@ -285,7 +288,7 @@ pub fn develop_display_rgb16_with(raw: &RawImage, look: &Look, half: bool, befor
     let Some((mut picture, half_used)) = develop_unrefined(raw, look, half, false)? else { return Ok(None) };
     before_refine(&mut picture, half_used);
     let (w, h) = (picture.width() as usize, picture.height() as usize);
-    refine(&mut picture, w, h, look, psf_sigma(raw, half_used));
+    refine(&mut picture, w, h, look, psf_sigma(raw, look, half_used));
     Ok(Some(picture))
 }
 
@@ -309,7 +312,7 @@ fn develop_unrefined(raw: &RawImage, look: &Look, half: bool, force_whole: bool)
 pub fn develop_display_rgb16_whole(raw: &RawImage, look: &Look) -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
     let Some((mut picture, _)) = develop_unrefined(raw, look, false, true)? else { return Ok(None) };
     let (w, h) = (picture.width() as usize, picture.height() as usize);
-    refine(&mut picture, w, h, look, psf_sigma(raw, false));
+    refine(&mut picture, w, h, look, psf_sigma(raw, look, false));
     Ok(Some(picture))
 }
 
@@ -1040,7 +1043,7 @@ mod tests {
             let (mut whole, _) = develop_unrefined(&raw, &Look::default(), false, true).unwrap().unwrap();
             geometry(&mut whole);
             let (ww, wh) = (whole.width() as usize, whole.height() as usize);
-            refine(&mut whole, ww, wh, &Look::default(), psf_sigma(&raw, false));
+            refine(&mut whole, ww, wh, &Look::default(), psf_sigma(&raw, &Look::default(), false));
             assert_eq!(strips.dimensions(), whole.dimensions(), "{w}x{h}: size");
             let differing = strips.as_raw().iter().zip(whole.as_raw()).filter(|(a, b)| a != b).count();
             assert_eq!(differing, 0, "{w}x{h}: {differing} samples differ");

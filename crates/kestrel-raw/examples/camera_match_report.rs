@@ -186,11 +186,17 @@ fn raw_files(args: &[String]) -> Vec<PathBuf> {
     files
 }
 
-/// The default look, or with `KESTREL_SHARPEN` / `KESTREL_FLAT` (capture sharpening amount, flat-area smoothing) set.
+/// The default look, or with `KESTREL_SHARPEN` / `KESTREL_FLAT` / `KESTREL_SIGMA` (capture sharpening amount,
+/// flat-area smoothing, capture blur sigma in pixels) set, for tuning.
 fn look_from_env() -> kestrel_raw::scene_develop::Look {
     let get = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok());
     let base = kestrel_raw::scene_develop::Look::default();
-    kestrel_raw::scene_develop::Look { sharpen: get("KESTREL_SHARPEN").unwrap_or(base.sharpen), flat_smoothing: get("KESTREL_FLAT").unwrap_or(base.flat_smoothing), ..base }
+    kestrel_raw::scene_develop::Look {
+        sharpen: get("KESTREL_SHARPEN").unwrap_or(base.sharpen),
+        flat_smoothing: get("KESTREL_FLAT").unwrap_or(base.flat_smoothing),
+        capture_sigma: get("KESTREL_SIGMA").unwrap_or(base.capture_sigma),
+        ..base
+    }
 }
 
 struct CropResult { kind: &'static str, b05: f32, b1: f32, grad: f32, noise: f32, mean_diff: f32, halo_ours: f32, halo_jpeg: f32 }
