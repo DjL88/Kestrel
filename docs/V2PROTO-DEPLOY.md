@@ -167,6 +167,16 @@ Expected unauthenticated: sign-in HTML for the first URL; **401** for asset; no 
 
 After switching to publish-by-button, the proof is: publish a harmless green `main` commit from `/admin`, then check the new short SHA in Cloud Build, the Cloud Run revision and Settings → Build information. While the automatic trigger is still live: merge an approved harmless V2-only commit to `main`, verify the new short SHA in Cloud Build, the Cloud Run revision, and a private authenticated browser session. Rejected/HOLD PRs must never merge just to publish.
 
+## InFlight Swipe at /V2Proto/swipe/ (the owner's phone judging tool)
+
+`tools/swipe` (a standalone, offline, local-first page for judging photos on a phone) is copied into the V2Proto image at `/V2Proto/swipe/` (`services/v2proto/Dockerfile`, via `node tools/swipe/package-static.mjs`). It ships with every V2Proto publish, so there is **no new service, secret or setting** and nothing to deploy separately.
+
+- **Same sign-in.** It sits under `/V2Proto/`, so the same Google owner sign-in and signed `__session` cookie apply. Signed out, `/V2Proto/swipe/` shows the sign-in page, like everything else. Nothing on the public site links to it. Open it once on the phone, sign in, then Add to Home Screen.
+- **Never indexed, never cached when signed out.** The gateway sends `X-Robots-Tag: noindex, nofollow` and `Cache-Control: no-store` on these pages and the page has a `noindex` meta tag.
+- **Service worker scoped to the Swipe path.** `/V2Proto/swipe/sw.js` controls only `/V2Proto/swipe/`; it needs the HTTPS Firebase Hosting gives. It checks every file before caching it, so an expired session's sign-in page can never be stored in place of the app. The page then opens offline, without the network, after one signed-in visit. It contains no secrets (it is the public repository's static code), so opening it offline does not need a session; what it saves stays on the phone.
+- **No photos or answers reach the server.** The page makes no network calls. Photos are read on the phone and shrunk there; answers are exported by hand (Share sheet or Files) to the Mac. The gateway only ever serves the page's own files.
+- A folder path (`/V2Proto/swipe`) redirects to `/V2Proto/swipe/`. This change touches only `services/v2proto/server.mjs`, the Dockerfile and `tools/swipe`; no infrastructure, rewrite or setting changes.
+
 ## Operational notes and limits
 
 - No GitHub Actions workflow deploys the website or V2Proto (the unused GitHub Pages workflow was removed on 25 Nov 2026). This dedicated Cloud Build trigger is independent of GitHub Actions credits.

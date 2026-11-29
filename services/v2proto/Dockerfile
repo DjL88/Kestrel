@@ -29,6 +29,9 @@ ARG KESTREL_RELEASE=0
 # Sign in with Microsoft: '1' once the Microsoft provider is enabled in Firebase Auth (kestrel-photo); empty hides the button.
 ARG VITE_MICROSOFT_SIGN_IN=
 RUN npx vite build --config vite.v2proto.config.ts
+# InFlight Swipe (the owner's phone judging tool, tools/swipe) is served at /V2Proto/swipe/, behind the same Google sign-in.
+# Only its runtime files are copied: no tests, notes or Mac-side scripts.
+RUN node tools/swipe/package-static.mjs out/v2proto/swipe
 
 FROM node:24-alpine
 WORKDIR /app
