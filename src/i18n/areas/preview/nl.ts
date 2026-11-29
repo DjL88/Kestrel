@@ -19,6 +19,8 @@ export const nl: AreaTranslation<typeof source> = {
   finishBestDesc: "Zeg \"beste 50\", \"beste 10%\" of \"alles\" en de app bewerkt die foto's op dit apparaat, de beste eerst, in één reeks. Daarna toont ze een controle waarin u elke foto bewaart of ongedaan maakt.",
   flightBatchName: "Autopilot op de achtergrond",
   flightBatchDesc: "Na een import bewerkt de autopilot de nieuwe foto's op de achtergrond, de beste eerst, elk met één stap ongedaan maken. Uw originelen worden nooit gewijzigd.",
+  flightBatchLiveName: "Autopilot tijdens het importeren",
+  flightBatchLiveDesc: "Tijdens een lange import bewerkt de autopilot al enkele aangekomen foto's, de beste eerst. De rest volgt daarna. Importeren kan iets langer duren. Vereist 'Autopilot op de achtergrond'.",
   cullRulesName: "Selectieregels",
   cullRulesDesc: "De selectieassistent werkt met opgeslagen metingen van elke foto en geeft u schuifregelaars voor regels. Hij stelt voor en u beslist.",
   cullMaskSharpnessName: "Scherpte binnen het onderwerp",
@@ -71,4 +73,6 @@ export const nl: AreaTranslation<typeof source> = {
   quickImportDesc: "Foto's verschijnen en zijn te selecteren voordat de originelen helemaal zijn gecontroleerd. Exporteren en Auto wachten op de controle.",
   cullWarmupName: "Sneller selecteren",
   cullWarmupDesc: "Bereidt op de achtergrond de volgende en vorige foto voor terwijl u selecteert. Het schrijft niets.",
+  selectSimilarName: "Vergelijkbaar gebied selecteren",
+  selectSimilarDesc: "Voegt Vergelijkbaar gebied selecteren toe aan Maskers. Een tik selecteert aangrenzende pixels met vergelijkbare kleur en helderheid. Het onderwerp wordt niet gevonden.",
 };

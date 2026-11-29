@@ -23,6 +23,7 @@ import { shootMomentsArea } from './shootMoments';
 import { speciesAreaArea } from './speciesArea';
 import { stackArea } from './stack';
 import { projectsArea } from './projects';
+import { selectSimilarArea } from './selectSimilar';
 import { v2Area } from './v2';
 import { vehiclesArea } from './vehicles';
 import { verificationArea } from './verification';
@@ -34,4 +35,4 @@ import { welcomeArea } from './welcome';
  * folder: `source.ts` (British English), one file per language, and `index.ts`, which exports the area's words for
  * the session's language and an `AreaEntry`.
  */
-export const AREAS: AreaEntry[] = [aiReviewArea, appArea, brushArea, collageOutputArea, colourArea, editorArea, emailArea, engineArea, exportArea, hdrArea, healArea, libraryArea, livePanelArea, looksArea, originalCheckArea, panoArea, phoneCullArea, photoTagsArea, previewArea, projectsArea, shootMomentsArea, speciesAreaArea, stackArea, v2Area, vehiclesArea, verificationArea, viewerArea, welcomeArea, workflowArea];
+export const AREAS: AreaEntry[] = [aiReviewArea, appArea, brushArea, collageOutputArea, colourArea, editorArea, emailArea, engineArea, exportArea, hdrArea, healArea, libraryArea, livePanelArea, looksArea, originalCheckArea, panoArea, phoneCullArea, photoTagsArea, previewArea, projectsArea, selectSimilarArea, shootMomentsArea, speciesAreaArea, stackArea, v2Area, vehiclesArea, verificationArea, viewerArea, welcomeArea, workflowArea];

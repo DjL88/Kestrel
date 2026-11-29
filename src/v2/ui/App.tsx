@@ -43,6 +43,7 @@ import { firebaseAuth, isSignInConfigured, onSignedInChange } from '../../provid
 import { CANVAS_ZOOM_EVENT } from './utils/canvasTrackpadZoom';
 import { nudgeSliderInUse, trackSliderInUse } from './utils/sliderNudge';
 import { nextToReview } from '../../core/savedViews';
+import type { PhotoStepDetail } from '../../core/photoStep';
 import { workflowText } from '../../i18n/areas/workflow';
 import type { SavedViewsControl } from './shell/PhotoViewControls';
 import { chordLabel, effectiveKeymap, keyAlreadyHandled, loadKeymap, saveKeymap, type SavedKeymap } from './commands/keymap';
@@ -688,10 +689,16 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   const selectAllShown = React.useCallback(() => actions.selectAllPhotos(shownPhotoIds), [actions, shownPhotoIds]);
 
   // Settings → Keyboard: after a rating or decision on one photo, move on to the next, as when culling in Photo Mechanic
-  // or Lightroom with Caps Lock on. A choice on several selected photos never moves.
+  // or Lightroom with Caps Lock on. A choice on several selected photos never moves. With "the next photo still to
+  // review" chosen, the filmstrip skips photos already flagged or set aside (it works out the target from the photo it
+  // last chose, so two decisions in a row each move on). That choice follows the next-to-review feature, as N and
+  // Shift+N do: with the feature switched off, a saved choice falls back to the neighbouring photo.
+  const showNoneToReviewAhead = React.useCallback(() => actions.showNotice?.(workflowText.noneAhead), [actions]);
   const advanceAfterDecision = (ids: string[]) => {
     if (store.settings.advanceAfterDecision && ids.length === 1 && ids[0] === activePhoto?.id) {
-      window.dispatchEvent(new CustomEvent('inflight:photo-step', { detail: { delta: 1 } }));
+      const toReview = store.features.nextToReview === true && store.settings.advanceTo === 'to-review';
+      const detail: PhotoStepDetail = { delta: 1, mode: toReview ? 'to-review' : 'next' };
+      window.dispatchEvent(new CustomEvent('inflight:photo-step', { detail }));
     }
   };
   const runCommand = React.useCallback((command: CommandDefinition) => {
@@ -747,7 +754,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
       case 'file.export': actions.setExportOpen(true); break;
       case 'app.settings': actions.setSettingsOpen(true); break;
     }
-  }, [store.selectedPhotoIds, store.gridViewOpen, store.filmstripCollapsed, store.compareMode, store.collage, store.settings.advanceAfterDecision, store.features.nextToReview, shownPhotos, activePhoto, actions, pairPhotos, editLocked, selectAllShown]);
+  }, [store.selectedPhotoIds, store.gridViewOpen, store.filmstripCollapsed, store.compareMode, store.collage, store.settings.advanceAfterDecision, store.settings.advanceTo, store.features.nextToReview, shownPhotos, activePhoto, actions, pairPhotos, editLocked, selectAllShown]);
 
   // File > Export again with last settings (G09): the wizard's last settings on the current selection, through the same
   // request builder, so it gives exactly the files the wizard would. Nothing exported yet: open the wizard instead.
@@ -1618,6 +1625,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                 onSetFilter={actions.setFilmstripFilter}
                 onSetSearch={actions.setFilmstripSearch}
                 onSelectPhoto={selectShownPhoto}
+                onNoneToReviewAhead={showNoneToReviewAhead}
                 onClearSelection={actions.clearSelection}
                 onToggleFlag={actions.toggleFlag}
                 onSetRating={actions.setRating}
@@ -1989,6 +1997,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
         keyboardPanel={<React.Suspense fallback={null}><KeyboardSettings saved={savedKeymap} isMac={IS_MAC} onChange={changeKeymap} pad={pad} onPadChange={changePad} padKeysOn={padKeysOn} onPadKeysOnChange={(on: boolean) => actions.updateSettings({ padKeysEnabled: on })} previews={commandPreviews} /></React.Suspense>}
         gamepadPanel={<React.Suspense fallback={null}><GamepadSettings profile={gamepadProfile} onChange={changeGamepadProfile} controllerName={gamepadSeen.name} lastSlot={gamepadSeen.lastSlot} /></React.Suspense>}
         settings={store.settings}
+        nextToReviewAvailable={store.features.nextToReview === true}
         cloudUsage={cloudUsage}
         cloudTopUp={cloudUsage && !isMobileShell() ? cloudTopUp : undefined}
         cloudConsent={actions.cloudConsent && actions.setCloudConsent ? { read: actions.cloudConsent, set: (answer) => actions.setCloudConsent!(answer) } : undefined}

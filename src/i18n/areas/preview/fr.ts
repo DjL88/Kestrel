@@ -19,6 +19,8 @@ export const fr: AreaTranslation<typeof source> = {
   finishBestDesc: "Dites « les 50 meilleures », « les 10 % meilleures » ou « toutes » et l'application retouche ces photos sur cet appareil, les meilleures d'abord, en un seul lot. Elle affiche ensuite une revue où vous gardez ou annulez chacune.",
   flightBatchName: "Pilote automatique en arrière-plan",
   flightBatchDesc: "Après un import, le pilote automatique retouche les nouvelles photos en arrière-plan, les meilleures d'abord, avec une étape d'annulation chacune. Vos originaux ne sont jamais modifiés.",
+  flightBatchLiveName: "Pilote automatique pendant l'import",
+  flightBatchLiveDesc: "Pendant un long import, le pilote automatique retouche quelques photos déjà arrivées, les meilleures d'abord. Les autres suivent à la fin. L'import peut prendre un peu plus de temps. Nécessite « Pilote automatique en arrière-plan ».",
   cullRulesName: "Règles de tri",
   cullRulesDesc: "L'assistant de tri s'appuie sur des mesures enregistrées de chaque photo et vous donne des curseurs de règles. Il propose, vous décidez.",
   cullMaskSharpnessName: "Netteté dans le sujet",
@@ -71,4 +73,6 @@ export const fr: AreaTranslation<typeof source> = {
   quickImportDesc: "Les photos apparaissent et peuvent être triées avant la vérification complète des originaux. L'export et Auto attendent la vérification.",
   cullWarmupName: "Tri plus rapide",
   cullWarmupDesc: "Prépare en arrière-plan la photo suivante et la précédente pendant que vous triez. Rien n'est écrit.",
+  selectSimilarName: "Sélectionner une zone similaire",
+  selectSimilarDesc: "Ajoute Sélectionner une zone similaire aux Masques. Un toucher sélectionne les pixels voisins de couleur et de luminosité proches. Ne trouve pas le sujet.",
 };
