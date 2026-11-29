@@ -84,7 +84,8 @@ export function maskOutline(geometry: OutlineGeometry, feather: number, width: n
 
 export type GeometryPatch = Partial<Record<'cx' | 'cy' | 'rx' | 'ry' | 'angle' | 'x1' | 'y1' | 'x2' | 'y2', number>>;
 
-const round3 = (value: number) => Math.round(value * 1000) / 1000;
+// Four decimals, so a drag at 800% zoom on a 6,000 px photo still moves by less than a pixel.
+const round3 = (value: number) => Math.round(value * 10000) / 10000;
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value));
 
 /**
@@ -122,13 +123,14 @@ export function dragOutlineHandle(
   return handle === 'start' ? { x1: x, y1: y } : { x2: x, y2: y };
 }
 
-/** Arrow-key nudges: one step is 1% of the picture's width or height (Shift: 5%). */
+/** Arrow-key nudges: one step is 1% of the picture's width or height (Shift: 5%), or `share` of it when the zoom asks for less. */
 export function nudgeOutlineHandle(
-  geometry: OutlineGeometry, handle: OutlineHandleId, direction: { x: number; y: number }, large: boolean, width: number, height: number,
+  geometry: OutlineGeometry, handle: OutlineHandleId, direction: { x: number; y: number }, large: boolean, width: number, height: number, share?: number,
 ): GeometryPatch {
   const outline = maskOutline(geometry, 0, width, height);
   const at = outline?.handles.find(candidate => candidate.id === handle);
   if (!at) return {};
-  const step = large ? 0.05 : 0.01;
-  return dragOutlineHandle(geometry, handle, { x: at.x + direction.x * step * width, y: at.y + direction.y * step * height }, width, height);
+  const step = share && share > 0 ? share : large ? 0.05 : 0.01;
+  // With a zoom-based share both axes move by the same number of picture pixels, so a step is as long on screen either way.
+  return dragOutlineHandle(geometry, handle, { x: at.x + direction.x * step * width, y: at.y + direction.y * step * (share ? width : height) }, width, height);
 }
