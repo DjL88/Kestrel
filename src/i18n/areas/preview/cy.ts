@@ -31,6 +31,8 @@ export const cy: AreaTranslation<typeof source> = {
   cloudRecipeDesc: "Yn anfon rhagolwg clyfar 2,560 px o lun i'r cwmwl ac yn cael gosodiadau golygu y gellir eu dadwneud yn ôl. Mae angen cysylltiad ac mae'n anfon data'r llun, felly gadewch ef i ffwrdd i gadw popeth ar y ddyfais hon.",
   usbTetherName: "Clymu USB",
   usbTetherDesc: "Yr ap bwrdd gwaith yn unig. Yn tynnu lluniau gyda chamera wedi'i blygio i mewn drwy USB ac yn cadw pob ffrâm mewn ffolder o'ch dewis. Dim ond gyda chamera efelychiedig y'i profwyd hyd yma.",
+  collageExportName: "Dewisiadau allforio collage",
+  collageExportDesc: "Allforiwch collage ar ddwywaith ei faint neu ar faint a ddewiswch. Dewiswch 240, 300 neu 360 DPI ar gyfer albwm. Gwelwch bicseli go iawn pob ffenestr yn gyntaf, a defnyddiwch luniau RAW wedi'u datblygu gan InFlight. Ni chaiff dim ei chwyddo heb ddweud.",
   maskBrushName: "Brwsh masg",
   maskBrushDesc: "Peintiwch fasg â llaw ar y llun, neu mireiniwch fasg gwrthrych neu gefndir, gyda'r brwsh a'r rhwbiwr yn Masgiau. Mae'r strociau'n rhan o'r golygiad y gellir ei ddadwneud; nid yw'r ffeil wreiddiol byth yn cael ei newid.",
   liveShootName: "Panel saethu byw",
