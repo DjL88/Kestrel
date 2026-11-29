@@ -28,9 +28,9 @@ export function photoStepTarget<T extends { id: string; decision: string }>(
 ): PhotoStepResult<T> {
   if (shown.length === 0) return { kind: 'stay' };
   if (mode === 'to-review') {
+    // nextToReview starts after the current photo, so it never returns the photo already shown.
     const target = nextToReview(shown, currentId, delta);
-    if (!target) return { kind: 'none-to-review' };
-    return target.id === currentId ? { kind: 'stay' } : { kind: 'move', photo: target };
+    return target ? { kind: 'move', photo: target } : { kind: 'none-to-review' };
   }
   const index = shown.findIndex((photo) => photo.id === currentId);
   const next = shown[Math.min(shown.length - 1, Math.max(0, index < 0 ? (delta === 1 ? 0 : shown.length - 1) : index + delta))];

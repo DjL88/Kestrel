@@ -60,6 +60,8 @@ interface SettingsDialogProps {
   /** Settings > Keyboard > Game controller: what each button does, shown once the switch is on. */
   gamepadPanel?: React.ReactNode;
   settings: WorkspaceSettings;
+  /** The next-to-review feature is on (as for N and Shift+N): offer "the next photo still to review" after a decision. */
+  nextToReviewAvailable?: boolean;
   /** The mode that is on now. It is chosen here and shown by the flag at the bottom of the tool rail. */
   assistMode: AssistMode;
   onSetAssistMode: (mode: AssistMode) => void;
@@ -112,6 +114,7 @@ export default function SettingsDialog({
   keyboardPanel,
   gamepadPanel,
   settings,
+  nextToReviewAvailable = false,
   onClose,
   onSelectTab,
   onUpdateSettings,
@@ -655,9 +658,9 @@ export default function SettingsDialog({
                   checked={settings.advanceAfterDecision}
                   onToggle={() => onUpdateSettings({ advanceAfterDecision: !settings.advanceAfterDecision })}
                 />
-                {settings.advanceAfterDecision && (
+                {settings.advanceAfterDecision && nextToReviewAvailable && (
                   <section aria-labelledby="v2-advance-to-title" className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] bg-[var(--bg-input)] p-4">
-                    <h4 id="v2-advance-to-title" className="text-xs font-semibold text-[var(--text-primary)]">{STRINGS.settings.keyboard.advanceToLabel}</h4>
+                    <h3 id="v2-advance-to-title" className="text-xs font-semibold text-[var(--text-primary)]">{STRINGS.settings.keyboard.advanceToLabel}</h3>
                     {/* Arrow keys move between the two choices, as in any radio group; the choice shows as a filled dot and in words, never by colour alone. */}
                     <div role="radiogroup" aria-labelledby="v2-advance-to-title" className="grid gap-2 sm:grid-cols-2"
                       onKeyDown={(event) => {

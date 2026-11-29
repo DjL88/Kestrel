@@ -667,12 +667,14 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
 
   // Settings → Keyboard: after a rating or decision on one photo, move on to the next, as when culling in Photo Mechanic
   // or Lightroom with Caps Lock on. A choice on several selected photos never moves. With "the next photo still to
-  // review" chosen, the filmstrip skips photos already flagged or set aside (it works out the target, so quick presses
-  // never lose a step).
+  // review" chosen, the filmstrip skips photos already flagged or set aside (it works out the target from the photo it
+  // last chose, so two decisions in a row each move on). That choice follows the next-to-review feature, as N and
+  // Shift+N do: with the feature switched off, a saved choice falls back to the neighbouring photo.
   const showNoneToReviewAhead = React.useCallback(() => actions.showNotice?.(workflowText.noneAhead), [actions]);
   const advanceAfterDecision = (ids: string[]) => {
     if (store.settings.advanceAfterDecision && ids.length === 1 && ids[0] === activePhoto?.id) {
-      const detail: PhotoStepDetail = { delta: 1, mode: store.settings.advanceTo === 'to-review' ? 'to-review' : 'next' };
+      const toReview = store.features.nextToReview === true && store.settings.advanceTo === 'to-review';
+      const detail: PhotoStepDetail = { delta: 1, mode: toReview ? 'to-review' : 'next' };
       window.dispatchEvent(new CustomEvent('inflight:photo-step', { detail }));
     }
   };
@@ -1957,6 +1959,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
         keyboardPanel={<React.Suspense fallback={null}><KeyboardSettings saved={savedKeymap} isMac={IS_MAC} onChange={changeKeymap} pad={pad} onPadChange={changePad} padKeysOn={padKeysOn} onPadKeysOnChange={(on: boolean) => actions.updateSettings({ padKeysEnabled: on })} previews={commandPreviews} /></React.Suspense>}
         gamepadPanel={<React.Suspense fallback={null}><GamepadSettings profile={gamepadProfile} onChange={changeGamepadProfile} controllerName={gamepadSeen.name} lastSlot={gamepadSeen.lastSlot} /></React.Suspense>}
         settings={store.settings}
+        nextToReviewAvailable={store.features.nextToReview === true}
         cloudUsage={cloudUsage}
         cloudTopUp={cloudUsage && !isMobileShell() ? cloudTopUp : undefined}
         cloudConsent={actions.cloudConsent && actions.setCloudConsent ? { read: actions.cloudConsent, set: (answer) => actions.setCloudConsent!(answer) } : undefined}
