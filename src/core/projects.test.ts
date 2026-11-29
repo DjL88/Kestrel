@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appendProjectPhotos, createEmptyProject, filterProjects, importedFrameIds, projectSearchText, sortProjects, storedFrameId } from './projects';
+import { appendProjectPhotos, createEmptyProject, filterProjects, importedFrameIds, isStoredForImport, photosShown, projectSearchText, sortProjects, storedFrameId } from './projects';
 import { generateDemoShootFrames } from './cullingEngine';
+import { planAutoBatch } from './flightModes';
+import { createVirtualCopy } from './virtualCopies';
 
 test('adding photos is additive, keeps decisions, and deduplicates originals across imports', () => {
   const [a, b] = generateDemoShootFrames(2);
@@ -281,4 +283,52 @@ test('a photo added and then removed during the same import keeps its stored id'
   const added = appendProjectPhotos(createEmptyProject('shoot', 'Stags'), [photo], 'imp');
   const removed = { ...added, frames: added.frames.map((frame) => ({ ...frame, removedAt: 5 })) };
   assert.deepEqual(importedFrameIds(removed, [photo], 'imp'), [storedFrameId('imp', photo)]);
+});
+
+test('a photo brought back is waited for until it is shown, not only until its id is in the project', () => {
+  // Re-importing a folder after removing a photo: the only addition is that photo, under its old id.
+  const photos = generateDemoShootFrames(3).map((frame) => ({ ...frame, isDemo: false, sourceKind: 'file' as const, decision: 'unreviewed' as const }));
+  const added = appendProjectPhotos(createEmptyProject('shoot', 'Stags'), photos, 'old');
+  const removedId = added.frames[1].id;
+  const before = { ...added, frames: added.frames.map((frame) => frame.id === removedId ? { ...frame, removedAt: 0 } : frame) };
+  // The import leaves out the files already shown, as useEngineWorkspace does, so only the removed photo is read.
+  const incoming = photos.filter((frame) => !before.frames.some((old) => old.stableKey === frame.stableKey && old.removedAt == null));
+  const ids = new Set(importedFrameIds(before, incoming, 'again'));
+  assert.deepEqual([...ids], [removedId], 'the removed photo comes back under its old id');
+
+  // Its id is already there before the import's update lands, so waiting for the id alone would stop at once and
+  // plan nothing: the photo is still marked removed.
+  assert.ok(before.frames.some((frame) => frame.id === removedId));
+  assert.equal(photosShown(before.frames, ids), false);
+  assert.equal(planAutoBatch(before.frames, ids).todo.length, 0);
+
+  const after = appendProjectPhotos(before, incoming, 'again', { sequenceBase: 3 });
+  assert.equal(photosShown(after.frames, ids), true);
+  assert.deepEqual(planAutoBatch(after.frames, ids).todo.map((frame) => frame.id), [removedId], 'once shown, Auto-pilot plans it');
+  assert.equal(photosShown(after.frames, ['not-here']), false);
+});
+
+test('when a photo and its virtual copy were both removed, adding the file again brings back the photo', () => {
+  const [photo] = generateDemoShootFrames(1);
+  const added = appendProjectPhotos(createEmptyProject('shoot', 'Stags'), [photo], 'old');
+  const original = added.frames[0];
+  const copy = createVirtualCopy(original, added.frames, 'copy-1');
+  const removed = { ...added, frames: [original, copy].map((frame) => ({ ...frame, removedAt: 0 })) };
+  assert.deepEqual(importedFrameIds(removed, [photo], 'again'), [original.id]);
+  const back = appendProjectPhotos(removed, [photo], 'again');
+  assert.deepEqual(back.frames.filter((frame) => frame.removedAt == null).map((frame) => frame.id), [original.id]);
+  // With only the copy removed (the original is still shown), the file is already in the project: nothing comes back.
+  const copyOnly = { ...added, frames: [original, { ...copy, removedAt: 0 }] };
+  assert.equal(appendProjectPhotos(copyOnly, [photo], 'again'), copyOnly);
+});
+
+test('isStoredForImport names only the ids that import gave out, which the final burst grouping uses', () => {
+  const [photo] = generateDemoShootFrames(1);
+  assert.equal(isStoredForImport('imp', storedFrameId('imp', photo)), true);
+  assert.equal(isStoredForImport('imp', storedFrameId('imp2', photo)), false);
+  assert.equal(isStoredForImport('imp', photo.id), false);
+  const project = appendProjectPhotos(createEmptyProject('shoot', 'Stags'), [photo], 'imp');
+  const grouped = applyImportBursts(project, [{ ...photo, burstGroupId: 'b', burstIndex: 0, burstCount: 2 }], 'imp');
+  assert.equal(grouped.frames[0].burstGroupId, 'b-imp');
+  assert.equal(applyImportBursts(project, [{ ...photo, burstGroupId: 'b', burstIndex: 0, burstCount: 2 }], 'other'), project);
 });

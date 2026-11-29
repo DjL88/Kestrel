@@ -15,16 +15,34 @@ export function createEmptyProject(
   };
 }
 
-/** The id a new photo of one import is stored under: the import's id, then the photo's own id. Only appendProjectPhotos
- * gives out these ids; anything that has to find the photo afterwards uses importedFrameIds, never its own copy of it. */
+/** The id a new photo of one import is stored under: the import's id, then the photo's own id. The format is defined
+ * here only; code that finds an import's photos uses isStoredForImport or importedFrameIds, never its own copy of it. */
 export function storedFrameId(importId: string, frame: Pick<PhotoFrame, 'id'>): string {
   return `${importId}-${frame.id}`;
+}
+
+/** Whether a project photo's id is one this import gave out (storedFrameId). A removed photo the import brought back
+ * keeps its old id, so it is not one of these: use importedFrameIds to find every photo an import added. */
+export function isStoredForImport(importId: string, id: string): boolean {
+  return id.startsWith(`${importId}-`);
+}
+
+/**
+ * The removed photo each file brings back when it is added again, by its stableKey. A virtual copy shares its
+ * original's key, so when both were removed the original comes back, not the copy; otherwise the last one wins.
+ */
+function revivableByKey(frames: readonly Pick<PhotoFrame, 'id' | 'stableKey' | 'removedAt' | 'virtualCopy'>[]): Map<string, string> {
+  const byKey = new Map<string, string>();
+  for (const frame of frames) if (frame.removedAt != null && frame.virtualCopy) byKey.set(frame.stableKey, frame.id);
+  for (const frame of frames) if (frame.removedAt != null && !frame.virtualCopy) byKey.set(frame.stableKey, frame.id);
+  return byKey;
 }
 
 /**
  * The id each incoming photo has in the project once appendProjectPhotos has added it, asked before or after it was
  * added: a photo removed earlier comes back under its old id, and any other new photo is stored under storedFrameId.
- * Without the project (it is not open here), only the new photos' ids can be known.
+ * Without the project (it is not open here), only the new photos' ids can be known. The import passes only files that
+ * were not already shown when it began; a file still shown names the photo already there, which this import did not add.
  */
 export function importedFrameIds(
   project: Pick<CullingState, 'frames'> | null | undefined, incoming: readonly Pick<PhotoFrame, 'id' | 'stableKey'>[], importId: string,
@@ -32,13 +50,23 @@ export function importedFrameIds(
   const frames = project?.frames ?? [];
   const ids = new Set(frames.map((frame) => frame.id));
   const shownByKey = new Map(frames.filter((frame) => frame.removedAt == null).map((frame) => [frame.stableKey, frame.id]));
-  // The same choice appendProjectPhotos makes: the last removed photo with that key is the one brought back.
-  const removedByKey = new Map(frames.filter((frame) => frame.removedAt != null).map((frame) => [frame.stableKey, frame.id]));
+  // The same choice appendProjectPhotos makes.
+  const removedByKey = revivableByKey(frames);
   return incoming.map((frame) => {
     const stored = storedFrameId(importId, frame);
     if (ids.has(stored)) return stored;
     return shownByKey.get(frame.stableKey) ?? removedByKey.get(frame.stableKey) ?? stored;
   });
+}
+
+/**
+ * Whether every one of these photos is in the project and shown. A removed photo an import brings back keeps its old
+ * id, so being in the project is not enough: until the import's update lands it is still marked removed.
+ */
+export function photosShown(frames: readonly Pick<PhotoFrame, 'id' | 'removedAt'>[], ids: Iterable<string>): boolean {
+  const shown = new Set(frames.filter((frame) => frame.removedAt == null).map((frame) => frame.id));
+  for (const id of ids) if (!shown.has(id)) return false;
+  return true;
 }
 
 /** Removal timestamps are optional, not booleans: 0 is a valid removed marker. */
@@ -48,7 +76,7 @@ export function appendProjectPhotos(
 ): CullingState {
   const seen = new Set(project.frames.filter((frame) => frame.removedAt == null).map((frame) => frame.stableKey));
   // Adding a removed photo again brings it back as a fresh, unreviewed photo instead of silently doing nothing.
-  const removedByKey = new Map(project.frames.filter((frame) => frame.removedAt != null).map((frame) => [frame.stableKey, frame.id]));
+  const removedByKey = revivableByKey(project.frames);
   const revived = new Set<string>();
   const added: PhotoFrame[] = [];
   const sequenceStart = project.frames.reduce((max, frame) => Math.max(max, frame.sequenceIndex), 0);
@@ -83,7 +111,7 @@ export function appendProjectPhotos(
   if (options.sequenceBase !== undefined) {
     // Photos of one import arrive in the order they finish reading, but the library's own order is the order they
     // were shot: keep this import's photos sorted among themselves, in the places they already hold.
-    const own = (frame: PhotoFrame) => frame.id.startsWith(`${importId}-`);
+    const own = (frame: PhotoFrame) => isStoredForImport(importId, frame.id);
     const ordered = frames.filter(own).sort((a, b) => a.sequenceIndex - b.sequenceIndex);
     let next = 0;
     frames = frames.map((frame) => own(frame) ? ordered[next++] : frame);
@@ -189,10 +217,10 @@ export function moveFrames(source: CullingState, target: CullingState, frameIds:
   const start = target.frames.reduce((max, frame) => Math.max(max, frame.sequenceIndex), 0);
   const renamed = moving.map((frame, index): PhotoFrame => ({
     ...frame,
-    id: `${importId}-${frame.id}`,
+    id: storedFrameId(importId, frame),
     sequenceIndex: start + index + 1,
     burstGroupId: frame.burstGroupId ? `${frame.burstGroupId}-${importId}` : null,
-    virtualCopy: frame.virtualCopy ? { ...frame.virtualCopy, originalFrameId: `${importId}-${frame.virtualCopy.originalFrameId}` } : undefined,
+    virtualCopy: frame.virtualCopy ? { ...frame.virtualCopy, originalFrameId: storedFrameId(importId, { id: frame.virtualCopy.originalFrameId }) } : undefined,
   }));
   const targetFrames = [...target.frames, ...renamed];
   const sourceFrames = source.frames.filter((frame) => !moved.has(frame.id));
@@ -250,7 +278,7 @@ export function applyImportBursts(project: CullingState, finalFrames: readonly P
   const byKey = new Map(finalFrames.map((frame) => [frame.stableKey, frame]));
   let changed = false;
   const frames = project.frames.map((frame) => {
-    if (!frame.id.startsWith(`${importId}-`)) return frame;
+    if (!isStoredForImport(importId, frame.id)) return frame;
     const final = byKey.get(frame.stableKey);
     if (!final) return frame;
     const burstGroupId = final.burstGroupId ? `${final.burstGroupId}-${importId}` : null;

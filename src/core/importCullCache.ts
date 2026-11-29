@@ -1,5 +1,6 @@
 import type { CullSuggestion } from './autoCull';
 import type { PhotoFrame } from './types';
+import { isStoredForImport } from './projects';
 
 export interface CullPreviewEvidence {
   result: CullSuggestion;
@@ -45,7 +46,7 @@ export class ImportCullCache {
 
   put(frame: Pick<PhotoFrame, 'id' | 'stableKey' | 'originalSha256'>, info: OriginalVersion | undefined, evidence: CullPreviewEvidence): void {
     if (!this.healthy || !this.validVersion(info) || this.capacity < 1 ||
-        !frame.id.startsWith(`${this.importId}-`) || !frame.stableKey ||
+        !isStoredForImport(this.importId, frame.id) || !frame.stableKey ||
         evidence.result.frameId !== frame.id ||
         (evidence.base && evidence.base.frameId !== frame.id)) return;
     // A source that could not be decoded is retried by the final cull, not

@@ -13,7 +13,7 @@ import { checkCollageWindows } from '../../core/collageOutput';
 import { collageOutputText } from '../../i18n/areas/collageOutput';
 import { collageExportPages, createCollage, MAX_COLLAGE_SELECTION, readCollage } from '../../core/collage';
 import { PHOTO_ACCEPT } from '../../core/rawFormats';
-import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, importedFrameIds, moveFrames, setArchived, setTrashed, trashExpired } from '../../core/projects';
+import { appendProjectPhotos, applyImportBursts, createEmptyProject, duplicateProject, importedFrameIds, moveFrames, photosShown, setArchived, setTrashed, trashExpired } from '../../core/projects';
 import { tasks } from '../../core/taskStore';
 import { createSaveGuard, type SaveGuard } from '../../core/saveGuard';
 import { engineScheduler, type ScheduledContext, type SchedulerTicket } from '../../core/engineScheduler';
@@ -2164,8 +2164,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     for (let wait = 0; wait < 100; wait += 1) {
       const current = stateRef.current;
       if (waiting.signal.aborted || !current || current.shoot.id !== projectKey) break;
-      const present = new Set(current.frames.map((frame) => frame.id));
-      if ([...imported].every((id) => present.has(id))) break;
+      // Shown, not only present: a photo the import brings back keeps its old id, so it is here before the import's
+      // update lands, still marked removed, and the plan would leave it out.
+      if (photosShown(current.frames, imported)) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
     if (autoBatchController.current === waiting) autoBatchController.current = null;
@@ -2779,11 +2780,12 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // is never pulled away by the next arrival.
   followLiveFrame.current = (photoId: string) => {
     void (async () => {
-      for (let wait = 0; !stateRef.current?.frames.some((frame) => frame.id === photoId) && wait < 100; wait++) {
+      // Shown, not only present: a frame brought back keeps its old id and is still marked removed until it lands.
+      for (let wait = 0; !photosShown(stateRef.current?.frames ?? [], [photoId]) && wait < 100; wait++) {
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
       const current = stateRef.current;
-      if (!current?.frames.some((frame) => frame.id === photoId)) return;
+      if (!current || !photosShown(current.frames, [photoId])) return;
       const atNewest = current.selectedFrameId == null || current.selectedFrameId === lastFollowed.current || lastFollowed.current === null;
       lastFollowed.current = photoId;
       if (!atNewest) return;
