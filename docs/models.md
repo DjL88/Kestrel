@@ -177,7 +177,7 @@ Clean, flat, synthetic text only. Real photos (blur, angle, glare, tiny rings on
 
 ## Optional model packs (opt-in downloads)
 
-Upgrades the owner approved on 25 Nov 2026. None is in git. Since 26 Nov 2026 the desktop installer carries the four smaller ones (RF-DETR Nano, EfficientSAM-Ti, NAFNet, BiRefNet-lite; `models/desktop-packs.json`, fetched by `scripts/build-desktop.mjs` and enabled with `VITE_BUNDLED_PACKS`), read from the app's own files and checked against the same pins each time; BioCLIP 2 and any pack the build could not fetch stay downloads, from the models bucket by checksum (`VITE_MODEL_PACK_HOST`). People see each pack by what it does; the model names are under Settings → Models → Technical details. Each is pinned in `src/core/optionalModels.ts`
+Upgrades the owner approved on 25 Nov 2026. None is in git. Since 26 Nov 2026 the desktop installer carries the smaller ones (RF-DETR Nano; since 29 Nov 2026 NOT NAFNet, which is off by default and out of the installer: it kept 36% of fine contrast against 94% for the conventional path); `models/desktop-packs.json`, fetched by `scripts/build-desktop.mjs` and enabled with `VITE_BUNDLED_PACKS`), read from the app's own files and checked against the same pins each time; BioCLIP 2 and any pack the build could not fetch stay downloads, from the models bucket by checksum (`VITE_MODEL_PACK_HOST`). People see each pack by what it does; the model names are under Settings → Models → Technical details. Each is pinned in `src/core/optionalModels.ts`
 (address, bytes, SHA-256), fetched only when the photographer chooses, checked as it arrives and again when read back
 (`src/providers/optionalModels.ts`), and kept on the device for offline use. The existing model keeps working as the fallback.
 A build offers a pack only when its address is set, for example `VITE_RFDETR_MODEL_URL=/models/rfdetr-nano-fp16.onnx`
@@ -225,6 +225,8 @@ onnxruntime-web 1.31.1 in Node (single thread): load 2.2 s, one 384 px tile 3.5 
 The lowest IoU, 0.98, is for the box prompt in both variants. It comes from the official export upsampling bilinearly where the PyTorch code upsamples bicubically. onnxruntime-web 1.31.1, single thread, in Node: encoding a 1024 px input gave the same mask as Python on the original photo (IoU 0.998). **Speed is the open problem:** about 35–37 s to encode one photo in single-thread WASM on the loaded Windows laptop, then about 0.6 s per tap. A browser needs multi-threaded WASM (cross-origin isolation) or WebGPU before this feels instant. **Not measured:** phones, real wildlife edges (feathers, fur), and the desktop native runtime.
 
 ### NAFNet-SIDD-width32 (learned denoise, developed RGB)
+
+> **Off by default (owner decision, 29 Nov 2026).** On the TrueDetail benchmark NAFNet-SIDD kept 36% of fine contrast against 94% for the conventional path and failed the full-resolution detail check on every subject crop. It is not in the installer, the `learned-denoise` switch is off on devices by default, and Auto, Finish best and the editor use the conventional denoise. The code stays; only the owner can switch it on.
 | | |
 | --- | --- |
 | File | `nafnet-sidd-w32-w16.onnx`: 58,841,423 B, SHA-256 `c28f9ebfc824217becc71f1406300380e2a74123db02e007a17eb3015f74fe21` |

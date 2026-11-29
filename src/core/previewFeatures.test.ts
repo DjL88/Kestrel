@@ -31,6 +31,7 @@ const KEYS: Record<string, string> = {
   ownSpecies: 'kestrel.preview.own-species.v1',
   usbTether: 'kestrel.preview.usb-tether.v1',
   collageExport: 'kestrel.preview.collage-export.v1',
+  ownDenoise: 'kestrel.preview.own-denoise.v1',
   maskBrush: 'kestrel.preview.mask-brush.v1',
   liveShoot: 'kestrel.preview.live-shoot.v1',
   quickImport: 'kestrel.preview.quick-import.v1',

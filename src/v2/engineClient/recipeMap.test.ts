@@ -236,3 +236,13 @@ test('taking a look off puts back only the sliders that look set', () => {
   assert.deepEqual(removeLookPatch(look), { exposure: 0, shadows: 0, temperature: 0 });
   assert.deepEqual(removeLookPatch(undefined), {}, 'no look on the photo: nothing to undo');
 });
+
+test('camera-aware denoise maps both ways and an absent field changes nothing', async () => {
+  const { editToRecipe, applyRecipePatch } = await import('./recipeMap');
+  const { DEFAULT_EDIT } = await import('../../core/photoEdits');
+  assert.equal('denoiseOwn' in editToRecipe(DEFAULT_EDIT), false);
+  const set = applyRecipePatch(DEFAULT_EDIT, { denoiseOwn: 50 }).edit;
+  assert.ok(set.denoiseOwn && set.denoiseOwn > 0 && set.denoiseOwn <= 2);
+  assert.equal(editToRecipe(set).denoiseOwn, 50);
+  assert.equal('denoiseOwn' in applyRecipePatch(set, { denoiseOwn: 0 }).edit, false);
+});

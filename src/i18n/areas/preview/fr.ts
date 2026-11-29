@@ -33,6 +33,8 @@ export const fr: AreaTranslation<typeof source> = {
   usbTetherDesc: "Application de bureau uniquement. Photographie avec un appareil branché en USB et enregistre chaque image dans un dossier de votre choix. Essayé jusqu'ici seulement avec un appareil simulé.",
   collageExportName: "Choix d'export du collage",
   collageExportDesc: "Exportez un collage à deux fois sa taille ou à la taille de votre choix. Choisissez 240, 300 ou 360 DPI pour un album. Voyez d'abord les vrais pixels de chaque fenêtre et utilisez des RAW développés par InFlight. Rien n'est agrandi sans le dire.",
+  ownDenoiseName: "Réduction du bruit selon l'appareil",
+  ownDenoiseDesc: "Mesure le grain de la photo elle-même et le lisse selon la luminosité, plus fortement dans les ombres. Les détails fins sont vérifiés d'abord et l'intensité baisse si des détails risquaient d'être perdus. Elle agit avant la netteté et est plus lente sur les grandes photos.",
   maskBrushName: "Pinceau de masque",
   maskBrushDesc: "Peignez un masque à la main sur la photo, ou affinez un masque de sujet ou d'arrière-plan, avec le pinceau et la gomme dans Masques. Les coups de pinceau font partie de la retouche réversible ; le fichier original n'est jamais modifié.",
   liveShootName: "Panneau de prise de vue en direct",
