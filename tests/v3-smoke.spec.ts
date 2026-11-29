@@ -138,6 +138,14 @@ test('V3 Choose: the large view opens, zooms with + and -, and shows the decisio
   const keep = large.getByRole('button', { name: /^Keep/ });
   await keep.click();
   await expect(keep).toHaveAttribute('aria-pressed', 'true');
+  // A second tap never quietly clears the decision; Unflag (also in the large view) is the one way to clear it.
+  await keep.click();
+  await expect(keep).toHaveAttribute('aria-pressed', 'true');
+  const unflag = large.getByRole('button', { name: /^Unflag/ });
+  await unflag.click();
+  await expect(keep).toHaveAttribute('aria-pressed', 'false');
+  await keep.click();
+  await expect(keep).toHaveAttribute('aria-pressed', 'true');
   // The words for the decision reach the grid too (never colour alone).
   await large.getByRole('button', { name: 'Back to the grid' }).click();
   await expect(large).toBeHidden();

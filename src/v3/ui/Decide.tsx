@@ -12,19 +12,19 @@ export function Decide({ engine, photo, compact = false }: { engine: V3Engine; p
     <div className={`v3-decide-all${compact ? ' is-compact' : ''}`}>
       <div className="v3-decide" role="group" aria-label={T.selectedLabel}>
         <button type="button" className="v3-button v3-keep" aria-pressed={photo.decision === 'keep'} aria-keyshortcuts="P"
-          onClick={() => engine.setDecision(photo.id, photo.decision === 'keep' ? null : 'keep')}>
+          onClick={() => engine.setDecision(photo.id, 'keep')}>
           <Icon name="keep" /><span>{T.keep}</span><kbd>P</kbd>
         </button>
         <button type="button" className="v3-button v3-reject" aria-pressed={photo.decision === 'reject'} aria-keyshortcuts="X"
-          onClick={() => engine.setDecision(photo.id, photo.decision === 'reject' ? null : 'reject')}>
+          onClick={() => engine.setDecision(photo.id, 'reject')}>
           <Icon name="reject" /><span>{T.reject}</span><kbd>X</kbd>
         </button>
-        {!compact && (
-          <button type="button" className="v3-button v3-quiet" disabled={photo.decision === null} aria-keyshortcuts="U"
-            onClick={() => engine.setDecision(photo.id, null)}>
-            <span>{T.unflag}</span><kbd>U</kbd>
-          </button>
-        )}
+        {/* Keep and Reject only ever set: a second tap (a nervous double-tap on a phone) must not quietly clear the
+            decision. Clearing is its own button, in the compact large view too, and U. */}
+        <button type="button" className="v3-button v3-quiet" disabled={photo.decision === null} aria-keyshortcuts="U"
+          onClick={() => engine.setDecision(photo.id, null)}>
+          <span>{T.unflag}</span><kbd>U</kbd>
+        </button>
         <button type="button" className="v3-button" aria-pressed={photo.picked} onClick={() => engine.setPicked(photo.id, !photo.picked)}>
           <Icon name="pick" /><span>{photo.picked ? T.removeFromPicks : T.addToPicks}</span>
         </button>
