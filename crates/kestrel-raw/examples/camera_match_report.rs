@@ -358,6 +358,25 @@ fn main() {
             if ox < 0 || oy < 0 || ox as usize >= lo.w || oy as usize >= lo.h { continue; }
             babs += (bo[oy as usize * lo.w + ox as usize] - bj[y * pw + x]).abs() as f64; bn += 1.0;
         }}
+        // Where the camera JPEG is white (a clipped sky), over the whole frame: how far below it ours falls. The crops
+        // leave out clipped tiles, so without this a highlight darkened by the look (a grey arc in a white sky) is
+        // invisible to the report. Mean and 95th percentile shortfall on the 4 px blurred copies, and the share more
+        // than 10 levels short.
+        let mut short = vec![];
+        for y in (0..ph).step_by(3) { for x in (0..pw).step_by(3) {
+            let (ox, oy) = (x as i32 + gx, y as i32 + gy);
+            if ox < 0 || oy < 0 || ox as usize >= lo.w || oy as usize >= lo.h || bj[y * pw + x] < 250.0 { continue; }
+            short.push((bj[y * pw + x] - bo[oy as usize * lo.w + ox as usize]).max(0.0));
+        }}
+        let clip_short = if short.len() < 100 { None } else {
+            let m = short.iter().sum::<f32>() / short.len() as f32;
+            let over10 = short.iter().filter(|&&s| s > 10.0).count() as f32 / short.len() as f32;
+            let k = short.len() * 95 / 100;
+            let p95 = *short.select_nth_unstable_by(k, |a, b| a.total_cmp(b)).1;
+            println!("  where the camera JPEG is white ({:.1}% of the frame): ours short by {m:.1} levels on average, {p95:.1} at the 95th percentile, {:.1}% more than 10 short",
+                short.len() as f32 * 900.0 / (pw * ph) as f32, over10 * 100.0);
+            Some(p95)
+        };
         drop((bo, bj));
         println!("  whole frame luminance vs camera JPEG: mean |diff| {:.2} levels ({:.2} on 4 px blurred copies), mean diff {:+.2}", abs / n, babs / bn, signed / n);
         if let Some(dir) = &out_dir {
@@ -376,16 +395,16 @@ fn main() {
         let flat: Vec<&CropResult> = results.iter().filter(|r| r.kind == "flat").collect();
         let avg = |v: &[&CropResult], f: fn(&CropResult) -> f32| v.iter().map(|r| f(r)).sum::<f32>() / v.len().max(1) as f32;
         let row = (avg(&subject, |r| r.b05), avg(&subject, |r| r.grad), avg(&flat, |r| r.noise), (babs / bn) as f32,
-            avg(&subject, |r| r.halo_ours), avg(&subject, |r| r.halo_jpeg));
+            avg(&subject, |r| r.halo_ours), avg(&subject, |r| r.halo_jpeg), clip_short);
         summary.push((name, camera, diag.map(|d| (d.before, d.after)), look.is_some(), Some(row), develop_s * 24.0 / megapixels));
     }
     println!("\nSUMMARY ({tag})");
-    println!("{:<58} {:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {:>8}", "file", "look bef/aft", "used", "b0.5", "grad", "flatN", "|dY|blur", "halo K/J", "s/24MP");
+    println!("{:<58} {:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {:>8} {:>8}", "file", "look bef/aft", "used", "b0.5", "grad", "flatN", "|dY|blur", "halo K/J", "clip p95", "s/24MP");
     for (name, _camera, fit, used, row, per24) in &summary {
         let fit = fit.map(|(b, a)| format!("{b:.2}/{a:.2}")).unwrap_or("-".into());
         match row {
-            Some((b05, grad, flat, dy, hk, hj)) => println!("{name:<58} {fit:>15} {:>8} {b05:>7.2} {grad:>6.2} {flat:>7.2} {dy:>7.2} {:>11} {per24:>8.2}", if *used { "yes" } else { "NO" }, format!("{hk:.1}/{hj:.1}")),
-            None => println!("{name:<58} {fit:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {per24:>8.2}", if *used { "yes" } else { "NO" }, "-", "-", "-", "-", "-"),
+            Some((b05, grad, flat, dy, hk, hj, clip)) => println!("{name:<58} {fit:>15} {:>8} {b05:>7.2} {grad:>6.2} {flat:>7.2} {dy:>7.2} {:>11} {:>8} {per24:>8.2}", if *used { "yes" } else { "NO" }, format!("{hk:.1}/{hj:.1}"), clip.map(|c| format!("{c:.1}")).unwrap_or("-".into())),
+            None => println!("{name:<58} {fit:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {:>8} {per24:>8.2}", if *used { "yes" } else { "NO" }, "-", "-", "-", "-", "-", "-"),
         }
     }
 }

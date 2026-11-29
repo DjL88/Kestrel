@@ -48,6 +48,14 @@ const MIN_SLOPE_MIX: f32 = 0.04;
 const MAX_FITTED_ERROR: f32 = 20.0;
 /// Where the camera's JPEG starts clipping, the curve reaches this (just under white), then rises on to white.
 const SHOULDER_TOP: f32 = 0.975;
+/// From this display value (brightest channel) up to white, a darkening shading gain eases back to none
+/// (`CameraLook::protect_highlights`).
+const PROTECT_FROM: f32 = 0.78;
+/// Where the camera's JPEG is clipped to white, the look must bring Kestrel's value at least this high (8-bit 245):
+/// the clipped sample still says "at least this bright", so the fit is held to it from one side.
+const CLIPPED_WHITE_FLOOR: f32 = SHOULDER_TOP - 3.5 / 255.0;
+/// Where the camera's JPEG is clipped to black, at most this.
+const CLIPPED_BLACK_CEILING: f32 = 6.0 / 255.0;
 /// Pictures whose shapes differ by more than this are not the same frame.
 const ASPECT_TOLERANCE: f32 = 0.035;
 
@@ -93,6 +101,7 @@ impl CameraLook {
                 let c = if shaded {
                     let dx = x as f32 + 0.5 - w as f32 / 2.0;
                     let f = factors[(((dx * dx + dy * dy) / half_diagonal2).min(1.0) * STEPS as f32 + 0.5) as usize];
+                    let f = Self::protect_highlights(f, px[0].max(px[1]).max(px[2]) as f32 / 65535.0);
                     [0, 1, 2].map(|i| curves[i][((px[i] as f32 * f).min(65535.0) + 0.5) as usize])
                 } else {
                     [curves[0][px[0] as usize], curves[1][px[1] as usize], curves[2][px[2] as usize]]
@@ -111,9 +120,21 @@ impl CameraLook {
         linear_gain.powf(1.0 / 2.2)
     }
 
+    /// A darkening display factor eased back to none for highlights. Kestrel's develop has already compressed its
+    /// highlights into a shoulder, so a sky at 253 has none of the headroom the camera's had: darkening it there pulls
+    /// it below the shoulder into grey, while the camera's own sky (clipped white) stays white. On the Z 8 sample a
+    /// corner gain of 0.64 took the clipped corner sky from 253 to 210 levels and left a grey arc. From `PROTECT_FROM`
+    /// (brightest channel) up to white the factor eases to 1. Still rising: v (f + (1 - f) s(v)) has a positive slope
+    /// for f < 1. Brightening factors are left alone (easing those back could make the result fall).
+    fn protect_highlights(f: f32, brightest: f32) -> f32 {
+        if f >= 1.0 { return f; }
+        let t = ((brightest - PROTECT_FROM) / (1.0 - PROTECT_FROM)).clamp(0.0, 1.0);
+        f + (1.0 - f) * t * t * (3.0 - 2.0 * t)
+    }
+
     /// Display values with the shading gain applied (before the curves).
     fn shade(v: [f32; 3], linear_gain: f32) -> [f32; 3] {
-        let f = Self::display_factor(linear_gain);
+        let f = Self::protect_highlights(Self::display_factor(linear_gain), v[0].max(v[1]).max(v[2]));
         v.map(|x| (x * f).clamp(0.0, 1.0))
     }
 
@@ -372,11 +393,17 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
         matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain, before: 0.0, after: 0.0,
     };
     // Mean absolute difference over the channels the JPEG didn't clip, per sample (0..1 units).
+    // Clipped channels count from one side: a camera white only says "at least this bright", so falling short of
+    // near white is a miss and going brighter is not (the same for black). Without this nothing held the shading gain
+    // to a clipped sky, and it darkened one (Z 8 sample: corner sky 253 to 210 levels, camera 255).
     let residual = |look: &CameraLook, s: &Sample| -> Option<f32> {
         let p = look.map_at(s.ours, s.r2);
-        let (mut sum, mut n) = (0f32, 0f32);
-        for c in 0..3 { if !censored(s.theirs[c]) { sum += (p[c] - s.theirs[c]).abs(); n += 1.0; } }
-        (n > 0.0).then(|| sum / n)
+        let sum: f32 = (0..3).map(|c| {
+            if !censored(s.theirs[c]) { (p[c] - s.theirs[c]).abs() }
+            else if s.theirs[c] > 0.5 { (CLIPPED_WHITE_FLOOR - p[c]).max(0.0) }
+            else { (p[c] - CLIPPED_BLACK_CEILING).max(0.0) }
+        }).sum();
+        Some(sum / 3.0)
     };
     // The reported error, in 8-bit levels: weighted mean absolute difference (as before robust weights).
     let error = |look: &CameraLook| {
@@ -446,9 +473,21 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
 /// out about 7% of each side. Beyond it the shading is held, not extrapolated into corners nothing was measured in.
 const GAIN_REACH_R2: f32 = 0.74;
 
+/// From here the radius the gain sees eases smoothly towards `GAIN_REACH_R2` instead of stopping there, so the gain
+/// levels off without a kink (a hard stop left a visible edge where the falloff ended).
+const GAIN_EASE_R2: f32 = 0.5;
+
+/// The squared radius the shading gain is evaluated at: r2 itself up to `GAIN_EASE_R2`, then easing towards
+/// `GAIN_REACH_R2` with a continuous slope, never past it.
+fn eased_r2(r2: f32) -> f32 {
+    if r2 <= GAIN_EASE_R2 { return r2.max(0.0); }
+    let span = GAIN_REACH_R2 - GAIN_EASE_R2;
+    GAIN_EASE_R2 + span * (1.0 - (-(r2 - GAIN_EASE_R2) / span).exp())
+}
+
 /// Linear-light shading gain at squared radius `r2` (fraction of the half diagonal), held within bounds.
 fn gain_factor(k: [f32; 2], r2: f32) -> f32 {
-    let r2 = r2.min(GAIN_REACH_R2);
+    let r2 = eased_r2(r2);
     (1.0 + k[0] * r2 + k[1] * r2 * r2).clamp(1.0 / MAX_CORNER_GAIN, MAX_CORNER_GAIN)
 }
 
@@ -867,6 +906,60 @@ mod tests {
         assert!(look.after < 2.5, "fitted within a couple of levels: {} (was {})", look.after, look.before);
         let gap = full_size_gap(&ours, &camera, 3, &look, |x, y| radius2(x * 3, y * 3, 960, 640) < GAIN_REACH_R2);
         assert!(gap < 3.0, "every pixel inside the measured reach within a few levels: {gap}");
+    }
+
+    #[test]
+    fn a_sky_the_camera_clipped_stays_white_when_the_corners_are_darkened() {
+        // Like the Z 8 sample: the camera corrects vignetting less (darker corners in the unclipped parts), but its
+        // sky across the top is clipped white. Ours holds the sky just under white (compressed by our shoulder). The
+        // fitted darkening must not pull that sky into grey: before the fix it fell from 253 to about 210 levels.
+        let (w, h) = (960u32, 640u32);
+        let sky = |x: u32, y: u32| y < h / 4 && x > w / 3;
+        let mut ours = developed(w, h);
+        for (x, y, p) in ours.enumerate_pixels_mut() {
+            if sky(x, y) { *p = Rgb([0.985, 0.99, 0.995].map(|v: f32| (v * 65535.0) as u16)); }
+        }
+        let camera = RgbImage::from_fn(320, 213, |x, y| {
+            if sky(x * 3, y * 3) { return Rgb([255, 255, 255]); }
+            let p = ours.get_pixel(x * 3, y * 3).0.map(|v| v as f32 / 65535.0);
+            let g = (1.0 - 0.35 * radius2(x * 3, y * 3, w, h)).powf(1.0 / 2.2);
+            Rgb(camera_style(p.map(|v| v * g)).map(|v| (v * 255.0).round() as u8))
+        });
+        let look = fit(&ours, &camera).expect("same picture");
+        assert!(gain_factor(look.gain, GAIN_REACH_R2) < 0.85, "the darker corners are still learned: {}", gain_factor(look.gain, GAIN_REACH_R2));
+        let mut applied = ours.clone();
+        look.apply(&mut applied);
+        let (mut darkest, mut sum, mut n) = (f32::MAX, 0f32, 0f32);
+        for (x, y, p) in applied.enumerate_pixels() {
+            if !sky(x, y) { continue; }
+            let l = (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 257.0;
+            darkest = darkest.min(l); sum += l; n += 1.0;
+        }
+        assert!(sum / n > 243.0 && darkest > 240.0, "the clipped sky stays near white: mean {:.1}, darkest {darkest:.1} levels", sum / n);
+    }
+
+    #[test]
+    fn highlight_protection_and_the_eased_radius_keep_everything_smooth_and_rising() {
+        // The shaded value v f(v) rises with v for every darkening factor, and reaches white unchanged.
+        for f in [0.55f32, 0.7, 0.85, 0.99] {
+            let mut last = -1f32;
+            for i in 0..=1000 {
+                let v = i as f32 / 1000.0;
+                let out = v * CameraLook::protect_highlights(f, v);
+                assert!(out >= last, "factor {f}: rising at {v}");
+                last = out;
+            }
+            assert!((last - 1.0).abs() < 1e-6, "factor {f}: white stays white");
+            assert_eq!(CameraLook::protect_highlights(f, 0.5), f, "factor {f}: mid-tones get the full gain");
+        }
+        // The radius the gain sees: continuous, rising, and never past the measured reach (no edge where it stops).
+        let mut last = 0f32;
+        for i in 1..=1000 {
+            let r2 = i as f32 / 1000.0;
+            let e = eased_r2(r2);
+            assert!(e >= last && e - last < 0.0011 && e <= GAIN_REACH_R2, "at {r2}: {e}");
+            last = e;
+        }
     }
 
     #[test]
