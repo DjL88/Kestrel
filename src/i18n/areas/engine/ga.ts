@@ -22,6 +22,8 @@ export const ga: AreaTranslation<typeof source> = {
     cannotImprove: 'Ní féidir é seo a fheabhsú go sábháilte, mar sin níor athraíodh aon rud.',
     withheld: 'Coinníodh siar eagarthóireacht mholta mar gur theip uirthi i seiceáil.',
     alreadyEnhanced: 'Feabhsaithe cheana: tá toradh deireanach Auto fós ar an ngrianghraf seo, agus ní athrófaí aon rud dá rithfí arís é. Cealaigh é, nó bog sleamhnán agus rith Auto arís.',
+    measured: (s, lo, hi, b, l) => `Gile an ábhair ${s}% (sprioc ${lo} go ${hi}%). An mionsonra is gile ${b}% (teorainn ${l}%). Níor éirigh le haon athrú gach seiceáil sábháilteachta a rith.`,
+    liftAnywayNote: 'Soilsíodh ar aon nós, de réir do rogha: d’fhéadfadh na ceantair is gile mionsonraí a chailleadh. Cuireann Cealaigh ar ais é.',
     guard: {
       held: 'Dhófadh sé na buaicsoilse dá soilsítí an grianghraf seo, mar sin fágadh mar atá sé.',
       liftDropped: 'Dhófadh soilsiú an ghrianghraif na buaicsoilse: fágadh an soilsiú ar lár agus coinníodh na hathruithe eile.',

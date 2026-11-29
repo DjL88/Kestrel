@@ -22,6 +22,8 @@ export const it: AreaTranslation<typeof source> = {
     cannotImprove: 'Non si può migliorare in sicurezza, quindi non è stato cambiato nulla.',
     withheld: 'Una modifica suggerita è stata trattenuta perché non ha superato un controllo.',
     alreadyEnhanced: 'Già migliorata: l’ultimo risultato di Auto è ancora su questa foto e rieseguirlo non cambierebbe nulla. Annulla, oppure sposta un cursore ed esegui di nuovo Auto.',
+    measured: (s, lo, hi, b, l) => `Luminosità del soggetto ${s}% (obiettivo da ${lo} a ${hi}%). Dettaglio più luminoso ${b}% (limite ${l}%). Nessuna modifica ha superato tutti i controlli di sicurezza.`,
+    liftAnywayNote: 'Schiarito comunque, per sua scelta: le aree più chiare possono perdere dettaglio. Annulla lo ripristina.',
     guard: {
       held: 'Schiarire questa foto brucerebbe le alte luci, quindi è stata lasciata com’è.',
       liftDropped: 'Schiarire questa foto brucerebbe le alte luci: la schiarita è stata omessa e le altre modifiche mantenute.',

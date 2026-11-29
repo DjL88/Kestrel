@@ -22,6 +22,8 @@ export const da: AreaTranslation<typeof source> = {
     cannotImprove: 'Det kan ikke forbedres sikkert, så intet blev ændret.',
     withheld: 'Et redigeringsforslag blev holdt tilbage, fordi det dumpede et tjek.',
     alreadyEnhanced: 'Allerede forbedret: Autos seneste resultat ligger stadig på dette foto, og en ny kørsel ville ikke ændre noget. Fortryd det, eller flyt en skyder og kør Auto igen.',
+    measured: (s, lo, hi, b, l) => `Motivets lysstyrke ${s} % (mål ${lo} til ${hi} %). Lyseste detalje ${b} % (grænse ${l} %). Ingen ændring bestod alle sikkerhedskontroller.`,
+    liftAnywayNote: 'Lysnet alligevel, efter dit valg: de lyseste områder kan miste detaljer. Fortryd tager det tilbage.',
     guard: {
       held: 'At lysne dette foto ville brænde højlyset ud, så det blev ladet være.',
       liftDropped: 'At lysne fotoet ville brænde højlyset ud: oplysningen blev udeladt, og de andre ændringer blev bevaret.',

@@ -22,6 +22,8 @@ export const nl: AreaTranslation<typeof source> = {
     cannotImprove: 'Dit is niet veilig te verbeteren, dus er is niets veranderd.',
     withheld: 'Een voorgestelde bewerking is tegengehouden omdat die niet door een controle kwam.',
     alreadyEnhanced: 'Al verbeterd: het laatste resultaat van Auto staat nog op deze foto en opnieuw uitvoeren verandert niets. Maak het ongedaan, of verschuif een schuifregelaar en voer Auto opnieuw uit.',
+    measured: (s, lo, hi, b, l) => `Helderheid van het onderwerp ${s}% (doel ${lo} tot ${hi}%). Helderste detail ${b}% (grens ${l}%). Geen wijziging doorstond alle veiligheidscontroles.`,
+    liftAnywayNote: 'Toch opgehelderd, op uw keuze: de helderste delen kunnen detail verliezen. Ongedaan maken zet het terug.',
     guard: {
       held: 'Deze foto opheffen zou de hoge lichten laten doorbranden, dus hij is ongewijzigd gelaten.',
       liftDropped: 'Opheffen zou de hoge lichten laten doorbranden: het opheffen is weggelaten en de andere wijzigingen zijn behouden.',

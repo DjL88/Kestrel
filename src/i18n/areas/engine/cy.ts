@@ -22,6 +22,8 @@ export const cy: AreaTranslation<typeof source> = {
     cannotImprove: 'Does dim modd gwella hyn yn ddiogel, felly ni newidiwyd dim.',
     withheld: 'Cafodd golygiad a awgrymwyd ei ddal yn ôl am iddo fethu gwiriad.',
     alreadyEnhanced: 'Wedi’i wella eisoes: mae canlyniad diwethaf Auto yn dal ar y llun hwn, ac ni fyddai ei redeg eto yn newid dim. Dadwneud, neu symud llithrydd a rhedeg Auto eto.',
+    measured: (s, lo, hi, b, l) => `Goleuedd y pwnc ${s}% (targed ${lo} i ${hi}%). Y manylyn mwyaf llachar ${b}% (terfyn ${l}%). Ni phasiodd unrhyw newid bob gwiriad diogelwch.`,
+    liftAnywayNote: 'Ysgafnhawyd er hynny, yn ôl eich dewis: gall yr ardaloedd mwyaf llachar golli manylion. Mae Dadwneud yn ei ddychwelyd.',
     guard: {
       held: 'Byddai ysgafnhau’r llun hwn yn llosgi’r goleuadau llachar, felly gadawyd ef fel y mae.',
       liftDropped: 'Byddai ysgafnhau’r llun yn llosgi’r goleuadau llachar: gadawyd yr ysgafnhau allan a chadwyd y newidiadau eraill.',

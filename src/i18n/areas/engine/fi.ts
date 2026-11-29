@@ -22,6 +22,8 @@ export const fi: AreaTranslation<typeof source> = {
     cannotImprove: 'Tätä ei voi parantaa turvallisesti, joten mitään ei muutettu.',
     withheld: 'Muokkausehdotus jätettiin pois, koska se ei läpäissyt tarkistusta.',
     alreadyEnhanced: 'Jo parannettu: Auton viimeisin tulos on yhä tässä kuvassa, eikä uusi ajo muuttaisi mitään. Kumoa se, tai siirrä liukusäädintä ja aja Auto uudelleen.',
+    measured: (s, lo, hi, b, l) => `Kohteen vaaleus ${s} % (tavoite ${lo}–${hi} %). Kirkkain yksityiskohta ${b} % (raja ${l} %). Mikään muutos ei läpäissyt kaikkia turvatarkistuksia.`,
+    liftAnywayNote: 'Vaalennettu silti valintasi mukaan: kirkkaimmat alueet voivat menettää yksityiskohtia. Kumoa palauttaa sen.',
     guard: {
       held: 'Tämän kuvan vaalentaminen polttaisi kirkkaat kohdat, joten se jätettiin ennalleen.',
       liftDropped: 'Vaalennus polttaisi kirkkaat kohdat: vaalennus jätettiin pois ja muut muutokset säilytettiin.',

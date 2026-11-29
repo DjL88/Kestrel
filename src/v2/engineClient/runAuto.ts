@@ -22,7 +22,7 @@ import { isRawPreviewFile } from '../../core/rawFormats';
 import { GUIDED_RENDER_EDGE } from '../../core/subjectGuide';
 import type { SubjectDetail, SubjectGrid } from '../../core/maskTypes';
 import type { PhotoFrame } from '../../core/types';
-import { describePlan, planAuto, settleAfterRender, type AutoPlan } from '../../core/unifiedAuto';
+import { describePlan, planAuto, RANGES, settleAfterRender, type AutoPlan } from '../../core/unifiedAuto';
 import { checkColour, type ColourReport } from '../../core/colourCheck';
 import { measureCastCurve, type CastCurve } from '../../core/castCurve';
 import { subjectWeights } from '../../core/naturalAuto';
@@ -63,6 +63,10 @@ export interface AutoRun {
   cropSuggestion?: { box: SubjectFractions };
   /** The photo already carries Auto's recipe and a fresh Auto would leave it exactly as it is: nothing is stacked. */
   alreadyEnhanced?: boolean;
+  /** When no candidate passed: the measured facts in plain words, so the panel can say why instead of only 'nothing changed'. */
+  measured?: string;
+  /** When no candidate passed and a lift was wanted: that lift on its own, bounded, for the person to apply knowingly ('Lift anyway'). */
+  liftAnyway?: PhotoEdit;
 }
 
 export function subjectKindOf(frame: Pick<PhotoFrame, 'subjectKind' | 'tags' | 'subjectNames'>): InsightSubjectKind {
@@ -305,6 +309,26 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
       if (retry.candidates.length) { rendered = { ...retry, rejected: [...rendered.rejected, ...retry.rejected] }; plan = gentler; naturalPlan = gentler; }
     }
   }
+  // Nothing survived the render checks: offer each measured change on its own (highlights, warmth, contrast) and keep the
+  // ones that pass, rather than discarding the useful small fixes along with the lift that failed.
+  if (!rendered.candidates.length && natural.heldBack !== 'dark-on-purpose') {
+    const singles = (['highlights', 'warmth', 'contrast'] as const).flatMap((key) => {
+      const to = global[key] ?? 0;
+      if (!to || to === (base[key] ?? 0)) return [];
+      const edit: PhotoEdit = { ...base, [key]: to };
+      return [{ id: key, edit, summary: describeEdit(edit) }];
+    });
+    if (singles.length) {
+      const alone = renderAutoCandidates(analysisCanvas, base, singles, subjectInstances.map(instance => instance.mask), expectation);
+      if (alone.candidates.length) {
+        rendered = { ...alone, rejected: [...rendered.rejected, ...alone.rejected] };
+        recipes.push(...singles);
+        const first = alone.candidates[0];
+        plan = { ...naturalPlan, proposal: first.edit, verdict: { kind: 'improved', outcome: 'gentler' } };
+        naturalPlan = plan;
+      }
+    }
+  }
   if (!await stillCurrent()) return null;
   plan = settleAfterRender({
     plan, naturalPlan, base, recipeCount: recipes.length,
@@ -318,6 +342,14 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   if (!await stillCurrent()) return null;
   const castCurve = measureCastCurve({ pixels: analysis.data, width: analysis.width, height: analysis.height, subject: subjectMap, expectWarm: sceneHints.preserveLight === true }) ?? undefined;
   const described = describePlan(plan);
+  const noCandidate = !rendered.candidates.length;
+  const pct = (value: number) => Math.round(value * 100);
+  const measuredWords = noCandidate && plan.measured
+    ? engineText.auto.measured(pct(plan.measured.subjectMedian), pct(RANGES.subjectMedian[0]), pct(RANGES.subjectMedian[1]), pct(plan.measured.highlightP98), pct(RANGES.highlightP98[1]))
+    : undefined;
+  const wantedLift = Math.min(global.exposure ?? 0, BIG_LIFT_FALLBACK_UNITS);
+  const liftAnyway: PhotoEdit | undefined = noCandidate && wantedLift > (base.exposure ?? 0) + 0.09 && !policy.preserveDark
+    ? { ...base, exposure: Math.round(wantedLift * 10) / 10 } : undefined;
   const reference = segmentation?.confidence === 'high' ? speciesReference(species) : null;
   const improved = !alreadyEnhanced && rendered.candidates.some((candidate) => candidate.edit === plan.proposal);
   // A tag or the person's own words ("low key", night) took a lift away: say so, rather than "looks good" or "unsafe".
@@ -334,6 +366,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
     source: { stableKey: frame.stableKey, originalSha256: frame.originalSha256, framing: frame.framing },
     colour,
     ...(castCurve ? { castCurve } : {}),
+    ...(measuredWords ? { measured: measuredWords } : {}), ...(liftAnyway ? { liftAnyway } : {}),
     leanings: leaned.applied,
     ...cropSuggestionFor(segmentation, analysis.width, analysis.height),
   };

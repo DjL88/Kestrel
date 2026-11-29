@@ -7,7 +7,7 @@ import { checkSubjectColour, type ColourSenseResult } from '../../core/colourSen
 import { matchSubjectColours, type ColourMatchResult, type SubjectExpectation } from '../../core/colourMatch';
 
 export interface AutoCandidate {
-  id: 'natural' | 'balanced' | 'subject';
+  id: 'natural' | 'balanced' | 'subject' | 'highlights' | 'warmth' | 'contrast';
   edit: PhotoEdit;
   summary: string;
   after: string;
