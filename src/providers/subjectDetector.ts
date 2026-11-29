@@ -5,12 +5,11 @@ import { assertSubjectActive, boundedSubjectGuide } from '../core/subjectCancell
 import { friendlyToolError } from '../core/toolErrors';
 import { bundledModelUrl } from './bundledModelAssets';
 import { installedModel } from './modelUpdater';
-import { SUBJECT_MODEL, assessSubject, normaliseMap, detailSizeFor, encodeValues, gridSizeFor, readSubjectMap, preprocess, toGrid, type SubjectAssessment } from '../core/subjectModel';
-import { guidedFilter, resampleMap } from '../core/guidedFilter';
-import { lumaOf } from '../core/eyeFinder';
+import { SUBJECT_MODEL, detailSizeFor, gridSizeFor, readSubjectMap, preprocess, type SubjectAssessment } from '../core/subjectModel';
 import type { SubjectDetail, SubjectGrid } from '../core/maskTypes';
 import { guideRegion, guidedGridSize, maskAgreesWithDetection } from '../core/subjectGuide';
-import { SUBJECT_MASK_STAND_IN, standInSubjectMap } from '../core/subjectStandIn';
+import { SUBJECT_MASK_STAND_IN } from '../core/subjectStandIn';
+import { subjectStep } from './subjectSteps';
 import { placeInRegion, sampledRegion } from '../core/subjectRegion';
 
 let loading: Promise<OffThreadSession> | null = null;
@@ -51,9 +50,16 @@ export interface DetectedSubject { grid: SubjectGrid; assessment: SubjectAssessm
 /** Find the most prominent subject in an unedited preview. Runs entirely on this device. */
 export async function detectSubject(preview: HTMLCanvasElement, options: { maxCoverage?: number } = {}): Promise<DetectedSubject> {
   const map = await subjectMap(preview);
-  const size = SUBJECT_MODEL.inputSize;
   const { w, h } = gridSizeFor(preview.height / preview.width);
-  return { grid: toGrid(map, size, w, h), assessment: assessSubject(map, options.maxCoverage) };
+  return outline(map, w, h, options.maxCoverage);
+}
+
+/**
+ * The outline as a w × h grid and how clear the subject is (toGrid and assessSubject), worked out in the subject steps
+ * worker. The map is copied for it, as the callers read it again.
+ */
+function outline(map: Float32Array, w: number, h: number, maxCoverage?: number): Promise<DetectedSubject> {
+  return subjectStep({ type: 'outline', map: map.slice(), size: SUBJECT_MODEL.inputSize, w, h, maxCoverage });
 }
 
 /** The model's subject map (inputSize × inputSize, 0 to 1) for a picture. */
@@ -67,7 +73,8 @@ async function subjectMap(preview: HTMLCanvasElement): Promise<Float32Array> {
   context.imageSmoothingQuality = 'high';
   context.drawImage(preview, 0, 0, size, size);
   // TEST DOUBLE: browser tests only (VITE_SUBJECT_MASK_STAND_IN, set by playwright.config.ts, refused by release builds).
-  if (SUBJECT_MASK_STAND_IN) return normaliseMap(standInSubjectMap(context.getImageData(0, 0, size, size).data, size));
+  // Its arithmetic runs in the subject steps worker (subjectSteps.ts), as the real model runs in its own.
+  if (SUBJECT_MASK_STAND_IN) return subjectStep({ type: 'standInMap', rgba: context.getImageData(0, 0, size, size).data, size });
   const session = await load();
   const input = preprocess(context.getImageData(0, 0, size, size).data, size);
   const results = await session.run({ [session.inputNames[0]]: { data: input, dims: [1, 3, size, size] } });
@@ -78,7 +85,7 @@ async function subjectMap(preview: HTMLCanvasElement): Promise<Float32Array> {
  * The subject's outline in a cut-out at up to DETAIL_EDGE cells, refined against the cut-out's own pixels so the edge
  * follows feathers and fur rather than the model's 320-pixel view. Null if the cut-out can't be read.
  */
-function refinedDetail(map: Float32Array, piece: HTMLCanvasElement, region: SubjectDetail['region']): SubjectDetail | null {
+async function refinedDetail(map: Float32Array, piece: HTMLCanvasElement, region: SubjectDetail['region']): Promise<SubjectDetail | null> {
   const { w, h } = detailSizeFor(piece.width, piece.height);
   const sample = document.createElement('canvas');
   sample.width = w;
@@ -87,12 +94,9 @@ function refinedDetail(map: Float32Array, piece: HTMLCanvasElement, region: Subj
   if (!context) return null;
   context.imageSmoothingQuality = 'high';
   context.drawImage(piece, 0, 0, w, h);
-  const guide = lumaOf(context.getImageData(0, 0, w, h).data, w, h);
-  const coarse = resampleMap(map, SUBJECT_MODEL.inputSize, w, h);
-  // A window of about one model pixel: enough to move the edge onto the photo's edge, not enough to invent shapes.
-  const radius = Math.max(2, Math.round(Math.max(w, h) / SUBJECT_MODEL.inputSize * 2));
-  const refined = guidedFilter(guide, coarse, w, h, radius, 1e-3) ?? coarse;
-  return { region, grid: encodeValues(refined, w, h) };
+  // Brightness, the coarse map at this size and the guided filter (detailStep) run in the subject steps worker.
+  const rgba = context.getImageData(0, 0, w, h).data;
+  return { region, grid: await subjectStep({ type: 'detail', map: map.slice(), size: SUBJECT_MODEL.inputSize, rgba, w, h }) };
 }
 
 /** How long the subject detector may take to steer a mask before the whole-photo search is used instead. */
@@ -133,10 +137,9 @@ export async function detectSubjectGuided(framed: HTMLCanvasElement, options: { 
     context.drawImage(framed, 0, 0, preview.width, preview.height);
     const map = await subjectMap(preview);
     assertSubjectActive(options.signal);
-    const assessment = assessSubject(map, options.maxCoverage);
     const full = gridSizeFor(framed.height / framed.width);
-    const grid = toGrid(map, SUBJECT_MODEL.inputSize, full.w, full.h);
-    const detail = assessment.usable ? refinedDetail(map, framed, { x: 0, y: 0, w: 1, h: 1 }) : null;
+    const { grid, assessment } = await outline(map, full.w, full.h, options.maxCoverage);
+    const detail = assessment.usable ? await refinedDetail(map, framed, { x: 0, y: 0, w: 1, h: 1 }) : null;
     return { grid, assessment, detail, guide: null, boxFinding: null };
   };
 
@@ -168,11 +171,10 @@ export async function detectSubjectGuided(framed: HTMLCanvasElement, options: { 
   context.drawImage(framed, box.x, box.y, box.w, box.h, 0, 0, box.w, box.h);
   const map = await subjectMap(piece);
   assertSubjectActive(options.signal);
-  const assessment = assessSubject(map, 0.98);
-  if (!assessment.usable || !maskAgreesWithDetection(map, SUBJECT_MODEL.inputSize, box, found.detection.box)) return whole();
   const localSize = gridSizeFor(piece.height / piece.width);
-  const local = toGrid(map, SUBJECT_MODEL.inputSize, localSize.w, localSize.h);
-  const detail = refinedDetail(map, piece, bounds);
+  const { grid: local, assessment } = await outline(map, localSize.w, localSize.h, 0.98);
+  if (!assessment.usable || !maskAgreesWithDetection(map, SUBJECT_MODEL.inputSize, box, found.detection.box)) return whole();
+  const detail = await refinedDetail(map, piece, bounds);
   assertSubjectActive(options.signal);
   // With a fine outline the whole-photo grid is only the fallback, so it stays at the ordinary size; without one it
   // carries the detail itself.
@@ -192,10 +194,9 @@ export async function detectSubjectGuided(framed: HTMLCanvasElement, options: { 
  */
 export async function detectSubjectInArea(piece: HTMLCanvasElement, bounds: SubjectDetail['region'], framedAspect: number): Promise<{ grid: SubjectGrid; assessment: SubjectAssessment; detail: SubjectDetail | null }> {
   const map = await subjectMap(piece);
-  const assessment = assessSubject(map, 0.98);
   const localSize = gridSizeFor(piece.height / piece.width);
-  const local = toGrid(map, SUBJECT_MODEL.inputSize, localSize.w, localSize.h);
-  const detail = assessment.usable ? refinedDetail(map, piece, bounds) : null;
+  const { grid: local, assessment } = await outline(map, localSize.w, localSize.h, 0.98);
+  const detail = assessment.usable ? await refinedDetail(map, piece, bounds) : null;
   const full = gridSizeFor(framedAspect);
   return { grid: placeInRegion(local, bounds, full.w, full.h), assessment, detail };
 }

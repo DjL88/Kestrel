@@ -60,7 +60,14 @@ function load(): Promise<Loaded> {
  * Background workers that each hold one copy of the model. Several photos can be looked at at once, and the interface
  * thread is never blocked by inference. If workers cannot be started the model runs here instead, as before.
  */
-interface Slot { worker: Worker; busy: boolean }
+interface Slot {
+  worker: Worker;
+  busy: boolean;
+  /** Jobs of the searches this worker holds the picture for, waiting for it (see Look). */
+  queue: Array<(slot: Slot) => void>;
+  /** How many searches this worker holds the picture for now. */
+  looks: number;
+}
 let pool: Promise<Slot[] | null> | null = null;
 const waiting: Array<(slot: Slot) => void> = [];
 const pending = new Map<number, { resolve: (data: unknown) => void; reject: (error: Error) => void }>();
@@ -80,27 +87,15 @@ function startPool(): Promise<Slot[] | null> {
       const slots: Slot[] = [];
       const count = detectorWorkerCount(typeof navigator === 'undefined' ? 4 : navigator.hardwareConcurrency || 4);
       const plan = ortPlanForWorkers(count); // the workers share the cores, so several never oversubscribe the CPU
-      await Promise.all(Array.from({ length: count }, () => new Promise<void>((resolve, reject) => {
-        const worker = new Worker(new URL('./detectorWorker.ts', import.meta.url), { type: 'module' });
-        const slot: Slot = { worker, busy: false };
-        worker.onerror = () => reject(new Error('worker failed'));
-        worker.onmessage = (event: MessageEvent) => {
-          const message = event.data;
-          if (message.type === 'ready') { recordModelLoad('yolox-tiny', message.loadMs); slots.push(slot); resolve(); return; }
-          if (message.type === 'error' && message.id === undefined) { reject(new Error(message.message)); return; }
-          const job = pending.get(message.id);
-          if (!job) return;
-          pending.delete(message.id);
-          const next = waiting.shift();
-          slot.busy = Boolean(next); // handed straight to the next waiting job, so two jobs never share a worker by accident
-          next?.(slot);
-          if (message.type === 'result') { recordModelRun('yolox-tiny', message.runMs); job.resolve(message.data as Float32Array); }
-          else if (message.type === 'found') { recordModelRun('yolox-tiny', message.runMs); job.resolve(message.detections); }
-          else if (message.type === 'sharp') job.resolve(message.sharpness);
-          else job.reject(new Error(message.message));
-        };
-        worker.postMessage({ type: 'init', model: bytes.slice(0), ort: plan }); // each worker keeps its own copy
-      })));
+      const starting: Promise<void>[] = [];
+      for (let k = 0; k < count; k += 1) {
+        // Each worker's copy of the model (20 MB) is made in a task of its own, not with the checksum and the others in
+        // one: together they held the page for 70-95 ms under load (tests/v2-responsive-under-load.spec.ts).
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        starting.push(startWorker(bytes, plan, slots));
+        starting[k].catch(() => {}); // awaited together below; this only keeps an early failure from counting as unhandled
+      }
+      await Promise.all(starting);
       return slots;
     } catch (problem) {
       console.warn('Detector workers could not start; running on the main thread', problem);
@@ -110,16 +105,61 @@ function startPool(): Promise<Slot[] | null> {
   return pool;
 }
 
+/** One detector worker, given its own copy of the checked model; joins `slots` once it is ready. */
+function startWorker(bytes: ArrayBuffer, plan: ReturnType<typeof ortPlanForWorkers>, slots: Slot[]): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const worker = new Worker(new URL('./detectorWorker.ts', import.meta.url), { type: 'module' });
+    const slot: Slot = { worker, busy: false, queue: [], looks: 0 };
+    worker.onerror = () => reject(new Error('worker failed'));
+    worker.onmessage = (event: MessageEvent) => {
+      const message = event.data;
+      if (message.type === 'ready') { recordModelLoad('yolox-tiny', message.loadMs); slots.push(slot); resolve(); return; }
+      if (message.type === 'error' && message.id === undefined) { reject(new Error(message.message)); return; }
+      const job = pending.get(message.id);
+      if (!job) return;
+      pending.delete(message.id);
+      const next = slot.queue.shift() ?? waiting.shift();
+      slot.busy = Boolean(next); // handed straight to the next waiting job, so two jobs never share a worker by accident
+      next?.(slot);
+      if (message.type === 'result') { recordModelRun('yolox-tiny', message.runMs); job.resolve(message.data as Float32Array); }
+      else if (message.type === 'found') { recordModelRun('yolox-tiny', message.runMs); job.resolve(message.detections); }
+      else if (message.type === 'sharp') job.resolve(message.sharpness);
+      else job.reject(new Error(message.message));
+    };
+    // Each worker keeps its own copy, handed over rather than copied a second time on the way.
+    const model = bytes.slice(0);
+    worker.postMessage({ type: 'init', model, ort: plan }, [model]);
+  });
+}
+
 /** Number of photos that can be looked at in parallel right now (1 when running on the main thread). */
 export async function detectorParallelism(): Promise<number> {
   return (await startPool())?.length ?? 1;
 }
 
-/** Send one job to a free worker (or wait for one), and resolve with its answer. */
-async function inWorker<T>(slots: Slot[], message: Record<string, unknown>, transfer: Transferable[] = []): Promise<T> {
-  const slot = slots.find((candidate) => !candidate.busy) ?? await new Promise<Slot>((resolve) => waiting.push(resolve));
+/**
+ * Send one job to a free worker (or wait for one), and resolve with its answer. A search's jobs (with `look`) all go to
+ * the one worker that holds its picture: the picture is handed to it with the first job and kept there until the search
+ * ends (endLook), so it crosses once, without a copy. Copying it into every message held the page for 40-60 ms a time
+ * under load (tests/v2-responsive-under-load.spec.ts). A search's jobs run one after another anyway, apart from the
+ * sharpness checks at the end, which are small.
+ */
+async function inWorker<T>(slots: Slot[], message: Record<string, unknown>, transfer: Transferable[] = [], look?: Look): Promise<T> {
+  const bound = look?.slot ?? null;
+  const slot = bound
+    ? (bound.busy ? await new Promise<Slot>((resolve) => bound.queue.push(resolve)) : bound)
+    : slots.find((candidate) => !candidate.busy) ?? await new Promise<Slot>((resolve) => waiting.push(resolve));
   slot.busy = true;
   const id = nextId++;
+  if (look && !look.slot) message = { ...message, picture: look.picture }; // copied into the message, as before
+  else if (look) {
+    message = { ...message, look: look.id };
+    if (!look.handedOver && look.picture) {
+      look.handedOver = true;
+      message.picture = look.picture;
+      transfer = [...transfer, look.picture];
+    }
+  }
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (data: unknown) => void, reject });
     slot.worker.postMessage({ ...message, id }, transfer);
@@ -135,18 +175,40 @@ const dims = (source: Source) => source instanceof HTMLImageElement ? { w: sourc
  * input, reading its answer and measuring sharpness all happen in the workers, and the interface thread only receives
  * the subjects (it held the page for up to 680 ms under load, 27 Nov).
  */
-interface Look { source: Source; slots: Slot[] | null; picture: ImageBitmap | null }
+interface Look {
+  id: number;
+  source: Source;
+  slots: Slot[] | null;
+  picture: ImageBitmap | null;
+  /** The worker that is given the picture and does all of this search's jobs. */
+  slot: Slot | null;
+  /** Whether the picture has gone to that worker (it is no longer usable here). */
+  handedOver: boolean;
+}
+let nextLook = 1;
 async function prepareLook(source: Source): Promise<Look> {
   const slots = await startPool();
-  if (!slots || typeof createImageBitmap === 'undefined') return { source, slots, picture: null };
+  const id = nextLook++;
+  if (!slots || typeof createImageBitmap === 'undefined') return { id, source, slots, picture: null, slot: null, handedOver: false };
   const picture = await createImageBitmap(source).catch(() => null);
-  return { source, slots, picture };
+  if (!picture || slots.length === 0) return { id, source, slots, picture, slot: null, handedOver: false };
+  // The worker with the fewest searches (a free one first), so searches made at the same time spread over the workers.
+  const slot = slots.reduce((best, candidate) =>
+    candidate.looks < best.looks || (candidate.looks === best.looks && best.busy && !candidate.busy) ? candidate : best);
+  slot.looks += 1;
+  return { id, source, slots, picture, slot, handedOver: false };
 }
-const endLook = (look: Look) => { if (look.picture && look.picture !== look.source) look.picture.close(); };
+const endLook = (look: Look) => {
+  if (look.picture && !look.handedOver && look.picture !== look.source) look.picture.close();
+  if (!look.slot) return;
+  look.slot.looks -= 1;
+  // The worker lets the picture go, after the jobs already sent to it (which arrive first).
+  if (look.handedOver) look.slot.worker.postMessage({ type: 'forget', look: look.id });
+};
 
 async function lookIn(look: Look, tile: Box): Promise<Detection[]> {
   const { source, slots, picture } = look;
-  if (slots && picture) return inWorker<Detection[]>(slots, { type: 'look', picture, tile });
+  if (slots && picture) return inWorker<Detection[]>(slots, { type: 'look', tile }, [], look);
   const scale = tileScale(tile);
   const w = Math.max(1, Math.round(tile.w * scale));
   const h = Math.max(1, Math.round(tile.h * scale));
@@ -249,7 +311,7 @@ export async function findSubjectsSamePass(source: Source, signal?: AbortSignal)
 /** Sharpness inside the box, measured at a fixed size so a big subject and a small one compare fairly. */
 async function sharpnessOf(look: Look, box: Box): Promise<number> {
   // In a worker when one runs, from the same picture the subjects were found in.
-  if (look.slots && look.picture) return inWorker<number>(look.slots, { type: 'sharpness', picture: look.picture, box });
+  if (look.slots && look.picture) return inWorker<number>(look.slots, { type: 'sharpness', box }, [], look);
   const { w, h } = dims(look.source);
   const crop = sharpnessCrop(w, h, box);
   const canvas = document.createElement('canvas');
