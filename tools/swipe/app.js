@@ -116,6 +116,10 @@ async function buildPackNow(pos) {
     let canvases;
     if (it.task === 'cull') canvases = [img.canvas];
     else if (it.task === 'crop') canvases = [drawCropOverlay(img.canvas, it.candidate.box), drawCropped(img.canvas, it.candidate.box)];
+    else if (it.task === 'edit') {
+      const before = await prepareImage(it.beforeFile, (await readSource(it.beforeFile)).bytes, { linear: false });
+      canvases = [before.canvas, img.canvas];
+    }
     else canvases = [await drawMaskOverlay(img.canvas, it.candidate, it.maskFile ? await decodeMask(it.maskFile) : null)];
     const { linear, canvas, ...meta } = img;
     return { entry, key: it.key, srcHash, item: it, canvases, meta };
@@ -177,7 +181,8 @@ function render(card) {
   if (mode === 'judge' || isPack(mode)) {
     const wrap = document.createElement('div'); wrap.className = mode === 'cull' ? 'card settle pack single' : isPack(mode) ? 'card settle pack' : 'card settle';
     const captions = mode === 'crop' ? ['The photo, with the proposed crop outlined', 'The crop on its own']
-      : mode === 'cull' ? ['The photo to keep or reject'] : ['The photo, with the cut-out outlined'];
+      : mode === 'cull' ? ['The photo to keep or reject'] : mode === 'edit' ? ['Before: the photo as it was', 'After: the automatic edit']
+        : ['The photo, with the cut-out outlined'];
     card.canvases.forEach((c, i) => {
       c.setAttribute('role', 'img'); c.setAttribute('aria-label', captions[i] || 'The photo to judge');
       if (isPack(mode) && mode !== 'cull') {
