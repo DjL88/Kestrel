@@ -37,6 +37,8 @@ export const sv: AreaTranslation<typeof source> = {
   maskBrushDesc: "Måla en mask för hand på fotot, eller förfina en motiv- eller bakgrundsmask, med pensel och suddgummi under Masker. Dragen ingår i den ångringsbara redigeringen; originalfilen ändras aldrig.",
   liveShootName: "Panel för livefotografering",
   liveShootDesc: "Bara i skrivbordsappen. En panel startar en livefotografering från kamerans wifi, en mapp eller USB. Den kan ge varje ny bild en look och visa fotograferingen på andra skärmar. Ännu inte testat med en riktig kamera.",
+  shootMomentsName: "Framsteg i gallringen",
+  shootMomentsDesc: "Säger till när varje foto i ett projekt har ditt beslut och föreslår vad du kan göra sedan. Inget bestäms åt dig.",
   tapForPhotoName: "Tryck på fotot för att dölja fälten",
   tapForPhotoDesc: "På en pekskärm döljer ett tryck på fotot fälten och panelerna så att fotot får hela skärmen. Ett tryck till tar tillbaka dem.",
   cloudOriginalsName: "Fulla original i molnet",

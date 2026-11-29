@@ -37,6 +37,8 @@ export const it: AreaTranslation<typeof source> = {
   maskBrushDesc: "Dipinga a mano una maschera sulla foto, o affini una maschera del soggetto o dello sfondo, con pennello e gomma in Maschere. Le pennellate fanno parte della modifica reversibile; il file originale non viene mai modificato.",
   liveShootName: "Pannello scatto in diretta",
   liveShootDesc: "Solo app desktop. Un solo pannello avvia uno scatto in diretta dal Wi-Fi della fotocamera, da una cartella o via USB. Può dare uno stile a ogni nuova foto e mostrare lo scatto su altri schermi. Non ancora provato con una fotocamera reale.",
+  shootMomentsName: "Avanzamento della selezione",
+  shootMomentsDesc: "Indica quando ogni foto di un progetto ha la sua decisione e propone cosa fare dopo. Nulla viene deciso al posto suo.",
   tapForPhotoName: "Tocca la foto per nascondere le barre",
   tapForPhotoDesc: "Su uno schermo tattile, un tocco sulla foto nasconde barre e pannelli, così la foto occupa tutto lo schermo. Un altro tocco le riporta.",
   cloudOriginalsName: "Originali completi nel cloud",
