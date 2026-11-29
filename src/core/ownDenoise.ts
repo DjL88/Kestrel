@@ -216,7 +216,7 @@ function nonLocal(guides: { plane: Float32Array; sigma: number }[], apply: Float
   return num.map(plane => { for (let p = 0; p < plane.length; p++) plane[p] /= den[p]; return plane; });
 }
 
-export type TileOptions = Pick<OwnDenoiseOptions, 'strength' | 'chromaShare' | 'zones' | 'detailRestore' | 'search'>;
+export type TileOptions = Pick<OwnDenoiseOptions, 'strength' | 'chromaShare' | 'zones' | 'detailRestore' | 'search' | 'localGuard'>;
 
 export interface OwnDenoiseOptions {
   /** 0 to 1; the `denoiseLuminance / 2` scale. */
@@ -232,6 +232,12 @@ export interface OwnDenoiseOptions {
   model?: NoiseModel;
   /** 'fast' looks over a smaller neighbourhood (luminance 5 x 5 instead of 7 x 7, colour 7 x 7 instead of 9 x 9): about 1.8 times quicker, for live previews. 'dense' searches every offset (the original search, about 1.4 times slower than the default 'full', which skips every other far offset): about a fifth less noise left on real high-ISO frames. Default 'full'. */
   search?: 'full' | 'fast' | 'dense';
+  /**
+   * Local detail protection: each 16 px block of the luminance is checked for how much of its own structure survived, and
+   * blocks that lost more than `1 - target` get part of the original back (smoothly across blocks), so a detailed corner is
+   * protected while the smooth sky beside it is cleaned fully. Needs `TILE_HALO_LOCAL` pixels of halo around a tile.
+   */
+  localGuard?: { target: number };
 }
 
 /** Noise sd of the three stabilised planes (luminance and the two colour axes). Read once per picture so tiles agree. */
@@ -239,6 +245,10 @@ export interface PlaneSigmas { y: number; u: number; v: number }
 
 /** Pixels each way a tile must look beyond its edge for its interior to equal the whole-picture result. */
 export const TILE_HALO = 10;
+/** The halo with the local guard on: two 16 px blocks, so the blocks the guard weights read are whole and exact. */
+export const TILE_HALO_LOCAL = 32;
+/** Side of the blocks the local guard measures; global picture coordinates, so tiles agree. */
+export const GUARD_BLOCK = 16;
 
 const smoothstep = (t: number) => { const c = Math.min(1, Math.max(0, t)); return c * c * (3 - 2 * c); };
 const SQ3 = Math.sqrt(3), SQ2 = Math.SQRT2, SQ6 = Math.sqrt(6);
@@ -286,6 +296,7 @@ export function denoiseLinear(lin: Float32Array, width: number, height: number, 
     const residual = Y[p] - Yd[p];
     Yd[p] += residual * restore * smoothstep((Math.abs(residual) / sig.y - 2.2) / 2);
   }
+  if (options.localGuard) protectDetail(Y, Yd, width, height, sig.y, options.localGuard.target);
   // Colour: the same weighted averaging with a wider search, guided by luminance and colour together so it never
   // averages across an edge in either. (An earlier half-resolution version added error in flat areas and was dropped.)
   const [U2, V2] = nonLocal([{ plane: Yd, sigma: sig.y }, { plane: U, sigma: sig.u }, { plane: V, sigma: sig.v }], [U, V], width, height, fast ? 3 : 4, localChroma, dense ? 99 : 3);
@@ -297,6 +308,42 @@ export function denoiseLinear(lin: Float32Array, width: number, height: number, 
     out[p * 3 + 2] = gatInverse(y / SQ3 - u / SQ2 + v / SQ6, model);
   }
   return out;
+}
+
+/**
+ * Local detail protection on the stabilised luminance (`Y` before, `Yd` after, blended in place). Per 16 px block (the region's own
+ * (0, 0) must sit on the picture's 16 px grid, which `ownDenoiseImage` guarantees, so blocks do not depend on the tiling) the share of real steps (above 4.5 noise sd, at 1 and
+ * 3 px, the measure the global guard uses) that survived is read; a block that kept `r` of its structure gets the denoised result
+ * with weight `min(1, (1 - target) / (1 - r))`, which would leave it at about `target` kept. Weights are interpolated between
+ * block centres, so there are no visible seams. Blocks with little structure are left fully denoised.
+ */
+export function protectDetail(Y: Float32Array, Yd: Float32Array, w: number, h: number, sigma: number, target: number): void {
+  const B = GUARD_BLOCK, floor = 4.5 * sigma, nbx = Math.ceil(w / B), nby = Math.ceil(h / B);
+  const alpha = new Float32Array(nbx * nby).fill(1);
+  for (let by = 0; by < nby; by++) for (let bx = 0; bx < nbx; bx++) {
+    const x1 = Math.min(w, (bx + 1) * B), y1 = Math.min(h, (by + 1) * B);
+    let old = 0, keep = 0, edges = 0;
+    for (let y = by * B; y < y1; y++) for (let x = bx * B; x < x1; x++) {
+      const p = y * w + x;
+      for (let d = 1; d <= 3; d += 2) {
+        if (x + d < x1) { const step = Math.abs(Y[p] - Y[p + d]); if (step >= floor) { old += step; keep += Math.min(step, Math.abs(Yd[p] - Yd[p + d])); edges++; } }
+        if (y + d < y1) { const step = Math.abs(Y[p] - Y[p + d * w]); if (step >= floor) { old += step; keep += Math.min(step, Math.abs(Yd[p] - Yd[p + d * w])); edges++; } }
+      }
+    }
+    if (edges < 10 || !old) continue;
+    const r = keep / old;
+    if (r < target) alpha[by * nbx + bx] = Math.max(0, Math.min(1, (1 - target) / (1 - r)));
+  }
+  // Bilinear between block centres.
+  const at = (bx: number, by: number) => alpha[Math.min(nby - 1, Math.max(0, by)) * nbx + Math.min(nbx - 1, Math.max(0, bx))];
+  for (let y = 0; y < h; y++) {
+    const fy = (y + 0.5) / B - 0.5, by = Math.floor(fy), ty = fy - by;
+    for (let x = 0; x < w; x++) {
+      const fx = (x + 0.5) / B - 0.5, bx = Math.floor(fx), tx = fx - bx;
+      const a = (at(bx, by) * (1 - tx) + at(bx + 1, by) * tx) * (1 - ty) + (at(bx, by + 1) * (1 - tx) + at(bx + 1, by + 1) * tx) * ty;
+      if (a < 1) { const p = y * w + x; Yd[p] = Y[p] + (Yd[p] - Y[p]) * a; }
+    }
+  }
 }
 
 export interface OwnDenoiseResult { pixels: Uint8ClampedArray; model: NoiseModel | null; strength: number; note: string | null }
