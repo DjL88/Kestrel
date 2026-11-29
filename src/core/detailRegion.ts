@@ -27,6 +27,32 @@ const MARGIN = 0.1;
 export const DETAIL_MAX_PIXELS = 12_000_000;
 export const DETAIL_MAX_EDGE = 4096;
 
+/**
+ * Whether the picture is shown larger than it was drawn (zoomed in past it): only then is a finer picture worth finding
+ * for it. `picture` is any size with the picture's shape (its drawn size will do).
+ */
+export function shownEnlarged(input: {
+  box: { width: number; height: number }; devicePixelRatio: number; renderedLongEdge: number;
+  picture: { width: number; height: number }; fit?: 'cover' | 'contain';
+}): boolean {
+  const { box, picture } = input;
+  const dpr = input.devicePixelRatio > 0 ? input.devicePixelRatio : 1;
+  if (!(box.width > 0 && box.height > 0 && picture.width > 0 && picture.height > 0 && input.renderedLongEdge > 0)) return false;
+  const fitScale = (input.fit ?? 'cover') === 'cover'
+    ? Math.max(box.width / picture.width, box.height / picture.height) : Math.min(box.width / picture.width, box.height / picture.height);
+  return Math.max(picture.width, picture.height) * fitScale * dpr > input.renderedLongEdge * DETAIL_GAIN;
+}
+
+/**
+ * Whether another picture of the photo (the camera's full-size JPEG, the full-size develop) can give the zoomed-in part
+ * more detail than the picture drawn: enough more pixels, and the same shape within 1%, so it lies exactly over it.
+ */
+export function finerDetailSource(candidate: { width: number; height: number }, drawn: { width: number; height: number }, renderedLongEdge: number): boolean {
+  if (!(candidate.width > 0 && candidate.height > 0 && drawn.width > 0 && drawn.height > 0 && renderedLongEdge > 0)) return false;
+  if (Math.abs((candidate.width / candidate.height) / (drawn.width / drawn.height) - 1) > 0.01) return false;
+  return Math.max(candidate.width, candidate.height) >= renderedLongEdge * DETAIL_SOURCE_GAIN;
+}
+
 export function detailPlan(input: {
   box: Rect; visible: Rect; devicePixelRatio: number; renderedLongEdge: number;
   full: { width: number; height: number }; fit?: 'cover' | 'contain';

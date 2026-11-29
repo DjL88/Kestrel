@@ -28,6 +28,7 @@ import type { PhotoPreviewReadiness } from '../core/photoTileReadiness';
 import type { BrowserPreviewProvider } from '../providers/browserPreviewProvider';
 import { viewerText as t } from '../i18n/areas/viewer';
 import { isHeifFile } from '../core/rawFormats';
+import type { PictureSource, ShownPicture } from '../core/pictureSource';
 
 interface FrameImageProps {
   frame: PhotoFrame;
@@ -65,6 +66,9 @@ interface FrameImageProps {
   /** True while the picture is loading or being redrawn (the interim thumbnail counts as still loading), false once the
    * full picture is shown or it cannot be shown (a low-quality fallback or a placeholder is not "loading"). */
   onBusyChange?: (busy: boolean) => void;
+  /** V2 editor: which picture is on screen now (the zoomed-in part's own source, and whether the picture under it is the
+   * editor's screen-size drawing), so the label says what is shown rather than what was asked for. */
+  onShownPicture?: (shown: ShownPicture) => void;
 }
 
 /** The full-size edited view is drawn at most this many pixels on its long edge. */
@@ -114,6 +118,29 @@ async function loadEditSource(frame: PhotoFrame, provider: BrowserPreviewProvide
       if (url) return await loadImage(url);
     } catch { /* fall through to the thumbnail */ }
     return loadThumbSource(frame, provider, true);
+  }
+}
+
+/**
+ * A finer picture of an unedited photo for its zoomed-in part (useDetailRegion), when the one shown is a screen-size
+ * copy: the full-size develop once it is held, else the camera's own full-size JPEG from inside the RAW, labelled as the
+ * camera preview. Never develops or reads a whole original for it; null when there is nothing finer. `ownUrl` is an
+ * address made here, let go when the picture is no longer wanted.
+ */
+async function finerPicture(frame: PhotoFrame, provider: BrowserPreviewProvider): Promise<{ element: HTMLImageElement; source: PictureSource; ownUrl?: string } | null> {
+  if (frame.isDemo) return null;
+  if (provider.isDeveloped(frame.stableKey)) {
+    const url = await provider.getFullPreviewUrl(frame, 'selected').catch(() => '');
+    if (url && provider.pictureSourceOf(url) === 'raw-full') return { element: await loadImage(url), source: 'raw-full' };
+  }
+  const camera = typeof provider.fullCameraPreview === 'function' ? await provider.fullCameraPreview(frame).catch(() => null) : null;
+  if (!camera) return null;
+  const ownUrl = URL.createObjectURL(camera);
+  try {
+    return { element: await loadImage(ownUrl), source: 'camera-preview', ownUrl };
+  } catch {
+    URL.revokeObjectURL(ownUrl);
+    return null;
   }
 }
 
@@ -168,6 +195,7 @@ export const FrameImage: React.FC<FrameImageProps> = ({
   onBusyChange,
   prepareDrag = false,
   onDetailLoading,
+  onShownPicture,
 }) => {
   // Keep a finished render for same-frame slider updates, never for a different photo.
   const [sourceRevision, setSourceRevision] = useState(0);
@@ -404,7 +432,8 @@ export const FrameImage: React.FC<FrameImageProps> = ({
       const lens = lensCentre(source.naturalWidth, source.naturalHeight, framing);
       // The full-resolution picture this render comes from, for the zoomed-in detail (wherever the edit is drawn).
       if (variant === 'full' && !dragging) {
-        detailSource.current = { element: source, key: JSON.stringify([draftKey, source.currentSrc || source.src]), renderedLongEdge: Math.max(canvas.width, canvas.height) };
+        const at = source.currentSrc || source.src;
+        detailSource.current = { element: source, key: JSON.stringify([draftKey, at]), renderedLongEdge: Math.max(canvas.width, canvas.height), source: previewProvider.pictureSourceOf(at) };
       }
       // The framed picture goes to the draft worker before the edit changes it, so the next drag starts at once.
       let baseSent: Promise<boolean> | null = null;
@@ -684,15 +713,54 @@ export const FrameImage: React.FC<FrameImageProps> = ({
     </div>
   );
 
-  // Zoomed in past the drawn picture's resolution: the part on screen at full detail (useDetailRegion). Only for an edited
-  // picture without image layers or a stored AI result (those are drawn on the page); an unedited picture already shows
-  // its full-resolution preview as it is.
-  const detailEnabled = variant === 'full' && prepareDrag && edited && !frame.isDemo && layersKey === '[]' && !frame.edit?.trueDetailAi;
+  // Zoomed in past the drawn picture's resolution: the part on screen at full detail (useDetailRegion), for a picture
+  // without image layers or a stored AI result (those are drawn on the page). Edited or not: an unedited RAW shows its
+  // screen-size develop (at most 2,560 px), or the editor's 2,200 px drawing once its 16-bit copy is ready, and either
+  // enlarged at 100% was far softer than the camera's own JPEG (finest-detail ratio 0.10 on a Nikon Z5II robin). A JPEG
+  // shown at its own size needs nothing more, and gets nothing (its picture already has every pixel).
+  const detailEnabled = variant === 'full' && prepareDrag && !frame.isDemo && layersKey === '[]' && !frame.edit?.trueDetailAi;
+  // For an unedited photo only, a finer picture when the one drawn has no more pixels: the full-size develop, else the
+  // camera's full-size JPEG meanwhile (zooming in asks for that develop: Canvas, shouldDevelopOnZoom). An edited photo
+  // waits for the full develop, so its edit is never shown on a different picture than the one it was made on.
+  const finerFor = JSON.stringify([identity, developedRev]);
+  const finerCache = useRef<{ key: string; task: Promise<Omit<DetailSource, 'renderedLongEdge'> | null>; ownUrl?: string } | null>(null);
+  const releaseFiner = () => {
+    const ownUrl = finerCache.current?.ownUrl;
+    finerCache.current = null;
+    // A moment later, so a draw that has just read it is not cut short.
+    if (ownUrl) window.setTimeout(() => URL.revokeObjectURL(ownUrl), 5000);
+  };
+  useEffect(() => () => releaseFiner(), [finerFor]);
+  const finer = edited ? undefined : () => {
+    if (finerCache.current?.key !== finerFor) {
+      releaseFiner();
+      const entry: { key: string; task: Promise<Omit<DetailSource, 'renderedLongEdge'> | null>; ownUrl?: string } = { key: finerFor, task: Promise.resolve(null) };
+      entry.task = finerPicture(frame, previewProvider).then((found) => {
+        if (!found) return null;
+        if (found.ownUrl) {
+          // Let go at once if this photo or develop moved on while it loaded.
+          if (finerCache.current !== entry) { URL.revokeObjectURL(found.ownUrl); return null; }
+          entry.ownUrl = found.ownUrl;
+        }
+        return { element: found.element, key: JSON.stringify([finerFor, found.source, found.element.src]), source: found.source };
+      }, () => null);
+      finerCache.current = entry;
+    }
+    return finerCache.current.task;
+  };
   const detail = useDetailRegion({
     containerRef, sourceRef: detailSource, slot: slot.current, enabled: detailEnabled, edit: frame.edit ?? DEFAULT_EDIT,
-    framing: frame.framing ?? DEFAULT_FRAMING, pictureKey: JSON.stringify([identity, frame.edit ?? null, frame.framing ?? null, developedRev, sourceRevision]),
-    renderedRevision, onLoading: onDetailLoading, fit: imageSize?.fit ?? 'cover',
+    // A new develop of the same original (developedRev) does not hide the detail: it stays until the finer one replaces it.
+    framing: frame.framing ?? DEFAULT_FRAMING, pictureKey: JSON.stringify([identity, frame.edit ?? null, frame.framing ?? null, sourceRevision]),
+    renderedRevision, onLoading: onDetailLoading, fit: imageSize?.fit ?? 'cover', finer,
   });
+
+  // What is on screen, for the label (src/core/pictureSource.ts shownProvenance).
+  const screenCopy = Boolean(src) && !preview.interim && src === renderedUrl.current;
+  const detailFrom = src ? detail.shown?.source : undefined;
+  const shownListener = useRef(onShownPicture);
+  shownListener.current = onShownPicture;
+  useEffect(() => { shownListener.current?.(detailFrom ? { detail: detailFrom, screenCopy } : { screenCopy }); }, [detailFrom, screenCopy]);
 
   const unavailableNow = (!src && !loading && preview.identity === identity) || (errored && preview.identity === identity);
   const busy = !degraded && !unavailableNow && (loading || preview.identity !== identity || Boolean(src && preview.interim));
@@ -747,6 +815,12 @@ export const FrameImage: React.FC<FrameImageProps> = ({
             retries.current = 0;
             // The outline must follow the picture exactly, including a border frame that switches it to object-contain.
             const fit = getComputedStyle(event.currentTarget).objectFit === 'contain' ? 'contain' : 'cover';
+            // A picture shown as the provider gave it (not one drawn here): it is its own detail source, at its own size,
+            // so zooming past it asks for a finer one (useDetailRegion), and the detail is drawn again for it.
+            if (variant === 'full' && src !== renderedUrl.current && width > 0 && height > 0) {
+              detailSource.current = { element: event.currentTarget, key: JSON.stringify([draftKey, src]), renderedLongEdge: Math.max(width, height), source: previewProvider.pictureSourceOf(src) };
+              setRenderedRevision((count) => count + 1);
+            }
             setImageSize({ src, width, height, fit });
             setLoading(false);
             onPreviewStatus?.(frame.id, 'ready');

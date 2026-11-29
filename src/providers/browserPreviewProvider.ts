@@ -460,6 +460,24 @@ export class BrowserPreviewProvider implements PreviewProvider {
   }
 
   /**
+   * The camera's own largest JPEG inside a RAW, for the zoomed-in part of an unedited photo while its full-size develop is
+   * made (FrameImage): from the original already read into this session, else read from just that part of the linked
+   * file and checked as the shown preview is. Null on any doubt, for a file that is not a RAW, or for a demo. Never
+   * reads a whole original only for this, never develops anything, and the caller labels it as the camera preview.
+   */
+  async fullCameraPreview(frame: PhotoFrame): Promise<Blob | null> {
+    if (frame.isDemo || !isRawPreviewFile(frame.filename)) return null;
+    const key = frame.stableKey;
+    const local = this.localBlobs.get(key);
+    if (local) {
+      const preview = await extractNefPreview(local).catch(() => null);
+      return preview && this.localBlobs.get(key) === local ? preview : null;
+    }
+    const linked = this.linked.get(key);
+    return linked ? this.embeddedPreview(key, linked) : null;
+  }
+
+  /**
    * Screen-sized pictures developed in the background from the RAW sensor data (src/core/backgroundDevelop.ts), stored
    * beside the embedded previews and keyed by the original's identity and the develop's version. Tiles and the first
    * moments in the editor show these instead of the camera's own JPEG.
