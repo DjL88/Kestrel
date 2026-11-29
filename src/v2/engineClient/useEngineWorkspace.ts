@@ -2474,8 +2474,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     return autoEditPhoto(ctx, {
       live, untouched,
       onScreen: (id) => { const now = stateRef.current; return !now || onScreenNow(now, id, withSelection ? selectedRef.current : []); },
-      // Quick add: Auto works only on a proven original, so a photo still being checked has its check brought forward
-      // (one photo, the one Auto-pilot is about to look at). One that changed or cannot be read is left, and says so.
+      // Quick add: Auto works only on a proven original. A photo still being checked waits while the import runs (the
+      // queue's pendingOriginal); after it, its check is brought forward here, one photo at a time, before Auto looks at
+      // it. One that changed or cannot be read is left, and says so.
       prove: async (frame, signal) => {
         if (!isFingerprintPending(frame)) return frame;
         await ensureChecked([frame], signal);
@@ -2507,6 +2508,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     holdGroup: (key, onCancel) => engineScheduler.holdGroup(key, onCancel),
     state: () => stateRef.current,
     hidden: (frame) => pairsRef.current.rawOf.has(frame.id),
+    pendingOriginal: (frame) => isFingerprintPending(frame) && !frame.originalMismatch,
     onScreen: (current, id, withSelection) => onScreenNow(current, id, withSelection ? selectedRef.current : []),
     allowed: () => batchAllowedIn(flightModeNow.current) && Boolean(provider.current),
     editPhoto: (projectKey, frameId, ctx, withSelection) => liveAutoEdit.current(projectKey, frameId, ctx, withSelection),
