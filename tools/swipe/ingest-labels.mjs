@@ -47,6 +47,17 @@ export function conditionTable(effective) {
   return table;
 }
 
+// For crop and mask cards: how each candidate source (a label the person never sees) fared.
+export function sourceTable(effective) {
+  const out = {};
+  for (const r of effective) {
+    if (r.reshowOf || !r.candidate?.source) continue;
+    const row = ((out[r.task || r.mode] ||= {})[r.candidate.source] ||= { shown: 0, verdicts: {} });
+    row.shown++; row.verdicts[r.verdict] = (row.verdicts[r.verdict] || 0) + 1;
+  }
+  return out;
+}
+
 async function* walk(dir) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
     if (e.name.startsWith('.')) continue;
@@ -110,6 +121,10 @@ export function formatReport(rep) {
       L.push(`    ${cond.padEnd(16)} shown ${String(t.shown).padStart(4)}  ${extra}`);
     }
   }
+  for (const [task, rows] of Object.entries(rep.sources || {})) {
+    L.push('', `Per candidate source (${task}; hidden from the judge):`);
+    for (const [src, t] of Object.entries(rows).sort()) L.push(`    ${src.padEnd(16)} shown ${String(t.shown).padStart(4)}  ${Object.entries(t.verdicts).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+  }
   const c = rep.consistency;
   L.push('', `Consistency (photos shown again later, answers other than skip): ${c.comparable} comparable of ${c.pairs} repeats`);
   L.push(`  Same answer: ${pct(c.rate)}${c.judgeSameSideRate !== null ? `; judge answers on the same side (good vs not good): ${pct(c.judgeSameSideRate)}` : ''}`);
@@ -130,7 +145,7 @@ export async function ingest(folder, { photos = null, out = null, write = true }
   const rep = {
     files, bad, ignored, recordsRead, verdicts: effective.length,
     duplicates: recordsRead - new Set(lists.flat().filter((r) => r.type === 'verdict').map((r) => r.id)).size,
-    byMode: countsByVerdict(effective), conditions: conditionTable(effective), consistency: consistency(effective), match: null,
+    byMode: countsByVerdict(effective), conditions: conditionTable(effective), sources: sourceTable(effective), consistency: consistency(effective), match: null,
   };
   const outDir = out || join(folder, 'ingested');
   let manifestLines = null;

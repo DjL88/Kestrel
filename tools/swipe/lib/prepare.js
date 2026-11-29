@@ -43,7 +43,7 @@ export async function readSource(file) {
 }
 
 // Decodes. Throws if the file cannot be opened here (for example HEIC in a browser without a HEIC decoder).
-export async function prepareImage(file, bytes) {
+export async function prepareImage(file, bytes, { linear = true } = {}) {
   const exif = readExif(bytes);
   const bitmap = await decode(file, bytes);
   const sw = bitmap.width || bitmap.naturalWidth; const sh = bitmap.height || bitmap.naturalHeight;
@@ -57,7 +57,7 @@ export async function prepareImage(file, bytes) {
   const thumbBytes = thumb.ctx.getImageData(0, 0, small.w, small.h).data;
   return {
     width: sw, height: sh, workWidth: big.w, workHeight: big.h, thumbWidth: small.w, thumbHeight: small.h,
-    captured: exif.captured, hash: await sha256Hex(thumbBytes), linear: rgbaToLinear(rgba),
+    captured: exif.captured, hash: await sha256Hex(thumbBytes), linear: linear ? rgbaToLinear(rgba) : null, canvas,
   };
 }
 

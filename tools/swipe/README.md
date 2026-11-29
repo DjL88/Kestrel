@@ -42,7 +42,7 @@ python3 -m http.server 8000
 
 Find the Mac's address with `ipconfig getifaddr en0` (Wi-Fi), then open `http://<mac-ip>:8000/` on the phone.
 
-**C. Any static host** (your own, over HTTPS): upload the contents of `tools/swipe/` except `test/`, `e2e/`, the `.md` files, `serve.mjs`, `ingest-labels.mjs` and `package.json`. Nothing else is needed. The page never calls the host back, so there is nothing to configure.
+**C. Any static host** (your own, over HTTPS): upload the contents of `tools/swipe/` except `test/`, `e2e/`, `demo/`, the `.md` files, `serve.mjs`, `ingest-labels.mjs` and `package.json`. Nothing else is needed. The page never calls the host back, so there is nothing to configure.
 
 ### Add to Home Screen, and offline use: please read
 
@@ -83,9 +83,9 @@ With `--photos <root>` it also reads (never modifies, never writes next to) the 
 
 Honest limit: iOS can convert HEIC to JPEG when choosing from the Photos library, which changes the bytes; then matching falls back to the capture time and size. Bursts taken in the same second at the same size are ambiguous.
 
-## Mask mode (v2)
+## Crop and mask cards
 
-Not built. The import format is designed in [MASK-IMPORT-FORMAT.md](MASK-IMPORT-FORMAT.md).
+Pick **Judge crops** or **Judge cut-outs**, press *Choose photos*, and pick `cards.json` **together with all its pictures**. Crops show the photo with the proposed box as a double dashed outline plus the cropped result; masks show a double-stroke outline (never colour alone). The format, with normalised boxes, polygons and alpha PNG masks, is in [CARDS-FORMAT.md](CARDS-FORMAT.md). `node demo/make-demo-pack.mjs <folder>` writes a synthetic pack to try. **Who is judging?** on the start screen is saved on every answer (several people can use the tool; each uses their own name).
 
 ## More
 
