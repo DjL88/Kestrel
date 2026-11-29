@@ -65,10 +65,10 @@ export function drawOrder(files, { seed = 1, by = 'folder' } = {}) {
 }
 
 // ---- picture tools
-const run = (cmd, args) => new Promise((resolve_, reject) => execFile(cmd, args, { maxBuffer: 1 << 20 }, (err, stdout, stderr) => (err ? reject(new Error((stderr || err.message).trim().split('\n')[0])) : resolve_(stdout))));
+const run = (cmd, args) => new Promise((resolve_, reject) => execFile(cmd, args, { maxBuffer: 1 << 20 }, (err, stdout, stderr) => (err ? reject(Object.assign(new Error((stderr || err.message).trim().split('\n')[0]), { missing: err.code === 'ENOENT' })) : resolve_(stdout))));
 export async function findTool() {
   for (const [cmd, probe, kind] of [['sips', ['--help'], 'sips'], ['magick', ['-version'], 'magick'], ['convert', ['-version'], 'convert']]) {
-    try { await run(cmd, probe); return { cmd, kind }; } catch (e) { if (kind === 'sips' && /usage|sips/i.test(e.message)) return { cmd, kind }; }
+    try { await run(cmd, probe); return { cmd, kind }; } catch (e) { if (!e.missing && kind === 'sips' && /usage|sips/i.test(e.message)) return { cmd, kind }; }
   }
   return null;
 }
