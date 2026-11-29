@@ -10,7 +10,7 @@
  * Each frame is developed at full size by the app's own pipeline (Nikon HE/HE* included), run through the conventional denoise and the
  * own core (three strengths without the guard, plus 1.0 with it), and measured on 128 px blocks chosen from the unprocessed frame. Outputs:
  *   <out>/results/<id>.json   numbers (no paths, no pixels)
- *   <out>/sheets/<id>.jpg     contact sheet: two 384 px crops at 100%, columns = before | conventional (Auto's luminance) | own 0.25 | own 0.5 | own 1.0 (all three without the guard) | own 1.0 with the guard
+ *   <out>/sheets/<id>.jpg     contact sheet: two 384 px crops at 100%, columns = before | conventional (Auto's luminance) | own 0.25 | own 0.5 | own 1.0 (all three without the guard) | own 1.0 with the guard | own at Auto's strength with the guard
  * Scratch files in <work> are deleted after each frame. `report.ts` turns the results into REPORT.md.
  */
 import { spawn, spawnSync } from 'node:child_process';
@@ -73,12 +73,12 @@ async function frameJob(e: Entry, bin: string, out: string, work: string) {
   const runs: Run[] = [];
   let model: NoiseModel | null = null;
   const threads = Number(arg('threads') ?? 0), pool = threads > 1 ? createTilePool(threads) : null;
-  const own = async (strength: number, guard: boolean): Promise<Run> => {
+  const own = async (strength: number, guard: boolean, name?: string): Promise<Run> => {
     const t = Date.now();
     const input = { width: before.width, height: before.height, data: before.data }, o = { strength, guard, iso: e.iso };
     const r = pool ? await ownDenoiseRgb16Parallel(input, { ...o, runner: pool.run, concurrency: threads }) : ownDenoiseRgb16(input, o);
     model = model ?? r.model;
-    return { name: `own-${strength}${guard ? '' : '-unguarded'}`, frame: { width: before.width, height: before.height, data: r.data }, ms: Date.now() - t, rss: rssMB(), effective: r3(r.strength), guarded: r.guarded, note: r.note };
+    return { name: name ?? `own-${strength}${guard ? '' : '-unguarded'}`, frame: { width: before.width, height: before.height, data: r.data }, ms: Date.now() - t, rss: rssMB(), effective: r3(r.strength), guarded: r.guarded, note: r.note };
   };
   const conv = (name: string, patch: Record<string, number>): Run => {
     const t = Date.now(), px = to8(before);
@@ -92,6 +92,7 @@ async function frameJob(e: Entry, bin: string, out: string, work: string) {
     () => conv('conventional-auto', { denoiseLuminance: lum || 0.2 }),
     () => conv('conventional-strong', { denoise: 1, denoiseLuminance: 1 }),
     () => own(0.25, false), () => own(1, false), () => own(1, true),
+    () => own(Math.max(0.05, autoOwnStrength(e.iso, exposure)), true, 'own-auto'),
   ];
   const results: Record<string, unknown>[] = [];
   let modelBlind: NoiseModel | null = null;
@@ -112,8 +113,8 @@ async function frameJob(e: Entry, bin: string, out: string, work: string) {
   await pool?.close();
   const noiseBefore = readNoise(before, pick.flat, modelBlind!);
   // Contact sheet order: before | conventional-auto | own 0.25 | own 0.5 | own 1.
-  const order = ['before', 'conventional-auto', 'own-0.25-unguarded', 'own-0.5-unguarded', 'own-1-unguarded', 'own-1'];
-  const gap = 4, S = 384, W = S * 6 + gap * 5, H = S * 2 + gap, img = Buffer.alloc(W * H * 4, 128);
+  const order = ['before', 'conventional-auto', 'own-0.25-unguarded', 'own-0.5-unguarded', 'own-1-unguarded', 'own-1', 'own-auto'];
+  const gap = 4, S = 384, W = S * 7 + gap * 6, H = S * 2 + gap, img = Buffer.alloc(W * H * 4, 128);
   const placed = [0, 1].map(r => order.map(n => crops.get(n)![r]));
   placed.forEach((row, ry) => row.forEach((c, cx) => { if (!c) return; for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const o = ((ry * (S + gap) + y) * W + cx * (S + gap) + x) * 4; img[o] = c[(y * S + x) * 3]; img[o + 1] = c[(y * S + x) * 3 + 1]; img[o + 2] = c[(y * S + x) * 3 + 2]; img[o + 3] = 255; } }));
   writeFileSync(join(out, 'sheets', `${e.id}.jpg`), jpeg.encode({ data: img, width: W, height: H }, 95).data);

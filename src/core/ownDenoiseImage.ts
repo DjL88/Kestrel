@@ -2,7 +2,7 @@ import { decodeSrgb16, encodeSrgb16 } from './linearRgb16';
 import type { Rgb16Image } from './master16';
 import type { DenoiseZones } from './denoiseZones';
 import {
-  denoiseLinear, estimateNoiseModelFrom, encode8, gat, noiseModelFromIso, planeSigmasOf, SRGB_TO_LINEAR, TILE_HALO,
+  denoiseLinear, estimateNoiseModelFrom, encode8, gat, noiseModelFromIso, planeSigmasOf, SRGB_TO_LINEAR, TILE_HALO, TILE_HALO_LOCAL,
   planeSigma, type NoiseModel, type TileOptions, type OwnDenoiseOptions, type OwnDenoiseResult, type PlaneSigmas,
 } from './ownDenoise';
 
@@ -67,8 +67,11 @@ function median(values: number[]) { const s = [...values].sort((a, b) => a - b);
 
 function readSigmas(f: Frame, model: NoiseModel): PlaneSigmas {
   const reads = sampleBlocks(f.width, f.height).map(b => planeSigmasOf(readRegion(f, b.x, b.y, b.w, b.h), b.w, b.h, model));
-  return { y: median(reads.map(r => r.y)), u: median(reads.map(r => r.u)), v: median(reads.map(r => r.v)) };
+  return { y: median(reads.map(r => r.y)), u: median(reads.map(r => r.u)), v: median(reads.map(r => r.v)), g: median(reads.map(r => r.g)) };
 }
+
+/** A 32 px block counts as 'well structured' only with this many real steps: at 24, the noise tails of a flat block at ISO 25600 (about 0.6% of its steps pass 4.5 sd) qualified and made the worst block read near 0 for any denoise. */
+const MIN_BLOCK_EDGES = 64;
 
 /** Detail kept on a common noise scale; see `detailKeptStabilised`. Inputs are linear green planes. */
 export function detailKeptLinear(before: Float32Array, after: Float32Array, width: number, height: number, model: NoiseModel): { ratio: number; worstBlock: number; blocks: number } {
@@ -86,7 +89,7 @@ export function detailKeptLinear(before: Float32Array, after: Float32Array, widt
         old += step; keep += Math.min(step, Math.abs(c[p] - c[q])); edges++;
       }
     }
-    if (edges < 24) continue;
+    if (edges < MIN_BLOCK_EDGES) continue;
     baseline += old; kept += keep; blocks++;
     worst = Math.min(worst, keep / old);
   }
@@ -106,19 +109,36 @@ export function detailKeptStabilised(before: Uint8ClampedArray, after: Uint8Clam
 
 /** Built-in quality guard: the share of real structure that must survive overall, and in the worst well-structured 32 px block. */
 export const GUARD_MIN_DETAIL = 0.9, GUARD_MIN_WORST_BLOCK = 0.4;
+/** The global safety limit that stays on top of the local protection (a picture that still fails it gets a lower strength, or none). */
+const SAFETY_MIN_DETAIL = 0.6, SAFETY_MIN_WORST_BLOCK = 0.15;
 const GUARD_STEPS = [1, 0.75, 0.55, 0.35, 0.2, 0.12, 0.06] as const;
 
-/** Up to four 256 px blocks with the most structure (a large picture), or the whole picture when it is one tile. */
+/** Strength of the local protection: each 16 px block ends up keeping about this share of its structure. */
+export const LOCAL_GUARD_TARGET = 0.93;
+const GUARD_BLOCK_SIZE = 128, GUARD_BLOCK_COUNT = 12, GUARD_SEPARATION = 384;
+
+/** Up to twelve 128 px blocks with the most structure, at least 384 px apart (a large picture), or the whole picture when it is one tile. */
 function guardBlocks(f: Frame): { x: number; y: number; w: number; h: number }[] {
   if (f.width * f.height <= TILE * TILE) return [{ x: 0, y: 0, w: f.width, h: f.height }];
-  const cands: { x: number; y: number; w: number; h: number; score: number }[] = [];
-  const nx = Math.floor(f.width / 256), ny = Math.floor(f.height / 256);
+  const S = GUARD_BLOCK_SIZE, cands: { x: number; y: number; w: number; h: number; score: number }[] = [];
+  const nx = Math.floor(f.width / S), ny = Math.floor(f.height / S);
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    const x0 = i * 256, y0 = j * 256; let score = 0;
-    for (let y = 0; y < 256; y += 2) for (let x = 0; x < 255; x += 2) score += Math.abs(f.green(x0 + x, y0 + y) - f.green(x0 + x + 1, y0 + y));
-    cands.push({ x: x0, y: y0, w: 256, h: 256, score });
+    const x0 = i * S, y0 = j * S; let score = 0;
+    for (let y = 0; y < S; y += 2) for (let x = 0; x < S - 1; x += 2) score += Math.abs(f.green(x0 + x, y0 + y) - f.green(x0 + x + 1, y0 + y));
+    cands.push({ x: x0, y: y0, w: S, h: S, score });
   }
-  return cands.sort((a, b) => b.score - a.score).slice(0, 4);
+  cands.sort((a, b) => b.score - a.score);
+  const picked: typeof cands = [];
+  for (const c of cands) {
+    if (picked.length >= GUARD_BLOCK_COUNT) break;
+    if (picked.every(p => Math.max(Math.abs(p.x - c.x), Math.abs(p.y - c.y)) >= GUARD_SEPARATION)) picked.push(c);
+  }
+  return picked;
+}
+
+/** What one tile gets: the strength and zones scaled by the global safety `factor`, and the local protection when the guard is on. */
+function tileOptionsFor(options: OwnDenoiseOptions & GuardOption, factor: number): TileOptions {
+  return { strength: options.strength * factor, chromaShare: options.chromaShare, detailRestore: options.detailRestore, search: options.search, zones: factor === 1 ? options.zones : scaleZones(options.zones, factor), localGuard: options.guard ? { target: LOCAL_GUARD_TARGET } : undefined };
 }
 
 interface Setup { model: NoiseModel; sigmas: PlaneSigmas }
@@ -130,12 +150,12 @@ function setup(f: Frame, options: OwnDenoiseOptions): Setup | null {
 
 interface TileJob { tx: number; ty: number; w: number; h: number; hx0: number; hy0: number; bw: number; bh: number }
 
-function tileJobs(f: Frame): TileJob[] {
+function tileJobs(f: Frame, halo: number): TileJob[] {
   const jobs: TileJob[] = [];
   for (let ty = 0; ty < f.height; ty += TILE) for (let tx = 0; tx < f.width; tx += TILE) {
     const w = Math.min(TILE, f.width - tx), h = Math.min(TILE, f.height - ty);
-    const hx0 = tx > 0 ? TILE_HALO : 0, hy0 = ty > 0 ? TILE_HALO : 0;
-    const hx1 = tx + w < f.width ? TILE_HALO : 0, hy1 = ty + h < f.height ? TILE_HALO : 0;
+    const hx0 = tx > 0 ? halo : 0, hy0 = ty > 0 ? halo : 0;
+    const hx1 = tx + w < f.width ? halo : 0, hy1 = ty + h < f.height ? halo : 0;
     jobs.push({ tx, ty, w, h, hx0, hy0, bw: w + hx0 + hx1, bh: h + hy0 + hy1 });
   }
   return jobs;
@@ -148,9 +168,12 @@ function writeTile(f: Frame, j: TileJob, out: Float32Array): void {
   }
 }
 
+/** Pixels each way a tile looks beyond its edge: more with the local guard, whose 16 px blocks must be whole and exact. */
+const haloFor = (o: TileOptions) => o.localGuard ? TILE_HALO_LOCAL : TILE_HALO;
+
 /** Runs the engine over the whole picture, tile by tile, writing through the frame. */
 function runTiles(f: Frame, su: Setup, options: TileOptions): void {
-  for (const j of tileJobs(f)) writeTile(f, j, denoiseLinear(readRegion(f, j.tx - j.hx0, j.ty - j.hy0, j.bw, j.bh), j.bw, j.bh, su.model, options, su.sigmas));
+  for (const j of tileJobs(f, haloFor(options))) writeTile(f, j, denoiseLinear(readRegion(f, j.tx - j.hx0, j.ty - j.hy0, j.bw, j.bh), j.bw, j.bh, su.model, options, su.sigmas));
 }
 
 /**
@@ -170,7 +193,7 @@ export function runTileTask(t: TileTask): Uint16Array {
 
 /** Like `runTiles` for a 16-bit master, with at most `concurrency` tiles in flight on `runner` (a thread pool). Memory stays bounded by the tiles in flight. */
 async function runTilesParallel(image: Rgb16Image, out: Uint16Array, su: Setup, options: TileOptions, runner: TileRunner, concurrency: number): Promise<void> {
-  const f = { width: image.width, height: image.height }, jobs = tileJobs(f as Frame);
+  const f = { width: image.width, height: image.height }, jobs = tileJobs(f as Frame, haloFor(options));
   let next = 0;
   const lane = async () => {
     for (let k = next++; k < jobs.length; k = next++) {
@@ -184,18 +207,20 @@ async function runTilesParallel(image: Rgb16Image, out: Uint16Array, su: Setup, 
 }
 
 /** Largest strength factor at which every guard block keeps its detail, or 0 when none does. */
-function guardFactor(f: Frame, su: Setup, options: OwnDenoiseOptions): number {
+function guardFactor(f: Frame, su: Setup, options: OwnDenoiseOptions & GuardOption): number {
   const blocks = guardBlocks(f);
+  // The local protection does the fine work, so the global limit is a safety net: looser than the report's thresholds.
+  const minDetail = options.guard ? SAFETY_MIN_DETAIL : GUARD_MIN_DETAIL, minWorst = options.guard ? SAFETY_MIN_WORST_BLOCK : GUARD_MIN_WORST_BLOCK;
   for (const factor of GUARD_STEPS) {
     let ok = true;
     for (const b of blocks) {
-      const x0 = Math.max(0, b.x - TILE_HALO), y0 = Math.max(0, b.y - TILE_HALO), x1 = Math.min(f.width, b.x + b.w + TILE_HALO), y1 = Math.min(f.height, b.y + b.h + TILE_HALO);
+      const halo = haloFor(tileOptionsFor(options, 1)), x0 = Math.max(0, b.x - halo), y0 = Math.max(0, b.y - halo), x1 = Math.min(f.width, b.x + b.w + halo), y1 = Math.min(f.height, b.y + b.h + halo);
       const bw = x1 - x0, bh = y1 - y0, lin = readRegion(f, x0, y0, bw, bh);
-      const out = denoiseLinear(lin, bw, bh, su.model, { ...options, strength: options.strength * factor, zones: factor === 1 ? options.zones : scaleZones(options.zones, factor) }, su.sigmas);
+      const out = denoiseLinear(lin, bw, bh, su.model, tileOptionsFor(options, factor), su.sigmas);
       const before = new Float32Array(b.w * b.h), after = new Float32Array(b.w * b.h);
       for (let y = 0; y < b.h; y++) for (let x = 0; x < b.w; x++) { const i = ((b.y - y0 + y) * bw + b.x - x0 + x) * 3 + 1; before[y * b.w + x] = lin[i]; after[y * b.w + x] = out[i]; }
       const score = detailKeptLinear(before, after, b.w, b.h, su.model);
-      if (!(score.ratio >= GUARD_MIN_DETAIL && score.worstBlock >= GUARD_MIN_WORST_BLOCK)) { ok = false; break; }
+      if (!(score.ratio >= minDetail && score.worstBlock >= minWorst)) { ok = false; break; }
     }
     if (ok) return factor;
   }
@@ -222,7 +247,7 @@ export function ownDenoise(rgba: Uint8ClampedArray, width: number, height: numbe
   if (!su) return { pixels: out, model: null, strength: 0, note: UNREADABLE, guarded: false };
   const factor = options.guard ? guardFactor(f, su, options) : 1;
   if (!factor) return { pixels: out, model: su.model, strength: 0, note: REFUSED, guarded: true };
-  runTiles(f, su, { ...options, strength: options.strength * factor, zones: factor === 1 ? options.zones : scaleZones(options.zones, factor) });
+  runTiles(f, su, tileOptionsFor(options, factor));
   return { pixels: out, model: su.model, strength: options.strength * factor, note: factor < 1 ? REDUCED : null, guarded: factor < 1 };
 }
 
@@ -238,7 +263,7 @@ export function ownDenoiseRgb16(image: Rgb16Image, options: OwnDenoiseOptions & 
   if (!su) return { data: out, model: null, strength: 0, note: UNREADABLE, guarded: false };
   const factor = options.guard ? guardFactor(f, su, options) : 1;
   if (!factor) return { data: out, model: su.model, strength: 0, note: REFUSED, guarded: true };
-  runTiles(f, su, { ...options, strength: options.strength * factor, zones: factor === 1 ? options.zones : scaleZones(options.zones, factor) });
+  runTiles(f, su, tileOptionsFor(options, factor));
   return { data: out, model: su.model, strength: options.strength * factor, note: factor < 1 ? REDUCED : null, guarded: factor < 1 };
 }
 
@@ -253,6 +278,6 @@ export async function ownDenoiseRgb16Parallel(image: Rgb16Image, options: OwnDen
   if (!su) return { data: out, model: null, strength: 0, note: UNREADABLE, guarded: false };
   const factor = options.guard ? guardFactor(f, su, options) : 1;
   if (!factor) return { data: out, model: su.model, strength: 0, note: REFUSED, guarded: true };
-  await runTilesParallel(image, out, su, { strength: options.strength * factor, chromaShare: options.chromaShare, detailRestore: options.detailRestore, search: options.search, zones: factor === 1 ? options.zones : scaleZones(options.zones, factor) }, options.runner, options.concurrency ?? 4);
+  await runTilesParallel(image, out, su, tileOptionsFor(options, factor), options.runner, options.concurrency ?? 4);
   return { data: out, model: su.model, strength: options.strength * factor, note: factor < 1 ? REDUCED : null, guarded: factor < 1 };
 }
