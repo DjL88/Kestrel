@@ -44,6 +44,9 @@ import { adviceGate, readAdviceChoice, writeAdviceChoice, type AdviceChoice } fr
 import { adviceFocus } from '../utils/adviceFocus';
 import HealLayer, { type HealCanvasState } from './HealLayer';
 import BrushLayer, { type BrushCanvasState } from './BrushLayer';
+import PlaceLayer, { type PlaceCanvasState } from './PlaceLayer';
+import { notifyCanvasView, registerCanvasView } from '../utils/canvasView';
+import { visibleCentre } from '../../../core/ovalPlacement';
 import TapSelectLayer from './TapSelectLayer';
 import { MAX_SPLIT_FRAMES, type SplitFrameCount } from '../../engineClient/formatSplitOps';
 import { isMobileShell } from '../../../providers/desktopShell';
@@ -100,6 +103,8 @@ interface CanvasProps {
   heal?: HealCanvasState & { onStopPlacing: () => void };
   /** The mask brush, while Brush or Eraser is on and a brush, subject or background mask is open (Masks panel). */
   brush?: BrushCanvasState;
+  /** Placing a new oval or eye mask by clicking or dragging on the photo (Masks panel). Esc cancels. */
+  place?: PlaceCanvasState;
   photo: Photo | null;
   activeSizeId: string;
   selectedSizeIds: string[];
@@ -226,6 +231,7 @@ export default function Canvas({
   neutralPick,
   heal,
   brush,
+  place,
   photo,
   activeSizeId,
   selectedSizeIds,
@@ -537,6 +543,34 @@ export default function Canvas({
     return promise;
   };
   const focusKind = zoomFocus && zoomFocus.photoId === photo?.id ? zoomFocus.focus.kind : null;
+  // What the Masks panel reads from the canvas: the middle of what is on screen, the subject box, and the eye the existing
+  // finder (Zoom to eye) has. Registered once; it reads the latest values through refs.
+  const subjectNow = zoomFocus && zoomFocus.photoId === photo?.id ? zoomFocus.subject : null;
+  const viewRef = useRef({ subject: subjectNow, photoId: photo?.id ?? null });
+  viewRef.current = { subject: subjectNow, photoId: photo?.id ?? null };
+  useEffect(() => { notifyCanvasView(); }, [subjectNow, photo?.id]);
+  useEffect(() => {
+    registerCanvasView({
+      visibleCentre: () => {
+        const stage = stageRef.current;
+        const frame = stage?.querySelector('[data-testid="canvas-frame"]');
+        if (!stage || !frame) return null;
+        const picture = anchorRect(frame);
+        const view = stage.getBoundingClientRect();
+        return visibleCentre({ x: view.left, y: view.top, width: view.width, height: view.height }, { x: picture.left, y: picture.top, width: picture.width, height: picture.height });
+      },
+      subject: () => viewRef.current.subject,
+      findEye: async () => {
+        const shown = photoRef.current;
+        if (!shown?.previewUrl) return null;
+        const { zoomTargetsFor } = await import('../../../providers/zoomTargets');
+        const targets = await zoomTargetsFor(shown.id, shown.previewUrl);
+        const eye = photoRef.current?.id === shown.id ? targets?.eye : null;
+        return eye ? { x: eye.x, y: eye.y, radius: eye.radius, sure: eye.confidence === 'likely' } : null;
+      },
+    });
+    return () => registerCanvasView(null);
+  }, []);
   useEffect(() => {
     const photoId = photo?.id;
     if (!photoId) return;
@@ -1516,12 +1550,13 @@ export default function Canvas({
   const tapping = tapSession?.photoId === photo.id && onTapSelect ? tapSession : undefined;
   const healing = heal && (heal.placing || heal.spots.length || heal.candidates?.length) ? heal : undefined;
   const painting = brush && selectedMask && !tapping && !healing?.placing ? brush : undefined;
-  const renderMaskOutline = (selectedShape && onSetMaskGeometry) || tapping || healing || painting
+  const renderMaskOutline = (selectedShape && onSetMaskGeometry) || tapping || healing || painting || place
     ? (picture: { width: number; height: number }) => (
       <>
+        {place && !tapping && <PlaceLayer picture={picture} {...place} />}
         {healing && !tapping && <HealLayer picture={picture} {...healing} />}
         {painting && selectedMask && <BrushLayer key={selectedMask.id} picture={picture} {...painting} />}
-        {selectedShape && onSetMaskGeometry && !tapping && !healing?.placing && (
+        {selectedShape && onSetMaskGeometry && !tapping && !healing?.placing && !place && (
           <MaskOutlineLayer picture={picture} name={selectedShape.name} geometry={selectedShape.geometry} feather={selectedShape.feather}
             onChange={(field, value) => onSetMaskGeometry(photo.id, selectedShape.id, field, value)} />
         )}

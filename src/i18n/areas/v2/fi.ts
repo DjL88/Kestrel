@@ -2305,6 +2305,14 @@ export const fi: AreaTranslation<typeof source> = {
     moveStart: (n) => `Siirrä kohteen ${n} alkua`,
     moveEnd: (n) => `Siirrä kohteen ${n} loppua`,
   },
+  maskPlace: {
+    ovalLayer: 'Aseta soikio: napsauta pientä varten tai vedä piirtääksesi sen',
+    drawOval: 'Piirrä soikio kuvaan',
+    drawHint: 'Napsauta kuvaa saadaksesi pienen soikion tai vedä piirtääksesi sellaisen. Esc peruuttaa.',
+    cancel: 'Peruuta',
+    fitToSubject: 'Sovita kohteeseen',
+    fitToSubjectHelp: 'Sovittaa tämän soikion InFlightin löytämään kohderuutuun. Ruutu on suuntaa antava, joten tarkista se.',
+  },
   overlayKit: {
     wmAddOther: "Lisää oma toinen versioni",
     capitals: 'Isot kirjaimet',

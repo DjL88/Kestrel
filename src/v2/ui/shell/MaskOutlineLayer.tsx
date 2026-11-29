@@ -1,8 +1,9 @@
 import React from 'react';
 import { dragOutlineHandle, maskOutline, nudgeOutlineHandle, type OutlineGeometry, type OutlineHandleId } from '../../../core/maskOutline';
-import { hitRadius, nudgeShare, screenScaleOf, separatedOffset, unitFor, visibleOvalHandles, visibleRadius } from '../../../core/outlineHandleScale';
+import { hitRadius, nudgeShare, separatedOffset, unitFor, visibleOvalHandles, visibleRadius } from '../../../core/outlineHandleScale';
 import type { MaskGeometry, MaskGeometryField } from '../contract';
 import { STRINGS } from '../strings';
+import { useScreenScale } from './useScreenScale';
 
 interface Props {
   /** The displayed picture's own pixel size; this layer is drawn inside an SVG whose viewBox is that size. */
@@ -29,30 +30,9 @@ export default function MaskOutlineLayer({ picture, name, geometry, feather, onC
   /** The handle being dragged, and where inside it the pointer took hold (picture px), so a pushed-out handle does not jump. */
   const dragging = React.useRef<{ id: OutlineHandleId; dx: number; dy: number } | null>(null);
   // Screen pixels per picture pixel, so handles keep a usable on-screen size at every zoom.
-  const [screenScale, setScreenScale] = React.useState<number | null>(null);
+  const screenScale = useScreenScale(group, picture);
   const [coarse, setCoarse] = React.useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
   const [active, setActive] = React.useState<OutlineHandleId | null>(null);
-  const measure = React.useCallback(() => {
-    const svg = group.current?.ownerSVGElement;
-    if (!svg) return;
-    // From the box as laid out and as drawn (a CSS zoom transform counts); the CTM only where that is unavailable,
-    // because some engines leave a transform on the outer svg out of getScreenCTM.
-    const shown = svg.getBoundingClientRect();
-    const slice = (svg.getAttribute('preserveAspectRatio') ?? '').includes('slice');
-    let scale = screenScaleOf({ width, height }, { width: svg.clientWidth, height: svg.clientHeight }, shown, slice ? 'slice' : 'meet');
-    if (!scale) { const ctm = svg.getScreenCTM(); scale = ctm ? Math.hypot(ctm.a, ctm.b) : null; }
-    if (scale && scale > 0) setScreenScale(previous => (!previous || Math.abs(scale! - previous) / previous > 0.005 ? scale : previous));
-  }, [width, height]);
-  // Every render (the canvas redraws this layer when the zoom changes), and when the box itself is resized.
-  React.useLayoutEffect(() => { measure(); });
-  React.useEffect(() => {
-    const svg = group.current?.ownerSVGElement;
-    if (!svg) return;
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(svg);
-    window.addEventListener('resize', measure);
-    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
-  }, [measure]);
   const shape: OutlineGeometry = geometry;
   const outline = maskOutline(shape, feather / 100, width, height);
   if (!outline) return null;

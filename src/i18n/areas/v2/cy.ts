@@ -2304,6 +2304,14 @@ export const cy: AreaTranslation<typeof source> = {
     moveStart: (n) => `Symud dechrau ${n}`,
     moveEnd: (n) => `Symud diwedd ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Gosod hirgrwn: cliciwch am un bach, neu llusgwch i\'w dynnu',
+    drawOval: 'Tynnu hirgrwn ar y llun',
+    drawHint: 'Cliciwch ar y llun am hirgrwn bach, neu llusgwch i dynnu un. Mae Esc yn canslo.',
+    cancel: 'Canslo',
+    fitToSubject: 'Ffitio i\'r pwnc',
+    fitToSubjectHelp: 'Mae hyn yn addasu maint yr hirgrwn i flwch y pwnc a ganfu InFlight. Mae\'r blwch yn fras, felly gwiriwch ef.',
+  },
   overlayKit: {
     wmAddOther: "Ychwanegu fy fersiwn arall fy hun",
     capitals: 'Priflythrennau',

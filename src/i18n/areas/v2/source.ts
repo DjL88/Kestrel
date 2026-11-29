@@ -2389,6 +2389,14 @@ export const source = {
     moveStart: (n: string) => `Move ${n} start`,
     moveEnd: (n: string) => `Move ${n} end`,
   },
+  maskPlace: {
+    ovalLayer: 'Place an oval: click for a small one, or drag to draw it',
+    drawOval: 'Draw oval on photo',
+    drawHint: 'Click the photo for a small oval, or drag to draw one. Esc cancels.',
+    cancel: 'Cancel',
+    fitToSubject: 'Fit to subject',
+    fitToSubjectHelp: 'Sizes this oval to the subject box InFlight found. The box is rough, so check it.',
+  },
   // Overlays: text rows, the field picker, placement and the guided watermark flow
   overlayKit: {
     wmAddOther: "Add my own other version",

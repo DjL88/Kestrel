@@ -2304,6 +2304,14 @@ export const sv: AreaTranslation<typeof source> = {
     moveStart: (n) => `Flytta början av ${n}`,
     moveEnd: (n) => `Flytta slutet av ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Placera en oval: klicka för en liten, eller dra för att rita den',
+    drawOval: 'Rita oval på fotot',
+    drawHint: 'Klicka på fotot för en liten oval, eller dra för att rita en. Esc avbryter.',
+    cancel: 'Avbryt',
+    fitToSubject: 'Anpassa till motivet',
+    fitToSubjectHelp: 'Anpassar den här ovalen till motivrutan som InFlight hittade. Rutan är ungefärlig, så kontrollera den.',
+  },
   overlayKit: {
     wmAddOther: "Lägg till min egen andra version",
     capitals: 'Versaler',

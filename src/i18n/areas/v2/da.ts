@@ -2304,6 +2304,14 @@ export const da: AreaTranslation<typeof source> = {
     moveStart: (n) => `Flyt starten af ${n}`,
     moveEnd: (n) => `Flyt slutningen af ${n}`,
   },
+  maskPlace: {
+    ovalLayer: 'Placér en oval: klik for en lille, eller træk for at tegne den',
+    drawOval: 'Tegn oval på fotoet',
+    drawHint: 'Klik på fotoet for en lille oval, eller træk for at tegne en. Esc annullerer.',
+    cancel: 'Annullér',
+    fitToSubject: 'Tilpas til motivet',
+    fitToSubjectHelp: 'Tilpasser denne oval til den motivboks, InFlight fandt. Boksen er upræcis, så tjek den.',
+  },
   overlayKit: {
     wmAddOther: "Tilføj min egen anden version",
     capitals: 'Store bogstaver',
