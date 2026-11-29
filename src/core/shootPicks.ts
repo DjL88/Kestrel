@@ -1,0 +1,88 @@
+/**
+ * InFlight V3: suggestion tiers and "Edit my best N" with variety. No model; it only orders and chooses.
+ *
+ *  - Tiers are suggestions, never a rejection: 'review' means a person should look.
+ *  - Picks: photos the person rejected are never picked. Photos the person kept or starred come first (higher rating
+ *    first, then score), and are never traded for variety. Then the rest, best first, spread across bursts (one frame
+ *    per burst before a second from any burst) and across scenes (in proportion to their size), via `varietyPick`.
+ */
+import { pickWithVariety, type VarietyCandidate } from './varietyPick';
+
+export type ShootTier = 'best' | 'good' | 'review';
+export interface PickItem { id: string; order: number; score: number; decision: 'keep' | 'reject' | null; rating: number; groupId: string; groupRank: number; scene: number; takenAt?: number }
+
+/** Score at or above which the best frame of its group is suggested as 'best'. */
+export const BEST_SCORE = 72;
+/** Score at or above which a frame is 'good'. */
+export const GOOD_SCORE = 50;
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+/** The suggestion tier: 'best' only for the top frame of its burst; a strong second frame of a burst is 'good'. */
+export function tierFor(score: number, groupRank: number): ShootTier {
+  if (!finite(score)) return 'review';
+  const top = !finite(groupRank) || groupRank <= 0;
+  if (score >= BEST_SCORE && top) return 'best';
+  if (score >= GOOD_SCORE) return 'good';
+  return 'review';
+}
+
+/** How many to pick by default: everything in a shoot of 20 or fewer, else about a tenth, between 20 and 50. */
+export function suggestedPickCount(total: number): number {
+  const n = finite(total) ? Math.max(0, Math.floor(total)) : 0;
+  if (n <= 20) return n;
+  return Math.min(n, Math.max(20, Math.min(50, Math.round(n / 10))));
+}
+
+interface Candidate extends VarietyCandidate { item: PickItem; standing: number; scene: number; score: number }
+
+/** Kept or starred by the person. */
+const personChose = (item: PickItem) => item.decision === 'keep' || (finite(item.rating) && item.rating > 0);
+
+/**
+ * Choose up to `request.count` photos. Returns ids best first (the person's own choices first) and a summary:
+ * `of` is the whole shoot, `scenes` and `bursts` how many distinct scenes and groups the picks come from, and
+ * `personFirst` how many picks were kept or starred by the person.
+ */
+export function choosePicks(items: readonly PickItem[], request: { count: number; spreadBursts: boolean; spreadScenes: boolean }):
+  { ids: string[]; summary: { picked: number; of: number; scenes: number; bursts: number; personFirst: number } } {
+  const seen = new Set<string>();
+  const candidates: Candidate[] = [];
+  for (const item of items) {
+    if (!item || seen.has(item.id)) continue;
+    seen.add(item.id);
+    if (item.decision === 'reject') continue;
+    const rating = finite(item.rating) ? Math.max(0, Math.min(5, Math.round(item.rating))) : 0;
+    // Standing: 5 stars .. 1 star = 6 .. 2, kept without stars = 1, not chosen = 0. Higher is always taken first.
+    const standing = rating > 0 ? rating + 1 : item.decision === 'keep' ? 1 : 0;
+    candidates.push({
+      id: item.id,
+      sequenceIndex: finite(item.order) ? item.order : 0,
+      burstGroupId: request.spreadBursts ? item.groupId || null : null,
+      exif: finite(item.takenAt) ? { capturedAtMs: item.takenAt } : undefined,
+      item,
+      standing,
+      scene: request.spreadScenes && finite(item.scene) ? item.scene : 0,
+      score: finite(item.score) ? item.score : -Infinity,
+    });
+  }
+  const ranked = candidates.slice().sort((a, b) => b.standing - a.standing || b.score - a.score
+    || (finite(a.item.groupRank) ? a.item.groupRank : 0) - (finite(b.item.groupRank) ? b.item.groupRank : 0)
+    || a.sequenceIndex - b.sequenceIndex || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const wanted = finite(request.count) ? Math.max(0, Math.floor(request.count)) : 0;
+  const chosen = pickWithVariety(ranked, wanted, (c) => c.standing, (c) => c.scene);
+
+  const ids = chosen.map((c) => c.id);
+  const scenes = new Set(chosen.map((c) => c.item.scene));
+  const bursts = new Set(chosen.map((c) => c.item.groupId || c.id));
+  return {
+    ids,
+    summary: {
+      picked: ids.length,
+      of: seen.size,
+      scenes: scenes.size,
+      bursts: bursts.size,
+      personFirst: chosen.filter((c) => personChose(c.item)).length,
+    },
+  };
+}

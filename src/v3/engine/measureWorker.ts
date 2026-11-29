@@ -1,0 +1,72 @@
+/// <reference lib="webworker" />
+/**
+ * One measure worker of the pool: reads a photo's EXIF, takes its preview (a RAW's embedded JPEG, otherwise the picture
+ * itself), shrinks it to at most 512 px upright, measures it with classical maths (no model) and returns the measures
+ * plus a JPEG tile thumbnail. One job at a time.
+ */
+import { parseImageExif } from '../../core/exifParser';
+import { extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
+import { measureForCull, scoreCull } from '../../core/cullSignals';
+import type { V3Exif, V3Measures } from '../contract';
+import { decodeSmall } from './decode';
+import { focusBoxFrom } from './helpers';
+import type { MeasureJob, MeasureReply } from './protocol';
+
+const MEASURE_EDGE = 512;
+
+async function readExif(file: Blob, name: string): Promise<V3Exif> {
+  try {
+    const meta = await parseImageExif(file, name);
+    const exif: V3Exif = {};
+    if (meta.camera) exif.model = meta.camera;
+    if (meta.lens) exif.lens = meta.lens;
+    if (meta.iso) exif.iso = meta.iso;
+    if (meta.exposureSeconds) exif.exposureTime = meta.exposureSeconds;
+    if (meta.apertureF) exif.fNumber = meta.apertureF;
+    if (meta.focalLengthMm) exif.focalLength = meta.focalLengthMm;
+    const takenAt = meta.capturedAtUtcMs ?? meta.capturedAtMs;
+    if (typeof takenAt === 'number' && Number.isFinite(takenAt)) exif.takenAt = takenAt;
+    exif.focusBox = focusBoxFrom(meta.cameraFocus?.uprightArea);
+    return exif;
+  } catch {
+    return {};
+  }
+}
+
+async function previewOf(job: MeasureJob): Promise<Blob | null> {
+  if (job.picture) return job.picture;
+  if (job.kind !== 'raw') return job.file;
+  return (await extractThumbRawPreview(job.file).catch(() => null))
+    ?? (await extractRawPreview(job.file).catch(() => null))
+    ?? (await extractSmallRawPreview(job.file).catch(() => null));
+}
+
+async function measure(job: MeasureJob): Promise<MeasureReply> {
+  const exif = await readExif(job.file, job.name);
+  const preview = await previewOf(job);
+  if (!preview) return { type: 'failed', job: job.job, exif, problem: 'problemNoPreview' };
+  let decoded;
+  try {
+    decoded = await decodeSmall(preview, MEASURE_EDGE);
+  } catch {
+    return { type: 'failed', job: job.job, exif, problem: job.kind === 'heic' ? 'problemHeicNotSupported' : 'problemCouldNotDecode' };
+  }
+  const { canvas, pixels } = decoded;
+  const cull = measureForCull(pixels.data, pixels.width, pixels.height, exif.focusBox ?? null);
+  const { score, reasons } = scoreCull(cull, exif.iso);
+  // Keep every field the measurer gives (subjectTone included) so a later re-score has what it needs.
+  const measures: V3Measures = { ...cull, score, reasons };
+  const thumb = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+  return { type: 'measured', job: job.job, exif, measures, thumb, width: pixels.width, height: pixels.height };
+}
+
+self.onmessage = async (event: MessageEvent<MeasureJob>) => {
+  const job = event.data;
+  let reply: MeasureReply;
+  try {
+    reply = await measure(job);
+  } catch {
+    reply = { type: 'failed', job: job.job, exif: {}, problem: 'problemCouldNotRead' };
+  }
+  self.postMessage(reply);
+};

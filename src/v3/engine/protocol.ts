@@ -1,0 +1,65 @@
+/** Messages between the V3 engine and its workers. Types only. */
+import type { PhotoEdit } from '../../core/photoEdits';
+import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3Kind, V3Measures } from '../contract';
+
+// ------------------------------------------------------------------ measure worker
+
+export interface MeasureJob {
+  type: 'measure';
+  job: number;
+  /** The original file (read for EXIF and, for RAW, its embedded preview). */
+  file: Blob;
+  name: string;
+  kind: V3Kind;
+  /** A picture to measure instead of the file (a decoded HEIC). */
+  picture?: Blob;
+}
+
+export type MeasureReply =
+  | { type: 'measured'; job: number; exif: V3Exif; measures: V3Measures; thumb: Blob; width: number; height: number }
+  | { type: 'failed'; job: number; exif: V3Exif; problem: string };
+
+// ------------------------------------------------------------------ edit worker
+
+/** The picture to work on: a developed RAW (the decoder's rgb16 layout, handed over) or a picture file to decode. */
+export type EditSource = { buffer: ArrayBuffer } | { picture: Blob };
+
+export interface AnalyseJob {
+  type: 'analyse';
+  job: number;
+  id: string;
+  source: EditSource;
+  iso?: number;
+  focusBox: V3Box | null;
+  /** A recipe to show instead of the automatic one (restored from an earlier session, or a reload after eviction). */
+  recipe: PhotoEdit | null;
+  strength: number;
+}
+
+export interface RenderJob { type: 'render'; job: number; id: string; recipe: PhotoEdit }
+
+export interface ExportJob {
+  type: 'export';
+  job: number;
+  source: EditSource;
+  recipe: PhotoEdit;
+  format: V3ExportFormat;
+  longEdge: number | null;
+  quality: number;
+}
+
+export interface ForgetJob { type: 'forget'; id?: string }
+
+export type EditJob = AnalyseJob | RenderJob | ExportJob | ForgetJob;
+
+export type EditReply =
+  | { type: 'progress'; job: number; step: 'decoding' | 'subject' | 'auto' | 'rendering' | 'encoding'; progress: number }
+  | {
+    type: 'analysed'; job: number; id: string; auto: V3AutoResult; recipe: PhotoEdit;
+    before: Blob; after: Blob; mask: Blob | null; pixels: { width: number; height: number };
+  }
+  | { type: 'rendered'; job: number; id: string; after: Blob }
+  /** The worker no longer holds this photo's working copy (memory): develop it again. */
+  | { type: 'missing'; job: number; id: string }
+  | { type: 'exported'; job: number; file: Blob; width: number; height: number }
+  | { type: 'error'; job: number; message: string };

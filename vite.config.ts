@@ -27,6 +27,15 @@ export default defineConfig(({ command }) => {
     // worker's own file (import.meta.url), run the worker's code instead of the runtime's, and never answer: on the
     // cross-origin isolated desktop app (2-4 threads) every model in a worker then waited for ever at 0% CPU.
     worker: { format: 'es' },
+    // The main app (index.html) and InFlight V3 (v3.html), so dev, preview and Playwright can all serve /v3.html.
+    build: {
+      rollupOptions: {
+        input: {
+          main: path.resolve(import.meta.dirname, 'index.html'),
+          v3: path.resolve(import.meta.dirname, 'v3.html'),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(import.meta.dirname, '.'),

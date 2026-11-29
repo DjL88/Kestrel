@@ -39,10 +39,19 @@ export default defineConfig(({ mode }) => {
     base: '/V2Proto/',
     plugins: [react(), tailwindcss(), buildInfoPlugin(provenance)],
     define: buildInfoDefines(provenance),
+    // Workers are ES modules (all started with { type: 'module' }), as in vite.config.ts. V3's measure and edit workers
+    // share core modules with the page, which the default single-file (iife) worker format cannot code-split.
+    worker: { format: 'es' },
     build: {
       outDir: 'out/v2proto',
       emptyOutDir: true,
-      rollupOptions: { input: { index: path.resolve(import.meta.dirname, 'v2-proto.html') } },
+      // V2 at /V2Proto/ (v2-proto.html) and V3 at /V2Proto/v3 (v3.html), behind the same owner-only gateway.
+      rollupOptions: {
+        input: {
+          index: path.resolve(import.meta.dirname, 'v2-proto.html'),
+          v3: path.resolve(import.meta.dirname, 'v3.html'),
+        },
+      },
     },
   };
 });

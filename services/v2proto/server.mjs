@@ -84,13 +84,31 @@ function send(res, status, body, type = 'text/plain; charset=utf-8', headers = {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'X-Robots-Tag': 'noindex, nofollow', ...headers });
   res.end(body);
 }
-function signInPage() {
+// Where sign-in returns the visitor: the page they asked for, but only a plain same-origin path under /V2Proto (and a
+// short, plain query). Anything else, such as //evil.com, a backslash, an encoded "..", a control character, or the
+// session and signout endpoints, returns to /V2Proto/. The value is also escaped where it is written into the page.
+const defaultReturn = rootPath + '/';
+function safeReturnPath(pathname, search) {
+  if (typeof pathname !== 'string' || pathname.length > 512) return defaultReturn;
+  if (pathname !== rootPath && !pathname.startsWith(rootPath + '/')) return defaultReturn;
+  if (!/^[A-Za-z0-9._~!$&'()*+,;=:@%/-]+$/.test(pathname) || pathname.includes('//')) return defaultReturn;
+  let decoded;
+  try { decoded = decodeURIComponent(pathname); } catch { return defaultReturn; }
+  if (/[\\\u0000-\u001f\u007f]/.test(decoded) || decoded.includes('//')) return defaultReturn;
+  if (decoded.split('/').some(part => part === '.' || part === '..')) return defaultReturn;
+  if ([rootPath + '/session', rootPath + '/signout'].includes(decoded.replace(/\/+$/, ''))) return defaultReturn;
+  const query = typeof search === 'string' && search.length <= 256 && /^\?[A-Za-z0-9._~=&%+-]+$/.test(search) ? search : '';
+  return (pathname === rootPath ? defaultReturn : pathname) + query;
+}
+function signInPage(returnTo = defaultReturn) {
   // clientId comes from administrator-controlled Cloud Run configuration.
   const id = JSON.stringify(clientId).replace(/</g, '\\u003c');
-  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" type="image/svg+xml" href="/assets/brand/inflight/app-icons/favicon.svg"><link rel="apple-touch-icon" href="/assets/brand/inflight/app-icons/app-icon-rust-180.png"><title>InFlight — Sign in</title></head><body style="background:#0e1116;color:#f4efe8;font:16px system-ui;padding:clamp(20px,5vw,72px)"><main style="max-width:520px;margin:auto"><h1>InFlight</h1><p>Sign in with Google to open the editor.</p><div id="google-signin"></div><p id="status" role="status"></p></main><script src="https://accounts.google.com/gsi/client" async defer></script><script>window.onload=()=>{google.accounts.id.initialize({client_id:${id},callback:async ({credential})=>{const el=document.getElementById('status');el.textContent='Checking access…';try{const r=await fetch('/V2Proto/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({credential})});if(!r.ok)throw Error('This Google account does not have access yet.');location.replace('/V2Proto/');}catch(e){el.textContent=e.message;}}});google.accounts.id.renderButton(document.getElementById('google-signin'),{theme:'filled_black',size:'large'});};</script></body></html>`;
+  const next = JSON.stringify(returnTo).replace(/</g, '\\u003c');
+  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" type="image/svg+xml" href="/assets/brand/inflight/app-icons/favicon.svg"><link rel="apple-touch-icon" href="/assets/brand/inflight/app-icons/app-icon-rust-180.png"><title>InFlight — Sign in</title></head><body style="background:#0e1116;color:#f4efe8;font:16px system-ui;padding:clamp(20px,5vw,72px)"><main style="max-width:520px;margin:auto"><h1>InFlight</h1><p>Sign in with Google to open the editor.</p><div id="google-signin"></div><p id="status" role="status"></p></main><script src="https://accounts.google.com/gsi/client" async defer></script><script>window.onload=()=>{google.accounts.id.initialize({client_id:${id},callback:async ({credential})=>{const el=document.getElementById('status');el.textContent='Checking access…';try{const r=await fetch('/V2Proto/session',{method:'POST',headers:{'Content-Type':'application/json'},credentials:'same-origin',body:JSON.stringify({credential})});if(!r.ok)throw Error('This Google account does not have access yet.');location.replace(${next});}catch(e){el.textContent=e.message;}}});google.accounts.id.renderButton(document.getElementById('google-signin'),{theme:'filled_black',size:'large'});};</script></body></html>`;
 }
 const server = createServer(async (req, res) => {
-  const pathname = new URL(req.url || '/', 'https://localhost').pathname;
+  const url = new URL(req.url || '/', 'https://localhost');
+  const pathname = url.pathname;
   if (pathname !== rootPath && !pathname.startsWith(rootPath + '/')) { send(res, 404, 'Not found'); return; }
   if (req.method === 'POST' && pathname === rootPath + '/session') {
     if (!allowedOrigins.has(req.headers.origin)) { send(res, 403, 'Forbidden'); return; }
@@ -107,7 +125,7 @@ const server = createServer(async (req, res) => {
   if (req.method !== 'GET' && req.method !== 'HEAD') { send(res, 405, 'Method not allowed'); return; }
   if (!activeSession(req)) {
     if (pathname.startsWith(rootPath + '/assets/') || pathname.startsWith(rootPath + '/models/')) { send(res, 401, 'Sign in required'); return; }
-    send(res, 200, req.method === 'HEAD' ? '' : signInPage(), 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'" });
+    send(res, 200, req.method === 'HEAD' ? '' : signInPage(safeReturnPath(pathname, url.search)), 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'" });
     return;
   }
   if (pathname === rootPath + '/signout') {
@@ -117,8 +135,10 @@ const server = createServer(async (req, res) => {
   let decoded;
   try { decoded = decodeURIComponent(pathname.slice(rootPath.length)); } catch { send(res, 400, 'Bad path'); return; }
   if (decoded.includes('\\') || decoded.includes('\0')) { send(res, 400, 'Bad path'); return; }
-  // A folder path (for example /V2Proto/swipe/) opens that folder's index.html.
-  const requested = decoded === '' || decoded === '/' ? 'v2-proto.html' : decoded.endsWith('/') ? decoded.replace(/^\//, '') + 'index.html' : decoded.replace(/^\//, '');
+  // /V2Proto/ is V2; /V2Proto/v3 and /V2Proto/v3/ are InFlight V3 (v3.html, from the same build). Any other folder path
+  // (for example /V2Proto/swipe/) opens that folder's index.html.
+  const pages = { '': 'v2-proto.html', '/': 'v2-proto.html', '/v3': 'v3.html', '/v3/': 'v3.html' };
+  const requested = Object.hasOwn(pages, decoded) ? pages[decoded] : decoded.endsWith('/') ? decoded.replace(/^\//, '') + 'index.html' : decoded.replace(/^\//, '');
   const file = resolve(root, requested);
   if (!file.startsWith(root + sep)) { send(res, 403, 'Forbidden'); return; }
   try {

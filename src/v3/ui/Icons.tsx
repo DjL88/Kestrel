@@ -1,0 +1,47 @@
+/**
+ * Small line icons for V3. Every icon sits beside a word (never colour or an icon alone), so they are hidden from
+ * screen readers.
+ */
+import type { ReactNode } from 'react';
+
+function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {children}
+    </svg>
+  );
+}
+
+export type IconName =
+  | 'best' | 'good' | 'review' | 'waiting' | 'keep' | 'reject' | 'burst' | 'pick' | 'star' | 'starFilled'
+  | 'add' | 'folder' | 'tick' | 'warning' | 'left' | 'right' | 'undo' | 'redo' | 'reset' | 'export' | 'mask' | 'eye' | 'sensor';
+
+export function Icon({ name, size }: { name: IconName; size?: number }) {
+  switch (name) {
+    case 'best': return <Svg size={size}><circle cx="12" cy="9" r="6" /><path d="M8.5 14 7 22l5-3 5 3-1.5-8" /></Svg>;
+    case 'good': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></Svg>;
+    case 'review': return <Svg size={size}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></Svg>;
+    case 'waiting': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></Svg>;
+    case 'keep': return <Svg size={size}><path d="M5 3h14v18l-7-4-7 4Z" /></Svg>;
+    case 'reject': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></Svg>;
+    case 'burst': return <Svg size={size}><rect x="7" y="7" width="13" height="13" rx="2" /><path d="M4 16V6a2 2 0 0 1 2-2h10" /></Svg>;
+    case 'pick': return <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4" /><circle cx="12" cy="12" r="4" /></Svg>;
+    case 'star': return <Svg size={size}><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z" /></Svg>;
+    case 'starFilled': return <svg width={size ?? 16} height={size ?? 16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z" /></svg>;
+    case 'add': return <Svg size={size}><path d="M12 5v14M5 12h14" /></Svg>;
+    case 'folder': return <Svg size={size}><path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></Svg>;
+    case 'tick': return <Svg size={size}><path d="m5 12 5 5 9-10" /></Svg>;
+    case 'warning': return <Svg size={size}><path d="M12 3 2 21h20Z" /><path d="M12 10v5M12 18h.01" /></Svg>;
+    case 'left': return <Svg size={size}><path d="m15 5-7 7 7 7" /></Svg>;
+    case 'right': return <Svg size={size}><path d="m9 5 7 7-7 7" /></Svg>;
+    case 'undo': return <Svg size={size}><path d="M9 14 4 9l5-5" /><path d="M4 9h11a5 5 0 0 1 0 10h-3" /></Svg>;
+    case 'redo': return <Svg size={size}><path d="m15 14 5-5-5-5" /><path d="M20 9H9a5 5 0 0 0 0 10h3" /></Svg>;
+    case 'reset': return <Svg size={size}><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></Svg>;
+    case 'export': return <Svg size={size}><path d="M12 3v12M7 10l5 5 5-5" /><path d="M5 21h14" /></Svg>;
+    case 'mask': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" /></Svg>;
+    case 'eye': return <Svg size={size}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="1" /></Svg>;
+    case 'sensor': return <Svg size={size}><rect x="5" y="5" width="14" height="14" rx="2" /><path d="M9 1v4M15 1v4M9 19v4M15 19v4M1 9h4M1 15h4M19 9h4M19 15h4" /></Svg>;
+    default: return null;
+  }
+}

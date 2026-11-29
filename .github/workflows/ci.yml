@@ -59,6 +59,12 @@ jobs:
       # Build once with the model directory hidden, then restore it in finally.
       - name: Build preview with optional models absent
         run: node scripts/check-preview-without-models.mjs
+      # The private V2Proto build (V2 and InFlight V3) is built only by Cloud Build when published, so build it here too:
+      # a break in either page then fails the pull request, not the publish. No online settings are needed to build.
+      - name: Build V2Proto (V2 and V3)
+        env:
+          V2PROTO_REQUIRE_ONLINE_CONFIG: 'false'
+        run: npx vite build --config vite.v2proto.config.ts
       - name: Playwright version
         id: pw
         run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"

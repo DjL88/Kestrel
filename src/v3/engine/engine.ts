@@ -1,0 +1,768 @@
+/**
+ * The InFlight V3 engine: everything behind `V3Engine` (src/v3/contract.ts). Files in, measured by a pool of module
+ * workers (classical maths, no model), grouped and tiered, picked with variety, developed one at a time from the RAW
+ * sensor data at 16 bits, edited automatically in the edit worker, reviewed with Undo, and exported as downloads.
+ *
+ * Originals are only read. At most one full-size 16-bit picture exists at a time: every develop (edit or export) runs
+ * under one lock, and the developed buffer is handed straight to the edit worker, which lets it go after shrinking.
+ */
+import type {
+  V3AutoResult, V3Decision, V3EditState, V3Engine, V3ExportProgress, V3ExportRequest, V3Kind, V3Photo,
+  V3PickRequest, V3PickSummary, V3Snapshot,
+} from '../contract';
+import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
+import { groupShoot, type GroupInput } from '../../core/cullGrouping';
+import { choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
+import { recipeAtStrength } from '../../core/autoDevelop';
+import { extractRawPreview } from '../../core/nefPreview';
+import { developRaw16InBrowser, webRawAvailable } from '../../providers/rawWasm';
+import { decodeHeifForDisplay } from '../../providers/heifDecode';
+import {
+  clamp, countsOf, detectKind, editOrder, exportFileName, kindFromName, originalLook, patchKey, patchRecipe, photoKey,
+  poolSize, UndoHistory, type EditStep, type PersistedPhoto,
+} from './helpers';
+import { openPhotoStore } from './persistence';
+import { downloadBlob, DOWNLOAD_GAP_MS, pause } from './export';
+import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
+
+const HEAD_BYTES = 64;
+const REGROUP_DELAY_MS = 300;
+const RENDER_DELAY_MS = 120;
+const MEASURE_TIMEOUT_MS = 60_000;
+const DEVELOP_TIMEOUT_MS = 240_000;
+const ANALYSE_TIMEOUT_MS = 180_000;
+const RENDER_TIMEOUT_MS = 120_000;
+const EXPORT_TIMEOUT_MS = 600_000;
+
+interface Rec {
+  id: string;
+  file: File;
+  key: string;
+  order: number;
+  kind: V3Kind;
+  photo: V3Photo;
+  history: UndoHistory<EditStep> | null;
+  /** Strength of the automatic edit behind the current recipe. */
+  strength: number;
+  /** A recipe from an earlier session, shown until the photo is edited here. */
+  restoredRecipe: PhotoEdit | null;
+  touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
+  renderTimer: ReturnType<typeof setTimeout> | null;
+  renderSeq: number;
+}
+
+const emptyEdit = (): V3EditState => ({
+  status: 'none', progress: 0, auto: null, recipe: null, beforeUrl: null, afterUrl: null, maskUrl: null,
+  fromSensor: false, pixels: null, message: null,
+});
+
+/** An i18n key carried by an error, or the fallback. */
+function keyOf(error: unknown, fallback: string): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  return /^(msg|problem)[A-Z][A-Za-z0-9]*$/.test(message) ? message : fallback;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, key: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(key)), ms); });
+  return Promise.race([promise, timeout]).finally(() => { if (timer) clearTimeout(timer); });
+}
+
+export function createV3Engine(): V3Engine {
+  const recs: Rec[] = [];
+  const byId = new Map<string, Rec>();
+  const keys = new Map<string, Rec>();
+  const listeners = new Set<() => void>();
+  const store = openPhotoStore();
+  const canDevelopRaw = webRawAvailable();
+  let canDecodeHeic = false;
+  let lastPick: V3PickSummary | null = null;
+  let nextId = 0;
+  let nextOrder = 0;
+  let disposed = false;
+
+  // ---------------------------------------------------------------- snapshot and notifications
+
+  let current: V3Snapshot | null = null;
+  let notifyScheduled = false;
+  let notifyTimer: ReturnType<typeof setTimeout> | null = null;
+  let notifyFrame: number | null = null;
+
+  const fire = () => {
+    if (!notifyScheduled) return;
+    notifyScheduled = false;
+    if (notifyTimer) { clearTimeout(notifyTimer); notifyTimer = null; }
+    if (notifyFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(notifyFrame);
+    notifyFrame = null;
+    for (const listener of [...listeners]) {
+      try { listener(); } catch { /* a listener's own error must not stop the others */ }
+    }
+  };
+
+  /** Something changed: the next snapshot() is a new object, and listeners hear once per animation frame. */
+  const changed = () => {
+    current = null;
+    if (notifyScheduled || disposed) return;
+    notifyScheduled = true;
+    if (typeof requestAnimationFrame === 'function') notifyFrame = requestAnimationFrame(fire);
+    // A hidden tab runs no animation frames: a slower timer makes sure listeners still hear.
+    notifyTimer = setTimeout(fire, 250);
+  };
+
+  const snapshot = (): V3Snapshot => {
+    if (current) return current;
+    const photos = recs.map((rec) => rec.photo);
+    const counts = countsOf(photos);
+    current = { photos, counts, importing: counts.arriving > 0, lastPick, canDevelopRaw, canDecodeHeic };
+    return current;
+  };
+
+  const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
+    rec.photo = { ...rec.photo, ...patch };
+    changed();
+  };
+
+  const setEdit = (rec: Rec, patch: Partial<V3EditState>) => {
+    rec.photo = { ...rec.photo, edit: { ...rec.photo.edit, ...patch } };
+    changed();
+  };
+
+  const live = (rec: Rec) => !disposed && byId.get(rec.id) === rec;
+
+  // ---------------------------------------------------------------- object URLs
+
+  const urls = new Set<string>();
+  const urlFor = (blob: Blob) => { const url = URL.createObjectURL(blob); urls.add(url); return url; };
+  const revoke = (url: string | null) => { if (url && urls.delete(url)) URL.revokeObjectURL(url); };
+  const revokeAll = () => { for (const url of urls) URL.revokeObjectURL(url); urls.clear(); };
+
+  // ---------------------------------------------------------------- persistence
+
+  const currentRecipe = (rec: Rec): PhotoEdit | null => rec.history?.present.recipe ?? rec.restoredRecipe;
+
+  const persist = (rec: Rec) => {
+    if (disposed) return;
+    const value: PersistedPhoto = {
+      decision: rec.photo.decision, rating: rec.photo.rating, picked: rec.photo.picked,
+      recipe: currentRecipe(rec), strength: rec.strength,
+    };
+    store.write(rec.key, value);
+  };
+
+  const restore = async (rec: Rec) => {
+    const saved = await store.read(rec.key);
+    if (!saved || !live(rec)) return;
+    const patch: Partial<V3Photo> = {};
+    if (!rec.touched.decision) patch.decision = saved.decision;
+    if (!rec.touched.rating) patch.rating = saved.rating;
+    if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
+    if (!rec.touched.edit && !rec.history && saved.recipe) {
+      rec.restoredRecipe = saved.recipe;
+      rec.strength = saved.strength;
+      patch.edit = { ...rec.photo.edit, recipe: saved.recipe };
+    }
+    setPhoto(rec, patch);
+  };
+
+  // ---------------------------------------------------------------- measure pool
+
+  interface Slot { worker: Worker; job: number | null }
+  interface Running { rec: Rec; slot: Slot; timer: ReturnType<typeof setTimeout> }
+  const slots: Slot[] = [];
+  const measureQueue: Rec[] = [];
+  const running = new Map<number, Running>();
+  let nextJob = 0;
+
+  const startSlot = (): Slot => {
+    const worker = new Worker(new URL('./measureWorker.ts', import.meta.url), { type: 'module' });
+    const slot: Slot = { worker, job: null };
+    worker.onmessage = (event: MessageEvent<MeasureReply>) => finishMeasure(slot, event.data);
+    worker.onerror = (event) => {
+      event.preventDefault();
+      failSlot(slot, 'problemCouldNotRead');
+    };
+    return slot;
+  };
+
+  /** A worker died or stalled on a file: that photo is unreadable (said plainly), the worker is replaced. */
+  const failSlot = (slot: Slot, problem: string) => {
+    const job = slot.job;
+    const index = slots.indexOf(slot);
+    slot.worker.terminate();
+    if (index >= 0 && !disposed) slots[index] = startSlot();
+    if (job !== null) {
+      const run = running.get(job);
+      running.delete(job);
+      if (run) {
+        clearTimeout(run.timer);
+        if (live(run.rec)) setPhoto(run.rec, { stage: 'unreadable', problem });
+        scheduleRegroup();
+      }
+    }
+    pumpMeasure();
+  };
+
+  const finishMeasure = (slot: Slot, reply: MeasureReply) => {
+    const run = running.get(reply.job);
+    if (slot.job === reply.job) slot.job = null;
+    if (run) {
+      running.delete(reply.job);
+      clearTimeout(run.timer);
+      const { rec } = run;
+      if (live(rec)) {
+        if (reply.type === 'measured') {
+          if (rec.kind === 'heic' && !canDecodeHeic) canDecodeHeic = true;
+          setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
+        } else {
+          setPhoto(rec, { stage: 'unreadable', exif: reply.exif, problem: reply.problem });
+        }
+        scheduleRegroup();
+      }
+    }
+    pumpMeasure();
+  };
+
+  const dispatch = async (slot: Slot, rec: Rec) => {
+    const job = (nextJob += 1);
+    slot.job = job;
+    let picture: Blob | undefined;
+    if (rec.kind === 'heic') {
+      try {
+        picture = await decodeHeifForDisplay(rec.file);
+      } catch {
+        slot.job = null;
+        if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemHeicNotSupported' }); scheduleRegroup(); }
+        pumpMeasure();
+        return;
+      }
+    }
+    if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
+    const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
+    running.set(job, { rec, slot, timer });
+    const message: MeasureJob = { type: 'measure', job, file: rec.file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
+    slot.worker.postMessage(message);
+  };
+
+  const pumpMeasure = () => {
+    if (disposed) return;
+    while (measureQueue.length) {
+      if (slots.length < poolSize(typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined)) slots.push(startSlot());
+      const slot = slots.find((candidate) => candidate.job === null);
+      if (!slot) return;
+      const rec = measureQueue.shift() as Rec;
+      if (!live(rec) || rec.photo.stage !== 'arriving') continue;
+      void dispatch(slot, rec);
+    }
+  };
+
+  // ---------------------------------------------------------------- intake
+
+  let intakeChain: Promise<void> = Promise.resolve();
+
+  const intake = async (rec: Rec) => {
+    if (!live(rec)) return;
+    let head: Uint8Array | null = null;
+    try {
+      head = new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+    } catch {
+      head = null;
+    }
+    if (!live(rec)) return;
+    const kind = detectKind(rec.file.name, head);
+    rec.kind = kind;
+    if (head === null) { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); return; }
+    if (kind === 'unsupported') { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemUnsupportedFormat' }); scheduleRegroup(); return; }
+    if (kind !== rec.photo.kind) setPhoto(rec, { kind });
+    measureQueue.push(rec);
+    pumpMeasure();
+  };
+
+  const addFiles = (files: readonly File[]) => {
+    if (disposed) return;
+    for (const file of files) {
+      const key = photoKey(file);
+      if (keys.has(key)) continue; // the same file twice in one session is one photo
+      const id = `p${(nextId += 1)}`;
+      const photo: V3Photo = {
+        id, name: file.name, size: file.size, kind: kindFromName(file.name), stage: 'arriving', exif: {},
+        thumbUrl: null, measures: null, groupId: id, groupRank: 0, groupSize: 1, scene: 0, tier: null,
+        decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null,
+      };
+      const rec: Rec = {
+        id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
+        touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
+      };
+      recs.push(rec);
+      byId.set(id, rec);
+      keys.set(key, rec);
+      void restore(rec);
+      intakeChain = intakeChain.then(() => intake(rec)).catch(() => undefined);
+    }
+    changed();
+  };
+
+  // ---------------------------------------------------------------- grouping and tiers
+
+  let regroupTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleRegroup = () => {
+    if (regroupTimer || disposed) return;
+    regroupTimer = setTimeout(() => { regroupTimer = null; regroup(); }, REGROUP_DELAY_MS);
+  };
+
+  const regroup = () => {
+    const measured = recs.filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures);
+    const inputs: GroupInput[] = measured.map((rec) => {
+      const m = rec.photo.measures!;
+      return { id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score };
+    });
+    let places: Map<string, { groupId: string; groupRank: number; groupSize: number; scene: number }>;
+    try {
+      places = groupShoot(inputs);
+    } catch {
+      places = new Map();
+    }
+    for (const rec of recs) {
+      const place = places.get(rec.id) ?? { groupId: rec.id, groupRank: 0, groupSize: 1, scene: 0 };
+      const tier = rec.photo.measures && rec.photo.stage === 'measured' ? tierFor(rec.photo.measures.score, place.groupRank) : null;
+      const p = rec.photo;
+      if (p.groupId !== place.groupId || p.groupRank !== place.groupRank || p.groupSize !== place.groupSize || p.scene !== place.scene || p.tier !== tier) {
+        setPhoto(rec, { ...place, tier });
+      }
+    }
+  };
+
+  // ---------------------------------------------------------------- decisions and picks
+
+  const setDecision = (id: string, decision: V3Decision) => {
+    const rec = byId.get(id);
+    if (!rec || (decision !== 'keep' && decision !== 'reject' && decision !== null)) return;
+    rec.touched.decision = true;
+    const patch: Partial<V3Photo> = { decision };
+    // A rejected photo is never one of the picks (the person's word wins over the suggestion).
+    if (decision === 'reject' && rec.photo.picked) { patch.picked = false; rec.touched.picked = true; unqueue(rec); }
+    setPhoto(rec, patch);
+    persist(rec);
+  };
+
+  const setRating = (id: string, rating: number) => {
+    const rec = byId.get(id);
+    if (!rec || !Number.isFinite(rating)) return;
+    rec.touched.rating = true;
+    setPhoto(rec, { rating: clamp(Math.round(rating), 0, 5) });
+    persist(rec);
+  };
+
+  const pick = (request: V3PickRequest): V3PickSummary => {
+    const items: PickItem[] = recs
+      .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures)
+      .map((rec) => ({
+        id: rec.id, order: rec.order, score: rec.photo.measures!.score, decision: rec.photo.decision, rating: rec.photo.rating,
+        groupId: rec.photo.groupId, groupRank: rec.photo.groupRank, scene: rec.photo.scene,
+        ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
+      }));
+    const count = Number.isFinite(request.count) ? Math.max(0, Math.round(request.count)) : 0;
+    const { ids, summary } = choosePicks(items, { count, spreadBursts: request.spreadBursts !== false, spreadScenes: request.spreadScenes !== false });
+    const chosen = new Set(ids);
+    for (const rec of recs) {
+      const picked = chosen.has(rec.id);
+      rec.touched.picked = true;
+      if (rec.photo.picked !== picked) {
+        setPhoto(rec, { picked });
+        if (!picked) unqueue(rec);
+        persist(rec);
+      }
+    }
+    lastPick = { ...summary };
+    changed();
+    return lastPick;
+  };
+
+  const setPicked = (id: string, picked: boolean) => {
+    const rec = byId.get(id);
+    if (!rec) return;
+    rec.touched.picked = true;
+    if (rec.photo.picked === picked) return;
+    setPhoto(rec, { picked });
+    if (!picked) unqueue(rec);
+    persist(rec);
+  };
+
+  const suggestedCount = () => suggestedPickCount(recs.filter((rec) => rec.photo.stage !== 'unreadable').length);
+
+  // ---------------------------------------------------------------- edit worker
+
+  interface Waiting { resolve: (reply: EditReply) => void; reject: (error: Error) => void; onProgress?: (progress: number) => void }
+  let editWorker: Worker | null = null;
+  const editWaiting = new Map<number, Waiting>();
+
+  const failEditWorker = (key: string) => {
+    editWorker?.terminate();
+    editWorker = null;
+    const waiting = [...editWaiting.values()];
+    editWaiting.clear();
+    for (const wait of waiting) wait.reject(new Error(key));
+    // Its working copies are gone: photos already reviewed are developed again on their next change.
+  };
+
+  const ensureEditWorker = (): Worker => {
+    if (editWorker) return editWorker;
+    const worker = new Worker(new URL('./editWorker.ts', import.meta.url), { type: 'module' });
+    worker.onmessage = (event: MessageEvent<EditReply>) => {
+      const reply = event.data;
+      const wait = editWaiting.get(reply.job);
+      if (!wait) return;
+      if (reply.type === 'progress') { wait.onProgress?.(reply.progress); return; }
+      editWaiting.delete(reply.job);
+      if (reply.type === 'error') wait.reject(new Error(reply.message));
+      else wait.resolve(reply);
+    };
+    worker.onerror = (event) => {
+      event.preventDefault();
+      if (editWorker === worker) failEditWorker('msgEditFailed');
+    };
+    editWorker = worker;
+    return worker;
+  };
+
+  const askEdit = (job: EditJob & { job: number }, transfer: Transferable[], timeoutMs: number, onProgress?: (progress: number) => void): Promise<EditReply> => {
+    if (disposed) return Promise.reject(new Error('msgEditFailed'));
+    const worker = ensureEditWorker();
+    const reply = new Promise<EditReply>((resolve, reject) => {
+      editWaiting.set(job.job, { resolve, reject, onProgress });
+      worker.postMessage(job, transfer);
+    });
+    return withTimeout(reply, timeoutMs, 'msgEditTimedOut').catch((error: unknown) => {
+      // A stalled job blocks every later one in the worker's queue: start afresh.
+      if (keyOf(error, '') === 'msgEditTimedOut' && editWaiting.has(job.job)) failEditWorker('msgEditTimedOut');
+      throw error;
+    });
+  };
+
+  // ---------------------------------------------------------------- the one-at-a-time lock for full-size pictures
+
+  let heavy: Promise<unknown> = Promise.resolve();
+  const runHeavy = <T>(work: () => Promise<T>): Promise<T> => {
+    const result = heavy.then(work, work);
+    heavy = result.catch(() => undefined);
+    return result;
+  };
+
+  /** The full-size picture for an edit or an export, and whether it came from the sensor. */
+  const openSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null }> => {
+    if (rec.kind === 'raw') {
+      if (canDevelopRaw) {
+        try {
+          const buffer = await withTimeout(developRaw16InBrowser(rec.file), DEVELOP_TIMEOUT_MS, 'msgDevelopTimedOut');
+          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null };
+        } catch (error) {
+          // An export is never made from the camera's embedded preview: it says the RAW could not be developed.
+          if (forExport) throw new Error(keyOf(error, '') === 'msgDevelopTimedOut' ? 'msgDevelopTimedOut' : 'msgExportRawFailed');
+        }
+      } else if (forExport) {
+        throw new Error('msgExportNeedsRawDecoder');
+      }
+      // Review only: the camera's embedded JPEG, said plainly (fromSensor false).
+      const preview = await extractRawPreview(rec.file).catch(() => null);
+      if (!preview) throw new Error('msgRawDevelopFailed');
+      return { source: { picture: preview }, transfer: [], fromSensor: false, message: 'msgEditingPreviewNotRaw' };
+    }
+    if (rec.kind === 'heic') {
+      try {
+        return { source: { picture: await decodeHeifForDisplay(rec.file) }, transfer: [], fromSensor: false, message: null };
+      } catch {
+        throw new Error('problemHeicNotSupported');
+      }
+    }
+    return { source: { picture: rec.file }, transfer: [], fromSensor: false, message: null };
+  };
+
+  // ---------------------------------------------------------------- editing
+
+  const editQueue: string[] = [];
+  let pumping = false;
+
+  const unqueue = (rec: Rec) => {
+    const at = editQueue.indexOf(rec.id);
+    if (at >= 0) editQueue.splice(at, 1);
+    const edit = rec.photo.edit;
+    if (edit.status === 'queued') {
+      const shown = edit.auto?.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready';
+      setEdit(rec, { status: edit.afterUrl ? shown : 'none', progress: 0 });
+    }
+  };
+
+  const editOne = async (rec: Rec) => {
+    if (!live(rec)) return;
+    const wasRaw = rec.kind === 'raw';
+    setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
+    let opened;
+    try {
+      opened = await openSource(rec, false);
+    } catch (error) {
+      if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgRawDevelopFailed') });
+      return;
+    }
+    if (!live(rec)) return;
+    setEdit(rec, { status: 'editing', progress: 0.2 });
+    const job = (nextJob += 1);
+    const base = rec.history?.present ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength } : null);
+    let reply: EditReply;
+    try {
+      reply = await askEdit({
+        type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
+        recipe: base?.recipe ?? null, strength: base?.strength ?? 1,
+      }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
+    } catch (error) {
+      if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
+      return;
+    }
+    if (reply.type !== 'analysed') {
+      if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: 'msgEditFailed' });
+      return;
+    }
+    if (!live(rec)) return;
+    const old = rec.photo.edit;
+    revoke(old.beforeUrl); revoke(old.afterUrl); revoke(old.maskUrl);
+    if (!rec.history) rec.history = new UndoHistory<EditStep>({ recipe: reply.recipe, strength: base?.strength ?? 1 });
+    rec.strength = rec.history.present.strength;
+    rec.restoredRecipe = null;
+    const auto: V3AutoResult = reply.auto;
+    setEdit(rec, {
+      status: auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto, recipe: rec.history.present.recipe,
+      beforeUrl: urlFor(reply.before), afterUrl: urlFor(reply.after), maskUrl: reply.mask ? urlFor(reply.mask) : null,
+      fromSensor: opened.fromSensor, pixels: reply.pixels, message: opened.message,
+    });
+    persist(rec);
+    // A change made while it was developing: show it now.
+    if (JSON.stringify(rec.history.present.recipe) !== JSON.stringify(reply.recipe)) scheduleRender(rec);
+  };
+
+  const pumpEdits = async () => {
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (editQueue.length && !disposed) {
+        const rec = byId.get(editQueue.shift() as string);
+        if (!rec || rec.photo.edit.status !== 'queued') continue;
+        await runHeavy(() => editOne(rec));
+      }
+    } finally {
+      pumping = false;
+    }
+  };
+
+  const queueEdit = (rec: Rec, front: boolean) => {
+    const at = editQueue.indexOf(rec.id);
+    if (at >= 0) editQueue.splice(at, 1);
+    if (front) editQueue.unshift(rec.id); else editQueue.push(rec.id);
+    if (rec.photo.edit.status !== 'queued') setEdit(rec, { status: 'queued', progress: 0, message: null });
+    void pumpEdits();
+  };
+
+  const editable = (rec: Rec) => rec.photo.stage !== 'unreadable' && rec.photo.kind !== 'unsupported';
+  const waitingForEdit = (rec: Rec) => rec.photo.edit.status === 'none' || rec.photo.edit.status === 'failed';
+
+  const editPicks = () => {
+    const picks = recs.filter((rec) => rec.photo.picked && editable(rec) && waitingForEdit(rec));
+    const order = (id: string) => byId.get(id)?.order ?? 0;
+    for (const id of editOrder(picks.map((rec) => rec.photo), order)) queueEdit(byId.get(id) as Rec, false);
+  };
+
+  const editNow = (id: string) => {
+    const rec = byId.get(id);
+    if (!rec || !editable(rec)) return;
+    const status = rec.photo.edit.status;
+    if (status === 'developing' || status === 'editing' || status === 'ready' || status === 'left-as-shot') return;
+    queueEdit(rec, true);
+  };
+
+  // ---------------------------------------------------------------- review changes, Undo
+
+  const scheduleRender = (rec: Rec) => {
+    if (rec.renderTimer) clearTimeout(rec.renderTimer);
+    if (!rec.photo.edit.afterUrl) return; // nothing on screen yet: the edit itself will render the current recipe
+    rec.renderTimer = setTimeout(() => { rec.renderTimer = null; void renderNow(rec); }, RENDER_DELAY_MS);
+  };
+
+  const renderNow = async (rec: Rec) => {
+    if (!live(rec) || !rec.history) return;
+    const seq = (rec.renderSeq += 1);
+    const recipe = rec.history.present.recipe;
+    let reply: EditReply;
+    try {
+      reply = await askEdit({ type: 'render', job: (nextJob += 1), id: rec.id, recipe }, [], RENDER_TIMEOUT_MS);
+    } catch (error) {
+      if (live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed') });
+      return;
+    }
+    if (!live(rec) || seq !== rec.renderSeq) return;
+    if (reply.type === 'rendered') {
+      revoke(rec.photo.edit.afterUrl);
+      setEdit(rec, { afterUrl: urlFor(reply.after), message: rec.photo.edit.message === 'msgEditFailed' || rec.photo.edit.message === 'msgEditTimedOut' ? null : rec.photo.edit.message });
+    } else if (reply.type === 'missing') {
+      // The worker let this photo's working copy go: develop it again, keeping the recipe and its Undo history.
+      queueEdit(rec, true);
+    }
+  };
+
+  /** Apply a new edit step (one Undo step, or merged into the last one while a control is being dragged). */
+  const applyStep = (rec: Rec, step: EditStep, coalesce?: string) => {
+    if (!rec.history) rec.history = new UndoHistory<EditStep>({ recipe: currentRecipe(rec) ?? originalLook(), strength: rec.strength });
+    rec.touched.edit = true;
+    rec.restoredRecipe = null;
+    rec.history.push(step, coalesce);
+    showStep(rec, rec.history.present);
+  };
+
+  const showStep = (rec: Rec, step: EditStep) => {
+    rec.strength = step.strength;
+    setEdit(rec, { recipe: step.recipe });
+    persist(rec);
+    scheduleRender(rec);
+  };
+
+  const updateRecipe = (id: string, patch: Partial<PhotoEdit>) => {
+    const rec = byId.get(id);
+    if (!rec || !patch || typeof patch !== 'object') return;
+    const base = currentRecipe(rec) ?? originalLook();
+    applyStep(rec, { recipe: patchRecipe(base, patch), strength: rec.strength }, patchKey(patch));
+  };
+
+  const setStrength = (id: string, strength: number) => {
+    const rec = byId.get(id);
+    const auto = rec?.photo.edit.auto;
+    if (!rec || !auto || !Number.isFinite(strength)) return;
+    const s = clamp(strength, 0, 1);
+    applyStep(rec, { recipe: recipeAtStrength(auto.recipe, s), strength: s }, 'strength');
+  };
+
+  const undo = (id: string) => {
+    const rec = byId.get(id);
+    const step = rec?.history?.undo();
+    if (rec && step) showStep(rec, step);
+  };
+
+  const redo = (id: string) => {
+    const rec = byId.get(id);
+    const step = rec?.history?.redo();
+    if (rec && step) showStep(rec, step);
+  };
+
+  const resetEdit = (id: string) => {
+    const rec = byId.get(id);
+    if (!rec) return;
+    applyStep(rec, { recipe: { ...DEFAULT_EDIT }, strength: 0 });
+  };
+
+  // ---------------------------------------------------------------- export
+
+  const exportPhotos = async (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress> => {
+    const ids = [...new Set(request.photoIds)];
+    const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [] };
+    const report = () => { try { onProgress({ ...progress, failed: [...progress.failed] }); } catch { /* the caller's own error */ } };
+    const used = new Set<string>();
+    const longEdge = request.longEdge && request.longEdge > 0 ? Math.round(request.longEdge) : null;
+    const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
+    const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
+    report();
+    for (let index = 0; index < ids.length; index += 1) {
+      const id = ids[index];
+      if (signal?.aborted || disposed) {
+        for (const rest of ids.slice(index)) progress.failed.push({ id: rest, message: 'msgExportCancelled' });
+        break;
+      }
+      const rec = byId.get(id);
+      progress.current = id;
+      report();
+      if (!rec) {
+        progress.failed.push({ id, message: 'msgPhotoNotFound' });
+      } else if (rec.photo.stage === 'unreadable' || rec.kind === 'unsupported') {
+        progress.failed.push({ id, message: rec.photo.problem ?? 'problemCouldNotRead' });
+      } else {
+        try {
+          const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
+          const reply = await runHeavy(async () => {
+            if (signal?.aborted) throw new Error('msgExportCancelled');
+            const opened = await openSource(rec, true);
+            return askEdit({ type: 'export', job: (nextJob += 1), source: opened.source, recipe, format, longEdge, quality }, opened.transfer, EXPORT_TIMEOUT_MS);
+          });
+          if (reply.type !== 'exported') throw new Error('msgExportFailed');
+          downloadBlob(reply.file, exportFileName(rec.file.name, format, used));
+          await pause(DOWNLOAD_GAP_MS);
+        } catch (error) {
+          const key = keyOf(error, 'msgExportFailed');
+          progress.failed.push({ id, message: key === 'msgEditTimedOut' ? 'msgExportTimedOut' : key === 'msgEditFailed' ? 'msgExportFailed' : key });
+        }
+      }
+      progress.done += 1;
+      report();
+    }
+    progress.current = null;
+    report();
+    return { ...progress, failed: [...progress.failed] };
+  };
+
+  // ---------------------------------------------------------------- clear and dispose
+
+  const forgetAll = () => {
+    for (const rec of recs) if (rec.renderTimer) clearTimeout(rec.renderTimer);
+    for (const run of running.values()) clearTimeout(run.timer);
+    running.clear();
+    measureQueue.length = 0;
+    editQueue.length = 0;
+    // Measure workers busy on a forgotten photo finish and are ignored; the edit worker drops its working copies.
+    for (const slot of slots) slot.job = null;
+    if (editWorker) editWorker.postMessage({ type: 'forget' } satisfies EditJob);
+    recs.length = 0;
+    byId.clear();
+    keys.clear();
+    lastPick = null;
+    revokeAll();
+    if (regroupTimer) { clearTimeout(regroupTimer); regroupTimer = null; }
+  };
+
+  const clear = () => {
+    void store.flush();
+    forgetAll();
+    changed();
+  };
+
+  const dispose = () => {
+    if (disposed) return;
+    void store.flush();
+    forgetAll();
+    disposed = true;
+    for (const slot of slots) slot.worker.terminate();
+    slots.length = 0;
+    failEditWorker('msgEditFailed');
+    if (notifyTimer) clearTimeout(notifyTimer);
+    if (notifyFrame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(notifyFrame);
+    notifyScheduled = false;
+    listeners.clear();
+    store.close();
+  };
+
+  return {
+    snapshot,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+    addFiles,
+    clear,
+    setDecision,
+    setRating,
+    pick,
+    setPicked,
+    suggestedCount,
+    editPicks,
+    editNow,
+    updateRecipe,
+    setStrength,
+    undo,
+    redo,
+    resetEdit,
+    exportPhotos,
+    dispose,
+  };
+}
