@@ -1464,6 +1464,7 @@ export const gd: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} air an diùltadh, air am fàgail`,
     skipElsewhere: (n: number) => `${n} deasaichte ann an aplacaid eile, air am fàgail`,
     unranked: (n: number) => `${n} gun sgòr fhathast, mar sin chan eil iad air an cunntadh nam measg as fheàrr`,
+    variety: "An fheadhainn as fheàrr: na rionnagan agus na brataichean agad an toiseach, an uair sin sgòr Auto pick. Nuair a tha iad co-ionann, thèid na dealbhan a sgaoileadh thar an t-seisein, agus bheir sreath aon fhrèam mus toir i an dàrna fear.",
     nothing: "Chan eil dad ri chrìochnachadh. Feumaidh rionnagan no sgòr Auto pick a bhith aig dealbhan; thèid dealbhan a dheasaich thu mar-thà fhàgail.",
     start: (n: number) => `Crìochnaich: ${n} dealbh`,
     cancel: "Sguir dheth",

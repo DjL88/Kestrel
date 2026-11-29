@@ -1463,6 +1463,7 @@ export const cy: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} wedi'u gwrthod, heb eu cyffwrdd`,
     skipElsewhere: (n: number) => `${n} wedi'u golygu mewn ap arall, heb eu cyffwrdd`,
     unranked: (n: number) => `${n} heb eu sgorio eto, felly nid ydynt yn cyfrif fel y gorau`,
+    variety: "Y goreuon: eich sêr a'ch fflagiau yn gyntaf, yna sgôr Auto pick. Pan fyddant yn gyfartal, caiff y lluniau eu gwasgaru ar draws y sesiwn, ac mae byrst yn rhoi un ffrâm cyn rhoi ail un.",
     nothing: "Dim i'w orffen. Mae angen sêr neu sgôr Auto pick ar luniau; mae lluniau rydych wedi'u golygu eisoes yn cael llonydd.",
     start: (n: number) => `Gorffen: ${n} llun`,
     cancel: "Diddymu",

@@ -1463,6 +1463,7 @@ export const sv: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} underkända, lämnade orörda`,
     skipElsewhere: (n: number) => `${n} redigerade i en annan app, lämnade orörda`,
     unranked: (n: number) => `${n} ännu inte poängsatta, så de räknas inte som bästa`,
+    variety: "De bästa: först dina stjärnor och flaggor, sedan poängen från Auto-urval. Vid lika fördelas fotona över hela fotograferingen, och en serie ger en bild innan den ger en andra.",
     nothing: "Inget att färdigställa. Foton behöver stjärnor eller en poäng från Auto-urval; foton du redan redigerat lämnas orörda.",
     start: (n: number) => `Färdigställ: ${n} foton`,
     cancel: "Avbryt",

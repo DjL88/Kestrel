@@ -1466,6 +1466,7 @@ export const ga: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} diúltaithe, fágtha`,
     skipElsewhere: (n: number) => `${n} curtha in eagar in aip eile, fágtha`,
     unranked: (n: number) => `${n} gan scór fós, mar sin ní áirítear iad mar na cinn is fearr`,
+    variety: "Na cinn is fearr: do réaltaí agus do bhratacha ar dtús, ansin scór Auto pick. Nuair is ionann iad, scaiptear na grianghraif ar fud an tseisiúin, agus tugann rois fráma amháin sula dtugann sí an dara ceann.",
     nothing: "Níl aon ní le críochnú. Tá réaltaí nó scór Auto pick ag teastáil ó ghrianghraif; fágtar na grianghraif a chuir tú in eagar cheana.",
     start: (n: number) => `Críochnaigh: ${n} ghrianghraf`,
     cancel: "Cealaigh",

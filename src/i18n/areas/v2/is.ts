@@ -1463,6 +1463,7 @@ export const is: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} hafnað, látnar vera`,
     skipElsewhere: (n: number) => `${n} breytt í öðru forriti, látnar vera`,
     unranked: (n: number) => `${n} ekki enn metnar, svo þær teljast ekki með bestu`,
+    variety: "Bestu myndirnar: fyrst stjörnurnar þínar og merkin, síðan einkunn úr sjálfvirku vali. Þegar jafnt er dreifast myndirnar yfir alla tökuna, og runa gefur eina mynd áður en hún gefur aðra.",
     nothing: "Ekkert til að ljúka. Myndir þurfa stjörnur eða einkunn úr sjálfvirku vali; myndir sem þú hefur þegar breytt eru látnar vera.",
     start: (n: number) => `Ljúka: ${n} myndum`,
     cancel: "Hætta við",

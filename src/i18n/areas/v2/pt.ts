@@ -1463,6 +1463,7 @@ export const pt: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} rejeitadas, deixadas como estão`,
     skipElsewhere: (n: number) => `${n} editadas noutra app, deixadas como estão`,
     unranked: (n: number) => `${n} ainda sem pontuação, por isso não contam como melhores`,
+    variety: "As melhores: primeiro as tuas estrelas e marcas, depois a pontuação da seleção automática. Em caso de igualdade, as fotos são distribuídas por toda a sessão, e uma rajada dá uma imagem antes de dar uma segunda.",
     nothing: "Nada para concluir. As fotos precisam de estrelas ou de uma pontuação da seleção automática; as que já editaste ficam como estão.",
     start: (n: number) => `Concluir: ${n} fotos`,
     cancel: "Cancelar",

@@ -107,6 +107,8 @@ function FinishBestChooser({ open, plan, version, onStart, onClose }: FinishBest
             <>
               <p className="font-semibold">{finishSummaryLine(summary, request)}</p>
               {skips.map((line) => <p key={line} className="text-xs text-[var(--text-secondary)]">{line}</p>)}
+              {/* How "best" is chosen, said where the number is: it is not simply the top of a score list (varietyPick.ts). */}
+              {mode !== 'all' && chosen > 0 && <p data-testid="finish-variety" className="mt-1 text-xs text-[var(--text-secondary)]">{t.variety}</p>}
               {chosen === 0 && <p className="mt-1 text-xs">{t.nothing}</p>}
             </>
           ) : null}

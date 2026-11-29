@@ -1463,6 +1463,7 @@ export const nl: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} afgewezen, met rust gelaten`,
     skipElsewhere: (n: number) => `${n} in een andere app bewerkt, met rust gelaten`,
     unranked: (n: number) => `${n} nog niet beoordeeld, dus niet als beste geteld`,
+    variety: "De beste: eerst je sterren en markeringen, daarna de Auto-selectiescore. Bij gelijke stand worden de foto's over de hele shoot verdeeld, en een reeks geeft één beeld voordat ze een tweede geeft.",
     nothing: "Niets af te ronden. Foto's hebben sterren of een Auto-selectiescore nodig; foto's die je al bewerkt hebt, blijven zoals ze zijn.",
     start: (n: number) => `Afronden: ${n} foto's`,
     cancel: "Annuleren",

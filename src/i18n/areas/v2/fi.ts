@@ -1464,6 +1464,7 @@ export const fi: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} hylätty, jätetty rauhaan`,
     skipElsewhere: (n: number) => `${n} muokattu toisessa sovelluksessa, jätetty rauhaan`,
     unranked: (n: number) => `${n} ei vielä pisteytetty, joten niitä ei lasketa parhaiksi`,
+    variety: "Parhaat: ensin omat tähtesi ja merkintäsi, sitten Auto-valinnan pisteet. Tasatilanteessa kuvat jaetaan koko kuvauksen ajalle, ja sarjasta otetaan yksi kuva ennen toista.",
     nothing: "Ei mitään viimeisteltävää. Kuvilla pitää olla tähtiä tai Auto-valinnan pisteet; jo muokatut kuvat jätetään rauhaan.",
     start: (n: number) => `Viimeistele: ${n} kuvaa`,
     cancel: "Peruuta",

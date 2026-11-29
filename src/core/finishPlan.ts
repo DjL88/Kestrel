@@ -1,4 +1,5 @@
 import { isEmptyEdit, type PhotoEdit } from './photoEdits';
+import { pickWithVariety, scenesOf } from './varietyPick';
 
 /**
  * "Finish my best" (owner, 27 Nov): say how many of the best photos to finish ("best 50", "best 10%", "best 200" or
@@ -11,6 +12,11 @@ import { isEmptyEdit, type PhotoEdit } from './photoEdits';
  * The cloud run (src/core/cloudEditsChoice.ts pickForCloud) orders by stars and score only, so it does not use a Keep
  * flag; this plan does. A photo with none of stars, Keep or a score is unranked: "best N" never guesses one in, so only
  * "all" takes it, last.
+ *
+ * Variety (owner, 29 Nov: "the 20 to 50 best with variety across the shoot"): "best N" is not simply the top N of that
+ * ranking, which can be fifty frames of one burst. Among photos of equal standing it takes one frame from each burst
+ * before a second, and shares its places between the scenes of the shoot (src/core/varietyPick.ts). The person's own
+ * stars and Keep flags are never traded for variety: every higher-rated photo is still taken before a lower one.
  */
 export type FinishRequest =
   | { kind: 'count'; count: number }
@@ -25,11 +31,13 @@ export interface FinishCandidate {
   cullScore?: number;
   removedAt?: number | null;
   decision?: string;
+  /** Frames of one burst share this; used only to keep "best N" from taking one burst's frames twice over. */
+  burstGroupId?: string | null;
   edit?: PhotoEdit;
   editHistory?: { steps: readonly unknown[] };
   isDemo?: boolean;
   virtualCopy?: unknown;
-  exif?: { rating?: number; rejectedByMetadata?: boolean; editStatus?: { kind?: string } };
+  exif?: { rating?: number; rejectedByMetadata?: boolean; editStatus?: { kind?: string }; capturedAtMs?: number };
 }
 
 /** The most "best N" photos one batch takes: more than this is "all", which is asked for by name. */
@@ -114,7 +122,10 @@ export function planFinish<T extends FinishCandidate>(frames: readonly T[], requ
   const library = rankPhotos(frames);
   const asked = requestedCount(request, library.length);
   const pool = request.kind === 'all' ? library : library.filter(ranked);
-  const picked = pool.slice(0, asked);
+  // "All" takes everything in rank order. "Best N" takes N with variety: scenes are read from the whole shoot, so a
+  // photo's scene does not depend on what was asked for.
+  const scene = request.kind === 'all' ? null : scenesOf(library);
+  const picked = scene ? pickWithVariety(pool, asked, standing, (frame) => scene.get(frame.id) ?? 0) : pool.slice(0, asked);
   const items: T[] = [];
   let edited = 0, rejected = 0, editedElsewhere = 0;
   for (const frame of picked) {

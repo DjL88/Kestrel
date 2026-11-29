@@ -1463,6 +1463,7 @@ export const it: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} scartate, lasciate stare`,
     skipElsewhere: (n: number) => `${n} modificate in un'altra app, lasciate stare`,
     unranked: (n: number) => `${n} non ancora valutate, quindi non contano come migliori`,
+    variety: "Le migliori: prima le tue stelle e i tuoi contrassegni, poi il punteggio della selezione automatica. A parità, le foto sono distribuite lungo tutta la sessione, e una raffica dà un'immagine prima di darne una seconda.",
     nothing: "Niente da completare. Le foto devono avere stelle o un punteggio della selezione automatica; quelle già modificate restano come sono.",
     start: (n: number) => `Completa: ${n} foto`,
     cancel: "Annulla",

@@ -1463,6 +1463,7 @@ export const de: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} abgelehnt, unberührt`,
     skipElsewhere: (n: number) => `${n} in einer anderen App bearbeitet, unberührt`,
     unranked: (n: number) => `${n} noch nicht bewertet, zählen daher nicht als beste`,
+    variety: "Die besten: zuerst Ihre Sterne und Markierungen, dann die Auto-Auswahl-Bewertung. Bei Gleichstand werden die Fotos über das ganze Shooting verteilt, und eine Serie gibt ein Bild, bevor sie ein zweites gibt.",
     nothing: "Nichts fertigzustellen. Fotos brauchen Sterne oder eine Auto-Auswahl-Bewertung; schon bearbeitete Fotos bleiben unberührt.",
     start: (n: number) => `Fertigstellen: ${n} Fotos`,
     cancel: "Abbrechen",

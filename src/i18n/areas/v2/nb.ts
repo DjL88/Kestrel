@@ -1463,6 +1463,7 @@ export const nb: AreaTranslation<typeof source> = {
     skipRejected: (n: number) => `${n} avvist, latt være`,
     skipElsewhere: (n: number) => `${n} redigert i en annen app, latt være`,
     unranked: (n: number) => `${n} ikke vurdert ennå, så de teller ikke som beste`,
+    variety: "De beste: først stjernene og flaggene dine, deretter Auto-utvalgspoengsummen. Står de likt, fordeles bildene over hele opptaket, og en serie gir ett bilde før den gir et andre.",
     nothing: "Ingenting å ferdigstille. Bilder trenger stjerner eller en Auto-utvalgspoengsum; bilder du allerede har redigert, blir latt være.",
     start: (n: number) => `Ferdigstill: ${n} bilder`,
     cancel: "Avbryt",

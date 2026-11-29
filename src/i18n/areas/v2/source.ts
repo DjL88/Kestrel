@@ -1506,6 +1506,7 @@ export const source = {
     skipRejected: (n: number) => `${n} rejected, left alone`,
     skipElsewhere: (n: number) => `${n} edited in another app, left alone`,
     unranked: (n: number) => `${n} not scored yet, so not counted as best`,
+    variety: "Best means your own stars and Keep flags first, then the Auto pick score. Among equals the photos are spread across the shoot, and a burst gives one frame before it gives a second.",
     nothing: "Nothing to finish. Photos need stars or an Auto pick score, and photos you have already edited are left alone.",
     start: (n: number) => `Finish ${n} ${n === 1 ? 'photo' : 'photos'}`,
     cancel: "Cancel",
