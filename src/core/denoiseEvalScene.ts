@@ -152,6 +152,9 @@ export interface SensorOptions {
 export const peakElectrons = (iso: number, fullWellAtBase = 50_000) => fullWellAtBase * 100 / Math.max(50, iso);
 export const readNoiseElectrons = (iso: number, base = 3) => base * (1 + 0.12 * Math.log2(Math.max(100, iso) / 100));
 
+/** Channel an RGGB mosaic samples at a pixel: red at (even, even), blue at (odd, odd), green elsewhere. */
+export const bayerChannel = (x: number, y: number) => (y & 1) === 0 && (x & 1) === 0 ? 0 : (y & 1) === 1 && (x & 1) === 1 ? 2 : 1;
+
 /** Bilinear demosaic of an RGGB mosaic (one float per pixel). */
 export function demosaicBilinear(mosaic: Float32Array, width: number, height: number): LinearImage {
   const out = new Float32Array(width * height * 3);
@@ -175,7 +178,7 @@ export function noiseFreeReference(scene: LinearImage, bayer: boolean): LinearIm
   if (!bayer) return scene;
   const { width, height } = scene;
   const mosaic = new Float32Array(width * height);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) mosaic[y * width + x] = scene.data[(y * width + x) * 3 + ((y & 1) === (x & 1) ? 1 : (y & 1) ? 2 : 0)];
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) mosaic[y * width + x] = scene.data[(y * width + x) * 3 + bayerChannel(x, y)];
   return demosaicBilinear(mosaic, width, height);
 }
 
@@ -193,7 +196,7 @@ export function addSensorNoise(scene: LinearImage, options: SensorOptions): Line
   }
   const mosaic = new Float32Array(width * height);
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const c = (y & 1) === (x & 1) ? 1 : (y & 1) ? 2 : 0;
+    const c = bayerChannel(x, y);
     mosaic[y * width + x] = sample(scene.data[(y * width + x) * 3 + c], c);
   }
   return demosaicBilinear(mosaic, width, height);

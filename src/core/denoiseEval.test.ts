@@ -51,6 +51,15 @@ test('the metrics tell a perfect output, the noisy input and a blur apart', () =
   assert.ok(blur.halo < perfect.halo, 'smearing reads as a negative halo');
 });
 
+test('Bayer sampling and demosaic agree on the RGGB layout: a flat grey scene comes back flat grey', () => {
+  const grey = { width: 64, height: 64, data: new Float32Array(64 * 64 * 3).fill(0.3) };
+  const ref = noiseFreeReference(grey, true);
+  assert.ok(ref.data.every(v => Math.abs(v - 0.3) < 1e-6));
+  const tint = { width: 64, height: 64, data: Float32Array.from({ length: 64 * 64 * 3 }, (_, i) => [0.5, 0.3, 0.1][i % 3]) };
+  const back = noiseFreeReference(tint, true);
+  for (let y = 2; y < 62; y++) for (let x = 2; x < 62; x++) for (let c = 0; c < 3; c++) assert.ok(Math.abs(back.data[(y * 64 + x) * 3 + c] - tint.data[(y * 64 + x) * 3 + c]) < 1e-5, 'a flat colour survives the mosaic');
+});
+
 test('Bayer reference is the same scene through the same mosaic', () => {
   const chart = makeChart(128);
   assert.equal(noiseFreeReference(chart.image, false), chart.image);
