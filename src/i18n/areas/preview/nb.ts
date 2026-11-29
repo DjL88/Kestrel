@@ -19,6 +19,8 @@ export const nb: AreaTranslation<typeof source> = {
   finishBestDesc: "Si «beste 50», «beste 10 %» eller «alle», så redigerer appen disse bildene på denne enheten, de beste først, i én omgang. Deretter viser den en gjennomgang der du beholder eller angrer hvert enkelt.",
   flightBatchName: "Autopilot i bakgrunnen",
   flightBatchDesc: "Etter en import redigerer autopiloten de nye bildene i bakgrunnen, de beste først, hvert med ett angre-trinn. Originalene dine endres aldri.",
+  flightBatchLiveName: "Autopilot under import",
+  flightBatchLiveDesc: "Under en lang import redigerer autopiloten noen av bildene som allerede har kommet, de beste først. Resten følger etterpå. Importen kan ta litt lengre tid. Krever «Autopilot i bakgrunnen».",
   cullRulesName: "Utvalgsregler",
   cullRulesDesc: "Utvalgsassistenten arbeider ut fra lagrede målinger av hvert bilde og gir deg glidere for regler. Den foreslår, og du bestemmer.",
   cullMaskSharpnessName: "Skarphet inne i motivet",
@@ -71,4 +73,6 @@ export const nb: AreaTranslation<typeof source> = {
   cullWarmupDesc: "Forbereder neste og forrige bilde i bakgrunnen mens du velger ut. Den skriver ingenting.",
   importTimingsName: "Importtider",
   importTimingsDesc: "Legger til en knapp under Byggeinformasjon som kopierer hvor lang tid hvert trinn i den siste importen tok. Bilder og filnavn er ikke med.",
+  selectSimilarName: "Velg lignende område",
+  selectSimilarDesc: "Legger til Velg lignende område under Masker. Et trykk velger tilstøtende piksler med lignende farge og lysstyrke. Det finner ikke motivet.",
 };
