@@ -19,6 +19,11 @@ export interface AutoEditPhotoDeps {
   untouched(frame: PhotoFrame | undefined): frame is PhotoFrame;
   /** The person has this photo on screen now (the live queue only): it is theirs to look at, so it waits. */
   onScreen?(frameId: string): boolean;
+  /**
+   * Quick add: make sure the photo's whole original has been checked before it is analysed. Returns the photo as it is
+   * now once proven, or the words to say when it cannot be (the original changed or could not be read). Not given: no check.
+   */
+  prove?(frame: PhotoFrame, signal: AbortSignal): Promise<PhotoFrame | string>;
   analyse(frame: PhotoFrame, signal: AbortSignal): Promise<AutoRun | AutoUnavailable | null>;
   /** Write the edit; called inside the scheduler's commit, after `untouched` (and `onScreen`) held on the live photo. True when written. */
   write(frame: PhotoFrame, run: AutoRun, summary: string, at: number): boolean;
@@ -34,10 +39,22 @@ export interface AutoEditPhotoDeps {
 export async function autoEditPhoto(ctx: ScheduledContext, deps: AutoEditPhotoDeps): Promise<AutoEditOutcome> {
   const flight = v2Text.flight;
   ctx.stage(flight.batchStage);
-  const frame = deps.live();
-  if (!deps.untouched(frame)) return 'left';
-  const onScreen = () => deps.onScreen?.(frame.id) === true;
+  const seen = deps.live();
+  if (!deps.untouched(seen)) return 'left';
+  const onScreen = () => deps.onScreen?.(seen.id) === true;
   if (onScreen()) return 'deferred';
+  let frame: PhotoFrame = seen;
+  if (deps.prove) {
+    const proven = await deps.prove(seen, ctx.signal);
+    ctx.checkCancelled();
+    if (typeof proven === 'string') {
+      ctx.commitIfCurrent(() => deps.sayUnchanged(seen.id, proven));
+      return 'left';
+    }
+    if (!deps.untouched(proven)) return 'left';
+    if (onScreen()) return 'deferred';
+    frame = proven;
+  }
   const run = await deps.analyse(frame, ctx.signal);
   ctx.checkCancelled();
   if (!run) return 'left';
