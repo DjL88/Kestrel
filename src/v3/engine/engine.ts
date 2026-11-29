@@ -60,6 +60,16 @@ const emptyEdit = (): V3EditState => ({
   fromSensor: false, pixels: null, message: null,
 });
 
+/**
+ * A user-timing mark for the large-import benchmark (tests/v3-scale.spec.ts with scripts/v3/scale-fixtures.mjs). Marks are
+ * cheap, stay in this page and are read by nothing else; a browser without user timing simply has none.
+ */
+function mark(name: string, detail?: unknown): void {
+  try {
+    if (typeof performance !== 'undefined' && typeof performance.mark === 'function') performance.mark(name, detail === undefined ? undefined : { detail });
+  } catch { /* user timing is optional */ }
+}
+
 /** An i18n key carried by an error, or the fallback. */
 function keyOf(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
@@ -116,8 +126,18 @@ export function createV3Engine(): V3Engine {
     return current;
   };
 
+  /** Photos still arriving (not yet measured or found unreadable), for the benchmark's marks. */
+  let arrivingCount = 0;
+  let firstMeasuredMarked = false;
+
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
+    const was = rec.photo.stage;
     rec.photo = { ...rec.photo, ...patch };
+    if (was === 'arriving' && rec.photo.stage !== 'arriving') {
+      arrivingCount = Math.max(0, arrivingCount - 1);
+      if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
+      if (arrivingCount === 0) mark('v3:measured-all', { total: recs.length });
+    }
     changed();
   };
 
@@ -336,6 +356,7 @@ export function createV3Engine(): V3Engine {
 
   const addFiles = (files: readonly File[]) => {
     if (disposed) return;
+    mark('v3:add', { files: files.length });
     for (const file of files) {
       const key = photoKey(file);
       if (keys.has(key)) continue; // the same file twice in one session is one photo
@@ -351,6 +372,7 @@ export function createV3Engine(): V3Engine {
         touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
       };
       recs.push(rec);
+      arrivingCount += 1;
       byId.set(id, rec);
       keys.set(key, rec);
       void restore(rec);
@@ -392,6 +414,24 @@ export function createV3Engine(): V3Engine {
         setPhoto(rec, { ...place, tier });
       }
     }
+    if (arrivingCount === 0) mark('v3:grouped', groupSummary());
+  };
+
+  /** What the benchmark checks once everything is measured: nothing lost, nothing rejected, unreadable files named. */
+  const groupSummary = () => {
+    const tiers = { best: 0, good: 0, review: 0 };
+    const groups = new Set<string>();
+    const scenes = new Set<number>();
+    const unreadable: { name: string; problem: string | null }[] = [];
+    let measured = 0, rejected = 0;
+    for (const rec of recs) {
+      const p = rec.photo;
+      if (p.stage === 'measured') { measured += 1; groups.add(p.groupId); scenes.add(p.scene); }
+      if (p.stage === 'unreadable') unreadable.push({ name: p.name, problem: p.problem });
+      if (p.tier) tiers[p.tier] += 1;
+      if (p.decision === 'reject') rejected += 1;
+    }
+    return { total: recs.length, measured, unreadable, rejected, tiers, groups: groups.size, scenes: scenes.size };
   };
 
   // ---------------------------------------------------------------- decisions and picks
@@ -807,6 +847,8 @@ export function createV3Engine(): V3Engine {
     }
     if (editWorker) editWorker.postMessage({ type: 'forget' } satisfies EditJob);
     recs.length = 0;
+    arrivingCount = 0;
+    firstMeasuredMarked = false;
     byId.clear();
     keys.clear();
     lastPick = null;
