@@ -141,3 +141,15 @@ test('a wait still open when the import finishes ends with it, and an import tha
   finishImportTimingLog(busy, 'done', 1, 2_000);
   assert.equal(photosPerMinute(summariseImportTimings(busy, 0)), null, 'no working time, so no rate rather than a division by nothing');
 });
+
+test('a quick import still has a rate: it is worked out from milliseconds, not from a rounded 0.0 s', () => {
+  const log = createImportTimingLog(3, 1000, 'browser');
+  finishImportTimingLog(log, 'done', 3, 1040);
+  const summary = summariseImportTimings(log, 2000);
+  assert.equal(summary.elapsedS, 0);
+  assert.equal(photosPerMinute(summary), 4500);
+  const text = formatImportTimings(summary);
+  assert.match(text, /^elapsed: 0\.04 s$/m);
+  assert.match(text, /^photos per minute: 4500\.0$/m);
+});
+

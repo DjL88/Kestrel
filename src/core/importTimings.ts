@@ -131,10 +131,15 @@ export interface ImportTimingSummary {
   elapsedS: number;
   /** Seconds of that the import was paused or waiting while other tasks ran. */
   waitingS: number;
+  /** The same two times unrounded, in milliseconds, so a short import's rate is not worked out from 0.0 s. */
+  elapsedMs: number;
+  waitingMs: number;
   rows: ImportStageRow[];
 }
 
 const round1 = (value: number) => Math.round(value * 10) / 10;
+/** Seconds for the copied table: tenths, or hundredths under a second so a quick import does not read as 0.0 s. */
+const seconds = (ms: number) => (ms > 0 && ms < 1000 ? (ms / 1000).toFixed(2) : (ms / 1000).toFixed(1));
 
 function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
@@ -169,6 +174,8 @@ export function summariseImportTimings(log: ImportTimingLog, now: number): Impor
     route: log.route,
     elapsedS: round1((end - log.startedAt) / 1000),
     waitingS: round1(waitingMs / 1000),
+    elapsedMs: end - log.startedAt,
+    waitingMs,
     rows,
   };
 }
@@ -178,9 +185,9 @@ export function summariseImportTimings(log: ImportTimingLog, now: number): Impor
  * cannot be worked out honestly (still running, nothing added, no working time).
  */
 export function photosPerMinute(summary: ImportTimingSummary): number | null {
-  const working = summary.elapsedS - summary.waitingS;
-  if (summary.running || !summary.added || working <= 0) return null;
-  return round1((summary.added / working) * 60);
+  const workingMs = summary.elapsedMs - summary.waitingMs;
+  if (summary.running || !summary.added || workingMs <= 0) return null;
+  return round1((summary.added / workingMs) * 60_000);
 }
 
 /**
@@ -194,7 +201,7 @@ export function formatImportTimings(summary: ImportTimingSummary, build: { revis
   lines.push(`route: ${summary.route}`);
   lines.push(`photos: ${summary.picked} picked, ${summary.added ?? 'unknown'} added`);
   lines.push(`outcome: ${summary.running ? 'still running' : summary.outcome ?? 'unknown'}`);
-  lines.push(`elapsed: ${summary.elapsedS.toFixed(1)} s`);
+  lines.push(`elapsed: ${seconds(summary.elapsedMs)} s`);
   lines.push(`paused or waiting for other tasks: ${summary.waitingS.toFixed(1)} s`);
   const rate = photosPerMinute(summary);
   lines.push(`photos per minute: ${rate === null ? 'unknown' : rate.toFixed(1)}${rate !== null && summary.waitingS > 0 ? ' (not counting paused or waiting time)' : ''}`);
