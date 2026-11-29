@@ -1,3 +1,4 @@
+import { decodeSrgb16, encodeSrgb16 } from './linearRgb16';
 import type { Rgb16Image } from './master16';
 
 /**
@@ -37,6 +38,59 @@ export function downscaleRgb16(image: Rgb16Image, width: number, height: number)
     }
     const area = (sw / width) * (sh / height);
     for (let i = 0; i < width * 3; i += 1) out[y * width * 3 + i] = Math.min(65535, Math.round(row[i] / area));
+  }
+  return { width, height, data: out };
+}
+
+let lightTable: Float32Array | null = null;
+/** Light for every 16-bit display code, built once from the pipeline's own decode so the two can never disagree. */
+function lightOf(): Float32Array {
+  lightTable ??= Float32Array.from({ length: 65536 }, (_, code) => decodeSrgb16(code));
+  return lightTable;
+}
+
+/**
+ * The same area-average resize, done on light itself: every value is decoded from its display encoding, the light is
+ * averaged, and the average is encoded again. That is what the eye does to a picture seen smaller, and what a sensor
+ * with fewer pixels would have recorded. Averaging the encoded values instead (downscaleRgb16) darkens fine contrast:
+ * a three-pixel catchlight in a dark eye, made six times smaller, keeps a peak of about 95 of 255 here against 50
+ * there, and spray, sparkle and pale fine detail lose brightness the same way.
+ *
+ * It is for a copy made much smaller than the photo (a screen-size export). An even area keeps its exact value, a
+ * same-size request returns an equal copy, and the result is deterministic. It reads a little differently from the
+ * editor's own smaller view, which the browser scales on encoded values: where the two differ, this one is the
+ * picture as it looks at full size.
+ */
+export function downscaleRgb16InLight(image: Rgb16Image, width: number, height: number): Rgb16Image {
+  const { width: sw, height: sh, data } = image;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < 1 || height < 1 || width > sw || height > sh)
+    throw new Error('Invalid 16-bit resize.');
+  if (data.length !== sw * sh * 3) throw new Error('Invalid high-precision image.');
+  if (width === sw && height === sh) return { width, height, data: data.slice() };
+  const light = lightOf();
+  const out = new Uint16Array(width * height * 3);
+  const xs = spans(sw, width);
+  const ys = spans(sh, height);
+  const row = new Float64Array(width * 3);
+  const area = (sw / width) * (sh / height);
+  for (let y = 0; y < height; y += 1) {
+    row.fill(0);
+    const [y0, y1, yWeights] = ys[y];
+    for (let sy = y0; sy < y1; sy += 1) {
+      const wy = yWeights[sy - y0];
+      const base = sy * sw * 3;
+      for (let x = 0; x < width; x += 1) {
+        const [x0, x1, xWeights] = xs[x];
+        let r = 0, g = 0, b = 0;
+        for (let sx = x0; sx < x1; sx += 1) {
+          const w = xWeights[sx - x0];
+          const at = base + sx * 3;
+          r += light[data[at]] * w; g += light[data[at + 1]] * w; b += light[data[at + 2]] * w;
+        }
+        row[x * 3] += r * wy; row[x * 3 + 1] += g * wy; row[x * 3 + 2] += b * wy;
+      }
+    }
+    for (let i = 0; i < width * 3; i += 1) out[y * width * 3 + i] = encodeSrgb16(row[i] / area);
   }
   return { width, height, data: out };
 }

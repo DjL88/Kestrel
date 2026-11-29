@@ -6,18 +6,18 @@
  *   working copy, lets the full-size picture go, finds the subject on a 1024 px 8-bit copy (classical, no model), runs the
  *   automatic edit on the same copy, and renders before / after (same 16-bit maths as the export) and the mask overlay.
  * - render: renders "after" again from the kept working copy with a new recipe.
- * - export: frames and edits a full-size picture with the recipe and encodes a JPEG or a 16-bit TIFF.
+ * - export: edits a full-size picture with the recipe once, then cuts, sizes and encodes every chosen format from it
+ *   (formatsRender.ts) as JPEG or 16-bit TIFF.
  *
  * At most one full-size picture is alive here at a time; working copies are kept for the last few photos only.
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { encodeTiff16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image } from '../../core/master16';
-import { downscaleRgb16 } from '../../core/rgb16Output';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength } from '../../core/autoDevelop';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { decodeFullToRgb16, encodeRgba } from './decode';
-import { fitLongEdge } from './helpers';
+import { renderFormats } from './formatsRender';
 import type { AnalyseJob, EditJob, EditReply, EditSource, ExportJob, RenderJob } from './protocol';
 
 const WORKING_EDGE = 2560;
@@ -122,19 +122,16 @@ async function exportOne(job: ExportJob) {
   post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
   let picture: Rgb16Image | null = await openFull(job.source);
   post({ type: 'progress', job: job.job, step: 'rendering', progress: 0.3 });
+  // One edit of the whole picture; every format is cut from it (formatsRender.ts), so all match the review.
   picture = frameAndEditRgb16(picture, 0, job.recipe, undefined);
-  const size = fitLongEdge(picture.width, picture.height, job.longEdge);
-  if (size.width !== picture.width || size.height !== picture.height) picture = downscaleRgb16(picture, size.width, size.height);
-  post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.8 });
-  const { width, height } = picture;
-  let file: Blob;
-  if (job.format === 'tiff16') file = encodeTiff16(picture);
-  else {
-    const rgba = rgb16ToRgba(picture);
-    picture = null;
-    file = await encodeRgba(rgba, width, height, 'image/jpeg', Math.min(1, Math.max(0.5, job.quality)));
-  }
-  post({ type: 'exported', job: job.job, file, width, height });
+  const quality = Math.min(1, Math.max(0.5, job.quality));
+  const encode = async (out: Rgb16Image) => (job.format === 'tiff16'
+    ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));
+  const files = await renderFormats(picture, job.formats, job.hold, encode, (done, total) => {
+    post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
+  });
+  picture = null;
+  post({ type: 'exported', job: job.job, files });
 }
 
 async function run(job: EditJob) {
