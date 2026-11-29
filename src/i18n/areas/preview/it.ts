@@ -19,6 +19,8 @@ export const it: AreaTranslation<typeof source> = {
   finishBestDesc: "Dica «le migliori 50», «il migliore 10%» o «tutte» e l'app modifica quelle foto su questo dispositivo, le migliori per prime, in un unico gruppo. Poi mostra una revisione in cui lei tiene o annulla ciascuna.",
   flightBatchName: "Pilota automatico in secondo piano",
   flightBatchDesc: "Dopo un'importazione, il pilota automatico modifica le nuove foto in secondo piano, le migliori per prime, con un passaggio di annullamento ciascuna. I suoi originali non vengono mai modificati.",
+  flightBatchLiveName: "Pilota automatico durante l'importazione",
+  flightBatchLiveDesc: "Durante un'importazione lunga, il pilota automatico modifica alcune foto già arrivate, le migliori per prime. Le altre seguono alla fine. L'importazione può durare un po' di più. Richiede «Pilota automatico in secondo piano».",
   cullRulesName: "Regole di selezione",
   cullRulesDesc: "L'assistente di selezione lavora su misure memorizzate di ogni foto e le dà cursori per le regole. Suggerisce e lei decide.",
   cullMaskSharpnessName: "Nitidezza dentro il soggetto",
