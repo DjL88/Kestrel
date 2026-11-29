@@ -378,8 +378,11 @@ export function createV3Engine(): V3Engine {
     admitTimer = null;
     if (disposed) return;
     const started = performance.now();
+    // A hidden tab draws no frames, so there is nothing to keep smooth, and its timers are slowed to about one a second
+    // (far more after five minutes): 2,000 files in slices would take minutes to admit. Admit the rest at once.
+    const hidden = typeof document !== 'undefined' && document.hidden === true;
     let admitted = 0;
-    while (admitHead < admitQueue.length && (admitted < ADMIT_MIN_FILES || performance.now() - started < ADMIT_SLICE_MS)) {
+    while (admitHead < admitQueue.length && (hidden || admitted < ADMIT_MIN_FILES || performance.now() - started < ADMIT_SLICE_MS)) {
       admitOne(admitQueue[admitHead]);
       admitHead += 1;
       admitted += 1;
