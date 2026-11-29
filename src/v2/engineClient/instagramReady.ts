@@ -80,24 +80,19 @@ export function frameForInstagram(
   };
 }
 
-/** One export request for photos that share a format: a sharpened sRGB JPEG, text and watermark as the canvas shows them. */
-export function instagramRequest(photoIds: readonly string[], sizeId: string, destination: ExportDestination, maxLongestEdgePx?: number): ExportRequest {
-  return {
-    destination, groupIds: [], sizeIds: [sizeId], photoIds: [...photoIds],
-    includeBefore: false, includeAfter: true, includeOverlay: true, includeWatermark: true, includeVideo: false,
-    fileFormat: 'jpeg', jpegQuality: INSTAGRAM_JPEG_QUALITY, outputSharpen: SCREEN_SHARPEN,
-    ...(maxLongestEdgePx ? { maxLongestEdgePx } : {}),
-  };
-}
-
-/** Photos grouped by the format they will be saved in, in their given order, so each group is one export. */
-export function groupForExport(framings: readonly { photoId: string; sizeId: string; maxLongestEdgePx?: number }[]): { sizeId: string; maxLongestEdgePx?: number; photoIds: string[] }[] {
-  const groups = new Map<string, { sizeId: string; maxLongestEdgePx?: number; photoIds: string[] }>();
+/**
+ * One export for every photo, each in the format its plan chose: one folder question on the desktop app, one task,
+ * one notice. A sharpened sRGB JPEG, text and watermark as the canvas shows them; a sensor RAW is made smaller by
+ * averaging light (rgb16Output.ts), so a catchlight or spray keeps its brightness at 1,080 pixels.
+ */
+export function instagramRequest(framings: readonly { photoId: string; sizeId: string; maxLongestEdgePx?: number }[], destination: ExportDestination): ExportRequest {
+  const perPhoto: NonNullable<ExportRequest['perPhoto']> = {};
   for (const item of framings) {
-    const key = `${item.sizeId}|${item.maxLongestEdgePx ?? 0}`;
-    const group = groups.get(key) ?? { sizeId: item.sizeId, ...(item.maxLongestEdgePx ? { maxLongestEdgePx: item.maxLongestEdgePx } : {}), photoIds: [] };
-    group.photoIds.push(item.photoId);
-    groups.set(key, group);
+    perPhoto[item.photoId] = { sizeIds: [item.sizeId], ...(item.maxLongestEdgePx ? { maxLongestEdgePx: item.maxLongestEdgePx } : {}) };
   }
-  return [...groups.values()];
+  return {
+    destination, groupIds: [], sizeIds: [...new Set(framings.map((item) => item.sizeId))], photoIds: Object.keys(perPhoto), perPhoto,
+    includeBefore: false, includeAfter: true, includeOverlay: true, includeWatermark: true, includeVideo: false,
+    fileFormat: 'jpeg', jpegQuality: INSTAGRAM_JPEG_QUALITY, outputSharpen: SCREEN_SHARPEN, resizeInLight: true,
+  };
 }

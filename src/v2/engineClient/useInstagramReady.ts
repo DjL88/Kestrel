@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from 'react';
 import { learnedLeanings } from '../../core/editStyle';
-import type { InstagramPlan } from '../../core/instagramReady';
+import { subjectKindOf, subjectsToHold, type InstagramPlan, type SeenSubject } from '../../core/instagramReady';
 import { DEFAULT_FRAMING, drawFramedPhoto } from '../../core/photoFraming';
 import type { SubjectFractions } from '../../core/proposeCrop';
 import { isRawPreviewFile } from '../../core/rawFormats';
@@ -18,7 +18,7 @@ import { createDefaultSizes } from '../ui/stub';
 import { guardianOrder } from './assistGuardian';
 import { isAutoUnavailable } from './autoUnavailable';
 import { loadEditStyle } from './editStyleStore';
-import { frameForInstagram, groupForExport, instagramRequest } from './instagramReady';
+import { frameForInstagram, instagramRequest } from './instagramReady';
 import { setInstagramReadyBusy as setBusy } from './instagramReadyStore';
 import { runAuto, type AutoRun } from './runAuto';
 import { commitFinishEdit, finishOne, type FinishDeps } from './runFinishBatch';
@@ -28,10 +28,14 @@ import { commitFinishEdit, finishOne, type FinishDeps } from './runFinishBatch';
  * Instagram, without pressing lots of buttons). One press does, for each chosen photo:
  *
  *  1. The look: the same checked Auto a press of Auto gives (finishOne: Auto's own gates, then the vision check where
- *     that model is installed), as one Undo step. A photo the person has already edited keeps their edit.
+ *     that model is installed), as one Undo step. A photo that already has an edit keeps it, whether the person made
+ *     it or Auto-pilot did at import.
  *  2. The frame: the built-in Instagram format that suits the picture, framed round the subject (instagramReady.ts).
- *     The person's own framing of that format is kept.
- *  3. The file: the ordinary export of that one format, as a JPEG, sharpened for its size (outputSharpen.ts).
+ *     A framing that format already has on this photo is kept.
+ *  3. The file: the ordinary export of that one format, as a JPEG, sharpened for its size (outputSharpen.ts). All the
+ *     chosen photos go out as one export, so the desktop app asks where to save once.
+ *
+ * When the files are saved it says so, with what was done to the photo, as the last word on the screen.
  *
  * Everything goes through paths that already exist (History, Formats, Export), so each part can be undone or changed
  * afterwards, nothing is uploaded and the original is never written. Nothing here judges or rejects a photo.
@@ -48,24 +52,23 @@ interface Inputs {
   provider: MutableRefObject<BrowserPreviewProvider | null>;
   editStyleOn: boolean;
   say: (text: string) => void;
-  /** The workspace's own export: the same plan, queue, file names and save path as the Export dialog. */
-  runExport: (request: ExportRequest) => void | Promise<void>;
+  /**
+   * The workspace's own export: the same plan, queue, file names and save path as the Export dialog. `after` is called
+   * once the queued export has ended, after the workspace has said its own notice; it is not called when nothing was queued.
+   */
+  runExport: (request: ExportRequest, after?: (result: 'done' | 'failed' | 'cancelled') => void) => void | Promise<void>;
 }
 
 /** Long edge of the picture the subject is looked for in. */
 const LOOK_EDGE = 1280;
-/** The detector must be this sure before a photo is framed round what it found. */
-const CONFIDENT = 0.5;
-/** Detector classes worth framing a photo round: people, vehicles and animals. A bench or a plant pot is not a subject. */
-const isSubjectClass = (classId: number) => (classId >= 0 && classId <= 8) || (classId >= 14 && classId <= 23);
-
 interface Seen { width: number; height: number; subject: SubjectFractions | null }
 
 /**
  * The framed picture's shape and, when one can be found, its subject. `known` is a subject Auto already found (its
- * mask), which is better than a box. Otherwise the bundled detector looks; when it cannot run or is not sure, there is
- * no subject, and the plan then keeps the whole picture. A RAW is looked at from its sensor develop, never from the
- * camera's embedded preview.
+ * mask), which is better than a box. Otherwise the bundled detector looks, and the frame must hold every person,
+ * vehicle or animal that belongs with the main one (subjectsToHold: two birds stay together). When it cannot run or
+ * is not sure of the main subject, there is no subject, and the plan then keeps the whole picture. A RAW is looked
+ * at from its sensor develop, never from the camera's embedded preview.
  */
 async function lookAt(frame: PhotoFrame, provider: BrowserPreviewProvider, signal: AbortSignal, known?: SubjectFractions | null): Promise<Seen | null> {
   const raw = !frame.isDemo && isRawPreviewFile(frame.filename);
@@ -84,13 +87,17 @@ async function lookAt(frame: PhotoFrame, provider: BrowserPreviewProvider, signa
     if (known) return { width, height, subject: known };
     let subject: SubjectFractions | null = null;
     try {
-      const { findSubject } = await import('../../providers/objectDetector');
-      const found = await findSubject(canvas, signal);
-      if (found && found.detection.score >= CONFIDENT && isSubjectClass(found.detection.classId)) {
-        const { x, y, w, h } = found.detection.box;
-        const clamp = (value: number) => Math.min(1, Math.max(0, value));
-        subject = { x0: clamp(x / width), y0: clamp(y / height), x1: clamp((x + w) / width), y1: clamp((y + h) / height) };
+      const { findSubjectsSamePass } = await import('../../providers/objectDetector');
+      const clamp = (value: number) => Math.min(1, Math.max(0, value));
+      const seen: SeenSubject[] = [];
+      // In the detector's own order (most important first), keeping only what a photo can be about.
+      for (const { detection } of await findSubjectsSamePass(canvas, signal)) {
+        const kind = subjectKindOf(detection.classId);
+        if (!kind) continue;
+        const { x, y, w, h } = detection.box;
+        seen.push({ kind, score: detection.score, box: { x0: clamp(x / width), y0: clamp(y / height), x1: clamp((x + w) / width), y1: clamp((y + h) / height) } });
       }
+      subject = subjectsToHold(seen);
     } catch {
       signal.throwIfAborted();
       subject = null; // no detector on this device: nothing is guessed
@@ -103,13 +110,13 @@ async function lookAt(frame: PhotoFrame, provider: BrowserPreviewProvider, signa
 
 function frameLine(plan: InstagramPlan, keptOwnCrop: boolean): string {
   const words = instagramReadyText;
-  const line = keptOwnCrop ? words.ownFrame
+  const line = keptOwnCrop ? words.keptFrame
     : plan.reason === 'subject-portrait' ? words.portrait
     : plan.reason === 'subject-square' ? words.square
     : plan.reason === 'subject-whole' ? words.whole
     : plan.reason === 'too-tall' ? words.tooTall
     : words.noSubject;
-  return plan.widerThanInstagram ? `${line} ${words.wide}` : line;
+  return plan.widerThanInstagram ? `${line} ${words.wide}` : plan.tallerThanInstagram ? `${line} ${words.tall}` : line;
 }
 
 export function useInstagramReady({ stateRef, mutate, provider, editStyleOn, say, runExport }: Inputs): InstagramReadyControl {
@@ -141,9 +148,9 @@ export function useInstagramReady({ stateRef, mutate, provider, editStyleOn, say
         const frame = frameNow(id);
         if (!frame) continue;
         try {
-          // 1. The look. Only a photo with no edit and no history gets Auto: an existing look is the photographer's.
+          // 1. The look. Only a photo with no edit and no history gets Auto: an existing look is kept as it is.
           let found: AutoRun | null = null;
-          let editLine = words.ownEdit;
+          let editLine = words.keptEdit;
           if (!frame.edit && !frame.editHistory?.steps.length) {
             const deps: FinishDeps = {
               frame: frameNow,
@@ -187,7 +194,8 @@ export function useInstagramReady({ stateRef, mutate, provider, editStyleOn, say
           if (!current()) return;
           const at = Date.now();
           const framing = seen ? frameForInstagram(latest, defaults, seen, seen.subject, at) : null;
-          if (!seen || !framing) { lines.push(words.failed(latest.filename)); continue; }
+          // No file for this photo. An Auto edit made a moment ago stays (it is in History), and that is said too.
+          if (!seen || !framing) { lines.push(...[editLine === words.autoApplied ? editLine : '', words.failed(latest.filename)].filter(Boolean)); continue; }
           if (framing.frame !== latest) {
             // Worked out again from the photo at write time, so a change made in between is never overwritten.
             const apply = (live: CullingState): CullingState => (live.shoot.id !== projectKey ? live : {
@@ -208,12 +216,14 @@ export function useInstagramReady({ stateRef, mutate, provider, editStyleOn, say
       if (!current()) return;
       if (lines.length) say(lines.join(' '));
       if (!framings.length) return;
-      // 3. The file: one ordinary export for each format in use. The desktop app asks for a folder; elsewhere it downloads.
+      // 3. The files: one ordinary export, each photo in its own format. The desktop app asks for a folder once;
+      // elsewhere each file downloads. The workspace says "queued", then its own result; when that result is "done"
+      // the last word is ours: how many were saved and what was done, which its short notice would otherwise replace.
       const destination = isDesktopApp() && !isMobileShell() ? 'local-folder' : 'local-individual';
-      for (const group of groupForExport(framings)) {
-        if (!current()) return;
-        await runExport(instagramRequest(group.photoIds, group.sizeId, destination, group.maxLongestEdgePx));
-      }
+      const count = framings.length;
+      await runExport(instagramRequest(framings, destination), (result) => {
+        if (result === 'done') say([words.saved(count), ...lines].join(' '));
+      });
     } finally {
       if (working.current === controller) { working.current = null; setBusy(false); }
     }

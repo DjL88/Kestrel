@@ -13,9 +13,14 @@ import { proposeCrop, type SubjectFractions } from './proposeCrop';
  * The choice, in order:
  *  1. A subject that fits a 4:5 frame with room round it gets 4:5, the shape that fills most of a phone screen.
  *  2. A subject too wide for that but fine in a square gets a square.
- *  3. Otherwise the whole picture is kept at its own shape: a subject is never cut to fit a format.
- *  4. With no known subject nothing is guessed: the whole picture is kept, unless it is taller than Instagram shows
- *     (taller than 3:4), and then the middle 4:5 is used.
+ *  3. Otherwise the whole picture is kept at its own shape: a subject is never cut to fit a format. That holds for a
+ *     picture taller than Instagram shows too (taller than 3:4, as an upright 2:3 camera frame is): Instagram's own
+ *     3:4 trim keeps more of a tall subject than a 4:5 frame would, so the picture goes whole and the words say that
+ *     Instagram will trim it.
+ *  4. With no known subject nothing is guessed: the whole picture is kept, unless it is taller than Instagram shows,
+ *     and then the middle 4:5 is used.
+ *
+ * "The subject" may be more than one thing: two birds on a branch are framed together (subjectsToHold).
  */
 
 export const INSTAGRAM_WIDTH = 1080;
@@ -44,6 +49,8 @@ export interface InstagramPlan {
   rect: SubjectFractions | null;
   /** True when the picture is wider than Instagram shows, so Instagram itself will trim the sides. Said, never hidden. */
   widerThanInstagram: boolean;
+  /** True when a whole picture is taller than Instagram shows, so Instagram itself will trim top and bottom. Said, never hidden. */
+  tallerThanInstagram: boolean;
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
@@ -84,6 +91,58 @@ function frameRound(box: SubjectFractions, width: number, height: number, aspect
   return { x0, y0, x1: x0 + frame.w, y1: y0 + frame.h };
 }
 
+/** One thing a detector found that a photo could be about, with its box in fractions of the picture. */
+export interface SeenSubject { box: SubjectFractions; score: number; kind: SubjectKind }
+export type SubjectKind = 'person' | 'vehicle' | 'animal';
+
+/**
+ * What kind of subject a detector class is (the detector's numbering is COCO's), or null for a thing a photo is not
+ * framed round: a bench or a plant pot is not a subject.
+ */
+export function subjectKindOf(classId: number): SubjectKind | null {
+  if (classId === 0) return 'person';
+  if (Number.isInteger(classId) && classId >= 1 && classId <= 8) return 'vehicle'; // bicycle, car, motorcycle, aeroplane, bus, train, lorry, boat
+  if (Number.isInteger(classId) && classId >= 14 && classId <= 23) return 'animal'; // bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, giraffe
+  return null;
+}
+
+/** How sure a detector must be of the main subject before a photo is framed round it. */
+export const SUBJECT_CONFIDENT = 0.5;
+/** How sure it must be of a companion. Lower on purpose: taking one in only widens the frame, which cuts nothing. */
+export const COMPANION_CONFIDENT = 0.3;
+/** Another subject joins the main one when its box has at least this share of the main one's area. */
+export const COMPANION_AREA = 0.2;
+/** A thing of another kind joins only when at least this share of it lies on the main subject (a rider on a horse). */
+const COMPANION_OVERLAP = 0.25;
+
+const area = (box: SubjectFractions) => Math.max(0, box.x1 - box.x0) * Math.max(0, box.y1 - box.y0);
+
+/**
+ * The box the frame must hold, from the people, vehicles and animals a detector found, most important first (the
+ * detector's own order). The first is the main subject, and it must be a confident find: when it is not, nothing is
+ * guessed and null is returned, even if something lesser was found with confidence. Others join it when they are
+ * not much smaller and are either the same kind of thing (a second bird, the rest of a formation) or lying on it
+ * (a rider on a horse, a falconer's bird). A small thing in the background never widens the frame.
+ */
+export function subjectsToHold(found: readonly SeenSubject[]): SubjectFractions | null {
+  const main = found[0];
+  if (!main || !finite(main.score) || main.score < SUBJECT_CONFIDENT || !usableBox(main.box)) return null;
+  const hold = { ...main.box };
+  const mainArea = area(main.box);
+  for (const other of found.slice(1)) {
+    if (!finite(other.score) || other.score < COMPANION_CONFIDENT || !usableBox(other.box)) continue;
+    if (area(other.box) < mainArea * COMPANION_AREA) continue;
+    if (other.kind !== main.kind) {
+      const shared = Math.max(0, Math.min(main.box.x1, other.box.x1) - Math.max(main.box.x0, other.box.x0))
+        * Math.max(0, Math.min(main.box.y1, other.box.y1) - Math.max(main.box.y0, other.box.y0));
+      if (shared < area(other.box) * COMPANION_OVERLAP) continue;
+    }
+    hold.x0 = Math.min(hold.x0, other.box.x0); hold.y0 = Math.min(hold.y0, other.box.y0);
+    hold.x1 = Math.max(hold.x1, other.box.x1); hold.y1 = Math.max(hold.y1, other.box.y1);
+  }
+  return hold;
+}
+
 /** The shape and framing for one picture. `width` and `height` are the framed picture's own pixels (any scale). */
 export function planInstagram(input: { width: number; height: number; subject?: SubjectFractions | null }): InstagramPlan | null {
   const { width, height } = input;
@@ -91,18 +150,17 @@ export function planInstagram(input: { width: number; height: number; subject?: 
   const pictureAspect = width / height;
   const whole = (reason: InstagramReason): InstagramPlan => ({
     shape: 'whole', reason, aspect: pictureAspect, width: INSTAGRAM_WIDTH, height: Math.max(1, Math.round(INSTAGRAM_WIDTH / pictureAspect)),
-    rect: null, widerThanInstagram: pictureAspect > INSTAGRAM_WIDEST + 1e-6,
+    rect: null, widerThanInstagram: pictureAspect > INSTAGRAM_WIDEST + 1e-6, tallerThanInstagram: pictureAspect < INSTAGRAM_TALLEST - 1e-6,
   });
   const framed = (shape: 'portrait' | 'square', reason: InstagramReason, rect: SubjectFractions | null): InstagramPlan => ({
     shape, reason, aspect: shape === 'portrait' ? PORTRAIT_ASPECT : 1,
-    ...(shape === 'portrait' ? INSTAGRAM_PORTRAIT : INSTAGRAM_SQUARE), rect, widerThanInstagram: false,
+    ...(shape === 'portrait' ? INSTAGRAM_PORTRAIT : INSTAGRAM_SQUARE), rect, widerThanInstagram: false, tallerThanInstagram: false,
   });
   const subject = usableBox(input.subject) ? input.subject : null;
-  // Taller than the feed shows: it has to be framed. 4:5 round the subject when one is known, else the middle.
-  if (pictureAspect < INSTAGRAM_TALLEST - 1e-6) {
-    return framed('portrait', subject ? 'subject-portrait' : 'too-tall', subject ? frameRound(subject, width, height, PORTRAIT_ASPECT) : null);
-  }
-  if (!subject) return whole('no-subject');
+  // Taller than the feed shows. With no subject the middle 4:5 is used. A subject that fits 4:5 is framed like any
+  // other (below). One that does not fit is never cut here: the picture goes whole, and Instagram's own 3:4 trim,
+  // which keeps more of it than 4:5 would, is said in words.
+  if (!subject) return pictureAspect < INSTAGRAM_TALLEST - 1e-6 ? framed('portrait', 'too-tall', null) : whole('no-subject');
   if (fits(subject, pictureAspect, PORTRAIT_ASPECT)) return framed('portrait', 'subject-portrait', frameRound(subject, width, height, PORTRAIT_ASPECT));
   if (fits(subject, pictureAspect, 1)) return framed('square', 'subject-square', frameRound(subject, width, height, 1));
   return whole('subject-whole');
