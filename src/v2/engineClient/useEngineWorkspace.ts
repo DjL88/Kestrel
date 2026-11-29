@@ -131,7 +131,7 @@ import { autoUnavailableSentence, isAutoUnavailable, type AutoUnavailable } from
 import { autopilotHeldForReview, autopilotSkippedEdited, autopilotSkipsEditedElsewhere, commitAutoEdit } from './commitAutoEdit';
 import { autoEditPhoto, type AutoEditOutcome } from './autoEditPhoto';
 import { createLiveAutoPilot, type LiveAutoPilot } from './liveAutoPilot';
-import { onScreenNow } from '../../core/liveAutoQueue';
+import { freshImportKeys, onScreenNow } from '../../core/liveAutoQueue';
 import { batchAllowedIn, batchMayEdit, flightPolicy, planAutoBatch, reasonsForSafeChange, safeSubset, type FlightMode } from '../../core/flightModes';
 import { guardResult } from '../../core/visionGuardian';
 import { guardianHolds, guardianOrder, guardianSettled, startGuardian, withOpinion } from './assistGuardian';
@@ -2248,24 +2248,29 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
 
   // Auto-pilot while importing (preview `flightBatchLive`, with `flightBatch`): the photos that have arrived are edited
   // during the import, best first, one at a time, within a measured share of the processor (liveAutoPilot.ts). The photo
-  // on screen and the selection are never edited by it, checked again when the edit is written.
+  // on screen (and while importing, the selection) is never edited by it, checked again when the edit is written.
   const flightBatchLiveOn = flightBatchOn && workflowPreviewOn('flightBatchLive');
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
-  const liveAutoEdit = useRef<(projectKey: string, frameId: string, ctx: ScheduledContext) => Promise<AutoEditOutcome>>(async () => 'left');
-  liveAutoEdit.current = (projectKey, frameId, ctx) => {
+  const liveAutoEdit = useRef<(projectKey: string, frameId: string, ctx: ScheduledContext, withSelection: boolean) => Promise<AutoEditOutcome>>(async () => 'left');
+  liveAutoEdit.current = (projectKey, frameId, ctx, withSelection) => {
     const live = () => (stateRef.current?.shoot.id === projectKey ? stateRef.current.frames.find((candidate) => candidate.id === frameId) : undefined);
-    const onScreen = (id: string) => { const now = stateRef.current; return !now || onScreenNow(now, id, selectedRef.current); };
     const untouched = (frame: PhotoFrame | undefined): frame is PhotoFrame =>
       batchAllowedIn(flightModeNow.current) && batchMayEdit(frame, (candidate) => pairsRef.current.rawOf.has(candidate.id)) &&
-      !autopilotSkipsEditedElsewhere(frame!) && !onScreen(frame!.id);
+      !autopilotSkipsEditedElsewhere(frame!);
     return autoEditPhoto(ctx, {
       live, untouched,
+      onScreen: (id) => { const now = stateRef.current; return !now || onScreenNow(now, id, withSelection ? selectedRef.current : []); },
       analyse: (frame, signal) => runAuto(frame, provider.current!, signal, editStyleOn ? learnedLeanings(loadEditStyle()) : []),
       sayUnchanged: (id, text) => sayAuto(id, 'unchanged', text, { mode: 'autopilot' }),
+      // Only reached once the photo was checked, on the project as it is now, to be off screen and untouched. The commit is
+      // tried on that project first: if it would be refused (cropped or changed meanwhile) nothing is said or counted.
+      // Otherwise the edit is written as said (one Auto step in History, undoable), and the line and count follow.
       write: (frame, run, summary, at) => {
-        mutate((current) => (onScreenNow(current, frame.id, selectedRef.current) ? current
-          : commitAutoEdit(current, projectKey, frame, run.plan.proposal, at, { by: 'auto', notes: run.detail }, { anyPhoto: true })));
+        const commit = (current: CullingState) => commitAutoEdit(current, projectKey, frame, run.plan.proposal, at, { by: 'auto', notes: run.detail }, { anyPhoto: true });
+        const now = stateRef.current;
+        if (!now || commit(now) === now) return false;
+        mutate(commit);
         sayAuto(frame.id, 'applied', summary, { mode: 'autopilot', appliedAt: at });
         noteAutoApplied(frame.id, run, run.plan.proposal);
         return true;
@@ -2275,11 +2280,12 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const liveAuto = useRef<LiveAutoPilot | null>(null);
   liveAuto.current ??= createLiveAutoPilot({
     submit: (definition) => engineScheduler.submit(definition),
+    holdGroup: (key, onCancel) => engineScheduler.holdGroup(key, onCancel),
     state: () => stateRef.current,
     hidden: (frame) => pairsRef.current.rawOf.has(frame.id),
-    onScreen: (current, id) => onScreenNow(current, id, selectedRef.current),
+    onScreen: (current, id, withSelection) => onScreenNow(current, id, withSelection ? selectedRef.current : []),
     allowed: () => batchAllowedIn(flightModeNow.current) && Boolean(provider.current),
-    editPhoto: (projectKey, frameId, ctx) => liveAutoEdit.current(projectKey, frameId, ctx),
+    editPhoto: (projectKey, frameId, ctx, withSelection) => liveAutoEdit.current(projectKey, frameId, ctx, withSelection),
     notice: (text) => setNotice(text),
     now: () => performance.now(),
   });
@@ -2294,7 +2300,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // Switching to Solo or Co-pilot (the top-bar chip is one click) stops the background batch at once and says so:
   // "Solo never changes the photo" must hold even for a job that began under Auto-pilot.
   useEffect(() => {
-    if (batchAllowedIn(assistMode)) return;
+    // Choosing Auto-pilot again lifts a stop made with Cancel in Tasks (liveAutoPilot.ts).
+    if (batchAllowedIn(assistMode)) { liveAuto.current?.allowAgain(); return; }
     autoBatchQueued.current = null;
     const liveEdited = liveAuto.current?.stop() ?? null;
     const running = autoBatchController.current;
@@ -2655,6 +2662,11 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     const controller = new AbortController();
     importController.current = controller;
     setImporting(true);
+    // A new import: Auto-pilot while importing may run for it, even if its queue was cancelled for the last one.
+    liveAuto.current?.importStarted(projectKey);
+    // The photos this import added or brought back (never ones the project already had): Auto-pilot's live queue edits
+    // only these, as the batch after an import does with this import's ids.
+    const addedKeys = new Set<string>();
     const importId = newId().slice(0, 8);
     const sequenceBase = target.frames.reduce((max, frame) => Math.max(max, frame.sequenceIndex), 0);
     const importedFrames: PhotoFrame[] = [];
@@ -2757,7 +2769,13 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
             handoff.add(projectKey, importBatch(frames, initialImportFinished ? [...importedFrames] : undefined));
             recordPendingImport(projectKey, [...pendingNames.values()]);
             // Auto-pilot while importing: these photos may be edited before the rest have arrived (preview, off by default).
-            if (afterImport.current.mode === 'autopilot' && stateRef.current?.shoot.id === projectKey) afterImport.current.live?.feed(projectKey, frames.map((frame) => frame.stableKey));
+            const live = afterImport.current.live;
+            if (live) {
+              const open = stateRef.current?.shoot.id === projectKey ? stateRef.current : null;
+              // A file whose photo is already in the project is not added again (appendProjectPhotos): never fed.
+              const fresh = freshImportKeys(frames, open?.frames ?? null, addedKeys);
+              if (afterImport.current.mode === 'autopilot' && open) live.feed(projectKey, fresh);
+            }
           });
           // What was added stays added; the group is then reported as failed so only what is missing is tried again.
           if (failed.length) throw new Error(failed[0]);
@@ -2784,7 +2802,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         const storedId = (frame: PhotoFrame) => `${importId}-${frame.id}`;
         // With Auto-pilot while importing on, the live queue already has them: it carries on at the batch's low priority.
         if (afterImport.current.mode === 'autopilot' && importedFrames.length) {
-          if (afterImport.current.live) afterImport.current.live.importEnded(projectKey, importedFrames.map((frame) => frame.stableKey));
+          if (afterImport.current.live) afterImport.current.live.importEnded(projectKey, [...addedKeys]);
           else afterImport.current.edit?.(projectKey, new Set(importedFrames.map(storedId)));
         }
         if (next === 'run') { /* started above */ }

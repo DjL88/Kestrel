@@ -9,15 +9,18 @@ import { autoUnavailableSentence, isAutoUnavailable, type AutoUnavailable } from
 import { autopilotHeldForReview } from './commitAutoEdit';
 import type { AutoRun } from './runAuto';
 
-export type AutoEditOutcome = 'edited' | 'left' | 'held';
+/** `deferred`: not checked or not written only because the person has the photo on screen; the live queue tries again later. */
+export type AutoEditOutcome = 'edited' | 'left' | 'held' | 'deferred';
 
 export interface AutoEditPhotoDeps {
   /** The photo as it is now in the open project, or undefined once it is gone. */
   live(): PhotoFrame | undefined;
   /** Still Auto-pilot, and the photo still one Auto-pilot may edit (not rejected, edited, hidden, removed...). */
   untouched(frame: PhotoFrame | undefined): frame is PhotoFrame;
+  /** The person has this photo on screen now (the live queue only): it is theirs to look at, so it waits. */
+  onScreen?(frameId: string): boolean;
   analyse(frame: PhotoFrame, signal: AbortSignal): Promise<AutoRun | AutoUnavailable | null>;
-  /** Write the edit; called inside the scheduler's commit, after `untouched` held on the live photo. True when written. */
+  /** Write the edit; called inside the scheduler's commit, after `untouched` (and `onScreen`) held on the live photo. True when written. */
   write(frame: PhotoFrame, run: AutoRun, summary: string, at: number): boolean;
   /** Say why the photo was left as it is (Auto-pilot's line for that photo, no notice). */
   sayUnchanged(frameId: string, text: string): void;
@@ -33,6 +36,8 @@ export async function autoEditPhoto(ctx: ScheduledContext, deps: AutoEditPhotoDe
   ctx.stage(flight.batchStage);
   const frame = deps.live();
   if (!deps.untouched(frame)) return 'left';
+  const onScreen = () => deps.onScreen?.(frame.id) === true;
+  if (onScreen()) return 'deferred';
   const run = await deps.analyse(frame, ctx.signal);
   ctx.checkCancelled();
   if (!run) return 'left';
@@ -54,8 +59,13 @@ export async function autoEditPhoto(ctx: ScheduledContext, deps: AutoEditPhotoDe
   }
   // The person may have edited, removed or moved on from it while it was checked: then it is left alone.
   if (!deps.untouched(deps.live())) return 'left';
+  if (onScreen()) return 'deferred';
   const at = Date.now();
-  let written = false;
-  ctx.commitIfCurrent(() => { written = deps.untouched(deps.live()) && deps.write(frame, run, candidate.summary || run.headline, at); });
-  return written ? 'edited' : 'left';
+  let outcome: AutoEditOutcome = 'left';
+  ctx.commitIfCurrent(() => {
+    if (!deps.untouched(deps.live())) return;
+    if (onScreen()) { outcome = 'deferred'; return; }
+    if (deps.write(frame, run, candidate.summary || run.headline, at)) outcome = 'edited';
+  });
+  return outcome;
 }

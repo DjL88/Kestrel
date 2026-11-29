@@ -3,7 +3,7 @@ import test from 'node:test';
 import { DEFAULT_EDIT } from './photoEdits';
 import type { PhotoFrame } from './types';
 import {
-  interleaveAllowed, LIVE_AUTO_PRIORITY_AFTER, LIVE_AUTO_PRIORITY_IMPORTING, liveAutoPriority, nextLiveAuto, onScreenNow,
+  freshImportKeys, interleaveAllowed, LIVE_AUTO_PRIORITY_AFTER, LIVE_AUTO_PRIORITY_IMPORTING, liveAutoPriority, nextLiveAuto, onScreenNow,
 } from './liveAutoQueue';
 
 const frame = (id: string, extra: Partial<PhotoFrame> = {}, exif: Partial<PhotoFrame['exif']> = {}): PhotoFrame =>
@@ -50,6 +50,7 @@ test('the photo on screen and the selected photos are left to the person and the
   const state = { selectedFrameId: 'p1', frames };
   const pick = nextLiveAuto(frames, keys(...frames), { onScreen: (entry) => onScreenNow(state, entry.id, ['p2']) });
   assert.equal(pick.next?.id, 'p3');
+  assert.deepEqual(pick.onScreen, ['key-p1', 'key-p2'], 'they wait, and are known, so the queue can count them if it ends first');
   assert.equal(onScreenNow({ selectedFrameId: null, frames }, 'p1'), true, 'with nothing selected the first photo is on screen');
   assert.equal(onScreenNow({ selectedFrameId: null, frames: [{ ...frames[0], removedAt: 1 }, frames[1]] }, 'p2'), true);
   assert.equal(onScreenNow(state, 'p3', ['p2']), false);
@@ -79,4 +80,16 @@ test('the priority is between the import and the person\'s own work, never tied 
   assert.equal(liveAutoPriority({ importing: true, importBusyMs: 1_000, autoBusyMs: 5_000 }), null, 'wait for the import');
   assert.equal(liveAutoPriority({ importing: false, importBusyMs: 1_000, autoBusyMs: 5_000 }), LIVE_AUTO_PRIORITY_AFTER);
   assert.ok(LIVE_AUTO_PRIORITY_AFTER < 5, 'after the import, Auto pick (5) still runs first');
+});
+
+test('re-importing a folder: a photo the project already had is never fed, one brought back or new is', () => {
+  const project = [frame('old-1'), frame('old-2', { removedAt: 5 })];
+  const added = new Set<string>();
+  // The import reads old-1 again (already live), old-2 (removed: brought back) and a new photo.
+  assert.deepEqual(freshImportKeys([{ stableKey: 'key-old-1' }, { stableKey: 'key-old-2' }, { stableKey: 'key-n3' }], project, added), ['key-old-2', 'key-n3']);
+  // A later group, after the first one reached the project: the keys this import added still count as this import's.
+  const after = [...project, frame('n3')];
+  assert.deepEqual(freshImportKeys([{ stableKey: 'key-n3' }, { stableKey: 'key-old-1' }], after, added), ['key-n3']);
+  // The project not open: nothing to compare with, so the import's own list stands.
+  assert.deepEqual(freshImportKeys([{ stableKey: 'key-n4' }], null, added), ['key-n4']);
 });

@@ -60,7 +60,8 @@ async function tasksNow(page: Page): Promise<{ active: Row[]; completed: Row[]; 
     const sources: Record<string, string> = {};
     for (const option of document.querySelectorAll('.inflight-v2 [role="listbox"][aria-label="Project photographs"] [role="option"]')) {
       const source = option.querySelector('[data-testid="picture-source"]')?.getAttribute('data-picture-source');
-      const name = option.textContent?.match(/[A-Z]+_\d{4}/)?.[0];
+      // A tile drawn from a develop shows a "RAW" badge just before its name, so the name is matched by its prefix.
+      const name = option.textContent?.match(/(?:RAW|LIVE|SOLO)_\d{4}/)?.[0];
       if (name && source) sources[name] = source;
     }
     return { active, completed, sources };
@@ -76,6 +77,26 @@ async function checkedDuringImport(page: Page, timeoutMs: number) {
     const done = [...active, ...completed].filter((row) => row.label === BATCH).flatMap((row) => row.items).find((item) => item.state === 'Completed');
     if (importing && done) return { name: done.label, atMs: Date.now() - started, source: sources[done.label.replace(/\.\w+$/, '')] ?? null };
     if (!importing && active.length + completed.length > 0 && completed.some((row) => /^Adding \d+ photos$/.test(row.label))) return null;
+    await page.waitForTimeout(150);
+  }
+  return null;
+}
+
+/**
+ * While "Adding … photos" is still running (the background develop waits for the import), poll until the checked
+ * photo's tile is drawn from InFlight's develop. Then a tile Auto-pilot has not reached must still show the camera's
+ * preview, which shows the develop came from Auto's own check. Null if the import ends first.
+ */
+async function developedDuringImport(page: Page, name: string, timeoutMs: number) {
+  const started = Date.now();
+  const base = name.replace(/\.\w+$/, '');
+  while (Date.now() - started < timeoutMs) {
+    const { active, sources } = await tasksNow(page);
+    const importing = active.some((row) => /^Adding \d+ photos$/.test(row.label) && /^(Running|Queued)/.test(row.state));
+    if (!importing) return null;
+    const checked = new Set(active.filter((row) => row.label === BATCH).flatMap((row) => row.items).map((item) => item.label.replace(/\.\w+$/, '')));
+    const untouched = Object.entries(sources).find(([tile, source]) => tile !== base && !checked.has(tile) && source === 'camera-preview');
+    if (/^raw-/.test(sources[base] ?? '') && untouched) return { source: sources[base], untouched: untouched[0] };
     await page.waitForTimeout(150);
   }
   return null;
@@ -190,13 +211,15 @@ test('RAW: a photo checked during the import is shown from InFlight\'s own devel
   await openTasks(page);
   const evidence = await checkedDuringImport(page, 180_000);
   expect(evidence, 'a RAW was checked by Auto-pilot while the import still ran').not.toBeNull();
-  // The background develop waits for the import, so a tile drawn from a develop now is Auto's own screen develop.
-  testInfo.annotations.push({ type: 'evidence', description: `${evidence!.name} checked during the import; its tile then showed ${evidence!.source}` });
-  if (evidence!.source) expect(evidence!.source, 'never the camera JPEG under an Auto check').toMatch(/^raw-/);
+  // Auto develops the sensor data and stores that develop before it writes any edit. The background develop waits for
+  // the import, so a tile drawn from a develop while the import still runs is Auto's own; a tile it has not reached
+  // still shows the camera's preview at that moment.
+  const proof = await developedDuringImport(page, evidence!.name, 120_000);
+  expect(proof, `${evidence!.name} was shown from InFlight's develop while the import still ran, beside a tile still on the camera preview`).not.toBeNull();
+  testInfo.annotations.push({ type: 'evidence', description: `${evidence!.name} checked during the import; while it still ran its tile showed ${proof!.source} and ${proof!.untouched} still showed camera-preview` });
   await page.keyboard.press('Escape');
-  // Auto develops the sensor data and stores that develop before it writes any edit, so the tile shows the develop.
   const tile = photoStrip(page).getByRole('option').filter({ hasText: evidence!.name.replace(/\.dng$/, '') });
-  await expect(tile.getByTestId('picture-source')).toHaveAttribute('data-picture-source', /^raw-/, { timeout: 30_000 });
+  await expect(tile.getByTestId('picture-source')).toHaveAttribute('data-picture-source', /^raw-/);
   await expect.poll(() => tile.locator('img').first().evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]), { timeout: 30_000 }).toEqual([64, 96]);
   await expect(page.getByText(/Auto-pilot finished\. Edited: \d+\./).first()).toBeVisible({ timeout: 240_000 });
   // Opened afterwards, the canvas shows InFlight's develop as well.
