@@ -68,9 +68,8 @@ pub fn explain(error: &str) -> String {
 pub fn develop_rgb16(bytes: &[u8]) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
     let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
     let lens = correct_sensor(bytes, &mut raw);
-    let rgb16 = match crate::scene_develop::develop_display_rgb16(&raw, &crate::scene_develop::Look::default())? {
+    let rgb16 = match develop_corrected(&raw, &lens, &crate::scene_develop::Look::default(), false)? {
         Some(mut display) => {
-            correct_geometry(&lens, &raw, &mut display, false);
             // Start from the camera's own look (its embedded JPEG), as the editor's picture does.
             crate::camera_look::match_camera(bytes, &mut display);
             display
@@ -116,12 +115,10 @@ fn develop_jpeg_sized(bytes: &[u8], half: bool) -> Result<Vec<u8>, String> {
     let lens = correct_sensor(bytes, &mut raw);
     // Kestrel's own develop (highlight reconstruction, no clipping, filmic shoulder), shared with the 16-bit master.
     // Sensors it doesn't handle yet (monochrome, four-colour) keep rawler's default develop.
-    let develop_look = crate::scene_develop::Look::default();
-    let display = if half { crate::scene_develop::develop_display_rgb16_half(&raw, &develop_look)? } else { crate::scene_develop::develop_display_rgb16(&raw, &develop_look)? };
+    let display = develop_corrected(&raw, &lens, &crate::scene_develop::Look::default(), half)?;
     let mut look = None;
     let rgb8 = match display {
         Some(mut display) => {
-            correct_geometry(&lens, &raw, &mut display, half);
             // Every RAW starts out looking like the camera's own JPEG (see `camera_look`).
             look = crate::camera_look::match_camera(bytes, &mut display);
             crate::scene_develop::to_rgb8_dithered(&display)
@@ -160,6 +157,15 @@ pub fn correct_sensor(bytes: &[u8], raw: &mut rawler::RawImage) -> crate::lens_c
     }
     crate::lens_correction::apply_to_sensor(&lens, raw);
     lens
+}
+
+/// Kestrel's develop of a decoded RAW with the file's lens geometry corrected, before the camera's look and before
+/// orientation: what every adapter (editor picture, 16-bit master, WebAssembly) starts from. `lens` comes from
+/// `correct_sensor`. `half`: the half-size screen develop. None for sensors Kestrel's develop doesn't handle yet.
+pub fn develop_corrected(raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, look: &crate::scene_develop::Look, half: bool)
+    -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
+    let display = if half { crate::scene_develop::develop_display_rgb16_half(raw, look)? } else { crate::scene_develop::develop_display_rgb16(raw, look)? };
+    Ok(display.map(|mut display| { correct_geometry(lens, raw, &mut display, half); display }))
 }
 
 /// Apply the file's distortion correction to the developed picture (before orientation). `half`: the half-size develop.

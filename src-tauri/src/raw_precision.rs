@@ -320,14 +320,13 @@ pub fn develop_raw_rgb16_tiff_with_edit_and_framing(
     // The file's own lens corrections (shading, vignetting, distortion), as the editor's picture has them.
     let lens = kestrel_raw::correct_sensor(bytes, &mut raw);
     // The same develop the editor's picture uses, so the 16-bit master starts from the pixels the person saw.
-    let intermediate = match kestrel_raw::scene_develop::develop_display(&raw)? {
-        Some(DynamicImage::ImageRgb16(mut display)) => {
-            kestrel_raw::correct_geometry(&lens, &raw, &mut display, false);
+    // Lens geometry is corrected inside the develop, before capture sharpening, as for the editor's picture.
+    let intermediate = match kestrel_raw::develop_corrected(&raw, &lens, &kestrel_raw::scene_develop::Look::default(), false)? {
+        Some(mut display) => {
             // Starting from the camera's own look, exactly as the editor's picture does (`kestrel_raw::camera_look`).
             kestrel_raw::camera_look::match_camera(bytes, &mut display);
             DynamicImage::ImageRgb16(display)
         }
-        Some(display) => display,
         None => RawDevelop::default().develop_intermediate(&raw)
             .map_err(|error| format!("RAW development failed: {error}"))?
             .to_dynamic_image()

@@ -1,0 +1,363 @@
+//! How close Kestrel's unedited RAW develop comes to the camera's own JPEG, measured.
+//!
+//! The owner's rule: the RAW starting point should always match the camera JPEG, and only get better from there. For each
+//! RAW this develops the file exactly as the editor does (no edits), takes the JPEG the camera embedded in it, lines the
+//! two up and compares them on automatically chosen crops:
+//!
+//! * **subject** crops: where the camera JPEG has the most fine detail (what is in focus);
+//! * **flat** crops: where it has the least (out-of-focus backgrounds, sky), for noise.
+//!
+//! Per crop, on luminance at 8-bit scale: the finest detail band (`b0.5`, difference of Gaussians 0 to 0.5 px) and the
+//! next (`b1`) as ratios of ours to the JPEG's, the mean gradient ratio, the noise ratio (robust MAD of the finest band),
+//! the mean brightness difference and the halo overshoot (99th percentile, levels beyond the local range of a smoothed
+//! copy at strong edges) for both. Per file: the As shot look's fit before and after and whether it was used, and timings.
+//!
+//! ```text
+//! cargo run --release --example camera_match_report -- <RAW files or folders>
+//! KESTREL_RAW_SAMPLES=<folder> cargo run --release --example camera_match_report
+//! ```
+//! `KESTREL_REPORT_OUT=<folder>` also saves side-by-side crops (camera JPEG left, Kestrel right, 2x) as PNG, named with
+//! `KESTREL_REPORT_TAG` (for example `before` / `after`). It only reads the RAW files and writes only to that folder.
+
+use image::{ImageBuffer, Rgb, RgbImage};
+use rayon::prelude::*;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+type Img16 = ImageBuffer<Rgb<u16>, Vec<u16>>;
+
+#[derive(Clone)]
+struct Plane { w: usize, h: usize, v: Vec<f32> }
+
+fn luma16(img: &Img16) -> Plane {
+    let v = img.as_raw().par_chunks(3).map(|p| (0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32) / 257.0).collect();
+    Plane { w: img.width() as usize, h: img.height() as usize, v }
+}
+
+fn luma8(img: &RgbImage) -> Plane {
+    let v = img.as_raw().par_chunks(3).map(|p| 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32).collect();
+    Plane { w: img.width() as usize, h: img.height() as usize, v }
+}
+
+fn blur(src: &[f32], w: usize, h: usize, s: f32) -> Vec<f32> {
+    let r = (3.0 * s).ceil() as i32;
+    let mut k: Vec<f32> = (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * s * s)).exp()).collect();
+    let t: f32 = k.iter().sum();
+    k.iter_mut().for_each(|x| *x /= t);
+    let mut tmp = vec![0f32; src.len()];
+    tmp.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        for x in 0..w {
+            row[x] = k.iter().enumerate().map(|(i, kv)| src[y * w + (x as i32 + i as i32 - r).clamp(0, w as i32 - 1) as usize] * kv).sum();
+        }
+    });
+    let mut out = vec![0f32; src.len()];
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        for x in 0..w {
+            row[x] = k.iter().enumerate().map(|(i, kv)| tmp[(y as i32 + i as i32 - r).clamp(0, h as i32 - 1) as usize * w + x] * kv).sum();
+        }
+    });
+    out
+}
+
+fn crop(p: &Plane, x0: usize, y0: usize, cw: usize, ch: usize) -> Plane {
+    let mut v = Vec::with_capacity(cw * ch);
+    for y in y0..y0 + ch { v.extend_from_slice(&p.v[y * p.w + x0..y * p.w + x0 + cw]); }
+    Plane { w: cw, h: ch, v }
+}
+
+/// RMS of the 0-0.5 px and 0.5-1 px difference-of-Gaussian bands, and the mean gradient magnitude.
+fn bands(p: &Plane) -> [f32; 3] {
+    let g05 = blur(&p.v, p.w, p.h, 0.5);
+    let g1 = blur(&p.v, p.w, p.h, 1.0);
+    let m = 8;
+    let (mut s, mut n) = ([0f64; 3], 0f64);
+    for y in m..p.h - m {
+        for x in m..p.w - m {
+            let i = y * p.w + x;
+            let (a, b) = (p.v[i] - g05[i], g05[i] - g1[i]);
+            s[0] += (a * a) as f64;
+            s[1] += (b * b) as f64;
+            let (gx, gy) = (p.v[i + 1] - p.v[i - 1], p.v[i + p.w] - p.v[i - p.w]);
+            s[2] += ((gx * gx + gy * gy).sqrt() / 2.0) as f64;
+            n += 1.0;
+        }
+    }
+    [(s[0] / n).sqrt() as f32, (s[1] / n).sqrt() as f32, (s[2] / n) as f32]
+}
+
+/// Robust noise: MAD of the finest band.
+fn noise(p: &Plane) -> f32 {
+    let g = blur(&p.v, p.w, p.h, 1.0);
+    let mut d: Vec<f32> = p.v.iter().zip(&g).map(|(a, b)| (a - b).abs()).collect();
+    let mid = d.len() / 2;
+    d.select_nth_unstable_by(mid, |a, b| a.total_cmp(b));
+    d[mid] / 0.6745
+}
+
+fn mean(p: &Plane) -> f32 { p.v.iter().sum::<f32>() / p.v.len() as f32 }
+
+/// Halo overshoot: at the strongest 5% of edges, how far the picture goes beyond the range of a smoothed copy of itself
+/// in a 7 x 7 window (99th percentile, 8-bit levels). Sharpening halos show up as values outside that range.
+fn overshoot(p: &Plane) -> f32 {
+    let s = blur(&p.v, p.w, p.h, 2.0);
+    let m = 8;
+    let mut grads = vec![];
+    for y in m..p.h - m { for x in m..p.w - m {
+        let i = y * p.w + x;
+        grads.push(((s[i + 1] - s[i - 1]).abs() + (s[i + p.w] - s[i - p.w]).abs(), i));
+    }}
+    if grads.is_empty() { return 0.0; }
+    grads.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let strong: Vec<usize> = grads.iter().take((grads.len() / 20).max(1)).map(|g| g.1).collect();
+    let mut beyond: Vec<f32> = strong.iter().map(|&i| {
+        let (x, y) = ((i % p.w) as i32, (i / p.w) as i32);
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for dy in -3..=3 { for dx in -3..=3 {
+            let j = (y + dy) as usize * p.w + (x + dx) as usize;
+            lo = lo.min(s[j]); hi = hi.max(s[j]);
+        }}
+        (p.v[i] - hi).max(lo - p.v[i]).max(0.0)
+    }).collect();
+    let k = ((beyond.len() as f32 * 0.99) as usize).min(beyond.len() - 1);
+    *beyond.select_nth_unstable_by(k, |a, b| a.total_cmp(b)).1
+}
+
+/// Mean absolute difference of normalised gradients between `ours` shifted by (dx, dy) and `theirs`, on a window.
+fn gradient_mismatch(ours: &Plane, theirs: &Plane, (x0, y0, x1, y1): (usize, usize, usize, usize), (dx, dy): (i32, i32), step: usize) -> f64 {
+    let (mut s, mut n, mut go, mut gt) = (0f64, 0f64, 0f64, 0f64);
+    let mut pairs = Vec::new();
+    for y in (y0..y1).step_by(step) { for x in (x0..x1).step_by(step) {
+        let (ox, oy) = (x as i32 + dx, y as i32 + dy);
+        if ox < 1 || oy < 1 || ox as usize + 1 >= ours.w || oy as usize + 1 >= ours.h || x + 1 >= theirs.w || y + 1 >= theirs.h { continue; }
+        let j = oy as usize * ours.w + ox as usize;
+        let i = y * theirs.w + x;
+        let a = (ours.v[j + 1] - ours.v[j - 1], ours.v[j + ours.w] - ours.v[j - ours.w]);
+        let b = (theirs.v[i + 1] - theirs.v[i - 1], theirs.v[i + theirs.w] - theirs.v[i - theirs.w]);
+        go += (a.0.abs() + a.1.abs()) as f64; gt += (b.0.abs() + b.1.abs()) as f64;
+        pairs.push((a, b));
+    }}
+    if pairs.is_empty() || go == 0.0 || gt == 0.0 { return f64::MAX; }
+    let (ko, kt) = (pairs.len() as f64 / go, pairs.len() as f64 / gt);
+    for (a, b) in pairs {
+        s += (a.0 as f64 * ko - b.0 as f64 * kt).abs() + (a.1 as f64 * ko - b.1 as f64 * kt).abs();
+        n += 1.0;
+    }
+    s / n
+}
+
+fn best_offset(ours: &Plane, theirs: &Plane, window: (usize, usize, usize, usize), centre: (i32, i32), radius: i32, step: usize) -> ((i32, i32), f64) {
+    let mut best = ((0, 0), f64::MAX);
+    for dy in -radius..=radius { for dx in -radius..=radius {
+        let o = (centre.0 + dx, centre.1 + dy);
+        let e = gradient_mismatch(ours, theirs, window, o, step);
+        if e < best.1 { best = (o, e); }
+    }}
+    best
+}
+
+fn side_by_side(jpeg: &RgbImage, ours: &Img16, (x0, y0): (u32, u32), (ox, oy): (i32, i32), size: u32, path: &Path) {
+    let mut out = RgbImage::new(size * 4 + 8, size * 2);
+    for y in 0..size * 2 { for x in 0..size * 2 {
+        out.put_pixel(x, y, *jpeg.get_pixel(x0 + x / 2, y0 + y / 2));
+        let p = ours.get_pixel((x0 as i32 + ox) as u32 + x / 2, (y0 as i32 + oy) as u32 + y / 2).0;
+        out.put_pixel(size * 2 + 8 + x, y, Rgb(p.map(|v| (v / 257) as u8)));
+    }}
+    if let Err(error) = out.save(path) { eprintln!("could not save {}: {error}", path.display()); }
+}
+
+fn raw_files(args: &[String]) -> Vec<PathBuf> {
+    let mut roots: Vec<PathBuf> = args.iter().map(PathBuf::from).collect();
+    if roots.is_empty() {
+        if let Some(dir) = std::env::var_os("KESTREL_RAW_SAMPLES") { roots.push(dir.into()); }
+    }
+    let raw = |p: &Path| p.extension().and_then(|e| e.to_str()).map(|e| {
+        ["nef", "nrw", "cr2", "cr3", "arw", "raf", "rw2", "orf", "pef", "dng", "srw", "3fr", "iiq"].contains(&e.to_ascii_lowercase().as_str())
+    }).unwrap_or(false);
+    let mut files = vec![];
+    for root in roots {
+        if root.is_dir() {
+            let mut found: Vec<PathBuf> = std::fs::read_dir(&root).map(|d| d.flatten().map(|e| e.path()).filter(|p| raw(p)).collect()).unwrap_or_default();
+            found.sort();
+            files.extend(found);
+        } else if root.is_file() {
+            files.push(root);
+        }
+    }
+    files
+}
+
+struct CropResult { kind: &'static str, b05: f32, b1: f32, grad: f32, noise: f32, mean_diff: f32, halo_ours: f32, halo_jpeg: f32 }
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let files = raw_files(&args);
+    if files.is_empty() {
+        eprintln!("No RAW files: pass files or folders, or set KESTREL_RAW_SAMPLES.");
+        std::process::exit(2);
+    }
+    let out_dir = std::env::var_os("KESTREL_REPORT_OUT").map(PathBuf::from);
+    let tag = std::env::var("KESTREL_REPORT_TAG").unwrap_or_else(|_| "run".into());
+    if let Some(dir) = &out_dir { std::fs::create_dir_all(dir).ok(); }
+    let threads = rayon::current_num_threads();
+    println!("camera_match_report: {} file(s), {threads} threads, tag {tag}", files.len());
+    let mut summary = vec![];
+    for path in files {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let Ok(bytes) = std::fs::read(&path) else { println!("\n{name}: could not be read"); continue };
+        let t = Instant::now();
+        let (mut raw, decoder) = match kestrel_raw::nikon_he::decode_sensor(&bytes) {
+            Ok(v) => v,
+            Err(error) => { println!("\n{name}: not decodable: {error}"); continue }
+        };
+        let decode_s = t.elapsed().as_secs_f32();
+        let camera = format!("{} {}", raw.camera.make, raw.camera.model);
+        let t = Instant::now();
+        let lens = kestrel_raw::correct_sensor(&bytes, &mut raw);
+        let developed = match kestrel_raw::develop_corrected(&raw, &lens, &kestrel_raw::scene_develop::Look::default(), false) {
+            Ok(Some(d)) => d,
+            Ok(None) => { println!("\n{name} ({camera}): not handled by Kestrel's own develop (fallback path), skipped"); continue }
+            Err(error) => { println!("\n{name} ({camera}): develop failed: {error}"); continue }
+        };
+        let develop_s = t.elapsed().as_secs_f32();
+        let megapixels = developed.width() as f32 * developed.height() as f32 / 1e6;
+        println!("\n{name}: {camera}, {decoder:?}, {}x{} ({megapixels:.1} MP), lens: {}", developed.width(), developed.height(),
+            if lens.is_empty() { "none".to_string() } else { lens.summary() });
+        let Some(preview) = kestrel_raw::camera_look::embedded_preview(&bytes) else { println!("  no embedded camera JPEG: nothing to compare"); continue };
+        let diag = kestrel_raw::camera_look::diagnose(&developed, &preview);
+        let t = Instant::now();
+        let mut ours = developed.clone();
+        let look = kestrel_raw::camera_look::match_camera(&bytes, &mut ours);
+        let look_s = t.elapsed().as_secs_f32();
+        drop(developed);
+        match &diag {
+            Some(d) => println!("  camera look: before {:.2} after {:.2} -> {} ({}); same-picture edges {:.2} ranks {:.2}; shading gain {:.3} at 70%, {:.3} at the corners",
+                d.before, d.after, if look.is_some() { "APPLIED" } else { "REJECTED" }, d.reason, d.similarity[0], d.similarity[1], d.mid_gain, d.corner_gain),
+            None => println!("  camera look: no comparison possible (shapes differ)"),
+        }
+        println!("  time: decode {decode_s:.2} s, develop+lens {develop_s:.2} s, camera look {look_s:.2} s; develop per 24 MP {:.2} s",
+            develop_s * 24.0 / megapixels);
+        // The camera JPEG in our frame: same orientation as the sensor data.
+        let (w, h) = (ours.width(), ours.height());
+        let mut jpeg = preview;
+        if (jpeg.width() > jpeg.height()) != (w > h) {
+            jpeg = image::imageops::rotate90(&jpeg);
+        }
+        let size_ratio = jpeg.width() as f32 / w as f32;
+        if (size_ratio - 1.0).abs() > 0.03 {
+            println!("  camera JPEG is {}x{} ({:.0}% of the develop): detail ratios need a full-size JPEG, NOT MEASURED", jpeg.width(), jpeg.height(), size_ratio * 100.0);
+            summary.push((name, camera, diag.map(|d| (d.before, d.after)), look.is_some(), None, develop_s * 24.0 / megapixels));
+            continue;
+        }
+        let lo = luma16(&ours);
+        let lj = luma8(&jpeg);
+        let ((gx, gy), mismatch) = {
+            let (pw, ph) = (lj.w, lj.h);
+            let window = (pw * 3 / 8, ph * 3 / 8, pw * 5 / 8, ph * 5 / 8);
+            let coarse = best_offset(&lo, &lj, window, (0, 0), 16, 4);
+            best_offset(&lo, &lj, window, coarse.0, 2, 1)
+        };
+        println!("  camera JPEG {}x{}, aligned at offset ({gx}, {gy}), gradient mismatch {mismatch:.3}", jpeg.width(), jpeg.height());
+        {
+            // Local offsets near the corners: a difference between Kestrel's and the camera's distortion correction.
+            let (pw, ph) = (lj.w, lj.h);
+            let s = 400.min(pw / 4).min(ph / 4);
+            let corners = [(pw / 12, ph / 12), (pw - pw / 12 - s, ph / 12), (pw / 12, ph - ph / 12 - s), (pw - pw / 12 - s, ph - ph / 12 - s)];
+            let offsets: Vec<String> = corners.iter().map(|&(x, y)| {
+                let ((ox, oy), _) = best_offset(&lo, &lj, (x, y, x + s, y + s), (gx, gy), 8, 2);
+                format!("({},{})", ox - gx, oy - gy)
+            }).collect();
+            println!("  local offsets near the corners relative to the centre (TL TR BL BR): {}", offsets.join(" "));
+        }
+        // Choose crops on the JPEG: a grid of tiles inside a 6% border.
+        let tile = 384usize;
+        let (pw, ph) = (lj.w, lj.h);
+        let border = (pw.max(ph) * 6 / 100).max(24);
+        let mut tiles = vec![];
+        let mut y = border;
+        while y + tile + border <= ph {
+            let mut x = border;
+            while x + tile + border <= pw {
+                let c = crop(&lj, x, y, tile, tile);
+                let clipped = c.v.iter().filter(|&&v| !(4.0..=250.0).contains(&v)).count() as f32 / c.v.len() as f32;
+                let m = mean(&c);
+                // Cheap detail measure for ranking: mean absolute Laplacian.
+                let mut lap = 0f32;
+                for yy in 1..tile - 1 { for xx in 1..tile - 1 {
+                    let i = yy * tile + xx;
+                    lap += (4.0 * c.v[i] - c.v[i - 1] - c.v[i + 1] - c.v[i - tile] - c.v[i + tile]).abs();
+                }}
+                if clipped < 0.01 && (25.0..=230.0).contains(&m) { tiles.push((lap / ((tile - 2) * (tile - 2)) as f32, x, y)); }
+                x += tile;
+            }
+            y += tile;
+        }
+        if tiles.len() < 4 { println!("  too few usable tiles for crops"); continue; }
+        tiles.sort_by(|a, b| b.0.total_cmp(&a.0));
+        let picks: Vec<(&'static str, usize, usize)> = tiles.iter().take(3).map(|t| ("subject", t.1, t.2))
+            .chain(tiles.iter().rev().take(2).map(|t| ("flat", t.1, t.2))).collect();
+        println!("  {:<8} {:>11} {:>6} {:>6} {:>6} {:>6} {:>7} {:>7} {:>10} {:>6} {:>6}", "crop", "at", "b0.5", "b1", "grad", "noise", "jpegN", "oursN", "mean diff", "haloK", "haloJ");
+        let mut results = vec![];
+        for (k, (kind, x, y)) in picks.iter().enumerate() {
+            let ((ox, oy), _) = best_offset(&lo, &lj, (*x, *y, x + tile, y + tile), (gx, gy), 3, 2);
+            if (*x as i32 + ox) < 0 || (*y as i32 + oy) < 0 || (*x as i32 + ox) as usize + tile > lo.w || (*y as i32 + oy) as usize + tile > lo.h { continue; }
+            let jc = crop(&lj, *x, *y, tile, tile);
+            let oc = crop(&lo, (*x as i32 + ox) as usize, (*y as i32 + oy) as usize, tile, tile);
+            let (jb, ob) = (bands(&jc), bands(&oc));
+            let (jn, on) = (noise(&jc), noise(&oc));
+            let r = CropResult { kind, b05: ob[0] / jb[0], b1: ob[1] / jb[1], grad: ob[2] / jb[2], noise: on / jn, mean_diff: mean(&oc) - mean(&jc), halo_ours: overshoot(&oc), halo_jpeg: overshoot(&jc) };
+            println!("  {:<8} {:>11} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>7.2} {:>7.2} {:>+10.2} {:>6.2} {:>6.2}", kind, format!("{x},{y}"), r.b05, r.b1, r.grad, r.noise, jn, on, r.mean_diff, r.halo_ours, r.halo_jpeg);
+            if let Some(dir) = &out_dir {
+                let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
+                let size = 192u32;
+                let (cx, cy) = (*x as u32 + (tile as u32 - size) / 2, *y as u32 + (tile as u32 - size) / 2);
+                side_by_side(&jpeg, &ours, (cx, cy), (ox, oy), size, &dir.join(format!("{stem}_{kind}{k}_{tag}.png")));
+            }
+            results.push(r);
+        }
+        // Whole-frame brightness agreement (centre 80%), luminance in 8-bit levels.
+        let (mut abs, mut signed, mut n) = (0f64, 0f64, 0f64);
+        for y in (ph / 10..ph * 9 / 10).step_by(5) { for x in (pw / 10..pw * 9 / 10).step_by(5) {
+            let (ox, oy) = (x as i32 + gx, y as i32 + gy);
+            if ox < 0 || oy < 0 || ox as usize >= lo.w || oy as usize >= lo.h { continue; }
+            let d = (lo.v[oy as usize * lo.w + ox as usize] - lj.v[y * pw + x]) as f64;
+            abs += d.abs(); signed += d; n += 1.0;
+        }}
+        // The same on copies blurred by 4 px: brightness and tone only, not detail or a pixel of misalignment.
+        let (bo, bj) = (blur(&lo.v, lo.w, lo.h, 4.0), blur(&lj.v, pw, ph, 4.0));
+        let (mut babs, mut bn) = (0f64, 0f64);
+        for y in (ph / 10..ph * 9 / 10).step_by(5) { for x in (pw / 10..pw * 9 / 10).step_by(5) {
+            let (ox, oy) = (x as i32 + gx, y as i32 + gy);
+            if ox < 0 || oy < 0 || ox as usize >= lo.w || oy as usize >= lo.h { continue; }
+            babs += (bo[oy as usize * lo.w + ox as usize] - bj[y * pw + x]).abs() as f64; bn += 1.0;
+        }}
+        drop((bo, bj));
+        println!("  whole frame luminance vs camera JPEG: mean |diff| {:.2} levels ({:.2} on 4 px blurred copies), mean diff {:+.2}", abs / n, babs / bn, signed / n);
+        if let Some(dir) = &out_dir {
+            // Both whole pictures at an eighth of the size, camera JPEG on top.
+            let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
+            let (sw, sh) = (pw as u32 / 8, ph as u32 / 8);
+            let small_j = image::imageops::resize(&jpeg, sw, sh, image::imageops::FilterType::Triangle);
+            let ours8 = RgbImage::from_fn(w, h, |x, y| Rgb(ours.get_pixel(x, y).0.map(|v| (v / 257) as u8)));
+            let small_o = image::imageops::resize(&ours8, sw, sh, image::imageops::FilterType::Triangle);
+            let mut both = RgbImage::new(sw, sh * 2 + 4);
+            image::imageops::replace(&mut both, &small_j, 0, 0);
+            image::imageops::replace(&mut both, &small_o, 0, sh as i64 + 4);
+            both.save(dir.join(format!("{stem}_whole_{tag}.png"))).ok();
+        }
+        let subject: Vec<&CropResult> = results.iter().filter(|r| r.kind == "subject").collect();
+        let flat: Vec<&CropResult> = results.iter().filter(|r| r.kind == "flat").collect();
+        let avg = |v: &[&CropResult], f: fn(&CropResult) -> f32| v.iter().map(|r| f(r)).sum::<f32>() / v.len().max(1) as f32;
+        let row = (avg(&subject, |r| r.b05), avg(&subject, |r| r.grad), avg(&flat, |r| r.noise), (babs / bn) as f32,
+            avg(&subject, |r| r.halo_ours), avg(&subject, |r| r.halo_jpeg));
+        summary.push((name, camera, diag.map(|d| (d.before, d.after)), look.is_some(), Some(row), develop_s * 24.0 / megapixels));
+    }
+    println!("\nSUMMARY ({tag})");
+    println!("{:<58} {:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {:>8}", "file", "look bef/aft", "used", "b0.5", "grad", "flatN", "|dY|blur", "halo K/J", "s/24MP");
+    for (name, _camera, fit, used, row, per24) in &summary {
+        let fit = fit.map(|(b, a)| format!("{b:.2}/{a:.2}")).unwrap_or("-".into());
+        match row {
+            Some((b05, grad, flat, dy, hk, hj)) => println!("{name:<58} {fit:>15} {:>8} {b05:>7.2} {grad:>6.2} {flat:>7.2} {dy:>7.2} {:>11} {per24:>8.2}", if *used { "yes" } else { "NO" }, format!("{hk:.1}/{hj:.1}")),
+            None => println!("{name:<58} {fit:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {per24:>8.2}", if *used { "yes" } else { "NO" }, "-", "-", "-", "-", "-"),
+        }
+    }
+}

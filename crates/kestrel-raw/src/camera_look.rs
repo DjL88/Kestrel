@@ -8,15 +8,22 @@
 //! rebuilding, the shoulder, colour noise and capture sharpening. This module then measures, on a small grid, how the
 //! camera's JPEG differs from that develop and learns a correction that is applied to every pixel:
 //!
-//! 1. one smooth, rising tone curve per channel (contrast, black point, tone and white balance rendering), then
-//! 2. a 3 x 3 colour mix that keeps neutrals neutral (saturation and the camera's hue shifts).
+//! 1. a smooth radial shading gain (1 + k1 r^2 + k2 r^4, in linear light), for the difference between Kestrel's and
+//!    the camera's vignetting correction, then
+//! 2. one smooth, rising tone curve per channel (contrast, black point, tone and white balance rendering), then
+//! 3. a 3 x 3 colour mix that keeps neutrals neutral (saturation and the camera's hue shifts).
 //!
-//! It is honest about what it is: a fit, not the camera's own processing. Local effects the camera adds (Active
-//! D-Lighting, HDR tone mapping on phones) are only matched on average. Where the camera's JPEG is clipped to white or
-//! black, that sample only says "at least this bright", so it is left out and Kestrel keeps the highlight detail the
-//! RAW holds; the curves never go flat, so nothing the sensor recorded is thrown away. When the file has no usable JPEG,
-//! or the JPEG is not the same picture (a different crop, a mismatch), nothing is applied and Kestrel's own look is
-//! kept.
+//! The three are fitted jointly and robustly (Huber weights), so a local difference in one area doesn't bend them for
+//! the whole picture. It is honest about what it is: a fit, not the camera's own processing. Local effects the camera
+//! adds (Active D-Lighting, HDR tone mapping on phones) are only matched on average. Where the camera's JPEG is clipped
+//! to white or black, that sample only says "at least this bright", so it is left out of the curve's bins; where the
+//! camera starts clipping, the curve rises to just under white in a soft shoulder and keeps rising, so the highlight
+//! detail the RAW holds is compressed, never thrown away.
+//!
+//! Two separate questions decide whether the look is used. "Is this the same picture?" is strict: the edges in the two
+//! pictures must line up (a different photo, crop or the wrong way round fails it). "Did the fit help?" only asks that
+//! it brought the two closer and ended within a sensible bound. When the file has no usable JPEG, or it is not the same
+//! picture, nothing is applied and Kestrel's own look is kept.
 //!
 //! Pure: no files, no clock, no platform calls.
 
@@ -39,6 +46,8 @@ const MIN_SLOPE_MIX: f32 = 0.04;
 /// The JPEG is accepted only if, after the fit, the two pictures agree to within this many 8-bit levels on average.
 /// A different picture (or the right one the wrong way round) stays far above it, typically 35 to 50.
 const MAX_FITTED_ERROR: f32 = 20.0;
+/// Where the camera's JPEG starts clipping, the curve reaches this (just under white), then rises on to white.
+const SHOULDER_TOP: f32 = 0.975;
 /// Pictures whose shapes differ by more than this are not the same frame.
 const ASPECT_TOLERANCE: f32 = 0.035;
 
@@ -49,6 +58,10 @@ pub struct CameraLook {
     curves: [Vec<f32>; 3],
     /// Applied after the curves, in display space. Each row sums to 1, so neutrals stay neutral.
     matrix: [[f32; 3]; 3],
+    /// Radial shading applied before the curves: linear-light gain 1 + k1 r^2 + k2 r^4, r from the picture's centre
+    /// as a fraction of the half diagonal. Takes up the difference between Kestrel's and the camera's vignetting
+    /// correction (on the owner's robin, Kestrel was darker at the subject and brighter in the corners).
+    gain: [f32; 2],
     /// Mean difference from the camera's JPEG, in 8-bit levels, before and after the fit (on the comparison grid).
     pub before: f32,
     pub after: f32,
@@ -65,13 +78,25 @@ impl CameraLook {
         let m = self.matrix;
         let identity = is_identity(&m);
         let curves = &self.curves;
-        let w = image.width() as usize;
+        let (w, h) = (image.width() as usize, image.height() as usize);
         if w == 0 {
             return;
         }
-        image.as_mut().par_chunks_mut(w * 3).for_each(|row| {
-            for px in row.chunks_exact_mut(3) {
-                let c = [curves[0][px[0] as usize], curves[1][px[1] as usize], curves[2][px[2] as usize]];
+        let shaded = self.gain != [0.0, 0.0];
+        // Display-space factor by squared radius, tabulated (r^2 runs 0..1 inside the frame).
+        const STEPS: usize = 4096;
+        let factors: Vec<f32> = (0..=STEPS).map(|i| Self::display_factor(gain_factor(self.gain, i as f32 / STEPS as f32))).collect();
+        let half_diagonal2 = (w * w + h * h) as f32 / 4.0;
+        image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
+            let dy = y as f32 + 0.5 - h as f32 / 2.0;
+            for (x, px) in row.chunks_exact_mut(3).enumerate() {
+                let c = if shaded {
+                    let dx = x as f32 + 0.5 - w as f32 / 2.0;
+                    let f = factors[(((dx * dx + dy * dy) / half_diagonal2).min(1.0) * STEPS as f32 + 0.5) as usize];
+                    [0, 1, 2].map(|i| curves[i][((px[i] as f32 * f).min(65535.0) + 0.5) as usize])
+                } else {
+                    [curves[0][px[0] as usize], curves[1][px[1] as usize], curves[2][px[2] as usize]]
+                };
                 let out = if identity { c } else { mix(&m, c) };
                 for (slot, v) in px.iter_mut().zip(out) {
                     *slot = (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
@@ -80,9 +105,33 @@ impl CameraLook {
         });
     }
 
+    /// A linear-light gain as a factor on display-encoded values (sRGB is close to a 2.2 power law; the fit and the
+    /// application use the same factor, so the approximation can't make them disagree).
+    fn display_factor(linear_gain: f32) -> f32 {
+        linear_gain.powf(1.0 / 2.2)
+    }
+
+    /// Display values with the shading gain applied (before the curves).
+    fn shade(v: [f32; 3], linear_gain: f32) -> [f32; 3] {
+        let f = Self::display_factor(linear_gain);
+        v.map(|x| (x * f).clamp(0.0, 1.0))
+    }
+
+    #[cfg(test)]
     fn map(&self, v: [f32; 3]) -> [f32; 3] {
+        self.map_at(v, 0.0)
+    }
+
+    /// The look at squared radius `r2` from the centre (fraction of the half diagonal).
+    fn map_at(&self, v: [f32; 3], r2: f32) -> [f32; 3] {
+        let v = Self::shade(v, gain_factor(self.gain, r2));
         let c = [0, 1, 2].map(|i| self.curves[i][(v[i].clamp(0.0, 1.0) * 65535.0 + 0.5) as usize]);
         mix(&self.matrix, c).map(|x| x.clamp(0.0, 1.0))
+    }
+
+    /// The fitted shading gain at the corners (linear light), for reports. 1 = none.
+    pub fn corner_gain(&self) -> f32 {
+        gain_factor(self.gain, 1.0)
     }
 }
 
@@ -112,6 +161,39 @@ pub fn match_camera(bytes: &[u8], developed: &mut ImageBuffer<Rgb<u16>, Vec<u16>
 /// Learn the look that takes `developed` to `reference` (the camera's JPEG). The reference may be stored either way
 /// round; each orientation that fits the shape is tried and the closest kept. None when they are not the same picture.
 pub fn fit(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) -> Option<CameraLook> {
+    candidates(developed, reference)?.into_iter().filter(|c| c.accepted).map(|c| c.look).min_by(|a, b| a.after.total_cmp(&b.after))
+}
+
+/// How a fit went, for measurement and diagnosis (`examples/camera_match_report.rs`): the closest fit over the turns
+/// tried, whether or not it would be used, and why not.
+#[derive(Clone, Debug)]
+pub struct FitReport {
+    /// Mean difference from the camera's JPEG (8-bit levels, on the comparison grid) before and after the fit.
+    pub before: f32,
+    pub after: f32,
+    /// Whether `fit` would use it.
+    pub accepted: bool,
+    /// Plain words: why it was not used, or "accepted".
+    pub reason: &'static str,
+    /// The "same picture?" measures: edge agreement (`shape_similarity`) and brightness rank correlation.
+    pub similarity: [f32; 2],
+    /// The fitted shading gain at the corners and at 70% of the way there (linear light; 1 = none).
+    pub corner_gain: f32,
+    pub mid_gain: f32,
+}
+
+/// The fit `fit` would make, reported even when it is refused. None when no comparison is possible at all.
+pub fn diagnose(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) -> Option<FitReport> {
+    let all = candidates(developed, reference)?;
+    let best = all.iter().filter(|c| c.accepted).min_by(|a, b| a.look.after.total_cmp(&b.look.after))
+        .or_else(|| all.iter().min_by(|a, b| a.look.after.total_cmp(&b.look.after)))?;
+    Some(FitReport { before: best.look.before, after: best.look.after, accepted: best.accepted, reason: best.reason, similarity: best.similarity, corner_gain: best.look.corner_gain(), mid_gain: gain_factor(best.look.gain, 0.49) })
+}
+
+struct Candidate { look: CameraLook, accepted: bool, reason: &'static str, similarity: [f32; 2] }
+
+/// One fit per turn of the reference that fits the shape. None when the shapes cannot be the same picture.
+fn candidates(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) -> Option<Vec<Candidate>> {
     let (w, h) = (developed.width() as usize, developed.height() as usize);
     let (rw, rh) = (reference.width() as usize, reference.height() as usize);
     if w < 16 || h < 16 || rw < 16 || rh < 16 {
@@ -136,7 +218,7 @@ pub fn fit(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) ->
         let p = reference.get_pixel(x as u32, y as u32).0;
         [p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0]
     };
-    turns
+    Some(turns
         .iter()
         .filter_map(|&turn| {
             // Sample the reference in our picture's frame: (x, y) on our grid, mapped through the turn.
@@ -152,7 +234,7 @@ pub fn fit(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) ->
             });
             fit_grids(&ours, &theirs, gw, gh)
         })
-        .min_by(|a, b| a.after.total_cmp(&b.after))
+        .collect())
 }
 
 fn grid_size(w: usize, h: usize) -> (usize, usize) {
@@ -188,10 +270,13 @@ fn grid(gw: usize, gh: usize, w: usize, h: usize, px: impl Fn(usize, usize) -> [
         .collect()
 }
 
+#[derive(Clone, Copy)]
 struct Sample {
     ours: [f32; 3],
     theirs: [f32; 3],
     weight: f32,
+    /// Squared distance from the picture's centre, as a fraction of the half diagonal.
+    r2: f32,
 }
 
 /// Is a reference value clipped (it only says "at least" or "at most" this)?
@@ -199,11 +284,72 @@ fn censored(v: f32) -> bool {
     !(1.5 / 255.0..=253.5 / 255.0).contains(&v)
 }
 
-fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Option<CameraLook> {
-    // Compare only the middle of the frame (crops and corner shading differ most at the edges), and trust flat areas
-    // more than edges, where a slight misalignment between the two pictures would mislead the fit.
+/// "Is this the same picture?": how well the shapes in the two pictures line up, as the cosine similarity of their
+/// brightness gradients on the comparison grid (1 = every edge in the same place and direction). Tone curves, colour
+/// mixes and shading change how strong an edge is, hardly ever where it is or which way it goes, so the camera's own
+/// rendering of this photo scores high (0.7 to 0.95 on real files) and a different photo, a different crop or the right
+/// photo the wrong way round scores near 0.
+fn shape_similarity(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> f32 {
     let luma = |p: &[f32; 3]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    let (mut dot, mut oo, mut tt) = (0f64, 0f64, 0f64);
+    for y in 1..gh - 1 {
+        for x in 1..gw - 1 {
+            let i = y * gw + x;
+            let go = [luma(&ours[i + 1]) - luma(&ours[i - 1]), luma(&ours[i + gw]) - luma(&ours[i - gw])];
+            let gt = [luma(&theirs[i + 1]) - luma(&theirs[i - 1]), luma(&theirs[i + gw]) - luma(&theirs[i - gw])];
+            for k in 0..2 {
+                dot += (go[k] * gt[k]) as f64;
+                oo += (go[k] * go[k]) as f64;
+                tt += (gt[k] * gt[k]) as f64;
+            }
+        }
+    }
+    if oo <= 0.0 || tt <= 0.0 { 0.0 } else { (dot / (oo * tt).sqrt()) as f32 }
+}
+
+/// Rank correlation (Spearman) of the two pictures' brightness on the comparison grid: any rising tone curve keeps it at
+/// 1, a different picture or the wrong way round brings it near 0 or below.
+fn brightness_rank_correlation(ours: &[[f32; 3]], theirs: &[[f32; 3]]) -> f32 {
+    let luma = |p: &[f32; 3]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    let ranks = |v: &[[f32; 3]]| -> Vec<f32> {
+        let mut order: Vec<usize> = (0..v.len()).collect();
+        order.sort_by(|&a, &b| luma(&v[a]).total_cmp(&luma(&v[b])));
+        let mut r = vec![0f32; v.len()];
+        for (rank, &i) in order.iter().enumerate() { r[i] = rank as f32; }
+        r
+    };
+    let (a, b) = (ranks(ours), ranks(theirs));
+    let n = a.len() as f64;
+    if n < 2.0 { return 0.0; }
+    let mean = (n - 1.0) / 2.0;
+    let (mut ab, mut aa, mut bb) = (0f64, 0f64, 0f64);
+    for (x, y) in a.iter().zip(&b) {
+        let (x, y) = (*x as f64 - mean, *y as f64 - mean);
+        ab += x * y; aa += x * x; bb += y * y;
+    }
+    (ab / (aa * bb).sqrt()) as f32
+}
+
+/// "Is this the same picture?" Either the edges line up well, or they line up fairly and the brightness ranks agree
+/// closely (a smooth picture with few edges, where a different matrix can flip a weak colour edge's brightness step).
+fn same_picture([edges, ranks]: [f32; 2]) -> bool {
+    edges >= 0.5 || (edges >= 0.2 && ranks >= 0.85)
+}
+/// Huber threshold for robust fitting, in 0..1 display units (4 levels): cells that differ by more (a local effect the
+/// camera adds, a moving subject, a misaligned edge) count less, so they can't bend the curves for the whole picture.
+const HUBER: f32 = 4.0 / 255.0;
+/// The largest shading correction the radial gain may make, as linear-light gain at the corners (about +-0.8 stop).
+const MAX_CORNER_GAIN: f32 = 1.75;
+
+fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Option<Candidate> {
+    // Compare only the middle of the frame (crops differ most at the very edges), and trust flat areas more than
+    // edges, where a slight misalignment between the two pictures would mislead the fit.
+    let luma = |p: &[f32; 3]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+    let similarity = [shape_similarity(ours, theirs, gw, gh), brightness_rank_correlation(ours, theirs)];
+    let same = same_picture(similarity);
     let (mx, my) = (gw / 16 + 1, gh / 16 + 1);
+    // Radius of each cell's centre from the picture's centre, as a fraction of the half diagonal (squared).
+    let half_diagonal2 = (gw * gw + gh * gh) as f32 / 4.0;
     let mut samples = Vec::with_capacity(gw * gh);
     for y in my..gh - my {
         for x in mx..gw - mx {
@@ -214,20 +360,29 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
                 .map(|&j| (luma(&theirs[j]) - l).abs().max((luma(&ours[j]) - luma(&ours[i])).abs()))
                 .fold(0f32, f32::max);
             let weight = 1.0 / (1.0 + (gradient / 0.03).powi(2));
-            samples.push(Sample { ours: ours[i], theirs: theirs[i], weight });
+            let (dx, dy) = (x as f32 + 0.5 - gw as f32 / 2.0, y as f32 + 0.5 - gh as f32 / 2.0);
+            samples.push(Sample { ours: ours[i], theirs: theirs[i], weight, r2: (dx * dx + dy * dy) / half_diagonal2 });
         }
     }
     if samples.len() < 64 {
         return None;
     }
-    let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve(&samples, c)));
-    let curved: Vec<[f32; 3]> = samples.iter().map(|s| [0, 1, 2].map(|c| curves[c][(s.ours[c] * 65535.0 + 0.5) as usize])).collect();
-    let matrix = fit_matrix(&samples, &curved);
-    let look = CameraLook { curves, matrix, before: 0.0, after: 0.0 };
-    let error = |f: &dyn Fn(&Sample) -> [f32; 3]| {
+    let identity_look = |gain: [f32; 2]| CameraLook {
+        curves: [0, 1, 2].map(|_| (0..65536).map(|v| v as f32 / 65535.0).collect()),
+        matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain, before: 0.0, after: 0.0,
+    };
+    // Mean absolute difference over the channels the JPEG didn't clip, per sample (0..1 units).
+    let residual = |look: &CameraLook, s: &Sample| -> Option<f32> {
+        let p = look.map_at(s.ours, s.r2);
+        let (mut sum, mut n) = (0f32, 0f32);
+        for c in 0..3 { if !censored(s.theirs[c]) { sum += (p[c] - s.theirs[c]).abs(); n += 1.0; } }
+        (n > 0.0).then(|| sum / n)
+    };
+    // The reported error, in 8-bit levels: weighted mean absolute difference (as before robust weights).
+    let error = |look: &CameraLook| {
         let (mut sum, mut total) = (0f32, 0f32);
         for s in &samples {
-            let p = f(s);
+            let p = look.map_at(s.ours, s.r2);
             for c in 0..3 {
                 if !censored(s.theirs[c]) {
                     sum += (p[c] - s.theirs[c]).abs() * s.weight;
@@ -237,13 +392,74 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
         }
         if total > 0.0 { sum / total * 255.0 } else { f32::INFINITY }
     };
-    let before = error(&|s| s.ours);
-    let after = error(&|s| look.map(s.ours));
-    // The fit must explain most of the difference, unless the two already agree closely.
-    if !after.is_finite() || after > MAX_FITTED_ERROR || (before > 4.0 && after > 0.75 * before) || after > before {
-        return None;
+    // The robust (Huber) loss the fit minimises.
+    let huber_loss = |look: &CameraLook, set: &[Sample]| -> f32 {
+        set.iter().filter_map(|s| residual(look, s).map(|r| s.weight * if r <= HUBER { 0.5 * r * r } else { HUBER * (r - 0.5 * HUBER) })).sum()
+    };
+    // Tone curves, colour mix and radial shading, fitted jointly: alternately the curves and mix for the current shading,
+    // then the shading for those curves, with Huber weights from the residuals so outlying cells count less.
+    let mut gain = [0f32; 2];
+    let mut robust = vec![1f32; samples.len()];
+    let mut look = identity_look(gain);
+    for round in 0..4 {
+        let weighted: Vec<Sample> = samples.iter().zip(&robust).map(|(s, r)| Sample {
+            ours: CameraLook::shade(s.ours, gain_factor(gain, s.r2)), theirs: s.theirs, weight: s.weight * r, r2: s.r2,
+        }).collect();
+        let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve(&weighted, c)));
+        let curved: Vec<[f32; 3]> = weighted.iter().map(|s| [0, 1, 2].map(|c| curves[c][(s.ours[c].clamp(0.0, 1.0) * 65535.0 + 0.5) as usize])).collect();
+        let matrix = fit_matrix(&weighted, &curved);
+        look = CameraLook { curves, matrix, gain, before: 0.0, after: 0.0 };
+        if round == 3 || !same { break; }
+        // Shading: a coarse then a fine search over g(r) = 1 + k1 r^2 + k2 r^4 with these curves, kept within bounds.
+        let robust_set: Vec<Sample> = samples.iter().zip(&robust).map(|(s, r)| Sample { weight: s.weight * r, ..*s }).collect();
+        let mut best = (huber_loss(&look, &robust_set), gain);
+        for (step, span) in [(0.1f32, 8i32), (0.025, 4)] {
+            let centre = best.1;
+            for a in -span..=span {
+                for b in -span..=span {
+                    let k = [centre[0] + a as f32 * step, centre[1] + b as f32 * step];
+                    if !plausible_gain(k) { continue; }
+                    let trial = CameraLook { gain: k, ..look.clone() };
+                    let loss = huber_loss(&trial, &robust_set);
+                    if loss < best.0 { best = (loss, k); }
+                }
+            }
+        }
+        gain = best.1;
+        look.gain = gain;
+        robust = samples.iter().map(|s| residual(&look, s).map(|r| if r <= HUBER { 1.0 } else { HUBER / r }).unwrap_or(1.0)).collect();
     }
-    Some(CameraLook { before, after, ..look })
+    let before = error(&identity_look([0.0, 0.0]));
+    let after = error(&look);
+    // Two separate questions. "Is this the same picture?" stays strict (the shapes must line up). "Did the fit help?"
+    // only asks that it brought the two closer and ended within the bound: a modest but real improvement is kept (the
+    // owner's robin went from 10.4 to 8.2 levels and was refused under the old rule that the fit explain a quarter).
+    let reason = if !same { "not the same picture (shapes don't line up)" }
+        else if !after.is_finite() { "no usable samples" }
+        else if after > MAX_FITTED_ERROR { "still too different after the fit" }
+        else if after >= before { "the fit did not bring it closer" }
+        else { "accepted" };
+    Some(Candidate { look: CameraLook { before, after, ..look }, accepted: reason == "accepted", reason, similarity })
+}
+
+/// The furthest the comparison grid reaches from the centre (squared, fraction of the half diagonal): its margins leave
+/// out about 7% of each side. Beyond it the shading is held, not extrapolated into corners nothing was measured in.
+const GAIN_REACH_R2: f32 = 0.74;
+
+/// Linear-light shading gain at squared radius `r2` (fraction of the half diagonal), held within bounds.
+fn gain_factor(k: [f32; 2], r2: f32) -> f32 {
+    let r2 = r2.min(GAIN_REACH_R2);
+    (1.0 + k[0] * r2 + k[1] * r2 * r2).clamp(1.0 / MAX_CORNER_GAIN, MAX_CORNER_GAIN)
+}
+
+/// A shading gain that stays within bounds and rises or falls steadily from the centre outwards (no rings).
+fn plausible_gain(k: [f32; 2]) -> bool {
+    let at = |r2: f32| 1.0 + k[0] * r2 + k[1] * r2 * r2;
+    let edge = at(GAIN_REACH_R2);
+    if !(1.0 / MAX_CORNER_GAIN..=MAX_CORNER_GAIN).contains(&edge) { return false; }
+    // Monotone over the reach: the derivative k1 + 2 k2 r2 keeps one sign.
+    let (d0, d1) = (k[0], k[0] + 2.0 * k[1] * GAIN_REACH_R2);
+    d0 * d1 >= 0.0
 }
 
 /// One channel's tone curve: binned averages of the camera's value at each of our values, made rising (pool adjacent
@@ -279,6 +495,24 @@ fn fit_curve(samples: &[Sample], c: usize) -> Vec<f32> {
     for (x, y, _) in pooled {
         if x > knots.last().unwrap().0 + 1e-4 && x < 1.0 - 1e-4 {
             knots.push((x, y.max(knots.last().unwrap().1)));
+        }
+    }
+    // Soft highlight shoulder. Where the camera's JPEG clipped to white, its samples only say "at least this bright",
+    // so they are left out of the bins above, and the curve used to run straight from the last measured bin to (1, 1):
+    // when the camera clips early, everything between came out darker than the camera's picture. Instead, from the
+    // brightness where the camera starts clipping (the lower quartile of our values there), the curve rises to just
+    // under white and then on to white, smoothly (the monotone cubic keeps the slope continuous). The last few levels
+    // stay rising, so highlight detail the RAW holds above that point is compressed, never cut off.
+    let mut clipped: Vec<(f32, f32)> = samples.iter().filter(|s| s.theirs[c] > 253.5 / 255.0).map(|s| (s.ours[c], s.weight)).collect();
+    let clipped_weight: f32 = clipped.iter().map(|p| p.1).sum();
+    let total_weight: f32 = samples.iter().map(|s| s.weight).sum();
+    if clipped.len() >= 8 && clipped_weight > 0.005 * total_weight {
+        clipped.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut acc = 0.0;
+        let quartile = clipped.iter().find(|p| { acc += p.1; acc >= 0.25 * clipped_weight }).map(|p| p.0).unwrap_or(1.0);
+        let last = *knots.last().unwrap();
+        if quartile > last.0 + 0.01 && quartile < 0.995 {
+            knots.push((quartile, last.1.max(SHOULDER_TOP)));
         }
     }
     knots.push((1.0, 1.0f32.max(knots.last().unwrap().1)));
@@ -461,10 +695,10 @@ mod tests {
                 _ if v > 0.65 && v < 0.9 => ([v * 0.85, v * 0.95, v], [v * 0.78, v * 0.93, v]), // sky, more saturated
                 _ => ([v; 3], [v; 3]),
             };
-            samples.push(Sample { ours, theirs, weight: 1.0 });
+            samples.push(Sample { ours, theirs, weight: 1.0, r2: 0.0 });
         }
         let raw_curves = [0, 1, 2].map(|c| fit_curve(&samples, c));
-        let unsteady = CameraLook { curves: raw_curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], before: 0.0, after: 0.0 };
+        let unsteady = CameraLook { curves: raw_curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: [0.0, 0.0], before: 0.0, after: 0.0 };
         let steady = CameraLook { curves: steady_white_balance(unsteady.curves.clone()), ..unsteady.clone() };
         let (before, after) = (worst_tint_swing(&unsteady), worst_tint_swing(&steady));
         assert!(before > 6.0, "the per-channel fit alone swings a grey's tint by {before:.1} levels over 24 levels");
@@ -476,10 +710,10 @@ mod tests {
         // A real white-balance rendering: the camera's JPEG is warmer than our develop at every brightness.
         let samples: Vec<Sample> = (0..3000).map(|i| {
             let v = (i % 250) as f32 / 255.0;
-            Sample { ours: [v; 3], theirs: [(v * 1.06).min(1.0), v, v * 0.94], weight: 1.0 }
+            Sample { ours: [v; 3], theirs: [(v * 1.06).min(1.0), v, v * 0.94], weight: 1.0, r2: 0.0 }
         }).collect();
         let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve(&samples, c)));
-        let look = CameraLook { curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], before: 0.0, after: 0.0 };
+        let look = CameraLook { curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: [0.0, 0.0], before: 0.0, after: 0.0 };
         let mid = look.map([0.5; 3]);
         assert!(mid[0] - mid[1] > 0.015 && mid[1] - mid[2] > 0.015, "still warmer in the mid-tones: {mid:?}");
         for v in [0.0f32, 1.0] {
@@ -595,6 +829,103 @@ mod tests {
         for r in 0..3 {
             let sum: f32 = look.matrix[r].iter().sum();
             assert!((sum - 1.0).abs() < 1e-4, "row {r} sums to {sum}");
+        }
+    }
+
+    /// Squared distance from the centre as a fraction of the half diagonal, for a pixel of a w x h picture.
+    fn radius2(x: u32, y: u32, w: u32, h: u32) -> f32 {
+        let (dx, dy) = (x as f32 + 0.5 - w as f32 / 2.0, y as f32 + 0.5 - h as f32 / 2.0);
+        (dx * dx + dy * dy) / ((w * w + h * h) as f32 / 4.0)
+    }
+
+    /// Mean absolute gap (8-bit levels) between the look applied at full size and the camera picture, over unclipped samples.
+    fn full_size_gap(ours: &ImageBuffer<Rgb<u16>, Vec<u16>>, camera: &RgbImage, scale: u32, look: &CameraLook, keep: impl Fn(u32, u32) -> bool) -> f64 {
+        let mut applied = ours.clone();
+        look.apply(&mut applied);
+        let (mut total, mut n) = (0f64, 0f64);
+        for (x, y, p) in camera.enumerate_pixels() {
+            if !keep(x, y) { continue; }
+            let q = applied.get_pixel(x * scale, y * scale).0;
+            for c in 0..3 { if p[c] > 2 && p[c] < 253 { total += (q[c] as f64 / 257.0 - p[c] as f64).abs(); n += 1.0; } }
+        }
+        total / n
+    }
+
+    #[test]
+    fn a_difference_in_corner_shading_is_learned_with_the_tone_curves() {
+        // The camera corrects vignetting less than Kestrel did: its corners are darker (in linear light, 1 - 0.35 r^2),
+        // on top of its style. Curves alone can't do that; with the radial gain the fit comes close everywhere.
+        let ours = developed(960, 640);
+        let camera = RgbImage::from_fn(320, 213, |x, y| {
+            let p = ours.get_pixel(x * 3, y * 3).0.map(|v| v as f32 / 65535.0);
+            let g = (1.0 - 0.35 * radius2(x * 3, y * 3, 960, 640)).powf(1.0 / 2.2);
+            Rgb(camera_style(p.map(|v| v * g)).map(|v| (v * 255.0).round() as u8))
+        });
+        let look = fit(&ours, &camera).expect("same picture");
+        let edge = gain_factor(look.gain, GAIN_REACH_R2);
+        assert!((0.66..0.82).contains(&edge), "the darker corners are learned: gain {edge} at the edge of the grid (truth {})", 1.0 - 0.35 * GAIN_REACH_R2);
+        assert!(look.after < 2.5, "fitted within a couple of levels: {} (was {})", look.after, look.before);
+        let gap = full_size_gap(&ours, &camera, 3, &look, |x, y| radius2(x * 3, y * 3, 960, 640) < GAIN_REACH_R2);
+        assert!(gap < 3.0, "every pixel inside the measured reach within a few levels: {gap}");
+    }
+
+    #[test]
+    fn a_real_but_modest_improvement_is_used() {
+        // Like the owner's robin: the camera's picture differs from ours in a global style AND in local ways no global
+        // look can learn (here, blotches of +-9 levels). The fit helps (after < before) but explains less than a quarter
+        // of the difference, which the old rule refused, leaving the picture further from the camera's than it need be.
+        let ours = developed(960, 640);
+        let camera = RgbImage::from_fn(320, 213, |x, y| {
+            let p = ours.get_pixel(x * 3, y * 3).0.map(|v| v as f32 / 65535.0);
+            let blotch = ((((x / 11) * 7919 + (y / 11) * 104729) % 7) as f32 - 3.0) * 3.0 / 255.0;
+            Rgb(p.map(|v| ((v * 0.96 + 0.01 + blotch) * 255.0).round().clamp(0.0, 255.0) as u8))
+        });
+        let report = diagnose(&ours, &camera).unwrap();
+        assert!(report.after < report.before && report.after > 0.75 * report.before, "the case the old rule refused: {report:?}");
+        assert!(report.accepted && fit(&ours, &camera).is_some(), "now used: {report:?}");
+    }
+
+    #[test]
+    fn a_mirrored_picture_is_refused_even_though_a_fit_would_bring_it_closer() {
+        // "Is this the same picture?" stays strict. Mirrored left to right (not a turn the camera could store), the frame
+        // has the same tones, so curves can still shrink the average difference, but the shapes don't line up.
+        let ours = developed(960, 640);
+        let camera = image::imageops::flip_horizontal(&as_jpeg(&ours, 3, camera_style));
+        let report = diagnose(&ours, &camera).unwrap();
+        assert!(report.after < report.before, "a fit alone would 'help': {report:?}");
+        assert!(!report.accepted && report.similarity[0] < 0.5, "but it is a different picture: {report:?}");
+        assert!(fit(&ours, &camera).is_none());
+    }
+
+    #[test]
+    fn a_local_effect_in_one_area_does_not_bend_the_curves_for_the_rest() {
+        // The camera brightened one region by 40 levels (a local effect such as Active D-Lighting on a subject), on top
+        // of its style. With robust (Huber) weights, the rest of the picture still matches within a couple of levels.
+        let ours = developed(960, 640);
+        let local = |x: u32, y: u32| (100..180).contains(&x) && (60..140).contains(&y);
+        let camera = RgbImage::from_fn(320, 213, |x, y| {
+            let p = camera_style(ours.get_pixel(x * 3, y * 3).0.map(|v| v as f32 / 65535.0));
+            let lift = if local(x, y) { 40.0 / 255.0 } else { 0.0 };
+            Rgb(p.map(|v| ((v + lift) * 255.0).round().clamp(0.0, 255.0) as u8))
+        });
+        let look = fit(&ours, &camera).expect("same picture");
+        let gap = full_size_gap(&ours, &camera, 3, &look, |x, y| !local(x, y) && radius2(x * 3, y * 3, 960, 640) < GAIN_REACH_R2);
+        assert!(gap < 3.0, "outside the local effect the camera's picture is matched: {gap:.2} levels");
+    }
+
+    #[test]
+    fn where_the_camera_clips_the_curve_reaches_near_white_and_still_rises() {
+        // The camera blows everything above 70% of our scale to white. Up to there the curve follows it; from there it
+        // reaches just under white (a soft shoulder) instead of staying darker than the camera's picture, and keeps
+        // rising, so the RAW's highlight detail is compressed, not cut off.
+        let ours = developed(960, 640);
+        let camera = as_jpeg(&ours, 3, |p| p.map(|v| (v * 1.43).min(1.0)));
+        let look = fit(&ours, &camera).unwrap();
+        for c in 0..3 {
+            let at = |v: f32| look.curves[c][(v * 65535.0) as usize];
+            assert!(at(0.5) > 0.68 && at(0.5) < 0.74, "channel {c}: follows the camera below the clip ({})", at(0.5));
+            assert!(at(0.75) > 0.95, "channel {c}: near white where the camera is white ({})", at(0.75));
+            assert!(at(0.98) - at(0.8) > 0.004 && at(0.99) < 1.0, "channel {c}: still rising, not cut off ({} to {})", at(0.8), at(0.98));
         }
     }
 
