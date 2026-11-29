@@ -1226,6 +1226,12 @@ export interface WorkspaceActions {
   setActiveMaskTool: (tool: WorkspaceStore['activeMaskTool']) => void;
   /** `placement` says where a new oval goes (where the person clicked, the middle of what is on screen, or an oval they drew). */
   addMaskLayer: (photoId: string, type: Exclude<MaskLayer['type'], 'tonal'>, placement?: MaskPlacement) => void;
+  /**
+   * Add an Eye mask: a small feathered oval over the eye the existing finder (Zoom to eye) has, or over `at` (0 to 1 across the
+   * photo) when the person clicked the eye. Resolves 'no-eye' when it found none and nothing was added; the panel then asks for a click.
+   * The mask carries no adjustments of its own.
+   */
+  addEyeMask?: (photoId: string, at?: { x: number; y: number }) => Promise<'done' | 'no-eye'>;
   /** Tap-to-select: download the optional pack (the person's choice), start on a photo, tap, and finish. */
   downloadTapSelect?: () => void;
   startTapSelect?: (photoId: string) => void;

@@ -569,8 +569,12 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   useEffect(() => { setPlaceMode(null); }, [activePhoto?.id]);
   const placeCanvas = React.useMemo<PlaceCanvasState | undefined>(() => (placeMode && activePhoto ? {
     mode: placeMode,
-    hint: STRINGS.maskPlace.drawHint,
-    onPlace: (at) => { actions.addMaskLayer(activePhoto.id, 'area', { at }); setPlaceMode(null); },
+    hint: placeMode === 'eye' ? STRINGS.maskPlace.eyeNone : STRINGS.maskPlace.drawHint,
+    onPlace: (at) => {
+      if (placeMode === 'eye') void actions.addEyeMask?.(activePhoto.id, at);
+      else actions.addMaskLayer(activePhoto.id, 'area', { at });
+      setPlaceMode(null);
+    },
     onDraw: (oval) => { actions.addMaskLayer(activePhoto.id, 'area', { oval }); setPlaceMode(null); },
     onCancel: () => setPlaceMode(null),
   } : undefined), [placeMode, activePhoto, actions]);
@@ -1019,6 +1023,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
             placing={placeMode}
             onStartPlacing={startPlacing}
             onStopPlacing={stopPlacing}
+            onAddEyeMask={actions.addEyeMask}
           />
           </div>
         );

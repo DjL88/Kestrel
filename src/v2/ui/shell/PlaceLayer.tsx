@@ -63,7 +63,7 @@ export default function PlaceLayer({ picture, mode, onPlace, onDraw, onCancel }:
   const px = (screen: number) => screen * unit;
 
   return (
-    <g ref={group} data-testid="place-layer" data-mode={mode} role="group" aria-label={STRINGS.maskPlace.ovalLayer}>
+    <g ref={group} data-testid="place-layer" data-mode={mode} role="group" aria-label={mode === 'eye' ? STRINGS.maskPlace.eyeLayer : STRINGS.maskPlace.ovalLayer}>
       <rect x={0} y={0} width={width} height={height} fill="transparent" data-testid="place-surface"
         style={{ pointerEvents: 'all', cursor: 'crosshair', touchAction: 'none' }}
         onPointerDown={(event) => {

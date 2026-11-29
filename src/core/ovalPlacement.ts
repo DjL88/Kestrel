@@ -70,3 +70,17 @@ export function visibleCentre(view: Box, picture: Box): Point | null {
   return { x: clamp(((left + right) / 2 - picture.x) / picture.width, 0, 1), y: clamp(((top + bottom) / 2 - picture.y) / picture.height, 0, 1) };
 }
 
+/** A click on an eye starts a smaller oval still: half the default, about 6% of the shorter side across. */
+export const EYE_CLICK_SHARE = 0.06;
+
+/**
+ * A small round oval over a detected eye. `eye` is the finder's centre (0 to 1 across the photo) and its radius as a share
+ * of the photo's width. The oval is a little larger than the finder's spot, so it takes in the eyelid ring and catchlight;
+ * kept between 0.5% and 6% of the width. The person can always move, resize and feather it.
+ */
+export function eyeOval(eye: { x: number; y: number; radius: number }, aspect: number): OvalGeometry | null {
+  if (![eye.x, eye.y, eye.radius].every(Number.isFinite) || eye.radius <= 0 || !(aspect > 0)) return null;
+  if (eye.x < 0 || eye.x > 1 || eye.y < 0 || eye.y > 1) return null;
+  const rx = round4(clamp(eye.radius * 1.5, 0.005, 0.06));
+  return { cx: round4(eye.x), cy: round4(eye.y), rx, ry: rx, angle: 0 };
+}

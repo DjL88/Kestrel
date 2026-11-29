@@ -185,7 +185,9 @@ import { guardianDoubtsSubjectMask, subjectMaskShapeKey, verifyFrameMasks } from
 import { maskAdvice, maskVerificationKey } from './maskVerificationCommit';
 import { commitSubjectMask, subjectMaskTarget } from './subjectMaskCommit';
 import { createMask, createSubjectMask, createTonalMask, framingKey, hasActiveMasks, type Mask } from '../../core/maskTypes';
-import { defaultOval, ovalFitToBox } from '../../core/ovalPlacement';
+import { defaultOval, EYE_CLICK_SHARE, eyeOval, ovalFitToBox } from '../../core/ovalPlacement';
+import { framingIsWhole } from '../../core/onImageAdvice';
+import { getCanvasView } from '../ui/utils/canvasView';
 import { brushText } from '../../i18n/areas/brush';
 import { v2Text } from '../../i18n/areas/v2';
 import { lastProjectFrom, onLaunchIntent, openableProjectIds, resolveLaunchIntent, takeLaunchIntent } from '../launchIntent';
@@ -1703,6 +1705,29 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   }, [mutate, stub.store.activeSizeId]);
 
   const tapSelect = useTapSelect({ stateRef, provider, editFrames, setNotice, onScreen: screen === 'editor' && !importing ? activeId : null });
+
+  /**
+   * The Eye mask: a small feathered oval over the eye the existing finder has (the one behind Zoom to eye; no model is added),
+   * or where the person clicked. It starts with no adjustments. The finder's spot is only valid while the framing leaves the
+   * picture whole, so with a crop, turn or straighten set it is treated as not found, and the person clicks the eye.
+   */
+  const addEyeMask = useCallback(async (photoId: string, at?: { x: number; y: number }): Promise<'done' | 'no-eye'> => {
+    const frame = stateRef.current?.frames.find((candidate) => candidate.id === photoId && !candidate.removedAt);
+    if (!frame) return 'no-eye';
+    if (!canAddMask(frame.edit?.masks)) { setNotice(engineText.workspace.masksFull); return 'done'; }
+    const framed = framedSize(frame.exif.width || 3, frame.exif.height || 2, frame.framing ?? DEFAULT_FRAMING);
+    const aspect = framed.height / Math.max(1, framed.width);
+    let geometry = at ? defaultOval(aspect, at, EYE_CLICK_SHARE) : null;
+    if (!geometry) {
+      const eye = framingIsWhole(frame.framing) ? await getCanvasView()?.findEye().catch(() => null) ?? null : null;
+      geometry = eye ? eyeOval(eye, aspect) : null;
+      if (!geometry) return 'no-eye';
+    }
+    const mask = { ...createMask('radial', `${at ? 'eye-placed' : 'eye-detected'}-${newId()}`), ...geometry, feather: 0.6 } as Mask;
+    editFrames([photoId], (latest) => canAddMask(latest.edit?.masks)
+      ? ({ ...(latest.edit ?? DEFAULT_EDIT), masks: [...(latest.edit?.masks ?? []), mask] }) : latest.edit);
+    return 'done';
+  }, [editFrames]);
 
   /** Reuse actual area, gradient and brush masks from the shared engine. Sky detection is not offered; the brush is a preview. */
   const addMask = useCallback(async (photoId: string, type: 'subject' | 'sky' | 'background' | 'brush' | 'area' | 'gradient', placement?: MaskPlacement) => {
@@ -4002,6 +4027,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     },
     runAutoCull: () => { void runAutoCull(); },
     addMaskLayer: (photoId, type, placement) => { void addMask(photoId, type, placement); },
+    addEyeMask,
     toggleMaskLayer: (photoId, maskId) => editMasks(photoId, (masks) => toggleMask(masks, maskId)),
     removeMaskLayer: (photoId, maskId) => editMasks(photoId, (masks) => removeMask(masks, maskId)),
     setMaskEdit: (photoId, maskId, key, value) => editMasks(photoId, (masks) => setMaskEdit(masks, maskId, key, value)),
@@ -4583,7 +4609,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const actions = useMemo(() => ({ ...stub.actions, ...unconnected, ...real, ...tapSelect.actions }) as WorkspaceActions,
     // `real` and `unconnected` are rebuilt each render and only close over stable refs and setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tapSelect.actions, stub.actions, editStyleOn, forgetEditStyle, looks, userLooks, updateUserLooks, templates, updateTemplates, brandKits, brandKitsOn, updateBrandKits, watermarkLibrary, applyAuto, changeOverlay, changeCrops, stub.store.selectedSizeIds, addMask, editMasks, runAutoCull, runExportAction, runDeepVisionReviewAction, activeId, activeFrame, clipboard, selected, applyPatch, editFrames, enterProject, openProject, backToProjects, decide, importPhotos, loadHub, reconnectOriginal, agreeAiOpinion, askAiOpinion, cancelAiOpinion, applyAiOpinion, applyProposal, closeProposal]);
+    [tapSelect.actions, stub.actions, editStyleOn, forgetEditStyle, looks, userLooks, updateUserLooks, templates, updateTemplates, brandKits, brandKitsOn, updateBrandKits, watermarkLibrary, applyAuto, changeOverlay, changeCrops, stub.store.selectedSizeIds, addMask, addEyeMask, editMasks, runAutoCull, runExportAction, runDeepVisionReviewAction, activeId, activeFrame, clipboard, selected, applyPatch, editFrames, enterProject, openProject, backToProjects, decide, importPhotos, loadHub, reconnectOriginal, agreeAiOpinion, askAiOpinion, cancelAiOpinion, applyAiOpinion, applyProposal, closeProposal]);
 
   exportEnv.current = { fonts: mergeFonts(deviceFonts), presets: watermarkLibrary, auto: watermarkAuto, textAllowed: featureAccess(can).overlayText, markAllowed: featureAccess(can).watermarkCustom };
   // Species names in the person's language (about 2.6 MB with every group) are fetched once, and only when a photo in
