@@ -106,8 +106,10 @@ async function photos(page: Page, count: number) {
  *   the longest the first full-quality drawing of a new kind of edit, with its one-off check that the worker draws it exactly
  *   as the page does. Ratchet: none over 300 ms, at most 8 over 50 ms. Before this test's fixes: 22 tasks, up to 690 ms.
  * - CI runner (2 of 4 cores busy, drawing in software): 17 to 21 tasks, up to 680 and 776 ms in two runs of the same
- *   code (the longest varies by about 15% from run to run). Ratchet: none over 900 ms, at most 24 over 50 ms. What is left there is page work in other parts, named so it can be moved (the subject detector's work
- *   around its model, up to 776 ms, now runs in the subject steps and detector workers, 29 Nov): Auto's measuring and planning on the analysis picture (about 500 ms together), a
+ *   code (the longest varies by about 15% from run to run). Ratchet: none over 900 ms, at most 24 over 50 ms. What is left there is page work in other parts, named so it can be moved (the subject detector's
+ *   arithmetic and its picture and model copies, up to 776 ms, moved to the subject steps and detector workers on 29 Nov;
+ *   its canvas draws and reads, for the fine outline and Zoom to eye's crop, up to about 85 ms under load, and the
+ *   detector model's checksum still run on the page): Auto's measuring and planning on the analysis picture (about 500 ms together), a
  *   timer with no script named (about 390 ms), and the filmstrip and canvas redraws (tighten when #1833 lands).
  */
 // Tagged @stress: CI runs it on its own (.github/workflows/ci.yml), as it keeps the processor busy on purpose.

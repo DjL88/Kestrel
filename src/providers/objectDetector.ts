@@ -118,9 +118,7 @@ function startWorker(bytes: ArrayBuffer, plan: ReturnType<typeof ortPlanForWorke
       const job = pending.get(message.id);
       if (!job) return;
       pending.delete(message.id);
-      const next = slot.queue.shift() ?? waiting.shift();
-      slot.busy = Boolean(next); // handed straight to the next waiting job, so two jobs never share a worker by accident
-      next?.(slot);
+      release(slot);
       if (message.type === 'result') { recordModelRun('yolox-tiny', message.runMs); job.resolve(message.data as Float32Array); }
       else if (message.type === 'found') { recordModelRun('yolox-tiny', message.runMs); job.resolve(message.detections); }
       else if (message.type === 'sharp') job.resolve(message.sharpness);
@@ -130,6 +128,16 @@ function startWorker(bytes: ArrayBuffer, plan: ReturnType<typeof ortPlanForWorke
     const model = bytes.slice(0);
     worker.postMessage({ type: 'init', model, ort: plan }, [model]);
   });
+}
+
+/**
+ * The worker is free: it goes straight to the next job waiting for it, its own searches' jobs first, then any job, so
+ * two jobs never share a worker by accident and a free worker never sits idle while a job waits.
+ */
+function release(slot: Slot) {
+  const next = slot.queue.shift() ?? waiting.shift();
+  slot.busy = Boolean(next);
+  next?.(slot);
 }
 
 /** Number of photos that can be looked at in parallel right now (1 when running on the main thread). */
@@ -142,29 +150,39 @@ export async function detectorParallelism(): Promise<number> {
  * the one worker that holds its picture: the picture is handed to it with the first job and kept there until the search
  * ends (endLook), so it crosses once, without a copy. Copying it into every message held the page for 40-60 ms a time
  * under load (tests/v2-responsive-under-load.spec.ts). A search's jobs run one after another anyway, apart from the
- * sharpness checks at the end, which are small.
+ * sharpness checks at the end: on its one worker 8 of them took about 13 ms and 20 about 28 ms, against 180 and 410 ms
+ * spread over two workers with the picture copied into each (and 130 and 310 ms of that copying on the page; Chromium,
+ * 2400 × 1600 picture, 29 Nov). A search that ends early (one of its jobs failed) drops its jobs still waiting.
  */
 async function inWorker<T>(slots: Slot[], message: Record<string, unknown>, transfer: Transferable[] = [], look?: Look): Promise<T> {
   const bound = look?.slot ?? null;
+  if (look?.ended) throw new Error(SEARCH_ENDED);
   const slot = bound
     ? (bound.busy ? await new Promise<Slot>((resolve) => bound.queue.push(resolve)) : bound)
     : slots.find((candidate) => !candidate.busy) ?? await new Promise<Slot>((resolve) => waiting.push(resolve));
   slot.busy = true;
+  // A search that ended while this job waited (another of its jobs failed): its picture is gone from the worker, so
+  // the job is dropped rather than sent, and the worker goes on to the next job.
+  if (look?.ended) { release(slot); throw new Error(SEARCH_ENDED); }
   const id = nextId++;
-  if (look && !look.slot) message = { ...message, picture: look.picture }; // copied into the message, as before
-  else if (look) {
-    message = { ...message, look: look.id };
-    if (!look.handedOver && look.picture) {
-      look.handedOver = true;
-      message.picture = look.picture;
-      transfer = [...transfer, look.picture];
-    }
-  }
+  // The search's first job takes its picture with it; the worker keeps it for the rest (see detectorWorker.ts).
+  const handing = Boolean(look && !look.handedOver && look.picture);
+  if (look) message = { ...message, look: look.id, ...(handing ? { picture: look.picture } : {}) };
+  if (handing && look?.picture) transfer = [...transfer, look.picture];
   return new Promise<T>((resolve, reject) => {
     pending.set(id, { resolve: resolve as (data: unknown) => void, reject });
-    slot.worker.postMessage({ ...message, id }, transfer);
+    try {
+      slot.worker.postMessage({ ...message, id }, transfer);
+      if (handing && look) look.handedOver = true;
+    } catch (problem) {
+      // Not sent (it could not be copied or handed over): the worker is free again and the job fails.
+      pending.delete(id);
+      release(slot);
+      reject(problem instanceof Error ? problem : new Error(String(problem)));
+    }
   });
 }
+const SEARCH_ENDED = 'This subject search has ended.';
 
 type Source = HTMLImageElement | HTMLCanvasElement | ImageBitmap;
 const dims = (source: Source) => source instanceof HTMLImageElement ? { w: source.naturalWidth, h: source.naturalHeight } : { w: source.width, h: source.height };
@@ -184,21 +202,27 @@ interface Look {
   slot: Slot | null;
   /** Whether the picture has gone to that worker (it is no longer usable here). */
   handedOver: boolean;
+  /** The search is over (endLook): its jobs still waiting are dropped, not sent. */
+  ended: boolean;
 }
 let nextLook = 1;
 async function prepareLook(source: Source): Promise<Look> {
   const slots = await startPool();
   const id = nextLook++;
-  if (!slots || typeof createImageBitmap === 'undefined') return { id, source, slots, picture: null, slot: null, handedOver: false };
+  if (!slots || typeof createImageBitmap === 'undefined') return { id, source, slots, picture: null, slot: null, handedOver: false, ended: false };
   const picture = await createImageBitmap(source).catch(() => null);
-  if (!picture || slots.length === 0) return { id, source, slots, picture, slot: null, handedOver: false };
+  if (!picture || slots.length === 0) {
+    if (picture && picture !== source) picture.close();
+    return { id, source, slots, picture: null, slot: null, handedOver: false, ended: false };
+  }
   // The worker with the fewest searches (a free one first), so searches made at the same time spread over the workers.
   const slot = slots.reduce((best, candidate) =>
     candidate.looks < best.looks || (candidate.looks === best.looks && best.busy && !candidate.busy) ? candidate : best);
   slot.looks += 1;
-  return { id, source, slots, picture, slot, handedOver: false };
+  return { id, source, slots, picture, slot, handedOver: false, ended: false };
 }
 const endLook = (look: Look) => {
+  look.ended = true;
   if (look.picture && !look.handedOver && look.picture !== look.source) look.picture.close();
   if (!look.slot) return;
   look.slot.looks -= 1;
@@ -207,8 +231,9 @@ const endLook = (look: Look) => {
 };
 
 async function lookIn(look: Look, tile: Box): Promise<Detection[]> {
-  const { source, slots, picture } = look;
-  if (slots && picture) return inWorker<Detection[]>(slots, { type: 'look', tile }, [], look);
+  const { source, slots } = look;
+  // The worker that holds this search's picture draws the tile itself; without one, the tile is drawn here.
+  if (slots && look.slot) return inWorker<Detection[]>(slots, { type: 'look', tile }, [], look);
   const scale = tileScale(tile);
   const w = Math.max(1, Math.round(tile.w * scale));
   const h = Math.max(1, Math.round(tile.h * scale));
@@ -311,7 +336,7 @@ export async function findSubjectsSamePass(source: Source, signal?: AbortSignal)
 /** Sharpness inside the box, measured at a fixed size so a big subject and a small one compare fairly. */
 async function sharpnessOf(look: Look, box: Box): Promise<number> {
   // In a worker when one runs, from the same picture the subjects were found in.
-  if (look.slots && look.picture) return inWorker<number>(look.slots, { type: 'sharpness', box }, [], look);
+  if (look.slots && look.slot) return inWorker<number>(look.slots, { type: 'sharpness', box }, [], look);
   const { w, h } = dims(look.source);
   const crop = sharpnessCrop(w, h, box);
   const canvas = document.createElement('canvas');
