@@ -32,7 +32,7 @@ export function syntheticFrame(width: number, height: number, noisy = true) {
 
 const image = syntheticFrame(width, height);
 { const t0 = Date.now(); const g = (x: number, y: number) => decodeSrgb16(image.data[(y * width + x) * 3 + 1]); estimateNoiseModelFrom(g, () => false, width, height); console.log(`noise model read: ${((Date.now() - t0) / 1000).toFixed(2)} s`); }
-const threads = Number(arg('threads') ?? 0), search = arg('search') === 'fast' ? 'fast' as const : 'full' as const, guard = process.argv.includes('--guard');
+const threads = Number(arg('threads') ?? 0), search = (arg('search') ?? 'full') as 'full' | 'fast' | 'dense', guard = process.argv.includes('--guard');
 const pool = threads ? createTilePool(threads) : null;
 if (pool) { const tiny = syntheticFrame(64, 64); await ownDenoiseRgb16Parallel(tiny, { strength, search, runner: pool.run, concurrency: threads }); } // warm the threads: starting them is not part of the denoise
 const t = Date.now();

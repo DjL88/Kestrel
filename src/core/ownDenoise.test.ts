@@ -173,4 +173,7 @@ test("'fast' search is a cheaper approximation: still removes most noise, never 
   const full = ownDenoise(noisy, 192, 192, { strength: 0.5 }).pixels, fast = ownDenoise(noisy, 192, 192, { strength: 0.5, search: 'fast' }).pixels;
   let diff = 0; for (let p = 0; p < full.length; p++) diff += Math.abs(full[p] - fast[p]);
   assert.ok(diff / full.length < 3, `mean code difference ${diff / full.length}`);
+  const dense = ownDenoise(noisy, 192, 192, { strength: 0.5, search: 'dense' }).pixels;
+  let dd = 0; for (let p = 0; p < full.length; p++) dd += Math.abs(full[p] - dense[p]);
+  assert.ok(dd / full.length < 1.5, `dense and default searches agree closely (${dd / full.length})`);
 });
