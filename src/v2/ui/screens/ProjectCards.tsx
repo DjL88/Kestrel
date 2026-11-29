@@ -2,6 +2,9 @@ import React, { useLayoutEffect, useRef, useState } from 'react';
 import type { Project } from '../contract';
 import { STRINGS } from '../strings';
 import BrandIcon from '../icons/BrandIcon';
+import { hubProgressText } from '../../../i18n/areas/hubProgress';
+import { previewOn } from '../../../core/previewFeatures';
+import { progressParts, type ProgressPart } from '../../../core/projectProgress';
 
 /** How the Projects page lays out its projects. Remembered on this device only. */
 export type HubLayout = 'list' | 'tiles';
@@ -75,6 +78,25 @@ function Meta({ project }: { project: Project }) {
       {project.kind === 'collage' && <span className="mr-1.5 rounded-full border border-[var(--border-default)] px-1.5 py-px text-[10px] font-medium text-[var(--text-secondary)]">{STRINGS.hubMore.collageTag}</span>}
       {STRINGS.hub.photosCount(project.photoCount)} · {STRINGS.hub.flaggedCount(project.flaggedCount)} · {project.updatedAt}
     </>
+  );
+}
+
+const progressWords = (part: ProgressPart) =>
+  part.kind === 'toReview' ? hubProgressText.toReview(part.count) : part.kind === 'edited' ? hubProgressText.edited(part.count) : hubProgressText.allDecided;
+
+/**
+ * What is left to do (preview 'Shoot moments'), on its own line so the date above never runs off a phone. Plain words and
+ * numbers, no bar or colour. Nothing while the preview is off, for an empty project, or with no progress known. The
+ * screen redraws when a preview is switched (App subscribes), so switching needs no reload of the list.
+ */
+function Progress({ project, tile }: { project: Project; tile?: boolean }) {
+  const parts = previewOn('shootMoments') ? progressParts(project.progress) : null;
+  if (!parts) return null;
+  return (
+    <p data-testid="project-progress"
+      className={`mt-0.5 tabular-nums text-[var(--text-secondary)] ${tile ? 'truncate text-[11px]' : 'text-xs'}`}>
+      {parts.map(progressWords).join(' · ')}
+    </p>
   );
 }
 
@@ -194,6 +216,7 @@ export function ProjectRow(props: ProjectCardProps) {
             {project.name}
           </button>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)] tabular-nums"><Meta project={project} /></p>
+          <Progress project={project} />
           {project.folderPath && <p className="mt-0.5 hidden truncate font-mono text-[11px] text-[var(--text-muted)] sm:block">{project.folderPath}</p>}
           <div className="mt-1 hidden sm:block"><StorageStatus project={project} /></div>
         </div>
@@ -223,6 +246,7 @@ export function ProjectTile(props: ProjectCardProps) {
             {project.name}
           </button>
           <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)] tabular-nums"><Meta project={project} /></p>
+          <Progress project={project} tile />
           <div className="mt-1"><StorageStatus project={project} compact /></div>
         </div>
         <ActionsMenu {...props} opensUp />

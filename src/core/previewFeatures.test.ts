@@ -35,6 +35,7 @@ const KEYS: Record<string, string> = {
   ownDenoise: 'kestrel.preview.own-denoise.v1',
   maskBrush: 'kestrel.preview.mask-brush.v1',
   liveShoot: 'kestrel.preview.live-shoot.v1',
+  shootMoments: 'kestrel.preview.shoot-moments.v1',
   selectSimilar: 'kestrel.preview.select-similar.v1',
   quickImport: 'kestrel.preview.quick-import.v1',
   tapForPhoto: 'kestrel.preview.tap-for-photo.v1',

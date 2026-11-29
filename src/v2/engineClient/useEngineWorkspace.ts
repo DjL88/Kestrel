@@ -216,6 +216,7 @@ import { buildPreviewFilterCss, formatOverlayRowText } from '../ui/utils/studioM
 import { loadImage } from '../../providers/loadImage';
 import { deliverExport, describeExport } from './exportDelivery';
 import { rawJpegPairs, withPartners } from '../../core/rawJpegPairs';
+import { carryOnReviewingId, projectProgress, shownFrames } from '../../core/projectProgress';
 import { recountBursts, withPairedJpeg } from './pairedPhotos';
 import { backUpProjectNow, useAutoBackup, useBackupStatus } from '../../providers/autoBackup';
 import { saveProjectBackupFile } from '../../providers/projectBackupFile';
@@ -357,11 +358,23 @@ function rememberLastProject(project: Pick<CullingState, 'shoot' | 'frames'>): v
     name: project.shoot.title,
     photoCount: computeCullCounts(project.frames.filter((frame) => !frame.removedAt)).all,
     lastUpdatedAt: project.shoot.lastUpdatedAt,
+    // The card says how many are still to review (preview 'shootMoments'): one number, kept on this device only, counted
+    // over the photos shown (a RAW+JPEG pair once), as the project's own "to review" count is.
+    ...(previewOn('shootMoments') ? { toReview: projectProgress(project.frames).toReview } : {}),
   });
   if (!last) return;
   // The card shows a few of the project's own photos (owner, 26 Nov: it showed a folder icon), as references only.
   const keys = pickResumePhotos(project.frames).map(hubPreviewKey);
   writeLastProject(keys.length ? { ...last, thumbs: { keys, developVersion: DEVELOP_VERSION } } : last);
+}
+
+/**
+ * The project as "carry on reviewing" opens it: on the next photo still to review, in the order a project opens in
+ * (shoot order, every photo, a RAW shown once beside its JPEG). Only the selection changes; nothing is decided.
+ */
+function carryOnReviewing(project: CullingState): CullingState {
+  const target = carryOnReviewingId(shownFrames(project.frames), project.selectedFrameId);
+  return target && target !== project.selectedFrameId ? { ...project, selectedFrameId: target } : project;
 }
 
 /** Your looks share the Looks list with the built-in ones, so their ids carry a prefix no built-in uses. */
@@ -756,7 +769,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
 
   const projectsRef = useRef<Project[]>([]);
   projectsRef.current = projects;
-  const openProject = useCallback(async (id: string) => {
+  /** carryOnReviewing (the welcome's "pick up" card only): open on the next photo still to review, in the order shown. */
+  const openProject = useCallback(async (id: string, options: { carryOnReviewing?: boolean } = {}) => {
     const request = ++openRequest.current;
     const store = catalogue.current!;
     const restored = new BrowserPreviewProvider();
@@ -774,7 +788,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       // catalogue does not require a connected drive or a full RAW decode.
       await rehydrateLocalFramesFromStore(project.frames, restored, store, { checkPaths: false });
       if (request !== openRequest.current) return;
-      enterProject(project, restored);
+      enterProject(options.carryOnReviewing ? carryOnReviewing(project) : project, restored);
       entered = true;
     } catch {
       if (request === openRequest.current) {
@@ -797,7 +811,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       if (!intent) return;
       const { open, notice: why } = resolveLaunchIntent(intent, openableProjectIds(projectsRef.current));
       if (why === 'missing-project') setNotice(v2Text.welcome.missingProject);
-      if (open) void openProject(open);
+      if (open) void openProject(open, { carryOnReviewing: intent.kind === 'project' && intent.carryOnReviewing === true });
     };
     consume();
     return onLaunchIntent(consume);
@@ -819,6 +833,13 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }, 1000);
     return () => window.clearTimeout(timer);
   }, [slideshowFrames, slideshowProject]);
+  // With 'Shoot moments' on, the card's "still to review" count is also written as the page closes, so a decision made in
+  // the last second before closing is never missed (the moment's wait above would otherwise lose it).
+  useEffect(() => {
+    const flush = () => { const current = stateRef.current; if (current && previewOn('shootMoments')) rememberLastProject(current); };
+    window.addEventListener('pagehide', flush);
+    return () => window.removeEventListener('pagehide', flush);
+  }, []);
 
   // The opened project is on screen: add the photos an import finished while it was opening. Their originals were
   // registered in the provider of the time, so register them in this project's provider first (from the stored copy or
@@ -3434,6 +3455,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         return;
       }
     }
+    // The card's "still to review" count as the project is left, not as it was a moment ago (preview 'shootMoments').
+    if (current && previewOn('shootMoments')) rememberLastProject(current);
     setState(null); setScreen('hub'); setSelected([]);
     if (leavingProject.current === leaving) leavingProject.current = null;
     await loadHub();
