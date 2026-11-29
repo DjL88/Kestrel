@@ -159,6 +159,9 @@ test('the keyboard taps too, and Sky or background takes the background as its o
   const similar = studio.getByTestId('select-similar');
   await similar.getByRole('button', { name: 'Select similar area' }).click();
   await expect(similar.getByTestId('select-similar-status')).toContainText('are selected.', { timeout: 30000 });
+  // The clock stands still from here, so every edit has the same time: History would merge quick edits of the same kind
+  // (within 550 ms) unless each tap is kept as its own step. This makes the Undo check below independent of timing.
+  await page.clock.setFixedTime(new Date());
 
   // Focus puts a pointer in the middle (on the disc); Enter taps there.
   const target = studio.getByTestId('tap-select-target');
@@ -169,8 +172,13 @@ test('the keyboard taps too, and Sky or background takes the background as its o
 
   // A new area, on the background, with Sky or background chosen: a second mask, reported as large in plain words.
   await similar.getByRole('button', { name: 'New area' }).click();
+  await expect(similar.getByTestId('select-similar-status')).toContainText('Next tap: Object or patch.');
   await similar.getByRole('button', { name: 'Sky or background' }).click();
   await expect(similar.getByRole('button', { name: 'Sky or background' })).toHaveAttribute('aria-pressed', 'true');
+  // The choice is shown by a tick and in words, not by colour alone.
+  await expect(similar.getByTestId('select-similar-scope-background')).toContainText('✓');
+  await expect(similar.getByTestId('select-similar-scope-object')).not.toContainText('✓');
+  await expect(similar.getByTestId('select-similar-status')).toContainText('Next tap: Sky or background.');
   await target.focus();
   for (let i = 0; i < 9; i += 1) await page.keyboard.press('Shift+ArrowLeft');
   await page.keyboard.press('Enter');
@@ -178,8 +186,44 @@ test('the keyboard taps too, and Sky or background takes the background as its o
   await expect(studio.getByText(/The selection covers about \d+% of the photo/)).toBeVisible();
   await expect(similar).toContainText('Areas selected: 2');
 
-  // Each tap is its own History step: one Undo takes back only the background area.
+  // Each tap is its own History step, even at the same instant: one Undo takes back only the background area.
   await similar.getByRole('button', { name: 'New area' }).focus();
   await page.keyboard.press('ControlOrMeta+z');
+  await expect(studio.getByText('Active layers (1)')).toBeVisible();
+});
+
+test('a tap after Undo starts from the taps that made the area shown, so an undone tap never comes back', async ({ page }) => {
+  await switchOn(page);
+  const studio = await projectWithDisc(page, 'Similar undo');
+  const similar = studio.getByTestId('select-similar');
+  await similar.getByRole('button', { name: 'Select similar area' }).click();
+  const status = similar.getByTestId('select-similar-status');
+  await expect(status).toContainText('are selected.', { timeout: 30000 });
+  await page.clock.setFixedTime(new Date());
+  const target = studio.getByTestId('tap-select-target');
+
+  // One area from two taps: the disc, then (Sky or background) the green round it, which takes almost all of the photo.
+  await target.focus();
+  await page.keyboard.press('Enter');
+  await expect(studio.getByText('Active layers (1)')).toBeVisible({ timeout: 15000 });
+  await expect(status).toContainText('Next tap:');
+  await similar.getByRole('button', { name: 'Sky or background' }).click();
+  await target.focus();
+  for (let i = 0; i < 9; i += 1) await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Enter');
+  await expect(studio.getByText(/The selection covers about \d+% of the photo/)).toBeVisible({ timeout: 15000 });
+  await expect(similar).toContainText('Areas selected: 1');
+
+  // Undo takes back the second tap only: the area is the disc again.
+  await similar.getByRole('button', { name: 'New area' }).focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect(studio.getByText('Active layers (1)')).toBeVisible();
+
+  // Alt and Enter on the disc takes the disc away. The undone green tap is not used again, so nothing is left: that is
+  // refused in words and the area stays as it is.
+  await similar.getByRole('button', { name: 'Object or patch' }).click();
+  await target.focus();
+  await page.keyboard.press('Alt+Enter');
+  await expect(studio.getByText('Nothing was selected there. Try another spot.')).toBeVisible({ timeout: 15000 });
   await expect(studio.getByText('Active layers (1)')).toBeVisible();
 });

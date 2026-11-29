@@ -184,7 +184,7 @@ import { addMaskStroke, canAddMask, isPaintable, MAX_BRUSH_STROKES, removeMask, 
 import { guardianDoubtsSubjectMask, subjectMaskShapeKey, verifyFrameMasks } from './maskVerify';
 import { maskAdvice, maskVerificationKey } from './maskVerificationCommit';
 import { commitSubjectMask, subjectMaskTarget } from './subjectMaskCommit';
-import { createMask, createSubjectMask, createTonalMask, framingKey, hasActiveMasks, type Mask } from '../../core/maskTypes';
+import { createMask, createSubjectMask, createTonalMask, framingKey, hasActiveMasks, isSimilarAreaMask, type Mask } from '../../core/maskTypes';
 import { brushText } from '../../i18n/areas/brush';
 import { v2Text } from '../../i18n/areas/v2';
 import { lastProjectFrom, onLaunchIntent, openableProjectIds, resolveLaunchIntent, takeLaunchIntent } from '../launchIntent';
@@ -1582,7 +1582,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           }
           // Vision guardian (owner decision 2): is the subject mask on the subject, and does it cover all of it? Asked
           // once per mask shape, on this device only. Advice only: a "no" adds a notice; the mask is never changed.
-          const subjectMask = frame.edit?.masks?.find((mask): mask is Extract<Mask, { kind: 'subject' }> => mask.kind === 'subject' && !mask.hidden);
+          // A Select similar area mask is an area of similar colour, not the subject, so it is never asked about as one.
+          const subjectMask = frame.edit?.masks?.find((mask): mask is Extract<Mask, { kind: 'subject' }> => mask.kind === 'subject' && !mask.hidden && !isSimilarAreaMask(mask));
           if (!subjectMask || !hasLocalVision()) return;
           const shapeKey = subjectMaskShapeKey(frame, subjectMask);
           if (guardedMaskShapes.current.has(shapeKey)) return;

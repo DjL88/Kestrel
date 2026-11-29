@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  LARGE_SHARE, OBJECT_SHARE_CAP, fillHoles, growKey, growSimilar, prepareSimilarImage, seedTolerance, selectSimilar, softEdge, type GrownArea,
+  LARGE_SHARE, OBJECT_SHARE_CAP, fillHoles, growKey, holeLimit, growSimilar, prepareSimilarImage, seedTolerance, selectSimilar, softEdge, type GrownArea,
 } from './similarArea';
 import { samMaskDetail, samMaskToGrid } from './tapSelectMask';
 
@@ -162,6 +162,25 @@ test('a small darker spot inside a body (an eye) is filled; a large enclosed are
   const patch = run(grass, [{ x: 100 / 200, y: 25 / 150, add: true }]);
   assert.equal(patch.mask.data[75 * 200 + 100], 0, 'the bird inside the grass is not taken with it');
   assert.ok(score(patch.mask.data, grass.truth).iou >= 0.9);
+});
+
+test('a small subject the patch surrounds stays out (a bird a few per cent of the grass)', () => {
+  // The grass fills the left half; the bird is a brown disc well inside it.
+  for (const r of [25, 12]) {
+    const field = scene(400, 300, (x, y) => {
+      if (x >= 200) return { rgb: [150, 170, 210], inside: false };
+      if (inDisc(x, y, 100, 150, r)) return { rgb: [120, 80, 50], inside: false };
+      return { rgb: [70, 140, 60], inside: true };
+    }, 3, r);
+    const result = run(field, [{ x: 30 / 400, y: 40 / 300, add: true }]);
+    assert.equal(result.refused, null);
+    assert.equal(result.mask.data[150 * 400 + 100], 0, `the bird of radius ${r} stays out`);
+    assert.ok(score(result.mask.data, field.truth).iou >= 0.9);
+  }
+  // The limit is bounded by the photo as well as by the area, and 'background' fills only specks.
+  assert.equal(holeLimit(120000, 60000, false), 360);
+  assert.equal(holeLimit(120000, 1000, false), 150);
+  assert.equal(holeLimit(120000, 60000, true), 60);
 });
 
 test('fillHoles fills only enclosed holes up to the size given', () => {

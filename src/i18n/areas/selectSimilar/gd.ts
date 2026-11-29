@@ -23,4 +23,6 @@ export const gd: AreaTranslation<typeof source> = {
   large: (pct: number) => `Tha an taghadh a' còmhdachadh mu ${pct}% dhen dealbh. Thoir sùil air mus deasaich thu.`,
   failed: `Stad Tagh raon coltach. Cha deach dad atharrachadh.`,
   layerName: `Raon coltach`,
+  layerNameOutside: `Taobh a-muigh an raoin choltaich`,
+  nextTap: (scope: string) => `An ath-thapadh: ${scope}.`,
 };

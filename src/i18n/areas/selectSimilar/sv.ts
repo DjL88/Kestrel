@@ -23,4 +23,6 @@ export const sv: AreaTranslation<typeof source> = {
   large: (pct: number) => `Markeringen täcker ungefär ${pct} % av fotot. Kontrollera den innan du redigerar.`,
   failed: `Välj liknande område stoppade. Inget ändrades.`,
   layerName: `Liknande område`,
+  layerNameOutside: `Utanför det liknande området`,
+  nextTap: (scope: string) => `Nästa tryck: ${scope}.`,
 };

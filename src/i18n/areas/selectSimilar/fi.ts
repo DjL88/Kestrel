@@ -23,4 +23,6 @@ export const fi: AreaTranslation<typeof source> = {
   large: (pct: number) => `Valinta kattaa noin ${pct} % kuvasta. Tarkista se ennen muokkausta.`,
   failed: `Samankaltaisen alueen valinta pysähtyi. Mitään ei muutettu.`,
   layerName: `Samankaltainen alue`,
+  layerNameOutside: `Samankaltaisen alueen ulkopuoli`,
+  nextTap: (scope: string) => `Seuraava napautus: ${scope}.`,
 };

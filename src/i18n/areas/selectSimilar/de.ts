@@ -23,4 +23,6 @@ export const de: AreaTranslation<typeof source> = {
   large: (pct: number) => `Die Auswahl deckt etwa ${pct} % des Fotos ab. Prüfen Sie sie vor dem Bearbeiten.`,
   failed: `Ähnlichen Bereich auswählen wurde beendet. Nichts wurde geändert.`,
   layerName: `Ähnlicher Bereich`,
+  layerNameOutside: `Außerhalb des ähnlichen Bereichs`,
+  nextTap: (scope: string) => `Nächstes Antippen: ${scope}.`,
 };

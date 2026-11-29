@@ -23,4 +23,6 @@ export const is: AreaTranslation<typeof source> = {
   large: (pct: number) => `Valið nær yfir um ${pct}% af myndinni. Skoðaðu það áður en þú breytir.`,
   failed: `Velja svipað svæði stöðvaðist. Engu var breytt.`,
   layerName: `Svipað svæði`,
+  layerNameOutside: `Utan við svipaða svæðið`,
+  nextTap: (scope: string) => `Næsta ýting: ${scope}.`,
 };

@@ -23,4 +23,6 @@ export const nl: AreaTranslation<typeof source> = {
   large: (pct: number) => `De selectie beslaat ongeveer ${pct}% van de foto. Controleer die voordat u bewerkt.`,
   failed: `Vergelijkbaar gebied selecteren is gestopt. Er is niets gewijzigd.`,
   layerName: `Vergelijkbaar gebied`,
+  layerNameOutside: `Buiten het vergelijkbare gebied`,
+  nextTap: (scope: string) => `Volgende tik: ${scope}.`,
 };

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createMask, createTonalMask, createSubjectMask, MAX_MASKS, validMasks, hasActiveMasks, type Mask } from '../../core/maskTypes.ts';
+import { createMask, createTonalMask, createSubjectMask, isSimilarAreaMask, MAX_MASKS, validMasks, hasActiveMasks, type Mask } from '../../core/maskTypes.ts';
 import { addMaskStroke, canAddMask, isPaintable, masksToLayers, MAX_BRUSH_STROKES, MAX_STROKE_VALUES, removeMask, setMaskEdit, setMaskFeather, setMaskGeometry, setMaskInvert, setMaskLimit, setMaskParts, setMaskTonalRange, toggleMask } from './maskOps.ts';
 import { applyMasks, effectiveAlpha, fullContext, lumaFromRgba8, maskAlpha } from '../../core/masks.ts';
 import { recordEdit, stepEdit } from '../../core/editHistory.ts';
@@ -15,9 +15,16 @@ test('layers are read from the masks: a subject, its inverse as the background, 
   assert.equal(masksToLayers(undefined).length, 0);
 });
 
-test('a Select similar area mask is named for what it is, never "Subject"', () => {
+test('a Select similar area mask is named for what it is, never "Subject"; inverted, it is the outside of that area', () => {
   const layers = masksToLayers([{ ...createSubjectMask('similar-1', grid, 'k', 'low'), approximate: true }, subject('similar-2', true)]);
-  assert.deepEqual(layers.map((layer) => [layer.name, layer.type]), [['Similar area', 'subject'], ['Similar area', 'background']]);
+  assert.deepEqual(layers.map((layer) => [layer.name, layer.type]), [['Similar area', 'subject'], ['Outside similar area', 'background']]);
+});
+
+test('only Select similar area masks are told apart as similar areas, so the subject checks skip them', () => {
+  assert.equal(isSimilarAreaMask(createSubjectMask('similar-1', grid, 'k', 'low')), true);
+  assert.equal(isSimilarAreaMask(subject('a')), false);
+  assert.equal(isSimilarAreaMask(subject('auto-denoise-similar-1')), false);
+  assert.equal(isSimilarAreaMask(createMask('brush', 'similar-2')), false, 'only a subject-kind mask is one');
 });
 
 test('a slider is held inside its range, and zero reads as unset', () => {

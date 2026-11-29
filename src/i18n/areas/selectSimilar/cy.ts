@@ -23,4 +23,6 @@ export const cy: AreaTranslation<typeof source> = {
   large: (pct: number) => `Mae'r dewis yn cwmpasu tua ${pct}% o'r llun. Gwiriwch ef cyn golygu.`,
   failed: `Daeth Dewis ardal debyg i ben. Ni newidiwyd dim.`,
   layerName: `Ardal debyg`,
+  layerNameOutside: `Y tu allan i'r ardal debyg`,
+  nextTap: (scope: string) => `Y tap nesaf: ${scope}.`,
 };

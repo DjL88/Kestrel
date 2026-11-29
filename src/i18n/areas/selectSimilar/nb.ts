@@ -23,4 +23,6 @@ export const nb: AreaTranslation<typeof source> = {
   large: (pct: number) => `Utvalget dekker omtrent ${pct} % av bildet. Sjekk det før du redigerer.`,
   failed: `Velg lignende område stoppet. Ingenting ble endret.`,
   layerName: `Lignende område`,
+  layerNameOutside: `Utenfor det lignende området`,
+  nextTap: (scope: string) => `Neste trykk: ${scope}.`,
 };

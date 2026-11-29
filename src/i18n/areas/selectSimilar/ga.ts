@@ -23,4 +23,6 @@ export const ga: AreaTranslation<typeof source> = {
   large: (pct: number) => `Clúdaíonn an roghnúchán thart ar ${pct}% den ghrianghraf. Seiceáil é sula ndéanann tú eagarthóireacht.`,
   failed: `Stad Roghnaigh limistéar cosúil. Níor athraíodh aon rud.`,
   layerName: `Limistéar cosúil`,
+  layerNameOutside: `Lasmuigh den limistéar cosúil`,
+  nextTap: (scope: string) => `An chéad tapáil eile: ${scope}.`,
 };

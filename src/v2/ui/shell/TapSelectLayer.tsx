@@ -17,8 +17,9 @@ const altAlone = (event: { altKey: boolean; ctrlKey: boolean }) => event.altKey 
 /**
  * Tap-to-select on the canvas: a click or tap adds a part (Alt, or Remove mode, takes one away). Taps are given as
  * shares of the framed photo. Each tap is marked with a plus or minus glyph on a dark halo, never by colour alone.
- * With the keyboard (the same pattern as BrushLayer), the arrow keys move a pointer (Shift for bigger steps) and Enter
- * or Space taps there; Alt with Enter takes away. Nothing moves on its own, so reduced motion needs nothing extra.
+ * For Select similar area, the keyboard taps too (the same pattern as BrushLayer): the arrow keys move a pointer (Shift
+ * for bigger steps) and Enter or Space taps there; Alt with Enter takes away. Nothing moves on its own, so reduced motion
+ * needs nothing extra. The pack's tap layer is as it was (a click or tap only) until its own keyboard path is checked.
  */
 export default function TapSelectLayer({ picture, session, onTap }: Props) {
   const { width, height } = picture;
@@ -36,20 +37,20 @@ export default function TapSelectLayer({ picture, session, onTap }: Props) {
   const r = unit * 8;
   return (
     <g data-testid="tap-select-layer" data-phase={session.phase} data-engine={similar ? 'similar' : 'model'}>
-      <desc id={helpId}>{selectSimilarText.keyboard}</desc>
+      {similar && <desc id={helpId}>{selectSimilarText.keyboard}</desc>}
       <rect
         ref={rect}
         data-testid="tap-select-target"
         x={0} y={0} width={width} height={height} fill="transparent"
-        role="button" tabIndex={0} aria-label={similar ? selectSimilarText.tapLayer : STRINGS.tapSelect.tapLayer} aria-disabled={busy}
-        aria-describedby={helpId}
-        className="outline-none"
+        role="button" tabIndex={similar ? 0 : undefined} aria-label={similar ? selectSimilarText.tapLayer : STRINGS.tapSelect.tapLayer} aria-disabled={busy}
+        aria-describedby={similar ? helpId : undefined}
+        className={similar ? 'outline-none' : undefined}
         style={{ pointerEvents: 'all', cursor: busy ? 'progress' : 'crosshair', touchAction: 'none' }}
         onPointerDown={(event) => { event.stopPropagation(); event.preventDefault(); }}
         onDoubleClick={(event) => event.stopPropagation()}
-        onFocus={() => setKeyboard((at) => at ?? { x: 0.5, y: 0.5 })}
-        onBlur={() => setKeyboard(null)}
-        onKeyDown={(event) => {
+        onFocus={similar ? () => setKeyboard((at) => at ?? { x: 0.5, y: 0.5 }) : undefined}
+        onBlur={similar ? () => setKeyboard(null) : undefined}
+        onKeyDown={!similar ? undefined : (event) => {
           const at = keyboard ?? { x: 0.5, y: 0.5 };
           const moved = nudgeBrushCursor(at, event.key, event.shiftKey);
           if (moved) { event.preventDefault(); event.stopPropagation(); setKeyboard(moved); return; }

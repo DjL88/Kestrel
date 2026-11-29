@@ -23,4 +23,6 @@ export const it: AreaTranslation<typeof source> = {
   large: (pct: number) => `La selezione copre circa il ${pct}% della foto. Controllala prima di modificare.`,
   failed: `Seleziona area simile si è fermato. Non è cambiato nulla.`,
   layerName: `Area simile`,
+  layerNameOutside: `Fuori dall'area simile`,
+  nextTap: (scope: string) => `Prossimo tocco: ${scope}.`,
 };

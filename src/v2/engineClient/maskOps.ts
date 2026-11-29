@@ -1,4 +1,4 @@
-import { MASK_EDIT_KEYS, MAX_MASKS, MAX_MASK_PARTS, createBrushStroke, isCombined, maskParts, type MaskEditKey, type Mask, type MaskLimit, type MaskPart } from '../../core/maskTypes';
+import { MASK_EDIT_KEYS, MAX_MASKS, MAX_MASK_PARTS, createBrushStroke, isCombined, isSimilarAreaMask, maskParts, type MaskEditKey, type Mask, type MaskLimit, type MaskPart } from '../../core/maskTypes';
 import type { MaskGeometryField, MaskLayer } from '../ui/contract';
 import { selectSimilarText } from '../../i18n/areas/selectSimilar';
 
@@ -25,8 +25,9 @@ const layerName = (mask: Mask): string => {
     const eye = /-eye-(\d+)$/.exec(mask.id);
     if (eye) return `Eye ${eye[1]} · Gentle denoise`;
   }
-  // Select similar area (useTapSelect.ts, ids 'similar-…'): an area of similar colour and brightness, never called a subject.
-  if (mask.kind === 'subject' && mask.id.startsWith('similar-')) return selectSimilarText.layerName;
+  // Select similar area (useTapSelect.ts): an area of similar colour and brightness, never called a subject. Inverted,
+  // it is everything outside that area, and says so.
+  if (isSimilarAreaMask(mask)) return mask.kind === 'subject' && mask.invert ? selectSimilarText.layerNameOutside : selectSimilarText.layerName;
   if (mask.kind === 'tonal') return { shadows: 'Shadows', highlights: 'Highlights', blacks: 'Blacks', whites: 'Whites', range: 'Brightness range' }[mask.band];
   return mask.kind === 'subject' ? (mask.invert ? 'Background' : 'Subject') : mask.kind === 'brush' ? 'Brush mask' : mask.kind === 'linear' ? 'Gradient' : 'Round area';
 };

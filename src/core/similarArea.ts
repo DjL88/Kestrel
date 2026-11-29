@@ -173,11 +173,24 @@ export function growSimilar(image: SimilarImage, tap: Pick<SimilarTap, 'x' | 'y'
     if (i < n - w) consider(i, i + w);
   }
   if (capped) return { region, area, capped };
-  // 'object' fills holes up to a share of its own area (a darker eye or a highlight inside a body), never a large
-  // enclosed area such as a bird inside a patch of grass. 'background' fills only specks, so a bird in the sky stays out.
-  const speck = Math.max(4, Math.round(0.0005 * n));
-  area += fillHoles(region, w, h, background ? speck : Math.max(speck, Math.round(0.15 * area)));
+  area += fillHoles(region, w, h, holeLimit(n, area, background));
   return { region, area, capped: false };
+}
+
+/** Holes up to this share of the photo are filled in 'object' (and never more than OBJECT_HOLE_OF_AREA of the area). */
+export const OBJECT_HOLE_OF_PHOTO = 0.003;
+export const OBJECT_HOLE_OF_AREA = 0.15;
+
+/**
+ * The largest hole (pixels) a grow fills. 'object' fills a small hole inside the area, such as a darker eye or a
+ * highlight on a body: at most OBJECT_HOLE_OF_AREA of the area and at most OBJECT_HOLE_OF_PHOTO of the photo, so a
+ * subject the area surrounds (a bird inside a patch of grass) stays out. A subject smaller than about 0.3% of the photo
+ * can still be taken in with its patch, which is one reason the area is always marked approximate. 'background' fills
+ * only specks, so a bird in the sky stays out.
+ */
+export function holeLimit(n: number, area: number, background: boolean): number {
+  const speck = Math.max(4, Math.round(0.0005 * n));
+  return background ? speck : Math.max(speck, Math.min(Math.round(OBJECT_HOLE_OF_AREA * area), Math.round(OBJECT_HOLE_OF_PHOTO * n)));
 }
 
 /**

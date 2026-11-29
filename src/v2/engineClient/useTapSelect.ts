@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import { newId } from '../../core/ids';
 import { engineText } from '../../i18n/areas/engine';
 import { v2Text } from '../../i18n/areas/v2';
-import { createSubjectMask, framingKey, type Mask } from '../../core/maskTypes';
+import { SIMILAR_MASK_PREFIX, createSubjectMask, framingKey, type Mask } from '../../core/maskTypes';
 import { DEFAULT_FRAMING, drawFramedPhoto, framedSize } from '../../core/photoFraming';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { isHeifFile, isRawPreviewFile } from '../../core/rawFormats';
@@ -25,8 +25,6 @@ import { previewOn } from '../../core/previewFeatures';
 const READ_EDGE = 2048;
 /** The photo's identity and framing: one reading per original and crop. */
 const keyOf = (frame: PhotoFrame) => `${frame.stableKey}|${frame.originalSha256 ?? ''}|${framingKey(frame.framing ?? DEFAULT_FRAMING)}`;
-/** Select similar area's masks carry this id prefix, so the Masks list names them for what they are (not "Subject"). */
-export const SIMILAR_MASK_PREFIX = 'similar-';
 /** How long a photo stays on screen before it is read ahead for tap to select, so flicking through photos reads none. */
 export const PREPARE_AFTER_MS = 1500;
 /** While other heavy work runs, look again this often. */
@@ -52,11 +50,16 @@ interface Deps {
  * Select similar area (preview `selectSimilar`, off by default) is offered whenever the pack is not ready. It never runs
  * the pack: the photo is drawn once at up to SIMILAR_EDGE and handed to a worker (src/providers/similarArea.ts), and each
  * tap rebuilds the area from all of its taps (adds minus removes) by colour and brightness. Its masks are stored with
- * low confidence and marked approximate, one undo step per tap, the same as the pack's.
+ * low confidence and marked approximate. Each tap is saved as its own History step (never merged with a quick edit
+ * before it), and a tap after Undo starts from the taps that made the mask now shown.
  */
 export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScreen = null }: Deps) {
   const [state, setState] = useState<TapSelectState>({ pack: 'unavailable' });
-  const live = useRef<{ key: string; size: { w: number; h: number }; framing: string; framed: HTMLCanvasElement } | null>(null);
+  const live = useRef<{ photoId: string; engine: 'model' | 'similar'; key: string; size: { w: number; h: number }; framing: string; framed: HTMLCanvasElement } | null>(null);
+  /** Each start gets a number; a reading that finishes after a newer start changes nothing. */
+  const startCount = useRef(0);
+  /** Select similar area: per mask, each saved outline and how many taps made it, so a tap after Undo starts from there. */
+  const similarSaves = useRef(new Map<string, { taps: number; grid: string }[]>());
   const sessionRef = useRef<TapSelectState['session']>(undefined);
   sessionRef.current = state.session;
 
@@ -109,13 +112,18 @@ export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScre
     return { key, size: await encodePhoto(framed, key), framing, framed };
   }, [framedPicture]);
 
-  /** Select similar area: the framed photo's own pixels, handed to its worker once. No model is loaded or run. */
-  const readForSimilar = useCallback(async (frame: PhotoFrame) => {
+  /**
+   * Select similar area: the framed photo's own pixels, handed to its worker once. No model is loaded or run. `current`
+   * is asked after the pixels are read and before they are handed over, so a reading a newer start has overtaken never
+   * replaces that newer photo in the worker. Null when it was overtaken.
+   */
+  const readForSimilar = useCallback(async (frame: PhotoFrame, current: () => boolean) => {
     const key = keyOf(frame);
     const { framed, framing } = await framedPicture(frame, SIMILAR_EDGE);
     const context = framed.getContext('2d', { willReadFrequently: true });
     if (!context) throw new Error(selectSimilarText.failed);
     const pixels = context.getImageData(0, 0, framed.width, framed.height);
+    if (!current()) return null;
     await similarArea.prepare(key, framed.width, framed.height, pixels.data);
     return { key, size: { w: framed.width, h: framed.height }, framing, framed };
   }, [framedPicture]);
@@ -146,15 +154,24 @@ export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScre
     if (engine === 'similar' && !previewOn('selectSimilar')) return;
     // Already read ahead: ready at once. Otherwise this joins the reading if one is running.
     const ready = engine === 'model' && isPhotoEncoded(keyOf(frame));
-    live.current = null;
+    const count = ++startCount.current;
+    const current = () => startCount.current === count;
+    // A reading of this same photo for the pack is kept while the new one runs (as before); any other is let go, so a
+    // tap can never use another photo's (or the other tool's) reading.
+    const kept = live.current;
+    if (kept && (engine === 'similar' || kept.engine !== engine || kept.photoId !== photoId || kept.key !== keyOf(frame))) live.current = null;
+    if (engine === 'similar') similarSaves.current.clear();
     setState(current => ({ ...current, message: undefined, session: {
       photoId, phase: ready ? 'ready' : 'reading', mode: 'add', subjects: [], active: 0,
       ...(engine === 'similar' ? { engine, scope: 'object' as const } : {}) } }));
     void (async () => {
-      const { key, size, framing, framed } = await (engine === 'similar' ? readForSimilar(frame) : readPhoto(frame));
-      live.current = { key, size, framing, framed };
+      const read = await (engine === 'similar' ? readForSimilar(frame, current) : readPhoto(frame));
+      // Overtaken by a newer start (perhaps on another photo): this reading is not used.
+      if (!read || !current()) return;
+      live.current = { photoId, engine, ...read };
       setState(current => current.session?.photoId === photoId ? { ...current, session: { ...current.session, phase: 'ready' } } : current);
     })().catch((error: unknown) => {
+      if (!current()) return;
       live.current = null;
       setState(current => current.session?.photoId === photoId ? { ...current,
         message: engine === 'similar' ? selectSimilarText.failed
@@ -164,13 +181,16 @@ export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScre
   }, [stateRef, provider, readPhoto, readForSimilar]);
 
   /**
-   * Select similar area: rebuild the area from all of its taps in the worker, and store it as one undo step. A tap that
-   * spread too far, or left nothing, changes nothing and is taken back off the list, so the taps always match the mask.
+   * Select similar area: rebuild the area from all of its taps in the worker, and store it as its own History step. A
+   * tap that spread too far, or left nothing, changes nothing and is taken back off the list.
    */
   const similarTap = useCallback((photoId: string, reading: { key: string; framing: string }, subject: { maskId: string; taps: TapPoint[] }, taps: TapPoint[]) => {
+    // The session this tap belongs to: Done, or a new start, makes its answer stale.
+    const count = startCount.current;
+    const stale = () => startCount.current !== count || sessionRef.current?.photoId !== photoId || live.current?.key !== reading.key;
     const settle = (keep: boolean) => setState(current => {
       const now = current.session;
-      if (!now || now.photoId !== photoId) return current;
+      if (!now || now.photoId !== photoId || stale()) return current;
       if (keep) return { ...current, session: { ...now, phase: 'ready' } };
       const at = now.subjects.findIndex(item => item.maskId === subject.maskId);
       const subjects = at < 0 ? now.subjects
@@ -179,6 +199,8 @@ export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScre
       return { ...current, session: { ...now, subjects, phase: 'ready' } };
     });
     void similarArea.select(reading.key, taps).then((result) => {
+      // The session moved on (Done, or another photo) while this answered: nothing is saved.
+      if (stale()) return;
       if (result.refused === 'spreads') { settle(false); setNotice(selectSimilarText.spreads(Math.round(OBJECT_SHARE_CAP * 100))); return; }
       if (result.mask.coverage === 0) { settle(false); setNotice(selectSimilarText.nothing); return; }
       settle(true);
@@ -187,24 +209,41 @@ export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScre
         feather: 0.3, approximate: true };
       // Its own History step, so two quick taps (or a tap and a slider) are never one Undo.
       saveOutline(photoId, reading.framing, mask, true);
+      const saves = similarSaves.current.get(subject.maskId) ?? [];
+      similarSaves.current.set(subject.maskId, [...saves.slice(-31), { taps: taps.length, grid: mask.grid.data }]);
       if (result.share > LARGE_SHARE) setNotice(selectSimilarText.large(Math.round(result.share * 100)));
     }).catch(() => {
+      if (stale()) return;
       settle(false);
       setNotice(selectSimilarText.failed);
     });
   }, [editFrames, setNotice]);
 
+  /**
+   * Select similar area: the taps that made the mask shown now. After Undo (or Redo) the mask shows an earlier (or later)
+   * tap's area, so the list is cut back to the taps that made it; with the mask gone, the area starts afresh.
+   */
+  const similarTapsNow = (frame: PhotoFrame | undefined, subject: { maskId: string; taps: TapPoint[] }): TapPoint[] => {
+    const mask = frame?.edit?.masks?.find(item => item.id === subject.maskId);
+    if (!mask || mask.kind !== 'subject') return [];
+    const save = [...(similarSaves.current.get(subject.maskId) ?? [])].reverse().find(item => item.grid === mask.grid.data);
+    return save ? subject.taps.slice(0, save.taps) : subject.taps;
+  };
+
   const tap = useCallback((photoId: string, point: TapPoint) => {
     const session = sessionRef.current;
     const reading = live.current;
     if (!session || session.photoId !== photoId || !reading || (session.phase !== 'ready' && session.phase !== 'working')) return;
+    // The reading must be this photo's, and for this tool.
+    if (reading.photoId !== photoId || reading.engine !== (session.engine === 'similar' ? 'similar' : 'model')) return;
     const add = point.add && session.mode === 'add';
-    const existing = session.subjects[session.active];
-    // A new subject begins with a tap that adds; a remove tap needs something to remove from.
-    if (!existing && !add) return;
     const frame = stateRef.current?.frames.find(candidate => candidate.id === photoId);
-    if (!existing && !canAddMask(frame?.edit?.masks)) { setNotice(engineText.workspace.masksFull); return; }
     const similar = session.engine === 'similar';
+    const listed = session.subjects[session.active];
+    const existing = listed && similar ? { ...listed, taps: similarTapsNow(frame, listed) } : listed;
+    // A new subject begins with a tap that adds; a remove tap needs something to remove from.
+    if ((!existing || !existing.taps.length) && !add) return;
+    if ((!existing || (similar && !existing.taps.length)) && !canAddMask(frame?.edit?.masks)) { setNotice(engineText.workspace.masksFull); return; }
     // One tap at a time for Select similar area: each answer rebuilds the area from the full list of taps.
     if (similar && session.phase === 'working') return;
     const subject = existing ?? { maskId: similar ? `${SIMILAR_MASK_PREFIX}${newId()}` : newId(), taps: [] };
@@ -261,7 +300,7 @@ export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScre
         const next = kept ? { ...mask, edit: kept.edit, invert: kept.invert, hidden: kept.hidden, limit: kept.limit, feather: kept.feather } as Mask : mask;
         if (!kept && !canAddMask(masks)) return latest.edit;
         return { ...(latest.edit ?? DEFAULT_EDIT), masks: kept ? masks.map(item => item.id === mask.id ? next : item) : [...masks, next] };
-      });
+      }, undefined, ownStep);
   }, [editFrames]);
 
   const setMode = useCallback((mode: 'add' | 'remove') => setState(current => current.session ? { ...current, session: { ...current.session, mode } } : current), []);
@@ -270,7 +309,12 @@ export function useTapSelect({ stateRef, provider, editFrames, setNotice, onScre
   const setScope = useCallback((scope: 'object' | 'background') => setState(current => current.session?.engine === 'similar'
     ? { ...current, session: { ...current.session, scope } } : current), []);
   const finish = useCallback(() => {
-    if (sessionRef.current?.engine === 'similar') similarArea.forget();
+    if (sessionRef.current?.engine === 'similar') {
+      similarArea.forget();
+      similarSaves.current.clear();
+      startCount.current += 1; // a reading still running for this session is not used
+      live.current = null;
+    }
     setState(current => ({ ...current, session: undefined }));
   }, []);
 

@@ -23,4 +23,6 @@ export const source = {
   large: (pct: number) => `The selection covers about ${pct}% of the photo. Check it before you edit.`,
   failed: `Select similar area stopped. Nothing was changed.`,
   layerName: `Similar area`,
+  layerNameOutside: `Outside similar area`,
+  nextTap: (scope: string) => `Next tap: ${scope}.`,
 };

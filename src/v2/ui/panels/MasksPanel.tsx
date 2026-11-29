@@ -503,15 +503,20 @@ function SimilarAreaControls({ photo, state, session, actions, plain, chosen }: 
       {session && (
         <>
           <p role="status" data-testid="select-similar-status" className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
-            {session.phase === 'reading' ? T.reading : session.phase === 'working' ? T.working : session.phase === 'failed' ? (state.message ?? T.failed) : T.ready}
+            {session.phase === 'reading' ? T.reading : session.phase === 'working' ? T.working : session.phase === 'failed' ? (state.message ?? T.failed)
+              : `${T.ready} ${T.nextTap(scope === 'object' ? T.scopeObject : T.scopeBackground)}`}
           </p>
           {settled && <p className="text-[11px] text-[var(--text-muted)]">{T.removeHint} {T.keyboard}</p>}
           {session.subjects.length > 0 && <p className="text-[11px] text-[var(--text-muted)]">{T.areas(session.subjects.length)}</p>}
           <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={T.scope}>
-            <button type="button" aria-pressed={scope === 'object'} className={scope === 'object' ? chosen : plain} disabled={!settled}
-              onClick={() => actions.setTapSelectScope?.('object')}>{T.scopeObject}</button>
-            <button type="button" aria-pressed={scope === 'background'} className={scope === 'background' ? chosen : plain} disabled={!settled}
-              onClick={() => actions.setTapSelectScope?.('background')}>{T.scopeBackground}</button>
+            {/* The chosen one carries a tick as well as its colour, and the status line names it in words. */}
+            {(['object', 'background'] as const).map((option) => (
+              <button key={option} type="button" aria-pressed={scope === option} className={scope === option ? chosen : plain} disabled={!settled}
+                data-testid={`select-similar-scope-${option}`} onClick={() => actions.setTapSelectScope?.(option)}>
+                <span aria-hidden="true" className="inline-block w-3 font-semibold">{scope === option ? '✓' : ''}</span>
+                <span>{option === 'object' ? T.scopeObject : T.scopeBackground}</span>
+              </button>
+            ))}
           </div>
           <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">{T.scopeNote}</p>
           <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={T.tool}>
