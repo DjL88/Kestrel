@@ -59,3 +59,18 @@ export async function exportText(page) {
 }
 export const lines = (text) => text.trim().split('\n').map((l) => JSON.parse(l));
 export const verdicts = (text) => lines(text).filter((r) => r.type === 'verdict');
+
+// A mask picture drawn in the browser: a filled ellipse as a transparent PNG (alpha), or white on black (grey) when `grey`.
+export async function maskPng(page, { w = 120, h = 80, grey = false } = {}) {
+  const b64 = await page.evaluate(async ({ w, h, grey }) => {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    if (grey) { g.fillStyle = '#000'; g.fillRect(0, 0, w, h); }
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(w / 2, h / 2, w / 3, h / 3, 0, 0, Math.PI * 2); g.fill();
+    const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+    const buf = new Uint8Array(await blob.arrayBuffer());
+    let s = ''; for (const x of buf) s += String.fromCharCode(x);
+    return btoa(s);
+  }, { w, h, grey });
+  return Buffer.from(b64, 'base64');
+}

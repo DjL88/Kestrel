@@ -2,6 +2,7 @@
 // an undo is a new record that points at the verdict it cancels.
 import { APP_VERSION } from './version.js';
 import { mergeRecords } from './records.js';
+import { unifiedFields, taskOfMode } from './cards.js';
 import { randomId } from './rng.js';
 
 export class MemoryBackend {
@@ -49,6 +50,7 @@ export class LabelStore {
     this.appVersion = appVersion;
     this.now = now;
     this.raw = [];
+    this.reviewer = ''; // who is judging; written on every record
   }
   async load() { this.raw = await this.backend.all(); return this; }
   effective() { return mergeRecords(this.raw); }
@@ -60,6 +62,9 @@ export class LabelStore {
       type: 'verdict', id: randomId('r'), appVersion: this.appVersion, sessionId: this.sessionId, ts: this.now(),
       tags: [], reshowOf: null, ...fields,
     };
+    // the one record schema (task, item_id, photo_hash, candidate, reviewer, round, session, app_version), beside the older names
+    Object.assign(rec, unifiedFields({ task: fields.task || taskOfMode(fields.mode), itemId: fields.itemId, hash: fields.hash, candidate: fields.candidate ?? (fields.variants ? { variants: fields.variants, picked: fields.picked ?? null } : null),
+      reviewer: fields.reviewer ?? this.reviewer, round: fields.round, sessionId: this.sessionId, appVersion: this.appVersion }));
     this.raw.push(rec);
     const saved = this.backend.append(rec).catch((e) => { this.raw.splice(this.raw.indexOf(rec), 1); throw e; });
     return { rec, saved };
@@ -79,7 +84,7 @@ export class LabelStore {
 
   // Photos already judged in a mode (by the hash of the original file's bytes), so a resumed batch skips them.
   doneSources(mode) {
-    return new Set(this.effective().filter((r) => r.mode === mode && r.srcHash && !r.reshowOf).map((r) => r.srcHash));
+    return new Set(this.effective().filter((r) => r.mode === mode && (r.cardKey || r.srcHash) && !r.reshowOf).map((r) => r.cardKey || r.srcHash));
   }
   sessionCount() { return this.effective().filter((r) => r.sessionId === this.sessionId && !r.reshowOf).length; }
 

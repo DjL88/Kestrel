@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(fileURLToPath(new URL('.', import.meta.url)));
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png' };
-const HIDDEN = /^\/(test|e2e|node_modules|\.|ingest-labels|serve\.mjs|package\.json|.*\.md$)/;
+const HIDDEN = /^\/(test|e2e|demo|node_modules|\.|ingest-labels|serve\.mjs|package\.json|.*\.md$)/;
 
 export function createStaticServer() {
   return createServer(async (req, res) => {

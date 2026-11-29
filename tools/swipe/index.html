@@ -31,12 +31,17 @@
         <label><input type="radio" name="mode" value="pick" checked> <span><strong>Pick the best</strong> of four versions of one photo</span></label>
         <label><input type="radio" name="mode" value="judge"> <span><strong>Judge one photo</strong>: swipe or tap what is right or wrong with it</span></label>
         <label><input type="radio" name="mode" value="ab"> <span><strong>Compare two</strong> versions side by side</span></label>
+        <label><input type="radio" name="mode" value="crop"> <span><strong>Judge crops</strong>: is the proposed crop good? (needs a cards pack)</span></label>
+        <label><input type="radio" name="mode" value="mask"> <span><strong>Judge cut-outs</strong>: does the outline fit the subject? (needs a cards pack)</span></label>
       </fieldset>
 
+      <p class="reviewer"><label for="reviewer">Who is judging?</label> <input id="reviewer" type="text" maxlength="40" autocomplete="off" placeholder="Your name or initials"></p>
       <div class="actions">
         <button id="choose" class="primary" type="button">Choose photos</button>
         <input id="files" type="file" accept="image/*" multiple hidden>
+        <input id="pack-files" type="file" accept="image/*,.json,application/json" multiple hidden>
       </div>
+      <p class="note">For crops and cut-outs, pick the <code>cards.json</code> file and all of its pictures together.</p>
       <p id="start-status" class="note" role="status"></p>
 
       <h3>Your answers</h3>
