@@ -1,5 +1,6 @@
 import React from 'react';
 import { dragOutlineHandle, maskOutline, nudgeOutlineHandle, type OutlineGeometry, type OutlineHandleId } from '../../../core/maskOutline';
+import { hitRadius, nudgeShare, screenScaleOf, separatedOffset, unitFor, visibleOvalHandles, visibleRadius } from '../../../core/outlineHandleScale';
 import type { MaskGeometry, MaskGeometryField } from '../contract';
 import { STRINGS } from '../strings';
 
@@ -25,18 +26,52 @@ const ARROWS: Record<string, { x: number; y: number }> = {
 export default function MaskOutlineLayer({ picture, name, geometry, feather, onChange }: Props) {
   const { width, height } = picture;
   const group = React.useRef<SVGGElement | null>(null);
-  const dragging = React.useRef<OutlineHandleId | null>(null);
+  /** The handle being dragged, and where inside it the pointer took hold (picture px), so a pushed-out handle does not jump. */
+  const dragging = React.useRef<{ id: OutlineHandleId; dx: number; dy: number } | null>(null);
   // Screen pixels per picture pixel, so handles keep a usable on-screen size at every zoom.
   const [screenScale, setScreenScale] = React.useState<number | null>(null);
-  React.useLayoutEffect(() => {
-    const ctm = group.current?.ownerSVGElement?.getScreenCTM();
-    const scale = ctm ? Math.hypot(ctm.a, ctm.b) : 0;
-    if (scale > 0 && (!screenScale || Math.abs(scale - screenScale) / screenScale > 0.05)) setScreenScale(scale);
-  });
+  const [coarse, setCoarse] = React.useState(() => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+  const [active, setActive] = React.useState<OutlineHandleId | null>(null);
+  const measure = React.useCallback(() => {
+    const svg = group.current?.ownerSVGElement;
+    if (!svg) return;
+    // From the box as laid out and as drawn (a CSS zoom transform counts); the CTM only where that is unavailable,
+    // because some engines leave a transform on the outer svg out of getScreenCTM.
+    const shown = svg.getBoundingClientRect();
+    const slice = (svg.getAttribute('preserveAspectRatio') ?? '').includes('slice');
+    let scale = screenScaleOf({ width, height }, { width: svg.clientWidth, height: svg.clientHeight }, shown, slice ? 'slice' : 'meet');
+    if (!scale) { const ctm = svg.getScreenCTM(); scale = ctm ? Math.hypot(ctm.a, ctm.b) : null; }
+    if (scale && scale > 0) setScreenScale(previous => (!previous || Math.abs(scale! - previous) / previous > 0.005 ? scale : previous));
+  }, [width, height]);
+  // Every render (the canvas redraws this layer when the zoom changes), and when the box itself is resized.
+  React.useLayoutEffect(() => { measure(); });
+  React.useEffect(() => {
+    const svg = group.current?.ownerSVGElement;
+    if (!svg) return;
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    observer?.observe(svg);
+    window.addEventListener('resize', measure);
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure); };
+  }, [measure]);
   const shape: OutlineGeometry = geometry;
   const outline = maskOutline(shape, feather / 100, width, height);
   if (!outline) return null;
-  const unit = screenScale ? 1 / screenScale : Math.max(width, height) / 600;
+  const unit = unitFor(screenScale, Math.max(width, height));
+  const dot = visibleRadius(unit);
+  const grab = hitRadius(unit, coarse);
+  // A small oval keeps move and size handles only, so they never sit on each other or hide the shape.
+  const shown = outline.kind === 'radial' && screenScale
+    ? visibleOvalHandles(outline.rx, outline.ry, screenScale)
+    : null;
+  const handles = outline.handles
+    .filter(handle => !shown || (shown as string[]).includes(handle.id))
+    .map(handle => {
+      if (outline.kind !== 'radial' || handle.id !== 'width' || !screenScale) return handle;
+      // Drawn at least one handle width clear of the centre handle; its drag still measures from the true edge.
+      const along = { x: Math.cos((outline.angle * Math.PI) / 180), y: Math.sin((outline.angle * Math.PI) / 180) };
+      const distance = separatedOffset(outline.rx * screenScale) * unit;
+      return { ...handle, x: outline.cx + along.x * distance, y: outline.cy + along.y * distance };
+    });
 
   const apply = (patch: ReturnType<typeof dragOutlineHandle>) => {
     for (const [field, value] of Object.entries(patch) as Array<[MaskGeometryField, number]>) onChange(field, value);
@@ -55,13 +90,18 @@ export default function MaskOutlineLayer({ picture, name, geometry, feather, onC
       : id === 'height' ? STRINGS.maskCanvas.resizeHeight(name)
         : id === 'start' ? STRINGS.maskCanvas.moveStart(name) : STRINGS.maskCanvas.moveEnd(name);
 
+  // Every width and dash is in SCREEN pixels times `unit`. `vector-effect: non-scaling-stroke` does not undo the canvas's
+  // CSS zoom (the lines grew to 50 px at 800%), so the picture-pixel size is worked out here from the measured zoom.
+  const px = (screen: number) => screen * unit;
   const stroke = (dashed: boolean) => ({
-    fill: 'none', vectorEffect: 'non-scaling-stroke' as const, strokeDasharray: dashed ? '6 5' : undefined,
+    fill: 'none', strokeDasharray: dashed ? `${px(6)} ${px(5)}` : undefined,
   });
   const haloed = (element: (props: React.SVGProps<SVGElement>) => React.ReactElement, dashed = false, key?: string) => (
     <g key={key}>
-      {element({ ...stroke(false), stroke: 'rgba(0,0,0,0.65)', strokeWidth: 4 } as React.SVGProps<SVGElement>)}
-      {element({ ...stroke(dashed), stroke: '#ffffff', strokeWidth: 1.75 } as React.SVGProps<SVGElement>)}
+      {element({ ...stroke(false), stroke: 'rgba(0,0,0,0.65)', strokeWidth: px(4) } as React.SVGProps<SVGElement>)}
+      {element({ ...stroke(dashed), stroke: '#ffffff', strokeWidth: px(1.75) } as React.SVGProps<SVGElement>)}
+      {/* While a handle is held or focused the edge also gets a dark dash on the white line, so the state is a pattern, not a colour. */}
+      {active && element({ ...stroke(false), stroke: 'rgba(0,0,0,0.85)', strokeWidth: px(1.75), strokeDasharray: `${px(2)} ${px(8)}` } as React.SVGProps<SVGElement>)}
     </g>
   );
 
@@ -82,31 +122,38 @@ export default function MaskOutlineLayer({ picture, name, geometry, feather, onC
           {haloed(p => <line x1={outline.spine.x1} y1={outline.spine.y1} x2={outline.spine.x2} y2={outline.spine.y2} {...(p as React.SVGProps<SVGLineElement>)} />, true)}
         </>
       )}
-      {outline.handles.map(handle => (
+      {handles.map(handle => (
         <g
           key={handle.id}
           role="button"
           tabIndex={0}
           aria-label={handleLabel(handle.id)}
           data-handle={handle.id}
-          className="cursor-grab outline-none focus-visible:[&>circle:last-child]:stroke-[3px]"
+          className="cursor-grab outline-none"
           style={{ pointerEvents: 'all', touchAction: 'none' }}
           onPointerDown={(event) => {
             // The handle owns this drag: the frame must not start moving the format or the crop.
             event.stopPropagation();
             event.preventDefault();
             (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
-            dragging.current = handle.id;
+            const start = toPicture(event);
+            const truth = outline.handles.find(candidate => candidate.id === handle.id) ?? handle;
+            dragging.current = { id: handle.id, dx: start ? start.x - truth.x : 0, dy: start ? start.y - truth.y : 0 };
+            if (event.pointerType === 'touch' || event.pointerType === 'pen') setCoarse(true); else if (event.pointerType === 'mouse') setCoarse(false);
+            setActive(handle.id);
             (event.currentTarget as SVGGElement).focus();
           }}
           onPointerMove={(event) => {
-            if (dragging.current !== handle.id) return;
+            const held = dragging.current;
+            if (!held || held.id !== handle.id) return;
             event.stopPropagation();
             const point = toPicture(event);
-            if (point) apply(dragOutlineHandle(shape, handle.id, point, width, height));
+            if (point) apply(dragOutlineHandle(shape, handle.id, { x: point.x - held.dx, y: point.y - held.dy }, width, height));
           }}
-          onPointerUp={(event) => { event.stopPropagation(); dragging.current = null; }}
-          onPointerCancel={() => { dragging.current = null; }}
+          onPointerUp={(event) => { event.stopPropagation(); dragging.current = null; setActive(null); }}
+          onPointerCancel={() => { dragging.current = null; setActive(null); }}
+          onFocus={() => setActive(handle.id)}
+          onBlur={() => { if (!dragging.current) setActive(null); }}
           onDoubleClick={(event) => event.stopPropagation()}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
@@ -114,14 +161,16 @@ export default function MaskOutlineLayer({ picture, name, geometry, feather, onC
             if (!direction) return;
             event.preventDefault();
             event.stopPropagation();
-            apply(nudgeOutlineHandle(shape, handle.id, direction, event.shiftKey, width, height));
+            apply(nudgeOutlineHandle(shape, handle.id, direction, event.shiftKey, width, height, nudgeShare(screenScale, event.shiftKey, width)));
           }}
         >
           {/* A larger invisible target for touch and imprecise pointers. */}
-          <circle cx={handle.x} cy={handle.y} r={unit * 16} fill="transparent" />
-          <circle cx={handle.x} cy={handle.y} r={unit * 7} fill="rgba(0,0,0,0.55)" stroke="#ffffff" strokeWidth={2} vectorEffect="non-scaling-stroke" />
-          {handle.id === 'centre' && <circle cx={handle.x} cy={handle.y} r={unit * 2} fill="#ffffff" />}
-          {handle.id === 'end' && <circle cx={handle.x} cy={handle.y} r={unit * 3} fill="none" stroke="#ffffff" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />}
+          <circle cx={handle.x} cy={handle.y} r={grab} fill="transparent" data-hit />
+          <circle cx={handle.x} cy={handle.y} r={dot} fill="rgba(0,0,0,0.55)" stroke="#ffffff" strokeWidth={px(2)} data-dot />
+          {handle.id === 'centre' && <circle cx={handle.x} cy={handle.y} r={dot * 0.3} fill="#ffffff" />}
+          {handle.id === 'end' && <circle cx={handle.x} cy={handle.y} r={dot * 0.45} fill="none" stroke="#ffffff" strokeWidth={px(1.5)} />}
+          {/* Held or focused: a ring round the handle, a shape cue and not only a colour change. */}
+          {active === handle.id && <circle cx={handle.x} cy={handle.y} r={dot * 1.6} fill="none" stroke="#ffffff" strokeWidth={px(2)} strokeDasharray={`${px(3)} ${px(3)}`} data-active-ring />}
         </g>
       ))}
     </g>
