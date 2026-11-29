@@ -1,0 +1,428 @@
+import { DEFAULT_EDIT, type PhotoEdit } from './photoEdits';
+import { createSubjectMask, framingKey, validMasks, MAX_MASKS, type LocalEdit, type Mask, type SubjectGrid } from './maskTypes';
+import {
+  naturalAuto, renderRecipePreview, scaleRecipe, sameRecipe, subjectWeights, DARK_LIFT_MAX_UNITS, EXPOSURE_EV_PER_UNIT,
+  type NaturalAutoResult,
+} from './naturalAuto';
+import { planAuto, RANGES } from './unifiedAuto';
+import { guardHighlights, CLIP_TOLERANCE, type GuardResult } from './autoHighlightGuard';
+import { proposeSubjectAwareAuto } from './insightSubjectAuto';
+import { superviseAutoRender } from './autoRenderSupervisor';
+import { denoiseBudget } from './ownDenoise';
+import type { SubjectFound } from './classicalSubject';
+
+/**
+ * InFlight V3: the one automatic edit. Pure maths, no learned model, no DOM.
+ *
+ * It composes the existing classical Auto pieces (Natural Auto's measurements, the highlight guard, the subject-aware
+ * proposal, the staged plan and the render supervisor) and adds what the owner's own best edits of his Nikon RAWs
+ * showed was missing (real-photo test, 29 Nov 2026):
+ *  1. a dark or low-key subject is lifted decisively (his best edits: about +1.7 EV with Shadows +1), and the highlight
+ *     guard keeps the bright parts safe;
+ *  2. every exposure lift at ISO 800 or more brings InFlight's own camera-aware denoise with it, scaled to the ISO and
+ *     the lift, plus extra grain reduction on the background when a trustworthy subject exists (the subject gets less);
+ *  3. a frame that is already well exposed is left alone ("looks good"), rather than nudged;
+ *  4. colour is nudged only by a little vibrance on a muted frame; saturation (`colour`) is never touched;
+ *  5. a trustworthy (high or medium) subject can get a small subject-only lift or detail through a subject mask;
+ *  6. the finished recipe is rendered and checked; an unsafe one falls back to a gentler one, then to the photo as shot.
+ *
+ * Everything works on a small analysis copy (at most 640 px long edge), so it is fast in a worker and every check runs
+ * at a size the checks accept. The recipe is resolution-independent and exports at 16 bits (`master16Blocker`).
+ */
+
+export interface AutoDevelopInput { rgba: Uint8ClampedArray; width: number; height: number; iso?: number; subject: SubjectFound | null }
+export interface AutoDevelopResult {
+  recipe: PhotoEdit; steps: { key: string; value?: number }[];
+  verdict: 'improved' | 'looks-good' | 'left-as-shot'; reason: string | null;
+  denoise: { global: number; background: number; subject: number };
+}
+
+/** Long edge of the analysis copy. 640 × 640 is exactly the render supervisor's limit. */
+const ANALYSIS_EDGE = 640;
+const MIN_EDGE = 16;
+/** Denoise and the region pair follow the V2 naming in `denoiseRegions.ts`: `<id>-background` then `<id>`. */
+const DENOISE_ID = 'auto-denoise';
+const SUBJECT_ID = 'auto-subject';
+/** Where a decisive lift aims (perceptual 0..1). Mid-grey is about 0.46; a low-key subject stays a little under it. */
+const LIFT_TARGET = 0.44;
+const LOW_KEY_LIFT_TARGET = 0.4;
+/** With nothing to guide it (no subject, no clear in-focus detail) a dark frame is lifted less far. */
+const UNGUIDED_LIFT_TARGET = 0.38;
+const UNGUIDED_LIFT_MAX_UNITS = 2.5;
+/** Shares of the guarded lift tried in turn; each is staged (full, then half) and the strongest that passes is kept. */
+const LIFT_LADDER = [1, 0.75, 0.3] as const;
+/** A subject (or in-focus detail) darker than this gets the decisive lift. */
+const DARK_SUBJECT = 0.3;
+/** Denoise starts at this ISO when exposure is lifted. */
+const DENOISE_ISO = 800;
+/** Vibrance never goes above this: the owner's best edits add less colour than his middling ones. */
+const MAX_VIBRANCE = 0.15;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const tenth = (v: number) => Math.round(v * 10) / 10;
+const hundredth = (v: number) => Math.round(v * 100) / 100;
+const toLinear = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+const NO_DENOISE = { global: 0, background: 0, subject: 0 };
+const LOOKS_GOOD = 'looks-good';
+
+// ------------------------------------------------------------------ analysis copy
+
+interface Small { pixels: Uint8ClampedArray; width: number; height: number }
+
+/** Area-average downscale to at most ANALYSIS_EDGE on the long side (a copy is returned when already small). */
+function shrink(rgba: Uint8ClampedArray, width: number, height: number): Small {
+  const scale = Math.min(1, ANALYSIS_EDGE / Math.max(width, height));
+  if (scale === 1) return { pixels: new Uint8ClampedArray(rgba), width, height };
+  const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
+  const out = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y += 1) {
+    const y0 = Math.floor((y * height) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * height) / h));
+    for (let x = 0; x < w; x += 1) {
+      const x0 = Math.floor((x * width) / w), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * width) / w));
+      let r = 0, g = 0, b = 0, n = 0;
+      for (let sy = y0; sy < y1; sy += 1) for (let sx = x0; sx < x1; sx += 1) {
+        const i = (sy * width + sx) * 4;
+        r += rgba[i]; g += rgba[i + 1]; b += rgba[i + 2]; n += 1;
+      }
+      const o = (y * w + x) * 4;
+      out[o] = Math.round(r / n); out[o + 1] = Math.round(g / n); out[o + 2] = Math.round(b / n); out[o + 3] = 255;
+    }
+  }
+  return { pixels: out, width: w, height: h };
+}
+
+/** Area-average a weight map of sw × sh to w × h. */
+function shrinkWeights(weights: Float32Array, sw: number, sh: number, w: number, h: number): Float32Array {
+  const out = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) {
+    const y0 = Math.floor((y * sh) / h), y1 = Math.max(y0 + 1, Math.floor(((y + 1) * sh) / h));
+    for (let x = 0; x < w; x += 1) {
+      const x0 = Math.floor((x * sw) / w), x1 = Math.max(x0 + 1, Math.floor(((x + 1) * sw) / w));
+      let sum = 0, n = 0;
+      for (let sy = y0; sy < Math.min(sh, y1); sy += 1) for (let sx = x0; sx < Math.min(sw, x1); sx += 1) { sum += weights[sy * sw + sx]; n += 1; }
+      out[y * w + x] = n ? clamp(sum / n, 0, 1) : 0;
+    }
+  }
+  return out;
+}
+
+/**
+ * The subject's soft weights at the analysis size. `SubjectFound.weights` is at the size the subject finder saw, which
+ * may be smaller than this input (the finder works at ≤ 1024 px); that size is recovered from the aspect ratio. With no
+ * usable weights, the coarse grid is decoded instead.
+ */
+function weightsAt(subject: SubjectFound, inputW: number, inputH: number, w: number, h: number): Float32Array | null {
+  const weights = subject.weights;
+  if (weights instanceof Float32Array && weights.length > 0 && weights.every((v) => Number.isFinite(v))) {
+    let sw = 0, sh = 0;
+    if (weights.length === inputW * inputH) { sw = inputW; sh = inputH; } else {
+      const guessW = Math.round(Math.sqrt((weights.length * inputW) / inputH));
+      for (const cw of [guessW - 1, guessW, guessW + 1]) if (cw > 0 && weights.length % cw === 0) { sw = cw; sh = weights.length / cw; break; }
+    }
+    if (sw > 0 && sh > 0 && Math.abs(sw / sh - inputW / inputH) < 0.05 * (inputW / inputH)) {
+      return sw === w && sh === h ? Float32Array.from(weights, (v) => clamp(v, 0, 1)) : shrinkWeights(weights, sw, sh, w, h);
+    }
+  }
+  return subjectWeights(subject.grid, w, h);
+}
+
+function validGrid(grid: SubjectGrid | undefined): grid is SubjectGrid {
+  return !!grid && validMasks([createSubjectMask('probe', grid, framingKey(undefined), 'high')]);
+}
+
+// ------------------------------------------------------------------ denoise
+
+/**
+ * InFlight's own denoise slider (0..2) for an ISO, from `denoiseBudget` with no lift: 0.4 at ISO 800, 0.6 at ISO 3200,
+ * 0.8 at ISO 6400. The lift is left out on purpose: the renderer (`ownDenoiseStrength` in noiseReduction.ts) already
+ * raises the strength for the recipe's exposure lift, so counting it here too would run any decisive lift at full strength.
+ */
+function ownDenoiseFor(iso: number): number {
+  return clamp(tenth(denoiseBudget(iso, 0) - 0.6), 0.3, 1.6);
+}
+
+/** Extra grain reduction for the background (0..2); the subject keeps most of its fine texture. */
+function backgroundDenoiseFor(iso: number, liftEv: number): { background: number; subject: number } {
+  const background = clamp(tenth(0.3 + 0.2 * Math.log2(Math.max(1, iso / DENOISE_ISO)) + 0.15 * liftEv), 0.3, 1.2);
+  return { background, subject: Math.max(0.1, tenth(background * 0.3)) };
+}
+
+// ------------------------------------------------------------------ reasons and steps
+
+/** Reason keys (v3 i18n area) from the checks' plain sentences. Clipping is tested first ("colour-channel clipping" is clipping). */
+function reasonKey(reason: string | null | undefined): string {
+  const r = (reason ?? '').toLowerCase();
+  if (/clip|highlight|white|crushed|shadow detail|black/.test(r)) return 'reasonWouldClip';
+  if (/colour|hue|vivid|saturat/.test(r)) return 'reasonColourShift';
+  if (/detail|texture|crunch|overshoot|grey|flatten|halo/.test(r)) return 'reasonWouldLoseDetail';
+  return 'reasonNoSafeEdit';
+}
+
+const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+function stepsOf(recipe: PhotoEdit, guard: GuardResult | null): { key: string; value?: number }[] {
+  const steps: { key: string; value?: number }[] = [];
+  const exposure = num(recipe.exposure);
+  if (exposure > 0) steps.push({ key: 'didLift', value: exposure });
+  if (exposure < 0) steps.push({ key: 'didDarken', value: exposure });
+  if (num(recipe.shadows) > 0) steps.push({ key: 'didShadows', value: num(recipe.shadows) });
+  if (num(recipe.highlights) < 0 || num(recipe.whites) < 0) steps.push({ key: 'didHighlights', value: num(recipe.highlights) || num(recipe.whites) });
+  if (num(recipe.contrast) !== 0) steps.push({ key: 'didContrast', value: num(recipe.contrast) });
+  if (num(recipe.warmth) !== 0) steps.push({ key: 'didWarmth', value: num(recipe.warmth) });
+  if (num(recipe.vibrance) > 0) steps.push({ key: 'didVibrance', value: num(recipe.vibrance) });
+  const subject = recipe.masks?.find((m) => m.id === SUBJECT_ID);
+  if (subject && (num(subject.edit.exposure) > 0 || num(subject.edit.shadows) > 0)) {
+    steps.push({ key: 'didSubjectLift', value: num(subject.edit.exposure) || num(subject.edit.shadows) });
+  }
+  if (subject && (num(subject.edit.sharpen) > 0 || num(subject.edit.texture) > 0 || num(subject.edit.clarity) > 0)) {
+    steps.push({ key: 'didSubjectDetail', value: num(subject.edit.sharpen) || num(subject.edit.texture) || num(subject.edit.clarity) });
+  }
+  if (num(recipe.denoiseOwn) > 0) steps.push({ key: 'didDenoise', value: num(recipe.denoiseOwn) });
+  const background = recipe.masks?.find((m) => m.id === `${DENOISE_ID}-background`);
+  if (background) steps.push({ key: 'didBackgroundDenoise', value: num(background.edit.denoiseLuminance) });
+  if (guard && guard.action !== 'none' && guard.action !== 'unsatisfied' && exposure > 0) steps.push({ key: 'didGuardHighlights' });
+  if (!steps.length) steps.push({ key: 'didNothing' });
+  return steps;
+}
+
+function denoiseOf(recipe: PhotoEdit) {
+  const background = recipe.masks?.find((m) => m.id === `${DENOISE_ID}-background`);
+  const subject = recipe.masks?.find((m) => m.id === DENOISE_ID);
+  return { global: num(recipe.denoiseOwn), background: num(background?.edit.denoiseLuminance), subject: num(subject?.edit.denoiseLuminance) };
+}
+
+const asShot = (verdict: 'looks-good' | 'left-as-shot', reason: string | null): AutoDevelopResult => ({
+  recipe: { ...DEFAULT_EDIT }, steps: [{ key: 'didNothing' }], verdict, reason, denoise: { ...NO_DENOISE },
+});
+
+/** Pure-white share (all channels ≥ 254), as the highlight guard counts it. */
+function whiteShare(data: Uint8ClampedArray): number {
+  let white = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i] >= 254 && data[i + 1] >= 254 && data[i + 2] >= 254) white += 1;
+  return white / Math.max(1, data.length / 4);
+}
+
+// ------------------------------------------------------------------ the edit
+
+/** Global tone proposal from Natural Auto, made decisive for dark subjects and quiet for well-exposed frames. */
+function toneProposal(natural: NaturalAutoResult, iso: number): { proposal: PhotoEdit; wellExposed: boolean } {
+  const { scene } = natural;
+  const e = natural.edit;
+  const proposal: PhotoEdit = { ...DEFAULT_EDIT };
+  const median = scene.referenceMedian;
+  const wellExposed = median >= RANGES.subjectMedian[0] && median <= 0.8 && scene.referenceP98 <= RANGES.highlightP98[1] &&
+    (scene.frameMedian >= RANGES.frameMedianMin || natural.lowKey) && e.exposure <= 0.5 && e.exposure >= -0.3;
+  if (wellExposed) {
+    // Do nothing that is not clearly needed: only a clear colour cast, and the owner's slight darkening of a bright background.
+    if (Math.abs(e.warmth ?? 0) >= 0.5) proposal.warmth = e.warmth;
+    if (scene.kind === 'bright-background' && scene.brightSmooth >= 0.15 && median >= 0.5) proposal.exposure = -0.2;
+    return { proposal, wellExposed };
+  }
+  proposal.exposure = e.exposure ?? 0;
+  if (e.warmth) proposal.warmth = e.warmth;
+  if (e.shadows) proposal.shadows = e.shadows;
+  if (e.highlights) proposal.highlights = e.highlights;
+  if (e.contrast) proposal.contrast = e.contrast;
+  if (e.vibrance > 0) proposal.vibrance = Math.min(MAX_VIBRANCE, e.vibrance);
+  // A decisive lift for a dark subject or dark in-focus detail (or a dim lit subject on a black scene). Not for a bright
+  // background, where the subject mask does the lifting, and not for a subdued scene whose shadows measure as noise.
+  // (Natural Auto also calls a clean dark frame "subdued" at ISO 1600+ only because of the ISO; here a denoise comes
+  // with the lift, so such a frame is lifted.) A frame with nothing to guide it is lifted less far, and only when the
+  // whole frame is dark; the render checks still decide.
+  const guided = scene.reference !== 'frame' || natural.lowKey;
+  const noisySubdued = scene.kind === 'subdued' && scene.shadowNoisy >= 0.3;
+  if (median > 0 && median < DARK_SUBJECT && scene.kind !== 'bright-background' && !noisySubdued &&
+      (guided || scene.frameMedian < 0.2)) {
+    const target = natural.lowKey ? LOW_KEY_LIFT_TARGET : guided ? LIFT_TARGET : UNGUIDED_LIFT_TARGET;
+    const cap = guided ? DARK_LIFT_MAX_UNITS : UNGUIDED_LIFT_MAX_UNITS;
+    const units = clamp(tenth(Math.log2(toLinear(target) / Math.max(toLinear(median), 1e-4)) / EXPOSURE_EV_PER_UNIT), 0, cap);
+    proposal.exposure = Math.max(proposal.exposure, units);
+    // Shadows open with it (the owner's best dark edits use about +1); gentler at high ISO, where denoise follows.
+    const shadows = (median < 0.2 ? 1 : 0.6) * (iso >= 1600 ? 0.5 : 1);
+    proposal.shadows = Math.max(proposal.shadows ?? 0, hundredth(shadows));
+  }
+  return { proposal, wellExposed };
+}
+
+export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
+  const { rgba, width, height } = input;
+  if (!Number.isSafeInteger(width) || !Number.isSafeInteger(height) || width < MIN_EDGE || height < MIN_EDGE ||
+      !(rgba instanceof Uint8ClampedArray) || rgba.length !== width * height * 4) {
+    return asShot('left-as-shot', 'reasonNoSafeEdit');
+  }
+  const iso = Number.isFinite(input.iso) && (input.iso ?? 0) > 0 ? (input.iso as number) : 0;
+  const small = shrink(rgba, width, height);
+  if (small.width < MIN_EDGE || small.height < MIN_EDGE) return asShot('left-as-shot', 'reasonNoSafeEdit');
+  const { pixels, width: w, height: h } = small;
+
+  // A subject is trusted only at high or medium confidence with a well-formed grid. Otherwise: whole frame only.
+  const given = input.subject;
+  const found = given && given.confidence !== 'low' && given.method !== 'none' && validGrid(given.grid) ? given : null;
+  const segmentation = found ? { grid: found.grid, confidence: found.confidence } : null;
+  const weights = found ? weightsAt(found, width, height, w, h) : null;
+
+  const natural = naturalAuto({ pixels, width: w, height: h, segmentation, iso: iso || null });
+  const { proposal: tone, wellExposed } = toneProposal(natural, iso);
+  // Nothing proposed: "looks good" only when it measured well exposed; otherwise say plainly that no safe edit was found.
+  if (sameRecipe(DEFAULT_EDIT, tone)) return wellExposed || natural.lowKey ? asShot('looks-good', null) : asShot('left-as-shot', 'reasonNoSafeEdit');
+
+  // 1. Highlights stay safe: the guard pulls highlights and whites, moves lift into Shadows, or lifts less.
+  let guard: GuardResult | null = null;
+  let global = tone;
+  if (num(tone.exposure) > 0) {
+    guard = guardHighlights({ pixels, width: w, height: h, base: DEFAULT_EDIT, proposal: tone });
+    global = guard.satisfied ? guard.edit : { ...guard.edit, exposure: 0, shadows: Math.min(num(guard.edit.shadows), 0.3) };
+  }
+  const wantedUnits = num(tone.exposure);
+  const key = framingKey(undefined);
+  const shot = renderRecipePreview(pixels, w, h, DEFAULT_EDIT);
+  const shotWhite = whiteShare(shot);
+  let lastReason = '';
+
+  interface Built { outcome: 'full' | 'gentler'; result: AutoDevelopResult }
+
+  /** One step of the lift ladder: denoise for its lift, the subject mask, the staged plan, then the final render check. */
+  const build = (levelled: PhotoEdit): Built | null => {
+    const liftUnits = Math.max(0, num(levelled.exposure));
+    const liftEv = liftUnits * EXPOSURE_EV_PER_UNIT;
+    // 2. Denoise goes with every lift at ISO 800+: own denoise globally; with a trusted subject, extra grain reduction on
+    // the background and less on the subject. The own (non-local means) denoise carries its own detail guard wherever it
+    // renders (preview and 16-bit export) and is slow, so the tone checks are rendered without it; it joins the recipe
+    // once the tone has passed.
+    const base: PhotoEdit = { ...DEFAULT_EDIT };
+    const masks: Mask[] = [];
+    let own = 0;
+    if (liftUnits > 0 && iso >= DENOISE_ISO) {
+      own = ownDenoiseFor(iso);
+      if (found) {
+        const { background, subject } = backgroundDenoiseFor(iso, liftEv);
+        const back = createSubjectMask(`${DENOISE_ID}-background`, found.grid, key, found.confidence);
+        const front = createSubjectMask(DENOISE_ID, found.grid, key, found.confidence);
+        masks.push({ ...back, invert: true, edit: { denoiseLuminance: background } }, { ...front, edit: { denoiseLuminance: subject } });
+      }
+    }
+    if (masks.length) base.masks = masks;
+
+    // The proposal sits on top of the background-denoise base, so the checks judge the tone, not the denoise.
+    let proposal: PhotoEdit = { ...base, ...levelled };
+    // With the own denoise, Natural Auto's older global luminance filter is not needed (the background pair still uses it).
+    if (own > 0) delete proposal.denoiseLuminance;
+    if (masks.length) proposal.masks = [...masks];
+    else delete proposal.masks;
+
+    // 3. A small subject-only lift or detail, only on a trusted subject (the subject-aware proposal checks the mask again).
+    if (found && (proposal.masks?.length ?? 0) < MAX_MASKS) {
+      const shortfall = Math.max(0, wantedUnits - liftUnits);
+      const extra: LocalEdit = { ...(natural.subjectEdit ?? {}) };
+      if (shortfall > 0) extra.exposure = hundredth(Math.min(1, shortfall * 0.5));
+      if (iso >= 1600) delete extra.sharpen;
+      const subjectProposal = proposeSubjectAwareAuto({
+        pixels, width: w, height: h, edit: proposal, subjectKind: 'wildlife', segmentation, framingKey: key, maskId: SUBJECT_ID, extra,
+      });
+      if (subjectProposal.usedMask) {
+        proposal = {
+          ...subjectProposal.edit,
+          masks: subjectProposal.edit.masks?.map((m) => m.id !== SUBJECT_ID ? m : {
+            ...m, edit: { ...m.edit, ...(num(extra.exposure) > num(m.edit.exposure) ? { exposure: extra.exposure } : {}) },
+          }),
+        };
+      } else if (Object.keys(extra).length && found.coverage >= 0.003 && found.coverage <= 0.8) {
+        proposal = { ...proposal, masks: [...(proposal.masks ?? []), { ...createSubjectMask(SUBJECT_ID, found.grid, key, found.confidence), edit: extra }] };
+      }
+    }
+
+    // 4. The staged plan: full, then half strength, each rendered and checked.
+    const plan = planAuto({ pixels, width: w, height: h, base, proposal, natural, segmentation, protectedKeys: ['exposure'] });
+    if (plan.verdict.kind === 'looks-good') { lastReason ||= LOOKS_GOOD; return null; }
+    if (plan.verdict.kind === 'cannot-improve-safely') { lastReason = plan.verdict.reason; return null; }
+
+    // 5. Final check of the whole recipe: no new clipping against the photo as shot, and the render supervisor (detail,
+    // halos, subject clipping and texture) against the base. Unsafe: gentler, then nothing from this step.
+    const baseRender = base.masks ? renderRecipePreview(pixels, w, h, base) : shot;
+    for (const factor of [1, 0.5]) {
+      const tidy = finalise(factor === 1 ? plan.proposal : scaleRecipe(base, plan.proposal, factor));
+      if (!tidy) { lastReason = 'invalid'; continue; }
+      const after = renderRecipePreview(pixels, w, h, tidy);
+      if (whiteShare(after) - shotWhite > CLIP_TOLERANCE) { lastReason = 'The edit would clip highlights'; continue; }
+      const review = superviseAutoRender({ data: baseRender, width: w, height: h }, { data: after, width: w, height: h }, weights ? [weights] : []);
+      if (!review.safe) { lastReason = review.reason; continue; }
+      if (sameRecipe(DEFAULT_EDIT, tidy)) { lastReason ||= LOOKS_GOOD; return null; }
+      if (own > 0 && num(tidy.exposure) > 0) tidy.denoiseOwn = own;
+      const outcome = factor === 1 && plan.verdict.outcome === 'full' ? 'full' : 'gentler';
+      return { outcome, result: { recipe: tidy, steps: stepsOf(tidy, guard), verdict: 'improved', reason: null, denoise: denoiseOf(tidy) } };
+    }
+    return null;
+  };
+
+  // A lift is tried whole, then a little less, then much less: a lift that blows a lit edge at +2 EV can still be right at
+  // +1.5 EV, where the plan's own half step alone would jump straight to half. The strongest step that passes is kept.
+  let gentler: Built | null = null;
+  for (const share of num(global.exposure) > 0 ? LIFT_LADDER : [1]) {
+    const built = build(share === 1 ? global : liftShare(global, share));
+    if (built?.outcome === 'full') return built.result;
+    // A gentler result of the whole lift (half of it) is stronger than the next step's own gentler result.
+    if (built && !gentler) gentler = built;
+    if (gentler && share !== 1) return gentler.result;
+  }
+  if (gentler) return gentler.result;
+  if (lastReason === LOOKS_GOOD) return asShot('looks-good', null);
+  return asShot('left-as-shot', guard && !guard.satisfied && wantedUnits > 0 && !lastReason ? 'reasonWouldClip' : reasonKey(lastReason));
+}
+
+/** The tone with only part of its lift (exposure and Shadows); everything else unchanged. */
+function liftShare(edit: PhotoEdit, share: number): PhotoEdit {
+  const out: PhotoEdit = { ...edit, exposure: tenth(num(edit.exposure) * share) };
+  if (num(edit.shadows) > 0) {
+    const shadows = hundredth(num(edit.shadows) * share);
+    if (shadows >= 0.1) out.shadows = shadows; else delete out.shadows;
+  }
+  return out;
+}
+
+/**
+ * The recipe as stored: only keys the 16-bit export accepts, no zero noise, never saturation or a learned result, masks
+ * valid (else dropped). Returns null if anything is not a finite number.
+ */
+function finalise(edit: PhotoEdit): PhotoEdit | null {
+  const out: PhotoEdit = { ...DEFAULT_EDIT };
+  for (const k of ['exposure', 'warmth', 'shadows', 'highlights', 'whites', 'contrast', 'vibrance', 'denoiseLuminance', 'denoiseOwn'] as const) {
+    const v = edit[k];
+    if (v === undefined || v === 0) continue;
+    if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+    out[k] = hundredth(v);
+  }
+  if (out.vibrance !== undefined) out.vibrance = Math.min(MAX_VIBRANCE, out.vibrance);
+  if (out.denoiseOwn !== undefined) out.denoiseOwn = clamp(out.denoiseOwn, 0, 2);
+  const masks = (edit.masks ?? []).map((m) => ({
+    ...m, edit: Object.fromEntries(Object.entries(m.edit).filter(([, v]) => typeof v === 'number' && v !== 0)) as LocalEdit,
+  })).filter((m) => Object.keys(m.edit).length > 0).slice(0, MAX_MASKS);
+  // A denoise pair must stay whole, background first (denoiseRegions.ts), or neither is kept.
+  const hasBack = masks.some((m) => m.id === `${DENOISE_ID}-background`), hasFront = masks.some((m) => m.id === DENOISE_ID);
+  const kept = hasBack !== hasFront ? masks.filter((m) => m.id !== DENOISE_ID && m.id !== `${DENOISE_ID}-background`) : masks;
+  if (kept.length && validMasks(kept)) out.masks = kept;
+  return out;
+}
+
+/**
+ * The recipe at a chosen strength, 0..1: 0 is exactly DEFAULT_EDIT (the photo as shot), 1 is the automatic recipe.
+ * Every number, global and on Auto's masks, is blended from its neutral value (0; absent means neutral).
+ */
+export function recipeAtStrength(auto: PhotoEdit, strength: number): PhotoEdit {
+  const s = Number.isFinite(strength) ? clamp(strength, 0, 1) : 0;
+  if (s <= 0) return { ...DEFAULT_EDIT };
+  if (s >= 1) return { ...auto, ...(auto.masks ? { masks: auto.masks.map((m) => ({ ...m, edit: { ...m.edit } })) } : {}) };
+  const out: PhotoEdit = { ...auto };
+  const record = out as unknown as Record<string, unknown>;
+  const neutral = DEFAULT_EDIT as unknown as Record<string, unknown>;
+  for (const [k, v] of Object.entries(auto)) {
+    if (typeof v !== 'number') continue;
+    const from = typeof neutral[k] === 'number' ? (neutral[k] as number) : 0;
+    record[k] = hundredth(from + (v - from) * s);
+  }
+  if (auto.masks) {
+    out.masks = auto.masks.map((m) => ({
+      ...m, edit: Object.fromEntries(Object.entries(m.edit).map(([k, v]) => [k, hundredth((v ?? 0) * s)])) as LocalEdit,
+    }));
+  }
+  return out;
+}

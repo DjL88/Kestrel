@@ -154,6 +154,14 @@ npx firebase-tools deploy --only hosting --project kestrel-hosting
 
 This command deploys the repo's existing `site/` as well as the two **new** rewrite rules. Confirm the public homepage, /admin and /v1 routes did not change. Because it is a production Hosting deploy, use the owner-approved verified main commit, not an arbitrary worker branch.
 
+## InFlight V3 (same service, same sign-in)
+
+- **URL:** `/V2Proto/v3` (also `/V2Proto/v3/` and `/V2Proto/v3.html`). V2 stays at `/V2Proto/`.
+- **Auth:** exactly the V2Proto gate above: same owner allow-list, same `__session` cookie (`Path=/V2Proto`), same 401 for anonymous assets. Signing in from `/V2Proto/v3` now returns to `/V2Proto/v3`; the gateway returns only to plain paths under `/V2Proto` and falls back to `/V2Proto/` for anything else (no open redirect).
+- **How it deploys:** nothing new. `v3.html` is a second input of `vite.v2proto.config.ts`, so the same Cloud Build publish builds V2 and V3 into one image and one Cloud Run revision. CI also runs `npx vite build --config vite.v2proto.config.ts`, so a V3 build break fails the pull request.
+- V3 uses no learned model and never fetches `/models/*` (`src/v3/noModels.test.ts`). The V2 files in the same build are unchanged.
+- Check after a publish: `curl -is "$BASE/V2Proto/v3" | head -n 15` shows the sign-in page anonymously; signed in, the V3 page opens.
+
 ## Mandatory check before allowing real files
 
 ```bash

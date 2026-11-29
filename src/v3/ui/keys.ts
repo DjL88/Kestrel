@@ -1,0 +1,106 @@
+/**
+ * Keyboard mapping for the V3 screens, as pure functions so the keys are tested without a browser.
+ *
+ * Choose: P keep, X reject, U unflag, 1-5 stars, 0 no stars, arrows move, Home/End, PageUp/PageDown, Space or Enter
+ * opens large, Escape closes large, B shows or groups a burst.
+ * Edit best: left/right arrows move between picks, hold \ to see before, M shows the mask, Ctrl/Cmd+Z undo,
+ * Ctrl/Cmd+Shift+Z or Ctrl+Y redo.
+ */
+
+export interface KeyInput {
+  key: string;
+  /** The physical key ('Digit1', 'Numpad1'), so star keys work where the top row needs Shift for digits (AZERTY). */
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+}
+
+export interface KeyContext {
+  /** Focus is in a text field, a select or a slider (they own their own keys). */
+  inField: boolean;
+  /** Focus is on a button or link (Space and Enter press it). */
+  onButton: boolean;
+}
+
+export type ChooseAction =
+  | { type: 'decision'; value: 'keep' | 'reject' | null }
+  | { type: 'rating'; value: number }
+  | { type: 'move'; dx: number; dy: number }
+  | { type: 'first' }
+  | { type: 'last' }
+  | { type: 'page'; direction: 1 | -1 }
+  | { type: 'toggleLarge' }
+  | { type: 'closeLarge' }
+  | { type: 'toggleBurst' };
+
+export function chooseKeyAction(event: KeyInput, context: KeyContext): ChooseAction | null {
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
+  if (context.inField) return null;
+  const key = event.key;
+  if (key === 'Escape') return { type: 'closeLarge' };
+  if (key === ' ' || key === 'Spacebar' || key === 'Enter') return context.onButton ? null : { type: 'toggleLarge' };
+  switch (key.length === 1 ? key.toLowerCase() : key) {
+    case 'p': return { type: 'decision', value: 'keep' };
+    case 'x': return { type: 'decision', value: 'reject' };
+    case 'u': return { type: 'decision', value: null };
+    case 'b': return { type: 'toggleBurst' };
+    case 'ArrowLeft': return { type: 'move', dx: -1, dy: 0 };
+    case 'ArrowRight': return { type: 'move', dx: 1, dy: 0 };
+    case 'ArrowUp': return { type: 'move', dx: 0, dy: -1 };
+    case 'ArrowDown': return { type: 'move', dx: 0, dy: 1 };
+    case 'Home': return { type: 'first' };
+    case 'End': return { type: 'last' };
+    case 'PageUp': return { type: 'page', direction: -1 };
+    case 'PageDown': return { type: 'page', direction: 1 };
+    default: break;
+  }
+  // Stars: the digit typed (with or without Shift, as AZERTY needs Shift for top-row digits), or the physical digit key.
+  if (/^[0-5]$/.test(key)) return { type: 'rating', value: Number(key) };
+  const physical = /^(?:Digit|Numpad)([0-5])$/.exec(event.code ?? '');
+  if (physical) return { type: 'rating', value: Number(physical[1]) };
+  return null;
+}
+
+/** The new selected index after a move, kept inside the list. -1 (nothing selected) starts at the first photo. */
+export function moveSelection(index: number, action: ChooseAction, columns: number, count: number, pageRows: number): number {
+  if (count <= 0) return -1;
+  const cols = Math.max(1, columns);
+  const last = count - 1;
+  if (index < 0) return action.type === 'last' ? last : 0;
+  switch (action.type) {
+    case 'move': return Math.max(0, Math.min(last, index + action.dx + action.dy * cols));
+    case 'first': return 0;
+    case 'last': return last;
+    case 'page': return Math.max(0, Math.min(last, index + action.direction * Math.max(1, pageRows) * cols));
+    default: return Math.min(index, last);
+  }
+}
+
+export type EditAction =
+  | { type: 'previous' }
+  | { type: 'next' }
+  | { type: 'beforeDown' }
+  | { type: 'toggleMask' }
+  | { type: 'undo' }
+  | { type: 'redo' };
+
+export function editKeyAction(event: KeyInput, context: KeyContext): EditAction | null {
+  const mod = Boolean(event.ctrlKey || event.metaKey);
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
+  if (mod && !event.altKey) {
+    if (key === 'z') return event.shiftKey ? { type: 'redo' } : { type: 'undo' };
+    if (key === 'y') return { type: 'redo' };
+    return null;
+  }
+  if (context.inField || event.altKey) return null;
+  if (key === '\\') return { type: 'beforeDown' };
+  if (key === 'm') return { type: 'toggleMask' };
+  if (key === 'ArrowLeft') return { type: 'previous' };
+  if (key === 'ArrowRight') return { type: 'next' };
+  return null;
+}
+
+/** Whether a key release ends a press-and-hold of the before view. */
+export const isBeforeKey = (key: string) => key === '\\';
