@@ -8,12 +8,17 @@
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
-  .v4 {
+  :root:not([data-theme="light"]) .v4 {
     --bg: #151618; --surface: #1d1f22; --surface-2: #26292d; --ink: #ecebe7; --muted: #a9a69f; --line: #3a3d42;
     --accent: #8fb6e0; --accent-ink: #0f1a26; --accent-soft: #233446; --photo-bg: #0f1012; --focus: #b9d3ee;
     color-scheme: dark;
   }
 }
+:root[data-theme="dark"] .v4 {
+    --bg: #151618; --surface: #1d1f22; --surface-2: #26292d; --ink: #ecebe7; --muted: #a9a69f; --line: #3a3d42;
+    --accent: #8fb6e0; --accent-ink: #0f1a26; --accent-soft: #233446; --photo-bg: #0f1012; --focus: #b9d3ee;
+    color-scheme: dark;
+  }
 .v4 { height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
   font: 16px/1.5 "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif; }
 .v4 *, .v4 *::before, .v4 *::after { box-sizing: border-box; }
