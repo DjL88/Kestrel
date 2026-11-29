@@ -7,6 +7,7 @@ import BrandIcon, { type BrandIconName } from '../icons/BrandIcon';
 import { MASK_SLIDERS } from '../../engineClient/maskOps';
 import { brushText } from '../../../i18n/areas/brush';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN } from '../utils/brushStroke';
+import { selectSimilarText } from '../../../i18n/areas/selectSimilar';
 import { canvasViewVersion, getCanvasView, subscribeCanvasView } from '../utils/canvasView';
 
 interface MasksPanelProps {
@@ -28,7 +29,7 @@ interface MasksPanelProps {
   onPreviewMask?: (selection: { photoId: string; maskId: string } | null) => void;
   /** Tap to select (optional pack); absent where the engine does not offer it. */
   tapSelect?: TapSelectState;
-  tapActions?: Pick<WorkspaceActions, 'downloadTapSelect' | 'startTapSelect' | 'setTapSelectMode' | 'newTapSubject' | 'finishTapSelect'>;
+  tapActions?: Pick<WorkspaceActions, 'downloadTapSelect' | 'startTapSelect' | 'setTapSelectMode' | 'setTapSelectScope' | 'newTapSubject' | 'finishTapSelect'>;
   /** The mask brush can paint (its preview is on and the engine has it). Off: Brush and Eraser stay disabled. */
   brushOn?: boolean;
   /** Brush size, 1 to 100. */
@@ -525,7 +526,7 @@ function TapSelectSection({ photo, state, actions }: { photo: Photo; state: TapS
           <BrandIcon name="find-subject" size={14} /><span>{words.tool}</span>
         </button>
       )}
-      {state.pack === 'ready' && session && (
+      {state.pack === 'ready' && session && session.engine !== 'similar' && (
         <div className="space-y-2">
           <p role="status" className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
             {session.phase === 'reading' ? words.reading : session.phase === 'working' ? words.working : session.phase === 'failed' ? (state.message ?? words.failed) : session.refining ? words.refining : words.ready}
@@ -546,6 +547,69 @@ function TapSelectSection({ photo, state, actions }: { photo: Photo; state: TapS
           </div>
         </div>
       )}
+      {(state.similar || session?.engine === 'similar') && (
+        <SimilarAreaControls photo={photo} state={state} session={session?.engine === 'similar' ? session : undefined} actions={actions}
+          plain={plain} chosen={chosen} />
+      )}
     </section>
+  );
+}
+
+/**
+ * Select similar area (preview, no model): offered while the tap-to-select pack is not ready. The words say what it does,
+ * selecting touching pixels of similar colour and brightness, and never that it finds a subject. Every state is in words.
+ */
+function SimilarAreaControls({ photo, state, session, actions, plain, chosen }: {
+  photo: Photo; state: TapSelectState; session: NonNullable<TapSelectState['session']> | undefined;
+  actions: NonNullable<MasksPanelProps['tapActions']>; plain: string; chosen: string;
+}) {
+  const T = selectSimilarText;
+  const words = STRINGS.tapSelect;
+  const scope = session?.scope ?? 'object';
+  const settled = Boolean(session) && session!.phase !== 'reading' && session!.phase !== 'failed';
+  return (
+    <div data-testid="select-similar" role="group" aria-labelledby="select-similar-heading" className="space-y-2 pt-1">
+      <h4 id="select-similar-heading" className="text-xs font-semibold text-[var(--text-primary)]">{T.tool}</h4>
+      <p className="text-[11px] leading-relaxed text-[var(--text-secondary)]">{T.about}</p>
+      {!session && (
+        <button type="button" className={plain} onClick={() => actions.startTapSelect?.(photo.id, 'similar')}>
+          <BrandIcon name="select-area" size={14} /><span>{T.start}</span>
+        </button>
+      )}
+      {session && (
+        <>
+          <p role="status" data-testid="select-similar-status" className="text-[11px] leading-relaxed text-[var(--text-secondary)]">
+            {session.phase === 'reading' ? T.reading : session.phase === 'working' ? T.working : session.phase === 'failed' ? (state.message ?? T.failed)
+              : `${T.ready} ${T.nextTap(scope === 'object' ? T.scopeObject : T.scopeBackground)}`}
+          </p>
+          {settled && <p className="text-[11px] text-[var(--text-muted)]">{T.removeHint} {T.keyboard}</p>}
+          {session.subjects.length > 0 && <p className="text-[11px] text-[var(--text-muted)]">{T.areas(session.subjects.length)}</p>}
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={T.scope}>
+            {/* The chosen one carries a tick as well as its colour, and the status line names it in words. */}
+            {(['object', 'background'] as const).map((option) => (
+              <button key={option} type="button" aria-pressed={scope === option} className={scope === option ? chosen : plain} disabled={!settled}
+                data-testid={`select-similar-scope-${option}`} onClick={() => actions.setTapSelectScope?.(option)}>
+                <span aria-hidden="true" className="inline-block w-3 font-semibold">{scope === option ? '✓' : ''}</span>
+                <span>{option === 'object' ? T.scopeObject : T.scopeBackground}</span>
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] leading-relaxed text-[var(--text-muted)]">{T.scopeNote}</p>
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label={T.tool}>
+            <button type="button" aria-pressed={session.mode === 'add'} className={session.mode === 'add' ? chosen : plain}
+              disabled={!settled} onClick={() => actions.setTapSelectMode?.('add')}>
+              <span aria-hidden="true" className="font-mono">+</span><span>{words.addMode}</span>
+            </button>
+            <button type="button" aria-pressed={session.mode === 'remove'} className={session.mode === 'remove' ? chosen : plain}
+              disabled={!settled || session.subjects.length === 0} onClick={() => actions.setTapSelectMode?.('remove')}>
+              <span aria-hidden="true" className="font-mono">−</span><span>{words.removeMode}</span>
+            </button>
+            <button type="button" className={plain} disabled={session.phase !== 'ready' || session.subjects.length === 0 || session.active >= session.subjects.length}
+              onClick={() => actions.newTapSubject?.()}>{T.newArea}</button>
+            <button type="button" className={plain} onClick={() => actions.finishTapSelect?.()}>{words.done}</button>
+          </div>
+        </>
+      )}
+    </div>
   );
 }

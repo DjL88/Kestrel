@@ -1,5 +1,6 @@
-import { MASK_EDIT_KEYS, MAX_MASKS, MAX_MASK_PARTS, createBrushStroke, isCombined, maskParts, type MaskEditKey, type Mask, type MaskLimit, type MaskPart } from '../../core/maskTypes';
+import { MASK_EDIT_KEYS, MAX_MASKS, MAX_MASK_PARTS, createBrushStroke, isCombined, isSimilarAreaMask, maskParts, type MaskEditKey, type Mask, type MaskLimit, type MaskPart } from '../../core/maskTypes';
 import type { MaskGeometryField, MaskLayer } from '../ui/contract';
+import { selectSimilarText } from '../../i18n/areas/selectSimilar';
 
 /** The sliders a mask offers in V2. Each is a real local control; the range is the core's own (-2 to 2, sharpen from 0). */
 export const MASK_SLIDERS = [
@@ -24,6 +25,9 @@ const layerName = (mask: Mask): string => {
     const eye = /-eye-(\d+)$/.exec(mask.id);
     if (eye) return `Eye ${eye[1]} · Gentle denoise`;
   }
+  // Select similar area (useTapSelect.ts): an area of similar colour and brightness, never called a subject. Inverted,
+  // it is everything outside that area, and says so.
+  if (isSimilarAreaMask(mask)) return mask.kind === 'subject' && mask.invert ? selectSimilarText.layerNameOutside : selectSimilarText.layerName;
   // The Eye mask (Masks › Eye): its id says whether the finder placed it or the person did (the panel words that).
   if (mask.kind === 'radial' && /^eye-(detected|placed)-/.test(mask.id)) return 'Eye';
   if (mask.kind === 'tonal') return { shadows: 'Shadows', highlights: 'Highlights', blacks: 'Blacks', whites: 'Whites', range: 'Brightness range' }[mask.band];

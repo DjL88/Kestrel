@@ -6,7 +6,23 @@ export type LastProject = {
   id: string; name: string; photoCount: number; editedAt: string;
   /** Up to three references to previews already stored on this device, shown on the "pick up" card (never the pictures). */
   thumbs?: { keys: string[]; developVersion: number };
+  /** Photos still to review when the project was last open (preview 'shootMoments'). A whole number, 0 or more; absent when unknown. */
+  toReview?: number;
 };
+
+/** A stored "still to review" count is used only when it is a whole number, 0 or more; anything else stays unknown. */
+export function validToReview(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+/**
+ * Photos still to review on the "pick up" card (preview 'Shoot moments'): a number only when one was remembered and is
+ * above 0. With none left, or none known, the card is the same as without the preview.
+ */
+export function cardToReview(project: Pick<LastProject, 'toReview'>, shootMoments: boolean): number | null {
+  const count = validToReview(project.toReview);
+  return shootMoments && count !== undefined && count > 0 ? count : null;
+}
+
 export type WelcomeState = 'first' | 'signedIn' | 'guest';
 export type WelcomeInput = {
   profile: LaunchProfile | null;
