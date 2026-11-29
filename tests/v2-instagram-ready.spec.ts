@@ -52,7 +52,7 @@ function jpegSize(bytes: Buffer): [number, number] {
   throw new Error('No JPEG frame header found');
 }
 
-async function pressAndCollect(page: Page, root: ReturnType<Page['locator']>): Promise<{ name: string; size: [number, number] }> {
+async function pressAndCollect(page: Page, root: ReturnType<Page['locator']>): Promise<{ name: string; size: [number, number]; said: string }> {
   const button = root.getByTestId('instagram-ready-button');
   await expect(button).toBeVisible();
   await expect(button).toHaveText('Instagram-ready');
@@ -63,8 +63,12 @@ async function pressAndCollect(page: Page, root: ReturnType<Page['locator']>): P
   // A JPEG (FF D8), from one press: no dialog was opened and nothing else was chosen.
   expect([bytes[0], bytes[1]]).toEqual([0xff, 0xd8]);
   await expect(page.getByRole('dialog', { name: /export/i })).toHaveCount(0);
+  // The last word on the screen is what was done, once the file is saved (not the export's short "Exported 1 file.").
+  const notice = page.getByTestId('action-notice');
+  await expect(notice).toContainText('1 photo saved for Instagram.', { timeout: 30_000 });
+  const said = (await notice.innerText()).replace(/\s+/g, ' ').trim();
   await expect(button).toBeEnabled({ timeout: 30_000 });
-  return { name: download.suggestedFilename(), size: jpegSize(bytes) };
+  return { name: download.suggestedFilename(), size: jpegSize(bytes), said };
 }
 
 test('without the preview switch there is no Instagram-ready button', async ({ page }) => {
@@ -78,6 +82,8 @@ test('one press saves a landscape picture whole at 1080 pixels across', async ({
   const saved = await pressAndCollect(page, root);
   expect(saved.name).toMatch(/\.jpe?g$/i);
   expect(saved.size).toEqual([1080, 720]);
+  // Drawn stripes hold no subject, and nothing is guessed.
+  expect(saved.said).toContain('No clear subject was found, so the whole picture is kept.');
 });
 
 test('one press frames a picture taller than Instagram shows to 4:5 at 1080 by 1350', async ({ page }) => {
@@ -86,4 +92,5 @@ test('one press frames a picture taller than Instagram shows to 4:5 at 1080 by 1
   const saved = await pressAndCollect(page, root);
   expect(saved.name).toMatch(/\.jpe?g$/i);
   expect(saved.size).toEqual([1080, 1350]);
+  expect(saved.said).toContain('The picture is taller than Instagram shows, so the middle is framed 4:5.');
 });

@@ -1214,7 +1214,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       activePhotoExport.current = null;
     }
   }, [projectId]);
-  const runExportAction = useCallback(async (request: ExportRequest) => {
+  // `after` is told how a queued photo export ended, once this action has said its own notice. A caller that made the
+  // request itself (Instagram-ready) uses it to say what it did. It is not called when nothing was queued.
+  const runExportAction = useCallback(async (request: ExportRequest, after?: (result: 'done' | 'failed' | 'cancelled') => void) => {
     const clickedAt = Date.now();
     const current = stateRef.current;
     if (!current) return;
@@ -1273,6 +1275,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           if (result === 'done') setNotice(engineText.workspace.exportDone(count));
           else if (result === 'failed') setNotice(engineText.workspace.exportSomeFailed);
           else setNotice(engineText.workspace.exportStopped);
+          after?.(result);
         });
       } catch (error) {
         // The desktop app rejects with plain text, not an Error: show its reason rather than hiding it.

@@ -4,7 +4,7 @@ import { CANVAS_TIPS_EVENT } from '../utils/canvasTips';
 import type { AssistMode, DockPosition, PanelId, ThemeMode } from '../contract';
 import { STRINGS } from '../strings';
 import { chordLabel, type Keymap } from '../commands/keymap';
-import BrandIcon, { BrandLogo } from '../icons/BrandIcon';
+import BrandIcon, { BrandLogo, SocialLogo } from '../icons/BrandIcon';
 import FlightModeChip from './FlightModeChip';
 import { useIsPro } from '../../../components/BrandLogo';
 import { instagramReadyText } from '../../../i18n/areas/instagramReady';
@@ -542,7 +542,8 @@ export default function TopBar({
           </button>
         )}
         {instagramReady && (
-          // Busy is said in words to assistive technology (aria-busy) and the button cannot be pressed twice.
+          // Busy is said in words to assistive technology (aria-busy) and the button cannot be pressed twice. On a phone
+          // it is its icon, like Share beside it, and keeps its name for a screen reader (v2-phone-label).
           <button
             type="button"
             onClick={instagramReady.onRun}
@@ -552,7 +553,8 @@ export default function TopBar({
             data-testid="instagram-ready-button"
             className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[var(--radius-md)] border border-[var(--border-default)] px-2.5 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface-hover)] disabled:opacity-70 md:h-9 md:px-3.5"
           >
-            <span>{instagramReadyText.button}</span>
+            <SocialLogo platform="instagram" size={15} />
+            <span className="v2-phone-label">{instagramReadyText.button}</span>
           </button>
         )}
         <button
