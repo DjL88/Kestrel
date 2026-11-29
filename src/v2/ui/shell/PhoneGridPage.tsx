@@ -8,6 +8,7 @@ import { viewPhotos } from '../utils/studioMath';
 import { useLongPress } from '../../../components/useLongPress';
 import { phoneCullText } from '../../../i18n/areas/phoneCull';
 import PhoneTileMenu from './PhoneTileMenu';
+import OriginalCheckBadge, { originalCheckWords } from './OriginalCheckBadge';
 
 const HINT_KEY = 'kestrel.phoneGrid.holdHintSeen.v1';
 
@@ -22,7 +23,7 @@ function PhoneGridTile({ photo, active, onOpen, onToggleFlag, onMenu }: {
   return (
     <li role="option" aria-selected={active} data-thumb-id={photo.id} data-testid="phone-grid-tile"
       className={`relative aspect-square overflow-hidden rounded-[var(--radius-sm)] bg-[var(--bg-surface)] ${active ? 'ring-2 ring-[var(--brand-accent)]' : ''}`}>
-      <button type="button" onClick={onOpen} aria-label={`${photo.title}, ${stateWord}`} {...press}
+      <button type="button" onClick={onOpen} aria-label={[photo.title, stateWord, originalCheckWords(photo.originalCheck)].filter(Boolean).join(', ')} {...press}
         aria-haspopup={onMenu ? 'menu' : undefined}
         onContextMenu={onMenu ? (event) => { event.preventDefault(); onMenu(); } : undefined}
         onKeyDown={onMenu ? (event) => { if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) { event.preventDefault(); onMenu(); } } : undefined}
@@ -35,6 +36,7 @@ function PhoneGridTile({ photo, active, onOpen, onToggleFlag, onMenu }: {
         {photo.decision === 'reject' && photo.state === 'ready' && (
           <span className="absolute inset-x-0 bottom-0 truncate bg-[var(--bg-scrim)] px-1 py-0.5 text-[0.625rem] font-medium text-white" data-testid="phone-grid-set-aside">{STRINGS.filmstrip.filterSetAside}</span>
         )}
+        <OriginalCheckBadge state={photo.originalCheck} announced className="absolute left-1 top-1 max-w-[calc(100%-2.5rem)] truncate" />
         {photo.rating > 0 && (
           <span className="absolute bottom-1 right-1 inline-flex items-center gap-0.5 rounded bg-[var(--bg-scrim)] px-1 text-[0.625rem] font-semibold tabular-nums text-white" aria-label={`Rating ${photo.rating} of 5`}>
             <BrandIcon name="star-filled" size={9} />{photo.rating}

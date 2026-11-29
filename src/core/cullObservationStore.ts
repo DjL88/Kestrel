@@ -1,6 +1,7 @@
 import { judgePreview, scoreWithSubjects, type CullEvidence, type CullSuggestion, type PreviewMeasures, type SubjectFinding } from './autoCull';
 import { finaliseCullEvidence } from './cullEvidenceFinal';
 import type { CullingState, PhotoFrame } from './types';
+import { isFingerprintPending } from './pendingFingerprint';
 
 /**
  * Stored cull observations (x-std-rescore). After a scan each photo keeps the raw numbers it was judged from: the
@@ -73,8 +74,11 @@ export function readCullObservation(value: unknown): StoredCullObservation | nul
  * The photo's observation if it still describes this file and this detector. With a detector available, a photo
  * the detector never ran on counts as not observed, so it is looked at once more rather than judged without subjects.
  */
-export function currentCullObservation(frame: Pick<PhotoFrame, 'stableKey' | 'originalSha256' | 'cullObservation'>,
+export function currentCullObservation(frame: Pick<PhotoFrame, 'stableKey' | 'originalSha256' | 'cullObservation'> & Partial<Pick<PhotoFrame, 'fingerprintPending'>>,
   model: string, detectorAvailable: boolean): StoredCullObservation | null {
+  // A photo whose whole fingerprint is still being checked (Quick add) has no proven original: an observation with no
+  // fingerprint would otherwise match it (undefined === undefined).
+  if (isFingerprintPending(frame)) return null;
   const observation = readCullObservation(frame.cullObservation);
   if (!observation || observation.stableKey !== frame.stableKey || observation.originalSha256 !== frame.originalSha256) return null;
   if (observation.duplicate) return observation;
@@ -99,6 +103,8 @@ export function recordCullObservations(state: CullingState, examined: readonly P
   const frames = state.frames.map((frame) => {
     const seen = before.get(frame.id);
     if (!seen || seen.stableKey !== frame.stableKey || seen.originalSha256 !== frame.originalSha256) return frame;
+    // Nothing is recorded against an original that is not proven yet (Quick add).
+    if (isFingerprintPending(seen) || isFingerprintPending(frame)) return frame;
     const found = scan.evidence.get(frame.id);
     const duplicate = scan.duplicates.has(frame.id);
     if (!duplicate && !found?.preview) return frame;

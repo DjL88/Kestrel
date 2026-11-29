@@ -65,6 +65,8 @@ export const pt: AreaTranslation<typeof source> = {
   brandKitsDesc: "Põe numa exportação um logótipo, cores e estilo de texto guardados, num só passo. Ficam neste dispositivo.",
   editStyleName: "Aprender o meu estilo de edição",
   editStyleDesc: "O Auto inclina-se para as edições que mantém, anula ou corrige, aprendidas só neste dispositivo e após cinco exemplos coerentes.",
+  quickImportName: "Adicionar rápido",
+  quickImportDesc: "As fotos aparecem e podem ser selecionadas antes de os originais serem totalmente verificados. Exportar e Auto esperam pela verificação.",
   cullWarmupName: "Seleção mais rápida",
   cullWarmupDesc: "Prepara em segundo plano a foto seguinte e a anterior enquanto seleciona. Não escreve nada.",
 };

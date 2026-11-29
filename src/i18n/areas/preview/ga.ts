@@ -65,6 +65,8 @@ export const ga: AreaTranslation<typeof source> = {
   brandKitsDesc: "Cuireann sé lógó, dathanna agus stíl téacs sábháilte ar onnmhairiú i gcéim amháin. Coinnítear ar an ngléas seo iad.",
   editStyleName: "Foghlaim mo stíl eagarthóireachta",
   editStyleDesc: "Claonann Auto i dtreo na n-eagarthóireachtaí a choinníonn tú, a chealaíonn tú nó a cheartaíonn tú, foghlamtha ar an ngléas seo amháin agus tar éis cúig shampla comhsheasmhacha amháin.",
+  quickImportName: "Cur leis tapa",
+  quickImportDesc: "Feictear grianghraif agus is féidir iad a roghnú sula seiceáiltear na bunleaganacha go hiomlán. Fanann easpórtáil agus Auto leis an seiceáil.",
   cullWarmupName: "Roghnú níos tapúla",
   cullWarmupDesc: "Ullmhaíonn sé an chéad ghrianghraf eile agus an ceann roimhe sa chúlra agus tú ag roghnú. Ní scríobhann sé aon rud.",
 };

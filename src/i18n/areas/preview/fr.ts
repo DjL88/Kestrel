@@ -65,6 +65,8 @@ export const fr: AreaTranslation<typeof source> = {
   brandKitsDesc: "Applique à un export un logo, des couleurs et un style de texte enregistrés, en une seule étape. Conservés sur cet appareil.",
   editStyleName: "Apprendre mon style de retouche",
   editStyleDesc: "Auto penche vers les retouches que vous gardez, annulez ou corrigez, apprises sur cet appareil seulement après cinq exemples cohérents.",
+  quickImportName: "Ajout rapide",
+  quickImportDesc: "Les photos apparaissent et peuvent être triées avant la vérification complète des originaux. L'export et Auto attendent la vérification.",
   cullWarmupName: "Tri plus rapide",
   cullWarmupDesc: "Prépare en arrière-plan la photo suivante et la précédente pendant que vous triez. Rien n'est écrit.",
 };

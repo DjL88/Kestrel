@@ -5,6 +5,7 @@ import { STRINGS } from '../strings';
 import BrandIcon from '../icons/BrandIcon';
 import FinishBestButton from './FinishBestButton';
 import PictureSourceBadge from './PictureSourceBadge';
+import OriginalCheckBadge from './OriginalCheckBadge';
 import { viewPhotos } from '../utils/studioMath';
 import { TagFilterSelect } from './TagFilterSelect';
 import { DecisionFilter, ViewOptions } from './PhotoViewControls';
@@ -246,6 +247,7 @@ export default function GridView({
                         {STRINGS.shellLabels.activePhoto}
                       </span>
                     )}
+                    <OriginalCheckBadge state={photo.originalCheck} className="absolute bottom-8 left-2" />
                     <span
                       title={photo.state === 'unsupported' ? engineText.workspace.rawJpegXl : undefined}
                       className="absolute bottom-2 left-2 rounded bg-[var(--bg-scrim)] px-1.5 py-0.5 text-[0.625rem] font-medium text-white"

@@ -127,6 +127,8 @@ export function useBackgroundDevelop({ projectId, frames, provider, active, onSc
     }
   }, []);
 
+  // Quick add: a photo whose original check finishes joins the queue then, so look again when that count changes.
+  const pending = frames.reduce((sum, frame) => sum + (frame.fingerprintPending ? 1 : 0), 0);
   const count = frames.length;
   useEffect(() => { stoppedFor.current = null; }, [projectId, count]);
   // Suspend obsolete work when a project changes or the import takes over.
@@ -138,5 +140,5 @@ export function useBackgroundDevelop({ projectId, frames, provider, active, onSc
     if (!active) return;
     const timer = window.setTimeout(() => { void run(); }, SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [active, projectId, count, run]);
+  }, [active, projectId, count, pending, run]);
 }
