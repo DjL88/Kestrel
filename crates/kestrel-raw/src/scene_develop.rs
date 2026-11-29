@@ -260,17 +260,48 @@ fn contrast(v: f32, amount: f32) -> f32 {
 /// Develop a decoded RAW into display-ready sRGB, 16 bits per channel, before orientation.
 /// Returns `None` for sensors this path doesn't handle yet (monochrome, four-colour CFA); callers fall back.
 pub fn develop_display_rgb16(raw: &RawImage, look: &Look) -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
+    develop_display_rgb16_with(raw, look, false, |_, _| {})
+}
+
+/// The develop with a step run on the assembled picture before colour noise reduction and capture sharpening:
+/// `before_refine(picture, half)` gets the developed picture and whether it really is the half-size one (sensors the
+/// half-size path doesn't cover fall back to full size). Lens geometry runs there (`develop::develop_corrected`), so
+/// sharpening works on the corrected picture instead of being softened by the resample afterwards. The step sees the
+/// whole frame however it was developed, so the strip and whole-frame paths still give identical results.
+pub fn develop_display_rgb16_with(raw: &RawImage, look: &Look, half: bool, before_refine: impl FnOnce(&mut ImageBuffer<Rgb<u16>, Vec<u16>>, bool))
+    -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
+    let Some((mut picture, half_used)) = develop_unrefined(raw, look, half, false)? else { return Ok(None) };
+    before_refine(&mut picture, half_used);
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    refine(&mut picture, w, h, look);
+    Ok(Some(picture))
+}
+
+/// White balance to display encoding, before colour noise reduction and sharpening. `force_whole`: rawler's
+/// whole-frame develop even where the strip path applies (the reference in tests). Also says whether it is half size.
+fn develop_unrefined(raw: &RawImage, look: &Look, half: bool, force_whole: bool) -> Result<Option<(ImageBuffer<Rgb<u16>, Vec<u16>>, bool)>, String> {
     validate_colour_metadata(raw)?;
-    match strip_plan(raw) {
-        Some(plan) => Ok(Some(develop_in_strips(raw, look, &plan))),
-        None => develop_display_rgb16_whole(raw, look),
+    if half && !force_whole {
+        if let Some(picture) = develop_half_unrefined(raw, look) {
+            return Ok(Some((picture, true)));
+        }
+    }
+    match strip_plan(raw).filter(|_| !force_whole) {
+        Some(plan) => Ok(Some((develop_in_strips(raw, look, &plan), false))),
+        None => Ok(develop_whole_unrefined(raw, look)?.map(|picture| (picture, false))),
     }
 }
 
 /// The whole frame at once, through rawler's develop. Used for sensors the strip path doesn't cover (X-Trans, Fuji
 /// rotation, four-colour, monochrome) and, in tests, as the reference the strip path must match exactly.
 pub fn develop_display_rgb16_whole(raw: &RawImage, look: &Look) -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
-    validate_colour_metadata(raw)?;
+    let Some((mut picture, _)) = develop_unrefined(raw, look, false, true)? else { return Ok(None) };
+    let (w, h) = (picture.width() as usize, picture.height() as usize);
+    refine(&mut picture, w, h, look);
+    Ok(Some(picture))
+}
+
+fn develop_whole_unrefined(raw: &RawImage, look: &Look) -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
     let steps = [
         ProcessingStep::Rescale, ProcessingStep::Demosaic, ProcessingStep::FujiRotate,
         ProcessingStep::CropActiveArea, ProcessingStep::CropDefault,
@@ -284,7 +315,6 @@ pub fn develop_display_rgb16_whole(raw: &RawImage, look: &Look) -> Result<Option
     let mut out: Vec<u16> = vec![0; pixels.data.len() * 3];
     // Rows in parallel: every pixel is independent, so the result is identical to a serial pass.
     out.par_chunks_mut(dim.w * 3).zip(pixels.data.par_chunks(dim.w)).for_each(|(row_out, row_in)| transform.row(row_in, row_out));
-    refine(&mut out, dim.w, dim.h, look);
     Ok(ImageBuffer::from_raw(width, height, out))
 }
 
@@ -416,7 +446,6 @@ fn develop_in_strips(raw: &RawImage, look: &Look, plan: &StripPlan) -> ImageBuff
             transform.row(line, &mut band[row * width * 3..(row + 1) * width * 3]);
         }
     });
-    refine(&mut out, width, height, look);
     ImageBuffer::from_raw(width as u32, height as u32, out).expect("buffer sized to the picture")
 }
 
@@ -432,18 +461,23 @@ fn develop_in_strips(raw: &RawImage, look: &Look, plan: &StripPlan) -> ImageBuff
 /// The developed picture at half the sensor's width and height, for the screen. Falls back to the full develop for
 /// sensors the strip path doesn't cover (X-Trans, four-colour, monochrome, Fuji rotation).
 pub fn develop_display_rgb16_half(raw: &RawImage, look: &Look) -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
-    validate_colour_metadata(raw)?;
-    let Some(plan) = strip_plan(raw) else { return develop_display_rgb16_whole(raw, look) };
+    develop_display_rgb16_with(raw, look, true, |_, _| {})
+}
+
+/// The half-size picture before refining, or None where the half-size path doesn't apply (the caller then develops
+/// at full size).
+fn develop_half_unrefined(raw: &RawImage, look: &Look) -> Option<ImageBuffer<Rgb<u16>, Vec<u16>>> {
+    let plan = strip_plan(raw)?;
     let RawImageData::Integer(samples) = &raw.data else { unreachable!("checked in strip_plan") };
     // Each site's colour must be red, green or blue (0, 1, 2), and each 2 x 2 block must hold all three.
     let block = [plan.cfa.color_at(0, 0), plan.cfa.color_at(0, 1), plan.cfa.color_at(1, 0), plan.cfa.color_at(1, 1)];
     let mut counts = [0usize; 3];
-    for c in block { if c > 2 { return develop_display_rgb16(raw, look) } counts[c] += 1; }
-    if counts != [1, 2, 1] { return develop_display_rgb16(raw, look); }
+    for c in block { if c > 2 { return None } counts[c] += 1; }
+    if counts != [1, 2, 1] { return None; }
     let left = plan.active.p.x + plan.crop.p.x;
     let top = plan.active.p.y + plan.crop.p.y;
     let (width, height) = (plan.crop.d.w / 2, plan.crop.d.h / 2);
-    if width == 0 || height == 0 { return develop_display_rgb16(raw, look); }
+    if width == 0 || height == 0 { return None; }
     let black = raw.blacklevel.as_bayer_array();
     let white = raw.whitelevel.as_bayer_array();
     // Black level and scale per position in the 2 x 2 pattern, as rawler's Rescale (correct_blacklevel_cfa) applies them.
@@ -467,8 +501,7 @@ pub fn develop_display_rgb16_half(raw: &RawImage, look: &Look) -> Result<Option<
         }
         transform.row(&line, dst);
     });
-    refine(&mut out, width, height, look);
-    Ok(ImageBuffer::from_raw(width as u32, height as u32, out))
+    ImageBuffer::from_raw(width as u32, height as u32, out)
 }
 
 // ---- Chroma noise reduction and capture sharpening ------------------------------------------------------------
@@ -745,6 +778,32 @@ mod tests {
             assert_eq!(strips.dimensions(), whole.dimensions(), "{w}x{h}: size");
             let differing = strips.as_raw().iter().zip(whole.as_raw()).filter(|(a, b)| a != b).count();
             assert_eq!(differing, 0, "{w}x{h}: {differing} samples differ");
+        }
+    }
+
+    #[cfg(feature = "nikon-he")]
+    #[test]
+    fn strips_give_exactly_the_whole_frame_result_with_lens_geometry_before_sharpening() {
+        // Distortion and lateral colour now run on the assembled picture before refining (sharpening), so they see the
+        // whole frame however it was developed; strips and the whole frame must still agree to the last bit.
+        let warp = crate::lens_correction::Warp { planes: vec![[1.004, -0.03, 0.0, 0.0, 0.0, 0.0], [1.0, -0.03, 0.0, 0.0, 0.0, 0.0], [0.996, -0.03, 0.0, 0.0, 0.0, 0.0]], cx: 0.5, cy: 0.5 };
+        for (w, h) in [(640, 531), (1000, 2 * STRIP_ROWS + 37)] {
+            let raw = synthetic_raw(w, h);
+            let geometry = |picture: &mut ImageBuffer<Rgb<u16>, Vec<u16>>| {
+                let (pw, ph) = (picture.width() as f64, picture.height() as f64);
+                crate::lens_correction::apply_warp(&warp, picture, (0.0, 0.0), 1.0, (pw, ph));
+            };
+            let strips = develop_display_rgb16_with(&raw, &Look::default(), false, |p, _| geometry(p)).unwrap().unwrap();
+            let (mut whole, _) = develop_unrefined(&raw, &Look::default(), false, true).unwrap().unwrap();
+            geometry(&mut whole);
+            let (ww, wh) = (whole.width() as usize, whole.height() as usize);
+            refine(&mut whole, ww, wh, &Look::default());
+            assert_eq!(strips.dimensions(), whole.dimensions(), "{w}x{h}: size");
+            let differing = strips.as_raw().iter().zip(whole.as_raw()).filter(|(a, b)| a != b).count();
+            assert_eq!(differing, 0, "{w}x{h}: {differing} samples differ");
+            // And the geometry really ran before refining: the same develop without it differs.
+            let plain = develop_display_rgb16(&raw, &Look::default()).unwrap().unwrap();
+            assert!(plain.as_raw() != strips.as_raw(), "{w}x{h}: the warp changed the picture");
         }
     }
 

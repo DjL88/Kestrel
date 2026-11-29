@@ -162,10 +162,13 @@ pub fn correct_sensor(bytes: &[u8], raw: &mut rawler::RawImage) -> crate::lens_c
 /// Kestrel's develop of a decoded RAW with the file's lens geometry corrected, before the camera's look and before
 /// orientation: what every adapter (editor picture, 16-bit master, WebAssembly) starts from. `lens` comes from
 /// `correct_sensor`. `half`: the half-size screen develop. None for sensors Kestrel's develop doesn't handle yet.
+///
+/// The geometry (distortion and lateral colour) is resampled before colour noise reduction and capture sharpening, not
+/// after: resampling a sharpened picture softened its finest detail again (on the owner's robin, the finest-detail
+/// ratio to the camera's JPEG went from 0.58 to 0.43 through the old bilinear resample afterwards).
 pub fn develop_corrected(raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, look: &crate::scene_develop::Look, half: bool)
     -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
-    let display = if half { crate::scene_develop::develop_display_rgb16_half(raw, look)? } else { crate::scene_develop::develop_display_rgb16(raw, look)? };
-    Ok(display.map(|mut display| { correct_geometry(lens, raw, &mut display, half); display }))
+    crate::scene_develop::develop_display_rgb16_with(raw, look, half, |display, half_used| correct_geometry(lens, raw, display, half_used))
 }
 
 /// Apply the file's distortion correction to the developed picture (before orientation). `half`: the half-size develop.

@@ -538,25 +538,16 @@ fn map_gain(map: &GainMap, x: usize, y: usize, plane: usize, w: usize, h: usize)
 
 /// Correct distortion (and lateral colour, when the file gives each plane its own coefficients) on the developed
 /// picture. `origin`: where the picture's top-left sits in the active area; `scale`: active-area pixels per picture
-/// pixel (2 for the half-size screen develop). `active`: the active area's size. Bilinear resampling; samples that fall
-/// outside the picture take its nearest edge.
+/// pixel (2 for the half-size screen develop). `active`: the active area's size. Catmull-Rom resampling
+/// (`sample_cubic`); samples that fall outside the picture take its nearest edge. Runs before capture sharpening
+/// (`develop::develop_corrected`), on the display-encoded 16-bit picture.
 pub fn apply_warp(warp: &Warp, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, origin: (f64, f64), scale: f64, active: (f64, f64)) {
     let (w, h) = (image.width() as usize, image.height() as usize);
     if w < 2 || h < 2 {
         return;
     }
     let src = image.as_raw().clone();
-    let sample = |plane: usize, fx: f64, fy: f64| -> u16 {
-        let fx = fx.clamp(0.0, (w - 1) as f64);
-        let fy = fy.clamp(0.0, (h - 1) as f64);
-        let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
-        let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
-        let (tx, ty) = ((fx - x0 as f64) as f32, (fy - y0 as f64) as f32);
-        let at = |x: usize, y: usize| src[(y * w + x) * 3 + plane] as f32;
-        let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
-        let bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
-        (top + (bottom - top) * ty + 0.5) as u16
-    };
+    let sample = |plane: usize, fx: f64, fy: f64| -> u16 { sample_cubic(&src, w, h, plane, fx, fy) };
     let per_plane = warp.planes.len() == 3;
     image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
         for x in 0..w {
@@ -594,7 +585,7 @@ pub fn apply_profile(profile: &RadialProfile, image: &mut ImageBuffer<Rgb<u16>, 
             let r = (dx * dx + dy * dy).sqrt() / half_diagonal;
             for plane in 0..3 {
                 let s = profile.scale(plane, r);
-                row[x * 3 + plane] = bilinear(&src, w, h, plane, cx + s * dx - 0.5, cy + s * dy - 0.5);
+                row[x * 3 + plane] = sample_cubic(&src, w, h, plane, cx + s * dx - 0.5, cy + s * dy - 0.5);
             }
         }
     });
@@ -615,23 +606,47 @@ pub fn apply_lensfun(lf: &crate::lensfun::LensfunCorrection, image: &mut ImageBu
             let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
             for plane in 0..3 {
                 let s = lf.scale(plane, dx, dy, mm);
-                row[x * 3 + plane] = bilinear(&src, w, h, plane, cx + s * dx - 0.5, cy + s * dy - 0.5);
+                row[x * 3 + plane] = sample_cubic(&src, w, h, plane, cx + s * dx - 0.5, cy + s * dy - 0.5);
             }
         }
     });
 }
 
-/// One plane of a 16-bit RGB picture at a fractional position, edges held.
-fn bilinear(src: &[u16], w: usize, h: usize, plane: usize, fx: f64, fy: f64) -> u16 {
+/// Catmull-Rom weights for the four samples around a fractional position t (0..1 past the second one).
+#[inline]
+fn catmull_rom(t: f32) -> [f32; 4] {
+    let (t2, t3) = (t * t, t * t * t);
+    [(-t3 + 2.0 * t2 - t) * 0.5, (3.0 * t3 - 5.0 * t2 + 2.0) * 0.5, (-3.0 * t3 + 4.0 * t2 + t) * 0.5, (t3 - t2) * 0.5]
+}
+
+/// One plane of a 16-bit RGB picture at a fractional position, edges held. Catmull-Rom (bicubic, 4 x 4 samples), with
+/// the result held within the four nearest samples' range so edges don't ring. Bilinear, used before, averaged
+/// neighbouring pixels at every fractional shift and visibly softened the finest detail; Catmull-Rom keeps it, and at a
+/// whole-pixel position it returns the pixel exactly.
+fn sample_cubic(src: &[u16], w: usize, h: usize, plane: usize, fx: f64, fy: f64) -> u16 {
     let fx = fx.clamp(0.0, (w - 1) as f64);
     let fy = fy.clamp(0.0, (h - 1) as f64);
     let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
-    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
     let (tx, ty) = ((fx - x0 as f64) as f32, (fy - y0 as f64) as f32);
     let at = |x: usize, y: usize| src[(y * w + x) * 3 + plane] as f32;
-    let top = at(x0, y0) + (at(x1, y0) - at(x0, y0)) * tx;
-    let bottom = at(x0, y1) + (at(x1, y1) - at(x0, y1)) * tx;
-    (top + (bottom - top) * ty + 0.5) as u16
+    let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
+    let nearest = [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)];
+    let lo = nearest.iter().copied().fold(f32::MAX, f32::min);
+    let hi = nearest.iter().copied().fold(f32::MIN, f32::max);
+    if tx == 0.0 && ty == 0.0 {
+        return nearest[0] as u16;
+    }
+    let (wx, wy) = (catmull_rom(tx), catmull_rom(ty));
+    let xs = [x0.saturating_sub(1), x0, x1, (x0 + 2).min(w - 1)];
+    let ys = [y0.saturating_sub(1), y0, y1, (y0 + 2).min(h - 1)];
+    let mut v = 0f32;
+    for (j, &y) in ys.iter().enumerate() {
+        let row = &src[y * w * 3..(y + 1) * w * 3];
+        let line = wx[0] * row[xs[0] * 3 + plane] as f32 + wx[1] * row[xs[1] * 3 + plane] as f32
+            + wx[2] * row[xs[2] * 3 + plane] as f32 + wx[3] * row[xs[3] * 3 + plane] as f32;
+        v += wy[j] * line;
+    }
+    (v.clamp(lo, hi) + 0.5) as u16
 }
 
 #[cfg(test)]
@@ -761,6 +776,60 @@ mod tests {
             for x in 0..img.width() { let v = img.get_pixel(x, y)[1] as f64 - 2000.0; if v > 0.0 { sum += v * x as f64; weight += v; } }
             sum / weight
         }
+    }
+
+    /// Fine-detail energy: RMS of the 4-neighbour Laplacian of the green plane, away from the borders.
+    fn fine_detail(img: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> f64 {
+        let (w, h) = (img.width(), img.height());
+        let g = |x: u32, y: u32| img.get_pixel(x, y)[1] as f64;
+        let (mut s, mut n) = (0f64, 0f64);
+        for y in 8..h - 8 { for x in 8..w - 8 {
+            let l = 4.0 * g(x, y) - g(x - 1, y) - g(x + 1, y) - g(x, y - 1) - g(x, y + 1);
+            s += l * l; n += 1.0;
+        }}
+        (s / n).sqrt()
+    }
+
+    #[test]
+    fn resampling_for_distortion_keeps_fine_detail() {
+        // Fine texture through a mild distortion correction (shifts of a fraction of a pixel that vary across the
+        // frame, as a real lens profile does). Bilinear resampling averaged neighbours and lost about a third of the
+        // finest detail; Catmull-Rom keeps most of it.
+        let mut seed = 0x9e37_79b9u32;
+        let img = ImageBuffer::from_fn(240, 160, |_, _| {
+            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
+            let v = 12000 + (seed % 40000) as u16;
+            Rgb([v, v, v])
+        });
+        let warp = Warp { planes: vec![[1.0, 0.015, 0.0, 0.0, 0.0, 0.0]], cx: 0.5, cy: 0.5 };
+        let mut corrected = img.clone();
+        apply_warp(&warp, &mut corrected, (0.0, 0.0), 1.0, (240.0, 160.0));
+        // The same positions, bilinear, for comparison.
+        let src = img.as_raw().clone();
+        let bilinear = ImageBuffer::from_fn(240, 160, |x, y| {
+            let (sx, sy) = warp.source(0, x as f64 + 0.5, y as f64 + 0.5, 240.0, 160.0);
+            let (fx, fy) = ((sx - 0.5).clamp(0.0, 239.0), (sy - 0.5).clamp(0.0, 159.0));
+            let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
+            let (x1, y1) = ((x0 + 1).min(239), (y0 + 1).min(159));
+            let (tx, ty) = (fx - x0 as f64, fy - y0 as f64);
+            let at = |x: usize, y: usize| src[(y * 240 + x) * 3 + 1] as f64;
+            let v = (at(x0, y0) * (1.0 - tx) + at(x1, y0) * tx) * (1.0 - ty) + (at(x0, y1) * (1.0 - tx) + at(x1, y1) * tx) * ty;
+            Rgb([v as u16; 3])
+        });
+        let (original, cubic, linear) = (fine_detail(&img), fine_detail(&corrected), fine_detail(&bilinear));
+        assert!(cubic > 0.75 * original, "Catmull-Rom keeps the finest detail: {:.2} of the original", cubic / original);
+        assert!(cubic > linear * 1.15, "and clearly more than bilinear: {:.2} vs {:.2}", cubic / original, linear / original);
+    }
+
+    #[test]
+    fn resampling_never_rings_beyond_the_neighbouring_pixels() {
+        // A hard edge moved by a fraction of a pixel: no value darker or brighter than the pixels it came from.
+        let img = ImageBuffer::from_fn(200, 120, |x, _| if x < 150 { Rgb([3000u16; 3]) } else { Rgb([60000u16; 3]) });
+        let warp = Warp { planes: vec![[1.003, 0.0, 0.0, 0.0, 0.0, 0.0]], cx: 0.5, cy: 0.5 };
+        let mut corrected = img.clone();
+        apply_warp(&warp, &mut corrected, (0.0, 0.0), 1.0, (200.0, 120.0));
+        assert!(corrected.pixels().all(|p| p[0] >= 3000 && p[0] <= 60000), "no ringing outside the edge's own range");
+        assert!(corrected.pixels().any(|p| p[0] > 3000 && p[0] < 60000), "the edge really moved by a fraction of a pixel");
     }
 
     #[test]
