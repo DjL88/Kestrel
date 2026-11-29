@@ -113,6 +113,7 @@ Pick **Cull**, **Judge crops** or **Judge cut-outs**, press *Choose photos*, and
 
 - [LEARNING-LOOP.md](LEARNING-LOOP.md): the round-by-round plan, ordering by uncertainty, the hold-out set, reviewers and the weekly progress line.
 - [TRAINING-NOTES.md](TRAINING-NOTES.md): how answers become training data, and the dangers.
+- [SHARING-DESIGN.md](SHARING-DESIGN.md): letting friends judge your photos, or send theirs: consent, licence, UK data protection, deletion, faces, storage, moderation, costs. Docs only.
 - [FUTURE-SYNC.md](FUTURE-SYNC.md): how optional sync of labels (never images) to your own Firebase could be added later. Docs only.
 
 ## Tests
