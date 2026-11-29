@@ -13,6 +13,6 @@ export const source = {
     other: `${decided} photos: ${flagged} flagged, ${setAside} set aside`,
   }),
   showFlagged: `Show my flagged photos`,
-  showFlaggedHint: `Shows only your flagged photos, with the ones InFlight ranks best first. Nothing else changes.`,
+  showFlaggedHint: `Clears the other filters, then shows only your flagged photos: best first where InFlight has ranked them, otherwise highest rated first.`,
   close: `Close this note`,
 };

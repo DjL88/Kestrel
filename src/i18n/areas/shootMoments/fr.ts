@@ -10,6 +10,6 @@ export const fr: AreaTranslation<typeof source> = {
   title: `Chaque photo a une décision.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Marquées : ${flagged} · Mises de côté : ${setAside}`,
   showFlagged: `Voir mes photos marquées`,
-  showFlaggedHint: `Affiche seulement vos photos marquées, les mieux classées par InFlight en premier. Rien d'autre ne change.`,
+  showFlaggedHint: `Retire les autres filtres et affiche seulement vos photos marquées : les meilleures d’abord si InFlight les a classées, sinon les mieux notées.`,
   close: `Fermer ce message`,
 };

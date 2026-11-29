@@ -10,6 +10,6 @@ export const gd: AreaTranslation<typeof source> = {
   title: `Tha co-dhùnadh aig gach dealbh.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Le comharra: ${flagged} · Air an cur an dàrna taobh: ${setAside}`,
   showFlagged: `Seall na dealbhan agam le comharra`,
-  showFlaggedHint: `Seallaidh e na dealbhan agad le comharra a-mhàin, an fheadhainn as fheàrr a rèir InFlight an toiseach. Chan atharraich dad eile.`,
+  showFlaggedHint: `Glanaidh e criathragan eile is seallaidh e dealbhan le comharra: an fheadhainn as fheàrr an toiseach ma rangaich InFlight iad, no rionnagan as àirde.`,
   close: `Dùin an teachdaireachd seo`,
 };

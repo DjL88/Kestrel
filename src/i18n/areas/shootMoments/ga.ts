@@ -12,6 +12,6 @@ export const ga: AreaTranslation<typeof source> = {
   title: `Tá cinneadh ag gach grianghraf.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Marcáilte: ${flagged} · Curtha i leataobh: ${setAside}`,
   showFlagged: `Taispeáin mo ghrianghraif mharcáilte`,
-  showFlaggedHint: `Ní thaispeántar ach do ghrianghraif mharcáilte, na cinn is fearr de réir InFlight ar dtús. Ní athraíonn aon rud eile.`,
+  showFlaggedHint: `Glanann sé scagairí eile agus taispeánann do ghrianghraif mharcáilte: na cinn is fearr ar dtús má rangaigh InFlight iad, nó an rátáil is airde.`,
   close: `Dún an teachtaireacht seo`,
 };

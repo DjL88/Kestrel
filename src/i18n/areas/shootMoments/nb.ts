@@ -10,6 +10,6 @@ export const nb: AreaTranslation<typeof source> = {
   title: `Hvert bilde har en avgjørelse.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Merket: ${flagged} · Lagt til side: ${setAside}`,
   showFlagged: `Vis mine merkede bilder`,
-  showFlaggedHint: `Viser bare de merkede bildene dine, de InFlight har rangert best først. Ingenting annet endres.`,
+  showFlaggedHint: `Fjerner de andre filtrene og viser bare de merkede bildene dine: best først der InFlight har rangert dem, ellers høyest vurdert først.`,
   close: `Lukk denne meldingen`,
 };

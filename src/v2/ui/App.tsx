@@ -1559,8 +1559,16 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
                 />
               )}
 
-              {cullDoneOn && !canvasOnlyShown && !store.collage && <CullDoneCard state={cullDone} finishBest={finishBestEntry}
-                onShowFlagged={() => { actions.setFilmstripFilter('flagged'); actions.setFilmstripSort('best'); }} />}
+              {/* The status line stays mounted in Canvas only too, so the end of a cull made there is announced. */}
+              {cullDoneOn && <CullDoneCard state={cullDone} showCard={!canvasOnlyShown && !store.collage}
+                onShowFlagged={() => {
+                  // Every flagged photo, as the card counted them: the search, star and tag filters are cleared too.
+                  actions.setFilmstripSearch('');
+                  actions.setFilmstripMinRating(0);
+                  actions.setFilmstripTag?.(null);
+                  actions.setFilmstripFilter('flagged');
+                  actions.setFilmstripSort('best');
+                }} />}
               {!canvasOnlyShown && (!phoneTwoPages || composingCollage) && <Filmstrip
                 photos={store.photos}
                 activePhoto={activePhoto}

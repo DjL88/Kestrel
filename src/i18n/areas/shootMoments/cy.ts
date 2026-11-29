@@ -9,6 +9,6 @@ export const cy: AreaTranslation<typeof source> = {
   title: `Mae gan bob llun benderfyniad.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Wedi’u marcio: ${flagged} · Wedi’u rhoi o’r neilltu: ${setAside}`,
   showFlagged: `Dangos fy lluniau wedi’u marcio`,
-  showFlaggedHint: `Yn dangos dim ond eich lluniau wedi’u marcio, y rhai gorau yn ôl InFlight yn gyntaf. Nid oes dim arall yn newid.`,
+  showFlaggedHint: `Yn clirio’r hidlwyr eraill ac yn dangos eich lluniau wedi’u marcio’n unig: y gorau’n gyntaf lle graddiodd InFlight nhw, fel arall y sgôr uchaf.`,
   close: `Cau’r neges hon`,
 };

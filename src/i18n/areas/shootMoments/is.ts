@@ -10,6 +10,6 @@ export const is: AreaTranslation<typeof source> = {
   title: `Hver mynd hefur ákvörðun.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Merktar: ${flagged} · Sett til hliðar: ${setAside}`,
   showFlagged: `Sýna merktu myndirnar mínar`,
-  showFlaggedHint: `Sýnir aðeins merktu myndirnar þínar, þær sem InFlight raðar hæst fyrst. Ekkert annað breytist.`,
+  showFlaggedHint: `Hreinsar aðrar síur og sýnir aðeins merktu myndirnar þínar: bestu fyrst þar sem InFlight hefur raðað þeim, annars hæst metnu fyrst.`,
   close: `Loka þessum skilaboðum`,
 };

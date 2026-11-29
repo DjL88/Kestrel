@@ -10,6 +10,6 @@ export const sv: AreaTranslation<typeof source> = {
   title: `Varje foto har ett beslut.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Flaggade: ${flagged} · Lagda åt sidan: ${setAside}`,
   showFlagged: `Visa mina flaggade foton`,
-  showFlaggedHint: `Visar bara dina flaggade foton, de som InFlight rankat högst först. Inget annat ändras.`,
+  showFlaggedHint: `Rensar de andra filtren och visar bara dina flaggade foton: bäst först där InFlight har rankat dem, annars högst betygsatta först.`,
   close: `Stäng det här meddelandet`,
 };

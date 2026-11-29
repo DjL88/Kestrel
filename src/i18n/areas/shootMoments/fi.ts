@@ -10,6 +10,6 @@ export const fi: AreaTranslation<typeof source> = {
   title: `Jokaisella kuvalla on päätös.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Merkityt: ${flagged} · Sivuun jätetyt: ${setAside}`,
   showFlagged: `Näytä merkityt kuvani`,
-  showFlaggedHint: `Näyttää vain merkityt kuvasi, InFlightin parhaiksi arvioimat ensin. Mikään muu ei muutu.`,
+  showFlaggedHint: `Poistaa muut suodattimet ja näyttää vain merkityt kuvasi: parhaat ensin, jos InFlight on arvioinut ne, muuten korkeimmat tähdet ensin.`,
   close: `Sulje tämä ilmoitus`,
 };

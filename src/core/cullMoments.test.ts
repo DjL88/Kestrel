@@ -52,6 +52,15 @@ test('the card stays until a photo is to review again (an undo hides it), and a 
   assert.equal(cullDoneVisible(true, { ...done, dismissed: true }), false);
 });
 
+test('it shows at most once per project in a session: reworking a decision does not bring it back', () => {
+  // Shown, then an undo hid it: deciding the photo again finishes the cull, but the card stays away.
+  const again = { before: photos('ku'), after: photos('kk'), decidedByPerson: person('p1'), dismissed: false, alreadyShown: true };
+  assert.equal(cullJustFinished(again), false);
+  assert.equal(cullDoneVisible(false, again), false);
+  // While it is still showing, a later change that leaves nothing to review keeps it.
+  assert.equal(cullDoneVisible(true, { before: photos('kk'), after: photos('kr'), decidedByPerson: person('p1'), dismissed: false, alreadyShown: true }), true);
+});
+
 test('the counts say how many photos have a decision, flagged and set aside', () => {
   assert.deepEqual(cullDoneCounts(photos('kkrrr')), { decided: 5, flagged: 2, setAside: 3 });
   assert.deepEqual(cullDoneCounts(photos('rr')), { decided: 2, flagged: 0, setAside: 2 });

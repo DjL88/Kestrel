@@ -10,6 +10,6 @@ export const nl: AreaTranslation<typeof source> = {
   title: `Elke foto heeft een beslissing.`,
   counts: (decided: number, flagged: number, setAside: number) => `${photos(decided)} · Gemarkeerd: ${flagged} · Opzijgezet: ${setAside}`,
   showFlagged: `Mijn gemarkeerde foto’s tonen`,
-  showFlaggedHint: `Toont alleen uw gemarkeerde foto’s, de door InFlight best gerangschikte eerst. Verder verandert er niets.`,
+  showFlaggedHint: `Wist de andere filters en toont alleen uw gemarkeerde foto’s: de beste eerst waar InFlight ze heeft gerangschikt, anders de hoogst beoordeelde eerst.`,
   close: `Deze melding sluiten`,
 };

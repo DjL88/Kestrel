@@ -5,7 +5,8 @@
  *
  * The card is a transition, not a state. It never shows because a project is opened already fully decided, because
  * photos were imported or removed, or because Auto cull (or anything else that was not the person) made the last
- * decision. It never decides anything itself.
+ * decision. It shows at most once per project in a session: after that, reworking a decision (an undo, a photo put back
+ * and decided again) neither brings it back nor announces it again. It never decides anything itself.
  */
 
 export type CullDecision = 'unreviewed' | 'keep' | 'reject';
@@ -46,14 +47,16 @@ export interface CullDoneInput {
   decidedByPerson: ReadonlySet<string>;
   /** The person closed the card for this project earlier in this session. */
   dismissed: boolean;
+  /** The card has already shown for this project in this session (it shows at most once). */
+  alreadyShown?: boolean;
 }
 
 /**
  * True when this change is the moment the cull finished: some photos were still to review before, none are now, and at
  * least one of the photos that just got a decision was decided by the person.
  */
-export function cullJustFinished({ before, after, decidedByPerson, dismissed }: CullDoneInput): boolean {
-  if (dismissed || before === null || after.length === 0) return false;
+export function cullJustFinished({ before, after, decidedByPerson, dismissed, alreadyShown = false }: CullDoneInput): boolean {
+  if (dismissed || alreadyShown || before === null || after.length === 0) return false;
   const wasLeft = toReviewIds(before);
   if (wasLeft.size === 0) return false;
   if (after.some((photo) => photo.decision === 'unreviewed')) return false;
@@ -62,7 +65,8 @@ export function cullJustFinished({ before, after, decidedByPerson, dismissed }: 
 
 /**
  * Whether the card shows after this change. It hides as soon as any photo is to review again (an undo, a photo put
- * back, an import), and otherwise stays as it was unless the cull has just finished.
+ * back, an import), and otherwise stays as it was unless the cull has just finished. Once it has shown for a project,
+ * it does not come back in that session.
  */
 export function cullDoneVisible(shown: boolean, input: CullDoneInput): boolean {
   if (input.dismissed) return false;
