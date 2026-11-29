@@ -2474,6 +2474,17 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     return autoEditPhoto(ctx, {
       live, untouched,
       onScreen: (id) => { const now = stateRef.current; return !now || onScreenNow(now, id, withSelection ? selectedRef.current : []); },
+      // Quick add: Auto works only on a proven original, so a photo still being checked has its check brought forward
+      // (one photo, the one Auto-pilot is about to look at). One that changed or cannot be read is left, and says so.
+      prove: async (frame, signal) => {
+        if (!isFingerprintPending(frame)) return frame;
+        await ensureChecked([frame], signal);
+        const now = live();
+        if (!now) return frame;
+        if (now.originalMismatch) return originalCheckText.changedNotice(now.filename);
+        if (isFingerprintPending(now)) return originalCheckText.unreadable(now.filename);
+        return now;
+      },
       analyse: (frame, signal) => runAuto(frame, provider.current!, signal, editStyleOn ? learnedLeanings(loadEditStyle()) : []),
       sayUnchanged: (id, text) => sayAuto(id, 'unchanged', text, { mode: 'autopilot' }),
       // Only reached once the photo was checked, on the project as it is now, to be off screen and untouched. The commit is
