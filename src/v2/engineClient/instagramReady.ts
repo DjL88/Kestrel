@@ -8,7 +8,7 @@ import { recordFormatCrop, recordFormatSetChange } from './formatHistory';
 import { ORIGINAL_FORMAT_ID, readFormats, toggleFormat } from './formatOps';
 
 /**
- * "Instagram-ready", the part that changes a photo's formats: it switches on the built-in Instagram format the plan
+ * "Ready to post" for a photo with no format ticked, the part that changes its formats: it switches on the built-in Instagram format the plan
  * chose (src/core/instagramReady.ts) and frames it round the subject, through the same stored fields the Formats panel
  * and the crop tool write (`formats`, `sizeCrops`, `formatHistory`). So the result shows on the canvas, can be changed
  * or reset there like any other framing, and is what Export reads. It never touches the edit or the original.
@@ -81,17 +81,18 @@ export function frameForInstagram(
 }
 
 /**
- * One export for every photo, each in the format its plan chose: one folder question on the desktop app, one task,
- * one notice. A sharpened sRGB JPEG, text and watermark as the canvas shows them; a sensor RAW is made smaller by
- * averaging light (rgb16Output.ts), so a catchlight or spray keeps its brightness at 1,080 pixels.
+ * One export for every photo, each in its own formats (the ones ticked on it, or the one shape picked for it): one
+ * folder question on the desktop app, one task, one notice. Sharpened sRGB JPEGs, text and watermark as the canvas
+ * shows them; a sensor RAW is made smaller by averaging light (rgb16Output.ts), so a catchlight or spray keeps its
+ * brightness at screen size.
  */
-export function instagramRequest(framings: readonly { photoId: string; sizeId: string; maxLongestEdgePx?: number }[], destination: ExportDestination): ExportRequest {
+export function instagramRequest(framings: readonly { photoId: string; sizeIds: readonly string[]; maxLongestEdgePx?: number }[], destination: ExportDestination): ExportRequest {
   const perPhoto: NonNullable<ExportRequest['perPhoto']> = {};
   for (const item of framings) {
-    perPhoto[item.photoId] = { sizeIds: [item.sizeId], ...(item.maxLongestEdgePx ? { maxLongestEdgePx: item.maxLongestEdgePx } : {}) };
+    perPhoto[item.photoId] = { sizeIds: [...item.sizeIds], ...(item.maxLongestEdgePx ? { maxLongestEdgePx: item.maxLongestEdgePx } : {}) };
   }
   return {
-    destination, groupIds: [], sizeIds: [...new Set(framings.map((item) => item.sizeId))], photoIds: Object.keys(perPhoto), perPhoto,
+    destination, groupIds: [], sizeIds: [...new Set(framings.flatMap((item) => item.sizeIds))], photoIds: Object.keys(perPhoto), perPhoto,
     includeBefore: false, includeAfter: true, includeOverlay: true, includeWatermark: true, includeVideo: false,
     fileFormat: 'jpeg', jpegQuality: INSTAGRAM_JPEG_QUALITY, outputSharpen: SCREEN_SHARPEN, resizeInLight: true,
   };

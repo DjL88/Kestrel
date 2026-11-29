@@ -63,8 +63,8 @@ export const source = {
   editStyleDesc: "Auto leans towards the edits you keep, undo or correct, learnt on this device only after five consistent examples.",
   cullWarmupName: "Faster culling",
   cullWarmupDesc: "Prepares the next and previous photos in the background while you cull. It writes nothing.",
-  instagramReadyName: "Instagram-ready",
-  instagramReadyDesc: "Adds one button that edits a photo with Auto, frames it for Instagram and saves a 1,080-pixel JPEG. Your own edits and framing are kept.",
+  instagramReadyName: "Ready to post",
+  instagramReadyDesc: "Adds one button that edits a photo with Auto, frames each format ticked on it round the subject and saves them. With no format ticked it picks an Instagram shape. Edits and framing a photo already has are kept.",
   safeToneName: "Highlight-safe tone",
   safeToneDesc: "New edits brighten without clipping: Exposure rolls off into white and Contrast bends, never cuts. Photos you have already edited keep their look.",
 };

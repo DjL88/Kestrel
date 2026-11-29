@@ -1319,7 +1319,7 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
             onSetAssistMode={actions.setAssistMode}
             onExport={() => actions.setExportOpen(true)}
             onQuickExport={store.screen === 'editor' && !store.collage && activePhoto ? quickExport : undefined}
-            // Instagram-ready (a preview, off by default): the chosen photos, or the one on the canvas.
+            // Ready to post (a preview, off by default): the chosen photos, or the one on the canvas.
             instagramReady={previewOn('instagramReady') && actions.instagramReady && store.screen === 'editor' && !store.collage && activePhoto
               ? { onRun: () => { void actions.instagramReady?.run(store.selectedPhotoIds.length ? store.selectedPhotoIds : [activePhoto.id]); } }
               : undefined}

@@ -4,10 +4,14 @@ import type { source } from './source';
 
 /** German (Sie). DRAFT: written without a native speaker's check. */
 export const de: AreaTranslation<typeof source> = {
-  button: `Bereit für Instagram`,
-  hint: `Bearbeitet dieses Foto, setzt den Ausschnitt und speichert es in einem Schritt für Instagram.`,
-  start: (n: number) => plural(n, { one: `${n} Foto wird für Instagram vorbereitet.`, other: `${n} Fotos werden für Instagram vorbereitet.` }),
+  button: `Bereit zum Posten`,
+  hint: `Bearbeitet dieses Foto, schneidet jedes angehakte Format um das Motiv zu und speichert alles in einem Schritt.`,
+  start: (n: number) => plural(n, { one: `${n} Foto wird zum Posten vorbereitet.`, other: `${n} Fotos werden zum Posten vorbereitet.` }),
   saved: (n: number) => plural(n, { one: `${n} Foto für Instagram gespeichert.`, other: `${n} Fotos für Instagram gespeichert.` }),
+  formatsFramed: (n: number) => plural(n, { one: `${n} Format um das Motiv zugeschnitten.`, other: `${n} Formate um das Motiv zugeschnitten.` }),
+  formatsCut: (names: string) => `Ein Teil des Motivs liegt außerhalb von ${names}. Prüfen Sie dort den Ausschnitt.`,
+  formatsKept: (n: number) => plural(n, { one: `${n} behielt den Ausschnitt, den es bereits hatte.`, other: `${n} behielten den Ausschnitt, den sie bereits hatten.` }),
+  formatsMiddle: `Es wurde kein klares Motiv gefunden, daher zeigt jedes angehakte Format die Bildmitte.`,
   portrait: `Im Format 4:5 um das Motiv zugeschnitten.`,
   square: `Quadratisch um das Motiv zugeschnitten.`,
   whole: `Das ganze Bild bleibt erhalten, weil ein engerer Ausschnitt das Motiv anschneiden würde.`,
@@ -19,6 +23,6 @@ export const de: AreaTranslation<typeof source> = {
   autoApplied: `Auto-Bearbeitung angewendet.`,
   keptEdit: `Die Bearbeitung, die dieses Foto bereits hatte, bleibt erhalten.`,
   choose: `Wählen Sie zuerst ein Foto.`,
-  running: `Bereit für Instagram arbeitet noch. Warten Sie, bis es fertig ist.`,
-  failed: (name: string) => `${name} konnte nicht für Instagram vorbereitet werden. Dafür wurde keine Datei gespeichert.`,
+  running: `Bereit zum Posten arbeitet noch. Warten Sie, bis es fertig ist.`,
+  failed: (name: string) => `${name} konnte nicht zum Posten vorbereitet werden. Dafür wurde keine Datei gespeichert.`,
 };

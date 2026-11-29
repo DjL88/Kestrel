@@ -63,8 +63,8 @@ export const it: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto si orienta verso le modifiche che lei tiene, annulla o corregge, apprese solo su questo dispositivo e dopo cinque esempi coerenti.",
   cullWarmupName: "Selezione più rapida",
   cullWarmupDesc: "Prepara in secondo piano la foto successiva e quella precedente mentre seleziona. Non scrive nulla.",
-  instagramReadyName: "Pronta per Instagram",
-  instagramReadyDesc: "Aggiunge un pulsante che modifica una foto con Auto, la inquadra per Instagram e salva un JPEG da 1.080 pixel. Le sue modifiche e inquadrature vengono mantenute.",
+  instagramReadyName: "Pronta da pubblicare",
+  instagramReadyDesc: "Aggiunge un pulsante che modifica una foto con Auto, inquadra ogni formato selezionato attorno al soggetto e li salva. Se nessun formato è selezionato, sceglie una forma di Instagram. Le modifiche e le inquadrature che la foto aveva già vengono mantenute.",
   safeToneName: "Toni che proteggono le alte luci",
   safeToneDesc: "Le nuove modifiche schiariscono senza tagliare: l'esposizione sfuma verso il bianco e il contrasto si curva, non taglia mai. Le foto già modificate mantengono il loro aspetto.",
 };

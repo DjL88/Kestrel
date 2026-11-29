@@ -63,8 +63,8 @@ export const gd: AreaTranslation<typeof source> = {
   editStyleDesc: "Bidh Auto a' lùbadh a dh'ionnsaigh nan deasachaidhean a chumas tu, a neo-dhèanas tu no a cheartaicheas tu, air an ionnsachadh air an inneal seo a-mhàin agus dìreach às dèidh còig eisimpleirean co-chòrdail.",
   cullWarmupName: "Taghadh nas luaithe",
   cullWarmupDesc: "Ullaichidh e an ath dhealbh agus am fear roimhe sa chùlaibh fhad 's a tha thu a' taghadh. Cha sgrìobh e dad.",
-  instagramReadyName: "Deiseil airson Instagram",
-  instagramReadyDesc: "Cuiridh e aon phutan ris a dheasaicheas dealbh le Auto, a chuireas frèam air airson Instagram agus a shàbhaileas JPEG 1,080 piogsail. Tha na deasachaidhean agus na frèamaichean agad fhèin gan cumail.",
+  instagramReadyName: "Deiseil ri phostadh",
+  instagramReadyDesc: "Cuiridh e aon phutan ris a dheasaicheas dealbh le Auto, a fhrèamaicheas gach fòrmat a chaidh a thaghadh mun chuspair agus a shàbhaileas iad. Mura h-eil fòrmat air a thaghadh, taghaidh e cumadh Instagram. Tha na deasachaidhean agus na frèamaichean a bha air an dealbh mu thràth gan cumail.",
   safeToneName: "Tòna a ghlèidheas na solais àrda",
   safeToneDesc: "Soilleirichidh deasachaidhean ùra gun ghearradh: ruithidh Nochdadh gu socair a-steach dhan gheal agus lùbaidh Iomsgaradh, cha gheàrr e gu bràth. Cumaidh dealbhan a dheasaich thu mar-thà an coltas.",
 };

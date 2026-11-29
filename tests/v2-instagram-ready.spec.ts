@@ -1,10 +1,11 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Download, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 
-// Instagram-ready (a preview, off by default): one press edits the photo with the checked Auto, frames it for Instagram
-// and saves a JPEG through the ordinary export. These pictures are drawn stripes, not photographs, so the test does not
-// judge the edit or the framing round a subject (no detector finds one, and then nothing is guessed): it checks that the
-// button is absent without the switch, and that one press ends in a JPEG of the promised size with nothing else to press.
+// Ready to post (a preview, off by default; its files keep their first name, Instagram-ready): one press edits the photo
+// with the checked Auto, frames its ticked formats and saves a JPEG of each through the ordinary export. With no format
+// ticked it picks one Instagram shape. These pictures are drawn stripes, not photographs, so the test does not judge the
+// edit or the framing round a subject (no detector finds one, and then nothing is guessed): it checks that the button is
+// absent without the switch, and that one press ends in JPEGs of the promised sizes with nothing else to press.
 
 test.beforeEach(({}, testInfo) => { test.skip(testInfo.project.name !== 'desktop', 'The top bar button is checked on desktop.'); });
 
@@ -55,7 +56,7 @@ function jpegSize(bytes: Buffer): [number, number] {
 async function pressAndCollect(page: Page, root: ReturnType<Page['locator']>): Promise<{ name: string; size: [number, number]; said: string }> {
   const button = root.getByTestId('instagram-ready-button');
   await expect(button).toBeVisible();
-  await expect(button).toHaveText('Instagram-ready');
+  await expect(button).toHaveText('Ready to post');
   const downloaded = page.waitForEvent('download', { timeout: 150_000 });
   await button.click();
   const download = await downloaded;
@@ -71,7 +72,7 @@ async function pressAndCollect(page: Page, root: ReturnType<Page['locator']>): P
   return { name: download.suggestedFilename(), size: jpegSize(bytes), said };
 }
 
-test('without the preview switch there is no Instagram-ready button', async ({ page }) => {
+test('without the preview switch there is no Ready to post button', async ({ page }) => {
   const root = await openProject(page, false, { width: 600, height: 400 });
   await expect(root.getByTestId('instagram-ready-button')).toHaveCount(0);
 });
@@ -93,4 +94,41 @@ test('one press frames a picture taller than Instagram shows to 4:5 at 1080 by 1
   expect(saved.name).toMatch(/\.jpe?g$/i);
   expect(saved.size).toEqual([1080, 1350]);
   expect(saved.said).toContain('The picture is taller than Instagram shows, so the middle is framed 4:5.');
+});
+
+/** Tick a format on the open photo, the way a person does: Formats, then its Include switch (as v2-formats-preview does). */
+async function includeFormat(root: Locator, label: string) {
+  await root.getByRole('button', { name: 'Formats', exact: true }).first().click();
+  const toggle = root.getByRole('button', { name: `Include ${label}`, exact: true });
+  if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  const close = root.getByRole('button', { name: 'Close Formats panel' });
+  if (await close.isVisible()) await close.click();
+}
+
+test('with formats ticked, one press saves each ticked format at its own size and not the Original', async ({ page }) => {
+  test.setTimeout(300_000);
+  // Large enough that neither format has to be made smaller than it asks: 3840 x 2560.
+  const root = await openProject(page, true, { width: 3840, height: 2560 });
+  await includeFormat(root, 'Instagram Portrait');
+  await includeFormat(root, 'YouTube / Widescreen');
+  const files: Download[] = [];
+  page.on('download', (download) => { files.push(download); });
+  const button = root.getByTestId('instagram-ready-button');
+  await expect(button).toBeVisible();
+  await button.click();
+  // Its own count of files is the last word, with what was done to the formats.
+  const notice = page.getByTestId('action-notice');
+  await expect(notice).toContainText('Exported 2 files.', { timeout: 200_000 });
+  await expect(notice).toContainText('No clear subject was found, so each ticked format shows the middle of the picture.');
+  await expect(page.getByRole('dialog', { name: /export/i })).toHaveCount(0);
+  expect(files).toHaveLength(2);
+  const sizes: string[] = [];
+  for (const download of files) {
+    const bytes = await readFile((await download.path())!);
+    expect([bytes[0], bytes[1]], 'a JPEG').toEqual([0xff, 0xd8]);
+    sizes.push(jpegSize(bytes).join('x'));
+  }
+  // 4:5 and 16:9, each exactly the size its format asks for; the picture's own shape (3:2) was not saved as well.
+  expect(sizes.sort()).toEqual(['1080x1350', '1920x1080']);
 });

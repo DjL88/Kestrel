@@ -63,8 +63,8 @@ export const fr: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto penche vers les retouches que vous gardez, annulez ou corrigez, apprises sur cet appareil seulement après cinq exemples cohérents.",
   cullWarmupName: "Tri plus rapide",
   cullWarmupDesc: "Prépare en arrière-plan la photo suivante et la précédente pendant que vous triez. Rien n'est écrit.",
-  instagramReadyName: "Prêt pour Instagram",
-  instagramReadyDesc: "Ajoute un bouton qui retouche une photo avec Auto, la cadre pour Instagram et enregistre un JPEG de 1 080 pixels. Vos propres retouches et cadrages sont gardés.",
+  instagramReadyName: "Prêt à publier",
+  instagramReadyDesc: "Ajoute un bouton qui retouche une photo avec Auto, cadre chaque format coché autour du sujet et les enregistre. Si aucun format n'est coché, il choisit une forme Instagram. Les retouches et cadrages que la photo avait déjà sont gardés.",
   safeToneName: "Tons sans hautes lumières brûlées",
   safeToneDesc: "Les nouvelles retouches éclaircissent sans écrêter : l'exposition s'adoucit vers le blanc et le contraste s'incurve sans jamais couper. Les photos déjà retouchées gardent leur rendu.",
 };

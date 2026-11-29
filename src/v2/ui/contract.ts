@@ -1042,7 +1042,7 @@ export interface WorkspaceActions {
   applyCullRules?: (rules: CullRulesView) => number;
   /** Finish my best (a preview off by default; present only while it is on): plan, run and review one best-first batch. */
   finishBest?: import('../engineClient/useFinishBest').FinishBestControl;
-  /** Instagram-ready (a preview): Auto, the Instagram frame and the export of the chosen photos in one press. Absent in the sample workspace. */
+  /** Ready to post (a preview): Auto, the ticked formats framed and the export of the chosen photos in one press. Absent in the sample workspace. */
   instagramReady?: import('../engineClient/useInstagramReady').InstagramReadyControl;
   reconnectOriginal: (photoId: string) => void;
   /** Save a lossless DNG copy of a Nikon HE/HE* NEF (desktop). The original is only read. */

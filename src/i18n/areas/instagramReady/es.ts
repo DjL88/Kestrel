@@ -4,10 +4,14 @@ import type { source } from './source';
 
 /** Spanish (usted). DRAFT: written without a native speaker's check. */
 export const es: AreaTranslation<typeof source> = {
-  button: `Lista para Instagram`,
-  hint: `Edita esta foto, la encuadra y la guarda para Instagram en un solo paso.`,
-  start: (n: number) => plural(n, { one: `Preparando ${n} foto para Instagram.`, other: `Preparando ${n} fotos para Instagram.` }),
+  button: `Lista para publicar`,
+  hint: `Edita esta foto, encuadra cada formato marcado alrededor del sujeto y los guarda en un solo paso.`,
+  start: (n: number) => plural(n, { one: `Preparando ${n} foto para publicar.`, other: `Preparando ${n} fotos para publicar.` }),
   saved: (n: number) => plural(n, { one: `${n} foto guardada para Instagram.`, other: `${n} fotos guardadas para Instagram.` }),
+  formatsFramed: (n: number) => plural(n, { one: `${n} formato encuadrado alrededor del sujeto.`, other: `${n} formatos encuadrados alrededor del sujeto.` }),
+  formatsCut: (names: string) => `Parte del sujeto queda fuera de ${names}, así que revise allí el encuadre.`,
+  formatsKept: (n: number) => plural(n, { one: `${n} conservó el encuadre que ya tenía.`, other: `${n} conservaron el encuadre que ya tenían.` }),
+  formatsMiddle: `No se encontró un sujeto claro, así que cada formato marcado muestra el centro de la imagen.`,
   portrait: `Encuadrada en 4:5 alrededor del sujeto.`,
   square: `Encuadrada en cuadrado alrededor del sujeto.`,
   whole: `Se conserva la imagen entera, porque un encuadre más cerrado cortaría el sujeto.`,
@@ -19,6 +23,6 @@ export const es: AreaTranslation<typeof source> = {
   autoApplied: `Edición automática aplicada.`,
   keptEdit: `Se conserva la edición que esta foto ya tenía.`,
   choose: `Elija primero una foto.`,
-  running: `Lista para Instagram sigue trabajando. Espere a que termine.`,
-  failed: (name: string) => `No se pudo preparar ${name} para Instagram. No se guardó ningún archivo para ella.`,
+  running: `Lista para publicar sigue trabajando. Espere a que termine.`,
+  failed: (name: string) => `No se pudo preparar ${name} para publicar. No se guardó ningún archivo para ella.`,
 };

@@ -63,8 +63,8 @@ export const ga: AreaTranslation<typeof source> = {
   editStyleDesc: "Claonann Auto i dtreo na n-eagarthóireachtaí a choinníonn tú, a chealaíonn tú nó a cheartaíonn tú, foghlamtha ar an ngléas seo amháin agus tar éis cúig shampla comhsheasmhacha amháin.",
   cullWarmupName: "Roghnú níos tapúla",
   cullWarmupDesc: "Ullmhaíonn sé an chéad ghrianghraf eile agus an ceann roimhe sa chúlra agus tú ag roghnú. Ní scríobhann sé aon rud.",
-  instagramReadyName: "Réidh d'Instagram",
-  instagramReadyDesc: "Cuireann sé cnaipe amháin leis a chuireann grianghraf in eagar le Auto, a fhrámaíonn d'Instagram é agus a shábhálann JPEG 1,080 picteilín. Coinnítear d'eagarthóireacht agus do fhrámú féin.",
+  instagramReadyName: "Réidh le postáil",
+  instagramReadyDesc: "Cuireann sé cnaipe amháin leis a chuireann grianghraf in eagar le Auto, a fhrámaíonn gach formáid a ticeáladh timpeall an ábhair agus a shábhálann iad. Mura bhfuil aon fhormáid ticeáilte, roghnaíonn sé cruth Instagram. Coinnítear an eagarthóireacht agus an frámú a bhí ar an ngrianghraf cheana.",
   safeToneName: "Ton a chosnaíonn na buaicphointí",
   safeToneDesc: "Geallann eagarthóireacht nua gan ghearradh: sleamhnaíonn Nochtadh go réidh isteach sa bhán agus lúbann Codarsnacht, ní ghearrann sí riamh. Coinníonn grianghraif atá curtha in eagar agat cheana a gcuma.",
 };

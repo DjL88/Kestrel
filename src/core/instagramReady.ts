@@ -1,10 +1,12 @@
-import { proposeCrop, type SubjectFractions } from './proposeCrop';
+import { FRAME_MARGIN, frameRound, subjectFits, usableBox } from './formatFraming';
+import type { SubjectFractions } from './proposeCrop';
 
 /**
- * "Instagram-ready" (owner, 28 Nov 2026: import a RAW and get a photo out that is ready for Instagram, without pressing
- * lots of buttons). This file only DECIDES the shape and the framing for one picture. It never edits, crops or saves
- * anything: the caller applies the plan through the ordinary format, crop and export paths, so every step can be undone
- * and the original is never touched.
+ * The Instagram shape for one picture, used by "Ready to post" when the photo has no format ticked (owner, 28 Nov
+ * 2026: import a RAW and get a photo out that is ready to post, without pressing lots of buttons). A photo WITH ticked
+ * formats is framed by formatFraming.ts instead, one frame for each format. This file only DECIDES the shape and the
+ * framing. It never edits, crops or saves anything: the caller applies the plan through the ordinary format, crop and
+ * export paths, so every step can be undone and the original is never touched.
  *
  * Instagram's own limits (checked 28 Nov 2026): a feed post is 1,080 pixels wide and may be anything from 1.91:1 (wide)
  * to 3:4 (tall). 4:5 at 1,080 × 1,350 is the dependable tall post, and the profile grid shows the middle 3:4 of it, so
@@ -31,8 +33,8 @@ export const INSTAGRAM_WIDEST = 1.91;
 export const INSTAGRAM_TALLEST = 3 / 4;
 const PORTRAIT_ASPECT = INSTAGRAM_PORTRAIT.width / INSTAGRAM_PORTRAIT.height;
 
-/** Room kept between the subject and the frame's edge, as a share of the frame. Also covers the grid's 3:4 trim of a 4:5 post. */
-export const INSTAGRAM_MARGIN = 0.06;
+/** Room kept between the subject and the frame's edge (formatFraming.ts). It also covers the grid's 3:4 trim of a 4:5 post. */
+export const INSTAGRAM_MARGIN = FRAME_MARGIN;
 
 export type InstagramShape = 'portrait' | 'square' | 'whole';
 export type InstagramReason = 'subject-portrait' | 'subject-square' | 'subject-whole' | 'no-subject' | 'too-tall';
@@ -54,42 +56,6 @@ export interface InstagramPlan {
 }
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
-
-function usableBox(box: SubjectFractions | null | undefined): box is SubjectFractions {
-  return !!box && [box.x0, box.y0, box.x1, box.y1].every(finite) && box.x0 >= 0 && box.y0 >= 0 && box.x1 <= 1 && box.y1 <= 1
-    && box.x1 - box.x0 > 0.005 && box.y1 - box.y0 > 0.005;
-}
-
-/** The largest frame of `aspect` inside a picture of `pictureAspect`, as shares of the picture's width and height. */
-function largestFrame(pictureAspect: number, aspect: number): { w: number; h: number } {
-  return { w: Math.min(1, aspect / pictureAspect), h: Math.min(1, pictureAspect / aspect) };
-}
-
-/** Does the subject sit inside the largest frame of this shape with its margin on every side? */
-function fits(box: SubjectFractions, pictureAspect: number, aspect: number): boolean {
-  const frame = largestFrame(pictureAspect, aspect);
-  return box.x1 - box.x0 <= frame.w * (1 - 2 * INSTAGRAM_MARGIN) && box.y1 - box.y0 <= frame.h * (1 - 2 * INSTAGRAM_MARGIN);
-}
-
-/**
- * The frame of `aspect` round the subject. The crop suggestion's own rules come first (subject near a third, never
- * enlarged past its limit, never cut). When they suggest nothing, the largest frame is centred on the subject and kept
- * inside the picture, which still holds the whole subject with its margin because it was checked to fit.
- */
-function frameRound(box: SubjectFractions, width: number, height: number, aspect: number): SubjectFractions {
-  const suggested = proposeCrop({ box, imageWidth: width, imageHeight: height, aspect });
-  if (suggested) return { x0: suggested.x0, y0: suggested.y0, x1: suggested.x1, y1: suggested.y1 };
-  const frame = largestFrame(width / height, aspect);
-  const place = (low: number, high: number, size: number) => {
-    const centred = (low + high) / 2 - size / 2;
-    // Inside the picture, and with the subject's margin kept where the picture allows it.
-    const least = Math.max(0, high + size * INSTAGRAM_MARGIN - size);
-    const most = Math.min(1 - size, low - size * INSTAGRAM_MARGIN);
-    return Math.min(1 - size, Math.max(0, least <= most ? Math.min(most, Math.max(least, centred)) : centred));
-  };
-  const x0 = place(box.x0, box.x1, frame.w), y0 = place(box.y0, box.y1, frame.h);
-  return { x0, y0, x1: x0 + frame.w, y1: y0 + frame.h };
-}
 
 /** One thing a detector found that a photo could be about, with its box in fractions of the picture. */
 export interface SeenSubject { box: SubjectFractions; score: number; kind: SubjectKind }
@@ -161,8 +127,8 @@ export function planInstagram(input: { width: number; height: number; subject?: 
   // other (below). One that does not fit is never cut here: the picture goes whole, and Instagram's own 3:4 trim,
   // which keeps more of it than 4:5 would, is said in words.
   if (!subject) return pictureAspect < INSTAGRAM_TALLEST - 1e-6 ? framed('portrait', 'too-tall', null) : whole('no-subject');
-  if (fits(subject, pictureAspect, PORTRAIT_ASPECT)) return framed('portrait', 'subject-portrait', frameRound(subject, width, height, PORTRAIT_ASPECT));
-  if (fits(subject, pictureAspect, 1)) return framed('square', 'subject-square', frameRound(subject, width, height, 1));
+  if (subjectFits(subject, pictureAspect, PORTRAIT_ASPECT)) return framed('portrait', 'subject-portrait', frameRound(subject, width, height, PORTRAIT_ASPECT));
+  if (subjectFits(subject, pictureAspect, 1)) return framed('square', 'subject-square', frameRound(subject, width, height, 1));
   return whole('subject-whole');
 }
 

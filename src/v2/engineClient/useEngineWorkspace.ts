@@ -1214,9 +1214,10 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       activePhotoExport.current = null;
     }
   }, [projectId]);
-  // `after` is told how a queued photo export ended, once this action has said its own notice. A caller that made the
-  // request itself (Instagram-ready) uses it to say what it did. It is not called when nothing was queued.
-  const runExportAction = useCallback(async (request: ExportRequest, after?: (result: 'done' | 'failed' | 'cancelled') => void) => {
+  // `after` is told how a queued photo export ended and how many files it held, once this action has said its own
+  // notice. A caller that made the request itself (Ready to post) uses it to say what it did. It is not called when
+  // nothing was queued.
+  const runExportAction = useCallback(async (request: ExportRequest, after?: (result: 'done' | 'failed' | 'cancelled', files: number) => void) => {
     const clickedAt = Date.now();
     const current = stateRef.current;
     if (!current) return;
@@ -1275,7 +1276,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           if (result === 'done') setNotice(engineText.workspace.exportDone(count));
           else if (result === 'failed') setNotice(engineText.workspace.exportSomeFailed);
           else setNotice(engineText.workspace.exportStopped);
-          after?.(result);
+          after?.(result, count);
         });
       } catch (error) {
         // The desktop app rejects with plain text, not an Error: show its reason rather than hiding it.
@@ -2080,7 +2081,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // Finish my best (a preview, off by default): the batch, its review and its Undo live in useFinishBest.
   const finishBestOn = can('finishBest') || workflowPreviewOn('finishBest');
   const finishBest = useFinishBest({ stateRef, mutate, provider, editStyleOn, say: setNotice, projectId: state?.shoot.id });
-  // Instagram-ready (a preview, off by default): Auto, the Instagram frame and the export in one press (useInstagramReady).
+  // Ready to post (a preview, off by default): Auto, the photo's ticked formats framed, and the export, in one press (useInstagramReady).
   const instagramReady = useInstagramReady({ stateRef, mutate, provider, editStyleOn, say: setNotice, runExport: runExportAction });
   const pendingStyle = useRef(new Map<string, { base: PhotoEdit; applied: PhotoEdit; multipliers: Partial<Record<StyleKey, number>> }>());
   const noteAutoApplied = useCallback((frameId: string, run: AutoRun, applied: PhotoEdit) => {

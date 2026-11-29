@@ -41,7 +41,7 @@ interface TopBarProps {
   onExport: () => void;
   /** File > Export again with last settings (G09). Absent: not offered (no photo, or a collage). */
   onQuickExport?: () => void;
-  /** Instagram-ready (a preview): one press edits, frames and saves the chosen photos for Instagram. Absent = no button. */
+  /** Ready to post (a preview): one press edits, frames and saves the chosen photos in their ticked formats. Absent = no button. */
   instagramReady?: { onRun: () => void };
   /** Print and soft proof the shown photo. */
   onPrint?: () => void;

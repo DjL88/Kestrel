@@ -63,8 +63,8 @@ export const cy: AreaTranslation<typeof source> = {
   editStyleDesc: "Mae Auto yn pwyso tuag at y golygiadau rydych yn eu cadw, yn eu dadwneud neu'n eu cywiro, a ddysgir ar y ddyfais hon yn unig. Dim ond ar ôl pum enghraifft gyson y mae'n dechrau.",
   cullWarmupName: "Dewis cyflymach",
   cullWarmupDesc: "Yn paratoi'r llun nesaf a'r un blaenorol yn y cefndir wrth i chi ddewis. Nid yw'n ysgrifennu dim.",
-  instagramReadyName: "Yn barod i Instagram",
-  instagramReadyDesc: "Mae'n ychwanegu un botwm sy'n golygu llun gydag Auto, yn ei fframio ar gyfer Instagram ac yn cadw JPEG 1,080 picsel. Mae eich golygiadau a'ch fframiau eich hun yn cael eu cadw.",
+  instagramReadyName: "Yn barod i'w bostio",
+  instagramReadyDesc: "Mae'n ychwanegu un botwm sy'n golygu llun gydag Auto, yn fframio pob fformat a diciwyd o gwmpas y gwrthrych ac yn eu cadw. Os nad oes fformat wedi'i dicio, mae'n dewis siâp Instagram. Mae'r golygiadau a'r fframiau oedd gan y llun eisoes yn cael eu cadw.",
   safeToneName: "Tôn sy'n arbed uchafbwyntiau",
   safeToneDesc: "Mae golygiadau newydd yn goleuo heb dorri: mae Datguddiad yn llithro'n esmwyth i wyn ac mae Cyferbyniad yn plygu, byth yn torri. Mae lluniau rydych eisoes wedi'u golygu yn cadw eu golwg.",
 };

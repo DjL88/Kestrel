@@ -63,8 +63,8 @@ export const fi: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto kallistuu niihin muokkauksiin, jotka säilytät, kumoat tai korjaat, opittuna vain tällä laitteella ja vasta viiden johdonmukaisen esimerkin jälkeen.",
   cullWarmupName: "Nopeampi valinta",
   cullWarmupDesc: "Valmistelee seuraavan ja edellisen kuvan taustalla, kun valitset kuvia. Se ei kirjoita mitään.",
-  instagramReadyName: "Valmis Instagramiin",
-  instagramReadyDesc: "Lisää yhden painikkeen, joka muokkaa kuvan Autolla, rajaa sen Instagramia varten ja tallentaa 1 080 pikselin JPEG-kuvan. Omat muokkauksesi ja rajauksesi säilytetään.",
+  instagramReadyName: "Valmis julkaistavaksi",
+  instagramReadyDesc: "Lisää yhden painikkeen, joka muokkaa kuvan Autolla, rajaa jokaisen valitun muodon kohteen ympäriltä ja tallentaa ne. Jos yhtään muotoa ei ole valittu, se valitsee Instagram-muodon. Kuvan aiemmat muokkaukset ja rajaukset säilytetään.",
   safeToneName: "Huippuvaloja säästävä sävy",
   safeToneDesc: "Uudet muokkaukset vaalentavat leikkaamatta: Valotus taittuu pehmeästi valkoiseen ja Kontrasti kaartuu eikä koskaan leikkaa. Jo muokkaamasi kuvat säilyttävät ulkoasunsa.",
 };

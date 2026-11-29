@@ -1,5 +1,5 @@
 /**
- * Whether an Instagram-ready run is working, for its button (read with useSyncExternalStore). It lives outside the
+ * Whether a Ready to post run is working, for its button (read with useSyncExternalStore). It lives outside the
  * workspace's actions, which are only rebuilt when their own inputs change, so the button always shows the true state.
  */
 let busy = false;

@@ -63,8 +63,8 @@ export const de: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto neigt zu den Bearbeitungen, die Sie behalten, rückgängig machen oder korrigieren, auf diesem Gerät gelernt, erst nach fünf übereinstimmenden Beispielen.",
   cullWarmupName: "Schnelleres Aussortieren",
   cullWarmupDesc: "Bereitet im Hintergrund das nächste und das vorige Foto vor, während Sie aussortieren. Es schreibt nichts.",
-  instagramReadyName: "Bereit für Instagram",
-  instagramReadyDesc: "Fügt eine Schaltfläche hinzu, die ein Foto mit Auto bearbeitet, es für Instagram zuschneidet und ein JPEG mit 1.080 Pixeln speichert. Ihre eigenen Bearbeitungen und Ausschnitte bleiben erhalten.",
+  instagramReadyName: "Bereit zum Posten",
+  instagramReadyDesc: "Fügt eine Schaltfläche hinzu, die ein Foto mit Auto bearbeitet, jedes angehakte Format um das Motiv zuschneidet und alles speichert. Ist kein Format angehakt, wählt sie eine Instagram-Form. Bearbeitungen und Ausschnitte, die das Foto bereits hat, bleiben erhalten.",
   safeToneName: "Lichter schonende Tonwerte",
   safeToneDesc: "Neue Bearbeitungen hellen auf, ohne Lichter abzuschneiden: Die Belichtung läuft sanft ins Weiß aus und der Kontrast biegt sich, statt zu kappen. Bereits bearbeitete Fotos behalten ihr Aussehen.",
 };

@@ -63,8 +63,8 @@ export const da: AreaTranslation<typeof source> = {
   editStyleDesc: "Auto hælder mod de redigeringer, du beholder, fortryder eller retter, lært kun på denne enhed og først efter fem ensartede eksempler.",
   cullWarmupName: "Hurtigere udvælgelse",
   cullWarmupDesc: "Forbereder det næste og forrige billede i baggrunden, mens du udvælger. Den skriver intet.",
-  instagramReadyName: "Klar til Instagram",
-  instagramReadyDesc: "Tilføjer én knap, der redigerer et foto med Auto, beskærer det til Instagram og gemmer en JPEG på 1.080 pixels. Dine egne redigeringer og beskæringer beholdes.",
+  instagramReadyName: "Klar til opslag",
+  instagramReadyDesc: "Tilføjer én knap, der redigerer et foto med Auto, beskærer hvert afkrydset format omkring motivet og gemmer dem. Er intet format afkrydset, vælger den en Instagram-form. Redigeringer og beskæringer, som fotoet allerede har, beholdes.",
   safeToneName: "Tone, der skåner højlys",
   safeToneDesc: "Nye redigeringer gør lysere uden at klippe: Eksponering ruller blødt af mod hvid, og Kontrast bøjer i stedet for at skære. Fotos, du allerede har redigeret, beholder deres udseende.",
 };

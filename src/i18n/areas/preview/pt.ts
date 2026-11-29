@@ -63,8 +63,8 @@ export const pt: AreaTranslation<typeof source> = {
   editStyleDesc: "O Auto inclina-se para as edições que mantém, anula ou corrige, aprendidas só neste dispositivo e após cinco exemplos coerentes.",
   cullWarmupName: "Seleção mais rápida",
   cullWarmupDesc: "Prepara em segundo plano a foto seguinte e a anterior enquanto seleciona. Não escreve nada.",
-  instagramReadyName: "Pronta para o Instagram",
-  instagramReadyDesc: "Acrescenta um botão que edita uma foto com Auto, a enquadra para o Instagram e guarda um JPEG de 1080 píxeis. As suas próprias edições e enquadramentos são mantidos.",
+  instagramReadyName: "Pronta a publicar",
+  instagramReadyDesc: "Acrescenta um botão que edita uma foto com Auto, enquadra cada formato assinalado à volta do motivo e guarda-os. Sem nenhum formato assinalado, escolhe uma forma do Instagram. As edições e os enquadramentos que a foto já tinha são mantidos.",
   safeToneName: "Tom que protege as altas luzes",
   safeToneDesc: "As novas edições clareiam sem cortar: a exposição suaviza até ao branco e o contraste curva, nunca corta. As fotos que já editou mantêm o seu aspeto.",
 };
