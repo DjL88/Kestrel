@@ -35,7 +35,9 @@ test('every change and reset is audited, defaults come from the licence audit, a
     const species = byId(first.body, 'species-id');
     assert.deepEqual([species.device.on, species.device.default, species.cloud.applies, species.changedAtMs, species.licence.verdict, species.licence.reportDate], [false, false, false, null, 'red', '2026-11-28'], 'red models are off by default');
     for (const id of ['subject-mask-model', 'fine-edge-mask', 'tap-to-select']) assert.equal(byId(first.body, id).device.on, false, id);
-    for (const id of ['learned-denoise', 'category-gate', 'cloud-processing']) assert.equal(byId(first.body, id).device.on, true, id);
+    for (const id of ['category-gate', 'cloud-processing']) assert.equal(byId(first.body, id).device.on, true, id);
+    // Learned denoise is off on devices by default (owner decision 29 Nov 2026) but the cloud has no neural model, so cloud denoise stays on.
+    assert.deepEqual([byId(first.body, 'learned-denoise').device.on, (byId(first.body, 'learned-denoise') as never as { cloud: { on: boolean } }).cloud.on], [false, true]);
     assert.deepEqual(await publicSwitches(h), {}, 'nothing explicit yet: apps use their built-in defaults');
 
     assert.equal((await set(h, { id: 'species-id', scope: 'device', on: true })).status, 200);

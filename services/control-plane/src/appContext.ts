@@ -548,7 +548,7 @@ export function createContext(options: AppOptions) {
   }
   /** The cloud scope is enforced here, on every request that would start work. Unknown or unset means on. */
   async function cloudSwitchedOff(id: string): Promise<boolean> {
-    return ((await loadFeatureSwitches())[id]?.cloud ?? defaultOn(id)) === false;
+    return ((await loadFeatureSwitches())[id]?.cloud ?? defaultOn(id, 'cloud')) === false;
   }
   async function grantFlagsFor(audience: Audience, deviceHash: string, appVersion: string, nowMs: number): Promise<Pick<EntitlementGrant, 'flags'>> {
     const flags = await loadFlags();

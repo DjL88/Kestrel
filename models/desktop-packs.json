@@ -1,17 +1,11 @@
 {
-  "note": "Optional model packs the desktop installer carries, so they work with no download. scripts/build-desktop.mjs fetches each file into public/models/ from <host>/<sha256>/<file>, checked against this size and SHA-256 (the same pins as src/core/optionalModels.ts). A pack whose files cannot all be fetched is left out of that installer and stays a download. RED packs (EfficientSAM-Ti tap to select, BiRefNet_lite fine edges) are out of the default installer under the model licence policy of 28 Nov 2026; they are not listed here.",
+  "note": "Optional model packs the desktop installer carries, so they work with no download. scripts/build-desktop.mjs fetches each file into public/models/ from <host>/<sha256>/<file>, checked against this size and SHA-256 (the same pins as src/core/optionalModels.ts). A pack whose files cannot all be fetched is left out of that installer and stays a download. RED packs (EfficientSAM-Ti tap to select, BiRefNet_lite fine edges) are out of the default installer under the model licence policy of 28 Nov 2026, and NAFNet learned denoise is out by owner decision of 29 Nov 2026 (36% of fine contrast kept against 94% for the conventional path); they are not listed here.",
   "files": [
     {
       "pack": "rfdetr-nano-fp16",
       "file": "rfdetr-nano-fp16.onnx",
       "sha256": "e83b810bff55423a019564fcc3cd0bc188fd15d88f2f39dea287abb61f707002",
       "bytes": 54560489
-    },
-    {
-      "pack": "nafnet-sidd-w32-w16",
-      "file": "nafnet-sidd-w32-w16.onnx",
-      "sha256": "c28f9ebfc824217becc71f1406300380e2a74123db02e007a17eb3015f74fe21",
-      "bytes": 58841423
     }
   ]
 }
