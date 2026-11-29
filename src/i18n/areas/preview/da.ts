@@ -31,6 +31,8 @@ export const da: AreaTranslation<typeof source> = {
   cloudRecipeDesc: "Sender et smart eksempel på 2.560 px af et billede til skyen og får redigeringsindstillinger tilbage, som kan fortrydes. Det kræver en forbindelse og sender billeddata, så lad det være slået fra for at beholde alt på denne enhed.",
   usbTetherName: "USB-tethering",
   usbTetherDesc: "Kun i skrivebordsappen. Fotograferer med et kamera tilsluttet via USB og gemmer hvert billede i en mappe, du vælger. Hidtil kun prøvet med et simuleret kamera.",
+  collageExportName: "Eksportvalg for collager",
+  collageExportDesc: "Eksportér en collage i dobbelt størrelse eller en størrelse, du vælger. Vælg 240, 300 eller 360 DPI til et album. Se først de rigtige pixel i hvert vindue, og brug RAW-fotos fremkaldt af InFlight. Intet forstørres uden at sige det.",
   maskBrushName: "Maskepensel",
   maskBrushDesc: "Mal en maske i hånden på fotoet, eller forfin en motiv- eller baggrundsmaske, med pensel og viskelæder under Masker. Strøgene er en del af den redigering, der kan fortrydes; den originale fil ændres aldrig.",
   liveShootName: "Panel til livefotografering",
