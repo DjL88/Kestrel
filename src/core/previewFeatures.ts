@@ -30,6 +30,8 @@ export const PREVIEW_FEATURES = [
   preview('onImageAdvice', 'kestrel.preview.on-image-advice.v1', false, 'onImageAdvice'),
   preview('finishBest', 'kestrel.preview.finish-best.v1', false, 'finishBest'),
   preview('flightBatch', 'kestrel.preview.flight-batch.v1', false, 'flightBatch'),
+  // Works only with flightBatch on as well (useEngineWorkspace.ts): Auto-pilot edits the photos that arrived during an import.
+  preview('flightBatchLive', 'kestrel.preview.flight-batch-live.v1'),
   preview('cullRules', 'kestrel.preview.cull-rules.v1', false, 'cullRules'),
   preview('cullMaskSharpness', 'kestrel.preview.cullMaskSharpness.v1'),
   preview('enhanceLoop', 'kestrel.preview.enhance-loop.v1'),
@@ -44,6 +46,7 @@ export const PREVIEW_FEATURES = [
   preview('ownDenoise', 'kestrel.preview.own-denoise.v1'),
   preview('maskBrush', 'kestrel.preview.mask-brush.v1'),
   preview('liveShoot', 'kestrel.preview.live-shoot.v1'),
+  preview('quickImport', 'kestrel.preview.quick-import.v1'),
   preview('ortWebgpu', 'kestrel.preview.ort-webgpu.v1', true),
   preview('subjectBoxZoom', 'kestrel.preview.subject-box-zoom.v1'),
   // On for everyone since 26 Nov 2026 (see FEATURES). Their switches still exist, so Settings shows them as on.

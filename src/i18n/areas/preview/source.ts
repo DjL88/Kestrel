@@ -19,6 +19,8 @@ export const source = {
   finishBestDesc: "Say \"best 50\", \"best 10%\" or \"all\" and the app edits those photos on this device, best first, in one batch. Then it shows a review where you keep or undo each one.",
   flightBatchName: "Auto-pilot in the background",
   flightBatchDesc: "After an import, Auto-pilot edits the new photos in the background, best first, one undo step each. Your originals are never changed.",
+  flightBatchLiveName: "Auto-pilot while importing",
+  flightBatchLiveDesc: "During a long import, Auto-pilot edits some photos that have already arrived, best first. The rest follow when it ends. Importing may take a little longer. Needs Auto-pilot in the background.",
   cullRulesName: "Culling rules",
   cullRulesDesc: "The Culling Assistant works from stored measurements of each photo and gives you rule sliders. It suggests and you decide.",
   cullMaskSharpnessName: "Sharpness inside the subject",
@@ -65,6 +67,8 @@ export const source = {
   brandKitsDesc: "Puts a saved logo, colours and text style on an export in one step. Kept on this device.",
   editStyleName: "Learn my editing style",
   editStyleDesc: "Auto leans towards the edits you keep, undo or correct, learnt on this device only after five consistent examples.",
+  quickImportName: "Quick add",
+  quickImportDesc: "Photos appear and can be culled before their originals are fully checked. Export and Auto wait for the check.",
   cullWarmupName: "Faster culling",
   cullWarmupDesc: "Prepares the next and previous photos in the background while you cull. It writes nothing.",
 };

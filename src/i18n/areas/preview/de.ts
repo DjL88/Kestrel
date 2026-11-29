@@ -19,6 +19,8 @@ export const de: AreaTranslation<typeof source> = {
   finishBestDesc: "Sagen Sie „beste 50“, „beste 10 %“ oder „alle“, und die App bearbeitet diese Fotos auf diesem Gerät, die besten zuerst, in einem Stapel. Danach zeigt sie eine Durchsicht, in der Sie jedes behalten oder rückgängig machen.",
   flightBatchName: "Autopilot im Hintergrund",
   flightBatchDesc: "Nach einem Import bearbeitet der Autopilot die neuen Fotos im Hintergrund, die besten zuerst, jeweils mit einem Rückgängig-Schritt. Ihre Originale werden nie verändert.",
+  flightBatchLiveName: "Autopilot während des Imports",
+  flightBatchLiveDesc: "Während eines langen Imports bearbeitet der Autopilot einige schon eingetroffene Fotos, die besten zuerst. Die übrigen folgen danach. Der Import kann etwas länger dauern. Braucht „Autopilot im Hintergrund“.",
   cullRulesName: "Auswahlregeln",
   cullRulesDesc: "Der Auswahl-Assistent arbeitet mit gespeicherten Messwerten jedes Fotos und gibt Ihnen Regler für Regeln. Er schlägt vor, Sie entscheiden.",
   cullMaskSharpnessName: "Schärfe im Motiv",
@@ -65,6 +67,8 @@ export const de: AreaTranslation<typeof source> = {
   brandKitsDesc: "Setzt ein gespeichertes Logo, Farben und eine Textart in einem Schritt auf einen Export. Auf diesem Gerät gespeichert.",
   editStyleName: "Meinen Bearbeitungsstil lernen",
   editStyleDesc: "Auto neigt zu den Bearbeitungen, die Sie behalten, rückgängig machen oder korrigieren, auf diesem Gerät gelernt, erst nach fünf übereinstimmenden Beispielen.",
+  quickImportName: "Schnell hinzufügen",
+  quickImportDesc: "Fotos erscheinen und lassen sich aussortieren, bevor die Originale ganz geprüft sind. Export und Auto warten auf die Prüfung.",
   cullWarmupName: "Schnelleres Aussortieren",
   cullWarmupDesc: "Bereitet im Hintergrund das nächste und das vorige Foto vor, während Sie aussortieren. Es schreibt nichts.",
 };

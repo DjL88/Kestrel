@@ -16,6 +16,8 @@ export const WORKFLOW_PREVIEW_KEYS = {
   editStyle: previewKey('editStyle'),
   /** Auto-pilot edits the photos of a new import in the background, best first (src/core/flightModes.ts planAutoBatch). */
   flightBatch: previewKey('flightBatch'),
+  /** With flightBatch: Auto-pilot edits photos that have arrived while the import still runs (src/v2/engineClient/liveAutoPilot.ts). */
+  flightBatchLive: previewKey('flightBatchLive'),
   /** Tethered shooting over USB in the desktop app (PTP), until it is proven on real cameras. */
   /** Finish my best: one batch that edits the best photos first, then a review (Finish best…, top of the photo strip). */
   finishBest: previewKey('finishBest'),

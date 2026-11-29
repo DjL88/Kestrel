@@ -5,6 +5,7 @@ import { STRINGS } from '../strings';
 import { PHOTO_DRAG_TYPE } from '../utils/photoDrag';
 import PictureSourceBadge from './PictureSourceBadge';
 import BrandIcon from '../icons/BrandIcon';
+import OriginalCheckBadge from './OriginalCheckBadge';
 
 /**
  * What a tile asks the strip to do. The object is made once by the strip and reads the strip's latest state through a
@@ -121,6 +122,7 @@ function FilmstripTile({ photo, stack, active, selected, quietBadges, collageMod
             photo.state === 'unavailable' ? 'opacity-55' : ''
           }`}
         />
+        <OriginalCheckBadge state={photo.originalCheck} className="absolute left-1.5 bottom-6 max-w-[calc(100%-0.75rem)] truncate" />
         {/* Tile state word (always readable text, never colour alone) */}
         {photo.tier && (
           <span
@@ -181,7 +183,7 @@ function FilmstripTile({ photo, stack, active, selected, quietBadges, collageMod
 /** What a tile shows of its photo. The photo list is rebuilt when any photo changes, so a tile compares these, not the object. */
 const shownOf = (photo: Photo) => [
   photo.id, photo.thumbUrl, photo.title, photo.filename, photo.state, photo.tier ?? '', photo.decision, photo.pairedJpeg ?? '',
-  photo.picture?.thumb ? JSON.stringify(photo.picture.thumb) : '',
+  photo.picture?.thumb ? JSON.stringify(photo.picture.thumb) : '', photo.originalCheck ?? '',
 ];
 
 export function sameTile(a: FilmstripTileProps, b: FilmstripTileProps): boolean {

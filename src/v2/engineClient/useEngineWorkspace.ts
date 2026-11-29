@@ -94,6 +94,11 @@ import { EngineSurface } from './EngineSurface';
 import { featureAccess, featurePlan } from './featureMap';
 import { workflowPreviewOn } from './workflowPreview';
 import { previewOn, previewsVersion, subscribePreviews } from '../../core/previewFeatures';
+import { applyOriginalCheck, hashOriginalHead, isFingerprintPending, pendingOriginals, quickImportGroups, readImportIdentity, sameImportIdentity, sameOriginal } from '../../core/pendingFingerprint';
+import { createOriginalChecks, type OriginalChecks } from './originalChecks';
+import { confirmPendingOriginal, observePendingOriginal } from '../../providers/pendingOriginalCheck';
+import { onPendingDigest } from '../../providers/linkedOriginals';
+import { originalCheckText } from '../../i18n/areas/originalCheck';
 import { useFinishBest } from './useFinishBest';
 import { recordCullObservations, rescoreFromObservations, type ScanEvidence } from '../../core/cullObservationStore';
 import { applyCullRules, proposedKeepers, rankWithRules, type CullRules } from '../../core/cullRules';
@@ -129,6 +134,9 @@ import { learnedLeanings, recordOutcome, type StyleKey } from '../../core/editSt
 import { loadEditStyle, resetEditStyle, saveEditStyle } from './editStyleStore';
 import { autoUnavailableSentence, isAutoUnavailable, type AutoUnavailable } from './autoUnavailable';
 import { autopilotHeldForReview, autopilotSkippedEdited, autopilotSkipsEditedElsewhere, commitAutoEdit } from './commitAutoEdit';
+import { autoEditPhoto, type AutoEditOutcome } from './autoEditPhoto';
+import { createLiveAutoPilot, type LiveAutoPilot } from './liveAutoPilot';
+import { freshImportKeys, onScreenNow } from '../../core/liveAutoQueue';
 import { batchAllowedIn, batchMayEdit, flightPolicy, planAutoBatch, reasonsForSafeChange, safeSubset, type FlightMode } from '../../core/flightModes';
 import { guardResult } from '../../core/visionGuardian';
 import { guardianHolds, guardianOrder, guardianSettled, startGuardian, withOpinion } from './assistGuardian';
@@ -495,6 +503,65 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const [removedOpen, setRemovedOpen] = useState(false);
   const stateRef = useRef<CullingState | null>(null);
   stateRef.current = state;
+  // Quick add (preview `quickImport`): photos added before their whole original was fingerprinted are checked in the
+  // background, once each. Export, Auto and the cull wait for the photos they need (ensureChecked). With the preview off
+  // no photo is ever pending, so none of this does anything.
+  const originalChecks = useRef<OriginalChecks | null>(null);
+  const checkOutcomes = useRef<{ stableKey: string; identity: import('../../core/types').ImportIdentity; outcome: import('../../core/pendingFingerprint').PendingOutcome }[]>([]);
+  const checkFlush = useRef<number | null>(null);
+  // Pending photos that nothing is checking now: a read could not get the file, or the check was stopped. Their tiles say
+  // "Not checked yet" rather than "Checking original". Keyed `${projectId}|${stableKey}`, for this session only.
+  const [uncheckedOriginals, setUncheckedOriginals] = useState<ReadonlySet<string>>(() => new Set());
+  const markUnchecked = useCallback((keys: readonly string[], unchecked: boolean) => {
+    if (!keys.length) return;
+    setUncheckedOriginals((current) => {
+      if (keys.every((key) => current.has(key) === unchecked)) return current;
+      const next = new Set(current);
+      for (const key of keys) { if (unchecked) next.add(key); else next.delete(key); }
+      return next;
+    });
+  }, []);
+  if (!originalChecks.current) {
+    const pendingFrame = (stableKey: string) => stateRef.current?.frames.find((frame) =>
+      frame.stableKey === stableKey && isFingerprintPending(frame) && !frame.originalMismatch && frame.removedAt == null);
+    const checkKey = (stableKey: string) => `${stateRef.current?.shoot.id}|${stableKey}`;
+    originalChecks.current = createOriginalChecks({
+      pendingFor: (stableKey) => readImportIdentity(pendingFrame(stableKey)?.importIdentity),
+      started: (stableKey) => markUnchecked([checkKey(stableKey)], false),
+      settled: (stableKey, result) => markUnchecked([checkKey(stableKey)], result === 'unreadable'),
+      observe: (stableKey) => observePendingOriginal(provider.current!, stableKey),
+      apply: (stableKey, identity, outcome) => {
+        const filename = pendingFrame(stableKey)?.filename;
+        if (outcome.kind === 'checked' && filename) confirmPendingOriginal(provider.current!, stableKey, filename, outcome.sha256, identity);
+        // Outcomes that land close together are written in one project update (one redraw and one save, not sixty).
+        checkOutcomes.current.push({ stableKey, identity, outcome });
+        if (checkFlush.current === null) {
+          checkFlush.current = window.setTimeout(() => {
+            checkFlush.current = null;
+            const batch = checkOutcomes.current.splice(0);
+            setState((current) => (current ? batch.reduce((next, item) => applyOriginalCheck(next, item.stableKey, item.identity, item.outcome), current) : current));
+          }, 100);
+        }
+      },
+    });
+  }
+  // A photo opened (read whole) while still pending hands its fingerprint over, so it is not read a second time.
+  useEffect(() => onPendingDigest((stableKey, identity, sha256) => originalChecks.current?.offer(stableKey, identity, sha256)), []);
+  /** Check these photos' originals now, one at a time, and wait until the project shows the result. */
+  const ensureChecked = useCallback(async (frames: readonly PhotoFrame[], signal?: AbortSignal) => {
+    const settled: string[] = [];
+    for (const { stableKey } of pendingOriginals(frames)) {
+      if (signal?.aborted) return;
+      const result = await originalChecks.current!.ensure(stableKey);
+      if (result === 'checked' || result === 'changed') settled.push(stableKey);
+    }
+    // The result is written with setState and stateRef catches up on the next render: wait for it briefly.
+    for (let wait = 0; wait < 100 && !signal?.aborted; wait += 1) {
+      const live = stateRef.current?.frames ?? [];
+      if (!live.some((frame) => settled.includes(frame.stableKey) && isFingerprintPending(frame) && !frame.originalMismatch)) break;
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }, []);
   const maskInFlight = useRef(new Set<string>());
   const exportEnv = useRef<ExportEnv>({ fonts: [], presets: [], auto: {}, textAllowed: false, markAllowed: false });
   useEffect(() => { surfaceBridge.set(state?.frames ?? [], provider.current); }, [state?.frames]);
@@ -1153,6 +1220,77 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       frame.stableKey === stableKey && frame.rawCodec !== codec ? { ...frame, rawCodec: codec } : frame) } : current)),
   });
 
+  // Quick add: the background check of originals added before their whole fingerprint was known. One file at a time
+  // ('io'), below thumbnails (priority 1) so tiles still fill first, and pauseable. On the desktop app it waits until the
+  // import has finished: its whole-file reads would otherwise take turns on the disk with the import's own reads and make
+  // both slower on a spinning drive. A photo someone needs sooner (export, Auto, the cull) is checked at once instead.
+  // Reopening a project with photos still pending starts it again. Each photo is tried once per visit to the project.
+  const pendingCheckCount = useMemo(() => (state ? pendingOriginals(state.frames).length : 0), [state?.frames]);
+  const checkRun = useRef<{ projectId: string; ticket: SchedulerTicket | null } | null>(null);
+  const checkTried = useRef(new Set<string>());
+  const [checkRound, setCheckRound] = useState(0);
+  // While originals are being checked, the quiet background analysis (species, tags, burst refining) waits, as it does
+  // during an import: it competes for the same processor and would otherwise stretch the check out several times.
+  const [checkingOriginals, setCheckingOriginals] = useState(false);
+  useEffect(() => {
+    const id = projectId;
+    if (!id || !pendingCheckCount || checkRun.current) return;
+    if (importing && isDesktopApp()) return;
+    const tried = (stableKey: string, head: string) => `${id}|${stableKey}|${head}`;
+    const items = pendingOriginals(stateRef.current?.frames ?? []).filter((item) => !checkTried.current.has(tried(item.stableKey, item.identity.headSha256)));
+    if (!items.length) return;
+    for (const item of items) checkTried.current.add(tried(item.stableKey, item.identity.headSha256));
+    // Queued again (after a reopen): their tiles say they are being checked once more.
+    markUnchecked(items.map((item) => `${id}|${item.stableKey}`), false);
+    const run = { projectId: id, ticket: null as SchedulerTicket | null };
+    checkRun.current = run;
+    setCheckingOriginals(true);
+    const words = originalCheckText;
+    // In a browser the files are already in memory, so three are fingerprinted at once (as the import used to); the
+    // desktop app reads whole files from the disk one at a time across the app anyway, so it checks one per item.
+    const groups = inGroups(items, isDesktopApp() ? 1 : 3);
+    void engineScheduler.submit({
+      title: words.task(items.length), kind: 'other', resource: 'io', priority: 0, pauseable: groups.length > 1,
+      group: { key: `original-checks:${id}`, title: words.group },
+      items: groups, snapshot: { projectId: id },
+      itemId: (group) => group.map((item) => item.stableKey).join('+'),
+      itemLabel: (group) => group.map((item) => item.filename).join(', '),
+      runItem: async (group, _, ctx) => {
+        ctx.checkCancelled();
+        if (stateRef.current?.shoot.id !== id) return;
+        ctx.stage(words.stage);
+        const results = await Promise.all(group.map((item) => originalChecks.current!.ensure(item.stableKey)));
+        ctx.checkCancelled();
+        const unreadable = group.filter((_, index) => results[index] === 'unreadable');
+        if (unreadable.length) throw new Error(words.unreadable(unreadable.map((item) => item.filename).join(', ')));
+      },
+    }).then((ticket) => { run.ticket = ticket; return ticket.finished; }).catch(() => undefined).finally(() => {
+      if (checkRun.current === run) { checkRun.current = null; setCheckingOriginals(false); }
+      // Stopped in Tasks, or a group could not be read: what this run did not check, and nothing is reading now, says
+      // "Not checked yet" (never "Checking original" with nothing checking it). Export, Auto and a reopen try again.
+      // Not when the project was left: leaving is not a failed check, and reopening starts it again.
+      if (stateRef.current?.shoot.id === id) {
+        const still = new Set(pendingOriginals(stateRef.current.frames).map((item) => item.stableKey));
+        for (const landed of checkOutcomes.current) still.delete(landed.stableKey); // written on the next update
+        markUnchecked(items.filter((item) => still.has(item.stableKey) && !originalChecks.current!.isRunning(item.stableKey))
+          .map((item) => `${id}|${item.stableKey}`), true);
+      }
+      setCheckRound((round) => round + 1);
+    });
+  }, [projectId, pendingCheckCount, importing, checkRound]);
+  // Leaving the project stops its check. Its photos stay pending, and every one of them is tried again when it is opened
+  // again, whether this visit's check finished, failed or was stopped.
+  useEffect(() => () => {
+    if (!projectId) return;
+    for (const key of [...checkTried.current]) if (key.startsWith(`${projectId}|`)) checkTried.current.delete(key);
+    setUncheckedOriginals((current) => {
+      const kept = [...current].filter((key) => !key.startsWith(`${projectId}|`));
+      return kept.length === current.size ? current : new Set(kept);
+    });
+    const run = checkRun.current;
+    if (run && run.projectId === projectId) run.ticket?.cancel();
+  }, [projectId]);
+
   // Photos read before vehicle tags joined the shared tag store get their tags once when the project opens; nothing is
   // written when they already match.
   const shootId = state?.shoot.id;
@@ -1169,7 +1307,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // person can change, and it never changes a decision). The species check is the Pro feature `speciesId`.
   useSpeciesScan({
     projectId: state?.shoot.id ?? '', frames: state?.frames ?? [], provider: provider.current,
-    active: screen === 'editor' && Boolean(state) && !importing && can('speciesId'),
+    active: screen === 'editor' && Boolean(state) && !importing && !checkingOriginals && can('speciesId'),
     area: state?.settings?.speciesArea,
     // Whether a photo may be from elsewhere is checked only while the place is unanswered and not yet asked, and not on
     // phones or low-memory devices (the world's birds and mammals take about 20 MB while it runs).
@@ -1187,7 +1325,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // look-alike frames without capture times group. Never changes a decision; paused while photos are being imported.
   useVisualGrouping({
     projectId: state?.shoot.id ?? '', frames: state?.frames ?? [], provider: provider.current,
-    active: screen === 'editor' && Boolean(state) && !importing, onScreen: activeId,
+    active: screen === 'editor' && Boolean(state) && !importing && !checkingOriginals, onScreen: activeId,
     onEmbedded: (frameId, embedding) => setState((current) => (current ? { ...current, frames: current.frames.map((frame) =>
       frame.id === frameId ? { ...frame, visualEmbedding: embedding } : frame) } : current)),
     onBatchDone: () => setState((current) => {
@@ -1201,7 +1339,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // are added. Never changes a decision, rating or edit; paused while photos are being imported.
   useSceneTags({
     projectId: state?.shoot.id ?? '', frames: state?.frames ?? [], provider: provider.current,
-    active: screen === 'editor' && Boolean(state) && !importing, onScreen: activeId,
+    active: screen === 'editor' && Boolean(state) && !importing && !checkingOriginals, onScreen: activeId,
     onTagged: (frameId, update) => setState((current) => (current ? { ...current, frames: current.frames.map((frame) =>
       frame.id === frameId && frame.removedAt == null ? update(frame) : frame) } : current)),
   });
@@ -1216,7 +1354,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       activePhotoExport.current = null;
     }
   }, [projectId]);
-  const runExportAction = useCallback(async (request: ExportRequest) => {
+  const runExportAction = useCallback(async (request: ExportRequest,
+    /** Said after each of the export's own notices (Quick add: which chosen photos were left out, and why). */
+    note?: string) => {
     const clickedAt = Date.now();
     const current = stateRef.current;
     if (!current) return;
@@ -1270,11 +1410,12 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           buildOverlay: (frame, submittedRequest) => buildOverlayDraw(frame, submittedRequest, submittedEnv),
         });
         if (!ticket) { setNotice(engineText.workspace.noFolder); return; }
-        setNotice(engineText.workspace.exportQueued(count));
+        const say = (text: string) => setNotice(note ? `${text} ${note}` : text);
+        say(engineText.workspace.exportQueued(count));
         void ticket.finished.then(result => {
-          if (result === 'done') setNotice(engineText.workspace.exportDone(count));
-          else if (result === 'failed') setNotice(engineText.workspace.exportSomeFailed);
-          else setNotice(engineText.workspace.exportStopped);
+          if (result === 'done') say(engineText.workspace.exportDone(count));
+          else if (result === 'failed') say(engineText.workspace.exportSomeFailed);
+          else say(engineText.workspace.exportStopped);
         });
       } catch (error) {
         // The desktop app rejects with plain text, not an Error: show its reason rather than hiding it.
@@ -1285,14 +1426,55 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     setNotice(engineText.workspace.destinationUnavailable);
   }, []);
 
+  // Quick add: an export needs every chosen photo's whole fingerprint, so those still being checked are checked first.
+  // A photo whose original changed or could not be read is never exported from the wrong file: the rest are exported,
+  // and the export says how many were left out, and which.
+  const runCheckedExport = useCallback(async (request: ExportRequest) => {
+    const before = stateRef.current;
+    if (!before) return;
+    const ids = new Set(request.photoIds);
+    const chosen = before.frames.filter((frame) => ids.has(frame.id));
+    const unchecked = pendingOriginals(chosen);
+    if (unchecked.length) {
+      setNotice(originalCheckText.waitExport(unchecked.length));
+      await ensureChecked(chosen);
+      if (stateRef.current?.shoot.id !== before.shoot.id) return;
+    }
+    const unproven = (stateRef.current?.frames ?? []).filter((frame) => ids.has(frame.id) && isFingerprintPending(frame));
+    if (!unproven.length) { await runExportAction(request); return; }
+    const words = originalCheckText;
+    const names = words.someNames(unproven.slice(0, 3).map((frame) => frame.filename).join(', '), unproven.length - 3);
+    const refused = new Set(unproven.map((frame) => frame.id));
+    const proven = request.photoIds.filter((id) => !refused.has(id));
+    if (!proven.length) { setNotice(words.nothingExported(unproven.length, names)); return; }
+    await runExportAction({ ...request, photoIds: proven }, words.notExported(unproven.length, names));
+  }, [ensureChecked, runExportAction]);
+
   const runAutoCull = useCallback(async () => {
-    const current = stateRef.current;
-    if (!current) return;
+    const before = stateRef.current;
+    if (!before) return;
     if (!can('smartCulling')) { setNotice(engineText.workspace.cullSwitchedOff); return; }
     if (cullController.current) { setNotice(engineText.workspace.cullRunning); return; }
-    const candidates = current.frames.filter(frame =>
-      frame.removedAt == null && frame.decision === 'unreviewed' && !frame.isDemo && !frame.virtualCopy);
-    if (!candidates.length) { setNotice(engineText.workspace.cullNothing); return; }
+    // Quick add: the cull compares originals (exact copies) and stores what it saw against each one's fingerprint, so
+    // the photos it judges, and the keepers an exact copy is compared with, are checked first (only those: set-aside
+    // photos are not read). One whose original changed or could not be checked stays for review, never judged.
+    const judged = (frame: PhotoFrame) => frame.removedAt == null && !frame.isDemo && !frame.virtualCopy;
+    const need = before.frames.filter((frame) => judged(frame) && (frame.decision === 'unreviewed' || frame.decision === 'keep'));
+    const unchecked = pendingOriginals(need);
+    if (unchecked.length) {
+      const waiting = new AbortController();
+      cullController.current = waiting;
+      setNotice(originalCheckText.waitCull(unchecked.length));
+      try { await ensureChecked(need, waiting.signal); } finally { if (cullController.current === waiting) cullController.current = null; }
+      if (waiting.signal.aborted) return;
+    }
+    const current = stateRef.current;
+    if (!current || current.shoot.id !== before.shoot.id) return;
+    const unreviewed = current.frames.filter((frame) => judged(frame) && frame.decision === 'unreviewed');
+    const candidates = unreviewed.filter((frame) => !isFingerprintPending(frame));
+    const leftForReview = unreviewed.length - candidates.length;
+    const leftNote = leftForReview ? ` ${originalCheckText.leftForReview(leftForReview)}` : '';
+    if (!candidates.length) { setNotice(leftForReview ? leftNote.trim() : engineText.workspace.cullNothing); return; }
     const controller = new AbortController();
     cullController.current = controller;
     const projectKey = current.shoot.id;
@@ -1362,7 +1544,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           }));
           // Which picture each RAW was actually judged from; unknown counts as the camera's preview (never overstated).
           const summary = autoCullSummary(candidates.length, rawsJudgedFromCameraPreview(candidates, results, judgedFrom), held.length);
-          ctx.commitIfCurrent(() => setNotice(summary));
+          ctx.commitIfCurrent(() => setNotice(summary + leftNote));
         },
       });
       controller.signal.addEventListener('abort', () => ticket.cancel(), { once: true });
@@ -1375,7 +1557,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       controller.abort();
       if (cullController.current === controller) cullController.current = null;
     }
-  }, [can]);
+  }, [can, ensureChecked]);
 
   /** Text and watermark overlays stay with the photograph and are reversible in its saved history. */
   const changeOverlay = useCallback((photoId: string, change: (overlay: OverlaySettings) => OverlaySettings) => {
@@ -1944,7 +2126,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     if (count) mutate((current) => applyCullRules(current, ranked));
     return count;
   }, [judgedNow, mutate]);
-  const cloudRecipeOffers = useRef(new Map<string, { prepared: Awaited<ReturnType<typeof prepareCloudRecipe>>; edit: PhotoEdit; framing: string; projectId: string; stableKey: string; originalSha256: PhotoFrame['originalSha256'] }>());
+  const cloudRecipeOffers = useRef(new Map<string, { prepared: Awaited<ReturnType<typeof prepareCloudRecipe>>; edit: PhotoEdit; framing: string; projectId: string; original: Pick<PhotoFrame, 'stableKey' | 'originalSha256' | 'fingerprintPending' | 'importIdentity' | 'originalMismatch'> }>());
   const prepareCloudRecipeFor = useCallback(async (photoId: string, inBatch = false) => {
     const current = stateRef.current;
     const frame = current?.frames.find(candidate => candidate.id === photoId && candidate.removedAt == null);
@@ -1958,7 +2140,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     }, readFullFileConsent(), {}, inBatch);
     if (stateRef.current?.shoot.id !== current.shoot.id) return { status: 'unavailable' as const, message: 'This photo is not available.' };
     const offerKey = JSON.stringify([current.shoot.id, photoId, inBatch]);
-    cloudRecipeOffers.current.set(offerKey, { prepared, edit: frame.edit ?? DEFAULT_EDIT, framing: framingKey(frame.framing), projectId: current.shoot.id, stableKey: frame.stableKey, originalSha256: frame.originalSha256 });
+    cloudRecipeOffers.current.set(offerKey, { prepared, edit: frame.edit ?? DEFAULT_EDIT, framing: framingKey(frame.framing), projectId: current.shoot.id,
+      original: { stableKey: frame.stableKey, originalSha256: frame.originalSha256, fingerprintPending: frame.fingerprintPending, importIdentity: frame.importIdentity, originalMismatch: frame.originalMismatch } });
     const offer: CloudRecipeOffer = prepared.offer;
     if (offer.plan.status !== 'ready') {
       return { status: 'unavailable' as const, message: 'This photo has no preview InFlight can send yet. Wait for it to finish loading, then try again. Nothing was sent.' };
@@ -1974,8 +2157,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     const held = cloudRecipeOffers.current.get(offerKey);
     cloudRecipeOffers.current.delete(offerKey);
     if (!held) throw new Error('Check the photo again before sending.');
-    const unchanged = (current: PhotoFrame) => current.removedAt == null && current.stableKey === held.stableKey &&
-      current.originalSha256 === held.originalSha256 && sameRecipe(current.edit ?? DEFAULT_EDIT, held.edit) &&
+    // Quick add: an offer made while the photo was still being checked stays valid once the check proves the file.
+    const unchanged = (current: PhotoFrame) => current.removedAt == null && sameOriginal(held.original, current) && sameRecipe(current.edit ?? DEFAULT_EDIT, held.edit) &&
       framingKey(current.framing) === held.framing;
     const live = stateRef.current;
     if (live?.shoot.id !== held.projectId || !live.frames.some(frame => frame.id === photoId && unchanged(frame))) throw new Error('Check the photo again before sending.');
@@ -2198,6 +2381,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       if ([...imported].every((id) => present.has(id))) break;
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
+    // Quick add: Auto edits only photos whose original is proven, so the new photos are checked first.
+    const toCheck = (stateRef.current?.frames ?? []).filter((frame) => imported.has(frame.id));
+    if (!waiting.signal.aborted && pendingOriginals(toCheck).length) await ensureChecked(toCheck, waiting.signal);
     if (autoBatchController.current === waiting) autoBatchController.current = null;
     if (waiting.signal.aborted) return;
     const now = stateRef.current;
@@ -2229,46 +2415,27 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       snapshot: { projectId: projectKey },
       itemId: (item) => item.id, itemLabel: (item) => item.name,
       runItem: async (item, _, ctx) => {
-        ctx.stage(flight.batchStage);
         const live = () => (stateRef.current?.shoot.id === projectKey ? stateRef.current.frames.find((candidate) => candidate.id === item.id) : undefined);
         // Re-read on the live photo each time: still Auto-pilot, and the photo not rejected, edited, hidden or removed since.
         const untouched = (frame: PhotoFrame | undefined): frame is PhotoFrame =>
           batchAllowedIn(flightModeNow.current) && batchMayEdit(frame, (candidate) => pairsRef.current.rawOf.has(candidate.id)) &&
           !autopilotSkipsEditedElsewhere(frame!);
-        const frame = live();
-        if (!untouched(frame)) { count.left += 1; return; }
-        const run = await runAuto(frame, provider.current!, ctx.signal, editStyleOn ? learnedLeanings(loadEditStyle()) : []);
-        ctx.checkCancelled();
-        if (!run) { count.left += 1; return; }
-        // Said in the task as this photo's failure, with the reason, so Retry is offered; never a silent skip.
-        if (isAutoUnavailable(run)) throw new Error(autoUnavailableSentence(run.unavailable, frame.filename));
-        const candidate = run.improved ? run.candidates.find((entry) => entry.edit === run.plan.proposal) : undefined;
-        if (!candidate) {
-          count.left += 1;
-          ctx.commitIfCurrent(() => sayAuto(frame.id, 'unchanged', run.plan.verdict.kind === 'looks-good' ? flight.leftAlone : run.headline, { mode: 'autopilot' }));
-          return;
-        }
-        if (hasLocalVision()) {
-          ctx.stage(engineText.workspace.secondOpinionStage);
-          const opinion = await askOnDeviceGuardian(candidate.after, 'editNatural');
-          ctx.checkCancelled();
-          if (guardResult('apply', opinion ? [opinion] : []).status !== 'apply') {
-            count.held += 1;
-            ctx.commitIfCurrent(() => sayAuto(frame.id, 'unchanged', autopilotHeldForReview(), { mode: 'autopilot' }));
-            return;
-          }
-        }
-        // The person may have edited, removed or moved on from it while it was checked: then it is left alone.
-        if (!untouched(live())) { count.left += 1; return; }
-        const at = Date.now();
-        ctx.commitIfCurrent(() => {
-          if (controller.signal.aborted || !untouched(live())) { count.left += 1; return; }
-          count.edited += 1;
-          autoBatchEdited.current = count.edited;
-          mutate((current) => commitAutoEdit(current, projectKey, frame, run.plan.proposal, at, { by: 'auto', notes: run.detail }, { anyPhoto: true }));
-          sayAuto(frame.id, 'applied', candidate.summary || run.headline, { mode: 'autopilot', appliedAt: at });
-          noteAutoApplied(frame.id, run, run.plan.proposal);
+        const outcome = await autoEditPhoto(ctx, {
+          live, untouched,
+          analyse: (frame, signal) => runAuto(frame, provider.current!, signal, editStyleOn ? learnedLeanings(loadEditStyle()) : []),
+          sayUnchanged: (frameId, text) => sayAuto(frameId, 'unchanged', text, { mode: 'autopilot' }),
+          write: (frame, run, summary, at) => {
+            if (controller.signal.aborted) return false;
+            count.edited += 1;
+            autoBatchEdited.current = count.edited;
+            mutate((current) => commitAutoEdit(current, projectKey, frame, run.plan.proposal, at, { by: 'auto', notes: run.detail }, { anyPhoto: true }));
+            sayAuto(frame.id, 'applied', summary, { mode: 'autopilot', appliedAt: at });
+            noteAutoApplied(frame.id, run, run.plan.proposal);
+            return true;
+          },
         });
+        if (outcome === 'held') count.held += 1;
+        else if (outcome === 'left') count.left += 1;
       },
     }).then((ticket) => {
       controller.signal.addEventListener('abort', () => ticket.cancel(), { once: true });
@@ -2292,6 +2459,53 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const openProjectId = state?.shoot.id;
   useEffect(() => () => { autoBatchQueued.current = null; autoBatchController.current?.abort(); autoBatchController.current = null; }, [openProjectId]);
 
+  // Auto-pilot while importing (preview `flightBatchLive`, with `flightBatch`): the photos that have arrived are edited
+  // during the import, best first, one at a time, within a measured share of the processor (liveAutoPilot.ts). The photo
+  // on screen (and while importing, the selection) is never edited by it, checked again when the edit is written.
+  const flightBatchLiveOn = flightBatchOn && workflowPreviewOn('flightBatchLive');
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const liveAutoEdit = useRef<(projectKey: string, frameId: string, ctx: ScheduledContext, withSelection: boolean) => Promise<AutoEditOutcome>>(async () => 'left');
+  liveAutoEdit.current = (projectKey, frameId, ctx, withSelection) => {
+    const live = () => (stateRef.current?.shoot.id === projectKey ? stateRef.current.frames.find((candidate) => candidate.id === frameId) : undefined);
+    const untouched = (frame: PhotoFrame | undefined): frame is PhotoFrame =>
+      batchAllowedIn(flightModeNow.current) && batchMayEdit(frame, (candidate) => pairsRef.current.rawOf.has(candidate.id)) &&
+      !autopilotSkipsEditedElsewhere(frame!);
+    return autoEditPhoto(ctx, {
+      live, untouched,
+      onScreen: (id) => { const now = stateRef.current; return !now || onScreenNow(now, id, withSelection ? selectedRef.current : []); },
+      analyse: (frame, signal) => runAuto(frame, provider.current!, signal, editStyleOn ? learnedLeanings(loadEditStyle()) : []),
+      sayUnchanged: (id, text) => sayAuto(id, 'unchanged', text, { mode: 'autopilot' }),
+      // Only reached once the photo was checked, on the project as it is now, to be off screen and untouched. The commit is
+      // tried on that project first: if it would be refused (cropped or changed meanwhile) nothing is said or counted.
+      // Otherwise the edit is written as said (one Auto step in History, undoable), and the line and count follow.
+      write: (frame, run, summary, at) => {
+        const commit = (current: CullingState) => commitAutoEdit(current, projectKey, frame, run.plan.proposal, at, { by: 'auto', notes: run.detail }, { anyPhoto: true });
+        const now = stateRef.current;
+        if (!now || commit(now) === now) return false;
+        mutate(commit);
+        sayAuto(frame.id, 'applied', summary, { mode: 'autopilot', appliedAt: at });
+        noteAutoApplied(frame.id, run, run.plan.proposal);
+        return true;
+      },
+    });
+  };
+  const liveAuto = useRef<LiveAutoPilot | null>(null);
+  liveAuto.current ??= createLiveAutoPilot({
+    submit: (definition) => engineScheduler.submit(definition),
+    holdGroup: (key, onCancel) => engineScheduler.holdGroup(key, onCancel),
+    state: () => stateRef.current,
+    hidden: (frame) => pairsRef.current.rawOf.has(frame.id),
+    onScreen: (current, id, withSelection) => onScreenNow(current, id, withSelection ? selectedRef.current : []),
+    allowed: () => batchAllowedIn(flightModeNow.current) && Boolean(provider.current),
+    editPhoto: (projectKey, frameId, ctx, withSelection) => liveAutoEdit.current(projectKey, frameId, ctx, withSelection),
+    notice: (text) => setNotice(text),
+    now: () => performance.now(),
+  });
+  // A photo that arrived, or one the person moved away from, may be next.
+  useEffect(() => { liveAuto.current?.kick(); }, [state, selected]);
+  useEffect(() => () => { liveAuto.current?.stop(); }, [openProjectId]);
+
   // Co-pilot and Auto-pilot look at the photo on the canvas, on this device, one at a time. Solo never does.
   // Each project keeps its own Flight mode; an older project without one follows Settings' default.
   const assistMode = state?.shoot.assistMode ?? savedUi.settings.defaultAssistMode ?? savedUi.assistMode ?? stub.store.assistMode;
@@ -2299,17 +2513,21 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   // Switching to Solo or Co-pilot (the top-bar chip is one click) stops the background batch at once and says so:
   // "Solo never changes the photo" must hold even for a job that began under Auto-pilot.
   useEffect(() => {
-    if (batchAllowedIn(assistMode)) return;
+    // Choosing Auto-pilot again lifts a stop made with Cancel in Tasks (liveAutoPilot.ts).
+    if (batchAllowedIn(assistMode)) { liveAuto.current?.allowAgain(); return; }
     autoBatchQueued.current = null;
+    const liveEdited = liveAuto.current?.stop() ?? null;
     const running = autoBatchController.current;
-    if (!running) return;
+    if (!running) { if (liveEdited !== null) setNotice(v2Text.flight.batchStopped(liveEdited)); return; }
     autoBatchController.current = null;
     running.abort();
-    setNotice(v2Text.flight.batchStopped(autoBatchEdited.current));
+    setNotice(v2Text.flight.batchStopped(autoBatchEdited.current + (liveEdited ?? 0)));
   }, [assistMode]);
   // Read by importPhotos (a stable callback) when an import finishes: start, offer or explain Auto-cull.
-  const afterImport = useRef({ mode: assistMode, canCull: can('smartCulling'), run: runAutoCull, edit: flightBatchOn ? runAutoBatch : null as null | typeof runAutoBatch });
-  afterImport.current = { mode: assistMode, canCull: can('smartCulling'), run: runAutoCull, edit: flightBatchOn ? runAutoBatch : null };
+  const afterImport = useRef({ mode: assistMode, canCull: can('smartCulling'), run: runAutoCull, edit: flightBatchOn ? runAutoBatch : null as null | typeof runAutoBatch,
+    live: flightBatchLiveOn ? liveAuto.current : null as LiveAutoPilot | null });
+  afterImport.current = { mode: assistMode, canCull: can('smartCulling'), run: runAutoCull, edit: flightBatchOn ? runAutoBatch : null,
+    live: flightBatchLiveOn ? liveAuto.current : null };
   // Auto-pilot means automatic: with the project's choice made and the one-time yes given, the run starts by itself once
   // importing and Auto pick are quiet (Best and Top 50 follow Auto pick's ranking, so it waits for that). A run that
   // stopped (allowance used up, offline) is not started again by itself in this session; the button still works.
@@ -2347,11 +2565,31 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const ongoingLocalReview = savedUi.settings.ongoingCritique ?? stub.store.settings.ongoingCritique;
   // Photos Auto-pilot already told the person it left alone (edited elsewhere), so the notice is said once each.
   const editedElsewhereNoticed = useRef(new Set<string>());
+  // Quick add: the press of Auto that was told "Checking this original first", so it is said once.
+  const autoWaitNoticed = useRef<number | null>(null);
   useEffect(() => {
     if (screen !== 'editor' || !assistProjectId || !activeFrame || activeFrame.removedAt != null) return;
     const frame = activeFrame;
     const manual = autoRequest?.photoId === frame.id && autoRequest.sequence > lastAutoRequest.current;
     if (!manual && assistMode === 'solo') return;
+    // Quick add: Auto looks only at a proven original. The open photo is checked now, ahead of the others; this runs
+    // again when its fingerprint lands. One whose original changed is left alone, and a press of Auto says why.
+    // A press of Auto is answered at once: it waits for the check, or says why it cannot look.
+    if (isFingerprintPending(frame)) {
+      const sequence = manual ? autoRequest!.sequence : null;
+      if (frame.originalMismatch) {
+        if (sequence !== null) { lastAutoRequest.current = sequence; setNotice(originalCheckText.changedNotice(frame.filename)); }
+        return;
+      }
+      if (sequence !== null && autoWaitNoticed.current !== sequence) { autoWaitNoticed.current = sequence; setNotice(originalCheckText.waitAuto); }
+      void originalChecks.current?.ensure(frame.stableKey).then((result) => {
+        // Checked: this runs again when the fingerprint lands, and the press is answered then.
+        if (sequence === null || sequence <= lastAutoRequest.current || result === 'checked' || result === 'not-pending') return;
+        lastAutoRequest.current = sequence;
+        setNotice(result === 'changed' ? originalCheckText.changedNotice(frame.filename) : originalCheckText.unreadable(frame.filename));
+      });
+      return;
+    }
     const previous = assists[frame.id];
     if (!manual && previous && matchesAutoSource(previous.run, frame) &&
         (sameRecipe(previous.run.plan.base, frame.edit ?? DEFAULT_EDIT) || previous.safeApplied === frame.edit ||
@@ -2657,7 +2895,14 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     const controller = new AbortController();
     importController.current = controller;
     setImporting(true);
+    // A new import: Auto-pilot while importing may run for it, even if its queue was cancelled for the last one.
+    liveAuto.current?.importStarted(projectKey);
+    // The photos this import added or brought back (never ones the project already had): Auto-pilot's live queue edits
+    // only these, as the batch after an import does with this import's ids.
+    const addedKeys = new Set<string>();
     const importId = newId().slice(0, 8);
+    // Quick add (preview): photos are added once their first bytes are fingerprinted; the whole file is checked after.
+    const quick = previewOn('quickImport');
     const sequenceBase = target.frames.reduce((max, frame) => Math.max(max, frame.sequenceIndex), 0);
     const importedFrames: PhotoFrame[] = [];
     let initialImportFinished = false;
@@ -2689,14 +2934,16 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         // Which project's provider registered this photo's original while it was read (the read may run ahead of its turn).
         const readIn = provider.current;
         const result = await loadLocalFileListShoot([additions[order[position]]], sourceProvider, sourceCatalogue,
-          undefined, { allowPartial: true, signal: controller.signal });
+          undefined, { allowPartial: true, signal: controller.signal, ...(quick ? { quickImport: true } : {}) });
         return { result, readIn };
       });
     try {
       // An actual scheduler item for each small group of photographs: complete each original's fingerprint, preview and
       // catalogue registration before advancing. This releases the CPU slot at each group boundary so someone can
       // continue editing while 300 files import.
-      const groups = inGroups(order.map((index, position) => ({ index, position, file: additions[index] })), IMPORT_GROUP_SIZE);
+      // Quick add commits the first photo on its own, so the first tile does not wait for a whole group to be read.
+      const entries = order.map((index, position) => ({ index, position, file: additions[index] }));
+      const groups = quick ? quickImportGroups(entries, IMPORT_GROUP_SIZE) : inGroups(entries, IMPORT_GROUP_SIZE);
       const ticket = await engineScheduler.submit({
         title: engineText.workspace.importTask(additions.length),
         // Above background work (the open photo's Co-pilot check 8, culling 5, RAW develop 9-10), which otherwise took
@@ -2709,11 +2956,13 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         snapshot: { projectKey, importId },
         itemId: item => item.group.length === 1 ? pickedKey(item.group[0].file) : `${pickedKey(item.group[0].file)}+${item.group.length - 1}`,
         itemLabel: item => item.group.length === 1 ? item.group[0].file.name : `${item.group[0].file.name} and ${item.group.length - 1} more`,
-        runItem: async (item, _, ctx) => {
+        // The time each group holds the processor is Auto-pilot's measure for its share while importing (liveAutoPilot.ts).
+        runItem: liveAuto.current!.timeImport(projectKey, async (item: { group: typeof groups[number] }, _: unknown, ctx: ScheduledContext) => {
           const frames: PhotoFrame[] = [];
           const failed: string[] = [];
           const unreadable: string[] = [];
           const keys: string[] = [];
+          const checkFirst: string[] = [];
           for (const entry of item.group) {
             const key = pickedKey(entry.file);
             if (committedKeys.has(key)) continue; // A retried group does not add its finished photos twice.
@@ -2745,6 +2994,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
             })));
             keys.push(key);
             if (result.unstoredKeys.length) warnings.push(`${entry.file.name} could not be stored for reopening. Relink it when needed.`);
+            // Quick add: a photo this device could not store is checked first, while the file the person chose is still
+            // held, so it has a whole fingerprint to be reconnected by if the page is closed.
+            if (quick) checkFirst.push(...result.unstoredKeys);
           }
           ctx.stage(engineText.workspace.importSaveStage);
           if (frames.length) ctx.commitIfCurrent(() => {
@@ -2757,11 +3009,24 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
             // relationships for those newly added photographs, but not for every file in a 300-photo import.
             handoff.add(projectKey, importBatch(frames, initialImportFinished ? [...importedFrames] : undefined));
             recordPendingImport(projectKey, [...pendingNames.values()]);
+            // Auto-pilot while importing: these photos may be edited before the rest have arrived (preview, off by default).
+            const live = afterImport.current.live;
+            if (live) {
+              const open = stateRef.current?.shoot.id === projectKey ? stateRef.current : null;
+              // A file whose photo is already in the project is not added again (appendProjectPhotos): never fed.
+              const fresh = freshImportKeys(frames, open?.frames ?? null, addedKeys);
+              if (afterImport.current.mode === 'autopilot' && open) live.feed(projectKey, fresh);
+            }
           });
+          if (checkFirst.length) void (async () => {
+            const present = () => checkFirst.every((key) => stateRef.current?.frames.some((frame) => frame.stableKey === key));
+            for (let wait = 0; wait < 100 && !present(); wait += 1) await new Promise((resolve) => setTimeout(resolve, 20));
+            for (const key of checkFirst) void originalChecks.current?.ensure(key);
+          })();
           // What was added stays added; the group is then reported as failed so only what is missing is tried again.
           if (failed.length) throw new Error(failed[0]);
           if (unreadable.length) throw new Error(engineText.workspace.importUnreadable(unreadable.join(', ')));
-        },
+        }),
       });
       controller.signal.addEventListener('abort', () => ticket.cancel(), { once: true });
       if (controller.signal.aborted) ticket.cancel();
@@ -2781,7 +3046,11 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         // Auto-pilot also edits the new photos in the background (a preview, off unless `flightBatch` is on).
         // The project stores each new photo as `${importId}-${id}` (src/core/projects.ts): use those ids, or nothing matches.
         const storedId = (frame: PhotoFrame) => `${importId}-${frame.id}`;
-        if (afterImport.current.mode === 'autopilot' && importedFrames.length) afterImport.current.edit?.(projectKey, new Set(importedFrames.map(storedId)));
+        // With Auto-pilot while importing on, the live queue already has them: it carries on at the batch's low priority.
+        if (afterImport.current.mode === 'autopilot' && importedFrames.length) {
+          if (afterImport.current.live) afterImport.current.live.importEnded(projectKey, [...addedKeys]);
+          else afterImport.current.edit?.(projectKey, new Set(importedFrames.map(storedId)));
+        }
         if (next === 'run') { /* started above */ }
         else if (!live && outcome === 'done' && !warnings.length && next === 'offer') setNotice(engineText.workspace.cullOffer);
         else if (!live && outcome === 'done' && !warnings.length && next === 'switched-off') setNotice(engineText.workspace.cullSwitchedOff);
@@ -2799,6 +3068,8 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
       if (importController.current === controller) importController.current = null;
       setImporting(false);
       importingIds.current.clear();
+      // However the import ended, Auto-pilot no longer takes turns with it.
+      liveAuto.current?.importEnded(projectKey);
     }
   }, []);
 
@@ -3044,11 +3315,40 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
         let wrongBytes = 0;
         let legacyWithoutHash = 0;
         let temporarilyHeld = 0;
+        let changedPending = 0;
+        const toCheck: string[] = [];
         for (const file of files) {
           if (stateRef.current?.shoot.id !== projectId) return;
           const key = getLocalFileKey(file);
           const candidates = missing.filter((frame) => frame.stableKey === key);
           if (!candidates.length || provider.current!.hasBlob(key)) continue;
+          // Quick add: a photo whose whole original was never checked has no fingerprint to compare. The file is taken
+          // only when it has the size, time and first bytes the photo had when it was added (exactly what Quick add took
+          // then); the photo stays pending and the whole file is checked now. One the check found changed is refused.
+          if (candidates.some(isFingerprintPending)) {
+            const identity = readImportIdentity(candidates[0].importIdentity);
+            if (candidates.some((frame) => frame.originalMismatch)) { changedPending += candidates.length; continue; }
+            if (!identity || !candidates.every((frame) => isFingerprintPending(frame) && sameImportIdentity(frame.importIdentity, identity))) {
+              legacyWithoutHash += candidates.length;
+              continue;
+            }
+            const head = await hashOriginalHead(file);
+            if (stateRef.current?.shoot.id !== projectId) return;
+            if (file.size !== identity.size || (identity.lastModified && file.lastModified !== identity.lastModified) ||
+                !isSameOriginalBytes(identity.headSha256, head)) {
+              wrongBytes += candidates.length;
+              continue;
+            }
+            let stored = false;
+            try { stored = await catalogue.current!.saveLocalFileBlob(key, file); }
+            catch { /* This session can still check and use it. */ }
+            if (stateRef.current?.shoot.id !== projectId) return;
+            provider.current!.registerBlob(key, file);
+            recoveredIds.push(...candidates.map((frame) => frame.id));
+            toCheck.push(key);
+            if (!stored) temporarilyHeld += candidates.length;
+            continue;
+          }
           // File name, size and mtime only identify which catalogue entry to check.
           // The original's saved full-content fingerprint MUST match before registration or storage.
           const digests = [...new Set(candidates.map((frame) => frame.originalSha256))];
@@ -3070,8 +3370,11 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           recoveredIds.push(...candidates.map((frame) => frame.id));
           if (!stored) temporarilyHeld += candidates.length;
         }
+        // Reconnected Quick add photos are checked whole now, ahead of the background order.
+        for (const key of toCheck) void originalChecks.current?.ensure(key);
         if (!recoveredIds.length) {
-          if (wrongBytes) setNotice('Refused the selected file: its contents do not match the original, even though the filename and size may match. Nothing was replaced.');
+          if (changedPending && !wrongBytes) setNotice(originalCheckText.reconnectChanged(changedPending));
+          else if (wrongBytes) setNotice('Refused the selected file: its contents do not match the original, even though the filename and size may match. Nothing was replaced.');
           else if (legacyWithoutHash) setNotice('This older project has no recorded original fingerprint, so InFlight cannot safely reconnect it. Import the file as a new photo instead; nothing was replaced.');
           else setNotice('Those files did not match a missing original in this project.');
           return;
@@ -3082,6 +3385,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           `Reconnected ${recoveredIds.length} photo${recoveredIds.length === 1 ? '' : 's'} using matching original bytes.`,
           temporarilyHeld ? `${temporarilyHeld} original${temporarilyHeld === 1 ? ' is' : 's are'} available this session only: device storage could not save ${temporarilyHeld === 1 ? 'it' : 'them'}.` : '',
           wrongBytes ? `${wrongBytes} mismatched file${wrongBytes === 1 ? ' was' : 's were'} refused.` : '',
+          changedPending ? originalCheckText.reconnectChanged(changedPending) : '',
           legacyWithoutHash ? `${legacyWithoutHash} legacy original${legacyWithoutHash === 1 ? ' has' : 's have'} no fingerprint and cannot be verified.` : '',
           stillMissing ? `${stillMissing} more original${stillMissing === 1 ? ' still needs' : 's still need'} reconnecting.` : '',
         ].filter(Boolean).join(' '));
@@ -4067,7 +4371,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
           mutate((current) => applyBrandKitToProject(current, kit, request.photoIds, at).state);
         }
       }
-      void runExportAction(request);
+      void runCheckedExport(request);
     },
     applyAssistSuggestion: applyAuto,
     liftAnyway: (photoId: string) => {
@@ -4610,7 +4914,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   const actions = useMemo(() => ({ ...stub.actions, ...unconnected, ...real, ...tapSelect.actions }) as WorkspaceActions,
     // `real` and `unconnected` are rebuilt each render and only close over stable refs and setters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tapSelect.actions, stub.actions, editStyleOn, forgetEditStyle, looks, userLooks, updateUserLooks, templates, updateTemplates, brandKits, brandKitsOn, updateBrandKits, watermarkLibrary, applyAuto, changeOverlay, changeCrops, stub.store.selectedSizeIds, addMask, addEyeMask, editMasks, runAutoCull, runExportAction, runDeepVisionReviewAction, activeId, activeFrame, clipboard, selected, applyPatch, editFrames, enterProject, openProject, backToProjects, decide, importPhotos, loadHub, reconnectOriginal, agreeAiOpinion, askAiOpinion, cancelAiOpinion, applyAiOpinion, applyProposal, closeProposal]);
+    [tapSelect.actions, stub.actions, editStyleOn, forgetEditStyle, looks, userLooks, updateUserLooks, templates, updateTemplates, brandKits, brandKitsOn, updateBrandKits, watermarkLibrary, applyAuto, changeOverlay, changeCrops, stub.store.selectedSizeIds, addMask, addEyeMask, editMasks, runAutoCull, runExportAction, runDeepVisionReviewAction, activeId, activeFrame, clipboard, selected, applyPatch, editFrames, enterProject, openProject, backToProjects, decide, importPhotos, loadHub, reconnectOriginal, agreeAiOpinion, askAiOpinion, cancelAiOpinion, applyAiOpinion, applyProposal, closeProposal, runCheckedExport]);
 
   exportEnv.current = { fonts: mergeFonts(deviceFonts), presets: watermarkLibrary, auto: watermarkAuto, textAllowed: featureAccess(can).overlayText, markAllowed: featureAccess(can).watermarkCustom };
   // Species names in the person's language (about 2.6 MB with every group) are fetched once, and only when a photo in
@@ -4637,23 +4941,24 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     const originalConnected = frame.isDemo ? !urls[frame.id]?.failed : provider.current?.hasBlob(frame.stableKey) === true;
     const sources = { preview: provider.current?.pictureSourceOf(urls[frame.id]?.preview), thumb: provider.current?.pictureSourceOf(urls[frame.id]?.thumb) };
     const verifiedOriginalSize = verifiedRasterSizes[`${frame.stableKey}|${frame.originalSha256 ?? ''}`];
+    const originalUnchecked = isFingerprintPending(frame) && uncheckedOriginals.has(`${state?.shoot.id}|${frame.stableKey}`);
     // One photo is built again only when something of its own changed: a thumbnail arriving for one photo of 2,048 used
     // to rebuild all of them, a long task each time (the lead's stress test, 27 Nov).
     const inputs: unknown[] = [frame, urls[frame.id], assist, autoUnavailable[frame.id], watermarkAuto[frame.id], histograms[frame.id],
       pixelSizes[frame.id], verifiedOriginalSize, originalConnected, JSON.stringify(sources), fullDeveloping[frame.stableKey],
-      speciesNamesVersion, pairedJpeg, tier, bracket ? JSON.stringify(bracket) : undefined, beingImported];
+      speciesNamesVersion, pairedJpeg, tier, bracket ? JSON.stringify(bracket) : undefined, beingImported, originalUnchecked];
     const cached = photoCache.current.get(frame.id);
     if (cached && cached.inputs.length === inputs.length && cached.inputs.every((value, index) => value === inputs[index])) {
       nextCache.set(frame.id, cached);
       return cached.photo;
     }
-    const built = withBracket(withPairedJpeg(pairedJpeg, withTier(tier, frameToPhoto(frame, urls[frame.id], { beingImported, assist, autoUnavailable: autoUnavailable[frame.id], watermarkAuto: watermarkAuto[frame.id], histogram: histograms[frame.id], pixelSize: pixelSizes[frame.id], verifiedOriginalSize, originalConnected, sources, dngCopy: dngCopyOffered(frame, canExportRawMaster()), fullDevelop: fullDeveloping[frame.stableKey] ? 'running' : fullDevelopPossible(frame, canDevelopRaw(), Boolean(provider.current?.hasBlob(frame.stableKey)) || frame.sourceKind !== 'file' || isDesktopApp()) ? 'possible' : undefined }))), bracket);
+    const built = withBracket(withPairedJpeg(pairedJpeg, withTier(tier, frameToPhoto(frame, urls[frame.id], { beingImported, assist, autoUnavailable: autoUnavailable[frame.id], watermarkAuto: watermarkAuto[frame.id], histogram: histograms[frame.id], pixelSize: pixelSizes[frame.id], verifiedOriginalSize, originalConnected, originalUnchecked, sources, dngCopy: dngCopyOffered(frame, canExportRawMaster()), fullDevelop: fullDeveloping[frame.stableKey] ? 'running' : fullDevelopPossible(frame, canDevelopRaw(), Boolean(provider.current?.hasBlob(frame.stableKey)) || frame.sourceKind !== 'file' || isDesktopApp()) ? 'possible' : undefined }))), bracket);
     nextCache.set(frame.id, { inputs, photo: built });
     return built;
   }));
   photoCache.current = nextCache;
   return counted;
-  }, [state?.frames, pairs, urls, assists, autoUnavailable, watermarkAuto, histograms, pixelSizes, verifiedRasterSizes, speciesNamesVersion, fullDeveloping, importing]);
+  }, [state?.frames, pairs, urls, assists, autoUnavailable, watermarkAuto, histograms, pixelSizes, verifiedRasterSizes, speciesNamesVersion, fullDeveloping, importing, uncheckedOriginals]);
   // Photos moved to Trash: browsable and restorable from the Removed panel without walking back through Undo
   // (ROADMAP.md, "Removed photos panel" next item). Thumbnails are not fetched for them; the filename is enough
   // to recognise one in a short list, and restoring returns it to the normal, already-thumbnailed photo list.

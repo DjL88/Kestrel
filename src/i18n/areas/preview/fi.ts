@@ -19,6 +19,8 @@ export const fi: AreaTranslation<typeof source> = {
   finishBestDesc: "Sano \"50 parasta\", \"parhaat 10 %\" tai \"kaikki\", niin sovellus muokkaa nuo kuvat tällä laitteella, parhaat ensin, yhtenä eränä. Sen jälkeen se näyttää tarkistuksen, jossa säilytät tai kumoat kunkin.",
   flightBatchName: "Automaattiohjaus taustalla",
   flightBatchDesc: "Tuonnin jälkeen automaattiohjaus muokkaa uudet kuvat taustalla, parhaat ensin, kukin yhdellä kumoamisvaiheella. Alkuperäisiä ei koskaan muuteta.",
+  flightBatchLiveName: "Automaattiohjaus tuonnin aikana",
+  flightBatchLiveDesc: "Pitkän tuonnin aikana automaattiohjaus muokkaa joitakin jo saapuneita kuvia, parhaat ensin. Loput seuraavat lopuksi. Tuonti voi kestää hieman kauemmin. Vaatii asetuksen ”Automaattiohjaus taustalla”.",
   cullRulesName: "Valintasäännöt",
   cullRulesDesc: "Valintaavustaja käyttää kunkin kuvan tallennettuja mittauksia ja antaa sinulle sääntöjen liukusäätimet. Se ehdottaa ja sinä päätät.",
   cullMaskSharpnessName: "Terävyys kohteen sisällä",
@@ -65,6 +67,8 @@ export const fi: AreaTranslation<typeof source> = {
   brandKitsDesc: "Lisää viennin kuvaan tallennetun logon, värit ja tekstityylin yhdellä vaiheella. Säilyvät tällä laitteella.",
   editStyleName: "Opi muokkaustyylini",
   editStyleDesc: "Auto kallistuu niihin muokkauksiin, jotka säilytät, kumoat tai korjaat, opittuna vain tällä laitteella ja vasta viiden johdonmukaisen esimerkin jälkeen.",
+  quickImportName: "Nopea lisäys",
+  quickImportDesc: "Kuvat näkyvät ja niitä voi valita ennen kuin alkuperäiset on tarkistettu kokonaan. Vienti ja Auto odottavat tarkistusta.",
   cullWarmupName: "Nopeampi valinta",
   cullWarmupDesc: "Valmistelee seuraavan ja edellisen kuvan taustalla, kun valitset kuvia. Se ei kirjoita mitään.",
 };

@@ -464,6 +464,10 @@ export interface Photo {
   state: TileState;
   decision: DecisionState;
   originalConnected: boolean;
+  /** Quick add (preview): the whole original is still to be checked, the check found it is not the file that was added,
+   * or a check could not read it or was stopped ('unchecked': nothing is checking it now). Shown in words and an icon on
+   * the tile. Absent for every photo once checked, and always with the preview off. */
+  originalCheck?: 'checking' | 'changed' | 'unchecked';
   rating: number; // 0 to 5
   speciesLabel?: string;
   /** The species name shown is InFlight's own suggestion, so 'Detect subject' is offered. */
@@ -694,6 +698,11 @@ export interface WorkspaceSettings {
   advancedControls: boolean;
   /** Move to the next photo after a rating or decision on one photo (culling). */
   advanceAfterDecision: boolean;
+  /**
+   * Where that move goes: 'next' is the neighbouring photo; 'to-review' is the next photo shown with no flag or set aside
+   * yet, so a re-cull skips photos already decided. Unset (older settings): 'next'.
+   */
+  advanceTo?: 'next' | 'to-review';
   /** A quick one-finger flick across the photo steps to the next or previous photo (touch screens). On by default. */
   swipeBetweenPhotos: boolean;
   /** Game controllers (Gamepad API) run commands: Settings > Keyboard > Game controller. On unless turned off; nothing happens until a controller is connected. */

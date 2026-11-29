@@ -19,6 +19,8 @@ export const nb: AreaTranslation<typeof source> = {
   finishBestDesc: "Si «beste 50», «beste 10 %» eller «alle», så redigerer appen disse bildene på denne enheten, de beste først, i én omgang. Deretter viser den en gjennomgang der du beholder eller angrer hvert enkelt.",
   flightBatchName: "Autopilot i bakgrunnen",
   flightBatchDesc: "Etter en import redigerer autopiloten de nye bildene i bakgrunnen, de beste først, hvert med ett angre-trinn. Originalene dine endres aldri.",
+  flightBatchLiveName: "Autopilot under import",
+  flightBatchLiveDesc: "Under en lang import redigerer autopiloten noen av bildene som allerede har kommet, de beste først. Resten følger etterpå. Importen kan ta litt lengre tid. Krever «Autopilot i bakgrunnen».",
   cullRulesName: "Utvalgsregler",
   cullRulesDesc: "Utvalgsassistenten arbeider ut fra lagrede målinger av hvert bilde og gir deg glidere for regler. Den foreslår, og du bestemmer.",
   cullMaskSharpnessName: "Skarphet inne i motivet",
@@ -65,6 +67,8 @@ export const nb: AreaTranslation<typeof source> = {
   brandKitsDesc: "Legger en lagret logo, farger og tekststil på en eksport i ett trinn. Lagres på denne enheten.",
   editStyleName: "Lær redigeringsstilen min",
   editStyleDesc: "Auto heller mot redigeringene du beholder, angrer eller retter, lært bare på denne enheten og først etter fem samsvarende eksempler.",
+  quickImportName: "Rask tillegging",
+  quickImportDesc: "Bilder vises og kan velges ut før originalene er helt kontrollert. Eksport og Auto venter på kontrollen.",
   cullWarmupName: "Raskere utvalg",
   cullWarmupDesc: "Forbereder neste og forrige bilde i bakgrunnen mens du velger ut. Den skriver ingenting.",
 };

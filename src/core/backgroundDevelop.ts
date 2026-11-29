@@ -1,6 +1,7 @@
 import { prioritizePhotoProcessing } from './photoProcessingOrder';
 import { isRawPreviewFile } from './rawFormats';
 import type { PhotoFrame } from './types';
+import { isFingerprintPending } from './pendingFingerprint';
 
 /**
  * Developing every RAW in the background, so the library, culling and the editor show InFlight's own develop rather than
@@ -12,7 +13,8 @@ export const DEVELOP_VERSION = 2; // 2: steady As shot white balance (no hue swi
 
 /**
  * The RAW photos still to develop, in the order to do them: the one on screen first, then starred and kept photos, then
- * the rest sampled across the shoot (as the cull scan does), camera rejects last. Each original once, removed photos never.
+ * the rest sampled across the shoot (as the cull scan does), camera rejects last. Each original once, removed photos never,
+ * and photos still being checked (Quick add) not yet.
  */
 export function developQueue(
   frames: readonly PhotoFrame[], isDone: (frame: PhotoFrame) => boolean, onScreen?: string | null,
@@ -20,6 +22,10 @@ export function developQueue(
   const seen = new Set<string>();
   const wanted = frames.filter((frame) => {
     if (frame.removedAt != null || !isRawPreviewFile(frame.filename) || seen.has(frame.stableKey) || isDone(frame)) return false;
+    // Quick add: a RAW whose whole fingerprint is still being checked waits. The desktop app develops from the file's path
+    // only with a proven fingerprint; without one the RAW would be read whole across to the page and developed there,
+    // the slow path. It joins the queue once the check has finished.
+    if (isFingerprintPending(frame)) return false;
     seen.add(frame.stableKey);
     return true;
   });

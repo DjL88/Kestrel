@@ -19,6 +19,8 @@ export const pt: AreaTranslation<typeof source> = {
   finishBestDesc: "Diga \"as 50 melhores\", \"os 10% melhores\" ou \"todas\" e a aplicação edita essas fotos neste dispositivo, as melhores primeiro, num só lote. Depois mostra uma revisão onde mantém ou anula cada uma.",
   flightBatchName: "Piloto automático em segundo plano",
   flightBatchDesc: "Depois de uma importação, o piloto automático edita as fotos novas em segundo plano, as melhores primeiro, com um passo de anular cada uma. Os seus originais nunca são alterados.",
+  flightBatchLiveName: "Piloto automático durante a importação",
+  flightBatchLiveDesc: "Durante uma importação longa, o piloto automático edita algumas fotos que já chegaram, as melhores primeiro. As restantes seguem no fim. A importação pode demorar um pouco mais. Requer «Piloto automático em segundo plano».",
   cullRulesName: "Regras de seleção",
   cullRulesDesc: "O assistente de seleção trabalha com medições guardadas de cada foto e dá-lhe controlos deslizantes de regras. Sugere e você decide.",
   cullMaskSharpnessName: "Nitidez dentro do motivo",
@@ -65,6 +67,8 @@ export const pt: AreaTranslation<typeof source> = {
   brandKitsDesc: "Põe numa exportação um logótipo, cores e estilo de texto guardados, num só passo. Ficam neste dispositivo.",
   editStyleName: "Aprender o meu estilo de edição",
   editStyleDesc: "O Auto inclina-se para as edições que mantém, anula ou corrige, aprendidas só neste dispositivo e após cinco exemplos coerentes.",
+  quickImportName: "Adicionar rápido",
+  quickImportDesc: "As fotos aparecem e podem ser selecionadas antes de os originais serem totalmente verificados. Exportar e Auto esperam pela verificação.",
   cullWarmupName: "Seleção mais rápida",
   cullWarmupDesc: "Prepara em segundo plano a foto seguinte e a anterior enquanto seleciona. Não escreve nada.",
 };
