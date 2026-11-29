@@ -328,7 +328,7 @@ export async function runAuto(frame: PhotoFrame, provider: BrowserPreviewProvide
   if (!await stillCurrent()) return null;
   const colour = checkColour({ after: { data: analysis.data, width: analysis.width, height: analysis.height }, ...(subjectMap ? { subject: subjectMap } : {}) });
   return {
-    ...rendered, plan, improved, ...(alreadyEnhanced ? { alreadyEnhanced } : {}), detail: [...described.detail, ...(improved ? guardNotes : []), ...(planReason && !rendered.candidates.length ? [planReason] : []), ...(rendered.rejected.length ? [engineText.auto.withheld, ...rejectedWords] : []), ...(coverageNote ? [coverageNote] : []), ...(reference ? [engineText.auto.speciesReference(reference.features)] : [])],
+    ...rendered, plan, improved, ...(alreadyEnhanced ? { alreadyEnhanced } : {}), detail: [...described.detail, ...(improved ? guardNotes : []), ...(planReason && !rendered.candidates.length ? [planReason] : []), ...(rendered.rejected.length ? [engineText.auto.withheld, ...rejectedWords] : []), ...(coverageNote ? [coverageNote] : []), ...(subjectInstances.some((i) => i.mask.approximate) ? [engineText.workspace.subjectApproximate] : []), ...(reference ? [engineText.auto.speciesReference(reference.features)] : [])],
     headline: alreadyEnhanced ? engineText.auto.alreadyEnhanced : rendered.candidates.length ? engineText.auto.ready
       : recipes.length ? (rendered.rejected.length ? (reasonWords(rendered.rejected[0]) ?? engineText.auto.noneDifferent) : engineText.auto.noneDifferent) : headlineFor(plan, heldDark),
     source: { stableKey: frame.stableKey, originalSha256: frame.originalSha256, framing: frame.framing },
