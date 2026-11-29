@@ -19,6 +19,8 @@ export const ga: AreaTranslation<typeof source> = {
   finishBestDesc: "Abair \"an 50 is fearr\", \"an 10% is fearr\" nó \"gach ceann\" agus cuireann an aip eagar ar na grianghraif sin ar an ngléas seo, na cinn is fearr ar dtús, i mbaisc amháin. Ansin taispeánann sí athbhreithniú inar féidir leat gach ceann a choinneáil nó a chealú.",
   flightBatchName: "Féin-phíolóta sa chúlra",
   flightBatchDesc: "Tar éis iompórtála, cuireann an fèin-phíolóta eagar ar na grianghraif nua sa chúlra, na cinn is fearr ar dtús, céim chealaithe amháin an ceann. Ní athraítear do bhunchóipeanna go deo.",
+  flightBatchLiveName: "Féin-phíolóta le linn iompórtála",
+  flightBatchLiveDesc: "Le linn iompórtála fada, cuireann an féin-phíolóta eagar ar roinnt grianghraf atá tagtha cheana, na cinn is fearr ar dtús. Leanann an chuid eile ina dhiaidh. D'fhéadfadh an iompórtáil beagán níos faide a thógáil. Teastaíonn 'Féin-phíolóta sa chúlra'.",
   cullRulesName: "Rialacha roghnúcháin",
   cullRulesDesc: "Oibríonn an cúntóir roghnúcháin ó thomhais stóráilte de gach grianghraf agus tugann sé sleamhnáin rialacha duit. Molann sé agus socraíonn tusa.",
   cullMaskSharpnessName: "Géire taobh istigh den ábhar",
@@ -69,4 +71,6 @@ export const ga: AreaTranslation<typeof source> = {
   quickImportDesc: "Feictear grianghraif agus is féidir iad a roghnú sula seiceáiltear na bunleaganacha go hiomlán. Fanann easpórtáil agus Auto leis an seiceáil.",
   cullWarmupName: "Roghnú níos tapúla",
   cullWarmupDesc: "Ullmhaíonn sé an chéad ghrianghraf eile agus an ceann roimhe sa chúlra agus tú ag roghnú. Ní scríobhann sé aon rud.",
+  selectSimilarName: "Roghnaigh limistéar cosúil",
+  selectSimilarDesc: "Cuireann sé Roghnaigh limistéar cosúil le Maisc. Roghnaíonn tapáil picteilíní tadhlacha de dhath agus de ghile cosúil. Ní aimsíonn sé an t-ábhar.",
 };

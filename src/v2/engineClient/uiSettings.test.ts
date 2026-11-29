@@ -71,3 +71,10 @@ test('the colour-words offer answer is remembered only as a real boolean', () =>
   assert.equal(parseSavedUi(JSON.stringify({ settings: { cvdOfferAnswered: true, cvdGuidance: false } })).settings.cvdOfferAnswered, true);
   assert.equal(parseSavedUi(JSON.stringify({ settings: { cvdOfferAnswered: 'yes' } })).settings.cvdOfferAnswered, undefined);
 });
+
+test('where to move after a decision is kept; an older record without it, or a strange value, stays on the next photo', () => {
+  assert.deepEqual(parseSavedUi(JSON.stringify({ settings: { advanceAfterDecision: true, advanceTo: 'to-review' } })).settings,
+    { advanceAfterDecision: true, advanceTo: 'to-review' });
+  assert.deepEqual(parseSavedUi(JSON.stringify({ settings: { advanceAfterDecision: true } })).settings, { advanceAfterDecision: true });
+  assert.deepEqual(parseSavedUi(JSON.stringify({ settings: { advanceTo: 'random' } })).settings, {});
+});

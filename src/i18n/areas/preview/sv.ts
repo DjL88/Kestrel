@@ -19,6 +19,8 @@ export const sv: AreaTranslation<typeof source> = {
   finishBestDesc: "Säg \"bästa 50\", \"bästa 10 %\" eller \"alla\" så redigerar appen de bilderna på den här enheten, de bästa först, i en omgång. Sedan visar den en genomgång där du behåller eller ångrar varje bild.",
   flightBatchName: "Autopilot i bakgrunden",
   flightBatchDesc: "Efter en import redigerar autopiloten de nya bilderna i bakgrunden, de bästa först, var och en med ett ångra-steg. Dina original ändras aldrig.",
+  flightBatchLiveName: "Autopilot under import",
+  flightBatchLiveDesc: "Under en lång import redigerar autopiloten några bilder som redan har kommit, de bästa först. Resten följer efteråt. Importen kan ta lite längre tid. Kräver ”Autopilot i bakgrunden”.",
   cullRulesName: "Urvalsregler",
   cullRulesDesc: "Urvalsassistenten arbetar utifrån sparade mätningar av varje bild och ger dig reglage för regler. Den föreslår och du bestämmer.",
   cullMaskSharpnessName: "Skärpa inne i motivet",
@@ -69,4 +71,6 @@ export const sv: AreaTranslation<typeof source> = {
   quickImportDesc: "Bilder visas och kan väljas ut innan originalen är helt kontrollerade. Export och Auto väntar på kontrollen.",
   cullWarmupName: "Snabbare urval",
   cullWarmupDesc: "Förbereder nästa och föregående bild i bakgrunden medan du gör urval. Den skriver ingenting.",
+  selectSimilarName: "Välj liknande område",
+  selectSimilarDesc: "Lägger till Välj liknande område under Masker. Ett tryck väljer angränsande pixlar med liknande färg och ljusstyrka. Det hittar inte motivet.",
 };

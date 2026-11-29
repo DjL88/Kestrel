@@ -632,6 +632,47 @@ test('Cancel and Pause on a grouped row act on all of its photos; one job\'s own
   assert.deepEqual(ran, [], 'nothing in the cancelled row ran');
 });
 
+test('a held group keeps one row between its jobs, pauses as a whole, and says when its row is cancelled', async () => {
+  const store = createTaskStore();
+  const scheduler = createEngineScheduler({ taskStore: store, limits: { cpu: 1, gpu: 1, io: 1 } });
+  const KEY = { key: 'autopilot:p1', title: 'Auto-pilot: editing the new photos' };
+  let cancelled = 0;
+  const release = scheduler.holdGroup(KEY.key, () => { cancelled += 1; });
+  const ran: number[] = [];
+  const first = await scheduler.submit(batch('Auto', 1, async () => { ran.push(1); }, { group: KEY, pauseable: false }));
+  assert.equal(await first.finished, 'done');
+  const row = () => store.list().find(task => task.id === first.taskId)!;
+  // Nothing is running, but the row stays open and the next job joins it.
+  assert.equal(row().state, 'queued');
+  // Pause with nothing running: the next job joins paused and waits for Resume.
+  assert.equal(scheduler.pause(first.taskId), true);
+  assert.equal(row().state, 'paused');
+  const second = await scheduler.submit(batch('Auto', 1, async () => { ran.push(2); }, { group: KEY, pauseable: false }));
+  assert.equal(second.taskId, first.taskId, 'the same row');
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual(ran, [1], 'the joined job waits while the row is paused');
+  assert.equal(scheduler.resume(first.taskId), true);
+  assert.equal(await second.finished, 'done');
+  assert.deepEqual(ran, [1, 2]);
+  assert.equal(store.list().filter(task => task.title === KEY.title).length, 1);
+  // Released: the row finishes once, with both photos, and the next job starts a new row.
+  release();
+  assert.equal(row().state, 'done');
+  assert.equal(row().total, 2);
+  assert.equal(cancelled, 0);
+  // Cancel on a held row with nothing running tells the holder, and the next job opens a new row.
+  const releaseAgain = scheduler.holdGroup(KEY.key, () => { cancelled += 1; });
+  const third = await scheduler.submit(batch('Auto', 1, async () => {}, { group: KEY, pauseable: false }));
+  assert.notEqual(third.taskId, first.taskId);
+  assert.equal(await third.finished, 'done');
+  assert.equal(store.cancel(third.taskId), true);
+  assert.equal(cancelled, 1);
+  releaseAgain();
+  const fourth = await scheduler.submit(batch('Auto', 1, async () => {}, { group: KEY, pauseable: false }));
+  assert.notEqual(fourth.taskId, third.taskId, 'a cancelled row is never reused');
+  assert.equal(await fourth.finished, 'done');
+});
+
 test('grouping is only how the row is shown: the tile on screen still runs first', async () => {
   const store = createTaskStore();
   const scheduler = createEngineScheduler({ taskStore: store, limits: { cpu: 1, gpu: 1, io: 1 } });
