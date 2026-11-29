@@ -101,6 +101,39 @@ class LoaderTests(PoolFixture):
             load_pool(self.pool, self.gt, self.held)
 
 
+class AuxTests(PoolFixture):
+    def test_the_matte_start_is_loaded_and_unknown_where_the_matte_declined(self):
+        start = os.path.join(self.tmp.name, "start")
+        os.makedirs(start)
+        mask = np.zeros((20, 30), np.uint8)
+        mask[5:10, 8:14] = 255
+        Image.fromarray(mask).save(os.path.join(start, self.keys[0] + ".png"))
+        samples = {s.key: s for s in load_pool(self.pool, self.gt, self.held, start_dir=start)}
+        self.assertEqual(float(samples[self.keys[0]].aux[7, 10]), 1.0)
+        self.assertEqual(float(samples[self.keys[0]].aux[0, 0]), 0.0)
+        self.assertTrue((samples[self.keys[1]].aux == 0.5).all())  # no start mask: unknown, not "background"
+        self.assertIsNone(load_pool(self.pool, self.gt, self.held)[0].aux)
+
+    def test_the_start_mask_moves_with_the_image_in_a_crop(self):
+        s = sample()
+        s.aux = s.target.copy()
+        for seed in range(8):
+            img, tgt, wgt, aux = augment.crop(s, np.random.default_rng(seed), 96, p_subject=1.0, return_aux=True)
+            self.assertTrue(((aux > 0.5) == (tgt > 0.5))[wgt > 0].mean() > 0.97, f"seed {seed}")
+
+    def test_input_channels(self):
+        img = np.zeros((16, 16, 3), np.float32)
+        aux = np.full((16, 16), 1.0, np.float32)
+        self.assertEqual(augment.to_input(img).shape[0], 3)
+        x = augment.to_input(img, with_focus=True, aux=aux)
+        self.assertEqual(x.shape[0], 5)
+        self.assertTrue((x[-1] == 1.0).all())  # the start mask is the LAST channel, scaled to -1..1
+        s = sample()
+        s.aux = s.target.copy()
+        bx, _, _ = augment.batch([s], np.random.default_rng(0), 2, 64)
+        self.assertEqual(bx.shape, (2, 4, 64, 64))
+
+
 class SubsetTests(unittest.TestCase):
     def make(self, n=38, empties=4):
         return [sample(f"k{i:03d}", square=None if i < empties else (10, 20, 10, 20)) for i in range(n)]
@@ -191,10 +224,17 @@ class CurveReportTests(unittest.TestCase):
 
     def test_markdown_has_references_curve_and_size_strata(self):
         shares = [0.0, 0.001, 0.01, 0.1]
-        runs = [{"name": "r", "variant": "rgb+focus", "scale": 2.0, "k": 20, "seed": 0, "rows": self.rows(0.4, shares)}]
-        text = curve_report.markdown(runs, {"shipped": self.rows(0.3, shares), "matte": self.rows(0.2, shares)}, 4)
-        for needle in ("shipped (reference)", "own net, rgb+focus, scale 2", "no subject", "under 0.5 % of frame", "2 % or more"):
+        runs = [{"name": "r", "variant": "rgb+focus", "scale": 1.0, "k": 20, "seed": 0, "rows": self.rows(0.4, shares)},
+                {"name": "q", "variant": "residual", "scale": 1.0, "k": 20, "seed": 0, "rows": self.rows(0.5, shares)}]
+        backgrounds = {"p0": "defocused", "p1": "defocused", "p2": "sharp or busy", "p3": "sharp or busy"}
+        text = curve_report.markdown(runs, {"shipped": self.rows(0.3, shares), "matte": self.rows(0.2, shares)}, 4, backgrounds)
+        for needle in ("shipped (reference)", "own net, rgb+focus, scale 1", "no subject", "under 0.5 % of frame", "2 % or more",
+                       "own net residual IoU / F@4", "By background", "sharp or busy"):
             self.assertIn(needle, text)
+
+    def test_by_group(self):
+        out = curve_report.by_group(self.rows(0.5, [0.0, 0.01]), {"p0": "a", "p1": "b"})
+        self.assertEqual((out["a"]["n"], out["b"]["n"]), (1, 1))
 
     def test_size_strata_count_the_photos(self):
         out = curve_report.by_size(self.rows(0.5, [0.0, 0.001, 0.004, 0.01, 0.5]))

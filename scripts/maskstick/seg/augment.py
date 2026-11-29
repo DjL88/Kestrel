@@ -17,8 +17,9 @@ MEAN, STD = 0.5, 0.25
 
 
 def crop(sample: Sample, rng: np.random.Generator, size: int = 256, *, scale: tuple[float, float] = (0.6, 1.6), base_scale: float = 1.0,
-         p_subject: float = 0.7, max_rotation: float = 15.0, flip: bool = True) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """(image uint8 size x size x 3, target float32, weight float32): a random magnified, rotated, flipped crop.
+         p_subject: float = 0.7, max_rotation: float = 15.0, flip: bool = True, return_aux: bool = False):
+    """(image uint8 size x size x 3, target float32, weight float32): a random magnified, rotated, flipped crop. With `return_aux`
+    a fourth array, the sample's matte start moved the same way (0.5 outside the photo), is returned too.
 
     `base_scale` is how many output pixels one source pixel gets before the random `scale` (0.5 = a half-size view, 2 = a magnified one).
     With probability `p_subject` the crop is centred (with jitter) on a random subject pixel, otherwise anywhere in the photo.
@@ -42,7 +43,12 @@ def crop(sample: Sample, rng: np.random.Generator, size: int = 256, *, scale: tu
     img = Image.fromarray(sample.image).transform((size, size), Image.AFFINE, coeffs, Image.BILINEAR, fillcolor=(114, 114, 114))
     tgt = Image.fromarray(sample.target).transform((size, size), Image.AFFINE, coeffs, Image.BILINEAR, fillcolor=0.0)
     wgt = Image.fromarray(sample.weight).transform((size, size), Image.AFFINE, coeffs, Image.NEAREST, fillcolor=0.0)
-    return np.asarray(img), (np.asarray(tgt) >= 0.5).astype(np.float32), np.asarray(wgt, np.float32)
+    out = np.asarray(img), (np.asarray(tgt) >= 0.5).astype(np.float32), np.asarray(wgt, np.float32)
+    if not return_aux:
+        return out
+    aux = Image.fromarray(sample.aux if sample.aux is not None else np.full((h, w), 0.5, np.float32)).transform(
+        (size, size), Image.AFFINE, coeffs, Image.BILINEAR, fillcolor=0.5)
+    return (*out, np.asarray(aux, np.float32))
 
 
 def jitter(image: np.ndarray, rng: np.random.Generator, *, blur: float = 0.5, noise: float = 0.03) -> np.ndarray:
@@ -63,12 +69,15 @@ def jitter(image: np.ndarray, rng: np.random.Generator, *, blur: float = 0.5, no
     return np.clip(x, 0, 1).astype(np.float32)
 
 
-def to_input(image01: np.ndarray, with_focus: bool = False) -> np.ndarray:
-    """float32 C x H x W for the net: normalised RGB, plus (optionally) the classical focus score as a fourth channel."""
+def to_input(image01: np.ndarray, with_focus: bool = False, aux: np.ndarray | None = None) -> np.ndarray:
+    """float32 C x H x W for the net: normalised RGB, then (optionally) the classical focus score, then (optionally) the matte's start
+    mask scaled to -1..1 (0 = unknown). The last channel is the one the residual net adds to its output as a prior."""
     chans = [(image01[..., k] - MEAN) / STD for k in range(3)]
     if with_focus:
         from ..matte.focus import focus_map
         chans.append((focus_map(image01).score - 0.3) / 0.3)
+    if aux is not None:
+        chans.append((aux - 0.5) / 0.5)
     return np.stack(chans).astype(np.float32)
 
 
@@ -78,8 +87,11 @@ def batch(samples: list[Sample], rng: np.random.Generator, n: int, size: int = 2
     xs, ys, ws = [], [], []
     for _ in range(n):
         sample = samples[int(rng.integers(len(samples)))]
-        img, tgt, wgt = crop(sample, rng, size, base_scale=base_scale, p_subject=p_subject)
-        xs.append(to_input(jitter(img, rng, blur=blur), with_focus))
+        if sample.aux is not None:
+            img, tgt, wgt, aux = crop(sample, rng, size, base_scale=base_scale, p_subject=p_subject, return_aux=True)
+        else:
+            (img, tgt, wgt), aux = crop(sample, rng, size, base_scale=base_scale, p_subject=p_subject), None
+        xs.append(to_input(jitter(img, rng, blur=blur), with_focus, aux))
         ys.append(tgt[None])
         ws.append(wgt[None])
     return np.stack(xs), np.stack(ys), np.stack(ws)

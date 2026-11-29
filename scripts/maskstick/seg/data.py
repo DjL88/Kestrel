@@ -25,6 +25,9 @@ class Sample:
     weight: np.ndarray   # float32 H x W, 0 = ignore ("can't tell"), 1 = counts
     start_source: str
     unchanged: bool
+    #: The no-model matte's starting mask for this photo (float32 H x W, 0..1), 0.5 everywhere where the matte declined ("unknown").
+    #: Only loaded when `load_pool` is given a start folder; used by the residual variant, which learns the owner's correction of it.
+    aux: np.ndarray | None = None
 
     @property
     def subject_share(self) -> float:
@@ -40,7 +43,7 @@ def _read_json(path: str) -> dict:
         return json.load(f)
 
 
-def load_pool(manifest: str, gt_dir: str, heldout_manifest: str, *, allow_unlabelled_provenance: bool = False) -> list[Sample]:
+def load_pool(manifest: str, gt_dir: str, heldout_manifest: str, *, allow_unlabelled_provenance: bool = False, start_dir: str | None = None) -> list[Sample]:
     """Every saved (status ok) pool photo with its mask. Skipped photos are left out. Empty masks are kept: they are 'no subject' examples."""
     pool = _read_json(manifest)
     held = _read_json(heldout_manifest)
@@ -75,8 +78,22 @@ def load_pool(manifest: str, gt_dir: str, heldout_manifest: str, *, allow_unlabe
             raise PoolError(f"{key}: mask {label.shape} and photo {image.shape[:2]} differ in size")
         target = (label >= FG_MIN).astype(np.float32)
         weight = np.where((label >= BAND_MIN) & (label < FG_MIN), 0.0, 1.0).astype(np.float32)
-        out.append(Sample(key, image, target, weight, meta.get("start_source") or "blank", bool(meta.get("unchanged"))))
+        out.append(Sample(key, image, target, weight, meta.get("start_source") or "blank", bool(meta.get("unchanged")), aux=load_aux(start_dir, key, label.shape)))
     return out
+
+
+def load_aux(start_dir: str | None, key: str, shape: tuple[int, int]) -> np.ndarray | None:
+    """The matte's starting mask for a photo from `start_dir` (a clean source folder), or a flat 0.5 where it made none. None without a folder."""
+    if start_dir is None:
+        return None
+    path = os.path.join(start_dir, key + ".png")
+    if not os.path.exists(path):
+        return np.full(shape, 0.5, np.float32)
+    with Image.open(path) as im:
+        a = np.asarray(im.convert("L"), np.float32) / 255.0
+    if a.shape != shape:
+        a = np.asarray(Image.fromarray(a).resize((shape[1], shape[0]), Image.BILINEAR))
+    return a
 
 
 def nested_subsets(samples: list[Sample], seed: int) -> list[Sample]:

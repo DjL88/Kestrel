@@ -19,8 +19,12 @@ def block(i: int, o: int, norm: str = "bn") -> nn.Sequential:
 
 
 class TinyUNet(nn.Module):
-    def __init__(self, in_ch: int = 3, widths: tuple[int, int, int, int] = (16, 32, 48, 64), norm: str = "bn"):
+    def __init__(self, in_ch: int = 3, widths: tuple[int, int, int, int] = (16, 32, 48, 64), norm: str = "bn", residual: bool = False,
+                 prior_strength: float = 4.0):
+        """With `residual` the LAST input channel is a starting mask scaled to -1..1; the net's output is its own logits PLUS
+        `prior_strength` times that channel, so at the start it reproduces the start mask and learns only the correction."""
         super().__init__()
+        self.residual, self.prior_strength = residual, prior_strength
         a, b, c, d = widths
         self.e1, self.e2, self.e3, self.mid = block(in_ch, a, norm), block(a, b, norm), block(b, c, norm), block(c, d, norm)
         self.d3, self.d2, self.d1 = block(d + c, c, norm), block(c + b, b, norm), block(b + a, a, norm)
@@ -36,7 +40,10 @@ class TinyUNet(nn.Module):
         d3 = self.d3(torch.cat([up(m), e3], 1))
         d2 = self.d2(torch.cat([up(d3), e2], 1))
         d1 = self.d1(torch.cat([up(d2), e1], 1))
-        return self.head(d1)
+        out = self.head(d1)
+        if self.residual:
+            out = out + self.prior_strength * x[:, -1:, :, :]
+        return out
 
 
 def parameter_count(model: nn.Module) -> int:

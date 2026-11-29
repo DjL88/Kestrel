@@ -32,6 +32,15 @@ def by_size(rows: dict[str, dict]) -> dict[str, dict]:
     return out
 
 
+def by_group(rows: dict[str, dict], groups: dict[str, str]) -> dict[str, dict]:
+    """Mean IoU and F@4 for each named group of photos (`groups` maps a photo key to its group)."""
+    out = {}
+    for label in sorted(set(groups.values())):
+        sel = [r for k, r in rows.items() if groups.get(k) == label]
+        out[label] = {"n": len(sel), "iou": mean(r["iou"] for r in sel), "f4": mean(r["f4"] for r in sel)}
+    return out
+
+
 def aggregate(runs: list[dict]) -> list[dict]:
     """One line per (variant, scale, k): mean over seeds of each column, and the min and max over seeds of IoU."""
     groups = defaultdict(list)
@@ -50,7 +59,7 @@ def fmt(v: float, d: int = 3) -> str:
     return "n/a" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.{d}f}"
 
 
-def markdown(runs: list[dict], refs: dict[str, dict[str, dict]], n_photos: int) -> str:
+def markdown(runs: list[dict], refs: dict[str, dict[str, dict]], n_photos: int, backgrounds: dict[str, str] | None = None) -> str:
     lines = ["# Pilot: tiny U-Net from scratch, learning curve on the frozen held-out photos", "",
              f"Scored on the {n_photos} held-out hand-fixed masks, a refusal counting as an empty mask. Each row is the mean over photos, then over seeds; "
              "`IoU range` is the lowest and highest seed. Nothing was tuned on these photos.", "",
@@ -63,18 +72,32 @@ def markdown(runs: list[dict], refs: dict[str, dict[str, dict]], n_photos: int) 
         lines.append(f"| {label} | {line['k']} | {line['seeds']} | {fmt(line['iou'])} | {fmt(line['iou_min'], 2)} to {fmt(line['iou_max'], 2)} | "
                      f"{fmt(line['f2'])} | {fmt(line['f4'])} | {fmt(line['f8'])} | {fmt(line['effort_strokes'], 1)} |")
     biggest = max((r["k"] for r in runs), default=0)
-    best = [r for r in runs if r["k"] == biggest]
+    best = [r for r in runs if r["k"] == biggest and r["scale"] == 1.0]
+    configs = sorted({r["variant"] for r in best})
     if best:
-        lines += ["", f"## By subject size (held-out masks), own nets trained on {biggest} masks against the references", "",
-                  "| subject size | photos | " + " | ".join(f"{n} IoU / F@4" for n in refs) + " | own net, all configurations IoU / F@4 |", "|---|---|" + "---|" * (len(refs) + 1)]
+        def own_cells(rows_of: "callable", label: str) -> list[str]:
+            cells = []
+            for cfg in configs:
+                vals = [rows_of(r["rows"])[label] for r in best if r["variant"] == cfg]
+                cells.append(f"{fmt(mean(v['iou'] for v in vals), 2)} / {fmt(mean(v['f4'] for v in vals), 2)}")
+            return cells
+
+        header = " | ".join(f"{n} IoU / F@4" for n in refs) + " | " + " | ".join(f"own net {c} IoU / F@4" for c in configs)
+        sep = "---|" * (len(refs) + len(configs))
+        lines += ["", f"## By subject size (held-out masks), own nets trained on {biggest} masks (scale 1) against the references", "",
+                  f"| subject size | photos | {header} |", f"|---|---|{sep}"]
         sizes = {n: by_size(rows) for n, rows in refs.items()}
-        own = defaultdict(list)
-        for r in best:
-            for label, v in by_size(r["rows"]).items():
-                own[label].append(v)
         for label, *_ in SIZE_STRATA:
-            n = next(iter(sizes.values()))[label]["n"] if sizes else next(iter(own[label]))["n"]
-            cells = [f"{fmt(sizes[name][label]['iou'], 2)} / {fmt(sizes[name][label]['f4'], 2)}" for name in refs]
-            cells.append(f"{fmt(mean(v['iou'] for v in own[label]), 2)} / {fmt(mean(v['f4'] for v in own[label]), 2)}")
+            n = next(iter(sizes.values()))[label]["n"] if sizes else by_size(best[0]["rows"])[label]["n"]
+            cells = [f"{fmt(sizes[name][label]['iou'], 2)} / {fmt(sizes[name][label]['f4'], 2)}" for name in refs] + own_cells(by_size, label)
             lines.append(f"| {label} | {n} | " + " | ".join(cells) + " |")
+        if backgrounds:
+            labels = sorted(set(backgrounds.values()))
+            lines += ["", f"## By background (held-out focus strata), own nets trained on {biggest} masks (scale 1)", "",
+                      f"| background | photos | {header} |", f"|---|---|{sep}"]
+            bgs = {n: by_group(rows, backgrounds) for n, rows in refs.items()}
+            for label in labels:
+                n = sum(1 for v in backgrounds.values() if v == label)
+                cells = [f"{fmt(bgs[name][label]['iou'], 2)} / {fmt(bgs[name][label]['f4'], 2)}" for name in refs] + own_cells(lambda rows: by_group(rows, backgrounds), label)
+                lines.append(f"| {label} | {n} | " + " | ".join(cells) + " |")
     return "\n".join(lines) + "\n"

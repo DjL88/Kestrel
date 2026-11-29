@@ -45,6 +45,30 @@ class ModelTests(unittest.TestCase):
         self.assertAlmostEqual(float(loss_fn(logits, y2, w2)), float(loss_fn(logits, y, w * 0 + torch.cat([torch.zeros(1, 1, 8, 4), torch.ones(1, 1, 8, 4)], -1))), places=5)
 
 
+class ResidualTests(unittest.TestCase):
+    def test_a_fresh_residual_net_reproduces_its_start_mask(self):
+        torch.manual_seed(0)
+        m = TinyUNet(4, residual=True).eval()
+        x = torch.randn(1, 4, 64, 64) * 0.1
+        start = (torch.rand(1, 1, 64, 64) > 0.5).float()
+        x[:, -1:] = start * 2 - 1  # the start mask, scaled to -1..1, in the last channel
+        with torch.no_grad():
+            agree = ((torch.sigmoid(m(x)) > 0.5).float() == start).float().mean().item()
+        self.assertGreater(agree, 0.9)  # before any training it copies the start; training learns the correction
+
+    def test_a_plain_net_has_no_prior_and_needs_no_start(self):
+        self.assertFalse(TinyUNet(3).residual)
+
+    def test_training_residual_runs_and_demands_start_masks(self):
+        s = sample("a")
+        with self.assertRaises(ValueError):
+            train([s], iters=2, batch_size=2, size=64, device=torch.device("cpu"), workers=1, log_every=0, residual=True)
+        s.aux = s.target.copy()
+        model = train([s], iters=4, batch_size=2, size=64, device=torch.device("cpu"), workers=1, log_every=0, residual=True)
+        self.assertEqual(predict(model, s.image, aux=s.aux, device=torch.device("cpu")).shape, (96, 128))
+        self.assertEqual(predict(model, s.image, device=torch.device("cpu")).shape, (96, 128))  # no start: treated as unknown
+
+
 class TrainTests(unittest.TestCase):
     def test_a_few_steps_run_on_the_cpu_and_prediction_has_the_photos_shape(self):
         s = [sample("a"), sample("b", (20, 50, 30, 80))]
