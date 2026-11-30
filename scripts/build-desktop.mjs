@@ -5,7 +5,7 @@
  * The existing fetch script fails closed on missing bytes or SHA-256 mismatch.
  */
 import { spawnSync } from 'node:child_process';
-import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, missingDriveSettings, releaseModelSource } from './build-desktop-guard.mjs';
+import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, desktopPackUpstream, missingDriveSettings, releaseModelSource } from './build-desktop-guard.mjs';
 import { loadEnv } from 'vite';
 import { readFileSync } from 'node:fs';
 import { DEFAULT_HOST, completePacks, fetchList, readList } from './fetch-bundled-models.mjs';
@@ -37,6 +37,8 @@ const result = spawnSync(npx, ['tauri', 'build', ...process.argv.slice(2)], {
   env: { ...process.env,
     // Model packs and model updates come from the models bucket, checked against the pinned manifest key.
     ...releaseModelSource(buildEnv),
+    // V3 packs the bucket does not hold yet download from their pinned upstream revision (checked by SHA-256 as ever).
+    ...desktopPackUpstream(buildEnv),
     VITE_BUNDLED_PACKS: bundledPacks.join(','),
     // The packs it does not carry can still be downloaded, from the models bucket by checksum.
     VITE_MODEL_PACK_HOST: process.env.VITE_MODEL_PACK_HOST || DEFAULT_HOST,
