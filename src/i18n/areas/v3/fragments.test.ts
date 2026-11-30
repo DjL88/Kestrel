@@ -4,9 +4,10 @@ import { places } from './places';
 import { choose } from './choose';
 import { edit } from './edit';
 import { share } from './share';
+import { account } from './account';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, account };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {

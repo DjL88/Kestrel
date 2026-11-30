@@ -9,6 +9,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
 import type { V3Engine, V3Snapshot } from '../contract';
+import { AccountSection, AccountSheet } from './AccountSheet';
+import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { AddScreen } from './AddScreen';
 import { ChooseScreen } from './ChooseScreen';
 import { DockDemo, isDockCheck } from './dock/DockDemo';
@@ -26,6 +28,9 @@ import { KeySheet } from './KeySheet';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
+import { ProjectsHome } from './ProjectsHome';
+import { openAction } from './projects';
+import { ProSheet } from './ProSheet';
 import { SettingsSheet } from './SettingsSheet';
 import { useV3Settings } from './settings';
 import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
@@ -34,11 +39,13 @@ import { dragHasFiles, filesFromDrop } from './drop';
 import { coarseProgress } from './format';
 import { isEditing, isSettled } from './filters';
 import { T, num, say } from './text';
+import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
+import { useProjects } from './useProjects';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 
-type SheetName = 'keys' | 'settings' | 'jobs' | null;
+type SheetName = 'keys' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
 /** The shell layout for this window, following resizes and the pointer (touch tablets get big targets). */
 function useLayout(): ShellLayout {
@@ -85,6 +92,15 @@ export default function App({ engine }: { engine: V3Engine }) {
   useEffect(() => commands.subscribe(() => setRegisteredVersion((v) => v + 1)), [commands]);
 
   const tell = messages.say;
+  // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
+  const projects = useProjects(snapshot);
+  const account = useAccount();
+  const online = useOnline();
+  // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
+  const proOn = useMemo(() => proScreensOn(), []);
+  const [hintOn, setHintOn] = useState(true);
+  const nameOf = greetingName(account.profile);
+  const greeting = account.profile ? (nameOf ? say('welcomeBackNamed', { name: nameOf }) : T.welcomeBack) : null;
   const photoCount = snapshot.photos.length;
   const pickCount = snapshot.counts.picks;
   const content = useMemo(() => ({ photos: photoCount, picks: pickCount }), [photoCount, pickCount]);
@@ -124,6 +140,37 @@ export default function App({ engine }: { engine: V3Engine }) {
   }, [engine, tell]);
 
   useDropAnywhere(addFiles, setDragging);
+
+  // The open shoot goes to Choose; any other needs its photos again (a browser cannot reopen files), and its choices come back.
+  const openProject = useCallback((id: string) => {
+    const now = engine.snapshot();
+    if (openAction(projects.state, id, now.photos.length) === 'choose') { go('choose'); return; }
+    if (now.photos.length > 0) engine.clear();
+    projects.activate(id);
+    const record = projects.state.projects.find((p) => p.id === id);
+    tell('info', say('msgReaddShoot', { name: record?.title ?? '' }));
+    setPlace('add');
+    pickers.current?.openFiles();
+  }, [engine, projects, go, tell]);
+
+  const newProject = useCallback(() => {
+    const now = engine.snapshot();
+    const open = projects.state.projects.find((p) => p.id === projects.state.activeId);
+    if (now.photos.length > 0) {
+      engine.clear();
+      if (open) tell('info', say('msgProjectSaved', { name: open.title }));
+    }
+    projects.create();
+    setPlace('add');
+  }, [engine, projects, tell]);
+
+  const carryOnAfterSignIn = useCallback(() => {
+    if (engine.snapshot().photos.length > 0) go('choose'); else setPlace('add');
+  }, [engine, go]);
+
+  const signOut = useCallback(() => {
+    void account.signOut().then((ok) => tell(ok ? 'done' : 'error', ok ? T.accountSignedOutDone : T.accountSignOutFailed));
+  }, [account, tell]);
 
   // Messages when reading finishes: how many were read, and (until dismissed) how many could not be opened.
   const wasReading = useRef(false);
@@ -233,12 +280,26 @@ export default function App({ engine }: { engine: V3Engine }) {
               {dockCheck ? <DockDemo /> : (
                 <>
                   {place === 'add' && (
+                    <ProjectsHome
+                      state={projects.state}
+                      photosOpen={content.photos}
+                      greeting={greeting}
+                      showHint={hintOn && account.known && accountHintWanted(account.profile)}
+                      onNew={newProject}
+                      onOpen={openProject}
+                      onRename={projects.rename}
+                      onRemove={projects.remove}
+                      onSignIn={() => setSheet('account')}
+                      onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
+                    />
+                  )}
+                  {place === 'add' && (
                     <AddScreen
                       snapshot={snapshot}
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
-                      onForget={content.photos > 0 ? () => { engine.clear(); setPlace('add'); } : undefined}
+                      onForget={content.photos > 0 ? () => { engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                     />
                   )}
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={(id) => { setEditStart(id ?? null); go('edit'); }} />}
@@ -256,7 +317,12 @@ export default function App({ engine }: { engine: V3Engine }) {
         </div>
         <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
         <SettingsSheet open={sheet === 'settings'} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName}
-          onLearnt={(text) => tell('done', text)} />
+          onLearnt={(text) => tell('done', text)}
+          account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}
+            proOn={proOn} onPlans={() => setSheet('pro')} />} />
+        <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
+          onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
+        {proOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => setSheet(null)} onSignIn={() => setSheet('account')} />}
         <Sheet open={sheet === 'jobs'} title={T.receiptsHeading} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
           <JobsReceipts view={jobs} messages={messages.state} />
           <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>

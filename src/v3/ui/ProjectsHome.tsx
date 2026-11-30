@@ -1,0 +1,151 @@
+/**
+ * Projects home (from V2's Projects hub, restyled for V3): one card per shoot with its cover, name, counts and when it
+ * was last edited, and a ⋯ menu (Rename, Remove from list); New and Carry on above. Opening the open shoot goes to
+ * Choose; opening another asks for its photos again (its choices come back). A first-run line says no account is
+ * needed, once, and can be dismissed. Nothing here is needed to add, choose, edit or share.
+ */
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { language } from '../../i18n/messages';
+import { Icon } from './Icons';
+import { carryOnTarget, editedWhen, orderedProjects, toV2Project, type V3ProjectRecord, type V3ProjectsState } from './projects';
+import { T, say } from './text';
+
+export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onOpen, onRename, onRemove, onSignIn, onDismissHint }: {
+  state: V3ProjectsState;
+  photosOpen: number;
+  /** "Welcome back, Sam" when signed in; null signed out. */
+  greeting: string | null;
+  showHint: boolean;
+  onNew: () => void;
+  onOpen: (id: string) => void;
+  onRename: (id: string, title: string) => void;
+  onRemove: (id: string) => void;
+  onSignIn: () => void;
+  onDismissHint: () => void;
+}) {
+  const list = orderedProjects(state);
+  const last = carryOnTarget(state);
+  // The open shoot already has Carry on below (with Forget); this one picks up a shoot that is not open.
+  const carryOn = last && !(last.id === state.activeId && photosOpen > 0) ? last : null;
+  const headingId = useId();
+  if (list.length === 0 && !greeting && !showHint) return null;
+  return (
+    <section className="v3-projects" aria-labelledby={list.length ? headingId : undefined} data-testid="v3-projects">
+      {greeting && <p className="v3-welcome-back" data-testid="v3-welcome-back"><strong>{greeting}</strong></p>}
+      {showHint && (
+        <p className="v3-account-hint" data-testid="v3-account-hint">
+          <Icon name="shield" /> <span>{T.accountHintLine}</span>
+          <button type="button" className="v3-button v3-small v3-quiet" onClick={onSignIn} title={T.accountSignIn}>{T.accountSignInShort}</button>
+          <button type="button" className="v3-icon-button v3-account-hint-close" onClick={onDismissHint} aria-label={T.dismiss} title={T.dismiss}>
+            <span aria-hidden="true">×</span>
+          </button>
+        </p>
+      )}
+      {list.length > 0 && (
+        <>
+          <header className="v3-projects-head">
+            <h2 id={headingId} className="v3-section-heading">{T.projectsHeading}</h2>
+            <div className="v3-row">
+              {carryOn && (
+                <button type="button" className="v3-button" onClick={() => onOpen(carryOn.id)} title={T.projectsCarryOnHint} data-testid="v3-projects-carry-on">
+                  <span>{T.projectsCarryOn}</span><Icon name="right" />
+                </button>
+              )}
+              <button type="button" className="v3-button" onClick={onNew} title={T.projectsNewHint} data-testid="v3-projects-new">
+                <Icon name="add" /><span>{T.projectsNew}</span>
+              </button>
+            </div>
+          </header>
+          <ul className="v3-project-list" aria-labelledby={headingId}>
+            {list.map((record) => (
+              <ProjectCard key={record.id} record={record} open={record.id === state.activeId && photosOpen > 0}
+                onOpen={() => onOpen(record.id)} onRename={(title) => onRename(record.id, title)} onRemove={() => onRemove(record.id)} />
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
+  );
+}
+
+function ProjectCard({ record, open, onOpen, onRename, onRemove }: {
+  record: V3ProjectRecord;
+  open: boolean;
+  onOpen: () => void;
+  onRename: (title: string) => void;
+  onRemove: () => void;
+}) {
+  const project = toV2Project(record, editedWhen(record.lastUpdatedAt, Date.now(), language));
+  const [menu, setMenu] = useState(false);
+  const [mode, setMode] = useState<'view' | 'rename' | 'remove'>('view');
+  const [name, setName] = useState(record.title);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const menuList = useRef<HTMLDivElement>(null);
+  const nameId = useId();
+
+  useEffect(() => {
+    if (!menu) return undefined;
+    menuList.current?.querySelector<HTMLElement>('button')?.focus();
+    const close = (event: PointerEvent) => { if (!menuList.current?.contains(event.target as Node) && event.target !== menuButton.current) setMenu(false); };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
+  }, [menu]);
+
+  const closeMenu = () => { setMenu(false); menuButton.current?.focus(); };
+  const onMenuKey = (event: ReactKeyboardEvent) => {
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeMenu(); return; }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const items = [...(menuList.current?.querySelectorAll<HTMLElement>('button') ?? [])];
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    items[(at + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length]?.focus();
+  };
+  const save = (event: FormEvent) => { event.preventDefault(); onRename(name); setMode('view'); };
+
+  return (
+    <li className="v3-project" data-testid="v3-project" data-open={open ? 'true' : undefined} data-menu={menu ? 'true' : undefined}>
+      <button type="button" className="v3-project-open" onClick={onOpen} title={say('projectOpenHint', { name: project.name })}>
+        <span className="v3-project-cover">
+          {project.coverUrl
+            ? <img src={project.coverUrl} alt="" />
+            : <span className="v3-project-nocover"><Icon name="folder" size={28} /><span className="v3-sr-only">{T.projectNoCover}</span></span>}
+        </span>
+        <span className="v3-project-text">
+          <strong className="v3-project-name">{project.name}</strong>
+          <span className="v3-muted">{say('shootCounts', { count: project.photoCount, picks: project.flaggedCount })}</span>
+          <span className="v3-muted">{say('projectEdited', { when: project.updatedAt })}</span>
+          {open && <span className="v3-project-here"><Icon name="right" /> {T.projectOpenHere}</span>}
+        </span>
+      </button>
+      <div className="v3-project-more">
+        <button ref={menuButton} type="button" className="v3-icon-button" aria-haspopup="menu" aria-expanded={menu}
+          aria-label={say('projectMenu', { name: project.name })} title={say('projectMenu', { name: project.name })}
+          onClick={() => setMenu((was) => !was)} data-testid="v3-project-menu">
+          <span aria-hidden="true">⋯</span>
+        </button>
+        {menu && (
+          <div ref={menuList} role="menu" className="v3-project-menu" onKeyDown={onMenuKey}>
+            <button type="button" role="menuitem" className="v3-button v3-quiet" onClick={() => { setMenu(false); setName(record.title); setMode('rename'); }}>{T.projectRename}</button>
+            <button type="button" role="menuitem" className="v3-button v3-quiet" onClick={() => { setMenu(false); setMode('remove'); }}>{T.projectRemove}</button>
+          </div>
+        )}
+      </div>
+      {mode === 'rename' && (
+        <form className="v3-project-rename v3-row" onSubmit={save}>
+          <label htmlFor={nameId} className="v3-sr-only">{T.projectNameLabel}</label>
+          <input id={nameId} className="v3-input" value={name} maxLength={120} autoFocus onChange={(event) => setName(event.currentTarget.value)}
+            onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); setMode('view'); } }} />
+          <button type="submit" className="v3-button" disabled={!name.trim()}>{T.projectSave}</button>
+          <button type="button" className="v3-button v3-quiet" onClick={() => setMode('view')}>{T.cancel}</button>
+        </form>
+      )}
+      {mode === 'remove' && (
+        <div role="group" aria-label={T.projectRemove} className="v3-confirm v3-project-confirm">
+          <p>{say('projectRemoveConfirm', { name: project.name })}</p>
+          <button type="button" className="v3-button" onClick={() => { setMode('view'); onRemove(); }}>{T.projectRemoveYes}</button>
+          <button type="button" className="v3-button v3-quiet" onClick={() => setMode('view')} autoFocus>{T.cancel}</button>
+        </div>
+      )}
+    </li>
+  );
+}
