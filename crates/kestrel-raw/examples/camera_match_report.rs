@@ -199,6 +199,49 @@ fn look_from_env() -> kestrel_raw::scene_develop::Look {
     }
 }
 
+/// The reading own denoise's blind noise model takes (src/core/ownDenoise.ts, estimateNoiseModelFrom): green in linear
+/// light, 8 x 8 blocks, noise sd from the MAD of differences 3 px apart, blocks binned by brightness (10 log bins from
+/// 0.004), each bin's quietest fifth, median. Per bin: that sd (None when the bin has too few blocks).
+fn blind_noise_reading(img: &Img16) -> Vec<Option<f32>> {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let raw = img.as_raw();
+    let lin = |v: u16| { let c = v as f32 / 65535.0; if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } };
+    let (b, bins, lo) = (8usize, 10usize, 0.004f32);
+    let span = (1.0 / lo).log2();
+    let skip = ((w * h) as f32 / 6.0e6).sqrt().ceil().max(1.0) as usize;
+    let blocks: Vec<(usize, usize)> = (0..h / b).step_by(skip).flat_map(|by| (0..w / b).step_by(skip).map(move |bx| (bx * b, by * b))).collect();
+    let read: Vec<(usize, f32)> = blocks.par_iter().filter_map(|&(x0, y0)| {
+        let mut t = [0f32; 64];
+        let mut clips = 0;
+        for y in 0..b { for x in 0..b {
+            let g = raw[((y0 + y) * w + x0 + x) * 3 + 1];
+            if g == 0 || g == 65535 { clips += 1; }
+            t[y * b + x] = lin(g);
+        }}
+        if clips > 8 { return None; }
+        let m = t.iter().sum::<f32>() / 64.0;
+        if m < lo { return None; }
+        let mut d = vec![];
+        for y in 0..b { for x in 0..b {
+            if x + 3 < b { d.push(t[y * b + x] - t[y * b + x + 3]); }
+            if y + 3 < b { d.push(t[y * b + x] - t[(y + 3) * b + x]); }
+        }}
+        let med = |v: &mut Vec<f32>| { v.sort_by(|a, b| a.total_cmp(b)); v[v.len() / 2] };
+        let c = med(&mut d.clone());
+        let mad = med(&mut d.iter().map(|v| (v - c).abs()).collect());
+        if mad == 0.0 { return None; }
+        let bin = (((m / lo).log2() / span * bins as f32) as usize).min(bins - 1);
+        Some((bin, 1.4826 * mad / std::f32::consts::SQRT_2))
+    }).collect();
+    (0..bins).map(|k| {
+        let mut v: Vec<f32> = read.iter().filter(|r| r.0 == k).map(|r| r.1).collect();
+        if v.len() < 30 { return None; }
+        v.sort_by(|a, b| a.total_cmp(b));
+        let quiet = &v[..(v.len() / 5).max(3)];
+        Some(quiet[quiet.len() / 2])
+    }).collect()
+}
+
 struct CropResult { kind: &'static str, b05: f32, b1: f32, grad: f32, noise: f32, mean_diff: f32, halo_ours: f32, halo_jpeg: f32 }
 
 fn main() {
@@ -232,6 +275,18 @@ fn main() {
             Err(error) => { println!("\n{name} ({camera}): develop failed: {error}"); continue }
         };
         let develop_s = t.elapsed().as_secs_f32();
+        if std::env::var_os("KESTREL_REPORT_NOISE").is_some() {
+            // What own denoise's blind noise model (src/core/ownDenoise.ts, estimateNoiseModelFrom) would read from this
+            // develop, against the same develop with no luminance sharpening or smoothing (white noise, what its
+            // QUIETEST_READS correction was calibrated on). 1.00 = the reading is unchanged.
+            let plain = kestrel_raw::scene_develop::Look { sharpen: 0.0, flat_smoothing: 0.0, ..look_from_env() };
+            if let Ok(Some(reference)) = kestrel_raw::develop_corrected(&raw, &lens, &plain, false) {
+                let (a, b) = (blind_noise_reading(&developed), blind_noise_reading(&reference));
+                let ratios: Vec<String> = a.iter().zip(&b).filter_map(|(x, y)| match (x, y) { (Some(x), Some(y)) if *y > 0.0 => Some(format!("{:.2}", x / y)), _ => None }).collect();
+                let (sa, sb): (f32, f32) = a.iter().zip(&b).filter_map(|(x, y)| Some(((*x)?, (*y)?))).fold((0.0, 0.0), |s, (x, y)| (s.0 + x, s.1 + y));
+                println!("  blind noise reading (sd, quietest fifth of 8x8 blocks, lag 3) vs no luminance refine: {:.2} overall; by brightness bin {}", sa / sb.max(1e-12), ratios.join(" "));
+            }
+        }
         if std::env::var_os("KESTREL_REPORT_TIMING").is_some() {
             // The cost of capture sharpening and flat-area smoothing alone: the same develop without them, twice each.
             let plain = kestrel_raw::scene_develop::Look { sharpen: 0.0, flat_smoothing: 0.0, ..Default::default() };
@@ -368,7 +423,8 @@ fn main() {
             if ox < 0 || oy < 0 || ox as usize >= lo.w || oy as usize >= lo.h || bj[y * pw + x] < 250.0 { continue; }
             short.push((bj[y * pw + x] - bo[oy as usize * lo.w + ox as usize]).max(0.0));
         }}
-        let clip_short = if short.len() < 100 { None } else {
+        // Only where there is a real white area (at least 0.5% of the frame), not a few specular glints.
+        let clip_short = if (short.len() * 9) as f32 / ((pw * ph) as f32) < 0.005 { None } else {
             let m = short.iter().sum::<f32>() / short.len() as f32;
             let over10 = short.iter().filter(|&&s| s > 10.0).count() as f32 / short.len() as f32;
             let k = short.len() * 95 / 100;

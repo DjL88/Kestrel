@@ -48,7 +48,8 @@ pub struct Look {
     /// noise is not sharpened.
     pub sharpen: f32,
     /// Luminance smoothing where the photo holds only noise (out-of-focus backgrounds, skies): 0 = none, 1 = the full
-    /// sigma-1 blur there. Detail above the noise is never smoothed.
+    /// sigma-1 blur there. Detail above the noise is never smoothed. Off by default: it biases own denoise's blind
+    /// noise reading low and blurs low-contrast texture (see Capture sharpening below).
     pub flat_smoothing: f32,
     /// The capture blur sigma in full-size pixels; 0 = this camera's default (`capture_sigma`).
     pub capture_sigma: f32,
@@ -56,13 +57,13 @@ pub struct Look {
 
 impl Default for Look {
     fn default() -> Self {
-        Self { baseline_ev: 1.3, shoulder_start: 0.62, path_to_white: 0.3, contrast: 0.25, saturation: 1.15, chroma_denoise: 1.0, sharpen: 1.0, flat_smoothing: 0.85, capture_sigma: 0.0 }
+        Self { baseline_ev: 1.3, shoulder_start: 0.62, path_to_white: 0.3, contrast: 0.25, saturation: 1.15, chroma_denoise: 1.0, sharpen: 1.0, flat_smoothing: 0.0, capture_sigma: 0.0 }
     }
 }
 
 /// Bump when the look changes, so cached developments can be told apart from new ones.
 /// 2: the As shot look (camera_look) on top; 3: its white balance steady, colour smoothing matched to the noise;
-/// 4: lens geometry before sharpening (Catmull-Rom), Richardson-Lucy capture sharpening, flat-area smoothing, and the
+/// 4: lens geometry before sharpening (Catmull-Rom), Richardson-Lucy capture sharpening with a 5 x 5 halo clamp, and the
 /// As shot look with radial shading, robust fitting and the new acceptance rule.
 pub const LOOK_VERSION: u32 = 4;
 
@@ -674,10 +675,14 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, psf_sigma: f32) {
 //
 // * **noise gate**: the photo's own noise is measured (per brightness, on the same detail measure used below), and
 //   only areas whose local detail stands clearly above it are sharpened; out-of-focus backgrounds and skies are not;
-// * **flat-area smoothing**: where there is nothing but noise, luminance is gently smoothed instead, as the camera's
-//   JPEG does (the robin's out-of-focus wall had 1.7 times the JPEG's noise before any sharpening);
-// * **overshoot clamp**: the sharpened value may go only a little beyond its 3 x 3 neighbourhood's range, which bounds
-//   halos on high-contrast edges.
+// * **halo clamp**: the sharpened value never leaves the range its 5 x 5 neighbourhood already had, so edges steepen
+//   but don't ring.
+//
+// Flat-area smoothing (`Look::flat_smoothing`) is off by default. It smoothed luminance where only noise was measured,
+// but that is exactly where own denoise's blind noise model reads the noise (the quietest 8 x 8 blocks), so the model
+// read 0.55 to 0.80 of the true noise on the Z 8 sample (0.56 on the Canon R5) and denoise would under-treat the rest;
+// and low-contrast texture below the gate (water ripples) was blurred with the noise. Noise reduction is left to own
+// denoise, which now reads the develop's noise unchanged (1.00 to 1.03).
 //
 // It works in tiles (256 px plus a 32 px margin), in parallel, from the unchanged luminance, so the strip and whole-
 // frame develops still agree exactly and memory stays small enough for a phone browser.
@@ -693,8 +698,11 @@ const RL_OFFSET: f32 = 0.002;
 /// Noise gate: no sharpening below this many times the measured noise, full sharpening above the second.
 const GATE_FROM: f32 = 1.4;
 const GATE_TO: f32 = 2.6;
-/// How far beyond its 3 x 3 neighbourhood's range a sharpened value may go, as a share of that range.
-const OVERSHOOT: f32 = 0.5;
+/// A sharpened value stays within the range its (2r + 1) x (2r + 1) neighbourhood had before sharpening. Chosen with
+/// examples/camera_match_report.rs on the Z 8 sample: 0.5 of the 3 x 3 range beyond it gave halos 1.2 to 1.3 times
+/// the camera JPEG's (69 to 78 levels against 55 to 60; the develop before had 38 to 42); within the 5 x 5 range they
+/// are 51 to 56, below the camera's, with the finest detail at 0.85 to 0.90 of the camera's instead of 0.97 to 1.04.
+const CLAMP_RADIUS: usize = 2;
 /// Brightness bins for the noise profile.
 const NOISE_BINS: usize = 16;
 
@@ -870,7 +878,7 @@ impl CaptureSharpening {
         // Skipped where nothing in the tile stands above the noise (skies, out-of-focus backgrounds): the result is the same.
         let any_detail = (0..th).any(|y| (0..tw).any(|x| { let i = (y + y0 - ry0) * rw + x + x0 - rx0; detail[i] / self.noise[bin_of(l[i])] > GATE_FROM }));
         let est = if self.amount > 0.0 && any_detail {
-            let obs: Vec<f32> = l.iter().map(|&v| self.to_linear[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize] + RL_OFFSET).collect();
+            let obs: Vec<f32> = l.iter().map(|&v| self.to_linear[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize]+ RL_OFFSET).collect();
             let mut est = obs.clone();
             let (mut blurred, mut ratio, mut back) = (Vec::new(), vec![0f32; obs.len()], Vec::new());
             for _ in 0..RL_ITERATIONS {
@@ -894,13 +902,12 @@ impl CaptureSharpening {
                 let mut target = v;
                 if let Some(est) = &est {
                     let sharp = linear_to_srgb((est[i] - RL_OFFSET).max(0.0));
-                    // Bound halos: only a little beyond the 3 x 3 neighbourhood's own range.
+                    // No halos: never beyond the range the 5 x 5 neighbourhood already had before sharpening.
                     let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-                    for yy in ly.saturating_sub(1)..=(ly + 1).min(rh - 1) {
-                        for xx in lx.saturating_sub(1)..=(lx + 1).min(rw - 1) { lo = lo.min(l[yy * rw + xx]); hi = hi.max(l[yy * rw + xx]); }
+                    for yy in ly.saturating_sub(CLAMP_RADIUS)..=(ly + CLAMP_RADIUS).min(rh - 1) {
+                        for xx in lx.saturating_sub(CLAMP_RADIUS)..=(lx + CLAMP_RADIUS).min(rw - 1) { lo = lo.min(l[yy * rw + xx]); hi = hi.max(l[yy * rw + xx]); }
                     }
-                    let allow = OVERSHOOT * (hi - lo);
-                    target = v + (sharp.clamp(lo - allow, hi + allow) - v) * self.amount * gate;
+                    target = v + (sharp.clamp(lo, hi) - v) * self.amount * gate;
                 }
                 // Where there is only noise, smooth it a little, as the camera's JPEG does.
                 target += (smooth[i] - v) * self.flat * (1.0 - gate);
@@ -1283,20 +1290,43 @@ mod tests {
     }
 
     #[test]
-    fn noise_only_areas_are_smoothed_and_never_sharpened() {
-        // Flat grey with luminance noise only (an out-of-focus wall): less noise after, never more.
+    fn noise_only_areas_are_never_sharpened_and_left_as_they_are_by_default() {
+        // Flat grey with luminance noise only (an out-of-focus wall). By default its noise is kept as it was, so own
+        // denoise's blind noise model reads the real noise there; with flat-area smoothing turned on, less noise.
         let (w, h) = (200, 160);
         let mut seed = 0xdead_beefu32;
-        let mut v: Vec<u16> = (0..w * h).flat_map(|_| {
+        let v: Vec<u16> = (0..w * h).flat_map(|_| {
             seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5;
             let d = 0.45 + ((seed % 2001) as f32 / 1000.0 - 1.0) * 0.02;
             [(d * 65535.0) as u16; 3]
         }).collect();
         let spread = |v: &[u16]| { let l: Vec<f32> = v.chunks_exact(3).map(|p| p[1] as f32).collect(); let m = l.iter().sum::<f32>() / l.len() as f32; (l.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / l.len() as f32).sqrt() };
-        let before = spread(&v);
-        refine(&mut v, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
-        let after = spread(&v);
-        assert!(after < before * 0.8, "noise smoothed where there is nothing else: {before:.0} -> {after:.0}");
+        let mut default = v.clone();
+        refine(&mut default, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
+        let (before, after) = (spread(&v), spread(&default));
+        assert!(after >= before * 0.97 && after <= before * 1.05, "noise alone is neither smoothed nor sharpened by default: {before:.0} -> {after:.0}");
+        let mut smoothed = v.clone();
+        refine(&mut smoothed, w, h, &Look { chroma_denoise: 0.0, flat_smoothing: 0.85, ..Look::default() }, 1.1);
+        assert!(spread(&smoothed) < spread(&v) * 0.8, "with flat-area smoothing on: {:.0} -> {:.0}", spread(&v), spread(&smoothed));
+    }
+
+    #[test]
+    fn sharpened_values_never_leave_their_neighbourhoods_range() {
+        // The halo clamp: every sharpened value lies within the 5 x 5 range of the picture before sharpening.
+        let (w, h) = (300, 120);
+        let (_, blurred) = blurred_scene(w, h, 0.002);
+        let mut refined = blurred.clone();
+        refine(&mut refined, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
+        let g = |v: &[u16], x: usize, y: usize| v[(y * w + x) * 3 + 1] as i32;
+        let mut changed = 0;
+        for y in 0..h { for x in 0..w {
+            let (mut lo, mut hi) = (i32::MAX, i32::MIN);
+            for yy in y.saturating_sub(2)..=(y + 2).min(h - 1) { for xx in x.saturating_sub(2)..=(x + 2).min(w - 1) { lo = lo.min(g(&blurred, xx, yy)); hi = hi.max(g(&blurred, xx, yy)); } }
+            let s = g(&refined, x, y);
+            assert!(s >= lo - 1 && s <= hi + 1, "({x}, {y}): {s} outside {lo}..{hi}");
+            if s != g(&blurred, x, y) { changed += 1; }
+        }}
+        assert!(changed > w * h / 4, "and it did sharpen ({changed} pixels changed)");
     }
 
     #[test]
