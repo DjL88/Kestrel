@@ -157,6 +157,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       else if (compare !== null) setCompare(null);
       else if (overlay || shapes) { setOverlay(null); setShapes(false); }
       else if (zoom.scale > 1.001) setZoom(FIT);
+      else setGrid(true); // at rest, Back opens the picks grid, never Choose (section 9)
     },
   }, Boolean(current));
 

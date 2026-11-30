@@ -80,6 +80,10 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
     await placeButton(page, 'Share').click();
     await page.getByTestId('v3-back').click();
     await expect.poll(() => currentPlace(page)).toBe('edit');
+    // Back in Edit opens the picks grid, never Choose (section 9).
+    await page.getByTestId('v3-back').click();
+    await expect.poll(() => currentPlace(page)).toBe('edit');
+    await expect(page.getByTestId('v3-picks-grid')).toBeVisible();
   }
   expect(errors).toEqual([]);
 });
