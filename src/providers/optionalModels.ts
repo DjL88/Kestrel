@@ -1,7 +1,7 @@
 import { ownerSwitchOffForModel } from '../core/featureSwitches';
 import { Sha256Stream } from '../core/sha256';
 import { BUNDLED_PACK_IDS, optionalModelBytes, optionalModelConfigured, type OptionalModel, type OptionalModelFile } from '../core/optionalModels';
-import { getModel, hasModel, putModel, removeModel } from './modelStore';
+import { getModel, hasModel, putModel, putModelStream, removeModel } from './modelStore';
 import { modelSource } from './modelUpdater';
 import { packUrlResolver, type PackUrlResolver } from './packManifest';
 
@@ -17,9 +17,14 @@ export interface PackStore {
   has(cache: string, key: string): Promise<boolean>;
   put(cache: string, key: string, blob: Blob): Promise<void>;
   remove(cache: string, key: string): Promise<void>;
+  /**
+   * Stream a file in and keep it only when `accept()` passes after the last byte; false when this store cannot stream
+   * (then the file is kept as one Blob with put). Large packs need it: Chromium will not store a 600 MB in-memory Blob.
+   */
+  putStream?(cache: string, key: string, body: ReadableStream<Uint8Array>, accept: () => boolean): Promise<boolean>;
 }
 
-const deviceStore: PackStore = { get: getModel, has: hasModel, put: putModel, remove: removeModel };
+const deviceStore: PackStore = { get: getModel, has: hasModel, put: putModel, remove: removeModel, putStream: putModelStream };
 
 export interface PackDeps {
   store: PackStore;
@@ -86,25 +91,56 @@ export async function downloadOptionalModel(
     const response = await deps.fetch(url, { signal });
     if (!response.ok || !response.body) throw new Error(`${model.name} could not be downloaded. Check the connection and try again.`);
     const reader = response.body.getReader();
-    const pieces: Uint8Array[] = [];
     const hash = new Sha256Stream();
     let received = 0;
-    for (;;) {
-      const { value, done: finished } = await reader.read();
-      if (finished) break;
+    let tooLarge = false;
+    let digest: string | null = null;
+    const matches = () => received === file.bytes && (digest ??= hash.digest()) === file.sha256;
+    const larger = () => new Error(`${model.name} is larger than expected, so it was not kept.`);
+    const mismatch = () => new Error(`The downloaded ${model.name} does not match its checksum, so it was not kept. Try again.`);
+    const noRoom = () => new Error(`There is not enough room on this device to keep ${model.name} (about ${Math.ceil(total / 1e6)} MB).`);
+    // Each piece is hashed and counted as it passes; more bytes than pinned stops the download at once.
+    const take = (value: Uint8Array): boolean => {
       hash.update(value);
-      pieces.push(value);
       received += value.byteLength;
-      if (received > file.bytes) throw new Error(`${model.name} is larger than expected, so it was not kept.`);
+      if (received > file.bytes) { tooLarge = true; return false; }
       onProgress(Math.min(0.99, (done + received) / total));
+      return true;
+    };
+    const checked = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const { value, done: finished } = await reader.read();
+        if (finished) { controller.close(); return; }
+        if (!take(value)) { await reader.cancel().catch(() => undefined); controller.error(larger()); return; }
+        controller.enqueue(value);
+      },
+      cancel(reason) { return reader.cancel(reason); },
+    });
+    let streamed = false;
+    if (deps.store.putStream) {
+      try {
+        streamed = await deps.store.putStream(model.cache, keyOf(model, role, file), checked, matches);
+      } catch {
+        if (tooLarge) throw larger();
+        if (received !== file.bytes) throw new Error(`${model.name} could not be downloaded. Check the connection and try again.`);
+        if (!matches()) throw mismatch();
+        throw noRoom();
+      }
     }
-    if (received !== file.bytes || hash.digest() !== file.sha256) {
-      throw new Error(`The downloaded ${model.name} does not match its checksum, so it was not kept. Try again.`);
-    }
-    try {
-      await deps.store.put(model.cache, keyOf(model, role, file), new Blob(pieces as BlobPart[], { type: 'application/octet-stream' }));
-    } catch {
-      throw new Error(`There is not enough room on this device to keep ${model.name} (about ${Math.ceil(total / 1e6)} MB).`);
+    if (!streamed) {
+      const pieces: Uint8Array[] = [];
+      const stream = checked.getReader();
+      for (;;) {
+        const next = await stream.read().catch((error) => { if (tooLarge) throw larger(); throw error; });
+        if (next.done) break;
+        pieces.push(next.value);
+      }
+      if (!matches()) throw mismatch();
+      try {
+        await deps.store.put(model.cache, keyOf(model, role, file), new Blob(pieces as BlobPart[], { type: 'application/octet-stream' }));
+      } catch {
+        throw noRoom();
+      }
     }
     done += file.bytes;
   }
