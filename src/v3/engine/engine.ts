@@ -35,6 +35,7 @@ import {
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { createHeavyLock, HEAVY, type HeavyClass } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
@@ -454,7 +455,7 @@ export function createV3Engine(): V3Engine {
    * A RAW with no embedded preview, measured from a picture developed from its sensor data. The develop is full size,
    * so it runs under the one-at-a-time lock, which is held until a measure worker of its own has shrunk the picture.
    */
-  const measureFromSensor = (rec: Rec, exif: V3Exif) => runHeavy(async () => {
+  const measureFromSensor = (rec: Rec, exif: V3Exif) => runHeavy(HEAVY.sensorMeasure, async () => {
     if (!live(rec)) return;
     let reply: MeasureReply;
     try {
@@ -834,17 +835,13 @@ export function createV3Engine(): V3Engine {
 
   // ---------------------------------------------------------------- the one-at-a-time lock for full-size pictures
 
-  let heavy: Promise<unknown> = Promise.resolve();
-  const runHeavy = <T>(work: () => Promise<T>): Promise<T> => {
-    const result = heavy.then(work, work);
-    heavy = result.catch(() => undefined);
-    return result;
-  };
+  // Served by class, then arrival (heavyLock.ts): 100%, then the photo on screen, export files, background edits, and
+  // last the sensor measure of a RAW with no preview. A running job is never pre-empted.
+  const heavy = createHeavyLock();
+  const runHeavy = <T>(cls: HeavyClass, work: () => Promise<T>): Promise<T> => heavy.run(cls, work);
 
   /** Take the lock and keep it until the returned release is called (the 100% detail stage lives that long). */
-  const holdHeavy = (): Promise<() => void> => new Promise((granted) => {
-    void runHeavy(() => new Promise<void>((release) => { granted(release); }));
-  });
+  const holdHeavy = (): Promise<() => void> => heavy.hold(HEAVY.detail);
 
   // ---------------------------------------------------------------- the drag pause (scheduler.ts)
 
@@ -994,7 +991,7 @@ export function createV3Engine(): V3Engine {
         if (head && analyseLane(head) === 'background') await backgroundGate();
         const rec = byId.get(editQueue.shift() as string);
         if (!rec || rec.photo.edit.status !== 'queued') continue;
-        await runHeavy(() => editOne(rec));
+        await runHeavy(analyseLane(rec) === 'foreground' ? HEAVY.focusedEdit : HEAVY.backgroundEdit, () => editOne(rec));
       }
     } finally {
       pumping = false;
@@ -1507,7 +1504,7 @@ export function createV3Engine(): V3Engine {
           const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
           // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
           const framing = currentFraming(rec);
-          const reply = await runHeavy(async () => {
+          const reply = await runHeavy(HEAVY.exportFile, async () => {
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);
             const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
