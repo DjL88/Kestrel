@@ -71,7 +71,7 @@ test('Adjust: three groups, End and Home go to the ends, Backspace back to Auto,
   await undo(page);
   await expect(slider).toHaveValue('5');
   await undo(page);
-  await expect(Number(await slider.inputValue())).toBeCloseTo(auto, 1);
+  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(auto, 1);
   await expect(page.getByRole('tab', { name: /^Adjust/ })).not.toContainText('Changed');
   await undo(page, true);
   await expect(slider).toHaveValue('5');
@@ -80,7 +80,7 @@ test('Adjust: three groups, End and Home go to the ends, Backspace back to Auto,
   await page.waitForTimeout(APART);
   await slider.focus();
   await page.keyboard.press('Backspace');
-  await expect(Number(await slider.inputValue())).toBeCloseTo(auto, 1);
+  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(auto, 1);
   await expect(page.getByTestId('v3-adj-group-light')).not.toContainText('Changed');
 
   // Colour and Detail groups: one open at a time.
