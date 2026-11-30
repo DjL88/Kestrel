@@ -104,6 +104,28 @@ test('a full cull with keys only: P and F keep, X sets aside, stars, U clears; e
   expect(errors).toEqual([]);
 });
 
+test('Enter on a pick opens that photo in Edit, not the first pick', async ({ page }) => {
+  const errors = await open(page);
+  await addPhotos(page, 3);
+  await page.getByRole('button', { name: /^Edit my best/ }).first().click();
+  const position = page.getByTestId('v3-edit-position');
+  await expect(position).toContainText(/^1 of 3/, { timeout: 60_000 });
+  const first = ((await position.textContent()) ?? '').split(' · ')[1];
+  await page.getByRole('button', { name: /^Choose$/ }).first().click();
+  // Pick a photo other than the one Edit opened first, by keys, and press Enter.
+  const stack = page.getByLabel('Stack bursts');
+  if (await stack.isChecked()) await stack.uncheck();
+  await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 30_000 });
+  const names = (await page.getByTestId('v3-tile').evaluateAll((tiles) => tiles.map((t) => (t.getAttribute('aria-label') ?? '').split(',')[0])));
+  const target = names.findIndex((name) => name !== first);
+  await page.getByTestId('v3-grid').focus();
+  await page.keyboard.press('Home');
+  for (let i = 0; i < target; i += 1) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await expect(position).toContainText(` · ${names[target]}`, { timeout: 30_000 });
+  expect(errors).toEqual([]);
+});
+
 test('captions sit under the thumbnail, never inside its box', async ({ page }) => {
   await open(page);
   await addPhotos(page, 4);
