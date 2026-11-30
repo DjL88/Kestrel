@@ -6,11 +6,13 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
 import type { V3Engine, V3Measures } from '../contract';
 
 type Sent = { lane: string; job: EditJob };
 const sent: Sent[] = [];
+/** What each edit worker was told about its host before any job (EditHostMessage), by lane. */
+const hosts: { lane: string; message: EditHostMessage; before: number }[] = [];
 
 /** A stand-in edit or measure worker: answers each job at once with the protocol's replies. */
 class FakeWorker {
@@ -31,7 +33,8 @@ class FakeWorker {
     setTimeout(() => this.onmessage?.({ data }), 0);
   }
 
-  postMessage(message: EditJob | MeasureJob) {
+  postMessage(message: EditJob | MeasureJob | EditHostMessage) {
+    if (message.type === 'host') { hosts.push({ lane: this.lane, message, before: sent.filter((s) => s.lane === this.lane).length }); return; }
     if (this.kind === 'measure') {
       const job = message as MeasureJob;
       const measures: V3Measures = {
@@ -132,6 +135,8 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => sent.filter((s) => s.job.type === 'adopt').length === 2);
     assert.ok(sent.filter((s) => s.job.type === 'adopt').every((s) => s.lane === 'foreground'));
     await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
+    // In a browser a worker can start its own helpers, and each edit worker is told so before its first job.
+    assert.deepEqual(hosts.map((h) => [h.lane, h.message.nestedWorkers, h.before]).sort(), [['background', true, 0], ['foreground', true, 0]]);
   });
 
   await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {

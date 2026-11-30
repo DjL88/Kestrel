@@ -29,6 +29,7 @@ import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { freeMemoryBytes } from '../../providers/nativeResourceSample';
+import { canNestWorkers } from '../../providers/desktopShell';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
@@ -38,7 +39,7 @@ import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export'
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
-import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -785,6 +786,7 @@ export function createV3Engine(): V3Engine {
     const state = lanes[lane];
     if (state.worker) return state.worker;
     const worker = new Worker(new URL('./editWorker.ts', import.meta.url), { type: 'module', name: `inflight-v3-${lane}` });
+    worker.postMessage({ type: 'host', nestedWorkers: canNestWorkers() } satisfies EditHostMessage);
     worker.onmessage = (event: MessageEvent<EditReply>) => {
       const reply = event.data;
       const wait = state.waiting.get(reply.job);
