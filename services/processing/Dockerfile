@@ -5,7 +5,7 @@
 
 # 1. The native RAW develop (crates/kestrel-raw, bin inflight-develop16): InFlight's own pipeline, built for this
 #    machine, using every core. Same 16-bit samples as the WebAssembly the app runs (services/processing/test/fast.test.ts).
-FROM rust:1.88-slim-bookworm AS native
+FROM rust:1.91-slim-bookworm AS native
 WORKDIR /build
 COPY crates/kestrel-raw ./crates/kestrel-raw
 RUN cd crates/kestrel-raw && cargo build --release --locked --bin inflight-develop16 \
@@ -18,6 +18,8 @@ WORKDIR /app
 # (same fix as services/cloud-runner/Dockerfile).
 RUN echo '{"type":"module"}' > package.json
 COPY src/core ./src/core
+# src/core reaches one engine guard (autoRenderSupervisor -> regionalDetailGuard); without it the image does not start.
+COPY src/engine/regionalDetailGuard.ts ./src/engine/regionalDetailGuard.ts
 COPY src/v3/contract.ts ./src/v3/contract.ts
 COPY src/v3/engine/helpers.ts ./src/v3/engine/helpers.ts
 COPY src/providers/wasiShim.ts ./src/providers/wasiShim.ts
