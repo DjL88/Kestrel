@@ -82,12 +82,23 @@ export async function saveShapes(
   const used = new Set<string>();
   const byId = new Map(photos.map((p) => [p.id, p]));
 
-  // Route 1: the engine job for each clean Your frame.
   const engineIds = [...new Set(outputs.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay)).map((o) => o.photoId))];
-  if (engineIds.length) {
+  const rest = outputs.filter((o) => !isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay));
+  // Downloads in a browser; in the desktop app, one folder question for the whole save, shared with the export job
+  // (null: cancelled, nothing made; undefined: that folder cannot be written). With no drawn files, the job asks itself.
+  const asked = rest.length > 0;
+  const saving = asked ? await startSavingFiles().catch(() => undefined) : null;
+  const noPlace = saving === null ? 'msgExportCancelled' : 'msgShareCouldNotDraw';
+
+  // Route 1: the engine job for each clean Your frame.
+  if (engineIds.length && asked && !saving) {
+    for (const id of engineIds) progress.failed.push({ name: byId.get(id)?.name ?? id, reason: noPlace });
+    progress.done += engineIds.length;
+    tell();
+  } else if (engineIds.length) {
     progress.jobId = engine.startExport({
       photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'],
-      name: say('shareJobName', { count: engineIds.length }),
+      name: say('shareJobName', { count: engineIds.length }), ...(saving ? { saveTo: saving } : {}),
     });
     progress.done += engineIds.length;
     progress.inJob = engineIds.length;
@@ -95,17 +106,14 @@ export async function saveShapes(
   }
 
   // Route 2: everything else, drawn as the preview is, from the full-size develop.
-  const rest = outputs.filter((o) => !isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay));
   const perPhoto = new Map<string, typeof rest>();
   for (const o of rest) perPhoto.set(o.photoId, [...(perPhoto.get(o.photoId) ?? []), o]);
-  // Downloads in a browser; in the desktop app, one folder question for these files (null: cancelled, nothing made).
-  const saving = rest.length > 0 ? await startSavingFiles().catch(() => undefined) : null;
   for (const [id, list] of perPhoto) {
     const photo = byId.get(id);
     if (!photo) continue;
     if (signal.aborted) break;
     if (!saving) {
-      for (const _ of list) { progress.failed.push({ name: photo.name, reason: saving === null ? 'msgExportCancelled' : 'msgShareCouldNotDraw' }); progress.done += 1; }
+      for (const _ of list) { progress.failed.push({ name: photo.name, reason: noPlace }); progress.done += 1; }
       tell();
       continue;
     }

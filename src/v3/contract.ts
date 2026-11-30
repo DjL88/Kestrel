@@ -311,6 +311,11 @@ export interface V3ExportRequest {
   held?: string[];
   /** A name for the job in the Jobs bar, when the caller has one (e.g. a group name). */
   name?: string;
+  /**
+   * Where the files go when the caller has already asked (Share saves its own files too, so the desktop app asks for
+   * one folder for both). Absent = the job asks itself (a download in a browser, one folder question on the desktop).
+   */
+  saveTo?: { save(blob: Blob, fileName: string): Promise<void> };
 }
 
 /** One file saved by an export. */

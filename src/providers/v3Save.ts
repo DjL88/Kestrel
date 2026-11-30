@@ -4,7 +4,7 @@
  *  - In the desktop app: the system's own Save dialog for one file; for several, one folder question, then each file is
  *    written into a new run folder inside it ("InFlight Exports/<run>", as V2 does), never replacing an existing file.
  */
-import { safeExportName } from '../core/exportPlace';
+import { safeExportName, unusedExportName } from '../core/exportPlace';
 import { chooseDesktopExportFolder, isDesktopApp, isMobileShell, saveWithDialog } from './desktopShell';
 
 /** How long a download's object URL is kept before it is let go (the browser has copied it by then). */
@@ -58,13 +58,7 @@ export async function startSavingFiles(): Promise<SavingFiles | null> {
     async save(blob, fileName) {
       // The callers already keep names apart; a name made safe for the disk could still meet another, so it is
       // numbered rather than refused. The file itself is always opened create-new, never over an existing one.
-      const safe = safeExportName(fileName);
-      const dot = safe.lastIndexOf('.');
-      const stem = dot > 0 ? safe.slice(0, dot) : safe;
-      const extension = dot > 0 ? safe.slice(dot) : '';
-      let name = safe;
-      for (let n = 2; used.has(name.toLowerCase()); n += 1) name = safeExportName(`${stem}-${n}${extension}`);
-      used.add(name.toLowerCase());
+      const name = unusedExportName(safeExportName(fileName), used);
       await destination.save(new File([blob], name, { type: blob.type }), '', signal);
     },
   };

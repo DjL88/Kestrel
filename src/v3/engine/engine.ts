@@ -1440,8 +1440,10 @@ export function createV3Engine(): V3Engine {
         const job = jobs.get(jobId);
         if (!job || isFinished(job)) return;
         // A stopped job is "stopped", not failed: the cancellation itself is not listed as a failure.
+        // The run may end itself as cancelled too (the desktop Save dialog cancelled): nothing saved, so it is stopped.
         const kept = failed.filter((f) => f.message !== 'videoErrCancelled');
-        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0) }, Date.now(), stop.signal.aborted), ...(kept.length && !stop.signal.aborted ? { status: 'failed' as const } : {}) });
+        const stopped = stop.signal.aborted || kept.length < failed.length;
+        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0) }, Date.now(), stopped), ...(kept.length && !stopped ? { status: 'failed' as const } : {}) });
       });
     return jobId;
   };
@@ -1492,11 +1494,11 @@ export function createV3Engine(): V3Engine {
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
     report();
-    // Downloads in a browser; in the desktop app, one folder question for the whole export.
+    // Where the caller already chose; else downloads in a browser and, in the desktop app, one folder question.
     let saving: SavingFiles | null = null;
     if (ids.length > 0) {
       try {
-        saving = await startSavingFiles();
+        saving = request.saveTo ?? await startSavingFiles();
         if (!saving) stopExport?.(); // The folder question was cancelled: the export ends as stopped, with nothing made.
       } catch { /* The chosen folder cannot be written: each photo is reported as not exported. */ }
     }

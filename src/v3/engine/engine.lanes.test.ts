@@ -180,6 +180,17 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.some((j) => j.id === jobId), false);
   });
 
+  await t.test('an export given a place already chosen saves there and asks nothing itself', async () => {
+    const saved: string[] = [];
+    const jobId = engine.startExport({
+      photoIds: [b], format: 'jpeg', longEdge: null, quality: 0.9, saveTo: { save: async (_blob, name) => { saved.push(name); } },
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === jobId)?.status === 'done', 8000);
+    assert.deepEqual(saved, engine.snapshot().jobs.find((j) => j.id === jobId)!.files.map((f) => f.name));
+    assert.equal(saved.length, 1);
+    engine.dismissJob(jobId);
+  });
+
   await t.test('copy this edit to another photo: one step there, same parts and frame', () => {
     engine.setAutoPart(a, 'noise', false);
     assert.equal(engine.copyEditTo(a, [b, a, 'nope']), 1);
@@ -213,6 +224,15 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     engine.stopJob(stopId);
     await settle(() => engine.snapshot().jobs.find((j) => j.id === stopId)?.status === 'stopped');
     assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === stopId)!.failed, [], 'stopping is not a failure');
+
+    // The desktop Save dialog cancelled: the video is not saved, so the job ends as stopped (never "Video saved.").
+    const cancelId = engine.startTask({
+      kind: 'video', name: 'Video · d.jpg', total: 1, run: async () => ({ failed: [{ id: 'd', name: 'd', message: 'videoErrCancelled' }] }),
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === cancelId)?.status !== 'running');
+    const cancelled = engine.snapshot().jobs.find((j) => j.id === cancelId)!;
+    assert.equal(cancelled.status, 'stopped');
+    assert.deepEqual(cancelled.failed, []);
 
     const failId = engine.startTask({ kind: 'video', name: 'Video · c.jpg', total: 1, run: async () => { throw new Error('videoNoEncoder'); } });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === failId)?.status === 'failed');

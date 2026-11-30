@@ -129,6 +129,22 @@ test('in the desktop app several files ask for a folder once and are written the
   assert.equal(byName.get('DSC_0001-2.jpg'), 'third', 'a repeated name gets a number, never replaces the first');
 });
 
+test('in the desktop app two long names cut to the same 150 characters are numbered, never looped on', async (t) => {
+  const app = desktopApp(t, { folder: '/Out' });
+  const run = await startSavingFiles();
+  assert.ok(run);
+  const base = 'a'.repeat(150);
+  await run.save(new Blob(['one']), `${base}-one.jpg`);
+  await run.save(new Blob(['two']), `${base}-two.jpg`);
+  await run.save(new Blob(['three']), `${base}-thr.JPG`);
+  const names = [...app.files.keys()].map((p) => p.split('/').at(-1)!);
+  assert.equal(names.length, 3);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, 3, 'three different files');
+  for (const name of names) assert.ok(name.length <= 150, `${name.length} characters`);
+  assert.match(names[1], /-2\.jpg$/, 'the number is kept when the name is cut');
+  assert.match(names[2], /-3\.JPG$/i);
+});
+
 test('in the desktop app a cancelled folder question starts no save', async (t) => {
   const app = desktopApp(t, { folder: null });
   assert.equal(await startSavingFiles(), null);
