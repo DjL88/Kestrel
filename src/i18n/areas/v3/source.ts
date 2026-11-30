@@ -7,6 +7,7 @@
  * `choose.ts`, `edit.ts`, `adjust.ts`, `tools.ts`, `export.ts`), spread in at the end, so packages never edit the same
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
+import { edit } from './edit';
 import { places } from './places';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
@@ -348,4 +349,7 @@ export const source = {
 
   // The shell (package P3): places, Jobs, messages, keys, Settings, docking, Add.
   ...places,
+
+  // Edit (package P5): the canvas, picks grid, panel tabs, Auto tab, checks, histogram, compare and live preview.
+  ...edit,
 };

@@ -1,95 +1,311 @@
 /**
- * The current pick, large: the edited picture, and the subject mask on top when asked. Press and hold the photo (or
- * the Hold button, or the \ key) for before; swipe for the next pick; pinch, double-tap or + and - to zoom.
- * Nothing but the picture (and the mask the person asked for) sits on the photo: whether it shows Before or After,
- * the zoom level and what the edit is doing are all said in words beside it. Says plainly whether the picture came
- * from the RAW sensor data.
+ * The Edit photo area IS the V2 canvas (owner, wireframe comments 30 Nov):
+ * - drag (or Space + drag) to move, the wheel, a pinch, Ctrl + wheel or + and − to zoom, Fit · 100% · 200% in one press,
+ *   the true zoom level in words, a draggable navigator while zoomed, double-click (double-tap) for 100% and back;
+ * - past what the review picture holds it shows real detail: exact 100% tiles of the full develop (engine.detailTiles),
+ *   never an enlarged screen copy, with "Refining detail" said while they are made;
+ * - the marks (one check overlay, Share-shape guides) live inside the zoomed layer, so they move with the photo;
+ * - hold for before; a compare line driven by a range input; the GPU live draft while a control moves;
+ * - at fit, a swipe up or down (touch and pen) changes photo; never while zoomed.
+ * Under the photo, in words: where the picture came from, Preview / Refining detail / Exact, the zoom, and the legend.
+ * A tab that paints (P6's brush) hands a `PhotoPen`: the pen (and the mouse, when it asks) then paints with pressure,
+ * a hovering pen shows the brush outline, a resting palm is ignored and a finger still moves and zooms the photo.
  */
-import { useState, type KeyboardEvent } from 'react';
-import type { V3Photo } from '../contract';
-import { isWorking } from './editStatus';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { SkyClipReport } from '../../core/clippedSky';
+import type { PhotoCheck } from '../../core/photoChecks';
+import type { PhotoEdit } from '../../core/photoEdits';
+import type { V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
+import {
+  clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
+  type Size,
+} from './canvasView';
+import { CheckOverlay } from './CheckOverlay';
+import { renderWord } from './editStatus';
+import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
-import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
-import { T, known, say } from './text';
+import { usePenSurface, type BrushFeel } from './input/pen';
+import { LivePreview } from './live/LivePreview';
+import type { OverlayId } from './overlays';
+import { PictureFrame, type Zoom } from './PictureFrame';
+import { T, say } from './text';
 
-export function EditPicture({ photo, before, onBefore, showMask, onShowMask, zoom, onZoom, onSwipe }: {
+export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; content: Size }
+
+export function EditPicture({
+  engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, overlay, checks, sky, shapes, draft, panHeld, pen,
+  onGeometry, detailProgress, touchFirst, onProxy,
+}: {
+  engine: V3Engine;
   photo: V3Photo;
   before: boolean;
   onBefore: (on: boolean) => void;
-  showMask: boolean;
-  onShowMask: (on: boolean) => void;
+  /** The compare line's position in % from the left, or null when it is off. */
+  compare: number | null;
+  onCompare: (value: number) => void;
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
   onSwipe: (direction: 'next' | 'previous') => void;
+  overlay: OverlayId | null;
+  checks: readonly PhotoCheck[];
+  sky: SkyClipReport | null;
+  shapes: boolean;
+  draft: PhotoEdit | null;
+  panHeld: boolean;
+  pen: PhotoPen | null;
+  onGeometry: (geometry: CanvasGeometry) => void;
+  detailProgress: number | null;
+  touchFirst: boolean;
+  /** The working-stage proxy, once the live preview has it (the clipped-sky measure reads it). */
+  onProxy?: (proxy: V3Proxy | null) => void;
 }) {
   const { edit } = photo;
-  const [aspect, setAspect] = useState<number | undefined>(undefined);
   const after = edit.afterUrl ?? null;
-  const shown = before ? (edit.beforeUrl ?? after) : after;
-  const picture = shown ?? photo.thumbUrl;
-  const working = isWorking(edit.status);
-  const settled = edit.status === 'ready' || edit.status === 'left-as-shot';
-  const message = known(edit.message)
-    ?? (edit.status === 'developing' ? T.msgDeveloping
-      : edit.status === 'editing' ? T.msgEditing
-        : edit.status === 'queued' ? T.waitingTurn
-          : edit.status === 'left-as-shot' ? T.msgLeftAsShot
-            : edit.status === 'failed' ? T.statusFailed : null);
-  const holdKeys = (on: boolean) => (event: KeyboardEvent) => {
+  const beforeUrl = edit.beforeUrl ?? after;
+  const picture = after ?? photo.thumbUrl;
+  const [natural, setNatural] = useState<Size | null>(null);
+  const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
+  const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
+  const [live, setLive] = useState<boolean | null>(null);
+
+  useEffect(() => setNatural(null), [photo.id]);
+  useEffect(() => {
+    if (!frameEl || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      setFrame((now) => (Math.abs(now.width - width) < 0.5 && Math.abs(now.height - height) < 0.5 ? now : { width, height }));
+    });
+    observer.observe(frameEl);
+    return () => observer.disconnect();
+  }, [frameEl]);
+
+  // The original's pixels: the develop's size, else the picture's own.
+  const pixels: Size | null = edit.pixels ?? natural;
+  const ratio = pixels ? fitRatio(frame, pixels) : 1;
+  const content = pixels ? fittedSize(pixels, ratio) : { width: frame.width, height: frame.height };
+  const most = maxScale(ratio);
+  useEffect(() => {
+    if (pixels && frame.width > 0) onGeometry({ frame, pixels, ratio, content });
+  }, [pixels?.width, pixels?.height, frame.width, frame.height]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const zoomed = zoom.scale > 1.001;
+  const percent = truePercent(zoom.scale, ratio);
+  const visible = pixels && frame.width > 0 ? visibleRect(frame, pixels, zoom.scale, zoom.pan) : null;
+  const detail = Boolean(pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width) && edit.status === 'ready');
+
+  const render = renderWord(edit, Boolean(draft));
+  const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
+  const legend = overlayLegend(overlay, checks);
+  const holdKeys = (on: boolean) => (event: React.KeyboardEvent) => {
     if (event.key === ' ' || event.key === 'Enter') { event.preventDefault(); onBefore(on); }
   };
+  const contentStyle: CSSProperties = { width: content.width, height: content.height };
 
   return (
     <div className="v3-edit-picture">
-      <PictureFrame zoom={zoom} onZoom={onZoom} onSwipe={onSwipe} onHold={after ? onBefore : undefined}
-        className="v3-picture-frame" busy={working} aspect={aspect}>
-        {picture
-          ? <img src={picture} alt={photo.name} draggable={false} data-testid="v3-edit-image"
-            onLoad={(event) => { const { naturalWidth: w, naturalHeight: h } = event.currentTarget; if (w > 0 && h > 0) setAspect(w / h); }} />
-          : <span className="v3-muted">{T.noPreview}</span>}
-        {showMask && !before && edit.maskUrl && <img className="v3-mask" src={edit.maskUrl} alt="" draggable={false} />}
-      </PictureFrame>
+      <div className="v3-canvas-wrap">
+        <PictureFrame zoom={zoom} onZoom={onZoom} onSwipe={onSwipe} onHold={after ? onBefore : undefined}
+          className="v3-picture-frame v3-edit-canvas" busy={edit.status === 'developing' || edit.status === 'editing'}
+          swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
+          doubleTapScale={pixels ? Math.max(1.001, 1 / ratio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
+          ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}>
+          <div className="v3-canvas-content" style={contentStyle} aria-label={T.canvasLabel} role="img">
+            {picture
+              ? <img src={before ? (beforeUrl ?? picture) : picture} alt={photo.name} draggable={false} data-testid="v3-edit-image"
+                onLoad={(event) => {
+                  const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+                  if (width > 0 && height > 0 && !before) setNatural((now) => (now && now.width === width && now.height === height ? now : { width, height }));
+                }} />
+              : <span className="v3-muted">{T.noPreview}</span>}
+            {!before && (
+              <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={draft}
+                stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive} onProxy={onProxy} />
+            )}
+            {!before && detail && pixels && visible && (
+              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} />
+            )}
+            {!before && compare !== null && beforeUrl && (
+              <>
+                <img className="v3-compare-before" src={beforeUrl} alt="" draggable={false} style={{ clipPath: `inset(0 ${100 - compare}% 0 0)` }} />
+                <span className="v3-compare-rule" style={{ left: `${compare}%` }} aria-hidden="true" />
+              </>
+            )}
+            {!before && <CheckOverlay overlay={overlay} checks={checks} subject={subject} sky={sky} shapes={shapes} width={content.width} height={content.height} />}
+          </div>
+        </PictureFrame>
+        {frameEl && pen && <PenSurface element={frameEl} pen={pen} zoom={zoom} frame={frame} content={content} />}
+        {zoomed && pixels && (
+          <Navigator picture={edit.afterUrl ?? photo.thumbUrl} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
+            onMove={(fx, fy) => onZoom({ scale: zoom.scale, pan: panForNavigator(fx, fy, zoom.scale, frame, content, ratio) })}
+            onNudge={(key, big) => { const pan = nudgePan(zoom.pan, key, big, frame); if (pan) onZoom({ scale: zoom.scale, pan: clampCanvasPan(pan, zoom.scale, frame, content, ratio) }); }} />
+        )}
+      </div>
 
-      <div className="v3-picture-status" aria-live="polite">
+      <p className="v3-picture-status" aria-live="polite" data-testid="v3-picture-status">
         {after && (
           <span className={`v3-view-label${before ? ' is-before' : ''}`} data-testid="v3-view-label">
             <Icon name={before ? 'eye' : 'tick'} /><span>{before ? T.before : T.after}</span>
           </span>
         )}
-        {working && <span className="v3-working"><Icon name="waiting" /><span>{message}</span></span>}
-      </div>
+        <span data-testid="v3-source">{sourceWords(photo)}</span>
+        {(after || draft) && (
+          <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state">
+            {detailProgress !== null ? say('renderDetail', { percent: Math.round(detailProgress * 100) }) : render.word}
+          </span>
+        )}
+        <output data-testid="v3-zoom-level">{say('zoomLevel', { value: percent })}</output>
+        {legend && <span className="v3-legend" data-testid="v3-legend">{legend}</span>}
+        {shapes && <span className="v3-legend">{T.legendShapes}</span>}
+        {live === false && draft && <span className="v3-muted">{T.liveNoGpu}</span>}
+      </p>
 
-      <div className="v3-picture-tools">
-        <button
-          type="button"
-          className="v3-button"
-          aria-pressed={before}
-          aria-keyshortcuts="\"
-          disabled={!after}
+      <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel}>
+        <button type="button" className="v3-button" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
+          data-testid="v3-before"
           onPointerDown={(event) => { event.currentTarget.setPointerCapture?.(event.pointerId); onBefore(true); }}
-          onPointerUp={() => onBefore(false)}
-          onPointerCancel={() => onBefore(false)}
-          onLostPointerCapture={() => onBefore(false)}
-          onKeyDown={holdKeys(true)}
-          onKeyUp={holdKeys(false)}
-          onBlur={() => onBefore(false)}
-          onContextMenu={(event) => event.preventDefault()}
-        >
+          onPointerUp={() => onBefore(false)} onPointerCancel={() => onBefore(false)} onLostPointerCapture={() => onBefore(false)}
+          onKeyDown={holdKeys(true)} onKeyUp={holdKeys(false)} onBlur={() => onBefore(false)}
+          onContextMenu={(event) => event.preventDefault()}>
           <Icon name="eye" /><span>{T.holdBefore}</span><kbd>\</kbd>
         </button>
-        <label className="v3-check">
-          <input type="checkbox" checked={showMask} disabled={!edit.maskUrl} onChange={(event) => onShowMask(event.currentTarget.checked)} />
-          <Icon name="mask" /><span>{T.showMask}</span> <kbd>M</kbd>
-        </label>
-        <ZoomControls zoom={zoom} onZoom={onZoom} label={say('zoomLevel', { value: Math.round(zoom.scale * 100) })}
-          zoomInLabel={T.zoomIn} zoomOutLabel={T.zoomOut} fitLabel={T.zoomFit} keys={{ in: '+', out: '-', fit: '0' }} />
+        <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
+          data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
+          <span aria-hidden="true">◑</span><span>{T.compare}</span><kbd>C</kbd>
+        </button>
+        {compare !== null && (
+          <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
+            data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
+        )}
       </div>
-      <p className="v3-hint v3-touch-only">{T.gestureHintEdit}</p>
-
-      {settled && (edit.fromSensor
-        ? <p className="v3-badge"><Icon name="sensor" /><span>{T.fromSensor}</span>{edit.pixels && <span className="v3-muted"> · {say('pixels', { width: edit.pixels.width, height: edit.pixels.height })}</span>}</p>
-        : photo.kind === 'raw' && <p className="v3-note"><Icon name="warning" /><span>{T.msgEditingPreviewNotRaw}</span></p>)}
-      {!working && message && edit.status !== 'ready' && <p className="v3-note" role="note"><span>{message}</span></p>}
+      <p className="v3-hint">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
     </div>
   );
+}
+
+/** The recipe fields the proxy already holds; a change to them needs a new proxy. */
+function stageKeyOf(recipe: PhotoEdit | null): string {
+  if (!recipe) return '';
+  const r = recipe as unknown as Record<string, unknown>;
+  return JSON.stringify([r.denoise, r.denoiseLuminance, r.denoiseOwn, r.denoiseZones, r.heal]);
+}
+
+export function sourceWords(photo: V3Photo): string {
+  const { edit } = photo;
+  if (edit.fromSensor && edit.pixels) return say('sourceSensor', { width: edit.pixels.width, height: edit.pixels.height });
+  if (photo.kind === 'raw') return T.sourcePreview;
+  if (edit.pixels) return say('sourceFile', { width: edit.pixels.width, height: edit.pixels.height });
+  return '';
+}
+
+function overlayLegend(overlay: OverlayId | null, checks: readonly PhotoCheck[]): string | null {
+  if (!overlay) return null;
+  if (overlay === 'subject') return T.legendSubject;
+  if (overlay === 'thirds') return T.legendThirds;
+  if (overlay === 'sky') return T.legendSky;
+  const key = checks.find((check) => check.id === overlay)?.evidence?.legendKey;
+  return key ? (T as unknown as Record<string, string>)[key] ?? null : null;
+}
+
+/** Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. */
+function DetailTiles({ engine, id, pixels, visible, seq }: { engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number }) {
+  const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
+  const rects = useMemo(() => tileRects(visible, pixels), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
+  useEffect(() => setTiles(new Map()), [id, seq]);
+  useEffect(() => {
+    let live = true;
+    const wanted = rects.filter((r) => !tiles.has(`${r.x},${r.y}`));
+    if (!wanted.length) return undefined;
+    const timer = window.setTimeout(() => {
+      void engine.detailTiles(id, wanted).then((got) => {
+        if (!live || !got.length) return;
+        setTiles((now) => {
+          const next = new Map(now);
+          for (const tile of got) next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
+          return next;
+        });
+      });
+    }, 160);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [engine, id, key, seq]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => engine.cancelDetail(id), [engine, id]);
+  return (
+    <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size}>
+      {[...tiles.values()].map(({ rect, bitmap }) => (
+        <TileCanvas key={`${rect.x},${rect.y}`} bitmap={bitmap} style={{
+          left: `${(rect.x / pixels.width) * 100}%`, top: `${(rect.y / pixels.height) * 100}%`,
+          width: `${(rect.width / pixels.width) * 100}%`, height: `${(rect.height / pixels.height) * 100}%`,
+        }} />
+      ))}
+    </div>
+  );
+}
+
+function TileCanvas({ bitmap, style }: { bitmap: ImageBitmap; style: CSSProperties }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+  }, [bitmap]);
+  return <canvas ref={ref} style={style} />;
+}
+
+/** The navigator: the whole picture small, the part in view boxed. Drag or click to move the view; arrows nudge it. */
+function Navigator({ picture, box, aspect, onMove, onNudge }: {
+  picture: string | null;
+  box: { x: number; y: number; w: number; h: number };
+  aspect: number;
+  onMove: (fx: number, fy: number) => void;
+  onNudge: (key: string, big: boolean) => void;
+}) {
+  const ref = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const at = (event: React.PointerEvent) => {
+    const rect = ref.current?.getBoundingClientRect();
+    if (!rect || rect.width <= 0) return;
+    onMove((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
+  };
+  const width = 160;
+  return (
+    <div className="v3-navigator" ref={ref} style={{ width, height: Math.round(width / Math.max(0.2, aspect)) }} data-testid="v3-navigator"
+      role="group" aria-label={T.navigator} title={T.navigatorTip}
+      onPointerDown={(event) => { event.stopPropagation(); dragging.current = true; event.currentTarget.setPointerCapture?.(event.pointerId); at(event); }}
+      onPointerMove={(event) => { if (dragging.current) at(event); }}
+      onPointerUp={() => { dragging.current = false; }} onPointerCancel={() => { dragging.current = false; }}>
+      {picture && <img src={picture} alt="" draggable={false} />}
+      <button type="button" className="v3-navigator-box" aria-label={T.navigatorTip}
+        style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}
+        onKeyDown={(event) => { if (event.key.startsWith('Arrow')) { event.preventDefault(); event.stopPropagation(); onNudge(event.key, event.shiftKey); } }} />
+      <span className="v3-navigator-word" aria-hidden="true">{T.navigator}</span>
+    </div>
+  );
+}
+
+/** Routes pen (and, when asked, mouse) strokes on the photo to the tab that paints, as picture fractions. */
+function PenSurface({ element, pen, zoom, frame, content }: { element: HTMLDivElement; pen: PhotoPen; zoom: Zoom; frame: Size; content: Size }) {
+  const ref = useRef<HTMLElement | null>(element);
+  ref.current = element;
+  const [hover, setHover] = useState<{ x: number; y: number; feel: BrushFeel } | null>(null);
+  const view = useRef({ zoom, frame, content });
+  view.current = { zoom, frame, content };
+  const toPhoto = (x: number, y: number) => {
+    const { zoom: z, frame: f, content: c } = view.current;
+    const px = (x - f.width / 2 - z.pan.x) / z.scale;
+    const py = (y - f.height / 2 - z.pan.y) / z.scale;
+    return { fx: px / Math.max(1, c.width) + 0.5, fy: py / Math.max(1, c.height) + 0.5 };
+  };
+  usePenSurface(ref, {
+    brush: () => pen.brush(),
+    mousePaints: pen.mousePaints,
+    onStrokeStart: (p) => pen.onStrokeStart?.({ ...toPhoto(p.x, p.y), feel: p.feel, erase: p.erase, kind: p.kind }),
+    onStrokeMove: (p) => pen.onStrokeMove?.({ ...toPhoto(p.x, p.y), feel: p.feel, erase: p.erase, kind: p.kind }),
+    onStrokeEnd: (p) => pen.onStrokeEnd?.(p ? { ...toPhoto(p.x, p.y), feel: p.feel, erase: p.erase, kind: p.kind } : null),
+    onHover: setHover,
+  });
+  if (!hover) return null;
+  const size = Math.max(4, hover.feel.size);
+  return <span className="v3-pen-hover" aria-hidden="true" data-testid="v3-pen-hover" style={{ left: hover.x - size / 2, top: hover.y - size / 2, width: size, height: size }} />;
 }

@@ -1,0 +1,154 @@
+/**
+ * The Auto tab (open at rest), eight controls or fewer: what Auto did in one sentence, Strength, one switch per change
+ * (each with Auto's own number and its reason), Turn all off / on, the checks, and how sure the subject is.
+ * Every switch and the release of Strength is ONE Undo step in the engine; while they move, the GPU draft shows the
+ * change at once (`onDraft`), the same recipe the engine then renders exactly.
+ */
+import { useEffect, useId, useRef, useState } from 'react';
+import { setPartOff, type AutoPartId } from '../../core/autoParts';
+import type { PhotoCheck } from '../../core/photoChecks';
+import type { SkyClipReport } from '../../core/clippedSky';
+import type { PhotoEdit } from '../../core/photoEdits';
+import type { V3Engine, V3Photo } from '../contract';
+import { autoDraft, autoLines, handChanges, offParts, usedParts, type AutoLine } from './autoLines';
+import { ChecksList } from './ChecksList';
+import type { OverlayId } from './overlays';
+import { T, known, percent, say, signedValue, type TextKey } from './text';
+
+export interface AutoTabProps {
+  engine: V3Engine;
+  photo: V3Photo;
+  onDraft: (recipe: PhotoEdit | null) => void;
+  checks: readonly PhotoCheck[];
+  overlay: OverlayId | null;
+  onOverlay: (id: OverlayId) => void;
+  sky: SkyClipReport | null;
+}
+
+export function lineValue(line: AutoLine): string | null {
+  if (!line.value) return null;
+  return line.value.kind === 'percent' ? percent(line.value.amount) : signedValue(Math.round(line.value.amount * 100) / 100);
+}
+
+export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sky }: AutoTabProps) {
+  const { edit } = photo;
+  const auto = edit.auto;
+  const ready = edit.status === 'ready' || edit.status === 'left-as-shot';
+  const lines = autoLines(auto?.recipe, edit.autoParts);
+  const off = offParts(edit.autoParts);
+  const strength = Number.isFinite(edit.strength) ? edit.strength : 1;
+  const hand = auto ? handChanges(edit.recipe, auto.recipe, strength, off) : {};
+  const anyOn = lines.some((line) => line.on);
+
+  const draft = (nextStrength: number, nextOff: readonly AutoPartId[]) => {
+    if (auto) onDraft(autoDraft(auto.recipe, nextStrength, nextOff, hand));
+  };
+  const flip = (line: AutoLine) => {
+    draft(strength, setPartOff(off, line.part, !line.on));
+    engine.setAutoPart(photo.id, line.part, !line.on);
+  };
+  const all = (on: boolean) => {
+    const parts = usedParts(lines);
+    draft(strength, on ? [] : parts);
+    engine.setAutoParts(photo.id, parts, on);
+  };
+
+  const heading = !auto ? T.autoNotYet
+    : lines.length === 0 || auto.verdict === 'left-as-shot' ? T.autoLeftAlone
+      : lines.length === 1 ? T.autoMadeOne : say('autoMadeChanges', { count: lines.length });
+  const subject = auto?.subject;
+  const sure = subject && subject.confidence !== 'low' && subject.method !== 'none';
+  const level = subject?.confidence === 'high' ? T.confidenceHigh : T.confidenceMedium;
+
+  return (
+    <div className="v3-auto-tab" data-testid="v3-auto-tab">
+      <div className="v3-auto-head">
+        <h3 className="v3-auto-verdict" data-testid="v3-auto-verdict">{heading}</h3>
+        {lines.length > 0 && (
+          <button type="button" className="v3-link-button" disabled={!ready} onClick={() => all(!anyOn)} data-testid="v3-auto-all">
+            {anyOn ? T.autoTurnAllOff : T.autoTurnAllOn}
+          </button>
+        )}
+      </div>
+      {auto?.verdict === 'left-as-shot' && known(auto.reason) && <p className="v3-muted">{known(auto.reason)}</p>}
+      {!auto && (edit.status === 'none' || edit.status === 'queued' || edit.status === 'failed') && (
+        <button type="button" className="v3-button" onClick={() => engine.editNow(photo.id)}>{T.autoEditNow}</button>
+      )}
+      {auto && <p className="v3-auto-subject">{sure ? say('autoSubjectFound', { level }) : T.autoSubjectLow}</p>}
+
+      {lines.length > 0 && (
+        <ul className="v3-auto-lines" aria-label={T.tabAuto}>
+          {lines.map((line) => {
+            const value = lineValue(line);
+            return (
+              <li key={line.part}>
+                <button type="button" role="switch" aria-checked={line.on} className="v3-auto-switch" disabled={!ready}
+                  onClick={() => flip(line)} data-part={line.part} title={T.autoSwitchTip}>
+                  <span className="v3-switch-track" aria-hidden="true"><span className="v3-switch-thumb" /></span>
+                  <span className="v3-auto-line-text">
+                    <span className="v3-auto-line-title">{T[line.titleKey as TextKey]}{value && <b className="v3-auto-value"> {value}</b>}</span>
+                    <span className="v3-auto-line-reason">{known(line.reasonKey)}</span>
+                  </span>
+                  <span className="v3-switch-word" aria-hidden="true">{line.on ? T.switchOn : T.switchOff}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {auto && (
+        <DraftSlider label={T.strength} hint={T.strengthTip} value={Math.round(strength * 100)} disabled={!ready}
+          onStart={() => engine.setInteracting(true)}
+          onDraft={(value) => draft(value / 100, off)}
+          onCommit={(value) => { engine.setInteracting(false); if (Math.abs(value / 100 - strength) > 0.004) engine.setStrength(photo.id, value / 100); else onDraft(null); }} />
+      )}
+
+      <ChecksList checks={checks} overlay={overlay} onOverlay={onOverlay} sky={sky} recipe={edit.recipe}
+        onFix={(patch) => { if (edit.recipe) onDraft({ ...edit.recipe, ...patch }); engine.updateRecipe(photo.id, patch); }} />
+    </div>
+  );
+}
+
+/**
+ * A 0–100% slider that sends a draft on every move and commits once on release (pointer up, key up, blur): one Undo
+ * step. Home and End go to the ends; the value is said in words for screen readers.
+ */
+export function DraftSlider({ label, hint, value, disabled, onStart, onDraft, onCommit }: {
+  label: string;
+  hint?: string;
+  value: number;
+  disabled?: boolean;
+  onStart?: () => void;
+  onDraft: (value: number) => void;
+  onCommit: (value: number) => void;
+}) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  const [shown, setShown] = useState(value);
+  const moving = useRef(false);
+  useEffect(() => { if (!moving.current) setShown(value); }, [value]);
+  const commit = () => {
+    if (!moving.current) return;
+    moving.current = false;
+    onCommit(shown);
+  };
+  return (
+    <div className="v3-slider v3-strength" data-testid="v3-strength">
+      <div className="v3-slider-head">
+        <label htmlFor={id}>{label}</label>
+        <output htmlFor={id}>{percent(shown)}</output>
+      </div>
+      <input id={id} type="range" className="inflight-slider" min={0} max={100} step={1} value={shown} disabled={disabled}
+        aria-valuetext={percent(shown)} aria-describedby={hint ? hintId : undefined}
+        onChange={(event) => {
+          if (!moving.current) { moving.current = true; onStart?.(); }
+          const next = Number(event.currentTarget.value);
+          setShown(next);
+          onDraft(next);
+        }}
+        onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
+      {hint && <span id={hintId} className="v3-sr-only">{hint}</span>}
+    </div>
+  );
+}
