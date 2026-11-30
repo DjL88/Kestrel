@@ -58,6 +58,8 @@ const ADMIT_SLICE_MS = 8;
 const REGROUP_DELAY_MS = 300;
 /** A short pause after a change before the exact render is asked for: a newer change in it replaces the render. */
 export const RENDER_DELAY_MS = 30;
+/** How long a background pick must stay on screen before its JPEG is upgraded: photos passed through get no render. */
+export const UPGRADE_SETTLE_MS = 400;
 const MEASURE_TIMEOUT_MS = 60_000;
 const DEVELOP_TIMEOUT_MS = 240_000;
 const ANALYSE_TIMEOUT_MS = 180_000;
@@ -1159,12 +1161,15 @@ export function createV3Engine(): V3Engine {
       status: auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto, recipe: rec.history.present.recipe, strength: rec.strength,
       beforeUrl: urlFor(reply.before), afterUrl: urlFor(reply.after), maskUrl: reply.mask ? urlFor(reply.mask) : null,
       fromSensor: opened.fromSensor, pixels: reply.pixels, message: opened.message,
-      renderState: 'exact', exactAt: now(), exactSeq: rec.exactSeq, autoParts: partsState(auto.recipe, rec.history.present.off),
-      framing: rec.history.present.framing ?? null, timing: { ...rec.photo.edit.timing, analyseMs },
+      // Exact only with the exact picture: the background lane sends a JPEG alone, which is a Preview until upgraded.
+      renderState: reply.bitmap ? 'exact' : 'preview', exactAt: reply.bitmap ? now() : null, exactSeq: rec.exactSeq,
+      autoParts: partsState(auto.recipe, rec.history.present.off), framing: rec.history.present.framing ?? null,
+      timing: { ...rec.photo.edit.timing, analyseMs },
     });
     persist(rec);
     // A change made while it was developing: show it now.
     if (JSON.stringify(rec.history.present.recipe) !== JSON.stringify(reply.recipe)) scheduleRender(rec);
+    else if (rec.id === focusId) upgradeToExact(rec); // opened while the background lane had it
     // Auto asked for while it was being prepared as shot (the Auto button, or "Auto edit all"): applied now, one Undo step.
     if (rec.autoAsked) { rec.autoAsked = false; if (startStrength < 1) autoEdit(rec.id); }
   };
@@ -1345,21 +1350,27 @@ export function createV3Engine(): V3Engine {
     rec.renderTimer = setTimeout(() => { rec.renderTimer = null; void renderNow(rec); }, RENDER_DELAY_MS);
   };
 
-  const renderNow = async (rec: Rec) => {
+  /**
+   * `ifResident`: the lossless upgrade of a background pick's JPEG (upgradeToExact). It says Preview until the exact
+   * picture lands, and if the working copy has gone, or the render fails, the JPEG simply stays: nothing is developed again.
+   */
+  const renderNow = async (rec: Rec, ifResident = false) => {
     if (!live(rec) || !rec.history) return;
     const seq = (rec.renderSeq += 1);
     const recipe = rec.history.present.recipe;
-    const askedAt = rec.stepAt || now();
-    if (rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
+    const askedAt = ifResident ? now() : rec.stepAt || now();
+    if (!ifResident && rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}) }, [], RENDER_TIMEOUT_MS);
     } catch (error) {
-      if (live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
+      if (!ifResident && live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
       return;
     }
     if (reply.type === 'superseded') return; // a newer render for this photo replaced it
     if (!live(rec) || seq !== rec.renderSeq) { if (reply.type === 'rendered') closeBitmap(reply.bitmap); return; }
+    // An upgrade that lands after focus moved on is not kept: the JPEG already shows that recipe.
+    if (ifResident && reply.type === 'rendered' && rec.id !== focusId) { closeBitmap(reply.bitmap); return; }
     if (reply.type === 'rendered') {
       // The exact picture lands as a bitmap at once; the JPEG for object URLs follows later, at low priority.
       closeBitmap(rec.exact);
@@ -1371,12 +1382,62 @@ export function createV3Engine(): V3Engine {
         renderState: 'exact', exactAt: at, exactSeq: rec.exactSeq,
         message: rec.photo.edit.message === 'msgEditFailed' || rec.photo.edit.message === 'msgEditTimedOut' ? null : rec.photo.edit.message,
       });
-      void encodeAfter(rec, seq);
-    } else if (reply.type === 'missing') {
+      upgradedId = ifResident ? rec.id : upgradedId === rec.id ? null : upgradedId;
+      if (!ifResident) void encodeAfter(rec, seq); // an upgrade renders the recipe its JPEG already shows
+    } else if (reply.type === 'missing' && !ifResident) {
       // The worker let this photo's working copy go: develop it again, keeping the recipe and its Undo history.
       rec.urgent = true;
       queueEdit(rec, true);
     }
+  };
+
+  /**
+   * A background pick shows its quality-0.9 JPEG (no bitmap, so no memory held for it). When it has stayed on screen for
+   * UPGRADE_SETTLE_MS, render it once from the working copy the foreground lane adopted, so the picture becomes exact
+   * without a slider being moved. Photos only passed through get no render, and one upgrade runs at a time, so the photo
+   * on screen never waits behind a queue of them. Never over a render already asked for (that one makes it exact, or
+   * develops it again if the copy has gone). The bitmap is let go when focus leaves (leaveUpgrade).
+   */
+  let upgradeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The photo focus has settled on (until its upgrade starts), the one upgrade in flight, and the photo holding an upgrade bitmap. */
+  let settledOn: string | null = null;
+  let upgrading = false;
+  let upgradedId: string | null = null;
+
+  const wantsUpgrade = (rec: Rec) => !rec.exact && !!rec.history && !!rec.photo.edit.afterUrl && !rec.renderTimer
+    && rec.photo.edit.renderState === 'preview' && (rec.photo.edit.status === 'ready' || rec.photo.edit.status === 'left-as-shot');
+
+  const startUpgrade = () => {
+    const rec = focusId && focusId === settledOn ? byId.get(focusId) : undefined;
+    if (upgrading || !rec || !wantsUpgrade(rec)) return;
+    upgrading = true;
+    settledOn = null; // one try per visit: a copy that has gone keeps its JPEG, and is not asked for again
+    void renderNow(rec, true).finally(() => { upgrading = false; startUpgrade(); });
+  };
+
+  const upgradeToExact = (rec: Rec) => {
+    if (!wantsUpgrade(rec)) return;
+    if (rec.id === settledOn) { startUpgrade(); return; }
+    if (upgradeTimer) clearTimeout(upgradeTimer);
+    upgradeTimer = setTimeout(() => {
+      upgradeTimer = null;
+      if (rec.id !== focusId) return;
+      settledOn = rec.id;
+      startUpgrade();
+    }, UPGRADE_SETTLE_MS);
+  };
+
+  /** Focus leaves a photo: its waiting upgrade is dropped, and an upgrade-only bitmap is let go (its JPEG stays). */
+  const leaveUpgrade = () => {
+    if (upgradeTimer) clearTimeout(upgradeTimer);
+    upgradeTimer = null;
+    settledOn = null;
+    const rec = upgradedId ? byId.get(upgradedId) : undefined;
+    upgradedId = null;
+    if (!rec?.exact) return;
+    closeBitmap(rec.exact);
+    rec.exact = null;
+    if (rec.photo.edit.renderState === 'exact') setEdit(rec, { renderState: 'preview', exactAt: null });
   };
 
   /** The JPEG of the last exact render, for `afterUrl` (kept for views that show an image URL). */
@@ -1527,13 +1588,17 @@ export function createV3Engine(): V3Engine {
   };
 
   const setFocus = (id: string | null, neighbours: readonly string[] = []) => {
-    focusId = id && byId.has(id) ? id : null;
+    const onScreen = id && byId.has(id) ? id : null;
+    if (onScreen !== focusId) leaveUpgrade();
+    focusId = onScreen;
     pipeline.focus(focusId);
     if (!focusId) return;
     const rec = byId.get(focusId)!;
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
     if (rec.photo.picked && waitingForEdit(rec)) editNow(rec.id);
     else if (rec.photo.edit.status === 'queued') { rec.urgent = true; queueEdit(rec, true); }
+    // A background pick on screen: its JPEG is upgraded to the exact picture, if its working copy is still kept.
+    else upgradeToExact(rec);
     // Its neighbours are prepared next, nearest first, right behind it.
     const next = prefetchOrder(focusId, neighbours).map((n) => byId.get(n)).filter((r): r is Rec => !!r && r.photo.edit.status === 'queued');
     for (const neighbour of next.reverse()) {
@@ -1997,6 +2062,7 @@ export function createV3Engine(): V3Engine {
     inPipeline.clear();
     if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
     for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
+    leaveUpgrade();
     // Exports stop after the current file; running jobs end as stopped; receipts of finished ones go with the session.
     for (const stop of exportStops.values()) stop.abort();
     jobs.clear();
