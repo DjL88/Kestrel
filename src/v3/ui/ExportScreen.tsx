@@ -1,23 +1,32 @@
 /**
- * Screen 4, Export: which photos (every finished pick by default), JPEG full size, JPEG 2048 px or 16-bit TIFF, the
- * JPEG quality, then progress with each file's status and any failures listed plainly. Each file is a download.
+ * Screen 4, Export: which photos (every finished pick by default), which formats (as many as wanted: the whole picture
+ * at full size or 2048 px, Instagram 4:5 and 1:1, a 9:16 story, 3:2 and 16:9, the shaped ones cropped round the
+ * subject), JPEG or 16-bit TIFF and the JPEG quality, then progress with each photo's status, every file saved and how
+ * it was framed, and any failures listed plainly. Each file is a download.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { V3Engine, V3ExportProgress, V3ExportRequest, V3Snapshot } from '../contract';
+import type { V3Engine, V3ExportFormat, V3ExportProgress, V3ExportRequest, V3FormatId, V3FrameFit, V3Snapshot } from '../contract';
+import { V3_FORMATS, cleanFormats } from '../engine/formats';
 import { CommitSlider } from './CommitSlider';
 import { statusWord } from './editStatus';
 import { fileStatuses, type FileExportStatus } from './exportStatus';
 import { exportableByDefault, picksInOrder } from './filters';
 import { Icon, type IconName } from './Icons';
-import { T, known, percent, say } from './text';
+import { T, known, percent, say, type TextKey } from './text';
 
-type Choice = 'jpegFull' | 'jpeg2048' | 'tiff';
+const FORMAT_WORDS: Record<V3FormatId, TextKey> = {
+  full: 'fmtFull', long2048: 'fmtLong2048', ig45: 'fmtIg45', ig11: 'fmtIg11', story: 'fmtStory', r32: 'fmtR32', r169: 'fmtR169',
+};
 
-const CHOICES: readonly { value: Choice; label: 'formatJpegFull' | 'formatJpeg2048' | 'formatTiff' }[] = [
-  { value: 'jpegFull', label: 'formatJpegFull' },
-  { value: 'jpeg2048', label: 'formatJpeg2048' },
-  { value: 'tiff', label: 'formatTiff' },
-];
+/** How each file was framed, in words (never colour alone); the two worth a second look carry the warning mark. */
+const FIT_WORDS: Record<V3FrameFit, { key: TextKey; look: boolean }> = {
+  whole: { key: 'fitWhole', look: false },
+  subject: { key: 'fitSubject', look: false },
+  tight: { key: 'fitTight', look: true },
+  'kept-whole': { key: 'fitKeptWhole', look: true },
+  focus: { key: 'fitFocus', look: true },
+  centred: { key: 'fitCentred', look: true },
+};
 
 const FILE_STATUS: Record<FileExportStatus, { word: string; icon: IconName }> = {
   waiting: { word: T.exportWaiting, icon: 'waiting' },
@@ -26,19 +35,32 @@ const FILE_STATUS: Record<FileExportStatus, { word: string; icon: IconName }> = 
   failed: { word: T.exportFailed, icon: 'warning' },
 };
 
-export function requestFor(ids: readonly string[], choice: Choice, quality: number): V3ExportRequest {
+/** Long labels wrap on a phone rather than run off the screen. */
+const WRAP = { whiteSpace: 'normal' } as const;
+
+export function requestFor(ids: readonly string[], formats: readonly V3FormatId[], file: V3ExportFormat, quality: number): V3ExportRequest {
+  const chosen = cleanFormats(formats);
   return {
     photoIds: [...ids],
-    format: choice === 'tiff' ? 'tiff16' : 'jpeg',
-    longEdge: choice === 'jpeg2048' ? 2048 : null,
+    format: file === 'tiff16' ? 'tiff16' : 'jpeg',
+    longEdge: chosen.length === 1 && chosen[0] === 'long2048' ? 2048 : null,
     quality: Math.min(1, Math.max(0.5, quality / 100)),
+    formats: chosen,
   };
+}
+
+function sizeWords(id: V3FormatId): string {
+  const spec = V3_FORMATS.find((format) => format.id === id);
+  if (!spec) return '';
+  if (spec.width > 0 && spec.height > 0) return say('fmtSize', { width: spec.width, height: spec.height });
+  return spec.longEdge ? '' : T.fmtFullSize;
 }
 
 export function ExportScreen({ engine, snapshot }: { engine: V3Engine; snapshot: V3Snapshot }) {
   const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(picks.filter(exportableByDefault).map((photo) => photo.id)));
-  const [choice, setChoice] = useState<Choice>('jpegFull');
+  const [formats, setFormats] = useState<ReadonlySet<V3FormatId>>(() => new Set<V3FormatId>(['full']));
+  const [file, setFile] = useState<V3ExportFormat>('jpeg');
   const [quality, setQuality] = useState(92);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<V3ExportProgress | null>(null);
@@ -49,21 +71,24 @@ export function ExportScreen({ engine, snapshot }: { engine: V3Engine; snapshot:
   useEffect(() => () => abort.current?.abort(), []);
 
   const ids = picks.filter((photo) => chosen.has(photo.id)).map((photo) => photo.id);
+  const formatList = cleanFormats([...formats]);
   const names = useMemo(() => new Map(snapshot.photos.map((photo) => [photo.id, photo.name])), [snapshot.photos]);
   const statuses = fileStatuses(runIds, progress, running, names);
+  const canStart = ids.length > 0 && formatList.length > 0 && !running;
 
   const toggle = (id: string, on: boolean) => setChosen((set) => { const next = new Set(set); if (on) next.add(id); else next.delete(id); return next; });
+  const toggleFormat = (id: V3FormatId, on: boolean) => setFormats((set) => { const next = new Set(set); if (on) next.add(id); else next.delete(id); return next; });
 
   const start = async () => {
-    if (ids.length === 0 || running) return;
+    if (!canStart) return;
     const controller = new AbortController();
     abort.current = controller;
     setRunIds(ids);
     setRunning(true);
     setOutcome(null);
-    setProgress({ done: 0, total: ids.length, current: null, failed: [] });
+    setProgress({ done: 0, total: ids.length, current: null, failed: [], files: [] });
     try {
-      const result = await engine.exportPhotos(requestFor(ids, choice, quality), setProgress, controller.signal);
+      const result = await engine.exportPhotos(requestFor(ids, formatList, file, quality), setProgress, controller.signal);
       setProgress(result);
       setOutcome(controller.signal.aborted ? 'stopped' : 'done');
     } catch {
@@ -76,6 +101,7 @@ export function ExportScreen({ engine, snapshot }: { engine: V3Engine; snapshot:
 
   const savedCount = [...statuses.values()].filter((status) => status === 'saved').length;
   const failed = progress?.failed ?? [];
+  const saved = progress?.files ?? [];
   const live = running && progress
     ? say('exportProgress', { done: progress.done, total: progress.total })
     : outcome === 'done' ? say('exportDone', { done: savedCount })
@@ -96,14 +122,14 @@ export function ExportScreen({ engine, snapshot }: { engine: V3Engine; snapshot:
           <ul className="v3-export-list">
             {picks.map((photo) => {
               const edit = statusWord(photo.edit.status);
-              const file = runIds.includes(photo.id) ? FILE_STATUS[statuses.get(photo.id) ?? 'waiting'] : null;
+              const status = runIds.includes(photo.id) ? FILE_STATUS[statuses.get(photo.id) ?? 'waiting'] : null;
               return (
                 <li key={photo.id}>
                   <label className="v3-check">
                     <input type="checkbox" checked={chosen.has(photo.id)} onChange={(event) => toggle(photo.id, event.currentTarget.checked)} />
                     <span className="v3-export-name">{photo.name}</span>
                   </label>
-                  <span className="v3-status"><Icon name={(file ?? edit).icon} size={14} /><span>{(file ?? edit).word}</span></span>
+                  <span className="v3-status"><Icon name={(status ?? edit).icon} size={14} /><span>{(status ?? edit).word}</span></span>
                 </li>
               );
             })}
@@ -111,35 +137,70 @@ export function ExportScreen({ engine, snapshot }: { engine: V3Engine; snapshot:
         )}
       </fieldset>
 
+      <fieldset className="v3-card" disabled={running} data-testid="v3-export-formats">
+        <legend>{T.formatsHeading}</legend>
+        <p className="v3-muted">{T.formatsNote}</p>
+        {V3_FORMATS.map((format) => {
+          const size = sizeWords(format.id);
+          return (
+            <label key={format.id} className="v3-check" style={WRAP}>
+              <input type="checkbox" value={format.id} checked={formats.has(format.id)} onChange={(event) => toggleFormat(format.id, event.currentTarget.checked)} />
+              <span>{T[FORMAT_WORDS[format.id]]}{size && <span className="v3-muted"> · {size}</span>}</span>
+            </label>
+          );
+        })}
+        <p className="v3-muted">{T.exportLightNote}</p>
+      </fieldset>
+
       <fieldset className="v3-card" disabled={running}>
-        <legend>{T.formatHeading}</legend>
-        {CHOICES.map((option) => (
-          <label key={option.value} className="v3-check">
-            <input type="radio" name="v3-format" value={option.value} checked={choice === option.value} onChange={() => setChoice(option.value)} />
-            <span>{T[option.label]}</span>
-          </label>
-        ))}
-        {choice !== 'tiff' && (
+        <legend>{T.fileTypeHeading}</legend>
+        <label className="v3-check">
+          <input type="radio" name="v3-file-type" value="jpeg" checked={file === 'jpeg'} onChange={() => setFile('jpeg')} />
+          <span>{T.fileJpeg}</span>
+        </label>
+        <label className="v3-check">
+          <input type="radio" name="v3-file-type" value="tiff16" checked={file === 'tiff16'} onChange={() => setFile('tiff16')} />
+          <span>{T.fileTiff}</span>
+        </label>
+        {file === 'jpeg' && (
           <CommitSlider label={T.quality} min={50} max={100} step={1} value={quality} format={percent} onCommit={setQuality} disabled={running} />
         )}
       </fieldset>
 
       <div className="v3-row">
-        <button type="button" className="v3-primary" disabled={ids.length === 0 || running} onClick={() => void start()}>
+        <button type="button" className="v3-primary" disabled={!canStart} onClick={() => void start()}>
           <Icon name="export" /><span>{ids.length === 1 ? T.exportOne : say('exportMany', { count: ids.length })}</span>
         </button>
         {running && <button type="button" className="v3-button" onClick={() => abort.current?.abort()}>{T.exportStop}</button>}
+        {canStart && formatList.length > 1 && <span className="v3-muted">{say('exportFilesCount', { count: ids.length * formatList.length })}</span>}
       </div>
       {ids.length === 0 && !running && <p className="v3-muted">{T.exportNothing}</p>}
+      {ids.length > 0 && formatList.length === 0 && !running && <p className="v3-muted">{T.exportPickFormat}</p>}
 
       {progress && (
         <div className="v3-card">
           <progress className="v3-progress" max={Math.max(1, progress.total)} value={progress.done} aria-label={say('exportProgress', { done: progress.done, total: progress.total })} />
           <p>{live}</p>
-          {running && progress.current && <p className="v3-muted">{say('exportNow', { name: progress.current })}</p>}
+          {running && progress.current && <p className="v3-muted">{say('exportNow', { name: names.get(progress.current) ?? progress.current })}</p>}
         </div>
       )}
       <div className="v3-sr-only" role="status" aria-live="polite">{live}</div>
+
+      {saved.length > 0 && (
+        <section className="v3-card" aria-labelledby="v3-files-title" data-testid="v3-export-files">
+          <h3 id="v3-files-title"><Icon name="tick" /> {T.filesHeading}</h3>
+          <ul className="v3-plain-list">
+            {saved.map((item) => {
+              const fit = FIT_WORDS[item.fit];
+              return (
+                <li key={item.name}>
+                  <strong>{item.name}</strong> · {say('filePixels', { width: item.width, height: item.height })} · {fit.look && <Icon name="warning" size={14} />} {T[fit.key]}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
 
       {failed.length > 0 && (
         <section className="v3-card" aria-labelledby="v3-failed-title">

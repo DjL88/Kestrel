@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCards, cleanCandidate, maskEdge, dilate, maskValuesFromRgba, boxPixels, toUnified, swipeVerdicts, TASK_CONTROLS, CARDS_FORMAT } from '../lib/cards.js';
+import { parseCards, cleanCandidate, dataUrlBytes, maskEdge, dilate, maskValuesFromRgba, boxPixels, toUnified, swipeVerdicts, TASK_CONTROLS, CARDS_FORMAT } from '../lib/cards.js';
 import { LabelStore, MemoryBackend } from '../lib/store.js';
 
 const manifest = (items, extra = {}) => JSON.stringify({ format: CARDS_FORMAT, round: 2, items, ...extra });
@@ -98,4 +98,22 @@ test('ingest reports how each hidden candidate source fared', async () => {
   const rec = (task, source, verdict, extra = {}) => ({ task, mode: task, verdict, candidate: { source }, ...extra });
   const t = sourceTable([rec('mask', 'a', 'good'), rec('mask', 'a', 'missed'), rec('mask', 'b', 'good'), rec('mask', 'b', 'good', { reshowOf: 'x' }), { task: 'colour', verdict: 'good', candidate: null }]);
   assert.deepEqual(t, { mask: { a: { shown: 2, verdicts: { good: 1, missed: 1 } }, b: { shown: 1, verdicts: { good: 1 } } } });
+});
+
+test('edit cards: before and after of one photo, steps and recipe kept; pictures may travel inside the manifest', () => {
+  const px = 'data:image/jpeg;base64,/9j/2Q==';
+  const edit = { item_id: 'v3-a', image: 'a.after.jpg', task: 'edit', candidate_id: 'e1',
+    candidate: { kind: 'before_after', before: 'a.before.jpg', steps: [{ key: 'didLift', value: 0.4 }, { key: 'didDenoise' }], recipe: { exposure: 0.4 }, source: 'inflight-v3-auto' } };
+  const r = parseCards(manifest([edit], { files: { 'a.after.jpg': px, 'a.before.jpg': px, '../x.jpg': px, 'b.jpg': 'https://example.com/b.jpg' } }));
+  assert.equal(r.items.length, 1); assert.equal(r.items[0].key, 'edit:v3-a:e1');
+  assert.deepEqual(r.items[0].candidate, edit.candidate);
+  assert.deepEqual(Object.keys(r.files), ['a.after.jpg', 'a.before.jpg']);
+  assert.equal(r.problems.length, 2); // the path and the web address are refused, never fetched
+  assert.deepEqual([...dataUrlBytes(px).bytes], [0xff, 0xd8, 0xff, 0xd9]);
+  assert.equal(dataUrlBytes('data:text/html;base64,PGI+'), null);
+  for (const bad of [{ kind: 'before_after' }, { kind: 'before_after', before: 'x/y.jpg' }, { kind: 'before_after', before: 'b.jpg', steps: [{ key: 1 }] },
+    { kind: 'before_after', before: 'b.jpg', recipe: [1] }, { kind: 'box', before: 'b.jpg' }]) assert.equal(cleanCandidate('edit', bad), null, JSON.stringify(bad));
+  assert.deepEqual(Object.fromEntries(Object.entries(swipeVerdicts('edit')).map(([d, c]) => [d, c.id])), { right: 'good', left: 'bad', up: 'too_strong', down: 'too_weak' });
+  // packs without `files` read exactly as before
+  assert.deepEqual(parseCards(manifest([crop])).files, {});
 });
