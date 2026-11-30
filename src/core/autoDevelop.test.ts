@@ -5,6 +5,7 @@ import { DEFAULT_EDIT, type PhotoEdit } from './photoEdits';
 import { master16Blocker } from './master16';
 import { renderRecipePreview } from './naturalAuto';
 import { closeRobinGreen, darkBackgroundBird, robinBrightBokeh, underexposedFlat, woodlandDarkBird, type SyntheticScene } from './syntheticScenes';
+import { readMood } from './autoFinish';
 
 type Subject = NonNullable<AutoDevelopInput['subject']>;
 
@@ -257,4 +258,79 @@ test('ISO 1000 with no tone change still gets own denoise and colour noise reduc
   assert.ok((result.recipe.denoiseOwn ?? 0) > 0 && (result.recipe.denoise ?? 0) > 0, JSON.stringify(result.recipe));
   assert.ok(result.steps.some((s) => s.key === 'didDenoise'));
   assertExportable(result);
+});
+
+test('a storm-sky frame with a dim trusted subject: the subject alone is lifted (at most 0.75), the frame is not; a rejected lift is reported, never applied', () => {
+  const W = 240, H = 160;
+  // A grey storm sky over a dim perched bird with one small lit patch (what is exposed for), on a dark foreground.
+  const stormBird = (body: number, ground: [number, number, number]) => {
+    const pixels = new Uint8ClampedArray(W * H * 4);
+    const mask = new Float32Array(W * H);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const i = (y * W + x) * 4;
+      let c: number[];
+      if (((x - 120) / 26) ** 2 + ((y - 92) / 16) ** 2 < 1) {
+        mask[y * W + x] = 1;
+        const t = 6 * Math.sin(x * 0.9 + y * 0.4);
+        c = Math.hypot(x - 108, y - 86) < 4 ? [235, 228, 215] : [body + t, body - 3 + t, body - 6 + t];
+      } else if (y < H * 0.55) { const v = 112 + Math.round(4 * Math.sin(x / 30)); c = [v - 2, v, v + 4]; }
+      else { const t = ((x * 7 + y * 13) % 9) * 3; c = [ground[0] + t, ground[1] + t, ground[2] + t]; }
+      pixels[i] = c[0]; pixels[i + 1] = c[1]; pixels[i + 2] = c[2]; pixels[i + 3] = 255;
+    }
+    const gw = 32, gh = 24, bytes = new Uint8Array(gw * gh);
+    for (let gy = 0; gy < gh; gy += 1) for (let gx = 0; gx < gw; gx += 1) {
+      let s = 0, n = 0;
+      for (let y = Math.floor((gy * H) / gh); y < Math.floor(((gy + 1) * H) / gh); y += 1) {
+        for (let x = Math.floor((gx * W) / gw); x < Math.floor(((gx + 1) * W) / gw); x += 1) { s += mask[y * W + x]; n += 1; }
+      }
+      bytes[gy * gw + gx] = Math.round((255 * s) / n);
+    }
+    let covered = 0;
+    for (const v of mask) covered += v;
+    const subject: Subject = {
+      grid: { w: gw, h: gh, data: btoa(String.fromCharCode(...bytes)) }, weights: mask, box: { x: 0.39, y: 0.47, w: 0.22, h: 0.2 },
+      confidence: 'high', method: 'focus-and-separation', coverage: covered / (W * H),
+    };
+    return { pixels, mask, subject };
+  };
+  const meanOf = (p: Uint8ClampedArray, mask: Float32Array, inside: boolean, rows = H) => {
+    let s = 0, n = 0;
+    for (let y = 0; y < rows; y += 1) for (let x = 0; x < W; x += 1) {
+      const q = y * W + x, i = q * 4;
+      if ((mask[q] > 0.5) !== inside) continue;
+      s += 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]; n += 1;
+    }
+    return s / n / 255;
+  };
+  const subjectLift = (r: AutoDevelopResult) => r.recipe.masks?.find((m) => m.id === 'auto-subject')?.edit.exposure ?? 0;
+
+  // 1. The lift passes every check: it goes to the subject mask only, capped at 0.75 units, and the storm sky keeps its brightness.
+  const lit = stormBird(80, [60, 60, 58]);
+  assert.equal(readMood(lit.pixels, W, H, lit.mask, 0).cue, 'storm-sky');
+  const kept = autoDevelop({ rgba: lit.pixels, width: W, height: H, iso: 400, subject: lit.subject });
+  assert.equal(kept.verdict, 'improved', JSON.stringify(kept.recipe));
+  assert.ok(!(kept.recipe.exposure > 0), `no global lift: ${JSON.stringify(kept.recipe)}`);
+  assert.ok(subjectLift(kept) > 0 && subjectLift(kept) <= 0.75, `subject lift ${subjectLift(kept)}`);
+  assert.equal(subjectLift(kept), 0.75, 'a subject this dim gets the full local lift');
+  const after = renderRecipePreview(lit.pixels, W, H, kept.recipe);
+  assert.ok(meanOf(after, lit.mask, true) > meanOf(lit.pixels, lit.mask, true) + 0.02, `the subject is brighter: ${meanOf(lit.pixels, lit.mask, true)} to ${meanOf(after, lit.mask, true)}, ${JSON.stringify(kept.recipe.masks?.[0]?.edit)} ${kept.recipe.highlights}`);
+  assert.ok(meanOf(after, lit.mask, false, Math.floor(H * 0.5)) <= meanOf(lit.pixels, lit.mask, false, Math.floor(H * 0.5)) + 0.005, 'the storm sky is not lifted');
+  assertExportable(kept);
+
+  // A dimmer subject: the checks accept only a gentler lift, still local and still under the cap.
+  const dimmer = stormBird(60, [60, 60, 58]);
+  const gentle = autoDevelop({ rgba: dimmer.pixels, width: W, height: H, iso: 400, subject: dimmer.subject });
+  assert.ok(!(gentle.recipe.exposure > 0), JSON.stringify(gentle.recipe));
+  assert.ok(subjectLift(gentle) > 0 && subjectLift(gentle) < 0.75, `gentler subject lift ${subjectLift(gentle)}`);
+
+  // 2. The checks reject the edit (on a green foreground the black point pushes colours too far): the frame is left as
+  // shot with the honest reason, no mask and no lift, never a silent change.
+  const green = stormBird(70, [20, 45, 18]);
+  assert.equal(readMood(green.pixels, W, H, green.mask, 0).cue, 'storm-sky');
+  const refused = autoDevelop({ rgba: green.pixels, width: W, height: H, iso: 400, subject: green.subject });
+  assert.equal(refused.verdict, 'left-as-shot');
+  assert.equal(refused.reason, 'reasonColourShift');
+  assert.equal(refused.recipe.masks, undefined);
+  assert.ok(!(refused.recipe.exposure > 0));
+  for (const [k, v] of Object.entries(refused.recipe)) assert.deepEqual(v, DEFAULT_EDIT[k as keyof PhotoEdit], `${k} left as shot`);
 });
