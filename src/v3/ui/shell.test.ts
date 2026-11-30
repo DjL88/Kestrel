@@ -258,7 +258,7 @@ test('jobs: the engine\'s own jobs (when the snapshot has them) are shown too; t
   const base = snap([photo('a')]);
   const withJobs: V3Snapshot = { ...base, jobs: [
     { ...newJob('export-1', 'export', null, 7, 2), done: 3 },
-    { ...newJob('export-0', 'export', null, 7, 1), done: 7, status: 'done', endedAt: 3, held: [{ id: 'h', name: 'h.NEF' }] },
+    { ...newJob('export-0', 'export', null, 7, 1), done: 7, status: 'done', endedAt: 3, saved: { count: 7, where: null }, held: [{ id: 'h', name: 'h.NEF' }] },
   ] };
   const view = jobsFromSnapshot(withJobs);
   assert.ok(view.running.some((job) => job.id === 'export-1' && job.status === '3 of 7'));
@@ -285,4 +285,25 @@ test('jobs: engine-reported import and edit jobs replace the ones worked out fro
   assert.match(receipt.summary, /1 read · originals untouched · 1 could not be opened/);
   assert.deepEqual(receipt.items.map((item) => [item.name, item.reason]), [['b.NEF', 'Could not be opened']]);
   assert.equal(receipt.failed, true);
+});
+
+test('jobs list: engine jobs carry Stop (exports, editing your best) and Pause (editing your best); paused says Paused; stopped says so in Done', () => {
+  const base = snap([photo('a')]);
+  const view = jobsFromSnapshot({ ...base, jobs: [
+    { ...newJob('e1', 'export', null, 4, 2), done: 1 },
+    { ...newJob('b1', 'edit-best', null, 5, 1), done: 2, status: 'paused' },
+    { ...newJob('e0', 'export', null, 4, 0), done: 2, status: 'stopped', endedAt: 9 },
+  ] });
+  const exporting = view.running.find((job) => job.id === 'e1')!;
+  assert.equal(exporting.engineId, 'e1');
+  assert.equal(exporting.canStop, true);
+  assert.equal(exporting.canPause, false);
+  const editing = view.running.find((job) => job.id === 'b1')!;
+  assert.equal(editing.state, 'paused');
+  assert.equal(editing.status, 'Paused');
+  assert.equal(editing.canPause, true);
+  assert.ok(view.receipts.find((r) => r.id === 'e0')!.notes.includes('Stopped by you'));
+  // Work read from the photos (no engine job) has no Stop or Pause: nothing could act on it.
+  const reading = jobsFromSnapshot(snap([photo('a'), photo('b', { stage: 'arriving' })])).running[0];
+  assert.equal(reading.canStop, undefined);
 });

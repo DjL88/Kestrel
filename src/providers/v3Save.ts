@@ -28,21 +28,46 @@ function download(blob: Blob, fileName: string): void {
   }
 }
 
-/** Save one file. False when the person cancelled the desktop Save dialog (nothing was written). */
-export async function saveOneFile(blob: Blob, fileName: string): Promise<boolean> {
+/**
+ * Where saved files went, for a receipt: `null` = handed to the browser as downloads (the page cannot know where the
+ * browser put them); a string = the file or folder on this computer the app really wrote.
+ */
+export type SavedWhere = string | null;
+
+/** Save one file. `saved: false` when the person cancelled the desktop Save dialog (nothing was written). */
+export async function saveOneFile(blob: Blob, fileName: string): Promise<{ saved: false } | { saved: true; where: SavedWhere }> {
   if (!desktopSaves()) {
     download(blob, fileName);
-    return true;
+    return { saved: true, where: null };
   }
-  return saveWithDialog(blob, fileName, false, undefined, { startInExports: true });
+  let where: SavedWhere = null;
+  const saved = await saveWithDialog(blob, fileName, false, undefined, { startInExports: true, onSaved: (path) => { where = path; } });
+  return saved ? { saved: true, where } : { saved: false };
 }
 
 export interface SavingFiles {
-  /** Save one file of the run. Rejects in plain words when it could not be written. */
+  /** Save one file of the run. Resolves only once it was written (desktop) or handed to the browser; rejects in plain words when it could not be written. */
   save(blob: Blob, fileName: string): Promise<void>;
+  /** The folder the files are written into on the desktop; null for browser downloads. */
+  readonly where: SavedWhere;
 }
 
-const downloads: SavingFiles = { save: async (blob, fileName) => { download(blob, fileName); } };
+const downloads: SavingFiles = { save: async (blob, fileName) => { download(blob, fileName); }, where: null };
+
+/** True where a saved file or folder can be shown in Finder or Explorer (the desktop app). */
+export const canShowSaved = () => desktopSaves();
+
+/** Show a saved file or folder in Finder or Explorer. False when it could not be shown (the file was still saved). */
+export async function showSaved(path: string): Promise<boolean> {
+  if (!desktopSaves() || !path) return false;
+  try {
+    const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
+    await revealItemInDir(path);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Start a save of several files. On the desktop this asks once where they go; null when the person cancelled that
@@ -55,6 +80,7 @@ export async function startSavingFiles(): Promise<SavingFiles | null> {
   const used = new Set<string>();
   const signal = new AbortController().signal;
   return {
+    where: destination.folder,
     async save(blob, fileName) {
       // The callers already keep names apart; a name made safe for the disk could still meet another, so it is
       // numbered rather than refused. The file itself is always opened create-new, never over an existing one.

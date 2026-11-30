@@ -124,7 +124,8 @@ export function startVideoJob(engine: V3Engine, input: VideoJobInput): string {
         const saved = await saveOneFile(new Blob([result.mp4 as BlobPart], { type: result.mimeType }), videoFileName(kind === 'picks' ? 'picks' : photo.name, settings))
           .catch(() => null);
         if (saved === null) return fail('videoErrFailed');
-        return saved ? { failed: [] } : fail('videoErrCancelled');
+        // Said to be saved only once the file was written (desktop) or handed to the browser, and where.
+        return saved.saved ? { failed: [], saved: { count: 1, where: saved.where } } : fail('videoErrCancelled');
       } finally {
         for (const bitmap of owned) bitmap.close();
         if (detailId) engine.cancelDetail(detailId);

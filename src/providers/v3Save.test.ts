@@ -81,7 +81,7 @@ const text = (bytes: Uint8Array | undefined) => new TextDecoder().decode(bytes);
 
 test('in the browser one file is still an <a download>, with the same name, and it reports saved', async (t) => {
   const { clicks, page } = browserPage(t);
-  assert.equal(await saveOneFile(new Blob(['pdf']), 'inflight-photobook-a4.pdf'), true);
+  assert.deepEqual(await saveOneFile(new Blob(['pdf']), 'inflight-photobook-a4.pdf'), { saved: true, where: null });
   assert.equal(clicks.length, 1);
   assert.equal(clicks[0].download, 'inflight-photobook-a4.pdf');
   assert.equal(clicks[0].rel, 'noopener');
@@ -97,18 +97,19 @@ test('in the browser several files are several downloads, with no folder questio
   await run.save(new Blob(['a']), 'one.jpg');
   await run.save(new Blob(['b']), 'two.jpg');
   assert.deepEqual(clicks.map((c) => c.download), ['one.jpg', 'two.jpg']);
+  assert.equal(run.where, null, 'a browser download has no folder the page can know');
 });
 
 test('in the desktop app one file goes through the system Save dialog, never replacing a file', async (t) => {
   const app = desktopApp(t, { savePath: '/Users/test/Pictures/InFlight Exports/video.mp4' });
-  assert.equal(await saveOneFile(new Blob(['mp4 bytes']), 'video.mp4'), true);
+  assert.deepEqual(await saveOneFile(new Blob(['mp4 bytes']), 'video.mp4'), { saved: true, where: '/Users/test/Pictures/InFlight Exports/video.mp4' }, 'says the very file it wrote');
   assert.ok(app.commands.includes('plugin:dialog|save'));
   assert.equal(text(app.files.get('/Users/test/Pictures/InFlight Exports/video.mp4')), 'mp4 bytes');
 });
 
 test('in the desktop app a cancelled Save dialog writes nothing and says so', async (t) => {
   const app = desktopApp(t, { savePath: null });
-  assert.equal(await saveOneFile(new Blob(['x']), 'judge.inflight-judge'), false);
+  assert.deepEqual(await saveOneFile(new Blob(['x']), 'judge.inflight-judge'), { saved: false });
   assert.equal(app.files.size, 0);
 });
 
@@ -127,6 +128,7 @@ test('in the desktop app several files ask for a folder once and are written the
   assert.equal(byName.get('DSC_0001.jpg'), 'first');
   assert.equal(byName.get('DSC_0002.jpg'), 'second');
   assert.equal(byName.get('DSC_0001-2.jpg'), 'third', 'a repeated name gets a number, never replaces the first');
+  assert.match(run.where ?? '', /^\/Volumes\/Card\/Out\/InFlight Exports\/[^/]+$/, 'the run says the folder it wrote, for the receipt');
 });
 
 test('in the desktop app two long names cut to the same 150 characters are numbered, never looped on', async (t) => {

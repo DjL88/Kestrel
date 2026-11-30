@@ -12,7 +12,7 @@ import type { V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
 import { isEditing } from './filters';
 import { T, known, say } from './text';
 
-export type JobState = 'running' | 'waiting' | 'done' | 'failed';
+export type JobState = 'running' | 'waiting' | 'paused' | 'done' | 'failed';
 
 export interface ShellJob {
   id: string;
@@ -22,6 +22,12 @@ export interface ShellJob {
   total: number;
   /** Plain words for where it is: "24 of 32", "waiting". */
   status: string;
+  /** The engine's job id when the engine runs it (Stop and Pause need one); absent for work read from the photos. */
+  engineId?: string;
+  /** Stop after the current file or photo (exports, editing your best). */
+  canStop?: boolean;
+  /** Pause and resume (editing your best). */
+  canPause?: boolean;
 }
 
 export interface ReceiptItem { photoId?: string; name: string; reason: string }
@@ -34,6 +40,8 @@ export interface Receipt {
   notes: string[];
   items: ReceiptItem[];
   failed: boolean;
+  /** A file or folder on this computer the job really wrote, for Show in folder (desktop app only). */
+  reveal?: string;
 }
 
 export interface JobsView {
@@ -142,22 +150,37 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const done = Number.isFinite(raw.done) ? raw.done : 0;
     const total = Number.isFinite(raw.total) ? raw.total : 0;
     if (raw.status === 'running' || raw.status === 'paused') {
-      const state: JobState = raw.status === 'paused' ? 'waiting' : 'running';
-      jobs.push({ id: raw.id, title, state, done, total, status: state === 'waiting' ? T.jobWaiting : say('jobOf', { done, total }) });
+      const state: JobState = raw.status === 'paused' ? 'paused' : 'running';
+      jobs.push({
+        id: raw.id, title, state, done, total, status: state === 'paused' ? T.jobPausedWord : say('jobOf', { done, total }),
+        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'edit-best', canPause: raw.kind === 'edit-best',
+      });
       continue;
     }
     const failed = raw.failed ?? [];
     const held = raw.held ?? [];
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
     const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed : T.receiptCouldNotEdit;
+    // A save says "saved" only for files really written (desktop) or handed to the browser (web), and where. A save
+    // job that ended without saving anything says so plainly, and is not a tick (D1: the desktop app once said
+    // "✓ Share · 1 photos" with no file written).
+    const saves = raw.kind === 'export' || raw.kind === 'video';
+    const saved = saves && raw.saved && raw.saved.count > 0 ? raw.saved : null;
+    const savedNothing = saves && !saved && raw.status !== 'stopped';
+    const where = saved ? (saved.where ? say('savedIn', { place: saved.where }) : T.savedToDownloads) : null;
     receipts.push({
-      id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
-      notes: held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : [],
+      id: raw.id, title: engineReceiptTitle(raw), summary: savedNothing && (raw.kind === 'export' || failed.length === 0) ? T.savedNothing : engineSummary(raw),
+      notes: [
+        ...(where ? [where] : []),
+        ...(raw.status === 'stopped' ? [T.jobStoppedWord] : []),
+        ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
+      ],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
       ],
-      failed: raw.status === 'failed' || failed.length > 0,
+      failed: raw.status === 'failed' || failed.length > 0 || savedNothing,
+      ...(saved?.where ? { reveal: saved.where } : {}),
     });
   }
   return { jobs, receipts, kinds };

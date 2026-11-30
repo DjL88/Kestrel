@@ -65,7 +65,7 @@ function JudgeOnPhone({ picks }: { picks: readonly V3Photo[] }) {
       const bits: string[] = [];
       if (pack.cards > 0) {
         // Only said to be saved when it was: the desktop Save dialog can be cancelled.
-        if (await saveOneFile(pack.blob, pack.fileName)) bits.push(say('judgeSent', { cards: pack.cards, file: pack.fileName }));
+        if ((await saveOneFile(pack.blob, pack.fileName)).saved) bits.push(say('judgeSent', { cards: pack.cards, file: pack.fileName }));
       } else bits.push(T.judgeNone);
       if (pack.changedByHand + pack.notEdited > 0) bits.push(say('judgeLeftOut', { hand: pack.changedByHand, unfinished: pack.notEdited }));
       if (pack.failed > 0) bits.push(say('judgeCouldNotPack', { count: pack.failed }));

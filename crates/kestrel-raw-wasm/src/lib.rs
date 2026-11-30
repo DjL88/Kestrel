@@ -10,10 +10,18 @@ use std::sync::Mutex;
 
 /// The last result (a JPEG, or a UTF-8 error message), kept until the page has copied it out.
 static RESULT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// The full develop's width and height for the last `kr_develop16_half` (0, 0 when it failed or none has run).
+static FULL_SIZE: Mutex<(u32, u32)> = Mutex::new((0, 0));
 
 fn keep(bytes: Vec<u8>) {
     if let Ok(mut slot) = RESULT.lock() {
         *slot = bytes;
+    }
+}
+
+fn keep_full_size(size: (u32, u32)) {
+    if let Ok(mut slot) = FULL_SIZE.lock() {
+        *slot = size;
     }
 }
 
@@ -64,6 +72,38 @@ pub unsafe extern "C" fn kr_develop16(pointer: *const u8, len: usize) -> u32 {
         Ok(picture) => { let out = kestrel_raw::rgb16_bytes(&picture); drop(picture); keep(out); 0 }
         Err(message) => { keep(message.into_bytes()); 1 }
     }
+}
+
+/// Develop the RAW file to its 16-bit picture at half the sensor's width and height (`kestrel_raw::develop_rgb16_half`,
+/// same layout as `kr_develop16`), for editing copies: several times faster than `kr_develop16`, with less memory.
+/// Sensors the half-size path doesn't cover come back at full size; the size is in the result. Returns 0 with the
+/// picture as the result, or 1 with a plain-English message as the result. The full develop's width and height (what
+/// `kr_develop16` would give, turned as the camera was held) are kept for `kr_full_width` and `kr_full_height`, so the
+/// result keeps `kr_develop16`'s layout exactly.
+///
+/// # Safety
+/// `pointer` must point to `len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_develop16_half(pointer: *const u8, len: usize) -> u32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    keep(Vec::new());
+    keep_full_size((0, 0));
+    match kestrel_raw::develop_rgb16_half_sized(bytes) {
+        Ok((picture, full)) => { let out = kestrel_raw::rgb16_bytes(&picture); drop(picture); keep(out); keep_full_size(full); 0 }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
+}
+
+/// The full develop's width for the last `kr_develop16_half`; 0 when it failed or none has run.
+#[no_mangle]
+pub extern "C" fn kr_full_width() -> u32 {
+    FULL_SIZE.lock().map(|slot| slot.0).unwrap_or(0)
+}
+
+/// The full develop's height for the last `kr_develop16_half`; 0 when it failed or none has run.
+#[no_mangle]
+pub extern "C" fn kr_full_height() -> u32 {
+    FULL_SIZE.lock().map(|slot| slot.1).unwrap_or(0)
 }
 
 /// 0 for an ordinary RAW, 1 for Nikon High Efficiency, 2 for High Efficiency*, 3 for "send more of the file", from a

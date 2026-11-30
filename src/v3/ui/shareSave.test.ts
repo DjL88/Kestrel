@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { addShape, newShareDoc } from '../../core/shareDoc';
-import type { V3Engine, V3ExportRequest, V3Photo } from '../contract';
-import { saveShapes } from './share/shareSave';
+import type { V3Engine, V3ExportProgress, V3ExportRequest, V3Photo, V3SavedFiles, V3TaskRequest } from '../contract';
+import { startShareSave } from './share/shareSave';
 
 type After = { after(fn: () => void): void };
 
@@ -19,7 +19,6 @@ function install(t: After, key: 'window' | 'document', value: unknown) {
 function desktopApp(t: After, folder: string | null) {
   const commands: string[] = [];
   const files: string[] = [];
-  const handles = new Map<number, string>();
   let next = 1;
   const invoke = async (command: string, args: unknown) => {
     commands.push(command);
@@ -28,7 +27,7 @@ function desktopApp(t: After, folder: string | null) {
       case 'plugin:dialog|open': return folder;
       case 'plugin:path|join': return (a.paths as string[]).join('/');
       case 'plugin:fs|mkdir': return;
-      case 'plugin:fs|open': files.push(String(a.path)); handles.set(next, String(a.path)); return next++;
+      case 'plugin:fs|open': files.push(String(a.path)); return next++;
       case 'plugin:fs|write': return new Uint8Array(a.data as Uint8Array).byteLength;
       case 'plugin:fs|close': case 'plugin:resources|close': return;
       default: throw new Error(`unexpected ${command}`);
@@ -39,46 +38,60 @@ function desktopApp(t: After, folder: string | null) {
   return { commands, files };
 }
 
-/** One photo with Your frame (the engine's export job) and a 4:5 crop (drawn by Share itself). */
+/** One photo with Your frame only (the engine's own export). */
 const photo = { id: 'a', name: 'A.jpg', rating: 0, exif: {}, edit: {} } as unknown as V3Photo;
-const doc = addShape(newShareDoc(), 'a', 'ig45', undefined, true, ['a']);
+const doc = newShareDoc();
 
-/** An engine whose export job saves one file wherever the request says, as the real job does. */
+/** An engine whose export saves one file wherever the request says, as the real one does; startTask runs at once. */
 function engineStub() {
   const requests: V3ExportRequest[] = [];
-  const saves: Promise<void>[] = [];
+  let finished: Promise<{ failed: { message: string }[]; saved?: V3SavedFiles }> = Promise.resolve({ failed: [] });
   const engine = {
-    startExport(request: V3ExportRequest) {
+    startTask(request: V3TaskRequest) { finished = request.run(() => {}, new AbortController().signal); return 'j1'; },
+    prepareForExport: async () => photo,
+    async exportNow(request: V3ExportRequest): Promise<V3ExportProgress> {
       requests.push(request);
-      if (request.saveTo) saves.push(request.saveTo.save(new Blob(['frame']), 'A-inflight-frame.jpg'));
-      return 'j1';
+      if (!request.saveTo) throw new Error('the Share save must hand the export its place');
+      await request.saveTo.save(new Blob(['frame']), 'A-inflight-frame.jpg');
+      return { done: 1, total: 1, current: null, failed: [], files: [{ id: 'a', format: 'full', name: 'A-inflight-frame.jpg', width: 1, height: 1, fit: 'whole' } as never], savedTo: request.saveTo.where };
     },
     detailTiles: async () => [],
     cancelDetail() {},
   } as unknown as V3Engine;
-  return { engine, requests, saves };
+  return { engine, requests, result: () => finished };
 }
 
-test('on the desktop a Share save with Your frame and other shapes asks for one folder, shared with the export job', async (t) => {
+test('on the desktop a Share save asks for one folder, writes there, and reports what was saved and where', async (t) => {
   const app = desktopApp(t, '/Out');
-  const { engine, requests, saves } = engineStub();
-  const result = await saveShapes(engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false }, () => {}, new AbortController().signal);
-  await Promise.all(saves);
+  const stub = engineStub();
+  assert.equal(startShareSave(stub.engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false }), 'j1');
+  const result = await stub.result();
   assert.equal(app.commands.filter((c) => c === 'plugin:dialog|open').length, 1, 'one folder question for the whole save');
-  assert.equal(requests.length, 1);
-  assert.ok(requests[0].saveTo, 'the export job is given the folder already chosen');
-  assert.equal(result.inJob, 1);
+  assert.equal(stub.requests.length, 1);
   assert.match(app.files[0], /^\/Out\/InFlight Exports\/[^/]+\/A-inflight-frame\.jpg$/);
+  assert.deepEqual(result.failed, []);
+  assert.equal(result.saved?.count, 1);
+  assert.match(result.saved?.where ?? '', /^\/Out\/InFlight Exports\/[^/]+$/);
 });
 
-test('on the desktop a cancelled folder question starts no export job and makes nothing', async (t) => {
+test('on the desktop a cancelled folder question makes nothing and reports nothing saved', async (t) => {
   const app = desktopApp(t, null);
-  const { engine, requests } = engineStub();
-  const result = await saveShapes(engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false }, () => {}, new AbortController().signal);
+  const stub = engineStub();
+  startShareSave(stub.engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false });
+  const result = await stub.result();
   assert.equal(app.commands.filter((c) => c === 'plugin:dialog|open').length, 1);
-  assert.equal(requests.length, 0, 'no job asks again');
-  assert.equal(result.jobId, null);
-  assert.deepEqual(result.failed.map((f) => f.reason), ['msgExportCancelled', 'msgExportCancelled']);
-  assert.equal(result.done, 2);
+  assert.equal(stub.requests.length, 0, 'no export runs, and none asks again');
+  assert.deepEqual(result.failed.map((f) => f.message), ['msgExportCancelled']);
+  assert.equal(result.saved, undefined);
   assert.equal(app.files.length, 0);
+});
+
+test('with two shapes the drawn one and the frame share the one folder question', async (t) => {
+  const app = desktopApp(t, '/Out');
+  const stub = engineStub();
+  const two = addShape(newShareDoc(), 'a', 'ig45', undefined, true, ['a']);
+  startShareSave(stub.engine, [photo], two, { file: 'jpeg', quality: 92, overlayCopy: false });
+  await stub.result();
+  assert.equal(app.commands.filter((c) => c === 'plugin:dialog|open').length, 1);
+  assert.equal(stub.requests.length, 1);
 });
