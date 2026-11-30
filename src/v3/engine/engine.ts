@@ -11,7 +11,7 @@ import type {
   V3PickRequest, V3PickSummary, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
-import { groupShoot, type GroupInput } from '../../core/cullGrouping';
+import { burstExtras, groupShoot, type GroupInput } from '../../core/cullGrouping';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
@@ -439,12 +439,12 @@ export function createV3Engine(): V3Engine {
     const inputs: GroupInput[] = measured.map((rec) => {
       const m = rec.photo.measures!;
       const camera = [rec.photo.exif.make, rec.photo.exif.model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
-      const detail = (m as { subjectDetail?: unknown }).subjectDetail;
       return {
         id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
         ...(camera ? { camera } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score,
         decision: rec.photo.decision, rating: rec.photo.rating,
-        ...(typeof detail === 'number' && Number.isFinite(detail) ? { detail } : {}),
+        // [cull-real-photos] subject detail, the sky-robust hash mask and where the subject is (optional measures extras).
+        ...burstExtras(m as { subjectDetail?: unknown; dhashMask?: unknown; focusWindow?: unknown }),
       };
     });
     let places: Map<string, { groupId: string; groupRank: number; groupSize: number; scene: number }>;
