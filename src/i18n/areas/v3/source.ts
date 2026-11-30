@@ -8,6 +8,7 @@
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
 import { places } from './places';
+import { share } from './share';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -348,4 +349,6 @@ export const source = {
 
   // The shell (package P3): places, Jobs, messages, keys, Settings, docking, Add.
   ...places,
+  // Share (package P7): the Formats canvas, finishing, Carousel and Collage.
+  ...share,
 };
