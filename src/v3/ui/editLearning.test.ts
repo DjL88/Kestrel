@@ -2,8 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { sanitiseEditRecord, type EditRecord } from '../../core/editLearning';
+import { EMPTY_STYLE, recordOutcome, styleCameraKey } from '../../core/editStyle';
+import { DEFAULT_EDIT } from '../../core/photoEdits';
+import { loadEditStyle, saveEditStyle } from '../../v2/engineClient/editStyleStore';
 import type { V3Engine, V3Photo } from '../contract';
-import { clearHistory, exportHistoryJson, historyEntry, historyKey, historySize, putRecord, resetHistoryForTests, sanitiseSwitches, setLearningSwitches } from './editHistory';
+import { loadHistory, clearHistory, exportHistoryJson, historyEntry, historyKey, historySize, putRecord, resetHistoryForTests, sanitiseSwitches, setLearningSwitches } from './editHistory';
 import { noteEditSeen, photoHistoryKey, resetEditLearningForTests, resetTuning, startEditLearning, tuningFor, flushEditLearning } from './editLearning';
 import { BATCH_MAX, queueShare, queuedCount, resetShareQueueForTests, sendQueued, setSharing, toWire, type ShareTransport } from './editLearningShare';
 
@@ -114,17 +117,42 @@ const nikonPhoto = (name: string): V3Photo => ({
   } as V3Photo['edit'],
 });
 
-test('Learn from my edits: a photo opened in Edit gets the person\'s own correction once, as one step, and Reset takes it off', async () => {
+/** Waits (up to 5 s, for a busy test machine) until the condition holds. */
+async function waitFor(condition: () => boolean) {
+  for (let i = 0; i < 500 && !condition(); i += 1) await new Promise((r) => setTimeout(r, 10));
+}
+
+/** A localStorage stand-in, so the shared style store (kestrel.edit-style.v1) works under node. */
+function memoryStorage() {
+  const data = new Map<string, string>();
+  (globalThis as { localStorage?: unknown }).localStorage = {
+    getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => { data.set(k, v); },
+    removeItem: (k: string) => { data.delete(k); }, clear: () => data.clear(),
+  };
+}
+
+/** The synthetic person brightens Nikon Z 8 photos: Auto's exposure kept at 1.5×, eight times. */
+function seedNikonStyle() {
+  let style = EMPTY_STYLE;
+  for (let i = 0; i < 8; i += 1) {
+    style = recordOutcome(style, { base: DEFAULT_EDIT, applied: { exposure: 0.4, warmth: 0, colour: 0 }, final: { exposure: 0.6, warmth: 0, colour: 0 }, at: i, camera: styleCameraKey('Nikon', 'Z 8') });
+  }
+  saveEditStyle(style);
+}
+
+test('Learn from my edits: a photo opened in Edit is leaned once by the shared style model for its camera, as one step, and Reset takes it off', async () => {
   fresh();
+  memoryStorage();
   (globalThis as { window?: unknown }).window ??= { addEventListener() {}, removeEventListener() {} };
   setLearningSwitches({ learnFromEdits: true, shareEdits: false });
-  records.forEach((r, i) => putRecord(historyKey(`old-${i}`), r));
+  seedNikonStyle();
   const { engine, patches, now } = fakeEngine(nikonPhoto('new.NEF'));
   const stop = startEditLearning(engine);
   noteEditSeen('new.NEF');
-  await new Promise((r) => setTimeout(r, 10));
+  await waitFor(() => patches.length > 0);
   assert.equal(patches.length, 1, 'tuned once');
-  assert.ok(patches[0].exposure > 0.4, 'the synthetic person brightens Nikon Z 8 photos');
+  assert.ok(patches[0].exposure > 0.4, 'the person keeps more of Auto\'s brightening on this camera');
+  assert.equal(patches[0].warmth, undefined, 'only learnt sliders move');
   const tuning = tuningFor(now());
   assert.ok(tuning && tuning.samples >= 5 && tuning.camera === 'Nikon Z 8');
   const kept = historyEntry(photoHistoryKey(now()))!.record;
@@ -139,21 +167,26 @@ test('Learn from my edits: a photo opened in Edit gets the person\'s own correct
   assert.equal(patches.length, 2);
   assert.equal(now().edit.recipe!.exposure, 0.4, 'Reset puts Auto back exactly');
   assert.equal(tuningFor(now()), null);
-  flushEditLearning();
+  flushEditLearning(true);
   assert.equal(historyEntry(photoHistoryKey(now()))!.record.tuning, undefined);
+  // Moving on taught the one shared model, under this camera and subject kind.
+  const taught = loadEditStyle().samples.filter((x) => x.at > 100);
+  assert.ok(taught.length > 0 && taught.every((x) => x.camera === 'nikon|z 8' && x.kind === 'bird'));
   stop();
 });
 
 test('Learn from my edits off: nothing is tuned, the record is still kept', async () => {
   fresh();
+  memoryStorage();
   setLearningSwitches({ learnFromEdits: false });
-  records.forEach((r, i) => putRecord(historyKey(`old-${i}`), r));
+  seedNikonStyle();
   const { engine, patches, now } = fakeEngine(nikonPhoto('other.NEF'));
   const stop = startEditLearning(engine);
   noteEditSeen('other.NEF');
-  await new Promise((r) => setTimeout(r, 10));
+  await loadHistory();
+  await new Promise((r) => setTimeout(r, 50));
   engine.updateRecipe('other.NEF', { exposure: 0.9 } as never);
-  flushEditLearning();
+  flushEditLearning(true);
   assert.equal(patches.length, 1, 'only the person\'s own change');
   const kept = historyEntry(photoHistoryKey(now()))!.record;
   assert.equal(kept.action, 'edited');

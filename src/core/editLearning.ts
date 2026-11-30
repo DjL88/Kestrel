@@ -2,17 +2,16 @@
  * Edit learning (owner, 30 Nov 2026: "a record of original vs final … logging the camera make and model … to fine tune
  * our automatic edit suggestions and tailor to the individual user").
  *
- * Pure rules, no storage and no network:
+ * Pure rules, no storage and no network (the personal model that learns from these is src/core/editStyle.ts):
  *   - `editRecord`: one record per photo whose edit started from Auto: Auto's proposal, the final values, what the person
  *     did (accepted, edited, rejected), the camera make and model, lens, ISO and shutter as buckets, the subject kind and
  *     scene kind the pipeline already shows, Auto's strength, the app version and the day. Numbers and fixed words only:
  *     no pixels, file names, paths, GPS, serial numbers, free text or times finer than a day.
- *   - `personalAutoBias`: the person's consistent corrections for one camera (and subject kind once there is enough),
- *     a median of final − proposal per slider, shrunk toward 0 with few samples and clamped to safe bounds.
- *   - `biasPatch`: that bias laid on top of a recipe, inside each slider's range.
+ *   - `biasPatch`: a per-slider change laid on (or taken off) a recipe, inside each slider's range.
  * Nothing here touches an original: a record is kept beside the recipe and the bias is one ordinary recipe change.
  */
 import type { PhotoEdit } from './photoEdits';
+import { STYLE_KEYS } from './editStyle';
 import { SUBJECT_KINDS, isSubjectKind, type SubjectKind } from './subjectKinds';
 
 /** The Auto sliders learnt from: the global tone and colour Auto writes and a person most often corrects. */
@@ -26,12 +25,12 @@ export const SLIDER_RANGE: Readonly<Record<LearnedSlider, readonly [number, numb
   warmth: [-1, 1], tint: [-1, 1], vibrance: [-2, 2],
 };
 
-/** The most a personal bias may move each slider: small, so tuning nudges Auto and never replaces it. */
+/** The most a fine-tune proposal (tools/learning) may move each slider: small, so a default nudges Auto, never replaces it. */
 export const BIAS_LIMITS: Readonly<Record<LearnedSlider, number>> = {
   exposure: 0.8, contrast: 0.4, highlights: 0.5, shadows: 0.5, whites: 0.3, blacks: 0.3, warmth: 0.2, tint: 0.15, vibrance: 0.4,
 };
 
-/** Below this a median correction is noise, not a habit. */
+/** Below this a median correction is noise, not a habit (tools/learning). */
 export const BIAS_DEADBAND: Readonly<Record<LearnedSlider, number>> = {
   exposure: 0.08, contrast: 0.05, highlights: 0.05, shadows: 0.05, whites: 0.04, blacks: 0.04, warmth: 0.03, tint: 0.03, vibrance: 0.05,
 };
@@ -233,64 +232,9 @@ export function sanitiseEditRecord(raw: unknown): EditRecord | null {
   };
 }
 
-// ------------------------------------------------------------------ tailoring to the person
-
-/** At least this many edits on a camera before Auto is tuned for it. */
-export const MIN_CAMERA_SAMPLES = 5;
-/** At least this many on a camera and subject kind before the kind's own corrections are used. */
-export const MIN_KIND_SAMPLES = 8;
-/** Shrinkage: with n samples the median counts n / (n + SHRINK) of itself. */
-export const SHRINK = 5;
-/** Only the latest edits count, so an old habit fades. */
-export const RECENT_LIMIT = 200;
-
-export interface PersonalBias {
-  sliders: SliderValues;
-  /** How many edits it learnt from. */
-  samples: number;
-  scope: 'camera' | 'camera-and-kind';
-  camera: EditRecordCamera;
-  subjectKind: SubjectKind | null;
-}
-
-const median = (values: number[]) => {
-  const s = [...values].sort((a, b) => a - b);
-  const mid = s.length >> 1;
-  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
-};
-
-const sameCamera = (a: EditRecordCamera | null, b: EditRecordCamera | null) =>
-  !!a && !!b && a.make.toLowerCase() === b.make.toLowerCase() && a.model.toLowerCase() === b.model.toLowerCase();
-
-/**
- * The person's consistent corrections for this camera (and this subject kind when there are enough), newest
- * `RECENT_LIMIT` records first. Rejections do not teach a slider (the person took Auto away, not corrected it).
- * Null when there is not enough to go on or nothing consistent was found.
- */
-export function personalAutoBias(history: readonly EditRecord[], camera: EditRecordCamera | null, subjectKind: string | null = null): PersonalBias | null {
-  if (!camera) return null;
-  const mine = history.filter((r) => r.action !== 'rejected' && sameCamera(r.camera, camera)).slice(-RECENT_LIMIT);
-  const kind = isSubjectKind(subjectKind) ? subjectKind : null;
-  const ofKind = kind ? mine.filter((r) => r.subjectKind === kind) : [];
-  const useKind = ofKind.length >= MIN_KIND_SAMPLES;
-  const pool = useKind ? ofKind : mine;
-  if (pool.length < MIN_CAMERA_SAMPLES) return null;
-  const n = pool.length;
-  const sliders: SliderValues = {};
-  for (const field of LEARNED_SLIDERS) {
-    const deltas = pool.map((r) => (r.final[field] ?? 0) - (r.proposal[field] ?? 0));
-    const centre = median(deltas);
-    if (Math.abs(centre) < BIAS_DEADBAND[field]) continue;
-    // Consistency: most corrections must go the same way as the median, or it is not a habit.
-    const agree = deltas.filter((d) => Math.sign(d) === Math.sign(centre) && Math.abs(d) >= BIAS_DEADBAND[field] / 2).length;
-    if (agree / n < 0.6) continue;
-    const shrunk = centre * (n / (n + SHRINK));
-    const limited = round(clamp(shrunk, -BIAS_LIMITS[field], BIAS_LIMITS[field]), 2);
-    if (Math.abs(limited) >= BIAS_DEADBAND[field] / 2) sliders[field] = limited;
-  }
-  if (!Object.keys(sliders).length) return null;
-  return { sliders, samples: n, scope: useKind ? 'camera-and-kind' : 'camera', camera, subjectKind: useKind ? kind : null };
-}
+// ------------------------------------------------------------------ tuning patches
+// The personal model itself is src/core/editStyle.ts (one learner for V2, V3 and the library calibration); these helpers
+// only turn a leaned recipe into an undoable patch and back.
 
 /** The bias laid on top of a recipe, as a recipe patch kept inside each slider's range. Empty when it would change nothing. */
 export function biasPatch(recipe: Partial<PhotoEdit> | null | undefined, bias: SliderValues, sign: 1 | -1 = 1): Partial<PhotoEdit> {
@@ -305,12 +249,11 @@ export function biasPatch(recipe: Partial<PhotoEdit> | null | undefined, bias: S
   return patch as Partial<PhotoEdit>;
 }
 
-/** True when the recipe's learned sliders are still exactly Auto's (nothing changed by hand or by tuning yet). */
+/** True when the recipe's global sliders are still exactly Auto's (nothing changed by hand or by tuning yet). */
 export function untouchedAuto(recipe: Partial<PhotoEdit> | null | undefined, auto: Partial<PhotoEdit> | null | undefined): boolean {
   if (!recipe || !auto) return false;
-  const a = sliderValues(auto);
-  const r = sliderValues(recipe);
-  return LEARNED_SLIDERS.every((f) => Math.abs((a[f] ?? 0) - (r[f] ?? 0)) < 1e-6);
+  const value = (edit: Partial<PhotoEdit>, key: string) => { const v = (edit as Record<string, unknown>)[key]; return finite(v) ? v : 0; };
+  return [...new Set<string>([...LEARNED_SLIDERS, ...STYLE_KEYS])].every((key) => Math.abs(value(recipe, key) - value(auto, key)) < 1e-6);
 }
 
 /** Every subject kind and scene word a record may carry (for the server's and the tool's allowlists). */

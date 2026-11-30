@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react';
 import { version as appVersion } from '../../../package.json';
 import { clearHistory, exportHistoryJson, historyKeys, loadHistory, setLearningSwitches, useEditHistory } from './editHistory';
+import { resetEditStyle } from '../../v2/engineClient/editStyleStore';
 import { setSharing, sharingAvailable, startSharing } from './editLearningShare';
 import { T, say } from './text';
 
@@ -60,7 +61,7 @@ export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: 
         <div role="alertdialog" aria-labelledby="v3-learn-confirm" className="v3-learn-confirm">
           <p id="v3-learn-confirm">{T.learnDeleteConfirm}</p>
           <button type="button" className="v3-shell-button" data-testid="v3-learn-delete-confirm"
-            onClick={() => { void clearHistory().then(() => onDone(T.learnDeleted)); setConfirming(false); }}>{T.learnDelete}</button>{' '}
+            onClick={() => { resetEditStyle(); void clearHistory().then(() => onDone(T.learnDeleted)); setConfirming(false); }}>{T.learnDelete}</button>{' '}
           <button type="button" className="v3-shell-button" onClick={() => setConfirming(false)}>{T.cancel}</button>
         </div>
       )}

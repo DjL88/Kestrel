@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Edit learning (owner, 30 Nov 2026): a record of Auto vs final with the camera, kept on the device; Auto tuned to the
-// person's own consistent corrections, said on the Auto tab with a Reset; Settings shows, saves and deletes the history.
+// person's own consistent corrections (the shared style model), said on the Auto tab with a Reset; Settings shows, saves and deletes the history.
 // Photos are drawn here (synthetic) and given a made-up EXIF Make and Model; the history is synthetic too.
 
 /** A minimal EXIF APP1 segment (little-endian TIFF, IFD0 with Make and Model only), spliced in after the JPEG's SOI. */
@@ -45,18 +45,33 @@ async function seedHistory(page: Page, count: number) {
     }
     await new Promise((resolve) => { tx.oncomplete = resolve; });
     db.close();
+    // The one personal style model (src/core/editStyle.ts, shared with V2): this person keeps 1.5× Auto's brightening on a Nikon Z 8.
+    const keys = ['exposure', 'brightness', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'warmth', 'tint', 'colour', 'vibrance'];
+    const samples = keys.flatMap((key) => Array.from({ length: n }, (_, i) => ({ key, kept: 1.5, outcome: 'corrected', at: i + 1, camera: 'nikon|z 8' })));
+    localStorage.setItem('kestrel.edit-style.v1', JSON.stringify({ version: 1, samples }));
   }, count);
 }
 
 async function addCameraPhotos(page: Page, count: number) {
+  // The same drawing as tests/v3-edit-helpers.ts: a dark subject under a white sky with a cool cast, so Auto has changes to make.
   const pictures = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
+    const width = 1200, height = 800;
     const canvas = document.createElement('canvas');
-    canvas.width = 1200; canvas.height = 800;
+    canvas.width = width; canvas.height = height;
     const g = canvas.getContext('2d')!;
-    g.fillStyle = '#1c2436'; g.fillRect(0, 0, 1200, 800);
-    g.fillStyle = '#e8ecf4'; g.fillRect(0, 0, 1200, 160);
-    g.fillStyle = '#0d1220'; g.beginPath(); g.ellipse(520 + i * 40, 480, 140, 110, 0, 0, Math.PI * 2); g.fill();
-    for (let k = 0; k < 300; k += 1) { g.fillStyle = k % 2 ? '#3a4a66' : '#080b12'; g.fillRect(420 + ((k * 37) % 200), 400 + ((k * 53) % 160), 3, 3); }
+    const ground = g.createLinearGradient(0, height * 0.35, 0, height);
+    ground.addColorStop(0, '#26324a'); ground.addColorStop(1, '#0d1524');
+    g.fillStyle = ground; g.fillRect(0, 0, width, height);
+    g.fillStyle = '#ffffff'; g.fillRect(0, 0, width, height * 0.22);
+    const sky = g.createLinearGradient(0, height * 0.22, 0, height * 0.36);
+    sky.addColorStop(0, '#f2f6ff'); sky.addColorStop(1, '#26324a');
+    g.fillStyle = sky; g.fillRect(0, height * 0.22, width, height * 0.14);
+    const cx = width * (0.45 + 0.05 * (i % 3)), cy = height * 0.6;
+    g.fillStyle = '#1b2233'; g.beginPath(); g.ellipse(cx, cy, width * 0.12, height * 0.14, 0, 0, Math.PI * 2); g.fill();
+    for (let k = 0; k < 400; k += 1) {
+      g.fillStyle = k % 2 ? '#3a4a66' : '#0a0e16';
+      g.fillRect(cx - width * 0.1 + ((k * 37) % (width * 0.2)), cy - height * 0.1 + ((k * 53) % (height * 0.2)), 3, 3);
+    }
     return canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
   }), count);
   await page.getByTestId('v3-add-input').setInputFiles(pictures.map((data, i) => ({
@@ -66,16 +81,17 @@ async function addCameraPhotos(page: Page, count: number) {
 }
 
 async function openSettings(page: Page) {
+  if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
   await expect(page.getByTestId('v3-settings')).toBeVisible();
 }
 
 test('Edit learning: Auto tuned to the person\'s own edits on this camera, said on the Auto tab, Reset takes it off; Settings keeps, saves and deletes the history', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.goto('/v3.html');
-  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  // Seeded from another page of the same site, so V3 opens for the first time with the history already there.
+  await page.goto('/manifest.webmanifest');
   await seedHistory(page, 6);
-  await page.reload();
+  await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
 
   await addCameraPhotos(page, 2);
@@ -116,14 +132,13 @@ test('Edit learning: Auto tuned to the person\'s own edits on this camera, said 
 
 test('Edit learning: switched off, Auto is left as Auto', async ({ page }) => {
   test.setTimeout(240_000);
-  await page.goto('/v3.html');
-  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await page.goto('/manifest.webmanifest');
   await seedHistory(page, 6);
   await page.evaluate(() => localStorage.setItem('inflight.v3.learning', JSON.stringify({ learnFromEdits: false, shareEdits: false })));
-  await page.reload();
+  await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await addCameraPhotos(page, 1);
-  await page.getByRole('button', { name: /^Edit 1 pick\b/ }).click({ timeout: 60_000 });
+  await addCameraPhotos(page, 2);
+  await page.getByRole('button', { name: /^Edit 2 picks\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
   const sheet = page.getByTestId('v3-edit-sheet');
   if (await sheet.count() && await sheet.getAttribute('data-sheet') === 'peek') await sheet.getByRole('tab', { name: /^Auto/ }).click();

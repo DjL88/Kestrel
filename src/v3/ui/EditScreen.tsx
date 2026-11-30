@@ -109,7 +109,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 
   // Edit learning: this photo was looked at in Edit, so its Auto vs final is recorded; leaving Edit writes it at once.
   useEffect(() => { noteEditSeen(id ?? null); }, [id]);
-  useEffect(() => () => flushEditLearning(), []);
+  useEffect(() => () => flushEditLearning(true), []);
 
   // The photo on screen goes to the engine's fast lane; its neighbours are prepared next.
   useEffect(() => {
