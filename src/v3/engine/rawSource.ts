@@ -11,10 +11,10 @@
  *   review picture is never more than a fifth shorter than it was. When a full develop of the photo has already given
  *   its size, that choice is made before developing, so the half develop is not run only to be thrown away.
  * - Exports always open the full develop. An export is never made from the half develop.
- * - The size said to the person ("Width × height of the developed original") is only ever a size Kestrel has really
- *   developed at full size. The half develop's picture does not say whether it was halved (sensors it doesn't cover come
- *   back at full size), so after a half develop the size is the one remembered from a full develop of the same photo,
- *   or unknown (null). Never a doubled guess.
+ * - The size said to the person ("Width × height of the developed original") is the full develop's size. The decoder
+ *   gives it with every half develop (`fullSize`: the frame the full develop would have, turned as the camera was held,
+ *   tested equal to the full develop on the CC0 samples), so Share's print planning, collage checks and the Local and
+ *   Crop tools have the real size without a full develop. Never the half size, never a doubled guess.
  */
 
 /** Long edge of the edit worker's working copy (the review pictures and every re-render come from it). */
@@ -39,16 +39,19 @@ export function rgb16Size(buffer: ArrayBuffer): PixelSize | null {
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
+/** A half-size develop: the picture and the full develop's size (null only from a decoder too old to say). */
+export interface HalfDeveloped { picture: ArrayBuffer; fullSize: PixelSize | null }
+
 export interface RawDevelops {
   full: () => Promise<ArrayBuffer>;
-  half: () => Promise<ArrayBuffer>;
+  half: () => Promise<HalfDeveloped>;
 }
 
 export interface OpenedRaw {
   buffer: ArrayBuffer;
   /** Which develop the buffer came from. */
   develop: 'full' | 'half';
-  /** The developed original's full size when it is really known, otherwise null. */
+  /** The developed original's full size: the decoder's (or a remembered one); null only when an old decoder can't say. */
   pixels: PixelSize | null;
 }
 
@@ -60,10 +63,10 @@ export interface OpenedRaw {
 export async function developRawFor(forExport: boolean, develops: RawDevelops, knownFull: PixelSize | null = null): Promise<OpenedRaw> {
   const halfTooShort = knownFull !== null && Math.floor(longEdge(knownFull) / 2) < HALF_MIN_EDGE;
   if (!forExport && !halfTooShort) {
-    const buffer = await develops.half();
+    const { picture: buffer, fullSize } = await develops.half();
     const size = rgb16Size(buffer);
     // Long enough for the working copy, or unreadable here (the edit worker reports a bad picture plainly).
-    if (!size || longEdge(size) >= HALF_MIN_EDGE) return { buffer, develop: 'half', pixels: knownFull };
+    if (!size || longEdge(size) >= HALF_MIN_EDGE) return { buffer, develop: 'half', pixels: fullSize ?? knownFull };
     // Too short: a small sensor, developed at full size (the engine then remembers its size, so next time is one develop).
   }
   const buffer = await develops.full();

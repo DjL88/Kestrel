@@ -114,8 +114,8 @@ function subjectSummary(found: SubjectFound | null): V3SubjectResult | null {
 async function analyse(job: AnalyseJob) {
   post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
   let full: Rgb16Image | null = await openFull(job.source);
-  // The original's size: a RAW's half-size develop is not it (the engine sends the full size it knows, or null).
-  const pixels = job.pixels !== undefined ? job.pixels : { width: full.width, height: full.height };
+  // The original's size: a RAW's half-size develop is not it (the engine sends the full develop's size with it).
+  const pixels = job.pixels ?? { width: full.width, height: full.height };
   const work = shrinkRgb16(full, WORKING_EDGE);
   full = null; // the full-size picture goes now; only the working copy is kept
   staged.delete(job.id);

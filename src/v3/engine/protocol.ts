@@ -44,10 +44,10 @@ export interface AnalyseJob {
    */
   handOver?: boolean;
   /**
-   * The developed original's size when the source is a smaller develop (a RAW's half-size develop): the size from a full
-   * develop of it, or null when none has run. Absent: the source is the original's size (read from it).
+   * The developed original's size when the source is a smaller develop (a RAW's half-size develop: the full develop's
+   * size, which the decoder gives with it). Absent: the source is the original's size (read from it).
    */
-  pixels?: { width: number; height: number } | null;
+  pixels?: { width: number; height: number };
 }
 
 /** A working copy analysed in the other lane, handed over (transferred): this lane keeps it, nothing is developed again. */
@@ -101,7 +101,7 @@ export type EditReply =
   | { type: 'progress'; job: number; step: 'decoding' | 'subject' | 'auto' | 'rendering' | 'encoding' | 'staging'; progress: number }
   | {
     type: 'analysed'; job: number; id: string; auto: V3AutoResult; recipe: PhotoEdit;
-    before: Blob; after: Blob; mask: Blob | null; pixels: { width: number; height: number } | null;
+    before: Blob; after: Blob; mask: Blob | null; pixels: { width: number; height: number };
     /** The exact "after" as a bitmap (foreground lane). */
     bitmap?: ImageBitmap;
     /** The working copy handed over (background lane, `handOver`). */

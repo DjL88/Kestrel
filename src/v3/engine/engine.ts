@@ -80,7 +80,7 @@ interface Rec {
   editRestored: boolean;
   /** A RAW with no preview inside has been developed from its sensor data for measuring (tried once). */
   sensorMeasureTried: boolean;
-  /** The developed original's size, once a full develop of it has run in this session (edits open the half develop). */
+  /** The developed original's size once a develop has said it (the half develop gives it too): an edit of a small sensor then skips the half develop. */
   fullPixels: PixelSize | null;
   touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
   renderTimer: ReturnType<typeof setTimeout> | null;
@@ -774,7 +774,7 @@ export function createV3Engine(): V3Engine {
    * picture is a smaller develop (`pixels`; absent: the worker reads it from the picture). A RAW edit opens the half-size
    * develop (fast; the working copy is 2560 px either way, rawSource.ts); a RAW export always opens the full develop.
    */
-  const openSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize | null }> => {
+  const openSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport });
     if (rec.kind === 'raw') {
@@ -787,9 +787,9 @@ export function createV3Engine(): V3Engine {
             full: () => developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
             half: () => developRaw16HalfInBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
           }, rec.fullPixels);
-          if (opened.develop === 'full' && opened.pixels) rec.fullPixels = opened.pixels;
+          if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
-          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null, ...(opened.develop === 'half' ? { pixels: opened.pixels } : {}) };
+          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
         } catch (error) {
           // An export is never made from the camera's embedded preview: it says the RAW could not be developed.
           if (forExport) throw new Error(keyOf(error, '') === 'msgDevelopTimedOut' ? 'msgDevelopTimedOut' : 'msgExportRawFailed');
@@ -1421,11 +1421,8 @@ export function createV3Engine(): V3Engine {
           const reply = await runHeavy(async () => {
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);
-            // A full develop has now run: the review can say the original's size if its half develop could not.
-            if (rec.fullPixels && rec.photo.edit.fromSensor && !rec.photo.edit.pixels && live(rec)) setEdit(rec, { pixels: rec.fullPixels });
             const whole = holdFor(rec.photo.edit.auto?.subject, rec.photo.exif.focusBox);
-            // The full develop just opened says the size even when the review (a half develop) could not.
-            const px = rec.photo.edit.pixels ?? rec.fullPixels;
+            const px = rec.photo.edit.pixels;
             // The formats are planned on the framed picture, so what they hold is moved into the frame's coordinates.
             const hold = framing && px
               ? { subject: boxInFrame(whole.subject, framing, px.width, px.height), focus: boxInFrame(whole.focus, framing, px.width, px.height) }

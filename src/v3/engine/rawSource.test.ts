@@ -11,12 +11,15 @@ function picture(width: number, height: number): ArrayBuffer {
   return buffer;
 }
 
-/** Fake develops that count their calls: a 45 MP frame (8256 × 5504) and its half (4128 × 2752) unless told otherwise. */
-function develops(full = picture(8256, 5504), half = picture(4128, 2752)) {
+/**
+ * Fake develops that count their calls: a 45 MP frame (8256 × 5504) and its half (4128 × 2752) unless told otherwise.
+ * The half develop says the full develop's size, as the decoder does (`fullSize`, null for a decoder too old to say).
+ */
+function develops(full = picture(8256, 5504), half = picture(4128, 2752), fullSize: { width: number; height: number } | null = rgb16Size(full)) {
   const calls = { full: 0, half: 0 };
   const d: RawDevelops = {
     full: async () => { calls.full += 1; return full; },
-    half: async () => { calls.half += 1; return half; },
+    half: async () => { calls.half += 1; return { picture: half, fullSize }; },
   };
   return { d, calls, full, half };
 }
@@ -27,20 +30,22 @@ test('rgb16Size reads width and height from the decoder header, and refuses a bu
   assert.equal(rgb16Size(picture(0, 10)), null);
 });
 
-test('an edit preview opens the half-size develop only, and does not claim its size is the original size', async () => {
+test('an edit preview opens the half-size develop only, and says the original’s full size the decoder gave with it', async () => {
   const { d, calls, half } = develops();
   const opened = await developRawFor(false, d);
   assert.equal(opened.develop, 'half');
   assert.equal(opened.buffer, half);
   assert.deepEqual(calls, { full: 0, half: 1 });
-  assert.equal(opened.pixels, null, 'unknown until a full develop has run: never the half size, never a doubled guess');
+  assert.deepEqual(opened.pixels, { width: 8256, height: 5504 }, 'the full develop’s size, never the half size');
 });
 
-test('an edit preview says the full size once a full develop of the photo has given it', async () => {
-  const { d } = develops();
-  const opened = await developRawFor(false, d, { width: 8256, height: 5504 });
-  assert.equal(opened.develop, 'half');
-  assert.deepEqual(opened.pixels, { width: 8256, height: 5504 });
+test('the decoder’s size wins over a remembered one; a remembered one stands in only for a decoder too old to say', async () => {
+  const told = await developRawFor(false, develops().d, { width: 1, height: 1 });
+  assert.deepEqual(told.pixels, { width: 8256, height: 5504 });
+  const old = await developRawFor(false, develops(undefined, undefined, null).d, { width: 8256, height: 5504 });
+  assert.deepEqual(old.pixels, { width: 8256, height: 5504 });
+  const unknown = await developRawFor(false, develops(undefined, undefined, null).d);
+  assert.equal(unknown.pixels, null, 'an old decoder with nothing remembered: unknown, never a doubled guess');
 });
 
 test('an export always opens the full develop and reports its full size', async () => {
@@ -61,7 +66,7 @@ test('a 12 or 16 MP half develop a little shorter than the working copy is kept:
     assert.deepEqual(calls, { full: 0, half: 1 });
     assert.equal(opened.develop, 'half');
     assert.equal(opened.buffer, half);
-    assert.equal(opened.pixels, null);
+    assert.deepEqual(opened.pixels, rgb16Size(full));
   }
 });
 
@@ -82,12 +87,12 @@ test('once a small sensor\'s full size is known, an edit runs the full develop a
   assert.deepEqual(calls, { full: 1, half: 0 });
   assert.equal(opened.develop, 'full');
 });
-test('a sensor the half develop does not cover (full size back) is used as it is, its size still not claimed', async () => {
-  // X-Trans: the half develop returns the full picture; nothing in it says so, so the size stays unknown.
+test('a sensor the half develop does not cover (full size back) is used as it is, with its own size', async () => {
+  // X-Trans: the half develop returns the full picture, and the decoder says so (full size = the picture's).
   const { d, calls } = develops(picture(6240, 4160), picture(6240, 4160));
   const opened = await developRawFor(false, d);
   assert.deepEqual(calls, { full: 0, half: 1 });
-  assert.equal(opened.pixels, null);
+  assert.deepEqual(opened.pixels, { width: 6240, height: 4160 });
 });
 
 test('a failed develop is passed on, not hidden', async () => {
