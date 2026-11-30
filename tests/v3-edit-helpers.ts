@@ -34,7 +34,9 @@ export async function openEdit(page: Page, count = 3) {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, count);
-  await page.getByRole('button', { name: /^Edit my best/ }).click({ timeout: 60_000 });
+  // A tile shows before its photo is measured, and "Edit my best" offers only measured photos (it says how many): wait
+  // until it offers all of them, or a slow run picks fewer (as in v3-share and v3-tools).
+  await page.getByRole('button', { name: new RegExp(`^Edit my best ${count}\\b`) }).click({ timeout: 120_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   // The first pick is edited and its exact picture is on screen.
   await expect(page.getByTestId('v3-view-label')).toHaveText('After', { timeout: 90_000 });
