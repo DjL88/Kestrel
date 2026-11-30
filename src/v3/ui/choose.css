@@ -1,0 +1,132 @@
+/* Choose (package P4), on top of v3.css and shell.css. The photo first; words under each thumbnail, never on it; every
+   state is a word, a tick, an outline or a weight as well as colour. Targets are 44 px or more (48 px on a phone). */
+
+.v3-choose.is-places {
+  display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 0; height: 100%; min-height: 0;
+}
+.v3-choose.is-places > * { flex: none; }
+.v3-choose.is-places .v3-choose-dock { flex: 1; min-height: 0; border-radius: var(--radius-lg); border: 1px solid var(--border-subtle); overflow: hidden; }
+.v3-choose.is-places .v3-choose-grid { flex: 1; min-height: 0; position: relative; }
+.v3-choose.is-places .v3-dock-stage .v3-grid { border: 0; border-radius: 0; }
+.v3-choose.is-places .v3-dock-body .v3-loupe { padding: 0; border: 0; background: transparent; overflow: visible; }
+.v3-choose.is-places .v3-dock-body .v3-loupe > * { flex: none; }
+
+/* ⋯ menu */
+.v3-more-wrap { position: relative; }
+.v3-more-button { min-width: 44px; min-height: 40px; font-size: 18px; font-weight: 800; padding: 0 12px; }
+.v3-more-menu {
+  position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 220px; display: flex; flex-direction: column;
+  padding: 6px; border-radius: var(--radius-lg); background: var(--bg-surface-raised); border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-panel);
+}
+.v3-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 6px 12px;
+  border: 0; border-radius: var(--radius-md); background: transparent; text-align: left; font-size: 14px;
+}
+.v3-menu-item:hover, .v3-menu-item:focus-visible { background: var(--bg-surface-hover); }
+.v3-menu-item[aria-pressed="true"] { font-weight: 800; text-decoration: underline; text-underline-offset: 3px; }
+.v3-menu-heading { padding: 8px 12px 2px; font-size: 12px; font-weight: 700; color: var(--text-secondary); border-top: 1px solid var(--border-subtle); margin-top: 4px; }
+
+/* Group by, and the group the bar acts on */
+.v3-groupbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.v3-segmented { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 999px; border: 1px solid var(--border-default); }
+.v3-segmented-label { padding: 0 8px 0 12px; font-size: 13px; font-weight: 700; color: var(--text-secondary); }
+.v3-segment {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 40px; padding: 4px 14px; border: 2px solid transparent;
+  border-radius: 999px; background: transparent; font-size: 14px; font-weight: 600;
+}
+.v3-segment:hover { background: var(--bg-surface-hover); }
+.v3-segment[aria-pressed="true"] { border-color: var(--text-primary); font-weight: 800; }
+.v3-group-hint { font-size: 13px; }
+.v3-group-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.v3-group-current { font-size: 15px; margin-right: 4px; }
+.v3-group-actions .v3-button { min-height: 40px; }
+.v3-rename { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.v3-rename-input {
+  min-height: 40px; min-width: 200px; padding: 6px 10px; font: inherit; color: inherit; background: var(--bg-surface);
+  border: 2px solid var(--border-default); border-radius: var(--radius-md);
+}
+
+/* Group headers inside the grid */
+.v3-grid-group { position: absolute; left: 0; right: 0; }
+.v3-group-head {
+  display: flex; align-items: baseline; gap: 12px; padding: 8px 2px 0; white-space: nowrap; overflow: hidden;
+}
+.v3-group-name { font-weight: 800; font-size: 15px; overflow: hidden; text-overflow: ellipsis; }
+.v3-group-meta { font-size: 13px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.v3-grid-group .v3-tile { position: absolute; }
+
+/* Tiles: ticks in Select mode, "Your choice" and the source mark in words */
+.v3-tile.is-checked { outline-color: var(--text-primary); outline-style: dashed; }
+.v3-tick {
+  flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 4px;
+  border: 2px solid var(--text-primary);
+}
+.v3-tick.is-on { background: var(--text-primary); color: var(--bg-app); }
+.v3-badge-word.is-yours { font-weight: 700; }
+.v3-source-mark { margin-left: auto; font-size: 11px; color: var(--text-secondary); }
+
+/* This photo */
+.v3-verdict { font-weight: 800; font-size: 16px; }
+.v3-source-line { font-size: 13px; color: var(--text-secondary); }
+.v3-yours { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: var(--radius-md); border: 1px dashed var(--border-default); font-size: 14px; }
+.v3-loupe-tools { display: flex; flex-direction: column; gap: 8px; }
+.v3-loupe-tools .v3-button { justify-content: flex-start; }
+.v3-pick-toggle { align-self: flex-start; }
+.v3-keys { font-size: 12px; color: var(--text-secondary); }
+
+/* Focus at 100%: the words beside the picture, never on it */
+.v3-focus {
+  position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; gap: 8px; padding: 10px;
+  background: var(--bg-canvas);
+}
+.v3-focus:focus { outline: none; }
+.v3-focus-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.v3-focus-title { font-size: 17px; }
+.v3-focus-name { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+.v3-focus-label { font-size: 14px; }
+.v3-focus-stage { flex: 1; min-height: 0; overflow: auto; display: grid; place-items: center; border-radius: var(--radius-md); background: var(--bg-app); }
+.v3-focus-stage canvas { display: block; image-rendering: pixelated; }
+
+/* Edit my best (computer: the footer under the grid) */
+.v3-choose.is-places .v3-pickbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; margin: 0 -20px; padding: 12px 20px;
+  border-radius: 0; border-width: 1px 0 0; box-shadow: none;
+}
+.v3-pickbar-title { font-size: 16px; }
+.v3-pickbar .v3-pickbar-hint { flex: 1 1 260px; font-size: 13px; }
+.v3-pickbar .v3-edit-best { margin-left: auto; }
+.v3-stepper { display: inline-flex; align-items: center; gap: 4px; }
+.v3-stepper-button { min-width: 44px; min-height: 44px; padding: 0; justify-content: center; font-size: 20px; font-weight: 800; }
+.v3-stepper .v3-count { min-width: 2.2em; text-align: center; }
+.v3-edit-best { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; }
+
+/* Several photos */
+.v3-selection-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-radius: var(--radius-lg);
+  background: var(--bg-surface-raised); border: 2px dashed var(--border-default);
+}
+
+/* Phone: three square columns, chips in one sideways row, the decisions under the photo, primary in thumb reach */
+.v3-pick-thumb { display: flex; align-items: center; gap: 8px; }
+.v3-pick-thumb .v3-edit-best { min-height: 48px; }
+.v3-choose.is-phone { padding: 8px 0 0; gap: 6px; }
+.v3-choose.is-phone .v3-choose-head, .v3-choose.is-phone .v3-groupbar, .v3-choose.is-phone .v3-selection-bar { margin: 0 12px; }
+.v3-choose.is-phone .v3-groupbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.v3-choose.is-phone .v3-group-actions { flex-wrap: nowrap; margin-left: 0; }
+.v3-choose.is-phone .v3-segmented-label { display: none; }
+.v3-choose.is-phone .v3-segment, .v3-choose.is-phone .v3-group-actions .v3-button, .v3-choose.is-phone .v3-select-button { min-height: 44px; flex: none; white-space: nowrap; }
+.v3-choose.is-phone .v3-choose-grid { flex: 1; min-height: 200px; }
+.v3-choose.is-phone .v3-grid { border-width: 1px 0; border-radius: 0; }
+.v3-choose.is-phone .v3-more-menu { position: fixed; top: auto; bottom: calc(120px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; }
+.v3-phone-hint { text-align: center; font-size: 12px; color: var(--text-secondary); padding: 0 12px 4px; }
+.v3-choose.is-phone .v3-focus { position: fixed; z-index: 45; inset: 0; padding-top: max(8px, env(safe-area-inset-top, 0px)); }
+.v3-large.is-phone .v3-large-decide { display: flex; flex-direction: column; gap: 6px; }
+.v3-large-decide { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.v3-updown { display: flex; gap: 8px; justify-content: center; }
+.v3-updown-button { min-width: 64px; min-height: 48px; justify-content: center; font-size: 18px; }
+.v3-large.is-phone .v3-decide .v3-button, .v3-large.is-phone .v3-star { min-height: 48px; }
+
+@media (forced-colors: active) {
+  .v3-segment[aria-pressed="true"], .v3-menu-item[aria-pressed="true"], .v3-tile.is-checked { outline: 3px solid CanvasText; }
+}
