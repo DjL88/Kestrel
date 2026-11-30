@@ -107,7 +107,9 @@ test('a full cull with keys only: P and F keep, X sets aside, stars, U clears; e
 test('Enter on a pick opens that photo in Edit, not the first pick', async ({ page }) => {
   const errors = await open(page);
   await addPhotos(page, 3);
-  await page.getByRole('button', { name: /^Edit my best/ }).first().click();
+  // A tile shows before its photo is measured, and "Edit my best" offers only measured photos (it says how many): wait
+  // until it offers all of them, or a slow run picks fewer (as in v3-share and v3-tools).
+  await page.getByRole('button', { name: /^Edit my best 3\b/ }).first().click({ timeout: 120_000 });
   const position = page.getByTestId('v3-edit-position');
   await expect(position).toContainText(/^1 of 3/, { timeout: 60_000 });
   const first = ((await position.textContent()) ?? '').split(' · ')[1];
