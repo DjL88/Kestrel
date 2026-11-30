@@ -14,6 +14,8 @@ export interface Saved {
   framing?: Partial<Record<FormatId, Framing>>;
   /** The formats chosen for this photo on Export. */
   formats?: FormatId[];
+  /** The photo's title for the details on exports. */
+  title?: string;
   /** When this record was last saved (ms since 1970). */
   touched?: number;
 }

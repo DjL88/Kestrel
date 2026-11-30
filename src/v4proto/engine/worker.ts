@@ -12,11 +12,18 @@
  * the browser can decode. Both are display-encoded sRGB and are expanded to scene-like linear light first.
  */
 import { SRGB_TO_LINEAR, srgb16ToLinear } from '../develop/colour';
+import { overlayPlan, type DetailsStyle } from '../advice/overlay';
+import { drawDetails } from '../advice/overlayDraw';
+import FONT_400 from '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-400-normal.woff2?url';
+import FONT_700 from '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff2?url';
 import { expandDisplay, render, toRgb16, toRgba8, type LinearImage } from '../develop/pipeline';
 import { autoEdit } from '../develop/auto';
 import { measure } from '../measure/measure';
 import { encodeTiff16 } from './tiff';
 import { ORIGINAL, type Box, type Recipe } from './types';
+
+/** Words to draw on an export: the shoot's style, this photo's title and its details line. */
+export interface ExportDetails { style: DetailsStyle; title: string; line: string }
 
 declare const self: DedicatedWorkerGlobalScope;
 
@@ -76,6 +83,32 @@ async function jpeg(rgba: Uint8ClampedArray, width: number, height: number, qual
   return canvas.convertToBlob({ type: 'image/jpeg', quality });
 }
 
+let fontsLoaded: Promise<void> | null = null;
+/** The brand typeface inside the worker, so words on exports match the app. Falls back to the system font. */
+function loadFonts(): Promise<void> {
+  fontsLoaded ??= (async () => {
+    try {
+      const set = (self as unknown as { fonts: FontFaceSet }).fonts;
+      for (const [url, weight] of [[FONT_400, '400'], [FONT_700, '700']] as const) {
+        const face = new FontFace('Plus Jakarta Sans', `url(${url})`, { weight });
+        set.add(await face.load());
+      }
+    } catch { /* system font */ }
+  })();
+  return fontsLoaded;
+}
+
+/** Draws the photo with its details (frame or corner) at the output's own size, then encodes it. */
+async function jpegWithDetails(rgba: Uint8ClampedArray, width: number, height: number, quality: number, details: ExportDetails): Promise<Blob> {
+  await loadFonts();
+  const plan = overlayPlan(width, height, details.style, { title: details.title, line: details.line });
+  const photo = new OffscreenCanvas(width, height);
+  photo.getContext('2d')!.putImageData(new ImageData(rgba as Uint8ClampedArray<ArrayBuffer>, width, height), 0, 0);
+  const canvas = new OffscreenCanvas(width, height);
+  drawDetails(canvas.getContext('2d')!, photo, { sx: 0, sy: 0, sw: width, sh: height }, plan);
+  return canvas.convertToBlob({ type: 'image/jpeg', quality });
+}
+
 function shrinkRgba(src: { data: Uint8ClampedArray; width: number; height: number }, edge: number) {
   const scale = Math.min(1, edge / Math.max(src.width, src.height));
   const w = Math.max(1, Math.round(src.width * scale)), h = Math.max(1, Math.round(src.height * scale));
@@ -103,7 +136,7 @@ type Job =
   | { type: 'measure'; job: number; source: Source; iso?: number }
   | { type: 'open'; job: number; id: string; source: Source }
   | { type: 'render'; job: number; id: string; recipe: Recipe; subject: Box | null; withBefore: boolean; draft?: boolean }
-  | { type: 'export'; job: number; source: Source; recipe: Recipe; subject: Box | null; format: 'jpeg' | 'tiff16'; quality: number; longEdge: number | null }
+  | { type: 'export'; job: number; source: Source; recipe: Recipe; subject: Box | null; format: 'jpeg' | 'tiff16'; quality: number; longEdge: number | null; details?: ExportDetails | null }
   | { type: 'forget'; job: number; id: string };
 
 self.onmessage = async (event: MessageEvent<Job>) => {
@@ -140,7 +173,7 @@ self.onmessage = async (event: MessageEvent<Job>) => {
       const out = render(image, job.recipe, job.subject);
       const blob = job.format === 'tiff16'
         ? new Blob([encodeTiff16(out.width, out.height, toRgb16(out))], { type: 'image/tiff' })
-        : await jpeg(toRgba8(out), out.width, out.height, job.quality);
+        : job.details ? await jpegWithDetails(toRgba8(out), out.width, out.height, job.quality, job.details) : await jpeg(toRgba8(out), out.width, out.height, job.quality);
       self.postMessage({ type: 'exported', job: job.job, blob, width: out.width, height: out.height });
     } else if (job.type === 'forget') {
       working.delete(job.id);

@@ -128,3 +128,21 @@ test('photo checks: focus, light and colour in one list, unknown stays unknown',
   assert.equal(none.find((c) => c.id === 'light')?.state, 'ok');
   assert.equal(none.filter((c) => c.area === 'Colour').length, 1);
 });
+
+test('details overlay: live EXIF tokens, tidy names, missing values left out, frame keeps the output size', async () => {
+  const { detailsText, overlayPlan, fitInside, DEFAULT_STYLE } = await import('./overlay');
+  const exif = { make: 'NIKON CORPORATION', model: 'NIKON Z 8', lens: 'NIKKOR Z 180-600mm f/5.6-6.3 VR', focalLength: 600, fNumber: 6.3, exposureTime: 1 / 3200 };
+  const line = detailsText(exif, DEFAULT_STYLE.tokens);
+  assert.equal(line, 'Nikon Z8 · Nikkor Z 180–600mm f/5.6–6.3 VR · 600 mm · f/6.3 · 1/3200 s');
+  assert.ok(!line.includes('ISO'));
+  assert.equal(detailsText({}, DEFAULT_STYLE.tokens), '');
+  const plan = overlayPlan(1080, 1350, { ...DEFAULT_STYLE, on: true, mark: '© D' }, { title: 'Red kite', line });
+  assert.equal(plan.width, 1080); assert.equal(plan.height, 1350);
+  assert.ok(plan.image.y + plan.image.h < 1350 - 40);
+  assert.deepEqual(plan.texts.map((t) => t.weight), [700, 400, 700]);
+  const placed = fitInside(6000, 4000, plan.image);
+  assert.ok(Math.abs(placed.w / placed.h - 1.5) < 0.01);
+  const corner = overlayPlan(6000, 4000, { ...DEFAULT_STYLE, place: 'corner' }, { title: '', line });
+  assert.deepEqual(corner.image, { x: 0, y: 0, w: 6000, h: 4000 });
+  assert.ok(corner.shade && corner.texts.length === 1);
+});

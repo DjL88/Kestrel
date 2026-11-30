@@ -12,6 +12,8 @@ import { extractRawPreview, extractSmallRawPreview } from '../../core/nefPreview
 import { developRaw16InBrowser, webRawAvailable } from '../../providers/rawWasm';
 import { choose } from '../choose/choose';
 import type { AutoResult } from '../develop/auto';
+import { DEFAULT_STYLE, detailsText, type DetailsStyle } from '../advice/overlay';
+import type { ExportDetails } from './worker';
 import { DEFAULT_FORMATS, FORMATS, formatCrop, splitPanels, type FormatId, type Framing } from './formats';
 import { openStore, photoKey, type EarlierWork, type Saved } from './store';
 import {
@@ -72,6 +74,7 @@ interface Rec {
   view: EditView;
   framing: Partial<Record<FormatId, Framing>>;
   formats: FormatId[] | null;
+  title: string;
   renderSeq: number;
   opened: boolean;
 }
@@ -93,6 +96,11 @@ export function createEngine(): Engine & {
   forgetEarlier(): Promise<void>;
   /** Bulk jobs this session, newest first. */
   jobs(): readonly Job[];
+  /** How details (title, camera settings, your mark) go on exports: one style for the shoot. */
+  details(): DetailsStyle;
+  setDetails(change: Partial<DetailsStyle>): void;
+  titleOf(id: string): string;
+  setTitle(id: string, title: string): void;
   formatsFor(id: string): FormatId[];
   filesFor(id: string, list?: readonly FormatId[]): number;
   setFormatsFor(id: string, formats: FormatId[]): void;
@@ -100,6 +108,7 @@ export function createEngine(): Engine & {
 } {
   const recs: Rec[] = [];
   let jobList: Job[] = [];
+  const DETAILS_KEY = 'inflight.v4.details';
   const byId = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const measurers = [new WorkerClient(), new WorkerClient()];
@@ -213,7 +222,7 @@ export function createEngine(): Engine & {
       problem: kind === 'unsupported' ? 'InFlight cannot open this kind of file.' : null, thumbUrl: null, measures: null,
       burst: { id, size: 1, rank: 0 }, tier: null, reasons: [], decision: null, stars: 0, edited: false,
     };
-    const rec: Rec = { photo, file, key: photoKey(file), order: order++, auto: null, history: [], position: 0, view: emptyView(), framing: {}, formats: null, renderSeq: 0, opened: false };
+    const rec: Rec = { photo, file, key: photoKey(file), order: order++, auto: null, history: [], position: 0, view: emptyView(), framing: {}, formats: null, title: '', renderSeq: 0, opened: false };
     recs.push(rec);
     byId.set(id, rec);
     notify();
@@ -232,10 +241,11 @@ export function createEngine(): Engine & {
     rec.position = Math.min(saved.position, saved.history.length);
     rec.framing = saved.framing ?? {};
     rec.formats = saved.formats ?? null;
+    rec.title = saved.title ?? '';
   }
 
   function save(rec: Rec) {
-    void store.put(rec.key, { decision: rec.photo.decision, stars: rec.photo.stars, history: rec.history, position: rec.position, framing: rec.framing, formats: rec.formats ?? undefined });
+    void store.put(rec.key, { decision: rec.photo.decision, stars: rec.photo.stars, history: rec.history, position: rec.position, framing: rec.framing, formats: rec.formats ?? undefined, title: rec.title || undefined });
   }
 
   const recipeOf = (rec: Rec): Recipe => (rec.position > 0 ? rec.history[rec.position - 1].recipe : ORIGINAL);
@@ -346,9 +356,9 @@ export function createEngine(): Engine & {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  async function exportOne(rec: Rec, recipe: Recipe, format: 'jpeg' | 'tiff16', quality: number, longEdge: number | null, suffix: string) {
+  async function exportOne(rec: Rec, recipe: Recipe, format: 'jpeg' | 'tiff16', quality: number, longEdge: number | null, suffix: string, details: ExportDetails | null = null) {
     const { source, transfer } = await developSource(rec);
-    const reply = await developer.ask<{ blob: Blob }>({ type: 'export', source, recipe, subject: subjectOf(rec), format, quality, longEdge }, transfer);
+    const reply = await developer.ask<{ blob: Blob }>({ type: 'export', source, recipe, subject: subjectOf(rec), format, quality, longEdge, details }, transfer);
     const base = rec.photo.name.replace(/\.[^.]+$/, '');
     download(reply.blob, `${base}${suffix}.${format === 'tiff16' ? 'tif' : 'jpg'}`);
     await new Promise((r) => setTimeout(r, 350));
@@ -413,6 +423,7 @@ export function createEngine(): Engine & {
     /** `formats` null: each photo's own formats (its choice on Export, else the defaults). */
     async exportFormats(ids: readonly string[], formats: readonly FormatId[] | null, quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal) {
       const listFor = (id: string) => formats ?? engine.formatsFor(id);
+      const style = engine.details();
       const progress: ExportProgress = { done: 0, total: ids.reduce((n, id) => n + engine.filesFor(id, listFor(id)), 0), current: null, failed: [] };
       const job: Job = { id: `job-${Date.now()}`, label: `Export ${progress.total} file${progress.total === 1 ? '' : 's'}`, state: 'running', progress, startedAt: Date.now(), endedAt: null };
       jobList = [job, ...jobList];
@@ -437,7 +448,9 @@ export function createEngine(): Engine & {
             const panels = splitPanels(crop, format.ratio === null ? 1 : own?.panels ?? 1);
             for (const [i, panel] of panels.entries()) {
               if (i > 0) { progress.done += 1; onProgress({ ...progress }); }
-              await exportOne(rec, { ...recipeOf(rec), crop: untouched ? recipeOf(rec).crop : panel }, 'jpeg', quality, null, panels.length > 1 ? `${name}-${i + 1}of${panels.length}` : name);
+              // Details go on the last panel of a carousel only, so the swipe reads as one picture.
+              const details = style.on && i === panels.length - 1 ? { style, title: rec.title, line: detailsText(rec.photo.exif, style.tokens) } : null;
+              await exportOne(rec, { ...recipeOf(rec), crop: untouched ? recipeOf(rec).crop : panel }, 'jpeg', quality, null, panels.length > 1 ? `${name}-${i + 1}of${panels.length}` : name, details);
             }
           } catch (error) { progress.failed.push({ id, message: error instanceof Error ? error.message : 'Export failed.' }); }
           progress.done += 1;
@@ -447,6 +460,23 @@ export function createEngine(): Engine & {
       return finish('done');
     },
     jobs: () => jobList,
+    details(): DetailsStyle {
+      try { const raw = localStorage.getItem(DETAILS_KEY); if (raw) return { ...DEFAULT_STYLE, ...JSON.parse(raw) as Partial<DetailsStyle> }; } catch { /* private window */ }
+      return DEFAULT_STYLE;
+    },
+    setDetails(change: Partial<DetailsStyle>) {
+      const next = { ...engine.details(), ...change };
+      try { localStorage.setItem(DETAILS_KEY, JSON.stringify(next)); } catch { /* private window */ }
+      notify();
+    },
+    titleOf(id: string) { return byId.get(id)?.title ?? ''; },
+    setTitle(id: string, title: string) {
+      const rec = byId.get(id);
+      if (!rec) return;
+      rec.title = title.slice(0, 80);
+      save(rec);
+      notify();
+    },
     framing(id: string) { return byId.get(id)?.framing ?? {}; },
     /** How many files a photo exports: one per format, one per panel when a format is split. */
     filesFor(id: string, list?: readonly FormatId[]) {

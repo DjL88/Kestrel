@@ -215,12 +215,12 @@
 .if-changes, .if-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .if-changes label { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; padding: 6px 0; cursor: pointer; }
 .if-changes .what { font-weight: 700; white-space: nowrap; }
-.if-changes input[role="switch"] { appearance: none; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); position: relative; cursor: pointer; transition: background 0.15s; }
-.if-changes input[role="switch"]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform 0.15s; }
-.if-changes input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
-.if-changes input[role="switch"]:checked::after { transform: translateX(14px); background: var(--accent-ink); }
+.v4 input[role="switch"] { appearance: none; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); position: relative; cursor: pointer; transition: background 0.15s; }
+.v4 input[role="switch"]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform 0.15s; }
+.v4 input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
+.v4 input[role="switch"]:checked::after { transform: translateX(14px); background: var(--accent-ink); }
 .if-changes input[role="switch"]:not(:checked) ~ .what { color: var(--muted); text-decoration: line-through; }
-.if-changes input[role="switch"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.v4 input[role="switch"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .if-checks button { width: 100%; display: grid; grid-template-columns: 20px 52px 1fr auto; align-items: start; gap: 8px; padding: 7px 6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .if-checks button:disabled { cursor: default; color: var(--ink); }
 .if-checks button:hover:not(:disabled), .if-checks button[aria-pressed="true"] { background: var(--surface-2); }
@@ -237,4 +237,19 @@
   .v4-stage > .v4-row:first-child { flex-wrap: nowrap; }
   .v4-stage > .v4-row:first-child .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 13px; }
 }
-@media (prefers-reduced-motion: reduce) { .if-changes input[role="switch"], .if-changes input[role="switch"]::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .v4 input[role="switch"], .v4 input[role="switch"]::after { transition: none; } }
+
+/* Share: details on photo */
+.v4-seg button { min-height: 38px; padding: 4px 12px; border: 0; border-right: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; cursor: pointer; }
+.v4-seg button:last-child { border-right: 0; }
+.v4-seg button[aria-pressed="true"] { background: var(--accent-soft); font-weight: 700; text-decoration: underline; text-underline-offset: 3px; }
+.if-switch { display: inline-flex; align-items: center; cursor: pointer; }
+.if-details { display: grid; gap: 10px; }
+.if-details-preview { width: 100%; height: auto; max-height: 360px; object-fit: contain; border-radius: 8px; background: var(--photo-bg); }
+.if-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { min-height: 34px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 17px; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; }
+.if-chips.tokens .chip:not([aria-pressed="true"]) { text-decoration: line-through; }
+.chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); font-weight: 600; text-decoration: none; }
+.chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.if-field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
+.if-field input { font: inherit; font-size: 15px; font-weight: 400; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }

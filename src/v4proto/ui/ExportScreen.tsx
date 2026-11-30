@@ -1,14 +1,15 @@
 /**
  * Export: every format side by side on one board (as shot, 4:5, square, 9:16 and more), each framed around the
- * subject; drag inside a format to move its framing, double-click to reset it. Then where the job runs, and a framed
- * copy with the photo's details. One main button: export the chosen photos in the chosen formats, full size.
+ * subject; drag inside a format to move its framing, double-click to reset it. Details (title, live camera settings,
+ * your mark) go on the exports themselves, previewed exactly as drawn. One main button: export the chosen photos in the chosen formats, full size.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { V4Engine } from '../engine/engine';
 import { FORMATS, DEFAULT_FORMATS, MAX_PANELS, MAX_ZOOM, formatCrop, formatPixels, keepsSubject, type Format, type FormatId } from '../engine/formats';
 import { placeJob, type CloudState } from '../engine/placement';
 import type { ExportProgress, Photo } from '../engine/types';
-import { detailsLine } from '../advice/details';
+import { TOKENS, detailsText, overlayPlan, tokenValues, type DetailsStyle } from '../advice/overlay';
+import { drawDetails } from '../advice/overlayDraw';
 import { editList, useSnapshot } from './App';
 
 const CARD_HEIGHT = 220;
@@ -62,44 +63,77 @@ function FormatCard({ engine, photo, format, url, size }: { engine: V4Engine; ph
   );
 }
 
-function Framed({ photo, url }: { photo: Photo; url: string }) {
+/** Where a format crops this photo (normalised), the same rule the export uses. */
+function cropFor(engine: V4Engine, photo: Photo, format: Format, size: { width: number; height: number }) {
+  const subject = photo.measures?.subject.known ? photo.measures.subject.value : null;
+  const own = engine.framing(photo.id)[format.id];
+  const focus = own?.x !== undefined && own.y !== undefined ? { x: own.x, y: own.y } : (subject ? { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2 } : null);
+  const panels = format.ratio === null ? 1 : own?.panels ?? 1;
+  const crop = formatCrop(format, size.width, size.height, focus, { zoom: own?.zoom ?? 1, panels });
+  // A carousel's details go on its last panel, so the preview shows that one.
+  return panels > 1 ? { ...crop, x: crop.x + (crop.w * (panels - 1)) / panels, w: crop.w / panels } : crop;
+}
+
+/** Details on exports: one style for the shoot, a title per photo, live camera settings, your mark. */
+function DetailsPanel({ engine, photo, url, formats }: { engine: V4Engine; photo: Photo; url: string; formats: Format[] }) {
+  const style = engine.details();
   const canvas = useRef<HTMLCanvasElement>(null);
-  const [title, setTitle] = useState('');
-  const [withDetails, setWithDetails] = useState(true);
-  const details = detailsLine(photo.exif);
+  const [which, setWhich] = useState<FormatId | null>(null);
+  const format = formats.find((f) => f.id === which) ?? formats[0] ?? FORMATS[0];
+  const title = engine.titleOf(photo.id);
+  const values = tokenValues(photo.exif);
+  const line = detailsText(photo.exif, style.tokens);
   useEffect(() => {
     const image = new Image();
     image.onload = () => {
       const c = canvas.current; if (!c) return;
-      const w = image.naturalWidth, h = image.naturalHeight;
-      const border = Math.round(Math.max(w, h) * 0.03);
-      const band = title || (withDetails && details) ? Math.round(Math.max(w, h) * 0.075) : 0;
-      c.width = w + border * 2; c.height = h + border * 2 + band;
+      const crop = cropFor(engine, photo, format, { width: image.naturalWidth, height: image.naturalHeight });
+      const sw = crop.w * image.naturalWidth, sh = crop.h * image.naturalHeight;
+      const scale = Math.min(1, 900 / Math.max(sw, sh));
+      c.width = Math.round(sw * scale); c.height = Math.round(sh * scale);
       const g = c.getContext('2d')!;
-      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(image, border, border);
-      const size = Math.max(14, Math.round(band * 0.3));
-      g.textAlign = 'center'; g.textBaseline = 'middle';
-      const y = border + h + band / 2 + border / 2;
-      if (title) { g.fillStyle = '#1d1c1a'; g.font = `700 ${size}px "Plus Jakarta Sans", system-ui, sans-serif`; g.fillText(title, c.width / 2, withDetails && details ? y - size * 0.6 : y); }
-      if (withDetails && details) { g.fillStyle = '#5d5a53'; g.font = `400 ${Math.round(size * 0.75)}px "Plus Jakarta Sans", system-ui, sans-serif`; g.fillText(details, c.width / 2, title ? y + size * 0.6 : y); }
+      const rect = { sx: crop.x * image.naturalWidth, sy: crop.y * image.naturalHeight, sw, sh };
+      if (style.on) drawDetails(g, image, rect, overlayPlan(c.width, c.height, style, { title, line }));
+      else g.drawImage(image, rect.sx, rect.sy, rect.sw, rect.sh, 0, 0, c.width, c.height);
     };
     image.src = url;
-  }, [url, title, withDetails, details]);
-  const save = () => canvas.current?.toBlob((blob) => {
-    if (!blob) return;
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob); a.download = `${photo.name.replace(/\.[^.]+$/, '')}-framed.jpg`; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 3000);
-  }, 'image/jpeg', 0.92);
+  });
+  const set = (change: Partial<DetailsStyle>) => engine.setDetails(change);
   return (
-    <section className="v4-panel" aria-labelledby="v4-framed" data-testid="v4-framed">
-      <h2 id="v4-framed">Framed copy with details</h2>
-      <p className="small muted">White border, an optional title you type, and the camera settings read from the file. Review size (long edge up to 2,048 px), for sharing.</p>
-      <label className="v4-row small">Title <input type="text" value={title} maxLength={80} placeholder="For example: Red kite, Gigrin" onChange={(e) => setTitle(e.currentTarget.value)} /></label>
-      <label className="v4-check small"><input type="checkbox" checked={withDetails} onChange={(e) => setWithDetails(e.currentTarget.checked)} />{details ? details : 'No camera settings in this file'}</label>
-      <canvas ref={canvas} className="v4-framed photo" aria-label="Preview of the framed copy" />
-      <div><button type="button" className="btn" onClick={save}>Save framed copy</button></div>
+    <section className="v4-panel if-details" aria-labelledby="v4-details" data-testid="v4-details">
+      <div className="v4-row">
+        <h2 id="v4-details" className="grow">Details on photo</h2>
+        <label className="if-switch"><input type="checkbox" role="switch" checked={style.on} onChange={(e) => set({ on: e.currentTarget.checked })} data-testid="v4-details-on" /><span className="sr">Details on exports</span></label>
+      </div>
+      <canvas ref={canvas} className="if-details-preview photo" aria-label={`Preview: ${format.label}`} />
+      {formats.length > 1 && (
+        <div className="if-chips" role="group" aria-label="Preview format">
+          {formats.map((f) => <button key={f.id} type="button" className="chip" aria-pressed={f.id === format.id} onClick={() => setWhich(f.id)}>{f.label}</button>)}
+        </div>
+      )}
+      {style.on && (
+        <>
+          <label className="if-field">Title<input type="text" value={title} maxLength={80} placeholder="This photo" onChange={(e) => engine.setTitle(photo.id, e.currentTarget.value)} data-testid="v4-title" /></label>
+          <div className="if-chips tokens" role="group" aria-label="Camera details">
+            {TOKENS.map((t) => {
+              const on = style.tokens.includes(t.id), value = values[t.id];
+              return (
+                <button key={t.id} type="button" className="chip" aria-pressed={on} title={value ? undefined : 'Not in this file'}
+                  onClick={() => set({ tokens: on ? style.tokens.filter((x) => x !== t.id) : [...style.tokens, t.id] })} data-testid={`v4-token-${t.id}`}>
+                  {value ?? <span className="muted">{t.label} ?</span>}
+                </button>
+              );
+            })}
+          </div>
+          <label className="if-field">Your mark<input type="text" value={style.mark} maxLength={60} placeholder="© Your name" onChange={(e) => set({ mark: e.currentTarget.value })} data-testid="v4-mark" /></label>
+          <div className="v4-seg" role="group" aria-label="Style">
+            <button type="button" aria-pressed={style.place === 'frame' && style.frame === 'white'} onClick={() => set({ place: 'frame', frame: 'white' })}>White frame</button>
+            <button type="button" aria-pressed={style.place === 'frame' && style.frame === 'black'} onClick={() => set({ place: 'frame', frame: 'black' })}>Black frame</button>
+            <button type="button" aria-pressed={style.place === 'corner'} onClick={() => set({ place: 'corner' })}>On photo</button>
+          </div>
+          <p className="small muted">For every export of this shoot. Camera names tidied; missing settings left out.</p>
+        </>
+      )}
     </section>
   );
 }
@@ -163,9 +197,9 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
                 : <p className="muted">Preparing the photo.</p>}
             </div>
             <p className="small muted">Drag to move. Zoom to crop. Split makes a carousel.</p>
-            {view.afterUrl && <Framed photo={photo} url={view.afterUrl} />}
           </section>
           <aside className="v4-stage">
+            {view.afterUrl && <DetailsPanel engine={engine} photo={photo} url={view.afterUrl} formats={FORMATS.filter((f) => formats.includes(f.id))} />}
             <section className="v4-panel" aria-labelledby="v4-which">
               <h2 id="v4-which">Formats for this photo</h2>
               <div className="v4-checks">
