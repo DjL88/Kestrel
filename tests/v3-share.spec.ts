@@ -79,22 +79,22 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
     await expect(shape(page, 'frame')).toContainText('1,500 × 1,000 · full size');
     await expect(shape(page, 'frame')).toContainText('Whole frame');
   }
-  await expect(page.getByRole('tab', { name: /Instagram 4:5/ })).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /Instagram Portrait 4:5/ })).toHaveCount(0);
 
   // + Add a shape: Instagram 4:5, then Square 1:1, for this photo.
   const sheet = page.getByTestId('v3-share-add-sheet');
   await page.getByTestId('v3-share-add').click();
   await expect(sheet).toBeVisible();
   await shot(page, 'share-add-shape', testInfo.project.name);
-  await sheet.getByRole('button', { name: 'Instagram 4:5' }).click();
+  await sheet.getByTestId('v3-share-preset-ig45').click();
   await expect(sheet).toBeHidden();
   if (!phone) await expect(shape(page, 'ig45')).toContainText('800 × 1,000 · full size');
   await page.getByTestId('v3-share-add').click();
   await expect(sheet).toBeVisible();
-  await sheet.getByRole('button', { name: 'Square 1:1' }).click();
+  await sheet.getByTestId('v3-share-preset-ig11').click();
   await expect(sheet).toBeHidden();
   if (!phone) await expect(page.getByTestId('v3-share-shape')).toHaveCount(3);
-  else await expect(page.getByRole('tab', { name: /Square 1:1/ })).toBeVisible();
+  else await expect(page.getByRole('tab', { name: /Instagram Square 1:1/ })).toBeVisible();
   await shot(page, 'share-formats', testInfo.project.name);
 
   // Border on all photos: the photo shrinks inside the shape; one Undo takes it off every photo.
@@ -118,6 +118,9 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
   await expect(page.getByRole('radio', { name: 'With overlay' }).first()).toHaveAttribute('aria-checked', 'true');
   await shot(page, 'share-watermark', testInfo.project.name);
   await page.getByRole('tab', { name: 'Overlay' }).click();
+  // Nothing is written on a photo until the text is turned on (owner, 30 Nov 2026).
+  await expect(page.getByRole('textbox', { name: 'Row 1' })).toHaveCount(0);
+  await page.getByTestId('v3-share-text-on').check();
   await expect(page.getByRole('textbox', { name: 'Row 1' })).toHaveValue('{Title}');
   await expect(page.getByText('Not recorded: left out').first()).toBeVisible();
   await shot(page, 'share-overlay', testInfo.project.name);
@@ -135,8 +138,8 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
     await expect(shape(page, 'ig45').getByTestId('v3-share-fit')).not.toContainText('Placed by you');
   }
 
-  // Save this photo only: Your frame clean through the engine's job (Jobs bar), 4:5 and 1:1 drawn at full size,
-  // and each shape's With overlay copy (the kite went on every shape of every photo).
+  // Save this photo only, as ONE Jobs item: Your frame clean through the engine's export, 4:5 and 1:1 drawn at full
+  // size, and each shape's With overlay copy (the kite went on every shape of every photo).
   await page.getByRole('radio', { name: 'This photo' }).click();
   await page.getByTestId('v3-share-save').click();
   await expect.poll(() => downloads.length, { timeout: 120_000 }).toBe(6);
@@ -154,7 +157,7 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
   expect(sizes[`${stem}-inflight-overlay.jpg`]).toEqual({ width: 1500, height: 1000 });
   expect(sizes[`${stem}-inflight-4x5.jpg`]).toEqual({ width: 800, height: 1000 });
   expect(sizes[`${stem}-inflight-1x1.jpg`]).toEqual({ width: 1000, height: 1000 });
-  await expect(page.getByTestId('v3-share-progress').first()).toContainText('Saved 5 files');
+  await expect(page.getByTestId('v3-share-progress').first()).toContainText('Saved 6 files');
   await shot(page, 'share-saved', testInfo.project.name);
   expect(errors).toEqual([]);
 });
@@ -211,9 +214,9 @@ test('phone: Share keeps its primary button in thumb reach and never scrolls sid
   expect(sideways).toBeLessThanOrEqual(0);
   // Share starts with Your frame only; a shape added from + Add a shape is the next one along.
   await page.getByTestId('v3-share-add').click();
-  await page.getByTestId('v3-share-add-sheet').getByRole('button', { name: 'Instagram 4:5' }).click();
+  await page.getByTestId('v3-share-add-sheet').getByTestId('v3-share-preset-ig45').click();
   await expect(page.getByTestId('v3-share-add-sheet')).toBeHidden();
   // Sideways swipe on the stage (outside the photo) or ‹ › moves between shapes.
   await page.getByRole('button', { name: 'Next shape' }).click({ timeout: 15_000 });
-  await expect(page.getByRole('tab', { name: /Instagram 4:5/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /Instagram Portrait 4:5/ })).toHaveAttribute('aria-selected', 'true');
 });
