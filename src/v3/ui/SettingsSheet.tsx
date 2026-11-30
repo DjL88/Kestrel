@@ -3,7 +3,7 @@
  * which gestures are on, the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
  * pencil). Every change applies at once and is kept in this browser only.
  */
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { chordLabel, eventChord } from '../../v2/ui/commands/keymap';
 import { LANGUAGES, type LanguageCode } from '../../core/locale';
 import { chooseLanguage, language } from '../../i18n/messages';
@@ -63,8 +63,10 @@ const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinc
   swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold',
 };
 
-export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt }: {
+export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account }: {
   open: boolean;
+  /** Settings › Account (optional; from V2). */
+  account?: ReactNode;
   onClose: () => void;
   isMac: boolean;
   gamepadName: string | null;
@@ -125,6 +127,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt }: {
 
   return (
     <Sheet open={open} title={T.settingsTitle} onClose={() => { setLearning(null); onClose(); }} testId="v3-settings" wide>
+      {account}
       <section className="v3-settings-section" aria-labelledby="v3-set-appearance">
         <h3 id="v3-set-appearance">{T.appearanceHeading}</h3>
         <Choice<ThemeChoice> legend={T.theme} name="v3-theme" value={settings.theme}
