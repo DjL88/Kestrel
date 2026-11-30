@@ -68,12 +68,9 @@ pub fn explain(error: &str) -> String {
 pub fn develop_rgb16(bytes: &[u8]) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
     let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
     let lens = correct_sensor(bytes, &mut raw);
-    let rgb16 = match develop_corrected(&raw, &lens, &crate::scene_develop::Look::default(), false)? {
-        Some(mut display) => {
-            // Start from the camera's own look (its embedded JPEG), as the editor's picture does.
-            crate::camera_look::match_camera(bytes, &mut display);
-            display
-        }
+    // Start from the camera's own look (its embedded JPEG), as the editor's picture does.
+    let rgb16 = match develop_as_shot(bytes, &raw, &lens, false)? {
+        Some((display, _look)) => display,
         None => RawDevelop::default()
             .develop_intermediate(&raw)
             .map_err(|error| format!("This RAW file could not be developed: {error}"))?
@@ -115,12 +112,12 @@ fn develop_jpeg_sized(bytes: &[u8], half: bool) -> Result<Vec<u8>, String> {
     let lens = correct_sensor(bytes, &mut raw);
     // Kestrel's own develop (highlight reconstruction, no clipping, filmic shoulder), shared with the 16-bit master.
     // Sensors it doesn't handle yet (monochrome, four-colour) keep rawler's default develop.
-    let display = develop_corrected(&raw, &lens, &crate::scene_develop::Look::default(), half)?;
+    // Every RAW starts out looking like the camera's own JPEG (see `camera_look`).
+    let display = develop_as_shot(bytes, &raw, &lens, half)?;
     let mut look = None;
     let rgb8 = match display {
-        Some(mut display) => {
-            // Every RAW starts out looking like the camera's own JPEG (see `camera_look`).
-            look = crate::camera_look::match_camera(bytes, &mut display);
+        Some((display, as_shot)) => {
+            look = as_shot;
             crate::scene_develop::to_rgb8_dithered(&display)
         }
         None => RawDevelop::default()
@@ -169,6 +166,30 @@ pub fn correct_sensor(bytes: &[u8], raw: &mut rawler::RawImage) -> crate::lens_c
 pub fn develop_corrected(raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, look: &crate::scene_develop::Look, half: bool)
     -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
     crate::scene_develop::develop_display_rgb16_with(raw, look, half, |display, half_used| correct_geometry(lens, raw, display, half_used))
+}
+
+/// Kestrel's develop with the camera's own look (its embedded JPEG, `camera_look`) on top: what every RAW starts out as.
+/// Where the file has a camera JPEG, the develop keeps the highlight headroom the look's curves need
+/// (`Look::for_camera_look`); where it has none, or the look is not used (not the same picture), it is Kestrel's own
+/// look. If the look can't be matched to that develop (a frame so bright that most of it sits in the shoulder can fail
+/// the "same picture" check), Kestrel's own develop is tried with it too, as before. None for sensors this develop
+/// doesn't handle (callers fall back). Also returns the look used.
+pub fn develop_as_shot(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, half: bool)
+    -> Result<Option<(ImageBuffer<Rgb<u16>, Vec<u16>>, Option<crate::camera_look::CameraLook>)>, String> {
+    let preview = crate::camera_look::embedded_preview(bytes);
+    if let Some(preview) = &preview {
+        let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::for_camera_look(), half)? else { return Ok(None) };
+        if let Some(look) = crate::camera_look::fit(&display, preview) {
+            look.apply(&mut display);
+            return Ok(Some((display, Some(look))));
+        }
+    }
+    let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::default(), half)? else { return Ok(None) };
+    let look = preview.and_then(|preview| crate::camera_look::fit(&display, &preview));
+    if let Some(look) = &look {
+        look.apply(&mut display);
+    }
+    Ok(Some((display, look)))
 }
 
 /// Apply the file's distortion correction to the developed picture (before orientation). `half`: the half-size develop.

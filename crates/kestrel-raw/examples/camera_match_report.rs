@@ -190,11 +190,14 @@ fn raw_files(args: &[String]) -> Vec<PathBuf> {
 /// flat-area smoothing, capture blur sigma in pixels) set, for tuning.
 fn look_from_env() -> kestrel_raw::scene_develop::Look {
     let get = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<f32>().ok());
-    let base = kestrel_raw::scene_develop::Look::default();
+    // The develop the As shot look starts from (every sample here has a camera JPEG), as `develop_as_shot` does.
+    let base = kestrel_raw::scene_develop::Look::for_camera_look();
     kestrel_raw::scene_develop::Look {
         sharpen: get("KESTREL_SHARPEN").unwrap_or(base.sharpen),
         flat_smoothing: get("KESTREL_FLAT").unwrap_or(base.flat_smoothing),
         capture_sigma: get("KESTREL_SIGMA").unwrap_or(base.capture_sigma),
+        shoulder_start: get("KESTREL_SHOULDER").unwrap_or(base.shoulder_start),
+        path_to_white: get("KESTREL_PATH").unwrap_or(base.path_to_white),
         ..base
     }
 }
@@ -256,7 +259,7 @@ fn oklab(rgb: [f32; 3]) -> [f32; 3] {
 struct ColourStats { l_ours: [f32; 4], l_jpeg: [f32; 4], c99: [f32; 2], sky: Option<(f32, f32, f32)>, white: Option<([f32; 3], [f32; 3], f32)>, foliage: Option<(f32, f32)> }
 
 fn colour_stats(jpeg: &RgbImage, ours: &Img16, (gx, gy): (i32, i32)) -> ColourStats {
-    let b = 8i32;
+    let b: i32 = std::env::var("KESTREL_REPORT_BLOCK").ok().and_then(|v| v.parse().ok()).unwrap_or(8);
     let (pw, ph) = (jpeg.width() as i32, jpeg.height() as i32);
     let rows: Vec<i32> = (0..).map(|k| ph / 20 + k * b).take_while(|y| y + b <= ph - ph / 20).collect();
     // (ours RGB, camera RGB, camera brightest channel), 0..1.
@@ -504,6 +507,21 @@ fn main() {
             match cs.foliage { Some((r, f)) => println!("  green foliage ({:.1}%): chroma ratio {r:.2}", f * 100.0), None => println!("  green foliage: none") }
         }
         println!("  whole frame luminance vs camera JPEG: mean |diff| {:.2} levels ({:.2} on 4 px blurred copies), mean diff {:+.2}", abs / n, babs / bn, signed / n);
+        {
+            // Local contrast by scale: RMS of difference-of-Gaussian bands (sigma s to 2s, px) on a centre crop, ours
+            // over the camera's. 1.00 = as much contrast at that scale as the camera JPEG.
+            let s = 2048.min(pw * 3 / 4).min(ph * 3 / 4);
+            let (x0, y0) = ((pw - s) / 2, (ph - s) / 2);
+            let jc = crop(&lj, x0, y0, s, s);
+            let oc = crop(&lo, (x0 as i32 + gx) as usize, (y0 as i32 + gy) as usize, s, s);
+            let sigmas = [1.0f32, 2.0, 4.0, 8.0, 16.0, 32.0];
+            let (bj, bo): (Vec<Vec<f32>>, Vec<Vec<f32>>) = sigmas.iter().map(|&sg| (blur(&jc.v, s, s, sg), blur(&oc.v, s, s, sg))).unzip();
+            let m = 100;
+            let rms = |a: &[f32], b: &[f32]| { let (mut t, mut k) = (0f64, 0f64); for y in m..s - m { for x in m..s - m { let d = (a[y * s + x] - b[y * s + x]) as f64; t += d * d; k += 1.0; } } (t / k).sqrt() };
+            let mut parts = vec![format!("0-1: {:.2}", rms(&oc.v, &bo[0]) / rms(&jc.v, &bj[0]))];
+            for k in 0..sigmas.len() - 1 { parts.push(format!("{}-{}: {:.2}", sigmas[k], sigmas[k + 1], rms(&bo[k], &bo[k + 1]) / rms(&bj[k], &bj[k + 1]))); }
+            println!("  local contrast by scale (px), ours / camera: {}", parts.join(", "));
+        }
         if let Some(dir) = &out_dir {
             // Both whole pictures at an eighth of the size, camera JPEG on top.
             let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();

@@ -61,6 +61,19 @@ impl Default for Look {
     }
 }
 
+impl Look {
+    /// The develop the As shot look (`camera_look`) starts from. Kestrel's own shoulder starts at 0.62 and moves the
+    /// brightest colours towards white, which suits a picture shown as it is; but under the camera's look it had already
+    /// spent the headroom the camera's curve needs: bright saturated colours were washed out before the look saw them
+    /// (owner's gorse: lemon yellow came out pale, chroma p99 0.142 against the camera's 0.173; the Z 8 sample's 95th
+    /// percentile brightness 0.75 against 0.81), and no tone curve can put back colour the shoulder took. With the
+    /// shoulder at 0.9 and no path to white, the look's fitted curves shape the highlights as the camera did (they reach
+    /// just under white where the camera clips and keep rising), and nothing is clipped.
+    pub fn for_camera_look() -> Self {
+        Self { shoulder_start: 0.9, path_to_white: 0.0, ..Self::default() }
+    }
+}
+
 /// Bump when the look changes, so cached developments can be told apart from new ones.
 /// 2: the As shot look (camera_look) on top; 3: its white balance steady, colour smoothing matched to the noise;
 /// 4: lens geometry before sharpening (Catmull-Rom), Richardson-Lucy capture sharpening with a 5 x 5 halo clamp, and the
