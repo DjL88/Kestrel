@@ -205,6 +205,13 @@ export interface V3SubjectResult {
   method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'subject-outline' | 'none';
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
+  /**
+   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye:
+   * 'likely' when distinct, 'possible' when a rival or weak contrast leaves doubt (said as "check it"). Only where to
+   * look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not looked
+   * for (a subject too unsure for local edits, damaged input, or a result from before eyes were looked for).
+   */
+  eye?: (V3Point & { confidence: 'likely' | 'possible' }) | null;
 }
 
 export interface V3AutoResult {
@@ -257,6 +264,11 @@ export interface V3EditState {
   renderState?: V3RenderState;
   /** performance.now() when the current exact picture landed, or null. */
   exactAt?: number | null;
+  /**
+   * Where the time went for the current edit, in performance.now() ms (the pixel readout, ?debug=pixels): when it was
+   * queued, when it got the one full-size lock and started, how long the develop and the analyse took.
+   */
+  timing?: { queuedAt?: number; startedAt?: number; developMs?: number; analyseMs?: number };
   /** Monotonic number of the exact picture (`exactBitmap`), so a view can tell a new one from the last. */
   exactSeq?: number;
   /** Auto parts present in this photo's automatic edit, each with whether it is switched on. Empty until edited. */

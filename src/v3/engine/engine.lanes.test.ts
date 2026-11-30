@@ -182,7 +182,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     const renders = sent.filter((s) => s.job.type === 'render');
     assert.ok(renders.length >= 1 && renders.every((s) => s.lane === 'foreground'));
     assert.equal(sent.filter((s) => s.job.type === 'analyse').length, analysesBefore, 'no second develop');
-    const develops = (globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:develop').length;
+    const develops = (globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:develop', 'mark').length;
     assert.equal(develops, 2, 'two photos, two develops in all');
   });
 
