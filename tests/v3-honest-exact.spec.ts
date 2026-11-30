@@ -12,7 +12,7 @@ test('Edit my best: a background pick reads Preview, then Exact once its exact p
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, 3);
-  await page.getByRole('button', { name: /^Edit my best 3\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 3 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
 
   // Record any moment the status word says Exact while the engine has no exact picture (its data-seq is 0).
