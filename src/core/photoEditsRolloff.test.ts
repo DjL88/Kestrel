@@ -108,3 +108,18 @@ test('the GPU shader mirrors the CPU shoulder (same uniforms, same formula)', ()
   assert.ok(shader.indexOf('if (useShoulder)') > shader.indexOf('if (useCalib) c = max'));
   assert.ok(shader.indexOf('if (useShoulder)') < shader.indexOf('if (highlights != 0.0'));
 });
+
+test('own denoise renders as before this change, on the canvas path and in the 16-bit export (V2 recipes unchanged)', async () => {
+  const { applyNoiseReduction } = await import('./noiseReduction');
+  const { rgba, rgb16 } = picture();
+  // Hashes taken from main at c726cc985 with the same synthetic picture; the second strength is below 1/80.
+  const golden: [PhotoEdit, string, string][] = [
+    [{ exposure: 1.3, warmth: 0, colour: 0, denoiseOwn: 0.05 }, '7a9a7bfd3ca97236', 'acb50340fdc60a7f'],
+    [{ exposure: 2.05, warmth: 0, colour: 0, denoiseOwn: 0.6, shadows: 0.3 }, 'f3b1cdc79c58cdc4', '3b8f9a82204cbd11'],
+  ];
+  for (const [edit, canvas, sixteen] of golden) {
+    const a = new Uint8ClampedArray(applyNoiseReduction(new Uint8ClampedArray(rgba), W, H, edit)); applyPhotoEdit(a, edit);
+    const img = { width: W, height: H, data: rgb16.slice() }; editRgb16(img, edit);
+    assert.deepEqual([hash(a), hash(img.data)], [canvas, sixteen], JSON.stringify(edit));
+  }
+});

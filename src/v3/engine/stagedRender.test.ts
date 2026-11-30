@@ -27,14 +27,17 @@ test('a staged render equals the full export maths value for value, first time a
   const second: PhotoEdit = { ...first, shadows: 0.9, warmth: -0.3, highlights: -0.5 };
   assert.deepEqual(renderWorking(cache, 'a', p, second).data, expected(p, second));
   assert.equal(cache.get('a')!.picture, kept, 'the denoised stage was kept, not made again');
-  // A small exposure move stays in the same own-denoise strength step: still reused and exact.
+  // An exposure move changes the own denoise's strength (it rises with the lift), so the stage is made again: still exact.
   const third: PhotoEdit = { ...second, exposure: 2.05 };
   assert.deepEqual(renderWorking(cache, 'a', p, third).data, expected(p, third));
-  assert.equal(cache.get('a')!.picture, kept);
+  assert.notEqual(cache.get('a')!.picture, kept);
+  const keptThird = cache.get('a')!.picture;
+  assert.deepEqual(renderWorking(cache, 'a', p, { ...third, vibrance: 0.1 }).data, expected(p, { ...third, vibrance: 0.1 }));
+  assert.equal(cache.get('a')!.picture, keptThird);
   // The noise slider moves: a new stage is made, and the result is exact.
   const fourth: PhotoEdit = { ...third, denoiseOwn: 1.6 };
   assert.deepEqual(renderWorking(cache, 'a', p, fourth).data, expected(p, fourth));
-  assert.notEqual(cache.get('a')!.picture, kept);
+  assert.notEqual(cache.get('a')!.picture, keptThird);
   // The source picture is never changed.
   assert.deepEqual(p.data, picture().data);
 });
