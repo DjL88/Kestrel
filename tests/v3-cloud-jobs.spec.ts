@@ -91,7 +91,8 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
   await expect(page.getByTestId('v3-cloud-status')).toHaveText('Service ready: 2 photos at once');
   await page.getByTestId('v3-cloud-switch').check();
   await page.keyboard.press('Escape');
-  expect(sent.filter((s) => !s.startsWith('GET /v1/about')), 'nothing but the service\'s own description so far').toEqual([]);
+  // Only the service's own description and its bare health check (hybrid pipeline connectivity), nothing about anyone.
+  expect(sent.filter((s) => !s.startsWith('GET /v1/about') && s !== 'GET /healthz'), 'nothing but the service\'s own description so far').toEqual([]);
 
   await toShareWithRaws(page);
   // The first RAW sent fails on the service: it must be made on this device instead.

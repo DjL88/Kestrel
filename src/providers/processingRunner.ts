@@ -100,7 +100,7 @@ export async function fetchServiceAbout(endpoint: string, options: { fetch?: typ
   } catch { return null; }
 }
 
-async function plainReason(response: Response): Promise<string> {
+export async function plainReason(response: Response): Promise<string> {
   try {
     const body = await response.json() as { error?: { message?: unknown } };
     const message = body?.error?.message;
@@ -171,7 +171,7 @@ export class ServiceError extends Error {
 }
 
 /** A signed address the service handed out: https, or http on this computer, and nothing that could carry a credential. */
-function safeAddress(url: string): string | null {
+export function safeAddress(url: string): string | null {
   try {
     const parsed = new URL(url);
     if (parsed.username || parsed.password) return null;

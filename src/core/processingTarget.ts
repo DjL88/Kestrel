@@ -116,6 +116,10 @@ export interface ProcessingServiceAbout {
   uploads: boolean;
   /** Its own estimate of milliseconds per megapixel for one file (develop + edit + encode), for the break-even check. */
   msPerMegapixel: number | null;
+  /** Pipeline stages it offers beyond the Job kinds (`develop-half`, `analyse`, ...); absent on older services. */
+  stages?: PipelineStage[];
+  /** For `analyse`: the model ids it can run (licence-cleared on the service). */
+  models?: string[];
 }
 
 /** 2: framing in the request header, two-step uploads and results by signed address. */
@@ -135,6 +139,8 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
   return {
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds, maxInputBytes: v.maxInputBytes, keepsCopies: v.keepsCopies,
     concurrency, directMaxBytes, uploads: v.uploads === true, msPerMegapixel: ms,
+    ...(Array.isArray(v.stages) ? { stages: PIPELINE_STAGES.filter((stage) => (v.stages as unknown[]).includes(stage)) } : {}),
+    ...(Array.isArray(v.models) ? { models: (v.models as unknown[]).filter((m): m is string => typeof m === 'string' && /^[\w.:-]{1,80}$/.test(m)).slice(0, 32) } : {}),
   };
 }
 
@@ -409,4 +415,198 @@ export function receiptText(receipt: ProcessingReceipt): string {
   if (receipt.notSent) text += ` ${plural(receipt.notSent, 'chosen photo')} stayed on this device.`;
   if (receipt.cancelled) text += ' Stopped before the end.';
   return text;
+}
+
+// ---------------------------------------------------------------- one router for every heavy stage (hybrid pipeline)
+
+/**
+ * The heavy V3 stages, each of which may run on this device or on the processing service:
+ * - `measure`: import previews and the classical measures culling uses (src/v3/engine/measureWorker.ts);
+ * - `cull`: sharpness, eyes and burst scores over those measures;
+ * - `develop-half`: the half-size 16-bit develop behind edit previews;
+ * - `develop-full`: the full-size 16-bit develop (100% view, and a `develop` Job);
+ * - `analyse`: the subject models (SigLIP 2, RF-DETR, SAM 2.1, BioCLIP 2), on a small preview;
+ * - `export`: finished files (Worker C's cloud saves).
+ */
+export type PipelineStage = 'measure' | 'cull' | 'develop-half' | 'develop-full' | 'analyse' | 'export';
+export const PIPELINE_STAGES: readonly PipelineStage[] = ['measure', 'cull', 'develop-half', 'develop-full', 'analyse', 'export'];
+
+/** What the connectivity provider (src/providers/connectivity.ts) knows right now. */
+export interface ConnectionState {
+  /** The platform says there is a network (navigator.onLine, or the desktop's own network state). */
+  online: boolean;
+  /** The service's last answer: `reachable` only after a recent health check or job succeeded. */
+  service: 'reachable' | 'unreachable' | 'unknown';
+}
+
+/** One item a stage would process. */
+export interface RouteItem {
+  id: string;
+  /** Bytes that would be sent for this stage (the RAW for a develop, the small preview for `analyse`). */
+  bytes: number;
+  /** Megapixels the stage works on (the sensor for a develop; the preview for measure/cull/analyse), when known. */
+  megapixels: number | null;
+  isRaw: boolean;
+  /** The photo on screen, or a 100% view: only the fastest reliable path, and never waiting on the network. */
+  onScreen?: boolean;
+}
+
+export interface RouteContext {
+  settings: ProcessingSettings;
+  /** The per-stage switches in Settings › Cloud processing (all off until the person switches one on). */
+  stages: Partial<Record<PipelineStage, boolean>>;
+  /** A consent the person gave that covers this item (a confirmed job, or the stage's own consent in Settings). */
+  consent: boolean;
+  connection: ConnectionState;
+  /** The service's `/v1/about`, once it has answered. */
+  service: ProcessingServiceAbout | null;
+  /** Measured on this device (ms per megapixel for this stage), when known. */
+  deviceMsPerMegapixel?: number | null;
+  uplinkBytesPerSecond?: number | null;
+  downlinkBytesPerSecond?: number | null;
+  /** Items of this stage in the same batch (the service works on several at once). Default 1. */
+  batch?: number;
+  /** For `analyse`: the model this item needs; the service must list it in `models`. */
+  model?: string | null;
+  /**
+   * For `analyse`: the service's own time for this model (ms per megapixel of preview), measured or from its defaults.
+   * The four models differ by 40× (labels about 50 ms a photo natively, the outline about 2 s), so one figure for all
+   * would send the outline to the cloud with a timeout it cannot meet.
+   */
+  serviceMsPerMegapixel?: number | null;
+}
+
+/** Why an item runs where it runs. Words for each are in `ROUTE_REASON_WORDS` and the V3 i18n keys. */
+export type RouteReason =
+  | 'off' | 'stage-off' | 'no-consent' | 'offline' | 'unreachable' | 'no-service' | 'not-offered' | 'model-not-offered'
+  | 'not-raw' | 'too-large' | 'slower' | 'on-screen' | 'faster';
+
+export interface StageRoute {
+  place: ProcessingPlace;
+  reason: RouteReason;
+  /** Estimated milliseconds for this item here and on the service (sending and receiving included); null when not asked. */
+  deviceMs: number | null;
+  cloudMs: number | null;
+  /** A cloud attempt is given up after this long and the item runs on this device. Null for device routes. */
+  timeoutMs: number | null;
+}
+
+/** Per-stage speeds when nothing has been measured (cautious; ms per megapixel of what the stage reads). */
+export const STAGE_DEVICE_MS_PER_MEGAPIXEL: Readonly<Record<PipelineStage, number>> = {
+  // Classical maths on a ≤512 px preview: tens of milliseconds a photo (measureWorker.ts).
+  measure: 80, cull: 80,
+  // The half-size develop: about 2.6× faster than the full one in WebAssembly (#2055).
+  'develop-half': Math.round(DEFAULT_DEVICE_MS_PER_MEGAPIXEL / 2.6),
+  'develop-full': DEFAULT_DEVICE_MS_PER_MEGAPIXEL, export: DEFAULT_DEVICE_MS_PER_MEGAPIXEL,
+  // Four models through onnxruntime-web on a ≤1024 px preview.
+  analyse: 4000,
+};
+const STAGE_SERVICE_FACTOR: Readonly<Record<PipelineStage, number>> = {
+  measure: 1 / 16, cull: 1 / 16, 'develop-half': 1 / 2.6, 'develop-full': 1, export: 1, analyse: 1,
+};
+const DEFAULT_SERVICE_ANALYSE_MS_PER_MEGAPIXEL = 500;
+/** Bytes back per megapixel of input: half-size 16-bit RGB is a quarter of the pixels at 6 bytes; answers are small. */
+const STAGE_RETURN_BYTES_PER_MEGAPIXEL: Readonly<Record<PipelineStage, number | null>> = {
+  measure: 20_000, cull: 20_000, 'develop-half': 1.5e6, 'develop-full': 6e6, export: null, analyse: 50_000,
+};
+/** The stages that send the RAW original; the others send a small preview. */
+const RAW_STAGES: ReadonlySet<PipelineStage> = new Set(['develop-half', 'develop-full', 'export']);
+/** The `develop` and `export` Job kinds stand for these stages on a service that does not list stages. */
+const KIND_FOR_STAGE: Partial<Record<PipelineStage, ProcessingJobKind>> = { 'develop-full': 'develop', export: 'export' };
+/** The shortest a cloud attempt is given before it is abandoned (a slow first byte is not a failure). */
+export const MIN_CLOUD_TIMEOUT_MS = 5_000;
+
+/** Whether the service offers a stage: its `stages` list, or (older services) the matching Job kind. */
+export function serviceOffers(service: ProcessingServiceAbout | null, stage: PipelineStage): boolean {
+  if (!service) return false;
+  if (service.stages?.includes(stage)) return true;
+  const kind = KIND_FOR_STAGE[stage];
+  return !!kind && service.kinds.includes(kind);
+}
+
+/**
+ * Where one item of one stage runs. Pure. The cloud is chosen only when every one of these holds, in this order:
+ * cloud processing on with an address; this stage switched on; a consent that covers the item; a network and a service
+ * not known to be unreachable; the service offers the stage (and, for `analyse`, the model); the item can go (RAW stages
+ * take RAW files within the service's size limit); and it is estimated clearly faster, sending and receiving included
+ * (`breakEven`'s margin, the same rule as cloud saves). The photo on screen also needs a service that answered recently,
+ * and is timed as one photo alone (latency, not throughput). Anything else runs here.
+ */
+export function routeStage(stage: PipelineStage, item: RouteItem, context: RouteContext): StageRoute {
+  const here = (reason: RouteReason, deviceMs: number | null = null, cloudMs: number | null = null): StageRoute => ({ place: 'device', reason, deviceMs, cloudMs, timeoutMs: null });
+  const { settings, service, connection } = context;
+  if (!settings.cloudEnabled || !settings.endpoint) return here('off');
+  if (context.stages[stage] !== true) return here('stage-off');
+  if (!context.consent) return here('no-consent');
+  if (!connection.online) return here('offline');
+  if (connection.service === 'unreachable') return here('unreachable');
+  if (!service) return here('no-service');
+  if (!serviceOffers(service, stage)) return here('not-offered');
+  if (stage === 'analyse' && context.model && !(service.models ?? []).includes(context.model)) return here('model-not-offered');
+  if (RAW_STAGES.has(stage) && !item.isRaw) return here('not-raw');
+  if (!Number.isSafeInteger(item.bytes) || item.bytes <= 0 || item.bytes > service.maxInputBytes) return here('too-large');
+
+  const local = isLoopbackEndpoint(settings.endpoint);
+  const mp = item.megapixels && item.megapixels > 0 ? item.megapixels : RAW_STAGES.has(stage) ? DEFAULT_MEGAPIXELS : 0.5;
+  const side = Math.round(Math.sqrt(mp * 1e6));
+  const serviceRate = stage === 'analyse'
+    ? (context.serviceMsPerMegapixel && context.serviceMsPerMegapixel > 0 ? context.serviceMsPerMegapixel : DEFAULT_SERVICE_ANALYSE_MS_PER_MEGAPIXEL)
+    : (service.msPerMegapixel ?? DEFAULT_SERVICE_MS_PER_MEGAPIXEL) * STAGE_SERVICE_FACTOR[stage];
+  const back = STAGE_RETURN_BYTES_PER_MEGAPIXEL[stage];
+  // One item, or as many copies as the service would work on at once, so the estimate is per item either way.
+  const lanes = item.onScreen ? 1 : Math.max(1, Math.min(service.concurrency, Math.floor(context.batch ?? 1)));
+  const file: ProcessingFile = { id: item.id, name: '', size: item.bytes, isRaw: item.isRaw, pixels: { width: side, height: side } };
+  const estimate = breakEven({
+    files: Array.from({ length: lanes }, () => file),
+    // The return size comes from the stage (a half-size picture, a few numbers), passed as bytes per pixel of a TIFF.
+    output: back === null ? { format: 'jpeg', longEdge: null, quality: 0.92 } : { format: 'tiff16', longEdge: null, quality: 1 },
+    service: { concurrency: service.concurrency, msPerMegapixel: serviceRate },
+    uplinkBytesPerSecond: local ? LOOPBACK_BYTES_PER_SECOND : context.uplinkBytesPerSecond ?? undefined,
+    downlinkBytesPerSecond: local ? LOOPBACK_BYTES_PER_SECOND : context.downlinkBytesPerSecond ?? undefined,
+    deviceMsPerMegapixel: context.deviceMsPerMegapixel ?? STAGE_DEVICE_MS_PER_MEGAPIXEL[stage],
+  });
+  // breakEven counts the return as a full TIFF; scale it to what this stage really sends back.
+  const up = local ? LOOPBACK_BYTES_PER_SECOND : speedOr(context.uplinkBytesPerSecond, DEFAULT_UPLINK_BYTES_PER_SECOND);
+  const down = local ? LOOPBACK_BYTES_PER_SECOND : speedOr(context.downlinkBytesPerSecond, up * 4);
+  const tiffBack = (mp * 1e6 * 6 * lanes / down) * 1000;
+  const realBack = back === null ? tiffBack : (mp * back * lanes / down) * 1000;
+  const cloudMs = Math.max(0, Math.round((estimate.cloudMs - (back === null ? 0 : tiffBack) + (back === null ? 0 : realBack)) / lanes));
+  const deviceMs = Math.round(estimate.deviceMs / lanes);
+  if (item.onScreen && connection.service !== 'reachable') return here('on-screen', deviceMs, cloudMs);
+  if (!(cloudMs < deviceMs * CLOUD_MARGIN)) return here(item.onScreen ? 'on-screen' : 'slower', deviceMs, cloudMs);
+  // The photo on screen gives the cloud only as long as this device would take; anything else three times the estimate.
+  const timeoutMs = item.onScreen ? Math.max(1_000, deviceMs) : Math.max(MIN_CLOUD_TIMEOUT_MS, cloudMs * 3);
+  return { place: 'cloud', reason: 'faster', deviceMs, cloudMs, timeoutMs };
+}
+
+const speedOr = (value: number | null | undefined, fallback: number) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback);
+
+/** A service on this computer (500 MB/s, a cautious figure for a local disk and loopback). */
+export const LOOPBACK_BYTES_PER_SECOND = 500_000_000;
+
+// ---------------------------------------------------------------- where each stage's items ran
+
+/** Why an item that was routed to the cloud ran here instead. */
+export type FallbackReason = 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off';
+
+export interface StageTally {
+  stage: PipelineStage;
+  cloud: number;
+  device: number;
+  /** Of `device`: items routed to the cloud that ran here because it failed, by the last reason seen. */
+  fellBack: number;
+  /** The reason of the most recent fallback, for the receipt. */
+  lastFallback: FallbackReason | null;
+}
+
+export const emptyTally = (stage: PipelineStage): StageTally => ({ stage, cloud: 0, device: 0, fellBack: 0, lastFallback: null });
+
+export const FALLBACK_WORDS: Readonly<Record<FallbackReason, string>> = {
+  offline: 'connection lost', timeout: 'the service took too long', refused: 'the service refused', error: 'the service failed', 'switched-off': 'cloud processing switched off',
+};
+
+/** "12 in the cloud, 4 on this device — connection lost". Never claims more than the counts. */
+export function tallyText(tally: StageTally): string {
+  const base = `${tally.cloud} in the cloud, ${tally.device} on this device`;
+  return tally.fellBack && tally.lastFallback ? `${base} — ${FALLBACK_WORDS[tally.lastFallback]}` : base;
 }

@@ -16,7 +16,7 @@ import { analyseCatalogue, modelPresent } from '../services/processing/src/analy
 //   - the same SigLIP 2 and RF-DETR files in public/models/ for the app's own Settings › Models download (device pass),
 //   - the photos in KESTREL_V3_PHOTOS (Commons CC0, fetched at run time, never committed).
 // Device pass: the packs installed in Settings, cloud off (the default). Cloud pass: a fresh browser profile, cloud
-// processing on and analysis confirmed, the service on THIS computer running onnxruntime-node. Same photos, same order.
+// processing on and Subject models switched on, the service on THIS computer running onnxruntime-node. Same photos, same order.
 
 const ROOT = process.cwd();
 const MODELS_DIR = process.env.INFLIGHT_MODELS_DIR ?? '';
@@ -86,6 +86,8 @@ test.beforeAll(async ({ baseURL }) => {
   if (!(await ready())) return;
   const { onnxRuntime } = await import('../services/processing/src/analyseRuntime');
   analyser = new Analyser({ dir: MODELS_DIR, runtime: await onnxRuntime({ threadsPerSession: Math.max(1, Math.floor(availableParallelism() / 2)) }), slots: 2 });
+  await analyser.about();
+  await analyser.preload(); // as the service does at start
   server = createProcessingServer({ wasm: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])), token: 'local-measure', maxInputBytes: 1_000_000, allowedOrigins: [new URL(baseURL!).origin], analyser });
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
   endpoint = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -109,7 +111,7 @@ test('real models: device (onnxruntime-web) against the cloud route (onnxruntime
   const deviceMarks = await marks(device.page);
   await device.context.close();
 
-  // Cloud: a fresh profile (no packs on this device), cloud processing on, analysis confirmed for this window. Twice:
+  // Cloud: a fresh profile (no packs on this device), cloud processing on, Subject models switched on. Twice:
   // first the same two models as the device pass (the outline switched off in Models), then with the outline too
   // (SAM 2.1 is a desktop-only pack, so this browser cannot run it at all: there the cloud is the only way it runs).
   const sent: number[] = [];
@@ -120,8 +122,7 @@ test('real models: device (onnxruntime-web) against the cloud route (onnxruntime
     await cloud.page.getByTestId('v3-cloud-address').fill(endpoint);
     await cloud.page.getByTestId('v3-cloud-token').fill('local-measure');
     await cloud.page.getByTestId('v3-cloud-switch').check();
-    await cloud.page.getByTestId('v3-cloud-analyse-start').click();
-    await cloud.page.getByTestId('v3-cloud-analyse-yes').click();
+    await cloud.page.getByTestId('v3-cloud-stage-analyse').check();
     await cloud.page.keyboard.press('Escape');
     const result = await addPickAndWait(cloud.page);
     const cloudMarks = await marks(cloud.page);

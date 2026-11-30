@@ -94,6 +94,10 @@ test('says which models it has, by id and pinned version, and nothing about anyo
   const about = await (await fetch(`${base}/v1/analyse`)).json() as { models: { task: string; id: string; available: boolean }[]; concurrency: number };
   assert.equal(about.concurrency, 1);
   assert.deepEqual(about.models.map((m) => [m.task, m.available]), [['labels', true], ['boxes', true], ['outline', false], ['species', true]]);
+  // The router in the app (routeStage 'analyse') reads the stage and the models present from /v1/about.
+  const general = await (await fetch(`${base}/v1/about`)).json() as { stages: string[]; models: string[] };
+  assert.ok(general.stages.includes('analyse'));
+  assert.deepEqual(general.models, ['labels-standin', 'boxes-standin', 'species-standin']);
 });
 
 test('labels and boxes come back as results only, with the model, its SHA-256 and timings; nothing is kept', async () => {

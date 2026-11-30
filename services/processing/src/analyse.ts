@@ -111,13 +111,36 @@ export class Analyser {
     return known;
   }
 
-  /** Forget what is known about which files are present (after a fetch), so the next photo checks again. */
-  refresh(): void { for (const [id] of this.present) if (!this.loads.has(id)) this.present.delete(id); }
+  private readonly known = new Set<string>();
+
+  /** Forget what is known about which files are present (after a fetch), and check again. */
+  refresh(): Promise<AnalyseAbout> { for (const [id] of this.present) if (!this.loads.has(id)) this.present.delete(id); return this.about(); }
+
+  /**
+   * Load every present model now (at start), so no photo waits for a model to load: a first SAM 2.1 call that loads it
+   * takes 5-12 s, which the app's router would time out and run on the device. Returns the load time per model id.
+   */
+  async preload(): Promise<Record<string, number>> {
+    const out: Record<string, number> = {};
+    for (const model of this.catalogue) {
+      if (!(await this.available(model.task))) continue;
+      try { await this.load(model); out[model.id] = this.firstLoadMs.get(model.id) ?? 0; } catch { /* reported unavailable on use */ }
+    }
+    return out;
+  }
+
+  /**
+   * The model ids found present by the last check (`about()` or `refresh()`), for GET /v1/about's `models`, which the
+   * app's router (routeStage 'analyse') reads. Empty until the first check has finished.
+   */
+  presentModels(): string[] { return this.catalogue.filter((m) => this.known.has(m.id)).map((m) => m.id); }
 
   async about(): Promise<AnalyseAbout> {
     const models = await Promise.all(this.catalogue.map(async (m) => ({
       task: m.task, id: m.id, available: await this.available(m.task), version: m.version, msPerPhoto: this.lastRunMs.get(m.task) ?? null,
     })));
+    this.known.clear();
+    for (const m of models) if (m.available) this.known.add(m.id);
     return { protocol: ANALYSE_PROTOCOL, concurrency: this.slots, models };
   }
 

@@ -147,13 +147,15 @@ only for a living subject (`livingSubjectFrom`: the labels say an animal kind, o
 never runs on an aircraft or a landscape. Models load once per process, after each file's size and SHA-256 are checked
 again; a model with any file missing or changed is reported `unavailable`, never faked.
 
-**In the app** (`src/providers/cloudAnalyse.ts`, wired behind `pipelineRunners`): off by default. A stage goes to the
-cloud only when cloud processing is on, the person pressed **Analyse photos in the cloud…** in Settings › Cloud
-processing and confirmed it (for this window and this address only), the model passes the licence gate and is switched
-on in Models, the service has it, and the estimate (`analyseEstimate`: service time + round trip + sending the preview,
-against this device's measured time) says the cloud is at least 20% faster. Any cloud error runs that photo on the
-device. Results are cached like device results, tagged with where they ran, and Edit says **Analysed in the cloud** /
-**on this device** / **partly in the cloud**.
+**In the app** (`src/providers/cloudAnalyse.ts`, wired behind `pipelineRunners`): off by default. Each model for each
+photo first passes the licence gate and the person's own switch in Settings › Models; then the one hybrid router
+decides (`routeStage('analyse', …)` in `src/core/processingTarget.ts`, run by `runHybrid` in
+`src/providers/hybridPipeline.ts`): cloud processing on with an address, Settings › Cloud processing › **Subject models**
+switched on (its consent recorded), a connection and a service not known to be unreachable, the service listing
+`analyse` in `stages` and the model id in `models` (GET /v1/about), and estimated faster. Any failure (no connection, a
+timeout, a refusal, a 5xx, a model that failed there) runs that photo on the device at once, tells the connectivity
+provider, and is counted in Jobs › "Where work ran". Results are cached like device results, tagged with where they
+ran, and Edit says **Analysed in the cloud** / **on this device** / **partly in the cloud**.
 
 Run it with models:
 
@@ -235,5 +237,5 @@ go-ahead, in this order:
    instance-minute. At Cloud Run's published per-second CPU and memory rates for 4 vCPU and 8 GiB, that is well under
    one US cent per 24 photos while it runs; an always-on minimum instance would cost far more than the work itself,
    so scale to zero is suggested. Check the current price sheet before approving; no paid service has been used.
-12. **Consent words.** Approve the analysis confirmation (`analyseConfirm` in `src/i18n/areas/v3/cloudAnalyse.ts`): it
-   says only small previews are sent, never the original, results only come back and nothing is kept.
+12. **Consent words.** Approve the analysis confirmation (`cloudStageModelsNote` in `src/i18n/areas/v3/hybrid.ts`, Settings › Cloud processing › Subject models): it
+   says only a small preview is sent, never the RAW.

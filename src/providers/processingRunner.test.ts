@@ -15,7 +15,7 @@ import { createProcessingServer } from '../../services/processing/src/server';
 const WASM = new URL('../assets/wasm/kestrel_raw.wasm', import.meta.url);
 const DNG = new URL('../../tests/fixtures/synthetic-z8.dng', import.meta.url);
 const noWasm = !existsSync(WASM) && 'the RAW WebAssembly is not built in this checkout (npm run raw:wasm)';
-const SERVICE: ProcessingServiceAbout = { service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 10_000_000, keepsCopies: false, concurrency: 1, directMaxBytes: 10_000_000, uploads: true, msPerMegapixel: null };
+const SERVICE: ProcessingServiceAbout = { service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 10_000_000, keepsCopies: false, concurrency: 1, directMaxBytes: 10_000_000, uploads: true, msPerMegapixel: null, stages: ['develop-half'] };
 const dngBytes = existsSync(DNG) ? new Uint8Array(readFileSync(DNG)) : new Uint8Array(0);
 const rawFile = (id: string): ProcessingFile => ({ id, name: `${id}.dng`, size: dngBytes.byteLength, isRaw: true, pixels: { width: 64, height: 96 } });
 const sourceOf = (file: ProcessingFile, bytes = dngBytes): ProcessingSource => ({ file, recipe: { ...DEFAULT_EDIT, exposure: 0.4 }, read: async () => new Blob([bytes as BlobPart]) });

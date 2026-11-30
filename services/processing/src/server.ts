@@ -8,6 +8,7 @@
  *   PUT  /v1/blobs/<key>    the original, to that signed address
  *   POST /v1/jobs           the recipe naming the upload -> facts + a signed GET address for the result
  *   GET  /v1/blobs/<key>    the result, once; the service forgets it as it answers
+ *   POST /v1/stages/develop-half  a RAW (or { upload }) -> its half-size 16-bit develop, for edit previews (stages.ts)
  *   GET/POST /v1/analyse    the subject models on a small preview, results only (analyseRoute.ts)
  *
  * Rules it keeps: photos are held in memory only, never written to disk, never logged (not the bytes, the size, the
@@ -20,7 +21,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { PROCESSING_JOB_KINDS, PROCESSING_PROTOCOL, type ProcessingServiceAbout } from '../../../src/core/processingTarget';
 import { decodeUploadedJob, MAX_REQUEST_HEADER_BYTES, RESULT_HEADER, type ProcessingRequestHeader, type UploadedJobAnswer, type UploadTicket } from '../../../src/core/processingWire';
-import { ProcessingRefusal, WasmDeveloper, type Developer } from './develop';
+import { ProcessingRefusal, WasmDeveloper, type Developer, type HalfPicture } from './develop';
+import { STAGE_HEADER, halfAnswerHeaders } from './stages';
 import { processOriginal, readRequest, type ProcessedFile } from './render';
 import { AddressSigner, MemoryBlobStore, newId, RESULT_TTL_MS, UPLOAD_TTL_MS } from './uploads';
 import type { Analyser } from './analyse';
@@ -36,18 +38,22 @@ export interface Processor {
   readonly developer: 'native' | 'wasm';
   readonly msPerMegapixel: number | null;
   run(header: ProcessingRequestHeader, original: Uint8Array): Promise<ProcessedFile>;
+  /** The half-size develop for edit previews (hybrid pipeline), when this service offers it. */
+  developHalf?(original: Uint8Array): Promise<HalfPicture>;
 }
 
 /** One developer in this thread, one photo at a time (tests, and the smallest machines). */
 export function inProcessProcessor(developer: Developer): Processor {
   let chain: Promise<unknown> = Promise.resolve();
+  const queue = <T>(work: () => Promise<T>): Promise<T> => {
+    const turn = chain.then(work);
+    chain = turn.catch(() => undefined);
+    return turn;
+  };
   return {
     concurrency: 1, developer: developer.kind, msPerMegapixel: null,
-    run(header, original) {
-      const turn = chain.then(() => processOriginal(header, original, developer));
-      chain = turn.catch(() => undefined);
-      return turn;
-    },
+    run: (header, original) => queue(() => processOriginal(header, original, developer)),
+    ...(developer instanceof WasmDeveloper ? { developHalf: (original: Uint8Array) => queue(() => developer.develop16Half(original)) } : {}),
   };
 }
 
@@ -127,6 +133,8 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: [...PROCESSING_JOB_KINDS], maxInputBytes: options.maxInputBytes, keepsCopies: false,
     concurrency: processor.concurrency, directMaxBytes: directMax, uploads: true,
     msPerMegapixel: processor.msPerMegapixel === null ? null : Math.round(processor.msPerMegapixel),
+    stages: [...(processor.developHalf ? ['develop-half' as const] : []), ...(options.analyser ? ['analyse' as const] : [])],
+    ...(options.analyser ? { models: options.analyser.presentModels() } : {}),
   });
   let active = 0;
   const resultTypes = new Map<string, string>();
@@ -159,7 +167,7 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     if (origin && origins.has(origin)) {
       Object.assign(base, {
         'access-control-allow-origin': origin, vary: 'origin',
-        'access-control-expose-headers': `${RESULT_HEADER}, ${KEPT_COPY_HEADER}`,
+        'access-control-expose-headers': `${RESULT_HEADER}, ${KEPT_COPY_HEADER}, ${STAGE_HEADER}`,
       });
     }
     for (const [key, value] of Object.entries(base)) res.setHeader(key, value);
@@ -213,7 +221,8 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
       return;
     }
 
-    const route = path === '/v1/process' ? 'process' : path === '/v1/uploads' ? 'uploads' : path === '/v1/jobs' ? 'jobs' : null;
+    const route = path === '/v1/process' ? 'process' : path === '/v1/uploads' ? 'uploads' : path === '/v1/jobs' ? 'jobs'
+      : path === '/v1/stages/develop-half' ? 'develop-half' : null;
     if (!route) { refuse(res, 404, 'NOT_FOUND', 'Nothing here.'); return; }
     if (req.method !== 'POST') { refuse(res, 405, 'METHOD', 'Use POST.', { allow: 'POST' }); return; }
     if (!authorised(req)) { refuse(res, 401, 'UNAUTHORISED', 'This app is not allowed to use this service.', close); dropAfter(req, res); return; }
@@ -235,6 +244,35 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     if (active >= maxActive) { refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { ...close, 'retry-after': '30' }); dropAfter(req, res); return; }
     active += 1;
     try {
+      if (route === 'develop-half') {
+        if (!processor.developHalf) { refuse(res, 404, 'NOT_OFFERED', 'This service does not make edit previews.', { ...close, [KEPT_COPY_HEADER]: 'false' }); dropAfter(req, res); return; }
+        // The RAW in the body (small enough for one request), or the name of a two-step upload as JSON.
+        let original: Uint8Array | null;
+        if ((req.headers['content-type'] ?? '').startsWith('application/json')) {
+          const text = await readBody(req, 1024).catch(() => null);
+          let upload = '';
+          try { upload = String((JSON.parse(new TextDecoder().decode(text ?? new Uint8Array())) as { upload?: unknown }).upload ?? ''); } catch { /* below */ }
+          const key = `u_${upload}`;
+          original = /^[\w-]{8,64}$/.test(upload) ? store.take(key) : null;
+          store.remove(key);
+          if (!original) { refuse(res, 404, 'NO_UPLOAD', 'The upload was not found. It may have expired.', { [KEPT_COPY_HEADER]: 'false' }); return; }
+        } else {
+          const declared = Number(req.headers['content-length']);
+          if (Number.isFinite(declared) && declared > directMax) { refuse(res, 413, 'TOO_LARGE', 'Send this file with a two-step upload.', close); dropAfter(req, res); return; }
+          try { original = await readBody(req, directMax); } catch { if (!res.headersSent) refuse(res, 400, 'UPLOAD', 'The upload did not arrive in full.', close); return; }
+          if (!original || !original.byteLength) { refuse(res, 413, 'TOO_LARGE', 'Send this file with a two-step upload.', { ...close, [KEPT_COPY_HEADER]: 'false' }); return; }
+        }
+        let half: HalfPicture;
+        try { half = await processor.developHalf(original); } catch (error) {
+          if (error instanceof ProcessingRefusal) refuse(res, error.status, error.code, error.message, { [KEPT_COPY_HEADER]: 'false' });
+          else refuse(res, 500, 'FAILED', 'The service could not process this photo.', { [KEPT_COPY_HEADER]: 'false' });
+          return;
+        }
+        original = null;
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'content-length': half.picture.byteLength, ...halfAnswerHeaders(half), [KEPT_COPY_HEADER]: 'false' });
+        res.end(half.picture);
+        return;
+      }
       if (route === 'jobs') {
         const text = await readBody(req, MAX_REQUEST_HEADER_BYTES + 1024);
         let job: ReturnType<typeof decodeUploadedJob>;

@@ -12,7 +12,8 @@ import type { ServiceModel } from '../services/processing/src/analyseModels';
 // Opt-in cloud ANALYSIS for V3 (the subject models on the small preview), end to end against the processing service on
 // THIS computer (127.0.0.1, no other network), with tiny stand-in models (a few bytes, pinned by their own SHA-256) and
 // a stand-in runtime, so it runs in CI without weights. Off by default: nothing goes to the service until cloud
-// processing is on AND cloud analysis is confirmed for this window. Then only small previews go (never the original),
+// processing is on AND Settings › Cloud processing › Subject models is switched on (the one hybrid router decides each
+// photo). Then only small previews go (never the original),
 // the answer comes back as results only, the photo says "Analysed in the cloud"; a service that fails is replaced by
 // this device. The real models are measured by tests/v3-cloud-analyse-real.spec.ts. Synthetic photos only.
 
@@ -49,6 +50,7 @@ test.beforeAll(async () => {
   };
   // Labels only: the other models are not on this service, so those stages stay on this device.
   const analyser = new Analyser({ dir, runtime, catalogue: [standIn('labels', 'siglip2-base-p16-224-int8')], slots: 2 });
+  await analyser.about(); // the models present, listed in /v1/about for the app's router
   const real = analyser.analyse.bind(analyser);
   analyser.analyse = async (header, image) => { state.previews.push(image.byteLength); return real(header, image); };
   server = createProcessingServer({ wasm: new WebAssembly.Module(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0])), token: TOKEN, maxInputBytes: 1_000_000, allowedOrigins: [APP], analyser });
@@ -74,7 +76,7 @@ type Found = { name: string; found?: { labels: string[]; analysedIn?: string } }
 const snapshot = (page: Page): Promise<Found[]> => page.evaluate(() =>
   (window as unknown as { __inflightV3: { engine: { snapshot(): { photos: Found[] } } } }).__inflightV3.engine.snapshot().photos.map((p) => ({ name: p.name, found: p.found })));
 
-test('cloud analysis: off by default, confirmed per window, sends small previews only, says where it ran, falls back on failure', async ({ page }, testInfo) => {
+test('cloud analysis: off by default, its own switch, sends small previews only, says where it ran, falls back on failure', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'one browser run is enough; the same code runs on a phone');
   test.setTimeout(240_000);
   const sent: { method: string; path: string; bytes: number }[] = [];
@@ -84,26 +86,23 @@ test('cloud analysis: off by default, confirmed per window, sends small previews
   await page.goto('/v3.html?v3speed=1');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
 
-  // 1. Cloud processing on for saves only: no analysis is offered until it is confirmed, and nothing is sent.
+  // 1. Cloud processing on for saves only: Subject models stays off until it is switched on, and nothing is analysed there.
   await page.getByTestId('v3-settings-button').click();
   await page.getByTestId('v3-cloud-address').fill(endpoint);
   await page.getByTestId('v3-cloud-token').fill(TOKEN);
   await page.getByTestId('v3-cloud-switch').check();
-  await expect(page.getByTestId('v3-cloud-analyse-start')).toBeVisible();
+  await expect(page.getByTestId('v3-cloud-stage-analyse')).not.toBeChecked();
   await page.keyboard.press('Escape');
   const first = await drawnJpeg(page, '#202020');
   await page.getByTestId('v3-add-input').setInputFiles([{ name: 'plane-1.jpg', mimeType: 'image/jpeg', buffer: first }]);
   await expect(page.getByTestId('v3-tile')).toHaveCount(1, { timeout: 60_000 });
   await page.waitForTimeout(3000);
-  expect(sent.filter((s) => s.path === '/v1/analyse' && s.method === 'POST'), 'nothing analysed in the cloud before it is confirmed').toEqual([]);
+  expect(sent.filter((s) => s.path === '/v1/analyse' && s.method === 'POST'), 'nothing analysed in the cloud before it is switched on').toEqual([]);
 
-  // 2. Confirmed for this window: the words say what goes and what comes back.
+  // 2. Subject models switched on: the words say only a small preview goes, never the RAW.
   await page.getByTestId('v3-settings-button').click();
-  await page.getByTestId('v3-cloud-analyse-start').click();
-  await expect(page.getByTestId('v3-cloud-analyse')).toContainText('never the original');
-  await expect(page.getByTestId('v3-cloud-analyse')).toContainText(endpoint);
-  await page.getByTestId('v3-cloud-analyse-yes').click();
-  await expect(page.getByTestId('v3-cloud-analyse')).toContainText('Analysing in the cloud for this window');
+  await expect(page.getByTestId('v3-cloud-stages')).toContainText('never the RAW');
+  await page.getByTestId('v3-cloud-stage-analyse').check();
   await page.keyboard.press('Escape');
 
   const second = await drawnJpeg(page, '#303030');
@@ -114,7 +113,7 @@ test('cloud analysis: off by default, confirmed per window, sends small previews
   // Only the small preview went: far smaller than the original, never more than 1024 px (the service refuses larger).
   const posts = sent.filter((s) => s.path === '/v1/analyse' && s.method === 'POST');
   expect(posts.length).toBeGreaterThan(0);
-  expect(sent.every((s) => s.path === '/v1/analyse'), 'only the analyse route was used').toBe(true);
+  expect(sent.filter((s) => s.method === 'POST').every((s) => s.path === '/v1/analyse'), 'only the analyse route was sent anything').toBe(true);
   expect(Math.max(...posts.map((p) => p.bytes))).toBeLessThan(second.byteLength);
   expect(state.previews.length).toBeGreaterThan(0);
 
@@ -132,11 +131,10 @@ test('cloud analysis: off by default, confirmed per window, sends small previews
   expect(fellBack.found?.analysedIn).not.toBe('cloud');
   expect(fellBack.found?.labels ?? []).not.toContain('aircraft');
 
-  // 4. Stopped: the next photo sends nothing.
+  // 4. Switched off again: the next photo sends nothing.
   state.fail = false;
   await page.getByTestId('v3-settings-button').click();
-  await page.getByTestId('v3-cloud-analyse-stop').click();
-  await expect(page.getByTestId('v3-cloud-analyse-start')).toBeVisible();
+  await page.getByTestId('v3-cloud-stage-analyse').uncheck();
   await page.keyboard.press('Escape');
   const before = sent.length;
   await page.getByTestId('v3-add-input').setInputFiles([{ name: 'plane-4.jpg', mimeType: 'image/jpeg', buffer: await drawnJpeg(page, '#505050') }]);

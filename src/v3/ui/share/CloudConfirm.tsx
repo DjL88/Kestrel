@@ -12,6 +12,8 @@ import type { V3CloudRoute, V3ExportFormat, V3Photo } from '../../contract';
 import { confirmCloudJob, decideCloudSave, routeFor, type CloudSaveDecision } from '../cloudSave';
 import { Sheet } from '../Sheet';
 import { T } from '../text';
+import { sharedConnectivity } from '../../../providers/connectivity';
+import { hybridLedger } from '../../../providers/hybridPipeline';
 
 type Asking = Extract<CloudSaveDecision, { use: 'ask' }> & { service: ProcessingServiceAbout; endpoint: string; start: (route?: V3CloudRoute) => void };
 
@@ -27,8 +29,19 @@ export function useCloudSave(tell: (tone: 'info' | 'error' | 'done', text: strin
     if (!settings.cloudEnabled || !settings.endpoint) { start(); return; }
     if (busy.current) return;
     busy.current = true;
-    void fetchServiceAbout(settings.endpoint).then((service) => {
+    const link = sharedConnectivity(() => readProcessingSettings().endpoint);
+    const offline = () => {
+      // No connection (or no answer): the save runs here at once, and Jobs says so. Nothing is asked or sent.
+      link.reportFailure(link.snapshot().online ? 'timeout' : 'offline');
+      for (let i = 0; i < photos.length; i += 1) hybridLedger.record('export', 'device', link.snapshot().online ? 'timeout' : 'offline');
+      tell('info', T.cloudOfflineBadge);
+      start();
+    };
+    if (!link.snapshot().online) { busy.current = false; offline(); return; }
+    void fetchServiceAbout(settings.endpoint, { signal: AbortSignal.timeout(5_000) }).then((service) => {
       busy.current = false;
+      if (!service) { offline(); return; }
+      link.reportSuccess();
       const decision = decideCloudSave({ photos, file, quality, settings, service, uplinkBytesPerSecond: readMeasuredUplink() });
       if (decision.use === 'device') {
         if (decision.why === 'slower') tell('info', `${T.cloudNotFaster} ${decision.estimate?.words ?? ''}`.trim());

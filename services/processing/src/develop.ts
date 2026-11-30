@@ -22,6 +22,9 @@ export interface Developer {
   develop16(file: Uint8Array): Promise<Rgb16Image>;
 }
 
+/** The half-size develop's answer, exactly as the web app's WebAssembly gives it (`parseRgb16` layout). */
+export interface HalfPicture { picture: Uint8Array; fullSize: { width: number; height: number } | null }
+
 /** Above this, the decoder instance is dropped after a develop so its memory is given back (as in the web worker). */
 const RECYCLE_ABOVE_BYTES = 256 * 1024 * 1024;
 
@@ -43,6 +46,22 @@ export class WasmDeveloper implements Developer {
     }
     if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) this.instance = null;
     return parseRgb16(bytes.buffer as ArrayBuffer, true);
+  }
+
+  /**
+   * The half-size develop for edit previews: the very function the web app's RAW worker calls, so the bytes are the
+   * device's own (services/processing/test/stages.test.ts compares them).
+   */
+  async develop16Half(file: Uint8Array): Promise<HalfPicture> {
+    const raw = this.instance ??= await instantiateRawWasm(this.module);
+    let half: { picture: Uint8Array; fullSize: { width: number; height: number } | null };
+    try { half = raw.develop16Half(file); } catch {
+      this.instance = null;
+      throw new ProcessingRefusal('RAW_UNREADABLE', 'This RAW file could not be read.');
+    }
+    const picture = half.picture.slice(); // out of the module's memory before the next call reuses it
+    if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) this.instance = null;
+    return { picture, fullSize: half.fullSize };
   }
 }
 
