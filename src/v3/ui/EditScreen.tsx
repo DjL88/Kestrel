@@ -358,9 +358,12 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
                     onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
-                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} />
-                  {/* Zoom to eye (E): 100% on a likely eye, model-free; it says what it centred on, never that it is sharp. */}
-                  <button type="button" className="v3-button v3-small" aria-keyshortcuts="E" title={`${T.zoomEye} (E)`} onClick={zoomEye} data-testid="v3-zoom-eye">{T.zoomEye}</button>
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
+                  {/* Zoom to eye (E): 100% on a likely eye, model-free; it says what it centred on, never that it is sharp. A narrow row
+                      on a computer or tablet has no room for it (edit.css): there it is in the zoom menu. */}
+                  <button type="button" className="v3-canvas-tool" aria-label={T.zoomEye} aria-keyshortcuts="E" title={`${T.zoomEye} (E)`} onClick={zoomEye} data-testid="v3-zoom-eye">
+                    <Icon name="eye" size={15} /><SteadyLabel words={[T.zoomEye]} shown={T.zoomEye} />
+                  </button>
                 </>
               )} />
           </div>

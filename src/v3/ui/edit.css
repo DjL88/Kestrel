@@ -338,6 +338,11 @@
     width: var(--v3-target, 44px); padding: 0;
   }
 }
+/* Zoom to eye's own button only where the row has room; a narrow row keeps the photo its space and offers it in the zoom
+   menu (and on E). The phone's short row keeps the button: it has no zoom menu. */
+@container v3-photo-row (max-width: 1099px) {
+  .v3-edit-place:not([data-sheet]) [data-testid="v3-zoom-eye"] { display: none; }
+}
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-photo-row [data-testid="v3-before"] { padding: 0 10px; }
 
 /* Tabs: "Changed" is a small dot in space every tab keeps (its word is for screen readers), so no tab changes width. */

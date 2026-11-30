@@ -1,5 +1,24 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { openEdit } from './v3-edit-helpers';
+
+/**
+ * Zoom to eye by pointer: its own button where the photo row has room for it, else the item in the zoom (%) menu (a
+ * narrow row keeps the photo its space). Both are named "Zoom to eye" and say E.
+ */
+async function zoomToEye(page: Page) {
+  const button = page.getByTestId('v3-zoom-eye');
+  if (await button.isVisible()) {
+    await expect(button).toHaveAccessibleName('Zoom to eye');
+    await expect(button).toHaveAttribute('aria-keyshortcuts', 'E');
+    await button.click();
+    return;
+  }
+  await page.getByTestId('v3-zoom-percent').click();
+  const item = page.getByTestId('v3-zoom-eye-item');
+  await expect(item).toHaveAccessibleName(/^Zoom to eye/);
+  await expect(item).toHaveAttribute('aria-keyshortcuts', 'E');
+  await item.click();
+}
 
 // InFlight V3 Zoom to eye (E, and its button by the zoom buttons), with drawn photos (v3-edit-helpers.ts): a dark
 // subject with small square speckles and no eye. It must go to 100% and say in words where it centred, and never
@@ -21,10 +40,7 @@ test('Edit: Zoom to eye goes to 100% and says where it centred; with no eye draw
 
   await page.keyboard.press('0');
   await expect(level).not.toHaveText('Zoom 100%');
-  const button = page.getByTestId('v3-zoom-eye');
-  await expect(button).toHaveText('Zoom to eye');
-  await expect(button).toHaveAttribute('aria-keyshortcuts', 'E');
-  await button.click();
+  await zoomToEye(page);
   await expect(level).toHaveText('Zoom 100%');
   await expect(page.getByTestId('v3-navigator')).toBeVisible();
   // Where no eye was looked for in the subject (today, on this drawn photo), it must say so, never "No eye found".
@@ -65,7 +81,7 @@ test('Edit: with a drawn eye in the subject, Zoom to eye centres on it and says 
   await expect(page.getByTestId('v3-tile')).toHaveCount(1, { timeout: 60_000 });
   await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
-  await page.getByTestId('v3-zoom-eye').click();
+  await zoomToEye(page);
   await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');
   const message = page.getByTestId('v3-message').last();
   await expect(message).toHaveText('100%, centred on a likely eye. Focus is not checked.');
