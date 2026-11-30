@@ -90,9 +90,41 @@ export function subjectLook(found: SubjectFound | null, rgba: Uint8ClampedArray,
 
 // ------------------------------------------------------------------ remembered in this browser
 
-const EDITS_KEY = 'inflight.v3.choose.groupEdits';
+// Version 2: edits are stored by each photo's file (name, size, capture time), never by the engine's photo id, which
+// starts again at p1 on every page load and would put an old rename or split on the wrong photos.
+const EDITS_KEY = 'inflight.v3.choose.groupEdits.v2';
+
+/** A photo's lasting key: the same file gives the same key after a reload or in a later shoot. */
+export function photoKey(photo: Pick<V3Photo, 'name' | 'size' | 'exif'>): string {
+  return `${photo.name}|${photo.size}|${photo.exif?.takenAt ?? ''}`;
+}
+
+/** Edits by photo id → the same edits by lasting key (for storing). Edits that name an unknown photo are dropped. */
+export function editsToKeys(edits: readonly GroupEdit[], photos: readonly V3Photo[]): GroupEdit[] {
+  const keyOf = new Map(photos.map((p) => [p.id, photoKey(p)]));
+  return mapEdits(edits, (id) => keyOf.get(id) ?? null);
+}
+
+/** Stored edits by lasting key → edits by the photo ids of this session. Edits whose photos are not here are left out. */
+export function editsFromKeys(stored: readonly GroupEdit[], photos: readonly V3Photo[]): GroupEdit[] {
+  const idOf = new Map<string, string>();
+  for (const p of photos) if (!idOf.has(photoKey(p))) idOf.set(photoKey(p), p.id);
+  return mapEdits(stored, (key) => idOf.get(key) ?? null);
+}
+
+function mapEdits(edits: readonly GroupEdit[], map: (value: string) => string | null): GroupEdit[] {
+  return edits.flatMap((edit): GroupEdit[] => {
+    const anchor = map(edit.anchor);
+    if (!anchor) return [];
+    if (edit.op === 'rename') return [{ ...edit, anchor }];
+    if (edit.op === 'merge') { const into = map(edit.into); return into ? [{ ...edit, anchor, into }] : []; }
+    const photoIds = edit.photoIds.map(map).filter((id): id is string => id !== null);
+    return photoIds.length ? [{ ...edit, anchor, photoIds }] : [];
+  });
+}
 const BY_KEY = 'inflight.v3.choose.groupBy';
 
+/** The stored edits, by lasting key (editsFromKeys turns them into this session's ids). */
 export function loadGroupEdits(): GroupEdit[] {
   try { return readGroupEdits(JSON.parse(localStorage.getItem(EDITS_KEY) ?? '[]')); } catch { return []; }
 }
@@ -119,7 +151,7 @@ export function saveGroupBy(by: GroupBy): void {
 export function groupNameFor(photos: readonly V3Photo[], photoId: string, words: Readonly<Record<string, string>>): string | null {
   const by = loadGroupBy();
   if (by === 'none') return null;
-  const grouping = chooseGrouping(photos, by, loadGroupEdits(), new Map());
+  const grouping = chooseGrouping(photos, by, editsFromKeys(loadGroupEdits(), photos), new Map());
   const group = grouping.groups.find((g) => g.photoIds.includes(photoId));
   return group ? groupName(group, words) : null;
 }

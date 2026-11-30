@@ -16,7 +16,9 @@ import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
-import { chooseGrouping, chooseSections, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits } from './chooseGroups';
+import {
+  chooseGrouping, chooseSections, editsFromKeys, editsToKeys, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits,
+} from './chooseGroups';
 import { moveInSections, sectionOf, type SectionLayout } from './chooseLayout';
 import { DockLayout } from './dock/DockLayout';
 import { CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, filterCounts, visiblePhotos, type ChooseFilter, type ChooseSort } from './filters';
@@ -69,7 +71,11 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const [stackBursts, setStackBursts] = useState(true);
   const [openBurst, setOpenBurst] = useState<string | null>(null);
   const [groupBy, setGroupByState] = useState<GroupBy>(loadGroupBy);
-  const [edits, setEdits] = useState<GroupEdit[]>(loadGroupEdits);
+  // Kept by each photo's lasting key (file name, size, capture time), turned into this session's photo ids here.
+  const [storedEdits, setStoredEdits] = useState<GroupEdit[]>(loadGroupEdits);
+  const edits = useMemo(() => editsFromKeys(storedEdits, snapshot.photos), [storedEdits, snapshot.photos]);
+  const photosNow = useRef(snapshot.photos);
+  photosNow.current = snapshot.photos;
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [large, setLarge] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
@@ -131,7 +137,9 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
 
   const addEdit = useCallback((edit: GroupEdit | null, message?: string) => {
     if (!edit) return false;
-    setEdits((now) => { const next = [...now, edit]; saveGroupEdits(next); return next; });
+    const stored = editsToKeys([edit], photosNow.current);
+    if (!stored.length) return false;
+    setStoredEdits((now) => { const next = [...now, ...stored]; saveGroupEdits(next); return next; });
     if (message) tell('done', message);
     return true;
   }, [tell]);

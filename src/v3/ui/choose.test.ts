@@ -9,7 +9,7 @@ import { isYourChoice as engineIsYourChoice } from '../engine/helpers';
 import { chooseKeyAction, type KeyInput } from './keys';
 import { CHOOSE_CHIPS, MORE_FILTERS, choiceSummary, filterCounts, isYourChoice, sortPhotos, visiblePhotos } from './filters';
 import { classifyUpDown, moveInSections, revealTile, sectionLayout, sectionOf, sectionWindow, tileAt } from './chooseLayout';
-import { chooseSections, groupName, shootPhotos, subjectLook } from './chooseGroups';
+import { chooseSections, editsFromKeys, editsToKeys, groupName, shootPhotos, subjectLook } from './chooseGroups';
 import { pickRange } from './PickBar';
 import { shootGrouping, splitAtEdit, mergeEdit, renameEdit } from '../../core/shootGroups';
 import { choose } from '../../i18n/areas/v3/choose';
@@ -219,4 +219,22 @@ test('words: every Choose word has a draft in every full language, with the same
       assert.equal(placeholders(draft), placeholders(english), `${code}.${k} placeholders`);
     }
   }
+});
+
+test('group edits are stored by each file, so a reload (ids from p1 again) never puts an old rename on new photos', () => {
+  const file = (id: string, name: string, takenAt: number) => ({ id, name, size: 1000, exif: { takenAt } }) as unknown as V3Photo;
+  const before = [file('p1', 'puffin-1.jpg', 1), file('p2', 'puffin-2.jpg', 2)];
+  const stored = editsToKeys([
+    { op: 'rename', by: 'parts', anchor: 'p1', name: 'Puffins' },
+    { op: 'split', by: 'parts', anchor: 'p1', photoIds: ['p2'] },
+  ], before);
+  // A new shoot after a reload: p1 and p2 are other files now; nothing applies to them.
+  const other = [file('p1', 'wedding-1.jpg', 9), file('p2', 'wedding-2.jpg', 10)];
+  assert.deepEqual(editsFromKeys(stored, other), []);
+  // The same files in a different order get the edits on the right photos.
+  const again = [file('p1', 'puffin-2.jpg', 2), file('p2', 'puffin-1.jpg', 1)];
+  assert.deepEqual(editsFromKeys(stored, again), [
+    { op: 'rename', by: 'parts', anchor: 'p2', name: 'Puffins' },
+    { op: 'split', by: 'parts', anchor: 'p2', photoIds: ['p1'] },
+  ]);
 });
