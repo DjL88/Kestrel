@@ -4,7 +4,9 @@
  * LOCAL ADAPTER (contract need for the integrator, see the P5 report): `clippedSky.measureSkyClip` wants the 16-bit
  * develop and the sensor's clip levels, which live in the engine. Until the engine offers that measure (proposed:
  * `V3Engine.skyClip(id): Promise<SkyClipReport | null>`), the page measures what it can honestly see:
- * - "looks white": the picture on screen (the exact render, display-encoded) at or above 254 in any channel;
+ * - "looks white": the picture on screen (the exact render, display-encoded) at or above 254 in any channel, OR the
+ *   working stage clipped in any channel. The second matters: a highlight shoulder can lay a blown sky down to a flat
+ *   253 grey, which is still clipped and must never read as "nothing clipped";
  * - of those, the working stage (the engine's proxy, before tone) tells whether the stage still held detail there
  *   ("brought back": the edit pushed it to white, a highlight shoulder brings it back), was clipped in some channels
  *   ("partly clipped") or in all three ("blown": nothing to bring back).
@@ -44,7 +46,10 @@ export function skyClipFromPreview(after: Rgba | null | undefined, stage: Rgba |
   if (!valid(after) || !valid(stage) || after.width !== stage.width || after.height !== stage.height) return null;
   const { width, height } = after;
   const n = width * height;
-  const sky = estimateSky(rgbaTo16(after), WHITE * 257);
+  // The sky is found on the brighter of the two pictures, so a sky the edit laid down to grey is still found.
+  const brighter: Rgba = { data: new Uint8ClampedArray(after.data.length), width, height };
+  for (let i = 0; i < after.data.length; i += 1) brighter.data[i] = Math.max(after.data[i], stage.data[i]);
+  const sky = estimateSky(rgbaTo16(brighter), WHITE * 257);
   let area = 0;
   for (let i = 0; i < n; i += 1) if (sky[i] >= 128) area += 1;
   const useSky = area / n >= 0.02;
@@ -57,9 +62,9 @@ export function skyClipFromPreview(after: Rgba | null | undefined, stage: Rgba |
     const x = p % width, y = (p - x) / width;
     const cell = Math.min(mapH - 1, Math.floor(y * mapH / height)) * mapW + Math.min(mapW - 1, Math.floor(x * mapW / width));
     mapAll[cell] += 1;
-    if (!(after.data[i] >= WHITE || after.data[i + 1] >= WHITE || after.data[i + 2] >= WHITE)) continue;
     const r = stage.data[i], g = stage.data[i + 1], b = stage.data[i + 2];
     const clipped = (r >= WHITE ? 1 : 0) + (g >= WHITE ? 1 : 0) + (b >= WHITE ? 1 : 0);
+    if (clipped === 0 && !(after.data[i] >= WHITE || after.data[i + 1] >= WHITE || after.data[i + 2] >= WHITE)) continue;
     const kind = clipped === 0 ? 'recoverable' : clipped === 3 ? 'blown' : 'rebuildable';
     const inArea = !useSky || sky[p] >= 128;
     for (const c of inArea ? [counts, frameCounts] : [frameCounts]) { c.looksWhite += 1; c[kind] += 1; }

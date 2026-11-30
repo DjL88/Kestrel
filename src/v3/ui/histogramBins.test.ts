@@ -54,3 +54,12 @@ test('burst sharpness: rank among the burst by measured sharpness; alone is null
   assert.deepEqual(burstSharpness(all, all[0]), { size: 3, sharpnessRank: 2 });
   assert.equal(burstSharpness([photo('x', 0.5, 1)], photo('x', 0.5, 1)), null);
 });
+
+test('clipped sky: a blown sky the highlight shoulder laid down to 253 grey still counts as clipped and blown', () => {
+  const after = frame(32, 32, (_, y) => (y < 8 ? [253, 253, 253] : [40, 50, 70]));
+  const stage = frame(32, 32, (_, y) => (y < 8 ? [255, 255, 255] : [40, 50, 70]));
+  const report = skyClipFromPreview(after, stage)!;
+  assert.ok(Math.abs(report.ofFrame.looksWhite - 0.25) < 1e-9, 'counted although the screen shows 253');
+  assert.ok(Math.abs(report.ofFrame.blown - 0.25) < 1e-9, 'all three channels clipped in the stage');
+  assert.equal(report.ofFrame.recoverable, 0);
+});

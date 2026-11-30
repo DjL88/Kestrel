@@ -153,3 +153,16 @@ test('phone: the sheet holds the tabs in its header, the photo keeps its share, 
   const scroll = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(scroll).toBeLessThanOrEqual(0);
 });
+
+test('Edit: a sky blown to white is reported as clipped with a Fix, never as "nothing clipped" (even after the highlight shoulder)', async ({ page }) => {
+  await openEdit(page, 1);
+  await expect(page.getByRole('switch').first()).toBeVisible({ timeout: 30_000 });
+  const checks = page.getByTestId('v3-checks');
+  await expect(page.getByTestId('v3-sky-fix-open')).toBeVisible({ timeout: 30_000 });
+  await expect(checks).toContainText(/Sky clipped/);
+  await expect(checks).not.toContainText(/Nothing clipped/);
+  await page.getByTestId('v3-sky-fix-open').click();
+  await expect(page.getByTestId('v3-sky-fix')).toBeVisible();
+  await expect(page.getByTestId('v3-sky-fix')).not.toContainText(/RAW|camera JPEG/);
+  await page.keyboard.press('Escape');
+});

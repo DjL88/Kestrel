@@ -223,6 +223,9 @@ function lightCheck(input: PhotoChecksInput): PhotoCheck {
     if (finite(input.measures?.clippedHighlights)) highlights = input.measures!.clippedHighlights!;
     if (finite(input.measures?.clippedShadows)) shadows = input.measures!.clippedShadows!;
   }
+  // The picture on screen can hide clipping: a highlight shoulder lays a blown area down to a flat grey just under
+  // white. The clip measure (screen OR working stage) counts it, so "nothing clipped" is never said over it.
+  if (input.sky && finite(input.sky.ofFrame.looksWhite)) highlights = Math.max(highlights ?? 0, input.sky.ofFrame.looksWhite);
 
   const sky = input.sky;
   if (sky && sky.scope !== 'frame' && sky.shares.looksWhite >= SKY_LOOK) {
@@ -309,7 +312,7 @@ export const PHOTO_CHECK_WORDS_EN: Readonly<Record<string, string>> = {
   checkLightSubjectDark: 'The subject looks dark',
   checkLightSkyClipped: 'Sky clipped: {share} looks white',
   checkLightSkyClippedApprox: 'Sky clipped (approximate sky): {share} looks white',
-  checkLightBlownInCamera: '{share} was blown in the camera: no detail to bring back',
+  checkLightBlownInCamera: '{share} has no detail left to bring back',
   checkColourNotMeasured: 'Colour: not measured',
   checkColourNatural: 'Colour looks natural (no cast measured)',
   checkColourSlightCast: 'A slight {direction} lean in the greys',
