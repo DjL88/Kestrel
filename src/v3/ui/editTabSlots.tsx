@@ -2,17 +2,18 @@
  * The bodies of Edit's fixed tabs beyond Auto. P6 owns Adjust, Masks, Frame and More: it replaces the placeholders in
  * `EDIT_TAB_BODIES` with its own components, which take the agreed props `EditTabSlotProps`.
  *
- * Until P6 lands, Adjust shows the existing Fine-tune sliders (src/v3/ui/sliders.ts, one Undo step per release) so the
- * photo can still be adjusted by hand; Masks, Frame and More say they come next.
+ * P6a: Adjust (14 sliders, Light | Colour | Detail), Masks (local areas, brush with a pen), Frame (the base frame) and
+ * More (History; P6b adds the curve, mixer, heal and Copy to similar there).
  */
 import type { ComponentType } from 'react';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Photo } from '../contract';
 import type { BrushFeel, PointerKind } from './input/pen';
-import { CommitSlider } from './CommitSlider';
+import { AdjustTab } from './AdjustTab';
+import { MoreTab } from './MoreTab';
 import type { EditTab } from './photoKeys';
-import { SLIDERS, sliderPatch, sliderValue } from './sliders';
-import { T, signedValue } from './text';
+import { CropTool } from './tools/CropTool';
+import { LocalTool } from './tools/LocalTool';
 
 /** A pen or brush point on the photo, as fractions of the picture (0..1), with the brush the pressure gives. */
 export interface PhotoPenPoint { fx: number; fy: number; feel: BrushFeel; erase: boolean; kind: PointerKind }
@@ -42,27 +43,10 @@ export interface EditTabSlotProps {
   setPen: (pen: PhotoPen | null) => void;
 }
 
-function AdjustPlaceholder({ engine, id, photo, recipe, onCommit }: EditTabSlotProps) {
-  const ready = photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot';
-  return (
-    <div className="v3-tab-placeholder" data-testid="v3-adjust-placeholder">
-      {SLIDERS.map((spec) => (
-        <CommitSlider key={spec.field} label={T[spec.label]} min={spec.min} max={spec.max} step={spec.step}
-          value={sliderValue(recipe, spec.field)} format={signedValue} disabled={!ready || !recipe}
-          onCommit={(value) => { engine.updateRecipe(id, sliderPatch(spec, value)); onCommit(); }} />
-      ))}
-    </div>
-  );
-}
-
-function ComingNext() {
-  return <p className="v3-muted v3-tab-placeholder" data-testid="v3-tab-coming">{T.tabComing}</p>;
-}
-
-/** P6 replaces these entries. Auto is P5's own tab and is not listed. */
+/** P6a's tab bodies (Adjust, Masks, Frame, More with History). Auto is P5's own tab and is not listed. */
 export const EDIT_TAB_BODIES: Record<Exclude<EditTab, 'auto'>, ComponentType<EditTabSlotProps>> = {
-  adjust: AdjustPlaceholder,
-  masks: ComingNext,
-  frame: ComingNext,
-  more: ComingNext,
+  adjust: AdjustTab,
+  masks: LocalTool,
+  frame: CropTool,
+  more: MoreTab,
 };
