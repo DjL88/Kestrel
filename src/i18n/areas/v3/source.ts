@@ -2,7 +2,19 @@
  * InFlight V3: every word the small four-screen app shows (Add photos, Choose, Edit best, Export). British English, the
  * source for every translation. Placeholders in braces ({count}, {done}) are filled in by `src/v3/ui/text.ts`; keep their
  * names in every language. Reason, step and message keys are the ones the V3 engine and core modules return.
+ *
+ * Each V3 package also keeps its own words in a fragment file beside this one (`places.ts` for the shell, and later
+ * `choose.ts`, `edit.ts`, `adjust.ts`, `tools.ts`, `export.ts`), spread in at the end, so packages never edit the same
+ * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
+import { places } from './places';
+
+/** The languages every fragment must draft (the full languages; regional ones fall back to these). */
+export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
+
+/** A fragment's drafts: every key in every full language, so a missing sentence is a type error. */
+export type FragmentDrafts<Words> = Record<DraftLanguage, { [K in keyof Words]: string }>;
+
 export const source = {
   appName: "InFlight",
   tagline: "Add your photos. InFlight finds your best, edits them carefully, and you check each one.",
@@ -333,4 +345,7 @@ export const source = {
   errorHeading: "Something went wrong",
   errorBody: "Your originals are safe. Reload the page to carry on.",
   reload: "Reload",
+
+  // The shell (package P3): places, Jobs, messages, keys, Settings, docking, Add.
+  ...places,
 };

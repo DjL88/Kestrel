@@ -1,0 +1,89 @@
+/**
+ * Messages that wait (rules in `messages.ts`). They sit beside the photo, never on it: top right on a computer, above
+ * the thumb row on a phone. An error is read out at once and stays until dismissed; anything else is read politely and
+ * stays at least 6 s, its clock stopped while the pointer is over the messages or focus is inside them. Each message
+ * says what it is in words and an icon (never colour alone). Recent messages lists everything said, newest first.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  EMPTY_MESSAGES, addMessage, dismissMessage, expireMessages, nextExpiry, setPaused, type MessageKind, type MessageState, type ShellMessage,
+} from './messageQueue';
+import { ShellIcon } from './ShellIcons';
+import { T } from './text';
+
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+export function useMessageQueue() {
+  const [state, setState] = useState<MessageState>(EMPTY_MESSAGES);
+  const say = useCallback((kind: MessageKind, text: string) => setState((s) => addMessage(s, kind, text, now())), []);
+  const dismiss = useCallback((id: number) => setState((s) => dismissMessage(s, id)), []);
+  const pause = useCallback((paused: boolean) => setState((s) => setPaused(s, paused, now())), []);
+
+  // One timer for the next message due to go; it is set again whenever the messages change.
+  useEffect(() => {
+    const wait = nextExpiry(state, now());
+    if (wait === null) return undefined;
+    const timer = setTimeout(() => setState((s) => expireMessages(s, now())), wait + 20);
+    return () => clearTimeout(timer);
+  }, [state]);
+
+  return { state, say, dismiss, pause };
+}
+
+const KIND_ICON = { error: 'warning', info: 'tick', done: 'tick' } as const;
+
+function MessageCard({ message, onDismiss }: { message: ShellMessage; onDismiss: (id: number) => void }) {
+  return (
+    <li className={`v3-message is-${message.kind}`} data-testid="v3-message" data-kind={message.kind}>
+      <span className="v3-message-icon" aria-hidden="true"><ShellIcon name={KIND_ICON[message.kind]} size={18} /></span>
+      <p className="v3-message-text">{message.text}</p>
+      <button type="button" className="v3-shell-icon-button is-small" onClick={() => onDismiss(message.id)} aria-label={`${T.dismiss}: ${message.text}`}>
+        <ShellIcon name="close" size={16} />
+      </button>
+    </li>
+  );
+}
+
+export function MessageStack({ state, onDismiss, onPause }: {
+  state: MessageState;
+  onDismiss: (id: number) => void;
+  onPause: (paused: boolean) => void;
+}) {
+  const hover = useRef(false);
+  const focus = useRef(false);
+  const update = () => onPause(hover.current || focus.current);
+  const errors = state.showing.filter((m) => m.kind === 'error');
+  const others = state.showing.filter((m) => m.kind !== 'error');
+  return (
+    <section
+      className="v3-messages"
+      aria-label={T.messagesLabel}
+      onPointerEnter={() => { hover.current = true; update(); }}
+      onPointerLeave={() => { hover.current = false; update(); }}
+      onFocus={() => { focus.current = true; update(); }}
+      onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { focus.current = false; update(); } }}
+    >
+      {/* The live regions are always in the page, so screen readers hear what is added to them. */}
+      <ul role="alert" className="v3-message-list">{errors.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul>
+      <ul role="status" aria-live="polite" className="v3-message-list">{others.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul>
+    </section>
+  );
+}
+
+export function RecentMessages({ state }: { state: MessageState }) {
+  return (
+    <section className="v3-recent" aria-labelledby="v3-recent-title">
+      <h3 id="v3-recent-title" className="v3-small-heading">{T.recentMessages}</h3>
+      {state.recent.length === 0 ? <p className="v3-muted">{T.noRecentMessages}</p> : (
+        <ol className="v3-recent-list">
+          {state.recent.map((m) => (
+            <li key={m.id} data-kind={m.kind}>
+              <ShellIcon name={KIND_ICON[m.kind]} size={16} />
+              <span>{m.kind === 'error' ? <strong>{m.text}</strong> : m.text}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
