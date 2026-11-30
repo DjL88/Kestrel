@@ -885,6 +885,7 @@ const STEADY_POINTS: usize = 1025;
 /// A camera's white-balance rendering is a steady tint that fades to nothing at black and at white. So each channel's
 /// difference from the shared curve is replaced by the closest curve of that kind, x(1-x)(a + bx) (least squares):
 /// it can be warmer or cooler, more in the shadows or the highlights, but it cannot swing back and forth with the scene.
+#[cfg(test)]
 fn steady_white_balance(curves: [Vec<f32>; 3]) -> [Vec<f32>; 3] {
     steady_white_balance_around(curves, None)
 }

@@ -67,12 +67,12 @@ impl Look {
     /// spent the headroom the camera's curve needs: bright saturated colours were washed out before the look saw them
     /// (Nikon Z 8 sample: chroma p99 0.145 against the camera's 0.158, greens duller), and no tone curve can put back colour
     /// the shoulder took. With the
-    /// shoulder at 0.8 and a light path to white (0.1), the look's fitted curves shape the highlights as the camera did
-    /// (they reach just under white where the camera clips and keep rising), and nothing is clipped. Not further: at 0.9
-    /// with no path to white, colours a sensor channel clipped (the K-3 III sample's red and yellow stickers) kept their
-    /// rebuilt channels' noise and row pattern almost unchanged and came out mottled and striped.
+    /// shoulder at 0.9 and no path to white, the look's fitted curves shape the highlights as the camera did (they reach
+    /// just under white where the camera clips and keep rising), and nothing is clipped. Measured trade-off: 0.8 with a
+    /// 0.1 path to white suited the K-3 III sample's saturated stickers better (less mottled) but left a Z 8 sample darker
+    /// and flatter than its camera JPEG (fit 5.5 levels against 3.6); 0.9 matches the Z 8 files.
     pub fn for_camera_look() -> Self {
-        Self { shoulder_start: 0.8, path_to_white: 0.1, ..Self::default() }
+        Self { shoulder_start: 0.9, path_to_white: 0.0, ..Self::default() }
     }
 }
 
