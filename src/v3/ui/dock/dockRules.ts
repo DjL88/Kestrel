@@ -1,10 +1,13 @@
 /**
  * Docking panels for the V3 places, as pure rules so they are unit-tested without a browser.
  *
- * The behaviour is V2's DockPanel (src/v2/ui/shell/DockPanel.tsx): a panel docks left or right, or floats and is dragged
- * by its header, kept inside the window. V3 adds "collapsed" (the photo gets the whole width; one button brings the
- * panel back) and remembers the choice per screen size, so a laptop and a wide monitor each keep their own layout.
- * Phones never float: the panel is always the bottom sheet there.
+ * The behaviour is V2's DockPanel (src/v2/ui/shell/DockPanel.tsx) with V2's numbers (src/v2/ui/stub.ts setPanelDock):
+ * a panel docks left or right, or floats; only a floating panel is dragged, by its header; its header never leaves the
+ * window (12 px from the sides, 58 px from the top, 160 px of it kept in view); and each time it starts to float it is
+ * placed 12 px in from the left of the work area and 88 px down. V3 adds only what the owner asked for (30 Nov):
+ * "collapsed" (the photo gets the whole width; one button brings the panel back) and the choice remembered per screen
+ * size, plus arrow keys on the grip so a floating panel can be moved without a mouse. Phones never float: the panel is
+ * always the bottom sheet there.
  *
  * The shell layout lives here too, because docking keys on it:
  * - phone: narrower than 768 px, or a touch tablet held upright (portrait tablets use the phone layout);
@@ -83,7 +86,12 @@ export interface FloatBounds {
   /** Space kept clear at the top (the top bar) and at the edges. */
   top: number;
   margin: number;
+  /** Where the work area starts (right of the rail), so a new floating panel never covers the places. */
+  left?: number;
 }
+
+/** V2's numbers (DockPanel.tsx and stub.ts setPanelDock). */
+export const V2_FLOAT = { margin: 12, top: 58, keepVisible: 160, startX: 12, startY: 88 } as const;
 
 /** A floating panel always stays reachable: its header never leaves the window (V2's clamp, sized for V3). */
 export function clampFloat(x: number, y: number, bounds: FloatBounds): { x: number; y: number } {
@@ -95,9 +103,9 @@ export function clampFloat(x: number, y: number, bounds: FloatBounds): { x: numb
   };
 }
 
-/** Where a panel floats the first time: near the right edge, under the top bar. */
+/** Where a panel is placed each time it starts to float (V2): 12 px into the work area, 88 px down, kept in the window. */
 export function firstFloatPosition(bounds: FloatBounds): { x: number; y: number } {
-  return clampFloat(bounds.viewWidth - bounds.panelWidth - 24, bounds.top + 16, bounds);
+  return clampFloat((bounds.left ?? 0) + V2_FLOAT.startX, V2_FLOAT.startY, bounds);
 }
 
 export const NUDGE = 16;

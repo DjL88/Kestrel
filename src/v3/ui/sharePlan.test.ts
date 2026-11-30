@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyFinish, newShareDoc, photoShare, setOverride, type ShareFinish } from '../../core/shareDoc';
+import { addShape, applyFinish, newShareDoc, photoShare, setOverride, type ShareFinish } from '../../core/shareDoc';
 import { YOUR_FRAME } from '../../core/shareShapes';
 import type { V3Photo } from '../contract';
 import { basePixelRect, canvasRows, isEngineFile, layoutPhoto, layoutShape, photoBase, photoFacts, photoOutputs, sourceCut, WHOLE } from './sharePlan';
@@ -11,6 +11,8 @@ const photo = (over: Partial<V3Photo['edit']> = {}): Pick<V3Photo, 'edit'> => ({
     pixels: { width: 6000, height: 4000 }, message: null, ...over,
   },
 });
+/** Share starts with Your frame only; these checks add Instagram 4:5 on every photo, as "+ Add a shape" does. */
+const with45 = () => addShape(newShareDoc(), 'a', 'ig45', undefined, true, ['a', 'b']);
 const white = (f: ShareFinish): ShareFinish => ({ ...f, border: { kind: 'warmWhite', width: 5 } });
 
 test('the base frame is the whole developed picture until Edit frames it', () => {
@@ -25,25 +27,25 @@ test('the base frame is the whole developed picture until Edit frames it', () =>
 test('a low-confidence subject is not trusted: shapes keep the middle and say so', () => {
   const low = photoBase(photo({ auto: { subject: { box: { x: 0.7, y: 0.4, w: 0.1, h: 0.1 }, confidence: 'low' } } as never }));
   assert.equal(low.subject, null);
-  const share = photoShare(newShareDoc(), 'a');
+  const share = photoShare(with45(), 'a');
   const ig = layoutPhoto(share, low).find((l) => l.shape.id === 'ig45')!;
   assert.equal(ig.plan.fit, 'unsure');
 });
 
 test('every shape is full size for its shape and never larger than the picture', () => {
   const base = photoBase(photo({ auto: { subject: { box: { x: 0.6, y: 0.3, w: 0.15, h: 0.3 }, confidence: 'high' } } as never }));
-  for (const layout of layoutPhoto(photoShare(newShareDoc(), 'a'), base)) {
+  for (const layout of layoutPhoto(photoShare(with45(), 'a'), base)) {
     assert.ok(layout.output.width <= 6000 && layout.output.height <= 4000);
     assert.deepEqual(layout.photoBox, { x: 0, y: 0, ...layout.output });
   }
-  const ig = layoutPhoto(photoShare(newShareDoc(), 'a'), base).find((l) => l.shape.id === 'ig45')!;
+  const ig = layoutPhoto(photoShare(with45(), 'a'), base).find((l) => l.shape.id === 'ig45')!;
   assert.equal(ig.output.height, 4000);
   assert.equal(ig.output.width, 3200);
 });
 
 test('a border shrinks the photo inside the shape and keeps the shape', () => {
   const base = photoBase(photo());
-  const doc = applyFinish(newShareDoc(), 'a', 'ig45', 'all-shapes', white);
+  const doc = applyFinish(with45(), 'a', 'ig45', 'all-shapes', white);
   const share = photoShare(doc, 'a');
   const layout = layoutShape(share.shapes[1], base, null, share.finish.ig45)!;
   assert.ok(layout.border);
@@ -92,7 +94,7 @@ test('the canvas keeps each shape at its true aspect and wraps rows', () => {
 test('a "With overlay" copy that would draw nothing on a photo is not saved twice', () => {
   const bare = { id: 'a', name: 'A.jpg', rating: 0, exif: {} };
   const known = { id: 'b', name: 'B.NEF', rating: 0, exif: { make: 'Nikon', model: 'Z 8' } };
-  const doc = newShareDoc();
+  const doc = with45();
   // Your frame and 4:5 on each; the default rows need a title, camera or exposure the bare photo does not record.
   assert.equal(photoOutputs(doc, [bare], true).length, 2);
   assert.equal(photoOutputs(doc, [known], true).length, 4);

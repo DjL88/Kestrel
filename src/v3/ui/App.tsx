@@ -11,7 +11,6 @@ import { resolveTheme } from '../../v2/ui/themePreference';
 import type { V3Engine, V3Snapshot } from '../contract';
 import { AddScreen } from './AddScreen';
 import { ChooseScreen } from './ChooseScreen';
-import { DockDemo, isDockCheck } from './dock/DockDemo';
 import { shellLayoutFor, type ShellLayout } from './dock/dockRules';
 import { EditScreen } from './EditScreen';
 import { ExportScreen } from './ExportScreen';
@@ -91,7 +90,6 @@ export default function App({ engine }: { engine: V3Engine }) {
   const jobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
   const marker = jobsMarker(jobs, seen);
   const theme = resolveTheme(settings.theme, systemTheme === 'dark');
-  const dockCheck = useMemo(isDockCheck, []);
 
   // A place with nothing left to show (Start again, Forget) settles on the nearest open place.
   useEffect(() => { setPlace((now) => settlePlace(now, content)); }, [content]);
@@ -230,8 +228,6 @@ export default function App({ engine }: { engine: V3Engine }) {
           />
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
-              {dockCheck ? <DockDemo /> : (
-                <>
                   {place === 'add' && (
                     <AddScreen
                       snapshot={snapshot}
@@ -244,8 +240,6 @@ export default function App({ engine }: { engine: V3Engine }) {
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={(id) => { setEditStart(id ?? null); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={editStart} onChoose={() => go('choose')} onExport={() => go('share')} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} />}
-                </>
-              )}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>

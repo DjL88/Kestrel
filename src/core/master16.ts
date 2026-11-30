@@ -320,8 +320,9 @@ const TO_LINEAR = Float32Array.from({ length: 65536 }, (_, i) => {
 });
 
 /** Apply global or local tone to display-encoded 16-bit samples without
- * collapsing them to 8 bits. Deliberately does not apply detail or masks. */
-function applyToneRgb16(data: Uint16Array, edit: PhotoEdit): void {
+ * collapsing them to 8 bits. Deliberately does not apply detail or masks. Each pixel on its own, so a caller may split
+ * the samples into whole-pixel bands and tone them apart (the V3 edit worker does, across helper threads). */
+export function applyToneRgb16(data: Uint16Array, edit: PhotoEdit): void {
   if (isNeutralTone(edit)) return;
   const CHUNK = 16384;
   const floats = new Float32Array(CHUNK * 4);
@@ -504,13 +505,22 @@ export function editStageKey(edit: PhotoEdit): string {
 
 /** The rest of `editRgb16` after `editStageRgb16`: dehaze, capture detail, tone and colour, detail, masks and finishing. */
 export function finishStageRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
-  const { data } = image;
-  applyDehaze(data, image.width, image.height, 3, 65535, edit.dehaze);
-  applyCaptureDetailRgb16(data, image.width, image.height, edit, imageEdge);
-  applyToneRgb16(data, edit);
-  applyDetailRgb16(data, image.width, image.height, edit, imageEdge);
+  finishBeforeToneRgb16(image, edit, imageEdge);
+  applyToneRgb16(image.data, edit);
+  finishAfterToneRgb16(image, edit, imageEdge);
+}
+
+/** `finishStageRgb16` up to the whole-photo tone: dehaze and capture detail. Then `applyToneRgb16`, then the rest. */
+export function finishBeforeToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
+  applyDehaze(image.data, image.width, image.height, 3, 65535, edit.dehaze);
+  applyCaptureDetailRgb16(image.data, image.width, image.height, edit, imageEdge);
+}
+
+/** `finishStageRgb16` after the whole-photo tone: detail, local masks and finishing. */
+export function finishAfterToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
+  applyDetailRgb16(image.data, image.width, image.height, edit, imageEdge);
   applyToneMasksRgb16(image, edit.masks);
-  applyFinishingRgb16(data, image.width, image.height, edit);
+  applyFinishingRgb16(image.data, image.width, image.height, edit);
 }
 
 /**

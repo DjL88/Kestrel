@@ -5,7 +5,9 @@
  * `frameAndEditRgb16(copy, 0, recipe, undefined)` gives (stagedRender.test.ts).
  */
 import type { PhotoEdit } from '../../core/photoEdits';
-import { editStageKey, editStageRgb16, finishStageRgb16, type Rgb16Image } from '../../core/master16';
+import {
+  editStageKey, editStageRgb16, finishAfterToneRgb16, finishBeforeToneRgb16, finishStageRgb16, type Rgb16Image,
+} from '../../core/master16';
 import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 
 /** Denoised working copies (about 26 MB each at 2560 px) kept, for the photos most recently rendered. */
@@ -19,6 +21,21 @@ const copyOf = (p: Rgb16Image): Rgb16Image => ({ width: p.width, height: p.heigh
 export function renderWorking(cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit): Rgb16Image {
   const out = copyOf(stageOf(cache, id, picture, recipe).picture);
   finishStageRgb16(out, recipe);
+  return out;
+}
+
+/**
+ * The same render with the whole-photo tone pass handed to `tone` (the V3 edit worker splits it across helper threads,
+ * tonePool.ts). Every other step runs here, in the same order, so the pixels are those of `renderWorking`.
+ */
+export async function renderWorkingSplit(
+  cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit,
+  tone: (data: Uint16Array, recipe: PhotoEdit) => Promise<void>,
+): Promise<Rgb16Image> {
+  const out = copyOf(stageOf(cache, id, picture, recipe).picture);
+  finishBeforeToneRgb16(out, recipe);
+  await tone(out.data, recipe);
+  finishAfterToneRgb16(out, recipe);
   return out;
 }
 

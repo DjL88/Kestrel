@@ -1,7 +1,16 @@
 /**
- * A place's stage and its panel, with V2's docking (src/v2/ui/shell/DockPanel.tsx) restyled for V3:
- * - the panel docks on the right or the left, floats (drag it by its header, or focus its grip and use the arrow keys),
- *   or collapses so the photo gets the whole width, with one button to bring it back;
+ * A place's stage and its panel, with V2's docking behaviour (src/v2/ui/shell/DockPanel.tsx) restyled for V3.
+ *
+ * Why not V2's component itself: DockPanel takes its words from V2's STRINGS (and hard-codes "Close … panel" in
+ * English), while every V3 word must come from the v3 i18n area in 14 languages; it shows and hides with Tailwind's md
+ * breakpoint, while V3 picks phone, tablet and computer layouts itself (a tablet held upright gets the sheet); it has a
+ * Close button where the owner asked for Collapse; and its floating panel cannot be moved from the keyboard. So the
+ * behaviour is V2's, rule for rule, and only the markup is V3's:
+ * - the "…" menu holds the places as ticked menu items (arrows move, Esc closes and gives focus back, Tab or a press
+ *   outside closes it), as in V2;
+ * - only a floating panel is dragged, by its header (never from a button), kept in the window with V2's numbers, and
+ *   placed where V2 places it each time it starts to float (dockRules.ts);
+ * - V3 adds what the owner asked for: collapse, the choice remembered per screen size, and arrow keys on the grip;
  * - the choice is remembered per panel and per screen size (rules in dockLayout.ts);
  * - Ctrl/Cmd+Shift+D walks right, left, floating, collapsed (the shell sends it to the panel with focus, else the first);
  * - phones never float: the panel is the sheet under the photo (the place styles its own sheet).
@@ -15,11 +24,12 @@ import { useShell } from '../shellContext';
 import { ShellIcon, type ShellIconName } from '../ShellIcons';
 import { T, say } from '../text';
 import {
-  DEFAULT_DOCK, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shownDock,
+  DEFAULT_DOCK, V2_FLOAT, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shownDock,
   type DockPlace, type DockState, type FloatBounds, type ShellLayout,
 } from './dockRules';
 
-export const DOCK_PANEL_WIDTH = 360;
+/** 340 px (the spec's 340–360): the photo is the biggest thing on the screen. */
+export const DOCK_PANEL_WIDTH = 340;
 
 const PLACE_WORDS: readonly { place: DockPlace; icon: ShellIconName; label: 'dockRight' | 'dockLeft' | 'dockFloat' | 'dockCollapse' }[] = [
   { place: 'right', icon: 'dockRight', label: 'dockRight' },
@@ -35,7 +45,8 @@ const MESSAGE: Record<DockPlace, 'msgDockRight' | 'msgDockLeft' | 'msgDockFloat'
 function bounds(): FloatBounds {
   const width = typeof window === 'undefined' ? 1280 : window.innerWidth;
   const height = typeof window === 'undefined' ? 800 : window.innerHeight;
-  return { viewWidth: width, viewHeight: height, panelWidth: DOCK_PANEL_WIDTH, keepVisible: 160, top: 56, margin: 12 };
+  const left = typeof document === 'undefined' ? 0 : document.querySelector('.v3-shell-column')?.getBoundingClientRect().left ?? 0;
+  return { viewWidth: width, viewHeight: height, panelWidth: DOCK_PANEL_WIDTH, keepVisible: V2_FLOAT.keepVisible, top: V2_FLOAT.top, margin: V2_FLOAT.margin, left };
 }
 
 /** The panel's place for this screen size, read from and saved to this browser. */
@@ -56,9 +67,6 @@ export function useDockState(panelId: string, layout: ShellLayout): [DockState, 
   return [state, update];
 }
 
-/** How far a docked panel's header is dragged before the panel floats. */
-const UNDOCK_PX = 24;
-
 export function DockLayout({ panelId, title, panel, children, className = '' }: {
   panelId: string;
   title: string;
@@ -75,7 +83,8 @@ export function DockLayout({ panelId, title, panel, children, className = '' }: 
 
   const place = useCallback((next: DockPlace) => {
     update((now) => {
-      if (next !== 'float' || (now.x !== null && now.y !== null)) return { ...now, place: next };
+      // As in V2, a panel that starts to float is placed afresh; one already floating keeps where it was dragged.
+      if (next !== 'float' || now.place === 'float') return { ...now, place: next };
       const start = firstFloatPosition(bounds());
       return { place: next, x: start.x, y: start.y };
     });
@@ -100,27 +109,16 @@ export function DockLayout({ panelId, title, panel, children, className = '' }: 
     return () => window.removeEventListener('resize', keep);
   }, [shown, update]);
 
-  // Dragging the header moves a floating panel; dragging a docked panel's header more than a few pixels floats it
-  // under the pointer (as in V2), and it then moves with the drag.
-  const drag = useRef<{ x: number; y: number; fromX: number; fromY: number; docked: boolean } | null>(null);
+  // As in V2: only a floating panel is dragged, by its header and never from one of its buttons.
+  const drag = useRef<{ x: number; y: number; fromX: number; fromY: number } | null>(null);
   const down = (event: ReactPointerEvent<HTMLElement>) => {
-    if ((shown !== 'float' && shown !== 'left' && shown !== 'right') || (event.target as HTMLElement).closest('button, select, input')) return;
+    if (shown !== 'float' || (event.target as HTMLElement).closest('button, select, input')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    const box = panelRef.current?.getBoundingClientRect();
-    const docked = shown !== 'float';
-    drag.current = { x: event.clientX, y: event.clientY, fromX: docked ? box?.left ?? 0 : state.x ?? 0, fromY: docked ? box?.top ?? 0 : state.y ?? 0, docked };
+    drag.current = { x: event.clientX, y: event.clientY, fromX: state.x ?? 0, fromY: state.y ?? 0 };
   };
   const move = (event: ReactPointerEvent<HTMLElement>) => {
     const from = drag.current;
-    if (!from) return;
-    if (from.docked) {
-      if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < UNDOCK_PX) return;
-      from.docked = false;
-      const at = clampFloat(from.fromX + event.clientX - from.x, from.fromY + event.clientY - from.y, bounds());
-      update((now) => ({ ...now, ...at }));
-      place('float');
-      return;
-    }
+    if (!from || shown !== 'float') return;
     const next = clampFloat(from.fromX + event.clientX - from.x, from.fromY + event.clientY - from.y, bounds());
     update((now) => ({ ...now, ...next }));
   };

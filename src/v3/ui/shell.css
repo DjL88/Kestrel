@@ -94,6 +94,39 @@
 .v3-topbar.is-phone > svg { margin: 0 6px 0 8px; flex: none; }
 .v3-topbar.is-phone .v3-topbar-end { margin-left: auto; }
 
+/* A computer with a mouse: a slim 44 px top bar and a slim Jobs bar, so the photo gets the room. Touch, pen and tablets
+   keep their 48 px targets. */
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) {
+  --v3-bar-target: 34px;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar {
+  min-height: 44px; height: 44px; padding: 0 12px; gap: 10px;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar :is(.v3-shell-button, .v3-button) {
+  min-height: var(--v3-bar-target); padding: 3px 12px;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar .v3-shell-icon-button {
+  width: var(--v3-bar-target); height: var(--v3-bar-target);
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar .v3-primary {
+  min-height: var(--v3-bar-target); padding: 4px 16px; font-size: 15px; box-shadow: none;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row {
+  min-height: 34px; padding: 0 12px; gap: 6px 14px; font-size: 0.85em;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row > .v3-shell-button {
+  min-height: 28px; padding: 2px 10px;
+}
+
+/* A tablet held sideways keeps its 48 px targets with no padding to spare round them. */
+.v3-shell[data-layout="tablet"] .v3-topbar { min-height: 52px; padding: 2px 12px; }
+.v3-shell[data-layout="tablet"] .v3-jobs-row { min-height: 52px; padding: 2px 12px; }
+/* Messages are never drawn on the photo (spec section 2). In Edit with the panel docked they wait at the foot of the
+   panel; on a phone they wait over the sheet's header, under the photo. */
+.v3-shell[data-place="edit"]:has(.v3-dock[data-dock="right"]) .v3-messages { left: auto; right: 12px; bottom: 12px; width: 276px; }
+.v3-shell[data-place="edit"]:has(.v3-dock[data-dock="left"]) .v3-messages { left: 12px; bottom: 12px; width: 276px; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-messages { top: auto; bottom: 8px; }
+
 /* ---------------------------------------------------------------- phone: thumb row and tab bar */
 .v3-thumbrow {
   flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 64px; padding: 8px 16px;
@@ -101,8 +134,9 @@
 }
 .v3-thumbrow:not(:has(button)) { display: none; }
 .v3-thumbrow .v3-primary-slot { flex: 1; justify-content: flex-end; }
-.v3-thumbrow .v3-primary-slot > .v3-primary { flex: 1; min-height: 48px; }
-.v3-thumbrow .v3-shell-button { min-height: 48px; }
+.v3-thumbrow .v3-primary-slot > .v3-primary { flex: 1; min-height: 48px; padding: 8px 14px; font-size: 15px; white-space: nowrap; }
+.v3-thumbrow .v3-shell-button { min-height: 48px; padding: 6px 10px; }
+.v3-thumbrow { padding: 6px 12px; min-height: 60px; }
 .v3-tabbar {
   flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--bg-surface);
   border-top: 1px solid var(--border-default); padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -208,8 +242,11 @@
 
 /* ---------------------------------------------------------------- docking panels */
 .v3-dock { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
-.v3-dock[data-dock="right"] { grid-template-columns: minmax(0, 1fr) 360px; }
-.v3-dock[data-dock="left"] { grid-template-columns: 360px minmax(0, 1fr); }
+/* The docked panel is 300 px on a 1280 px window and grows to 340 px by 1440 px, so the photo keeps 60% of a 1280×800
+   window with the panel open (spec section 2). */
+.v3-dock { --v3-dock-width: clamp(300px, calc(300px + (100vw - 1280px) / 4), 340px); }
+.v3-dock[data-dock="right"] { grid-template-columns: minmax(0, 1fr) var(--v3-dock-width); }
+.v3-dock[data-dock="left"] { grid-template-columns: var(--v3-dock-width) minmax(0, 1fr); }
 .v3-dock[data-dock="collapsed"] { grid-template-columns: minmax(0, 1fr) auto; }
 .v3-dock[data-dock="sheet"] { display: flex; flex-direction: column; }
 .v3-dock-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -243,8 +280,6 @@
   color: var(--text-primary); font: inherit; font-size: 0.75em; font-weight: 700; cursor: pointer; text-align: center;
 }
 .v3-dock-show:hover { background: var(--bg-surface-hover); }
-.v3-dock-demo-photo { flex: 1; min-height: 240px; margin: 16px; border-radius: var(--radius-md); background: linear-gradient(160deg, #3f6f9e, #b9d0e2); }
-.v3-dock-demo-panel { display: flex; flex-direction: column; gap: 12px; }
 
 /* ---------------------------------------------------------------- Add */
 .v3-shell .v3-add { max-width: 760px; }
@@ -269,3 +304,8 @@
 @media (forced-colors: active) {
   .v3-rail-button[aria-current="page"], .v3-tab[aria-current="page"], .v3-choice-option:has(input:checked) { outline: 3px solid CanvasText; }
 }
+
+/* ---------------------------------------------------------------- phone: the top bar's ⋯ menu (Settings, Keys) */
+.v3-more-wrap { position: relative; flex: none; }
+.v3-more-menu { right: 0; left: auto; }
+.v3-more-menu button[role="menuitem"] span { flex: 1; }

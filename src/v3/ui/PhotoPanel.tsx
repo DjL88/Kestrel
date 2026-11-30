@@ -98,8 +98,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
     const count = (photo.edit.autoParts ?? []).filter((part) => part.on).length;
     return (
       <div className="v3-photo-panel is-sheet" data-sheet={sheet} data-testid="v3-edit-sheet">
-        <SheetGrip height={sheet} onHeight={(height) => props.onSheet?.(height)} />
-        <div className="v3-esheet-head">{tabs}</div>
+        <div className="v3-esheet-head">{tabs}<SheetGrip height={sheet} onHeight={(height) => props.onSheet?.(height)} /></div>
         {sheet === 'peek'
           ? <p className="v3-esheet-peek" data-testid="v3-sheet-peek">{auto ? say('sheetPeek', { tab: T[TAB_WORDS[tab]], count, strength }) : T.autoNotYet}</p>
           : <div className="v3-esheet-body">{body}</div>}
