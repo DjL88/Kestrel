@@ -118,6 +118,12 @@ test('real packs: install in Settings, run in onnxruntime-web on CC0 wildlife an
   const rssPeak = chromiumRssMB();
   const heap = await page.evaluate(() => (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null);
 
+  const save = (extra: Record<string, unknown> = {}) => {
+    mkdirSync(join(ROOT, 'test-results'), { recursive: true });
+    writeFileSync(OUT, JSON.stringify({ installMs, rssStartMB: rssStart, rssAfterOnlineMB: rssPeak, mainHeapBytes: heap, online, onlineMarks, offline: [], offlineMarks: [], errors, ...extra }, null, 2));
+  };
+  save();
+
   for (const photo of online) {
     const want = EXPECT[photo.name];
     expect.soft(photo.ready?.labels, `${photo.name} labels`).toBe('done');
@@ -125,7 +131,8 @@ test('real packs: install in Settings, run in onnxruntime-web on CC0 wildlife an
     // Never a species on an aircraft: the stage is skipped, not run.
     if (!want.living) {
       expect(photo.found?.species ?? null, `${photo.name} species`).toBeNull();
-      if (photo.found?.kind) expect(photo.ready?.species, `${photo.name} species stage`).toBe('skipped');
+      expect(photo.ready?.species, `${photo.name} species stage`).not.toBe('done');
+      expect(onlineMarks.filter((m) => m.stage === 'species' && m.photo === photo.name), `${photo.name} species calls`).toEqual([]);
     }
   }
   // Every model actually ran in this browser at least once and answered.
@@ -158,11 +165,11 @@ test('real packs: install in Settings, run in onnxruntime-web on CC0 wildlife an
   await addAndPickAll(page, names.map((name, i) => ({ name: offlineNames[i], path: join(PHOTOS, name) })));
   const offline = await waitSettled(page, offlineNames);
   const offlineMarks = (await marks(page)).slice(before);
+  save({ offline, offlineMarks });
   for (const stage of ['labels', 'boxes', 'mask']) expect(offlineMarks.some((m) => m.stage === stage && m.answered), `offline ${stage}`).toBe(true);
   for (const photo of offline) expect.soft(photo.found?.kind ?? null, photo.name).toBe(online.find((p) => `offline-${p.name}` === photo.name)?.found?.kind ?? null);
   await context.setOffline(false);
 
-  mkdirSync(join(ROOT, 'test-results'), { recursive: true });
-  writeFileSync(OUT, JSON.stringify({ installMs, rssStartMB: rssStart, rssAfterOnlineMB: rssPeak, mainHeapBytes: heap, online, onlineMarks, offline, offlineMarks, errors }, null, 2));
+  save({ offline, offlineMarks });
   expect(errors).toEqual([]);
 });
