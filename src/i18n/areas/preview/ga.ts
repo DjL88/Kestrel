@@ -80,4 +80,6 @@ export const ga: AreaTranslation<typeof source> = {
   v3DesktopName: "Oscail InFlight V3",
   v3DesktopDesc: "Má chuireann tú é seo ar siúl, osclófar InFlight V3, an spás oibre nua atá fós á thógáil, san fhuinneog seo. Tugann a chnaipe Ar ais go InFlight V2 ar ais anseo thú agus cuireann sé é seo as.",
   v3DesktopBack: "Ar ais go InFlight V2",
+  v3LinkedProjectsName: "Cuimhníonn tionscadail InFlight V3 ar a ngrianghraif",
+  v3LinkedProjectsDesc: "An aip deisce amháin. Nasctar grianghraif a chuirtear le InFlight V3 leis an áit ina bhfuil siad, ionas go n-athosclaíonn tionscadal iad, agus aimsíonn Athnasc na cinn a bogadh. Léitear gach grianghraf ina iomláine óna fhillteán, rud a d’fhéadfadh a bheith níos moille.",
 };

@@ -80,4 +80,6 @@ export const nl: AreaTranslation<typeof source> = {
   v3DesktopName: "InFlight V3 openen",
   v3DesktopDesc: "Als u dit aanzet, opent InFlight V3, de nieuwe werkruimte die nog wordt gebouwd, in dit venster. De knop Terug naar InFlight V2 brengt u hier terug en zet dit uit.",
   v3DesktopBack: "Terug naar InFlight V2",
+  v3LinkedProjectsName: "InFlight V3-projecten onthouden hun foto’s",
+  v3LinkedProjectsDesc: "Alleen in de desktop-app. Foto’s die in InFlight V3 worden toegevoegd, worden gekoppeld aan waar ze staan, zodat een project ze opnieuw opent en Opnieuw koppelen de verplaatste vindt. Elke foto wordt helemaal uit zijn map gelezen, wat trager kan zijn.",
 };
