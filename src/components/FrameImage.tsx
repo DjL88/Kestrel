@@ -6,7 +6,8 @@ import { frameLayers, visibleLayers } from '../core/layers';
 import { applyFrameLayers } from '../core/layerAssetVault';
 import { frameImageIdentity, framePreviewEncoding, visibleFrameUrl } from '../core/frameImageIdentity';
 import { DEFAULT_EDIT, isNeutralEdit } from '../core/photoEdits';
-import { DEFAULT_FRAMING, drawFramedPhoto, framedSize, lensCentre } from '../core/photoFraming';
+import { DEFAULT_FRAMING, drawFramedPhoto, framedSize, lensCentre, type PhotoFraming } from '../core/photoFraming';
+import { AGREEMENT_EDGE, pictureAgreement, type Agreement, type SmallPicture } from '../core/detailRegion';
 import { fullContext, lumaFromRgba8 } from '../core/masks';
 import { loadImage } from '../providers/loadImage';
 import { loadExportSource } from '../providers/browserExport';
@@ -142,6 +143,37 @@ async function finerPicture(frame: PhotoFrame, provider: BrowserPreviewProvider)
     URL.revokeObjectURL(ownUrl);
     return null;
   }
+}
+
+/** A picture drawn at exactly width x height, for comparing two pictures of the photo (pictureAgreement). */
+function smallPixels(picture: CanvasImageSource, width: number, height: number): SmallPicture | null {
+  const canvas = document.createElement('canvas');
+  canvas.width = width; canvas.height = height;
+  const context = canvas.getContext('2d', { willReadFrequently: true });
+  if (!context) return null;
+  context.imageSmoothingQuality = 'high';
+  context.drawImage(picture, 0, 0, width, height);
+  return { width, height, rgba: context.getImageData(0, 0, width, height).data };
+}
+
+/**
+ * Whether a picture drawn over the one on screen (the zoomed-in detail) is the same picture there: tone, colour and
+ * geometry, both drawn at AGREEMENT_EDGE (src/core/detailRegion.ts pictureAgreement). `framing`, when given, frames the
+ * candidate first (an unframed full-size picture under a framed one on screen). Null when it cannot be compared.
+ */
+function agreementWith(base: { picture: CanvasImageSource; width: number; height: number }, candidate: CanvasImageSource & { width: number; height: number }, framing?: PhotoFraming): Agreement | null {
+  if (!(base.width > 0 && base.height > 0)) return null;
+  const scale = Math.min(1, AGREEMENT_EDGE / Math.max(base.width, base.height));
+  const width = Math.max(1, Math.round(base.width * scale)), height = Math.max(1, Math.round(base.height * scale));
+  let drawn: CanvasImageSource = candidate;
+  if (framing && candidate instanceof HTMLImageElement) {
+    const framed = document.createElement('canvas');
+    const size = framedSize(candidate.naturalWidth, candidate.naturalHeight, framing);
+    drawFramedPhoto(candidate, framed, framing, { scale: Math.min(1, (AGREEMENT_EDGE * 2) / Math.max(size.width, size.height)) });
+    drawn = framed;
+  }
+  const a = smallPixels(base.picture, width, height), b = smallPixels(drawn, width, height);
+  return a && b ? pictureAgreement(a, b) : null;
 }
 
 // Each full-size picture on screen (Before and After are two) has its own place in the 16-bit drawing queue.
@@ -324,6 +356,15 @@ export const FrameImage: React.FC<FrameImageProps> = ({
   // The full-resolution picture the last full render came from, for drawing the zoomed-in part again at full detail.
   const detailSource = useRef<DetailSource | null>(null);
   const [renderedRevision, setRenderedRevision] = useState(0);
+  /** The picture on screen (the img), which a finer detail picture is checked against before it is laid over it. */
+  const shownImg = useRef<HTMLImageElement | null>(null);
+  // The edited picture as the detail would show it; the detail is never laid over a picture it does not match.
+  const toneKey = JSON.stringify([identity, frame.edit ?? null, frame.framing ?? null, sourceRevision]);
+  /**
+   * The toneKey whose 16-bit picture on screen differs from the 8-bit maths the zoomed-in detail is drawn with (recovered
+   * highlights, say): no detail is laid over it, so zooming in never changes the tone or shows a seam while panning.
+   */
+  const [detailToneBlock, setDetailToneBlock] = useState<string | null>(null);
   /** Draft keys whose worker base came from a full render here (the exact framed pixels), not from the shown file. */
   const baseFromRender = useRef(new Set<string>());
   const zoomRef = useRef(zoomScale);
@@ -520,14 +561,16 @@ export const FrameImage: React.FC<FrameImageProps> = ({
       // encodes only the 16-bit picture: one PNG per pause, not two.
       const tried16 = hasImage.current && sensor16Ready();
       if (tried16) {
-        if (await drawSensor16(eightBitEdge).catch(() => false)) return;
+        if (await drawSensor16(eightBitEdge, canvas).catch(() => false)) return;
         if (cancelled) return;
       }
+      // The 8-bit picture is the one shown: the detail is drawn with its own maths.
+      setDetailToneBlock(null);
       await encodeShown(canvas);
       if (cancelled || tried16) return;
       // Then, when this photo's 16-bit copy is ready, the same picture drawn from it (in a worker, so sliders stay free)
       // replaces it: only if the edit can be carried at 16 bits and the result is at least as detailed.
-      await drawSensor16(eightBitEdge).catch(() => false);
+      await drawSensor16(eightBitEdge, canvas).catch(() => false);
     };
 
     /** Encode the finished picture once, for everything that reads it by its address (the image, its size, readiness). */
@@ -562,7 +605,7 @@ export const FrameImage: React.FC<FrameImageProps> = ({
 
     const sensor16Ready = () => Boolean(want16 && raw16Workings.ready(raw16Key(frame)));
     /** True when the 16-bit picture was drawn and is now the one shown. */
-    const drawSensor16 = async (eightBitLongEdge: number): Promise<boolean> => {
+    const drawSensor16 = async (eightBitLongEdge: number, eightBit: HTMLCanvasElement): Promise<boolean> => {
       const working = want16 ? raw16Workings.ready(raw16Key(frame)) : undefined;
       if (!working) return false;
       // Only once the slider has been still for a moment: a pause mid-adjustment does not start a full 16-bit pass.
@@ -577,8 +620,20 @@ export const FrameImage: React.FC<FrameImageProps> = ({
       canvas.getContext('2d')!.putImageData(new ImageData(screen.rgba, screen.width, screen.height), 0, 0);
       await applyFrameLayers(canvas, frame.overlay, false);
       if (cancelled) return false;
+      // The zoomed-in detail is drawn with the 8-bit maths from the full-size picture: it may lie over this 16-bit picture
+      // only where the two agree (tone, colour and place), and it is then judged against this picture's own size.
+      const checkStarted = performance.now();
+      const agreement = agreementWith({ picture: canvas, width: canvas.width, height: canvas.height }, eightBit);
+      measureStep('preview:detail-agreement', checkStarted, { over: 'rgb16', tone: agreement?.tone, shift: agreement?.shift, places: agreement?.places, agrees: agreement?.agrees });
+      if (agreement?.agrees) {
+        if (detailSource.current) detailSource.current = { ...detailSource.current, renderedLongEdge: Math.max(screen.width, screen.height) };
+        setDetailToneBlock(null);
+      } else {
+        setDetailToneBlock(toneKey);
+      }
       showLive(canvas);
       await encodeShown(canvas, 'rgb16');
+      if (!cancelled && variant === 'full') setRenderedRevision((count) => count + 1);
       return !cancelled;
     };
 
@@ -718,11 +773,13 @@ export const FrameImage: React.FC<FrameImageProps> = ({
   // screen-size develop (at most 2,560 px), or the editor's 2,200 px drawing once its 16-bit copy is ready, and either
   // enlarged at 100% was far softer than the camera's own JPEG (finest-detail ratio 0.10 on a Nikon Z5II robin). A JPEG
   // shown at its own size needs nothing more, and gets nothing (its picture already has every pixel).
-  const detailEnabled = variant === 'full' && prepareDrag && !frame.isDemo && layersKey === '[]' && !frame.edit?.trueDetailAi;
+  const detailEnabled = variant === 'full' && prepareDrag && !frame.isDemo && layersKey === '[]' && !frame.edit?.trueDetailAi
+    && detailToneBlock !== toneKey;
   // For an unedited photo only, a finer picture when the one drawn has no more pixels: the full-size develop, else the
   // camera's full-size JPEG meanwhile (zooming in asks for that develop: Canvas, shouldDevelopOnZoom). An edited photo
   // waits for the full develop, so its edit is never shown on a different picture than the one it was made on.
-  const finerFor = JSON.stringify([identity, developedRev]);
+  // The picture on screen is part of the key: a finer picture is checked against the one it will lie over.
+  const finerFor = JSON.stringify([identity, developedRev, src]);
   const finerCache = useRef<{ key: string; task: Promise<Omit<DetailSource, 'renderedLongEdge'> | null>; ownUrl?: string } | null>(null);
   const releaseFiner = () => {
     const ownUrl = finerCache.current?.ownUrl;
@@ -737,6 +794,14 @@ export const FrameImage: React.FC<FrameImageProps> = ({
       const entry: { key: string; task: Promise<Omit<DetailSource, 'renderedLongEdge'> | null>; ownUrl?: string } = { key: finerFor, task: Promise.resolve(null) };
       entry.task = finerPicture(frame, previewProvider).then((found) => {
         if (!found) return null;
+        // Laid over the picture on screen only if it is the same picture there: the camera's JPEG can have its own crop,
+        // lens correction, vignette and picture control, so a different one would jump, misregister and show a seam.
+        const base = shownImg.current;
+        const started = performance.now();
+        const agreement = base && base.complete && base.naturalWidth > 0
+          ? agreementWith({ picture: base, width: base.naturalWidth, height: base.naturalHeight }, found.element, frame.framing ?? DEFAULT_FRAMING) : null;
+        measureStep('preview:detail-agreement', started, { over: 'shown', source: found.source, tone: agreement?.tone, shift: agreement?.shift, places: agreement?.places, agrees: agreement?.agrees });
+        if (!agreement?.agrees) { if (found.ownUrl) URL.revokeObjectURL(found.ownUrl); return null; }
         if (found.ownUrl) {
           // Let go at once if this photo or develop moved on while it loaded.
           if (finerCache.current !== entry) { URL.revokeObjectURL(found.ownUrl); return null; }
@@ -798,6 +863,7 @@ export const FrameImage: React.FC<FrameImageProps> = ({
       {src && (
         <img
           key={src}
+          ref={shownImg}
           src={src}
           alt={alt ?? frame.demoVariant?.demoSceneLabel ?? frame.filename}
           referrerPolicy="no-referrer"

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DETAIL_MAX_EDGE, DETAIL_MAX_PIXELS, detailPlan, finerDetailSource, shownEnlarged } from './detailRegion.ts';
+import { AGREEMENT_TONE_LEVELS, DETAIL_MAX_EDGE, DETAIL_MAX_PIXELS, detailPlan, finerDetailSource, pictureAgreement, shownEnlarged } from './detailRegion.ts';
 
 test('a finer picture is looked for only once the drawn picture is shown larger than it was drawn', () => {
   // The 2,200 px screen develop of a 6,048 x 4,032 frame at Fit in a 1,500 x 1,000 box: no.
@@ -79,4 +79,59 @@ test('a picture shown contained in a wider box is placed over the picture, not t
   const pictureW = full.width * (4000 / full.height);
   const pictureLeft = (12000 - pictureW) / 2;
   assert.ok(Math.abs(plan.place.left - ((pictureLeft + plan.view.x * pictureW) / 12000) * 100) < 1e-9);
+});
+
+/** A textured test scene (no photo): smooth light falloff plus fine noise-like detail, sampled at (u, v) in pixels. */
+function scene(width: number, height: number, sample: (x: number, y: number) => [number, number] = (x, y) => [x, y], offset = 0) {
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const [u, v] = sample(x, y);
+      const detail = 40 * Math.sin(u * 0.9 + Math.cos(v * 0.37) * 3) * Math.cos(v * 0.71 + Math.sin(u * 0.23) * 2);
+      const base = 110 + 50 * Math.sin(u / 97) * Math.cos(v / 83);
+      const i = (y * width + x) * 4;
+      rgba[i] = base + detail + offset; rgba[i + 1] = base * 0.9 + detail + offset; rgba[i + 2] = base * 0.8 + detail * 0.8 + offset; rgba[i + 3] = 255;
+    }
+  }
+  return { width, height, rgba };
+}
+
+test('pictureAgreement: the same picture agrees, a small rounding difference too', () => {
+  const a = scene(384, 256), same = pictureAgreement(a, scene(384, 256));
+  assert.equal(same.agrees, true); assert.equal(same.tone, 0); assert.equal(same.shift, 0); assert.equal(same.places, 9);
+  const nudged = pictureAgreement(a, scene(384, 256, undefined, 2));
+  assert.equal(nudged.agrees, true, `two levels lighter still agrees (tone ${nudged.tone})`);
+});
+
+test('pictureAgreement: a different tone is refused (the 8-bit maths over a 16-bit picture with recovered highlights)', () => {
+  const a = scene(384, 256);
+  const lighter = pictureAgreement(a, scene(384, 256, undefined, AGREEMENT_TONE_LEVELS + 4));
+  assert.equal(lighter.agrees, false); assert.ok(lighter.tone > AGREEMENT_TONE_LEVELS);
+  assert.equal(lighter.shift, 0, 'and the tone does not move the match');
+  // Only the brightest part differs (clipped in one, recovered in the other): one block is enough to refuse it.
+  const clipped = scene(384, 256);
+  for (let y = 0; y < 40; y += 1) for (let x = 0; x < 40; x += 1) for (let c = 0; c < 3; c += 1) clipped.rgba[(y * 384 + x) * 4 + c] = 255;
+  assert.equal(pictureAgreement(a, clipped).agrees, false);
+});
+
+test('pictureAgreement: a shifted or differently lens-corrected picture is refused; a sub-pixel one is not', () => {
+  const a = scene(384, 256);
+  const moved = pictureAgreement(a, scene(384, 256, (x, y) => [x + 3, y]));
+  assert.equal(moved.agrees, false); assert.equal(moved.shift, 3);
+  // Barrel distortion left in one picture (no lens correction): about 3 px at the corners, none at the centre.
+  const cx = 192, cy = 128, r2max = cx * cx + cy * cy;
+  const barrel = pictureAgreement(a, scene(384, 256, (x, y) => {
+    const k = 1 + 0.02 * (((x - cx) ** 2 + (y - cy) ** 2) / r2max);
+    return [cx + (x - cx) * k, cy + (y - cy) * k];
+  }));
+  assert.equal(barrel.agrees, false, `uncorrected distortion is refused (shift ${barrel.shift})`);
+  const slight = pictureAgreement(a, scene(384, 256, (x, y) => [x + 0.4, y]));
+  assert.equal(slight.agrees, true, 'a sub-pixel difference (resampling) is not a misregistration');
+});
+
+test('pictureAgreement: pictures of different sizes never agree; a flat picture has no places to compare', () => {
+  assert.equal(pictureAgreement(scene(384, 256), scene(380, 256)).agrees, false);
+  const flat = { width: 96, height: 64, rgba: new Uint8ClampedArray(96 * 64 * 4).fill(128) };
+  const result = pictureAgreement(flat, { ...flat, rgba: flat.rgba.slice() });
+  assert.equal(result.places, 0); assert.equal(result.agrees, true);
 });

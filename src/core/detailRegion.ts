@@ -99,3 +99,97 @@ export function detailPlan(input: {
   };
   return { region, scale, view, place };
 }
+
+/** Both pictures are compared at this long edge (drawn by the caller to exactly the same size). */
+export const AGREEMENT_EDGE = 1024;
+/** The detail may differ from the picture under it by at most this many 8-bit levels in any block's mean colour. */
+export const AGREEMENT_TONE_LEVELS = 5;
+/** And lie at most this many pixels off it (at AGREEMENT_EDGE; about 6 photo pixels on a 6,048 px frame). */
+export const AGREEMENT_MAX_SHIFT = 1;
+/** Each place is searched this far each way for the best match. */
+const SEARCH = 4;
+/** A place with less texture than this (luma standard deviation, 8-bit levels) cannot show where it lies, so it is skipped. */
+const MIN_TEXTURE = 3;
+
+export interface SmallPicture { width: number; height: number; rgba: ArrayLike<number> }
+
+export interface Agreement {
+  /** The largest difference in any block's mean red, green or blue, in 8-bit levels. */
+  tone: number;
+  /** The largest shift (pixels at the compared size, either way) at which a textured place matched best. */
+  shift: number;
+  /** Textured places compared for the shift (none: the shift is unknown and taken as 0). */
+  places: number;
+  agrees: boolean;
+}
+
+/**
+ * Whether a picture drawn over another (the zoomed-in detail over the picture shown) is the same picture: its colour
+ * and tone within AGREEMENT_TONE_LEVELS in every block of a 16-across grid, and lying within AGREEMENT_MAX_SHIFT pixels
+ * at nine places from the centre to near the corners (where a different lens correction or crop shows most). Each place
+ * is matched with its own mean taken away, so a tone difference does not move it. Both pictures must be the same size.
+ * Otherwise the detail would change the picture as it appears, or misregister and show a seam as it is panned.
+ */
+export function pictureAgreement(base: SmallPicture, candidate: SmallPicture): Agreement {
+  const { width, height } = base;
+  if (!(width > 0 && height > 0) || candidate.width !== width || candidate.height !== height ||
+      base.rgba.length < width * height * 4 || candidate.rgba.length < width * height * 4) {
+    return { tone: Infinity, shift: Infinity, places: 0, agrees: false };
+  }
+  // Tone: block means on a grid 16 blocks across the long edge.
+  const block = Math.max(1, Math.ceil(Math.max(width, height) / 16));
+  let tone = 0;
+  for (let by = 0; by < height; by += block) {
+    for (let bx = 0; bx < width; bx += block) {
+      const sums = [0, 0, 0, 0, 0, 0];
+      let count = 0;
+      for (let y = by; y < Math.min(height, by + block); y += 1) {
+        for (let x = bx, i = (y * width + bx) * 4; x < Math.min(width, bx + block); x += 1, i += 4) {
+          for (let c = 0; c < 3; c += 1) { sums[c] += base.rgba[i + c]; sums[c + 3] += candidate.rgba[i + c]; }
+          count += 1;
+        }
+      }
+      for (let c = 0; c < 3; c += 1) tone = Math.max(tone, Math.abs(sums[c] - sums[c + 3]) / count);
+    }
+  }
+  // Geometry: luma at nine places, each searched SEARCH pixels each way.
+  const luma = (rgba: ArrayLike<number>) => {
+    const out = new Float32Array(width * height);
+    for (let p = 0, i = 0; p < out.length; p += 1, i += 4) out[p] = 0.2126 * rgba[i] + 0.7152 * rgba[i + 1] + 0.0722 * rgba[i + 2];
+    return out;
+  };
+  const a = luma(base.rgba), b = luma(candidate.rgba);
+  const size = Math.max(8, Math.round(Math.min(width, height) / 8));
+  let shift = 0, places = 0;
+  for (const fy of [0.12, 0.5, 0.88]) {
+    for (const fx of [0.1, 0.5, 0.9]) {
+      const x0 = Math.round(fx * width - size / 2), y0 = Math.round(fy * height - size / 2);
+      if (x0 - SEARCH < 0 || y0 - SEARCH < 0 || x0 + size + SEARCH > width || y0 + size + SEARCH > height) continue;
+      let meanA = 0, sq = 0;
+      for (let y = y0; y < y0 + size; y += 1) for (let x = x0; x < x0 + size; x += 1) { const v = a[y * width + x]; meanA += v; sq += v * v; }
+      const n = size * size;
+      meanA /= n;
+      if (Math.sqrt(Math.max(0, sq / n - meanA * meanA)) < MIN_TEXTURE) continue;
+      let best = Infinity, bestShift = 0;
+      for (let dy = -SEARCH; dy <= SEARCH; dy += 1) {
+        for (let dx = -SEARCH; dx <= SEARCH; dx += 1) {
+          let meanB = 0;
+          for (let y = y0; y < y0 + size; y += 1) for (let x = x0, j = (y + dy) * width + x0 + dx; x < x0 + size; x += 1, j += 1) meanB += b[j];
+          meanB /= n;
+          let error = 0;
+          for (let y = y0; y < y0 + size; y += 1) {
+            for (let x = x0, i = y * width + x0, j = (y + dy) * width + x0 + dx; x < x0 + size; x += 1, i += 1, j += 1) {
+              error += Math.abs(a[i] - meanA - (b[j] - meanB));
+            }
+          }
+          // Ties go to the smaller shift.
+          const moved = Math.max(Math.abs(dx), Math.abs(dy));
+          if (error < best - 1e-6 || (Math.abs(error - best) <= 1e-6 && moved < bestShift)) { best = error; bestShift = moved; }
+        }
+      }
+      places += 1;
+      shift = Math.max(shift, bestShift);
+    }
+  }
+  return { tone, shift, places, agrees: tone <= AGREEMENT_TONE_LEVELS && shift <= AGREEMENT_MAX_SHIFT };
+}
