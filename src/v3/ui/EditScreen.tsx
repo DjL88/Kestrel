@@ -16,6 +16,7 @@ import { photoChecks } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
+import { eyeZoomTarget } from '../engine/eyePoint';
 import { DockLayout } from './dock/DockLayout';
 import { EditPicture, type CanvasGeometry } from './EditPicture';
 import type { PhotoPen } from './editTabSlots';
@@ -134,6 +135,16 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
     setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
   };
+  // Zoom to eye (E): 100% on the likely eye the edit worker found inside the subject (model-free), else on the subject,
+  // and it says which in words. It only moves the view: it never says the eye is sharp.
+  const zoomEye = () => {
+    const g = geometry.current;
+    if (!g) return;
+    const target = eyeZoomTarget(current?.edit.auto?.subject, current?.exif.focusBox);
+    const scale = scaleForPercent(1, g.ratio);
+    setZoom({ scale, pan: panForNavigator(target.x, target.y, scale, g.frame, g.content, g.ratio) });
+    tell('info', T[EYE_WORDS[target.on]]);
+  };
   const toggleFilmstrip = () => setFilmstrip((on) => { remember(FILMSTRIP_KEY, !on); return !on; });
   const toggleHistogram = () => setHistogramOpen((on) => { remember(HISTOGRAM_KEY, !on); return !on; });
   const copyEdit = () => { if (id) { copied.current = id; tell('info', T.msgEditCopied); } };
@@ -151,6 +162,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     'view.zoom': (phase) => { if (phase === 'press') zoomToggle(); },
     'view.zoomIn': (phase) => { if (phase === 'press') zoomBy(1); },
     'view.zoomOut': (phase) => { if (phase === 'press') zoomBy(-1); },
+    'view.zoomEye': (phase) => { if (phase === 'press') zoomEye(); },
     'view.picks': (phase) => { if (phase === 'press') setGrid((open) => !open); },
     'edit.undo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.undo(id); } },
     'edit.redo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.redo(id); } },
@@ -265,12 +277,16 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
               panHeld={panHeld} pen={pen} onGeometry={(g) => { geometry.current = g; setFitRatioNow(g.ratio); }} detailProgress={detail} touchFirst={phone}
               onProxy={setProxy}
               tools={phone ? (
-                <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
-                  {zoom.scale > 1.001 ? T.zoomFit : T.zoom100}
-                </button>
+                <>
+                  <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
+                    {zoom.scale > 1.001 ? T.zoomFit : T.zoom100}
+                  </button>
+                  <button type="button" className="v3-button v3-small" aria-keyshortcuts="E" title={T.zoomEye + ' (E)'} onClick={zoomEye} data-testid="v3-zoom-eye">{T.zoomEye}</button>
+                </>
               ) : (
                 <>
                   <ZoomButtons zoom={zoom} ratio={fitRatioNow} onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy} />
+                  <button type="button" className="v3-button v3-small" aria-keyshortcuts="E" title={T.zoomEye + ' (E)'} onClick={zoomEye} data-testid="v3-zoom-eye">{T.zoomEye}</button>
                   <label className="v3-select" title={T.showOnPhoto}>
                     <span className="v3-sr-only">{T.showOnPhoto}</span>
                     <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
@@ -310,6 +326,9 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     </div>
   );
 }
+
+/** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`). */
+const EYE_WORDS = { eye: 'msgZoomEye', subject: 'msgZoomNoEyeSubject', focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle' } as const;
 
 /** A computer screen with room for the histogram open at rest (at least 900 px tall); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {

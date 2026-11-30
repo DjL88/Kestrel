@@ -21,7 +21,7 @@ export type V3CommandId =
   | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
-  | 'view.before' | 'view.zoom' | 'view.zoomIn' | 'view.zoomOut' | 'view.picks'
+  | 'view.before' | 'view.zoom' | 'view.zoomIn' | 'view.zoomOut' | 'view.zoomEye' | 'view.picks'
   | 'slider.up' | 'slider.down' | 'slider.upMore' | 'slider.downMore' | 'slider.reset';
 
 export type CommandGroup = 'places' | 'photo' | 'panels';
@@ -83,6 +83,8 @@ export const V3_COMMANDS: readonly V3Command[] = [
     fallback: { key: '+', code: 'Equal' } },
   { id: 'view.zoomOut', group: 'photo', label: 'cmdZoomOut', owner: 'place', chords: ['Minus'], worksInFields: false, allowRepeat: true,
     fallback: { key: '-', code: 'Minus' } },
+  // E is Go to Edit everywhere else; in Edit (which registers this) it zooms to a likely eye, as G opens the picks there.
+  { id: 'view.zoomEye', group: 'photo', label: 'cmdZoomEye', owner: 'place', chords: ['KeyE'], worksInFields: false, allowRepeat: false },
   { id: 'view.picks', group: 'photo', label: 'cmdPlaceChoose', owner: 'place', chords: ['KeyG'], worksInFields: false, allowRepeat: false },
 
   { id: 'panel.dockCycle', group: 'panels', label: 'cmdDockCycle', owner: 'shell', chords: ['Mod+Shift+KeyD'], worksInFields: true, allowRepeat: false },

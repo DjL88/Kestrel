@@ -47,6 +47,12 @@ export const places = {
   msgDockCollapsed: "Panel collapsed. Press {keys} or its button to bring it back.",
   msgLearned: "{slot} now sends {chord}.",
   msgNothingToStep: "No slider in use yet. Click a slider first, then the dial changes it.",
+  // Zoom to eye (Edit's E): only where the view went, never a claim that the eye is sharp.
+  zoomEye: "Zoom to eye",
+  msgZoomEye: "100%, centred on a likely eye. Focus is not checked.",
+  msgZoomNoEyeSubject: "No eye found: 100%, centred on the subject.",
+  msgZoomNoEyeFocus: "No eye or subject found: 100%, centred on the camera's focus point.",
+  msgZoomNoEyeMiddle: "No eye or subject found: 100%, centred on the middle.",
 
   // Key sheet
   keySheetTitle: "Keys",
@@ -77,6 +83,7 @@ export const places = {
   cmdZoom: "Fit or 100%",
   cmdZoomIn: "Zoom in",
   cmdZoomOut: "Zoom out",
+  cmdZoomEye: "Zoom to eye (in Edit)",
   cmdSliderUp: "Slider in use: one step up",
   cmdSliderDown: "Slider in use: one step down",
   cmdSliderUpMore: "Slider in use: ten steps up",
