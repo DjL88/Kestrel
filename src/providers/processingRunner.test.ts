@@ -60,7 +60,7 @@ const ON: ProcessingSettings = { cloudEnabled: true, endpoint: 'http://127.0.0.1
 test('the cloud runner touches no network without a confirmation for exactly these photos', async () => {
   let calls = 0;
   const fetchSpy = (async () => { calls += 1; throw new Error('no network expected'); }) as unknown as typeof fetch;
-  const runner = createCloudRunner({ endpoint: ON.endpoint!, save: () => undefined, fetch: fetchSpy });
+  const runner = createCloudRunner({ cloudStillOn: () => true, endpoint: ON.endpoint!, save: () => undefined, fetch: fetchSpy });
   const plan = planProcessingJob({ kind: 'export', files: [rawFile('a')], place: 'cloud', settings: ON, service: SERVICE });
   await assert.rejects(runner.run(plan, (id) => sourceOf(rawFile(id))), /not been confirmed/);
   const other = planProcessingJob({ kind: 'export', files: [rawFile('a'), rawFile('b')], place: 'cloud', settings: ON, service: SERVICE });
@@ -74,11 +74,29 @@ test('a file that changed after the person confirmed is not sent', async () => {
   let calls = 0;
   const fetchSpy = (async () => { calls += 1; throw new Error('no network expected'); }) as unknown as typeof fetch;
   const plan = planProcessingJob({ kind: 'export', files: [rawFile('a')], place: 'cloud', settings: ON, service: SERVICE });
-  const result = await createCloudRunner({ endpoint: ON.endpoint!, save: () => undefined, fetch: fetchSpy })
+  const result = await createCloudRunner({ cloudStillOn: () => true, endpoint: ON.endpoint!, save: () => undefined, fetch: fetchSpy })
     .run(plan, (id) => sourceOf(rawFile(id), new Uint8Array(10)), { consent: confirmCloudJob(plan, 1) });
   assert.equal(calls, 0);
   assert.deepEqual(result.receipt.failed, [{ id: 'a', reason: 'The file changed after you confirmed, so it was not sent.' }]);
   assert.equal(result.text, 'Ran in the cloud: 0 files sent, 0 returned, 1 failed, originals untouched, nothing was uploaded.');
+});
+
+test('cloud switched off in Settings after confirming: nothing is sent, and part-way the rest stays on this device', async () => {
+  let calls = 0;
+  const fetchSpy = (async () => { calls += 1; throw new Error('no network expected'); }) as unknown as typeof fetch;
+  const plan = planProcessingJob({ kind: 'export', files: [rawFile('a'), rawFile('b')], place: 'cloud', settings: ON, service: SERVICE });
+  const consent = confirmCloudJob(plan, 2);
+  // Off before the job starts: refused, no request at all.
+  const before = createCloudRunner({ cloudStillOn: () => false, endpoint: ON.endpoint!, save: () => undefined, fetch: fetchSpy });
+  await assert.rejects(before.run(plan, (id) => sourceOf(rawFile(id)), { consent }), /switched off in Settings/);
+  assert.equal(calls, 0);
+  // Off after the first check: the job stops before any file goes out.
+  let checks = 0;
+  const midway = createCloudRunner({ cloudStillOn: () => (checks += 1) === 1, endpoint: ON.endpoint!, save: () => undefined, fetch: fetchSpy });
+  const result = await midway.run(plan, (id) => sourceOf(rawFile(id)), { consent });
+  assert.equal(calls, 0);
+  assert.equal(result.receipt.cancelled, true);
+  assert.equal(result.receipt.sent, 0);
 });
 
 test('an answer that cannot be checked is not saved', async () => {
@@ -87,7 +105,7 @@ test('an answer that cannot be checked is not saved', async () => {
   })) as unknown as typeof fetch;
   const saved: string[] = [];
   const plan = planProcessingJob({ kind: 'export', files: [rawFile('a')], place: 'cloud', settings: ON, service: SERVICE });
-  const result = await createCloudRunner({ endpoint: ON.endpoint!, save: (_b, n) => { saved.push(n); }, fetch: fake })
+  const result = await createCloudRunner({ cloudStillOn: () => true, endpoint: ON.endpoint!, save: (_b, n) => { saved.push(n); }, fetch: fake })
     .run(plan, (id) => sourceOf(rawFile(id)), { consent: confirmCloudJob(plan, 1) });
   assert.deepEqual(saved, []);
   assert.equal(result.text, 'Ran in the cloud: 1 file sent, 0 returned, 1 failed, originals untouched, copies deleted from the service.');
@@ -117,7 +135,7 @@ test('end to end on this computer: plan, confirm, send, receive new files, recei
   const saved: { name: string; type: string; head: number[] }[] = [];
   const originals = new Map(plan.run.map((f) => [f.id, dngBytes.slice()]));
   const result = await createCloudRunner({
-    endpoint, authorise: async () => TOKEN,
+    endpoint, authorise: async () => TOKEN, cloudStillOn: () => true,
     save: async (blob, name) => { saved.push({ name, type: blob.type, head: [...new Uint8Array(await blob.arrayBuffer()).subarray(0, 2)] }); },
   }).run(plan, (id) => ({ ...sourceOf(rawFile(id)), read: async () => new Blob([originals.get(id)! as BlobPart]) }), { consent: confirmCloudJob(plan, Date.now()) });
   assert.deepEqual(saved, [
@@ -130,7 +148,7 @@ test('end to end on this computer: plan, confirm, send, receive new files, recei
 
 test('end to end: without the service\'s token nothing is processed, and the receipt says so', { skip: noWasm }, async () => {
   const plan = planProcessingJob({ kind: 'develop', files: [rawFile('one')], place: 'cloud', settings: { cloudEnabled: true, endpoint }, service: SERVICE });
-  const result = await createCloudRunner({ endpoint, save: () => assert.fail('nothing to save') })
+  const result = await createCloudRunner({ cloudStillOn: () => true, endpoint, save: () => assert.fail('nothing to save') })
     .run(plan, (id) => sourceOf(rawFile(id)), { consent: confirmCloudJob(plan, 1) });
   assert.deepEqual(result.receipt.failed, [{ id: 'one', reason: 'This app is not allowed to use this service.' }]);
   assert.equal(result.text, 'Ran in the cloud: 1 file sent, 0 returned, 1 failed, originals untouched, the service did not confirm deleting 1 copy.');

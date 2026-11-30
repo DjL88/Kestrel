@@ -14,6 +14,7 @@
  * session, later); without it, no authorization header is sent.
  */
 import type { PhotoEdit } from '../core/photoEdits';
+import { readProcessingSettings } from './processingSettings';
 import {
   consentCoversPlan, parseProcessingEndpoint, parseServiceAbout, receiptText, type CloudJobConsent, type ProcessingFile,
   type ProcessingPlace, type ProcessingPlan, type ProcessingReceipt, type ProcessingServiceAbout,
@@ -91,6 +92,12 @@ export interface CloudRunnerConfig {
   fetch?: typeof fetch;
   /** Per-file time limit (upload, processing and download). */
   timeoutMs?: number;
+  /**
+   * Whether cloud processing is still switched on in Settings. Checked before the first file is sent and again before
+   * each file, so turning it off after confirming a job stops anything more leaving the device. Default: the saved
+   * Settings (readProcessingSettings).
+   */
+  cloudStillOn?: () => boolean;
 }
 
 const PRIVATE = { credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer', redirect: 'error', mode: 'cors' } as const;
@@ -158,6 +165,8 @@ export function createCloudRunner(config: CloudRunnerConfig): ProcessingRunner {
       if (plan.place !== 'cloud') throw new Error('This job is planned for this device.');
       if (plan.blocked) throw new Error(plan.blocked);
       if (!consentCoversPlan(options.consent, plan)) throw new Error('This cloud job has not been confirmed for these photos.');
+      const stillOn = config.cloudStillOn ?? (() => readProcessingSettings().cloudEnabled);
+      if (!stillOn()) throw new Error('Cloud processing is switched off in Settings, so nothing was sent.');
       const base = parseProcessingEndpoint(config.endpoint);
       if (!base) throw new Error('No cloud processing service is set in Settings.');
 
@@ -173,6 +182,8 @@ export function createCloudRunner(config: CloudRunnerConfig): ProcessingRunner {
       for (let index = 0; index < total; index += 1) {
         const file = plan.run[index];
         if (options.signal?.aborted) { receipt.cancelled = true; break; }
+        // Switched off in Settings part-way: the rest stays on this device.
+        if (!stillOn()) { receipt.cancelled = true; break; }
         reached = index + 1;
         report(index, file.id);
         const source = sources(file.id);
