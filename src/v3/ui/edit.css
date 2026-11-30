@@ -94,8 +94,6 @@
 .v3-screen-word { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
 .v3-screen-word[data-covered="no"]::before { content: "◌ "; }
 .v3-screen-word[data-covered="yes"]::before { content: "● "; }
-.v3-receipt-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
-.v3-receipt-actions { display: inline-flex; gap: 4px; }
 .v3-render-word[data-render="preview"]::before { content: "◔ "; }
 .v3-render-word[data-render="refining"]::before { content: "◑ "; }
 .v3-render-word[data-render="exact"]::before { content: "● "; }
