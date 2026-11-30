@@ -100,7 +100,7 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
   };
 }
 
-const KIND_TITLE: Record<V3JobKind, () => string> = { import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport };
+const KIND_TITLE: Record<V3JobKind, () => string> = { import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo };
 
 /** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
 function engineReceiptTitle(job: V3Job): string {
@@ -120,6 +120,11 @@ function engineSummary(job: V3Job): string {
   if (job.kind === 'edit-best') {
     const left = job.held.length;
     return say('receiptEdit', { ready: Math.max(0, job.done - left - failed), left, failed });
+  }
+  // A Share video is one file: its receipt says it was saved, or why not (the reason is also its item).
+  if (job.kind === 'video') {
+    if (job.status === 'stopped') return T.videoErrCancelled;
+    return failed > 0 ? known(job.failed[0].message) ?? T.videoErrFailed : T.videoSaved;
   }
   return say('jobOf', { done: job.done, total: job.total });
 }
@@ -144,7 +149,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const failed = raw.failed ?? [];
     const held = raw.held ?? [];
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
-    const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : T.receiptCouldNotEdit;
+    const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed : T.receiptCouldNotEdit;
     receipts.push({
       id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
       notes: held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : [],

@@ -188,5 +188,36 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(photo.edit.recipe!.contrast, 0.3);
   });
 
+  await t.test('a Share video runs as an engine job: progress, a receipt, Stop, and a failure named in words', async () => {
+    let release: () => void = () => {};
+    const id = engine.startTask({
+      kind: 'video', name: 'Video · a.jpg', total: 1,
+      run: async (report) => { report(10, 180); await new Promise<void>((resolve) => { release = resolve; }); report(180, 180); return { failed: [] }; },
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.done === 10);
+    const running = engine.snapshot().jobs.find((j) => j.id === id)!;
+    assert.equal(running.kind, 'video');
+    assert.equal(running.status, 'running');
+    assert.equal(running.total, 180);
+    release();
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
+
+    const stopId = engine.startTask({
+      kind: 'video', name: 'Video · b.jpg', total: 1,
+      run: (report, signal) => new Promise((resolve) => {
+        report(1, 180);
+        signal.addEventListener('abort', () => resolve({ failed: [{ id: 'b', name: 'b', message: 'videoErrCancelled' }] }));
+      }),
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === stopId)?.done === 1);
+    engine.stopJob(stopId);
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === stopId)?.status === 'stopped');
+    assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === stopId)!.failed, [], 'stopping is not a failure');
+
+    const failId = engine.startTask({ kind: 'video', name: 'Video · c.jpg', total: 1, run: async () => { throw new Error('videoNoEncoder'); } });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === failId)?.status === 'failed');
+    assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
+  });
+
   engine.dispose();
 });

@@ -5,7 +5,7 @@
  * shape, + and − zoom it. Each shape is ticked to save and has Clean | With overlay versions. On a phone it is one
  * large preview with chips; swipe sideways (or ‹ ›) for the next shape, the only sideways swipe in Share.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import type { OverlayFacts } from '../../../core/overlayRows';
 import { finishOf, type PhotoShare, type ShareVersion } from '../../../core/shareDoc';
 import { dragOverride, ratioLabel, type ShareShape } from '../../../core/shareShapes';
@@ -43,6 +43,8 @@ export function sizeWords(layout: ShapeLayout): string {
 export const fitWords = (layout: ShapeLayout) => T[FIT_WORDS[layout.plan.fit] ?? 'fitShapeWhole'];
 
 export interface CanvasProps {
+  /** Share › Video's ▶ card ("Also show on the Formats canvas"), placed after the last shape; null when switched off. */
+  extra?: ReactNode;
   share: PhotoShare;
   base: PhotoBase;
   layouts: ShapeLayout[];
@@ -305,6 +307,10 @@ function BoardFormats(props: CanvasProps) {
               <ShapeCard props={props} layout={layout} width={spots[i].w} height={spots[i].h} />
             </div>
           ))}
+          {props.extra && spots.length > 0 && (() => {
+            const last = spots[spots.length - 1];
+            return <div className="v3-share-spot" style={{ left: last.x + Math.max(last.w, CARD_MIN_W) + CARD_GAP, top: last.y }}>{props.extra}</div>;
+          })()}
         </div>
       </div>
       <div className="v3-share-tools">
@@ -344,6 +350,7 @@ function PhoneFormats(props: CanvasProps) {
           </button>
         ))}
         <button type="button" className="v3-share-chip" onClick={props.onAdd} data-testid="v3-share-add">+ {T.shareCustomAdd}</button>
+        {props.extra}
       </div>
       <div className="v3-share-phone-stage"
         onPointerDown={(event) => { swipe.current = { x: event.clientX, y: event.clientY }; }}
