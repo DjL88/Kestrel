@@ -20,7 +20,6 @@ import { leaveV3Preview, workflowPreviewOn } from '../v2/engineClient/workflowPr
 import { createV3Engine } from './engine/engine';
 import App from './ui/App';
 import { ErrorBoundary } from './ui/ErrorBoundary';
-import { isMacPlatform } from './ui/input/commands';
 
 // The same shell as V2 (src/main.tsx): no browser right-click menu except in text fields, the phone's Back button
 // closes the open dialog, and the native desktop menu reaches V3 through its adapter. V2's offline service worker is
@@ -28,7 +27,7 @@ import { isMacPlatform } from './ui/input/commands';
 document.addEventListener('contextmenu', (event) => { if (!keepsNativeMenu(event.target as HTMLElement | null)) event.preventDefault(); });
 installOverlayBack();
 // Without the menu bridge V3 still works by its own keys and buttons.
-installV3MenuBridge({ isMac: isMacPlatform() }).catch(() => {});
+installV3MenuBridge().catch(() => {});
 
 const engine = createV3Engine();
 // Stop background work when the page really goes away (not when it is only kept in the back-forward cache).

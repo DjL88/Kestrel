@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockDesktopBridge } from './desktopBridgeMock';
+import { openEdit } from './v3-edit-helpers';
 
 /**
  * Settings → Preview features → Open InFlight V3 (preview `kestrel.preview.v3-desktop.v1`, off by default), in the
@@ -78,6 +79,25 @@ test('Open InFlight V3: off by default, on opens V3 with the native menu, Back t
   expect(await page.evaluate(() => localStorage.getItem('kestrel.preview.v3-desktop.v1'))).toBeNull();
   const again = await openPreviews(page);
   await expect(again.getByRole('switch', { name: 'Open InFlight V3' })).toHaveAttribute('aria-checked', 'false');
+  expect(errors, 'no uncaught page errors').toEqual([]);
+});
+
+test('a native menu choice still works while a slider has the focus (Photo > Undo last photo change after a drag)', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mockDesktopBridge(page, []);
+  await recordBridge(page);
+  await openEdit(page, 2);
+  await page.getByRole('tab', { name: /^Adjust/ }).click();
+  const slider = page.getByTestId('v3-adj-exposure').locator('input[type="range"]');
+  const auto = Number(await slider.getAttribute('data-auto-value'));
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(slider).toHaveValue('5');
+  // The slider keeps the focus after the change, as it does after a drag; a menu choice is not typing in it.
+  await expect(slider).toBeFocused();
+  expect(await sendMenu(page, 'photo-undo')).toBe(1);
+  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(auto, 1);
   expect(errors, 'no uncaught page errors').toEqual([]);
 });
 
