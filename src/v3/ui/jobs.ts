@@ -100,7 +100,7 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
   };
 }
 
-const KIND_TITLE: Record<V3JobKind, () => string> = { import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo };
+const KIND_TITLE: Record<V3JobKind, () => string> = { import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo, share: () => T.jobShare };
 
 /** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
 function engineReceiptTitle(job: V3Job): string {
@@ -121,6 +121,8 @@ function engineSummary(job: V3Job): string {
     const left = job.held.length;
     return say('receiptEdit', { ready: Math.max(0, job.done - left - failed), left, failed });
   }
+  // A Share save counts files (every chosen format of every photo), never photos.
+  if (job.kind === 'share') return say('receiptShare', { saved: Math.max(0, job.done - failed), total: job.total });
   // A Share video is one file: its receipt says it was saved, or why not (the reason is also its item).
   if (job.kind === 'video') {
     if (job.status === 'stopped') return T.videoErrCancelled;
@@ -149,10 +151,15 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const failed = raw.failed ?? [];
     const held = raw.held ?? [];
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
-    const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed : T.receiptCouldNotEdit;
+    const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed
+      : raw.kind === 'share' ? T.msgShareCouldNotDraw : T.receiptCouldNotEdit;
     receipts.push({
       id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
-      notes: held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : [],
+      notes: [
+        ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
+        // A Share save lists what it saved, one line per format.
+        ...(Array.isArray(raw.notes) ? raw.notes.filter((line) => typeof line === 'string') : []),
+      ],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),

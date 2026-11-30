@@ -98,9 +98,10 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   const [running, setRunning] = useState(false);
   const stop = useRef<AbortController | null>(null);
   const saveNow = useRef<() => void>(() => {});
-  // A save belongs to this screen: leaving Share stops it (the message says how many files were saved), so no save
-  // runs on unseen and a second one can never start alongside it.
-  useEffect(() => () => stop.current?.abort(), []);
+  // A carousel or collage save belongs to this screen: leaving Share stops it (the message says how many files were
+  // saved), so no save runs on unseen. A Formats save is a job in the Jobs bar, so it keeps going and is seen there.
+  const inJobs = useRef(false);
+  useEffect(() => () => { if (!inJobs.current) stop.current?.abort(); }, []);
 
   useEffect(() => { if (mode === 'collage' && !collage && picks.length) setCollage(startCollage(picks)); }, [mode, collage, picks]);
 
@@ -163,19 +164,21 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
       const done = await work(controller.signal);
       setProgress(done);
       tell(done.failed.length ? 'error' : 'done', [
-        controller.signal.aborted ? say('saveStopped', { count: done.saved }) : say('saveDone', { count: done.saved }),
+        done.summary ?? (controller.signal.aborted ? say('saveStopped', { count: done.saved }) : say('saveDone', { count: done.saved })),
         done.inJob ? say('saveInJobs', { count: done.inJob }) : '',
         done.failed.length ? known(done.failed[0].reason) ?? T.msgShareCouldNotDraw : '',
       ].filter(Boolean).join(' '));
     } finally {
       setRunning(false);
       stop.current = null;
+      inJobs.current = false;
     }
   };
 
   const save = () => {
     if (mode === 'formats') {
       const photos = picks.filter((p) => saveIds.includes(p.id));
+      inJobs.current = true;
       void run((signal) => saveShapes(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy }, setProgress, signal));
     } else if (mode === 'carousel') {
       void run((signal) => saveCarousel(engine, carouselList, prefs.quality, setProgress, signal));
@@ -230,7 +233,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
       {(running || progress) && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           {progress && <progress className="v3-progress" max={Math.max(1, progress.total)} value={progress.done} aria-label={say('saveProgress', { done: progress.done, total: progress.total })} />}
-          <p>{running ? say('saveProgress', { done: progress?.done ?? 0, total: progress?.total ?? fileCount }) : progress ? say('saveDone', { count: progress.saved }) : ''}
+          <p>{running ? say('saveProgress', { done: progress?.done ?? 0, total: progress?.total ?? fileCount }) : progress ? progress.summary ?? say('saveDone', { count: progress.saved }) : ''}
             {progress?.inJob ? ` ${say('saveInJobs', { count: progress.inJob })}` : ''}</p>
           {running && <button type="button" className="v3-button v3-small" onClick={() => stop.current?.abort()}>{T.exportStop}</button>}
         </div>

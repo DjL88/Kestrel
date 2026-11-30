@@ -81,7 +81,7 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
   }
   await expect(page.getByRole('tab', { name: /Instagram 4:5/ })).toHaveCount(0);
 
-  // + Add a shape: Instagram 4:5, then Square 1:1, for this photo.
+  // + Add a format: Instagram 4:5, then Square 1:1, for this photo.
   const sheet = page.getByTestId('v3-share-add-sheet');
   await page.getByTestId('v3-share-add').click();
   await expect(sheet).toBeVisible();
@@ -135,8 +135,8 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
     await expect(shape(page, 'ig45').getByTestId('v3-share-fit')).not.toContainText('Placed by you');
   }
 
-  // Save this photo only: Your frame clean through the engine's job (Jobs bar), 4:5 and 1:1 drawn at full size,
-  // and each shape's With overlay copy (the kite went on every shape of every photo).
+  // Save this photo only, as one job in the Jobs bar: Your frame clean through the engine, 4:5 and 1:1 drawn at full size,
+  // and each format's With overlay copy (the kite went on every format of every photo).
   await page.getByRole('radio', { name: 'This photo' }).click();
   await page.getByTestId('v3-share-save').click();
   await expect.poll(() => downloads.length, { timeout: 120_000 }).toBe(6);
@@ -154,7 +154,17 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
   expect(sizes[`${stem}-inflight-overlay.jpg`]).toEqual({ width: 1500, height: 1000 });
   expect(sizes[`${stem}-inflight-4x5.jpg`]).toEqual({ width: 800, height: 1000 });
   expect(sizes[`${stem}-inflight-1x1.jpg`]).toEqual({ width: 1000, height: 1000 });
-  await expect(page.getByTestId('v3-share-progress').first()).toContainText('Saved 5 files');
+  // One job counts every file of every format: 6 files from 1 photo (never "1 photo exported"), each format listed.
+  await expect(page.getByTestId('v3-share-progress').first()).toContainText('Saved 6 files from 1 photo');
+  if (!phone) {
+    await page.getByTestId('v3-receipts-toggle').click();
+    const receipt = page.getByTestId('v3-receipts').getByTestId('v3-receipt').first();
+    await expect(receipt).toContainText('Share · 6 files from 1 photo');
+    await expect(receipt).toContainText('6 of 6 files saved');
+    await expect(receipt).toContainText('Instagram 4:5: 1 file');
+    await expect(receipt).toContainText('Square 1:1, with overlay: 1 file');
+    await page.getByTestId('v3-receipts-toggle').click();
+  }
   await shot(page, 'share-saved', testInfo.project.name);
   expect(errors).toEqual([]);
 });
@@ -209,11 +219,11 @@ test('phone: Share keeps its primary button in thumb reach and never scrolls sid
   expect(box.y).toBeGreaterThan(height * 0.66);
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(sideways).toBeLessThanOrEqual(0);
-  // Share starts with Your frame only; a shape added from + Add a shape is the next one along.
+  // Share starts with Your frame only; a format added from + Add a format is the next one along.
   await page.getByTestId('v3-share-add').click();
   await page.getByTestId('v3-share-add-sheet').getByRole('button', { name: 'Instagram 4:5' }).click();
   await expect(page.getByTestId('v3-share-add-sheet')).toBeHidden();
-  // Sideways swipe on the stage (outside the photo) or ‹ › moves between shapes.
-  await page.getByRole('button', { name: 'Next shape' }).click({ timeout: 15_000 });
+  // Sideways swipe on the stage (outside the photo) or ‹ › moves between formats.
+  await page.getByRole('button', { name: 'Next format' }).click({ timeout: 15_000 });
   await expect(page.getByRole('tab', { name: /Instagram 4:5/ })).toHaveAttribute('aria-selected', 'true');
 });

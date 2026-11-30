@@ -198,6 +198,12 @@ test('settings: unknown or missing values are the defaults; known ones are kept'
   assert.equal(back.gestures.pinch, true);
 });
 
+test('settings: the Edit my best route is remembered (Auto edit all by default; off = edit by hand)', () => {
+  assert.equal(DEFAULT_SETTINGS.autoEditAll, true);
+  assert.equal(sanitiseSettings({ autoEditAll: false }).autoEditAll, false);
+  assert.equal(sanitiseSettings({ autoEditAll: 'no' }).autoEditAll, true, 'an unknown value is the default');
+});
+
 // ---------------------------------------------------------------- jobs and receipts
 
 function photo(id: string, patch: Partial<V3Photo> = {}): V3Photo {

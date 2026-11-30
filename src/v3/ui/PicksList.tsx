@@ -48,7 +48,7 @@ export function PicksGrid({ picks, currentId, onChoose, onClose, children }: {
   currentId: string | null;
   onChoose: (id: string) => void;
   onClose: () => void;
-  /** Shown under the picks: Edit puts its summary of all picks here (how they were picked, Send to Swipe to judge). */
+  /** Shown under the picks: Edit puts its summary of all picks here (how they were picked and edited). */
   children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);

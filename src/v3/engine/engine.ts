@@ -39,7 +39,7 @@ import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
 import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
-import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, type JobClass, type Lane } from './scheduler';
+import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
@@ -82,6 +82,8 @@ interface Rec {
   exact: ImageBitmap | null;
   exactSeq: number;
   stepAt: number;
+  /** Auto was asked for on this photo by hand (the Auto button): it opens with the automatic look even on the hand route. */
+  autoAsked: boolean;
   /** Asked for by editNow or on screen: analysed in the foreground lane, ahead of the drag pause. */
   urgent: boolean;
   /** A picked photo whose recipe came back from an earlier session: it is edited again once it has been measured. */
@@ -595,7 +597,7 @@ export function createV3Engine(): V3Engine {
       id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
       restoredManual: undefined, restoredOff: undefined, restoredFraming: null, editRestored: false, sensorMeasureTried: false,
       touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
-      exact: null, exactSeq: 0, stepAt: 0, urgent: false,
+      exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false,
     };
     recs.push(rec);
     arrivingCount += 1;
@@ -851,9 +853,13 @@ export function createV3Engine(): V3Engine {
   let drag = idleDrag();
   /** Resolves when new background work may start: no slider held, 1 s after the last one, editing not paused. */
   const backgroundGate = async () => {
+    const asked = now();
     for (;;) {
       if (disposed) return;
       const gate = backgroundMayStart(drag, now());
+      // The photo on screen goes first: the batch waits while its new picture is on its way (bounded, never for ever).
+      const focus = focusId ? byId.get(focusId)?.photo.edit ?? null : null;
+      if (gate.ok && !editPaused && yieldToFocus(focus, now() - asked)) { await new Promise((resolve) => setTimeout(resolve, 100)); continue; }
       if (gate.ok && !editPaused) return;
       await new Promise((resolve) => setTimeout(resolve, gate.ok ? 250 : Math.max(50, gate.waitMs)));
     }
@@ -932,11 +938,13 @@ export function createV3Engine(): V3Engine {
       ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual, off: rec.restoredOff, framing: rec.restoredFraming } : null);
     await waitForOutline(rec.id);
     if (!live(rec)) return;
+    // The hand route opens a photo as shot (Strength 0): Auto is measured, ready behind the Auto button, never applied unasked.
+    const startStrength = base?.strength ?? (byHand && !rec.autoAsked ? 0 : 1);
     let reply: EditReply;
     try {
       reply = await askEdit(lane, {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
-        recipe: base?.recipe ?? null, strength: base?.strength ?? 1, ...(lane === 'background' ? { handOver: true } : {}),
+        recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         outline: outlineFor(rec.id),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
@@ -959,7 +967,7 @@ export function createV3Engine(): V3Engine {
     revoke(old.beforeUrl); revoke(old.afterUrl); revoke(old.maskUrl);
     if (!rec.history) {
       rec.history = new UndoHistory<EditStep>({
-        recipe: reply.recipe, strength: base?.strength ?? 1, manual: base?.manual, ...(base?.off?.length ? { off: base.off } : {}),
+        recipe: reply.recipe, strength: startStrength, manual: base?.manual, ...(base?.off?.length ? { off: base.off } : {}),
         ...(base?.framing ? { framing: base.framing } : {}),
       });
     }
@@ -980,6 +988,8 @@ export function createV3Engine(): V3Engine {
     persist(rec);
     // A change made while it was developing: show it now.
     if (JSON.stringify(rec.history.present.recipe) !== JSON.stringify(reply.recipe)) scheduleRender(rec);
+    // Auto asked for while it was being prepared as shot: applied now, as its own Undo step.
+    if (rec.autoAsked && startStrength === 0 && !base) { rec.autoAsked = false; autoEdit(rec.id); }
   };
 
   const partsState = (auto: PhotoEdit, off: readonly V3AutoPart[] | undefined) => autoPartsIn(auto).map((part) => ({ part, on: !(off ?? []).includes(part) }));
@@ -1012,7 +1022,12 @@ export function createV3Engine(): V3Engine {
   const editable = (rec: Rec) => rec.photo.stage !== 'unreadable' && rec.photo.kind !== 'unsupported';
   const waitingForEdit = (rec: Rec) => rec.photo.edit.status === 'none' || rec.photo.edit.status === 'failed';
 
-  const editPicks = () => {
+  /** The hand route ("Edit by hand"): no batch; each pick is prepared when it is on screen, opened as shot. */
+  let byHand = false;
+
+  const editPicks = (options?: { auto?: boolean }) => {
+    byHand = options?.auto === false;
+    if (byHand) return;
     const picks = recs.filter((rec) => rec.photo.picked && editable(rec) && waitingForEdit(rec));
     const order = (id: string) => byId.get(id)?.order ?? 0;
     const ids = editOrder(picks.map((rec) => rec.photo), order);
@@ -1040,6 +1055,24 @@ export function createV3Engine(): V3Engine {
     if (status === 'developing' || status === 'editing' || status === 'ready' || status === 'left-as-shot') return;
     rec.urgent = true;
     queueEdit(rec, true);
+  };
+
+  /**
+   * Auto for this one photo (Edit's Auto button): the same automatic edit the batch makes, at full Strength with every
+   * part on, hand changes kept on top. One Undo step. A photo not measured yet is analysed now in the foreground lane and
+   * opens with Auto applied. Never starts or joins the batch.
+   */
+  const autoEdit = (id: string) => {
+    const rec = byId.get(id);
+    if (!rec || !editable(rec)) return;
+    const auto = rec.photo.edit.auto;
+    if (!auto || !rec.history) {
+      rec.autoAsked = true;
+      if (waitingForEdit(rec) || rec.photo.edit.status === 'queued') { rec.urgent = true; queueEdit(rec, true); }
+      return;
+    }
+    const present = presentOf(rec);
+    applyStep(rec, { ...present, recipe: recipeWithParts(auto.recipe, 1, present.manual, undefined), strength: 1, off: undefined });
   };
 
   // ---------------------------------------------------------------- review changes, Undo
@@ -1084,7 +1117,7 @@ export function createV3Engine(): V3Engine {
     }
   };
 
-  /** The JPEG of the last exact render, for `afterUrl` (kept for views that show an image URL, and the judge pack). */
+  /** The JPEG of the last exact render, for `afterUrl` (kept for views that show an image URL). */
   const encodeAfter = async (rec: Rec, seq: number) => {
     let reply: EditReply;
     try {
@@ -1408,8 +1441,9 @@ export function createV3Engine(): V3Engine {
     return { jobId, done };
   };
 
+  // With `inJob: false` the caller's own job (a Share save) shows the work, so it is not listed twice in Jobs.
   const exportPhotos = (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress> =>
-    runExportJob(request, onProgress, signal).done;
+    (request?.inJob === false ? exportPhotosNow(request, onProgress, signal) : runExportJob(request, onProgress, signal).done);
 
   const startExport = (request: V3ExportRequest): string => {
     const { jobId, done } = runExportJob(request);
@@ -1428,19 +1462,26 @@ export function createV3Engine(): V3Engine {
       const job = jobs.get(jobId);
       if (job && !isFinished(job) && Number.isFinite(done) && Number.isFinite(total)) putJob({ ...job, done: Math.max(0, Math.round(done)), total: Math.max(0, Math.round(total)) });
     };
+    const share = request.kind === 'share';
+    let notes: string[] = [];
     void Promise.resolve()
       // Stopped before it began: nothing runs.
       .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
-      .then((result) => (Array.isArray(result?.failed) ? result.failed : []), (error: unknown) => [{
-        id: jobId, name: name ?? '', message: error instanceof Error && /^(video|msg)/.test(error.message) ? error.message : 'videoErrFailed',
+      .then((result) => {
+        notes = Array.isArray(result?.notes) ? result.notes.filter((line) => typeof line === 'string') : [];
+        return Array.isArray(result?.failed) ? result.failed : [];
+      }, (error: unknown) => [{
+        id: jobId, name: name ?? '', message: error instanceof Error && /^(video|msg)/.test(error.message) ? error.message : share ? 'msgShareCouldNotDraw' : 'videoErrFailed',
       }])
       .then((failed) => {
         exportStops.delete(jobId);
         const job = jobs.get(jobId);
         if (!job || isFinished(job)) return;
         // A stopped job is "stopped", not failed: the cancellation itself is not listed as a failure.
-        const kept = failed.filter((f) => f.message !== 'videoErrCancelled');
-        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0) }, Date.now(), stop.signal.aborted), ...(kept.length && !stop.signal.aborted ? { status: 'failed' as const } : {}) });
+        const kept = failed.filter((f) => f.message !== 'videoErrCancelled' && f.message !== 'msgExportCancelled');
+        const ended = endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0), ...(notes.length ? { notes } : {}) }, Date.now(), stop.signal.aborted);
+        // A video is one file, so any failure fails it; a Share save fails only when no file was saved (endJob's rule).
+        putJob({ ...ended, ...(!share && kept.length && !stop.signal.aborted ? { status: 'failed' as const } : {}) });
       });
     return jobId;
   };
@@ -1448,7 +1489,7 @@ export function createV3Engine(): V3Engine {
   const stopJob = (jobId: string) => {
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
-    if (job.kind === 'export' || job.kind === 'video') { exportStops.get(jobId)?.abort(); return; }
+    if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share') { exportStops.get(jobId)?.abort(); return; }
     if (job.kind === 'edit-best') {
       // Stop after the photo being edited: the rest leave the queue (their decisions and picks are untouched).
       const follow = jobPhotos.get(jobId);
@@ -1624,6 +1665,7 @@ export function createV3Engine(): V3Engine {
     suggestedCount,
     editPicks,
     editNow,
+    autoEdit,
     updateRecipe,
     setStrength,
     undo,

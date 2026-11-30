@@ -130,6 +130,8 @@
 /* The panel */
 .v3-photo-panel { display: flex; flex-direction: column; gap: 12px; }
 .v3-histogram-head, .v3-auto-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.v3-auto-head { flex-wrap: wrap; }
+.v3-auto-head .v3-auto-this { margin-left: auto; min-height: 32px; }
 .v3-histogram svg { display: block; border-radius: 6px; background: var(--bg-canvas); }
 .v3-histogram-luma { fill: var(--text-secondary); opacity: 0.45; }
 .v3-histogram-line { fill: none; stroke-width: 1.4; vector-effect: non-scaling-stroke; }

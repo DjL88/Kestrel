@@ -1,13 +1,15 @@
 /**
  * Share (P7): saving. Two routes, both full size and never enlarged, originals only ever read:
  *
- * 1. The engine's export job (`engine.startExport`) makes each photo's clean "Your frame" file (JPEG or 16-bit TIFF,
- *    exact 16-bit develop). It shows in the Jobs bar and keeps running when the person leaves Share.
- * 2. Every other file (other shapes, borders, overlays, carousel panels, collage pages) is drawn by the SAME code as
+ * 1. The engine's export (`engine.exportPhotos`) makes each photo's clean "Your frame" file (JPEG or 16-bit TIFF,
+ *    exact 16-bit develop).
+ * 2. Every other file (other formats, borders, overlays, carousel panels, collage pages) is drawn by the SAME code as
  *    the preview (shareDraw.ts) from the engine's full-size exact develop (`engine.detailTiles` of the base frame), and
- *    saved as JPEG. LOCAL ADAPTER: the engine contract has no way to carry shapes, borders or overlays yet; when P1
- *    adds one (see the P7 report), route 2 moves into the export job and shows in the Jobs bar too. Until then route 2
- *    stops when the person leaves Share (ShareScreen aborts it), so no save runs unseen.
+ *    saved as JPEG.
+ *    A Formats save runs BOTH routes inside one engine job (`engine.startTask`, kind 'share'), so the Jobs bar and its
+ *    receipt count every file of every chosen format ("3 files from 1 photo", one line per format), and the save keeps
+ *    going when the person leaves Share. (Before, only route 1 was a job, so its receipt said "1 of 1" for one photo
+ *    however many formats were saved, and route 2 stopped when the person left Share.)
  *    Files too large for this browser's canvas are refused with a reason (msgShareTooLarge), never shrunk; a collage
  *    with a photo that would be enlarged is not saved (msgShareEnlarged).
  */
@@ -18,17 +20,21 @@ import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../col
 import { maxCanvasPixels } from '../../../core/exportLimits';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
-import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
+import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { say } from '../text';
+import { filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
+import { shapeName } from './FormatsCanvas';
 import { colourOf, drawShape, loadImage, type DrawSource } from './shareDraw';
 
-/** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
-export interface SaveProgress { done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
+/** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). `summary`: the words when it ends. */
+export interface SaveProgress {
+  done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null; summary?: string;
+}
 
 /** The largest canvas this browser can draw (iOS and iPadOS Safari stop near 16.7 MP); larger files are refused, never shrunk. */
 function canvasLimit(): number {
@@ -70,26 +76,88 @@ export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCop
   return photoOutputs(doc, photos, overlayCopy).length;
 }
 
-/** Save every ticked shape of these photos. */
-export async function saveShapes(
+/**
+ * Save every ticked format of these photos, as ONE job in the Jobs bar (kind 'share'): N photos with M formats each make
+ * N × M files (plus any "With overlay" copies), all counted in the job and listed by format in its receipt. Stopping
+ * `signal` stops the job after the current file.
+ */
+export function saveShapes(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean },
   onProgress: (p: SaveProgress) => void, signal: AbortSignal,
 ): Promise<SaveProgress> {
   const outputs = photoOutputs(doc, photos, options.overlayCopy);
+  const planned = tallyOutputs(outputs, shapeName);
   const progress: SaveProgress = { done: 0, total: outputs.length, saved: 0, inJob: 0, failed: [], jobId: null };
-  const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
+  if (!outputs.length || signal.aborted) return Promise.resolve(progress);
+  const made: ShareOutput[] = [];
+  const failedIds: { id: string; name: string; message: string }[] = [];
+  let report: (done: number, total: number) => void = () => undefined;
+  const tell = () => { report(progress.done, progress.total); onProgress({ ...progress, failed: [...progress.failed] }); };
+  const fail = (photo: V3Photo, reason: string) => {
+    progress.failed.push({ name: photo.name, reason });
+    failedIds.push({ id: photo.id, name: photo.name, message: reason });
+  };
+
+  return new Promise<SaveProgress>((resolve) => {
+    let started = false;
+    const finish = (stopped: boolean) => {
+      const tally = tallyOutputs(made, shapeName);
+      progress.summary = say(stopped ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) });
+      onProgress({ ...progress, failed: [...progress.failed] });
+      resolve({ ...progress, failed: [...progress.failed] });
+      return formatLines(tally);
+    };
+    const jobId = engine.startTask({
+      kind: 'share', name: say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }), total: outputs.length,
+      run: async (jobReport, jobSignal) => {
+        started = true;
+        report = jobReport;
+        try {
+          await saveBoth(engine, photos, doc, options, outputs, progress, made, fail, tell, jobSignal);
+        } catch {
+          // A failure the routes did not name: every file not yet made is reported, never silently dropped.
+          for (const out of outputs.slice(progress.done)) { const photo = photos.find((p) => p.id === out.photoId); if (photo) fail(photo, 'msgShareCouldNotDraw'); }
+        }
+        tell();
+        return { failed: failedIds, notes: finish(jobSignal.aborted) };
+      },
+    });
+    progress.jobId = jobId;
+    tell();
+    signal.addEventListener('abort', () => {
+      engine.stopJob(jobId);
+      // Stopped before the job began: it never runs, so the save ends here.
+      setTimeout(() => { if (!started) finish(true); }, 0);
+    }, { once: true });
+  });
+}
+
+/** Both routes of a Formats save, inside the job: the engine's clean Your frame files, then every drawn file. */
+async function saveBoth(
+  engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean },
+  outputs: readonly ShareOutput[], progress: SaveProgress, made: ShareOutput[], fail: (photo: V3Photo, reason: string) => void,
+  tell: () => void, signal: AbortSignal,
+): Promise<void> {
   const used = new Set<string>();
   const byId = new Map(photos.map((p) => [p.id, p]));
 
-  // Route 1: the engine job for each clean Your frame.
-  const engineIds = [...new Set(outputs.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay)).map((o) => o.photoId))];
+  // Route 1: the engine's export for each clean Your frame, counted in this job (not a second job of its own).
+  const engineOutputs = outputs.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay));
+  const engineIds = [...new Set(engineOutputs.map((o) => o.photoId))];
   if (engineIds.length) {
-    progress.jobId = engine.startExport({
-      photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'],
-      name: say('shareJobName', { count: engineIds.length }),
-    });
-    progress.done += engineIds.length;
-    progress.inJob = engineIds.length;
+    const before = progress.done;
+    const result = await engine.exportPhotos({
+      photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], inJob: false,
+    }, (p) => { progress.done = before + p.done; tell(); }, signal);
+    const savedIds = new Set((result.files ?? []).map((f) => f.id));
+    for (const out of engineOutputs) if (savedIds.has(out.photoId)) made.push(out);
+    progress.saved += savedIds.size;
+    for (const f of result.failed) {
+      if (f.message === 'msgExportCancelled') continue;
+      const photo = byId.get(f.id);
+      if (photo) fail(photo, f.message);
+    }
+    progress.done = before + engineIds.length;
     tell();
   }
 
@@ -104,7 +172,7 @@ export async function saveShapes(
     const got = await fullSource(engine, photo);
     if (signal.aborted) { if (!('reason' in got)) got.source.image.close(); break; }
     if ('reason' in got) {
-      for (const _ of list) { progress.failed.push({ name: photo.name, reason: got.reason }); progress.done += 1; }
+      for (const _ of list) { fail(photo, got.reason); progress.done += 1; }
       tell();
       continue;
     }
@@ -126,9 +194,10 @@ export async function saveShapes(
           release(canvas);
           downloadBlob(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
           progress.saved += 1;
+          made.push(out);
           await pause(DOWNLOAD_GAP_MS);
         } catch (error) {
-          progress.failed.push({ name: photo.name, reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
+          fail(photo, error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw');
         }
         progress.done += 1;
         tell();
@@ -138,8 +207,6 @@ export async function saveShapes(
       engine.cancelDetail(id);
     }
   }
-  tell();
-  return progress;
 }
 
 /** Save a carousel: one wide photo cut into panels, or several photos each framed in the panel's shape. */
