@@ -57,7 +57,7 @@ Lire l'aperçu
 Mettre l'aperçu en pause
 Chronologie
 {at} / {total} s
-Forme
+Format
 Faire une vidéo {shape}
 Durée
 Durée de la vidéo
@@ -70,7 +70,7 @@ Mouvement plus rapide et vif
 Lignes d'habillage à la fin
 Vos lignes d'habillage apparaissent en dernier
 Afficher aussi sur le canevas Formats
-Ajoute une carte ▶ à côté de vos formes
+Ajoute une carte ▶ à côté de vos formats
 Muette · ajoutez la musique en publiant
 MP4 muet · ajoutez la musique en publiant
 Enregistrer la vidéo · {width} × {height}
@@ -200,7 +200,7 @@ Vorschau abspielen
 Vorschau anhalten
 Zeitleiste
 {at} / {total} s
-Form
+Format
 Ein {shape}-Video machen
 Länge
 Wie lange das Video läuft
@@ -213,7 +213,7 @@ Schnellere, lebhaftere Bewegung
 Überlagerungszeilen am Ende
 Ihre Überlagerungszeilen erscheinen zuletzt
 Auch auf der Formate-Fläche zeigen
-Fügt eine ▶-Karte neben Ihren Formen hinzu
+Fügt eine ▶-Karte neben Ihren Formaten hinzu
 Stumm · Musik beim Posten hinzufügen
 Stummes MP4 · Musik beim Posten hinzufügen
 Video speichern · {width} × {height}
@@ -343,7 +343,7 @@ Reproducir vista previa
 Pausar vista previa
 Línea de tiempo
 {at} / {total} s
-Forma
+Formato
 Hacer un vídeo {shape}
 Duración
 Cuánto dura el vídeo
@@ -356,7 +356,7 @@ Movimiento más rápido y vivo
 Filas superpuestas al final
 Tus filas superpuestas aparecen al final
 Mostrar también en el lienzo de formatos
-Añade una tarjeta ▶ junto a tus formas
+Añade una tarjeta ▶ junto a tus formatos
 Sin sonido · añade música al publicar
 MP4 sin sonido · añade música al publicar
 Guardar vídeo · {width} × {height}
@@ -486,7 +486,7 @@ Riproduci anteprima
 Metti in pausa l'anteprima
 Linea temporale
 {at} / {total} s
-Forma
+Formato
 Crea un video {shape}
 Durata
 Quanto dura il video
@@ -499,7 +499,7 @@ Movimento più rapido e vivace
 Righe in sovraimpressione alla fine
 Le tue righe compaiono per ultime
 Mostra anche nella tela dei formati
-Aggiunge una scheda ▶ accanto alle forme
+Aggiunge una scheda ▶ accanto ai formati
 Muto · aggiungi musica quando pubblichi
 MP4 muto · aggiungi musica quando pubblichi
 Salva video · {width} × {height}
@@ -629,7 +629,7 @@ Reproduzir pré-visualização
 Pausar pré-visualização
 Linha temporal
 {at} / {total} s
-Forma
+Formato
 Fazer um vídeo {shape}
 Duração
 Quanto tempo dura o vídeo
@@ -642,7 +642,7 @@ Movimento mais rápido e vivo
 Linhas sobrepostas no fim
 As suas linhas aparecem por último
 Mostrar também na tela de formatos
-Adiciona um cartão ▶ junto às formas
+Adiciona um cartão ▶ junto aos formatos
 Sem som · junte música ao publicar
 MP4 sem som · junte música ao publicar
 Guardar vídeo · {width} × {height}
@@ -772,7 +772,7 @@ Voorbeeld afspelen
 Voorbeeld pauzeren
 Tijdlijn
 {at} / {total} s
-Vorm
+Formaat
 Een {shape}-video maken
 Lengte
 Hoe lang de video duurt
@@ -785,7 +785,7 @@ Snellere, levendigere beweging
 Overlayregels aan het eind
 Je overlayregels verschijnen als laatste
 Ook op het formatencanvas tonen
-Voegt een ▶-kaart naast je vormen toe
+Voegt een ▶-kaart naast je formaten toe
 Zonder geluid · voeg muziek toe bij plaatsen
 MP4 zonder geluid · voeg muziek toe bij plaatsen
 Video bewaren · {width} × {height}
@@ -915,7 +915,7 @@ Afspil forhåndsvisning
 Sæt forhåndsvisning på pause
 Tidslinje
 {at} / {total} s
-Form
+Format
 Lav en {shape}-video
 Længde
 Hvor længe videoen varer
@@ -928,7 +928,7 @@ Hurtigere, livligere bevægelse
 Overlejringslinjer til sidst
 Dine overlejringslinjer kommer sidst
 Vis også på formatlærredet
-Tilføjer et ▶-kort ved dine former
+Tilføjer et ▶-kort ved dine formater
 Uden lyd · tilføj musik, når du poster
 MP4 uden lyd · tilføj musik, når du poster
 Gem video · {width} × {height}
@@ -1058,7 +1058,7 @@ Spela förhandsvisning
 Pausa förhandsvisning
 Tidslinje
 {at} / {total} s
-Form
+Format
 Gör en {shape}-video
 Längd
 Hur länge videon pågår
@@ -1071,7 +1071,7 @@ Snabbare, livligare rörelse
 Överlagringsrader i slutet
 Dina överlagringsrader kommer sist
 Visa även på formatduken
-Lägger till ett ▶-kort bredvid formerna
+Lägger till ett ▶-kort bredvid formaten
 Utan ljud · lägg till musik när du publicerar
 MP4 utan ljud · lägg till musik när du publicerar
 Spara video · {width} × {height}
@@ -1201,7 +1201,7 @@ Spill av forhåndsvisning
 Sett forhåndsvisning på pause
 Tidslinje
 {at} / {total} s
-Form
+Format
 Lag en {shape}-video
 Lengde
 Hvor lenge videoen varer
@@ -1214,7 +1214,7 @@ Raskere, livligere bevegelse
 Overleggslinjer til slutt
 Overleggslinjene dine kommer sist
 Vis også på formatlerretet
-Legger til et ▶-kort ved formene
+Legger til et ▶-kort ved formatene
 Uten lyd · legg til musikk når du poster
 MP4 uten lyd · legg til musikk når du poster
 Lagre video · {width} × {height}
@@ -1344,7 +1344,7 @@ Toista esikatselu
 Keskeytä esikatselu
 Aikajana
 {at} / {total} s
-Muoto
+Formaatti
 Tee {shape}-video
 Pituus
 Kuinka kauan video kestää
@@ -1357,7 +1357,7 @@ Nopeampi, eloisampi liike
 Päällysrivit lopussa
 Päällysrivisi tulevat viimeisenä
 Näytä myös muotokankaalla
-Lisää ▶-kortin muotojesi viereen
+Lisää ▶-kortin formaattiesi viereen
 Äänetön · lisää musiikki julkaistessa
 Äänetön MP4 · lisää musiikki julkaistessa
 Tallenna video · {width} × {height}
@@ -1487,7 +1487,7 @@ Spila forsýn
 Gera hlé á forsýn
 Tímalína
 {at} / {total} s
-Lögun
+Snið
 Búa til {shape} myndband
 Lengd
 Hve lengi myndbandið varir
@@ -1500,7 +1500,7 @@ Hraðari, líflegri hreyfing
 Yfirlagslínur í lokin
 Yfirlagslínurnar koma síðast
 Sýna líka á sniðastriganum
-Bætir ▶-spjaldi við hlið lögunanna
+Bætir ▶-spjaldi við hlið sniðanna
 Hljóðlaust · bættu við tónlist þegar þú birtir
 Hljóðlaust MP4 · bættu við tónlist þegar þú birtir
 Vista myndband · {width} × {height}
@@ -1630,7 +1630,7 @@ Chwarae'r rhagolwg
 Oedi'r rhagolwg
 Llinell amser
 {at} / {total} e
-Siâp
+Fformat
 Gwneud fideo {shape}
 Hyd
 Pa mor hir mae'r fideo'n rhedeg
@@ -1643,7 +1643,7 @@ Symudiad cyflymach, mwy bywiog
 Rhesi troshaen ar y diwedd
 Mae'ch rhesi troshaen yn ymddangos yn olaf
 Dangos ar gynfas y Fformatau hefyd
-Yn ychwanegu cerdyn ▶ wrth eich siapiau
+Yn ychwanegu cerdyn ▶ wrth eich fformatau
 Distaw · ychwanegwch gerddoriaeth wrth bostio
 MP4 distaw · ychwanegwch gerddoriaeth wrth bostio
 Cadw'r fideo · {width} × {height}
@@ -1773,7 +1773,7 @@ Seinn an réamhamharc
 Cuir an réamhamharc ar sos
 Amlíne
 {at} / {total} s
-Cruth
+Formáid
 Déan físeán {shape}
 Fad
 Cé chomh fada is a ritheann an físeán
@@ -1786,7 +1786,7 @@ Gluaiseacht níos tapúla, níos bríomhaire
 Sraitheanna forleagain ag an deireadh
 Tagann do shraitheanna forleagain ar deireadh
 Taispeáin ar chanbhás na bhFormáidí freisin
-Cuireann sé cárta ▶ in aice le do chruthanna
+Cuireann sé cárta ▶ in aice le do fhormáidí
 Ciúin · cuir ceol leis agus tú ag postáil
 MP4 ciúin · cuir ceol leis agus tú ag postáil
 Sábháil físeán · {width} × {height}
@@ -1916,7 +1916,7 @@ Cluich an ro-shealladh
 Cuir an ro-shealladh na stad
 Loidhne-ama
 {at} / {total} d
-Cruth
+Fòrmat
 Dèan bhidio {shape}
 Faid
 Dè cho fada 's a tha a' bhidio
@@ -1929,7 +1929,7 @@ Gluasad nas luaithe, nas beòthaile
 Sreathan tar-chòmhdachaidh aig an deireadh
 Nochdaidh na sreathan agad mu dheireadh
 Seall air canabhas nam fòrmatan cuideachd
-Cuiridh e cairt ▶ ri taobh nan cruthan
+Cuiridh e cairt ▶ ri taobh nam fòrmatan
 Sàmhach · cuir ceòl ris nuair a phostas tu
 MP4 sàmhach · cuir ceòl ris nuair a phostas tu
 Sàbhail a' bhidio · {width} × {height}

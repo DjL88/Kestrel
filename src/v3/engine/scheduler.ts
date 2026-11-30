@@ -113,6 +113,23 @@ export function backgroundMayStart(drag: DragState, now: number): { ok: true } |
   return left > 0 ? { ok: false, waitMs: left } : { ok: true };
 }
 
+/** The longest the photo on screen holds back the next batch photo (a render that never lands must not stop the batch). */
+export const FOCUS_YIELD_MAX_MS = 4000;
+
+/**
+ * Whether the batch auto edit should wait before starting its next photo, so it never competes with the photo on
+ * screen: wait while that photo is being prepared, or while a change to it has not yet been drawn exactly. Bounded by
+ * FOCUS_YIELD_MAX_MS from when the batch first asked.
+ */
+export function yieldToFocus(
+  focus: { status: string; renderState?: string; afterUrl?: string | null } | null, waitedMs: number,
+): boolean {
+  if (!focus || !(waitedMs < FOCUS_YIELD_MAX_MS)) return false;
+  if (focus.status === 'developing' || focus.status === 'editing') return true;
+  const shown = focus.status === 'ready' || focus.status === 'left-as-shot';
+  return shown && !!focus.afterUrl && (focus.renderState === 'preview' || focus.renderState === 'refining');
+}
+
 /** The drag state after a slider is pressed or let go. */
 export function dragAt(drag: DragState, active: boolean, now: number): DragState {
   if (active) return { active: true, endedAt: drag.endedAt };
