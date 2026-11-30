@@ -10,8 +10,9 @@
  *   -> review (before/after, mask shown, every change one Undo)
  *   -> export (full-size JPEG or 16-bit TIFF).
  *
- * HARD RULE: no learned model of any kind (no ONNX, no ORT, no third-party weights). Every
- * measurement here is classical maths that InFlight owns. `src/v3/noModels.test.ts` enforces it.
+ * MODELS: every measurement V3 needs is classical maths that InFlight owns, and V3 works fully with every model off.
+ * Optional, licence-cleared model packs (owner decisions of 30 Nov 2026) are reached only through the licence-gated
+ * door (src/providers/v3Models/) and the pipeline's runners; `src/v3/noModels.test.ts` enforces it.
  *
  * Layering: pure maths lives in `src/core/` (unit-tested, no DOM). `src/v3/engine/` owns workers,
  * files and storage. `src/v3/ui/` owns React. UI talks to the engine only through `V3Engine`.
@@ -119,6 +120,58 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /**
+   * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
+   * Absent until the photo is measured and the pipeline has taken it.
+   */
+  ready?: V3Readiness;
+  /**
+   * What the background pipeline found, once it has (absent before, and with every model off it holds only what the
+   * camera's AF point gives). Never a guess: unknown stays null.
+   */
+  found?: V3Found;
+}
+
+/**
+ * What the background pipeline found for one photo (engine/pipeline.ts), for Choose's subject groups and chips, the
+ * tiles, Masks and Share's framing.
+ */
+export interface V3Found {
+  /** What the photo shows (SigLIP 2 label ids, best first). Empty when no labels pack ran or the reading was unsure. */
+  labels: string[];
+  /** The kind the photo is grouped under (src/core/subjectKinds.ts), or null when not known. */
+  kind: string | null;
+  /** The species, only when the species pack named it; `share` says how sure (see SPECIES_SURE_SHARE). */
+  species: { common: string; scientific: string; share: number } | null;
+  /**
+   * The refined subject box: the extent of the subject outline when the outline pack drew it ('outline'), else the
+   * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
+   */
+  subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+}
+
+/**
+ * One background pipeline step for one photo: 'done' (a licensed model answered), 'classical' (no model, a refused or
+ * failed model: the model-free answer is used), 'skipped' (not needed for this photo, e.g. species for an ordinary
+ * frame), 'failed' (the step failed and Edit will do it when opened).
+ */
+export type V3StageState = 'waiting' | 'running' | 'done' | 'classical' | 'skipped' | 'failed';
+
+export interface V3Readiness {
+  /** Subject boxes, fused with the camera AF point. */
+  subject: V3StageState;
+  /** What the photo shows (labels). */
+  labels: V3StageState;
+  /** Species, for the best and the picks. */
+  species: V3StageState;
+  /** Subject mask, for the picks and the best. */
+  mask: V3StageState;
+  /** Half-size develop of a picked RAW. */
+  develop: V3StageState;
+  /** The automatic edit. */
+  edit: V3StageState;
+  /** Every step Edit waits on is finished: Edit opens at once. */
+  readyToEdit: boolean;
 }
 
 // ---------------------------------------------------------------- the automatic edit
@@ -139,7 +192,7 @@ export interface V3SubjectResult {
   /** 'high' only when sharpness, separation and the focus box agree. 'low' => no local edits are applied. */
   confidence: 'high' | 'medium' | 'low';
   /** How it was found, for the review screen (i18n key). */
-  method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'none';
+  method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'subject-outline' | 'none';
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
 }

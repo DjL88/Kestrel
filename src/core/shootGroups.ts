@@ -5,9 +5,11 @@
  *  - PARTS OF THE DAY are runs of photos in capture order, split where the person paused (a long gap) or where the light
  *    and colour changed and stayed changed (V3's scenes, src/core/cullGrouping.ts, joined into larger parts). Photos
  *    with no capture time keep their import order and never start a part on their own.
- *  - SUBJECTS gathers photos whose subject looks alike: the subject's mean colour, its shape (width over height) and how
- *    much of the frame it fills. Nothing is recognised; every subject group is labelled approximate. Photos with no
- *    trusted subject go to one "No subject found" group, never guessed into another.
+ *  - SUBJECTS first gathers photos by what they show, when the subject labels pack said so (src/core/subjectKinds.ts:
+ *    "Birds", "Aircraft"; a bird group with one sure species is named after it). Photos with no label are then gathered
+ *    by how their subject looks: the subject's mean colour, its shape (width over height) and how much of the frame it
+ *    fills; those groups are labelled approximate. Photos with neither go to one "No subject found" group, never guessed
+ *    into another.
  *  - NONE is one group of everything.
  *
  * The person can rename, split and merge any group. Those edits are kept as a short list of operations keyed by photo
@@ -16,6 +18,8 @@
  *
  * Deterministic and pure: no DOM, no model. Unit-tested in shootGroups.test.ts.
  */
+
+import { kindGroupName, type KindGroupName, type SubjectKind } from './subjectKinds';
 
 export type GroupBy = 'parts' | 'subjects' | 'none';
 
@@ -31,6 +35,10 @@ export interface ShootPhoto {
   scene?: number;
   /** The trusted subject's look, or null when there is no trusted subject. */
   subject?: { meanLab: readonly [number, number, number]; aspect: number; coverage: number } | null;
+  /** What the photo shows (src/core/subjectKinds.ts), from the subject labels pack; absent or null = not known. */
+  kind?: SubjectKind | null;
+  /** The species, only when the species pack is sure of it (a "may be" never names a group). */
+  sureSpecies?: string | null;
 }
 
 export interface ShootGroup {
@@ -39,7 +47,9 @@ export interface ShootGroup {
   /** The person's name for it, or null (the UI then says "Part 1", "Subject 2", "No subject found"). */
   name: string | null;
   /** i18n key of the default name and its number. */
-  defaultKey: 'groupPart' | 'groupSubject' | 'groupNoSubject' | 'groupAll';
+  defaultKey: 'groupPart' | 'groupSubject' | 'groupNoSubject' | 'groupAll' | 'groupKind';
+  /** For a 'groupKind' group: what it shows, and how it is named (one species, several, or the kind). */
+  kindName?: KindGroupName;
   index: number;
   photoIds: string[];
   /** Subject groups are always approximate. */
@@ -187,8 +197,18 @@ export function autoGrouping(photos: readonly ShootPhoto[], by: GroupBy): ShootG
     return { by, groups: ids.length ? [make(ids, 'groupAll', 1, false)] : [] };
   }
   if (by === 'parts') return { by, groups: partsOfDay(list).map((ids, i) => make(ids, 'groupPart', i + 1, false)) };
-  const { groups, noSubject } = subjectGroups(list);
-  const out = groups.map((ids, i) => make(ids, 'groupSubject', i + 1, true));
+  // What the photos show first (labelled kinds, biggest first), then the look-alike groups of the rest.
+  const byKind = new Map<SubjectKind, ShootPhoto[]>();
+  const unlabelled: ShootPhoto[] = [];
+  for (const photo of list.slice().sort(byTime)) {
+    if (photo.kind) { const members = byKind.get(photo.kind) ?? []; members.push(photo); byKind.set(photo.kind, members); } else unlabelled.push(photo);
+  }
+  const kinds = [...byKind].sort((a, b) => b[1].length - a[1].length);
+  const out: ShootGroup[] = kinds.map(([kind, members], i) => ({
+    ...make(members.map((p) => p.id), 'groupKind', i + 1, false), kindName: kindGroupName(kind, members.map((p) => p.sureSpecies)),
+  }));
+  const { groups, noSubject } = subjectGroups(unlabelled);
+  out.push(...groups.map((ids, i) => make(ids, 'groupSubject', i + 1, true)));
   if (noSubject.length) out.push(make(noSubject, 'groupNoSubject', 1, false));
   return { by, groups: out };
 }
@@ -303,6 +323,11 @@ export function readGroupEdits(value: unknown): GroupEdit[] {
 /** The name to show: the person's, or the default ("Part 2"), filled from British English drafts or the caller's words. */
 export function groupLabel(group: ShootGroup, words: Readonly<Record<string, string>> = SHOOT_GROUP_WORDS_EN): string {
   if (group.name) return group.name;
+  if (group.defaultKey === 'groupKind' && group.kindName) {
+    const name = group.kindName;
+    if (name.form === 'species') return name.species;
+    return name.kind;
+  }
   const template = words[group.defaultKey] ?? group.defaultKey;
   return template.replace('{n}', String(group.index));
 }

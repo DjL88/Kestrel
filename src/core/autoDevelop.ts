@@ -31,8 +31,11 @@ import type { SubjectFound } from './classicalSubject';
  * at a size the checks accept. The recipe is resolution-independent and exports at 16 bits (`master16Blocker`).
  */
 
+/** The subject the edit is guided by: a classical one, or an outline (V3's optional SAM 2.1 pack) in the same shape. */
+export type AutoSubject = Omit<SubjectFound, 'method'> & { method: SubjectFound['method'] | 'subject-outline' };
+
 export interface AutoDevelopInput {
-  rgba: Uint8ClampedArray; width: number; height: number; iso?: number; subject: SubjectFound | null;
+  rgba: Uint8ClampedArray; width: number; height: number; iso?: number; subject: AutoSubject | null;
   /** The camera's exposure compensation (EXIF ExposureBiasValue), when known: a dialled-in minus is a cue for a moody frame. */
   exposureBiasEv?: number;
 }
@@ -142,7 +145,7 @@ function shrinkWeights(weights: Float32Array, sw: number, sh: number, w: number,
  * may be smaller than this input (the finder works at ≤ 1024 px); that size is recovered from the aspect ratio. With no
  * usable weights, the coarse grid is decoded instead.
  */
-function weightsAt(subject: SubjectFound, inputW: number, inputH: number, w: number, h: number): Float32Array | null {
+function weightsAt(subject: AutoSubject, inputW: number, inputH: number, w: number, h: number): Float32Array | null {
   const weights = subject.weights;
   if (weights instanceof Float32Array && weights.length > 0 && weights.every((v) => Number.isFinite(v))) {
     let sw = 0, sh = 0;

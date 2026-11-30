@@ -15,6 +15,7 @@ import { detectVideoEncode } from '../../../providers/videoEncode';
 import { drawFrame, renderVideo, type VideoPicture } from '../../../providers/videoRender';
 import type { V3Engine, V3Photo } from '../../contract';
 import { downloadBlob } from '../../engine/export';
+import { refinedSubject } from '../../engine/formats';
 import { T, say } from '../text';
 import {
   labelWord, picturesFor, planFor, rawSideOf, reasonWord, SLIDESHOW_MAX, subjectPx, videoFileName, type Box, type VideoSettings,
@@ -34,8 +35,8 @@ export async function videoSupport(shape: VideoShape): Promise<{ ok: true } | { 
 
 /** A photo's subject as shares of its whole picture, only when the engine is reasonably sure of it. */
 export function wholeSubject(photo: V3Photo): Box | null {
-  const subject = photo.edit.auto?.subject;
-  return subject && subject.confidence !== 'low' ? { x: subject.box.x, y: subject.box.y, w: subject.box.w, h: subject.box.h } : null;
+  const subject = refinedSubject(photo);
+  return subject ? { x: subject.box.x, y: subject.box.y, w: subject.box.w, h: subject.box.h } : null;
 }
 
 /** The picks a slideshow uses: ready ones (edited, with a review picture), in order, at most SLIDESHOW_MAX. */

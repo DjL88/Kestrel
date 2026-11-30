@@ -21,7 +21,7 @@ import {
   type Size,
 } from './canvasView';
 import { CheckOverlay } from './CheckOverlay';
-import { renderWord } from './editStatus';
+import { readinessBadge, renderWord } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -151,6 +151,14 @@ export function EditPicture({
           </span>
         )}
         <span data-testid="v3-source" title={sourceWords(photo)}>{sourceWords(photo)}</span>
+        {(() => {
+          // While the background pipeline is still finding this photo's subject or developing it, say so (once it is
+          // ready the picture itself shows it).
+          const ready = readinessBadge(photo);
+          return ready && ready.kind !== 'ready'
+            ? <span className="v3-badge-word v3-ready" title={T.tipReadiness} data-testid="v3-edit-ready" data-ready={ready.kind}><Icon name={ready.icon} size={13} /><span>{ready.word}</span></span>
+            : null;
+        })()}
         {(after || draft) && (
           <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
             {detailProgress !== null ? say('renderDetail', { percent: Math.round(detailProgress * 100) }) : render.word}

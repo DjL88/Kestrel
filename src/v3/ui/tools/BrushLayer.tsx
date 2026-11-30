@@ -21,6 +21,8 @@ export interface PenResult {
   points: StrokePoint[];
   erase: boolean;
   isPen: boolean;
+  /** How long the press lasted, ms (a long press on a tap takes that part away). */
+  heldMs: number;
 }
 
 /**
@@ -31,7 +33,7 @@ export function useMaskPen(setPen: (pen: PhotoPen | null) => void, mode: PlaceMo
   onDone: (result: PenResult) => void): { points: { x: number; y: number }[]; erase: boolean } | null {
   const [live, setLive] = useState<{ points: { x: number; y: number }[]; erase: boolean } | null>(null);
   const points = useRef<StrokePoint[]>([]);
-  const state = useRef({ sizePct, erase, onDone, mode, pen: false, erasing: false });
+  const state = useRef({ sizePct, erase, onDone, mode, pen: false, erasing: false, startedAt: 0 });
   state.current = { ...state.current, sizePct, erase, onDone, mode };
   useEffect(() => {
     if (!mode) { setPen(null); return undefined; }
@@ -43,6 +45,7 @@ export function useMaskPen(setPen: (pen: PhotoPen | null) => void, mode: PlaceMo
       onStrokeStart: (p) => {
         points.current = [point(p)];
         state.current.pen = p.kind === 'pen';
+        state.current.startedAt = Date.now();
         state.current.erasing = state.current.erase || p.erase;
         setLive({ points: points.current.map(({ x, y }) => ({ x, y })), erase: state.current.erasing });
       },
@@ -61,7 +64,7 @@ export function useMaskPen(setPen: (pen: PhotoPen | null) => void, mode: PlaceMo
         points.current = [];
         setLive(null);
         if (!p || !done.length || !state.current.mode) return;
-        state.current.onDone({ mode: state.current.mode, points: done, erase: state.current.erasing, isPen: state.current.pen });
+        state.current.onDone({ mode: state.current.mode, points: done, erase: state.current.erasing, isPen: state.current.pen, heldMs: Date.now() - state.current.startedAt });
       },
     });
     return () => setPen(null);

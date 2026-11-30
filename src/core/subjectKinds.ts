@@ -1,0 +1,122 @@
+/**
+ * What kind of subject a photo shows, in plain words, from the SigLIP 2 subject labels (src/core/subjectLabels.ts) and,
+ * when known, the species name (BioCLIP 2 on the best and picks). Used by Choose's "Group by: Subjects", its subject
+ * chips and the tiles. Pure: no model, no DOM.
+ *
+ * Honest by construction:
+ *  - a photo with no label (no labels pack, or the reading was unsure) has no kind: it is never guessed into one;
+ *  - a species name is always a suggestion, never a fact. The share is relative among the names the species pack knows
+ *    (src/providers/speciesValidator.ts rankWithValidator), NOT a calibrated probability: at SPECIES_SURE_SHARE or more
+ *    the name is shown on its own with a "suggested, not a certainty" tip; below that (but named at all, which the
+ *    pipeline already holds to its own bar) it is "may be …"; 'unknown' says nothing;
+ *  - a group is named after a species only when every photo in it has that same sure species.
+ */
+
+/** The kinds a photo can be grouped under, in the order chips are listed when counts tie. Never rename an id. */
+export const SUBJECT_KINDS = [
+  'bird', 'mammal', 'animal', 'dog', 'cat', 'horse', 'insect', 'butterfly', 'aircraft', 'helicopter', 'vehicle', 'boat', 'train',
+  'person', 'flower', 'plant', 'landscape', 'seascape', 'sky', 'night-sky', 'building', 'scene',
+] as const;
+export type SubjectKind = (typeof SUBJECT_KINDS)[number];
+
+/**
+ * A label id (or the group answer the labels reader gives when two close labels share a group) to the kind it is
+ * grouped under. Every bird label is a bird: the species, when known, tells them apart.
+ */
+const KIND_OF_LABEL: Readonly<Record<string, SubjectKind>> = {
+  bird: 'bird', raptor: 'bird', seabird: 'bird', waterbird: 'bird', songbird: 'bird',
+  mammal: 'mammal', animal: 'animal', dog: 'dog', cat: 'cat', horse: 'horse',
+  insect: 'insect', butterfly: 'butterfly',
+  aircraft: 'aircraft', helicopter: 'helicopter', vehicle: 'vehicle', boat: 'boat', train: 'train',
+  person: 'person', flower: 'flower', plant: 'plant',
+  landscape: 'landscape', seascape: 'seascape', sky: 'sky', 'night-sky': 'night-sky', building: 'building', scene: 'scene',
+};
+
+/** Kinds a species name can belong to (a species is never shown for an aircraft or a landscape). */
+const LIVING: ReadonlySet<SubjectKind> = new Set(['bird', 'mammal', 'animal', 'dog', 'cat', 'horse', 'insect', 'butterfly', 'flower', 'plant']);
+
+/**
+ * A clear lead among the known names (relative share, not a probability): from here the name is shown without "may be",
+ * still as a suggestion (its tip says so). Between the pipeline's own bar and this it is "may be".
+ */
+export const SPECIES_SURE_SHARE = 0.85;
+
+export interface KindLabel { label: string; score?: number }
+export interface SpeciesGuess { common: string; scientific: string; share: number }
+
+/** The kind of the best label (the list is best first), or null when there is no label or it is not one we know. */
+export function kindOfLabels(labels: readonly KindLabel[] | null | undefined): SubjectKind | null {
+  const best = labels?.[0]?.label;
+  return best ? KIND_OF_LABEL[best] ?? null : null;
+}
+
+export const isSubjectKind = (value: unknown): value is SubjectKind => typeof value === 'string' && (SUBJECT_KINDS as readonly string[]).includes(value);
+
+/** Can a photo of this kind carry a species name? (Unknown kind: yes, the species model only runs on living subjects' crops.) */
+export const kindTakesSpecies = (kind: SubjectKind | null): boolean => kind === null || LIVING.has(kind);
+
+/** Is this a living kind (one a species name can belong to)? Unknown kind: no. */
+export const isLivingKind = (kind: SubjectKind | null): boolean => kind !== null && LIVING.has(kind);
+
+export type SpeciesShown = { name: string; sure: true } | { name: string; sure: false } | null;
+
+/** How a species is shown: plainly when sure, "may be" when named below the sure share, nothing when unknown. */
+export function speciesShown(species: SpeciesGuess | 'unknown' | null | undefined, kind: SubjectKind | null = null): SpeciesShown {
+  if (!species || species === 'unknown' || !kindTakesSpecies(kind)) return null;
+  const name = species.common?.trim();
+  if (!name || !Number.isFinite(species.share)) return null;
+  return { name, sure: species.share >= SPECIES_SURE_SHARE };
+}
+
+/**
+ * The English plural of a common name for a group heading ("Atlantic Puffin" → "Atlantic Puffins"). Conservative: the
+ * last word only, the usual rules and a few irregular birds and animals; a name it cannot be sure of is left as it is.
+ */
+export function pluralEn(name: string): string {
+  const trimmed = name.trim();
+  const match = /^(.*?)([A-Za-z]+)$/.exec(trimmed);
+  if (!match) return trimmed;
+  const [, head, last] = match;
+  const lower = last.toLowerCase();
+  const irregular: Record<string, string> = {
+    goose: 'geese', mouse: 'mice', ox: 'oxen', deer: 'deer', sheep: 'sheep', grouse: 'grouse', moose: 'moose', bison: 'bison',
+    fish: 'fish', salmon: 'salmon', trout: 'trout', quail: 'quail', person: 'people', child: 'children', wolf: 'wolves',
+  };
+  const keepCase = (word: string) => (last[0] === last[0].toUpperCase() ? word[0].toUpperCase() + word.slice(1) : word);
+  if (irregular[lower]) return head + keepCase(irregular[lower]);
+  if (/(s|x|z|ch|sh)$/.test(lower)) return `${trimmed}es`;
+  if (/[^aeiou]y$/.test(lower)) return `${head}${last.slice(0, -1)}ies`;
+  return `${trimmed}s`;
+}
+
+/** What a kind group is called, as the caller words it (an i18n key per form). */
+export type KindGroupName =
+  | { form: 'kind'; kind: SubjectKind }
+  | { form: 'species'; kind: SubjectKind; species: string }
+  | { form: 'kinds'; kind: SubjectKind; count: number };
+
+/**
+ * The name of one kind group from the sure species of its photos (one entry per photo, null when not sure): every photo
+ * the same sure species → the species ("Puffins"); two or more sure species → the kind with a count ("Birds · 3 kinds");
+ * otherwise the kind ("Birds"). A "may be", or a photo with no species, never lets a species name the group.
+ */
+export function kindGroupName(kind: SubjectKind, sureSpecies: readonly (string | null | undefined)[]): KindGroupName {
+  if (!kindTakesSpecies(kind)) return { form: 'kind', kind };
+  const names = new Set(sureSpecies.map((s) => s?.trim()).filter((s): s is string => Boolean(s)));
+  const everyOne = sureSpecies.length > 0 && sureSpecies.every((s) => Boolean(s?.trim()));
+  if (names.size === 1 && everyOne) return { form: 'species', kind, species: [...names][0] };
+  if (names.size > 1) return { form: 'kinds', kind, count: names.size };
+  return { form: 'kind', kind };
+}
+
+/** Kinds present in a shoot with their counts, biggest first (ties in SUBJECT_KINDS order), for the chips. */
+export function kindCounts(kinds: readonly (SubjectKind | null | undefined)[]): { kind: SubjectKind; count: number }[] {
+  const counts = new Map<SubjectKind, number>();
+  for (const kind of kinds) if (kind) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  return [...counts].map(([kind, count]) => ({ kind, count }))
+    .sort((a, b) => b.count - a.count || SUBJECT_KINDS.indexOf(a.kind) - SUBJECT_KINDS.indexOf(b.kind));
+}
+
+/** Words key for a kind's plural name in src/i18n/areas/v3/found.ts ('night-sky' → 'kindNightSky'). */
+export const kindWordKey = (kind: SubjectKind): string =>
+  `kind${kind.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')}`;
