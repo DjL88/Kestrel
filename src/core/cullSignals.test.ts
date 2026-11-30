@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dhashDistance, measureForCull, scoreCull, type CullMeasures } from './cullSignals';
-
+import { dhashDistance, maskedHashDistance, measureForCull, scoreCull, type CullMeasures } from './cullSignals';
 // ---------------------------------------------------------------- synthetic pictures
 
 const W = 512, H = 341;
@@ -214,6 +213,138 @@ test('focus box is optional, expanded a little, and a tiny box still reads the b
   assert.equal(measure(SUBJECT, { x: NaN, y: 0, w: 0.1, h: 0.1 }).focusSharpness, null);
 });
 
+// ---------------------------------------------------------------- a focus box on plain sky beside the subject
+
+/** A small sharp bird on a plain sky (a gentle gradient with fine grain), as a long lens sees it. */
+const SKY = addNoise(pic(W, H, (_x, y) => [95 + 0.06 * y, 140 + 0.05 * y, 205]), 1.2, 41);
+const BIRD = withSubject(SKY, 300, 160, 30, 20, 42);
+
+test('a focus box on plain sky just beside a sharp subject reads the detail beside it: never "missed", never "the subject"', () => {
+  // The camera's box (wide-area AF) sits on the sky a few pixels to the right of the bird, as on real long-lens frames.
+  const besideBox = { x: 345 / W, y: 150 / H, w: 30 / W, h: 20 / H };
+  const m = measure(BIRD, besideBox);
+  assert.equal(m.focusWhere, 'beside');
+  assert.ok(m.focusSharpness !== null && m.focusSharpness > 0.6, `beside ${m.focusSharpness}`);
+  const s = scoreCull(m);
+  assert.ok(!s.reasons.includes('reasonFocusMissed'), s.reasons.join());
+  assert.ok(!s.reasons.includes('reasonFocusHit'), 'the box was not on it: not a hit either');
+  assert.ok(s.reasons.includes('reasonSharpBesideFocus'));
+  assert.ok(!s.reasons.includes('reasonSharpSubject'), 'never called "the subject" from beside the box');
+  assert.ok(s.score > 70, `score ${s.score}`);
+  // The box right on the bird is still a hit.
+  const on = measure(BIRD, { x: 285 / W, y: 150 / H, w: 30 / W, h: 20 / H });
+  assert.equal(on.focusWhere, 'box');
+  assert.ok(scoreCull(on).reasons.includes('reasonFocusHit'));
+});
+
+test('a focus box on plain sky with nothing sharp near it is unknown, not "missed"', () => {
+  const m = measure(BIRD, { x: 40 / W, y: 280 / H, w: 30 / W, h: 20 / H });
+  assert.equal(m.focusWhere, 'plain');
+  assert.equal(m.focusSharpness, null);
+  const s = scoreCull(m);
+  assert.ok(!s.reasons.includes('reasonFocusMissed'), s.reasons.join());
+  assert.equal(s.score, scoreCull(measure(BIRD)).score, 'scored as if there were no box');
+});
+
+test('a defocused subject in the box stays a miss even with sharp detail beside it (back-focus is never excused)', () => {
+  const r = rng(51);
+  const leaves = Array.from({ length: 129 * 86 }, () => (r() - 0.5) * 90);
+  const busy = pic(W, H, (x, y) => { const v = 110 + 30 * Math.sin(x * 0.9 + y * 0.5) + leaves[Math.floor(y / 4) * 129 + Math.floor(x / 4)]; return [v, v * 1.05, v * 0.9]; });
+  const backFocused = blur(withSubject(busy, 300, 160, 46, 32, 52), 4, 3, inSubject(300, 160, 50, 36));
+  const m = measure(backFocused, SUBJECT_BOX);
+  assert.equal(m.focusWhere, 'box');
+  assert.ok(scoreCull(m).reasons.includes('reasonFocusMissed'));
+});
+
+// ---------------------------------------------------------------- panning
+
+/** Blur along x only (a pan following a subject moving across the frame), `passes` box passes of `radius`. */
+function streakX(p: Pic, radius: number, passes = 3): Pic {
+  let src = new Float32Array(p.rgb);
+  for (let pass = 0; pass < passes; pass += 1) {
+    const dst = new Float32Array(src.length);
+    for (let y = 0; y < p.h; y += 1) for (let x = 0; x < p.w; x += 1) for (let c = 0; c < 3; c += 1) {
+      let sum = 0;
+      for (let k = -radius; k <= radius; k += 1) sum += src[(y * p.w + Math.min(p.w - 1, Math.max(0, x + k))) * 3 + c];
+      dst[(y * p.w + x) * 3 + c] = sum / (2 * radius + 1);
+    }
+    src = dst;
+  }
+  return { w: p.w, h: p.h, rgb: src };
+}
+/** Busy background (trees, a crowd): random 3 px blobs of strong contrast. */
+function busyBackground(seed: number): Pic {
+  const r = rng(seed);
+  const cells = Array.from({ length: Math.ceil(W / 3) * Math.ceil(H / 3) }, () => (r() - 0.5) * 120);
+  return pic(W, H, (x, y) => { const v = 120 + cells[Math.floor(y / 3) * Math.ceil(W / 3) + Math.floor(x / 3)]; return [v * 0.9, v, v * 0.8]; });
+}
+
+/** A subject with detail in every direction (plumage, fur): random 2 px cells, no stripes. */
+function withMottledSubject(bg: Pic, cx: number, cy: number, rx: number, ry: number, seed: number): Pic {
+  const r = rng(seed);
+  const cells = Array.from({ length: Math.ceil(W / 2) * Math.ceil(H / 2) }, () => (r() - 0.5) * 2);
+  const inside = inSubject(cx, cy, rx, ry);
+  return pic(W, H, (x, y) => {
+    const i = (y * W + x) * 3;
+    if (!inside(x, y)) return [bg.rgb[i], bg.rgb[i + 1], bg.rgb[i + 2]];
+    const v = 120 + 50 * cells[Math.floor(y / 2) * Math.ceil(W / 2) + Math.floor(x / 2)];
+    return [v * 1.08, v * 0.95, v * 0.8];
+  });
+}
+
+test('a panned shot: the streaked background is intended, not detail and not a fault; the sharp subject still counts', () => {
+  const panned = withMottledSubject(addNoise(streakX(busyBackground(61), 10), 1, 62), 260, 170, 50, 34, 63);
+  const m = measure(panned, { x: 245 / W, y: 160 / H, w: 30 / W, h: 20 / H });
+  assert.equal(m.panning, true);
+  assert.ok(m.peakSharpness > 0.6, `peak ${m.peakSharpness}`);
+  const s = scoreCull(m);
+  assert.ok(s.reasons.includes('reasonPanning'), s.reasons.join());
+  assert.ok(!s.reasons.includes('reasonSoft') && !s.reasons.includes('reasonFocusMissed'), s.reasons.join());
+  assert.ok(s.score > 70, `score ${s.score}`);
+});
+
+test('an ordinary soft background, or a frame blurred every way, is not a pan', () => {
+  assert.notEqual(measure(SUBJECT).panning, true);
+  const allWays = withSubject(addNoise(blur(busyBackground(71), 4, 3), 1, 72), 260, 170, 50, 34, 73);
+  assert.notEqual(measure(allWays).panning, true);
+  assert.notEqual(measure(BIRD).panning, true);
+});
+
+test('crisp streaks all one way (grass or reeds in focus, ripples on water) round a still subject are not a pan', () => {
+  // Fine vertical lines across the whole frame, as sharp as the subject: grass in the focal plane, not panning blur.
+  const r = rng(81);
+  const blades = Array.from({ length: W }, () => (r() - 0.5) * 140);
+  const grass = pic(W, H, (x, y) => { const v = 110 + blades[x] * (0.8 + 0.2 * Math.sin(y * 0.05)); return [v * 0.7, v, v * 0.6]; });
+  const m = measure(withMottledSubject(addNoise(grass, 1, 82), 260, 170, 50, 34, 83), { x: 245 / W, y: 160 / H, w: 30 / W, h: 20 / H });
+  assert.notEqual(m.panning, true);
+  assert.ok(!scoreCull(m).reasons.includes('reasonPanning'));
+});
+
+test('a failed pan, the subject smeared as well as the background, is not excused as a pan', () => {
+  // The same panned background, but the subject is streaked too (the camera did not follow it).
+  const smeared = streakX(withMottledSubject(addNoise(streakX(busyBackground(61), 10), 1, 62), 260, 170, 50, 34, 63), 6);
+  const m = measure(smeared, { x: 245 / W, y: 160 / H, w: 30 / W, h: 20 / H });
+  assert.notEqual(m.panning, true);
+  const sc = scoreCull(m);
+  assert.ok(!sc.reasons.includes('reasonPanning'), sc.reasons.join());
+  assert.ok(!sc.reasons.includes('reasonSharpBesideFocus'), sc.reasons.join());
+  // Nor is it called sharp: at 512 px the streaks' crisp edges read sharp, but nothing that is not streaked is.
+  assert.equal(m.smeared, true);
+  assert.ok(!sc.reasons.some((k) => /Sharp|FocusHit/.test(k)), sc.reasons.join());
+  // A real pan (the subject sharp) is not "smeared".
+  assert.notEqual(measure(withMottledSubject(addNoise(streakX(busyBackground(61), 10), 1, 62), 260, 170, 50, 34, 63)).smeared, true);
+});
+
+test('a soft subject beside a plain focus box is no "sharp beside the focus area": the box reading stands, a miss', () => {
+  // The bird beside the box is motion-smeared: something lies beside the box, but nothing there is sharp.
+  const smearedBird = blur(BIRD, 2, 3, inSubject(300, 160, 40, 30));
+  const m = measure(smearedBird, { x: 345 / W, y: 150 / H, w: 30 / W, h: 20 / H });
+  assert.notEqual(m.focusWhere, 'beside');
+  assert.ok(!scoreCull(m).reasons.includes('reasonSharpBesideFocus'));
+  // The same box beside the crisp bird still reads the detail beside it.
+  assert.equal(measure(BIRD, { x: 345 / W, y: 150 / H, w: 30 / W, h: 20 / H }).focusWhere, 'beside');
+});
+
 // ---------------------------------------------------------------- exposure and clipping
 
 test('a well-lit subject on a dark background is well exposed, not "dark"', () => {
@@ -237,6 +368,37 @@ test('an underexposed subject is dark, an overexposed one is bright', () => {
   assert.ok(scoreCull(b).reasons.includes('reasonFrameBright'));
   assert.ok(scoreCull({ ...b, focusSharpness: 0.7 }).reasons.includes('reasonBright'));
   assert.ok(scoreCull(measure(SUBJECT)).score > scoreCull(d).score);
+});
+
+test('a RAW under-exposed on purpose (about 1 to 1.5 EV) costs little or nothing; a JPEG keeps the penalty', () => {
+  // A sharp subject placed well below the mid-tones (as birds against sky at -0.67 EV and more), shadows not crushed.
+  const under = withSubject(softBackground(6, [22, 26, 22], 5), 260, 170, 70, 50, 7, 31, 10);
+  const m = measure(under, SUBJECT_BOX);
+  assert.ok(m.subjectTone! < 0.15, `subject tone ${m.subjectTone}`);
+  assert.ok((m.rawExposure ?? 0) > m.exposure + 0.3, `raw ${m.rawExposure} vs as shot ${m.exposure}`);
+  const jpeg = scoreCull(m), raw = scoreCull(m, undefined, { raw: true });
+  assert.ok(raw.score >= jpeg.score + 6, `raw ${raw.score} vs jpeg ${jpeg.score}`);
+  assert.ok(jpeg.reasons.includes('reasonDark') || jpeg.reasons.includes('reasonFrameDark'), jpeg.reasons.join());
+  assert.ok(!raw.reasons.some((k) => /Dark|WellExposed/.test(k)), `recovered from the RAW: no words either way (${raw.reasons.join()})`);
+  // Within a few points of the same measures with a perfect exposure.
+  const ideal = scoreCull({ ...m, exposure: 1 });
+  assert.ok(raw.score >= ideal.score - 3, `recoverable ${raw.score} vs ideal ${ideal.score}`);
+});
+
+test('a RAW whose subject is crushed to black is not recoverable: the penalty stays', () => {
+  const crushed = withSubject(softBackground(6, [8, 9, 8], 3), 260, 170, 70, 50, 7, 14, 30);
+  const m = measure(crushed, SUBJECT_BOX);
+  assert.equal(m.rawExposure, m.exposure, 'crushed shadows on the subject: nothing to recover');
+  assert.equal(scoreCull(m, undefined, { raw: true }).score, scoreCull(m).score);
+});
+
+test('a failed pan (smeared) gets no sharpness words, not even "the subject is sharp"; the points stand', () => {
+  const m = measure(SUBJECT, SUBJECT_BOX);
+  const said = scoreCull(m), quiet = scoreCull({ ...m, smeared: true });
+  assert.ok(said.reasons.includes('reasonSharpSubject') && said.reasons.includes('reasonFocusHit'));
+  assert.ok(!quiet.reasons.some((k) => /Sharp|FocusHit|Panning/.test(k)), quiet.reasons.join());
+  assert.equal(quiet.score, said.score);
+  assert.deepEqual(scoreCull({ ...m, smeared: false }).reasons, said.reasons);
 });
 
 test('without the subject tone, dark or bright falls back to the frame lightness', () => {
@@ -295,6 +457,27 @@ test('difference hash: a slightly shifted and brightened copy is close, a differ
   const d = dhashDistance(a, measure(other).dhash);
   assert.ok(d > 18, `different scene ${d}`);
   assert.equal(dhashDistance(a, a), 0);
+});
+
+test('the hash mask marks textured bits: plain sky has (almost) none, a textured scene has many', () => {
+  const plain = measure(SKY);
+  // Structure at the hash's scale (a ninth of the frame): fine texture alone averages out within a cell.
+  const textured = measure(withSubject(softBackground(77, [60, 80, 140], 60), 120, 220, 80, 60, 78));
+  const bits = (hex: string) => [...hex].reduce((n, c) => n + parseInt(c, 16).toString(2).replace(/0/g, '').length, 0);
+  assert.match(plain.dhashMask ?? '', /^[0-9a-f]{16}$/);
+  assert.ok(bits(plain.dhashMask!) <= 4, `plain sky mask ${plain.dhashMask}`);
+  assert.ok(bits(textured.dhashMask!) >= 40, `textured mask ${textured.dhashMask}`);
+});
+
+test('maskedHashDistance counts only bits textured in both; plain sky never reads as a change', () => {
+  const FULL = 'ffffffffffffffff', NONE = '0000000000000000';
+  assert.equal(maskedHashDistance('0000000000000000', FULL, 'ffffffffffffffff', FULL), 64);
+  assert.equal(maskedHashDistance('0000000000000000', FULL, '00000000000000ff', FULL), 8);
+  assert.equal(maskedHashDistance('0000000000000000', NONE, 'ffffffffffffffff', NONE), 0, 'nothing textured: no change');
+  assert.equal(maskedHashDistance('0123456789abcdef', '00000000000000ff', 'fedcba9876543210', '00000000000000ff'), 64, 'only the textured byte counts, and it differs');
+  // A bit textured in only one picture counts as half a difference (something appeared or went).
+  assert.equal(maskedHashDistance('0000000000000000', 'ffffffff00000000', '0000000000000000', 'ffffffffffffffff'), 64 * (32 / 4) / (32 + 16));
+  assert.equal(maskedHashDistance('bad', FULL, NONE, FULL), 64);
 });
 
 test('dhashDistance counts bits and treats malformed hashes as far apart', () => {
