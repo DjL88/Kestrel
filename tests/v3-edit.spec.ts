@@ -107,11 +107,11 @@ test('Edit canvas: Fit, 100% and 200% in true percentages, navigator when zoomed
   await page.keyboard.press('F6');
   await expect(page.getByTestId('v3-filmstrip')).toHaveCount(0);
 
-  // Target: at 1280×800 the photo area covers at least 60% of the screen. NOT MET today (about 40-46%): reported, not
-  // asserted, so a green run never claims it.
+  // The 60% target is for 1440×900 with the panel docked and is asserted in v3-layout.spec.ts; at this 1280×800 it is
+  // reported only.
   const canvas = (await page.getByTestId('v3-edit-canvas').boundingBox())!;
   const view = page.viewportSize()!;
-  testInfo.annotations.push({ type: 'photo share (target 60%, not met)', description: `${Math.round((canvas.width * canvas.height) / (view.width * view.height) * 100)}%` });
+  testInfo.annotations.push({ type: 'photo area at 1280×800', description: `${Math.round((canvas.width * canvas.height) / (view.width * view.height) * 100)}%` });
 });
 
 test('Edit: Strength draws a Preview at once, then the status reads Exact', async ({ page }, testInfo) => {
@@ -146,25 +146,29 @@ test('Edit: Strength draws a Preview at once, then the status reads Exact', asyn
 
 test('phone: the sheet holds the tabs in its header, the photo keeps its share, one bottom bar, Share in thumb reach', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'phone layout');
-  await openEdit(page, 2);
+  await openEdit(page, 2, { rest: true });
   const sheet = page.getByTestId('v3-edit-sheet');
-  await expect(sheet).toHaveAttribute('data-sheet', 'half');
+  // At rest the sheet peeks (one line under its tabs), so the photo has the screen.
+  await expect(sheet).toHaveAttribute('data-sheet', 'peek');
+  await expect(page.getByTestId('v3-sheet-peek')).toContainText('Auto');
   await expect(sheet.getByRole('tab')).toHaveCount(5);
   await expect(page.locator('.v3-tabbar')).toHaveCount(1);
   const view = page.viewportSize()!;
-  // Target: the photo keeps 45% of the screen's height. NOT MET with the sheet at half: the photo's frame is about 35%
-  // (a 3:2 photo across a 390 px phone is 30% at most). Measured on the photo's frame itself, not the larger stage
-  // around it, and reported; the assertion only guards against it getting smaller.
-  const canvas = (await page.getByTestId('v3-edit-canvas').boundingBox())!;
-  testInfo.annotations.push({ type: 'photo frame height at half (target 45%, not met)', description: `${Math.round((canvas.height / view.height) * 100)}%` });
-  expect(canvas.height / view.height).toBeGreaterThanOrEqual(0.33);
+  const frameAt = async () => (await page.getByTestId('v3-edit-canvas').boundingBox())!.height / view.height;
+  const atPeek = await frameAt();
   const share = (await page.getByTestId('v3-share-photo').boundingBox())!;
   expect(share.y).toBeGreaterThan(view.height * 0.66);
+  // Half: the photo's area keeps at least 45% of the screen's height (spec section 3).
+  await page.getByTestId('v3-sheet-grip').click();
+  await expect(sheet).toHaveAttribute('data-sheet', 'half');
+  const atHalf = await frameAt();
+  testInfo.annotations.push({ type: 'photo area height (peek, half)', description: `${Math.round(atPeek * 100)}%, ${Math.round(atHalf * 100)}%` });
+  expect(atHalf).toBeGreaterThanOrEqual(0.45);
+  expect(atPeek).toBeGreaterThan(atHalf);
   await page.getByTestId('v3-sheet-grip').click();
   await expect(sheet).toHaveAttribute('data-sheet', 'full');
   await page.getByTestId('v3-sheet-grip').click();
   await expect(sheet).toHaveAttribute('data-sheet', 'peek');
-  await expect(page.getByTestId('v3-sheet-peek')).toContainText('Auto');
   const scroll = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(scroll).toBeLessThanOrEqual(0);
 });

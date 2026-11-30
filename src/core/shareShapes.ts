@@ -52,8 +52,8 @@ export interface ShareShape {
 }
 
 export const YOUR_FRAME: ShareShape = { id: 'frame', preset: 'frame' };
-/** Share starts with "Your frame" and Instagram 4:5 (the phone wireframe); the rest come from "+ Add a shape". */
-export const DEFAULT_SHAPES: readonly ShareShape[] = [YOUR_FRAME, { id: 'ig45', preset: 'ig45' }];
+/** Share starts with "Your frame" only (owner, 30 Nov); every other shape comes from "+ Add a shape". */
+export const DEFAULT_SHAPES: readonly ShareShape[] = [YOUR_FRAME];
 
 export const MIN_RATIO = 0.2;
 export const MAX_RATIO = 5;

@@ -71,11 +71,14 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const [compare, setCompare] = useState<number | null>(null);
   const [overlay, setOverlay] = useState<OverlayId | null>(null);
   const [shapes, setShapes] = useState(false);
-  const [histogramOpen, setHistogramOpen] = useState(() => remembered(HISTOGRAM_KEY, true));
+  // The histogram starts open only on a big computer screen; on smaller screens it starts folded so the photo gets the
+  // room (H or its button opens it, and the choice is remembered).
+  const [histogramOpen, setHistogramOpen] = useState(() => remembered(HISTOGRAM_KEY, roomyScreen(layout)));
   const [filmstrip, setFilmstrip] = useState(() => remembered(FILMSTRIP_KEY, false));
   const [grid, setGrid] = useState(false);
   const [tab, setTab] = useState<EditTab>('auto');
-  const [sheet, setSheet] = useState<SheetHeight>('half');
+  // A phone's sheet starts at peek, so the photo has most of the screen at rest.
+  const [sheet, setSheet] = useState<SheetHeight>('peek');
   const [panHeld, setPanHeld] = useState(false);
   const [draft, setDraftState] = useState<Draft | null>(null);
   const [pen, setPen] = useState<PhotoPen | null>(null);
@@ -268,10 +271,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
               ) : (
                 <>
                   <ZoomButtons zoom={zoom} ratio={fitRatioNow} onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy} />
-                  <label className="v3-select">
-                    <span>{T.showOnPhoto}</span>
+                  <label className="v3-select" title={T.showOnPhoto}>
+                    <span className="v3-sr-only">{T.showOnPhoto}</span>
                     <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
-                      <option value="">{T.overlayNone}</option>
+                      <option value="">{overlay ? T.overlayNone : T.showOnPhoto}</option>
                       {checks.filter((check) => check.evidence).map((check) => (
                         <option key={check.id} value={check.id}>{T[check.id === 'focus' ? 'checkFocus' : check.id === 'light' ? 'checkLight' : 'checkColour']}</option>
                       ))}
@@ -282,14 +285,16 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <button type="button" className="v3-button" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip} data-testid="v3-shapes">
                     {T.shareShapes}
                   </button>
-                  <button type="button" className="v3-button v3-quiet" aria-keyshortcuts="M" disabled={!overlay && !shapes} onClick={() => { setOverlay(null); setShapes(false); }}>
-                    {T.marksOff}
-                  </button>
-                  {(
-                    <button type="button" className="v3-button v3-quiet" aria-pressed={filmstrip} aria-keyshortcuts="F6" onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
-                      {filmstrip ? T.filmstripHide : T.filmstripShow}
+                  {(overlay || shapes) && (
+                    <button type="button" className="v3-button v3-quiet" aria-keyshortcuts="M" title={T.marksOff + ' (M)'} onClick={() => { setOverlay(null); setShapes(false); }}>
+                      {T.marksOff}
                     </button>
                   )}
+                  <button type="button" className="v3-icon-button v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
+                    aria-label={filmstrip ? T.filmstripHide : T.filmstripShow} title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
+                    onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
+                    <Icon name="burst" size={18} />
+                  </button>
                 </>
               )} />
           </div>
@@ -303,6 +308,12 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       )}
     </div>
   );
+}
+
+/** A computer screen with room for the histogram open at rest (at least 900 px tall); phones and tablets start folded. */
+function roomyScreen(layout: string): boolean {
+  if (layout === 'phone' || layout === 'tablet') return false;
+  return typeof window === 'undefined' || window.innerHeight >= 900;
 }
 
 function ZoomButtons({ zoom, ratio, onFit, onPercent, onStep }: {

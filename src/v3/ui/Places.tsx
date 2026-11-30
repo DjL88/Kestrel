@@ -8,7 +8,7 @@
  * A place with nothing to show yet stays in view, says why in words, and tells you when pressed; the current place is
  * marked by an outline, a bar and bold words as well as colour.
  */
-import type { ReactNode, Ref } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { ShellLayout } from './dock/dockRules';
 import { disabledReason, type Place, type PlaceContent } from './placeKeys';
 import { Kite, ShellIcon, type ShellIconName } from './ShellIcons';
@@ -162,12 +162,9 @@ export function TopBar({ layout, place, counts, onBack, backLabel, saveState, on
           <span className="v3-sr-only">{T.appName}: </span>{placeName(place)}
         </h1>
         <div className="v3-topbar-slot" ref={titleSlot} />
-        {place === 'add' && (
-          <div className="v3-topbar-end">
-            <button type="button" className="v3-shell-icon-button" onClick={onKeys} aria-label={T.keysButton}><ShellIcon name="help" /></button>
-            <button type="button" className="v3-shell-icon-button" onClick={onSettings} aria-label={T.settingsButton} data-testid="v3-settings-button"><ShellIcon name="settings" /></button>
-          </div>
-        )}
+        <div className="v3-topbar-end">
+          <PhoneMoreMenu onKeys={onKeys} onSettings={onSettings} />
+        </div>
       </header>
     );
   }
@@ -184,6 +181,55 @@ export function TopBar({ layout, place, counts, onBack, backLabel, saveState, on
         <div className="v3-primary-slot" ref={primarySlot} data-testid="v3-primary-slot" />
       </div>
     </header>
+  );
+}
+
+/**
+ * Phone: the top bar's ⋯ menu on every place, holding Settings and Keys (the phone has no rail foot). A menu button with
+ * menu items: arrows move, Esc closes and returns focus, a press outside closes it.
+ */
+export function PhoneMoreMenu({ onKeys, onSettings }: { onKeys: () => void; onSettings: () => void }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    menu.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const away = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!menu.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open]);
+  // Focus goes back to the ⋯ button first, so the sheet that opens gives focus back there when it closes.
+  const pick = (action: () => void) => { setOpen(false); button.current?.focus(); action(); };
+  const name = `${T.settingsButton}, ${T.keysButton}`;
+  return (
+    <div className="v3-more-wrap">
+      <button type="button" ref={button} className="v3-shell-icon-button" aria-label={name} title={name} aria-haspopup="menu" aria-expanded={open}
+        onClick={() => setOpen((now) => !now)} data-testid="v3-more-menu">
+        <ShellIcon name="more" />
+      </button>
+      {open && (
+        <div ref={menu} role="menu" aria-label={name} className="v3-dock-menu v3-more-menu" data-testid="v3-more-menu-list"
+          onKeyDown={(event) => {
+            const items = [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+            const at = items.indexOf(document.activeElement as HTMLButtonElement);
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); }
+            else if (event.key === 'ArrowDown') { event.preventDefault(); items[(at + 1) % items.length]?.focus(); }
+            else if (event.key === 'ArrowUp') { event.preventDefault(); items[(at - 1 + items.length) % items.length]?.focus(); }
+            else if (event.key === 'Tab') setOpen(false);
+          }}>
+          <button type="button" role="menuitem" onClick={() => pick(onSettings)} data-testid="v3-settings-button">
+            <ShellIcon name="settings" size={18} /><span>{T.settingsButton}</span>
+          </button>
+          <button type="button" role="menuitem" onClick={() => pick(onKeys)} data-testid="v3-keys-button">
+            <ShellIcon name="help" size={18} /><span>{T.keysButton}</span>
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
 

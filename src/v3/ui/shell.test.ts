@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_DOCK, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shellLayoutFor, shownDock,
+  DEFAULT_DOCK, V2_FLOAT, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shellLayoutFor, shownDock,
 } from './dock/dockRules';
 import {
   EMPTY_MESSAGES, MIN_MESSAGE_MS, addMessage, dismissMessage, expireMessages, messageDuration, nextExpiry, setPaused,
@@ -45,13 +45,15 @@ test('docking: remembered per panel and per screen size; anything unreadable is 
   assert.deepEqual(parseDockState(null), DEFAULT_DOCK);
 });
 
-test('docking: a floating panel never leaves the window, and the arrow keys move it', () => {
-  const bounds = { viewWidth: 1440, viewHeight: 900, panelWidth: 360, keepVisible: 160, top: 56, margin: 12 };
-  assert.deepEqual(clampFloat(-500, -500, bounds), { x: 12, y: 56 });
-  assert.deepEqual(clampFloat(5000, 5000, bounds), { x: 1440 - 360 - 12, y: 900 - 160 });
-  assert.deepEqual(firstFloatPosition(bounds), { x: 1440 - 360 - 24, y: 72 });
+test('docking: a floating panel never leaves the window (V2 numbers), starts where V2 puts it, and the arrow keys move it', () => {
+  const bounds = { viewWidth: 1440, viewHeight: 900, panelWidth: 340, keepVisible: V2_FLOAT.keepVisible, top: V2_FLOAT.top, margin: V2_FLOAT.margin };
+  assert.deepEqual(clampFloat(-500, -500, bounds), { x: 12, y: 58 });
+  assert.deepEqual(clampFloat(5000, 5000, bounds), { x: 1440 - 340 - 12, y: 900 - 160 });
+  // V2 (stub.ts setPanelDock): 12 px in, 88 px down; V3 counts from the work area, right of the 72 px rail.
+  assert.deepEqual(firstFloatPosition(bounds), { x: 12, y: 88 });
+  assert.deepEqual(firstFloatPosition({ ...bounds, left: 72 }), { x: 84, y: 88 });
   assert.deepEqual(nudgeFloat({ x: 100, y: 100 }, 'ArrowRight', false, bounds), { x: 116, y: 100 });
-  assert.deepEqual(nudgeFloat({ x: 100, y: 100 }, 'ArrowUp', true, bounds), { x: 100, y: 56 });
+  assert.deepEqual(nudgeFloat({ x: 100, y: 100 }, 'ArrowUp', true, bounds), { x: 100, y: 58 });
   assert.equal(nudgeFloat({ x: 100, y: 100 }, 'Enter', false, bounds), null);
   // A window narrower than the panel still keeps its left edge on screen.
   assert.deepEqual(clampFloat(300, 300, { ...bounds, viewWidth: 300 }), { x: 12, y: 300 });

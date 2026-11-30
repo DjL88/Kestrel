@@ -76,6 +76,21 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
   await expect(page.getByTestId('v3-carry-on')).toContainText('Carry on with 2 photos');
 
   if (phone) {
+    // Settings and Keys are in the top bar's ⋯ menu on every place (the phone has no rail foot).
+    for (const name of ['Add', 'Choose', 'Edit', 'Share']) {
+      await placeButton(page, name).click();
+      await expect.poll(() => currentPlace(page)).toBe(name.toLowerCase());
+      await page.getByTestId('v3-more-menu').click();
+      await expect(page.getByRole('menuitem', { name: 'Keys' })).toBeVisible();
+      await page.getByRole('menuitem', { name: 'Settings' }).click();
+      await expect(page.getByTestId('v3-settings')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(page.getByTestId('v3-settings')).toBeHidden();
+    }
+    await page.getByTestId('v3-more-menu').click();
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('v3-more-menu-list')).toHaveCount(0);
+    await expect(page.getByTestId('v3-more-menu')).toBeFocused();
     // Back on a phone goes one place towards Add.
     await placeButton(page, 'Share').click();
     await page.getByTestId('v3-back').click();
@@ -118,7 +133,11 @@ test('phone: exactly one bottom bar, the primary button in thumb reach, Back and
 
 test('the key sheet traps focus, closes on Esc and gives focus back', async ({ page }) => {
   await open(page);
-  const opener = page.getByRole('button', { name: 'Keys' }).first();
+  // Phone: Keys is in the top bar's ⋯ menu, and focus comes back to that button.
+  const menu = page.getByTestId('v3-more-menu');
+  const viaMenu = (await menu.count()) > 0;
+  if (viaMenu) await menu.click();
+  const opener = viaMenu ? page.getByRole('menuitem', { name: 'Keys' }) : page.getByRole('button', { name: 'Keys' }).first();
   await opener.focus();
   await opener.press('Enter');
   const sheet = page.getByTestId('v3-key-sheet');
@@ -134,7 +153,7 @@ test('the key sheet traps focus, closes on Esc and gives focus back', async ({ p
   expect(await currentPlace(page)).toBe('add');
   await page.keyboard.press('Escape');
   await expect(sheet).toBeHidden();
-  await expect(opener).toBeFocused();
+  await expect(viaMenu ? menu : opener).toBeFocused();
   // ? opens it from the keyboard too.
   await page.keyboard.press('?');
   await expect(sheet).toBeVisible();
@@ -211,6 +230,7 @@ test('reduced motion and calm motion: nothing in the shell has a transition or a
   });
   expect(await longest()).toBe(0);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
   await page.getByTestId('v3-calm-motion').check();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-calm-motion', 'true');
@@ -218,31 +238,60 @@ test('reduced motion and calm motion: nothing in the shell has a transition or a
   expect(await longest()).toBe(0);
 });
 
-test('docking: the panel docks right, left, floats and collapses with Ctrl+Shift+D, and is remembered', async ({ page }, testInfo) => {
+/** Two drawn photos, every one measured, then Edit my best: the Edit place with its panel. */
+async function openEditPlace(page: Page) {
+  const errors = await open(page);
+  await addDrawnPhotos(page, 2);
+  await expect(page.getByTestId('v3-tile')).toHaveCount(2, { timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit my best 2\b/ }).click({ timeout: 60_000 });
+  await expect.poll(() => currentPlace(page)).toBe('edit');
+  await expect(page.getByTestId('v3-edit-canvas')).toBeVisible({ timeout: 60_000 });
+  return errors;
+}
+
+/** Ctrl+Shift+D from outside any field. */
+async function cycleDock(page: Page) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await page.keyboard.press('Control+Shift+D');
+}
+
+test('docking (V2 behaviour): the Edit panel docks right, left, floats and collapses with Ctrl+Shift+D, remembered per screen size', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'phones never float: the panel is the sheet');
   await page.setViewportSize({ width: 1440, height: 900 });
-  await open(page, '?check=dock');
+  const errors = await openEditPlace(page);
   const panel = page.getByTestId('v3-dock-panel');
-  const photo = page.getByTestId('v3-demo-photo');
+  const photo = page.getByTestId('v3-edit-canvas');
   await expect(panel).toHaveAttribute('data-dock', 'right');
   expect((await panel.boundingBox())!.x).toBeGreaterThan((await photo.boundingBox())!.x);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-dock-right.png` });
 
-  await page.keyboard.press('Control+Shift+D');
+  await cycleDock(page);
   await expect(panel).toHaveAttribute('data-dock', 'left');
   expect((await panel.boundingBox())!.x).toBeLessThan((await photo.boundingBox())!.x);
   await expect(page.getByTestId('v3-message').filter({ hasText: 'Panel docked on the left.' })).toBeVisible();
 
-  await page.keyboard.press('Control+Shift+D');
+  // V2: a docked panel's header is not a drag handle; dragging it leaves the panel docked.
+  const dockedHead = (await panel.locator('.v3-dock-title').boundingBox())!;
+  await page.mouse.move(dockedHead.x + 10, dockedHead.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(dockedHead.x + 300, dockedHead.y + 120, { steps: 6 });
+  await page.mouse.up();
+  await expect(panel).toHaveAttribute('data-dock', 'left');
+
+  // Float: placed where V2 places it (12 px into the work area, right of the 72 px rail, and 88 px down).
+  await cycleDock(page);
   await expect(panel).toHaveAttribute('data-dock', 'float');
-  const before = (await panel.boundingBox())!;
+  const placed = (await panel.boundingBox())!;
+  expect(Math.round(placed.x)).toBe(72 + 12);
+  expect(Math.round(placed.y)).toBe(88);
+  // The grip's arrow keys move it (16 px, 64 px with Shift).
   await page.getByTestId('v3-dock-grip').focus();
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Shift+ArrowDown');
   const after = (await panel.boundingBox())!;
-  expect(Math.round(after.x)).toBe(Math.round(before.x) - 16);
-  expect(Math.round(after.y)).toBe(Math.round(before.y) + 64);
-  // Dragged by the header, it stays inside the window.
+  expect(Math.round(after.x)).toBe(Math.round(placed.x) + 16);
+  expect(Math.round(after.y)).toBe(Math.round(placed.y) + 64);
+  // Dragged by the header, it stays inside the window (V2: 12 px from the side, 58 px from the top).
   const head = panel.locator('.v3-dock-title');
   const headBox = (await head.boundingBox())!;
   await page.mouse.move(headBox.x + 10, headBox.y + 10);
@@ -250,46 +299,53 @@ test('docking: the panel docks right, left, floats and collapses with Ctrl+Shift
   await page.mouse.move(-400, -400, { steps: 4 });
   await page.mouse.up();
   const dragged = (await panel.boundingBox())!;
-  expect(dragged.x).toBeGreaterThanOrEqual(12);
-  expect(dragged.y).toBeGreaterThanOrEqual(56);
+  expect(Math.round(dragged.x)).toBe(12);
+  expect(Math.round(dragged.y)).toBe(58);
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-dock-float.png` });
 
-  await page.keyboard.press('Control+Shift+D');
+  // Collapsed: the photo gets the whole width, one button brings the panel back.
+  await cycleDock(page);
   await expect(page.getByTestId('v3-dock-show')).toBeVisible();
   await expect(panel).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByTestId('v3-dock-show')).toBeVisible({ timeout: 30_000 });
+  // Remembered: leaving Edit and coming back keeps it collapsed; a wide screen keeps its own choice (docked right).
+  await places(page).getByRole('button', { name: /^Share/ }).click();
+  await expect.poll(() => currentPlace(page)).toBe('share');
+  await places(page).getByRole('button', { name: /^Edit/ }).click();
+  await expect(page.getByTestId('v3-dock-show')).toBeVisible();
+  await page.setViewportSize({ width: 1800, height: 1000 });
+  await expect(panel).toHaveAttribute('data-dock', 'right');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.getByTestId('v3-dock-show')).toBeVisible();
   await page.getByTestId('v3-dock-show').click();
   await expect(panel).toHaveAttribute('data-dock', 'right');
 
-  // The same places from the panel's menu, as ticked menu items.
+  // The same places from the panel's "…" menu, as ticked menu items; Esc closes it and gives focus back.
   await page.getByTestId('v3-dock-menu').click();
   await expect(page.getByTestId('v3-dock-right')).toHaveAttribute('aria-checked', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-dock-menu-list')).toHaveCount(0);
+  await expect(page.getByTestId('v3-dock-menu')).toBeFocused();
+  await page.getByTestId('v3-dock-menu').click();
   await page.getByTestId('v3-dock-left').click();
   await expect(panel).toHaveAttribute('data-dock', 'left');
-
-  // Dragging a docked panel's header floats it (as in V2).
-  const dockedHead = (await panel.locator('.v3-dock-title').boundingBox())!;
-  await page.mouse.move(dockedHead.x + 10, dockedHead.y + 10);
-  await page.mouse.down();
-  await page.mouse.move(dockedHead.x + 300, dockedHead.y + 120, { steps: 6 });
-  await page.mouse.up();
-  await expect(panel).toHaveAttribute('data-dock', 'float');
+  expect(errors).toEqual([]);
 });
 
-test('docking on a phone: the panel is the sheet under the photo and never floats', async ({ page }, testInfo) => {
+test('docking on a phone: the Edit panel is the sheet under the photo and never floats', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'phone layout');
-  await open(page, '?check=dock');
+  await openEditPlace(page);
   await expect(page.locator('.v3-dock')).toHaveAttribute('data-dock', 'sheet');
-  await page.keyboard.press('Control+Shift+D');
+  await cycleDock(page);
   await expect(page.locator('.v3-dock')).toHaveAttribute('data-dock', 'sheet');
   await expect(page.getByTestId('v3-dock-menu')).toHaveCount(0);
 });
 
 test('Controls: a dial turns the slider in use (one Undo step per turn) and its press goes back to Auto; a button can be learnt', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'macro pads and dials are checked on the computer layout');
-  await open(page, '?check=dock');
-  const slider = page.getByRole('slider', { name: 'Exposure' });
+  await openEditPlace(page);
+  await page.getByRole('tab', { name: /^Adjust/ }).click();
+  const slider = page.getByTestId('v3-adj-exposure').locator('input[type="range"]');
+  const auto = Number(await slider.getAttribute('data-auto-value'));
   await slider.focus();
   // The default dial keys: F19 turned left, F20 turned right, F21 pressed (Settings › Controls). Pads send these keys
   // through the system keyboard; Playwright's keyboard has no F13 to F24, so they are sent through Chromium's input.
@@ -299,14 +355,22 @@ test('Controls: a dial turns the slider in use (one Undo step per turn) and its 
       await cdp.send('Input.dispatchKeyEvent', { type, key: `F${n}`, code: `F${n}`, windowsVirtualKeyCode: 111 + n, nativeVirtualKeyCode: 111 + n });
     }
   };
+  const value = async () => Number(await slider.inputValue());
+  const turn = 3 * Number(await slider.getAttribute('step'));
   await padKey(20);
   await padKey(20);
   await padKey(20);
-  await expect(page.locator('.v3-slider output')).toHaveText('+0.3');
-  await expect(page.getByTestId('v3-demo-commits')).toHaveText('1');
+  await expect.poll(value).toBeCloseTo(auto + turn, 2);
+  await page.waitForTimeout(800); // the engine joins changes to one control within 0.7 s into one step
   await padKey(21);
-  await expect(page.locator('.v3-slider output')).toHaveText('0.0');
-  await expect(page.getByTestId('v3-demo-commits')).toHaveText('2');
+  await expect.poll(value).toBeCloseTo(auto, 2);
+  // One Undo step per turn: Undo takes back the press, then the whole turn.
+  await page.waitForTimeout(800);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await page.keyboard.press('Control+z');
+  await expect.poll(value).toBeCloseTo(auto + turn, 2);
+  await page.keyboard.press('Control+z');
+  await expect.poll(value).toBeCloseTo(auto, 2);
 
   await page.getByTestId('v3-settings-button').click();
   const controls = page.getByTestId('v3-controls');

@@ -28,6 +28,11 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
   const moving = useRef(false);
   const listRef = useRef<HTMLOListElement>(null);
   const sample = usePictureSample(photo.edit.afterUrl);
+  // While a new exact picture loads its sample is not there yet: sources are measured on this photo's last one, so a
+  // spot moved in that moment still gets measured sources (never none, which made Next source skip one).
+  const lastSample = useRef<{ id: string; rgba: NonNullable<typeof sample> } | null>(null);
+  if (sample) lastSample.current = { id, rgba: sample };
+  const measured = sample ?? (lastSample.current?.id === id ? lastSample.current.rgba : null);
   const nextTip = useTip(T.healNextTip);
   const moveTip = useTip(T.healMoveTip);
 
@@ -35,8 +40,8 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
   useEffect(() => { if (photo.edit.renderState === 'exact') setWaiting(false); }, [photo.edit.renderState, photo.edit.exactSeq]);
 
   const measure = (x: number, y: number, r: number): HealSource[] => {
-    if (!sample) return [];
-    try { return findHealSources(sample.data, sample.width, sample.height, 4, x, y, r, 6); } catch { return []; }
+    if (!measured) return [];
+    try { return findHealSources(measured.data, measured.width, measured.height, 4, x, y, r, 6); } catch { return []; }
   };
   const save = (next: HealSpot[]) => {
     moving.current = false;

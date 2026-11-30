@@ -11,7 +11,7 @@ import { join } from 'node:path';
 // Set V3_SPEED_SHOTS to a folder to save a picture of the engine's outputs (exact, proxy, focus crop, 100% tile).
 
 interface Numbers {
-  openMs: number; exactNoMasks: number[]; exactWithPair: number[] | null; queueWaitMaxMs: number; queueWaits: number;
+  openMs: number; exactNoMasks: number[]; renderNoMasks: number[]; cores: number; exactWithPair: number[] | null; queueWaitMaxMs: number; queueWaits: number;
   proxyMs: number | null; proxyEdge: number | null; focusCropMs: number | null; focusCentredOn: string | null;
   firstTileMs: number | null; nextTileMs: number | null; developsBefore: number; developsAfter: number;
 }
@@ -78,12 +78,15 @@ test('V3 engine speed: open, release to exact, queue wait, proxy, focus crop and
     const openMs = performance.now() - openStart;
     if (photoOf().edit.status === 'failed') throw new Error(`edit failed: ${photoOf().edit.message}`);
 
+    const renderMs: number[] = [];
     const exactOnce = async (patch: Record<string, number>) => {
       performance.clearMarks('v3:exact');
       engine.updateRecipe(id, patch);
       await until(() => photoOf().edit.renderState === 'exact');
       const marks = performance.getEntriesByName('v3:exact') as PerformanceMark[];
-      return (marks.at(-1)?.detail as { ms: number } | undefined)?.ms ?? NaN;
+      const detail = marks.at(-1)?.detail as { ms: number; renderMs: number } | undefined;
+      renderMs.push(detail?.renderMs ?? NaN);
+      return detail?.ms ?? NaN;
     };
     const hasPair = (photoOf().edit.auto?.recipe.masks ?? []).some((m) => m.id === 'auto-denoise-background');
     performance.clearMarks('v3:queue-wait');
@@ -95,7 +98,9 @@ test('V3 engine speed: open, release to exact, queue wait, proxy, focus crop and
     engine.setAutoParts(id, ['background', 'subject'], false);
     await until(() => photoOf().edit.renderState === 'exact');
     const exactNoMasks: number[] = [];
+    renderMs.length = 0;
     for (let i = 1; i <= 5; i += 1) exactNoMasks.push(await exactOnce({ shadows: 0.06 * i }));
+    const renderNoMasks = renderMs.slice();
     const developsAfter = develops();
 
     const waits = (performance.getEntriesByName('v3:queue-wait') as PerformanceMark[])
@@ -144,7 +149,7 @@ test('V3 engine speed: open, release to exact, queue wait, proxy, focus crop and
     engine.cancelDetail(id);
 
     return {
-      openMs, exactNoMasks, exactWithPair: hasPair ? exactWithPair : null,
+      openMs, exactNoMasks, renderNoMasks, cores: navigator.hardwareConcurrency ?? 0, exactWithPair: hasPair ? exactWithPair : null,
       queueWaitMaxMs: waits.length ? Math.max(...waits.map((w) => w.waitedMs)) : 0, queueWaits: waits.length,
       proxyMs, proxyEdge: proxy?.edge ?? null, focusCropMs, focusCentredOn: crop?.centredOn ?? null,
       firstTileMs, nextTileMs, developsBefore, developsAfter,
@@ -154,6 +159,7 @@ test('V3 engine speed: open, release to exact, queue wait, proxy, focus crop and
   const report: Record<string, string> = {
     'a open (first develop + analyse, JPEG)': `${Math.round(numbers.openMs)} ms`,
     'c release to exact, no masks (target <= 1200 ms)': `${numbers.exactNoMasks.map(Math.round).join(', ')} ms; p95 ${Math.round(p95(numbers.exactNoMasks))} ms`,
+    'c of which the worker render (tone split over the spare cores)': `${numbers.renderNoMasks.map(Math.round).join(', ')} ms on ${numbers.cores} logical cores`,
     'c release to exact, with the mask pair (target <= 2000 ms)': numbers.exactWithPair
       ? `${numbers.exactWithPair.map(Math.round).join(', ')} ms; p95 ${Math.round(p95(numbers.exactWithPair))} ms`
       : 'NOT RUN: Auto made no background-denoise pair on this synthetic frame (no ISO in its EXIF)',

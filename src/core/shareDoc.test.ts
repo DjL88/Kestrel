@@ -7,16 +7,19 @@ import {
 
 const white = (f: ShareFinish): ShareFinish => ({ ...f, border: { kind: 'warmWhite', width: 4 } });
 
-test('Share starts with Your frame and 4:5, both ticked, the same on every photo', () => {
+test('Share starts with Your frame only, ticked, the same on every photo (owner: no Instagram 4:5 until added)', () => {
   const doc = newShareDoc();
   const p = photoShare(doc, 'a');
-  assert.deepEqual(p.shapes.map((s) => s.id), ['frame', 'ig45']);
-  assert.deepEqual(p.selected, ['frame', 'ig45']);
+  assert.deepEqual(p.shapes.map((s) => s.id), ['frame']);
+  assert.deepEqual(p.selected, ['frame']);
   assert.deepEqual(photoShare(doc, 'b').shapes, p.shapes);
 });
 
+/** The starting doc with Instagram 4:5 added on every photo, as "+ Add a shape" does. */
+const with45 = () => addShape(newShareDoc(), 'a', 'ig45', undefined, true, ['a', 'b']);
+
 test('Apply to: selected shapes, all shapes of this photo, or every photo including ones not opened yet', () => {
-  let doc = addShape(newShareDoc(), 'a', 'ig11', undefined, false);
+  let doc = addShape(with45(), 'a', 'ig11', undefined, false);
   doc = setSelected(doc, 'a', 'frame', false);
   doc = applyFinish(doc, 'a', null, 'selected', white);
   let p = photoShare(doc, 'a');
@@ -25,7 +28,7 @@ test('Apply to: selected shapes, all shapes of this photo, or every photo includ
   assert.equal(finishOf(p, 'frame').border.kind, 'none', 'an unticked shape is not touched');
   assert.equal(scopeCount(doc, 'a', 'selected', ['a', 'b']), 2);
 
-  doc = applyFinish(newShareDoc(), 'a', null, 'all-shapes', white);
+  doc = applyFinish(with45(), 'a', null, 'all-shapes', white);
   p = photoShare(doc, 'a');
   assert.ok(p.shapes.every((s) => finishOf(p, s.id).border.kind === 'warmWhite'));
   assert.equal(finishOf(photoShare(doc, 'b'), 'frame').border.kind, 'none', 'other photos untouched');
@@ -65,14 +68,14 @@ test('shapes are added for this photo or all photos, never twice, and Your frame
 });
 
 test('reframing is kept per shape and reset by null', () => {
-  let doc = setOverride(newShareDoc(), 'a', 'ig45', { cx: 0.3, cy: 2, zoom: 20 });
+  let doc = setOverride(with45(), 'a', 'ig45', { cx: 0.3, cy: 2, zoom: 20 });
   assert.deepEqual(photoShare(doc, 'a').overrides.ig45, { cx: 0.3, cy: 1, zoom: 8 });
   doc = setOverride(doc, 'a', 'ig45', null);
   assert.equal(photoShare(doc, 'a').overrides.ig45, undefined);
 });
 
 test('files: each ticked shape in its shown version, plus the overlay copy when asked (on by default)', () => {
-  const doc = newShareDoc();
+  const doc = with45();
   assert.ok(hasOverlay(DEFAULT_FINISH), 'the starting rows draw something');
   const both = shareOutputs(doc, ['a', 'b'], true);
   assert.equal(both.length, 2 * 2 * 2);

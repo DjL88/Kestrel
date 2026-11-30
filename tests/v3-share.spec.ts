@@ -72,25 +72,30 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
   page.on('download', (download) => downloads.push(download));
   const errors = await toShare(page, 3);
 
-  // Your frame and Instagram 4:5, each ticked, full size, framing said in words.
+  // Share starts with Your frame only (owner, 30 Nov): ticked, full size, framing said in words.
   await expect(page.getByTestId('v3-share-photo-of')).toHaveText('Photo 1 of 3');
   if (!phone) {
-    await expect(page.getByTestId('v3-share-shape')).toHaveCount(2);
+    await expect(page.getByTestId('v3-share-shape')).toHaveCount(1);
     await expect(shape(page, 'frame')).toContainText('1,500 × 1,000 · full size');
-    await expect(shape(page, 'ig45')).toContainText('800 × 1,000 · full size');
     await expect(shape(page, 'frame')).toContainText('Whole frame');
   }
-  await shot(page, 'share-formats', testInfo.project.name);
+  await expect(page.getByRole('tab', { name: /Instagram 4:5/ })).toHaveCount(0);
 
-  // + Add a shape: Square 1:1 for this photo.
-  await page.getByTestId('v3-share-add').click();
+  // + Add a shape: Instagram 4:5, then Square 1:1, for this photo.
   const sheet = page.getByTestId('v3-share-add-sheet');
+  await page.getByTestId('v3-share-add').click();
   await expect(sheet).toBeVisible();
   await shot(page, 'share-add-shape', testInfo.project.name);
+  await sheet.getByRole('button', { name: 'Instagram 4:5' }).click();
+  await expect(sheet).toBeHidden();
+  if (!phone) await expect(shape(page, 'ig45')).toContainText('800 × 1,000 · full size');
+  await page.getByTestId('v3-share-add').click();
+  await expect(sheet).toBeVisible();
   await sheet.getByRole('button', { name: 'Square 1:1' }).click();
   await expect(sheet).toBeHidden();
   if (!phone) await expect(page.getByTestId('v3-share-shape')).toHaveCount(3);
   else await expect(page.getByRole('tab', { name: /Square 1:1/ })).toBeVisible();
+  await shot(page, 'share-formats', testInfo.project.name);
 
   // Border on all photos: the photo shrinks inside the shape; one Undo takes it off every photo.
   await page.getByRole('tab', { name: 'Border' }).click();
@@ -204,6 +209,10 @@ test('phone: Share keeps its primary button in thumb reach and never scrolls sid
   expect(box.y).toBeGreaterThan(height * 0.66);
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(sideways).toBeLessThanOrEqual(0);
+  // Share starts with Your frame only; a shape added from + Add a shape is the next one along.
+  await page.getByTestId('v3-share-add').click();
+  await page.getByTestId('v3-share-add-sheet').getByRole('button', { name: 'Instagram 4:5' }).click();
+  await expect(page.getByTestId('v3-share-add-sheet')).toBeHidden();
   // Sideways swipe on the stage (outside the photo) or ‹ › moves between shapes.
   await page.getByRole('button', { name: 'Next shape' }).click({ timeout: 15_000 });
   await expect(page.getByRole('tab', { name: /Instagram 4:5/ })).toHaveAttribute('aria-selected', 'true');

@@ -142,13 +142,15 @@ export function EditPicture({
         )}
       </div>
 
+      {/* One compact row under the photo: the status words on the left, the photo's buttons on the right. */}
+      <div className="v3-photo-row">
       <p className="v3-picture-status" aria-live="polite" data-testid="v3-picture-status">
         {after && (
           <span className={`v3-view-label${before ? ' is-before' : ''}`} data-testid="v3-view-label">
             <Icon name={before ? 'eye' : 'tick'} /><span>{before ? T.before : T.after}</span>
           </span>
         )}
-        <span data-testid="v3-source">{sourceWords(photo)}</span>
+        <span data-testid="v3-source" title={sourceWords(photo)}>{sourceWords(photo)}</span>
         {(after || draft) && (
           <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
             {detailProgress !== null ? say('renderDetail', { percent: Math.round(detailProgress * 100) }) : render.word}
@@ -166,8 +168,8 @@ export function EditPicture({
           onPointerDown={(event) => { event.currentTarget.setPointerCapture?.(event.pointerId); onBefore(true); }}
           onPointerUp={() => onBefore(false)} onPointerCancel={() => onBefore(false)} onLostPointerCapture={() => onBefore(false)}
           onKeyDown={holdKeys(true)} onKeyUp={holdKeys(false)} onBlur={() => onBefore(false)}
-          onContextMenu={(event) => event.preventDefault()}>
-          <Icon name="eye" /><span>{T.holdBefore}</span><kbd>\</kbd>
+          onContextMenu={(event) => event.preventDefault()} aria-label={T.holdBefore}>
+          <Icon name="eye" /><span>{T.before}</span><kbd>\</kbd>
         </button>
         <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
@@ -179,7 +181,9 @@ export function EditPicture({
         )}
         {tools}
       </div>
-      <p className="v3-hint">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
+      </div>
+      {/* The canvas's gestures in words for screen readers; on screen the tooltips and the key sheet teach them. */}
+      <p className="v3-hint v3-sr-only">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
     </div>
   );
 }

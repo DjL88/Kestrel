@@ -5,7 +5,8 @@
 .v3-edit-place { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
 .v3-edit-dock { flex: 1; min-height: 0; }
 .v3-edit-stage { flex: 1; min-height: 0; display: flex; }
-.v3-edit-centre { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; }
+/* The photo fills the stage: no padding round the canvas; one compact row of words and buttons under it. */
+.v3-edit-centre { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 0; padding: 0; }
 
 /* Top bar: ‹ n of N · name › and ▦ Picks */
 .v3-edit-nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -13,8 +14,30 @@
 .v3-edit-nav kbd { font-size: 0.8em; opacity: 0.8; }
 
 /* The canvas */
-.v3-edit-picture { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.v3-edit-picture { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
 .v3-canvas-wrap { flex: 1; min-height: 200px; position: relative; }
+/* Never more than one row on a computer or tablet: the words give way first (they shorten), then the buttons scroll
+   sideways on a narrow tablet, as the phone's row does. */
+.v3-photo-row {
+  flex: none; display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: 4px 12px;
+  padding: 3px 8px; border-top: 1px solid var(--border-subtle); background: var(--bg-surface);
+}
+/* In the words, only the source shortens: Before/After and Preview/Exact always show in full. */
+.v3-photo-row .v3-picture-status > * { flex: none; }
+.v3-photo-row .v3-picture-status > [data-testid="v3-source"] { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.v3-photo-row .v3-picture-status { flex: 1 1 0; min-width: 12em; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3-photo-row .v3-picture-tools { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; justify-content: flex-start; gap: 4px 6px; overflow-x: auto; scrollbar-width: thin; }
+.v3-photo-row .v3-picture-tools > * { flex: none; white-space: nowrap; }
+.v3-edit-place[data-sheet] .v3-photo-row { flex-wrap: wrap; padding: 2px 6px; gap: 2px 8px; }
+.v3-edit-place[data-sheet] .v3-photo-row .v3-picture-status { flex: 1 0 100%; }
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-photo-row :is(.v3-button, .v3-icon-button, .v3-select select) {
+  min-height: 34px; padding-top: 0; padding-bottom: 0;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-photo-row .v3-icon-button { width: 34px; height: 34px; }
+.v3-shell:not([data-layout="phone"]) .v3-picture-status output {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.v3-shell:not([data-layout="wide"]) .v3-photo-row kbd { display: none; }
 .v3-canvas-wrap > .v3-frame.v3-edit-canvas {
   position: absolute; inset: 0; aspect-ratio: auto; max-height: none; min-height: 0; height: auto;
   background: var(--bg-canvas); cursor: default;
@@ -55,7 +78,7 @@
 .v3-render-word[data-render="exact"]::before { content: "● "; }
 .v3-legend { font-style: italic; }
 .v3-picture-tools, .v3-canvas-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
-.v3-picture-tools .v3-button, .v3-canvas-bar .v3-button { min-height: var(--v3-target, 44px); }
+.v3-picture-tools .v3-button, .v3-canvas-bar .v3-button { min-height: var(--v3-target, 44px); padding-left: 10px; padding-right: 10px; }
 .v3-compare-range { flex: 1; min-width: 140px; max-width: 320px; }
 .v3-picture-tools .v3-zoom { display: flex; align-items: center; gap: 4px; }
 .v3-picture-tools .v3-zoom-level { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
@@ -161,11 +184,12 @@
 .v3-esheet-head { padding: 0 8px; }
 .v3-esheet-peek { margin: 0; padding: 10px 16px; font-size: 0.9em; color: var(--text-secondary); }
 .v3-esheet-body { overflow-y: auto; padding: 12px 16px; }
-.v3-photo-panel[data-sheet="half"] .v3-esheet-body { height: 15dvh; }
+/* Half keeps the photo's area at 45% or more of the screen's height (spec section 3). */
+.v3-photo-panel[data-sheet="half"] .v3-esheet-body { height: 9dvh; }
 .v3-photo-panel[data-sheet="full"] .v3-esheet-body { height: 52dvh; }
 .v3-esheet-grip { min-height: 24px; }
 .v3-esheet-head .v3-edit-tabs [role="tab"] { min-height: 44px; }
-.v3-edit-place[data-sheet] .v3-edit-centre { padding: 6px 8px; gap: 4px; }
+.v3-edit-place[data-sheet] .v3-edit-centre { padding: 0; gap: 0; }
 .v3-edit-place[data-sheet] .v3-canvas-wrap { min-height: 120px; }
 .v3-edit-place[data-sheet] .v3-canvas-bar .v3-select,
 .v3-edit-place[data-sheet] .v3-canvas-bar [data-testid="v3-shapes"],

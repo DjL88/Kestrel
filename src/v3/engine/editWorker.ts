@@ -25,7 +25,8 @@ import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
   encodeTiff16, finishStageRgb16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image,
 } from '../../core/master16';
-import { keepStage, renderWorking, stageOf, type StageCache } from './stagedRender';
+import { keepStage, renderWorking, renderWorkingSplit, stageOf, type StageCache } from './stagedRender';
+import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength } from '../../core/autoDevelop';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
@@ -54,6 +55,13 @@ const staged: StageCache = new Map();
 const rendered = new Map<string, { rgba: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }>();
 const proxyAlphas = new Map<string, { id: string; alpha: Uint8Array; key: string }[]>();
 let detail: DetailSession | null = null;
+/**
+ * Helper threads for the release-to-exact render's whole-photo tone pass (about 1 s of one core on a 2560 px working
+ * copy): each pixel is toned on its own, so it is split into bands and toned at once on every spare core, with the
+ * same code, so the pixels are the same. Made on the first render; any helper that fails is done here instead.
+ */
+const tonePool = new TonePool(tonePoolSize(typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency),
+  () => new Worker(new URL('./toneWorker.ts', import.meta.url), { type: 'module', name: 'inflight-v3-tone' }));
 
 function post(reply: EditReply, transfer: Transferable[] = []) {
   self.postMessage(reply, transfer);
@@ -171,7 +179,7 @@ async function render(job: RenderJob) {
   if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
   keep(job.id, work);
   const started = performance.now();
-  const result = renderWorking(staged, job.id, work, job.recipe);
+  const result = await renderWorkingSplit(staged, job.id, work, job.recipe, (data, recipe) => tonePool.tone(data, recipe));
   const rgba = rgb16ToRgba(result);
   keepIn(rendered, job.id, { rgba, width: result.width, height: result.height }, KEEP_RENDERED);
   const bitmap = await toBitmap(rgba, result.width, result.height);

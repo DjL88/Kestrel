@@ -30,13 +30,23 @@ export async function addEditPhotos(page: Page, count: number, size = { width: 1
   await expect(page.getByTestId('v3-tile')).toHaveCount(count, { timeout: 60_000 });
 }
 
-export async function openEdit(page: Page, count = 3) {
+/**
+ * Open Edit on drawn photos. On a phone the sheet rests at peek; unless `rest` is set, the Auto tab is tapped so the
+ * sheet opens to half and the tab's controls are in reach (as a person does).
+ */
+export async function openEdit(page: Page, count = 3, { rest = false }: { rest?: boolean } = {}) {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, count);
-  await page.getByRole('button', { name: /^Edit my best/ }).click({ timeout: 60_000 });
+  // Every photo measured first: the button picks from the photos measured so far and says how many.
+  await page.getByRole('button', { name: new RegExp(`^Edit my best ${count}\\b`) }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   // The first pick is edited and its exact picture is on screen.
   await expect(page.getByTestId('v3-view-label')).toHaveText('After', { timeout: 90_000 });
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
+  const sheet = page.getByTestId('v3-edit-sheet');
+  if (!rest && await sheet.count() && await sheet.getAttribute('data-sheet') === 'peek') {
+    await sheet.getByRole('tab', { name: /^Auto/ }).click();
+    await expect(sheet).toHaveAttribute('data-sheet', 'half');
+  }
 }
