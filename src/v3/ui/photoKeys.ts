@@ -16,6 +16,10 @@
  * | F6 | filmstrip of the picks |
  * | D | 100% on the subject |
  * | R | the Frame tab |
+ * | O | grid over the photo: off, thirds, 3×3, 4×4 |
+ * | F | full screen (Esc or F again leaves) |
+ * | Shift+F | Focus: hide the panels, keep the photo |
+ * | Mod+' | make a copy to edit differently |
  * | Alt+1…5 (`event.code`) | Auto, Adjust, Masks, Frame, More |
  * | Mod+Shift+C / Mod+Shift+V | copy this photo's edit / paste it onto this photo |
  * | Space held | pan with a drag even while a tool would paint |
@@ -45,6 +49,10 @@ export type PhotoKeyAction =
   | { type: 'tab'; tab: EditTab }
   | { type: 'copyEdit' }
   | { type: 'pasteEdit' }
+  | { type: 'grid' }
+  | { type: 'fullScreen' }
+  | { type: 'focusMode' }
+  | { type: 'makeCopy' }
   | { type: 'panHold'; on: boolean };
 
 /** A key the shell's registry already owns (so it is never read twice). */
@@ -72,6 +80,8 @@ export function photoKeyAction(event: KeyInput & { type?: string; repeat?: boole
     if (code === 'KeyV') return { type: 'pasteEdit' };
     return null;
   }
+  // Mod+' makes a copy to edit differently (as in other editors' virtual copies).
+  if (mod && !event.shiftKey && !event.altKey && (code === 'Quote' || event.key === "'")) return { type: 'makeCopy' };
   // Alt+1..5 for the tabs (by the physical key, so Option on a Mac and AZERTY both work).
   if (event.altKey && !mod && !event.shiftKey) {
     const digit = /^(?:Digit|Numpad)([1-5])$/.exec(code);
@@ -80,7 +90,7 @@ export function photoKeyAction(event: KeyInput & { type?: string; repeat?: boole
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   if (isShellChord(event, isMac)) return null;
   if (event.key === 'F6' || code === 'F6') return { type: 'filmstrip' };
-  if (event.shiftKey) return null;
+  if (event.shiftKey) return code === 'KeyF' || (!code && event.key === 'F') ? { type: 'focusMode' } : null;
   switch (code || event.key) {
     case 'ArrowUp': return { type: 'previous' };
     case 'ArrowDown': return { type: 'next' };
@@ -92,6 +102,8 @@ export function photoKeyAction(event: KeyInput & { type?: string; repeat?: boole
     case 'KeyH': return { type: 'histogram' };
     case 'KeyD': return { type: 'zoomSubject' };
     case 'KeyR': return { type: 'tab', tab: 'frame' };
+    case 'KeyO': return { type: 'grid' };
+    case 'KeyF': return { type: 'fullScreen' };
     default: break;
   }
   // No physical code (a synthetic key from a device): the character.
@@ -100,6 +112,8 @@ export function photoKeyAction(event: KeyInput & { type?: string; repeat?: boole
     if (event.key === 'c' || event.key === 'C') return { type: 'compare' };
     if (event.key === 'm' || event.key === 'M') return { type: 'marksOff' };
     if (event.key === 'h' || event.key === 'H') return { type: 'histogram' };
+    if (event.key === 'o' || event.key === 'O') return { type: 'grid' };
+    if (event.key === 'f') return { type: 'fullScreen' };
   }
   return null;
 }

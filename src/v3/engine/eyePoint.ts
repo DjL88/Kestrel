@@ -46,16 +46,21 @@ const STILL_LOOKING: readonly V3EditStatus[] = ['queued', 'developing', 'editing
 /**
  * The eye when one was found; else the subject's centre; else the camera's focus box; else the middle. What the
  * automatic edit found is used only once it has landed (`auto`); before that, nothing is said to be missing.
+ * `refined` is the best subject box the pipeline already gives (formats.ts `refinedSubject`: an outline or detector box
+ * from an installed model pack when there is one, else the classical subject); it is preferred for the centre, while
+ * whether an eye was looked for still comes from the classical subject the eye finder ran in.
  */
 export function eyeZoomTarget(
   edit: { status: V3EditStatus; auto: Pick<V3AutoResult, 'subject'> | null } | null | undefined,
   focusBox: V3Box | null | undefined,
+  refined: V3Box | null = null,
 ): EyeZoomTarget {
   const auto = edit?.auto;
   const subject = auto?.subject;
   const eye = subject?.eye;
   if (eye && inside(eye.x) && inside(eye.y)) return { x: eye.x, y: eye.y, on: eye.confidence === 'likely' ? 'eye' : 'possibleEye' };
-  if (subject) return { ...centreOf(subject.box), on: eye === null ? 'subject' : 'subjectNotLooked' };
+  const box = refined ?? subject?.box ?? null;
+  if (box) return { ...centreOf(box), on: subject && eye === null ? 'subject' : 'subjectNotLooked' };
   const looked = auto ? '' : edit && STILL_LOOKING.includes(edit.status) ? 'StillLooking' : 'NotLooked';
   if (focusBox) return { ...centreOf(focusBox), on: `focus${looked}` };
   return { x: 0.5, y: 0.5, on: `middle${looked}` };

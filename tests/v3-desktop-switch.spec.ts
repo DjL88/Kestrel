@@ -1,0 +1,108 @@
+import { expect, test, type Page } from '@playwright/test';
+import { mockDesktopBridge } from './desktopBridgeMock';
+import { openEdit } from './v3-edit-helpers';
+
+/**
+ * Settings → Preview features → Open InFlight V3 (preview `kestrel.preview.v3-desktop.v1`, off by default), in the
+ * desktop app (the Tauri bridge is mocked): switching it on opens V3 in the same window, V3 listens to the native menu
+ * through its adapter (src/providers/v3MenuBridge.ts), and Back to InFlight V2 returns to V2 with the switch off.
+ */
+test.beforeEach(({}, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'the V2 phone layout has no Settings button in the top bar');
+});
+
+const openPreviews = async (page: Page) => {
+  await page.goto('/?v2&stub=1');
+  await page.locator('.inflight-v2').getByRole('button', { name: 'Settings', exact: true }).first().click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('tab', { name: 'Preview features' }).click();
+  return settings.getByTestId('preview-features');
+};
+
+/** Keeps each bridge call's arguments and each callback, so the test can send a native menu choice to the page. */
+const recordBridge = (page: Page) => page.addInitScript(() => {
+  const w = window as unknown as Record<string, any>;
+  const bridge = w.__TAURI_INTERNALS__;
+  w.__invokes = [] as [string, unknown][];
+  w.__callbacks = new Map<number, (value: unknown) => void>();
+  const transform = bridge.transformCallback.bind(bridge);
+  bridge.transformCallback = (callback: (value: unknown) => void, once?: boolean) => { const id = transform(callback, once); w.__callbacks.set(id, callback); return id; };
+  const invoke = bridge.invoke.bind(bridge);
+  bridge.invoke = (cmd: string, args: unknown, options: unknown) => { w.__invokes.push([cmd, args]); return invoke(cmd, args, options); };
+});
+
+const sendMenu = (page: Page, id: string) => page.evaluate((payload) => {
+  const w = window as unknown as Record<string, any>;
+  const listens = (w.__invokes as [string, any][]).filter(([cmd, args]) => cmd === 'plugin:event|listen' && args?.event === 'menu');
+  for (const [, args] of listens) w.__callbacks.get(args.handler)?.({ event: 'menu', id: 1, payload });
+  return listens.length;
+}, id);
+
+test('Open InFlight V3: off by default, on opens V3 with the native menu, Back to InFlight V2 returns and switches it off', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mockDesktopBridge(page, []);
+  await recordBridge(page);
+
+  const panel = await openPreviews(page);
+  const open = panel.getByRole('switch', { name: 'Open InFlight V3' });
+  await expect(open).toHaveAttribute('aria-checked', 'false');
+  await expect(open).toHaveText('Off');
+
+  await open.click();
+  await page.waitForURL((url) => url.pathname === '/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => localStorage.getItem('kestrel.preview.v3-desktop.v1'))).toBe('1');
+
+  // The native menu reaches V3: V3 greys out V2-only items, and Help > Keyboard shortcuts opens V3's key sheet.
+  await expect.poll(() => page.evaluate(() => {
+    const call = ((window as any).__invokes as [string, any][]).find(([cmd]) => cmd === 'menu_set_enabled');
+    return call ? Object.fromEntries(call[1].items) : null;
+  })).toMatchObject({ 'photo-keep': true, export: true, 'xmp-save': false, filmstrip: false });
+  await expect.poll(() => sendMenu(page, 'xmp-save')).toBe(1);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await sendMenu(page, 'help-shortcuts');
+  await expect(page.locator('dialog[open]')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+
+  // The browser's own right-click menu is not shown in the app, as in V2.
+  expect(await page.evaluate(() => {
+    const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  })).toBe(true);
+
+  await page.getByRole('button', { name: 'Back to InFlight V2' }).click();
+  await page.waitForURL((url) => url.pathname === '/');
+  await expect(page.locator('.inflight-v2').first()).toBeVisible({ timeout: 30_000 });
+  expect(await page.evaluate(() => localStorage.getItem('kestrel.preview.v3-desktop.v1'))).toBeNull();
+  const again = await openPreviews(page);
+  await expect(again.getByRole('switch', { name: 'Open InFlight V3' })).toHaveAttribute('aria-checked', 'false');
+  expect(errors, 'no uncaught page errors').toEqual([]);
+});
+
+test('a native menu choice still works while a slider has the focus (Photo > Undo last photo change after a drag)', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await mockDesktopBridge(page, []);
+  await recordBridge(page);
+  await openEdit(page, 2);
+  await page.getByRole('tab', { name: /^Adjust/ }).click();
+  const slider = page.getByTestId('v3-adj-exposure').locator('input[type="range"]');
+  const auto = Number(await slider.getAttribute('data-auto-value'));
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(slider).toHaveValue('5');
+  // The slider keeps the focus after the change, as it does after a drag; a menu choice is not typing in it.
+  await expect(slider).toBeFocused();
+  expect(await sendMenu(page, 'photo-undo')).toBe(1);
+  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(auto, 1);
+  expect(errors, 'no uncaught page errors').toEqual([]);
+});
+
+test('V3 opened on its own (not from V2) shows no Back to InFlight V2', async ({ page }) => {
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('button', { name: 'Back to InFlight V2' })).toHaveCount(0);
+});

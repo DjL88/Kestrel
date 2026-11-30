@@ -63,7 +63,7 @@ test('Edit: with a drawn eye in the subject, Zoom to eye centres on it and says 
   });
   await page.getByTestId('v3-add-input').setInputFiles([{ name: 'eye-1.png', mimeType: 'image/png', buffer: Buffer.from(picture, 'base64') }]);
   await expect(page.getByTestId('v3-tile')).toHaveCount(1, { timeout: 60_000 });
-  await page.getByRole('button', { name: /^Edit my best 1\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 1 pick\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
   await page.getByTestId('v3-zoom-eye').click();
   await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');

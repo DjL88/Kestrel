@@ -115,3 +115,13 @@ test('zoom target: before the automatic edit has finished, or when it failed, no
   // An edit that failed after its analysis landed still has what the analysis found.
   assert.equal(eyeZoomTarget({ status: 'failed', auto: { subject: subjectResult(null) } as V3AutoResult }, null).on, 'subject');
 });
+
+test('zoom target: the pipeline\'s refined subject box (a model pack outline or detector box) centres a zoom with no eye', () => {
+  const refined = { x: 0.1, y: 0.1, w: 0.2, h: 0.2 };
+  // Looked inside the classical subject and found none: centred on the refined box, said as "no eye found".
+  assert.deepEqual(near(eyeZoomTarget(done(subjectResult(null)), box, refined)), { x: 0.2, y: 0.2, on: 'subject' });
+  // The classical edit found no subject, so no eye was looked for: centred on the pipeline's box, never "no eye found".
+  assert.deepEqual(near(eyeZoomTarget(done(null), box, refined)), { x: 0.2, y: 0.2, on: 'subjectNotLooked' });
+  // An eye still wins over any box.
+  assert.equal(eyeZoomTarget(done(subjectResult({ x: 0.31, y: 0.45, confidence: 'likely' })), box, refined).on, 'eye');
+});

@@ -51,7 +51,7 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'place.choose', group: 'places', label: 'cmdPlaceChoose', owner: 'shell', chords: ['KeyG'], worksInFields: false, allowRepeat: false },
   { id: 'place.edit', group: 'places', label: 'cmdPlaceEdit', owner: 'shell', chords: ['KeyE'], worksInFields: false, allowRepeat: false },
   { id: 'place.share', group: 'places', label: 'cmdPlaceShare', owner: 'shell', chords: ['KeyS', 'Mod+KeyE'], worksInFields: false, allowRepeat: false },
-  { id: 'jobs.toggle', group: 'places', label: 'cmdJobs', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
+  { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
   { id: 'help.keys', group: 'places', label: 'cmdKeys', owner: 'shell', chords: ['?'], worksInFields: false, allowRepeat: false },
   { id: 'app.settings', group: 'places', label: 'cmdSettings', owner: 'shell', chords: ['Mod+Comma'], worksInFields: true, allowRepeat: false },
   { id: 'file.open', group: 'places', label: 'cmdOpen', owner: 'shell', chords: ['Mod+KeyO'], worksInFields: true, allowRepeat: false },

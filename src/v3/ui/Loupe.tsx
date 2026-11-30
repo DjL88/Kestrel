@@ -58,10 +58,11 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
   const reasons = (photo.measures?.reasons ?? []).map(known).filter((text): text is string => Boolean(text)).slice(0, MAX_REASONS);
   const problem = known(photo.problem);
   const choices = choiceLines(photo);
+  const picture = photo.screenUrl ?? photo.thumbUrl;
   return (
     <div className="v3-loupe" data-testid="v3-this-photo">
       <button type="button" className="v3-loupe-picture" onClick={onOpenLarge} aria-label={`${T.openLarge}: ${photo.name}`} aria-keyshortcuts="Space">
-        {photo.thumbUrl ? <img src={photo.thumbUrl} alt="" draggable={false} /> : <span className="v3-muted">{T.noPreview}</span>}
+        {picture ? <img src={picture} alt="" draggable={false} data-testid="v3-loupe-image" /> : <span className="v3-muted">{T.noPreview}</span>}
       </button>
       <div className="v3-loupe-title">
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>

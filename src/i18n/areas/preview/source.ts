@@ -77,4 +77,7 @@ export const source = {
   importTimingsDesc: "Adds a button to Build information that copies how long each step of the last import took. No photos or file names are included.",
   selectSimilarName: "Select similar area",
   selectSimilarDesc: "Adds Select similar area to Masks. A tap selects touching pixels of similar colour and brightness. It does not find the subject.",
+  v3DesktopName: "Open InFlight V3",
+  v3DesktopDesc: "Switching this on opens InFlight V3, the new workspace that is still being built, in this window. Its Back to InFlight V2 button returns here and switches this off.",
+  v3DesktopBack: "Back to InFlight V2",
 };

@@ -604,8 +604,8 @@ pub fn apply_lensfun(lf: &crate::lensfun::LensfunCorrection, image: &mut ImageBu
     image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
         for x in 0..w {
             let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
-            for plane in 0..3 {
-                let s = lf.scale(plane, dx, dy, mm);
+            let scales = lf.scales(dx, dy, mm);
+            for (plane, s) in scales.into_iter().enumerate() {
                 row[x * 3 + plane] = sample_cubic(&src, w, h, plane, cx + s * dx - 0.5, cy + s * dy - 0.5);
             }
         }
