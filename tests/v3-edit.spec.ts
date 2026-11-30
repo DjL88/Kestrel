@@ -165,6 +165,14 @@ test('phone: the sheet holds the tabs in its header, the photo keeps its share, 
   testInfo.annotations.push({ type: 'photo area height (peek, half)', description: `${Math.round(atPeek * 100)}%, ${Math.round(atHalf * 100)}%` });
   expect(atHalf).toBeGreaterThanOrEqual(0.45);
   expect(atPeek).toBeGreaterThan(atHalf);
+  // ...and the half sheet is still usable: its tab body is at least 120 px tall (over half the Auto tab shows), and the
+  // grip is a 44 px target in the header row rather than a row of its own.
+  const body = (await sheet.locator('.v3-esheet-body').boundingBox())!;
+  testInfo.annotations.push({ type: 'half sheet body', description: `${Math.round(body.height)} px` });
+  expect(body.height).toBeGreaterThanOrEqual(120);
+  const grip = (await page.getByTestId('v3-sheet-grip').boundingBox())!;
+  expect(grip.height).toBeGreaterThanOrEqual(44);
+  expect(grip.width).toBeGreaterThanOrEqual(44);
   await page.getByTestId('v3-sheet-grip').click();
   await expect(sheet).toHaveAttribute('data-sheet', 'full');
   await page.getByTestId('v3-sheet-grip').click();

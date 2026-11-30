@@ -173,7 +173,7 @@ export function EditPicture({
         </button>
         <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
-          <span aria-hidden="true">◑</span><span>{T.compare}</span><kbd>C</kbd>
+          <span aria-hidden="true">◑</span><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
         </button>
         {compare !== null && (
           <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"

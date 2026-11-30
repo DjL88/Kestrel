@@ -283,18 +283,19 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                     </select>
                   </label>
                   <button type="button" className="v3-button" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip} data-testid="v3-shapes">
-                    {T.shareShapes}
+                    <Icon name="shapes" size={18} /><span className="v3-compact-word">{T.shareShapes}</span>
                   </button>
-                  {(overlay || shapes) && (
-                    <button type="button" className="v3-button v3-quiet" aria-keyshortcuts="M" title={T.marksOff + ' (M)'} onClick={() => { setOverlay(null); setShapes(false); }}>
-                      {T.marksOff}
-                    </button>
-                  )}
                   <button type="button" className="v3-icon-button v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
                     aria-label={filmstrip ? T.filmstripHide : T.filmstripShow} title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
                     onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
                     <Icon name="burst" size={18} />
                   </button>
+                  {/* Last in the row, so its coming and going never moves another button. */}
+                  {(overlay || shapes) && (
+                    <button type="button" className="v3-button v3-quiet" aria-keyshortcuts="M" title={T.marksOff + ' (M)'} onClick={() => { setOverlay(null); setShapes(false); }}>
+                      {T.marksOff}
+                    </button>
+                  )}
                 </>
               )} />
           </div>

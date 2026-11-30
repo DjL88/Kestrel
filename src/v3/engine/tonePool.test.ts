@@ -15,29 +15,36 @@ function noisy(pixels: number, seed = 99): Uint16Array {
 }
 
 /** A helper run in this thread, answering on the next turn (as a worker would), or failing when asked. */
-function fakeHelper(mode: 'ok' | 'error-reply' | 'crash' = 'ok'): ToneHelper & { jobs: number } {
-  const listeners: { message: ((event: MessageEvent<ToneReply>) => void)[]; error: ((event: Event) => void)[] } = { message: [], error: [] };
+function fakeHelper(mode: 'ok' | 'error-reply' | 'crash' | 'silent' | 'unreadable' = 'ok'): ToneHelper & { jobs: number; ended: boolean } {
+  const listeners: {
+    message: ((event: MessageEvent<ToneReply>) => void)[]; error: ((event: Event) => void)[]; messageerror: ((event: Event) => void)[];
+  } = { message: [], error: [], messageerror: [] };
   const helper = {
     jobs: 0,
+    ended: false,
     postMessage(message: ToneRequest) {
       helper.jobs += 1;
+      if (mode === 'silent') return;
       setTimeout(() => {
+        if (mode === 'unreadable') { for (const l of listeners.messageerror) l(new Event('messageerror')); return; }
         if (mode === 'crash') { for (const l of listeners.error) l(new Event('error')); return; }
         if (mode === 'error-reply') { for (const l of listeners.message) l({ data: { job: message.job, error: 'no' } } as MessageEvent<ToneReply>); return; }
         applyToneRgb16(new Uint16Array(message.buffer), message.edit);
         for (const l of listeners.message) l({ data: { job: message.job, buffer: message.buffer } } as MessageEvent<ToneReply>);
       }, 0);
     },
-    addEventListener(type: 'message' | 'error', listener: never) { (listeners[type] as unknown[]).push(listener); },
-    terminate() {},
+    addEventListener(type: 'message' | 'error' | 'messageerror', listener: never) { (listeners[type] as unknown[]).push(listener); },
+    terminate() { helper.ended = true; },
   };
   return helper;
 }
 
-test('tone helpers: one fewer than the cores, at most three, none on one core', () => {
+test('tone helpers per edit lane: the spare cores shared by the two lanes, at most three, none on one or two cores', () => {
   assert.equal(tonePoolSize(1), 0);
-  assert.equal(tonePoolSize(2), 1);
-  assert.equal(tonePoolSize(4), 3);
+  assert.equal(tonePoolSize(2), 0);
+  assert.equal(tonePoolSize(4), 1);
+  assert.equal(tonePoolSize(6), 2);
+  assert.equal(tonePoolSize(8), 3);
   assert.equal(tonePoolSize(16), MAX_HELPERS);
   assert.equal(tonePoolSize(undefined), 0);
   assert.equal(tonePoolSize(Number.NaN), 0);
@@ -77,6 +84,29 @@ test('a split tone pass gives the same samples as one pass, and helpers that fai
   await small.tone(few, RECIPE);
   assert.deepEqual(few, expected);
   assert.equal(started, 0);
+});
+
+test('a helper that never answers, or whose reply cannot be read, is let go and its band toned here', async () => {
+  const pixels = SPLIT_MIN_PIXELS + 99;
+  const source = noisy(pixels, 5);
+  const whole = source.slice();
+  applyToneRgb16(whole, RECIPE);
+  const helpers = [fakeHelper('silent'), fakeHelper('unreadable'), fakeHelper('ok')];
+  let made = 0;
+  const pool = new TonePool(helpers.length, () => helpers[made++], 50);
+  const data = source.slice();
+  const began = Date.now();
+  await pool.tone(data, RECIPE);
+  assert.ok(Date.now() - began < 5_000, 'the silent helper did not hold the render');
+  assert.deepEqual(data, whole);
+  assert.equal(helpers[0].ended, true);
+  assert.equal(helpers[1].ended, true);
+  assert.equal(helpers[2].ended, false);
+  // The next render uses only the helper still working.
+  const again = source.slice();
+  await pool.tone(again, RECIPE);
+  assert.deepEqual(again, whole);
+  assert.deepEqual(helpers.map((h) => h.jobs), [1, 1, 2]);
 });
 
 test('a render with its tone pass split equals the one-thread render value for value', async () => {
