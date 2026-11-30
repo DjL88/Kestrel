@@ -381,6 +381,7 @@ fn main() {
                 d.before, d.after, if look.is_some() { "APPLIED" } else { "REJECTED" }, d.reason, d.similarity[0], d.similarity[1], d.mid_gain, d.corner_gain),
             None => println!("  camera look: no comparison possible (shapes differ)"),
         }
+        if let Some(l) = &look { let g = l.local_contrast(); println!("  local contrast boost (fine, middle, coarse): {:.2} {:.2} {:.2}", g[0], g[1], g[2]); }
         println!("  time: decode {decode_s:.2} s, develop+lens {develop_s:.2} s, camera look {look_s:.2} s; develop per 24 MP {:.2} s",
             develop_s * 24.0 / megapixels);
         // The camera JPEG in our frame: same orientation as the sensor data.

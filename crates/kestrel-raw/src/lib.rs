@@ -2,6 +2,7 @@
 //! WebAssembly, so a photo develops the same way everywhere. Pure functions over bytes: no files, no clock, no network.
 
 pub mod camera_look;
+mod local_contrast;
 pub mod lens_correction;
 pub mod lensfun;
 pub mod nikon_he;

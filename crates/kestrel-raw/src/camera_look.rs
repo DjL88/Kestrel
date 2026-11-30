@@ -70,6 +70,10 @@ pub struct CameraLook {
     /// as a fraction of the half diagonal. Takes up the difference between Kestrel's and the camera's vignetting
     /// correction (on the owner's robin, Kestrel was darker at the subject and brighter in the corners).
     gain: [f32; 2],
+    /// Last, the camera's rendering of greys and of colourfulness by brightness (`ByBrightness`).
+    by_brightness: ByBrightness,
+    /// The camera's local contrast: boosts of three luminance bands, applied after everything else (`local_contrast`).
+    local: [f32; 3],
     /// Mean difference from the camera's JPEG, in 8-bit levels, before and after the fit (on the comparison grid).
     pub before: f32,
     pub after: f32,
@@ -83,6 +87,12 @@ impl CameraLook {
 
     /// Apply the look to a developed picture in place (16-bit display-encoded sRGB).
     pub fn apply(&self, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>) {
+        self.apply_pixels(image);
+        crate::local_contrast::apply(image, self.local);
+    }
+
+    /// Everything but the local contrast: each pixel on its own.
+    fn apply_pixels(&self, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>) {
         let m = self.matrix;
         let identity = is_identity(&m);
         let curves = &self.curves;
@@ -107,6 +117,7 @@ impl CameraLook {
                     [curves[0][px[0] as usize], curves[1][px[1] as usize], curves[2][px[2] as usize]]
                 };
                 let out = if identity { c } else { mix(&m, c) };
+                let out = self.by_brightness.apply(out);
                 for (slot, v) in px.iter_mut().zip(out) {
                     *slot = (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
                 }
@@ -147,7 +158,12 @@ impl CameraLook {
     fn map_at(&self, v: [f32; 3], r2: f32) -> [f32; 3] {
         let v = Self::shade(v, gain_factor(self.gain, r2));
         let c = [0, 1, 2].map(|i| self.curves[i][(v[i].clamp(0.0, 1.0) * 65535.0 + 0.5) as usize]);
-        mix(&self.matrix, c).map(|x| x.clamp(0.0, 1.0))
+        self.by_brightness.apply(mix(&self.matrix, c)).map(|x| x.clamp(0.0, 1.0))
+    }
+
+    /// The fitted local contrast boosts (finest, middle, coarse band), for reports. 0 = none.
+    pub fn local_contrast(&self) -> [f32; 3] {
+        self.local
     }
 
     /// The fitted shading gain at the corners (linear light), for reports. 1 = none.
@@ -182,7 +198,34 @@ pub fn match_camera(bytes: &[u8], developed: &mut ImageBuffer<Rgb<u16>, Vec<u16>
 /// Learn the look that takes `developed` to `reference` (the camera's JPEG). The reference may be stored either way
 /// round; each orientation that fits the shape is tried and the closest kept. None when they are not the same picture.
 pub fn fit(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) -> Option<CameraLook> {
-    candidates(developed, reference)?.into_iter().filter(|c| c.accepted).map(|c| c.look).min_by(|a, b| a.after.total_cmp(&b.after))
+    let best = candidates(developed, reference)?.into_iter().filter(|c| c.accepted).min_by(|a, b| a.look.after.total_cmp(&b.look.after))?;
+    let mut look = best.look;
+    look.local = fit_local_contrast(&look, developed, reference, best.turn);
+    Some(look)
+}
+
+/// The camera's local contrast over ours once the rest of the look is applied (`local_contrast::fit`), with the
+/// reference turned into our picture's frame.
+fn fit_local_contrast(look: &CameraLook, developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage, turn: u8) -> [f32; 3] {
+    let (w, h) = (developed.width() as usize, developed.height() as usize);
+    let (rw, rh) = (reference.width() as usize, reference.height() as usize);
+    let (tw, th) = if turn % 2 == 1 { (rh, rw) } else { (rw, rh) };
+    let (mw, mh) = crate::local_contrast::measure_size(tw, th);
+    // Ours averaged down to the measuring size first, then the look applied (a tone curve on averages, not an average of
+    // curved pixels: the same to well within a percent for bands of two pixels and more there).
+    let raw = developed.as_raw();
+    let channels: [Vec<f32>; 3] = [0, 1, 2].map(|c| crate::local_contrast::area_average(|x, y| raw[(y * w + x) * 3 + c] as f32, w, h, mw, mh));
+    let mut small: ImageBuffer<Rgb<u16>, Vec<u16>> = ImageBuffer::from_fn(mw as u32, mh as u32, |x, y| {
+        let i = y as usize * mw + x as usize;
+        Rgb([0, 1, 2].map(|c| channels[c][i].round().clamp(0.0, 65535.0) as u16))
+    });
+    look.apply_pixels(&mut small);
+    let ours: Vec<f32> = small.as_raw().par_chunks(3).map(|p| crate::local_contrast::luma([p[0], p[1], p[2]].map(|v| v as f32 / 65535.0))).collect();
+    let theirs = crate::local_contrast::area_average(|x, y| {
+        let (sx, sy) = match turn { 0 => (x, y), 1 => (y, rh - 1 - x), 2 => (rw - 1 - x, rh - 1 - y), _ => (rw - 1 - y, x) };
+        crate::local_contrast::luma(reference.get_pixel(sx as u32, sy as u32).0.map(|v| v as f32 / 255.0))
+    }, tw, th, mw, mh);
+    crate::local_contrast::fit(&ours, &theirs, mw, mh)
 }
 
 /// How a fit went, for measurement and diagnosis (`examples/camera_match_report.rs`): the closest fit over the turns
@@ -211,7 +254,7 @@ pub fn diagnose(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImag
     Some(FitReport { before: best.look.before, after: best.look.after, accepted: best.accepted, reason: best.reason, similarity: best.similarity, corner_gain: best.look.corner_gain(), mid_gain: gain_factor(best.look.gain, 0.49) })
 }
 
-struct Candidate { look: CameraLook, accepted: bool, reason: &'static str, similarity: [f32; 2] }
+struct Candidate { look: CameraLook, accepted: bool, reason: &'static str, similarity: [f32; 2], turn: u8 }
 
 /// One fit per turn of the reference that fits the shape. None when the shapes cannot be the same picture.
 fn candidates(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) -> Option<Vec<Candidate>> {
@@ -253,7 +296,7 @@ fn candidates(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage)
                 };
                 reference_px(sx, sy)
             });
-            fit_grids(&ours, &theirs, gw, gh)
+            fit_grids(&ours, &theirs, gw, gh).map(|c| Candidate { turn, ..c })
         })
         .collect())
 }
@@ -390,7 +433,7 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
     }
     let identity_look = |gain: [f32; 2]| CameraLook {
         curves: [0, 1, 2].map(|_| (0..65536).map(|v| v as f32 / 65535.0).collect()),
-        matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain, before: 0.0, after: 0.0,
+        matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain, by_brightness: ByBrightness::NONE, local: [0.0; 3], before: 0.0, after: 0.0,
     };
     // Mean absolute difference over the channels the JPEG didn't clip, per sample (0..1 units).
     // Clipped channels count from one side: a camera white only says "at least this bright", so falling short of
@@ -435,7 +478,7 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
         let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve(&weighted, c)));
         let curved: Vec<[f32; 3]> = weighted.iter().map(|s| [0, 1, 2].map(|c| curves[c][(s.ours[c].clamp(0.0, 1.0) * 65535.0 + 0.5) as usize])).collect();
         let matrix = fit_matrix(&weighted, &curved);
-        look = CameraLook { curves, matrix, gain, before: 0.0, after: 0.0 };
+        look = CameraLook { curves, matrix, gain, by_brightness: ByBrightness::NONE, local: [0.0; 3], before: 0.0, after: 0.0 };
         if round == 3 || !same { break; }
         // Shading: a coarse then a fine search over g(r) = 1 + k1 r^2 + k2 r^4 with these curves, kept within bounds.
         let robust_set: Vec<Sample> = samples.iter().zip(&robust).map(|(s, r)| Sample { weight: s.weight * r, ..*s }).collect();
@@ -456,6 +499,10 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
         look.gain = gain;
         robust = samples.iter().map(|s| residual(&look, s).map(|r| if r <= HUBER { 1.0 } else { HUBER / r }).unwrap_or(1.0)).collect();
     }
+    if same {
+        let robust_set: Vec<Sample> = samples.iter().zip(&robust).map(|(s, r)| Sample { weight: s.weight * r, ..*s }).collect();
+        look.by_brightness = ByBrightness::fit(&look, &robust_set);
+    }
     let before = error(&identity_look([0.0, 0.0]));
     let after = error(&look);
     // Two separate questions. "Is this the same picture?" stays strict (the shapes must line up). "Did the fit help?"
@@ -466,7 +513,105 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
         else if after > MAX_FITTED_ERROR { "still too different after the fit" }
         else if after >= before { "the fit did not bring it closer" }
         else { "accepted" };
-    Some(Candidate { look: CameraLook { before, after, ..look }, accepted: reason == "accepted", reason, similarity })
+    Some(Candidate { look: CameraLook { before, after, ..look }, accepted: reason == "accepted", reason, similarity, turn: 0 })
+}
+
+/// Brightness bins for `ByBrightness` (display luminance after the curves and mix).
+const BY_BRIGHTNESS_BINS: usize = 10;
+
+/// The camera's rendering of greys and of colourfulness, by brightness, fitted last on what the curves and mix leave.
+///
+/// The per-channel curves may only differ by a steady tint (`steady_white_balance`), which fades to nothing towards
+/// white, and the mix is one matrix for every brightness. So a near-white the camera renders neutral could stay tinted
+/// (the K-3 III sample's white table came out cyan, 24 to 36 degrees off the camera's hue), and a curve steeper than
+/// the old one makes pale colours more colourful than the camera's (sky chroma up to 1.4 to 2 times the camera's on
+/// the samples). Two small corrections, per brightness bin and smoothed across bins:
+///
+/// * **grey tint**: the mean difference from the camera on cells the camera renders nearly grey, without its average
+///   (so brightness is unchanged), applied only to colours near grey and fading out at black and white;
+/// * **colourfulness**: the median ratio of the camera's colourfulness to ours on colourful cells, within 0.7 to 1.2.
+#[derive(Clone, Copy, Debug)]
+struct ByBrightness {
+    tint: [[f32; 3]; BY_BRIGHTNESS_BINS],
+    saturation: [f32; BY_BRIGHTNESS_BINS],
+}
+
+impl ByBrightness {
+    const NONE: ByBrightness = ByBrightness { tint: [[0.0; 3]; BY_BRIGHTNESS_BINS], saturation: [1.0; BY_BRIGHTNESS_BINS] };
+
+    fn luma(c: [f32; 3]) -> f32 { 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] }
+    fn chroma(c: [f32; 3]) -> f32 { c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2]) }
+    fn bin(l: f32) -> usize { ((l.clamp(0.0, 1.0) * BY_BRIGHTNESS_BINS as f32) as usize).min(BY_BRIGHTNESS_BINS - 1) }
+
+    /// Linear between bin centres.
+    fn at<T: Copy>(table: &[T; BY_BRIGHTNESS_BINS], l: f32, lerp: impl Fn(T, T, f32) -> T) -> T {
+        let t = (l.clamp(0.0, 1.0) * BY_BRIGHTNESS_BINS as f32 - 0.5).clamp(0.0, (BY_BRIGHTNESS_BINS - 1) as f32);
+        let k = (t as usize).min(BY_BRIGHTNESS_BINS - 2);
+        lerp(table[k], table[k + 1], t - k as f32)
+    }
+
+    fn tint_at(&self, c: [f32; 3]) -> [f32; 3] {
+        let l = Self::luma(c);
+        let t = Self::at(&self.tint, l, |a, b, f| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * f));
+        // Only near grey, and fading out at black and white (pure white and black stay exactly so).
+        let near_grey = (1.0 - Self::chroma(c) / 0.25).clamp(0.0, 1.0);
+        let ends = ((1.0 - l) / 0.08).clamp(0.0, 1.0) * (l / 0.05).clamp(0.0, 1.0);
+        t.map(|v| v * near_grey * ends)
+    }
+
+    fn apply(&self, c: [f32; 3]) -> [f32; 3] {
+        let t = self.tint_at(c);
+        let c = [c[0] + t[0], c[1] + t[1], c[2] + t[2]];
+        let l = Self::luma(c);
+        let s = Self::at(&self.saturation, l, |a, b, f| a + (b - a) * f);
+        c.map(|v| l + (v - l) * s)
+    }
+
+    fn smooth<T: Copy>(v: [Option<T>; BY_BRIGHTNESS_BINS], none: T, add: impl Fn(T, T, f32) -> T) -> [T; BY_BRIGHTNESS_BINS] {
+        let filled: [T; BY_BRIGHTNESS_BINS] = std::array::from_fn(|k| v[k].unwrap_or(none));
+        std::array::from_fn(|k| {
+            let (a, b) = (filled[k.saturating_sub(1)], filled[(k + 1).min(BY_BRIGHTNESS_BINS - 1)]);
+            add(add(a, b, 0.5), filled[k], 0.5)
+        })
+    }
+
+    fn fit(look: &CameraLook, samples: &[Sample]) -> ByBrightness {
+        let usable: Vec<(&Sample, [f32; 3])> = samples.iter()
+            .filter(|s| s.weight > 0.0 && s.theirs.iter().all(|&v| !censored(v)))
+            .map(|s| (s, look.map_at(s.ours, s.r2))).collect();
+        const MIN_WEIGHT: f32 = 4.0;
+        // Grey tint.
+        let mut sum = [[0f32; 3]; BY_BRIGHTNESS_BINS];
+        let mut weight = [0f32; BY_BRIGHTNESS_BINS];
+        for (s, p) in &usable {
+            if Self::chroma(s.theirs) > 0.06 { continue; }
+            let d = [0, 1, 2].map(|c| s.theirs[c] - p[c]);
+            let mean = (d[0] + d[1] + d[2]) / 3.0;
+            let b = Self::bin(Self::luma(*p));
+            for c in 0..3 { sum[b][c] += (d[c] - mean) * s.weight; }
+            weight[b] += s.weight;
+        }
+        let tint = Self::smooth(std::array::from_fn(|b| (weight[b] >= MIN_WEIGHT).then(|| sum[b].map(|v| (v / weight[b]).clamp(-0.04, 0.04)))),
+            [0.0; 3], |a, b, f| [0, 1, 2].map(|i| a[i] * (1.0 - f) + b[i] * f));
+        let with_tint = ByBrightness { tint, saturation: [1.0; BY_BRIGHTNESS_BINS] };
+        // Colourfulness.
+        let mut ratios: Vec<Vec<(f32, f32)>> = vec![Vec::new(); BY_BRIGHTNESS_BINS];
+        for (s, p) in &usable {
+            let q = with_tint.apply(*p);
+            let ours = Self::chroma(q);
+            if ours < 0.04 { continue; }
+            ratios[Self::bin(Self::luma(q))].push((Self::chroma(s.theirs) / ours, s.weight));
+        }
+        let saturation = Self::smooth(std::array::from_fn(|b| {
+            let v = &mut ratios[b];
+            let total: f32 = v.iter().map(|r| r.1).sum();
+            if total < MIN_WEIGHT { return None; }
+            v.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut acc = 0.0;
+            v.iter().find(|r| { acc += r.1; acc >= total / 2.0 }).map(|r| r.0.clamp(0.7, 1.2))
+        }), 1.0, |a, b, f| a * (1.0 - f) + b * f);
+        ByBrightness { tint, saturation }
+    }
 }
 
 /// The furthest the comparison grid reaches from the centre (squared, fraction of the half diagonal): its margins leave
@@ -756,7 +901,7 @@ mod tests {
             samples.push(Sample { ours, theirs, weight: 1.0, r2: 0.0 });
         }
         let raw_curves = [0, 1, 2].map(|c| fit_curve(&samples, c));
-        let unsteady = CameraLook { curves: raw_curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: [0.0, 0.0], before: 0.0, after: 0.0 };
+        let unsteady = CameraLook { curves: raw_curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: [0.0, 0.0], by_brightness: ByBrightness::NONE, local: [0.0; 3], before: 0.0, after: 0.0 };
         let steady = CameraLook { curves: steady_white_balance(unsteady.curves.clone()), ..unsteady.clone() };
         let (before, after) = (worst_tint_swing(&unsteady), worst_tint_swing(&steady));
         assert!(before > 6.0, "the per-channel fit alone swings a grey's tint by {before:.1} levels over 24 levels");
@@ -771,7 +916,7 @@ mod tests {
             Sample { ours: [v; 3], theirs: [(v * 1.06).min(1.0), v, v * 0.94], weight: 1.0, r2: 0.0 }
         }).collect();
         let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve(&samples, c)));
-        let look = CameraLook { curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: [0.0, 0.0], before: 0.0, after: 0.0 };
+        let look = CameraLook { curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: [0.0, 0.0], by_brightness: ByBrightness::NONE, local: [0.0; 3], before: 0.0, after: 0.0 };
         let mid = look.map([0.5; 3]);
         assert!(mid[0] - mid[1] > 0.015 && mid[1] - mid[2] > 0.015, "still warmer in the mid-tones: {mid:?}");
         for v in [0.0f32, 1.0] {
@@ -805,6 +950,37 @@ mod tests {
             let p = img.get_pixel(x * scale, y * scale).0.map(|v| v as f32 / 65535.0);
             Rgb(style(p).map(|v| (v * 255.0).round() as u8))
         })
+    }
+
+    #[test]
+    fn pale_colours_get_the_cameras_colourfulness_and_its_neutral_light_greys() {
+        // The camera renders bright colours less colourful than dark ones (a pale sky stays pale) and its light greys
+        // neutral where ours lean cyan. One matrix and steady tints can't do either; the by-brightness step can.
+        let ours = ImageBuffer::from_fn(960, 640, |x, y| {
+            let (fx, fy) = (x as f32 / 960.0, y as f32 / 640.0);
+            let base = 0.1 + 0.8 * (0.6 * fx + 0.4 * fy);
+            let colourful = ((x / 24 + y / 24) % 3) as f32 * 0.1;
+            // Ours: light greys lean cyan (red low), colours as they are.
+            let cyan = 0.03 * ((base - 0.5) / 0.4).clamp(0.0, 1.0);
+            Rgb([base * (1.0 - colourful) - cyan, base, base * (1.0 - colourful * 0.5)].map(|v| (v.clamp(0.0, 1.0) * 65535.0) as u16))
+        });
+        let camera = as_jpeg(&ours, 3, |p| {
+            let cyan = 0.03 * ((p[1] - 0.5) / 0.4).clamp(0.0, 1.0);
+            let p = [p[0] + cyan * if p[0] > p[2] - 0.05 { 1.0 } else { 0.0 }, p[1], p[2]];
+            let l = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+            let s = if l > 0.55 { 0.7 } else { 1.0 };
+            p.map(|v| (l + (v - l) * s).clamp(0.0, 1.0))
+        });
+        let look = fit(&ours, &camera).expect("same picture");
+        let pale = [0.62f32, 0.75, 0.7];
+        let (o, c) = (look.map(pale), {
+            let l = 0.2126 * pale[0] + 0.7152 * pale[1] + 0.0722 * pale[2];
+            pale.map(|v| l + (v - l) * 0.7)
+        });
+        let chroma = |p: [f32; 3]| p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]);
+        assert!((chroma(o) / chroma(c) - 1.0).abs() < 0.03, "pale colour as colourful as the camera's: {o:?} vs {c:?}");
+        let grey = look.map([0.85 - 0.03 * 0.875, 0.85, 0.85]);
+        assert!(chroma(grey) < 0.007, "a light grey comes out neutral: {grey:?}");
     }
 
     #[test]
