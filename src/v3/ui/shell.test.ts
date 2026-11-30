@@ -13,6 +13,7 @@ import { nextSliderValue } from './input/sliderDial';
 import { EMPTY_PALM, PALM_GRACE_MS, brushFromPressure, isPenHover, palmFilter, penErases, pointerKind } from './input/pen';
 import { DEFAULT_SETTINGS, sanitiseSettings } from './settings';
 import { jobsFromSnapshot, jobsMarker, percentOf, receiptSignature } from './jobs';
+import { newJob } from '../engine/jobs';
 import type { V3Photo, V3Snapshot } from '../contract';
 
 // ---------------------------------------------------------------- layout and docking
@@ -208,7 +209,7 @@ function photo(id: string, patch: Partial<V3Photo> = {}): V3Photo {
 function snap(photos: V3Photo[], counts: Partial<V3Snapshot['counts']> = {}, importing = false): V3Snapshot {
   const total = photos.length;
   return {
-    photos, importing, lastPick: null, canDevelopRaw: true, canDecodeHeic: null,
+    photos, importing, lastPick: null, canDevelopRaw: true, canDecodeHeic: null, jobs: [], detailProgress: null,
     counts: { total, measured: photos.filter((p) => p.stage === 'measured').length, arriving: photos.filter((p) => p.stage === 'arriving').length,
       unreadable: photos.filter((p) => p.stage === 'unreadable').length, picks: photos.filter((p) => p.picked).length, edited: 0, ...counts },
   };
@@ -253,14 +254,32 @@ test('jobs: editing the picks runs until every pick is settled, then its receipt
 
 test('jobs: the engine\'s own jobs (when the snapshot has them) are shown too; the Jobs mark stays until seen', () => {
   const base = snap([photo('a')]);
-  const withJobs = { ...base, jobs: [
-    { id: 'export-1', label: 'Saving files', done: 3, total: 7, state: 'running' },
-    { id: 'export-0', label: 'Saving files', done: 7, total: 7, state: 'done', summary: '21 saved', held: [{ id: 'h', name: 'h.NEF' }] },
-  ] } as V3Snapshot;
+  const withJobs: V3Snapshot = { ...base, jobs: [
+    { ...newJob('export-1', 'export', null, 7, 2), done: 3 },
+    { ...newJob('export-0', 'export', null, 7, 1), done: 7, status: 'done', endedAt: 3, held: [{ id: 'h', name: 'h.NEF' }] },
+  ] };
   const view = jobsFromSnapshot(withJobs);
   assert.ok(view.running.some((job) => job.id === 'export-1' && job.status === '3 of 7'));
   const exported = view.receipts.find((r) => r.id === 'export-0')!;
   assert.deepEqual(exported.items, [{ photoId: 'h', name: 'h.NEF', reason: 'Held for you' }]);
   assert.equal(jobsMarker(view, new Set()), 'done');
   assert.equal(jobsMarker(view, new Set(view.receipts.map(receiptSignature))), null);
+});
+
+test('jobs: engine-reported import and edit jobs replace the ones worked out from the photos (never shown twice)', () => {
+  const photos = [
+    photo('a', { picked: true, edit: { ...photo('a').edit, status: 'ready' } }),
+    photo('b', { stage: 'unreadable', problem: 'not-a-known-key', picked: true, edit: { ...photo('b').edit, status: 'developing' } }),
+  ];
+  const base = snap(photos);
+  const view = jobsFromSnapshot({ ...base, jobs: [
+    { ...newJob('edit-1', 'edit-best', null, 2, 2), done: 1 },
+    { ...newJob('import-1', 'import', null, 2, 1), done: 2, status: 'done', endedAt: 2, failed: [{ id: 'b', name: 'b.NEF', message: 'not-a-known-key' }] },
+  ] });
+  assert.deepEqual(view.running.map((job) => [job.id, job.title, job.status]), [['edit-1', 'Editing your best', '1 of 2']]);
+  assert.deepEqual(view.receipts.map((r) => r.id), ['import-1']);
+  const receipt = view.receipts[0];
+  assert.match(receipt.summary, /1 read · originals untouched · 1 could not be opened/);
+  assert.deepEqual(receipt.items.map((item) => [item.name, item.reason]), [['b.NEF', 'Could not be opened']]);
+  assert.equal(receipt.failed, true);
 });

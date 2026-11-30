@@ -4,6 +4,10 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { recipeAtStrength } from '../../core/autoDevelop';
+import {
+  AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_PARTS as CORE_AUTO_PARTS, AUTO_SUBJECT_MASK, cleanOffParts, isAutoPartId,
+  recipeWithoutParts, setPartOff, splitAutoParts,
+} from '../../core/autoParts';
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
 import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
 import { master16Blocker } from '../../core/master16';
@@ -281,57 +285,27 @@ export function editOrder(photos: readonly Pick<V3Photo, 'id' | 'measures'>[], o
 // ------------------------------------------------------------------ auto parts (switchable pieces of the automatic edit)
 
 /**
- * The automatic edit's eight parts and what each covers. A local adapter: P2's pure `src/core/autoParts.ts` is meant to
- * own this split (with an i18n reason per part); until it lands the engine uses this one, which follows spec section 4.
+ * The automatic edit's eight parts. The split (which fields and masks each part owns, and the background pair as one
+ * part) is P2's pure `src/core/autoParts.ts`, following spec section 4; the engine only adds its own recipe order.
  */
-export const AUTO_PARTS: readonly V3AutoPart[] = ['lift', 'highlights', 'cast', 'points', 'finish', 'noise', 'background', 'subject'];
+export const AUTO_PARTS: readonly V3AutoPart[] = CORE_AUTO_PARTS;
 
-const PART_FIELDS: Readonly<Record<V3AutoPart, readonly string[]>> = {
-  lift: ['exposure', 'shadows', 'brightness'],
-  highlights: ['highlights', 'rolloff'],
-  cast: ['warmth', 'tint', 'whiteBalance'],
-  points: ['blacks', 'whites'],
-  finish: ['contrast', 'vibrance', 'colour', 'clarity', 'texture', 'sharpen', 'dehaze'],
-  noise: ['denoiseOwn', 'denoise', 'denoiseLuminance', 'denoiseZones'],
-  background: [],
-  subject: [],
-};
-/** Auto's own mask ids (src/core/autoDevelop.ts): the background-denoise pair and the subject lift. */
+/** Auto's own mask ids of each part, so a hand-carried mask list loses them too. */
 const PART_MASKS: Readonly<Record<V3AutoPart, readonly string[]>> = {
   lift: [], highlights: [], cast: [], points: [], finish: [], noise: [],
-  background: ['auto-denoise', 'auto-denoise-background'],
-  subject: ['auto-subject'],
+  background: [AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK],
+  subject: [AUTO_SUBJECT_MASK],
 };
-
-const isNeutralValue = (key: string, value: unknown) => value === undefined
-  || (typeof value === 'number' && value === ((DEFAULT_EDIT as unknown as Record<string, number>)[key] ?? 0));
 
 /** The parts this automatic recipe actually uses, in the fixed order. */
 export function autoPartsIn(auto: PhotoEdit): V3AutoPart[] {
-  const record = auto as unknown as Record<string, unknown>;
-  const masks = new Set((auto.masks ?? []).map((mask) => mask.id));
-  return AUTO_PARTS.filter((part) => PART_FIELDS[part].some((key) => !isNeutralValue(key, record[key]))
-    || PART_MASKS[part].some((id) => masks.has(id)));
+  return splitAutoParts(auto).parts.map((part) => part.id);
 }
 
 /** The automatic recipe without the parts switched off: their fields back to neutral, their masks removed. */
 export function withoutParts(auto: PhotoEdit, off: readonly V3AutoPart[] | undefined): PhotoEdit {
   if (!off?.length) return auto;
-  const next = { ...auto } as unknown as Record<string, unknown>;
-  const neutral = DEFAULT_EDIT as unknown as Record<string, unknown>;
-  const dropMasks = new Set<string>();
-  for (const part of off) {
-    for (const key of PART_FIELDS[part] ?? []) {
-      if (key in neutral) next[key] = neutral[key]; else delete next[key];
-    }
-    for (const id of PART_MASKS[part] ?? []) dropMasks.add(id);
-  }
-  const result = next as unknown as PhotoEdit;
-  if (dropMasks.size && result.masks) {
-    const masks = result.masks.filter((mask) => !dropMasks.has(mask.id));
-    if (masks.length) result.masks = masks; else delete result.masks;
-  }
-  return result;
+  return recipeWithoutParts(auto, off);
 }
 
 /**
@@ -352,12 +326,9 @@ export function recipeWithParts(auto: PhotoEdit, strength: number, manual: Parti
 
 /** The switched-off set after switching `parts` on or off: in the fixed order, no repeats. */
 export function switchParts(off: readonly V3AutoPart[] | undefined, parts: readonly V3AutoPart[], on: boolean): V3AutoPart[] {
-  const set = new Set(off ?? []);
-  for (const part of parts) {
-    if (!AUTO_PARTS.includes(part)) continue;
-    if (on) set.delete(part); else set.add(part);
-  }
-  return AUTO_PARTS.filter((part) => set.has(part));
+  let next = cleanOffParts(off);
+  for (const part of parts) if (isAutoPartId(part)) next = setPartOff(next, part, on);
+  return next;
 }
 
 /** A framing read back from storage or a caller: plain finite numbers only, else null (the whole picture). */

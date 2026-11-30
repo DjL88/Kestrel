@@ -53,7 +53,7 @@ test('V3 exports the whole picture, a 4:5 post and a 9:16 story of one photo in 
   await expect(page.getByText(/^(Ready|Left as shot)$/).first()).toBeVisible({ timeout: 120_000 });
 
   // Export: whole picture (ticked by default), plus a 4:5 post and a story.
-  await page.getByRole('button', { name: /^Export$/ }).first().click();
+  await page.getByRole('button', { name: /^Share$/ }).first().click();
   const formats = page.getByTestId('v3-export-formats');
   await expect(formats.getByLabel(/Whole picture, full size/)).toBeChecked();
   await formats.getByLabel(/Instagram post, 4:5/).check();

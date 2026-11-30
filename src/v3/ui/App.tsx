@@ -107,9 +107,9 @@ export default function App({ engine }: { engine: V3Engine }) {
   }, [engine, tell]);
 
   const openReceipts = useCallback((open: boolean) => {
-    if (open) setSeen(new Set(jobs.receipts.map(receiptSignature)));
+    if (open) { setSeen(new Set(jobs.receipts.map(receiptSignature))); engine.markJobsSeen(); }
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
-  }, [jobs, layout]);
+  }, [engine, jobs, layout]);
 
   const addFiles = useCallback((files: readonly File[]) => {
     if (files.length === 0) return;
