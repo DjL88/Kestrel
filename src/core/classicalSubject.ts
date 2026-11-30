@@ -37,6 +37,13 @@ export const CLASSICAL_GRID_EDGE = 256;
 /** Below this share of the frame nothing is offered; above MAX_COVERAGE it is not a subject. */
 export const MIN_COVERAGE = 0.003;
 export const MAX_COVERAGE = 0.8;
+/** A sharp-region result covering more than this share of the frame is a sharp landscape, so its confidence is low. */
+export const LANDSCAPE_COVERAGE = 0.4;
+
+/** A "sharpest area" that covers much of the frame is the whole sharp landscape, not a subject: no local edits for it. */
+export function notALandscape(method: SubjectFound['method'], coverage: number, confidence: SubjectFound['confidence']): SubjectFound['confidence'] {
+  return method === 'sharp-region' && coverage > LANDSCAPE_COVERAGE ? 'low' : confidence;
+}
 /** Share of the frame's edge a subject may run along before it is more likely background. */
 export const MAX_BORDER_TOUCH = 0.6;
 /** At most this many separate regions (two or three birds, a pair of aircraft). */
@@ -505,6 +512,7 @@ export function findSubjectClassical(input: SubjectFindInput): SubjectFound | nu
   else if (box && !boxAgrees) confidence = strongFocus && strongSeparation ? 'medium' : 'low';
   else if (strongFocus || (strongSeparation && plain && focusRatio > 1.5)) confidence = 'medium';
   else confidence = 'low';
+  confidence = notALandscape(method, coverage, confidence);
 
   return { grid: toGrid(weights, W, H), weights, box: found, confidence, method, coverage };
 }

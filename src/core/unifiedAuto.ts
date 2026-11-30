@@ -100,6 +100,8 @@ export interface PlanInput {
   photographyObservations?: NaturalAutoInput['photographyObservations'];
   /** Controls the person set by hand after Auto's last run: Auto's dark lift never moves exposure when it is one of them. */
   protectedKeys?: readonly string[];
+  /** Options for the natural gate (naturalAuto.ts assessNaturalAuto). Absent: the strict defaults V2 uses. */
+  gate?: import('./naturalAuto').NaturalGateOptions;
 }
 
 /** Build, check and judge the one recipe. Pure: nothing is applied here. */
@@ -127,11 +129,11 @@ export function planAuto(input: PlanInput): AutoPlan {
   const withSpecies: PhotoEdit = species.status === 'corrected'
     ? { ...proposal, warmth: Math.round((Number(proposal.warmth ?? 0) + species.warmthDelta) * 10) / 10 } : proposal;
 
-  let staged = stageNaturalRecipe(pixels, width, height, base, withSpecies, segmentation);
+  let staged = stageNaturalRecipe(pixels, width, height, base, withSpecies, segmentation, input.gate);
   let speciesKept = species.status === 'corrected' && (staged.outcome === 'full' || staged.outcome === 'gentler');
   if (species.status === 'corrected' && !speciesKept) {
     // The colour correction may be what the gate refused: try again without it rather than lose everything else.
-    staged = stageNaturalRecipe(pixels, width, height, base, proposal, segmentation);
+    staged = stageNaturalRecipe(pixels, width, height, base, proposal, segmentation, input.gate);
   }
   const changed = (staged.outcome === 'full' || staged.outcome === 'gentler') && !sameRecipe(base, staged.edit);
   if (!changed) speciesKept = false;
