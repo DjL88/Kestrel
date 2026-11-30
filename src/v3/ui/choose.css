@@ -108,8 +108,8 @@
 }
 
 /* Phone: three square columns, chips in one sideways row, the decisions under the photo, primary in thumb reach */
-.v3-pick-thumb { display: flex; align-items: center; gap: 8px; }
-.v3-pick-thumb .v3-edit-best { min-height: 48px; }
+.v3-choose-thumbrow { display: flex; align-items: center; gap: 8px; flex: 1; justify-content: space-between; }
+.v3-choose-thumbrow .v3-edit-best { min-height: 48px; flex: 1; justify-content: center; }
 .v3-choose.is-phone { padding: 8px 0 0; gap: 6px; }
 .v3-choose.is-phone .v3-choose-head, .v3-choose.is-phone .v3-groupbar, .v3-choose.is-phone .v3-selection-bar { margin: 0 12px; }
 .v3-choose.is-phone .v3-groupbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -130,3 +130,9 @@
 @media (forced-colors: active) {
   .v3-segment[aria-pressed="true"], .v3-menu-item[aria-pressed="true"], .v3-tile.is-checked { outline: 3px solid CanvasText; }
 }
+
+/* The large view's photo: the flick area fills the stage; touches go to our own up/down and pinch handling, never to
+   the page (a browser pan would cancel the flick). */
+.v3-large-flick { flex: 1; align-self: stretch; min-width: 0; min-height: 0; display: flex; touch-action: none; }
+.v3-large-flick > .v3-large-picture { flex: 1; touch-action: none; }
+.v3-group-current { white-space: nowrap; }

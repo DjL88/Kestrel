@@ -56,7 +56,7 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   if (phone) {
     return (
       <PlacePrimary>
-        <div className="v3-pick-thumb" data-testid="v3-pick-thumb">{stepper}{primary}</div>
+        <div className="v3-choose-thumbrow" data-testid="v3-pick-thumb">{stepper}{primary}</div>
       </PlacePrimary>
     );
   }
