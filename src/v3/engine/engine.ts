@@ -36,10 +36,14 @@ import { openPhotoStore } from './persistence';
 import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { formatFileName, holdFor } from './formats';
 import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
-import { backgroundMayStart, dragAt, idleDrag, prefetchOrder, type JobClass, type Lane } from './scheduler';
+import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
+import { createPhotoPipeline, type PhotoRole, type PipelinePicture } from './pipeline';
+import { openPipelineCache } from './pipelineCache';
+import { createPipelineRunners } from './pipelineRunners';
+import { planPool } from './pipelineScheduler';
 
 const HEAD_BYTES = 64;
 /** Admitting chosen files: at least this many per slice, then until the slice has taken this long (see addFiles). */
@@ -212,6 +216,7 @@ export function createV3Engine(): V3Engine {
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
     const was = rec.photo.stage;
     rec.photo = { ...rec.photo, ...patch };
+    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch) syncPipeline(rec);
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
@@ -219,6 +224,56 @@ export function createV3Engine(): V3Engine {
     }
     changed();
   };
+
+  // ---------------------------------------------------------------- the background pipeline (pipeline.ts)
+
+  /**
+   * Runs ahead of the person on every measured photo: subject boxes fused with the AF point, labels, species for the
+   * best and picks, a mask, the half-size develop. Every model goes through the licence gate (pipelineRunners.ts);
+   * with every model off it gives the classical answers. Readiness is in each photo's `ready`.
+   */
+  const pipelineCache = openPipelineCache();
+  const pipeline = createPhotoPipeline({
+    plan: planPool({
+      cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+      deviceMemoryGB: typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined,
+    }),
+    runners: createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null }),
+    cache: pipelineCache,
+    onChange: (id) => {
+      const rec = byId.get(id);
+      if (!rec || disposed) return;
+      rec.photo = { ...rec.photo, ready: pipeline.readiness(id) };
+      changed();
+    },
+  });
+  const inPipeline = new Set<string>();
+  let pipelineResume: ReturnType<typeof setTimeout> | null = null;
+
+  /** The bounded preview (≤512 px) as a bitmap, for the model stages; null where bitmaps cannot be made. */
+  const previewPicture = async (url: string | null): Promise<PipelinePicture | null> => {
+    if (!url || typeof createImageBitmap !== 'function' || typeof fetch !== 'function') return null;
+    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+    return { width: bitmap.width, height: bitmap.height, source: bitmap, release: () => closeBitmap(bitmap) };
+  };
+
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : photo.tier === 'best' ? 'best' : 'rest');
+
+  /** Keep the pipeline's view of a photo current: added once measured with a preview, its role following picks and tiers. */
+  function syncPipeline(rec: Rec): void {
+    if (disposed) return;
+    const p = rec.photo;
+    if (p.stage !== 'measured' || !p.thumbUrl) return;
+    if (!inPipeline.has(rec.id)) {
+      inPipeline.add(rec.id);
+      pipeline.add({
+        id: rec.id, key: rec.key, isRaw: rec.kind === 'raw', focusBox: p.exif.focusBox ?? null, role: roleOf(p),
+        picture: () => previewPicture(byId.get(rec.id)?.photo.thumbUrl ?? null),
+      });
+    } else {
+      pipeline.setRole(rec.id, roleOf(p));
+    }
+  }
 
   const setEdit = (rec: Rec, patch: Partial<V3EditState>) => {
     rec.photo = { ...rec.photo, edit: { ...rec.photo.edit, ...patch } };
@@ -1129,10 +1184,14 @@ export function createV3Engine(): V3Engine {
 
   const setInteracting = (active: boolean) => {
     drag = dragAt(drag, active === true, now());
+    if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
+    if (active === true) pipeline.pause(true);
+    else pipelineResume = setTimeout(() => { pipelineResume = null; pipeline.pause(false); }, DRAG_PAUSE_MS);
   };
 
   const setFocus = (id: string | null, neighbours: readonly string[] = []) => {
     focusId = id && byId.has(id) ? id : null;
+    pipeline.focus(focusId);
     if (!focusId) return;
     const rec = byId.get(focusId)!;
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
@@ -1281,6 +1340,7 @@ export function createV3Engine(): V3Engine {
   /** An export, as a job in the snapshot (kept going when the person leaves the place). */
   const runExportJob = (request: V3ExportRequest, onProgress?: (p: V3ExportProgress) => void, signal?: AbortSignal): { jobId: string; done: Promise<V3ExportProgress> } => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
+    pipeline.exporting(ids);
     const jobId = `j${(nextJobId += 1)}`;
     const stop = new AbortController();
     exportStops.set(jobId, stop);
@@ -1415,6 +1475,9 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- clear and dispose
 
   const forgetAll = () => {
+    pipeline.clear();
+    inPipeline.clear();
+    if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
     for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
     // Exports stop after the current file; running jobs end as stopped; receipts of finished ones go with the session.
     for (const stop of exportStops.values()) stop.abort();
@@ -1472,6 +1535,8 @@ export function createV3Engine(): V3Engine {
     notifyScheduled = false;
     listeners.clear();
     store.close();
+    pipeline.dispose();
+    pipelineCache.close();
   };
 
   const api: V3Engine = {

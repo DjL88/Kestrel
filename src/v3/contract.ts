@@ -116,6 +116,35 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /**
+   * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
+   * Absent until the photo is measured and the pipeline has taken it.
+   */
+  ready?: V3Readiness;
+}
+
+/**
+ * One background pipeline step for one photo: 'done' (a licensed model answered), 'classical' (no model, a refused or
+ * failed model: the model-free answer is used), 'skipped' (not needed for this photo, e.g. species for an ordinary
+ * frame), 'failed' (the step failed and Edit will do it when opened).
+ */
+export type V3StageState = 'waiting' | 'running' | 'done' | 'classical' | 'skipped' | 'failed';
+
+export interface V3Readiness {
+  /** Subject boxes, fused with the camera AF point. */
+  subject: V3StageState;
+  /** What the photo shows (labels). */
+  labels: V3StageState;
+  /** Species, for the best and the picks. */
+  species: V3StageState;
+  /** Subject mask, for the picks and the best. */
+  mask: V3StageState;
+  /** Half-size develop of a picked RAW. */
+  develop: V3StageState;
+  /** The automatic edit. */
+  edit: V3StageState;
+  /** Every step Edit waits on is finished: Edit opens at once. */
+  readyToEdit: boolean;
 }
 
 // ---------------------------------------------------------------- the automatic edit

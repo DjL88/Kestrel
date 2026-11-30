@@ -1,6 +1,6 @@
 import { BIOCLIP2, optionalModelFitsDevice } from '../core/optionalModels';
 import { SPECIES_MODEL, preprocessSpecies } from '../core/speciesModel';
-import { decodeVector, normalise, rankSpecies, type SpeciesLabel } from '../core/speciesMatch';
+import { decodeVector, normalise, rankSpecies, type SpeciesLabel, type Suggestion } from '../core/speciesMatch';
 import { normaliseRegions, readSpeciesRegions } from '../core/speciesRegions';
 import { speciesLabelsForRegions } from '../core/speciesArea';
 import { checkGroupLabels, checkValidatorLabels, compareSpecies, groupFileNames, type SpeciesVerdict, type ValidatorLabels } from '../core/speciesValidator';
@@ -68,11 +68,11 @@ function namesFor(labels: ValidatorLabels, groups: readonly (readonly SpeciesLab
 }
 
 /**
- * BioCLIP 2's opinion on `suggested` (BioCLIP's top name, or null), from the same crop BioCLIP used. Returns null
- * when the validator is not installed here, so callers show BioCLIP's suggestion exactly as before.
+ * BioCLIP 2's own ranking of the names for a square crop, or null when the validator is not installed here. The
+ * shares are relative among the configured names, not calibrated identity probabilities.
  */
-export async function validateSpecies(picture: CanvasImageSource & { width: number; height: number }, crop: SquareCrop,
-  suggested: Pick<SpeciesLabel, 'scientific' | 'common'> | null, regionIds?: readonly string[]): Promise<SpeciesVerdict | null> {
+export async function rankWithValidator(picture: CanvasImageSource & { width: number; height: number }, crop: SquareCrop,
+  regionIds?: readonly string[]): Promise<Suggestion[] | null> {
   if (await validatorStatus() !== 'ready') return null;
   const { ort, session, labels, groups } = await load();
   const size = SPECIES_MODEL.size;
@@ -87,5 +87,15 @@ export async function validateSpecies(picture: CanvasImageSource & { width: numb
   const out = await session.run({ pixel_values: new ort.Tensor('float32', input, [1, 3, size, size]) });
   const embedding = normalise(Float32Array.from(out.embedding.data as Float32Array));
   const names = namesFor(labels, groups, regionIds);
-  return compareSpecies(suggested, rankSpecies(embedding, names.labels, names.vectors));
+  return rankSpecies(embedding, names.labels, names.vectors);
+}
+
+/**
+ * BioCLIP 2's opinion on `suggested` (BioCLIP's top name, or null), from the same crop BioCLIP used. Returns null
+ * when the validator is not installed here, so callers show BioCLIP's suggestion exactly as before.
+ */
+export async function validateSpecies(picture: CanvasImageSource & { width: number; height: number }, crop: SquareCrop,
+  suggested: Pick<SpeciesLabel, 'scientific' | 'common'> | null, regionIds?: readonly string[]): Promise<SpeciesVerdict | null> {
+  const ranked = await rankWithValidator(picture, crop, regionIds);
+  return ranked ? compareSpecies(suggested, ranked) : null;
 }

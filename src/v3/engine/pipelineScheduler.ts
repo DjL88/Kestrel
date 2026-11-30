@@ -1,0 +1,218 @@
+/**
+ * The background pipeline's scheduler, as pure code (pipelineScheduler.test.ts, stub tasks, no model).
+ *
+ * The pipeline (pipeline.ts) runs ahead of the person: for every photo it finds subject labels, subject boxes, species,
+ * a subject mask, a half-size develop and the automatic edit, and caches them so Edit opens at once. This file decides
+ * what runs when:
+ *
+ * - The pool is sized from the processor count AND the free memory (`planPool`): one core is always left for the
+ *   interface, and a task only starts when its memory fits what is left of the budget.
+ * - Light tasks (a small model on the ≤512 px preview) run wide. A model keeps one session (one worker), so two tasks
+ *   for the same model never run at once (`modelKey`), but different models run side by side.
+ * - RAW develops are capped: about 1 GB each, and at most `developSlots` at once.
+ * - The photo on screen jumps the queue, then exports, then picks, then the best, then the rest (`URGENCY_ORDER`).
+ * - Cancelling a photo drops its waiting tasks and aborts its running ones (their promise rejects with an AbortError).
+ *
+ * Nothing here knows what a task does: `run` is given by the caller.
+ */
+
+export type PipelineStage = 'labels' | 'boxes' | 'species' | 'mask' | 'develop' | 'edit';
+
+/** The order stages are served in for one photo (lowest first), so a photo's own chain is never starved by its later steps. */
+export const STAGE_ORDER: Readonly<Record<PipelineStage, number>> = { boxes: 0, labels: 1, mask: 2, species: 3, develop: 4, edit: 5 };
+
+/** How much a photo matters right now. The photo on screen first, exports next, then picks, best and the rest. */
+export type Urgency = 'screen' | 'export' | 'pick' | 'best' | 'rest';
+export const URGENCY_ORDER: Readonly<Record<Urgency, number>> = { screen: 0, export: 1, pick: 2, best: 3, rest: 4 };
+
+/** What kind of slot a task needs. */
+export type Resource = 'light' | 'develop';
+
+/** Memory one half-size RAW develop holds while it runs (the 16-bit buffer, the decoder and the shrink), in MB. */
+export const DEVELOP_MB = 1024;
+/** Memory kept back for the page itself (interface, previews, the photo on screen), in MB. */
+export const INTERFACE_RESERVE_MB = 768;
+/** The most workers the pipeline uses, however many cores there are (the measure pool and edit lanes run too). */
+export const MAX_PIPELINE_WORKERS = 8;
+
+export interface PoolInput {
+  /** navigator.hardwareConcurrency (undefined when the browser does not say). */
+  cores?: number;
+  /** navigator.deviceMemory in GB (Chromium rounds and caps it at 8; undefined elsewhere). */
+  deviceMemoryGB?: number;
+  /** Free memory measured by the platform (the desktop shell can ask the system), in MB. Preferred when known. */
+  freeMemoryMB?: number;
+}
+
+export interface PoolPlan {
+  /** Tasks running at once, of any kind. */
+  workers: number;
+  /** RAW develops running at once. */
+  developSlots: number;
+  /** Memory the running tasks may hold together, in MB. */
+  memoryBudgetMB: number;
+}
+
+const finite = (value: number | undefined): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
+
+/**
+ * The pool for this device. Workers: one fewer than the cores (at least 1, at most `MAX_PIPELINE_WORKERS`). Memory: the
+ * measured free memory when known, else half the device memory (the browser shares the rest), else a cautious 2 GB;
+ * the interface reserve comes off first. Develop slots: as many 1 GB develops as the budget holds, never more than half
+ * the workers, and at least one so a pick can always be developed (it then runs alone when memory is tight).
+ */
+export function planPool(input: PoolInput = {}): PoolPlan {
+  const cores = finite(input.cores) ? Math.floor(input.cores) : 2;
+  const workers = Math.max(1, Math.min(MAX_PIPELINE_WORKERS, cores - 1));
+  const free = finite(input.freeMemoryMB) ? input.freeMemoryMB : finite(input.deviceMemoryGB) ? input.deviceMemoryGB * 1024 * 0.5 : 2048;
+  const memoryBudgetMB = Math.max(256, Math.floor(free - INTERFACE_RESERVE_MB));
+  const developSlots = Math.max(1, Math.min(Math.floor(memoryBudgetMB / DEVELOP_MB), Math.floor(workers / 2)));
+  return { workers, developSlots, memoryBudgetMB };
+}
+
+export interface PipelineTask {
+  photo: string;
+  stage: PipelineStage;
+  resource: Resource;
+  /** Memory the task holds while it runs, in MB (a model's session is counted once, by the first task that loads it). */
+  memoryMB: number;
+  /** The model it runs, when it runs one: one session per model, so one task per model at a time. */
+  modelKey?: string | null;
+}
+
+interface Waiting<T> {
+  task: PipelineTask;
+  seq: number;
+  resolve: (value: T) => void;
+  reject: (error: unknown) => void;
+}
+
+interface Running {
+  task: PipelineTask;
+  controller: AbortController;
+}
+
+export const abortError = (why = 'Cancelled'): Error => {
+  const error = new Error(why);
+  error.name = 'AbortError';
+  return error;
+};
+
+export type TaskRunner<T> = (task: PipelineTask, signal: AbortSignal) => Promise<T>;
+
+/**
+ * The scheduler. `enqueue` returns the task's result; `urgency` re-orders waiting tasks of a photo at any time.
+ * `pump` is called after every change, so tasks start as soon as a slot and the memory for them are free.
+ */
+export class PipelineScheduler<T = unknown> {
+  private waiting: Waiting<T>[] = [];
+  private readonly runningTasks = new Set<Running>();
+  private readonly urgencies = new Map<string, Urgency>();
+  private seq = 0;
+  private paused = false;
+  private closed = false;
+
+  constructor(private plan: PoolPlan, private readonly run: TaskRunner<T>) {}
+
+  get pool(): PoolPlan { return this.plan; }
+
+  /** Use a new pool plan (memory measured again); running tasks finish, new ones follow the new plan. */
+  replan(plan: PoolPlan): void { this.plan = plan; this.pump(); }
+
+  urgencyOf(photo: string): Urgency { return this.urgencies.get(photo) ?? 'rest'; }
+
+  setUrgency(photo: string, urgency: Urgency): void {
+    if (urgency === 'rest') this.urgencies.delete(photo); else this.urgencies.set(photo, urgency);
+    this.pump();
+  }
+
+  /** Hold new starts (a slider is held, or the page is hidden); running tasks finish. */
+  pause(paused: boolean): void { this.paused = paused; this.pump(); }
+
+  enqueue(task: PipelineTask): Promise<T> {
+    if (this.closed) return Promise.reject(abortError('The pipeline is closed'));
+    return new Promise<T>((resolve, reject) => {
+      this.waiting.push({ task, seq: (this.seq += 1), resolve, reject });
+      this.pump();
+    });
+  }
+
+  /** Drop a photo's waiting tasks and abort its running ones. */
+  cancel(photo: string): void {
+    const dropped = this.waiting.filter((w) => w.task.photo === photo);
+    this.waiting = this.waiting.filter((w) => w.task.photo !== photo);
+    for (const w of dropped) w.reject(abortError());
+    for (const r of this.runningTasks) if (r.task.photo === photo) r.controller.abort(abortError());
+    this.urgencies.delete(photo);
+    this.pump();
+  }
+
+  /** Drop everything (clear, or the page leaving). With `close`, nothing new is accepted. */
+  cancelAll(close = false): void {
+    const dropped = this.waiting;
+    this.waiting = [];
+    for (const w of dropped) w.reject(abortError());
+    for (const r of this.runningTasks) r.controller.abort(abortError());
+    this.urgencies.clear();
+    if (close) this.closed = true;
+  }
+
+  /** Tasks running now (for tests and the speed marks). */
+  running(): PipelineTask[] { return [...this.runningTasks].map((r) => r.task); }
+  /** Tasks waiting, in the order they would start if every slot were free. */
+  queued(): PipelineTask[] { return [...this.waiting].sort((a, b) => this.compare(a, b)).map((w) => w.task); }
+  usedMemoryMB(): number { let sum = 0; for (const r of this.runningTasks) sum += r.task.memoryMB; return sum; }
+
+  private compare(a: Waiting<T>, b: Waiting<T>): number {
+    return URGENCY_ORDER[this.urgencyOf(a.task.photo)] - URGENCY_ORDER[this.urgencyOf(b.task.photo)]
+      || STAGE_ORDER[a.task.stage] - STAGE_ORDER[b.task.stage]
+      || a.seq - b.seq;
+  }
+
+  /** Whether a task may start beside the ones running now. */
+  private fits(task: PipelineTask): boolean {
+    const running = [...this.runningTasks];
+    if (running.length >= this.plan.workers) return false;
+    if (task.resource === 'develop' && running.filter((r) => r.task.resource === 'develop').length >= this.plan.developSlots) return false;
+    if (task.modelKey && running.some((r) => r.task.modelKey === task.modelKey)) return false;
+    // A task bigger than the whole budget still runs, but only alone: it must never wait for ever.
+    if (running.length === 0) return true;
+    return this.usedMemoryMB() + task.memoryMB <= this.plan.memoryBudgetMB;
+  }
+
+  private pump(): void {
+    if (this.paused || this.closed) return;
+    const order = [...this.waiting].sort((a, b) => this.compare(a, b));
+    for (const next of order) {
+      if (this.runningTasks.size >= this.plan.workers) break;
+      // The photo on screen is never held back by a less urgent task that happens to fit first: once a screen task waits
+      // for memory or a develop slot, nothing less urgent may take them. (Waiting for its model's session is different:
+      // other models may still run.)
+      if (!this.fits(next.task)) {
+        const modelBusy = !!next.task.modelKey && [...this.runningTasks].some((r) => r.task.modelKey === next.task.modelKey);
+        if (this.urgencyOf(next.task.photo) === 'screen' && !modelBusy) break;
+        continue;
+      }
+      this.start(next);
+    }
+  }
+
+  private start(item: Waiting<T>): void {
+    this.waiting = this.waiting.filter((w) => w !== item);
+    const running: Running = { task: item.task, controller: new AbortController() };
+    this.runningTasks.add(running);
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      this.runningTasks.delete(running);
+      this.pump();
+    };
+    let promise: Promise<T>;
+    try { promise = this.run(item.task, running.controller.signal); } catch (error) { promise = Promise.reject(error); }
+    promise.then(
+      (value) => { finish(); if (running.controller.signal.aborted) item.reject(abortError()); else item.resolve(value); },
+      (error) => { finish(); item.reject(running.controller.signal.aborted ? abortError() : error); },
+    );
+  }
+}
