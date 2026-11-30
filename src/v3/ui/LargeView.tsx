@@ -14,7 +14,7 @@ import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
 import { T, say } from './text';
 import { tierWord } from './Tile';
 
-export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst }: {
+export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst, onEdit }: {
   engine: V3Engine;
   photo: V3Photo;
   index: number;
@@ -27,10 +27,14 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   phone: boolean;
   /** Opens the burst's top three at 100% (shown only for a photo in a burst). */
   onBurst?: () => void;
+  /** Open this photo in Edit (it joins the picks first if it is not one). */
+  onEdit?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
   const tier = tierWord(photo);
+  // The camera's mid preview (or the picture at 2,048 px) once made; the grid thumbnail until then.
+  const picture = photo.screenUrl ?? photo.thumbUrl;
 
   // Up and down flicks on the photo (touch and pen only, never while zoomed, never with two fingers).
   const flick = useRef<{ x: number; y: number; t: number; pointers: number; many: boolean } | null>(null);
@@ -69,7 +73,7 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
         )}
         <div className="v3-large-flick" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} data-testid="v3-large-flick">
           <PictureFrame zoom={zoom} onZoom={onZoom} className="v3-large-picture">
-            {photo.thumbUrl ? <img src={photo.thumbUrl} alt={photo.name} draggable={false} /> : <span className="v3-muted">{T.noPreview}</span>}
+            {picture ? <img src={picture} alt={photo.name} draggable={false} data-testid="v3-large-image" /> : <span className="v3-muted">{T.noPreview}</span>}
           </PictureFrame>
         </div>
         {!phone && (
@@ -84,6 +88,11 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
         {onBurst && photo.groupSize > 1 && (
           <button type="button" className="v3-button" aria-keyshortcuts="B" title={T.bcTipOpen} onClick={onBurst} data-testid="v3-large-burst">
             <Icon name="burst" /><span>{T.chOpenBurst}</span>{!phone && <kbd>B</kbd>}
+          </button>
+        )}
+        {onEdit && photo.stage !== 'unreadable' && (
+          <button type="button" className="v3-button" aria-keyshortcuts="Enter" title={T.cmTipEdit} onClick={onEdit} data-testid="v3-large-edit">
+            <Icon name="edit" /><span>{photo.picked ? T.cmEdit : T.cmEditAndPick}</span>{!phone && <kbd>Enter</kbd>}
           </button>
         )}
         {phone && <p className="v3-hint">{T.chSwipeHint}</p>}

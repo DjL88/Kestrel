@@ -9,7 +9,8 @@ import { useEffect, useRef, type ReactNode } from 'react';
 import type { V3Photo } from '../contract';
 import { pickStatus } from './editStatus';
 import { Icon } from './Icons';
-import { T } from './text';
+import { copyNumberOf } from './canvasTools';
+import { T, say } from './text';
 import { useReducedMotion } from './useMedia';
 
 function PickButton({ photo, current, onChoose }: { photo: V3Photo; current: boolean; onChoose: (id: string) => void }) {
@@ -19,6 +20,7 @@ function PickButton({ photo, current, onChoose }: { photo: V3Photo; current: boo
       <span className="v3-pick-thumb">{photo.thumbUrl && <img src={photo.thumbUrl} alt="" loading="lazy" draggable={false} />}</span>
       <span className="v3-pick-text">
         <span className="v3-pick-name">{photo.name}</span>
+        {copyNumberOf(photo) && <span className="v3-copy-badge" data-testid="v3-copy-badge">{say('copyLabel', { n: copyNumberOf(photo)! })}</span>}
         <span className={`v3-status v3-pick-status is-${status.kind}`}>
           <Icon name={current ? 'eye' : status.icon} size={14} /><span>{current ? T.statusShowing : status.word}</span>
         </span>

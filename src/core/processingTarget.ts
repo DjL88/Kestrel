@@ -1,0 +1,323 @@
+/**
+ * Where a heavy InFlight Job runs: "On this device" (always the default) or "In the cloud" (only when the person has
+ * switched cloud processing on in Settings AND confirms this one job). Pure: no network, no storage, no DOM.
+ *
+ * What this module decides, so every caller words it the same way:
+ * - which of the person's chosen files a cloud job may send (only those, never more; RAW files only for now, because the
+ *   processing service develops RAW sensor data with InFlight's own decoder and nothing else);
+ * - a size, time and cost estimate in plain words, always labelled as an estimate;
+ * - the consent text shown before the job, and a per-job consent that names the exact files, so a "yes" can never cover
+ *   a different or larger job;
+ * - the receipt shown in the Jobs bar afterwards ("Ran in the cloud: 24 files sent, 24 returned, ...").
+ *
+ * Providers: `src/providers/processingRunner.ts` (device and cloud runners), `src/providers/processingSettings.ts`
+ * (the Settings switch and endpoint). Service: `services/processing/`.
+ */
+import { formatBytes } from './cloudPlan';
+import { DEFAULT_UPLINK_BYTES_PER_SECOND } from './cloudRecipe';
+
+// ---------------------------------------------------------------- kinds and places
+
+/**
+ * - `develop`: a full-size 16-bit TIFF developed from the RAW sensor data with the photo's current recipe (including its
+ *   region-aware denoise, which in V3 is part of the recipe).
+ * - `export`: finished files (JPEG or 16-bit TIFF) at the size the person chose, for many photos at once.
+ */
+export type ProcessingJobKind = 'develop' | 'export';
+export const PROCESSING_JOB_KINDS: readonly ProcessingJobKind[] = ['develop', 'export'];
+
+export type ProcessingPlace = 'device' | 'cloud';
+
+export type ProcessingFormat = 'jpeg' | 'tiff16';
+
+export interface ProcessingOutput {
+  format: ProcessingFormat;
+  /** Long edge in pixels, or null for full size. */
+  longEdge: number | null;
+  /** JPEG quality 0.5..1 (ignored for TIFF). */
+  quality: number;
+}
+
+/** A `develop` job always makes a full-size 16-bit TIFF. */
+export const DEVELOP_OUTPUT: ProcessingOutput = { format: 'tiff16', longEdge: null, quality: 1 };
+
+/** The output a job makes, checked and clamped; anything odd becomes the safe default rather than a guess. */
+export function normaliseOutput(kind: ProcessingJobKind, output: Partial<ProcessingOutput> | undefined): ProcessingOutput {
+  if (kind === 'develop') return { ...DEVELOP_OUTPUT };
+  const format: ProcessingFormat = output?.format === 'tiff16' ? 'tiff16' : 'jpeg';
+  const edge = output?.longEdge;
+  const longEdge = typeof edge === 'number' && Number.isFinite(edge) && edge >= 16 ? Math.min(65_535, Math.round(edge)) : null;
+  const q = output?.quality;
+  const quality = typeof q === 'number' && Number.isFinite(q) ? Math.min(1, Math.max(0.5, q)) : 0.92;
+  return { format, longEdge, quality };
+}
+
+// ---------------------------------------------------------------- settings
+
+/** The Settings switch. Off, with no endpoint, until the person changes it. */
+export interface ProcessingSettings {
+  cloudEnabled: boolean;
+  /** The processing service's address (https, or http on this computer for testing). Never holds a credential. */
+  endpoint: string | null;
+}
+
+export const DEFAULT_PROCESSING_SETTINGS: ProcessingSettings = { cloudEnabled: false, endpoint: null };
+
+const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * A processing service address the app may talk to, without a trailing slash, or null. https only, except plain http
+ * to this computer (for running the service locally). No user name, password, query or fragment: a credential must
+ * never ride in the address.
+ */
+export function parseProcessingEndpoint(value: unknown): string | null {
+  if (typeof value !== 'string' || !value.trim() || value.length > 2048) return null;
+  let url: URL;
+  try { url = new URL(value.trim()); } catch { return null; }
+  if (url.username || url.password || url.search || url.hash) return null;
+  const local = LOOPBACK.has(url.hostname);
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && local)) return null;
+  return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+}
+
+/** Stored settings read back. Damaged values fall back to "off": cloud is never switched on by a parse. */
+export function parseProcessingSettings(value: unknown): ProcessingSettings {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { ...DEFAULT_PROCESSING_SETTINGS };
+  const v = value as Record<string, unknown>;
+  const endpoint = parseProcessingEndpoint(v.endpoint);
+  return { cloudEnabled: v.cloudEnabled === true && endpoint !== null, endpoint };
+}
+
+// ---------------------------------------------------------------- what the service says about itself
+
+/** The processing service's `GET /v1/about` answer (see `services/processing/`). */
+export interface ProcessingServiceAbout {
+  service: 'inflight-processing';
+  protocol: number;
+  kinds: ProcessingJobKind[];
+  /** The largest original it accepts, in bytes. */
+  maxInputBytes: number;
+  /** The service's own statement that it keeps no copy after answering. Shown as its statement, never as proof. */
+  keepsCopies: boolean;
+}
+
+export const PROCESSING_PROTOCOL = 1;
+
+export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  if (v.service !== 'inflight-processing' || v.protocol !== PROCESSING_PROTOCOL) return null;
+  if (!Array.isArray(v.kinds) || typeof v.keepsCopies !== 'boolean') return null;
+  if (typeof v.maxInputBytes !== 'number' || !Number.isSafeInteger(v.maxInputBytes) || v.maxInputBytes < 1) return null;
+  const kinds = PROCESSING_JOB_KINDS.filter((kind) => (v.kinds as unknown[]).includes(kind));
+  return { service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds, maxInputBytes: v.maxInputBytes, keepsCopies: v.keepsCopies };
+}
+
+// ---------------------------------------------------------------- planning a job
+
+/** One file the person chose for this job. The name is shown on the device only; it is never sent. */
+export interface ProcessingFile {
+  id: string;
+  name: string;
+  /** Bytes of the original. */
+  size: number;
+  /** A RAW original (the only kind the processing service reads today). */
+  isRaw: boolean;
+  /** Pixels of the developed picture, when known (for the return-size estimate). */
+  pixels?: { width: number; height: number } | null;
+}
+
+export interface ProcessingPlanRequest {
+  kind: ProcessingJobKind;
+  /** Exactly the files the person chose. Nothing else is ever added. */
+  files: readonly ProcessingFile[];
+  output?: Partial<ProcessingOutput>;
+  place: ProcessingPlace;
+  settings: ProcessingSettings;
+  /** The service's own answer, when it has been asked. Without it a cloud plan can be shown but not run. */
+  service?: ProcessingServiceAbout | null;
+  /** Measured upload speed; unknown speeds use a cautious 10 Mbit/s. */
+  uplinkBytesPerSecond?: number;
+}
+
+export interface ProcessingEstimate {
+  /** "About 1.2 GB would be sent: 24 RAW files." */
+  send: string;
+  /** "About 650 MB would come back as 24 new files." */
+  back: string;
+  /** "Sending takes about 16 minutes at 10 Mbit/s (an estimate; your connection decides)." */
+  time: string;
+  /** What it costs. No charging exists yet, and this says so. */
+  cost: string;
+}
+
+export interface ProcessingPlan {
+  kind: ProcessingJobKind;
+  place: ProcessingPlace;
+  output: ProcessingOutput;
+  /** For a cloud job: the files that would be sent. For a device job: every chosen file. */
+  run: ProcessingFile[];
+  /** Chosen files a cloud job cannot take, with the reason in plain words. They are not sent. */
+  staysOnDevice: { file: ProcessingFile; reason: string }[];
+  bytesToSend: number;
+  estimate: ProcessingEstimate | null;
+  /** The words shown before a cloud job; null for a device job. */
+  consentText: string | null;
+  /** Why this plan cannot run now, in plain words; null when it can. */
+  blocked: string | null;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** A size for people: "under 1 MB", "350 MB", "1.2 GB". */
+export function sizeInWords(bytes: number): string {
+  return bytes > 0 && bytes < 1_000_000 ? 'under 1 MB' : formatBytes(bytes);
+}
+
+/** "About 350 MB", or "Under 1 MB" for small sizes. */
+const aboutSize = (bytes: number) => (bytes > 0 && bytes < 1_000_000 ? 'Under 1 MB' : `About ${formatBytes(bytes)}`);
+
+function durationInWords(ms: number): string {
+  const minutes = ms / 60_000;
+  if (minutes < 1) return 'under a minute';
+  if (minutes < 90) return `about ${plural(Math.round(minutes), 'minute')}`;
+  return `about ${plural(Math.round(minutes / 60), 'hour')}`;
+}
+
+/** Rough bytes per pixel of each output, for the return-size estimate only. */
+function bytesPerPixel(output: ProcessingOutput): number {
+  return output.format === 'tiff16' ? 6 : 0.3 + 0.4 * (output.quality - 0.5);
+}
+
+function returnBytes(file: ProcessingFile, output: ProcessingOutput): number | null {
+  if (!file.pixels || !(file.pixels.width > 0) || !(file.pixels.height > 0)) return null;
+  let { width, height } = file.pixels;
+  if (output.longEdge && Math.max(width, height) > output.longEdge) {
+    const scale = output.longEdge / Math.max(width, height);
+    width = Math.round(width * scale); height = Math.round(height * scale);
+  }
+  return Math.round(width * height * bytesPerPixel(output));
+}
+
+export function planProcessingJob(request: ProcessingPlanRequest): ProcessingPlan {
+  const output = normaliseOutput(request.kind, request.output);
+  const unique = [...new Map(request.files.map((file) => [file.id, file])).values()];
+  if (request.place === 'device') {
+    return { kind: request.kind, place: 'device', output, run: unique, staysOnDevice: [], bytesToSend: 0, estimate: null, consentText: null, blocked: unique.length ? null : 'Choose at least one photo.' };
+  }
+  const service = request.service ?? null;
+  const run: ProcessingFile[] = [];
+  const staysOnDevice: ProcessingPlan['staysOnDevice'] = [];
+  for (const file of unique) {
+    if (!file.isRaw) staysOnDevice.push({ file, reason: 'The cloud service develops RAW files only for now.' });
+    else if (!Number.isSafeInteger(file.size) || file.size <= 0) staysOnDevice.push({ file, reason: 'This file could not be read.' });
+    else if (service && file.size > service.maxInputBytes) staysOnDevice.push({ file, reason: `Larger than the service accepts (${sizeInWords(service.maxInputBytes)}).` });
+    else run.push(file);
+  }
+  const bytesToSend = run.reduce((sum, file) => sum + file.size, 0);
+  const estimate = run.length ? estimateCloudJob(run, output, bytesToSend, request.uplinkBytesPerSecond) : null;
+  const blocked = !request.settings.cloudEnabled ? 'Cloud processing is off. You can switch it on in Settings.'
+    : !request.settings.endpoint ? 'No cloud processing service is set in Settings.'
+    : !service ? 'The cloud processing service has not answered yet.'
+    : !service.kinds.includes(request.kind) ? 'The cloud processing service cannot do this kind of job.'
+    : !run.length ? (unique.length ? 'None of the chosen photos can go to the cloud service.' : 'Choose at least one photo.')
+    : null;
+  const consentText = run.length ? cloudConsentText(request.kind, run.length, bytesToSend, staysOnDevice.length) : null;
+  return { kind: request.kind, place: 'cloud', output, run, staysOnDevice, bytesToSend, estimate, consentText, blocked };
+}
+
+function estimateCloudJob(files: ProcessingFile[], output: ProcessingOutput, bytes: number, uplink?: number): ProcessingEstimate {
+  const speed = typeof uplink === 'number' && Number.isFinite(uplink) && uplink > 0 ? uplink : DEFAULT_UPLINK_BYTES_PER_SECOND;
+  const mbit = Math.round((speed * 8) / 1_000_000);
+  const backs = files.map((file) => returnBytes(file, output));
+  const known = backs.every((b): b is number => b !== null);
+  const what = output.format === 'tiff16' ? '16-bit TIFF' : 'JPEG';
+  return {
+    send: `${aboutSize(bytes)} would be sent: ${plural(files.length, 'RAW file')}.`,
+    back: known
+      ? `${aboutSize(backs.reduce<number>((sum, b) => sum + (b ?? 0), 0))} would come back as ${plural(files.length, `new ${what} file`)}.`
+      : `${plural(files.length, `new ${what} file`)} would come back; their size is not known until they are made.`,
+    time: `Sending takes ${durationInWords((bytes / speed) * 1000)} at ${mbit} Mbit/s (an estimate; your connection decides).`,
+    cost: 'InFlight does not charge for cloud processing yet. Nothing is billed for this job.',
+  };
+}
+
+export const PROCESSING_CONSENT_VERSION = 1;
+
+/** The words shown before a cloud job. Plain, specific, and nothing promised that the app cannot check. */
+export function cloudConsentText(kind: ProcessingJobKind, files: number, bytes: number, stayingBehind = 0): string {
+  const job = kind === 'develop' ? 'develop full-size 16-bit copies of' : 'export';
+  const parts = [
+    `Send ${plural(files, 'original RAW file')} (${sizeInWords(bytes)}) to the InFlight processing service to ${job} them?`,
+    'Only the photos you chose are sent, with their edit settings. File names and your other photos stay on this device.',
+    'Your originals are never changed. The results come back as new files.',
+    'The service says it deletes its copies as soon as it has answered; InFlight cannot check that for itself.',
+  ];
+  if (stayingBehind) parts.push(`${plural(stayingBehind, 'chosen photo')} cannot go to the cloud and will not be sent.`);
+  return parts.join(' ');
+}
+
+// ---------------------------------------------------------------- per-job consent
+
+/** The person's "Send" for one cloud job. It covers exactly these files and this kind, and nothing else. */
+export interface CloudJobConsent {
+  version: number;
+  kind: ProcessingJobKind;
+  /** Sorted ids of the files the person saw in the consent text. */
+  fileIds: string[];
+  bytes: number;
+  atMs: number;
+}
+
+/** Records the person's confirmation of a runnable cloud plan. Throws for a plan that is blocked or not a cloud plan. */
+export function confirmCloudJob(plan: ProcessingPlan, nowMs: number): CloudJobConsent {
+  if (plan.place !== 'cloud' || plan.blocked || !plan.run.length) throw new Error('Only a runnable cloud job can be confirmed.');
+  return { version: PROCESSING_CONSENT_VERSION, kind: plan.kind, fileIds: plan.run.map((file) => file.id).sort(), bytes: plan.bytesToSend, atMs: nowMs };
+}
+
+/** Whether a consent covers this plan exactly: same kind, same files, same bytes, current wording. */
+export function consentCoversPlan(consent: CloudJobConsent | null | undefined, plan: ProcessingPlan): boolean {
+  if (!consent || consent.version !== PROCESSING_CONSENT_VERSION || consent.kind !== plan.kind || plan.place !== 'cloud') return false;
+  const ids = plan.run.map((file) => file.id).sort();
+  return consent.bytes === plan.bytesToSend && ids.length === consent.fileIds.length && ids.every((id, i) => id === consent.fileIds[i]);
+}
+
+// ---------------------------------------------------------------- the receipt
+
+export interface ProcessingReceipt {
+  place: ProcessingPlace;
+  kind: ProcessingJobKind;
+  /** Files sent to the service (cloud) or processed here (device). */
+  sent: number;
+  /** New files made and saved. */
+  returned: number;
+  /** Files that did not come back, with a plain reason each. */
+  failed: { id: string; reason: string }[];
+  /** Cloud: answers in which the service stated it kept no copy. */
+  copiesDeletedConfirmed: number;
+  /** Chosen files that were not part of this cloud job. */
+  notSent: number;
+  /** True when the person stopped the job. */
+  cancelled: boolean;
+}
+
+/** One line for the Jobs bar. Never says more than the counts show. */
+export function receiptText(receipt: ProcessingReceipt): string {
+  const made = receipt.kind === 'develop' ? 'developed' : 'exported';
+  if (receipt.place === 'device') {
+    const parts = [`Ran on this device: ${plural(receipt.returned, 'file')} ${made}`];
+    if (receipt.failed.length) parts.push(`${receipt.failed.length} failed`);
+    parts.push('nothing sent', 'originals untouched');
+    return `${parts.join(', ')}${receipt.cancelled ? '. Stopped before the end.' : '.'}`;
+  }
+  const parts = [`Ran in the cloud: ${plural(receipt.sent, 'file')} sent, ${receipt.returned} returned`];
+  if (receipt.failed.length) parts.push(`${receipt.failed.length} failed`);
+  parts.push('originals untouched');
+  if (receipt.sent === 0) parts.push('nothing was uploaded');
+  else if (receipt.copiesDeletedConfirmed === receipt.sent) parts.push('copies deleted from the service');
+  else parts.push(`the service did not confirm deleting ${plural(receipt.sent - receipt.copiesDeletedConfirmed, 'copy', 'copies')}`);
+  let text = `${parts.join(', ')}.`;
+  if (receipt.notSent) text += ` ${plural(receipt.notSent, 'chosen photo')} stayed on this device.`;
+  if (receipt.cancelled) text += ' Stopped before the end.';
+  return text;
+}

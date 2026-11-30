@@ -105,7 +105,7 @@ test('Choose: Subjects groups and chips come from the subject labels, a species 
 test('readiness badges, the subject outline in Masks while the tab is open, and Tap an area with add and take away', async ({ page }, testInfo) => {
   const errors = await open(page);
   await addPhotos(page, ['puffin-1.jpg', 'puffin-2.jpg']);
-  await page.getByRole('button', { name: /^Edit my best 2\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 2 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-view-label')).toHaveText('After', { timeout: 90_000 });
 

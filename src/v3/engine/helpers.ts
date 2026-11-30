@@ -11,6 +11,9 @@ import {
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
 import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
 import { master16Blocker } from '../../core/master16';
+import { validCurve, validMixer } from '../../core/curveMixer';
+import { validHeal } from '../../core/heal';
+import { validMasks } from '../../core/maskTypes';
 import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
 // ------------------------------------------------------------------ file kinds
@@ -226,14 +229,26 @@ export interface PersistedPhoto {
   framing?: PhotoFraming;
   /** How the pick is prepared: true = by hand (opened as shot), false = with Auto (absent until first prepared). */
   byHand?: boolean;
+  /** An original's second versions, by number (absent when it has none); each is kept under `<key>#copy<n>`. */
+  copies?: number[];
 }
 
-/** Hand changes read back: only plain keys with finite numbers survive. */
+/** The hand changes the V3 tools write that are not plain numbers, each with the core check the renderers use. */
+const MANUAL_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
+  curve: validCurve, mixer: validMixer, masks: validMasks, heal: validHeal,
+};
+
+/**
+ * Hand changes read back: plain keys with finite numbers, plus a curve, mixer, masks or heal spots that pass their
+ * shape check (copied, so storage never shares objects with the recipe). Anything else is dropped, never trusted.
+ */
 function sanitiseManual(value: unknown): Partial<PhotoEdit> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const out: Record<string, number> = {};
+  const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
-    if (/^[A-Za-z]+$/.test(key) && typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    if (!/^[A-Za-z]+$/.test(key)) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    else if (Object.hasOwn(MANUAL_SHAPES, key) && MANUAL_SHAPES[key](v)) out[key] = structuredClone(v);
   }
   return Object.keys(out).length ? (out as Partial<PhotoEdit>) : null;
 }
@@ -251,9 +266,12 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
   const manual = recipe ? sanitiseManual(v.manual) : null;
   const off = recipe && Array.isArray(v.off) ? switchParts([], v.off.filter((p): p is V3AutoPart => AUTO_PARTS.includes(p as V3AutoPart)), false) : [];
   const framing = recipe ? sanitiseFraming(v.framing) : null;
+  const copies = Array.isArray(v.copies)
+    ? [...new Set(v.copies.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 99))].sort((x, y) => x - y)
+    : [];
   return {
     decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
-    ...(framing && !isWholeFrame(framing) ? { framing } : {}),
+    ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
     ...(typeof v.byHand === 'boolean' ? { byHand: v.byHand } : {}),
   };
 }

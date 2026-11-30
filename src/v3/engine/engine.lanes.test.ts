@@ -219,13 +219,70 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
   });
 
+  await t.test('a copy to edit differently: same file, beside the original, its own edit and Undo, never touches the original', async () => {
+    const before = engine.snapshot().photos.find((p) => p.id === a)!;
+    const copyId = engine.makeCopy(a)!;
+    assert.ok(copyId && copyId !== a);
+    let photos = engine.snapshot().photos;
+    const at = photos.findIndex((p) => p.id === a);
+    assert.equal(photos[at + 1].id, copyId, 'the copy sits right after its original');
+    const copy = photos[at + 1];
+    assert.equal(copy.copyOf, a);
+    assert.equal(copy.copyNumber, 2);
+    assert.equal(copy.name, before.name);
+    assert.equal(copy.picked, true);
+    assert.equal(copy.groupId, before.groupId, 'same burst and scene as its original');
+    await settle(() => engine.snapshot().photos.find((p) => p.id === copyId)!.edit.status === 'ready');
+    assert.deepEqual(engine.snapshot().photos.find((p) => p.id === copyId)!.edit.recipe, before.edit.recipe, 'starts from the original\'s edit');
+    engine.updateRecipe(copyId, { contrast: -0.8 });
+    photos = engine.snapshot().photos;
+    assert.equal(photos.find((p) => p.id === copyId)!.edit.recipe!.contrast, -0.8);
+    assert.equal(photos.find((p) => p.id === a)!.edit.recipe!.contrast, before.edit.recipe!.contrast, 'the original keeps its own edit');
+    engine.undo(copyId);
+    assert.equal(engine.snapshot().photos.find((p) => p.id === copyId)!.edit.recipe!.contrast, before.edit.recipe!.contrast);
+    // A second copy (from the copy) is Copy 3 and goes after Copy 2; a new pick suggestion never drops a copy.
+    const third = engine.makeCopy(copyId)!;
+    photos = engine.snapshot().photos;
+    assert.equal(photos.find((p) => p.id === third)!.copyNumber, 3);
+    assert.deepEqual(photos.slice(at, at + 3).map((p) => p.id), [a, copyId, third]);
+    engine.pick({ count: 2, spreadBursts: true, spreadScenes: true });
+    assert.ok(engine.snapshot().photos.filter((p) => p.copyOf === a).every((p) => p.picked));
+    assert.equal(engine.makeCopy('nope'), null);
+  });
+
+  await t.test('a Share save goes ahead of the edit queue: the photo it needs is edited first, other edits wait', async () => {
+    engine.addFiles([jpeg('c.jpg'), jpeg('d.jpg')]);
+    await settle(() => engine.snapshot().counts.measured === 4);
+    const [c, d] = engine.snapshot().photos.filter((p) => p.name === 'c.jpg' || p.name === 'd.jpg').map((p) => p.id);
+    let release: () => void = () => {};
+    let preparedStatus = '';
+    const id = engine.startTask({
+      kind: 'export', name: 'Share · 1 photos', total: 1,
+      run: async (report, signal) => {
+        const photo = await engine.prepareForExport(c, signal);
+        preparedStatus = photo?.edit.status ?? 'missing';
+        await new Promise<void>((resolve) => { release = resolve; });
+        report(1, 1);
+        return { failed: [] };
+      },
+    });
+    await settle(() => preparedStatus !== '');
+    assert.equal(preparedStatus, 'ready', 'edited first, at the save\'s priority');
+    engine.editNow(d);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(engine.snapshot().photos.find((p) => p.id === d)!.edit.status, 'queued', 'other edits wait while the save runs');
+    release();
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
+    await settle(() => engine.snapshot().photos.find((p) => p.id === d)!.edit.status === 'ready');
+  });
+
   await t.test('a Share save is ONE job counting files: the engine export inside it adds no job, and its receipt lists formats', async () => {
     const jobsBefore = engine.snapshot().jobs.length;
     let exported = 0;
     const id = engine.startTask({
       kind: 'share', name: 'Share · 3 files from 1 photo', total: 3,
       run: async (report, signal) => {
-        const result = await engine.exportPhotos({ photoIds: [a], format: 'jpeg', longEdge: null, quality: 0.9, formats: ['full'], inJob: false }, () => undefined, signal);
+        const result = await engine.exportNow({ photoIds: [a], format: 'jpeg', longEdge: null, quality: 0.9, formats: ['full'] }, () => undefined, signal);
         exported = result.files?.length ?? 0;
         report(3, 3);
         // One drawn file could not be made: the save is still done (two files were saved), and the failure is named.
@@ -242,10 +299,10 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
   });
 
   await t.test('Edit by hand: no batch; the photo on screen opens as shot; Auto is one Undo step for that photo only', async () => {
-    engine.addFiles([jpeg('c.jpg'), jpeg('d.jpg')]);
-    await settle(() => engine.snapshot().counts.measured === 4);
+    engine.addFiles([jpeg('e.jpg'), jpeg('f.jpg')]);
+    await settle(() => engine.snapshot().counts.measured === 6);
     const byName = (name: string) => engine.snapshot().photos.find((p) => p.name === name)!;
-    const c = byName('c.jpg').id, d = byName('d.jpg').id;
+    const c = byName('e.jpg').id, d = byName('f.jpg').id;
     engine.setPicked(c, true);
     engine.setPicked(d, true);
     const batches = engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length;
@@ -253,31 +310,31 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     engine.editPicks({ auto: false });
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.equal(engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length, batches, 'no "Editing your best" job');
-    assert.equal(byName('c.jpg').edit.status, 'none');
+    assert.equal(byName('e.jpg').edit.status, 'none');
     assert.equal(sent.filter((s) => s.job.type === 'analyse').length, analysesBefore, 'nothing analysed until it is on screen');
 
     engine.setFocus(c, [d]);
-    await settle(() => byName('c.jpg').edit.status === 'ready');
+    await settle(() => byName('e.jpg').edit.status === 'ready');
     const analyse = sent.filter((s) => s.job.type === 'analyse').at(-1)!;
     assert.equal(analyse.lane, 'foreground');
     assert.equal((analyse.job as { strength: number }).strength, 0, 'opened as shot');
-    assert.equal(byName('c.jpg').edit.strength, 0);
-    assert.equal(byName('d.jpg').edit.status, 'none', 'the next pick is not edited behind it');
+    assert.equal(byName('e.jpg').edit.strength, 0);
+    assert.equal(byName('f.jpg').edit.status, 'none', 'the next pick is not edited behind it');
 
     engine.autoEdit(c);
-    let photo = byName('c.jpg');
+    let photo = byName('e.jpg');
     assert.equal(photo.edit.strength, 1);
     assert.equal(photo.edit.recipe!.exposure, 1, 'the automatic edit, at full strength');
     assert.equal(engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length, batches, 'Auto never starts the batch');
-    assert.equal(byName('d.jpg').edit.status, 'none');
+    assert.equal(byName('f.jpg').edit.status, 'none');
     engine.undo(c);
-    photo = byName('c.jpg');
+    photo = byName('e.jpg');
     assert.equal(photo.edit.strength, 0, 'one Undo step takes it back');
 
     // Auto on a pick not prepared yet: analysed now, in the foreground, opening with Auto applied.
     engine.autoEdit(d);
-    await settle(() => byName('d.jpg').edit.status === 'ready');
-    assert.equal(byName('d.jpg').edit.strength, 1);
+    await settle(() => byName('f.jpg').edit.status === 'ready');
+    assert.equal(byName('f.jpg').edit.strength, 1);
     assert.equal(sent.filter((s) => s.job.type === 'analyse').at(-1)!.lane, 'foreground');
   });
 

@@ -12,7 +12,7 @@ import type { V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
 import { isEditing } from './filters';
 import { T, known, say } from './text';
 
-export type JobState = 'running' | 'waiting' | 'done' | 'failed';
+export type JobState = 'running' | 'waiting' | 'paused' | 'done' | 'failed';
 
 export interface ShellJob {
   id: string;
@@ -22,6 +22,12 @@ export interface ShellJob {
   total: number;
   /** Plain words for where it is: "24 of 32", "waiting". */
   status: string;
+  /** The engine's job id when the engine runs it (Stop and Pause need one); absent for work read from the photos. */
+  engineId?: string;
+  /** Stop after the current file or photo (exports, editing your best). */
+  canStop?: boolean;
+  /** Pause and resume (editing your best). */
+  canPause?: boolean;
 }
 
 export interface ReceiptItem { photoId?: string; name: string; reason: string }
@@ -146,8 +152,11 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const done = Number.isFinite(raw.done) ? raw.done : 0;
     const total = Number.isFinite(raw.total) ? raw.total : 0;
     if (raw.status === 'running' || raw.status === 'paused') {
-      const state: JobState = raw.status === 'paused' ? 'waiting' : 'running';
-      jobs.push({ id: raw.id, title, state, done, total, status: state === 'waiting' ? T.jobWaiting : say('jobOf', { done, total }) });
+      const state: JobState = raw.status === 'paused' ? 'paused' : 'running';
+      jobs.push({
+        id: raw.id, title, state, done, total, status: state === 'paused' ? T.jobPausedWord : say('jobOf', { done, total }),
+        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best', canPause: raw.kind === 'edit-best',
+      });
       continue;
     }
     const failed = raw.failed ?? [];
@@ -158,6 +167,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     receipts.push({
       id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
       notes: [
+        ...(raw.status === 'stopped' ? [T.jobStoppedWord] : []),
         ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
         // A Share save lists what it saved, one line per format.
         ...(Array.isArray(raw.notes) ? raw.notes.filter((line) => typeof line === 'string') : []),

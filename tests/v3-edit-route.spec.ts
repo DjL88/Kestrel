@@ -18,7 +18,7 @@ test('Edit by hand: no batch auto edit; Auto edits only the photo on screen, as 
   const autoAll = page.getByTestId('v3-auto-edit-all');
   await expect(autoAll).toBeChecked({ timeout: 60_000 });
   await autoAll.uncheck();
-  await page.getByRole('button', { name: /^Edit my best 3\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 3 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
 
   // The photo on screen is prepared (as shot), and nothing else is queued: no "Editing your best" job.

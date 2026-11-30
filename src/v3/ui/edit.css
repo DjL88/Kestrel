@@ -11,7 +11,7 @@
 /* Top bar: ‹ n of N · name › and ▦ Picks */
 .v3-edit-nav { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .v3-edit-nav .v3-edit-position { font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-weight: 600; }
-.v3-edit-nav kbd { font-size: 0.8em; opacity: 0.8; }
+.v3-edit-nav kbd { font-size: max(11px, 0.8em); opacity: 0.8; }
 
 /* The canvas */
 .v3-edit-picture { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
@@ -87,7 +87,7 @@
 .v3-navigator-box { position: absolute; padding: 0; border: 2px solid #fff; outline: 1px dashed #000; background: rgba(255, 255, 255, 0.08); cursor: grab; min-width: 6px; min-height: 6px; }
 .v3-navigator-word { position: absolute; left: 6px; top: 3px; font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); pointer-events: none; }
 
-.v3-picture-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; font-size: 0.87em; color: var(--text-secondary); }
+.v3-picture-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; font-size: max(11px, 0.87em); color: var(--text-secondary); }
 .v3-picture-status output { font-variant-numeric: tabular-nums; }
 .v3-render-word { font-weight: 700; color: var(--text-primary); }
 .v3-render-word[data-render="preview"]::before { content: "◔ "; }
@@ -102,7 +102,7 @@
 .v3-picture-tools .v3-button[aria-pressed="true"] { border: 2px solid var(--brand-accent); font-weight: 800; }
 .v3-select { display: inline-flex; align-items: center; gap: 6px; font-size: 0.93em; }
 .v3-select select { min-height: var(--v3-target, 44px); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-default); padding: 0 8px; font: inherit; }
-.v3-edit-picture .v3-hint { margin: 0; font-size: 0.8em; color: var(--text-muted); }
+.v3-edit-picture .v3-hint { margin: 0; font-size: max(11px, 0.8em); color: var(--text-muted); }
 
 /* Filmstrip (F6) */
 .v3-filmstrip { flex: none; width: 128px; overflow-y: auto; border-right: 1px solid var(--border-subtle); padding: 8px; background: var(--bg-surface); }
@@ -112,8 +112,8 @@
 .v3-pick[aria-current="true"] { border-color: var(--brand-accent); }
 .v3-pick-thumb { display: block; aspect-ratio: 3 / 2; border-radius: 4px; overflow: hidden; background: var(--bg-canvas); }
 .v3-pick-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.v3-pick-name { display: block; font-size: 0.8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.v3-pick-status { display: inline-flex; align-items: center; gap: 4px; font-size: 0.78em; font-weight: 600; }
+.v3-pick-name { display: block; font-size: max(11px, 0.8em); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-pick-status { display: inline-flex; align-items: center; gap: 4px; font-size: max(11px, 0.78em); font-weight: 600; }
 .v3-pick[aria-current="true"] .v3-pick-status { font-weight: 800; }
 
 /* Picks grid (G) */
@@ -138,7 +138,7 @@
 .v3-histogram-line.is-red { stroke: #e25c5c; }
 .v3-histogram-line.is-green { stroke: #38b28b; }
 .v3-histogram-line.is-blue { stroke: #4ea8de; }
-.v3-histogram-words { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0 0; font-size: 0.8em; color: var(--text-secondary); }
+.v3-histogram-words { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0 0; font-size: max(11px, 0.8em); color: var(--text-secondary); }
 .v3-link-button { border: 0; background: transparent; color: var(--brand-accent); font: inherit; font-weight: 600; cursor: pointer; min-height: var(--v3-target, 44px); padding: 0 4px; }
 .v3-link-button:disabled { opacity: 0.5; cursor: default; }
 
@@ -148,7 +148,7 @@
   color: var(--text-secondary); font: inherit; font-size: 0.9em; font-weight: 600; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
 }
 .v3-edit-tabs [role="tab"][aria-selected="true"] { color: var(--text-primary); border-bottom-color: var(--brand-accent); font-weight: 800; }
-.v3-tab-changed { display: inline-flex; align-items: center; gap: 3px; font-size: 0.72em; font-weight: 600; }
+.v3-tab-changed { display: inline-flex; align-items: center; gap: 3px; font-size: max(11px, 0.72em); font-weight: 600; }
 .v3-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; display: inline-block; }
 .v3-tab-body { display: flex; flex-direction: column; gap: 12px; }
 .v3-tab-placeholder { display: flex; flex-direction: column; gap: 10px; }
@@ -156,7 +156,7 @@
 /* Auto tab */
 .v3-auto-tab { display: flex; flex-direction: column; gap: 12px; }
 .v3-auto-verdict { margin: 0; font-size: 1.05em; }
-.v3-auto-subject { margin: 0; font-size: 0.87em; color: var(--text-secondary); }
+.v3-auto-subject { margin: 0; font-size: max(11px, 0.87em); color: var(--text-secondary); }
 .v3-auto-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .v3-auto-switch {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--v3-target, 44px); padding: 6px 8px; border-radius: var(--radius-md);
@@ -171,25 +171,25 @@
 .v3-auto-line-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .v3-auto-line-title { font-weight: 600; }
 .v3-auto-value { font-variant-numeric: tabular-nums; }
-.v3-auto-line-reason { font-size: 0.82em; color: var(--text-secondary); }
-.v3-switch-word { font-size: 0.78em; font-weight: 700; min-width: 2em; text-align: right; }
+.v3-auto-line-reason { font-size: max(11px, 0.82em); color: var(--text-secondary); }
+.v3-switch-word { font-size: max(11px, 0.78em); font-weight: 700; min-width: 2em; text-align: right; }
 
 /* Checks */
 .v3-checks ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .v3-check-line { position: relative; display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: start; }
 .v3-check-mark { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid currentColor; display: grid; place-items: center; font-size: 12px; font-weight: 800; }
 .v3-check-line.is-look .v3-check-mark { color: var(--semantic-warning); }
-.v3-check-text p { margin: 0; font-size: 0.87em; }
+.v3-check-text p { margin: 0; font-size: max(11px, 0.87em); }
 .v3-check-actions { display: flex; flex-direction: column; gap: 4px; }
 .v3-chip {
   min-height: var(--v3-target, 44px); padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--bg-surface-raised);
-  color: var(--text-primary); font: inherit; font-size: 0.85em; font-weight: 600; cursor: pointer;
+  color: var(--text-primary); font: inherit; font-size: max(11px, 0.85em); font-weight: 600; cursor: pointer;
 }
 .v3-chip[aria-pressed="true"], .v3-chip[aria-expanded="true"] { border: 2px solid var(--brand-accent); font-weight: 800; }
 .v3-chip.is-strong { border-color: var(--brand-accent-border); background: var(--brand-accent-soft); }
 .v3-popover {
   grid-column: 1 / -1; padding: 12px; border-radius: var(--radius-md); background: var(--bg-surface-raised); border: 1px solid var(--border-default);
-  box-shadow: var(--shadow-popover); display: flex; flex-direction: column; gap: 8px; font-size: 0.87em;
+  box-shadow: var(--shadow-popover); display: flex; flex-direction: column; gap: 8px; font-size: max(11px, 0.87em);
 }
 .v3-popover p, .v3-popover ol { margin: 0; }
 .v3-popover ol { padding-left: 4px; list-style: none; display: flex; flex-direction: column; gap: 4px; }
@@ -224,7 +224,7 @@
 .v3-edit-place[data-sheet] .v3-zoom-level,
 .v3-edit-place[data-sheet] [data-testid="v3-zoom-200"],
 .v3-edit-place[data-sheet] .v3-picture-tools kbd { display: none; }
-.v3-edit-place[data-sheet] .v3-picture-status { font-size: 0.78em; gap: 2px 10px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+.v3-edit-place[data-sheet] .v3-picture-status { font-size: max(11px, 0.78em); gap: 2px 10px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
 .v3-edit-place[data-sheet] .v3-picture-status .v3-legend { display: none; }
 .v3-edit-place[data-sheet] .v3-picture-tools .v3-button { padding: 0 10px; }
 .v3-edit-place[data-sheet] .v3-canvas-wrap { min-height: 0; }
@@ -244,3 +244,122 @@
 .v3-edit-dock[data-dock="sheet"] > .v3-dock-stage { flex: 1; min-height: 0; overflow: hidden; }
 .v3-edit-dock[data-dock="sheet"] > .v3-dock-panel { flex: none; position: relative; z-index: 2; }
 .v3-edit-dock[data-dock="sheet"] .v3-edit-stage, .v3-edit-dock[data-dock="sheet"] .v3-edit-centre { min-height: 0; }
+
+/* ---------------------------------------------------------------- V2's canvas craft in V3 (owner, 30 Nov)
+   A dark canvas with V2's quiet dot grid, the photo on it with V2's soft shadow, the frame label above it
+   ("Original · 3119×2012"), the composition grid (thirds, 3×3, 4×4) and one fixed toolbar under it whose buttons never
+   move or change width. The canvas stays dark in the light theme too, as photo editors do: the photo is judged on it. */
+.v3-edit-picture { --v3-canvas-bg: #141519; --v3-canvas-dot: rgba(255, 255, 255, 0.11); --v3-canvas-ink: rgba(255, 255, 255, 0.72); }
+.v3-canvas-wrap > .v3-frame.v3-edit-canvas {
+  background-color: var(--v3-canvas-bg);
+  background-image: radial-gradient(circle, var(--v3-canvas-dot) 0.7px, transparent 0.9px);
+  background-size: 22px 22px;
+  background-position: 11px 11px;
+}
+.v3-canvas-content { box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06); }
+.v3-frame-label {
+  position: absolute; left: 0; right: 0; z-index: 2; margin: 0; height: 18px; line-height: 18px; text-align: center; pointer-events: none;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  color: var(--v3-canvas-ink); font-size: 11px; font-weight: 600; letter-spacing: 0.02em; font-variant-numeric: tabular-nums;
+}
+.v3-frame-label[data-room="no"], .v3-edit-place[data-sheet] .v3-frame-label { visibility: hidden; }
+.v3-composition-grid { overflow: visible; }
+.v3-grid-point {
+  position: absolute; width: 14px; height: 14px; border-radius: 50%; pointer-events: none;
+  border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(0, 0, 0, 0.55);
+}
+
+/* Full screen: the photo and its toolbar fill the screen; the browser's Esc or the same button leaves. */
+.v3-edit-centre:fullscreen { width: 100vw; height: 100vh; background: var(--v3-canvas-bg, #141519); }
+.v3-edit-centre:fullscreen .v3-photo-row { background: var(--bg-surface); }
+/* Focus: the panels step aside, the photo stays (Shift+F or the Focus button brings them back). */
+.v3-edit-place.is-focus .v3-dock-panel, .v3-edit-place.is-focus .v3-filmstrip { display: none; }
+
+/* The row under the photo: the words on the left, the buttons at the right in a fixed order. On a wide stage it is one
+   line in two columns, so the words (which change: Preview, Refining detail, the legend) can never push a button: the
+   buttons' column keeps its place and the words' column is cut at its end if it ever runs long (the source words come
+   first and always show). On a narrow stage (a tablet, a small window) the words take a line and the buttons wrap
+   under them, in the same order. */
+.v3-edit-picture { container: v3-edit-picture / inline-size; }
+@container v3-edit-picture (min-width: 820px) {
+  .v3-edit-place:not([data-sheet]) .v3-photo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
+  .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-status { min-width: 0; overflow: hidden; }
+  .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { flex-wrap: nowrap; }
+}
+@container v3-edit-picture (max-width: 819px) {
+  /* Line one: the words, Before and Compare; line two: the toolbar, whole. */
+  .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { display: contents; }
+  .v3-edit-place:not([data-sheet]) .v3-photo-row [data-testid="v3-before"] { margin-left: auto; }
+  .v3-edit-place:not([data-sheet]) .v3-canvas-toolbar { flex: 1 0 100%; flex-wrap: wrap; }
+  .v3-edit-place:not([data-sheet]) .v3-canvas-rule { display: none; }
+  .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-select select { max-width: 6.5em; }
+}
+.v3-photo-row .v3-picture-tools { margin-left: auto; }
+.v3-canvas-toolbar { display: flex; align-items: center; gap: 1px; flex-wrap: nowrap; }
+.v3-canvas-zoom { display: flex; align-items: center; gap: 1px; }
+.v3-canvas-rule { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--border-subtle); }
+.v3-canvas-tool {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; flex: none;
+  min-height: var(--v3-target, 44px); padding: 0 7px; border-radius: var(--radius-sm); border: 1px solid transparent;
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: max(11px, 0.8em); font-weight: 600; white-space: nowrap; cursor: pointer;
+}
+.v3-canvas-tool.is-icon { width: var(--v3-target, 44px); padding: 0; }
+/* With a mouse the icon buttons are 32 px wide (36 px tall); touch and pen keep their 44-48 px squares. */
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-canvas-tool { padding: 0 5px; }
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-canvas-tool.is-icon { width: 32px; }
+.v3-canvas-tool:hover:not(:disabled) { background: var(--bg-surface-hover); color: var(--text-primary); }
+/* On: an outline and bold words, never colour alone. */
+.v3-canvas-tool[aria-pressed="true"], .v3-canvas-tool[aria-expanded="true"] { color: var(--text-primary); border-color: var(--brand-accent); box-shadow: inset 0 -2px 0 var(--brand-accent); }
+.v3-photo-row .v3-picture-tools .v3-canvas-tool.v3-zoom-level, .v3-canvas-tool.v3-zoom-level { min-width: 4.6em; font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--text-primary); }
+.v3-steady { display: inline-grid; }
+.v3-steady > span { grid-area: 1 / 1; text-align: center; }
+.v3-steady > span[data-shown="false"] { visibility: hidden; }
+.v3-zoom-menu-wrap, .v3-edit-menu-wrap { position: relative; display: inline-flex; }
+.v3-zoom-menu, .v3-edit-menu {
+  position: absolute; z-index: 40; min-width: 160px; padding: 4px; border-radius: var(--radius-md); display: flex; flex-direction: column;
+  background: var(--bg-surface-raised); border: 1px solid var(--border-default); box-shadow: var(--shadow-popover);
+}
+.v3-zoom-menu { bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); }
+.v3-edit-menu { top: calc(100% + 6px); left: 0; min-width: 260px; }
+.v3-zoom-menu button, .v3-edit-menu button {
+  display: flex; align-items: center; gap: 8px; justify-content: space-between; min-height: var(--v3-target, 44px); padding: 0 10px;
+  border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: inherit; font-size: max(11px, 0.87em); text-align: left; cursor: pointer;
+}
+.v3-edit-menu button { justify-content: flex-start; }
+.v3-edit-menu button kbd { margin-left: auto; }
+.v3-zoom-menu button:hover, .v3-edit-menu button:hover:not(:disabled) { background: var(--bg-surface-hover); }
+.v3-zoom-menu button[aria-checked="true"] { font-weight: 800; }
+.v3-photo-row .v3-select select { max-width: 8em; }
+.v3-photo-row .v3-compare-range { flex: none; width: 140px; min-width: 0; }
+/* A narrow row shows the zoom, Focus and Full screen buttons as icons (their words stay in their names and tooltips). */
+@container v3-photo-row (max-width: 1099px) {
+  :is([data-testid="v3-zoom-out"], [data-testid="v3-zoom-in"], [data-testid="v3-zoom-fit"], [data-testid="v3-focus-mode"], [data-testid="v3-full-screen"]) .v3-steady {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0);
+  }
+  .v3-canvas-tool:is([data-testid="v3-zoom-out"], [data-testid="v3-zoom-in"], [data-testid="v3-zoom-fit"], [data-testid="v3-focus-mode"], [data-testid="v3-full-screen"]) {
+    width: var(--v3-target, 44px); padding: 0;
+  }
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-photo-row [data-testid="v3-before"] { padding: 0 10px; }
+
+/* Tabs: "Changed" is a small dot in space every tab keeps (its word is for screen readers), so no tab changes width. */
+.v3-edit-tabs [role="tab"] { flex-direction: row; gap: 5px; }
+.v3-edit-tabs .v3-tab-changed { flex: none; width: 6px; height: 6px; display: inline-grid; place-items: center; font-size: 0; }
+.v3-edit-tabs .v3-tab-changed[data-on="false"] .v3-dot { visibility: hidden; }
+.v3-edit-tabs .v3-tab-changed .v3-dot { width: 6px; height: 6px; }
+
+/* Copies: "Copy 2" in words beside the name (never colour alone). */
+.v3-copy-badge, .v3-badge-word.is-copy {
+  display: inline-flex; align-items: center; width: fit-content; padding: 0 6px; border-radius: 999px; border: 1px dashed var(--border-strong);
+  font-size: max(11px, 0.78em); font-weight: 700; color: var(--text-primary);
+}
+.v3-versions { display: flex; flex-direction: column; gap: 8px; padding-bottom: 10px; margin-bottom: 4px; border-bottom: 1px solid var(--border-subtle); }
+.v3-bright-parts { display: flex; flex-direction: column; gap: 8px; }
+
+/* Phone: one short row (Before, Compare, Fit/100%, Grid, Full screen). */
+.v3-edit-place[data-sheet] .v3-canvas-toolbar .v3-canvas-tool { min-height: 44px; }
+/* Before and Compare keep their width when pressed: the ✓ always has its room (shown only when on) and the thicker
+   outline is drawn inside the border. */
+.v3-photo-row .v3-picture-tools .v3-button::after { content: "✓" / ""; font-weight: 800; visibility: hidden; }
+.v3-photo-row .v3-picture-tools .v3-button[aria-pressed="true"]::after { visibility: visible; }
+.v3-photo-row .v3-picture-tools .v3-button[aria-pressed="true"] { font-weight: 600; border-width: 1px; box-shadow: inset 0 0 0 1px var(--brand-accent); }
