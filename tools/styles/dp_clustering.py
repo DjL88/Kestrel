@@ -6,7 +6,7 @@ concentrated DP (zCDP) budget covers the whole pack, converted to a single (epsi
 
 How it works:
   * The start is public. Clustering starts from fixed seed centres that use no data: neutral, plus +/- a gentle step
-    along six photographic directions (exposure, contrast, warmth, colour, crispness, open shadows/highlights).
+    along six photographic directions (exposure, contrast, warmth, vibrance, tint, open shadows/highlights).
   * Each person is bounded. A person contributes to at most ``max_genres`` genres (their busiest). In each genre they
     contribute their one or two personal modes (local, from their own edits only), with weights that sum to 1, each
     clipped to L2 <= ``clip``. Across the whole pack, one person can therefore move the vector of all cluster sums by
@@ -33,16 +33,17 @@ from typing import Iterable
 import numpy as np
 
 from styles_pipeline import (
-    GENRES, LIMITS, PACK_FORMAT, PACK_VERSION, STYLE_KEYS, Report, Settings, anonymise, clip, personal_modes,
+    GENRES, LEARNED_MASK, LIMITS, PACK_FORMAT, PACK_VERSION, STYLE_KEYS, Report, Settings, anonymise, clip, personal_modes,
     read_records, slug, style_name,
 )
 
+# Directions over the sliders K's records carry (LEARNED_KEYS).
 AXES = {
     'exposure': {'exposure': 1.0},
     'contrast': {'contrast': 1.0},
     'warmth': {'warmth': 1.0},
-    'colour': {'colour': 0.7, 'vibrance': 0.7},
-    'crisp': {'clarity': 0.7, 'texture': 0.7},
+    'vibrance': {'vibrance': 1.0},
+    'tint': {'tint': 1.0},
     'open': {'highlights': -0.7, 'shadows': 0.7},
 }
 
@@ -147,7 +148,7 @@ def build_pack_dp(raw_records: Iterable[dict], settings: DPSettings, revision: i
             sums = np.stack([(points[labels == c] * weights[labels == c][:, None]).sum(0) for c in range(len(centres))])
             counts = np.array([weights[labels == c].sum() for c in range(len(centres))])
             if settings.noise:
-                sums = sums + noise.normal(0, sigma_sum, sums.shape)
+                sums = sums + noise.normal(0, sigma_sum, sums.shape) * LEARNED_MASK  # unlearned sliders are a public 0
                 counts = counts + noise.normal(0, sigma_count, counts.shape)
             # A small cluster keeps its centre rather than being dropped, so a small genuine group is suppressed at
             # the end instead of being absorbed into a neighbouring style (post-processing of the noisy numbers).

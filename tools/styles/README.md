@@ -12,7 +12,7 @@ The "thresholded" pipeline below noises only what it releases: it picks clusters
 
 | Step | How it stays private |
 |---|---|
-| Starting centres | Public and fixed: neutral, plus ± a gentle step along exposure, contrast, warmth, colour, crispness and "open" (13 seeds). No data is used. |
+| Starting centres | Public and fixed: neutral, plus ± a gentle step along exposure, contrast, warmth, vibrance, tint and "open" (13 seeds). No data is used. |
 | Each person | At most `max_genres` = 4 genres (their busiest), with at least 10 edits in each. In each genre they give their 1–2 personal modes, weights summing to 1, each clipped to L2 ≤ 1. Modes come from their own edits only. |
 | Sensitivity, whole pack | Cluster sums: L2 ≤ √4 × 1. Counts: L2 ≤ √4. |
 | DP Lloyd | 4 rounds. Each round assigns modes to the nearest centre, then releases every cluster's sum and count with Gaussian noise. New centre = noisy sum / noisy count. A cluster under a quarter of the bar keeps its centre, so a small group is suppressed rather than absorbed. Centres within 0.25 are merged by adding their noisy numbers (post-processing). |
@@ -23,22 +23,22 @@ The "thresholded" pipeline below noises only what it releases: it picks clusters
 
 | People × edits | Pack ε (δ = 1e-6) | Archetypes recovered (≥25 people) | Mean L2 (normalised) | Worst slider error | Styles published |
 |---|---|---|---|---|---|
-| 100 × 1000 | no noise (clustering only) | 8 of 8 | 0.010 | 0.01 | 8 |
-| 100 × 1000 | 4 | 1 of 8 | 0.456 | 0.27 | 6 |
-| 100 × 1000 | 8 | 6 of 8 | 0.322 | 0.30 | 7 |
-| 100 × 1000 | 16 | 7 of 8 | 0.210 | 0.21 | 7 |
+| 100 × 1000 | no noise (clustering only) | 7 of 8 | 0.011 | 0.01 | 7 |
+| 100 × 1000 | 4 | 3 of 8 | 0.400 | 0.33 | 7 |
+| 100 × 1000 | 8 | 6 of 8 | 0.291 | 0.40 | 6 |
+| 100 × 1000 | 16 | 7 of 8 | 0.177 | 0.25 | 7 |
 | 1000 × 100 | no noise (clustering only) | 9 of 9 | 0.001 | 0.01 | 10 |
-| 1000 × 100 | 4 | 9 of 9 | 0.096 | 0.14 | 10 |
-| 1000 × 100 | 8 | 9 of 9 | 0.046 | 0.07 | 10 |
-| 1000 × 100 | 16 | 9 of 9 | 0.022 | 0.04 | 10 |
+| 1000 × 100 | 4 | 9 of 9 | 0.087 | 0.21 | 12 |
+| 1000 × 100 | 8 | 9 of 9 | 0.044 | 0.11 | 10 |
+| 1000 × 100 | 16 | 9 of 9 | 0.020 | 0.04 | 10 |
 
 **What this means:**
-- The private clustering itself works. With noise off it recovers every archetype that has at least 25 people (L2 ≤ 0.01).
+- The private clustering itself works. With noise off it recovers every archetype that keeps at least 25 people. "Low-key and warm" has exactly 25 followers; the 4-genre cap leaves it just under the bar, so it's suppressed, as it should be.
 - **At 100 people, an honest pack ε does not give useful styles.**
-  - At ε = 4, 1 of 8 archetypes is recovered, and most of the styles published are noise-shaped. Publishing them would mislead.
-  - At ε = 16, 7 of 8 are recovered with errors up to 0.21 on one slider. That's a weak guarantee.
-- **At 1,000 people, ε = 4–8 works:** all 9 are recovered, with the worst slider error 0.07–0.14.
-- **Recommendation for the owner:** don't publish a pack until about 1,000 people have opted in. Then use ε ≤ 8 (δ = 1e-6) for the whole pack.
+  - At ε = 4, 3 of 8 archetypes are recovered, and the other styles published are noise-shaped. Publishing them would mislead.
+  - At ε = 16, 7 of 8 are recovered with errors up to 0.25 on one slider. That's a weak guarantee.
+- **At 1,000 people, ε = 8 works:** all 9 are recovered, with the worst slider error 0.11. At ε = 4 all 9 are still recovered, but the worst error is 0.21 and 2 extra noise-shaped styles appear.
+- **Recommendation for the owner:** don't publish a pack until about 1,000 people have opted in. Then use ε = 8 (δ = 1e-6) for the whole pack.
 
 **Not covered:**
 - `report.json`. It's owner-only and never published.
