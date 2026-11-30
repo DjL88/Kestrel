@@ -3,8 +3,11 @@
  * - Header: the shoot's counts in words, and a thin measuring bar while photos are being read.
  * - Five chips (Best, Good, To look at, Your choice, All) with counts, "Stack bursts", and a ⋯ menu with Kept, Set aside,
  *   Picks and the sort.
- * - Group by: Parts of the day | Subjects (approximate) | None. Each group can be renamed, split and merged
- *   (src/core/shootGroups.ts); names are kept in this browser.
+ * - Group by: Parts of the day | Subjects | None. Each group can be renamed, split and merged (src/core/shootGroups.ts);
+ *   names are kept in this browser. Subjects groups by what each photo shows when the subject labels pack ran
+ *   ("Birds · 3 kinds", "Aircraft", a species when every sure one agrees), else by look-alike subjects (approximate);
+ *   the pack's one-line consent shows there on first use.
+ * - A Subjects chip row (only when something was found): press a kind to show only those photos.
  * - After measuring, one calm summary line: photos · best · held for you · best light (unknown items left out).
  * - The windowed grid (captions under each thumbnail, never on it), "This photo" in a docking panel on a computer, the
  *   large view (Space), the focus check at 100% (Z), a burst's top three side by side at 100% (B) and "Edit my best"
@@ -39,6 +42,10 @@ import { useSay, useShellLayout } from './shellContext';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
 import { useSubjectLooks } from './useSubjectLooks';
+import { kindCounts, type SubjectKind } from '../../core/subjectKinds';
+import { groupWords, kindWord, pluralSpecies } from './subjectWords';
+import { PackConsentLine } from './PacksSection';
+import { subjectOf } from './chooseGroups';
 import './choose.css';
 
 const CHIP_WORD: Record<ChooseFilter, TextKey> = {
@@ -50,11 +57,7 @@ const GROUP_BY: readonly { by: GroupBy; word: TextKey }[] = [
   { by: 'parts', word: 'chByParts' }, { by: 'subjects', word: 'chBySubjects' }, { by: 'none', word: 'chByNone' },
 ];
 
-/** The default group names in the session's language, for src/core/shootGroups.ts's keys. */
-export const groupWords = (): Record<string, string> => ({
-  groupPart: T.chGroupPart, groupSubject: T.chGroupSubject, groupNoSubject: T.chGroupNoSubject, groupAll: T.chGroupAll,
-});
-
+export { groupWords } from './subjectWords';
 const clock = (() => {
   try { return new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' }); } catch { return null; }
 })();
@@ -82,6 +85,7 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const phone = shellPhone || narrow;
 
   const [filter, setFilter] = useState<ChooseFilter>('all');
+  const [subjectKind, setSubjectKind] = useState<SubjectKind | null>(null);
   const [sort, setSort] = useState<ChooseSort>('shoot');
   const [stackBursts, setStackBursts] = useState(true);
   const [openBurst, setOpenBurst] = useState<string | null>(null);
@@ -110,14 +114,19 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const orderOf = useCallback((photo: V3Photo) => order.get(photo.id) ?? 0, [order]);
   const byId = useMemo(() => new Map(snapshot.photos.map((photo) => [photo.id, photo])), [snapshot.photos]);
   const counts = useMemo(() => filterCounts(snapshot.photos), [snapshot.photos]);
-  const shown = useMemo(() => visiblePhotos(snapshot.photos, filter, stackBursts, openBurst), [snapshot.photos, filter, stackBursts, openBurst]);
+  const kinds = useMemo(() => kindCounts(snapshot.photos.map((photo) => subjectOf(photo).kind)), [snapshot.photos]);
+  const kindShown = subjectKind && kinds.some((k) => k.kind === subjectKind) ? subjectKind : null;
+  const shown = useMemo(() => {
+    const visible = visiblePhotos(snapshot.photos, filter, stackBursts, openBurst);
+    return kindShown ? visible.filter((photo) => subjectOf(photo).kind === kindShown) : visible;
+  }, [snapshot.photos, filter, stackBursts, openBurst, kindShown]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
   const grouping = useMemo(() => chooseGrouping(snapshot.photos, groupBy, edits, subjects.looks), [snapshot.photos, groupBy, edits, subjects.looks]);
   const sections = useMemo(() => chooseSections(shown, grouping, sort, orderOf), [shown, grouping, sort, orderOf]);
   const flat = useMemo(() => sections.flatMap((section) => section.photos), [sections]);
   const words = useMemo(groupWords, []);
   const gridSections = useMemo<GridSection[]>(() => sections.map(({ group, photos }) => {
-    const label = groupName(group, words);
+    const label = groupName(group, words, pluralSpecies);
     const stats = groupStats(group, byId);
     const meta = [timeRange(group), say('chGroupMeta', { count: stats.count, best: stats.best })].filter(Boolean).join(' · ');
     return { id: group.id, label, meta, approximate: group.approximate, photos, ariaLabel: say('chGroupLabel', { name: label, count: stats.count }) };
@@ -271,7 +280,7 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const measuringDone = total > 0 && arriving === 0 && !snapshot.importing;
   const summaryItems = useMemo(() => (measuringDone ? shootLine(snapshot.photos) : []), [measuringDone, snapshot.photos]);
   const summaryText = summaryItems.map(summaryWord).filter(Boolean).join(' · ');
-  const groupLabel = currentGroup ? groupName(currentGroup, words) : '';
+  const groupLabel = currentGroup ? groupName(currentGroup, words, pluralSpecies) : '';
 
   const grid = (
     <div className="v3-choose-grid">
@@ -354,6 +363,18 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
         )}
       </div>
 
+      {kinds.length > 0 && (
+        <div className="v3-filters v3-subject-chips" role="group" aria-label={T.subjectChipsLabel} data-testid="v3-subject-chips">
+          <span className="v3-segmented-label">{T.subjectChipsLabel}</span>
+          {kinds.map(({ kind, count }) => (
+            <button key={kind} type="button" className="v3-filter" aria-pressed={kindShown === kind} title={T.tipSubjectChip}
+              onClick={() => setSubjectKind((now) => (now === kind ? null : kind))} data-kind={kind} data-testid="v3-subject-chip">
+              <span>{kindWord(kind)}</span> <span className="v3-filter-count">{num(count)}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="v3-groupbar" data-testid="v3-groupbar">
         <div className="v3-segmented" role="group" aria-label={T.chGroupBy} title={T.chTipGroupBy}>
           <span className="v3-segmented-label">{T.chGroupBy}</span>
@@ -365,9 +386,10 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
         </div>
         {groupBy === 'subjects' && (
           <p className="v3-muted v3-group-hint">
-            {subjects.done < subjects.total ? say('chFindingSubjects', { done: subjects.done, total: subjects.total }) : T.chBySubjectsHint}
+            {subjects.done < subjects.total ? say('chFindingSubjects', { done: subjects.done, total: subjects.total }) : kinds.length ? T.chBySubjectsHintPack : T.chBySubjectsHint}
           </p>
         )}
+        {groupBy === 'subjects' && <PackConsentLine role="subjectLabels" />}
         {groupBy !== 'none' && currentGroup && (
           <div className="v3-group-actions" role="group" aria-label={groupLabel} data-testid="v3-group-actions">
             {renaming === currentGroup.id ? (

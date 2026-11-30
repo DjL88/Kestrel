@@ -3,6 +3,7 @@ import type { PhotoEdit } from '../../core/photoEdits';
 import type { PhotoFraming } from '../../core/photoFraming';
 import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect } from '../contract';
 import type { V3Hold } from './formats';
+import type { OutlineGrid } from '../../core/subjectMaskFusion';
 
 // ------------------------------------------------------------------ measure worker
 
@@ -38,6 +39,11 @@ export interface AnalyseJob {
   /** A recipe to show instead of the automatic one (restored from an earlier session, or a reload after eviction). */
   recipe: PhotoEdit | null;
   strength: number;
+  /**
+   * The subject outline the background pipeline drew with the optional SAM 2.1 pack (pipeline.ts mask, source 'model'),
+   * when it is in: used in place of the classical subject, its edge tied to this picture again. Absent: classical.
+   */
+  outline?: OutlineGrid | null;
   /**
    * Background lane: hand the 2560 px working copy back (transferred) so the engine can give it to the foreground lane,
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.

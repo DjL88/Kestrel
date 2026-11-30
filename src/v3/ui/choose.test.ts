@@ -240,3 +240,20 @@ test('group edits are stored by each file, so a reload (ids from p1 again) never
     { op: 'split', by: 'parts', anchor: 'p2', photoIds: ['p1'] },
   ]);
 });
+
+test('Choose names kind groups in words: a kind, a species (plural in English), or a kind with a count', async () => {
+  const { autoGrouping } = await import('../../core/shootGroups');
+  const { groupName, subjectOf } = await import('./chooseGroups');
+  const { groupWords, pluralSpecies } = await import('./subjectWords');
+  const words = groupWords();
+  const one = autoGrouping([{ id: 'a', order: 0, kind: 'bird', sureSpecies: 'Atlantic Puffin' }], 'subjects').groups[0];
+  assert.equal(groupName(one, words, pluralSpecies), 'Atlantic Puffins');
+  const many = autoGrouping([{ id: 'a', order: 0, kind: 'bird', sureSpecies: 'Atlantic Puffin' }, { id: 'b', order: 1, kind: 'bird', sureSpecies: 'Razorbill' }, { id: 'c', order: 2, kind: 'bird', sureSpecies: 'Shag' }], 'subjects').groups[0];
+  assert.equal(groupName(many, words, pluralSpecies), 'Birds · 3 kinds');
+  const plane = autoGrouping([{ id: 'a', order: 0, kind: 'aircraft' }], 'subjects').groups[0];
+  assert.equal(groupName(plane, words, pluralSpecies), 'Aircraft');
+  // A "may be" species never names a group; an unknown kind is not guessed.
+  assert.deepEqual(subjectOf({ found: { labels: ['bird'], kind: 'bird', species: { common: 'Shag', scientific: 'x', share: 0.7 }, subject: null } }), { kind: 'bird', sureSpecies: null });
+  assert.deepEqual(subjectOf({ found: { labels: [], kind: 'unheard-of', species: null, subject: null } }), { kind: null, sureSpecies: null });
+  assert.deepEqual(subjectOf({}), { kind: null, sureSpecies: null });
+});

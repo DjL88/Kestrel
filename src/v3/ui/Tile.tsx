@@ -1,15 +1,19 @@
 /**
  * One photo in the Choose grid: the preview, then UNDER it (never on it) a caption row: the measured tier as an icon and
  * a word, the person's stars, the decision (Kept / Set aside), Pick, the burst size, "Your choice" with the camera's own
- * rating, and "Camera preview" for a RAW (the picture shown is the camera's, not a develop). Nothing is shown by colour
+ * rating, "Camera preview" for a RAW (the picture shown is the camera's, not a develop), and for a pick or a best photo
+ * what the background pipeline has ready (Finding subject / Developing / Ready to edit). Nothing is shown by colour
  * alone. In Select mode a tick box shape and the word Selected show the choice. Memoised: a 5,000-photo grid only
  * re-renders tiles whose photo changed.
  */
 import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
 import { cameraStars, isYourChoice } from './filters';
+import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
+import { readinessBadge } from './editStatus';
+import { kindWord } from './subjectWords';
 
 export const tileDomId = (id: string) => `v3-tile-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
@@ -26,6 +30,14 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
   }
 }
 
+/** What the photo shows, for its label: the species (or "May be …"), else the kind; null when nothing is known. */
+export function subjectLine(photo: Pick<V3Photo, 'found'>): string | null {
+  const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
+  const species = speciesShown(photo.found?.species ?? null, kind);
+  if (species) return species.sure ? species.name : say('foundMayBe', { name: species.name });
+  return kind ? kindWord(kind) : null;
+}
+
 /** Everything a screen reader hears for a tile, in one line. */
 export function tileLabel(photo: V3Photo, selected = false): string {
   const parts = [photo.name, tierWord(photo).word];
@@ -37,6 +49,10 @@ export function tileLabel(photo: V3Photo, selected = false): string {
   const camera = cameraStars(photo);
   if (camera > 0 && photo.rating === 0) parts.push(say('chRatedInCamera', { count: camera }));
   if (photo.kind === 'raw') parts.push(T.chCameraPreview);
+  const what = subjectLine(photo);
+  if (what) parts.push(what);
+  const ready = readinessBadge(photo);
+  if (ready) parts.push(ready.word);
   if (selected) parts.push(T.chSelectedMark);
   return parts.join(', ');
 }
@@ -62,6 +78,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
   const camera = cameraStars(photo);
   const yours = isYourChoice(photo);
+  const ready = readinessBadge(photo);
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' || !onLongPress) return;
@@ -116,7 +133,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           )}
           {!compact && <Stars rating={photo.rating} />}
         </span>
-        {(photo.decision || photo.picked || yours || (!compact && photo.kind === 'raw')) && (
+        {(photo.decision || photo.picked || yours || ready || (!compact && photo.kind === 'raw')) && (
           <span className="v3-tile-line v3-tile-badges">
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
             {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
@@ -125,6 +142,11 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
               <span className="v3-badge-word is-yours">{say('chCameraStars', { count: camera })}</span>
             )}
             {compact && photo.rating > 0 && <Stars rating={photo.rating} />}
+            {ready && (
+              <span className={`v3-badge-word v3-ready is-${ready.kind}`} title={T.tipReadiness} data-testid="v3-ready-badge" data-ready={ready.kind}>
+                <Icon name={ready.icon} size={13} /><span>{ready.word}</span>
+              </span>
+            )}
             {!compact && photo.kind === 'raw' && <span className="v3-source-mark">{T.chCameraPreview}</span>}
           </span>
         )}

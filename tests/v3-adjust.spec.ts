@@ -185,8 +185,11 @@ test('Masks: an oval placed with number fields only; add, invert and remove each
   await expect(w).toHaveValue('20');
   await page.waitForTimeout(APART);
 
-  // Show the mask (O) as an outline, with its legend in words.
+  // The mask view is on while Masks is open; O turns it off and on. Shown as an outline, with its legend in words.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await expect(page.getByTestId('v3-mask-overlay')).toBeVisible();
+  await page.keyboard.press('o');
+  await expect(page.getByTestId('v3-mask-overlay')).toHaveCount(0);
   await page.keyboard.press('o');
   await expect(page.getByTestId('v3-mask-overlay')).toBeVisible();
   await page.getByTestId('v3-mask-style').selectOption('outline');
@@ -237,7 +240,7 @@ test('Masks: the brush paints with the mouse on a computer, erase is a switch, e
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, { steps: 10 });
   await page.mouse.up();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
-  await page.keyboard.press('o');
+  // The mask view is already on while Masks is open.
   await expect(page.getByTestId('v3-mask-overlay')).toBeVisible();
   const painted = await page.getByTestId('v3-mask-overlay').evaluate((el) => {
     const c = el as HTMLCanvasElement;

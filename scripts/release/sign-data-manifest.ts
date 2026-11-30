@@ -10,7 +10,7 @@
  * (VITE_KESTREL_MODEL_KEYS) and the control plane checks it before serving it at /v1/models/manifest (KCP_MODEL_KEYS).
  * The control plane's own key (kcp-2026-11) signs grants and flags, never models.
  *
- * `--dir` may hold the app's slot models (by file name) and the files of optional packs (matched by the SHA-256 pinned
+ * `--dir` may hold the app's slot models (.onnx, and .onnx_data weights beside a graph) (by file name) and the files of optional packs (matched by the SHA-256 pinned
  * in src/core/optionalModels.ts). What goes in, and the licence each needs, is decided by src/core/modelManifestPlan.ts;
  * anything it would refuse stops the script before signing. Writes <out>/data/... (copies of the files),
  * <out>/manifest/stable.json and <out>/manifest/licences.json, laid out exactly as they go in the bucket. Nothing is
@@ -47,11 +47,12 @@ if (!pem || !keyId) throw new Error('Set KESTREL_SIGNING_KEY_PEM and KESTREL_SIG
 const provenance = resolveProvenance({ env: { ...process.env, KESTREL_RELEASE: '1' }, git: readGit(process.cwd()), target: 'models' });
 if (!Number.isInteger(revision) || revision < 1) throw new Error('--revision must be a whole number of 1 or more, higher than the last one published.');
 
-const read = (folder: string, ext: string): (CandidateFile & { full: string })[] => readdirSync(folder).filter((name) => extname(name) === ext).map((name) => {
+const read = (folder: string, ...exts: string[]): (CandidateFile & { full: string })[] => readdirSync(folder).filter((name) => exts.includes(extname(name))).map((name) => {
   const full = join(folder, name);
   return { name, full, bytes: statSync(full).size, sha256: createHash('sha256').update(readFileSync(full)).digest('hex') };
 });
-const models = read(dir, '.onnx');
+// .onnx_data: a graph's weights kept beside it (SAM 2.1's four files), matched to its pack by the pinned SHA-256 like any pack file.
+const models = read(dir, '.onnx', '.onnx_data');
 const species = speciesDir ? read(speciesDir, '.json') : [];
 const plan = planManifestAssets({
   version, models, species, allowLarge,

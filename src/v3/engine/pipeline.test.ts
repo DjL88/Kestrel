@@ -1,0 +1,181 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createPhotoPipeline, memoryCache, speciesAnswerFrom, type PipelinePhoto, type PipelineRunners } from './pipeline';
+import { createPipelineRunners, PACK_PROVIDERS } from './pipelineRunners';
+import type { PoolPlan } from './pipelineScheduler';
+
+const plan: PoolPlan = { workers: 4, developSlots: 1, memoryBudgetMB: 6000 };
+const settle = async () => { for (let i = 0; i < 20; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
+const picture = { width: 512, height: 341, source: {} as CanvasImageSource };
+
+const photo = (id: string, patch: Partial<PipelinePhoto> = {}): PipelinePhoto => ({
+  id, key: `${id}.nef:1:1`, isRaw: true, focusBox: { x: 0.4, y: 0.4, w: 0.05, h: 0.05 }, role: 'rest',
+  picture: async () => picture, ...patch,
+});
+
+const stubRunners = (log: string[] = []): PipelineRunners => ({
+  models: {
+    boxes: { id: 'rfdetr-nano-fp16', memoryMB: 250 }, labels: { id: 'siglip2-base-p16-224-int8', memoryMB: 450 },
+    species: { id: 'bioclip2-image-fp16', memoryMB: 1400 }, mask: { id: 'sam21-hiera-tiny', memoryMB: 400 },
+  },
+  boxes: async () => { log.push('boxes'); return [{ label: 'bird', score: 0.8, box: { x: 0.35, y: 0.35, w: 0.2, h: 0.2 } }, { label: 'bird', score: 0.95, box: { x: 0.8, y: 0.1, w: 0.1, h: 0.1 } }]; },
+  labels: async () => { log.push('labels'); return [{ label: 'a bird on a branch', score: 0.7 }]; },
+  species: async () => { log.push('species'); return { common: 'Dipper', scientific: 'Cinclus cinclus', share: 0.9 }; },
+  mask: async () => { log.push('mask'); return { width: 2, height: 2, data: [0, 255, 255, 0] }; },
+  develop: async () => { log.push('develop'); return { half: true }; },
+  edit: async () => { log.push('edit'); return true; },
+});
+
+test('with every model off, every photo gets the classical answers and is ready to edit', async () => {
+  // The real runners with a gate that refuses everything and no half-size develop: what V3 does with all models off.
+  const runners = createPipelineRunners({ fileOf: () => null, gate: (id) => ({ ok: false, id, why: 'switched-off' }), halfDevelop: null });
+  assert.deepEqual(runners.models, {});
+  assert.equal(runners.boxes ?? runners.labels ?? runners.species ?? runners.mask ?? runners.develop ?? null, null);
+  let pictureReads = 0;
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a', { role: 'pick', picture: async () => { pictureReads += 1; return picture; } }));
+  await settle();
+  const ready = p.readiness('a');
+  assert.deepEqual(ready, { subject: 'classical', labels: 'classical', species: 'classical', mask: 'classical', develop: 'skipped', edit: 'skipped', readyToEdit: true });
+  const results = p.results('a')!;
+  assert.equal(results.subject?.source, 'focus-point', 'the AF box is the subject hint');
+  assert.equal(results.species, 'unknown');
+  assert.equal(results.mask?.source, 'classical');
+  assert.equal(pictureReads, 0, 'no picture is decoded when no model can run');
+});
+
+test('the full chain for a pick: boxes fused with the AF point, labels, species, mask, develop, then the edit', async () => {
+  const log: string[] = [];
+  const p = createPhotoPipeline({ plan, runners: stubRunners(log) });
+  p.add(photo('a', { role: 'pick' }));
+  await settle();
+  assert.deepEqual(p.readiness('a'), { subject: 'done', labels: 'done', species: 'done', mask: 'done', develop: 'done', edit: 'done', readyToEdit: true });
+  const r = p.results('a')!;
+  assert.equal(r.subject?.source, 'detector-at-focus');
+  assert.deepEqual(r.subject?.box, { x: 0.35, y: 0.35, w: 0.2, h: 0.2 }, 'the AF point beats the stronger detection elsewhere');
+  assert.equal(r.mask?.source, 'model');
+  assert.ok(log.indexOf('edit') > log.indexOf('mask') && log.indexOf('edit') > log.indexOf('develop'), 'the edit waits for its inputs');
+  assert.deepEqual(p.takeDevelop('a'), { half: true });
+  assert.equal(p.takeDevelop('a'), null, 'handed over once');
+});
+
+test('ordinary frames get boxes and labels only; species and mask wait until the photo is best or picked', async () => {
+  const log: string[] = [];
+  const p = createPhotoPipeline({ plan, runners: stubRunners(log) });
+  p.add(photo('a'));
+  await settle();
+  assert.equal(p.readiness('a').species, 'skipped');
+  assert.equal(p.readiness('a').mask, 'skipped');
+  assert.ok(!log.includes('species') && !log.includes('develop'));
+  p.setRole('a', 'best');
+  await settle();
+  assert.equal(p.readiness('a').species, 'done');
+  assert.equal(p.readiness('a').mask, 'done');
+  assert.equal(p.readiness('a').develop, 'skipped', 'only picks are developed ahead');
+});
+
+test('a model that fails falls back to the classical answer for that step only', async () => {
+  const runners = stubRunners();
+  runners.species = async () => { throw new Error('session lost'); };
+  const warn = console.warn;
+  console.warn = () => undefined;
+  try {
+    const p = createPhotoPipeline({ plan, runners });
+    p.add(photo('a', { role: 'pick' }));
+    await settle();
+    assert.equal(p.readiness('a').species, 'classical');
+    assert.equal(p.results('a')!.species, 'unknown');
+    assert.equal(p.readiness('a').mask, 'done');
+  } finally { console.warn = warn; }
+});
+
+test('answers are cached per file and model: a reopened shoot runs nothing again', async () => {
+  const cache = memoryCache();
+  const first: string[] = [];
+  const a = createPhotoPipeline({ plan, runners: stubRunners(first), cache });
+  a.add(photo('a', { role: 'best' }));
+  await settle();
+  assert.ok(cache.size() >= 4);
+  const second: string[] = [];
+  const b = createPhotoPipeline({ plan, runners: stubRunners(second), cache });
+  b.add(photo('a2', { key: 'a.nef:1:1', role: 'best' }));
+  await settle();
+  assert.deepEqual(second, [], 'every model answer came from the cache');
+  assert.equal(b.readiness('a2').species, 'done');
+});
+
+test('removing a photo cancels its work; its late answers are ignored', async () => {
+  let release!: () => void;
+  const runners = stubRunners();
+  runners.boxes = () => new Promise((resolve) => { release = () => resolve([]); });
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a'));
+  await settle();
+  assert.equal(p.readiness('a').subject, 'running');
+  p.remove('a');
+  release();
+  await settle();
+  assert.equal(p.results('a'), null);
+  assert.equal(p.readiness('a').readyToEdit, false);
+});
+
+test('the photo on screen is served first', async () => {
+  const order: string[] = [];
+  const runners: PipelineRunners = { models: { boxes: { id: 'rfdetr-nano-fp16', memoryMB: 250 } }, boxes: async (pic) => { order.push(String((pic as unknown as { id: string }).id)); return []; } };
+  const p = createPhotoPipeline({ plan: { workers: 1, developSlots: 1, memoryBudgetMB: 4000 }, runners });
+  p.pause(true);
+  for (const id of ['a', 'b', 'c']) p.add(photo(id, { picture: async () => ({ ...picture, id } as never) }));
+  p.focus('c');
+  await settle();
+  p.pause(false);
+  await settle();
+  assert.equal(order[0], 'c');
+});
+
+test('species is named only when the model clearly prefers it; otherwise unknown', () => {
+  const label = (common: string) => ({ common, scientific: `${common} sp.` }) as never;
+  assert.deepEqual(speciesAnswerFrom([{ label: label('Dipper'), probability: 0.9 }, { label: label('Wren'), probability: 0.05 }]),
+    { common: 'Dipper', scientific: 'Dipper sp.', share: 0.9 });
+  assert.equal(speciesAnswerFrom([{ label: label('Dipper'), probability: 0.5 }]), 'unknown', 'below the bar');
+  assert.equal(speciesAnswerFrom([{ label: label('Dipper'), probability: 0.62 }, { label: label('Wren'), probability: 0.35 }]), 'unknown', 'no clear lead');
+  assert.equal(speciesAnswerFrom([]), 'unknown');
+});
+
+test('the pack door runners: labels and outline come from SigLIP 2 and SAM 2.1 when usable; an AF-only box is given as the AF area', async () => {
+  const saved = { ...PACK_PROVIDERS };
+  const asked: { box: unknown; options: unknown }[] = [];
+  let usable = true;
+  PACK_PROVIDERS.labels = async () => ({ labelsUsable: async () => usable, labelPicture: async () => [{ label: 'raptor', score: 0.21 }] });
+  PACK_PROVIDERS.mask = async () => ({
+    outlineUsable: async () => usable,
+    outlineFromBox: async (_picture, box, options) => { asked.push({ box, options: { afBox: options?.afBox, score: options?.score } }); return { width: 2, height: 2, data: [0, 255, 255, 0], confidence: 'medium' as const }; },
+  });
+  try {
+    // Only the door's models allowed: no detector, so the fused subject is the AF point alone.
+    const gate = (id: string) => (['siglip2-base-p16-224-int8', 'sam21-hiera-tiny'].includes(id) ? { ok: true as const, id, verdict: 'amber' as const } : { ok: false as const, id, why: 'switched-off' as const });
+    const runners = createPipelineRunners({ fileOf: () => null, gate, halfDevelop: null });
+    assert.deepEqual(Object.keys(runners.models).sort(), ['labels', 'mask']);
+    const p = createPhotoPipeline({ plan, runners });
+    p.add(photo('a', { role: 'pick' }));
+    await settle();
+    const r = p.results('a')!;
+    assert.deepEqual(r.labels, [{ label: 'raptor', score: 0.21 }]);
+    assert.equal(r.subject?.source, 'focus-point');
+    assert.equal(r.mask?.source, 'model');
+    assert.equal(r.mask?.alpha?.confidence, 'medium');
+    assert.deepEqual(asked, [{ box: { x: 0.4, y: 0.4, w: 0.05, h: 0.05 }, options: { afBox: { x: 0.4, y: 0.4, w: 0.05, h: 0.05 }, score: 0 } }],
+      'the AF area is a point to prompt at, not the subject\'s extent');
+
+    // Not downloaded (or no consent yet): the classical answers, and no picture is read for them.
+    usable = false;
+    let reads = 0;
+    const q = createPhotoPipeline({ plan, runners: createPipelineRunners({ fileOf: () => null, gate, halfDevelop: null }) });
+    q.add(photo('b', { role: 'pick', picture: async () => { reads += 1; return picture; } }));
+    await settle();
+    assert.equal(q.readiness('b').labels, 'classical');
+    assert.equal(q.readiness('b').mask, 'classical');
+    assert.equal(reads, 0);
+  } finally {
+    Object.assign(PACK_PROVIDERS, saved);
+  }
+});
