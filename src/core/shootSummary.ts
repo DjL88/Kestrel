@@ -19,6 +19,9 @@
  * mixed, because the two numberings cannot be matched and one real scene could be counted twice.
  */
 import { groupShoot, type GroupInput, type GroupPlace } from './cullGrouping';
+
+/** Where a photo sits in the shoot: the part of `GroupPlace` the summary uses. */
+export type Placement = Pick<GroupPlace, 'groupId' | 'groupRank' | 'groupSize' | 'scene'>;
 import type { CullMeasures } from './cullSignals';
 import { tierFor, type ShootTier } from './shootPicks';
 
@@ -31,8 +34,8 @@ export interface SummaryPhoto {
   tier?: ShootTier;
   decision?: 'keep' | 'reject' | null;
   rating?: number;
-  /** Placement from `groupShoot`, when the caller already has it. */
-  group?: GroupPlace;
+  /** Placement from `groupShoot`, when the caller already has it (only where it sits; the summary reads nothing else). */
+  group?: Placement;
   /** Capture instant, ms since epoch (UTC). */
   takenAt?: number;
   measures?: Pick<CullMeasures, 'exposure' | 'clippedHighlights'> & Partial<Pick<CullMeasures, 'dhash' | 'meanLab'>>;
@@ -96,8 +99,8 @@ function tally(values: readonly string[]): { label: string; count: number }[] {
   return [...counts].map(([l, count]) => ({ label: l, count })).sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1));
 }
 
-function placements(photos: readonly SummaryPhoto[]): { places: Map<string, GroupPlace>; mixed: boolean } {
-  const given = new Map<string, GroupPlace>();
+function placements(photos: readonly SummaryPhoto[]): { places: Map<string, Placement>; mixed: boolean } {
+  const given = new Map<string, Placement>();
   for (const p of photos) if (p.group) given.set(p.id, p.group);
   if (given.size === photos.length) return { places: given, mixed: false };
   const callerPlaced = given.size;
