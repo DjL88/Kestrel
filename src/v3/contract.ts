@@ -205,6 +205,13 @@ export interface V3SubjectResult {
   method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'subject-outline' | 'none';
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
+  /**
+   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye:
+   * 'likely' when distinct, 'possible' when a rival or weak contrast leaves doubt (said as "check it"). Only where to
+   * look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not looked
+   * for (a subject too unsure for local edits, damaged input, or a result from before eyes were looked for).
+   */
+  eye?: (V3Point & { confidence: 'likely' | 'possible' }) | null;
 }
 
 export interface V3AutoResult {

@@ -68,6 +68,8 @@ test('place keys: a place command runs only when the place registered it, and th
   assert.equal(resolve({ key: 'y', code: 'KeyY', ctrlKey: true }, { registered: new Set(['edit.redo']) }), 'edit.redo');
   assert.equal(resolve({ key: 'y', code: 'KeyY', metaKey: true }, { isMac: true, registered: new Set(['edit.redo']) }), null, 'Ctrl+Y is not a Mac key');
   assert.equal(resolve({ key: 'g', code: 'KeyG' }, { registered: new Set(['view.picks']) }), 'view.picks', 'G in Edit opens the picks grid');
+  assert.equal(resolve({ key: 'e', code: 'KeyE' }, { registered: new Set(['view.zoomEye']) }), 'view.zoomEye', 'E in Edit zooms to a likely eye');
+  assert.equal(resolve({ key: 'e', code: 'KeyE' }), 'place.edit', 'E elsewhere still goes to Edit');
   assert.equal(resolve({ key: 'ArrowRight', code: 'ArrowRight' }), null, 'arrows stay with the place');
 });
 
