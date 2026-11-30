@@ -10,6 +10,9 @@ import { isFingerprintPending } from './pendingFingerprint';
 
 /** Raise when the develop changes, so pictures stored by an older one are made again. */
 export const DEVELOP_VERSION = 3; // 2: steady As shot white balance (no hue swings on white birds) and noise-matched colour smoothing; 3: camera-match develop (lens geometry before sharpening, Richardson-Lucy capture sharpening, As shot look with radial shading). Matches kestrel-raw LOOK_VERSION 4.
+/** The kestrel-raw develop (`scene_develop::LOOK_VERSION`) that `DEVELOP_VERSION` stands for. The web build must run
+ * exactly this one: src/providers/wasiShim.test.ts checks the committed WebAssembly reports it (`kr_look_version`). */
+export const DEVELOP_LOOK_VERSION = 4;
 
 /**
  * The RAW photos still to develop, in the order to do them: the one on screen first, then starred and kept photos, then
