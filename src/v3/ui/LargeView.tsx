@@ -11,11 +11,11 @@ import { Decide } from './Decide';
 import { Icon } from './Icons';
 import { verdictLine } from './Loupe';
 import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
-import { PixelDebug, containedSize, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
+import { PixelDebug, containedSize, pixelAttrs, upscaleOf, type PixelSize, type PixelSource } from './PixelDebug';
 import { T, say } from './text';
 import { tierWord } from './Tile';
 
-export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst }: {
+export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst, onEdit }: {
   engine: V3Engine;
   photo: V3Photo;
   index: number;
@@ -28,10 +28,14 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   phone: boolean;
   /** Opens the burst's top three at 100% (shown only for a photo in a burst). */
   onBurst?: () => void;
+  /** Open this photo in Edit (it joins the picks first if it is not one). */
+  onEdit?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
   const tier = tierWord(photo);
+  // The camera's mid preview (or the picture at 2,048 px) once made; the grid thumbnail until then.
+  const picture = photo.screenUrl ?? photo.thumbUrl;
 
   // Up and down flicks on the photo (touch and pen only, never while zoomed, never with two fingers).
   const flick = useRef<{ x: number; y: number; t: number; pointers: number; many: boolean } | null>(null);
@@ -53,8 +57,8 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   };
   const cancel = () => { flick.current = null; };
 
-  // The pixel readout: the large view always shows the 512 px thumbnail, contained in the img's box (object-fit: contain,
-  // so enlarged to fill it).
+  // The pixel readout: the large view shows the camera's mid preview once made, else the 512 px thumbnail, contained in
+  // the img's box (object-fit: contain, so enlarged to fill it).
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [box, setBox] = useState<PixelSize | null>(null);
   const [natural, setNatural] = useState<PixelSize & { src: string } | null>(null);
@@ -64,10 +68,10 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
     observer.observe(image);
     return () => observer.disconnect();
   }, [image]);
-  const thumbPx = natural && natural.src === photo.thumbUrl ? { width: natural.width, height: natural.height } : null;
-  const shown = box ? containedSize(box, thumbPx) : null;
-  const upscale = shown ? upscaleOf(shown, thumbPx, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, zoom.scale) : null;
-  const source = photo.thumbUrl ? 'thumb512' : 'none';
+  const shownPx = natural && natural.src === picture ? { width: natural.width, height: natural.height } : null;
+  const shown = box ? containedSize(box, shownPx) : null;
+  const upscale = shown ? upscaleOf(shown, shownPx, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, zoom.scale) : null;
+  const source: PixelSource = !picture ? 'none' : photo.screenUrl ? 'screenPreview' : 'thumb512';
 
   const position = index >= 0 ? say('photoPosition', { index: index + 1, total }) : '';
   return (
@@ -86,15 +90,15 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
         )}
         <div className="v3-large-flick" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} data-testid="v3-large-flick" style={{ position: 'relative' }}>
           <PictureFrame zoom={zoom} onZoom={onZoom} className="v3-large-picture">
-            {photo.thumbUrl
-              ? <img ref={setImage} src={photo.thumbUrl} alt={photo.name} draggable={false} {...pixelAttrs(source, thumbPx, upscale)}
+            {picture
+              ? <img ref={setImage} src={picture} alt={photo.name} draggable={false} data-testid="v3-large-image" {...pixelAttrs(source, shownPx, upscale)}
                 onLoad={(event) => {
                   const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
-                  if (width > 0 && height > 0 && photo.thumbUrl) setNatural({ src: photo.thumbUrl, width, height });
+                  if (width > 0 && height > 0) setNatural({ src: picture, width, height });
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
           </PictureFrame>
-          <PixelDebug source={source} size={thumbPx} upscale={upscale} />
+          <PixelDebug source={source} size={shownPx} upscale={upscale} />
         </div>
         {!phone && (
           <button type="button" className="v3-step-photo" onClick={onNext} aria-label={T.nextPhoto} title={T.chTipNext}
@@ -108,6 +112,11 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
         {onBurst && photo.groupSize > 1 && (
           <button type="button" className="v3-button" aria-keyshortcuts="B" title={T.bcTipOpen} onClick={onBurst} data-testid="v3-large-burst">
             <Icon name="burst" /><span>{T.chOpenBurst}</span>{!phone && <kbd>B</kbd>}
+          </button>
+        )}
+        {onEdit && photo.stage !== 'unreadable' && (
+          <button type="button" className="v3-button" aria-keyshortcuts="Enter" title={T.cmTipEdit} onClick={onEdit} data-testid="v3-large-edit">
+            <Icon name="edit" /><span>{photo.picked ? T.cmEdit : T.cmEditAndPick}</span>{!phone && <kbd>Enter</kbd>}
           </button>
         )}
         {phone && <p className="v3-hint">{T.chSwipeHint}</p>}

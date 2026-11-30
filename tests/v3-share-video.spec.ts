@@ -1,4 +1,4 @@
-import { expect, test, type Download } from '@playwright/test';
+import { expect, test, type Download, type Locator } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expectThumbReach, toShare } from './v3-share-helpers';
@@ -120,15 +120,22 @@ test('Share › Video: styles, boxes, shape, length and movement; ▶ card on Fo
     expect(bytes.subarray(4, 8).toString('latin1')).toBe('ftyp');
     expect(bytes.includes(Buffer.from('soun'))).toBe(false);
     // The job's receipt is in the Jobs bar (desktop) or the Jobs sheet (phone).
+    // Finished jobs sit folded under "Done" in the Jobs list (Choose and Home round 2): open it if it is closed.
+    const openDone = async (scope: Locator) => {
+      const done = scope.getByTestId('v3-jobs-done');
+      if (await done.count() && !(await done.evaluate((el: HTMLDetailsElement) => el.open))) await done.locator(':scope > summary').click();
+    };
     if (phone) {
       await page.getByTestId('v3-jobs-button').click();
       const sheet = page.getByTestId('v3-jobs-sheet');
+      await openDone(sheet);
       await expect(sheet.getByTestId('v3-receipt').first()).toContainText('Video · SYNTH_1.jpg');
       await expect(sheet.getByTestId('v3-receipt').first()).toContainText('Video saved. Originals untouched.');
       await page.keyboard.press('Escape');
     } else {
-      await page.getByTestId('v3-receipts-toggle').click();
-      const receipts = page.getByTestId('v3-receipts');
+      await page.getByTestId('v3-jobs-toggle').click();
+      const receipts = page.getByTestId('v3-jobs-list');
+      await openDone(receipts);
       await expect(receipts.getByTestId('v3-receipt').first()).toContainText('Video · SYNTH_1.jpg');
       await expect(receipts.getByTestId('v3-receipt').first()).toContainText('Video saved. Originals untouched.');
     }

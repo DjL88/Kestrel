@@ -44,3 +44,18 @@ test('gestures (Edit canvas): the zoom limit is the canvas’s own, and a pictur
   assert.deepEqual(clampPanTo({ x: 500, y: 500 }, 1, { width: 800, height: 600 }, { width: 400, height: 300 }), { x: 0, y: 0 });
   assert.deepEqual(clampPanTo({ x: 500, y: -500 }, 4, { width: 800, height: 600 }, { width: 400, height: 300 }), { x: 400, y: -300 });
 });
+
+test('readiness badge: only picks and best photos, Finding subject → Developing → Ready to edit, always a word', async () => {
+  const { readinessBadge } = await import('./editStatus');
+  const r = (over: Partial<NonNullable<V3Photo['ready']>>) => ({
+    subject: 'done', labels: 'done', species: 'skipped', mask: 'done', develop: 'skipped', edit: 'skipped', readyToEdit: true, ...over,
+  }) as NonNullable<V3Photo['ready']>;
+  const pick = (ready: V3Photo['ready'], picked = true, tier: V3Photo['tier'] = 'good') => ({ ready, picked, tier });
+  assert.equal(readinessBadge(pick(undefined)), null, 'not taken by the pipeline yet');
+  assert.equal(readinessBadge(pick(r({}), false, 'good')), null, 'not a pick or a best photo: nothing');
+  assert.equal(readinessBadge(pick(r({ subject: 'running', readyToEdit: false })))?.kind, 'finding');
+  assert.equal(readinessBadge(pick(r({ mask: 'waiting', readyToEdit: false })))?.kind, 'finding');
+  assert.equal(readinessBadge(pick(r({ develop: 'running', readyToEdit: false })))?.kind, 'developing');
+  assert.equal(readinessBadge(pick(r({}), false, 'best'))?.kind, 'ready');
+  for (const over of [{ subject: 'running' as const }, { develop: 'running' as const }, {}]) assert.ok(readinessBadge(pick(r(over)))!.word.length > 0);
+});

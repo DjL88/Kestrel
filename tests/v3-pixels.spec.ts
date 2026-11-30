@@ -46,7 +46,8 @@ test('Edit picture says its source: the thumbnail while queued, then the edited 
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
 
   const sources = await page.evaluate(() => (window as unknown as { __v3Sources: string[] }).__v3Sources);
-  const thumbAt = sources.indexOf('thumb512');
+  // While queued the picture is the thumbnail, or the camera's mid preview once Choose has made it (W03).
+  const thumbAt = sources.findIndex((s) => s === 'thumb512' || s === 'screenPreview');
   const editedAt = sources.findIndex((s) => s === 'afterJpeg' || s === 'exactBitmap');
   expect(thumbAt, `sources seen: ${sources.join(' → ')}`).toBeGreaterThanOrEqual(0);
   expect(editedAt, `sources seen: ${sources.join(' → ')}`).toBeGreaterThan(thumbAt);
@@ -85,7 +86,7 @@ test('With ?debug=pixels the readout is on screen in words', async ({ page }) =>
   await expect(overlay).toContainText(/Analyse \d+ ms/);
 });
 
-test('Choose large view says its source: the 512 px thumbnail, with the upscale of the picture as drawn (contained, so enlarged)', async ({ page }) => {
+test('Choose large view says its source: the 512 px thumbnail or the mid preview, with the upscale of the picture as drawn (contained, so enlarged)', async ({ page }) => {
   // A big window, so the large view's frame is bigger than the thumbnail and the img enlarges it to fill.
   await page.setViewportSize({ width: 2200, height: 1400 });
   await page.goto('/v3.html');
@@ -95,17 +96,25 @@ test('Choose large view says its source: the 512 px thumbnail, with the upscale 
   const large = page.getByTestId('v3-large');
   await expect(large).toBeVisible();
   const picture = large.locator('img[data-source]');
-  await expect(picture).toHaveAttribute('data-source', 'thumb512');
+  // The grid thumbnail, until the camera's mid preview (or the picture at 2,048 px) is made for the selected photo (W03).
+  await expect(picture).toHaveAttribute('data-source', /^(thumb512|screenPreview)$/);
   await expect(picture).toHaveAttribute('data-source-px', /^\d+x\d+$/, { timeout: 30_000 });
   await expect(picture).toHaveAttribute('data-upscale', /^\d+(\.\d+)?$/);
   // The img is object-fit: contain, so the picture is drawn at the contain ratio of its box, enlarged when the box is
-  // bigger than the thumbnail. On a 2× screen: that ratio × 2.
-  const [width, height] = (await picture.getAttribute('data-source-px'))!.split('x').map(Number);
-  const box = (await picture.boundingBox())!;
-  const expected = Math.min(box.width / width, box.height / height) * 2;
-  const upscale = Number(await picture.getAttribute('data-upscale'));
-  expect(Math.abs(upscale - expected), `data-upscale ${upscale}, geometry ${expected.toFixed(3)}`).toBeLessThanOrEqual(0.01);
-  console.log(`[v3-pixels] large view ${width}x${height} in ${Math.round(box.width)}x${Math.round(box.height)} CSS px: upscale ${upscale}`);
-  // The box is bigger than the thumbnail, so the picture is drawn enlarged: more than the screen's 2× alone.
-  expect(upscale, `the thumbnail drawn larger than its pixels in a ${Math.round(box.width)}x${Math.round(box.height)} box`).toBeGreaterThan(2);
+  // bigger than the picture. On a 2× screen: that ratio × 2. Read in one go, so a swap to the mid preview cannot split it.
+  const read = () => picture.evaluate((img) => {
+    const [width, height] = (img.dataset.sourcePx ?? '').split('x').map(Number);
+    const box = img.getBoundingClientRect();
+    const expected = Math.min(box.width / width, box.height / height) * 2;
+    const upscale = Number(img.dataset.upscale);
+    return { source: img.dataset.source ?? '', width, height, boxWidth: box.width, boxHeight: box.height, expected, upscale };
+  });
+  await expect.poll(async () => { const now = await read(); return Math.abs(now.upscale - now.expected) <= 0.01; }, { timeout: 30_000 }).toBe(true);
+  const r = await read();
+  expect(Math.abs(r.upscale - r.expected), `data-upscale ${r.upscale}, geometry ${r.expected.toFixed(3)}`).toBeLessThanOrEqual(0.01);
+  console.log(`[v3-pixels] large view ${r.source} ${r.width}x${r.height} in ${Math.round(r.boxWidth)}x${Math.round(r.boxHeight)} CSS px: upscale ${r.upscale}`);
+  // The box is bigger than the thumbnail, so the thumbnail is drawn enlarged: more than the screen's 2× alone.
+  if (r.source === 'thumb512') {
+    expect(r.upscale, `the thumbnail drawn larger than its pixels in a ${Math.round(r.boxWidth)}x${Math.round(r.boxHeight)} box`).toBeGreaterThan(2);
+  }
 });

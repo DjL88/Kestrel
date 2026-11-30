@@ -42,6 +42,10 @@ test('pixel readout: which picture is on top, in the order the canvas stacks the
   // Held for before: the before JPEG, whatever else exists.
   assert.equal(editSource({ ...base, after: true, exact: true, tiles: true, before: true }), 'beforeJpeg');
   assert.equal(editSource({ ...base, before: true }), 'thumb512');
+  // The camera's mid preview (or the picture at 2,048 px) is the waiting picture once made, never mistaken for the thumbnail.
+  assert.equal(editSource({ ...base, screen: true }), 'screenPreview');
+  assert.equal(editSource({ ...base, screen: true, after: true }), 'afterJpeg');
+  assert.equal(editSource({ ...base, screen: true, after: true, exact: true }), 'exactBitmap');
 });
 
 test('pixel readout: data attributes are always set, empty when unknown', () => {

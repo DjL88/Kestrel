@@ -10,8 +10,9 @@
  *   -> review (before/after, mask shown, every change one Undo)
  *   -> export (full-size JPEG or 16-bit TIFF).
  *
- * HARD RULE: no learned model of any kind (no ONNX, no ORT, no third-party weights). Every
- * measurement here is classical maths that InFlight owns. `src/v3/noModels.test.ts` enforces it.
+ * MODELS: every measurement V3 needs is classical maths that InFlight owns, and V3 works fully with every model off.
+ * Optional, licence-cleared model packs (owner decisions of 30 Nov 2026) are reached only through the licence-gated
+ * door (src/providers/v3Models/) and the pipeline's runners; `src/v3/noModels.test.ts` enforces it.
  *
  * Layering: pure maths lives in `src/core/` (unit-tested, no DOM). `src/v3/engine/` owns workers,
  * files and storage. `src/v3/ui/` owns React. UI talks to the engine only through `V3Engine`.
@@ -101,6 +102,12 @@ export interface V3Photo {
   exif: V3Exif;
   /** Object URL of a small preview (<= 512 px) for the grid, once ready. */
   thumbUrl: string | null;
+  /**
+   * Object URL of a screen-size preview (a RAW's embedded mid JPEG, about 1,600 px; otherwise the picture at most
+   * 2,048 px) for the large view, the side panel and Edit before the analyse; asked for with `screenPreview`. Only a
+   * few are kept at a time: absent or null means show `thumbUrl`.
+   */
+  screenUrl?: string | null;
   measures: V3Measures | null;
   /** Burst / near-duplicate group id; photos alone have their own id. */
   groupId: string;
@@ -119,6 +126,62 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /** A second version of a photo ("Copy 2"): the original's id. Absent or null for an original. */
+  copyOf?: string | null;
+  /** The copy's number (2, 3, …), shown as "Copy 2". Absent for an original. */
+  copyNumber?: number;
+  /**
+   * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
+   * Absent until the photo is measured and the pipeline has taken it.
+   */
+  ready?: V3Readiness;
+  /**
+   * What the background pipeline found, once it has (absent before, and with every model off it holds only what the
+   * camera's AF point gives). Never a guess: unknown stays null.
+   */
+  found?: V3Found;
+}
+
+/**
+ * What the background pipeline found for one photo (engine/pipeline.ts), for Choose's subject groups and chips, the
+ * tiles, Masks and Share's framing.
+ */
+export interface V3Found {
+  /** What the photo shows (SigLIP 2 label ids, best first). Empty when no labels pack ran or the reading was unsure. */
+  labels: string[];
+  /** The kind the photo is grouped under (src/core/subjectKinds.ts), or null when not known. */
+  kind: string | null;
+  /** The species, only when the species pack named it; `share` says how sure (see SPECIES_SURE_SHARE). */
+  species: { common: string; scientific: string; share: number } | null;
+  /**
+   * The refined subject box: the extent of the subject outline when the outline pack drew it ('outline'), else the
+   * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
+   */
+  subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+}
+
+/**
+ * One background pipeline step for one photo: 'done' (a licensed model answered), 'classical' (no model, a refused or
+ * failed model: the model-free answer is used), 'skipped' (not needed for this photo, e.g. species for an ordinary
+ * frame), 'failed' (the step failed and Edit will do it when opened).
+ */
+export type V3StageState = 'waiting' | 'running' | 'done' | 'classical' | 'skipped' | 'failed';
+
+export interface V3Readiness {
+  /** Subject boxes, fused with the camera AF point. */
+  subject: V3StageState;
+  /** What the photo shows (labels). */
+  labels: V3StageState;
+  /** Species, for the best and the picks. */
+  species: V3StageState;
+  /** Subject mask, for the picks and the best. */
+  mask: V3StageState;
+  /** Half-size develop of a picked RAW. */
+  develop: V3StageState;
+  /** The automatic edit. */
+  edit: V3StageState;
+  /** Every step Edit waits on is finished: Edit opens at once. */
+  readyToEdit: boolean;
 }
 
 // ---------------------------------------------------------------- the automatic edit
@@ -139,7 +202,7 @@ export interface V3SubjectResult {
   /** 'high' only when sharpness, separation and the focus box agree. 'low' => no local edits are applied. */
   confidence: 'high' | 'medium' | 'low';
   /** How it was found, for the review screen (i18n key). */
-  method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'none';
+  method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'subject-outline' | 'none';
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
 }
@@ -327,7 +390,8 @@ export interface V3Job {
  * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
  */
 export interface V3TaskRequest {
-  kind: 'video';
+  /** 'export': a Share save. While it runs, the edit queue waits (photos it needs are edited first, at its priority). */
+  kind: 'video' | 'export';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
@@ -446,9 +510,20 @@ export interface V3Engine {
   setHeal(id: string, spots: HealSpot[]): void;
   /** Copy this photo's hand changes, part switches and frame to others: one Undo step on each. Returns how many changed. */
   copyEditTo(id: string, ids: readonly string[]): number;
+  /**
+   * A second version to edit differently: it shares the original file (never copied or written), starts from this
+   * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.
+   */
+  makeCopy(id: string): string | null;
 
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;
+  /**
+   * The photo's screen-size preview (see `V3Photo.screenUrl`), made on demand and kept in a small LRU; `neighbours`
+   * are made next. Earlier requests not yet started for other photos are dropped. Null when there is none (a RAW with
+   * no mid preview inside, an unreadable file): the thumbnail stays.
+   */
+  screenPreview(id: string, neighbours?: readonly string[]): Promise<string | null>;
   /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
   focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
   /**
@@ -466,8 +541,19 @@ export interface V3Engine {
   /** The photo on screen and its neighbours: it goes to the fast lane, neighbours are prepared next. */
   setFocus(id: string | null, neighbours?: readonly string[]): void;
 
-  /** Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. */
+  /**
+   * Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. Exports
+   * go ahead of the edit queue: while one runs, editing waits, and a photo it needs that is not edited yet is edited
+   * first, at the export's priority.
+   */
   startExport(request: V3ExportRequest): string;
+  /**
+   * For a Share save (a `startTask` of kind 'export'): make sure this photo is edited, ahead of the edit queue, and
+   * resolve with its current state (null when it is not in the session). A photo that cannot be edited resolves as is.
+   */
+  prepareForExport(id: string, signal?: AbortSignal): Promise<V3Photo | null>;
+  /** The export work of `exportPhotos` without a job of its own: for use inside a task, which shows the progress. */
+  exportNow(request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress>;
   /** Start a place's own long work (a Share video) as a job; returns the job id. Stopped with `stopJob`. */
   startTask(request: V3TaskRequest): string;
   /** Stop a job after the current file (export) or photo (editing your best). */

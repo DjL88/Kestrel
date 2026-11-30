@@ -8,8 +8,11 @@
  */
 import type { V3EditState } from '../contract';
 
-/** Which picture is on top: the 512 px thumbnail, the review JPEGs, the exact bitmap, the GPU draft or 100% tiles. */
-export type PixelSource = 'none' | 'thumb512' | 'afterJpeg' | 'beforeJpeg' | 'exactBitmap' | 'draft' | 'tiles';
+/**
+ * Which picture is on top: the 512 px thumbnail, the camera's mid preview (or the picture at 2,048 px) shown while
+ * waiting, the review JPEGs, the exact bitmap, the GPU draft or 100% tiles.
+ */
+export type PixelSource = 'none' | 'thumb512' | 'screenPreview' | 'afterJpeg' | 'beforeJpeg' | 'exactBitmap' | 'draft' | 'tiles';
 
 export interface PixelSize { width: number; height: number }
 
@@ -36,14 +39,20 @@ export function containedSize(box: PixelSize, pixels: PixelSize | null): PixelSi
   return { width: pixels.width * ratio, height: pixels.height * ratio };
 }
 
-/** The top picture in the Edit canvas, in the order it stacks them (img, exact layer, live draft, detail tiles). */
-export function editSource(shown: { picture: boolean; after: boolean; before: boolean; exact: boolean; draft: boolean; tiles: boolean }): PixelSource {
+/**
+ * The top picture in the Edit canvas, in the order it stacks them (img, exact layer, live draft, detail tiles). `screen`
+ * says the waiting picture is the mid preview rather than the thumbnail.
+ */
+export function editSource(shown: {
+  picture: boolean; after: boolean; before: boolean; exact: boolean; draft: boolean; tiles: boolean; screen?: boolean;
+}): PixelSource {
   if (!shown.picture) return 'none';
-  if (shown.before) return shown.after ? 'beforeJpeg' : 'thumb512';
+  const waiting: PixelSource = shown.screen ? 'screenPreview' : 'thumb512';
+  if (shown.before) return shown.after ? 'beforeJpeg' : waiting;
   if (shown.tiles) return 'tiles';
   if (shown.draft) return 'draft';
   if (shown.exact) return 'exactBitmap';
-  return shown.after ? 'afterJpeg' : 'thumb512';
+  return shown.after ? 'afterJpeg' : waiting;
 }
 
 /** The data attributes for the picture element: always set, empty when a value is unknown. */
