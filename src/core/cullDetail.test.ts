@@ -131,10 +131,14 @@ test('a subject cut by the frame edge, or too small to judge, ranks below a whol
 });
 
 test('measuring only the window, its ring and a sparse grid is quick at 1,620 px', () => {
+  // Against the whole frame (no window) under the same load, so a busy machine does not fail it.
   const picture = discScene(900, 500, 70, true);
-  measureDetail(picture.data, W, H, windowOn(900, 500, 70));
-  const t = performance.now();
-  for (let k = 0; k < 5; k += 1) measureDetail(picture.data, W, H, windowOn(900, 500, 70));
-  const each = (performance.now() - t) / 5;
-  assert.ok(each < 40, `${each.toFixed(1)} ms per frame`);
+  const time = (window: ReturnType<typeof windowOn> | null) => {
+    measureDetail(picture.data, W, H, window);
+    let fastest = Infinity; // the quickest of five, so a moment of load elsewhere does not decide
+    for (let k = 0; k < 5; k += 1) { const t = performance.now(); measureDetail(picture.data, W, H, window); fastest = Math.min(fastest, performance.now() - t); }
+    return fastest;
+  };
+  const windowed = time(windowOn(900, 500, 70)), whole = time(null);
+  assert.ok(windowed < 0.8 * whole, `${windowed.toFixed(1)} ms windowed vs ${whole.toFixed(1)} ms for the whole frame`);
 });
