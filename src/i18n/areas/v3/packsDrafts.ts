@@ -1,0 +1,121 @@
+import type { FragmentDrafts } from './source';
+import type { packs } from './packs';
+
+/**
+ * Drafts of the model pack words (`packs.ts`) in every full language. DRAFT: written for meaning without a native
+ * speaker's check, like the rest of the V3 area. Keep every {placeholder} as it is.
+ */
+export const packsDrafts: FragmentDrafts<typeof packs> = {
+  cy: {
+    packLabelsName: "Labeli’r gwrthrych", packBoxesName: "Ail ddarganfyddwr gwrthrych", packOutlineName: "Amlinell y gwrthrych", packSpeciesName: "Enwau rhywogaethau",
+    packLabelsConsent: "Lawrlwytho labeli’r gwrthrych ({size}) fel bod golygiadau’n gweddu i adar, awyrennau a golygfeydd? Mae’n aros ar y ddyfais hon.",
+    packBoxesConsent: "Lawrlwytho ail ddarganfyddwr gwrthrych ({size}) i wirio beth sydd ym mhob llun? Mae’n aros ar y ddyfais hon.",
+    packOutlineConsent: "Lawrlwytho amlinell y gwrthrych ({size}) ar gyfer masgiau un tap? Mae’n aros ar y ddyfais hon.",
+    packSpeciesConsent: "Lawrlwytho enwau rhywogaethau ({size}) ar gyfer eich lluniau gorau? Chi sy’n cadarnhau pob enw.",
+    packConsentYes: "Lawrlwytho", packConsentNo: "Nid nawr", packOff: "Yn defnyddio’r dull adeiledig yn lle hynny.",
+  },
+  gd: {
+    packLabelsName: "Bileagan a’ chuspair", packBoxesName: "Dàrna lorgair cuspair", packOutlineName: "Oir a’ chuspair", packSpeciesName: "Ainmean ghnèithean",
+    packLabelsConsent: "A bheil thu airson bileagan a’ chuspair ({size}) a luchdadh a-nuas gus am freagair deasachaidhean do dh’eòin, itealain is seallaidhean? Fanaidh e air an uidheam seo.",
+    packBoxesConsent: "A bheil thu airson dàrna lorgair cuspair ({size}) a luchdadh a-nuas gus dearbhadh dè a tha anns gach dealbh? Fanaidh e air an uidheam seo.",
+    packOutlineConsent: "A bheil thu airson oir a’ chuspair ({size}) a luchdadh a-nuas airson masgaichean le aon suathadh? Fanaidh e air an uidheam seo.",
+    packSpeciesConsent: "A bheil thu airson ainmean ghnèithean ({size}) a luchdadh a-nuas airson nan dealbhan as fheàrr agad? Dearbhaidh tusa gach ainm.",
+    packConsentYes: "Luchdaich a-nuas", packConsentNo: "Chan ann an-dràsta", packOff: "A’ cleachdadh an dòigh thogte na àite.",
+  },
+  ga: {
+    packLabelsName: "Lipéid an ábhair", packBoxesName: "Dara aimsitheoir ábhair", packOutlineName: "Imlíne an ábhair", packSpeciesName: "Ainmneacha speiceas",
+    packLabelsConsent: "Lipéid an ábhair ({size}) a íoslódáil ionas go n-oirfidh eagarthóireacht d’éin, d’aerárthaí agus do radhairc? Fanann sé ar an ngléas seo.",
+    packBoxesConsent: "Dara aimsitheoir ábhair ({size}) a íoslódáil chun seiceáil cad atá i ngach grianghraf? Fanann sé ar an ngléas seo.",
+    packOutlineConsent: "Imlíne an ábhair ({size}) a íoslódáil le haghaidh maisc aon tadhaill? Fanann sé ar an ngléas seo.",
+    packSpeciesConsent: "Ainmneacha speiceas ({size}) a íoslódáil do do ghrianghraif is fearr? Deimhníonn tusa gach ainm.",
+    packConsentYes: "Íoslódáil", packConsentNo: "Ní anois", packOff: "Ag úsáid an mhodha ionsuite ina ionad.",
+  },
+  fr: {
+    packLabelsName: "Type de sujet", packBoxesName: "Second détecteur de sujet", packOutlineName: "Contour du sujet", packSpeciesName: "Noms d’espèces",
+    packLabelsConsent: "Télécharger le type de sujet ({size}) pour adapter les retouches aux oiseaux, avions et paysages ? Il reste sur cet appareil.",
+    packBoxesConsent: "Télécharger un second détecteur de sujet ({size}) pour vérifier le contenu de chaque photo ? Il reste sur cet appareil.",
+    packOutlineConsent: "Télécharger le contour du sujet ({size}) pour des masques en un geste ? Il reste sur cet appareil.",
+    packSpeciesConsent: "Télécharger les noms d’espèces ({size}) pour vos meilleures photos ? Vous confirmez chaque nom.",
+    packConsentYes: "Télécharger", packConsentNo: "Pas maintenant", packOff: "La méthode intégrée est utilisée à la place.",
+  },
+  de: {
+    packLabelsName: "Motivart", packBoxesName: "Zweiter Motivfinder", packOutlineName: "Motivumriss", packSpeciesName: "Artnamen",
+    packLabelsConsent: "Motivart herunterladen ({size}), damit Bearbeitungen zu Vögeln, Flugzeugen und Landschaften passen? Sie bleibt auf diesem Gerät.",
+    packBoxesConsent: "Einen zweiten Motivfinder herunterladen ({size}), um zu prüfen, was jedes Foto zeigt? Er bleibt auf diesem Gerät.",
+    packOutlineConsent: "Motivumriss herunterladen ({size}) für Masken mit einem Tipp? Er bleibt auf diesem Gerät.",
+    packSpeciesConsent: "Artnamen herunterladen ({size}) für Ihre besten Fotos? Sie bestätigen jeden Namen.",
+    packConsentYes: "Herunterladen", packConsentNo: "Nicht jetzt", packOff: "Stattdessen wird die eingebaute Methode verwendet.",
+  },
+  es: {
+    packLabelsName: "Tipo de sujeto", packBoxesName: "Segundo buscador de sujetos", packOutlineName: "Contorno del sujeto", packSpeciesName: "Nombres de especies",
+    packLabelsConsent: "¿Descargar el tipo de sujeto ({size}) para que las ediciones se ajusten a aves, aviones y paisajes? Se queda en este dispositivo.",
+    packBoxesConsent: "¿Descargar un segundo buscador de sujetos ({size}) para comprobar qué hay en cada foto? Se queda en este dispositivo.",
+    packOutlineConsent: "¿Descargar el contorno del sujeto ({size}) para máscaras de un toque? Se queda en este dispositivo.",
+    packSpeciesConsent: "¿Descargar nombres de especies ({size}) para sus mejores fotos? Usted confirma cada nombre.",
+    packConsentYes: "Descargar", packConsentNo: "Ahora no", packOff: "Se usa el método integrado en su lugar.",
+  },
+  nl: {
+    packLabelsName: "Soort onderwerp", packBoxesName: "Tweede onderwerpzoeker", packOutlineName: "Omtrek van onderwerp", packSpeciesName: "Soortnamen",
+    packLabelsConsent: "Soort onderwerp downloaden ({size}) zodat bewerkingen passen bij vogels, vliegtuigen en landschappen? Het blijft op dit apparaat.",
+    packBoxesConsent: "Een tweede onderwerpzoeker downloaden ({size}) om te controleren wat er op elke foto staat? Hij blijft op dit apparaat.",
+    packOutlineConsent: "Omtrek van onderwerp downloaden ({size}) voor maskers met één tik? Het blijft op dit apparaat.",
+    packSpeciesConsent: "Soortnamen downloaden ({size}) voor je beste foto's? Jij bevestigt elke naam.",
+    packConsentYes: "Downloaden", packConsentNo: "Niet nu", packOff: "In plaats daarvan wordt de ingebouwde methode gebruikt.",
+  },
+  it: {
+    packLabelsName: "Tipo di soggetto", packBoxesName: "Secondo rilevatore di soggetti", packOutlineName: "Contorno del soggetto", packSpeciesName: "Nomi delle specie",
+    packLabelsConsent: "Scaricare il tipo di soggetto ({size}) perché le modifiche si adattino a uccelli, aerei e paesaggi? Resta su questo dispositivo.",
+    packBoxesConsent: "Scaricare un secondo rilevatore di soggetti ({size}) per controllare cosa c'è in ogni foto? Resta su questo dispositivo.",
+    packOutlineConsent: "Scaricare il contorno del soggetto ({size}) per maschere con un tocco? Resta su questo dispositivo.",
+    packSpeciesConsent: "Scaricare i nomi delle specie ({size}) per le tue foto migliori? Confermi tu ogni nome.",
+    packConsentYes: "Scarica", packConsentNo: "Non ora", packOff: "Si usa invece il metodo integrato.",
+  },
+  pt: {
+    packLabelsName: "Tipo de motivo", packBoxesName: "Segundo localizador de motivos", packOutlineName: "Contorno do motivo", packSpeciesName: "Nomes de espécies",
+    packLabelsConsent: "Transferir o tipo de motivo ({size}) para que as edições se adaptem a aves, aviões e paisagens? Fica neste dispositivo.",
+    packBoxesConsent: "Transferir um segundo localizador de motivos ({size}) para verificar o que há em cada foto? Fica neste dispositivo.",
+    packOutlineConsent: "Transferir o contorno do motivo ({size}) para máscaras com um toque? Fica neste dispositivo.",
+    packSpeciesConsent: "Transferir nomes de espécies ({size}) para as suas melhores fotos? É você quem confirma cada nome.",
+    packConsentYes: "Transferir", packConsentNo: "Agora não", packOff: "Em vez disso, é usado o método integrado.",
+  },
+  da: {
+    packLabelsName: "Motivtype", packBoxesName: "Anden motivfinder", packOutlineName: "Motivets omrids", packSpeciesName: "Artsnavne",
+    packLabelsConsent: "Hent motivtype ({size}), så redigeringer passer til fugle, fly og landskaber? Den bliver på denne enhed.",
+    packBoxesConsent: "Hent en anden motivfinder ({size}) for at tjekke, hvad hvert foto viser? Den bliver på denne enhed.",
+    packOutlineConsent: "Hent motivets omrids ({size}) til masker med ét tryk? Det bliver på denne enhed.",
+    packSpeciesConsent: "Hent artsnavne ({size}) til dine bedste fotos? Du bekræfter hvert navn.",
+    packConsentYes: "Hent", packConsentNo: "Ikke nu", packOff: "Den indbyggede metode bruges i stedet.",
+  },
+  sv: {
+    packLabelsName: "Motivtyp", packBoxesName: "Andra motivsökaren", packOutlineName: "Motivets kontur", packSpeciesName: "Artnamn",
+    packLabelsConsent: "Ladda ned motivtyp ({size}) så att redigeringar passar fåglar, flygplan och landskap? Den stannar på den här enheten.",
+    packBoxesConsent: "Ladda ned en andra motivsökare ({size}) för att kontrollera vad varje foto visar? Den stannar på den här enheten.",
+    packOutlineConsent: "Ladda ned motivets kontur ({size}) för masker med ett tryck? Den stannar på den här enheten.",
+    packSpeciesConsent: "Ladda ned artnamn ({size}) för dina bästa foton? Du bekräftar varje namn.",
+    packConsentYes: "Ladda ned", packConsentNo: "Inte nu", packOff: "Den inbyggda metoden används i stället.",
+  },
+  nb: {
+    packLabelsName: "Motivtype", packBoxesName: "Andre motivfinner", packOutlineName: "Motivets omriss", packSpeciesName: "Artsnavn",
+    packLabelsConsent: "Last ned motivtype ({size}) så redigeringer passer til fugler, fly og landskap? Den blir på denne enheten.",
+    packBoxesConsent: "Last ned en andre motivfinner ({size}) for å sjekke hva hvert bilde viser? Den blir på denne enheten.",
+    packOutlineConsent: "Last ned motivets omriss ({size}) for masker med ett trykk? Det blir på denne enheten.",
+    packSpeciesConsent: "Last ned artsnavn ({size}) for de beste bildene dine? Du bekrefter hvert navn.",
+    packConsentYes: "Last ned", packConsentNo: "Ikke nå", packOff: "Den innebygde metoden brukes i stedet.",
+  },
+  fi: {
+    packLabelsName: "Kohteen tyyppi", packBoxesName: "Toinen kohteen etsijä", packOutlineName: "Kohteen ääriviiva", packSpeciesName: "Lajinimet",
+    packLabelsConsent: "Ladataanko kohteen tyyppi ({size}), jotta muokkaukset sopivat linnuille, lentokoneille ja maisemille? Se pysyy tällä laitteella.",
+    packBoxesConsent: "Ladataanko toinen kohteen etsijä ({size}) tarkistamaan, mitä kussakin kuvassa on? Se pysyy tällä laitteella.",
+    packOutlineConsent: "Ladataanko kohteen ääriviiva ({size}) yhden napautuksen maskeihin? Se pysyy tällä laitteella.",
+    packSpeciesConsent: "Ladataanko lajinimet ({size}) parhaille kuvillesi? Vahvistat itse jokaisen nimen.",
+    packConsentYes: "Lataa", packConsentNo: "Ei nyt", packOff: "Sen sijaan käytetään sisäänrakennettua tapaa.",
+  },
+  is: {
+    packLabelsName: "Tegund myndefnis", packBoxesName: "Annar myndefnisleitari", packOutlineName: "Útlína myndefnis", packSpeciesName: "Tegundaheiti",
+    packLabelsConsent: "Sækja tegund myndefnis ({size}) svo breytingar henti fuglum, flugvélum og landslagi? Það verður áfram á þessu tæki.",
+    packBoxesConsent: "Sækja annan myndefnisleitara ({size}) til að athuga hvað er á hverri mynd? Hann verður áfram á þessu tæki.",
+    packOutlineConsent: "Sækja útlínu myndefnis ({size}) fyrir grímur með einni snertingu? Hún verður áfram á þessu tæki.",
+    packSpeciesConsent: "Sækja tegundaheiti ({size}) fyrir bestu myndirnar þínar? Þú staðfestir hvert heiti.",
+    packConsentYes: "Sækja", packConsentNo: "Ekki núna", packOff: "Innbyggða aðferðin er notuð í staðinn.",
+  },
+};

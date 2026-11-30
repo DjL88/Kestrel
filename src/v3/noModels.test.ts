@@ -1,8 +1,12 @@
 /**
- * InFlight V3 uses no learned model of any kind. This walks the static import graph from `src/v3/main.tsx` and every
- * file under `src/v3/` (following relative and `@/` imports, dynamic `import()`, and `new URL(..., import.meta.url)`
- * worker entries) and fails if any reached module is a model/runtime module, if any reached file names `/models/` or
- * `.onnx` in a string, or if a reached `src/core/` file imports from `src/v3/`.
+ * InFlight V3 reaches learned models only through the licence-gated door, `src/providers/v3Models/` (owner decisions of
+ * 30 Nov 2026; before that V3 used no model at all). The door checks models/licences.json (no RED or unknown model), the
+ * owner's kill switches and the person's consent, and every role it serves has a classical fallback, so V3 is complete
+ * with every model off (src/core/v3ModelPacks.test.ts). This walks the static import graph from `src/v3/main.tsx` and
+ * every file under `src/v3/` (following relative and `@/` imports, dynamic `import()`, and `new URL(...,
+ * import.meta.url)` worker entries), stopping at the door, and fails if any other reached module is a model/runtime
+ * module, if any reached file names `/models/` or `.onnx` in a string (no direct fetch of weights), or if a reached
+ * `src/core/` file imports from `src/v3/`. The door's own files must decide through src/core/v3ModelPacks.ts.
  *
  * Data-driven: it passes with only `contract.ts` present and grows as the rest of V3 lands.
  */
@@ -15,6 +19,9 @@ import { fileURLToPath } from 'node:url';
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const v3Dir = join(repo, 'src', 'v3');
 const self = fileURLToPath(import.meta.url);
+/** The only model code V3 may import. The walk stops at its edge; the door's own rule is checked below. */
+const gatewayDir = join(repo, 'src', 'providers', 'v3Models');
+export const isGateway = (file: string): boolean => file === gatewayDir || file.startsWith(gatewayDir + sep);
 
 /** Module paths (repo-relative, forward slashes) or bare package names that V3 must never reach. */
 export const BANNED_MODULES: { why: string; pattern: RegExp }[] = [
@@ -129,12 +136,13 @@ function filesUnder(dir: string): string[] {
   return out;
 }
 
-interface Walk { reached: Map<string, string>; packages: Map<string, string>; problems: string[] }
+interface Walk { reached: Map<string, string>; packages: Map<string, string>; problems: string[]; gateways: Set<string> }
 
 function walk(roots: string[]): Walk {
   const reached = new Map<string, string>(); // file -> who imported it first
   const packages = new Map<string, string>();
   const problems: string[] = [];
+  const gateways = new Set<string>();
   const queue: [string, string][] = roots.map((file) => [file, '(root)']);
   const rel = (file: string) => relative(repo, file).split(sep).join('/');
   const v3Prefix = v3Dir + sep;
@@ -163,10 +171,12 @@ function walk(roots: string[]): Walk {
         continue;
       }
       if (inCore && (target === v3Dir || target.startsWith(v3Prefix))) problems.push(`core file ${rel(file)} imports from src/v3 (${spec})`);
+      // The licence-gated door: allowed, and not followed (its own rule is checked below).
+      if (isGateway(target)) { gateways.add(rel(target)); continue; }
       if (!reached.has(target)) queue.push([target, rel(file)]);
     }
   }
-  return { reached, packages, problems };
+  return { reached, packages, problems, gateways };
 }
 
 // ------------------------------------------------------------------ the checks themselves
@@ -221,14 +231,34 @@ test('the walker does catch a real model path (proved on V2 code, which uses mod
   }
 });
 
-test('V3 reaches no learned model, no model file, and core never imports V3', () => {
+test('V3 reaches no learned model outside the licence-gated door, no model file, and core never imports V3', () => {
   const roots = filesUnder(v3Dir);
   const main = join(v3Dir, 'main.tsx');
   if (existsSync(main) && !roots.includes(main)) roots.unshift(main);
   assert.ok(roots.length > 0, 'src/v3 has at least contract.ts');
-  const { reached, packages, problems } = walk(roots);
-  console.log(`noModels: ${roots.length} V3 files, ${reached.size} files reached, ${packages.size} packages: ${[...packages.keys()].sort().join(', ') || '(none)'}`);
-  assert.deepEqual(problems, [], 'V3 must stay model-free:\n' + problems.join('\n'));
+  const { reached, packages, problems, gateways } = walk(roots);
+  console.log(`noModels: ${roots.length} V3 files, ${reached.size} files reached, door: ${[...gateways].join(', ') || '(not used yet)'}, ${packages.size} packages: ${[...packages.keys()].sort().join(', ') || '(none)'}`);
+  assert.deepEqual(problems, [], 'V3 may reach models only through src/providers/v3Models/:\n' + problems.join('\n'));
+});
+
+test('the door is the only exception: it is a folder of its own, and a model module beside it is still banned', () => {
+  assert.equal(isGateway(join(gatewayDir, 'gate.ts')), true);
+  assert.equal(isGateway(join(repo, 'src', 'providers', 'rfDetrDetector.ts')), false);
+  assert.equal(isGateway(join(repo, 'src', 'providers', 'v3ModelsExtra.ts')), false, 'a sibling whose name only starts the same is not the door');
+  assert.ok(bannedReason('src/providers/rfDetrDetector.ts'), 'V3 importing a runner directly is still refused');
+  assert.ok(bannedReason('src/providers/optionalModels.ts'), 'V3 importing the pack store directly is still refused');
+});
+
+test('every file in the door decides through the licence-gated rule (src/core/v3ModelPacks.ts) or the gate', () => {
+  const files = filesUnder(gatewayDir).filter((file) => !/\.test\.tsx?$/.test(file));
+  assert.ok(files.some((file) => file.endsWith(`${sep}gate.ts`)), 'src/providers/v3Models/gate.ts exists');
+  for (const file of files) {
+    const specs = importSpecifiers(readFileSync(file, 'utf8'));
+    const gated = file.endsWith(`${sep}gate.ts`)
+      ? specs.some((spec) => spec.endsWith('core/v3ModelPacks')) && specs.some((spec) => spec.endsWith('models/licences.json'))
+      : specs.some((spec) => spec === './gate');
+    assert.ok(gated, `${relative(repo, file)} must ${file.endsWith(`${sep}gate.ts`) ? 'read models/licences.json and decide through core/v3ModelPacks' : 'load models only through ./gate'}`);
+  }
 });
 
 test('the Edit place reaches the classical editing modules it is built on (GPU draft, recipe, curve and mixer, masks)', () => {

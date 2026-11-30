@@ -26,6 +26,8 @@ const AUDIT = '2026-11-28';
 const amber = (reason: string): LicenceNote => ({ verdict: 'amber', reason, reportDate: AUDIT });
 const red = (reason: string): LicenceNote => ({ verdict: 'red', reason, reportDate: AUDIT });
 const green = (reason: string): LicenceNote => ({ verdict: 'green', reason, reportDate: AUDIT });
+/** A verdict from the owner's later decision (30 Nov 2026: models the primary-source review found low risk). */
+const decided = (verdict: LicenceVerdict, reason: string): LicenceNote => ({ verdict, reason, reportDate: '2026-11-30' });
 
 export interface SwitchableFeature {
   /** Stable. Never rename: it is stored by the control plane and sent in the signed list. */
@@ -67,15 +69,24 @@ export const SWITCHABLE_FEATURES: readonly SwitchableFeature[] = [
     scopes: ['device', 'cloud'],
     offByDefault: { scopes: ['device'], reason: 'NAFNet-SIDD kept 36% of fine contrast against 94% for the conventional TrueDetail path and failed the full-resolution detail check on every subject crop (owner decision 29 Nov 2026).' },
     offEffect: 'The download is hidden and an installed copy is not loaded. The ordinary noise sliders and the built-in TrueDetail keep working. In the cloud, new noise-removal jobs are refused with a calm message.', modelIds: ['nafnet-sidd-w32-w16'] },
-  { id: 'species-id', name: 'Species identification', description: 'On-device models that suggest a bird or animal name, and the check that confirms it.', owner: OWNER, licence: red('BioCLIP data includes iNat21 (non-commercial) and BIOSCAN (CC BY-NC-SA); BioCLIP 2 cannot be shown clean. Species vectors share the verdict.'), defaultOn: false, scopes: ['device'],
+  { id: 'species-id', name: 'Species identification', description: 'On-device models that suggest a bird or animal name, and the check that confirms it.', owner: OWNER, licence: red('BioCLIP data includes iNat21 (non-commercial) and BIOSCAN (CC BY-NC-SA). Species vectors share the verdict. BioCLIP 2 has its own switch (species-best-picks).'), defaultOn: false, scopes: ['device'],
     offEffect: 'There is no automatic species suggestion: the person chooses from the short nearby-species list. The species downloads are hidden.',
-    modelIds: ['bioclip-image-int8', 'bioclip2-image-fp16'], features: ['speciesId'] },
+    modelIds: ['bioclip-image-int8'], features: ['speciesId'] },
   { id: 'category-gate', name: 'Category check and text search (CLIP)', description: 'The model that checks a photo shows an animal before species are suggested, and powers search by description.', owner: OWNER, scopes: ['device'], licence: amber('OpenAI\'s model card calls deployed use out of scope and the training data is undisclosed; MIT tag. Leaning red.'),
     offEffect: 'The category check and search by description stop. Species suggestions, if on, no longer wait for the check.', modelIds: ['clip-gate', 'clip-vit-b32-text-int8', 'clip-vit-b32-vision-uint8'] },
   { id: 'subject-detector', name: 'Subject finder', description: 'The models that find the bird, animal or aircraft in a photo (used for culling and crops).', owner: OWNER, licence: amber('Apache-2.0 code; YOLOX weights licence not stated, RF-DETR Nano is Apache-2.0 but inherits DINOv2 and COCO caveats. Low risk.'), scopes: ['device'],
     offEffect: 'The app stops loading the finder models. Culling and crops work without automatic subject boxes.', modelIds: ['yolox-tiny', 'rfdetr-nano-fp16'], features: ['subjectDetection'], previews: ['subjectBoxZoom'] },
   { id: 'photo-similarity', name: 'Similar-photo grouping', description: 'The model that groups near-identical frames.', owner: OWNER, licence: amber('DINOv2 is Apache-2.0 for code and weights; training data terms not confirmed. Low risk.'), scopes: ['device'],
     offEffect: 'Near-identical frames are not grouped. Everything else in culling works.', modelIds: ['dinov2-small-fp16'] },
+  { id: 'subject-labels', name: 'Subject labels (SigLIP 2)', description: 'The optional download that says what kind of subject a photo shows, so edits, masks and framing suit it. Downloaded on first use after a one-line consent.', owner: OWNER,
+    licence: decided('amber', 'Apache-2.0 code and weights (google/siglip2-base-patch16-224); WebLI training data terms not published. Low risk; owner decision 30 Nov 2026.'), scopes: ['device'],
+    offEffect: 'The download is hidden and an installed copy is not loaded. Labels come from the subject finder\'s own classes, or stay unknown.', modelIds: ['siglip2-base-p16-224-int8'] },
+  { id: 'subject-outline', name: 'Subject outline (SAM 2.1)', description: 'The optional desktop download that outlines a subject from one tap or from the subject finder\'s box, for masks and framing.', owner: OWNER,
+    licence: decided('amber', 'Apache-2.0 code and weights (facebook/sam2.1-hiera-tiny); SA-1B/SA-V training data terms are research-oriented. Low risk; owner decision 30 Nov 2026. Replaces the RED tap-to-select and fine-edge packs.'), scopes: ['device'],
+    offEffect: 'The download is hidden and an installed copy is not loaded. Subject masks use the classical subject estimate with edge refinement, and the brush.', modelIds: ['sam21-hiera-tiny'] },
+  { id: 'species-best-picks', name: 'Species names for best photos (BioCLIP 2)', description: 'The optional desktop download that suggests a species name for the best photos and picks only, for the person to confirm.', owner: OWNER,
+    licence: decided('amber', 'MIT weights; TreeOfLife-200M training data includes some non-commercial images. Owner accepts (decision 30 Nov 2026: "They are safe").'), scopes: ['device'],
+    offEffect: 'No species is suggested for best photos; the person names them. The download is hidden and an installed copy is not loaded.', modelIds: ['bioclip2-image-fp16'] },
   { id: 'markings-reader', name: 'Reading registrations and rings', description: 'The model that reads text such as aircraft registrations.', owner: OWNER, licence: amber('PP-OCRv5 is Apache-2.0; training data not described. Low risk.'), scopes: ['device'],
     offEffect: 'The reader is not loaded; type the text by hand.', modelIds: ['markings-reader'] },
   { id: 'enhance-loop', name: 'Enhance loop (preview)', description: 'Auto measures, edits, checks and offers three options.', owner: OWNER, licence: green('No model of its own: uses the other features.'), scopes: ['device'],

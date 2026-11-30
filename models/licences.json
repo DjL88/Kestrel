@@ -132,7 +132,7 @@
     },
     {
       "id": "bioclip2-image-fp16",
-      "name": "BioCLIP 2 (species second opinion)",
+      "name": "BioCLIP 2 (species names for best photos and picks)",
       "ids": [
         "bioclip2-image-fp16"
       ],
@@ -140,19 +140,23 @@
         "bioclip2-image-fp16.onnx",
         "bioclip2-*.json"
       ],
-      "feature": "Species second opinion pack",
+      "feature": "Species names for best photos and picks (V3); species second opinion (V2)",
       "where": "download",
-      "shipDefault": false,
+      "shipDefault": true,
       "codeLicence": "MIT",
       "weightsLicence": "MIT tag",
       "trainingData": "TreeOfLife-200M (iNaturalist/GBIF, observation.org, EOL, BIOSCAN; licensing prose not readable) plus 26M LAION-2B replay samples",
-      "verdict": "red",
-      "reason": "Strict policy: cleanliness of the training sources cannot be shown.",
+      "verdict": "amber",
+      "reason": "MIT weights; TreeOfLife-200M training data includes some non-commercial images, so it cannot be shown fully clean. Owner decision 30 Nov 2026 (\"They are safe\"): ship as an opt-in desktop download, default on for best photos and picks only, always a suggestion the person confirms, kill switch species-best-picks. Was RED under the strict reading of 28 Nov 2026.",
       "sources": [
-        "https://huggingface.co/imageomics/bioclip-2"
+        "https://huggingface.co/imageomics/bioclip-2",
+        "https://github.com/Imageomics/bioclip/blob/main/LICENSE",
+        "https://huggingface.co/datasets/imageomics/TreeOfLife-200M",
+        "owner decision 30 Nov 2026"
       ],
-      "reviewed": "2026-11-28",
-      "notice": "MIT text if kept"
+      "reviewed": "2026-11-30",
+      "notice": "MIT text and copyright notice; docs/notices/bioclip2.txt",
+      "noticeFile": "docs/notices/bioclip2.txt"
     },
     {
       "id": "species-vectors-bioclip",
@@ -312,6 +316,63 @@
       ],
       "reviewed": "2026-11-28",
       "notice": "Apache-2.0 text"
+    },
+    {
+      "id": "siglip2-base-p16-224-int8",
+      "name": "SigLIP 2 ViT-B/16 (subject labels)",
+      "ids": [
+        "siglip2-base-p16-224-int8",
+        "siglip2"
+      ],
+      "files": [
+        "siglip2-base-p16-224-vision-int8.onnx",
+        "src/assets/siglip2/vectors.json"
+      ],
+      "feature": "Subject labels for V3 (what kind of subject: bird, aircraft, landscape...), to steer edits, masks and framing",
+      "where": "download",
+      "shipDefault": true,
+      "codeLicence": "Apache-2.0",
+      "weightsLicence": "Apache-2.0 (google/siglip2-base-patch16-224 model card; onnx-community export of the same checkpoint)",
+      "trainingData": "WebLI (Google; terms not published)",
+      "verdict": "amber",
+      "reason": "Explicit Apache-2.0 for code and weights; training data terms not published. AMBER-low. Owner decision 30 Nov 2026: opt-in download, default on after a one-line consent, kill switch subject-labels. Only the image encoder ships; the 24 label vectors (src/assets/siglip2/vectors.json) are the text encoder's outputs, made once in Node.",
+      "sources": [
+        "https://huggingface.co/google/siglip2-base-patch16-224",
+        "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX",
+        "https://github.com/google-research/big_vision/blob/main/LICENSE",
+        "owner decision 30 Nov 2026"
+      ],
+      "reviewed": "2026-11-30",
+      "notice": "Apache-2.0 text; docs/notices/siglip2.txt",
+      "noticeFile": "docs/notices/siglip2.txt"
+    },
+    {
+      "id": "sam21-hiera-tiny",
+      "name": "SAM 2.1 hiera-tiny (subject outline)",
+      "ids": [
+        "sam21-hiera-tiny",
+        "sam2.1-hiera-tiny"
+      ],
+      "files": [
+        "sam21-hiera-tiny-*"
+      ],
+      "feature": "One-tap and box-prompted subject outline for V3 masks and framing (desktop)",
+      "where": "download",
+      "shipDefault": true,
+      "codeLicence": "Apache-2.0",
+      "weightsLicence": "Apache-2.0 (facebookresearch/sam2 LICENSE covers code and checkpoints; onnx-community export of the same checkpoint)",
+      "trainingData": "SA-1B and SA-V (Meta; research-oriented dataset terms)",
+      "verdict": "amber",
+      "reason": "Explicit Apache-2.0 for code and checkpoints; dataset terms are research-oriented. AMBER-low. Owner decision 30 Nov 2026: opt-in desktop download, default on for masks, kill switch subject-outline. Replaces the RED EfficientSAM-Ti and BiRefNet_lite packs (BiRefNet stays RED and out of every build); edges are refined classically (guided filter).",
+      "sources": [
+        "https://huggingface.co/facebook/sam2.1-hiera-tiny",
+        "https://github.com/facebookresearch/sam2/blob/main/LICENSE",
+        "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX",
+        "owner decision 30 Nov 2026"
+      ],
+      "reviewed": "2026-11-30",
+      "notice": "Apache-2.0 text; docs/notices/sam2.txt",
+      "noticeFile": "docs/notices/sam2.txt"
     },
     {
       "id": "smolvlm2",
