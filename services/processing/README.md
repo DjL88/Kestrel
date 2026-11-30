@@ -211,7 +211,7 @@ go-ahead, in this order:
    `INFLIGHT_PROCESSING_PUBLIC_URL` to the service's https address.
 6. **Build.** Approve a Cloud Build (or local `docker build` and push to Artifact Registry). No cloudbuild file is
    included, so nothing can be built in the cloud by accident. The image builds the native develop from
-   `crates/kestrel-raw` (Rust 1.88) on top of `node:22-bookworm-slim`.
+   `crates/kestrel-raw` (Rust 1.91; rawler 0.8 needs 1.89 or later) on top of `node:22-bookworm-slim`.
 7. **App.** Set `VITE_INFLIGHT_PROCESSING_URL` for the preview build. It only fills in the address in Settings; cloud
    stays off until each person switches it on, and every save still asks.
 8. **Privacy wording.** Approve the consent text (`cloudConsentText`) and the receipt wording as they stand, since
