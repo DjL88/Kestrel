@@ -35,7 +35,7 @@ async function openEditAt(page: Page, path: string) {
   await page.goto(path);
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, 3);
-  await page.getByRole('button', { name: /^Edit my best 3\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 3 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
 }
 
@@ -92,7 +92,10 @@ test('Choose large view says its source: the 512 px thumbnail or the mid preview
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, 3);
-  await page.getByTestId('v3-tile').first().dblclick();
+  // Since the round-2 train a double click opens the photo in Edit; Space opens the large view (as in v3-choose).
+  await page.getByTestId('v3-tile').first().click();
+  await page.getByTestId('v3-grid').focus();
+  await page.keyboard.press('Space');
   const large = page.getByTestId('v3-large');
   await expect(large).toBeVisible();
   const picture = large.locator('img[data-source]');
