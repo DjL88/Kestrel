@@ -13,6 +13,7 @@ import { CommitSlider } from './CommitSlider';
 import type { EditTab } from './photoKeys';
 import { SLIDERS, sliderPatch, sliderValue } from './sliders';
 import { T, signedValue } from './text';
+import { MoreToolsList } from './tools/p6bTools';
 
 /** A pen or brush point on the photo, as fractions of the picture (0..1), with the brush the pressure gives. */
 export interface PhotoPenPoint { fx: number; fy: number; feel: BrushFeel; erase: boolean; kind: PointerKind }
@@ -64,5 +65,5 @@ export const EDIT_TAB_BODIES: Record<Exclude<EditTab, 'auto'>, ComponentType<Edi
   adjust: AdjustPlaceholder,
   masks: ComingNext,
   frame: ComingNext,
-  more: ComingNext,
+  more: MoreToolsList, // P6b's tools until P6a's MoreTab lists them (P6B_TOOLS in tools/p6bTools.tsx)
 };
