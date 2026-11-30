@@ -1,58 +1,71 @@
 /**
- * Edit's More tab: a fixed list of tools, each opening in the same panel with "‹ More" (and Esc) to go back one level.
- * P6a brings History. The tone curve, colour mixer, spot heal and Copy to similar are package P6b's and are listed,
- * switched off, until it lands, so the list never moves.
+ * Edit's More tab: one fixed list of tools (Tone curve, Colour mixer, Spot heal, Detail at 100%, History, Copy to
+ * similar), each opening in the same panel with "‹ More" (and Esc) to go back one level, focus returning to its row.
+ * The tool that is open survives the panel remounting (docking, phone sheet height), so the list never jumps.
  */
-import { useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EditTabSlotProps } from './editTabSlots';
-import { T, type TextKey } from './text';
+import { T } from './text';
 import { HistoryTool } from './tools/HistoryTool';
+import { P6B_TOOLS, changedTools, type P6bToolId } from './tools/p6bTools';
+import { ToolFrame } from './tools/toolKit';
 import './studio.css';
+import './tools/tools.css';
 
-type MoreToolId = 'history' | 'curve' | 'mixer' | 'heal' | 'copy';
-const MORE_TOOLS: readonly { id: MoreToolId; word: TextKey; ready: boolean }[] = [
-  { id: 'curve', word: 'moreCurve', ready: false },
-  { id: 'mixer', word: 'moreMixer', ready: false },
-  { id: 'heal', word: 'moreHeal', ready: false },
-  { id: 'history', word: 'moreHistory', ready: true },
-  { id: 'copy', word: 'moreCopy', ready: false },
-];
+type MoreToolId = P6bToolId | 'history';
+interface Row { id: MoreToolId; label: string; tip: string }
+
+function rows(): Row[] {
+  const out: Row[] = P6B_TOOLS.map((tool) => ({ id: tool.id, label: T[tool.label], tip: T[tool.tip] }));
+  out.splice(out.findIndex((row) => row.id === 'copy'), 0, { id: 'history', label: T.moreHistory, tip: T.histHint });
+  return out;
+}
 
 let openTool: MoreToolId | null = null;
 
 export function MoreTab(props: EditTabSlotProps) {
   const [tool, setToolState] = useState<MoreToolId | null>(openTool);
+  const listRef = useRef<HTMLUListElement>(null);
+  const returnTo = useRef<MoreToolId | null>(null);
   const setTool = (next: MoreToolId | null) => { openTool = next; setToolState(next); };
-  const back = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.key !== 'Escape' || !tool) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setTool(null);
-    requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(`[data-more-tool="${tool}"]`)?.focus());
-  };
-  if (tool) {
-    const word = MORE_TOOLS.find((t) => t.id === tool)?.word ?? 'moreHistory';
+  const back = () => { returnTo.current = tool; setTool(null); };
+  useEffect(() => {
+    if (tool || !returnTo.current) return;
+    listRef.current?.querySelector<HTMLButtonElement>(`[data-more-tool="${returnTo.current}"]`)?.focus();
+    returnTo.current = null;
+  }, [tool]);
+
+  if (tool === 'history') {
     return (
-      <div className="v3-more" data-testid="v3-more-tool" data-tool={tool} onKeyDown={back}>
-        <div className="v3-more-head">
-          <button type="button" className="v3-button v3-quiet" onClick={() => setTool(null)} aria-keyshortcuts="Escape" data-testid="v3-more-back">‹ {T.tabMore}</button>
-          <h3 className="v3-small-heading">{T[word]}</h3>
-        </div>
-        {tool === 'history' && <HistoryTool engine={props.engine} photo={props.photo} />}
-      </div>
+      <ToolFrame title={T.moreHistory} tip="" onBack={back} testId="v3-more-tool">
+        <HistoryTool engine={props.engine} photo={props.photo} />
+      </ToolFrame>
     );
   }
+  const entry = P6B_TOOLS.find((t) => t.id === tool);
+  if (entry) {
+    const { Component } = entry;
+    return <Component {...props} onBack={back} />;
+  }
+  const changed = changedTools(props);
   return (
-    <ul className="v3-more-list" data-testid="v3-more">
-      {MORE_TOOLS.map(({ id, word, ready }) => (
-        <li key={id}>
-          <button type="button" className="v3-more-item" disabled={!ready} onClick={() => setTool(id)} data-more-tool={id} data-testid={`v3-more-${id}`}>
-            <span>{T[word]}</span>
-            <span aria-hidden="true">{ready ? '›' : ''}</span>
-            {!ready && <span className="v3-muted v3-more-later">{T.moreComing}</span>}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <nav className="v3-more-tools" aria-label={T.toolsTitle} data-testid="v3-more-tools">
+      <h3 className="v3-tool-title">{T.toolsTitle}</h3>
+      <ul ref={listRef} data-testid="v3-more">
+        {rows().map((row) => (
+          <li key={row.id}>
+            <button type="button" className="v3-more-tool" data-tool={row.id} data-more-tool={row.id} data-testid={`v3-more-${row.id}`}
+              title={row.tip} onClick={() => setTool(row.id)}>
+              <span className="v3-more-tool-words">
+                <b>{row.label}</b>
+                <span className="v3-muted">{row.tip}</span>
+              </span>
+              {row.id !== 'history' && changed.has(row.id) && <span className="v3-tab-changed"><span aria-hidden="true" className="v3-dot" /><span>{T.tabChanged}</span></span>}
+              <span aria-hidden="true" className="v3-more-tool-go">›</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </nav>
   );
 }

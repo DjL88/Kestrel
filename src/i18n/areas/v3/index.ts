@@ -22,10 +22,11 @@ import { chooseDrafts } from './chooseDrafts';
 import { editDrafts } from './editDrafts';
 import { shareDrafts } from './shareDrafts';
 import { adjustDrafts } from './adjustDrafts';
+import { toolsDrafts } from './toolsDrafts';
 import type { DraftLanguage } from './source';
 
 /** Each package's fragment drafts (see `source.ts`), laid over the language's main file. Add a fragment's drafts here. */
-const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts] as const;
+const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts] as const;
 const withFragments = <T extends object>(code: DraftLanguage, base: T): T =>
   Object.assign({}, base, ...FRAGMENT_DRAFTS.map((drafts) => drafts[code])) as T;
 

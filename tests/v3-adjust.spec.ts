@@ -267,7 +267,7 @@ test('More › History: named steps, choose one to go back, Esc walks back to th
   await page.waitForTimeout(APART);
 
   await tab(page, 'More');
-  await expect(page.getByTestId('v3-more-curve')).toBeDisabled();
+  await expect(page.getByTestId('v3-more-curve')).toBeEnabled();
   await page.getByTestId('v3-more-history').click();
   const steps = page.getByTestId('v3-history-step');
   await expect(steps).toHaveText([/^As opened/, /^Exposure \+5/, /^Sharpen \+2/]);
