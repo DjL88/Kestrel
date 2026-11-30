@@ -38,6 +38,7 @@ export function lineValue(line: AutoLine): string | null {
 }
 
 export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sky, onCommit }: AutoTabProps) {
+  const hintId = useId();
   const { edit } = photo;
   const auto = edit.auto;
   const ready = edit.status === 'ready' || edit.status === 'left-as-shot';
@@ -62,6 +63,15 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
     onCommit?.();
   };
 
+  // Auto for this photo only: the batch's own edit, at full Strength with every part on (one Undo step, never the batch).
+  const working = edit.status === 'developing' || edit.status === 'editing';
+  const atFull = !!auto && ready && strength >= 0.995 && off.length === 0 && auto.verdict !== 'left-as-shot';
+  const autoThis = () => {
+    if (auto) onDraft(autoDraft(auto.recipe, 1, [], hand));
+    engine.autoEdit(photo.id);
+    onCommit?.();
+  };
+
   const heading = !auto ? T.autoNotYet
     : lines.length === 0 || auto.verdict === 'left-as-shot' ? T.autoLeftAlone
       : lines.length === 1 ? T.autoMadeOne : say('autoMadeChanges', { count: lines.length });
@@ -73,6 +83,11 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
     <div className="v3-auto-tab" data-testid="v3-auto-tab">
       <div className="v3-auto-head">
         <h3 className="v3-auto-verdict" data-testid="v3-auto-verdict">{heading}</h3>
+        <button type="button" className="v3-button v3-auto-this" data-testid="v3-auto-this" onClick={autoThis}
+          disabled={working || atFull} title={atFull ? T.autoThisDone : T.autoThisTip} aria-describedby={`${hintId}-auto`}>
+          {T.autoThis}
+        </button>
+        <span id={`${hintId}-auto`} hidden>{atFull ? T.autoThisDone : T.autoThisTip}</span>
         {lines.length > 0 && (
           <button type="button" className="v3-link-button" disabled={!ready} onClick={() => all(!anyOn)} data-testid="v3-auto-all">
             {anyOn ? T.autoTurnAllOff : T.autoTurnAllOn}
