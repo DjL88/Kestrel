@@ -60,6 +60,7 @@ npm run calibrate -- --folder "D:\DCIM\100NZ8" --masks "D:\masks" --out "$HOME\I
 | `--develop <n>` or `--develop all` | How many photos to develop in full for parts 2–4 (default 12). The top frame of each burst comes first, then your rated photos. Culling always covers every photo. |
 | `--engine wasm` or `--engine cargo` | Which RAW develop (below). Default `wasm`. |
 | `--recursive` | Include sub-folders. |
+| `--workers <n>` | How many photos to measure at once for culling. Default: as many as the app's own measure pool (one less than the processor cores, between 2 and 6). `--workers 1` measures one photo at a time. |
 
 ### Which RAW develop it uses
 

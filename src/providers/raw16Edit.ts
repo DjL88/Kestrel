@@ -1,4 +1,4 @@
-import { frameAndEditRgb16, type Rgb16Image } from '../core/master16';
+import { frameAndEditRgb16, shrinkRgb16, type Rgb16Image } from '../core/master16';
 import type { PhotoEdit } from '../core/photoEdits';
 import type { PhotoFraming } from '../core/photoFraming';
 
@@ -44,5 +44,40 @@ export async function frameAndEditOffThread(picture: Rgb16Image, turn: number, e
     const pixels = options?.shared ? picture.data.slice() : picture.data;
     const data = pixels.buffer as ArrayBuffer;
     running.postMessage({ width: picture.width, height: picture.height, data, offset: pixels.byteOffset, length: pixels.length, turn, edit, framing }, [data]);
+  });
+}
+
+const startShrinkWorker: StartWorker = () =>
+  typeof Worker === 'undefined' ? null : new Worker(new URL('./raw16ShrinkWorker.ts', import.meta.url), { type: 'module' });
+
+/**
+ * `shrinkRgb16` in a worker, with exactly its maths (it runs that same function), so the page thread is not held while a
+ * full-size RAW picture becomes the editor's kept copy. `picture`'s buffer is handed over and must not be used again.
+ * Cancelling ends the worker at once. Without workers (tests, very old browsers) it runs here instead.
+ */
+export async function shrinkOffThread(picture: Rgb16Image, maxEdge: number, options?: { signal?: AbortSignal }, start: StartWorker = startShrinkWorker): Promise<Rgb16Image> {
+  options?.signal?.throwIfAborted();
+  let worker: Worker | null = null;
+  try { worker = start(); } catch { worker = null; }
+  if (!worker) return shrinkRgb16(picture, maxEdge);
+  const running = worker;
+  return new Promise<Rgb16Image>((resolve, reject) => {
+    const finish = () => { running.terminate(); options?.signal?.removeEventListener('abort', cancel); };
+    const cancel = () => { finish(); reject(options?.signal?.reason ?? new DOMException('Cancelled', 'AbortError')); };
+    options?.signal?.addEventListener('abort', cancel, { once: true });
+    running.onmessage = (event: MessageEvent<Reply>) => {
+      finish();
+      const reply = event.data;
+      if ('error' in reply) reject(new Error(reply.error));
+      else resolve({ width: reply.width, height: reply.height, data: new Uint16Array(reply.data, reply.offset, reply.length) });
+    };
+    running.onerror = (event) => {
+      event.preventDefault?.();
+      finish();
+      reject(new Error('The 16-bit copy could not be made: the background worker stopped.'));
+    };
+    const pixels = picture.data;
+    const data = pixels.buffer as ArrayBuffer;
+    running.postMessage({ width: picture.width, height: picture.height, data, offset: pixels.byteOffset, length: pixels.length, maxEdge }, [data]);
   });
 }

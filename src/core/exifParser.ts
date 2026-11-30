@@ -290,6 +290,62 @@ async function readHead(file: Blob, bytes: number): Promise<Uint8Array> {
 /** How much of a RAW is handed to the EXIF reader in one piece. */
 const RAW_EXIF_BYTES = 4 * 1024 * 1024;
 
+/**
+ * Fujifilm RAF: exifr does not read the RAF container, but the file carries its full EXIF in the embedded JPEG whose
+ * offset and length (big-endian) sit at bytes 84 and 88 of the header. Returns that JPEG's start (its EXIF is in the
+ * first segment), or null when the header is not a RAF's.
+ */
+export async function rafExifSource(file: Blob): Promise<ArrayBuffer | null> {
+  const head = new DataView(await file.slice(0, 92).arrayBuffer());
+  if (head.byteLength < 92 || String.fromCharCode(...new Uint8Array(head.buffer, 0, 15)) !== 'FUJIFILMCCD-RAW') return null;
+  const offset = head.getUint32(84), length = head.getUint32(88);
+  if (!(offset >= 92) || !(length > 4) || offset + length > file.size) return null;
+  return file.slice(offset, offset + Math.min(length, 1 << 20)).arrayBuffer();
+}
+
+/** CR3 EXIF tags, by number, that InFlight reads (the CMT2 box is an EXIF directory written as its own TIFF). */
+const CR3_EXIF_TAGS: Record<number, string> = {
+  33434: 'ExposureTime', 33437: 'FNumber', 34855: 'ISO', 36867: 'DateTimeOriginal', 36868: 'CreateDate',
+  36881: 'OffsetTimeOriginal', 36880: 'OffsetTime', 37380: 'ExposureBiasValue', 37386: 'FocalLength', 41986: 'ExposureMode',
+  41989: 'FocalLengthIn35mmFormat', 42036: 'LensModel',
+};
+
+/** An EXIF date as text ("YYYY:MM:DD HH:MM:SS") as exifr gives it: a Date from the camera's wall clock in this zone. */
+function exifDate(value: unknown): Date | unknown {
+  const m = typeof value === 'string' ? /^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})/.exec(value.trim()) : null;
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4]), Number(m[5]), Number(m[6])) : value;
+}
+
+/**
+ * Canon CR3 (an ISO media file exifr does not read): the camera's TIFF directories are in the CMT1 (main) and CMT2
+ * (EXIF) boxes inside the movie header, near the start. Each is parsed as a TIFF of its own; CMT2's tags arrive by
+ * number and are named here. Returns exifr-shaped segments, or null when the boxes are not there.
+ */
+export async function readCr3Segments(file: Blob): Promise<{ ifd0?: Record<string, unknown>; exif?: Record<string, unknown> } | null> {
+  const head = new Uint8Array(await file.slice(0, 256 << 10).arrayBuffer());
+  const box = (name: string) => {
+    const code = [...name].map((c) => c.charCodeAt(0));
+    for (let i = 4; i + 8 <= head.length; i += 1) {
+      if (head[i] !== code[0] || head[i + 1] !== code[1] || head[i + 2] !== code[2] || head[i + 3] !== code[3]) continue;
+      const size = ((head[i - 4] << 24) | (head[i - 3] << 16) | (head[i - 2] << 8) | head[i - 1]) >>> 0;
+      if (size > 8 && i - 4 + size <= head.length) return head.slice(i + 4, i - 4 + size);
+    }
+    return null;
+  };
+  const cmt1 = box('CMT1'), cmt2 = box('CMT2');
+  if (!cmt1 && !cmt2) return null;
+  const parse = (bytes: Uint8Array | null) => bytes
+    ? exifr.parse(bytes.buffer, { mergeOutput: false, xmp: false, gps: false, interop: false, ifd1: false, makerNote: false }).catch(() => undefined)
+    : Promise.resolve(undefined);
+  const [main, extra] = await Promise.all([parse(cmt1), parse(cmt2)]);
+  const exif: Record<string, unknown> = {};
+  for (const [tag, value] of Object.entries((extra?.ifd0 ?? {}) as Record<string, unknown>)) {
+    const name = CR3_EXIF_TAGS[Number(tag)] ?? tag;
+    exif[name] = name === 'DateTimeOriginal' || name === 'CreateDate' ? exifDate(value) : value;
+  }
+  return { ifd0: main?.ifd0, exif };
+}
+
 export async function parseImageExif(
   file: Blob,
   filename: string
@@ -303,13 +359,22 @@ export async function parseImageExif(
     // A RAW's start as one buffer, not a Blob: read from a Blob, exifr reads in chunks and missed the lens on Nikon Z 8
     // NEFs (LensModel lies past a 165 KB maker note), so the Info panel said "Lens: Not recorded" for a lens the file names.
     // The bytes are the same head the import already reads (EXIF is within the first 1 MiB on 120/120 real files).
-    const metadata = isHeif ? await readHeifExif(file) : isNikonRaw ? await file.slice(0, RAW_EXIF_BYTES).arrayBuffer() : file;
+    // Fujifilm RAF and Canon CR3 are containers exifr does not read: their EXIF is reached through the embedded JPEG
+    // (RAF) or the CMT boxes (CR3), so their ISO, camera and capture time are known like any other RAW's.
+    const isCr3 = isNikonRaw && lower.endsWith('.cr3');
+    const raf = isNikonRaw && lower.endsWith('.raf') ? await rafExifSource(file).catch(() => null) : null;
+    // Where there is no FileReader (Node: the calibration kit, tests), exifr cannot read a Blob at all and every JPEG
+    // came back with no capture time; its head as a buffer reads the same EXIF (APP1 is at most 64 KB, at the start).
+    const headOnly = isNikonRaw || (typeof FileReader === 'undefined' && typeof Blob !== 'undefined' && file instanceof Blob);
+    const metadata = isHeif ? await readHeifExif(file) : raf ? raf : headOnly ? await file.slice(0, RAW_EXIF_BYTES).arrayBuffer() : file;
     if (!metadata) return { formatLabel, isEmbeddedPreviewOnly: false };
     // A RAW's maker segments (XMP, thumbnails) can sit past the bytes read or be malformed. One bad segment must not
     // lose the camera, lens and size, so a failed full read retries with only the main TIFF and EXIF directories.
-    const segments = await exifr.parse(metadata, { xmp: true, mergeOutput: false, gps: true, interop: false, makerNote: true })
+    const segments = isCr3 ? await readCr3Segments(file) : await exifr.parse(metadata, { xmp: true, mergeOutput: false, gps: true, interop: false, makerNote: true })
       .catch(() => exifr.parse(metadata, { xmp: false, mergeOutput: false, gps: true, interop: false, ifd1: false, makerNote: false, userComment: false }));
     const parsed = { ...segments?.ifd0, ...segments?.exif };
+    // Panasonic RW2 keeps the ISO in its own main-directory tag 0x17, not in EXIF.
+    if (parsed.ISO === undefined && isNikonRaw && lower.endsWith('.rw2')) parsed.ISO = (segments?.ifd0 as Record<number, unknown> | undefined)?.[0x17];
     const rating = readEmbeddedRating(segments?.xmp?.Rating, parsed.Rating);
 
     // A malformed DateTimeOriginal must not mask a valid CreateDate fallback.
@@ -325,7 +390,8 @@ export async function parseImageExif(
     const sensor = isNikonRaw
       ? await file.slice(0, 2 << 20).arrayBuffer().then((buffer) => rawSensorSize(new Uint8Array(buffer))).catch(() => null)
       : null;
-    const recorded = recordedDimensions(segments?.ifd0, segments?.exif, isNikonRaw);
+    // A RAF's EXIF comes from its embedded JPEG, whose size is the preview's, not the sensor's: left unknown, as before.
+    const recorded = raf ? {} : recordedDimensions(segments?.ifd0, segments?.exif, isNikonRaw);
     const width = sensor?.width ?? recorded.width;
     const height = sensor?.height ?? recorded.height;
 

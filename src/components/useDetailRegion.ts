@@ -1,13 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import type { PhotoEdit } from '../core/photoEdits';
 import { framedSize, lensCentre, type PhotoFraming } from '../core/photoFraming';
-import { detailPlan, type DetailPlan } from '../core/detailRegion';
+import { detailPlan, finerDetailSource, shownEnlarged, type DetailPlan } from '../core/detailRegion';
+import type { PictureSource } from '../core/pictureSource';
 import { editGestureActive, onEditGestureEnd } from '../providers/editGesture';
 import { liveDraft, liveDraftSupported } from '../providers/liveDraft';
 import { measureStep } from '../providers/previewTiming';
 
-/** The full-resolution picture the last full render was drawn from, and the size that render had. */
-export interface DetailSource { element: HTMLImageElement; key: string; renderedLongEdge: number }
+/** The full-resolution picture the last full render was drawn from (or the picture shown, when nothing was drawn), the
+ * size that render had, and which picture of the photo it is when known (for the label). */
+export interface DetailSource { element: HTMLImageElement; key: string; renderedLongEdge: number; source?: PictureSource }
 
 interface Options {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -23,9 +25,14 @@ interface Options {
   onLoading?: (loading: boolean) => void;
   /** How the picture sits in its box (object-fit). */
   fit?: 'cover' | 'contain';
+  /**
+   * Zoomed in past the drawn picture when its own source holds no more detail (a screen-size develop): a finer picture of
+   * the same photo, if there is one (the full-size develop, else the camera's full-size JPEG). Asked only then.
+   */
+  finer?: () => Promise<Omit<DetailSource, 'renderedLongEdge'> | null>;
 }
 
-export interface DetailShown { plan: DetailPlan; key: string; pictureKey: string }
+export interface DetailShown { plan: DetailPlan; key: string; pictureKey: string; source?: PictureSource }
 
 /** Wait this long after the last zoom, scroll or edit before drawing the detail. */
 const SETTLE_MS = 250;
@@ -44,12 +51,15 @@ function visibleRect(element: HTMLElement): DOMRect {
 }
 
 /**
- * Zoomed in past the shown picture's own resolution (the edited view is drawn at most 2,200 px), the part of the photo
- * on screen is drawn again from the full-resolution picture, in the drag worker, at the size it is shown, and laid
- * exactly over the picture. So 100% is the photo's own pixels, never a smaller preview enlarged. Only once the zoom,
- * scroll and edit have been still a moment, and never while a slider is held. Says when it is loading.
+ * Zoomed in past the shown picture's own resolution (the edited view is drawn at most 2,200 px, and an unedited RAW
+ * shows its screen-size develop), the part of the photo on screen is drawn again from the full-resolution picture, in
+ * the drag worker, at the size it is shown, and laid exactly over the picture. So 100% is the photo's own pixels, never
+ * a smaller preview enlarged. Only once the zoom, scroll and edit have been still a moment, and never while a slider is
+ * held. Says when it is loading, and which picture the detail came from (DetailShown.source).
  */
-export function useDetailRegion({ containerRef, sourceRef, slot, enabled, edit, framing, pictureKey, renderedRevision, onLoading, fit = 'cover' }: Options) {
+export function useDetailRegion({ containerRef, sourceRef, slot, enabled, edit, framing, pictureKey, renderedRevision, onLoading, fit = 'cover', finer }: Options) {
+  const finerRef = useRef(finer);
+  finerRef.current = finer;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [shown, setShown] = useState<DetailShown | null>(null);
   const shownKey = useRef<string | null>(null);
@@ -57,6 +67,8 @@ export function useDetailRegion({ containerRef, sourceRef, slot, enabled, edit, 
   /** The region being drawn now: asking again for the same one keeps it going rather than starting over. */
   const drawing = useRef<{ key: string; generation: number } | null>(null);
   const generation = useRef(0);
+  /** Each question for a finer picture; only the newest one's answer is used. */
+  const asks = useRef(0);
   const loadingRef = useRef(onLoading);
   loadingRef.current = onLoading;
   const [nudge, setNudge] = useState(0);
@@ -88,24 +100,53 @@ export function useDetailRegion({ containerRef, sourceRef, slot, enabled, edit, 
     const timer = window.setTimeout(() => {
       void (async () => {
         const element = containerRef.current;
-        const source = sourceRef.current;
-        if (!element || !source || editGestureActive()) return;
+        const drawn = sourceRef.current;
+        if (!element || !drawn || editGestureActive()) return;
         const box = element.getBoundingClientRect();
         const visible = visibleRect(element);
-        const full = framedSize(source.element.naturalWidth, source.element.naturalHeight, framing);
-        const plan = detailPlan({
-          box: { left: box.left, top: box.top, width: box.width, height: box.height },
-          visible: { left: visible.left, top: visible.top, width: visible.width, height: visible.height },
-          devicePixelRatio: window.devicePixelRatio || 1, renderedLongEdge: source.renderedLongEdge,
-          full: { width: full.width, height: full.height }, fit,
-        });
-        if (!plan) { setShown(null); return; }
-        const key = JSON.stringify([pictureKey, plan]);
+        const planFor = (candidate: DetailSource) => {
+          const size = framedSize(candidate.element.naturalWidth, candidate.element.naturalHeight, framing);
+          return detailPlan({
+            box: { left: box.left, top: box.top, width: box.width, height: box.height },
+            visible: { left: visible.left, top: visible.top, width: visible.width, height: visible.height },
+            devicePixelRatio: window.devicePixelRatio || 1, renderedLongEdge: candidate.renderedLongEdge,
+            full: { width: size.width, height: size.height }, fit,
+          });
+        };
+        let source = drawn;
+        let plan = planFor(source);
+        const drawnSize = framedSize(drawn.element.naturalWidth, drawn.element.naturalHeight, framing);
+        // The drawn picture's own source has no more detail (a screen-size develop) but it is shown larger than drawn: a
+        // finer picture of the same photo is asked for (the full-size develop, else the camera's full-size JPEG).
+        if (!plan && finerRef.current && shownEnlarged({ box, devicePixelRatio: window.devicePixelRatio || 1, renderedLongEdge: drawn.renderedLongEdge, picture: drawnSize, fit })) {
+          const ask = (asks.current += 1);
+          loadingRef.current?.(true);
+          let found: Omit<DetailSource, 'renderedLongEdge'> | null = null;
+          try { found = await finerRef.current(); } catch { found = null; }
+          loadingRef.current?.(false);
+          // A newer question (another zoom, pan or picture) answers instead.
+          if (asks.current !== ask || sourceRef.current !== drawn) return;
+          const foundSize = found && framedSize(found.element.naturalWidth, found.element.naturalHeight, framing);
+          if (found && foundSize && finerDetailSource(foundSize, drawnSize, drawn.renderedLongEdge)) {
+            source = { ...found, renderedLongEdge: drawn.renderedLongEdge };
+            plan = planFor(source);
+          }
+        }
+        if (!plan) {
+          // Nothing finer to draw here (at Fit, or the picture shown already has every pixel): any draw under way stops.
+          if (drawing.current) { generation.current += 1; drawing.current = null; loadingRef.current?.(false); }
+          setShown(null);
+          return;
+        }
+        // The picture's source is part of the key: a finer one (the full develop arriving) draws again, and the detail
+        // already shown stays until the new one replaces it, so it never flashes back to the softer picture meanwhile.
+        const key = JSON.stringify([pictureKey, source.key, plan]);
         if (shownKey.current === key || drawing.current?.key === key) return;
         const mine = (generation.current += 1);
         drawing.current = { key, generation: mine };
-        // Overtaken by a draw of a different region or edit.
+        // Overtaken by a draw of a different region, edit or picture.
         const overtaken = () => generation.current !== mine;
+        const full = framedSize(source.element.naturalWidth, source.element.naturalHeight, framing);
         const draft = liveDraft();
         if (draft.detailSourceKey(slot) !== source.key) {
           const blob = await fetch(source.element.currentSrc || source.element.src).then((response) => response.blob()).catch(() => null);
@@ -126,7 +167,7 @@ export function useDetailRegion({ containerRef, sourceRef, slot, enabled, edit, 
           canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
           bitmap.close();
           measureStep('preview:detail', started, { width: canvas.width, height: canvas.height });
-          setShown({ plan, key, pictureKey });
+          setShown({ plan, key, pictureKey, source: source.source });
         } finally {
           if (!overtaken()) { drawing.current = null; loadingRef.current?.(false); }
         }

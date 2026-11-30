@@ -19,7 +19,8 @@ import { inflateSync } from 'node:zlib';
 import exifr from 'exifr';
 import jpeg from 'jpeg-js';
 import { parseImageExif, readEmbeddedRating } from '../../src/core/exifParser';
-import { extractRawPreview, extractSmallRawPreview, extractThumbRawPreview, rawOrientation } from '../../src/core/nefPreview';
+import { extractMidJpegPreview, extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview, rawOrientation } from '../../src/core/nefPreview';
+import { shrinkArea } from '../../src/core/cullDetail';
 import { isDevelopRawFile } from '../../src/core/rawFormats';
 import { parseRgb16, type Rgb16Image } from '../../src/core/master16';
 import { instantiateRawWasm } from '../../src/providers/wasiShim';
@@ -209,10 +210,26 @@ export function heicToJpeg(path: string, scratchDir: string): { bytes: Uint8Arra
 
 // ---------------------------------------------------------------- the culling preview (as measureWorker.ts)
 
-/** The picture V3 measures for culling, upright, at most maxEdge on the long side. */
-export async function cullPreview(photo: PhotoFile, maxEdge: number, scratchDir: string): Promise<{ picture: Rgba | null; problem: string | null; from: string }> {
+/**
+ * The picture V3 measures for culling, upright, at most maxEdge on the long side, and (`detail`) the larger picture it
+ * came from when that is the camera's 1,000-2,048 px mid preview, for the burst-ranking detail measure.
+ */
+export async function cullPreview(photo: PhotoFile, maxEdge: number, scratchDir: string): Promise<{ picture: Rgba | null; problem: string | null; from: string; detail?: Rgba }> {
   let bytes: Uint8Array | null = null;
   let from = 'the picture itself';
+  // As measureWorker.ts: the camera's mid preview first (a RAW's 1,620 px JPEG, or a camera JPEG's own copy at its end).
+  if (photo.kind === 'raw' || photo.kind === 'jpeg') {
+    const blob = await fileBlob(photo.path);
+    const mid = await (photo.kind === 'raw' ? extractMidRawPreview(blob) : extractMidJpegPreview(blob)).catch(() => null);
+    if (mid) {
+      try {
+        const detail = await decodeJpeg(new Uint8Array(await mid.arrayBuffer()));
+        return { picture: shrinkArea(detail, maxEdge), problem: null, from: photo.kind === 'raw' ? 'embedded mid preview' : "the camera's own smaller copy", detail };
+      } catch {
+        // fall through to the usual preview
+      }
+    }
+  }
   if (photo.kind === 'raw') {
     const blob = await fileBlob(photo.path);
     const tries: [string, (b: Blob) => Promise<Blob | null>][] = [['embedded thumbnail', extractThumbRawPreview], ['embedded preview', extractRawPreview], ['small embedded preview', extractSmallRawPreview]];

@@ -16,7 +16,7 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 export type IconName =
   | 'best' | 'good' | 'review' | 'waiting' | 'keep' | 'reject' | 'burst' | 'pick' | 'star' | 'starFilled'
   | 'add' | 'folder' | 'tick' | 'warning' | 'left' | 'right' | 'undo' | 'redo' | 'reset' | 'export' | 'mask' | 'eye' | 'sensor'
-  | 'zoomIn' | 'zoomOut' | 'fit' | 'drop' | 'choose' | 'edit' | 'shield' | 'restart';
+  | 'zoomIn' | 'zoomOut' | 'fit' | 'drop' | 'choose' | 'edit' | 'shield' | 'restart' | 'shapes';
 
 export function Icon({ name, size }: { name: IconName; size?: number }) {
   switch (name) {
@@ -27,6 +27,7 @@ export function Icon({ name, size }: { name: IconName; size?: number }) {
     case 'keep': return <Svg size={size}><path d="M5 3h14v18l-7-4-7 4Z" /></Svg>;
     case 'reject': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></Svg>;
     case 'burst': return <Svg size={size}><rect x="7" y="7" width="13" height="13" rx="2" /><path d="M4 16V6a2 2 0 0 1 2-2h10" /></Svg>;
+    case 'shapes': return <Svg size={size}><rect x="3" y="7" width="18" height="10" rx="1" /><rect x="7" y="3" width="10" height="18" rx="1" /></Svg>;
     case 'pick': return <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4" /><circle cx="12" cy="12" r="4" /></Svg>;
     case 'star': return <Svg size={size}><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z" /></Svg>;
     case 'starFilled': return <svg width={size ?? 16} height={size ?? 16} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false"><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z" /></svg>;

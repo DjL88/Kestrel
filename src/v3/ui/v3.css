@@ -28,6 +28,8 @@
   border: 1px solid var(--border-default); color: var(--text-secondary); margin-left: 2px;
 }
 .v3-root :focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 2px; }
+/* V2 turns the outline off on its sliders (v2.css); V3 keeps a visible focus ring on every slider. */
+.v3-root input[type="range"]:focus-visible, .v3-root.inflight-v2 input[type="range"].inflight-slider:focus-visible { outline: 3px solid var(--brand-accent); outline-offset: 4px; }
 .v3-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .v3-muted { color: var(--text-secondary); }
 .v3-small { font-size: 13px; }
@@ -52,7 +54,7 @@
 .v3-button[aria-pressed="true"]::after { content: "✓" / ""; font-weight: 800; }
 .v3-quiet { background: transparent; border-color: transparent; }
 .v3-quiet:hover:not(:disabled) { border-color: var(--border-default); }
-.v3-button.v3-small { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.v3-button.v3-small { min-height: var(--v3-target, 44px); padding: 4px 12px; font-size: 13px; }
 .v3-button.v3-tall { min-height: 56px; padding: 12px 22px; font-size: 16px; border-radius: 999px; }
 .v3-primary {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 12px 24px;
@@ -69,7 +71,7 @@
 .v3-icon-button:hover:not(:disabled) { background: var(--bg-surface-hover); }
 .v3-root button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .v3-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.v3-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-size: 14px; }
+.v3-check { display: inline-flex; align-items: center; gap: 8px; min-height: var(--v3-target, 44px); cursor: pointer; font-size: 14px; }
 .v3-check input { width: 20px; height: 20px; accent-color: var(--brand-accent); margin: 0; }
 .v3-card {
   width: 100%; padding: var(--v3-gap); border-radius: var(--radius-lg); border: 1px solid var(--border-subtle);
@@ -80,30 +82,7 @@
 .v3-note { display: flex; gap: 8px; align-items: flex-start; color: var(--text-secondary); font-size: 14px; }
 .v3-note svg { flex: none; margin-top: 3px; color: var(--semantic-warning); }
 
-/* Top bar: logo, steps, Start again. */
-.v3-top {
-  flex: none; display: flex; align-items: center; gap: 12px 24px; min-height: var(--v3-top); padding: 8px 20px;
-  border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface);
-}
-.v3-brand { display: flex; align-items: center; line-height: 0; }
-.v3-logo { height: 26px; width: auto; display: block; }
-.v3-steps { flex: 1; display: flex; justify-content: center; min-width: 0; }
-.v3-steps ol { display: flex; gap: 4px; margin: 0; padding: 4px; list-style: none; border-radius: 999px; background: var(--bg-app); border: 1px solid var(--border-subtle); }
-.v3-step {
-  display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 16px 6px 8px; border-radius: 999px;
-  background: transparent; border: 2px solid transparent; font-size: 14px; font-weight: 600; color: var(--text-secondary); white-space: nowrap;
-}
-.v3-step:hover:not(:disabled) { background: var(--bg-surface-hover); color: var(--text-primary); }
-.v3-step[aria-current="step"] { border-color: var(--brand-accent); background: var(--brand-accent-soft); color: var(--text-primary); font-weight: 800; }
-.v3-step.is-done { color: var(--text-primary); }
-.v3-step-number {
-  display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; flex: none;
-  border: 1.5px solid var(--border-strong); font-size: 12px; font-weight: 700;
-}
-.v3-step[aria-current="step"] .v3-step-number { background: var(--brand-accent); color: var(--text-on-accent); border-color: var(--brand-accent); }
-.v3-step.is-done .v3-step-number { border-color: var(--semantic-success); color: var(--semantic-success); }
-.v3-step-icon { display: none; }
-.v3-start-again { flex: none; }
+/* The rail, top bar, tab bar, Jobs and sheets are in shell.css. */
 .v3-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: 560px; font-size: 14px; }
 
 .v3-main { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: flex; flex-direction: column; }
@@ -148,7 +127,7 @@
 .v3-progress { width: 220px; height: 8px; accent-color: var(--brand-accent); align-self: center; }
 .v3-filters { grid-area: filters; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .v3-filter {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 16px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--v3-target, 44px); padding: 4px 16px;
   background: transparent; border: 1px solid var(--border-default); border-radius: 999px; font-size: 14px; font-weight: 600;
 }
 .v3-filter:hover { background: var(--bg-surface-hover); }
@@ -354,37 +333,17 @@
 /* Tablet: narrower dock, the same layout (the desktop canvas made for fingers). */
 @media (max-width: 1100px) {
   .v3-root { --v3-dock: 300px; }
-  .v3-top { gap: 8px 12px; padding: 8px 16px; }
-  .v3-step { padding: 6px 12px 6px 6px; }
   .v3-add-facts { grid-template-columns: minmax(0, 1fr); }
   .v3-how-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .v3-picture-tools .v3-zoom { margin-left: 0; }
 }
 
-/* Phone: the photo comes first; the steps move to a bottom tab bar in thumb reach. */
+/* Phone: the photo comes first; the places are one bottom tab bar in thumb reach (shell.css). */
 @media (max-width: 760px) {
-  .v3-root { --v3-top: 52px; --v3-gap: 12px; --v3-tabbar: calc(64px + env(safe-area-inset-bottom, 0px)); }
+  .v3-root { --v3-gap: 12px; }
   .v3-narrow-only { display: inline; }
   .v3-wide-only { display: none; }
-  .v3-top { padding: 4px 8px 4px 16px; gap: 8px; padding-top: max(4px, env(safe-area-inset-top, 0px)); }
-  .v3-logo { height: 22px; }
-  .v3-start-again { margin-left: auto; }
-  .v3-start-again > .v3-button { min-height: 44px; padding: 6px 10px; }
   .v3-confirm { font-size: 13px; }
-  .v3-steps {
-    position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: block;
-    background: var(--bg-surface); border-top: 1px solid var(--border-default); padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  .v3-steps ol { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-  .v3-step {
-    width: 100%; height: 64px; flex-direction: column; justify-content: center; gap: 2px; padding: 4px 2px; border-radius: 0;
-    border: 0; border-top: 3px solid transparent; font-size: 12px;
-  }
-  .v3-step[aria-current="step"] { border-top-color: var(--brand-accent); background: var(--brand-accent-soft); }
-  .v3-step-number { display: none; }
-  .v3-step-icon { display: block; line-height: 0; }
-  .v3-step.is-done .v3-step-icon { color: var(--semantic-success); }
-  .v3-main { padding-bottom: var(--v3-tabbar); }
 
   .v3-add { padding: 24px 16px 40px; gap: 22px; }
   .v3-add-title { font-size: 22px; }

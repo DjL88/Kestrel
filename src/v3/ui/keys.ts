@@ -34,19 +34,31 @@ export type ChooseAction =
   | { type: 'toggleLarge' }
   | { type: 'closeLarge' }
   | { type: 'toggleBurst' }
-  | { type: 'zoom'; direction: 1 | -1 };
+  | { type: 'zoom'; direction: 1 | -1 }
+  | { type: 'focusCheck' }
+  | { type: 'openEdit' }
+  | { type: 'selectAll' };
 
+/**
+ * Choose's keys (spec P4): P or F keep (V3 and V2 habits), X set aside, U undecided, 1-5 and 0 stars by the physical
+ * key, arrows/Home/End/PageUp/PageDown move, Space the large view, Z focus at 100%, B a burst, Enter opens a pick in
+ * Edit, Ctrl/Cmd+A selects every photo the filter shows, Escape closes. The engine's word for "set aside" is 'reject'.
+ */
 export function chooseKeyAction(event: KeyInput, context: KeyContext): ChooseAction | null {
-  if (event.ctrlKey || event.metaKey || event.altKey) return null;
   if (context.inField) return null;
+  const mod = Boolean(event.ctrlKey || event.metaKey);
+  if (mod && !event.altKey && !event.shiftKey && (event.code === 'KeyA' || event.key.toLowerCase() === 'a')) return { type: 'selectAll' };
+  if (event.ctrlKey || event.metaKey || event.altKey) return null;
   const key = event.key;
   if (key === 'Escape') return { type: 'closeLarge' };
-  if (key === ' ' || key === 'Spacebar' || key === 'Enter') return context.onButton ? null : { type: 'toggleLarge' };
+  if (key === ' ' || key === 'Spacebar') return context.onButton ? null : { type: 'toggleLarge' };
+  if (key === 'Enter') return context.onButton ? null : { type: 'openEdit' };
   switch (key.length === 1 ? key.toLowerCase() : key) {
-    case 'p': return { type: 'decision', value: 'keep' };
+    case 'p': case 'f': return { type: 'decision', value: 'keep' };
     case 'x': return { type: 'decision', value: 'reject' };
     case 'u': return { type: 'decision', value: null };
     case 'b': return { type: 'toggleBurst' };
+    case 'z': return { type: 'focusCheck' };
     case '+': case '=': return { type: 'zoom', direction: 1 };
     case '-': case '_': return { type: 'zoom', direction: -1 };
     case 'ArrowLeft': return { type: 'move', dx: -1, dy: 0 };

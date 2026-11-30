@@ -14,6 +14,36 @@ test.beforeEach(({}, testInfo) => {
 
 const BATCH = 'Auto-pilot: editing the new photos';
 
+type Seen = { __notices?: string[] };
+/**
+ * Every action notice the page shows, in order. There is one notice at a time and a later one replaces it, so on a slow
+ * runner "Auto-pilot finished" could be replaced before a visibility check came round (#2032's run 46387319948 ended
+ * with the queue done and no notice on screen). Recorded as each one appears, none is missed. Before the page opens.
+ */
+async function watchNotices(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as Seen;
+    w.__notices = [];
+    let last = '';
+    new MutationObserver(() => {
+      const text = document.querySelector('[data-testid="action-notice"]')?.textContent?.trim() ?? '';
+      if (text && text !== last) w.__notices!.push(text);
+      last = text;
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
+}
+/** The first notice shown so far that matches, or null. */
+async function noticeShown(page: Page, pattern: RegExp): Promise<string | null> {
+  const seen = await page.evaluate(() => (window as unknown as Seen).__notices ?? []);
+  return seen.find((text) => pattern.test(text)) ?? null;
+}
+const FINISHED = /Auto-pilot finished\. Edited: (\d+)\./;
+/** Wait until "Auto-pilot finished. Edited: N." has been shown; returns its text. */
+async function finishedNotice(page: Page, timeout: number) {
+  await expect.poll(() => noticeShown(page, FINISHED), { timeout, message: 'Auto-pilot says what it did once the queue is empty' }).not.toBeNull();
+  return (await noticeShown(page, FINISHED))!;
+}
+
 /** Dim subjects on near-black (the kind Auto lifts), each a little different, large enough that an import takes a while. */
 async function dimPhotos(page: Page, count: number, prefix: string) {
   const encoded: string[] = await page.evaluate(async (n) => {
@@ -102,6 +132,37 @@ async function developedDuringImport(page: Page, name: string, timeoutMs: number
   return null;
 }
 
+type ImportHold = { __heldNames?: Set<string>; __importHold?: Promise<void>; __releaseImport?: () => void };
+/**
+ * Keep "Adding … photos" open until the test has seen what it is looking for: every read of the named files' bytes waits
+ * until `releaseImport`. The other photos arrive (and are fed to Auto-pilot) as usual; the import's last group cannot
+ * finish meanwhile, so a fast machine no longer ends the import before the first Auto-pilot check (the old race).
+ */
+async function holdImportOf(page: Page, names: string[]) {
+  await page.evaluate((held) => {
+    const w = window as unknown as ImportHold;
+    w.__heldNames = new Set(held);
+    w.__importHold = new Promise<void>((resolve) => { w.__releaseImport = resolve; });
+    const nameOf = (blob: Blob & { __heldName?: string }) => blob.__heldName ?? (blob instanceof File ? blob.name : undefined);
+    const slice = Blob.prototype.slice;
+    Blob.prototype.slice = function (this: Blob, start?: number, end?: number, type?: string) {
+      const out = slice.call(this, start, end, type);
+      const name = nameOf(this);
+      if (name) try { Object.defineProperty(out, '__heldName', { value: name }); } catch { /* left unmarked */ }
+      return out;
+    };
+    const read = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = async function (this: Blob) {
+      const name = nameOf(this);
+      if (w.__importHold && name && w.__heldNames?.has(name)) await w.__importHold;
+      return read.call(this);
+    };
+  }, names);
+}
+async function releaseImport(page: Page) {
+  await page.evaluate(() => { const w = window as unknown as ImportHold; const go = w.__releaseImport; w.__importHold = undefined; go?.(); });
+}
+
 async function openTasks(page: Page) {
   await studio(page).getByRole('button', { name: /^Tasks/ }).first().click();
   await expect(page.getByRole('region', { name: 'Processing tasks' }).or(page.locator('section[aria-label="Processing tasks"]')).first()).toBeVisible();
@@ -110,14 +171,16 @@ async function openTasks(page: Page) {
 test('photos that have arrived are edited by Auto-pilot while the import runs; a photo set aside meanwhile is not', async ({ page }, testInfo) => {
   test.setTimeout(420_000);
   await previewOn(page, 'flight-batch', 'flight-batch-live');
+  await watchNotices(page);
   await page.route(/\.(onnx|ort)(\?|$)/, (route) => route.abort());
   await newProject(page, 'Live Auto-pilot');
   const root = studio(page);
   await root.getByTestId('flight-chip-autopilot').click();
   await expect(root.getByTestId('flight-chip').getByRole('radio', { name: /Auto-pilot/ })).toBeChecked();
-  // Long enough that the import is still running when the first check has finished (about 10 s here).
   const N = 96;
   const files = await dimPhotos(page, N, 'LIVE');
+  // The last photo is held back until a check has been seen, so the import is still running then on any machine.
+  await holdImportOf(page, [files[N - 1].name]);
   const picker = page.waitForEvent('filechooser');
   await root.getByRole('button', { name: 'Import', exact: true }).first().click();
   await (await picker).setFiles(files);
@@ -135,10 +198,11 @@ test('photos that have arrived are edited by Auto-pilot while the import runs; a
   expect(evidence, 'a photo was checked by Auto-pilot while "Adding … photos" was still running').not.toBeNull();
   testInfo.annotations.push({ type: 'evidence', description: `${evidence!.name} checked by Auto-pilot ${(evidence!.atMs / 1000).toFixed(1)} s into watching, while the import still ran` });
   expect(evidence!.name, 'never the photo on screen, never the photo set aside').not.toMatch(/LIVE_000[14]/);
+  await releaseImport(page);
   await page.keyboard.press('Escape');
 
   // The rest follow once the import has ended; one notice says what was done.
-  await expect(page.getByText(/Auto-pilot finished\. Edited: \d+\./).first()).toBeVisible({ timeout: 300_000 });
+  await finishedNotice(page, 300_000);
 
   // The History panel follows the photo chosen in the strip; opening it first means no Auto check of the opened photo
   // can have run before it is read.
@@ -166,6 +230,7 @@ test('photos that have arrived are edited by Auto-pilot while the import runs; a
 test('switching to Solo during the import stops Auto-pilot at once and says so', async ({ page }) => {
   test.setTimeout(300_000);
   await previewOn(page, 'flight-batch', 'flight-batch-live');
+  await watchNotices(page);
   await page.route(/\.(onnx|ort)(\?|$)/, (route) => route.abort());
   await newProject(page, 'Live Auto-pilot Solo');
   const root = studio(page);
@@ -177,19 +242,20 @@ test('switching to Solo during the import stops Auto-pilot at once and says so',
   await (await picker).setFiles(files);
   await expect(photoStrip(page).getByRole('option').nth(5)).toBeVisible({ timeout: 60_000 });
   await root.getByTestId('flight-chip-solo').click();
-  await expect(page.getByText(/Auto-pilot stopped\. Edited so far: \d+\./).first()).toBeVisible({ timeout: 10_000 });
+  await expect.poll(() => noticeShown(page, /Auto-pilot stopped\. Edited so far: \d+\./), { timeout: 10_000 }).not.toBeNull();
   await expect(photoStrip(page).getByRole('option')).toHaveCount(N, { timeout: 180_000 });
   // Nothing more is started for it: no Auto-pilot row is running or waiting once the import is over.
   await page.waitForTimeout(3_000);
   await openTasks(page);
   const { active } = await tasksNow(page);
   expect(active.filter((row) => row.label === BATCH), JSON.stringify(active)).toEqual([]);
-  await expect(page.getByText(/Auto-pilot finished/)).toHaveCount(0);
+  expect(await noticeShown(page, /Auto-pilot finished/)).toBeNull();
 });
 
 test('RAW: a photo checked during the import is shown from InFlight\'s own develop, never the camera\'s embedded JPEG', async ({ page }, testInfo) => {
   test.setTimeout(300_000);
   await previewOn(page, 'flight-batch', 'flight-batch-live');
+  await watchNotices(page);
   await page.route(/\.(onnx|ort)(\?|$)/, (route) => route.abort());
   await newProject(page, 'Live Auto-pilot RAW');
   const root = studio(page);
@@ -204,6 +270,8 @@ test('RAW: a photo checked during the import is shown from InFlight\'s own devel
     return canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
   }), N);
   const files = previews.map((data, i) => ({ name: `RAW_${String(i + 1).padStart(4, '0')}.dng`, mimeType: 'application/octet-stream', buffer: withPreview(mosaic, Buffer.from(data, 'base64')) }));
+  // The last RAW is held back until its develop has been seen, so the import is still running then on any machine.
+  await holdImportOf(page, [files[N - 1].name]);
   const picker = page.waitForEvent('filechooser');
   await root.getByRole('button', { name: 'Import', exact: true }).first().click();
   await (await picker).setFiles(files);
@@ -221,12 +289,13 @@ test('RAW: a photo checked during the import is shown from InFlight\'s own devel
   const tile = photoStrip(page).getByRole('option').filter({ hasText: evidence!.name.replace(/\.dng$/, '') });
   await expect(tile.getByTestId('picture-source')).toHaveAttribute('data-picture-source', /^raw-/);
   await expect.poll(() => tile.locator('img').first().evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight]), { timeout: 30_000 }).toEqual([64, 96]);
-  await expect(page.getByText(/Auto-pilot finished\. Edited: \d+\./).first()).toBeVisible({ timeout: 240_000 });
+  // Checked while the import still runs, as before the hold; then the rest of the RAWs are let in.
+  await releaseImport(page);
+  const notice = await finishedNotice(page, 240_000);
   // Opened afterwards, the canvas shows InFlight's develop as well.
   await tile.click();
   const canvasLabel = root.locator('.v2-canvas-bar [data-testid="picture-source"]');
   await expect(canvasLabel).toHaveAttribute('data-picture-source', /^raw-/, { timeout: 30_000 });
-  const notice = await page.getByText(/Auto-pilot finished\. Edited: \d+\./).first().textContent();
   testInfo.annotations.push({ type: 'evidence', description: `After the queue: ${notice}` });
 });
 
@@ -259,6 +328,7 @@ async function releaseChecks(page: Page) {
 test('with Quick add on too, Auto-pilot waits for each original to be checked, then edits the photo', async ({ page }) => {
   test.setTimeout(300_000);
   await previewOn(page, 'flight-batch', 'flight-batch-live', 'quick-import');
+  await watchNotices(page);
   await holdChecks(page);
   await page.route(/\.(onnx|ort)(\?|$)/, (route) => route.abort());
   await newProject(page, 'Live Auto-pilot Quick add');
@@ -275,11 +345,10 @@ test('with Quick add on too, Auto-pilot waits for each original to be checked, t
   // Every original is still unchecked: Auto-pilot must not have edited (or given up on) any photo meanwhile.
   await expect(root.getByText('Checking original').first()).toBeVisible();
   await page.waitForTimeout(4_000);
-  await expect(page.getByText(/Auto-pilot finished/), 'Auto-pilot waits for the checks rather than finishing without them').toHaveCount(0);
+  // Any notice since the page opened counts, not only one still on screen 4 s later.
+  expect(await noticeShown(page, /Auto-pilot finished/), 'Auto-pilot waits for the checks rather than finishing without them').toBeNull();
   await releaseChecks(page);
-  const finished = page.getByText(/Auto-pilot finished\. Edited: (\d+)\./).first();
-  await expect(finished).toBeVisible({ timeout: 240_000 });
-  const edited = Number((await finished.textContent())!.match(/Edited: (\d+)/)![1]);
+  const edited = Number((await finishedNotice(page, 240_000)).match(FINISHED)![1]);
   // The photo on screen is the person's; every other dim photo is lifted once its original is proven.
   expect(edited, 'photos added with Quick add are edited once checked, not dropped').toBeGreaterThanOrEqual(N - 2);
   await root.getByRole('button', { name: 'History' }).first().click();

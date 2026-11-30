@@ -37,6 +37,13 @@ export const CLASSICAL_GRID_EDGE = 256;
 /** Below this share of the frame nothing is offered; above MAX_COVERAGE it is not a subject. */
 export const MIN_COVERAGE = 0.003;
 export const MAX_COVERAGE = 0.8;
+/** A sharp-region result covering more than this share of the frame is a sharp landscape, so its confidence is low. */
+export const LANDSCAPE_COVERAGE = 0.4;
+
+/** A "sharpest area" that covers much of the frame is the whole sharp landscape, not a subject: no local edits for it. */
+export function notALandscape(method: SubjectFound['method'], coverage: number, confidence: SubjectFound['confidence']): SubjectFound['confidence'] {
+  return method === 'sharp-region' && coverage > LANDSCAPE_COVERAGE ? 'low' : confidence;
+}
 /** Share of the frame's edge a subject may run along before it is more likely background. */
 export const MAX_BORDER_TOUCH = 0.6;
 /** At most this many separate regions (two or three birds, a pair of aircraft). */
@@ -505,8 +512,9 @@ export function findSubjectClassical(input: SubjectFindInput): SubjectFound | nu
   else if (box && !boxAgrees) confidence = strongFocus && strongSeparation ? 'medium' : 'low';
   else if (strongFocus || (strongSeparation && plain && focusRatio > 1.5)) confidence = 'medium';
   else confidence = 'low';
+  confidence = notALandscape(method, coverage, confidence);
 
-  return { grid: toGrid(weights, W, H), weights, box: found, confidence, method, coverage };
+  return { grid: subjectWeightsToGrid(weights, W, H), weights, box: found, confidence, method, coverage };
 }
 
 function validBox(box: SubjectFindInput['focusBox']): { x: number; y: number; w: number; h: number } | null {
@@ -687,7 +695,7 @@ function softWeights(mask: Uint8Array, cues: Cues, rgba: Uint8ClampedArray, W: n
 }
 
 /** Area-average the weights onto a SubjectGrid (row-major w × h bytes, base64), long edge CLASSICAL_GRID_EDGE. */
-function toGrid(weights: Float32Array, W: number, H: number): SubjectGrid {
+export function subjectWeightsToGrid(weights: Float32Array, W: number, H: number): SubjectGrid {
   const long = Math.min(CLASSICAL_GRID_EDGE, Math.max(W, H));
   const gw = W >= H ? long : Math.max(8, Math.round((long * W) / H));
   const gh = W >= H ? Math.max(8, Math.round((long * H) / W)) : long;

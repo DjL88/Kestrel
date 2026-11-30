@@ -1,0 +1,223 @@
+/**
+ * The engine's two lanes, driven under Node with stand-in workers that speak the real protocol (protocol.ts). Checks the
+ * wiring the pure scheduler tests cannot: the background lane's working copy is adopted by the foreground lane (no
+ * second develop), renders go to the foreground lane only, exact renders arrive as bitmaps, Auto parts survive
+ * Strength, the base frame reaches the export, and jobs (import, editing your best, export) live in the snapshot.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
+import type { V3Engine, V3Measures } from '../contract';
+
+type Sent = { lane: string; job: EditJob };
+const sent: Sent[] = [];
+
+/** A stand-in edit or measure worker: answers each job at once with the protocol's replies. */
+class FakeWorker {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event: { preventDefault(): void }) => void) | null = null;
+  private readonly kind: 'measure' | 'edit';
+  private readonly lane: string;
+  private readonly working = new Set<string>();
+
+  constructor(url: URL | string, options?: { name?: string }) {
+    this.kind = String(url).includes('measureWorker') ? 'measure' : 'edit';
+    this.lane = options?.name?.replace('inflight-v3-', '') ?? 'measure';
+  }
+
+  terminate() { /* nothing running */ }
+
+  private reply(data: EditReply | MeasureReply) {
+    setTimeout(() => this.onmessage?.({ data }), 0);
+  }
+
+  postMessage(message: EditJob | MeasureJob) {
+    if (this.kind === 'measure') {
+      const job = message as MeasureJob;
+      const measures: V3Measures = {
+        peakSharpness: 0.8, focusSharpness: null, exposure: 0.8, clippedHighlights: 0, clippedShadows: 0, noise: 2, separation: 0.5,
+        dhash: job.name === 'b.jpg' ? 'ffffffffffffffff' : '0000000000000000', meanLab: [50, 0, 0], score: job.name === 'b.jpg' ? 70 : 80, reasons: [],
+      };
+      this.reply({ type: 'measured', job: job.job, exif: job.name === 'b.jpg' ? { cameraRating: 4 } : {}, measures, thumb: new Blob(['t']), width: 64, height: 48 });
+      return;
+    }
+    const job = message as EditJob;
+    sent.push({ lane: this.lane, job });
+    if (job.type === 'forget') return;
+    this.reply({ type: 'started', job: job.job, waitedMs: 0 });
+    const bitmap = { close() { /* stand-in */ } } as unknown as ImageBitmap;
+    if (job.type === 'analyse') {
+      const auto = { exposure: 1, warmth: 0.4, colour: 0, shadows: 0.3, denoiseOwn: 0.5 };
+      const common = {
+        type: 'analysed' as const, job: job.job, id: job.id, recipe: job.recipe ?? auto, before: new Blob(['b']), after: new Blob(['a']), mask: null,
+        pixels: { width: 6000, height: 4000 },
+        auto: { recipe: auto, steps: [], verdict: 'improved' as const, reason: null, subject: null, denoise: { global: 0.5, background: 0, subject: 0 } },
+      };
+      if (job.handOver) this.reply({ ...common, working: { buffer: new ArrayBuffer(8), width: 2, height: 1, stage: { buffer: new ArrayBuffer(8), key: 'k' } } });
+      else { this.working.add(job.id); this.reply({ ...common, bitmap }); }
+    } else if (job.type === 'adopt') {
+      this.working.add(job.id);
+      this.reply({ type: 'adopted', job: job.job, id: job.id });
+    } else if (job.type === 'render') {
+      this.reply(this.working.has(job.id)
+        ? { type: 'rendered', job: job.job, id: job.id, bitmap, width: 2, height: 1, ms: 1 }
+        : { type: 'missing', job: job.job, id: job.id });
+    } else if (job.type === 'encode') {
+      this.reply({ type: 'encoded', job: job.job, id: job.id, after: new Blob(['e']) });
+    } else if (job.type === 'export') {
+      this.reply({ type: 'exported', job: job.job, files: [{ format: 'full', file: new Blob(['x']), width: 10, height: 10, fit: 'whole' }] });
+    } else {
+      this.reply({ type: 'error', job: job.job, message: 'msgEditFailed' });
+    }
+  }
+}
+
+const g = globalThis as unknown as Record<string, unknown>;
+g.Worker = FakeWorker;
+// Downloads in a page use an <a download> link; under Node there is no document, so the export's save is a no-op.
+g.document = { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {}, style: {} }), hidden: true };
+// Long safety timers (a download's 60 s URL release, time limits) must not keep the test process alive after it ends.
+const realSetTimeout = setTimeout;
+g.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+  const timer = realSetTimeout(fn, ms, ...rest);
+  if ((ms ?? 0) >= 2_000) (timer as unknown as { unref?: () => void }).unref?.();
+  return timer;
+}) as typeof setTimeout;
+
+const settle = async (until: () => boolean, ms = 4000) => {
+  const start = Date.now();
+  while (!until()) {
+    if (Date.now() - start > ms) throw new Error('timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+
+const jpeg = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(80).fill(1)])], name, { type: 'image/jpeg', lastModified: 1 });
+
+let engine: V3Engine;
+
+test('the engine lanes, end to end with stand-in workers', async (t) => {
+  const { createV3Engine } = await import('./engine');
+  engine = createV3Engine();
+  engine.addFiles([jpeg('a.jpg'), jpeg('b.jpg')]);
+  await settle(() => engine.snapshot().counts.measured === 2);
+
+  await t.test('an import is a job with a receipt; originals are said untouched', async () => {
+    await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'import' && job.status === 'done'));
+    const job = engine.snapshot().jobs.find((j) => j.kind === 'import')!;
+    assert.equal(job.done, 2);
+    assert.equal(job.originalsUntouched, true);
+  });
+
+  await t.test('a camera rating counts as Your choice for the picks, never as a decision', () => {
+    const b = engine.snapshot().photos.find((p) => p.name === 'b.jpg')!;
+    assert.equal(b.exif.cameraRating, 4);
+    const summary = engine.pick({ count: 1, spreadBursts: true, spreadScenes: true });
+    assert.equal(summary.personFirst, 1);
+    const after = engine.snapshot().photos;
+    assert.equal(after.find((p) => p.name === 'b.jpg')!.picked, true, 'the camera-rated photo goes in first despite a lower score');
+    assert.ok(after.every((p) => p.decision === null), 'no decision was set');
+    assert.equal(after.find((p) => p.name === 'b.jpg')!.rating, 0, 'the person\'s own stars are untouched');
+    engine.pick({ count: 2, spreadBursts: true, spreadScenes: true });
+  });
+
+  const [a, b] = engine.snapshot().photos.map((p) => p.id);
+
+  await t.test('picks are analysed in the background lane and adopted by the foreground lane: developed once each', async () => {
+    const developsBefore = sent.length;
+    engine.editPicks();
+    await settle(() => engine.snapshot().photos.every((p) => p.edit.status === 'ready'));
+    const analyses = sent.slice(developsBefore).filter((s) => s.job.type === 'analyse');
+    assert.deepEqual(analyses.map((s) => s.lane), ['background', 'background']);
+    await settle(() => sent.filter((s) => s.job.type === 'adopt').length === 2);
+    assert.ok(sent.filter((s) => s.job.type === 'adopt').every((s) => s.lane === 'foreground'));
+    await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
+  });
+
+  await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {
+    const analysesBefore = sent.filter((s) => s.job.type === 'analyse').length;
+    engine.updateRecipe(a, { contrast: 0.3 });
+    assert.equal(engine.snapshot().photos.find((p) => p.id === a)!.edit.renderState, 'preview');
+    await settle(() => engine.snapshot().photos.find((p) => p.id === a)!.edit.renderState === 'exact');
+    assert.ok(engine.exactBitmap(a));
+    const renders = sent.filter((s) => s.job.type === 'render');
+    assert.ok(renders.length >= 1 && renders.every((s) => s.lane === 'foreground'));
+    assert.equal(sent.filter((s) => s.job.type === 'analyse').length, analysesBefore, 'no second develop');
+    const develops = (globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:develop').length;
+    assert.equal(develops, 2, 'two photos, two develops in all');
+  });
+
+  await t.test('a switched-off Auto part survives a Strength change and is one Undo step', () => {
+    engine.setAutoPart(a, 'cast', false);
+    let photo = engine.snapshot().photos.find((p) => p.id === a)!;
+    assert.equal(photo.edit.recipe!.warmth, 0);
+    assert.deepEqual(photo.edit.autoParts!.find((p) => p.part === 'cast'), { part: 'cast', on: false });
+    engine.setStrength(a, 0.5);
+    photo = engine.snapshot().photos.find((p) => p.id === a)!;
+    assert.equal(photo.edit.recipe!.warmth, 0, 'Strength did not bring the part back');
+    assert.equal(photo.edit.recipe!.contrast, 0.3, 'the hand change stayed on top');
+    engine.undo(a); // strength
+    engine.undo(a); // the part switch
+    photo = engine.snapshot().photos.find((p) => p.id === a)!;
+    assert.equal(photo.edit.recipe!.warmth, 0.4);
+  });
+
+  await t.test('the base frame reaches the export, and the export is a job with a receipt', async () => {
+    engine.setFraming(b, { ratio: 0.8, turns: 0, straighten: 0, x: 0.5, y: 0.5 });
+    assert.equal(engine.snapshot().photos.find((p) => p.id === b)!.edit.framing!.ratio, 0.8);
+    const jobId = engine.startExport({ photoIds: [b], format: 'jpeg', longEdge: null, quality: 0.9, held: [a], name: 'Ceremony' });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === jobId)?.status === 'done', 8000);
+    const exportJob = sent.find((s) => s.job.type === 'export')!;
+    assert.equal(exportJob.lane, 'background');
+    assert.deepEqual((exportJob.job as { framing?: unknown }).framing, { ratio: 0.8, turns: 0, straighten: 0, x: 0.5, y: 0.5 });
+    const job = engine.snapshot().jobs.find((j) => j.id === jobId)!;
+    assert.equal(job.name, 'Ceremony');
+    assert.equal(job.files.length, 1);
+    assert.deepEqual(job.held.map((h) => h.id), [a]);
+    engine.markJobsSeen();
+    assert.ok(engine.snapshot().jobs.every((j) => j.seen || j.status === 'running'));
+    engine.dismissJob(jobId);
+    assert.equal(engine.snapshot().jobs.some((j) => j.id === jobId), false);
+  });
+
+  await t.test('copy this edit to another photo: one step there, same parts and frame', () => {
+    engine.setAutoPart(a, 'noise', false);
+    assert.equal(engine.copyEditTo(a, [b, a, 'nope']), 1);
+    const photo = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(photo.edit.autoParts!.find((p) => p.part === 'noise')!.on, false);
+    assert.equal(photo.edit.recipe!.contrast, 0.3);
+  });
+
+  await t.test('a Share video runs as an engine job: progress, a receipt, Stop, and a failure named in words', async () => {
+    let release: () => void = () => {};
+    const id = engine.startTask({
+      kind: 'video', name: 'Video · a.jpg', total: 1,
+      run: async (report) => { report(10, 180); await new Promise<void>((resolve) => { release = resolve; }); report(180, 180); return { failed: [] }; },
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.done === 10);
+    const running = engine.snapshot().jobs.find((j) => j.id === id)!;
+    assert.equal(running.kind, 'video');
+    assert.equal(running.status, 'running');
+    assert.equal(running.total, 180);
+    release();
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
+
+    const stopId = engine.startTask({
+      kind: 'video', name: 'Video · b.jpg', total: 1,
+      run: (report, signal) => new Promise((resolve) => {
+        report(1, 180);
+        signal.addEventListener('abort', () => resolve({ failed: [{ id: 'b', name: 'b', message: 'videoErrCancelled' }] }));
+      }),
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === stopId)?.done === 1);
+    engine.stopJob(stopId);
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === stopId)?.status === 'stopped');
+    assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === stopId)!.failed, [], 'stopping is not a failure');
+
+    const failId = engine.startTask({ kind: 'video', name: 'Video · c.jpg', total: 1, run: async () => { throw new Error('videoNoEncoder'); } });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === failId)?.status === 'failed');
+    assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
+  });
+
+  engine.dispose();
+});

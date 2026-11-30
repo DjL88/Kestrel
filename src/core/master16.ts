@@ -86,7 +86,7 @@ export function thumbRgb16(image: Rgb16Image): Thumb {
 
 /** Why this edit cannot go through the 16-bit export yet, in plain words, or null when it can. */
 const EXPORT_EDIT_KEYS = new Set([
-  'exposure', 'warmth', 'tint', 'colour', 'brightness', 'contrast', 'highlights',
+  'exposure', 'warmth', 'tint', 'rolloff', 'colour', 'brightness', 'contrast', 'highlights',
   'shadows', 'whites', 'blacks', 'vibrance', 'texture', 'clarity',
   'sharpen', 'denoise', 'denoiseLuminance', 'denoiseOwn', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal',
 ]);
@@ -104,7 +104,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     for (const key of EXPORT_EDIT_KEYS) {
       if (key === 'masks' || key === 'denoiseZones' || key === 'heal' || key === 'curve' || key === 'mixer' || key === 'whiteBalance' || key === 'grade' || key === 'channelCurves' || key === 'calibration' || key === 'vignette' || key === 'grain' || key === 'captureSharpen') continue;
       const value = edit[key as keyof PhotoEdit];
-      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || ((key === 'denoiseLuminance' || key === 'denoiseOwn') && (value < 0 || value > 2)))) {
+      if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || (key === 'tint' && Math.abs(value) > 2) || (key === 'rolloff' && (value < 0 || value > 1)) || ((key === 'denoiseLuminance' || key === 'denoiseOwn') && (value < 0 || value > 2)))) {
         return `The saved "${key}" adjustment is invalid, so no 16-bit TIFF was made.`;
       }
     }
@@ -146,12 +146,22 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
  * extraTurns first aligns the RAW to the picture the editor shows.
  */
 /**
- * A smaller copy of a 16-bit picture for measuring (the histogram), averaged over whole source blocks so no level is
- * invented. The longest edge becomes at most maxEdge; a picture already that small is copied unchanged.
+ * A smaller copy of a 16-bit picture (the editor's working copy, or one for measuring the histogram), averaged over the
+ * source area each new pixel covers (a box filter), so no level is invented. The longest edge becomes maxEdge exactly; a
+ * picture already that small is copied unchanged. When the source edge is a whole multiple of maxEdge, every new pixel
+ * averages one whole block, exactly as before; otherwise the blocks are fractional, so a 6,048 px frame shrunk to 2,560
+ * really is 2,560 px across, not 2,016 (whole blocks of 3), which was too soft to replace the 8-bit picture.
  */
 export function shrinkRgb16(image: Rgb16Image, maxEdge: number): Rgb16Image {
-  const step = Math.max(1, Math.ceil(Math.max(image.width, image.height) / Math.max(1, maxEdge)));
-  if (step === 1) return { width: image.width, height: image.height, data: image.data.slice() };
+  const longEdge = Math.max(image.width, image.height);
+  const target = Math.max(1, Math.floor(maxEdge));
+  if (longEdge <= target) return { width: image.width, height: image.height, data: image.data.slice() };
+  if (longEdge % target === 0) return shrinkWholeBlocks(image, longEdge / target);
+  return shrinkFractional(image, longEdge / target);
+}
+
+/** Each new pixel is the mean of one step x step block (a whole-number ratio). */
+function shrinkWholeBlocks(image: Rgb16Image, step: number): Rgb16Image {
   const width = Math.max(1, Math.floor(image.width / step));
   const height = Math.max(1, Math.floor(image.height / step));
   const data = new Uint16Array(width * height * 3);
@@ -167,6 +177,76 @@ export function shrinkRgb16(image: Rgb16Image, maxEdge: number): Rgb16Image {
       data[o] = Math.round(r / area); data[o + 1] = Math.round(g / area); data[o + 2] = Math.round(b / area);
     }
   }
+  return { width, height, data };
+}
+
+/**
+ * Along one axis shrunk by a factor of at least 1, each source pixel falls in at most two new pixels: `to` (with weight
+ * `first`) and the next (with weight `second`), each weight the share of that new pixel the source pixel covers. So a
+ * new pixel's weights sum to 1.
+ */
+function boxSplits(sourceLength: number, length: number): { to: Int32Array; first: Float64Array; second: Float64Array } {
+  const factor = sourceLength / length;
+  const to = new Int32Array(sourceLength), first = new Float64Array(sourceLength), second = new Float64Array(sourceLength);
+  for (let s = 0; s < sourceLength; s += 1) {
+    const d = Math.min(length - 1, Math.floor(s / factor));
+    const boundary = (d + 1) * factor;
+    to[s] = d;
+    if (boundary < s + 1 - 1e-9 && d + 1 < length) {
+      first[s] = (boundary - s) / factor;
+      second[s] = (s + 1 - boundary) / factor;
+    } else {
+      first[s] = 1 / factor;
+    }
+  }
+  return { to, first, second };
+}
+
+/**
+ * A fractional ratio: each new pixel averages the source area it covers, partial pixels at its edges weighted by how much
+ * of them it covers. Each source row is read once, in order, into at most two rows of sums (the new row it lies in and
+ * the next), so only those two rows are held beside the result.
+ */
+function shrinkFractional(image: Rgb16Image, factor: number): Rgb16Image {
+  const width = Math.max(1, Math.min(image.width, Math.round(image.width / factor)));
+  const height = Math.max(1, Math.min(image.height, Math.round(image.height / factor)));
+  const across = boxSplits(image.width, width), down = boxSplits(image.height, height);
+  const data = new Uint16Array(width * height * 3);
+  const n = width * 3;
+  const row = new Float64Array(n);
+  let current = new Float64Array(n), next = new Float64Array(n);
+  let currentRow = 0;
+  const flush = () => {
+    const o = currentRow * n;
+    for (let i = 0; i < n; i += 1) data[o + i] = Math.min(65535, Math.max(0, Math.round(current[i])));
+  };
+  const src = image.data, to = across.to, first = across.first, second = across.second;
+  for (let sy = 0; sy < image.height; sy += 1) {
+    while (down.to[sy] > currentRow) {
+      flush();
+      const done = current; current = next; next = done; next.fill(0);
+      currentRow += 1;
+    }
+    // Across: running sums for the new pixel being filled and the share carried into the next one. Every new pixel is
+    // reached (each covers at least one source pixel's width), so every place in `row` is written.
+    let d = 0, r = 0, g = 0, bl = 0, cr = 0, cg = 0, cb = 0;
+    for (let sx = 0, i = sy * image.width * 3; sx < image.width; sx += 1, i += 3) {
+      const t = to[sx];
+      if (t !== d) {
+        row[d * 3] = r; row[d * 3 + 1] = g; row[d * 3 + 2] = bl;
+        r = cr; g = cg; bl = cb; cr = 0; cg = 0; cb = 0; d = t;
+      }
+      const a = first[sx], b = second[sx];
+      const vr = src[i], vg = src[i + 1], vb = src[i + 2];
+      r += vr * a; g += vg * a; bl += vb * a;
+      if (b !== 0) { cr += vr * b; cg += vg * b; cb += vb * b; }
+    }
+    row[d * 3] = r; row[d * 3 + 1] = g; row[d * 3 + 2] = bl;
+    const wa = down.first[sy], wb = down.second[sy];
+    for (let i = 0; i < n; i += 1) current[i] += row[i] * wa;
+    if (wb !== 0) for (let i = 0; i < n; i += 1) next[i] += row[i] * wb;
+  }
+  flush();
   return { width, height, data };
 }
 
@@ -240,8 +320,9 @@ const TO_LINEAR = Float32Array.from({ length: 65536 }, (_, i) => {
 });
 
 /** Apply global or local tone to display-encoded 16-bit samples without
- * collapsing them to 8 bits. Deliberately does not apply detail or masks. */
-function applyToneRgb16(data: Uint16Array, edit: PhotoEdit): void {
+ * collapsing them to 8 bits. Deliberately does not apply detail or masks. Each pixel on its own, so a caller may split
+ * the samples into whole-pixel bands and tone them apart (the V3 edit worker does, across helper threads). */
+export function applyToneRgb16(data: Uint16Array, edit: PhotoEdit): void {
   if (isNeutralTone(edit)) return;
   const CHUNK = 16384;
   const floats = new Float32Array(CHUNK * 4);
@@ -391,6 +472,17 @@ export function applyToneMasksRgb16(image: Rgb16Image, masks: readonly Mask[] | 
 /** Apply the edit in place: conservative chroma denoise, tone/colour,
  * global Texture/Clarity/Sharpening and then the same local mask ordering as screen. */
 export function editRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number; y: number; r?: number }): void {
+  editStageRgb16(image, edit, lens);
+  finishStageRgb16(image, edit);
+}
+
+/**
+ * Everything `editRgb16` does to a picture before tone, in its order: lens, colour fringes, healing and the whole-photo
+ * noise reduction (own denoise, colour noise, luminance noise). It is the slow part at high ISO, and it depends only on
+ * the fields in `editStageKey`, so a caller re-rendering the same photo with new tone can keep its result
+ * (src/v3/engine/editWorker.ts). `editStageRgb16` then `finishStageRgb16` is exactly `editRgb16`.
+ */
+export function editStageRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number; y: number; r?: number }): void {
   const { data } = image;
   const context = { aspect: image.height / image.width, view: { x: 0, y: 0, w: 1, h: 1 }, lensCentre: lens };
   applyLensCorrection(data, image.width, image.height, 3, edit.lens, context);
@@ -403,12 +495,53 @@ export function editRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number
   if (chroma > 0) denoiseChromaRgb16(data, image.width, image.height, chroma, (edit.denoise ?? 0) > 1 ? 2 : 1);
   const luma = noiseStrength(edit.denoiseLuminance);
   if (luma > 0 || hasDenoiseZones(edit.denoiseZones)) denoiseLuminance(data, image.width, image.height, luma, undefined, edit.denoiseZones);
-  applyDehaze(data, image.width, image.height, 3, 65535, edit.dehaze);
-  applyCaptureDetailRgb16(data, image.width, image.height, edit, Math.max(image.width, image.height));
-  applyToneRgb16(data, edit);
-  applyDetailRgb16(data, image.width, image.height, edit, Math.max(image.width, image.height));
+}
+
+/** What `editStageRgb16`'s result depends on: two recipes with the same key give the same staged picture. */
+export function editStageKey(edit: PhotoEdit): string {
+  return JSON.stringify([ownDenoiseStrength(edit), noiseStrength(edit.denoise), (edit.denoise ?? 0) > 1, noiseStrength(edit.denoiseLuminance),
+    edit.denoiseZones ?? null, edit.lens ?? null, edit.lateralCa ?? null, edit.defringe ?? null, edit.heal ?? null]);
+}
+
+/** The rest of `editRgb16` after `editStageRgb16`: dehaze, capture detail, tone and colour, detail, masks and finishing. */
+export function finishStageRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
+  finishBeforeToneRgb16(image, edit, imageEdge);
+  applyToneRgb16(image.data, edit);
+  finishAfterToneRgb16(image, edit, imageEdge);
+}
+
+/** `finishStageRgb16` up to the whole-photo tone: dehaze and capture detail. Then `applyToneRgb16`, then the rest. */
+export function finishBeforeToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
+  applyDehaze(image.data, image.width, image.height, 3, 65535, edit.dehaze);
+  applyCaptureDetailRgb16(image.data, image.width, image.height, edit, imageEdge);
+}
+
+/** `finishStageRgb16` after the whole-photo tone: detail, local masks and finishing. */
+export function finishAfterToneRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
+  applyDetailRgb16(image.data, image.width, image.height, edit, imageEdge);
   applyToneMasksRgb16(image, edit.masks);
-  applyFinishingRgb16(data, image.width, image.height, edit);
+  applyFinishingRgb16(image.data, image.width, image.height, edit);
+}
+
+/**
+ * True when `finishStageRgb16` on a crop (with `finishTileMargin` pixels of context, and the whole picture's long edge as
+ * `imageEdge`) gives the same pixels as on the whole picture: tone, curve, mixer and detail are local, but masks,
+ * vignette, grain, dehaze (whole-picture airlight) and capture deconvolution depend on the whole frame or a wider reach.
+ * Used by the V3 100% detail tiles (src/v3/engine/detailTile.ts), which fall back to the whole picture otherwise.
+ */
+export function finishTileSafe(edit: PhotoEdit): boolean {
+  if (edit.masks?.some(maskIsActive)) return false;
+  if (edit.vignette !== undefined || edit.grain !== undefined) return false;
+  if (edit.dehaze !== undefined && edit.dehaze !== 0) return false;
+  if (edit.captureSharpen !== undefined || (edit.deblur !== undefined && edit.deblur !== 0)) return false;
+  return true;
+}
+
+/** Pixels of context a tile needs on each side so its finish equals the whole picture's (see finishTileSafe). */
+export function finishTileMargin(edit: PhotoEdit, imageEdge: number): number {
+  if (!hasDetail(edit)) return 0;
+  const d = detailParams(edit, imageEdge);
+  return Math.ceil(2 * Math.max(d.sharpenRadius, d.textureRadius, d.clarityRadius)) + 8;
 }
 
 /**

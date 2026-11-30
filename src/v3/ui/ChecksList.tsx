@@ -1,0 +1,133 @@
+/**
+ * Checks on the Auto tab: Focus, Light and Colour, each with an icon AND a word for its verdict (never colour alone),
+ * one plain line, up to two notes, and "Show" for its evidence on the photo (one overlay at a time). When the sky looks
+ * clipped the Light line offers "Fix": a popover with the measured shares and one Apply (one Undo step).
+ */
+import { useEffect, useRef, useState } from 'react';
+import { CHECK_STATUS_MARK, type CheckLine, type PhotoCheck } from '../../core/photoChecks';
+import { planSkyFix, type SkyClipReport } from '../../core/clippedSky';
+import type { PhotoEdit } from '../../core/photoEdits';
+import { shareSaid } from './Histogram';
+import type { OverlayId } from './overlays';
+import { T, known, say, type TextKey } from './text';
+
+const CAST: Record<string, TextKey> = { warm: 'castWarm', cool: 'castCool', green: 'castGreen', magenta: 'castMagenta' };
+const FAMILY: Record<string, TextKey> = {
+  red: 'familyRed', orange: 'familyOrange', brown: 'familyBrown', yellow: 'familyYellow', lime: 'familyLime', green: 'familyGreen',
+  teal: 'familyTeal', blue: 'familyBlue', purple: 'familyPurple', pink: 'familyPink',
+};
+
+/** core's English share words ("6%", "less than 0.1%") said in the session's language. */
+function shareWord(value: string): string {
+  const tiny = /^less than ([\d.]+)%$/.exec(value);
+  if (tiny) return say('shareTiny', { value: tiny[1] });
+  const plain = /^([\d.]+)%$/.exec(value);
+  return plain ? say('shareValue', { value: plain[1] }) : value;
+}
+
+/** A check line in words: its key filled with its values, each value worded too (shares, cast direction, colours). */
+export function lineText(line: CheckLine): string {
+  const template = known(line.key);
+  if (!template) return '';
+  const values: Record<string, string | number> = {};
+  for (const [name, value] of Object.entries(line.values ?? {})) {
+    if (name === 'share' && typeof value === 'string') values[name] = shareWord(value);
+    else if (name === 'direction' && typeof value === 'string') values[name] = CAST[value] ? T[CAST[value]] : value;
+    else if ((name === 'colours' || name === 'first' || name === 'second') && typeof value === 'string') {
+      values[name] = value.split(', ').map((family) => (FAMILY[family] ? T[FAMILY[family]] : family)).join(', ');
+    } else values[name] = value;
+  }
+  return say(line.key as TextKey, values);
+}
+
+const TITLE: Record<PhotoCheck['id'], TextKey> = { focus: 'checkFocus', light: 'checkLight', colour: 'checkColour' };
+
+export function ChecksList({ checks, overlay, onOverlay, sky, recipe, onFix }: {
+  checks: readonly PhotoCheck[];
+  overlay: OverlayId | null;
+  onOverlay: (id: OverlayId) => void;
+  sky: SkyClipReport | null;
+  recipe: PhotoEdit | null;
+  /** Applies the fix as one Undo step. */
+  onFix: (patch: Partial<PhotoEdit>) => void;
+}) {
+  const [fixOpen, setFixOpen] = useState(false);
+  return (
+    <section className="v3-checks" aria-labelledby="v3-checks-title" data-testid="v3-checks">
+      <h3 id="v3-checks-title" className="v3-small-heading">{T.checksTitle}</h3>
+      <ul>
+        {checks.map((check) => {
+          const mark = CHECK_STATUS_MARK[check.status];
+          const showable = Boolean(check.evidence);
+          const showing = overlay === check.id;
+          const canFix = check.action === 'skyFix' && sky && recipe;
+          return (
+            <li key={check.id} className={`v3-check-line is-${check.status}`} data-check={check.id}>
+              <span className="v3-check-mark" aria-hidden="true">{mark.icon}</span>
+              <div className="v3-check-text">
+                <p><strong>{T[TITLE[check.id]]}</strong> · <span className="v3-check-word">{known(mark.wordKey)}</span></p>
+                <p>{lineText(check.line)}</p>
+                {check.notes.map((note, index) => <p key={index} className="v3-muted">{lineText(note)}</p>)}
+              </div>
+              <div className="v3-check-actions">
+                {showable && (
+                  <button type="button" className="v3-chip" aria-pressed={showing} onClick={() => onOverlay(check.id)} data-testid={`v3-check-show-${check.id}`}>
+                    {showing ? T.checkHide : T.checkShow}
+                  </button>
+                )}
+                {canFix && (
+                  <button type="button" className="v3-chip is-strong" aria-expanded={fixOpen} aria-haspopup="dialog" onClick={() => setFixOpen((open) => !open)}
+                    data-testid="v3-sky-fix-open">
+                    {T.skyFix}
+                  </button>
+                )}
+              </div>
+              {canFix && fixOpen && (
+                <SkyFix report={sky} recipe={recipe} showing={overlay === 'sky'} onShow={() => onOverlay('sky')}
+                  onApply={(patch) => { onFix(patch); setFixOpen(false); }} onClose={() => setFixOpen(false)} />
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** "Sky clipped · Fix": what was measured, what the fix does and does not do, Apply as one Undo, Show the blown part. */
+export function SkyFix({ report, recipe, showing, onShow, onApply, onClose }: {
+  report: SkyClipReport;
+  recipe: PhotoEdit;
+  showing: boolean;
+  onShow: () => void;
+  onApply: (patch: Partial<PhotoEdit>) => void;
+  onClose: () => void;
+}) {
+  const plan = planSkyFix(report, recipe, { canRebuild: false, canEaseWhite: false });
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => { box.current?.querySelector<HTMLButtonElement>('button')?.focus(); }, []);
+  const share = (value: number) => shareSaid(value);
+  const head = report.scope === 'frame' ? 'frameLooksWhite' : report.scope === 'sky-approximate' ? 'skyLooksWhiteApprox' : 'skyLooksWhite';
+  return (
+    <div className="v3-popover v3-sky-fix" role="dialog" aria-label={T.skyClippedTitle} ref={box} data-testid="v3-sky-fix"
+      onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
+      <p><strong>{say(head, { share: share(report.shares.looksWhite) })}</strong></p>
+      <ol>
+        {plan.steps.map((step) => (
+          <li key={step.id} data-applied={step.applied ? 'yes' : 'no'}>
+            <span aria-hidden="true">{step.applied ? '✓' : '–'}</span> {say(step.key as TextKey, { share: share(step.share) })}
+          </li>
+        ))}
+      </ol>
+      {plan.empty && <p className="v3-muted">{T.skyFixNothing}</p>}
+      <div className="v3-row">
+        <button type="button" className="v3-primary" disabled={plan.empty} data-testid="v3-sky-fix-apply"
+          onClick={() => onApply(plan.masks ? { ...plan.patch, masks: plan.masks } : plan.patch)}>{T.skyFixApply}</button>
+        {report.shares.blown > 0 && (
+          <button type="button" className="v3-button" aria-pressed={showing} onClick={onShow}>{say('skyFixShow', { share: share(report.shares.blown) })}</button>
+        )}
+        <button type="button" className="v3-button v3-quiet" onClick={onClose}>{T.skyFixClose}</button>
+      </div>
+    </div>
+  );
+}

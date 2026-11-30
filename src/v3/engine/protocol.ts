@@ -1,7 +1,9 @@
 /** Messages between the V3 engine and its workers. Types only. */
 import type { PhotoEdit } from '../../core/photoEdits';
-import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures } from '../contract';
+import type { PhotoFraming } from '../../core/photoFraming';
+import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect } from '../contract';
 import type { V3Hold } from './formats';
+import type { OutlineGrid } from '../../core/subjectMaskFusion';
 
 // ------------------------------------------------------------------ measure worker
 
@@ -22,7 +24,7 @@ export type MeasureReply =
   | { type: 'measured'; job: number; exif: V3Exif; measures: V3Measures; thumb: Blob; width: number; height: number }
   | { type: 'failed'; job: number; exif: V3Exif; problem: string };
 
-// ------------------------------------------------------------------ edit worker
+// ------------------------------------------------------------------ edit workers (two lanes: scheduler.ts)
 
 /** The picture to work on: a developed RAW (the decoder's rgb16 layout, handed over) or a picture file to decode. */
 export type EditSource = { buffer: ArrayBuffer } | { picture: Blob };
@@ -37,15 +39,47 @@ export interface AnalyseJob {
   /** A recipe to show instead of the automatic one (restored from an earlier session, or a reload after eviction). */
   recipe: PhotoEdit | null;
   strength: number;
+  /**
+   * The subject outline the background pipeline drew with the optional SAM 2.1 pack (pipeline.ts mask, source 'model'),
+   * when it is in: used in place of the classical subject, its edge tied to this picture again. Absent: classical.
+   */
+  outline?: OutlineGrid | null;
+  /**
+   * Background lane: hand the 2560 px working copy back (transferred) so the engine can give it to the foreground lane,
+   * and render "after" as a bitmap only when asked. The background lane keeps no copy.
+   */
+  handOver?: boolean;
 }
 
+/** A working copy analysed in the other lane, handed over (transferred): this lane keeps it, nothing is developed again. */
+export interface AdoptJob {
+  type: 'adopt'; job: number; id: string; buffer: ArrayBuffer; width: number; height: number;
+  /** The denoised stage made while analysing, with its key, so the first render does not denoise again. */
+  stage?: { buffer: ArrayBuffer; key: string };
+}
+
+/** Render the kept working copy with a recipe: an exact ImageBitmap (no JPEG round trip). */
 export interface RenderJob { type: 'render'; job: number; id: string; recipe: PhotoEdit }
+
+/** Encode the last rendered picture of a photo as a JPEG (for object URLs and the judge pack). Low priority. */
+export interface EncodeJob { type: 'encode'; job: number; id: string }
+
+/** The GPU draft's proxy of a photo's denoised stage (proxy.ts). */
+export interface ProxyJob { type: 'proxy'; job: number; id: string; recipe: PhotoEdit; edge: number }
+
+/** Start a 100% detail session: the full-size picture (handed over) is staged once for this recipe (detailTile.ts). */
+export interface DetailOpenJob { type: 'detail-open'; job: number; id: string; source: EditSource; recipe: PhotoEdit }
+
+/** Exact 100% tiles of the open detail session. */
+export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[] }
 
 export interface ExportJob {
   type: 'export';
   job: number;
   source: EditSource;
   recipe: PhotoEdit;
+  /** The base frame (Edit's Frame tab), applied before the edit, as master16 `frameAndEditRgb16` does. */
+  framing?: PhotoFraming;
   format: V3ExportFormat;
   quality: number;
   /** Every format to make from this one develop (formats.ts plans each on the edited picture). */
@@ -57,20 +91,35 @@ export interface ExportJob {
 /** One file from an export job. */
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
 
-export interface ForgetJob { type: 'forget'; id?: string }
+/** Let go of working copies (one photo or all), or the detail session. Runs at once, never queued. */
+export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
 
-export type EditJob = AnalyseJob | RenderJob | ExportJob | ForgetJob;
+export type EditJob = AnalyseJob | AdoptJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 
 export type EditReply =
-  /** The worker has begun this job (its time limit starts now, not while it waits behind others). */
-  | { type: 'started'; job: number }
-  | { type: 'progress'; job: number; step: 'decoding' | 'subject' | 'auto' | 'rendering' | 'encoding'; progress: number }
+  /** The worker has begun this job (its time limit starts now). `waitedMs`: how long it waited in the lane's queue. */
+  | { type: 'started'; job: number; waitedMs?: number }
+  | { type: 'progress'; job: number; step: 'decoding' | 'subject' | 'auto' | 'rendering' | 'encoding' | 'staging'; progress: number }
   | {
     type: 'analysed'; job: number; id: string; auto: V3AutoResult; recipe: PhotoEdit;
     before: Blob; after: Blob; mask: Blob | null; pixels: { width: number; height: number };
+    /** The exact "after" as a bitmap (foreground lane). */
+    bitmap?: ImageBitmap;
+    /** The working copy handed over (background lane, `handOver`). */
+    working?: { buffer: ArrayBuffer; width: number; height: number; stage?: { buffer: ArrayBuffer; key: string } };
   }
-  | { type: 'rendered'; job: number; id: string; after: Blob }
-  /** The worker no longer holds this photo's working copy (memory): develop it again. */
+  | { type: 'adopted'; job: number; id: string }
+  | { type: 'rendered'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; ms: number }
+  | { type: 'encoded'; job: number; id: string; after: Blob }
+  | {
+    type: 'proxied'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; edge: number;
+    stageKey: string; maskAlphas: { id: string; alpha: Uint8Array }[];
+  }
+  | { type: 'detail-ready'; job: number; id: string; width: number; height: number; ms: number }
+  | { type: 'tiles'; job: number; id: string; tiles: { rect: V3PixelRect; bitmap: ImageBitmap }[]; ms: number }
+  /** The worker no longer holds this photo's working copy (or its detail stage no longer matches): develop it again. */
   | { type: 'missing'; job: number; id: string }
+  /** A newer job for the same photo replaced this one before it ran (scheduler.ts). */
+  | { type: 'superseded'; job: number }
   | { type: 'exported'; job: number; files: ExportedOutput[] }
   | { type: 'error'; job: number; message: string };

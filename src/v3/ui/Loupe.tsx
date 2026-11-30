@@ -1,89 +1,128 @@
 /**
- * The selected photo beside the grid: a bigger preview, the person's own decisions (Keep, Reject, Unflag, stars,
- * pick), then what the measurements say in plain words and the camera settings. The app suggests; only these buttons
- * decide.
+ * "This photo", beside the grid (a docking panel on a computer): a larger preview, the verdict in bold ("Best · top of
+ * 6 in its burst"), at most three plain reasons, the camera settings, the person's decisions, "Your choice" (their keeps
+ * and stars, and the camera's own rating or protect mark, which never change the measured tier), the burst and the
+ * focus check at 100%. The app suggests; only the buttons decide.
  */
 import type { V3Engine, V3Photo } from '../contract';
 import { Decide } from './Decide';
+import { cameraStars } from './filters';
 import { Icon } from './Icons';
 import { shutterText } from './format';
 import { T, known, num, say } from './text';
-import { tierWord } from './Tile';
+import { subjectLine, tierWord } from './Tile';
+import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
 
-export function Loupe({ engine, photo, onOpenLarge, onPrevious, onNext, large }: {
+/** At most three reasons, in the order the measurements gave them. */
+export const MAX_REASONS = 3;
+
+export function verdictLine(photo: V3Photo): string {
+  const tier = tierWord(photo).word;
+  if (photo.groupSize <= 1) return tier;
+  if (photo.groupRank === 0) return say('chVerdictBurstTop', { tier, count: photo.groupSize });
+  return say('chVerdictBurstRank', { tier, rank: photo.groupRank + 1, count: photo.groupSize });
+}
+
+/** "Your choice" lines: what the person did here, and what the camera's file says (never written back). */
+export function choiceLines(photo: V3Photo): string[] {
+  const lines: string[] = [];
+  if (photo.decision === 'keep') lines.push(T.chKeptByYou);
+  if (photo.rating > 0) lines.push(say('chStarredByYou', { count: photo.rating }));
+  const camera = cameraStars(photo);
+  if (camera > 0) lines.push(say('chRatedInCamera', { count: camera }));
+  if (photo.exif.cameraFlag === 'protected') lines.push(T.chProtectedInCamera);
+  if (photo.exif.cameraFlag === 'rejected') lines.push(T.chCameraRejected);
+  return lines;
+}
+
+export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst, burstOpen }: {
   engine: V3Engine;
   photo: V3Photo | null;
   onOpenLarge: () => void;
-  onPrevious: () => void;
-  onNext: () => void;
-  large: boolean;
+  onFocusCheck: () => void;
+  onToggleBurst: () => void;
+  burstOpen: boolean;
 }) {
   if (!photo) {
     return (
-      <aside className="v3-loupe" aria-label={T.selectedLabel}>
+      <div className="v3-loupe" data-testid="v3-this-photo">
         <div className="v3-loupe-empty">
           <Icon name="choose" size={28} />
-          <p>{T.nothingSelected}</p>
+          <p>{T.chNothingSelected}</p>
         </div>
-        <p className="v3-keys">{T.keysHelp}</p>
-      </aside>
+        <p className="v3-keys">{T.chKeysHelp}</p>
+      </div>
     );
   }
   const tier = tierWord(photo);
-  const reasons = (photo.measures?.reasons ?? []).map(known).filter((text): text is string => Boolean(text));
+  const reasons = (photo.measures?.reasons ?? []).map(known).filter((text): text is string => Boolean(text)).slice(0, MAX_REASONS);
   const problem = known(photo.problem);
+  const choices = choiceLines(photo);
   return (
-    <aside className="v3-loupe" aria-label={T.selectedLabel}>
-      {!large && (
-        <button type="button" className="v3-loupe-picture" onClick={onOpenLarge} aria-label={`${T.openLarge}: ${photo.name}`}>
-          {photo.thumbUrl ? <img src={photo.thumbUrl} alt="" draggable={false} /> : <span className="v3-muted">{T.noPreview}</span>}
-        </button>
-      )}
+    <div className="v3-loupe" data-testid="v3-this-photo">
+      <button type="button" className="v3-loupe-picture" onClick={onOpenLarge} aria-label={`${T.openLarge}: ${photo.name}`} aria-keyshortcuts="Space">
+        {photo.thumbUrl ? <img src={photo.thumbUrl} alt="" draggable={false} /> : <span className="v3-muted">{T.noPreview}</span>}
+      </button>
       <div className="v3-loupe-title">
-        <h2 className="v3-loupe-name">{photo.name}</h2>
-        <p className="v3-loupe-meta">
-          <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} /><span>{tier.word}</span></span>
-          {photo.groupSize > 1 && <span className="v3-muted"><Icon name="burst" /> {say('burstOf', { count: photo.groupSize })}</span>}
-        </p>
+        <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>
         <ExifLine photo={photo} />
+        {photo.kind === 'raw' && <p className="v3-source-line">{T.chSourceRaw}</p>}
+        {(() => {
+          // What it shows, from the subject labels and species packs: plainly when sure, "May be …" when not.
+          const line = subjectLine(photo);
+          if (!line) return null;
+          const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
+          const species = speciesShown(photo.found?.species ?? null, kind);
+          return <p className="v3-found-line" title={species ? (species.sure ? T.tipSpeciesSure : T.tipSpeciesMayBe) : T.chTipKindGroup} data-testid="v3-found-line">{line}</p>;
+        })()}
       </div>
+
+      {problem && <p className="v3-note"><Icon name="warning" /> <span>{problem}</span></p>}
+      {reasons.length > 0 && (
+        <ul className="v3-reasons" aria-label={T.measuresHeading}>
+          {reasons.map((reason) => <li key={reason}><Icon name="tick" size={14} /><span>{reason}</span></li>)}
+        </ul>
+      )}
+      {!photo.measures && !problem && <p className="v3-muted">{T.stillMeasuring}</p>}
 
       <Decide engine={engine} photo={photo} />
 
-      <section aria-labelledby="v3-measures-title" className="v3-measures">
-        <h3 id="v3-measures-title" className="v3-section-heading">{T.measuresHeading}</h3>
-        {problem && <p className="v3-note"><Icon name="warning" /> <span>{problem}</span></p>}
-        {photo.measures ? (
-          <>
-            <p className="v3-score">{say('score', { score: Math.round(photo.measures.score) })}</p>
-            <ul className="v3-reasons">{reasons.map((reason) => <li key={reason}><Icon name="tick" size={14} /><span>{reason}</span></li>)}</ul>
-          </>
-        ) : !problem && <p className="v3-muted">{T.stillMeasuring}</p>}
-      </section>
+      {choices.length > 0 && (
+        <div className="v3-yours" data-testid="v3-your-choice">
+          <strong>{T.chYourChoice}</strong>
+          <span>{choices.join(' · ')}</span>
+        </div>
+      )}
 
-      <div className="v3-row v3-loupe-nav">
-        <button type="button" className="v3-button v3-quiet" onClick={onPrevious}><Icon name="left" /><span>{T.previousPhoto}</span></button>
-        <button type="button" className="v3-button v3-quiet" onClick={onNext}><span>{T.nextPhoto}</span><Icon name="right" /></button>
+      <div className="v3-loupe-tools">
+        {photo.groupSize > 1 && (
+          <button type="button" className="v3-button" aria-keyshortcuts="B" aria-expanded={burstOpen} title={T.bcTipOpen} onClick={onToggleBurst}
+            data-testid="v3-open-burst">
+            <Icon name="burst" /><span>{burstOpen ? T.chCloseBurst : T.chOpenBurst}</span><kbd>B</kbd>
+          </button>
+        )}
+        <button type="button" className="v3-button" aria-keyshortcuts="Z" title={T.chTipFocus} onClick={onFocusCheck} data-testid="v3-focus-button">
+          <Icon name="zoomIn" /><span>{T.chFocusCheck}</span><kbd>Z</kbd>
+        </button>
       </div>
-      <p className="v3-keys">{T.keysHelp}</p>
-    </aside>
+      <p className="v3-keys">{T.chKeysHelp}</p>
+    </div>
   );
 }
 
-function ExifLine({ photo }: { photo: V3Photo }) {
+export function ExifLine({ photo }: { photo: V3Photo }) {
   const { exif } = photo;
-  const parts: string[] = [];
-  if (exif.iso) parts.push(say('exifIso', { value: exif.iso }));
+  const parts: string[] = [photo.name];
   const shutter = shutterText(exif.exposureTime);
   if (shutter) parts.push(say('exifShutter', { value: shutter }));
   if (exif.fNumber) parts.push(say('exifAperture', { value: String(Math.round(exif.fNumber * 10) / 10) }));
+  if (exif.iso) parts.push(say('exifIso', { value: exif.iso }));
   if (exif.focalLength) parts.push(say('exifFocal', { value: num(Math.round(exif.focalLength)) }));
   const camera = [exif.make, exif.model].filter(Boolean).join(' ');
-  if (parts.length === 0 && !camera) return null;
   return (
     <p className="v3-exif">
+      <span>{parts.join(' · ')}</span>
       {camera && <span>{camera}</span>}
-      {parts.length > 0 && <span>{parts.join(' · ')}</span>}
     </p>
   );
 }

@@ -10,14 +10,17 @@
  *   -> review (before/after, mask shown, every change one Undo)
  *   -> export (full-size JPEG or 16-bit TIFF).
  *
- * HARD RULE: no learned model of any kind (no ONNX, no ORT, no third-party weights). Every
- * measurement here is classical maths that InFlight owns. `src/v3/noModels.test.ts` enforces it.
+ * MODELS: every measurement V3 needs is classical maths that InFlight owns, and V3 works fully with every model off.
+ * Optional, licence-cleared model packs (owner decisions of 30 Nov 2026) are reached only through the licence-gated
+ * door (src/providers/v3Models/) and the pipeline's runners; `src/v3/noModels.test.ts` enforces it.
  *
  * Layering: pure maths lives in `src/core/` (unit-tested, no DOM). `src/v3/engine/` owns workers,
  * files and storage. `src/v3/ui/` owns React. UI talks to the engine only through `V3Engine`.
  */
 import type { PhotoEdit } from '../core/photoEdits';
-import type { SubjectGrid } from '../core/maskTypes';
+import type { Mask, SubjectGrid } from '../core/maskTypes';
+import type { PhotoFraming } from '../core/photoFraming';
+import type { HealSpot } from '../core/heal';
 
 // ---------------------------------------------------------------- formats and photos
 
@@ -46,10 +49,24 @@ export interface V3Exif {
   orientation?: number;
   /** Camera AF point as fractions of the upright frame (Nikon AFInfo2 only today). A hint, never proof. */
   focusBox?: V3Box | null;
+  /**
+   * The star rating the camera (or an earlier app) wrote into the file, 0..5, read from XMP first and then the TIFF
+   * Rating tag. Absent = the file says nothing (unknown stays unknown). Never written back to the original.
+   */
+  cameraRating?: number;
+  /**
+   * A mark the file carries: 'rejected' when its XMP rating is -1 (shown as information only, it never sets a decision:
+   * the app never rejects). 'protected' is reserved for formats that carry an in-file protect mark; none is read yet,
+   * because the common one (Nikon's in-camera protect) is a file-system attribute a browser cannot see.
+   */
+  cameraFlag?: 'protected' | 'rejected';
 }
 
 /** A box as fractions 0..1 of the upright picture. */
 export interface V3Box { x: number; y: number; w: number; h: number }
+
+/** A point as fractions 0..1 of the upright picture. */
+export interface V3Point { x: number; y: number }
 
 /** Classical measurements of one photo, all from a <=512 px preview (fast, model-free). */
 export interface V3Measures {
@@ -103,6 +120,58 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /**
+   * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
+   * Absent until the photo is measured and the pipeline has taken it.
+   */
+  ready?: V3Readiness;
+  /**
+   * What the background pipeline found, once it has (absent before, and with every model off it holds only what the
+   * camera's AF point gives). Never a guess: unknown stays null.
+   */
+  found?: V3Found;
+}
+
+/**
+ * What the background pipeline found for one photo (engine/pipeline.ts), for Choose's subject groups and chips, the
+ * tiles, Masks and Share's framing.
+ */
+export interface V3Found {
+  /** What the photo shows (SigLIP 2 label ids, best first). Empty when no labels pack ran or the reading was unsure. */
+  labels: string[];
+  /** The kind the photo is grouped under (src/core/subjectKinds.ts), or null when not known. */
+  kind: string | null;
+  /** The species, only when the species pack named it; `share` says how sure (see SPECIES_SURE_SHARE). */
+  species: { common: string; scientific: string; share: number } | null;
+  /**
+   * The refined subject box: the extent of the subject outline when the outline pack drew it ('outline'), else the
+   * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
+   */
+  subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+}
+
+/**
+ * One background pipeline step for one photo: 'done' (a licensed model answered), 'classical' (no model, a refused or
+ * failed model: the model-free answer is used), 'skipped' (not needed for this photo, e.g. species for an ordinary
+ * frame), 'failed' (the step failed and Edit will do it when opened).
+ */
+export type V3StageState = 'waiting' | 'running' | 'done' | 'classical' | 'skipped' | 'failed';
+
+export interface V3Readiness {
+  /** Subject boxes, fused with the camera AF point. */
+  subject: V3StageState;
+  /** What the photo shows (labels). */
+  labels: V3StageState;
+  /** Species, for the best and the picks. */
+  species: V3StageState;
+  /** Subject mask, for the picks and the best. */
+  mask: V3StageState;
+  /** Half-size develop of a picked RAW. */
+  develop: V3StageState;
+  /** The automatic edit. */
+  edit: V3StageState;
+  /** Every step Edit waits on is finished: Edit opens at once. */
+  readyToEdit: boolean;
 }
 
 // ---------------------------------------------------------------- the automatic edit
@@ -123,7 +192,7 @@ export interface V3SubjectResult {
   /** 'high' only when sharpness, separation and the focus box agree. 'low' => no local edits are applied. */
   confidence: 'high' | 'medium' | 'low';
   /** How it was found, for the review screen (i18n key). */
-  method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'none';
+  method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'subject-outline' | 'none';
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
 }
@@ -140,6 +209,20 @@ export interface V3AutoResult {
   /** Denoise applied: own camera-aware strength 0..2 globally, extra on the background. */
   denoise: { global: number; background: number; subject: number };
 }
+
+/**
+ * The eight named parts of the automatic edit, each switchable on its own (see `setAutoPart`):
+ * lift (exposure, shadows), highlights (highlights, rolloff), cast (warmth, tint), points (blacks, whites),
+ * finish (contrast, vibrance), noise (the whole-photo own denoise), background (the background-denoise mask pair),
+ * subject (the subject-lift mask, only at high confidence).
+ */
+export type V3AutoPart = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject';
+
+/**
+ * What the picture on screen is: 'preview' while only a fast draft exists (or a change has not been rendered yet),
+ * 'refining' while the exact 16-bit render is being made, 'exact' once the exact picture (same maths as the export) landed.
+ */
+export type V3RenderState = 'preview' | 'refining' | 'exact';
 
 export interface V3EditState {
   status: V3EditStatus;
@@ -160,6 +243,16 @@ export interface V3EditState {
   /** Width × height of the developed original. */
   pixels: { width: number; height: number } | null;
   message: string | null;
+  /** What the picture shown is (see V3RenderState). Absent on states made before this field existed = 'exact'. */
+  renderState?: V3RenderState;
+  /** performance.now() when the current exact picture landed, or null. */
+  exactAt?: number | null;
+  /** Monotonic number of the exact picture (`exactBitmap`), so a view can tell a new one from the last. */
+  exactSeq?: number;
+  /** Auto parts present in this photo's automatic edit, each with whether it is switched on. Empty until edited. */
+  autoParts?: { part: V3AutoPart; on: boolean }[];
+  /** The base frame (crop, straighten, turns) the export and every Share shape start from; null = the whole picture. */
+  framing?: PhotoFraming | null;
 }
 
 // ---------------------------------------------------------------- picking
@@ -209,6 +302,15 @@ export interface V3ExportRequest {
   quality: number;
   /** Several formats of each photo in one go, from one develop. Absent = one whole-picture file at `longEdge`. */
   formats?: V3FormatId[];
+  /**
+   * Per photo and format, the person's own reframing inside the base frame: centre (0..1 of the framed picture) and
+   * zoom (>= 1, 1 = the largest crop of that shape). Carried to the job for the Share board (P7) to apply.
+   */
+  framingOverrides?: Record<string, Partial<Record<V3FormatId, { cx: number; cy: number; zoom: number }>>>;
+  /** Photos the person was told are held for them and not included, named in the job's receipt. */
+  held?: string[];
+  /** A name for the job in the Jobs bar, when the caller has one (e.g. a group name). */
+  name?: string;
 }
 
 /** One file saved by an export. */
@@ -231,6 +333,98 @@ export interface V3ExportProgress {
   files?: V3ExportedFile[];
 }
 
+// ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
+
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video';
+export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
+
+/**
+ * Long work owned by the engine, so it keeps running when the person leaves a place, with a receipt when it ends.
+ * Messages are i18n keys in the `v3` area; numbers are separate so the UI words them.
+ */
+export interface V3Job {
+  id: string;
+  kind: V3JobKind;
+  /** A name the caller gave (e.g. "Ceremony"), else null and the UI names it by kind. */
+  name: string | null;
+  status: V3JobStatus;
+  /** Items finished (done or failed) and the whole. Progress = done / total (0 when total is 0). */
+  done: number;
+  total: number;
+  /** The photo being worked on now. */
+  currentId: string | null;
+  currentName: string | null;
+  /** Wall-clock ms (Date.now()). */
+  startedAt: number;
+  endedAt: number | null;
+  /** Each failure named with its reason (i18n key). */
+  failed: { id: string; name: string; message: string }[];
+  /** Photos held for the person (unsure, or not included), named. */
+  held: { id: string; name: string }[];
+  /** Export only: files saved so far. */
+  files: V3ExportedFile[];
+  /** Originals are only ever read. Always true; stated so a receipt can say so. */
+  originalsUntouched: true;
+  /** Seen by the person (the Jobs bar's "Done" marker clears). */
+  seen: boolean;
+}
+
+/**
+ * Long work a place hands the engine (Share › Video): it runs as a job in the snapshot, so it shows in the Jobs bar,
+ * keeps going when the person leaves the place, can be stopped there, and ends with a receipt. `run` reports progress
+ * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
+ */
+export interface V3TaskRequest {
+  kind: 'video';
+  /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
+  name: string;
+  total: number;
+  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[] }>;
+}
+
+// ---------------------------------------------------------------- fast pictures for the editor
+
+/** A photo's proxy for the GPU draft: the denoised working stage at <= edge px, plus an 8-bit alpha per mask. */
+export interface V3Proxy {
+  id: string;
+  bitmap: ImageBitmap;
+  width: number;
+  height: number;
+  /** The long-edge cap it was made at (2048 on a computer, 1280 on a phone). */
+  edge: number;
+  /** One alpha plane per active mask in the recipe, width × height bytes (0..255), in recipe order. */
+  maskAlphas: { id: string; alpha: Uint8Array }[];
+  /** The recipe stage it was made from: a new proxy is needed when this changes (noise, heal, lens). */
+  stageKey: string;
+}
+
+/** A 1:1 crop from the camera's own full-size preview, for checking focus before any editing. */
+export interface V3FocusCrop {
+  bitmap: ImageBitmap;
+  /** The crop as fractions of the upright preview. */
+  box: V3Box;
+  /**
+   * What it is centred on, said plainly: the camera's AF point, the found subject, the middle, or 'requested' (the
+   * caller's own centre, e.g. the burst compare lining frames up; the caller says what that place is).
+   */
+  centredOn: 'focus-point' | 'subject' | 'centre' | 'requested';
+  /** 'embedded': the camera's JPEG inside a RAW. 'file': the picture file itself (a JPEG, PNG...). */
+  source: 'embedded' | 'file';
+  /** Size of the preview it was cut from. */
+  previewWidth: number;
+  previewHeight: number;
+}
+
+/** A rectangle in pixels of the developed full-size picture (before framing). */
+export interface V3PixelRect { x: number; y: number; width: number; height: number }
+
+/** One 100% detail tile from the full develop, exact (same maths as the export). */
+export interface V3DetailTile {
+  id: string;
+  rect: V3PixelRect;
+  bitmap: ImageBitmap;
+}
+
 // ---------------------------------------------------------------- the engine
 
 export interface V3Snapshot {
@@ -243,6 +437,10 @@ export interface V3Snapshot {
   canDevelopRaw: boolean;
   /** HEIC decodes in this browser: null until a HEIC has been tried (unknown stays unknown). */
   canDecodeHeic: boolean | null;
+  /** Jobs, newest first (import receipts, editing your best, exports). */
+  jobs: V3Job[];
+  /** Full-size detail develop in progress for 100% (0..1), or null when none is running. */
+  detailProgress: { id: string; progress: number } | null;
 }
 
 export interface V3Engine {
@@ -281,6 +479,53 @@ export interface V3Engine {
 
   /** Export; resolves when every file is saved (download in a browser, folder in the desktop app). */
   exportPhotos(request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress>;
+
+  // ------------------------------------------------ Places additions (P1). Each change is one Undo step.
+
+  /** Switch one part of the automatic edit on or off. Strength never brings back a part switched off. */
+  setAutoPart(id: string, part: V3AutoPart, on: boolean): void;
+  /** Switch several parts at once (Turn all off / on): one Undo step. */
+  setAutoParts(id: string, parts: readonly V3AutoPart[], on: boolean): void;
+  /** The base frame (Edit's Frame tab); null = the whole picture. Carried to the export. */
+  setFraming(id: string, framing: PhotoFraming | null): void;
+  /** The local areas (masks) of the recipe, replaced as a whole. */
+  setMasks(id: string, masks: Mask[]): void;
+  /** Spot heal spots, replaced as a whole. */
+  setHeal(id: string, spots: HealSpot[]): void;
+  /** Copy this photo's hand changes, part switches and frame to others: one Undo step on each. Returns how many changed. */
+  copyEditTo(id: string, ids: readonly string[]): number;
+
+  /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
+  proxy(id: string, edge?: number): Promise<V3Proxy | null>;
+  /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
+  focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
+  /**
+   * Exact 100% tiles of the full-size develop for these rectangles (full-size pixels). The first call develops the
+   * whole picture once (slow, progress in `snapshot().detailProgress`); later tiles are fast. Superseded calls resolve empty.
+   */
+  detailTiles(id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]>;
+  /** Let the full-size detail picture go (leaving 100%). */
+  cancelDetail(id?: string): void;
+  /** The exact picture of a photo's current recipe as a bitmap (no JPEG round trip), or null until rendered. */
+  exactBitmap(id: string): ImageBitmap | null;
+
+  /** A slider or handle is being dragged: new background work waits until 1 s after it ends. */
+  setInteracting(active: boolean): void;
+  /** The photo on screen and its neighbours: it goes to the fast lane, neighbours are prepared next. */
+  setFocus(id: string | null, neighbours?: readonly string[]): void;
+
+  /** Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. */
+  startExport(request: V3ExportRequest): string;
+  /** Start a place's own long work (a Share video) as a job; returns the job id. Stopped with `stopJob`. */
+  startTask(request: V3TaskRequest): string;
+  /** Stop a job after the current file (export) or photo (editing your best). */
+  stopJob(jobId: string): void;
+  /** Pause or resume editing your best. */
+  pauseJob(jobId: string, paused: boolean): void;
+  /** Mark every job as seen (the Done marker clears). */
+  markJobsSeen(): void;
+  /** Remove a finished job's receipt. */
+  dismissJob(jobId: string): void;
 
   /** Stop all background work (page leaving). */
   dispose(): void;

@@ -2,7 +2,29 @@
  * InFlight V3: every word the small four-screen app shows (Add photos, Choose, Edit best, Export). British English, the
  * source for every translation. Placeholders in braces ({count}, {done}) are filled in by `src/v3/ui/text.ts`; keep their
  * names in every language. Reason, step and message keys are the ones the V3 engine and core modules return.
+ *
+ * Each V3 package also keeps its own words in a fragment file beside this one (`places.ts` for the shell, and later
+ * `choose.ts`, `edit.ts`, `adjust.ts`, `tools.ts`, `export.ts`), spread in at the end, so packages never edit the same
+ * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
+import { edit } from './edit';
+import { places } from './places';
+import { choose } from './choose';
+import { share } from './share';
+import { adjust } from './adjust';
+import { tools } from './tools';
+import { account } from './account';
+import { bursts } from './bursts';
+import { shareVideo } from './shareVideo';
+import { packs } from './packs';
+import { found } from './found';
+
+/** The languages every fragment must draft (the full languages; regional ones fall back to these). */
+export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
+
+/** A fragment's drafts: every key in every full language, so a missing sentence is a type error. */
+export type FragmentDrafts<Words> = Record<DraftLanguage, { [K in keyof Words]: string }>;
+
 export const source = {
   appName: "InFlight",
   tagline: "Add your photos. InFlight finds your best, edits them carefully, and you check each one.",
@@ -104,6 +126,8 @@ export const source = {
   reasonFrameDark: "The photo is dark",
   reasonFrameBright: "The photo is bright",
   reasonTooPlain: "Too plain to judge sharpness",
+  reasonSharpBesideFocus: "Sharp just beside where the camera focused",
+  reasonPanning: "Panned shot: the streaked background is intended",
   reasonClipped: "Some areas are pure white or pure black",
   reasonNoisy: "Noise is easy to see",
   reasonStandsOut: "The subject stands out from the background",
@@ -238,6 +262,8 @@ export const source = {
   didHighlights: "Brought back detail in bright areas",
   didContrast: "Adjusted the contrast",
   didWarmth: "Corrected the colour temperature",
+  didTint: "Took out a colour cast",
+  didBlacks: "Set the black and white points",
   didVibrance: "Added a little colour",
   didSubjectLift: "Brightened the subject",
   didSubjectDetail: "Brought out detail in the subject",
@@ -262,7 +288,11 @@ export const source = {
   sliderExposure: "Exposure",
   sliderShadows: "Shadows",
   sliderHighlights: "Highlights",
+  sliderContrast: "Contrast",
+  sliderWhites: "Whites",
+  sliderBlacks: "Blacks",
   sliderWarmth: "Warmth",
+  sliderTint: "Tint",
   sliderVibrance: "Vibrance",
   sliderNoise: "Noise reduction",
   undo: "Undo",
@@ -327,4 +357,32 @@ export const source = {
   errorHeading: "Something went wrong",
   errorBody: "Your originals are safe. Reload the page to carry on.",
   reload: "Reload",
+
+  // The shell (package P3): places, Jobs, messages, keys, Settings, docking, Add.
+  ...places,
+  // Choose (package P4).
+  ...choose,
+
+  // Edit (package P5): the canvas, picks grid, panel tabs, Auto tab, checks, histogram, compare and live preview.
+  ...edit,
+
+  // Share (package P7): the Formats canvas, finishing, Carousel and Collage.
+  ...share,
+
+  // Adjust, Frame, Masks and History (package P6a).
+  ...adjust,
+
+  // Edit's More tools (package P6b): point curve, colour mixer, spot heal, Detail at 100%, Copy to similar.
+  ...tools,
+
+  // Projects home, optional account and Pro (kept from V2, switched off).
+  ...account,
+  // Choose: the burst compare at 100% and the one-line shoot summary.
+  ...bursts,
+  // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
+  ...shareVideo,
+  // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
+  ...packs,
+  // What the background pipeline found: subject kinds, species, readiness, Masks taps, Settings › Models.
+  ...found,
 };

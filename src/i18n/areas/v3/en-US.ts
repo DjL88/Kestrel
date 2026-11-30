@@ -6,4 +6,5 @@ export const enUS: AreaTranslation<typeof source> = {
   reasonColourShift: "The edit would have changed the colors too much",
   didWarmth: "Corrected the color temperature",
   didVibrance: "Added a little color",
+  didTint: "Took out a color cast",
 };

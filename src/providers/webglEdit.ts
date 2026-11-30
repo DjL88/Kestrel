@@ -25,6 +25,9 @@ uniform float gradePivot;
 // Camera calibration (src/core/calibration.ts), on linear light right after white balance.
 uniform bool useCalib;
 uniform mat3 calib;
+// Highlight shoulder (src/core/photoEdits.ts shoulderCurve), on the brightest channel after the gain.
+uniform bool useShoulder;
+uniform float shoulderKnee, shoulderHead;
 uniform vec4 curveLut[${CURVE_VEC4S}];
 uniform vec4 mixerP[6];
 in vec2 uv;
@@ -94,6 +97,18 @@ void main() {
   vec4 texel = texture(src, uv);
   vec3 c = toLinear(texel.rgb) * channelGain;
   if (useCalib) c = max(calib * c, vec3(0.0));
+  if (useShoulder) {
+    float peak = max(c.r, max(c.g, c.b));
+    if (peak > shoulderKnee) {
+      float y = 1.0;
+      if (peak < shoulderHead) {
+        float slope = (shoulderHead - shoulderKnee) / (1.0 - shoulderKnee);
+        float t = (peak - shoulderKnee) / (shoulderHead - shoulderKnee);
+        y = shoulderKnee + (1.0 - shoulderKnee) * (slope * t / (1.0 + (slope - 1.0) * t));
+      }
+      c *= y / peak;
+    }
+  }
   if (highlights != 0.0 || shadows != 0.0 || blackPoint != 0.0 || whitePoint != 1.0) {
     c = (c - blackPoint) / (whitePoint - blackPoint);
     float perceived = toEncoded(vec3(luma(c))).r;
@@ -273,6 +288,11 @@ export function renderEditOnGpu(target: HTMLCanvasElement, edit: PhotoEdit, imag
     }
     gl.uniform1i(gl.getUniformLocation(program, 'useMixer'), params.mixer ? 1 : 0);
     if (params.mixer) gl.uniform4fv(gl.getUniformLocation(program, 'mixerP'), params.mixer);
+    gl.uniform1i(gl.getUniformLocation(program, 'useShoulder'), params.shoulder ? 1 : 0);
+    if (params.shoulder) {
+      gl.uniform1f(gl.getUniformLocation(program, 'shoulderKnee'), params.shoulder.knee);
+      gl.uniform1f(gl.getUniformLocation(program, 'shoulderHead'), params.shoulder.head);
+    }
     gl.uniform1i(gl.getUniformLocation(program, 'useCalib'), params.calibration ? 1 : 0);
     // GLSL matrices are column-major and ours is row-major, so pass it transposed.
     if (params.calibration) {

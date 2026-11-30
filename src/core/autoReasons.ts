@@ -22,7 +22,7 @@ const RULES: readonly [RegExp, AutoReasonKey][] = [
   // autoRenderSupervisor.ts
   [/too small to verify/i, 'subjectSmall'],
   [/removed too much local detail|lost highlight or shadow detail|lost too much texture/i, 'lostDetail'],
-  [/edge overshoot/i, 'halos'],
+  [/edge overshoot|halo round the subject/i, 'halos'],
   [/comparison is incomplete|dimensions are inconsistent|renderer unavailable/i, 'incomplete'],
   // naturalAuto.ts
   [/crunchier/i, 'crunchyBackground'],

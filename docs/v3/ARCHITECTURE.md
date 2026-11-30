@@ -41,7 +41,7 @@ export interface CullMeasures {
   dhash: string; meanLab: [number, number, number];
 }
 export function measureForCull(rgba: Uint8ClampedArray, width: number, height: number, focusBox?: CullBox | null): CullMeasures;
-export function scoreCull(m: CullMeasures, iso?: number): { score: number; reasons: string[] };   // score 0..100
+export function scoreCull(m: CullMeasures, iso?: number, options?: { raw?: boolean }): { score: number; reasons: string[] };   // score 0..100; raw: a dark subject the RAW can recover costs little
 export function dhashDistance(a: string, b: string): number;                                      // 0..64
 ```
 Reason keys (all exist in the `v3` area): `reasonSharpSubject`, `reasonSoft`, `reasonFocusMissed`, `reasonFocusHit`,
@@ -111,8 +111,20 @@ Builds on `naturalAuto`, `planAuto`, `guardHighlights`, `stageNaturalRecipe`, `p
 `superviseAutoRender`, `denoiseBudget`. Denoise: `denoiseOwn` (global, from ISO and the exposure lift), plus a
 background mask (inverted subject, feathered) with extra `denoiseLuminance`, and the subject protected. With a
 `'low'`/null subject: whole-frame only. Step keys: `didLift`, `didDarken`, `didShadows`, `didHighlights`,
-`didContrast`, `didWarmth`, `didVibrance`, `didSubjectLift`, `didSubjectDetail`, `didDenoise`,
+`didContrast`, `didWarmth`, `didTint`, `didBlacks`, `didVibrance`, `didSubjectLift`, `didSubjectDetail`, `didDenoise`,
 `didBackgroundDenoise`, `didGuardHighlights`, `didNothing`.
+
+What a basic editor does, measured on the CC0 bench (PR for edit-plan items 1–6):
+- Every lift carries a highlight shoulder (`rolloff`, photoEdits.ts): the top of the range is compressed instead of
+  clipped, so a bright sky no longer caps the lift. Absent `rolloff` renders byte for byte as before.
+- A lit subject on a frame that is dark all round is lifted as an underexposed frame (aim between subject and frame).
+- The natural gate judges background crunch against the background's own lift (`crunchAgainstLift`), because V3's
+  lifts always carry denoise; the checks render the lift with the luminance filter standing in for the own denoise.
+- A well-exposed frame gets the minimal correct edit (`autoFinish.ts`): black and white points, contrast on a flat
+  frame, crowded highlights pulled in, and a colour cast taken out only from a confident neutral patch.
+- No haloes: the guard's shortfall is no longer pushed into the subject mask; `superviseAutoRender(…, { haloBand: true })`
+  rejects a wide halo band; a `sharp-region` covering more than 40 % of the frame is a landscape (low confidence).
+- Denoise (own and colour `denoise`) from ISO 1600 even without a lift; ISO is read from CR3, RAF and RW2 too.
 
 ## Engine (`src/v3/engine/`) — implements `V3Engine` from `src/v3/contract.ts`
 - `createV3Engine(): V3Engine` (`src/v3/engine/engine.ts`).
@@ -124,11 +136,14 @@ background mask (inverted subject, feathered) with extra `denoiseLuminance`, and
 - Develop/edit: one at a time (RAW develop needs ~2 GB). RAW → `developRaw16InBrowser` → `parseRgb16`.
   Non-RAW → decoded 8-bit expanded to 16-bit. An edit worker holds a 2560 px working copy per pick, finds the
   subject, runs `autoDevelop`, renders before/after/mask JPEGs with `frameAndEditRgb16` (same maths as export).
+  Re-renders keep the photo's denoised stage (`stagedRender.ts`: `editStageRgb16` once, `finishStageRgb16` per slider
+  move), value for value the export maths.
 - Export: re-develop full size, `frameAndEditRgb16`, then `encodeTiff16` or JPEG via `OffscreenCanvas.convertToBlob`.
 - Persistence: decisions, ratings, picks and recipes in IndexedDB `inflight-v3` keyed by name + size + lastModified.
 
 ## UI (`src/v3/ui/`, `src/v3/main.tsx`, `v3.html`)
 Four calm screens: **Add photos** → **Choose** (windowed grid by scene, burst stacks, tiers with words and icons,
 keyboard P/X/U, 1–5, arrows) → **Edit best** (pick count slider 20–50, queue progress, before/after hold-to-compare,
-mask overlay, "what it did", strength, Exposure/Shadows/Highlights/Warmth/Vibrance/Noise sliders, Undo/Redo/Reset)
+mask overlay, "what it did", strength, Exposure/Contrast/Shadows/Highlights/Whites/Blacks/Warmth/Tint/Vibrance/Noise
+sliders, Undo/Redo/Reset)
 → **Export**. Uses V2 tokens (`.inflight-v2` + `tokens.css`).

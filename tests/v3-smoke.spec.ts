@@ -87,14 +87,14 @@ async function addDrawnPhotos(page: import('@playwright/test').Page, count: numb
 }
 
 /** A one-finger flick or a two-finger pinch on an element, through the browser's own touch input (Chromium). */
-async function touch(page: import('@playwright/test').Page, selector: string, kind: 'swipe-left' | 'pinch-out') {
+async function touch(page: import('@playwright/test').Page, selector: string, kind: 'swipe-up' | 'pinch-out') {
   const box = (await page.locator(selector).first().boundingBox())!;
   const x = box.x + box.width / 2;
   const y = box.y + box.height / 2;
   const cdp = await page.context().newCDPSession(page);
-  if (kind === 'swipe-left') {
-    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + 100, y }] });
-    for (let k = 1; k <= 6; k += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: x + 100 - k * 35, y }] });
+  if (kind === 'swipe-up') {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: y + 80 }] });
+    for (let k = 1; k <= 6; k += 1) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 80 - k * 30 }] });
   } else {
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x - 20, y, id: 1 }, { x: x + 20, y, id: 2 }] });
     for (let k = 1; k <= 6; k += 1) {
@@ -105,16 +105,17 @@ async function touch(page: import('@playwright/test').Page, selector: string, ki
   await cdp.detach();
 }
 
-test('V3 Add screen says how it works, and the steps sit at the bottom on a phone', async ({ page }, testInfo) => {
+test('V3 Add says how it works; the places are a rail on a computer and one tab bar at the bottom of a phone', async ({ page }, testInfo) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'How it works' })).toBeVisible();
-  const steps = page.getByRole('navigation', { name: 'Steps' });
-  await expect(steps.getByRole('button', { name: /Add/ })).toHaveAttribute('aria-current', 'step');
-  const box = (await steps.boundingBox())!;
+  const placesNav = page.getByRole('navigation', { name: 'Places' });
+  await expect(placesNav).toHaveCount(1);
+  await expect(placesNav.getByRole('button', { name: /^Add/ })).toHaveAttribute('aria-current', 'page');
+  const box = (await placesNav.boundingBox())!;
   const viewport = page.viewportSize()!;
   if (testInfo.project.name === 'phone') expect(box.y + box.height).toBeGreaterThan(viewport.height - 4);
-  else expect(box.y).toBeLessThan(80);
+  else expect(box.x).toBeLessThan(80);
 });
 
 test('V3 Choose: the large view opens, zooms with + and -, and shows the decisions under the photo', async ({ page }, testInfo) => {
@@ -138,31 +139,31 @@ test('V3 Choose: the large view opens, zooms with + and -, and shows the decisio
   const keep = large.getByRole('button', { name: /^Keep/ });
   await keep.click();
   await expect(keep).toHaveAttribute('aria-pressed', 'true');
-  // A second tap never quietly clears the decision; Unflag (also in the large view) is the one way to clear it.
+  // A second tap never quietly clears the decision; Undecided (also in the large view) is the one way to clear it.
   await keep.click();
   await expect(keep).toHaveAttribute('aria-pressed', 'true');
-  const unflag = large.getByRole('button', { name: /^Unflag/ });
+  const unflag = large.getByRole('button', { name: /^Undecided/ });
   await unflag.click();
   await expect(keep).toHaveAttribute('aria-pressed', 'false');
   await keep.click();
   await expect(keep).toHaveAttribute('aria-pressed', 'true');
   // The words for the decision reach the grid too (never colour alone).
-  await large.getByRole('button', { name: 'Back to the grid' }).click();
+  await large.getByRole('button', { name: testInfo.project.name === 'phone' ? /^Back/ : /^Back to the grid/ }).click();
   await expect(large).toBeHidden();
   await expect(page.getByTestId('v3-tile').filter({ hasText: 'Kept' })).toHaveCount(1);
 });
 
-test('V3 phone: swipe moves to the next photo and a pinch zooms the large view', async ({ page }, testInfo) => {
+test('V3 phone: a flick up moves to the next photo and a pinch zooms the large view', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'touch gestures are checked on the phone project');
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addDrawnPhotos(page, 3);
   // Show every frame, so three drawn pictures are three photos even if they look like one burst.
-  await page.getByLabel('Group bursts').uncheck();
+  await page.getByLabel('Stack bursts').uncheck();
   await page.getByTestId('v3-tile').first().tap();
   const large = page.getByTestId('v3-large');
   await expect(large.getByText(/^1 of 3/)).toBeVisible();
-  await touch(page, '.v3-large-picture', 'swipe-left');
+  await touch(page, '.v3-large-picture', 'swipe-up');
   await expect(large.getByText(/^2 of 3/)).toBeVisible();
   await touch(page, '.v3-large-picture', 'pinch-out');
   await expect(large.getByText(/Zoom (1[5-9]\d|[2-4]\d\d)%/)).toBeVisible();

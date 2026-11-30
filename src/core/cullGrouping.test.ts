@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { groupShoot, type GroupInput } from './cullGrouping';
+import { burstExtras, groupShoot, SUB_BURST_SPAN_MS, type GroupInput } from './cullGrouping';
 import { dhashDistance } from './cullSignals';
 
 /** A hash `bits` bits away from `base` (flipping the lowest bits). */
@@ -36,14 +36,91 @@ test('a burst is frames close in time with a similar picture; it is ranked by sc
   assert.equal(g.get('a3')!.groupId, 'a1');
   assert.equal(g.get('a1')!.groupSize, 3);
   assert.deepEqual(['a2', 'a3', 'a1'].map((id) => g.get(id)!.groupRank), [0, 1, 2]);
-  assert.deepEqual(g.get('b1'), { groupId: 'b1', groupRank: 0, groupSize: 1, scene: 0 });
+  assert.deepEqual(g.get('b1'), { groupId: 'b1', groupRank: 0, groupSize: 1, scene: 0, sequenceId: 'b1', measuredRank: 0 });
 });
 
-test('a burst splits when the picture changes, even within the time gap', () => {
-  const g = groupShoot([shot('x1', 0, A), shot('x2', 300, near(A, 3)), shot('y1', 600, B), shot('y2', 900, near(B, 2))]);
+test('a timed sequence splits on a clear change of colour, not on the difference hash alone', () => {
+  const g = groupShoot([shot('x1', 0, A), shot('x2', 300, near(A, 3)), shot('y1', 600, B, 50, BLUE), shot('y2', 900, near(B, 2), 50, BLUE)]);
   assert.equal(g.get('x2')!.groupId, 'x1');
-  assert.equal(g.get('y1')!.groupId, 'y1');
+  assert.equal(g.get('y1')!.groupId, 'y1', 'a different colour within the time gap: a new sequence');
   assert.equal(g.get('y2')!.groupId, 'y1');
+  // Same colour, a different plain hash (over plain sky the hash flips at random): one moment.
+  const sky = groupShoot([shot('s1', 0, A), shot('s2', 500, B), shot('s3', 1000, C), shot('s4', 1500, near(A, 30))]);
+  assert.equal(new Set(['s1', 's2', 's3', 's4'].map((id) => sky.get(id)!.groupId)).size, 1);
+});
+
+// ---------------------------------------------------------------- sub-bursts: each moment of a long run is its own burst
+
+test('a long run of continuous shooting is cut into moments of about 2-3 s, each with its own top frame, one sequence', () => {
+  order = 0;
+  // 21 s of a bird flying past, a frame every 0.25 s, the same picture and colour throughout (as a run against sky).
+  const items = Array.from({ length: 84 }, (_, i) => shot(`k${i}`, i * 250, near(A, i % 3), 80 + (i % 7)));
+  const g = groupShoot(items);
+  const groups = new Map<string, GroupInput[]>();
+  for (const item of items) groups.set(g.get(item.id)!.groupId, [...(groups.get(g.get(item.id)!.groupId) ?? []), item]);
+  assert.ok(groups.size >= 7 && groups.size <= 11, `${groups.size} moments in 21 s`);
+  for (const members of groups.values()) {
+    const span = Math.max(...members.map((m) => m.takenAt!)) - Math.min(...members.map((m) => m.takenAt!));
+    assert.ok(span <= SUB_BURST_SPAN_MS, `a moment spans ${span} ms`);
+    assert.equal(members.filter((m) => g.get(m.id)!.groupRank === 0).length, 1, 'one top frame per moment');
+  }
+  assert.equal(new Set(items.map((item) => g.get(item.id)!.sequenceId)).size, 1, 'all one run of shooting');
+  assert.equal(g.get('k83')!.sequenceId, 'k0');
+  // Moments keep their order: a later frame never rejoins an earlier moment of its own run as a "near-duplicate".
+  const firsts = [...groups.values()].map((members) => Math.min(...members.map((m) => m.order)));
+  const lasts = [...groups.values()].map((members) => Math.max(...members.map((m) => m.order)));
+  for (let k = 1; k < firsts.length; k += 1) assert.ok(firsts[k] > lasts[k - 1], 'moments do not interleave');
+});
+
+test('EXIF times in whole seconds: a moment covers at most three stamped seconds; frames of one second keep file order', () => {
+  order = 0;
+  const stamps = [0, 0, 0, 0, 1000, 1000, 1000, 2000, 2000, 3000, 3000, 4000];
+  const g = groupShoot(stamps.map((t, i) => shot(`w${i}`, t, near(A, i % 2))));
+  assert.deepEqual(stamps.map((_, i) => g.get(`w${i}`)!.groupId), ['w0', 'w0', 'w0', 'w0', 'w0', 'w0', 'w0', 'w0', 'w0', 'w9', 'w9', 'w9']);
+});
+
+test('the camera panning onto a new background starts a new moment, before the colour change is a new scene', () => {
+  order = 0;
+  // Sky to trees to green hill: each frame a little darker and greener than the one before (never a jump of 0.12).
+  const lab = (i: number): [number, number, number] => [0.6 - 0.018 * i, -0.004 * i, 0.003 * i];
+  const g = groupShoot(Array.from({ length: 12 }, (_, i) => shot(`v${i}`, i * 100, near(A, i % 2), 80, lab(i))));
+  const ids = Array.from({ length: 12 }, (_, i) => g.get(`v${i}`)!.groupId);
+  assert.ok(new Set(ids).size >= 3, `drifting colour: ${new Set(ids).size} moments`);
+  assert.equal(ids[0], ids[1], 'a small change is the same moment');
+  assert.equal(new Set(ids.map((_, i) => g.get(`v${i}`)!.sequenceId)).size, 1, 'still one run');
+});
+
+test('the textured part of the picture decides a new moment; plain sky, whose hash bits flip at random, never does', () => {
+  order = 0;
+  const FULL = 'ffffffffffffffff', NONE = '0000000000000000';
+  const masked = (item: GroupInput, mask: string): GroupInput => ({ ...item, dhashMask: mask });
+  // Textured frames: the picture changes completely half way through (the bird flies out, the trees come in).
+  const textured = groupShoot([masked(shot('t1', 0, A), FULL), masked(shot('t2', 200, near(A, 3)), FULL), masked(shot('t3', 400, B), FULL), masked(shot('t4', 600, near(B, 2)), FULL)]);
+  assert.equal(textured.get('t2')!.groupId, 't1');
+  assert.equal(textured.get('t3')!.groupId, 't3', 'a different textured picture: a new moment');
+  assert.equal(textured.get('t4')!.groupId, 't3');
+  assert.equal(textured.get('t4')!.sequenceId, 't1');
+  // Plain sky: every hash bit is untextured, so however much the plain hash flips, it is one moment.
+  const sky = groupShoot([masked(shot('p1', 0, A), NONE), masked(shot('p2', 200, B), NONE), masked(shot('p3', 400, C), NONE)]);
+  assert.equal(new Set(['p1', 'p2', 'p3'].map((id) => sky.get(id)!.groupId)).size, 1);
+});
+
+test('the subject moving across the frame starts a new moment', () => {
+  order = 0;
+  const at = (item: GroupInput, x: number, y: number): GroupInput => ({ ...item, subjectAt: [x, y] });
+  const g = groupShoot([at(shot('j1', 0, A), 0.2, 0.5), at(shot('j2', 200, A), 0.25, 0.5), at(shot('j3', 400, A), 0.7, 0.45), at(shot('j4', 600, A), 0.72, 0.5)]);
+  assert.equal(g.get('j2')!.groupId, 'j1');
+  assert.equal(g.get('j3')!.groupId, 'j3');
+  assert.equal(g.get('j4')!.groupId, 'j3');
+});
+
+test('burstExtras reads the optional measures and leaves out anything malformed', () => {
+  const read = burstExtras({ subjectDetail: 12.5, dhashMask: '00ff00ff00ff00ff', focusWindow: { x: 0.2, y: 0.4, w: 0.2, h: 0.2 } });
+  assert.equal(read.detail, 12.5);
+  assert.equal(read.dhashMask, '00ff00ff00ff00ff');
+  assert.ok(Math.abs(read.subjectAt![0] - 0.3) < 1e-9 && Math.abs(read.subjectAt![1] - 0.5) < 1e-9);
+  assert.deepEqual(burstExtras({ subjectDetail: Number.NaN, dhashMask: 'xyz', focusWindow: { x: 0.1 } }), {});
+  assert.deepEqual(burstExtras({}), {});
 });
 
 test('a gap over 1.5 s ends a burst unless the next frame is a near-duplicate', () => {
@@ -62,8 +139,12 @@ test('a near-duplicate rejoins its group across an interruption', () => {
 
 test('one odd frame inside a burst does not split it (compared with the last few frames)', () => {
   const g = groupShoot([shot('r1', 0, A), shot('r2', 150, near(A, 2)), shot('odd', 300, B), shot('r3', 450, near(A, 4))]);
-  assert.equal(g.get('odd')!.groupId, 'odd');
-  assert.equal(g.get('r3')!.groupId, 'r1', 'the burst goes on after the odd frame (near-duplicate of r2)');
+  assert.equal(g.get('odd')!.groupId, 'r1', 'timed: a wing across the frame is still the same sequence');
+  assert.equal(g.get('r3')!.groupId, 'r1');
+  order = 0;
+  const u = groupShoot([shot('r1', undefined, A), shot('r2', undefined, near(A, 2)), shot('odd', undefined, B), shot('r3', undefined, near(A, 4))]);
+  assert.equal(u.get('odd')!.groupId, 'odd', 'without times the hash decides');
+  assert.equal(u.get('r3')!.groupId, 'r1', 'and the burst goes on after the odd frame (near-duplicate of r2)');
 });
 
 test('without times, bursts are consecutive by order and still split on a different picture', () => {
@@ -98,8 +179,34 @@ test('every photo is placed once; repeated ids, odd scores and empty input are f
   assert.equal(g.size, 2);
   assert.equal(g.get('e')!.groupRank, 0, 'a NaN score ranks last');
   assert.equal(g.get('d')!.groupRank, 1);
-  const bad = groupShoot([shot('h1', 0, 'not-a-hash'), shot('h2', 100, 'not-a-hash')]);
-  assert.equal(bad.get('h2')!.groupId, 'h2', 'unreadable hashes never group');
+  const bad = groupShoot([shot('h1', undefined, 'not-a-hash'), shot('h2', undefined, 'not-a-hash')]);
+  assert.equal(bad.get('h2')!.groupId, 'h2', 'without times, unreadable hashes never group');
+});
+
+test('one photo with no time no longer sends the whole shoot back to file order', () => {
+  order = 0;
+  // File order differs from capture order (two cards merged); one file's time could not be read.
+  const g = groupShoot([shot('t3', 2_000_000, B), shot('t1', 0, A), shot('t1b', undefined, near(A, 1)), shot('t2', 500, near(A, 2)), shot('t4', 2_000_400, near(B, 1))]);
+  assert.equal(g.get('t2')!.groupId, 't1', 'walked in capture time: t1 and t2 are one burst');
+  assert.equal(g.get('t4')!.groupId, 't3');
+  assert.equal(g.get('t1b')!.groupId, 't1', 'the untimed file walks with the photo before it');
+});
+
+test('detail on the subject ranks a burst, frames within 5 % of the best are tied and keep score order, and the tie is reported', () => {
+  order = 0;
+  const withDetail = (item: GroupInput, detail: number): GroupInput => ({ ...item, detail });
+  const g = groupShoot([
+    withDetail(shot('d1', 0, A, 99), 20), withDetail(shot('d2', 300, near(A, 1), 90), 31),
+    withDetail(shot('d3', 600, near(A, 2), 95), 29.8), withDetail(shot('d4', 900, near(A, 3), 98), 25),
+  ]);
+  assert.deepEqual(['d3', 'd2', 'd4', 'd1'].map((id) => g.get(id)!.groupRank), [0, 1, 2, 3], 'd2 and d3 tie on detail (within 5 %); d3 scores higher');
+  assert.equal(g.get('d1')!.tiedTop, 2, 'two frames are equally sharp at the top');
+  // A tenth of a point of score is noise too: tied frames within one whole point keep file order.
+  const close = groupShoot([withDetail(shot('c1', 0, A, 94.4), 25.6), withDetail(shot('c2', 300, near(A, 1), 94.5), 25.8), withDetail(shot('c3', 600, near(A, 2), 94.5), 25.5)]);
+  assert.equal(close.get('c1')!.groupRank, 0, 'equal detail and score: the first frame, not the noise');
+  const plain = groupShoot([shot('e1', 0, A, 60), shot('e2', 100, near(A, 1), 80)]);
+  assert.equal(plain.get('e2')!.groupRank, 0, 'without detail: by score, as before');
+  assert.equal(plain.get('e2')!.tiedTop, undefined);
 });
 
 test('groups of a long shoot are deterministic', () => {
@@ -109,8 +216,9 @@ test('groups of a long shoot are deterministic', () => {
   for (let i = 0; i < 300; i += 1) items.push(shot(`f${i}`, i * 700 + Math.floor(i / 10) * 15_000, i % 20 < 10 ? near(A, i % 5) : near(B, i % 4), (i * 37) % 100));
   const a = groupShoot(items), b = groupShoot(items.slice().reverse());
   for (const item of items) assert.deepEqual(a.get(item.id), b.get(item.id));
-  const groups = new Set([...a.values()].map((p) => p.groupId));
-  assert.equal(groups.size, 30);
+  // Thirty runs of 6.3 s; each is cut into moments of at most about 2 s (four of 3, 3, 3 and 1 frames).
+  assert.equal(new Set([...a.values()].map((p) => p.sequenceId)).size, 30);
+  assert.equal(new Set([...a.values()].map((p) => p.groupId)).size, 120);
 });
 
 // ---------------------------------------------------------------- V1's rules: camera bodies and the person's choice
@@ -173,4 +281,8 @@ test('the person\'s own choice holds first place in its burst; a rejected frame 
   assert.equal(rejected.get('k3')!.groupRank, 0, 'the next best takes over');
   assert.equal(rejected.get('k1')!.groupRank, 2, 'rejected is last');
   assert.equal(rejected.get('k1')!.groupId, 'k1', 'groups and ids do not move with decisions');
+  // The measured order never follows the person: k1 stays the measured best however they choose (the tier's Best).
+  for (const places of [untouched, kept, starred, rejected]) {
+    assert.deepEqual(['k1', 'k3', 'k2'].map((id) => places.get(id)!.measuredRank), [0, 1, 2]);
+  }
 });

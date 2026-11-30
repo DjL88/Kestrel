@@ -1,0 +1,71 @@
+/* Edit › More tools of package P6b: the list, the tool frame, the point curve, the colour mixer, spot heal and Copy to
+   similar. Tokens from src/v2/ui/tokens.css; 44 px targets (48 px on touch through --v3-target). No colour-only cues. */
+
+.v3-more-tools ul, .v3-heal-list, .v3-copy-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.v3-more-tool {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--v3-target, 48px); padding: 8px 12px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-lg, 10px); background: transparent; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.v3-more-tool:hover { background: var(--bg-surface-hover, rgba(255, 255, 255, 0.04)); border-color: var(--border-strong, var(--border-subtle)); }
+.v3-more-tool-words { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.v3-more-tool-words .v3-muted { font-size: 12px; }
+.v3-more-tool-go { color: var(--text-secondary); font-size: 18px; }
+
+.v3-tool { display: flex; flex-direction: column; gap: 10px; }
+.v3-tool-head { display: flex; align-items: center; gap: 10px; }
+.v3-tool-title { margin: 0; font-size: 15px; }
+.v3-tool-sub { margin: 4px 0 0; font-size: 13px; }
+.v3-tool-tip, .v3-tool-hint { margin: 0; font-size: 12px; }
+.v3-tool-note { margin: 0; font-size: 13px; font-weight: 600; }
+.v3-tool-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.v3-tool-fields { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
+.v3-tool-field-name { font-size: 13px; font-weight: 600; min-height: var(--v3-target, 44px); display: inline-flex; align-items: center; }
+.v3-tool-number { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--text-secondary); }
+.v3-tool-number input {
+  width: 76px; min-height: var(--v3-target, 44px); padding: 0 8px; border: 1px solid var(--border-subtle); border-radius: 8px;
+  background: var(--bg-surface); color: var(--text-primary, inherit); font: inherit; font-variant-numeric: tabular-nums;
+}
+.v3-tool-confirm { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px dashed var(--border-strong, var(--border-subtle)); border-radius: 10px; }
+.v3-tool-confirm p { margin: 0; }
+.v3-tool-yes { border-color: var(--brand-accent); font-weight: 700; }
+
+/* Point curve */
+.v3-curve-wrap { width: 100%; max-width: 300px; }
+.v3-curve { width: 100%; height: auto; display: block; touch-action: none; user-select: none; cursor: crosshair; }
+.v3-curve-bg { fill: var(--bg-surface); stroke: var(--border-subtle); }
+.v3-curve-grid line { stroke: var(--border-subtle); stroke-width: 1; }
+.v3-curve-diagonal { stroke: var(--text-secondary); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.6; }
+.v3-curve-line { fill: none; stroke: var(--text-primary, #f4efe8); stroke-width: 2.5; }
+.v3-curve-hit { fill: transparent; cursor: grab; }
+.v3-curve-point { fill: var(--bg-surface); stroke: var(--text-primary, #f4efe8); stroke-width: 2; cursor: grab; }
+.v3-curve-point.is-selected { fill: var(--brand-accent); stroke-width: 3; }
+.v3-curve-point:focus { outline: none; }
+.v3-curve-point:focus-visible { stroke: var(--brand-accent); stroke-width: 4; }
+
+/* Colour mixer: each colour is a swatch AND its name. */
+.v3-mixer-bands { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.v3-mixer-band {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: var(--v3-target, 48px);
+  padding: 4px 2px; border: 1px solid var(--border-subtle); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; position: relative;
+}
+.v3-mixer-band[aria-checked="true"] { border: 2px solid var(--brand-accent); font-weight: 700; background: var(--brand-accent-soft, transparent); }
+.v3-mixer-swatch { width: 18px; height: 10px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.35); }
+.v3-mixer-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-mixer-changed { position: absolute; top: 2px; right: 5px; font-weight: 800; }
+
+/* Spot heal */
+.v3-heal-item { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--border-subtle); border-radius: 10px; }
+.v3-heal-item.is-selected { border: 2px solid var(--brand-accent); }
+.v3-heal-name {
+  display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; min-height: var(--v3-target, 44px); padding: 0; border: 0;
+  background: transparent; color: inherit; font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+
+/* Copy to similar */
+.v3-copy-list li { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.v3-copy-list img, .v3-copy-thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 4px; background: var(--bg-surface); }
+
+@media (prefers-reduced-motion: reduce) {
+  .v3-more-tool, .v3-mixer-band { transition: none; }
+}

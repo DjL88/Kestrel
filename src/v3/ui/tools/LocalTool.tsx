@@ -1,0 +1,411 @@
+/**
+ * Edit's Masks tab (local areas, spec section 4): at most six areas of your own, each added as Subject, Background,
+ * Tap an area (similar colour and brightness, approximate), Gradient, Oval, Brush (with erase) or Brights/darks.
+ * Each area has show/hide, invert, feather, "Limit to brightness" (a gradient limited to the brights is a sky with no
+ * model), its own five sliders, number fields for every handle, and Remove after a confirm line.
+ * Adding, removing and every released change is one named Undo step (`engine.setMasks`). Auto's own masks belong to the
+ * Auto tab and are not listed here. The mask view is on while this tab is open (O turns it off): the selected area, or
+ * with none selected the subject found automatically, as a striped colour, an outline or grey (Settings).
+ * Subject and Background use the automatic subject, the same one Auto's subject lift and background denoise use (the
+ * subject outline pack's outline when it drew one). "Tap an area" stays on for several taps: each tap adds to the area;
+ * Alt-click, a long press or "Take away" removes a part. The subject outline pack answers when it is usable here, else
+ * the built-in similar-colour selection.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { framingKey, MAX_MASKS, TONAL_BANDS, type Mask, type TonalBand } from '../../../core/maskTypes';
+import { DEFAULT_FRAMING } from '../../../core/photoFraming';
+import { prepareSimilarImage, selectSimilar, SIMILAR_EDGE } from '../../../core/similarArea';
+import {
+  addStrokes, backgroundLayer, brightnessLimitOf, brushLayer, featherLayer, gradientFields, gradientLayer, invertLayer,
+  layerKind, limitToBrightness, nextMaskId, ovalFields, ovalLayer, rangeLayer, removeLayer, setLayerValue, showLayer, similarLayer,
+  strokesFromPoints, subjectLayer, updateLayer, V3_LAYER_KEYS, V3_MAX_LAYERS, withGradientFields, withOvalFields, type MaskBuild,
+  type MaskRefusal, type V3LayerKind,
+} from '../../../core/v3Masks';
+import { addUserLayer, selectionToGrid, userLayers } from '../adjustLogic';
+import { CommitSlider } from '../CommitSlider';
+import type { EditTabSlotProps } from '../editTabSlots';
+import { namedStep } from '../historyStore';
+import { keyContext } from '../keyContext';
+import { samplePicture } from '../live/sample';
+import { useV3Settings, OVERLAY_STYLES, type OverlayStyle } from '../settings';
+import { useSay } from '../shellContext';
+import { T, known, say, signedValue, percent, type TextKey } from '../text';
+import { NumberField } from './CropTool';
+import { useMaskPen, type PenResult, type PlaceMode } from './BrushLayer';
+import { MaskHandles } from './MaskHandles';
+import type { Rgba } from '../checksInput';
+import { packTapArea, tapAreaByPack, type AreaTap } from '../tapArea';
+import { LONG_PRESS_MS } from '../Tile';
+
+const KIND_WORDS: Record<V3LayerKind, TextKey> = {
+  subject: 'maskKindSubject', background: 'maskKindBackground', similar: 'maskKindSimilar', gradient: 'maskKindGradient',
+  oval: 'maskKindOval', brush: 'maskKindBrush', range: 'maskKindRange',
+};
+const BAND_WORDS: Record<TonalBand, TextKey> = {
+  highlights: 'maskBandHighlights', shadows: 'maskBandShadows', whites: 'maskBandWhites', blacks: 'maskBandBlacks', range: 'maskBandRange',
+};
+const STYLE_WORDS: Record<OverlayStyle, TextKey> = { tint: 'maskStyleTint', outline: 'maskStyleOutline', grey: 'maskStyleGrey' };
+const LAYER_SLIDERS: Record<(typeof V3_LAYER_KEYS)[number], TextKey> = {
+  exposure: 'sliderExposure', contrast: 'sliderContrast', warmth: 'sliderWarmth', texture: 'adjTexture', denoise: 'sliderNoise',
+};
+type AddKind = 'subject' | 'background' | 'tap' | 'gradient' | 'oval' | 'brush' | 'range';
+const ADD_KINDS: readonly { kind: AddKind; word: TextKey; tip: TextKey }[] = [
+  { kind: 'subject', word: 'maskKindSubject', tip: 'tipMaskSubject' },
+  { kind: 'background', word: 'maskKindBackground', tip: 'tipMaskSubject' },
+  { kind: 'tap', word: 'maskAddTap', tip: 'tipMaskTap' },
+  { kind: 'gradient', word: 'maskKindGradient', tip: 'tipMaskGradient' },
+  { kind: 'oval', word: 'maskKindOval', tip: 'tipMaskOval' },
+  { kind: 'brush', word: 'maskKindBrush', tip: 'tipMaskBrush' },
+  { kind: 'range', word: 'maskAddRange', tip: 'tipMaskRange' },
+];
+
+const refusalWord = (reason: MaskRefusal) => known(`maskRefused${reason[0].toUpperCase()}${reason.slice(1)}`) ?? T.maskRefusedInvalid;
+
+/** The selected area, kept while moving between tabs (only for the photo it belongs to). */
+let lastSelected: { photo: string; mask: string } | null = null;
+
+export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen }: EditTabSlotProps) {
+  const tell = useSay();
+  const settings = useV3Settings();
+  const masks = useMemo(() => recipe?.masks ?? [], [recipe]);
+  const layers = userLayers(masks);
+  const [selectedState, setSelectedState] = useState<{ photo: string; mask: string } | null>(lastSelected);
+  const selectedId = selectedState?.photo === id ? selectedState.mask : null;
+  const select = (next: string | null) => { lastSelected = next ? { photo: id, mask: next } : null; setSelectedState(lastSelected); };
+  const selected = layers.find((m) => m.id === selectedId) ?? null;
+  const [mode, setMode] = useState<PlaceMode | null>(null);
+  const [erase, setErase] = useState(false);
+  const [brushSize, setBrushSize] = useState(6);
+  const [show, setShow] = useState(true);
+  const [tapRemove, setTapRemove] = useState(false);
+  const [byPack, setByPack] = useState(false);
+  /** The area being built by taps (its id and the taps so far), so a further tap adds to it. */
+  const tapping = useRef<{ maskId: string; taps: AreaTap[] } | null>(null);
+  const altDown = useRef(false);
+  const [style, setStyle] = useState<OverlayStyle>(settings.overlay.style);
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const [picture, setPicture] = useState<Rgba | null>(null);
+  const ready = (photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot') && Boolean(recipe);
+  const fk = framingKey(photo.edit.framing ?? DEFAULT_FRAMING);
+  const pixels = photo.edit.pixels;
+  const aspect = pixels ? pixels.height / pixels.width : picture ? picture.height / picture.width : 2 / 3;
+  const subject = photo.edit.auto?.subject ?? null;
+  const subjectFor = subject ? { grid: subject.grid, confidence: subject.confidence, method: subject.method } : null;
+
+  useEffect(() => { setConfirmRemove(false); }, [selectedId]);
+  // Whether taps go to the subject outline pack (asked once per photo; never downloads).
+  useEffect(() => {
+    let live = true;
+    void tapAreaByPack().then((yes) => { if (live) setByPack(yes); });
+    return () => { live = false; };
+  }, [id]);
+  // Alt held while tapping takes that part away.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { altDown.current = event.altKey; };
+    const onBlur = () => { altDown.current = false; };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    window.addEventListener('blur', onBlur);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); };
+  }, []);
+  useEffect(() => { if (mode !== 'tap') tapping.current = null; }, [mode]);
+  // The picture on screen, small, for brightness ranges and for Tap an area.
+  const url = photo.edit.afterUrl ?? photo.thumbUrl;
+  useEffect(() => {
+    let live = true;
+    if (url) void samplePicture(url, SIMILAR_EDGE).then((rgba) => { if (live) setPicture(rgba); });
+    return () => { live = false; };
+  }, [url]);
+  // Placing follows the selected area: an oval or gradient is redrawn by a drag, a brush paints.
+  useEffect(() => {
+    if (mode === 'tap') return;
+    setMode(selected?.kind === 'radial' ? 'oval' : selected?.kind === 'linear' ? 'gradient' : selected?.kind === 'brush' ? 'brush' : null);
+  }, [selected?.id, selected?.kind]); // eslint-disable-line react-hooks/exhaustive-deps
+  // O shows or hides the mask (not in a text field, no modifiers).
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
+      if (event.code !== 'KeyO' || keyContext(event.target).inField || document.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      setShow((on) => !on);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const commit = (next: Mask[], label: string) => {
+    if (!recipe) return;
+    onDraft({ ...recipe, masks: next });
+    namedStep(engine, id, label, () => engine.setMasks(id, next));
+    onCommit();
+  };
+  const nameOf = (mask: Mask) => say('maskName', { n: layers.findIndex((m) => m.id === mask.id) + 1, kind: T[KIND_WORDS[layerKind(mask)]] });
+  const numberOf = (maskId: string) => layers.findIndex((m) => m.id === maskId) + 1;
+  const change = (next: Mask[], what: string) => { if (selected) commit(next, say('histMaskChanged', { n: numberOf(selected.id), what })); };
+
+  const buildFor = (kind: AddKind, maskId: string): MaskBuild | null => {
+    switch (kind) {
+      case 'subject': return subjectLayer(maskId, subjectFor, fk);
+      case 'background': return backgroundLayer(maskId, subjectFor, fk);
+      case 'gradient': return gradientLayer(maskId);
+      case 'oval': return ovalLayer(maskId);
+      case 'brush': return brushLayer(maskId);
+      case 'range': return rangeLayer(maskId, 'highlights');
+      default: return null;
+    }
+  };
+  const add = (kind: AddKind) => {
+    if (kind === 'tap') { setMode((now) => (now === 'tap' ? null : 'tap')); return; }
+    const maskId = nextMaskId(masks);
+    const build = buildFor(kind, maskId);
+    if (!build) return;
+    const result = addUserLayer(masks, build);
+    if (!result.ok) { tell('info', refusalWord(result.reason)); return; }
+    const added = result.masks[result.masks.length - 1];
+    commit(result.masks, say('histMaskAdded', { n: layers.length + 1, kind: T[KIND_WORDS[layerKind(added)]] }));
+    select(maskId);
+  };
+  const refusedOf = (kind: AddKind): MaskRefusal | null => {
+    if (layers.length >= V3_MAX_LAYERS) return 'full';
+    if (kind !== 'subject' && kind !== 'background') return null;
+    const build = subjectLayer('probe', subjectFor, fk);
+    return build.ok ? null : build.reason;
+  };
+
+  /** One tap: a new area, or a part added to (or taken from) the area being built. One Undo step each. */
+  const onTap = async (point: { x: number; y: number }, remove: boolean) => {
+    const was = tapping.current;
+    const building = was && masks.some((m) => m.id === was.maskId) ? was : null;
+    if (!building && remove) { tell('info', T.maskTapFirstAdds); return; }
+    const taps: AreaTap[] = [...(building?.taps ?? []), { x: point.x, y: point.y, add: !remove }];
+    const maskId = building?.maskId ?? nextMaskId(masks);
+    let selection = url ? await packTapArea(url, `${id}|${url}`, taps) : null;
+    if (!selection) {
+      if (!picture) return;
+      selection = selectSimilar(prepareSimilarImage(picture.width, picture.height, picture.data), taps);
+    }
+    const built = similarLayer(maskId, selectionToGrid(selection), fk);
+    if (!built.ok) { tell('info', refusalWord(built.reason)); return; }
+    if (building) {
+      const next = updateLayer(masks, maskId, (m) => ({ ...built.mask, id: m.id, edit: m.edit, invert: m.invert, hidden: m.hidden, feather: m.feather } as Mask));
+      tapping.current = { maskId, taps };
+      commit(next, say('histMaskChanged', { n: numberOf(maskId), what: remove ? T.maskTapRemove : T.maskTapAdd }));
+      return;
+    }
+    const added = addUserLayer(masks, built);
+    if (!added.ok) { tell('info', refusalWord(added.reason)); return; }
+    const newId = added.masks[added.masks.length - 1].id;
+    tapping.current = { maskId: newId, taps };
+    commit(added.masks, say('histMaskAdded', { n: layers.length + 1, kind: T.maskKindSimilar }));
+    select(newId);
+  };
+
+  const onPen = (result: PenResult) => {
+    const [first] = result.points;
+    const last = result.points[result.points.length - 1];
+    if (result.mode === 'tap') {
+      const longPress = result.heldMs >= LONG_PRESS_MS && Math.hypot(last.x - first.x, last.y - first.y) < 0.01;
+      void onTap(last, tapRemove !== (altDown.current || longPress));
+      return;
+    }
+    if (!selected) return;
+    if (result.mode === 'gradient' && Math.hypot(last.x - first.x, last.y - first.y) > 0.01) {
+      change(updateLayer(masks, selected.id, (m) => (m.kind === 'linear' ? { ...m, x1: first.x, y1: first.y, x2: last.x, y2: last.y } : m)), T.maskKindGradient);
+    } else if (result.mode === 'oval') {
+      const rx = Math.max(0.01, Math.abs(last.x - first.x)), ry = Math.max(0.01, Math.abs(last.y - first.y) * aspect);
+      change(updateLayer(masks, selected.id, (m) => (m.kind === 'radial' ? { ...m, cx: first.x, cy: first.y, rx, ry } : m)), T.maskKindOval);
+    } else if (result.mode === 'brush') {
+      const strokes = strokesFromPoints(result.points, brushSize / 200, result.erase, Boolean(selected.invert), result.isPen);
+      if (strokes.length) change(addStrokes(masks, selected.id, strokes), T.histMaskPainted);
+    }
+  };
+  const stroke = useMaskPen(setPen, ready ? mode : null, brushSize, erase, onPen);
+  // With no area selected, the mask view shows the subject found automatically (what Subject would add).
+  const previewKey = subjectFor ? `${subjectFor.confidence}|${subjectFor.grid.w}x${subjectFor.grid.h}|${subjectFor.grid.data.length}|${fk}` : '';
+  const preview = useMemo(() => {
+    const built = subjectLayer('subject-preview', subjectFor, fk);
+    return built.ok ? built.mask : null;
+  }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = selected ?? (mode === null ? preview : null);
+
+  if (!ready) return <p className="v3-muted v3-studio-note">{T.studioNotReady}</p>;
+
+  const limit = selected ? brightnessLimitOf(masks, selected.id) : null;
+  const oval = selected ? ovalFields(selected) : null;
+  const gradient = selected ? gradientFields(selected) : null;
+  const hint = mode === 'tap' ? (byPack ? T.maskTapHintPack : T.maskTapHintMore) : mode === 'gradient' ? T.maskDragGradient : mode === 'oval' ? T.maskDragOval : mode === 'brush' ? T.maskBrushHint : null;
+
+  return (
+    <div className="v3-masks" data-testid="v3-masks">
+      <MaskHandles masks={selected || !shown ? masks : [shown]} selected={shown} show={show} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
+        stroke={stroke ? { ...stroke, radius: brushSize / 200 } : null} />
+
+      <section aria-labelledby="v3-mask-list-title">
+        <h3 id="v3-mask-list-title" className="v3-small-heading">{T.maskAreas}</h3>
+        {layers.length === 0 ? <p className="v3-muted" data-testid="v3-mask-none">{T.maskNone}</p> : (
+          <ul className="v3-mask-list" data-testid="v3-mask-list">
+            {layers.map((mask) => (
+              <li key={mask.id}>
+                <button type="button" className="v3-mask-row" aria-pressed={mask.id === selectedId} onClick={() => select(mask.id === selectedId ? null : mask.id)}
+                  data-testid="v3-mask-row" data-kind={layerKind(mask)} data-invert={mask.invert ? 'yes' : 'no'}>
+                  <span className="v3-mask-name">{nameOf(mask)}</span>
+                  {mask.hidden && <span className="v3-muted"> · {T.maskShow}: {T.switchOff}</span>}
+                  {mask.invert && <span className="v3-muted"> · {T.maskInvert}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section aria-labelledby="v3-mask-add-title">
+        <h3 id="v3-mask-add-title" className="v3-small-heading">{T.maskAdd}</h3>
+        <div className="v3-studio-pills" role="group" aria-labelledby="v3-mask-add-title">
+          {ADD_KINDS.map(({ kind, word, tip }) => {
+            const refused = refusedOf(kind);
+            return (
+              <button key={kind} type="button" className="v3-chip" disabled={Boolean(refused)} aria-pressed={kind === 'tap' ? mode === 'tap' : undefined}
+                title={refused ? refusalWord(refused) : kind === 'subject' && subject?.method === 'subject-outline' ? T.subjectOutlined : kind === 'tap' && byPack ? T.tipMaskTapPack : T[tip]} onClick={() => add(kind)} data-testid={`v3-mask-add-${kind}`}>
+                {T[word]}
+              </button>
+            );
+          })}
+        </div>
+        {refusedOf('subject') && refusedOf('subject') !== 'full' && <p className="v3-hint" data-testid="v3-mask-subject-refused">{refusalWord(refusedOf('subject')!)}</p>}
+      </section>
+
+      {hint && <p className="v3-hint v3-studio-place" data-testid="v3-mask-hint">{hint}</p>}
+      {mode === 'tap' && (
+        <div className="v3-studio-pills" role="group" aria-label={T.maskAddTap}>
+          <button type="button" className="v3-chip" aria-pressed={!tapRemove} onClick={() => setTapRemove(false)} data-testid="v3-tap-add">{T.maskTapAdd}</button>
+          <button type="button" className="v3-chip" aria-pressed={tapRemove} onClick={() => setTapRemove(true)} title={T.tipMaskTapRemove} data-testid="v3-tap-remove">{T.maskTapRemove}</button>
+          <button type="button" className="v3-chip" onClick={() => setMode(null)} data-testid="v3-tap-done">{T.maskTapDone}</button>
+        </div>
+      )}
+
+      <div className="v3-row v3-studio-row">
+        <label className="v3-switch-row">
+          <input type="checkbox" checked={show} onChange={(event) => setShow(event.currentTarget.checked)} aria-keyshortcuts="O" data-testid="v3-mask-show-overlay" />
+          <span>{T.maskOverlay} <kbd>O</kbd></span>
+        </label>
+        <label className="v3-select">
+          <span>{T.maskOverlayStyle}</span>
+          <select value={style} onChange={(event) => setStyle(event.currentTarget.value as OverlayStyle)} data-testid="v3-mask-style">
+            {OVERLAY_STYLES.map((s) => <option key={s} value={s}>{T[STYLE_WORDS[s]]}</option>)}
+          </select>
+        </label>
+      </div>
+      {show && selected && <p className="v3-legend" data-testid="v3-mask-legend">{say('maskLegend', { name: nameOf(selected), style: T[STYLE_WORDS[style]] })}</p>}
+      {show && !selected && shown && (
+        <p className="v3-legend" data-testid="v3-mask-legend">
+          {say('maskLegend', { name: subject?.method === 'subject-outline' ? T.subjectOutlined : T.maskSubjectFound, style: T[STYLE_WORDS[style]] })}
+        </p>
+      )}
+
+      {selected && (
+        <section className="v3-mask-detail" aria-label={nameOf(selected)} data-testid="v3-mask-detail">
+          <h3 className="v3-small-heading">{nameOf(selected)}</h3>
+          <div className="v3-row v3-studio-row">
+            <label className="v3-switch-row">
+              <input type="checkbox" checked={!selected.hidden} data-testid="v3-mask-visible"
+                onChange={(event) => change(showLayer(masks, selected.id, event.currentTarget.checked), T.maskShow)} />
+              <span>{T.maskShow}</span>
+            </label>
+            <label className="v3-switch-row" title={T.tipMaskInvert}>
+              <input type="checkbox" checked={Boolean(selected.invert)} data-testid="v3-mask-invert"
+                onChange={() => change(invertLayer(masks, selected.id), T.maskInvert)} />
+              <span>{T.maskInvert}</span>
+            </label>
+          </div>
+
+          {selected.kind === 'brush' && (
+            <>
+              <div className="v3-studio-pills" role="group" aria-label={T.maskKindBrush}>
+                <button type="button" className="v3-chip" aria-pressed={!erase} onClick={() => setErase(false)} data-testid="v3-brush-paint">{T.maskBrushPaint}</button>
+                <button type="button" className="v3-chip" aria-pressed={erase} onClick={() => setErase(true)} data-testid="v3-brush-erase">{T.maskBrushErase}</button>
+              </div>
+              <CommitSlider label={T.maskBrushSize} min={1} max={30} step={1} value={brushSize} format={(v) => percent(v)}
+                onDraft={setBrushSize} onCommit={setBrushSize} testId="v3-brush-size" />
+            </>
+          )}
+
+          <CommitSlider label={T.maskFeather} min={0} max={100} step={1} value={Math.round(selected.feather * 100)} format={(v) => percent(v)}
+            hint={T.tipMaskFeather} testId="v3-mask-feather"
+            onStart={() => engine.setInteracting(true)}
+            onDraft={(v) => { if (recipe) onDraft({ ...recipe, masks: featherLayer(masks, selected.id, v / 100) }); }}
+            onEnd={() => { engine.setInteracting(false); onDraft(null); }}
+            onCommit={(v) => { engine.setInteracting(false); change(featherLayer(masks, selected.id, v / 100), `${T.maskFeather} ${percent(v)}`); }} />
+
+          {layerKind(selected) !== 'range' && (
+            <label className="v3-select" title={T.tipMaskLimit}>
+              <span>{T.maskLimit}</span>
+              <select value={limit?.band ?? ''} data-testid="v3-mask-limit"
+                onChange={(event) => {
+                  const band = (event.currentTarget.value || null) as TonalBand | null;
+                  if (masks.length >= MAX_MASKS && band && !limit) { tell('info', T.maskRefusedFull); return; }
+                  change(limitToBrightness(masks, selected.id, band), band ? `${T.maskLimit}: ${T[BAND_WORDS[band]]}` : T.maskLimitNone);
+                }}>
+                <option value="">{T.maskLimitNone}</option>
+                {TONAL_BANDS.map((band) => <option key={band} value={band}>{T[BAND_WORDS[band]]}</option>)}
+              </select>
+            </label>
+          )}
+          {selected.kind === 'tonal' && (
+            <label className="v3-select">
+              <span>{T.maskKindRange}</span>
+              <select value={selected.band} data-testid="v3-mask-band"
+                onChange={(event) => {
+                  const band = event.currentTarget.value as TonalBand;
+                  const fresh = rangeLayer(selected.id, band);
+                  if (fresh.ok) change(updateLayer(masks, selected.id, (m) => (fresh.mask.kind === 'tonal' ? { ...m, ...fresh.mask, edit: m.edit, invert: m.invert, hidden: m.hidden } as Mask : m)), T[BAND_WORDS[band]]);
+                }}>
+                {TONAL_BANDS.map((band) => <option key={band} value={band}>{T[BAND_WORDS[band]]}</option>)}
+              </select>
+            </label>
+          )}
+
+          {V3_LAYER_KEYS.map((key) => (
+            <CommitSlider key={key} label={T[LAYER_SLIDERS[key]]} min={key === 'denoise' ? 0 : -2} max={2} step={0.05}
+              value={selected.edit[key] ?? 0} format={signedValue} typeable testId={`v3-mask-${key}`}
+              onStart={() => engine.setInteracting(true)}
+              onDraft={(v) => { if (recipe) onDraft({ ...recipe, masks: setLayerValue(masks, selected.id, key, v) }); }}
+              onEnd={() => { engine.setInteracting(false); onDraft(null); }}
+              onCommit={(v) => { engine.setInteracting(false); change(setLayerValue(masks, selected.id, key, v), `${T[LAYER_SLIDERS[key]]} ${signedValue(v)}`); }} />
+          ))}
+
+          {oval && (
+            <fieldset className="v3-number-fields" data-testid="v3-oval-fields">
+              <legend className="v3-small-heading">{T.maskKindOval}</legend>
+              {([['centreX', 'maskCentreX'], ['centreY', 'maskCentreY'], ['width', 'maskWidth'], ['height', 'maskHeight'], ['angle', 'maskAngle']] as const).map(([key, word]) => (
+                <NumberField key={key} label={T[word]} value={oval[key]} testId={`v3-oval-${key}`}
+                  onValue={(value) => change(updateLayer(masks, selected.id, (m) => withOvalFields(m, { [key]: value })), T[word])} />
+              ))}
+            </fieldset>
+          )}
+          {gradient && (
+            <fieldset className="v3-number-fields" data-testid="v3-gradient-fields">
+              <legend className="v3-small-heading">{T.maskKindGradient}</legend>
+              {([['startX', 'maskStartX'], ['startY', 'maskStartY'], ['endX', 'maskEndX'], ['endY', 'maskEndY']] as const).map(([key, word]) => (
+                <NumberField key={key} label={T[word]} value={gradient[key]} testId={`v3-gradient-${key}`}
+                  onValue={(value) => change(updateLayer(masks, selected.id, (m) => withGradientFields(m, { [key]: value })), T[word])} />
+              ))}
+            </fieldset>
+          )}
+
+          {confirmRemove ? (
+            <div className="v3-row v3-studio-row" role="group" data-testid="v3-mask-confirm">
+              <span>{say('maskRemoveConfirm', { name: nameOf(selected) })}</span>
+              <button type="button" className="v3-button" data-testid="v3-mask-remove-yes"
+                onClick={() => { const n = numberOf(selected.id); select(null); commit(removeLayer(masks, selected.id), say('histMaskRemoved', { n })); }}>
+                {T.maskRemove}
+              </button>
+              <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(false)}>{T.cancel}</button>
+            </div>
+          ) : (
+            <button type="button" className="v3-button v3-quiet" onClick={() => setConfirmRemove(true)} data-testid="v3-mask-remove">{T.maskRemove}</button>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

@@ -459,6 +459,69 @@ export class BrowserPreviewProvider implements PreviewProvider {
     return url ? this.urlSources.get(url) : undefined;
   }
 
+  /** The camera's full-size JPEGs found for the zoom (fullCameraPreview), newest last; a few MB each, so only two. */
+  private cameraPreviews = new Map<string, { from: Blob | LinkedInfo; generation: number; task: Promise<Blob | null> }>();
+
+  /**
+   * The camera's own largest JPEG inside a RAW, for the zoomed-in part of an unedited photo while its full-size develop is
+   * made (FrameImage): from the original already read into this session, else read from just that part of the linked
+   * file. A linked file is checked as its tile thumbnail is (the size and modified time it was added with, before and
+   * after the read), not fingerprinted: this picture is only shown, labelled as the camera preview, and nothing is
+   * developed, exported or attached from it, while a fingerprint is a whole read of a 30-60 MB RAW that would compete
+   * with the full develop being read at the same moment. Found once per original and kept (two at most), so asking again
+   * (a new develop revision, a remount, a revisit) reads nothing more. Null on any doubt, for a file that is not a RAW,
+   * or for a demo. Never reads a whole original for this and never develops anything.
+   */
+  fullCameraPreview(frame: PhotoFrame): Promise<Blob | null> {
+    if (frame.isDemo || !isRawPreviewFile(frame.filename)) return Promise.resolve(null);
+    const key = frame.stableKey;
+    const local = this.localBlobs.get(key);
+    const linked = local ? undefined : this.linked.get(key);
+    const from = local ?? linked;
+    if (!from) return Promise.resolve(null);
+    const generation = this.linkedGeneration.get(key) ?? 0;
+    const known = this.cameraPreviews.get(key);
+    if (known && known.from === from && known.generation === generation) {
+      this.cameraPreviews.delete(key);
+      this.cameraPreviews.set(key, known);
+      return known.task;
+    }
+    const isCurrent = () => (this.linkedGeneration.get(key) ?? 0) === generation &&
+      (local ? this.localBlobs.get(key) === local : this.linked.get(key) === linked);
+    const task = (async () => {
+      const preview = local ? await extractNefPreview(local).catch(() => null) : await this.statCheckedPreview(linked!);
+      return preview && isCurrent() ? preview : null;
+    })();
+    const entry = { from, generation, task };
+    this.cameraPreviews.set(key, entry);
+    // A failure is not kept: the next ask tries again (a drive reconnected, say).
+    void task.then((found) => { if (!found && this.cameraPreviews.get(key) === entry) this.cameraPreviews.delete(key); });
+    while (this.cameraPreviews.size > 2) {
+      const oldest = this.cameraPreviews.keys().next().value;
+      if (oldest === undefined) break;
+      this.cameraPreviews.delete(oldest);
+    }
+    return task;
+  }
+
+  /** The largest embedded JPEG of a linked RAW, read by range and checked by size and modified time only (no fingerprint). */
+  private async statCheckedPreview(linked: LinkedInfo): Promise<Blob | null> {
+    if (!linked.openRange) return null;
+    let range: LinkedRange | null = null;
+    try {
+      range = await linked.openRange();
+      if (!range.unchanged) return null;
+      const preview = await extractNefPreview(range.blob as unknown as Blob);
+      if (!preview) return null;
+      const bytes = await materialize(preview, 'image/jpeg');
+      return await range.unchanged() ? bytes : null;
+    } catch {
+      return null;
+    } finally {
+      await range?.close().catch(() => undefined);
+    }
+  }
+
   /**
    * Screen-sized pictures developed in the background from the RAW sensor data (src/core/backgroundDevelop.ts), stored
    * beside the embedded previews and keyed by the original's identity and the develop's version. Tiles and the first
@@ -941,6 +1004,7 @@ export class BrowserPreviewProvider implements PreviewProvider {
     this.diskPictureTimer = null;
     this.offlinePreviewEpoch += 1;
     this.pendingFull.clear();
+    this.cameraPreviews.clear();
     for (const url of this.thumbUrlCache.values()) {
       if (url.startsWith('blob:')) URL.revokeObjectURL(url);
     }

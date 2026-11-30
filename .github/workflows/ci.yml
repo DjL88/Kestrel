@@ -22,12 +22,14 @@ concurrency:
 permissions:
   contents: read
 jobs:
-  check:
+  # The checks run as parallel jobs, so a pull request waits about 12 minutes instead of about 28 (owner, 30 Nov 2026):
+  # `unit` (lint, unit tests, both builds, the two timing tests that must run alone), four `browser` shards and
+  # `devserver`. `check` is the one result to read: it passes only when every one of them passed. Each extra job repeats
+  # about 3 minutes of set-up, so a run costs a few more paid minutes than one long job did.
+  unit:
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
-    # 2-core runners since the repository went private (26 Nov 2026): set-up, lint, unit tests and build take about
-    # 5 minutes, browser tests about 20 and dev-server tests about 6, so 30 minutes cut the job short.
-    timeout-minutes: 50
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,41 +79,147 @@ jobs:
         run: npx playwright install --with-deps chromium
       - if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      # Playwright builds and serves the production app before running the tests. Desktop and phone projects.
-      # Every spec runs and any failure fails the job; the step never runs past 35 minutes (everything before it takes
-      # about 2.5 minutes on GitHub). Each test still has its 90 s limit for slow on-device models.
-      - name: Browser tests
-        timeout-minutes: 35
-        # The culling speed check and the stress test (@stress) run on their own afterwards: on a 2-core runner, a second
-        # browser beside the first multiplies the timings it measures, and the stress test keeps the processor busy on
-        # purpose, which would slow any test running beside it.
-        run: npx playwright test --workers=2 --grep-invert "v2-cull-speed|@stress"
+      # The culling speed check and the stress test (@stress) run here, each alone on its runner: on a 2-core runner a
+      # second browser beside the first multiplies the timings measured, and the stress test keeps the processor busy on
+      # purpose, which would slow any test running beside it. The browser shards skip both.
       - name: Browser test (culling speed, alone)
         timeout-minutes: 10
         run: npx playwright test tests/v2-cull-speed.spec.ts --workers=1
       - name: Browser test (responsive under load, alone)
         timeout-minutes: 10
         run: npx playwright test --grep @stress --workers=1
-      # Board job p5-export: full-size exports are pixel-exact to the intended render and originals are never changed,
-      # proved through the real app on synthetic files and two CC0 camera RAWs from raw.pixls.us (about 50 MB, cached,
-      # pinned by SHA-256 in tests/exportExactness.ts, never committed).
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: unit-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Every other browser spec, desktop and phone projects, split four ways by Playwright (--shard). Any failure fails
+  # its shard and so `check`. Each shard builds and serves the production app itself, as the single job did.
+  browser:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache@v4
+        with:
+          path: |
+            public/models/clip-vit-b32-vision-uint8.onnx
+            public/models/dinov2-small-fp16.onnx
+            public/models/species-world.json
+            public/models/species-mammals.json
+            public/models/species-reptiles.json
+            public/models/species-amphibians.json
+            public/models/species-odonata.json
+            public/models/species-lepidoptera.json
+          key: bundled-models-${{ hashFiles('models/bundled-models.json') }}
+      - run: npm run models:fetch
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
+      # Each test still has its 90 s limit for slow on-device models.
+      - name: Browser tests (shard ${{ matrix.shard }} of 4)
+        timeout-minutes: 20
+        run: npx playwright test --workers=2 --grep-invert "v2-cull-speed|@stress" --shard=${{ matrix.shard }}/4
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: browser-test-results-${{ matrix.shard }}
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Board job p5-export: full-size exports are pixel-exact to the intended render and originals are never changed,
+  # proved through the real app on synthetic files and two CC0 camera RAWs from raw.pixls.us (about 50 MB, cached,
+  # pinned by SHA-256 in tests/exportExactness.ts, never committed). Every dev-server spec: export exactness and
+  # originals untouched, the verified-asset specs, and the account specs.
+  devserver:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - uses: actions/cache@v4
+        with:
+          path: |
+            public/models/clip-vit-b32-vision-uint8.onnx
+            public/models/dinov2-small-fp16.onnx
+            public/models/species-world.json
+            public/models/species-mammals.json
+            public/models/species-reptiles.json
+            public/models/species-amphibians.json
+            public/models/species-odonata.json
+            public/models/species-lepidoptera.json
+          key: bundled-models-${{ hashFiles('models/bundled-models.json') }}
+      - run: npm run models:fetch
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: pw-cache
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ steps.pw.outputs.version }}
+      - if: steps.pw-cache.outputs.cache-hit != 'true'
+        run: npx playwright install --with-deps chromium
+      - if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: npx playwright install-deps chromium
       - uses: actions/cache@v4
         with:
           path: raw-samples
           key: raw-samples-exactness-v1
       - name: Fetch CC0 camera RAWs for the export proof
         run: node scripts/fetch-raw-samples.mjs --exactness
-      # Every dev-server spec: export exactness and originals untouched, the verified-asset specs, and the account specs.
       - name: Dev-server browser tests
         timeout-minutes: 25
         run: npx playwright test -c playwright.dev.config.ts --workers=2
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: browser-test-results
+          name: devserver-test-results
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one result to read (and the name PR monitors and merge tools look for): it passes only when unit, every browser
+  # shard and devserver passed. A draft pull request skips them all, and then this is skipped too.
+  check:
+    if: always() && github.event.pull_request.draft != true
+    needs: [unit, browser, devserver]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every check passed
+        run: |
+          echo "unit=${{ needs.unit.result }} browser=${{ needs.browser.result }} devserver=${{ needs.devserver.result }}"
+          test "${{ needs.unit.result }}" = success && test "${{ needs.browser.result }}" = success && test "${{ needs.devserver.result }}" = success
+
   # RAW quality gate (scripts/raw-gate): Kestrel's develop, with no edits, against the camera's own embedded JPEG of the
   # same frame, on three CC0 Nikon Z8 files from raw.pixls.us (HE, HE* and 14-bit lossless; about 115 MB, cached, never
   # committed). Fails when detail, noise, colour or tone moves the wrong way past the committed baseline

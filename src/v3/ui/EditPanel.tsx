@@ -64,7 +64,8 @@ function WhatItDid({ photo }: { photo: V3Photo }) {
   const trusted = subject && subject.confidence !== 'low' && subject.method !== 'none';
   const method = !trusted ? T.subjectNone
     : subject.method === 'focus-and-separation' ? T.subjectFocusAndSeparation
-      : subject.method === 'focus-box' ? T.subjectFocusBox : T.subjectSharpRegion;
+      : subject.method === 'focus-box' ? T.subjectFocusBox
+        : subject.method === 'subject-outline' ? T.subjectOutlined : T.subjectSharpRegion;
   const level = subject?.confidence === 'high' ? T.confidenceHigh : subject?.confidence === 'medium' ? T.confidenceMedium : T.confidenceLow;
   return (
     <>

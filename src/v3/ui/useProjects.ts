@@ -1,0 +1,88 @@
+/**
+ * The V3 session as a project. The photos open now belong to the active project; its summary (counts, a small cover,
+ * when it was last edited) is kept in this browser as the person works, so Projects home can list past shoots. The
+ * engine keeps every choice per file (`engine/persistence.ts`), untouched by this hook.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { language } from '../../i18n/messages';
+import type { V3Snapshot } from '../contract';
+import {
+  COVER_EDGE, createProject, newProjectId, readProjects, recordSession, removeProject, renameProject, setActive, setCover, shortDate,
+  writeProjects, type V3ProjectsState,
+} from './projects';
+import { say } from './text';
+
+/** A small JPEG of a preview the engine already made, for the card. Never the original; fails soft to null. */
+async function coverFrom(url: string): Promise<string | null> {
+  try {
+    const image = new Image();
+    image.decoding = 'async';
+    image.src = url;
+    await image.decode();
+    const scale = Math.min(1, COVER_EDGE / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    canvas.getContext('2d')?.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.7);
+  } catch {
+    return null;
+  }
+}
+
+export function useProjects(snapshot: V3Snapshot) {
+  const [state, setState] = useState<V3ProjectsState>(() => readProjects());
+  const latest = useRef(state);
+  latest.current = state;
+
+  const update = useCallback((change: (now: V3ProjectsState) => V3ProjectsState) => {
+    const next = change(latest.current);
+    if (next === latest.current) return next;
+    latest.current = next;
+    writeProjects(next);
+    setState(next);
+    return next;
+  }, []);
+
+  const photoCount = snapshot.photos.length;
+  const picks = snapshot.counts.picks;
+  const edited = snapshot.counts.edited;
+
+  // Photos arriving with no shoot open start one, named by today's date.
+  useEffect(() => {
+    if (photoCount > 0 && !latest.current.activeId) {
+      const now = Date.now();
+      update((s) => createProject(s, newProjectId(now), say('projectDefaultName', { date: shortDate(now, language) }), now));
+    }
+  }, [photoCount, update]);
+
+  // Keep the active shoot's counts as the person works.
+  useEffect(() => { update((s) => recordSession(s, { photoCount, picks, edited }, Date.now())); }, [photoCount, picks, edited, update]);
+
+  // A cover once there is a preview: the first pick, else the first photo.
+  const coverSource = useMemo(() => {
+    const withThumb = snapshot.photos.filter((photo) => photo.thumbUrl);
+    return (withThumb.find((photo) => photo.picked) ?? withThumb[0])?.thumbUrl ?? null;
+  }, [snapshot.photos]);
+  const activeHasCover = Boolean(state.projects.find((p) => p.id === state.activeId)?.cover);
+  useEffect(() => {
+    const id = latest.current.activeId;
+    if (!id || activeHasCover || !coverSource) return undefined;
+    let live = true;
+    void coverFrom(coverSource).then((cover) => { if (live && cover) update((s) => setCover(s, id, cover)); });
+    return () => { live = false; };
+  }, [coverSource, activeHasCover, update]);
+
+  const create = useCallback(() => {
+    const now = Date.now();
+    return update((s) => createProject(s, newProjectId(now), say('projectDefaultName', { date: shortDate(now, language) }), now)).activeId;
+  }, [update]);
+
+  return {
+    state,
+    create,
+    activate: useCallback((id: string | null) => update((s) => setActive(s, id)), [update]),
+    rename: useCallback((id: string, title: string) => update((s) => renameProject(s, id, title, Date.now())), [update]),
+    remove: useCallback((id: string) => update((s) => removeProject(s, id)), [update]),
+  };
+}

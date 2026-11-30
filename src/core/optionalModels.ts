@@ -178,6 +178,59 @@ export const BIREFNET_LITE: OptionalModel = {
   cache: 'kestrel-birefnet-lite-v2',
 };
 
+/**
+ * SigLIP 2 image encoder (owner decision 30 Nov 2026, licence AMBER-low): reads what kind of subject a photo shows
+ * against InFlight's fixed label list (src/core/subjectLabels.ts). Only the image half ships; the label text vectors
+ * are made once in Node (scripts/models/make-siglip2-label-vectors.ts) and kept in src/assets/siglip2/vectors.json.
+ * The file is the publisher-tagged onnx-community export of google/siglip2-base-patch16-224, byte-identical to that
+ * repository's `onnx/vision_model_int8.onnx` at the pinned revision (Hugging Face LFS digest equals the pin below).
+ */
+export const SIGLIP2_BASE: OptionalModel = {
+  id: 'siglip2-base-p16-224-int8',
+  name: 'Subject labels',
+  job: 'Says what kind of subject a photo shows (bird, aircraft, landscape and so on), so the edit, mask and framing suit it. Unsure answers stay unknown.',
+  licence: 'Apache-2.0',
+  source: 'https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX (revision ba1f3b0843f24bc5417d38e19c37b287d719b2f4, onnx/vision_model_int8.onnx), the ONNX export of https://huggingface.co/google/siglip2-base-patch16-224',
+  tier: 'phone',
+  fallback: 'the subject finder\'s own classes and the classical subject estimate',
+  files: { model: pinned('SIGLIP2_MODEL', 'siglip2-base-p16-224-vision-int8.onnx', '0dd31785a2713f1113ef2272472165c69d580473dae38d7b47568ac587795e70', 94553333) },
+  cache: 'kestrel-siglip2-base-v1',
+};
+
+/**
+ * SAM 2.1 hiera-tiny (owner decision 30 Nov 2026, licence AMBER-low: Apache-2.0 code and weights): one-tap or box-prompted
+ * subject masks. 8-bit image encoder plus the full-precision prompt encoder and mask decoder. Both graphs keep their
+ * weights in an ONNX external-data file (plain tensors, no code); the runtime must be given each data file under the
+ * name the graph refers to (SAM21_EXTERNAL_DATA). On five bird photos the 8-bit encoder's masks matched the full-precision
+ * encoder's at IoU 0.976 to 0.993 (onnxruntime-node 1.31.1, box prompts, 256 x 256 logits > 0), with 1.6 GB peak memory
+ * against 1.8 GB, so the 8-bit encoder is pinned. Desktop only.
+ */
+export const SAM21_TINY: OptionalModel = {
+  id: 'sam21-hiera-tiny',
+  name: 'Subject outline',
+  job: 'Outlines the subject from one tap or from the subject finder\'s box, for masks and framing. Edges are then refined on the photo itself.',
+  licence: 'Apache-2.0',
+  source: 'https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX (revision 814a066640debee5a91e70aa401fb8e17e030503, onnx/vision_encoder_int8.onnx and onnx/prompt_encoder_mask_decoder.onnx), the ONNX export of https://huggingface.co/facebook/sam2.1-hiera-tiny',
+  tier: 'desktop',
+  fallback: 'the classical subject mask and the brush',
+  files: {
+    encoder: pinned('SAM21_ENCODER', 'sam21-hiera-tiny-encoder-int8.onnx', 'd848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f', 440423),
+    encoderdata: pinned('SAM21_ENCODER_DATA', 'sam21-hiera-tiny-encoder-int8.onnx_data', '4359d45f8aafcbc69f945e714af7fb06b74b24c753b5af86b6a230ecd0e737bc', 52573088),
+    decoder: pinned('SAM21_DECODER', 'sam21-hiera-tiny-decoder.onnx', '874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf', 213114),
+    decoderdata: pinned('SAM21_DECODER_DATA', 'sam21-hiera-tiny-decoder.onnx_data', 'e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47', 20958208),
+  },
+  cache: 'kestrel-sam21-tiny-v1',
+};
+
+/**
+ * The name each SAM 2.1 graph uses for its external-data file (read from the graph). Pass the data file's bytes under
+ * this path (onnxruntime `externalData: [{ path, data }]`), whatever name it was published under.
+ */
+export const SAM21_EXTERNAL_DATA = {
+  encoder: { data: 'encoderdata', path: 'vision_encoder_int8.onnx_data' },
+  decoder: { data: 'decoderdata', path: 'prompt_encoder_mask_decoder.onnx_data' },
+} as const;
+
 /** The manifest id of one file of a pack: the pack id, plus the file's role when the pack has several. */
 export function packAssetId(model: OptionalModel, role: string): string {
   return Object.keys(model.files).length === 1 ? model.id : `${model.id}-${role}`;
@@ -194,7 +247,7 @@ export function packFileUrlFromManifest(model: OptionalModel, role: string, mani
   return baseUrl.replace(/\/+$/, '') + asset.path;
 }
 
-export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, CLIP_TEXT];
+export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, CLIP_TEXT, SIGLIP2_BASE, SAM21_TINY];
 
 /** Total download for a pack, for an honest size in the offer. */
 export function optionalModelBytes(model: OptionalModel): number {

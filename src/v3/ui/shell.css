@@ -1,0 +1,357 @@
+/* InFlight V3 shell: the rail (computer, tablet held sideways), the one bottom tab bar and thumb row (phone, tablet held
+   upright), the top bar, Jobs, messages, sheets and docking panels. V2 tokens only (src/v2/ui/tokens.css, imported by
+   v2.css). The layout is chosen in JS (data-layout on the root: phone, tablet, desktop, wide), so a tablet held upright
+   gets the phone layout and one held sideways the desktop one with 48 px targets. No colour-only cues: the current
+   place has a bar, an outline and bold words; every mark has a word. Nothing moves for longer than 200 ms, and nothing
+   moves at all with calm motion or reduced motion. */
+
+:root:has(.v3-shell), :root:has(.v3-shell) body { overscroll-behavior: none; }
+
+.v3-shell {
+  flex-direction: row;
+  overscroll-behavior: none;
+  font-size: calc(15px * var(--v3-text-scale, 1));
+  --v3-target: 44px;
+}
+.v3-shell[data-layout="tablet"], .v3-shell[data-input="pen"], .v3-shell[data-input="touch"] { --v3-target: 48px; }
+.v3-shell[data-hand="left"] { flex-direction: row-reverse; }
+.v3-shell-column { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.v3-stage-area { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.v3-shell .v3-main { flex: 1; overscroll-behavior: contain; }
+.v3-shell .v3-main:focus { outline: none; }
+
+.v3-skip {
+  position: absolute; left: 8px; top: -60px; z-index: 60; padding: 10px 16px; border-radius: var(--radius-md);
+  background: var(--bg-surface-raised); color: var(--text-primary); font-weight: 700;
+}
+.v3-skip:focus { top: 8px; }
+
+/* Shared shell buttons: at least the target size, a word beside every icon. */
+.v3-shell-button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--v3-target); padding: 6px 14px; border-radius: 999px;
+  border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 0.93em;
+  font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.v3-shell-button:hover { background: var(--bg-surface-hover); }
+.v3-shell-button[aria-pressed="true"], .v3-shell-button[aria-expanded="true"] { border: 2px solid var(--brand-accent); font-weight: 800; }
+.v3-shell-icon-button {
+  display: inline-grid; place-items: center; width: var(--v3-target); height: var(--v3-target); flex: none; border-radius: var(--radius-md);
+  border: 1px solid transparent; background: transparent; color: var(--text-primary); cursor: pointer; padding: 0;
+}
+.v3-shell-icon-button:hover { background: var(--bg-surface-hover); border-color: var(--border-default); }
+.v3-shell-icon-button.is-small { width: var(--v3-target); height: var(--v3-target); }
+.v3-shell[data-layout="tablet"] .v3-shell-icon-button.is-small, .v3-shell[data-input="pen"] .v3-shell-icon-button.is-small,
+.v3-shell[data-input="touch"] .v3-shell-icon-button.is-small { width: 48px; height: 48px; }
+
+/* ---------------------------------------------------------------- rail */
+.v3-rail {
+  flex: none; width: 72px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 0 10px;
+  background: var(--bg-surface); border-right: 1px solid var(--border-subtle); overflow-y: auto; scrollbar-width: none;
+}
+.v3-shell[data-hand="left"] .v3-rail { border-right: 0; border-left: 1px solid var(--border-subtle); }
+.v3-rail-logo { display: grid; place-items: center; height: 40px; margin-bottom: 8px; }
+.v3-rail-places, .v3-rail-foot { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%; }
+.v3-rail-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.v3-rail-button {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  width: 64px; min-height: 56px; padding: 6px 2px; border-radius: var(--radius-md); border: 2px solid transparent;
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: 0.75em; font-weight: 600; cursor: pointer;
+}
+.v3-rail-button.is-small { min-height: 48px; }
+.v3-rail-button:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+.v3-rail-button[aria-current="page"] { color: var(--text-primary); font-weight: 800; border-color: var(--brand-accent); background: var(--brand-accent-soft); }
+.v3-rail-button[aria-current="page"]::before {
+  content: ""; position: absolute; left: -6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--brand-accent);
+}
+.v3-shell[data-hand="left"] .v3-rail-button[aria-current="page"]::before { left: auto; right: -6px; }
+.v3-rail-button[aria-disabled="true"], .v3-tab[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.v3-place-word { line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
+.v3-place-badge {
+  min-width: 20px; padding: 0 5px; border-radius: 999px; font-size: 0.85em; font-weight: 700; line-height: 18px; text-align: center;
+  background: var(--bg-surface-raised); border: 1px solid var(--border-default); color: var(--text-primary); font-variant-numeric: tabular-nums;
+  max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.v3-marker[data-marker="failed"] { border: 2px dashed var(--semantic-danger); }
+.v3-marker[data-marker="done"] { border: 1px solid var(--semantic-success); }
+
+/* ---------------------------------------------------------------- top bar */
+.v3-topbar {
+  flex: none; display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 4px 16px;
+  background: var(--bg-app); border-bottom: 1px solid var(--border-subtle);
+}
+.v3-topbar-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.v3-topbar-title h2 { font-size: 1.07em; font-weight: 800; white-space: nowrap; }
+.v3-topbar-title .v3-muted { font-size: 0.87em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3-topbar-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
+.v3-topbar-end { display: flex; align-items: center; gap: 8px; flex: none; }
+.v3-primary-slot { display: flex; align-items: center; gap: 8px; }
+.v3-primary-slot:empty { display: none; }
+.v3-undo-redo { display: inline-flex; gap: 6px; }
+.v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 0.87em; color: var(--text-secondary); background: none; border: 0; font: inherit; }
+.v3-saved.is-failed { color: var(--text-primary); font-weight: 700; text-decoration: underline; cursor: pointer; min-height: var(--v3-target); }
+.v3-topbar.is-phone { min-height: 52px; padding: max(4px, env(safe-area-inset-top, 0px)) 8px 4px; gap: 8px; }
+.v3-topbar.is-phone .v3-topbar-title { font-size: 1.07em; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+.v3-topbar.is-phone > svg { margin: 0 6px 0 8px; flex: none; }
+.v3-topbar.is-phone .v3-topbar-end { margin-left: auto; }
+
+/* A computer with a mouse: a slim 44 px top bar and a slim Jobs bar, so the photo gets the room. Touch, pen and tablets
+   keep their 48 px targets. */
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) {
+  --v3-bar-target: 34px;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar {
+  min-height: 44px; height: 44px; padding: 0 12px; gap: 10px;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar :is(.v3-shell-button, .v3-button) {
+  min-height: var(--v3-bar-target); padding: 3px 12px;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar .v3-shell-icon-button {
+  width: var(--v3-bar-target); height: var(--v3-bar-target);
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar .v3-primary {
+  min-height: var(--v3-bar-target); padding: 4px 16px; font-size: 15px; box-shadow: none;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row {
+  min-height: 34px; padding: 0 12px; gap: 6px 14px; font-size: 0.85em;
+}
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row > .v3-shell-button {
+  min-height: 28px; padding: 2px 10px;
+}
+
+/* A tablet held sideways keeps its 48 px targets with no padding to spare round them. */
+.v3-shell[data-layout="tablet"] .v3-topbar { min-height: 52px; padding: 2px 12px; }
+.v3-shell[data-layout="tablet"] .v3-jobs-row { min-height: 52px; padding: 2px 12px; }
+/* Messages are never drawn on the photo (spec section 2). In Edit with the panel docked they wait at the foot of the
+   panel; on a phone they wait over the sheet's header, under the photo. */
+.v3-shell[data-place="edit"]:has(.v3-dock[data-dock="right"]) .v3-messages { left: auto; right: 12px; bottom: 12px; width: 276px; }
+.v3-shell[data-place="edit"]:has(.v3-dock[data-dock="left"]) .v3-messages { left: 12px; bottom: 12px; width: 276px; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-messages { top: auto; bottom: 8px; }
+
+/* ---------------------------------------------------------------- phone: thumb row and tab bar */
+.v3-thumbrow {
+  flex: none; display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 64px; padding: 8px 16px;
+  background: var(--bg-surface); border-top: 1px solid var(--border-subtle);
+}
+.v3-thumbrow:not(:has(button)) { display: none; }
+.v3-thumbrow .v3-primary-slot { flex: 1; justify-content: flex-end; }
+.v3-thumbrow .v3-primary-slot > .v3-primary { flex: 1; min-height: 48px; padding: 8px 14px; font-size: 15px; white-space: nowrap; }
+.v3-thumbrow .v3-shell-button { min-height: 48px; padding: 6px 10px; }
+.v3-thumbrow { padding: 6px 12px; min-height: 60px; }
+.v3-tabbar {
+  flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--bg-surface);
+  border-top: 1px solid var(--border-default); padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+.v3-tab {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px;
+  padding: 4px 2px; border: 0; border-top: 3px solid transparent; background: transparent; color: var(--text-secondary);
+  font: inherit; font-size: 0.8em; font-weight: 600; cursor: pointer;
+}
+.v3-tab[aria-current="page"] { border-top-color: var(--brand-accent); background: var(--brand-accent-soft); color: var(--text-primary); font-weight: 800; }
+.v3-tab .v3-place-badge { position: absolute; top: 4px; right: 50%; transform: translateX(26px); font-size: 11px; line-height: 16px; max-width: 48px; }
+
+/* ---------------------------------------------------------------- Jobs */
+.v3-jobs { flex: none; background: var(--bg-surface); border-top: 1px solid var(--border-default); }
+.v3-jobs-row { display: flex; align-items: center; gap: 12px 18px; min-height: 52px; padding: 4px 16px; flex-wrap: wrap; font-size: 0.9em; }
+.v3-jobs-label { display: inline-flex; align-items: center; gap: 6px; }
+.v3-job { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.v3-job progress, .v3-jobs-line progress { width: 140px; height: 8px; accent-color: var(--brand-accent); }
+.v3-jobs-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3-jobs-status { font-variant-numeric: tabular-nums; font-weight: 700; }
+.v3-jobs-done { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.v3-jobs-row > .v3-shell-button { margin-left: auto; }
+.v3-jobs-panel { max-height: min(50vh, 460px); overflow-y: auto; padding: 12px 16px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface-raised); }
+.v3-jobs-line {
+  flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 16px; border: 0;
+  border-top: 1px solid var(--border-subtle); background: var(--bg-surface-raised); color: var(--text-primary); font: inherit; font-size: 0.87em; text-align: left; cursor: pointer;
+}
+.v3-jobs-line progress { flex: 1; width: auto; }
+.v3-receipts { display: flex; flex-direction: column; gap: 10px; }
+.v3-receipt-list, .v3-receipt-items, .v3-recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.v3-receipt { padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface); display: flex; flex-direction: column; gap: 4px; }
+.v3-receipt-title { display: flex; align-items: center; gap: 6px; }
+.v3-receipt details summary { cursor: pointer; min-height: var(--v3-target); display: flex; align-items: center; font-weight: 600; }
+.v3-receipt-items { max-height: 220px; overflow-y: auto; font-size: 0.9em; }
+.v3-receipt-name { font-weight: 600; overflow-wrap: anywhere; }
+.v3-recent { margin-top: 8px; }
+.v3-recent-list li { display: flex; gap: 6px; align-items: flex-start; font-size: 0.9em; }
+.v3-recent-list svg { flex: none; margin-top: 3px; }
+
+/* ---------------------------------------------------------------- messages that wait */
+/* Bottom left of the stage on a computer (never over a docked panel's header or the primary button), and just under
+   the top bar on a phone (the sheet's controls stay free). One message at a time besides errors, so they never stack
+   up over the tool rows. */
+.v3-messages { position: absolute; bottom: 12px; left: 16px; z-index: 35; width: min(360px, calc(100% - 32px)); pointer-events: none; }
+.v3-shell[data-layout="phone"] .v3-messages { top: 8px; right: 12px; left: 12px; width: auto; }
+.v3-message-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.v3-message-list + .v3-message-list { margin-top: 8px; }
+.v3-message-list:empty { display: none; }
+.v3-message {
+  pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; padding: 10px 8px 10px 14px; border-radius: var(--radius-md);
+  background: var(--bg-surface-raised); border: 1px solid var(--border-default); box-shadow: var(--shadow-popover); font-size: 0.93em;
+}
+.v3-message.is-error { border: 2px solid var(--semantic-danger); font-weight: 600; }
+.v3-message.is-error .v3-message-icon { color: var(--semantic-danger); }
+.v3-message.is-done .v3-message-icon { color: var(--semantic-success); }
+.v3-message-icon { flex: none; margin-top: 2px; }
+.v3-message-text { flex: 1; min-width: 0; padding-top: 1px; }
+
+/* ---------------------------------------------------------------- sheets (Keys, Settings, Receipts) */
+.v3-sheet {
+  position: fixed; inset: 0 0 0 auto; margin: 0; width: min(400px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh;
+  padding: 0; border: 0; border-left: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary);
+  box-shadow: var(--shadow-panel); font-size: calc(15px * var(--v3-text-scale, 1));
+}
+.v3-sheet.is-wide { width: min(560px, 100vw); }
+.v3-sheet::backdrop { background: var(--bg-scrim); }
+.v3-shell[data-layout="phone"] .v3-sheet { width: 100vw; border-left: 0; }
+.v3-sheet-inner { display: flex; flex-direction: column; height: 100%; }
+.v3-sheet-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 8px 8px 20px; border-bottom: 1px solid var(--border-subtle); }
+.v3-sheet-head h2 { font-size: 1.2em; }
+.v3-sheet-body { flex: 1; overflow-y: auto; padding: 16px 20px 32px; display: flex; flex-direction: column; gap: 16px; }
+.v3-key-group { display: flex; flex-direction: column; gap: 6px; }
+.v3-key-list { margin: 0; display: flex; flex-direction: column; }
+.v3-key-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-subtle); }
+.v3-key-row dt { font-size: 0.93em; }
+.v3-key-row dd { margin: 0; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
+.v3-settings-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
+.v3-settings-section h3 { font-size: 1.05em; }
+.v3-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.v3-choice legend { font-weight: 700; font-size: 0.93em; margin-bottom: 4px; }
+.v3-choice-options { display: flex; flex-wrap: wrap; gap: 6px; }
+.v3-choice-option {
+  display: inline-flex; align-items: center; gap: 8px; min-height: var(--v3-target); padding: 6px 12px; border-radius: 999px;
+  border: 1px solid var(--border-default); cursor: pointer; font-size: 0.93em;
+}
+.v3-choice-option:has(input:checked) { border: 2px solid var(--brand-accent); font-weight: 800; background: var(--brand-accent-soft); }
+.v3-choice-option input { accent-color: var(--brand-accent); width: 18px; height: 18px; margin: 0; }
+.v3-swatch { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong); }
+.v3-switch-row { display: flex; align-items: center; gap: 12px; min-height: var(--v3-target); cursor: pointer; }
+.v3-switch-row input { width: 40px; height: 22px; accent-color: var(--brand-accent); margin: 0; flex: none; }
+.v3-pack-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.v3-pack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: var(--v3-target); }
+.v3-pack-row > strong { flex: 0 0 100%; }
+.v3-switch-text { display: flex; flex-direction: column; flex: 1; font-size: 0.93em; }
+.v3-switch-text .v3-muted { font-size: 0.9em; }
+.v3-switch-word { width: 1em; font-weight: 800; }
+.v3-field select, .v3-controls-table select {
+  min-height: var(--v3-target); padding: 6px 10px; border-radius: var(--radius-md); border: 1px solid var(--border-default);
+  background: var(--bg-input); color: var(--text-primary); font: inherit; max-width: 100%;
+}
+.v3-table-wrap { overflow-x: auto; }
+.v3-controls-table { border-collapse: collapse; width: 100%; font-size: 0.9em; }
+.v3-controls-table th, .v3-controls-table td { padding: 4px 6px 4px 0; text-align: left; border-bottom: 1px solid var(--border-subtle); vertical-align: middle; }
+.v3-controls-table th[scope="row"] { font-weight: 600; white-space: nowrap; }
+.v3-learning { font-weight: 700; }
+
+/* ---------------------------------------------------------------- docking panels */
+.v3-dock { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+/* The docked panel is 300 px on a 1280 px window and grows to 340 px by 1440 px, so the photo keeps 60% of a 1280×800
+   window with the panel open (spec section 2). */
+.v3-dock { --v3-dock-width: clamp(300px, calc(300px + (100vw - 1280px) / 4), 340px); }
+.v3-dock[data-dock="right"] { grid-template-columns: minmax(0, 1fr) var(--v3-dock-width); }
+.v3-dock[data-dock="left"] { grid-template-columns: var(--v3-dock-width) minmax(0, 1fr); }
+.v3-dock[data-dock="collapsed"] { grid-template-columns: minmax(0, 1fr) auto; }
+.v3-dock[data-dock="sheet"] { display: flex; flex-direction: column; }
+.v3-dock-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.v3-dock-panel { min-height: 0; display: flex; flex-direction: column; background: var(--bg-surface); }
+.v3-dock-panel.is-right { border-left: 1px solid var(--border-subtle); }
+.v3-dock-panel.is-left { border-right: 1px solid var(--border-subtle); }
+.v3-dock-panel.is-float {
+  position: fixed; z-index: 40; max-height: 76vh; border-radius: var(--radius-lg); border: 1px solid var(--border-default);
+  box-shadow: var(--shadow-panel); overflow: hidden;
+}
+.v3-dock-panel.is-sheet { border-top: 1px solid var(--border-subtle); }
+.v3-dock-head { flex: none; display: flex; align-items: center; gap: 4px; min-height: 48px; padding: 4px 4px 4px 12px; border-bottom: 1px solid var(--border-subtle); }
+.v3-dock-panel.is-float .v3-dock-head { cursor: grab; padding-left: 4px; }
+.v3-dock-title { flex: 1; font-size: 0.93em; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-dock-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; }
+.v3-dock-menu-wrap { position: relative; }
+.v3-dock-menu {
+  position: absolute; right: 0; top: 100%; z-index: 45; margin-top: 4px; width: 210px; padding: 4px 0; border-radius: var(--radius-md);
+  background: var(--bg-surface-raised); border: 1px solid var(--border-default); box-shadow: var(--shadow-popover);
+}
+.v3-dock-menu button {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--v3-target); padding: 6px 12px; border: 0; background: transparent;
+  color: var(--text-primary); font: inherit; font-size: 0.93em; text-align: left; cursor: pointer;
+}
+.v3-dock-menu button span { flex: 1; }
+.v3-dock-menu button:hover, .v3-dock-menu button:focus-visible { background: var(--bg-surface-hover); }
+.v3-dock-menu button[aria-checked="true"] { font-weight: 800; }
+.v3-dock-show {
+  align-self: start; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 56px; min-height: 120px; margin: 12px 8px;
+  padding: 10px 4px; border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface);
+  color: var(--text-primary); font: inherit; font-size: 0.75em; font-weight: 700; cursor: pointer; text-align: center;
+}
+.v3-dock-show:hover { background: var(--bg-surface-hover); }
+
+/* ---------------------------------------------------------------- Add */
+.v3-shell .v3-add { max-width: 760px; }
+.v3-add-head { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.v3-add-head .v3-add-title { font-size: 1.75em; max-width: 20em; }
+.v3-carry-on { display: flex; flex-direction: column; gap: 10px; }
+
+/* ---------------------------------------------------------------- Projects home and the optional account (from V2) */
+.v3-projects { width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 24px 0; display: flex; flex-direction: column; gap: 12px; }
+.v3-projects-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.v3-welcome-back { font-size: 1.15em; }
+.v3-account-hint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 4px 4px 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); }
+.v3-account-hint > span { flex: 1; }
+.v3-account-hint .v3-account-hint-close { background: transparent; border-color: transparent; font-size: 20px; }
+.v3-project-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.v3-project { position: relative; display: flex; flex-direction: column; border-radius: var(--radius-lg); border: 1px solid var(--border-subtle);
+  background: var(--bg-surface); min-inline-size: 0; }
+.v3-project[data-open="true"] { border: 2px solid var(--brand-accent); }
+.v3-project[data-menu="true"] { z-index: 6; }
+.v3-project-open { display: flex; flex-direction: column; gap: 0; width: 100%; padding: 0; text-align: left; font: inherit; color: inherit;
+  background: transparent; border: 0; border-radius: var(--radius-lg); cursor: pointer; min-height: 48px; }
+.v3-project-open:hover { background: var(--bg-surface-hover); }
+.v3-project-cover { display: block; aspect-ratio: 3 / 2; overflow: hidden; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg-surface-raised); }
+.v3-project-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.v3-project-nocover { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-secondary); }
+.v3-project-text { display: flex; flex-direction: column; gap: 2px; padding: 10px 56px 12px 12px; font-size: 14px; min-inline-size: 0; }
+.v3-project-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-project-here { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.v3-project-more { position: absolute; right: 6px; bottom: 6px; }
+.v3-project-menu { position: absolute; right: 0; bottom: 48px; z-index: 5; display: flex; flex-direction: column; min-width: 200px; padding: 4px;
+  border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
+.v3-project-menu .v3-button { justify-content: flex-start; width: 100%; }
+.v3-project-rename, .v3-project-confirm { padding: 0 12px 12px; }
+.v3-input { min-height: 44px; flex: 1; min-width: 0; padding: 8px 12px; font: inherit; color: var(--text-primary); border-radius: var(--radius-md);
+  border: 1px solid var(--border-default); background: var(--bg-input, var(--bg-surface-raised)); }
+.v3-account-panel { display: flex; flex-direction: column; gap: 12px; }
+/* V2's sign-in panel, restyled to V3: 48 px targets and V3's pill for the main action. */
+.v3-account-panel button { min-height: 48px; }
+.v3-account-panel input { min-height: 48px; }
+.v3-account-panel [data-testid="welcome-sign-in"] button[type="submit"] { border-radius: 999px; }
+.v3-pro-panels { display: flex; flex-direction: column; gap: 16px; }
+
+/* ---------------------------------------------------------------- phone */
+.v3-shell[data-layout="phone"] .v3-add { padding: 20px 16px 24px; gap: 20px; }
+.v3-shell[data-layout="phone"] .v3-projects { padding: 16px 16px 0; }
+.v3-shell[data-layout="phone"] .v3-project-list { grid-template-columns: minmax(0, 1fr); }
+.v3-shell[data-layout="phone"] .v3-project-open { flex-direction: row; align-items: stretch; }
+.v3-shell[data-layout="phone"] .v3-project-cover { flex: none; width: 96px; aspect-ratio: auto; min-height: 96px; border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+.v3-shell[data-layout="phone"] .v3-project-text { justify-content: center; }
+.v3-shell[data-layout="phone"] .v3-project-more { top: 50%; bottom: auto; transform: translateY(-50%); }
+.v3-shell[data-layout="phone"] .v3-project-menu { bottom: auto; top: 48px; }
+.v3-shell[data-layout="phone"] .v3-add-head .v3-add-title { font-size: 1.35em; }
+.v3-shell[data-layout="phone"] .v3-add-head svg { width: 40px; height: 26px; }
+.v3-shell[data-layout="phone"] .v3-add-actions { width: 100%; flex-direction: column; align-items: stretch; }
+.v3-shell[data-layout="phone"] .v3-dropzone-icon { display: none; }
+.v3-shell[data-layout="phone"] .v3-how-list { grid-template-columns: minmax(0, 1fr); }
+.v3-shell[data-layout="phone"] .v3-add-facts { grid-template-columns: minmax(0, 1fr); }
+
+/* ---------------------------------------------------------------- calm motion (Settings) and reduced motion (system) */
+.v3-shell[data-calm-motion="true"] *, .v3-shell[data-calm-motion="true"] *::before, .v3-shell[data-calm-motion="true"] *::after {
+  transition: none !important; animation: none !important; scroll-behavior: auto !important;
+}
+
+@media (forced-colors: active) {
+  .v3-rail-button[aria-current="page"], .v3-tab[aria-current="page"], .v3-choice-option:has(input:checked) { outline: 3px solid CanvasText; }
+}
+
+/* ---------------------------------------------------------------- phone: the top bar's ⋯ menu (Settings, Keys) */
+.v3-more-wrap { position: relative; flex: none; }
+.v3-more-menu { right: 0; left: auto; }
+.v3-more-menu button[role="menuitem"] span { flex: 1; }
