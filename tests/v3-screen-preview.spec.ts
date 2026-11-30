@@ -99,7 +99,7 @@ test('a large JPEG: the side panel, the large view and Edit before the analyse s
     };
     requestAnimationFrame(tick);
   });
-  await page.getByRole('button', { name: /^Edit my best 1\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-view-label')).toHaveText('After', { timeout: 90_000 });
   const samples = await page.evaluate(() => (window as unknown as { __w03: { natural: number; content: number; after: boolean }[] }).__w03);
