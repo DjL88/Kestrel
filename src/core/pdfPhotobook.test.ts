@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { readJpegInfo, writePhotobookPdf, type PhotobookPage } from './pdfPhotobook';
+import { displayedJpegSize, readJpegInfo, writePhotobookPdf, type PhotobookPage } from './pdfPhotobook';
 import type { PhotobookPageSize } from './collagePixels';
 
 // Synthetic flat-colour JPEGs made for this test (no real photographs).
@@ -117,4 +117,85 @@ test('refuses inputs that cannot make a valid file, with keys', () => {
   assert.throws(() => writePhotobookPdf([{ backgroundColour: '#ffffff', frames: [{ ...frame, x: 60 }] }], { size: 'a4' }), /photobook\.frame\.outsidePage/);
   assert.throws(() => writePhotobookPdf([{ backgroundColour: '#ffffff', frames: [frame] }], { size: 'a4', bleedMm: 11 }), /photobook\.bleed/);
   assert.throws(() => writePhotobookPdf([{ backgroundColour: '#ffffff', frames: [{ ...frame, image: { jpeg: new Uint8Array([0, 1]) } }] }], { size: 'a4' }), /photobook\.jpeg\.notJpeg/);
+});
+
+/** Insert a synthetic APP1 Exif segment (one IFD0 entry: Orientation) straight after SOI. */
+function withOrientation(jpeg: Uint8Array, orientation: number, littleEndian = true): Uint8Array {
+  const tiff = new Uint8Array(26);
+  const v = new DataView(tiff.buffer);
+  tiff.set(littleEndian ? [0x49, 0x49] : [0x4d, 0x4d]);
+  v.setUint16(2, 42, littleEndian); v.setUint32(4, 8, littleEndian); v.setUint16(8, 1, littleEndian);
+  v.setUint16(10, 0x0112, littleEndian); v.setUint16(12, 3, littleEndian); v.setUint32(14, 1, littleEndian); v.setUint16(18, orientation, littleEndian);
+  const body = [...Buffer.from('Exif\0\0', 'latin1'), ...tiff];
+  const len = body.length + 2;
+  return Uint8Array.from([0xff, 0xd8, 0xff, 0xe1, len >> 8, len & 0xff, ...body, ...jpeg.subarray(2)]);
+}
+/** Header-only copy with a different SOF0 size, for the pixel arithmetic (the writer reads the header, never decodes). */
+function withHeaderSize(jpeg: Uint8Array, width: number, height: number): Uint8Array {
+  const out = Uint8Array.from(jpeg);
+  const at = Buffer.from(out).indexOf(Buffer.from([0xff, 0xc0]));
+  assert.ok(at > 0);
+  out[at + 5] = height >> 8; out[at + 6] = height & 0xff; out[at + 7] = width >> 8; out[at + 8] = width & 0xff;
+  return out;
+}
+
+test('EXIF Orientation is read from APP1 in both byte orders; absent or out of range reads as 1', () => {
+  assert.equal(readJpegInfo(RGB_16x12).orientation, 1);
+  assert.equal(readJpegInfo(withOrientation(RGB_16x12, 6)).orientation, 6);
+  assert.equal(readJpegInfo(withOrientation(RGB_16x12, 8, false)).orientation, 8);
+  assert.equal(readJpegInfo(withOrientation(RGB_16x12, 9)).orientation, 1);
+  const info = readJpegInfo(withOrientation(RGB_16x12, 6));
+  assert.deepEqual([info.width, info.height], [16, 12], 'stored size is unchanged');
+  assert.deepEqual(displayedJpegSize(info), { width: 12, height: 16 });
+});
+
+test('rotated JPEGs (Orientation 6 and 8) are placed upright, cover the frame, and are judged on their shown size', () => {
+  // A portrait frame on a 20 × 20 cm page: 100 × 200 mm. The 16 × 12 stored photo shows as 12 × 16 portrait.
+  const place = (jpeg: Uint8Array) => {
+    const out = writePhotobookPdf([{ backgroundColour: '#ffffff', frames: [{ x: 0, y: 0, w: 50, h: 100, image: { jpeg } }] }], { size: '20x20cm' });
+    const m = /re W n ([-\d. ]+) cm \/Im0 Do Q/.exec(Buffer.from(out.bytes).toString('latin1'));
+    assert.ok(m);
+    const [a, b, c, d, e, f] = m[1].trim().split(' ').map(Number);
+    const at = (u: number, v: number) => [a * u + c * v + e, b * u + d * v + f];
+    const corners = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+    const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
+    const bbox = { left: Math.min(...xs), right: Math.max(...xs), bottom: Math.min(...ys), top: Math.max(...ys) };
+    return { out, matrix: [a, b, c, d], bbox, storedTopLeft: at(0, 1), storedTopRight: at(1, 1) };
+  };
+  const frameW = 100 * 72 / 25.4, frameH = 200 * 72 / 25.4;
+  const near = (x: number, y: number) => Math.abs(x - y) < 0.01;
+
+  const plain = place(RGB_16x12);
+  assert.ok(plain.matrix[0] > 0 && plain.matrix[3] > 0 && plain.matrix[1] === 0 && plain.matrix[2] === 0);
+  assert.ok(near((plain.bbox.right - plain.bbox.left) / (plain.bbox.top - plain.bbox.bottom), 16 / 12), 'no tag: drawn landscape as stored');
+
+  for (const [orientation, topLeftAt, topRightAt] of [[6, 'top-right', 'bottom-right'], [8, 'bottom-left', 'top-left']] as const) {
+    const r = place(withOrientation(RGB_16x12, orientation));
+    const w = r.bbox.right - r.bbox.left, h = r.bbox.top - r.bbox.bottom;
+    assert.ok(near(w / h, 12 / 16), `orientation ${orientation}: drawn portrait (${w} × ${h})`);
+    assert.ok(r.bbox.left <= 1e-3 && r.bbox.right >= frameW - 1e-3 && r.bbox.bottom <= 1e-3 && r.bbox.top >= frameH - 1e-3, 'covers the frame');
+    const corner = (p: number[]) => `${near(p[1], r.bbox.top) ? 'top' : near(p[1], r.bbox.bottom) ? 'bottom' : '?'}-${near(p[0], r.bbox.left) ? 'left' : near(p[0], r.bbox.right) ? 'right' : '?'}`;
+    assert.equal(corner(r.storedTopLeft), topLeftAt, `orientation ${orientation}: stored top-left corner`);
+    assert.equal(corner(r.storedTopRight), topRightAt, `orientation ${orientation}: stored top-right corner`);
+    assert.deepEqual(r.out.reports[0][0].sourcePx, { width: 12, height: 16 });
+    assert.ok(Buffer.from(r.out.bytes).includes(Buffer.from(withOrientation(RGB_16x12, orientation))), 'bytes still embedded verbatim');
+  }
+});
+
+test('a frame that runs into the bleed is judged at the size drawn, bleed included', () => {
+  // 2363 px across 200 mm is 300.1 ppi; across the 206 mm drawn with 3 mm bleed it is 291.3 ppi, so it must warn.
+  const jpeg = withHeaderSize(RGB_8x8, 2363, 2363);
+  const page = (): PhotobookPage[] => [{ backgroundColour: '#ffffff', frames: [{ x: 0, y: 0, w: 100, h: 100, image: { jpeg } }] }];
+  const noBleed = writePhotobookPdf(page(), { size: '20x20cm' });
+  assert.equal(noBleed.reports[0][0].effectivePpi, 300.1);
+  assert.deepEqual(noBleed.warnings, []);
+  const bled = writePhotobookPdf(page(), { size: '20x20cm', bleedMm: 3 });
+  const report = bled.reports[0][0];
+  assert.ok(Math.abs(report.frameMm.width - 206) < 1e-6 && Math.abs(report.frameMm.height - 206) < 1e-6);
+  assert.equal(report.effectivePpi, 291.3);
+  assert.equal(report.status, 'collage.pixels.upsized');
+  assert.deepEqual(bled.warnings.map((w) => [w.page, w.frame, w.key, w.effectivePpi]), [[1, 1, 'photobook.frame.upsized', 291.3]]);
+  // A frame inside the trim (gap) does not touch the bleed, so its size is unchanged.
+  const inset = writePhotobookPdf([{ backgroundColour: '#ffffff', frames: [{ x: 10, y: 10, w: 50, h: 50, image: { jpeg } }] }], { size: '20x20cm', bleedMm: 3 });
+  assert.ok(Math.abs(inset.reports[0][0].frameMm.width - 100) < 1e-6);
 });

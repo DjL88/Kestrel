@@ -13,7 +13,10 @@ import {
  */
 
 export interface PhotobookImage {
-  /** Baseline or progressive JPEG bytes (RGB or greyscale). Embedded unchanged. */
+  /**
+   * Baseline or progressive JPEG bytes (RGB or greyscale). Embedded unchanged; an EXIF Orientation (1–8) is honoured by
+   * rotating or mirroring the placement, so camera and phone photos print upright without re-encoding.
+   */
   jpeg: Uint8Array;
 }
 export interface PhotobookFrame {
@@ -59,7 +62,62 @@ export interface PhotobookResult {
   warnings: PhotobookWarning[];
 }
 
-export interface JpegInfo { width: number; height: number; components: 1 | 3 | 4; bitsPerComponent: number; adobeTransform: number | null }
+export type ExifOrientation = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export interface JpegInfo {
+  /** Stored (encoded) pixel size, as in the frame header. */
+  width: number; height: number;
+  components: 1 | 3 | 4; bitsPerComponent: number; adobeTransform: number | null;
+  /** EXIF Orientation from APP1; 1 when absent or unreadable. 5–8 swap width and height on display. */
+  orientation: ExifOrientation;
+}
+
+/** The size the photo shows at once its EXIF Orientation is applied. */
+export function displayedJpegSize(info: Pick<JpegInfo, 'width' | 'height' | 'orientation'>): { width: number; height: number } {
+  return info.orientation >= 5 ? { width: info.height, height: info.width } : { width: info.width, height: info.height };
+}
+
+/** Orientation tag (0x0112) from an APP1 "Exif\0\0" segment body; 1 when absent, malformed or out of range. */
+function readExifOrientation(bytes: Uint8Array, start: number, end: number): ExifOrientation {
+  const tiff = start + 6;
+  if (end - start < 14 || String.fromCharCode(...bytes.subarray(start, start + 6)) !== 'Exif\0\0') return 1;
+  const order = String.fromCharCode(bytes[tiff], bytes[tiff + 1]);
+  if (order !== 'II' && order !== 'MM') return 1;
+  const le = order === 'II';
+  const u16 = (at: number) => (le ? bytes[at] | (bytes[at + 1] << 8) : (bytes[at] << 8) | bytes[at + 1]);
+  const u32 = (at: number) => (le
+    ? (bytes[at] | (bytes[at + 1] << 8) | (bytes[at + 2] << 16)) + bytes[at + 3] * 0x1000000
+    : bytes[at] * 0x1000000 + ((bytes[at + 1] << 16) | (bytes[at + 2] << 8) | bytes[at + 3]));
+  if (u16(tiff + 2) !== 42) return 1;
+  const ifd = tiff + u32(tiff + 4);
+  if (ifd + 2 > end) return 1;
+  const count = u16(ifd);
+  for (let n = 0; n < count; n++) {
+    const entry = ifd + 2 + n * 12;
+    if (entry + 12 > end) return 1;
+    if (u16(entry) !== 0x0112) continue;
+    if (u16(entry + 2) !== 3) return 1; // must be SHORT
+    const value = u16(entry + 8);
+    return value >= 1 && value <= 8 ? (value as ExifOrientation) : 1;
+  }
+  return 1;
+}
+
+/**
+ * The image matrix [a b c d e f] that maps a JPEG's unit square onto the box (x, y, w, h) in PDF points so the photo
+ * shows the way its EXIF Orientation says. The box is the displayed (already turned) size.
+ */
+export function orientedImageMatrix(orientation: ExifOrientation, x: number, y: number, w: number, h: number): [number, number, number, number, number, number] {
+  switch (orientation) {
+    case 2: return [-w, 0, 0, h, x + w, y]; // mirrored left to right
+    case 3: return [-w, 0, 0, -h, x + w, y + h]; // turned 180°
+    case 4: return [w, 0, 0, -h, x, y + h]; // mirrored top to bottom
+    case 5: return [0, -h, -w, 0, x + w, y + h]; // transposed
+    case 6: return [0, -h, w, 0, x, y + h]; // turned 90° clockwise to view
+    case 7: return [0, h, w, 0, x, y]; // transversed
+    case 8: return [0, h, -w, 0, x + w, y]; // turned 90° anticlockwise to view
+    default: return [w, 0, 0, h, x, y];
+  }
+}
 
 const SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf]);
 
@@ -68,6 +126,7 @@ export function readJpegInfo(bytes: Uint8Array): JpegInfo {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error('photobook.jpeg.notJpeg');
   let i = 2;
   let adobeTransform: number | null = null;
+  let orientation: ExifOrientation = 1;
   while (i + 4 <= bytes.length) {
     if (bytes[i] !== 0xff) throw new Error('photobook.jpeg.corrupt');
     let marker = bytes[i + 1];
@@ -78,6 +137,7 @@ export function readJpegInfo(bytes: Uint8Array): JpegInfo {
     if (length < 2 || i + 2 + length > bytes.length) throw new Error('photobook.jpeg.corrupt');
     const seg = i + 4;
     if (marker === 0xee && length >= 14 && String.fromCharCode(...bytes.subarray(seg, seg + 5)) === 'Adobe') adobeTransform = bytes[seg + 11];
+    if (marker === 0xe1 && orientation === 1) orientation = readExifOrientation(bytes, seg, i + 2 + length);
     if (SOF.has(marker)) {
       const bitsPerComponent = bytes[seg];
       const height = (bytes[seg + 1] << 8) | bytes[seg + 2];
@@ -85,7 +145,7 @@ export function readJpegInfo(bytes: Uint8Array): JpegInfo {
       const components = bytes[seg + 5];
       if (!width || !height) throw new Error('photobook.jpeg.noSize');
       if (components !== 1 && components !== 3 && components !== 4) throw new Error('photobook.jpeg.unsupportedComponents');
-      return { width, height, components, bitsPerComponent, adobeTransform };
+      return { width, height, components, bitsPerComponent, adobeTransform, orientation };
     }
     i += 2 + length;
   }
@@ -161,11 +221,12 @@ export function writePhotobookPdf(pages: readonly PhotobookPage[], options: Phot
     const draw = (img: PhotobookImage, rect: { x: number; y: number; w: number; h: number }, framing: Pick<PhotobookFrame, 'zoom' | 'panX' | 'panY'>) => {
       const e = imageFor(img);
       used.set(e.name, e.id);
-      const place = collageSlotPlacement(e.info.width / e.info.height, rect.w / rect.h, framing);
+      const shown = displayedJpegSize(e.info);
+      const place = collageSlotPlacement(shown.width / shown.height, rect.w / rect.h, framing);
       const iw = place.width * rect.w, ih = place.height * rect.h;
       const ix = rect.x + place.left * rect.w;
       const iy = rect.y + rect.h - place.top * rect.h - ih;
-      ops.push(`q ${num(rect.x)} ${num(rect.y)} ${num(rect.w)} ${num(rect.h)} re W n ${num(iw)} 0 0 ${num(ih)} ${num(ix)} ${num(iy)} cm /${e.name} Do Q`);
+      ops.push(`q ${num(rect.x)} ${num(rect.y)} ${num(rect.w)} ${num(rect.h)} re W n ${orientedImageMatrix(e.info.orientation, ix, iy, iw, ih).map(num).join(' ')} cm /${e.name} Do Q`);
     };
     if (page.backgroundImage) draw(page.backgroundImage, { x: 0, y: 0, w: mediaW, h: mediaH }, {});
     const gap = Math.max(0, Math.min(12, page.gap ?? 0));
@@ -184,14 +245,16 @@ export function writePhotobookPdf(pages: readonly PhotobookPage[], options: Phot
       if (fy <= 1e-6) top = mediaH;
       if (fy + fh >= 100 - 1e-6) bottom = 0;
       draw(f.image, { x: left, y: bottom, w: right - left, h: top - bottom }, f);
-      const info = imageFor(f.image).info;
-      const [report] = framePixelReports([{ id: String(index + 1), photoId: String(index + 1), w: fw, h: fh, zoom: f.zoom }], trim, dpi, () => ({ width: info.width, height: info.height }));
+      const shown = displayedJpegSize(imageFor(f.image).info);
+      // Judge the pixels against the rectangle actually drawn: a frame on the trim edge runs into the bleed and prints larger.
+      const drawnMm = { width: (right - left) / ptPerMm, height: (top - bottom) / ptPerMm };
+      const [report] = framePixelReports([{ id: String(index + 1), photoId: String(index + 1), w: 100, h: 100, zoom: f.zoom }], drawnMm, dpi, () => shown);
       pageReports.push(report);
       if (report.upsized) warnings.push({ page: p + 1, frame: index + 1, key: 'photobook.frame.upsized', effectivePpi: report.effectivePpi!, upsizeFactor: report.upsizeFactor! });
     });
     if (page.backgroundImage) {
-      const info = imageFor(page.backgroundImage).info;
-      const [report] = framePixelReports([{ id: '0', photoId: '0', w: 100, h: 100 }], { width: trim.width + 2 * bleedMm, height: trim.height + 2 * bleedMm }, dpi, () => ({ width: info.width, height: info.height }));
+      const shown = displayedJpegSize(imageFor(page.backgroundImage).info);
+      const [report] = framePixelReports([{ id: '0', photoId: '0', w: 100, h: 100 }], { width: trim.width + 2 * bleedMm, height: trim.height + 2 * bleedMm }, dpi, () => shown);
       // A blurred background is soft by design, so it is reported but not warned about.
       pageReports.unshift(report);
     }
