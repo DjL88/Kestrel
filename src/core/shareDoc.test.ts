@@ -75,8 +75,11 @@ test('reframing is kept per shape and reset by null', () => {
 });
 
 test('files: each ticked shape in its shown version, plus the overlay copy when asked (on by default)', () => {
-  const doc = with45();
-  assert.ok(hasOverlay(DEFAULT_FINISH), 'the starting rows draw something');
+  // Nothing is written on a photo until the person turns the text on (owner, 30 Nov 2026).
+  assert.equal(hasOverlay(DEFAULT_FINISH), false, 'text is off at the start');
+  assert.equal(shareOutputs(with45(), ['a', 'b'], true).length, 2 * 2, 'no overlay copies while nothing is drawn');
+  const doc = applyFinish(with45(), 'a', null, 'all-photos', (f) => ({ ...f, overlay: { ...f.overlay, on: true } }), ['a', 'b']);
+  assert.ok(hasOverlay(finishOf(photoShare(doc, 'a'), 'ig45')), 'the starting rows draw something once on');
   const both = shareOutputs(doc, ['a', 'b'], true);
   assert.equal(both.length, 2 * 2 * 2);
   assert.equal(shareOutputs(doc, ['a'], false).filter((o) => o.overlay).length, 0);

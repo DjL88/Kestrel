@@ -4,9 +4,11 @@
  *
  * Per photo: the shapes on its canvas, which are ticked (ticked shapes are the "Selected shapes" and are the ones
  * saved), each shape's own reframing, and each shape's finish:
- *  - overlay: V2-style rows from the photo's own metadata (overlayRows.ts), snapped as one block to 9 points;
- *  - watermark: the InFlight kite, the person's own PNG or SVG, or a signature line; size, opacity, 9-point snap;
- *  - border: none / warm white / black / colour from the photo, width, deeper bottom; it SHRINKS the photo
+ *  - overlay: V2-style rows from the photo's own metadata (overlayRows.ts), each with its own font, size, weight and
+ *    colour, an optional box behind the text, snapped as one block to 9 points or dragged freely; OFF until turned on;
+ *  - watermark: from the library (the InFlight kite, the person's own PNG or SVG, a signature in a chosen font); size,
+ *    opacity, light / dark / auto ink, 9-point snap or free;
+ *  - border: none / warm white / black / colour from the photo / any colour, width, deeper bottom; it SHRINKS the photo
  *    (borderLayout.ts), never covers it.
  * A shape has two versions: Clean (the photo and its border) and With overlay (plus overlay rows and watermark).
  *
@@ -15,14 +17,24 @@
  * Photos the person has not opened yet follow the `template`, so "All N photos" also reaches them.
  */
 import { cleanBorder, type BorderSpec } from './borderLayout';
-import { DEFAULT_ROWS_BLOCK, NINE_POINTS, readRowsBlock, type NinePoint, type OverlayRowsBlock } from './overlayRows';
+import { DEFAULT_ROWS_BLOCK, NINE_POINTS, OVERLAY_FONTS, readRowsBlock, type NinePoint, type OverlayFontId, type OverlayRowsBlock } from './overlayRows';
 import { DEFAULT_SHAPES, newShapeId, presetById, type ShareShape, type SharePresetId } from './shareShapes';
 import type { ShapeOverride } from './v3Framing';
 
 export type WatermarkKind = 'none' | 'kite' | 'image' | 'signature';
 
+/** Light or dark ink for the kite and a signature; 'auto' picks by the photo behind it (V2's watermark contrast). */
+export type MarkTone = 'light' | 'dark' | 'auto';
+
 export interface ShareWatermark {
   kind: WatermarkKind;
+  /** The signature's font (V2's bundled fonts). */
+  font?: OverlayFontId;
+  tone?: MarkTone;
+  /** Dragged off the nine points: the mark's centre as fractions of the photo. */
+  free?: { x: number; y: number } | null;
+  /** Which library item this came from (shareState's watermark library), for the picker's tick. */
+  libraryId?: string;
   /** The signature line, for 'signature'. */
   text: string;
   /** The person's own PNG or SVG as a data URL, kept in memory only (never uploaded). */
@@ -79,6 +91,10 @@ export function cleanWatermark(value: Partial<ShareWatermark> | null | undefined
     size: finite(value?.size) ? clamp(value.size, 0.02, 0.3) : DEFAULT_WATERMARK.size,
     opacity: finite(value?.opacity) ? clamp(value.opacity, 0.1, 1) : DEFAULT_WATERMARK.opacity,
     at: NINE_POINTS.includes(value?.at as NinePoint) ? (value!.at as NinePoint) : DEFAULT_WATERMARK.at,
+    ...(OVERLAY_FONTS.includes(value?.font as OverlayFontId) ? { font: value!.font } : {}),
+    ...(value?.tone === 'light' || value?.tone === 'dark' || value?.tone === 'auto' ? { tone: value.tone } : {}),
+    ...(value?.free && finite(value.free.x) && finite(value.free.y) ? { free: { x: clamp(value.free.x, 0, 1), y: clamp(value.free.y, 0, 1) } } : {}),
+    ...(typeof value?.libraryId === 'string' && value.libraryId ? { libraryId: value.libraryId.slice(0, 80) } : {}),
   };
 }
 
@@ -94,7 +110,7 @@ export function cleanFinish(value: Partial<ShareFinish> | null | undefined): Sha
 export function hasOverlay(finish: ShareFinish): boolean {
   const mark = finish.watermark;
   const markOn = mark.kind === 'kite' || (mark.kind === 'signature' && mark.text.trim() !== '') || (mark.kind === 'image' && !!mark.imageData);
-  return markOn || finish.overlay.rows.some((row) => row.shown && row.text.trim() !== '');
+  return markOn || (finish.overlay.on !== false && finish.overlay.rows.some((row) => row.shown && row.text.trim() !== ''));
 }
 
 const copyPhoto = (p: PhotoShare): PhotoShare => ({

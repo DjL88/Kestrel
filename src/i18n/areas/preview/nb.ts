@@ -77,4 +77,7 @@ export const nb: AreaTranslation<typeof source> = {
   importTimingsDesc: "Legger til en knapp under Byggeinformasjon som kopierer hvor lang tid hvert trinn i den siste importen tok. Bilder og filnavn er ikke med.",
   selectSimilarName: "Velg lignende område",
   selectSimilarDesc: "Legger til Velg lignende område under Masker. Et trykk velger tilstøtende piksler med lignende farge og lysstyrke. Det finner ikke motivet.",
+  v3DesktopName: "Åpne InFlight V3",
+  v3DesktopDesc: "Når du slår på dette, åpnes InFlight V3, det nye arbeidsområdet som fortsatt bygges, i dette vinduet. Knappen Tilbake til InFlight V2 tar deg tilbake hit og slår av dette.",
+  v3DesktopBack: "Tilbake til InFlight V2",
 };

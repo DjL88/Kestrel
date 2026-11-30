@@ -94,7 +94,7 @@ test('the canvas keeps each shape at its true aspect and wraps rows', () => {
 test('a "With overlay" copy that would draw nothing on a photo is not saved twice', () => {
   const bare = { id: 'a', name: 'A.jpg', rating: 0, exif: {} };
   const known = { id: 'b', name: 'B.NEF', rating: 0, exif: { make: 'Nikon', model: 'Z 8' } };
-  const doc = with45();
+  const doc = applyFinish(with45(), 'a', null, 'all-photos', (f) => ({ ...f, overlay: { ...f.overlay, on: true } }), ['a', 'b']);
   // Your frame and 4:5 on each; the default rows need a title, camera or exposure the bare photo does not record.
   assert.equal(photoOutputs(doc, [bare], true).length, 2);
   assert.equal(photoOutputs(doc, [known], true).length, 4);

@@ -141,3 +141,24 @@ test('subjects: labelled kinds first (a sure species names its group), look-alik
   const renamed = shootGrouping(photos, 'subjects', [renameEdit(grouping, grouping.groups[1].id, 'Airshow')!]);
   assert.equal(renamed.groups[1].name, 'Airshow');
 });
+
+test('camera and lens: one group per body or lens the files name, most photos first; unnamed files in one "not known" group', () => {
+  const photos: ShootPhoto[] = [
+    { id: 'a', order: 0, takenAt: 1000, camera: 'NIKON Z 9', lens: '800mm' },
+    { id: 'b', order: 1, takenAt: 2000, camera: 'NIKON Z 8', lens: '800mm' },
+    { id: 'c', order: 2, takenAt: 3000, camera: 'NIKON Z 9', lens: '24-120mm' },
+    { id: 'd', order: 3, takenAt: 4000 },
+  ];
+  const byCamera = shootGrouping(photos, 'camera');
+  assert.deepEqual(byCamera.groups.map((g) => [g.label ?? g.defaultKey, g.photoIds]), [
+    ['NIKON Z 9', ['a', 'c']], ['NIKON Z 8', ['b']], ['groupNoCamera', ['d']],
+  ]);
+  const byLens = shootGrouping(photos, 'lens');
+  assert.deepEqual(byLens.groups.map((g) => [g.label ?? g.defaultKey, g.photoIds]), [
+    ['800mm', ['a', 'b']], ['24-120mm', ['c']], ['groupNoLens', ['d']],
+  ]);
+  // The person's own name still wins over the file's.
+  const renamed = shootGrouping(photos, 'camera', [renameEdit(byCamera, byCamera.groups[0].id, 'Main body')!]);
+  assert.equal(renamed.groups[0].name, 'Main body');
+  assert.deepEqual(readGroupEdits([{ op: 'rename', by: 'lens', anchor: 'a', name: 'Long lens' }]), [{ op: 'rename', by: 'lens', anchor: 'a', name: 'Long lens' }]);
+});
