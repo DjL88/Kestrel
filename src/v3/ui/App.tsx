@@ -54,13 +54,14 @@ export default function App({ engine }: { engine: V3Engine }) {
   }, [snapshot]);
 
   return (
-    <div className="inflight-v2 v3-root" data-v2-theme={theme}>
+    <div className="inflight-v2 v3-root" data-v2-theme={theme} data-screen={screen}>
       <StepsBar
         screen={screen}
         canChoose={hasPhotos}
         canEdit={picks > 0}
         onScreen={setScreen}
         onStartAgain={hasPhotos ? () => { engine.clear(); setScreen('add'); } : undefined}
+        theme={theme}
       />
       <main ref={main} className="v3-main" id="v3-main">
         {screen === 'add' && (

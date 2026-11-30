@@ -153,14 +153,24 @@ const POPCOUNT4 = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
 /** Hamming distance between two 16-hex-character difference hashes, 0..64. Anything malformed counts as 64. */
 export function dhashDistance(a: string, b: string): number {
   if (typeof a !== 'string' || typeof b !== 'string' || a.length !== 16 || b.length !== 16) return 64;
+  // A table lookup per hex digit rather than parseInt (the grouping compares hashes thousands of times per import).
   let distance = 0;
   for (let i = 0; i < 16; i += 1) {
-    const x = parseInt(a[i], 16), y = parseInt(b[i], 16);
-    if (Number.isNaN(x) || Number.isNaN(y)) return 64;
+    const ca = a.charCodeAt(i), cb = b.charCodeAt(i);
+    const x = ca < 128 ? HEX_VALUE[ca] : -1, y = cb < 128 ? HEX_VALUE[cb] : -1;
+    if (x < 0 || y < 0) return 64;
     distance += POPCOUNT4[x ^ y];
   }
   return distance;
 }
+
+/** Hex digit value by character code (0-9, a-f, A-F), -1 otherwise: the same digits parseInt(…, 16) accepts. */
+const HEX_VALUE: Int8Array = (() => {
+  const table = new Int8Array(128).fill(-1);
+  for (let d = 0; d < 10; d += 1) table[48 + d] = d;
+  for (let d = 0; d < 6; d += 1) { table[97 + d] = 10 + d; table[65 + d] = 10 + d; }
+  return table;
+})();
 
 /**
  * Measure one preview (RGBA, row-major). `focusBox` is the camera's AF area as fractions of the frame, when known.

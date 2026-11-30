@@ -1,14 +1,25 @@
-/** The list of picks on Edit best, each with its status in words. */
+/**
+ * The picks on Edit best as a filmstrip under the photo, each with its status in words. The current pick is outlined,
+ * marked "current" for screen readers, and kept in view as the person moves through the picks.
+ */
+import { useEffect, useRef } from 'react';
 import type { V3Photo } from '../contract';
 import { statusWord } from './editStatus';
 import { Icon } from './Icons';
 import { T } from './text';
+import { useReducedMotion } from './useMedia';
 
 export function PicksList({ picks, currentId, onChoose }: { picks: readonly V3Photo[]; currentId: string | null; onChoose: (id: string) => void }) {
+  const list = useRef<HTMLOListElement>(null);
+  const still = useReducedMotion();
+  useEffect(() => {
+    const button = list.current?.querySelector<HTMLElement>('[aria-current="true"]');
+    button?.scrollIntoView?.({ block: 'nearest', inline: 'nearest', behavior: still ? 'auto' : 'smooth' });
+  }, [currentId, still]);
   return (
     <nav className="v3-picks" aria-labelledby="v3-picks-title">
       <h2 id="v3-picks-title" className="v3-small-heading">{T.picksList}</h2>
-      <ol>
+      <ol ref={list}>
         {picks.map((photo) => {
           const status = statusWord(photo.edit.status);
           return (

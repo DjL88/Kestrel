@@ -1,6 +1,6 @@
 /**
- * One photo in the grid: the preview, its tier as an icon and a word, burst size, the person's decision, pick and
- * stars. Nothing is shown by colour alone. Memoised: a 5,000-photo grid only re-renders tiles whose photo changed.
+ * One photo in the grid: the preview, then under it (never on it) its tier as an icon and a word, stars, the person's
+ * decision, pick and burst size. Nothing is shown by colour alone. Memoised: a 5,000-photo grid only re-renders tiles whose photo changed.
  */
 import { memo } from 'react';
 import type { V3Photo } from '../contract';
@@ -58,20 +58,24 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
         {photo.thumbUrl
           ? <img src={photo.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} />
           : <span className="v3-tile-wait">{photo.stage === 'unreadable' ? T.unreadable : T.noPreview}</span>}
-        {photo.groupSize > 1 && (
-          <span className="v3-chip v3-chip-burst"><Icon name="burst" size={14} /><span>{say('burstOf', { count: photo.groupSize })}</span></span>
-        )}
-        {(photo.decision || photo.picked) && (
-          <span className="v3-tile-badges">
-            {photo.decision === 'keep' && <span className="v3-chip"><Icon name="keep" size={14} /><span>{T.decisionKept}</span></span>}
-            {photo.decision === 'reject' && <span className="v3-chip"><Icon name="reject" size={14} /><span>{T.decisionRejected}</span></span>}
-            {photo.picked && <span className="v3-chip v3-chip-pick"><Icon name="pick" size={14} /><span>{T.pickedBadge}</span></span>}
-          </span>
-        )}
       </div>
       <div className="v3-tile-caption">
-        <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
-        <Stars rating={photo.rating} />
+        <span className="v3-tile-line">
+          <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
+          <Stars rating={photo.rating} />
+        </span>
+        {(photo.decision || photo.picked || photo.groupSize > 1) && (
+          <span className="v3-tile-line v3-tile-badges">
+            {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.decisionKept}</span></span>}
+            {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.decisionRejected}</span></span>}
+            {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.pickedBadge}</span></span>}
+            {photo.groupSize > 1 && (
+              <span className="v3-badge-word v3-burst" title={say('burstOf', { count: photo.groupSize })}>
+                <Icon name="burst" size={13} /><span>{photo.groupSize}</span>
+              </span>
+            )}
+          </span>
+        )}
       </div>
     </div>
   );

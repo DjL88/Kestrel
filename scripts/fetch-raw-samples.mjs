@@ -5,6 +5,7 @@
  *   node scripts/fetch-raw-samples.mjs            download what is missing
  *   node scripts/fetch-raw-samples.mjs --list     show the set without downloading
  *   node scripts/fetch-raw-samples.mjs --exactness   only the CC0 files the export exactness proof uses (CI)
+ *   node scripts/fetch-raw-samples.mjs --raw-gate    only the Nikon Z8 HE, HE* and lossless files the RAW quality gate uses (CI)
  *
  * Source: https://raw.pixls.us, a public RAW sample archive whose files are CC0 unless its table says otherwise.
  * Check the licence column there before redistributing any file. These are for local testing only and are never
@@ -35,7 +36,10 @@ export const SAMPLES = [
 
 // tests/verified-asset-export-exactness.spec.ts proves full-size exports with these (pinned in tests/exportExactness.ts).
 const EXACTNESS = new Set(['_IMG0114.DNG', 'ILCE-7M4_DSC06681_APS-C-Raw-Compressed.ARW']);
-const chosen = process.argv.includes('--exactness') ? SAMPLES.filter(sample => EXACTNESS.has(sample[2])) : SAMPLES;
+// scripts/raw-gate/ develops these and compares each with the camera's own embedded JPEG (pinned in its baseline.json).
+export const RAW_GATE = new Set(['Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF']);
+const only = process.argv.includes('--exactness') ? EXACTNESS : process.argv.includes('--raw-gate') ? RAW_GATE : null;
+const chosen = only ? SAMPLES.filter(sample => only.has(sample[2])) : SAMPLES;
 const sha256 = async target => { const hash = createHash('sha256'); for await (const chunk of createReadStream(target)) hash.update(chunk); return hash.digest('hex'); };
 
 const folder = new URL('../raw-samples/', import.meta.url);

@@ -1,6 +1,8 @@
 /**
  * Screen 2, Choose: counts and measuring progress, filters, the windowed grid, the selected photo with its measures,
- * and "Pick my best". Keys: P keep, X reject, U unflag, 0-5 stars, arrows move, Space opens large, B opens a burst.
+ * and "Pick my best". Keys: P keep, X reject, U unflag, 0-5 stars, arrows move, Space opens large, B opens a burst,
+ * + and - zoom the large view. On a phone, tapping a photo opens it large (with the decisions under it), and a swipe
+ * moves to the next one.
  */
 import { useCallback, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import type { V3Engine, V3Snapshot } from '../contract';
@@ -8,6 +10,9 @@ import { CHOOSE_FILTERS, filterCounts, visiblePhotos, type ChooseFilter } from '
 import type { GridGeometry } from './gridWindow';
 import { chooseKeyAction, moveSelection, type ChooseAction } from './keys';
 import { LargeView } from './LargeView';
+import { FIT, useZoom } from './PictureFrame';
+import { zoomStep } from './gestures';
+import { useMedia } from './useMedia';
 import { Loupe } from './Loupe';
 import { PhotoGrid } from './PhotoGrid';
 import { PickBar } from './PickBar';
@@ -26,6 +31,8 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const [large, setLarge] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
   const layout = useRef({ columns: 3, pageRows: 3 });
+  const phone = useMedia('(max-width: 760px)');
+  const [zoom, setZoom] = useZoom(large ? selectedId : null);
 
   const photos = useMemo(() => visiblePhotos(snapshot.photos, filter, stackBursts, openGroup), [snapshot.photos, filter, stackBursts, openGroup]);
   const counts = useMemo(() => filterCounts(snapshot.photos), [snapshot.photos]);
@@ -37,8 +44,10 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   }, []);
   const select = useCallback((id: string) => {
     setSelectedId(id);
-    gridRef.current?.focus({ preventScroll: true });
-  }, []);
+    // A phone has no room beside the grid, so a tap opens the photo large with its decisions.
+    if (phone) setLarge(true);
+    else gridRef.current?.focus({ preventScroll: true });
+  }, [phone]);
   const open = useCallback((id: string) => { setSelectedId(id); setLarge(true); }, []);
   const closeLarge = useCallback(() => {
     setLarge(false);
@@ -60,6 +69,9 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
       case 'rating': if (selected) engine.setRating(selected.id, action.value); break;
       case 'toggleLarge': if (large) closeLarge(); else if (selected) setLarge(true); break;
       case 'closeLarge': if (large) closeLarge(); break;
+      case 'zoom':
+        if (large) setZoom((current) => { const scale = zoomStep(current.scale, action.direction); return scale <= 1 ? FIT : { scale, pan: current.pan }; });
+        break;
       case 'toggleBurst':
         if (selected && selected.groupSize > 1) setOpenGroup((group) => (group === selected.groupId ? null : selected.groupId));
         break;
@@ -69,7 +81,7 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
 
   const { total, measured, arriving, unreadable } = snapshot.counts;
   return (
-    <div className="v3-choose" onKeyDown={onKeyDown}>
+    <div className={`v3-choose${large ? ' is-large' : ''}`} onKeyDown={onKeyDown}>
       <div className="v3-choose-head">
         <h2 className="v3-count-heading">{photoCount(total)}</h2>
         <p className="v3-progress-line">
@@ -102,7 +114,7 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
       <div className="v3-choose-grid">
         <PhotoGrid photos={photos} selectedId={selectedId} onSelect={select} onOpen={open} focusRef={gridRef} onGeometry={onGeometry} />
         {large && selected && (
-          <LargeView photo={selected} onClose={closeLarge}
+          <LargeView engine={engine} photo={selected} index={selectedIndex} total={photos.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
             onPrevious={() => step({ type: 'move', dx: -1, dy: 0 })} onNext={() => step({ type: 'move', dx: 1, dy: 0 })} />
         )}
       </div>
