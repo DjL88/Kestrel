@@ -35,7 +35,7 @@ export function MoreTab(props: EditTabSlotProps) {
     return (
       <div className="v3-more" data-testid="v3-more-tool" data-tool={tool} onKeyDown={back}>
         <div className="v3-more-head">
-          <button type="button" className="v3-button v3-quiet" onClick={() => setTool(null)} aria-keyshortcuts="Escape" data-testid="v3-more-back">‹ {T.moreBack}</button>
+          <button type="button" className="v3-button v3-quiet" onClick={() => setTool(null)} aria-keyshortcuts="Escape" data-testid="v3-more-back">‹ {T.tabMore}</button>
           <h3 className="v3-small-heading">{T[word]}</h3>
         </div>
         {tool === 'history' && <HistoryTool engine={props.engine} photo={props.photo} />}

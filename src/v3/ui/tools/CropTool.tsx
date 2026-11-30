@@ -86,7 +86,7 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
     return () => setPen(null);
   }, [ready, Boolean(pixels), setPen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!ready) return <p className="v3-muted v3-studio-note">{T.frameNotReady}</p>;
+  if (!ready) return <p className="v3-muted v3-studio-note">{T.studioNotReady}</p>;
 
   const choose = (choice: RatioChoice) => {
     if (!pixels) return;
@@ -111,7 +111,9 @@ export function CropTool({ engine, id, photo, setPen }: EditTabSlotProps) {
     if (!arrow || !pixels || event.target !== event.currentTarget) return;
     event.preventDefault();
     event.stopPropagation();
-    setPending(nudgeFrame(width, height, pending, arrow[0], arrow[1], event.shiftKey, event.altKey));
+    const nudged = nudgeFrame(width, height, pending, arrow[0], arrow[1], event.shiftKey, event.altKey);
+    // A move keeps the chosen shape exactly (only the centre changes); Shift+arrows resize, which frees the ratio.
+    setPending(event.shiftKey ? nudged : { ...pending, x: nudged.x, y: nudged.y });
   };
   const fields = pixels ? frameFields(width, height, pending) : null;
   const result = pixels ? basePixels(width, height, pending) : null;

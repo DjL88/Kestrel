@@ -58,7 +58,7 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
     onCommit();
   };
 
-  if (!ready) return <p className="v3-muted v3-studio-note" data-testid="v3-adjust-waiting">{T.adjNotReady}</p>;
+  if (!ready) return <p className="v3-muted v3-studio-note" data-testid="v3-adjust-waiting">{T.studioNotReady}</p>;
 
   const pills = (
     <div className="v3-studio-pills" role="group" aria-label={T.adjGroups}>
@@ -79,7 +79,10 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
     const spec = current.sliders.find((s) => s.field === field) ?? current.sliders[0];
     return (
       <div className="v3-adjust is-phone" data-testid="v3-adjust">
+        {/* One sideways row (groups, then the group's values) so the wide slider stays in view at half height. */}
+        <div className="v3-studio-scroll">
         {pills}
+        <span className="v3-studio-divider" aria-hidden="true" />
         <div className="v3-studio-chips" role="group" aria-label={title} data-testid="v3-adj-chips">
           {current.sliders.map((s) => {
             const value = Number((recipe as unknown as Record<string, unknown>)[s.field] ?? 0) || 0;
@@ -89,6 +92,7 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
               </button>
             );
           })}
+        </div>
         </div>
         <AdjustSlider spec={spec} recipe={recipe} base={base} disabled={!ready} calm={calmReadouts} actions={actions} wide />
         <div className="v3-row v3-studio-row">
@@ -104,7 +108,7 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
     <div className="v3-adjust" data-testid="v3-adjust">
       {pills}
       <SliderGroup title={title} sliders={current.sliders} recipe={recipe} base={base} disabled={!ready} calm={calmReadouts}
-        actions={actions} onBackToAuto={() => backToAuto(current.sliders, title)} testId={`v3-adj-${current.id}`} />
+        actions={actions} onBackToAuto={() => backToAuto(current.sliders, title)} testId={`v3-adj-body-${current.id}`} />
       {phone && <button type="button" className="v3-button v3-quiet" onClick={() => setAll(false)}>{T.adjOneSlider}</button>}
     </div>
   );

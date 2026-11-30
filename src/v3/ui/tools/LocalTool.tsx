@@ -43,26 +43,28 @@ const LAYER_SLIDERS: Record<(typeof V3_LAYER_KEYS)[number], TextKey> = {
 };
 type AddKind = 'subject' | 'background' | 'tap' | 'gradient' | 'oval' | 'brush' | 'range';
 const ADD_KINDS: readonly { kind: AddKind; word: TextKey; tip: TextKey }[] = [
-  { kind: 'subject', word: 'maskAddSubject', tip: 'tipMaskSubject' },
-  { kind: 'background', word: 'maskAddBackground', tip: 'tipMaskSubject' },
+  { kind: 'subject', word: 'maskKindSubject', tip: 'tipMaskSubject' },
+  { kind: 'background', word: 'maskKindBackground', tip: 'tipMaskSubject' },
   { kind: 'tap', word: 'maskAddTap', tip: 'tipMaskTap' },
-  { kind: 'gradient', word: 'maskAddGradient', tip: 'tipMaskGradient' },
-  { kind: 'oval', word: 'maskAddOval', tip: 'tipMaskOval' },
-  { kind: 'brush', word: 'maskAddBrush', tip: 'tipMaskBrush' },
+  { kind: 'gradient', word: 'maskKindGradient', tip: 'tipMaskGradient' },
+  { kind: 'oval', word: 'maskKindOval', tip: 'tipMaskOval' },
+  { kind: 'brush', word: 'maskKindBrush', tip: 'tipMaskBrush' },
   { kind: 'range', word: 'maskAddRange', tip: 'tipMaskRange' },
 ];
 
 const refusalWord = (reason: MaskRefusal) => known(`maskRefused${reason[0].toUpperCase()}${reason.slice(1)}`) ?? T.maskRefusedInvalid;
 
-let lastSelected: string | null = null;
+/** The selected area, kept while moving between tabs (only for the photo it belongs to). */
+let lastSelected: { photo: string; mask: string } | null = null;
 
 export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen }: EditTabSlotProps) {
   const tell = useSay();
   const settings = useV3Settings();
   const masks = useMemo(() => recipe?.masks ?? [], [recipe]);
   const layers = userLayers(masks);
-  const [selectedId, setSelectedState] = useState<string | null>(lastSelected);
-  const select = (next: string | null) => { lastSelected = next; setSelectedState(next); };
+  const [selectedState, setSelectedState] = useState<{ photo: string; mask: string } | null>(lastSelected);
+  const selectedId = selectedState?.photo === id ? selectedState.mask : null;
+  const select = (next: string | null) => { lastSelected = next ? { photo: id, mask: next } : null; setSelectedState(lastSelected); };
   const selected = layers.find((m) => m.id === selectedId) ?? null;
   const [mode, setMode] = useState<PlaceMode | null>(null);
   const [erase, setErase] = useState(false);
@@ -79,7 +81,6 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const subjectFor = subject ? { grid: subject.grid, confidence: subject.confidence, method: subject.method } : null;
 
   useEffect(() => { setConfirmRemove(false); }, [selectedId]);
-  useEffect(() => { if (selectedId && !selected) select(null); }, [selectedId, selected]); // eslint-disable-line react-hooks/exhaustive-deps
   // The picture on screen, small, for brightness ranges and for Tap an area.
   const url = photo.edit.afterUrl ?? photo.thumbUrl;
   useEffect(() => {
@@ -160,10 +161,10 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     }
     if (!selected) return;
     if (result.mode === 'gradient' && Math.hypot(last.x - first.x, last.y - first.y) > 0.01) {
-      change(updateLayer(masks, selected.id, (m) => (m.kind === 'linear' ? { ...m, x1: first.x, y1: first.y, x2: last.x, y2: last.y } : m)), T.maskAddGradient);
+      change(updateLayer(masks, selected.id, (m) => (m.kind === 'linear' ? { ...m, x1: first.x, y1: first.y, x2: last.x, y2: last.y } : m)), T.maskKindGradient);
     } else if (result.mode === 'oval') {
       const rx = Math.max(0.01, Math.abs(last.x - first.x)), ry = Math.max(0.01, Math.abs(last.y - first.y) * aspect);
-      change(updateLayer(masks, selected.id, (m) => (m.kind === 'radial' ? { ...m, cx: first.x, cy: first.y, rx, ry } : m)), T.maskAddOval);
+      change(updateLayer(masks, selected.id, (m) => (m.kind === 'radial' ? { ...m, cx: first.x, cy: first.y, rx, ry } : m)), T.maskKindOval);
     } else if (result.mode === 'brush') {
       const strokes = strokesFromPoints(result.points, brushSize / 200, result.erase, Boolean(selected.invert), result.isPen);
       if (strokes.length) change(addStrokes(masks, selected.id, strokes), T.histMaskPainted);
@@ -171,7 +172,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   };
   const stroke = useMaskPen(setPen, ready ? mode : null, brushSize, erase, onPen);
 
-  if (!ready) return <p className="v3-muted v3-studio-note">{T.maskNotReady}</p>;
+  if (!ready) return <p className="v3-muted v3-studio-note">{T.studioNotReady}</p>;
 
   const limit = selected ? brightnessLimitOf(masks, selected.id) : null;
   const oval = selected ? ovalFields(selected) : null;
@@ -251,7 +252,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
 
           {selected.kind === 'brush' && (
             <>
-              <div className="v3-studio-pills" role="group" aria-label={T.maskAddBrush}>
+              <div className="v3-studio-pills" role="group" aria-label={T.maskKindBrush}>
                 <button type="button" className="v3-chip" aria-pressed={!erase} onClick={() => setErase(false)} data-testid="v3-brush-paint">{T.maskBrushPaint}</button>
                 <button type="button" className="v3-chip" aria-pressed={erase} onClick={() => setErase(true)} data-testid="v3-brush-erase">{T.maskBrushErase}</button>
               </div>
@@ -306,7 +307,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
 
           {oval && (
             <fieldset className="v3-number-fields" data-testid="v3-oval-fields">
-              <legend className="v3-small-heading">{T.maskAddOval}</legend>
+              <legend className="v3-small-heading">{T.maskKindOval}</legend>
               {([['centreX', 'maskCentreX'], ['centreY', 'maskCentreY'], ['width', 'maskWidth'], ['height', 'maskHeight'], ['angle', 'maskAngle']] as const).map(([key, word]) => (
                 <NumberField key={key} label={T[word]} value={oval[key]} testId={`v3-oval-${key}`}
                   onValue={(value) => change(updateLayer(masks, selected.id, (m) => withOvalFields(m, { [key]: value })), T[word])} />
@@ -315,7 +316,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
           )}
           {gradient && (
             <fieldset className="v3-number-fields" data-testid="v3-gradient-fields">
-              <legend className="v3-small-heading">{T.maskAddGradient}</legend>
+              <legend className="v3-small-heading">{T.maskKindGradient}</legend>
               {([['startX', 'maskStartX'], ['startY', 'maskStartY'], ['endX', 'maskEndX'], ['endY', 'maskEndY']] as const).map(([key, word]) => (
                 <NumberField key={key} label={T[word]} value={gradient[key]} testId={`v3-gradient-${key}`}
                   onValue={(value) => change(updateLayer(masks, selected.id, (m) => withGradientFields(m, { [key]: value })), T[word])} />

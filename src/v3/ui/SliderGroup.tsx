@@ -18,7 +18,7 @@ export const TIP_KEYS: Readonly<Record<SliderSpec['field'], TextKey>> = {
 /** The value in words (calm readouts): "Brighter, a little". */
 export function calmWords(spec: SliderSpec, value: number): string {
   const amount = calmAmount(value, spec);
-  if (amount === 'none') return T.adjCalmNone;
+  if (amount === 'none') return T.adjEndNone;
   const word = known(sideWord(spec.field, value)) ?? '';
   return say(amount === 'little' ? 'adjCalmLittle' : amount === 'more' ? 'adjCalmMore' : 'adjCalmLot', { word });
 }

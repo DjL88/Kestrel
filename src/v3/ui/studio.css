@@ -25,7 +25,13 @@
 .v3-slider-ends { display: flex; justify-content: space-between; font-size: 0.8em; color: var(--text-secondary); }
 .v3-slider.is-wide input[type="range"] { height: 44px; }
 
-/* Phone: value chips in one sideways row */
+/* Phone: groups and value chips in one sideways row, then the one wide slider */
+.v3-adjust.is-phone { gap: 4px; }
+.v3-studio-scroll { display: flex; align-items: center; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+.v3-studio-scroll .v3-studio-pills { flex-wrap: nowrap; flex: none; }
+.v3-studio-scroll .v3-studio-chips { overflow: visible; padding: 0; }
+.v3-studio-divider { flex: none; width: 1px; align-self: stretch; margin: 6px 2px; background: var(--border-default); }
+.v3-adjust.is-phone .v3-slider-head { min-height: 0; }
 .v3-studio-chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
 .v3-studio-chips .v3-chip { flex: none; white-space: nowrap; }
 .v3-chip-value { font-family: var(--font-mono, ui-monospace, monospace); font-weight: 700; }
