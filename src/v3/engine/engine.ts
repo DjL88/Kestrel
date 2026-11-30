@@ -1066,7 +1066,7 @@ export function createV3Engine(): V3Engine {
       const present = presentOf(rec);
       const auto = rec.photo.edit.auto;
       const recipe = auto ? recipeWithParts(auto.recipe, present.strength, from.manual, from.off) : patchRecipe(present.recipe, from.manual ?? {});
-      applyStep(rec, { recipe, strength: present.strength, manual: from.manual ? { ...from.manual } : undefined, off: from.off ? [...from.off] : undefined, framing: from.framing ?? null });
+      applyStep(rec, { recipe, strength: present.strength, manual: from.manual ? { ...from.manual } : undefined, off: from.off ? [...from.off] : undefined, framing: present.framing ?? null }); // the base frame is the photo's own, never pasted (like resetEdit)
       count += 1;
     }
     return count;
