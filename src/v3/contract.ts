@@ -205,6 +205,13 @@ export interface V3SubjectResult {
   method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'subject-outline' | 'none';
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
+  /**
+   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye:
+   * 'likely' when distinct, 'possible' when a rival or weak contrast leaves doubt (said as "check it"). Only where to
+   * look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not looked
+   * for (a subject too unsure for local edits, damaged input, or a result from before eyes were looked for).
+   */
+  eye?: (V3Point & { confidence: 'likely' | 'possible' }) | null;
 }
 
 export interface V3AutoResult {
@@ -257,12 +264,22 @@ export interface V3EditState {
   renderState?: V3RenderState;
   /** performance.now() when the current exact picture landed, or null. */
   exactAt?: number | null;
+  /**
+   * Where the time went for the current edit, in performance.now() ms (the pixel readout, ?debug=pixels): when it was
+   * queued, when it got the one full-size lock and started, how long the develop and the analyse took.
+   */
+  timing?: { queuedAt?: number; startedAt?: number; developMs?: number; analyseMs?: number };
   /** Monotonic number of the exact picture (`exactBitmap`), so a view can tell a new one from the last. */
   exactSeq?: number;
   /** Auto parts present in this photo's automatic edit, each with whether it is switched on. Empty until edited. */
   autoParts?: { part: V3AutoPart; on: boolean }[];
   /** The base frame (crop, straighten, turns) the export and every Share shape start from; null = the whole picture. */
   framing?: PhotoFraming | null;
+  /**
+   * How this pick is prepared, kept with it (and across reloads): true = by hand ("Edit by hand": opened as shot, Auto is
+   * one button), false = with Auto. Absent until it is first prepared.
+   */
+  byHand?: boolean;
 }
 
 // ---------------------------------------------------------------- picking
@@ -358,7 +375,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 
 /**
@@ -386,6 +403,8 @@ export interface V3Job {
   held: { id: string; name: string }[];
   /** Export only: files saved so far. */
   files: V3ExportedFile[];
+  /** Lines a place's own job adds to its receipt (a Share save: each file it saved, by photo and format). */
+  notes?: string[];
   /** Export and video: what was really saved, and where (absent = the job does not report saving, or saved nothing). */
   saved?: V3SavedFiles;
   /** Originals are only ever read. Always true; stated so a receipt can say so. */
@@ -400,13 +419,19 @@ export interface V3Job {
  * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
  */
 export interface V3TaskRequest {
-  /** 'export': a Share save. While it runs, the edit queue waits (photos it needs are edited first, at its priority). */
-  kind: 'video' | 'export';
+  /**
+   * 'export': a Share carousel save; 'share': a Share Formats save, whose job and receipt count files ("3 files from 1
+   * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
+   */
+  kind: 'video' | 'export' | 'share';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
-  /** `saved`: the files really written (or handed to the browser) and where, for the receipt; omitted = nothing saved. */
-  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[]; saved?: V3SavedFiles }>;
+  /**
+   * `saved`: the files really written (or handed to the browser) and where, for the receipt; omitted = nothing saved.
+   * `notes`: lines for the receipt (what was saved, e.g. one line per format), shown under its summary.
+   */
+  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[]; saved?: V3SavedFiles; notes?: string[] }>;
 }
 
 // ---------------------------------------------------------------- fast pictures for the editor
@@ -470,6 +495,22 @@ export interface V3Snapshot {
   detailProgress: { id: string; progress: number } | null;
 }
 
+/**
+ * A photo the desktop app linked by its path rather than handing the page its bytes: read when needed, never held, never
+ * written. A browser never offers these (it gives a page no paths), so the web adds plain Files exactly as before.
+ */
+export interface V3LinkedFile {
+  /** The original's absolute path on this computer. */
+  path: string;
+  name: string;
+  size: number;
+  lastModified: number;
+  /** The whole original, read now. Refuses a file whose size or time on disk is no longer the one recorded. */
+  read(): Promise<File>;
+  /** The first bytes only (format check), without reading the whole original. */
+  head(bytes: number): Promise<Uint8Array>;
+}
+
 export interface V3Engine {
   /** Current state; the same object until something changes. */
   snapshot(): V3Snapshot;
@@ -477,7 +518,7 @@ export interface V3Engine {
   subscribe(listener: () => void): () => void;
 
   /** Add files (from a picker or a drop). Starts measuring at once; previews appear as they are ready. */
-  addFiles(files: readonly File[]): void;
+  addFiles(files: readonly (File | V3LinkedFile)[]): void;
   /** Forget all photos in this session (originals are never touched). */
   clear(): void;
 
@@ -491,8 +532,18 @@ export interface V3Engine {
   /** Suggested pick count for the current shoot (between 20 and 50, or a tenth of a small shoot). */
   suggestedCount(): number;
 
-  /** Develop and auto-edit every pick (best first), one at a time. */
-  editPicks(): void;
+  /**
+   * Develop and auto-edit every pick (best first), one at a time: "Editing your best". With `{ auto: false }` (Edit by
+   * hand) nothing is queued: each pick is prepared only when it is on screen, opened as shot, and Auto is one button.
+   */
+  editPicks(options?: { auto?: boolean }): void;
+  /**
+   * The remembered Choose setting "Auto edit all", given at start and whenever it changes: how a pick that has no route
+   * of its own yet is prepared when it is first opened. Never changes a pick that has one.
+   */
+  setEditRoute(auto: boolean): void;
+  /** Auto for this one photo (Edit's Auto button): full Strength, every part on, hand changes kept. One Undo step; never starts the batch. */
+  autoEdit(id: string): void;
   /** Develop and auto-edit one photo now (moves it to the front of the queue). */
   editNow(id: string): void;
   /** Change the recipe by hand (one Undo step per call). Re-renders the review preview. */
@@ -559,7 +610,7 @@ export interface V3Engine {
    */
   startExport(request: V3ExportRequest): string;
   /**
-   * For a Share save (a `startTask` of kind 'export'): make sure this photo is edited, ahead of the edit queue, and
+   * For a Share save (a `startTask` of kind 'export' or 'share'): make sure this photo is edited, ahead of the edit queue, and
    * resolve with its current state (null when it is not in the session). A photo that cannot be edited resolves as is.
    */
   prepareForExport(id: string, signal?: AbortSignal): Promise<V3Photo | null>;
