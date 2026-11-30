@@ -49,7 +49,7 @@ class FakeWorker {
     if (job.type === 'analyse') {
       const auto = { exposure: 1, warmth: 0.4, colour: 0, shadows: 0.3, denoiseOwn: 0.5 };
       const common = {
-        type: 'analysed' as const, job: job.job, id: job.id, recipe: job.recipe ?? auto, before: new Blob(['b']), after: new Blob(['a']), mask: null,
+        type: 'analysed' as const, job: job.job, id: job.id, recipe: job.recipe ?? (job.strength === 0 ? { exposure: 0, warmth: 0, colour: 0 } : auto), before: new Blob(['b']), after: new Blob(['a']), mask: null,
         pixels: { width: 6000, height: 4000 },
         auto: { recipe: auto, steps: [], verdict: 'improved' as const, reason: null, subject: null, denoise: { global: 0.5, background: 0, subject: 0 } },
       };
@@ -143,7 +143,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     const renders = sent.filter((s) => s.job.type === 'render');
     assert.ok(renders.length >= 1 && renders.every((s) => s.lane === 'foreground'));
     assert.equal(sent.filter((s) => s.job.type === 'analyse').length, analysesBefore, 'no second develop');
-    const develops = (globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:develop').length;
+    const develops = (globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:develop', 'mark').length;
     assert.equal(develops, 2, 'two photos, two develops in all');
   });
 
@@ -180,6 +180,19 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.some((j) => j.id === jobId), false);
   });
 
+  await t.test('an export given a place already chosen saves there and asks nothing itself', async () => {
+    const saved: string[] = [];
+    const jobId = engine.startExport({
+      photoIds: [b], format: 'jpeg', longEdge: null, quality: 0.9, saveTo: { where: '/Out/run', save: async (_blob, name) => { saved.push(name); } },
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === jobId)?.status === 'done', 8000);
+    assert.deepEqual(saved, engine.snapshot().jobs.find((j) => j.id === jobId)!.files.map((f) => f.name));
+    assert.equal(saved.length, 1);
+    // The receipt says what was really saved, and where.
+    assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === jobId)!.saved, { count: 1, where: '/Out/run' });
+    engine.dismissJob(jobId);
+  });
+
   await t.test('copy this edit to another photo: one step there, same parts and frame', () => {
     engine.setAutoPart(a, 'noise', false);
     assert.equal(engine.copyEditTo(a, [b, a, 'nope']), 1);
@@ -192,7 +205,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     let release: () => void = () => {};
     const id = engine.startTask({
       kind: 'video', name: 'Video · a.jpg', total: 1,
-      run: async (report) => { report(10, 180); await new Promise<void>((resolve) => { release = resolve; }); report(180, 180); return { failed: [] }; },
+      run: async (report) => { report(10, 180); await new Promise<void>((resolve) => { release = resolve; }); report(180, 180); return { failed: [], saved: { count: 1, where: '/Out/a.mp4' } }; },
     });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.done === 10);
     const running = engine.snapshot().jobs.find((j) => j.id === id)!;
@@ -201,6 +214,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(running.total, 180);
     release();
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
+    assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === id)!.saved, { count: 1, where: '/Out/a.mp4' }, 'the receipt knows the file and where');
 
     const stopId = engine.startTask({
       kind: 'video', name: 'Video · b.jpg', total: 1,
@@ -213,6 +227,24 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     engine.stopJob(stopId);
     await settle(() => engine.snapshot().jobs.find((j) => j.id === stopId)?.status === 'stopped');
     assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === stopId)!.failed, [], 'stopping is not a failure');
+
+    // The desktop Save dialog cancelled: the video is not saved, so the job ends as stopped (never "Video saved.").
+    const cancelId = engine.startTask({
+      kind: 'video', name: 'Video · d.jpg', total: 1, run: async () => ({ failed: [{ id: 'd', name: 'd', message: 'videoErrCancelled' }] }),
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === cancelId)?.status !== 'running');
+    const cancelled = engine.snapshot().jobs.find((j) => j.id === cancelId)!;
+    assert.equal(cancelled.status, 'stopped');
+    assert.deepEqual(cancelled.failed, []);
+    assert.equal(cancelled.saved, undefined, 'nothing saved is never reported as saved');
+
+    // A Share save whose folder question was cancelled: every file listed as cancelled, so the job is stopped, not "done".
+    const shareCancelId = engine.startTask({
+      kind: 'export', name: 'Share · 1 photo', total: 2,
+      run: async () => ({ failed: [{ id: 'a', name: 'a', message: 'msgExportCancelled' }, { id: 'a', name: 'a', message: 'msgExportCancelled' }] }),
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === shareCancelId)?.status !== 'running');
+    assert.equal(engine.snapshot().jobs.find((j) => j.id === shareCancelId)!.status, 'stopped');
 
     const failId = engine.startTask({ kind: 'video', name: 'Video · c.jpg', total: 1, run: async () => { throw new Error('videoNoEncoder'); } });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === failId)?.status === 'failed');
@@ -274,6 +306,70 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     release();
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
     await settle(() => engine.snapshot().photos.find((p) => p.id === d)!.edit.status === 'ready');
+  });
+
+  await t.test('a Share save is ONE job counting files: the engine export inside it adds no job, and its receipt lists formats', async () => {
+    const jobsBefore = engine.snapshot().jobs.length;
+    let exported = 0;
+    const id = engine.startTask({
+      kind: 'share', name: 'Share · 3 files from 1 photo', total: 3,
+      run: async (report, signal) => {
+        const result = await engine.exportNow({ photoIds: [a], format: 'jpeg', longEdge: null, quality: 0.9, formats: ['full'] }, () => undefined, signal);
+        exported = result.files?.length ?? 0;
+        report(3, 3);
+        // One drawn file could not be made: the save is still done (two files were saved), and the failure is named.
+        return { failed: [{ id: a, name: 'a.jpg', message: 'msgShareTooLarge' }], notes: ['Your frame: 1 file', 'Instagram 4:5: 1 file'], saved: { count: 2, where: null } };
+      },
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done', 8000);
+    assert.equal(exported, 1);
+    assert.equal(engine.snapshot().jobs.length, jobsBefore + 1, 'the export inside the save is not a second job');
+    const job = engine.snapshot().jobs.find((j) => j.id === id)!;
+    assert.equal(job.kind, 'share');
+    assert.deepEqual(job.notes, ['Your frame: 1 file', 'Instagram 4:5: 1 file']);
+    assert.equal(job.failed[0].message, 'msgShareTooLarge');
+    // The receipt's files come from what the run really saved (#2071), with the per-format lines (#2064).
+    assert.deepEqual(job.saved, { count: 2, where: null });
+  });
+
+  await t.test('Edit by hand: no batch; the photo on screen opens as shot; Auto is one Undo step for that photo only', async () => {
+    engine.addFiles([jpeg('e.jpg'), jpeg('f.jpg')]);
+    await settle(() => engine.snapshot().counts.measured === 6);
+    const byName = (name: string) => engine.snapshot().photos.find((p) => p.name === name)!;
+    const c = byName('e.jpg').id, d = byName('f.jpg').id;
+    engine.setPicked(c, true);
+    engine.setPicked(d, true);
+    const batches = engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length;
+    const analysesBefore = sent.filter((s) => s.job.type === 'analyse').length;
+    engine.editPicks({ auto: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length, batches, 'no "Editing your best" job');
+    assert.equal(byName('e.jpg').edit.status, 'none');
+    assert.equal(sent.filter((s) => s.job.type === 'analyse').length, analysesBefore, 'nothing analysed until it is on screen');
+
+    engine.setFocus(c, [d]);
+    await settle(() => byName('e.jpg').edit.status === 'ready');
+    const analyse = sent.filter((s) => s.job.type === 'analyse').at(-1)!;
+    assert.equal(analyse.lane, 'foreground');
+    assert.equal((analyse.job as { strength: number }).strength, 0, 'opened as shot');
+    assert.equal(byName('e.jpg').edit.strength, 0);
+    assert.equal(byName('f.jpg').edit.status, 'none', 'the next pick is not edited behind it');
+
+    engine.autoEdit(c);
+    let photo = byName('e.jpg');
+    assert.equal(photo.edit.strength, 1);
+    assert.equal(photo.edit.recipe!.exposure, 1, 'the automatic edit, at full strength');
+    assert.equal(engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length, batches, 'Auto never starts the batch');
+    assert.equal(byName('f.jpg').edit.status, 'none');
+    engine.undo(c);
+    photo = byName('e.jpg');
+    assert.equal(photo.edit.strength, 0, 'one Undo step takes it back');
+
+    // Auto on a pick not prepared yet: analysed now, in the foreground, opening with Auto applied.
+    engine.autoEdit(d);
+    await settle(() => byName('f.jpg').edit.status === 'ready');
+    assert.equal(byName('f.jpg').edit.strength, 1);
+    assert.equal(sent.filter((s) => s.job.type === 'analyse').at(-1)!.lane, 'foreground');
   });
 
   engine.dispose();

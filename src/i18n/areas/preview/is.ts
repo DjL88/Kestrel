@@ -80,4 +80,6 @@ export const is: AreaTranslation<typeof source> = {
   v3DesktopName: "Opna InFlight V3",
   v3DesktopDesc: "Ef þú kveikir á þessu opnast InFlight V3, nýja vinnusvæðið sem enn er í smíðum, í þessum glugga. Hnappurinn Aftur í InFlight V2 færir þig aftur hingað og slekkur á þessu.",
   v3DesktopBack: "Aftur í InFlight V2",
+  v3LinkedProjectsName: "InFlight V3-verkefni muna myndirnar sínar",
+  v3LinkedProjectsDesc: "Aðeins í tölvuforritinu. Myndir sem bætt er við í InFlight V3 eru tengdar við staðinn þar sem þær eru. Þá opnar verkefni þær aftur og Tengja aftur finnur þær sem voru færðar. Hver mynd er lesin í heild úr möppunni sinni, sem getur verið hægara.",
 };
