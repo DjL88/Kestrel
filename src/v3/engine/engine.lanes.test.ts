@@ -13,6 +13,9 @@ type Sent = { lane: string; job: EditJob };
 const sent: Sent[] = [];
 /** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
 const evicted = new Set<string>();
+/** While set, the stand-in foreground lane holds render replies here (a render still in flight) until they are let go. */
+let heldRenders: (() => void)[] | null = null;
+const letRendersGo = () => { const held = heldRenders ?? []; heldRenders = null; for (const send of held) send(); };
 
 /** A stand-in edit or measure worker: answers each job at once with the protocol's replies. */
 class FakeWorker {
@@ -61,9 +64,10 @@ class FakeWorker {
       this.working.add(job.id);
       this.reply({ type: 'adopted', job: job.job, id: job.id });
     } else if (job.type === 'render') {
-      this.reply(this.working.has(job.id) && !evicted.has(job.id)
+      const send = () => this.reply(this.working.has(job.id) && !evicted.has(job.id)
         ? { type: 'rendered', job: job.job, id: job.id, bitmap, width: 2, height: 1, ms: 1 }
         : { type: 'missing', job: job.job, id: job.id });
+      if (heldRenders) heldRenders.push(send); else send();
     } else if (job.type === 'encode') {
       this.reply({ type: 'encoded', job: job.job, id: job.id, after: new Blob(['e']) });
     } else if (job.type === 'export') {
@@ -185,7 +189,40 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     engine.setFocus(b); // already exact: nothing more to do
     await new Promise((resolve) => setTimeout(resolve, 50));
     assert.equal(sent.slice(before).filter((s) => s.job.type === 'render').length, 1);
+    const afterUrl = photo.edit.afterUrl;
     engine.setFocus(null);
+    // No bitmap is kept for a background pick once it leaves the screen: its JPEG shows the same recipe.
+    const left = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(engine.exactBitmap(b), null, 'the upgrade bitmap is let go when focus leaves');
+    assert.equal(left.edit.renderState, 'preview');
+    assert.equal(left.edit.afterUrl, afterUrl, 'the JPEG stays');
+    assert.deepEqual(saidExactTooSoon, []);
+  });
+
+  await t.test('browsing past background picks: no render until focus settles, and a late reply is let go', async () => {
+    const { UPGRADE_SETTLE_MS } = await import('./engine');
+    const rendersFor = (id: string, from: number) => sent.slice(from).filter((s) => s.job.type === 'render' && (s.job as { id: string }).id === id);
+    const before = sent.length;
+    // Passing through a on the way to b: a is never rendered.
+    engine.setFocus(a);
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    heldRenders = [];
+    engine.setFocus(b);
+    await settle(() => rendersFor(b, before).length === 1);
+    assert.equal(rendersFor(a, before).length, 0, 'a photo only passed through gets no render');
+    // b's render is in flight when focus moves on to a: a waits for it, and b's late picture is not kept.
+    engine.setFocus(a);
+    await new Promise((resolve) => setTimeout(resolve, UPGRADE_SETTLE_MS + 60));
+    assert.equal(rendersFor(a, before).length, 0, 'one upgrade at a time');
+    letRendersGo();
+    await settle(() => (engine.snapshot().photos.find((p) => p.id === a)!.edit.renderState === 'exact'));
+    assert.equal(engine.exactBitmap(b), null, 'the reply that landed after focus moved was let go');
+    assert.equal(engine.snapshot().photos.find((p) => p.id === b)!.edit.renderState, 'preview');
+    assert.ok(engine.exactBitmap(a));
+    assert.equal(rendersFor(a, before).length, 1);
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'analyse').length, 0, 'no develop');
+    engine.setFocus(null);
+    assert.equal(engine.exactBitmap(a), null);
     assert.deepEqual(saidExactTooSoon, []);
   });
 
