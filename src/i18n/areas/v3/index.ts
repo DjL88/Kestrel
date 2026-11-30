@@ -29,13 +29,14 @@ import { accountDrafts } from './accountDrafts';
 import { shareVideoDrafts } from './shareVideoDrafts';
 import { canvasDrafts } from './canvasDrafts';
 import { round2Drafts } from './round2Drafts';
+import { savingDrafts } from './savingDrafts';
 import { shareFinishDrafts } from './shareFinishDrafts';
 import type { DraftLanguage } from './source';
 import { burstsDrafts } from './burstsDrafts';
 import { relinkDrafts } from './relinkDrafts';
 
 /** Each package's fragment drafts (see `source.ts`), laid over the language's main file. Add a fragment's drafts here. */
-const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, relinkDrafts] as const;
+const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, savingDrafts, relinkDrafts] as const;
 const withFragments = <T extends object>(code: DraftLanguage, base: T): T =>
   Object.assign({}, base, ...FRAGMENT_DRAFTS.map((drafts) => drafts[code])) as T;
 
