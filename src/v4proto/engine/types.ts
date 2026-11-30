@@ -134,6 +134,8 @@ export interface EditView {
   recipe: Recipe;
   /** The automatic edit's explanation, one line per change, when Auto was used. */
   autoNotes: string[];
+  /** The automatic edit's own values, so each change can be switched off and on. */
+  autoRecipe: Recipe | null;
   history: { labels: string[]; position: number };
   beforeUrl: string | null;
   afterUrl: string | null;

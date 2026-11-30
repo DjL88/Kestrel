@@ -210,3 +210,31 @@
   .if-nav li.add button { margin: 0 4px; border-radius: 16px; }
   .if-nav .badge { right: 18%; }
 }
+
+/* Photo: auto edit with a switch per change, and the built-in checks */
+.if-changes, .if-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.if-changes label { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 10px; padding: 6px 0; cursor: pointer; }
+.if-changes .what { font-weight: 700; white-space: nowrap; }
+.if-changes input[role="switch"] { appearance: none; width: 34px; height: 20px; margin: 0; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); position: relative; cursor: pointer; transition: background 0.15s; }
+.if-changes input[role="switch"]::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform 0.15s; }
+.if-changes input[role="switch"]:checked { background: var(--accent); border-color: var(--accent); }
+.if-changes input[role="switch"]:checked::after { transform: translateX(14px); background: var(--accent-ink); }
+.if-changes input[role="switch"]:not(:checked) ~ .what { color: var(--muted); text-decoration: line-through; }
+.if-changes input[role="switch"]:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.if-checks button { width: 100%; display: grid; grid-template-columns: 20px 52px 1fr auto; align-items: start; gap: 8px; padding: 7px 6px; border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.if-checks button:disabled { cursor: default; color: var(--ink); }
+.if-checks button:hover:not(:disabled), .if-checks button[aria-pressed="true"] { background: var(--surface-2); }
+.if-checks .area { color: var(--muted); font-weight: 600; }
+.if-checks .t { display: grid; gap: 2px; }
+.if-checks .d { font-size: 13px; font-weight: 400; }
+.if-checks li[data-state="warn"] .t { font-weight: 700; }
+.if-checks li[data-state="warn"] svg:first-child { color: var(--accent); }
+.if-checks .show { color: var(--muted); }
+.if-more { margin-top: 8px; color: var(--muted); }
+.if-more summary { cursor: pointer; padding: 4px 0; }
+.if-more select { margin-top: 6px; }
+@media (max-width: 760px) {
+  .v4-stage > .v4-row:first-child { flex-wrap: nowrap; }
+  .v4-stage > .v4-row:first-child .grow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) { .if-changes input[role="switch"], .if-changes input[role="switch"]::after { transition: none; } }

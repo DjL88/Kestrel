@@ -114,3 +114,17 @@ test('colour check: a grey scene passes; a yellow-leaning grey, clipped reds and
   assert.equal(flags[1].ok, false);
   assert.equal(flags[2].ok, false);
 });
+
+test('photo checks: focus, light and colour in one list, unknown stays unknown', async () => {
+  const { photoChecks } = await import('./checks');
+  const look = { clippedHighlights: 0.05, clippedShadows: 0 } as Parameters<typeof photoChecks>[0]['look'];
+  const colour = [{ id: 'balance' as const, ok: true, title: 'White balance looks neutral', detail: '' }];
+  const soft = photoChecks({ subjectSharpness: 0.3, look, colour });
+  assert.equal(soft.find((c) => c.id === 'focus')?.state, 'warn');
+  assert.equal(soft.find((c) => c.id === 'highlights')?.show, 'clipping');
+  assert.match(soft.find((c) => c.id === 'highlights')!.title, /5%/);
+  const none = photoChecks({ subjectSharpness: null, look: { ...look, clippedHighlights: 0 }, colour });
+  assert.equal(none.find((c) => c.id === 'focus')?.state, 'unknown');
+  assert.equal(none.find((c) => c.id === 'light')?.state, 'ok');
+  assert.equal(none.filter((c) => c.area === 'Colour').length, 1);
+});

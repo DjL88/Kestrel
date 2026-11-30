@@ -8,10 +8,18 @@ import type { V4Engine } from '../engine/engine';
 import { RANGES, type Recipe, type SliderKey } from '../engine/types';
 import { colourPatches, familyMap, findConfusions, type VisionMode } from '../advice/colourVision';
 import { colourCheck } from '../advice/colourCheck';
+import { photoChecks } from '../advice/checks';
+import { Icon } from './Icon';
 import { measureLook } from '../advice/look';
 import { shownSuggestions, suggest } from '../advice/helper';
 import { editList, useSnapshot } from './App';
-import { OVERLAYS, OverlayCanvas, overlayLegend, type OverlayKind } from './Overlays';
+import { OverlayCanvas, overlayLegend, type OverlayKind } from './Overlays';
+
+/** Which sliders each line of the automatic edit set, so each line can be switched off and on. */
+const AUTO_KEYS: Record<string, SliderKey[]> = {
+  Exposure: ['exposure'], Highlights: ['highlights'], Shadows: ['shadows'], Clarity: ['clarity'], Vibrance: ['vibrance'],
+  Noise: ['noise', 'colourNoise'], Sharpen: ['sharpen'],
+};
 
 const GROUPS: { name: string; sliders: { key: SliderKey; label: string; step: number }[] }[] = [
   { name: 'Light', sliders: [
@@ -71,6 +79,7 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
   }, [view?.look]);
   const confusions = useMemo(() => (measured && vision !== 'off' ? findConfusions(measured.patches, vision) : []), [measured, vision]);
   const m = photo?.measures;
+  const checks = useMemo(() => (measured ? photoChecks({ subjectSharpness: m?.subjectSharpness.known && m.subject.known ? m.subjectSharpness.value : null, look: measured.look, colour: measured.colour }) : null), [measured, m]);
   const suggestions = useMemo(() => {
     if (!measured || !view || !photo) return [];
     return suggest({
@@ -147,14 +156,8 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
                 onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setBefore(true); } }} onKeyUp={() => setBefore(false)}>
                 Hold for before <kbd>\</kbd>
               </button>
-              <fieldset className="v4-seg" aria-label="Overlay">
-                <legend className="sr">Overlay</legend>
-                {OVERLAYS.map((o) => (
-                  <label key={o.kind} className={overlay === o.kind ? 'on' : undefined}>
-                    <input type="radio" name="v4-overlay" checked={overlay === o.kind} onChange={() => setOverlay(o.kind)} />{o.label}
-                  </label>
-                ))}
-              </fieldset>
+              <button type="button" className="btn quiet" aria-pressed={overlay === 'thirds'} onClick={() => setOverlay(overlay === 'thirds' ? 'none' : 'thirds')} data-testid="v4-grid">Grid</button>
+              {overlay !== 'none' && overlay !== 'thirds' && <button type="button" className="btn quiet" onClick={() => setOverlay('none')}><Icon name="eyeOff" /> Hide marks</button>}
             </div>
             {legend && <p className="v4-legend" data-testid="v4-legend">{legend}</p>}
             <p className="v4-source">
@@ -163,30 +166,57 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
             </p>
           </section>
           <aside className="v4-stage" aria-label="Suggestions and adjustments">
-            {view.autoNotes.length > 0 && view.history.labels[0] === 'Automatic edit' && (
+            {view.autoNotes.length > 0 && view.autoRecipe && (
               <section className="v4-panel" data-testid="v4-what-changed" aria-labelledby="v4-what-title">
-                <h2 id="v4-what-title">Auto edit{view.history.position === 0 ? ' (undone)' : ''}</h2>
-                <dl className="v4-changed small">{view.autoNotes.map((n) => { const [what, why] = n.split(' — '); return <div key={n}><dt>{what}</dt><dd>{why}</dd></div>; })}</dl>
+                <h2 id="v4-what-title">Auto edit</h2>
+                <ul className="if-changes small">
+                  {view.autoNotes.map((n) => {
+                    const [what, why] = n.split(' — ');
+                    const name = what.split(' ')[0];
+                    const keys = AUTO_KEYS[name] ?? [];
+                    const auto = view.autoRecipe!.sliders;
+                    const on = keys.length > 0 && keys.every((k) => view.recipe.sliders[k] === auto[k]);
+                    const flip = () => {
+                      const sliders = { ...view.recipe.sliders };
+                      for (const k of keys) sliders[k] = on ? 0 : auto[k];
+                      engine.change(photo.id, `${name} ${on ? 'off' : 'on'}`, { ...view.recipe, sliders });
+                    };
+                    return (
+                      <li key={n}>
+                        <label>
+                          <input type="checkbox" role="switch" checked={on} disabled={keys.length === 0 || !view.pixels} onChange={flip} data-testid={`v4-auto-${name.toLowerCase()}`} />
+                          <span className="what">{what}</span><span className="why muted">{why}</span>
+                        </label>
+                      </li>
+                    );
+                  })}
+                </ul>
               </section>
             )}
-            {measured && (
-              <section className="v4-panel" data-testid="v4-colour-check" aria-labelledby="v4-colour-title">
-                <h2 id="v4-colour-title">Colour check</h2>
-                <ul className="v4-checklist small">
-                  {measured.colour.map((c) => (
-                    <li key={c.id} data-ok={c.ok}>
-                      <span className="mark" aria-hidden="true">{c.ok ? '✓' : '!'}</span>
-                      {c.ok ? <span>{c.title}</span> : <details><summary>{c.title}</summary><p className="muted">{c.detail}</p></details>}
+            {checks && (
+              <section className="v4-panel" data-testid="v4-colour-check" aria-labelledby="v4-checks-title">
+                <h2 id="v4-checks-title">Checks</h2>
+                <ul className="if-checks small">
+                  {checks.map((c) => (
+                    <li key={c.id} data-state={c.state}>
+                      <button type="button" disabled={!c.show} aria-pressed={c.show ? overlay === c.show : undefined}
+                        onClick={() => c.show && setOverlay(overlay === c.show ? 'none' : c.show)} data-testid={`v4-check-${c.id}`}>
+                        <Icon name={c.state === 'ok' ? 'check' : c.state === 'warn' ? 'alert' : 'eye'} />
+                        <span className="area">{c.area}</span>
+                        <span className="t">{c.title}{c.detail && <span className="d muted">{c.detail}</span>}</span>
+                        {c.show && <span className="show" aria-hidden="true"><Icon name={overlay === c.show ? 'eyeOff' : 'eye'} /></span>}
+                      </button>
                     </li>
                   ))}
                 </ul>
-                <label className="v4-row small">Colour-blind view
-                  <select value={vision} onChange={(e) => onVision(e.currentTarget.value as VisionMode)} data-testid="v4-vision">
+                <details className="if-more small">
+                  <summary>Colour-blind preview</summary>
+                  <select value={vision} onChange={(e) => { onVision(e.currentTarget.value as VisionMode); setOverlay(e.currentTarget.value === 'off' ? 'none' : 'colour'); }} data-testid="v4-vision" aria-label="Colour-blind preview">
                     <option value="off">Off</option>
                     <option value="red-green">Red-green</option>
                     <option value="blue-yellow">Blue-yellow</option>
                   </select>
-                </label>
+                </details>
               </section>
             )}
             <section className="v4-panel" data-testid="v4-helper" aria-labelledby="v4-sug-title">

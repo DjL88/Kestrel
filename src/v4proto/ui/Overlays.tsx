@@ -98,7 +98,7 @@ export function overlayLegend(kind: OverlayKind, look: PhotoLook | null, confusi
     case 'focus': return 'Dashed squares: the sharpest areas of the picture, measured from the picture itself.';
     case 'thirds': return look.subjectCentre ? 'Thirds grid. The circle marks the centre of the subject that was found.' : 'Thirds grid. No subject was found, so none is marked.';
     case 'colour':
-      if (!visionOn) return 'Choose a Colour vision setting (top right) to see which colours may look alike.';
+      if (!visionOn) return 'Choose a colour-blind preview under Checks to see which colours may look alike.';
       if (!confusion) return 'No large areas of colour are likely to look alike with this colour vision.';
       return `Stripes (/): ${confusion.first.family}. Stripes (\\): ${confusion.second.family}. These may look alike with this colour vision.`;
   }

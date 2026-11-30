@@ -77,7 +77,7 @@ interface Rec {
 }
 
 const emptyView = (): EditView => ({
-  status: 'idle', recipe: ORIGINAL, autoNotes: [], history: { labels: [], position: 0 }, beforeUrl: null, afterUrl: null,
+  status: 'idle', recipe: ORIGINAL, autoNotes: [], autoRecipe: null, history: { labels: [], position: 0 }, beforeUrl: null, afterUrl: null,
   pixels: null, full: null, source: null, message: null, look: null,
 });
 
@@ -306,7 +306,7 @@ export function createEngine(): Engine & {
         rec.position = 1;
         save(rec);
       }
-      updateView(rec, { source: from, pixels: { width: opened.width, height: opened.height }, full: opened.full, autoNotes: rec.auto?.notes ?? [] });
+      updateView(rec, { source: from, pixels: { width: opened.width, height: opened.height }, full: opened.full, autoNotes: rec.auto?.notes ?? [], autoRecipe: rec.auto?.recipe ?? null });
       syncView(rec);
       await renderNow(rec, true);
     } catch (error) {
@@ -379,7 +379,7 @@ export function createEngine(): Engine & {
       const rec = byId.get(id);
       if (!rec?.auto) return;
       change(id, 'Automatic edit', { ...rec.auto.recipe, crop: recipeOf(rec).crop });
-      updateView(rec, { autoNotes: rec.auto.notes });
+      updateView(rec, { autoNotes: rec.auto.notes, autoRecipe: rec.auto.recipe });
     },
     undo(id: string) { move(id, -1); },
     redo(id: string) { move(id, 1); },
