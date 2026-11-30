@@ -3,7 +3,7 @@
  * group open at a time) and the list of changes with Undo. Every photo starts with the automatic edit, explained in
  * plain lines, and Undo goes back to the original. Keys: ← → photos, hold \ for before, Ctrl+Z / Ctrl+Shift+Z.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { V4Engine } from '../engine/engine';
 import { RANGES, type Recipe, type SliderKey } from '../engine/types';
 import { colourPatches, familyMap, findConfusions, type VisionMode } from '../advice/colourVision';
@@ -55,11 +55,29 @@ function Slider({ label, k, value, step, disabled, onCommit }: { label: string; 
   );
 }
 
+/** Brightness histogram of the picture as it now looks: darks left, brights right. */
+function Histogram({ data }: { data: Uint8ClampedArray }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current; if (!c) return;
+    const bins = new Float32Array(64);
+    for (let i = 0; i < data.length; i += 4) bins[Math.min(63, Math.floor((0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]) / 4))] += 1;
+    const peak = Math.max(...bins.slice(1, 63), 1);
+    c.width = 256; c.height = 64;
+    const g = c.getContext('2d')!;
+    g.clearRect(0, 0, 256, 64);
+    g.fillStyle = getComputedStyle(c).color;
+    bins.forEach((v, i) => { const h = Math.min(64, (v / peak) * 60); g.fillRect(i * 4, 64 - h, 3, h); });
+  }, [data]);
+  return <canvas ref={ref} className="if-hist" role="img" aria-label="Brightness histogram: darks on the left, brights on the right" />;
+}
+
 export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, onNext, onBack }: { engine: V4Engine; opened: string | null; onOpened: (id: string) => void; vision: VisionMode; onVision: (v: VisionMode) => void; focus: boolean; onNext: () => void; onBack: () => void }) {
   useSnapshot(engine);
   const photos = editList(engine, opened);
   const currentId = opened, setCurrentId = onOpened;
   const [before, setBefore] = useState(false);
+  const [compare, setCompare] = useState<number | null>(null);
   const [overlay, setOverlay] = useState<OverlayKind>('none');
   const [open, setOpen] = useState<string | null>(null);
   const [aside, setAside] = useState<Record<string, string[]>>({});
@@ -95,7 +113,8 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
     const down = (e: KeyboardEvent) => {
       if (!photo || inField(e.target)) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) engine.redo(photo.id); else engine.undo(photo.id); return; }
-      if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === '\\') setBefore(true); else return;
+      if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === '\\') setBefore(true);
+      else if (e.key.toLowerCase() === 'c' && !e.ctrlKey && !e.metaKey) setCompare((c) => (c === null ? 50 : null)); else return;
       e.preventDefault();
     };
     const up = (e: KeyboardEvent) => { if (e.key === '\\') setBefore(false); };
@@ -143,10 +162,18 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
               {picture ? (
                 <span className="v4-picture">
                   <img className="photo" src={picture} alt={photo.name} draggable={false} />
+                  {compare !== null && !before && view.beforeUrl && (
+                    <>
+                      <img className="photo if-compare-before" src={view.beforeUrl} alt="" draggable={false} style={{ clipPath: `inset(0 ${100 - compare}% 0 0)` }} />
+                      <span className="if-compare-line" style={{ left: `${compare}%` }} aria-hidden="true" />
+                      <span className="v4-label if-compare-b">Before</span>
+                      <input className="if-compare-range" type="range" min={0} max={100} value={compare} onChange={(e) => setCompare(Number(e.currentTarget.value))} aria-label="Compare: drag to move the line between before and after" data-testid="v4-compare-range" />
+                    </>
+                  )}
                   {!before && <OverlayCanvas kind={overlay} look={measured?.look ?? null} families={measured?.families ?? null} confusion={confusions[0] ?? null} />}
                 </span>
               ) : <span className="muted">{view.message ?? 'Opening the photo.'}</span>}
-              {picture && <span className="v4-label">{before ? 'Before' : 'After'}</span>}
+              {picture && <span className={`v4-label${compare !== null && !before ? ' if-compare-a' : ''}`}>{before ? 'Before' : 'After'}</span>}
               {view.status === 'working' && picture && <span className="v4-working">Updating</span>}
             </div>
             <div className="v4-row">
@@ -156,6 +183,7 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
                 onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setBefore(true); } }} onKeyUp={() => setBefore(false)}>
                 Hold for before <kbd>\</kbd>
               </button>
+              <button type="button" className="btn quiet" aria-pressed={compare !== null} disabled={!view.beforeUrl} onClick={() => setCompare(compare === null ? 50 : null)} data-testid="v4-compare">Compare <kbd>C</kbd></button>
               <button type="button" className="btn quiet" aria-pressed={overlay === 'thirds'} onClick={() => setOverlay(overlay === 'thirds' ? 'none' : 'thirds')} data-testid="v4-grid">Grid</button>
               {overlay !== 'none' && overlay !== 'thirds' && <button type="button" className="btn quiet" onClick={() => setOverlay('none')}><Icon name="eyeOff" /> Hide marks</button>}
             </div>
@@ -196,6 +224,7 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
             {checks && (
               <section className="v4-panel" data-testid="v4-colour-check" aria-labelledby="v4-checks-title">
                 <h2 id="v4-checks-title">Checks</h2>
+                {view.look && <Histogram data={view.look.data} />}
                 <ul className="if-checks small">
                   {checks.map((c) => (
                     <li key={c.id} data-state={c.state}>

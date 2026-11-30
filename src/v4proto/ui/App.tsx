@@ -65,6 +65,22 @@ export default function App({ engine }: { engine: V4Engine }) {
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
   }, [addFiles]);
 
+  const [keysOpen, setKeysOpen] = useState(false);
+  // Keys to move between places, on a computer: L Library, E Photo, S Share, J Jobs, A Add; ? lists every key.
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      const t = e.target;
+      if (e.ctrlKey || e.metaKey || e.altKey || (t instanceof HTMLElement && ((t instanceof HTMLInputElement && !['range', 'checkbox', 'radio', 'button'].includes(t.type)) || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA'))) return;
+      if (e.key === '?') { setKeysOpen((o) => !o); return; }
+      if (e.key === 'Escape') { setKeysOpen(false); return; }
+      const to = ({ l: 'choose', e: 'edit', s: 'export', j: 'jobs', a: 'add' } as Record<string, Screen>)[e.key.toLowerCase()];
+      if (!to) return;
+      const place = places.find((p) => p.id === to);
+      if (place?.enabled) { e.preventDefault(); setScreen(to); }
+    };
+    window.addEventListener('keydown', down);
+    return () => window.removeEventListener('keydown', down);
+  });
   const has = snap.counts.ready > 0;
   const places: { id: Screen; label: string; icon: IconName; enabled: boolean; badge?: string }[] = [
     { id: 'choose', label: 'Library', icon: 'library', enabled: snap.counts.total > 0, badge: snap.counts.total ? String(snap.counts.total) : undefined },
@@ -91,7 +107,15 @@ export default function App({ engine }: { engine: V4Engine }) {
             </li>
           ))}
         </ul>
+        <button type="button" className="if-keys-btn" onClick={() => setKeysOpen(true)} aria-label="Keys">?</button>
       </nav>
+      {keysOpen && (
+        <div className="if-keys" role="dialog" aria-label="Keys" onClick={() => setKeysOpen(false)}>
+          <dl>
+            {[['L E S J A', 'Library, Photo, Share, Jobs, Add'], ['← →', 'Previous, next photo'], ['K  X', 'Keep, skip'], ['1–5  0', 'Stars, clear'], ['\\ (hold)', 'Before'], ['C', 'Compare before and after'], ['Ctrl+Z', 'Undo (add Shift to redo)'], ['?', 'Show or hide this']].map(([k, v]) => <div key={k}><dt><kbd>{k}</kbd></dt><dd>{v}</dd></div>)}
+          </dl>
+        </div>
+      )}
       <div className="if-body">
         {screen === 'add' && <AddScreen engine={engine} onFiles={addFiles} onNext={() => setScreen('choose')} />}
         {screen === 'choose' && <ChooseScreen engine={engine} onOpen={openPhoto} onNext={() => { setOpened(null); setScreen('edit'); }} />}

@@ -314,3 +314,24 @@
 .if-cam-last b { position: absolute; top: -6px; right: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #e8743c; color: #140d0a; font-size: 12px; line-height: 20px; text-align: center; }
 .if-cam-res { justify-self: end; text-align: right; color: #e4ddd1; }
 @media (prefers-reduced-motion: reduce) { .if-shutter:active { transform: none; } }
+
+/* Photo: compare before and after with a moving line */
+.if-compare-before { position: absolute; inset: 0; width: 100%; height: 100%; }
+.if-compare-line { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,0.6); pointer-events: none; }
+.if-compare-range { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.if-compare-range:focus-visible + * { outline: 2px solid var(--ink); }
+.v4-label.if-compare-a { left: auto; right: 10px; }
+.if-compare-b { z-index: 1; }
+.if-hist { width: 100%; height: 64px; display: block; }
+.if-hist { color: var(--muted); margin-bottom: 6px; }
+
+/* Keys sheet (computer) */
+.if-keys-btn { margin-top: auto; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line); background: none; color: var(--muted); font: inherit; font-weight: 700; cursor: pointer; }
+.if-keys { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(0,0,0,0.55); }
+.if-keys dl { margin: 0; padding: 20px 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--line); display: grid; gap: 8px; min-width: 320px; }
+.if-keys dl div { display: grid; grid-template-columns: 110px 1fr; gap: 12px; align-items: center; }
+.if-keys dt { margin: 0; } .if-keys dd { margin: 0; }
+@media (max-width: 760px), (hover: none) { .if-keys-btn { display: none; } }
+.btn[aria-pressed="true"] { background: var(--accent-soft); color: var(--ink); font-weight: 700; }
+.if-phone-brand { display: none; width: auto; height: 26px; align-self: flex-start; }
+@media (max-width: 760px) { .if-phone-brand { display: block; } .v4-add { padding-top: 24px; } }

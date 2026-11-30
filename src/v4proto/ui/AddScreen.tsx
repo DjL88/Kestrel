@@ -10,6 +10,7 @@ type Picker = Window & {
   showOpenFilePicker?(o: object): Promise<FileSystemFileHandle[]>;
   showDirectoryPicker?(o?: object): Promise<FileSystemDirectoryHandle>;
 };
+const LOGO = new URL('../../assets/brand/logo/inflight-logo-horizontal-dark.svg', import.meta.url).href;
 const IMAGE = /\.(jpe?g|png|webp|tiff?|heic|avif|nef|nrw|cr2|cr3|arw|raf|orf|rw2|dng|pef|srw)$/i;
 /** File handles let earlier work reopen the same files. Chrome and Edge on a computer, and only as the top page. */
 const canKeep = () => typeof window !== 'undefined' && window.self === window.top && typeof (window as Picker).showOpenFilePicker === 'function';
@@ -71,6 +72,7 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
     <>
       <main className="v4-main">
         <section className="v4-add">
+          <img className="if-phone-brand" src={LOGO} alt="InFlight" height={26} />
           <h1>Add photos</h1>
           <p className="muted">Your originals stay where they are. Nothing is uploaded.</p>
           <div className={`v4-drop${over ? ' over' : ''}`} onDragEnter={() => setOver(true)} onDragLeave={() => setOver(false)} onDrop={() => setOver(false)}>
