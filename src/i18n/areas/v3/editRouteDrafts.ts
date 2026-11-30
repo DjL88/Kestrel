@@ -1,0 +1,121 @@
+import type { FragmentDrafts } from './source';
+import type { editRoute } from './editRoute';
+
+/**
+ * Drafts of the third-round words (`editRoute.ts`) in every full language. DRAFT: written for meaning without a native
+ * speaker's check, like the rest of the V3 area (the Celtic languages most of all). Keep every {placeholder}.
+ */
+export const editRouteDrafts: FragmentDrafts<typeof editRoute> = {
+  fr: {
+    chAutoAll: "Retouche auto de tout", chTipAutoAll: "Activé : Auto retouche chaque photo choisie en arrière-plan. Désactivé : retouche à la main, Auto à un bouton pour chaque photo.",
+    autoThis: "Auto", autoThisTip: "Retouche auto de cette photo seulement. Une seule annulation. Les autres photos ne changent pas.",
+    autoThisDone: "Auto est appliqué à cette photo.", summaryByHand: "Retouche à la main : chaque photo est préparée quand vous l'ouvrez. Appuyez sur Auto pour en retoucher une automatiquement.",
+    fileCountOne: "1 fichier", fileCountOther: "{count} fichiers", filesFromPhotos: "{files} de {photos}", shareJobTitle: "Partage · {what}",
+    jobShare: "Enregistrement des formats", receiptShare: "{saved} fichiers sur {total} enregistrés · originaux intacts", receiptShareFormat: "{format} : {files}",
+    saveDoneFrom: "Enregistré : {what}. Originaux intacts.", saveStoppedFrom: "Arrêté. Enregistré : {what}.", withOverlaySuffix: "{format}, avec surimpression",
+  },
+  de: {
+    chAutoAll: "Alle automatisch", chTipAutoAll: "An: Auto bearbeitet jede Auswahl im Hintergrund. Aus: von Hand bearbeiten, Auto ist für jedes Foto einen Knopf entfernt.",
+    autoThis: "Auto", autoThisTip: "Nur dieses Foto automatisch bearbeiten. Ein Rückgängig-Schritt. Andere Fotos bleiben unberührt.",
+    autoThisDone: "Auto ist für dieses Foto an.", summaryByHand: "Bearbeitung von Hand: Jedes Foto wird vorbereitet, wenn Sie es öffnen. Drücken Sie Auto, um eines automatisch zu bearbeiten.",
+    fileCountOne: "1 Datei", fileCountOther: "{count} Dateien", filesFromPhotos: "{files} aus {photos}", shareJobTitle: "Teilen · {what}",
+    jobShare: "Formate speichern", receiptShare: "{saved} von {total} Dateien gespeichert · Originale unberührt", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Gespeichert: {what}. Originale unberührt.", saveStoppedFrom: "Gestoppt. Gespeichert: {what}.", withOverlaySuffix: "{format}, mit Einblendung",
+  },
+  es: {
+    chAutoAll: "Editar todo en auto", chTipAutoAll: "Activado: Auto edita cada elegida en segundo plano. Desactivado: edita a mano, con Auto a un botón para cada foto.",
+    autoThis: "Auto", autoThisTip: "Editar en auto solo esta foto. Un paso de deshacer. Las demás fotos no cambian.",
+    autoThisDone: "Auto está aplicado en esta foto.", summaryByHand: "Edición a mano: cada foto se prepara al abrirla. Pulsa Auto para editar una automáticamente.",
+    fileCountOne: "1 archivo", fileCountOther: "{count} archivos", filesFromPhotos: "{files} de {photos}", shareJobTitle: "Compartir · {what}",
+    jobShare: "Guardando formatos", receiptShare: "{saved} de {total} archivos guardados · originales intactos", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Guardado: {what}. Originales intactos.", saveStoppedFrom: "Detenido. Guardado: {what}.", withOverlaySuffix: "{format}, con superposición",
+  },
+  it: {
+    chAutoAll: "Auto su tutte", chTipAutoAll: "Attivo: Auto modifica ogni scelta in background. Spento: modifica a mano, con Auto a un pulsante per ogni foto.",
+    autoThis: "Auto", autoThisTip: "Modifica automatica solo di questa foto. Un passo di annulla. Le altre foto non cambiano.",
+    autoThisDone: "Auto è applicato a questa foto.", summaryByHand: "Modifica a mano: ogni foto viene preparata quando la apri. Premi Auto per modificarne una automaticamente.",
+    fileCountOne: "1 file", fileCountOther: "{count} file", filesFromPhotos: "{files} da {photos}", shareJobTitle: "Condividi · {what}",
+    jobShare: "Salvataggio dei formati", receiptShare: "{saved} file su {total} salvati · originali intatti", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Salvato: {what}. Originali intatti.", saveStoppedFrom: "Interrotto. Salvato: {what}.", withOverlaySuffix: "{format}, con sovrimpressione",
+  },
+  pt: {
+    chAutoAll: "Editar tudo em auto", chTipAutoAll: "Ligado: o Auto edita cada escolhida em segundo plano. Desligado: edite à mão, com o Auto a um botão para cada foto.",
+    autoThis: "Auto", autoThisTip: "Editar em auto só esta foto. Um passo de anular. As outras fotos não mudam.",
+    autoThisDone: "O Auto está aplicado nesta foto.", summaryByHand: "Edição à mão: cada foto é preparada quando a abre. Prima Auto para editar uma automaticamente.",
+    fileCountOne: "1 ficheiro", fileCountOther: "{count} ficheiros", filesFromPhotos: "{files} de {photos}", shareJobTitle: "Partilhar · {what}",
+    jobShare: "A guardar formatos", receiptShare: "{saved} de {total} ficheiros guardados · originais intactos", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Guardado: {what}. Originais intactos.", saveStoppedFrom: "Parado. Guardado: {what}.", withOverlaySuffix: "{format}, com sobreposição",
+  },
+  nl: {
+    chAutoAll: "Alles automatisch", chTipAutoAll: "Aan: Auto bewerkt elke keuze op de achtergrond. Uit: met de hand bewerken, met Auto één knop verderop per foto.",
+    autoThis: "Auto", autoThisTip: "Alleen deze foto automatisch bewerken. Eén stap ongedaan maken. Andere foto's blijven zoals ze zijn.",
+    autoThisDone: "Auto staat aan voor deze foto.", summaryByHand: "Met de hand bewerken: elke foto wordt voorbereid als je hem opent. Druk op Auto om er een automatisch te bewerken.",
+    fileCountOne: "1 bestand", fileCountOther: "{count} bestanden", filesFromPhotos: "{files} van {photos}", shareJobTitle: "Delen · {what}",
+    jobShare: "Formaten bewaren", receiptShare: "{saved} van {total} bestanden bewaard · originelen onaangeroerd", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Bewaard: {what}. Originelen onaangeroerd.", saveStoppedFrom: "Gestopt. Bewaard: {what}.", withOverlaySuffix: "{format}, met overlay",
+  },
+  da: {
+    chAutoAll: "Auto på alle", chTipAutoAll: "Til: Auto redigerer hvert valgt foto i baggrunden. Fra: rediger i hånden, med Auto ét tryk væk for hvert foto.",
+    autoThis: "Auto", autoThisTip: "Auto-rediger kun dette foto. Ét fortryd-trin. Andre fotos røres ikke.",
+    autoThisDone: "Auto er slået til for dette foto.", summaryByHand: "Redigering i hånden: hvert foto gøres klar, når du åbner det. Tryk Auto for at auto-redigere et.",
+    fileCountOne: "1 fil", fileCountOther: "{count} filer", filesFromPhotos: "{files} fra {photos}", shareJobTitle: "Del · {what}",
+    jobShare: "Gemmer formater", receiptShare: "{saved} af {total} filer gemt · originaler uberørte", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Gemt: {what}. Originaler uberørte.", saveStoppedFrom: "Stoppet. Gemt: {what}.", withOverlaySuffix: "{format}, med overlag",
+  },
+  sv: {
+    chAutoAll: "Auto på alla", chTipAutoAll: "På: Auto redigerar varje val i bakgrunden. Av: redigera för hand, med Auto en knapp bort för varje foto.",
+    autoThis: "Auto", autoThisTip: "Autoredigera bara det här fotot. Ett ångra-steg. Andra foton rörs inte.",
+    autoThisDone: "Auto är på för det här fotot.", summaryByHand: "Redigering för hand: varje foto förbereds när du öppnar det. Tryck Auto för att autoredigera ett.",
+    fileCountOne: "1 fil", fileCountOther: "{count} filer", filesFromPhotos: "{files} från {photos}", shareJobTitle: "Dela · {what}",
+    jobShare: "Sparar format", receiptShare: "{saved} av {total} filer sparade · originalen orörda", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Sparat: {what}. Originalen orörda.", saveStoppedFrom: "Stoppat. Sparat: {what}.", withOverlaySuffix: "{format}, med överlägg",
+  },
+  nb: {
+    chAutoAll: "Auto på alle", chTipAutoAll: "På: Auto redigerer hvert valgt bilde i bakgrunnen. Av: rediger for hånd, med Auto ett trykk unna for hvert bilde.",
+    autoThis: "Auto", autoThisTip: "Autoredigere bare dette bildet. Ett angre-steg. Andre bilder røres ikke.",
+    autoThisDone: "Auto er på for dette bildet.", summaryByHand: "Redigering for hånd: hvert bilde gjøres klart når du åpner det. Trykk Auto for å autoredigere ett.",
+    fileCountOne: "1 fil", fileCountOther: "{count} filer", filesFromPhotos: "{files} fra {photos}", shareJobTitle: "Del · {what}",
+    jobShare: "Lagrer formater", receiptShare: "{saved} av {total} filer lagret · originalene urørt", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Lagret: {what}. Originalene urørt.", saveStoppedFrom: "Stoppet. Lagret: {what}.", withOverlaySuffix: "{format}, med overlegg",
+  },
+  fi: {
+    chAutoAll: "Auto kaikkiin", chTipAutoAll: "Päällä: Auto muokkaa jokaisen valinnan taustalla. Pois: muokkaa käsin, Auto on yhden painikkeen päässä jokaisessa kuvassa.",
+    autoThis: "Auto", autoThisTip: "Automaattinen muokkaus vain tähän kuvaan. Yksi kumoamisvaihe. Muita kuvia ei muuteta.",
+    autoThisDone: "Auto on käytössä tässä kuvassa.", summaryByHand: "Käsin muokkaus: jokainen kuva valmistellaan, kun avaat sen. Paina Auto muokataksesi yhden automaattisesti.",
+    fileCountOne: "1 tiedosto", fileCountOther: "{count} tiedostoa", filesFromPhotos: "{files}, lähteenä {photos}", shareJobTitle: "Jako · {what}",
+    jobShare: "Tallennetaan formaatteja", receiptShare: "{saved}/{total} tiedostoa tallennettu · alkuperäiset koskemattomia", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Tallennettu: {what}. Alkuperäiset koskemattomia.", saveStoppedFrom: "Pysäytetty. Tallennettu: {what}.", withOverlaySuffix: "{format}, tekstein",
+  },
+  is: {
+    chAutoAll: "Sjálfvirkt á allar", chTipAutoAll: "Kveikt: Auto vinnur hverja valda mynd í bakgrunni. Slökkt: vinna í höndunum, Auto er einn hnappur fyrir hverja mynd.",
+    autoThis: "Auto", autoThisTip: "Vinna aðeins þessa mynd sjálfvirkt. Eitt afturkallsskref. Aðrar myndir breytast ekki.",
+    autoThisDone: "Auto er á fyrir þessa mynd.", summaryByHand: "Unnið í höndunum: hver mynd er undirbúin þegar þú opnar hana. Ýttu á Auto til að vinna eina sjálfvirkt.",
+    fileCountOne: "1 skrá", fileCountOther: "{count} skrár", filesFromPhotos: "{files} úr {photos}", shareJobTitle: "Deiling · {what}",
+    jobShare: "Vistar snið", receiptShare: "{saved} af {total} skrám vistaðar · frumrit ósnert", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Vistað: {what}. Frumrit ósnert.", saveStoppedFrom: "Stöðvað. Vistað: {what}.", withOverlaySuffix: "{format}, með yfirlagi",
+  },
+  cy: {
+    chAutoAll: "Auto i bob un", chTipAutoAll: "Ymlaen: mae Auto yn golygu pob dewis yn y cefndir. I ffwrdd: golygu â llaw, gydag Auto un botwm i ffwrdd ar gyfer pob llun.",
+    autoThis: "Auto", autoThisTip: "Golygu'r llun hwn yn unig gydag Auto. Un cam Dadwneud. Dydy lluniau eraill ddim yn newid.",
+    autoThisDone: "Mae Auto ymlaen ar gyfer y llun hwn.", summaryByHand: "Golygu â llaw: mae pob llun yn cael ei baratoi pan fyddwch yn ei agor. Pwyswch Auto i olygu un yn awtomatig.",
+    fileCountOne: "1 ffeil", fileCountOther: "{count} ffeil", filesFromPhotos: "{files} o {photos}", shareJobTitle: "Rhannu · {what}",
+    jobShare: "Cadw fformatau", receiptShare: "{saved} o {total} ffeil wedi'u cadw · y gwreiddiolion heb eu cyffwrdd", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Wedi cadw {what}. Y gwreiddiolion heb eu cyffwrdd.", saveStoppedFrom: "Wedi stopio. Wedi cadw {what}.", withOverlaySuffix: "{format}, gyda throshaen",
+  },
+  ga: {
+    chAutoAll: "Auto ar fad", chTipAutoAll: "Air: cuireann Auto gach rogha in eagar sa chúlra. As: cuir in eagar de láimh, le hAuto cnaipe amháin ar shiúl do gach grianghraf.",
+    autoThis: "Auto", autoThisTip: "Cuir an grianghraf seo amháin in eagar le hAuto. Céim Cealaigh amháin. Ní athraítear grianghraif eile.",
+    autoThisDone: "Tá Auto air don ghrianghraf seo.", summaryByHand: "Eagarthóireacht de láimh: ullmhaítear gach grianghraf nuair a osclaíonn tú é. Brúigh Auto chun ceann a chur in eagar go huathoibríoch.",
+    fileCountOne: "1 chomhad", fileCountOther: "{count} comhad", filesFromPhotos: "{files} ó {photos}", shareJobTitle: "Comhroinnt · {what}",
+    jobShare: "Formáidí á sábháil", receiptShare: "{saved} as {total} comhad sábháilte · na bunchóipeanna slán", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Sábháladh {what}. Na bunchóipeanna slán.", saveStoppedFrom: "Stoptha. Sábháladh {what}.", withOverlaySuffix: "{format}, le forleagan",
+  },
+  gd: {
+    chAutoAll: "Auto air na h-uile", chTipAutoAll: "Air: deasaichidh Auto gach roghainn sa chùlaibh. Dheth: deasaich le làimh, le Auto aon phutan air falbh airson gach dealbh.",
+    autoThis: "Auto", autoThisTip: "Deasaich an dealbh seo a-mhàin le Auto. Aon cheum neo-dhèanamh. Chan atharraich dealbhan eile.",
+    autoThisDone: "Tha Auto air airson an deilbh seo.", summaryByHand: "Deasachadh le làimh: thèid gach dealbh ullachadh nuair a dh'fhosglas tu e. Brùth Auto gus fear a dheasachadh gu fèin-obrachail.",
+    fileCountOne: "1 fhaidhle", fileCountOther: "{count} faidhlichean", filesFromPhotos: "{files} à {photos}", shareJobTitle: "Co-roinneadh · {what}",
+    jobShare: "A' sàbhaladh fhòrmatan", receiptShare: "{saved} à {total} faidhlichean air an sàbhaladh · na tùsan gun bheantainn", receiptShareFormat: "{format}: {files}",
+    saveDoneFrom: "Chaidh {what} a shàbhaladh. Na tùsan gun bheantainn.", saveStoppedFrom: "Air stad. Chaidh {what} a shàbhaladh.", withOverlaySuffix: "{format}, le tar-chòmhdach",
+  },
+};
