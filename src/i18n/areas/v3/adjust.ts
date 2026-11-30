@@ -55,7 +55,7 @@ export const adjust = {
   tipSharpen: "Crisper edges. A little goes a long way.",
 
   // Frame tab
-  frameShape: "Shape",
+  frameShape: "Format",
   frameShot: "As shot",
   frameFree: "Free",
   frame45: "4:5",

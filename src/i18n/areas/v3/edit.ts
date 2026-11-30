@@ -49,14 +49,14 @@ export const edit = {
   // Marks on the photo
   showOnPhoto: "Show on photo",
   marksOff: "Hide marks",
-  shareShapes: "Show Share shapes",
-  shareShapesTip: "Dashed outlines of the Share shapes.",
+  shareShapes: "Show Share formats",
+  shareShapesTip: "Dashed outlines of the Share formats.",
   overlayNone: "Nothing",
   overlaySubject: "Subject outline",
   overlayThirds: "Thirds",
   legendSubject: "Dashed outline: the subject (approximate)",
   legendThirds: "Lines: thirds",
-  legendShapes: "Dashed: Share shapes, round the subject",
+  legendShapes: "Dashed: Share formats, round the subject",
   legendSky: "Hatched: no detail left",
 
   // Histogram

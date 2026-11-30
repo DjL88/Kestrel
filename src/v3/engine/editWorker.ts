@@ -10,7 +10,8 @@
  * Jobs wait in a priority queue: a render is never served behind an analyse or an export, and the newest render for a
  * photo replaces an older one still waiting (that one is answered 'superseded', so nobody waits for ever).
  *
- * - analyse: takes the full-size 16-bit picture (handed over, or a picture file it decodes itself), keeps a 2560 px
+ * - analyse: takes the 16-bit picture (handed over: a RAW's half-size develop, or its full develop where the half one
+ *   would be shorter than the working copy; or a picture file it decodes itself), keeps a 2560 px
  *   working copy, lets the full-size picture go, finds the subject on a 1024 px 8-bit copy (classical, no model; or the
  *   outline the background pipeline drew with the optional SAM 2.1 pack, its edge tied to this copy again), runs the
  *   automatic edit on the same copy, and renders before / after (same 16-bit maths as the export) and the mask overlay.
@@ -31,6 +32,7 @@ import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
+import { eyeInSubject } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
@@ -40,8 +42,8 @@ import { DetailSession, stageFull } from './detailTile';
 import type {
   AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob,
 } from './protocol';
+import { WORKING_EDGE } from './rawSource';
 
-const WORKING_EDGE = 2560;
 const ANALYSIS_EDGE = 1024;
 /** Working copies kept (each about 26 MB at 2560 x 1707): the photos the person is most likely reviewing. */
 const KEEP_WORKING = 6;
@@ -107,15 +109,18 @@ async function maskOverlay(rgba: Uint8ClampedArray, width: number, height: numbe
   return encodeRgba(out, width, height, 'image/jpeg', 0.85);
 }
 
-function subjectSummary(found: AutoSubject | null): V3SubjectResult | null {
+/** The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye). */
+function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number): V3SubjectResult | null {
   if (!found) return null;
-  return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage };
+  const eye = eyeInSubject(rgba, width, height, found);
+  return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage, eye };
 }
 
 async function analyse(job: AnalyseJob) {
   post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
   let full: Rgb16Image | null = await openFull(job.source);
-  const pixels = { width: full.width, height: full.height };
+  // The original's size: a RAW's half-size develop is not it (the engine sends the full develop's size with it).
+  const pixels = job.pixels ?? { width: full.width, height: full.height };
   const work = shrinkRgb16(full, WORKING_EDGE);
   full = null; // the full-size picture goes now; only the working copy is kept
   staged.delete(job.id);
@@ -148,7 +153,7 @@ async function analyse(job: AnalyseJob) {
   const result = autoDevelop({ rgba, width: small.width, height: small.height, iso: job.iso, subject: found });
   const auto: V3AutoResult = {
     recipe: result.recipe, steps: result.steps, verdict: result.verdict, reason: result.reason,
-    subject: subjectSummary(found), denoise: result.denoise,
+    subject: subjectSummary(found, rgba, small.width, small.height), denoise: result.denoise,
   };
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 

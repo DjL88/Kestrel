@@ -14,7 +14,7 @@ const extensionOf = (name: string) => name.includes('.') ? name.slice(name.lastI
  * Ask where to save with the system's own dialog, then write the file there. Returns false if the person cancelled.
  * The app can write only the place they chose.
  */
-export async function saveWithDialog(blob: Blob, name: string, requireMatchingExtension = false, signal?: AbortSignal, options: { startInExports?: boolean } = {}): Promise<boolean> {
+export async function saveWithDialog(blob: Blob, name: string, requireMatchingExtension = false, signal?: AbortSignal, options: { startInExports?: boolean; onSaved?: (path: string) => void } = {}): Promise<boolean> {
   const [{ save }, { open, remove }] = await Promise.all([import('@tauri-apps/plugin-dialog'), import('@tauri-apps/plugin-fs')]);
   const extension = extensionOf(name);
   // An export starts where the last export went, else Pictures\InFlight Exports, else Pictures: never in whichever
@@ -41,6 +41,7 @@ export async function saveWithDialog(blob: Blob, name: string, requireMatchingEx
     ? requireEmptyExportHandle(await open(path, { write: true }))
     : open(path, { write: true, createNew: true });
   await writeExclusiveBlob(blob, openOutput, () => remove(path), signal);
+  options.onSaved?.(path);
   // Show the saved file in Finder or Explorer. Saving has still worked if this fails.
   try {
     const { revealItemInDir } = await import('@tauri-apps/plugin-opener');
