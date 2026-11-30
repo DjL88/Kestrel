@@ -554,8 +554,9 @@ fn box_mean(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     out
 }
 
-/// Guided filter coefficients (a, b) so that `a * guide + b` is `p` smoothed wherever `guide` is flat.
-fn guided_coefficients(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: f32) -> (Vec<f32>, Vec<f32>) {
+/// Guided filter coefficients (a, b) so that `a * guide + b` is `p` smoothed wherever `guide` is flat. `eps` gives the
+/// smoothing level for a window's mean guide value (brightness), so it can follow the noise at that brightness.
+fn guided_coefficients(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, eps: impl Fn(f32) -> f32 + Sync) -> (Vec<f32>, Vec<f32>) {
     let mean_i = box_mean(guide, w, h, r);
     let mean_p = box_mean(p, w, h, r);
     let ii: Vec<f32> = guide.par_iter().map(|v| v * v).collect();
@@ -566,7 +567,7 @@ fn guided_coefficients(guide: &[f32], p: &[f32], w: usize, h: usize, r: usize, e
     a.par_iter_mut().zip(b.par_iter_mut()).enumerate().for_each(|(i, (ai, bi))| {
         let var = corr_ii[i] - mean_i[i] * mean_i[i];
         let cov = corr_ip[i] - mean_i[i] * mean_p[i];
-        *ai = cov / (var + eps);
+        *ai = cov / (var + eps(mean_i[i]));
         *bi = mean_p[i] - *ai * mean_i[i];
     });
     (box_mean(&a, w, h, r), box_mean(&b, w, h, r))
@@ -578,20 +579,152 @@ const NOISE_TO_EPS: f32 = 2.5;
 /// Above this luminance noise (display scale, half resolution) the colour is smoothed over a wider area: high-ISO colour
 /// noise forms blotches larger than the usual window.
 const WIDE_CHROMA_NOISE: f32 = 0.012;
+/// At or below this luminance noise (a clean low-ISO photo) the colour is smoothed only over a small window: there is
+/// little colour noise, and a wide window averaged the colour of neighbouring leaves into painterly patches.
+const FINE_CHROMA_NOISE: f32 = 0.004;
+/// The smallest smoothing level, as a luminance spread (display scale): texture weaker than this counts as flat.
+const MIN_CHROMA_EPS: f32 = 0.008;
 
-/// Luminance noise of a half-resolution plane (robust: median of each sample's difference from its four neighbours).
-fn half_res_noise(plane: &[f32], w: usize, h: usize) -> f32 {
-    if w < 3 || h < 3 { return 0.0; }
-    let mut d: Vec<f32> = (1..h - 1).step_by(3).flat_map(|y| (1..w - 1).step_by(3).map(move |x| (x, y)))
-        .map(|(x, y)| {
-            let c = plane[y * w + x];
-            (c - (plane[y * w + x - 1] + plane[y * w + x + 1] + plane[(y - 1) * w + x] + plane[(y + 1) * w + x]) / 4.0).abs()
-        }).collect();
-    if d.is_empty() { return 0.0; }
-    let mid = d.len() / 2;
-    let median = *d.select_nth_unstable_by(mid, |a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal)).1;
-    // A sample minus the mean of four independent ones has 1.25 times the variance of one.
-    median / 0.6745 / 1.25f32.sqrt()
+/// Brightness bins of the noise profile (display luminance), and the block size it reads, at half resolution.
+const PROFILE_BINS: usize = 8;
+const PROFILE_BLOCK: usize = 8;
+/// The share of each bin's blocks, quietest first, the noise is read from: the flat ones (sky, water, out-of-focus
+/// background), not texture.
+const PROFILE_QUIET_SHARE: f32 = 0.2;
+/// On pure noise, the median of the quietest fifth of 8 x 8 block readings is this fraction of the true noise (the
+/// readings scatter, and the quietest are the low ones). Measured on synthetic noise (`the_flat_block_noise_reading_*`).
+const PROFILE_QUIET_READS: f32 = 0.89;
+/// No brightness bin reads more than this many times the whole picture's quietest blocks.
+const PROFILE_MAX_SPREAD: f32 = 3.0;
+
+/// Luminance noise of a half-resolution plane, per brightness, read only where the picture is flat.
+///
+/// The old reading took the median of every sample's difference from its four neighbours over the whole frame. On a
+/// low-ISO photo full of leaves that measured the leaves: the Nikon Z 8 sample (ISO 64, 63 to 74% foliage) read 0.016 to
+/// 0.019, above `WIDE_CHROMA_NOISE`, so its colour was smoothed over a 34 px window as if it were ISO 10000, the sky took
+/// the colour of the trees (hue 31 degrees off the camera's) and foliage went painterly. Now, like own denoise's blind
+/// noise model: the plane is cut into 8 x 8 blocks, each block's noise is the RMS of that difference, blocks are binned
+/// by brightness (clipped ones left out), and each bin reads the median of its quietest fifth, corrected for the
+/// quietest being the low readings. A bin with too few blocks takes its nearest neighbour's reading. Returns None when
+/// the picture is too small to read.
+fn flat_noise_profile(plane: &[f32], w: usize, h: usize) -> Option<[f32; PROFILE_BINS]> {
+    flat_noise_profile_of(plane, &[plane], w, h)
+}
+
+/// The same reading for any planes (the noise of `planes`, RMS over them), binned by the brightness of `plane`.
+fn flat_noise_profile_of(plane: &[f32], planes: &[&[f32]], w: usize, h: usize) -> Option<[f32; PROFILE_BINS]> {
+    let b = PROFILE_BLOCK;
+    if w < b + 2 || h < b + 2 { return None; }
+    let (bw, bh) = ((w - 2) / b, (h - 2) / b);
+    let reads: Vec<(usize, f32)> = (0..bw * bh).into_par_iter().filter_map(|k| {
+        let (x0, y0) = (1 + (k % bw) * b, 1 + (k / bw) * b);
+        let (mut sum, mut sq, mut lo, mut hi) = (0f32, 0f32, f32::MAX, f32::MIN);
+        for y in y0..y0 + b {
+            for x in x0..x0 + b {
+                let c = plane[y * w + x];
+                sum += c; lo = lo.min(c); hi = hi.max(c);
+                for q in planes {
+                    let d = q[y * w + x] - (q[y * w + x - 1] + q[y * w + x + 1] + q[(y - 1) * w + x] + q[(y + 1) * w + x]) / 4.0;
+                    sq += d * d;
+                }
+            }
+        }
+        // Clipped blocks read no noise at all.
+        if lo <= 0.002 || hi >= 0.998 { return None; }
+        let mean = sum / (b * b) as f32;
+        let bin = ((mean * PROFILE_BINS as f32) as usize).min(PROFILE_BINS - 1);
+        // A sample minus the mean of four independent ones has 1.25 times the variance of one.
+        Some((bin, (sq / (b * b * planes.len()) as f32 / 1.25).sqrt()))
+    }).collect();
+    let quiet = |mut v: Vec<f32>| -> Option<f32> {
+        if v.len() < 3 { return None; }
+        v.sort_by(f32::total_cmp);
+        let q = &v[..((v.len() as f32 * PROFILE_QUIET_SHARE) as usize).max(3)];
+        Some(q[q.len() / 2] / PROFILE_QUIET_READS)
+    };
+    let bins: Vec<Option<f32>> = (0..PROFILE_BINS).map(|k| quiet(reads.iter().filter(|r| r.0 == k).map(|r| r.1).collect())).collect();
+    let all = quiet(reads.iter().map(|r| r.1).collect())?;
+    Some(std::array::from_fn(|k| {
+        // The nearest bin with a reading, else the whole picture's. A brightness where the photo has no flat area at all
+        // (leaves from edge to edge) still reads its texture, so no bin may read more than `PROFILE_MAX_SPREAD` times the
+        // whole picture's quietest blocks: noise changes with brightness, but not by that much.
+        let v = (0..PROFILE_BINS).filter_map(|j| bins[j].map(|v| (k.abs_diff(j), v))).min_by_key(|p| p.0).map(|p| p.1).unwrap_or(all);
+        v.min(all * PROFILE_MAX_SPREAD)
+    }))
+}
+
+/// Colour detail is kept only where it is this many times the colour noise measured at that brightness (so random
+/// clusters of noise are not mistaken for detail).
+const CHROMA_NOISE_MARGIN: f32 = 1.5;
+
+/// What the guided filter took away from the colour, kept where it is clearly more than noise.
+///
+/// The guided filter predicts colour from brightness inside each window, so any colour that doesn't follow brightness
+/// is averaged away: a yellow-green leaf beside a blue-green one at the same brightness came out as one muddy green
+/// (painterly foliage on the Nikon Z 8 sample at 100%). Colour noise is small and random; real colour detail is larger.
+/// So, as a Wiener filter would: per half-size pixel, the share kept is 1 - (expected colour noise)^2 / (local energy of
+/// what was taken away), over a 3 x 3 neighbourhood, between 0 (only noise was removed) and 1 (it was all detail, kept).
+/// A noisy photo's speckle is removed as before; a clean photo keeps its colour detail.
+///
+/// The colour planes given are the half-size ones after a 3 x 3 median: single-pixel false colour from demosaicing (the
+/// magenta and cyan dots a Bayer sensor leaves on fine leaves and twigs, which the camera's JPEG doesn't show) is not
+/// detail to keep, while a leaf's colour, several pixels across, survives the median. Returns the kept part of the colour
+/// (blue and red differences) at half size.
+fn colour_kept(yh: &[f32], cb: &[f32], cr: &[f32], (ab, bb): (&[f32], &[f32]), (ar, br): (&[f32], &[f32]), w: usize, h: usize,
+    noise: impl Fn(f32) -> f32 + Sync) -> (Vec<f32>, Vec<f32>) {
+    let taken: Vec<(f32, f32)> = (0..w * h).into_par_iter().map(|i| (cb[i] - (ab[i] * yh[i] + bb[i]), cr[i] - (ar[i] * yh[i] + br[i]))).collect();
+    let energy: Vec<f32> = taken.par_iter().map(|(db, dr)| (db * db + dr * dr) / 2.0).collect();
+    let energy = box_mean(&energy, w, h, 1);
+    let brightness = box_mean(yh, w, h, 1);
+    let kept: Vec<f32> = energy.par_iter().zip(brightness.par_iter()).map(|(&e, &l)| {
+        let n = noise(l);
+        if e <= 0.0 { 0.0 } else { (1.0 - n * n / e).max(0.0) }
+    }).collect();
+    // Smoothed once more so the share changes gradually.
+    let kept = box_mean(&kept, w, h, 1);
+    (0..w * h).into_par_iter().map(|i| (kept[i] * taken[i].0, kept[i] * taken[i].1)).unzip()
+}
+
+/// 3 x 3 median of a plane (edges clamped).
+fn median3(src: &[f32], w: usize, h: usize) -> Vec<f32> {
+    let mut out = vec![0f32; src.len()];
+    out.par_chunks_mut(w).enumerate().for_each(|(y, row)| {
+        let rows = [y.saturating_sub(1), y, (y + 1).min(h - 1)];
+        for (x, slot) in row.iter_mut().enumerate() {
+            let cols = [x.saturating_sub(1), x, (x + 1).min(w - 1)];
+            let mut v = [0f32; 9];
+            for (k, (yy, xx)) in rows.iter().flat_map(|&yy| cols.iter().map(move |&xx| (yy, xx))).enumerate() { v[k] = src[yy * w + xx]; }
+            *slot = *v.select_nth_unstable_by(4, f32::total_cmp).1;
+        }
+    });
+    out
+}
+
+/// A half-size plane read at full-size pixel (x, y), bilinear between half-size pixel centres.
+fn bilinear_half(plane: &[f32], hw: usize, hh: usize, x: usize, y: usize) -> f32 {
+    let fx = ((x as f32 - 0.5) / 2.0).clamp(0.0, (hw - 1) as f32);
+    let fy = ((y as f32 - 0.5) / 2.0).clamp(0.0, (hh - 1) as f32);
+    let (x0, y0) = (fx as usize, fy as usize);
+    let (x1, y1) = ((x0 + 1).min(hw - 1), (y0 + 1).min(hh - 1));
+    let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
+    let top = plane[y0 * hw + x0] * (1.0 - tx) + plane[y0 * hw + x1] * tx;
+    let bottom = plane[y1 * hw + x0] * (1.0 - tx) + plane[y1 * hw + x1] * tx;
+    top * (1.0 - ty) + bottom * ty
+}
+
+/// The profile's reading at brightness `l` (linear between bin centres).
+fn profile_at(profile: &[f32; PROFILE_BINS], l: f32) -> f32 {
+    let t = (l.clamp(0.0, 1.0) * PROFILE_BINS as f32 - 0.5).clamp(0.0, (PROFILE_BINS - 1) as f32);
+    let k = (t as usize).min(PROFILE_BINS - 2);
+    let f = t - k as f32;
+    profile[k] * (1.0 - f) + profile[k + 1] * f
+}
+
+/// The picture's overall noise for choosing the window: the median over the profile's bins.
+fn profile_typical(profile: &[f32; PROFILE_BINS]) -> f32 {
+    let mut v = *profile;
+    v.sort_by(f32::total_cmp);
+    v[PROFILE_BINS / 2]
 }
 
 /// Denoise chroma and sharpen luminance in place on 16-bit display RGB.
@@ -624,10 +757,20 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, psf_sigma: f32) {
     // detail to the guided filter, so its colour speckle and blotches came through almost untouched (owner's ISO 10000
     // puffin: colour spread 18.6 levels against the camera's 11.8). The level now follows the measured noise, so a clean
     // low-ISO photo is treated as before and a noisy one gets the wider, stronger smoothing its chroma needs.
-    let sigma = half_res_noise(&yh, hw, hh);
-    let eps = (look.chroma_denoise * (0.02f32).max(NOISE_TO_EPS * sigma)).powi(2);
-    let radius = if sigma > WIDE_CHROMA_NOISE { 8 } else { 4 };
+    // The noise is read on flat blocks only, per brightness (`flat_noise_profile`), and the smoothing level follows the
+    // noise at each window's brightness: shadows, where the noise is, get more than bright foliage and sky.
+    let profile = flat_noise_profile(&yh, hw, hh).unwrap_or([0.0; PROFILE_BINS]);
+    let sigma = profile_typical(&profile);
+    let eps = |mean: f32| (look.chroma_denoise * MIN_CHROMA_EPS.max(NOISE_TO_EPS * profile_at(&profile, mean))).powi(2);
+    let radius = if sigma > WIDE_CHROMA_NOISE { 8 } else if sigma > FINE_CHROMA_NOISE { 4 } else { 2 };
     let coeffs = denoise.then(|| (guided_coefficients(&yh, &cbh, hw, hh, radius, eps), guided_coefficients(&yh, &crh, hw, hh, radius, eps)));
+    // How much of the colour the guided filter took away to keep, per half-size pixel (0 = all of it was noise), from
+    // the colour noise read the same way on the colour planes' flat blocks.
+    let keep = coeffs.as_ref().map(|((ab, bb), (ar, br))| {
+        let (cbm, crm) = (median3(&cbh, hw, hh), median3(&crh, hw, hh));
+        let colour_noise = flat_noise_profile_of(&yh, &[&cbm, &crm], hw, hh).unwrap_or([0.0; PROFILE_BINS]);
+        colour_kept(&yh, &cbm, &crm, (ab, bb), (ar, br), hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
+    });
 
     let at = |plane: &[f32], x: usize, y: usize| plane[(y / 2).min(hh - 1) * hw + (x / 2).min(hw - 1)];
     let capture = (look.sharpen > 0.0 || look.flat_smoothing > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, psf_sigma));
@@ -644,9 +787,9 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, psf_sigma: f32) {
                 let l = luma[i];
                 let o = x * 3;
                 let mut p = [row[o] as f32 / 65535.0, row[o + 1] as f32 / 65535.0, row[o + 2] as f32 / 65535.0];
-                if let Some(((ab, bb), (ar, br))) = &coeffs {
-                    let cb = at(ab, x, y) * l + at(bb, x, y);
-                    let cr = at(ar, x, y) * l + at(br, x, y);
+                if let (Some(((ab, bb), (ar, br))), Some((kb, kr))) = (&coeffs, &keep) {
+                    let cb = at(ab, x, y) * l + at(bb, x, y) + bilinear_half(kb, hw, hh, x, y);
+                    let cr = at(ar, x, y) * l + at(br, x, y) + bilinear_half(kr, hw, hh, x, y);
                     let r = l + cr;
                     let b = l + cb;
                     let g = (l - R709 * r - B709 * b) / G709;
@@ -1203,8 +1346,99 @@ mod tests {
 
     #[test]
     fn a_clean_photo_is_measured_as_clean() {
-        let plane: Vec<f32> = (0..64 * 64).map(|i| (i % 64) as f32 / 64.0).collect();
-        assert!(half_res_noise(&plane, 64, 64) < 0.001, "a smooth gradient has no noise");
+        let plane: Vec<f32> = (0..64 * 64).map(|i| 0.1 + 0.8 * (i % 64) as f32 / 64.0).collect();
+        let profile = flat_noise_profile(&plane, 64, 64).unwrap();
+        assert!(profile.iter().all(|&v| v < 0.001), "a smooth gradient has no noise: {profile:?}");
+    }
+
+    /// Deterministic standard normal values (Box-Muller on a xorshift).
+    fn gaussian(seed: &mut u32) -> f32 {
+        let mut next = || { *seed ^= *seed << 13; *seed ^= *seed >> 17; *seed ^= *seed << 5; (*seed as f32 + 1.0) / (u32::MAX as f32 + 2.0) };
+        let (u, v) = (next(), next());
+        (-2.0 * u.ln()).sqrt() * (std::f32::consts::TAU * v).cos()
+    }
+
+    #[test]
+    fn the_flat_block_noise_reading_is_the_true_noise_on_pure_noise() {
+        let (w, h) = (400, 300);
+        let mut seed = 0x1234_5678;
+        for sigma in [0.002f32, 0.01, 0.03] {
+            let plane: Vec<f32> = (0..w * h).map(|_| 0.45 + sigma * gaussian(&mut seed)).collect();
+            let read = profile_typical(&flat_noise_profile(&plane, w, h).unwrap());
+            assert!((read / sigma - 1.0).abs() < 0.08, "sigma {sigma}: read {read} ({:.3} of the truth)", read / sigma);
+        }
+    }
+
+    /// A low-ISO landscape at half resolution: a flat bright sky (top quarter) over leaves, each leaf an 8 px patch
+    /// of its own brightness (strong texture) and its own colour (yellow-green or blue-green, independent of brightness),
+    /// with a little noise everywhere. Returns (luma plane, display RGB 16-bit at full size 2w x 2h, leaf chroma Cb-Cr).
+    fn leaves_under_sky(w: usize, h: usize, noise: f32) -> (Vec<f32>, Vec<u16>) {
+        let mut seed = 0x0bad_5eed;
+        let leaf = |x: usize, y: usize, k: u32| -> f32 {
+            // A hash of the leaf cell (irregular 8 px cells) to 0..1.
+            let (cx, cy) = ((x + (y / 8) * 3) / 8, y / 8);
+            let mut s = (cx as u32).wrapping_mul(0x9E37_79B1) ^ (cy as u32).wrapping_mul(0x85EB_CA77) ^ k.wrapping_mul(0xC2B2_AE3D);
+            s ^= s >> 15; s = s.wrapping_mul(0x2C1B_3C6D); s ^= s >> 12;
+            (s % 1000) as f32 / 1000.0
+        };
+        let (fw, fh) = (2 * w, 2 * h);
+        let mut rgb = vec![0u16; fw * fh * 3];
+        for y in 0..fh { for x in 0..fw {
+            let p = if y < fh / 4 { [0.80, 0.86, 0.93] } else {
+                let l = 0.15 + 0.35 * leaf(x, y, 1);
+                let warm = if leaf(x, y, 2) > 0.5 { 1.0 } else { -1.0 };
+                // Yellow-green or blue-green at the same brightness.
+                [l * (0.75 + 0.2 * warm), l * 1.25, l * (0.45 - 0.25 * warm)]
+            };
+            for c in 0..3 { rgb[(y * fw + x) * 3 + c] = ((p[c] + noise * gaussian(&mut seed)).clamp(0.0, 1.0) * 65535.0) as u16; }
+        }}
+        let luma: Vec<f32> = (0..w * h).map(|i| {
+            let (x, y) = (i % w, i / w);
+            let at = |dx: usize, dy: usize| { let j = ((2 * y + dy) * fw + 2 * x + dx) * 3; (0..3).map(|c| [R709, G709, B709][c] * rgb[j + c] as f32 / 65535.0).sum::<f32>() };
+            (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4.0
+        }).collect();
+        (luma, rgb)
+    }
+
+    #[test]
+    fn leaf_texture_is_not_read_as_noise() {
+        // The old whole-frame median read the leaves (here 0.07, as the Z 8 sample's 0.016 to 0.019 at ISO 64) and
+        // smoothed the colour as for ISO 10000. Flat blocks read the noise.
+        let (w, h) = (320, 240);
+        let (luma, _) = leaves_under_sky(w, h, 0.002);
+        let profile = flat_noise_profile(&luma, w, h).unwrap();
+        // The half-resolution luma noise: four samples averaged, three channels weighted.
+        let truth = 0.002 * (R709 * R709 + G709 * G709 + B709 * B709).sqrt() / 2.0;
+        assert!(profile_typical(&profile) < 3.0 * truth + 0.0005, "read {profile:?}, true noise {truth}");
+        assert!(profile_typical(&profile) < FINE_CHROMA_NOISE, "a clean photo gets the fine window");
+    }
+
+    #[test]
+    fn leaf_colours_are_not_smoothed_into_each_other_on_a_clean_photo() {
+        // Yellow-green and blue-green leaves side by side at the same brightness: on a clean photo each keeps its own
+        // colour. With the texture read as noise the colours were averaged over a 34 px window (painterly foliage).
+        let (w, h) = (320, 240);
+        let (_, original) = leaves_under_sky(w, h, 0.002);
+        let mut refined = original.clone();
+        refine(&mut refined, 2 * w, 2 * h, &Look { sharpen: 0.0, ..Look::default() }, 1.1);
+        // Mean change of the warm-cool colour (red minus blue) averaged over 5 x 5 pixels (so a softer edge between two
+        // leaves, as in any JPEG's half-size colour, doesn't count; mixing leaves over a wider window does), against the
+        // colour difference between leaves.
+        let (fw, fh) = (2 * w, 2 * h);
+        let rb5 = |v: &[u16], x: usize, y: usize| -> f64 {
+            let mut s = 0f64;
+            for yy in y - 2..=y + 2 { for xx in x - 2..=x + 2 { s += (v[(yy * fw + xx) * 3] as f64 - v[(yy * fw + xx) * 3 + 2] as f64) / 65535.0; } }
+            s / 25.0
+        };
+        let (mut change, mut contrast, mut n) = (0f64, 0f64, 0f64);
+        for y in (fh / 4 + 16..fh - 16).step_by(2) { for x in (16..fw - 16).step_by(2) {
+            let (a, b) = (rb5(&original, x, y), rb5(&refined, x, y));
+            change += (b - a).abs();
+            contrast += a.abs();
+            n += 1.0;
+        }}
+        let (change, contrast) = (change / n, contrast / n);
+        assert!(change < 0.2 * contrast, "leaf colours kept: changed by {change:.4} against {contrast:.4}");
     }
 
     #[test]
