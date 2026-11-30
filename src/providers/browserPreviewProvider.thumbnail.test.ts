@@ -65,3 +65,40 @@ for (const [why, verified] of [['the file changed while it was read', false]] as
     } finally { provider.clear(); }
   });
 }
+
+test('the camera’s full-size JPEG for the zoom is read by range once and never fingerprints or reads the whole file', async () => {
+  const { provider, calls } = linkedProvider(true);
+  try {
+    const first = await provider.fullCameraPreview(frame);
+    assert.ok(first, 'the camera’s JPEG is found');
+    assert.equal(first.size, jpeg.length, 'and is the embedded JPEG');
+    // Asked again (a new develop revision, a remount, a revisit): the same picture, nothing read again.
+    const [again, third] = await Promise.all([provider.fullCameraPreview(frame), provider.fullCameraPreview(frame)]);
+    assert.equal(again, first);
+    assert.equal(third, first);
+    assert.equal(calls.ranges, 1, 'one ranged read in all');
+    assert.equal(calls.closed, 1, 'and it is closed');
+    assert.equal(calls.wholeReads, 0, 'no whole-file read');
+    assert.equal(calls.fingerprints, 0, 'no fingerprint (a whole read of a 30-60 MB RAW)');
+  } finally { provider.clear(); }
+});
+
+test('the camera’s full-size JPEG is refused when the linked file changed while it was read, and asked again next time', async () => {
+  const { provider, calls } = linkedProvider(false);
+  try {
+    assert.equal(await provider.fullCameraPreview(frame), null);
+    assert.equal(await provider.fullCameraPreview(frame), null);
+    assert.equal(calls.ranges, 2, 'a refusal is not kept');
+    assert.equal(calls.wholeReads, 0);
+    assert.equal(calls.fingerprints, 0);
+  } finally { provider.clear(); }
+});
+
+test('the camera’s full-size JPEG is not offered for a file that is not a RAW, or a demo', async () => {
+  const { provider, calls } = linkedProvider(true);
+  try {
+    assert.equal(await provider.fullCameraPreview({ ...frame, filename: 'DSC_3475.JPG' } as PhotoFrame), null);
+    assert.equal(await provider.fullCameraPreview({ ...frame, isDemo: true } as PhotoFrame), null);
+    assert.equal(calls.ranges, 0);
+  } finally { provider.clear(); }
+});
