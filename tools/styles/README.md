@@ -28,9 +28,9 @@ The "thresholded" pipeline below noises only what it releases: it picks clusters
 | 100 × 1000 | 8 | 6 of 8 | 0.291 | 0.40 | 6 |
 | 100 × 1000 | 16 | 7 of 8 | 0.177 | 0.25 | 7 |
 | 1000 × 100 | no noise (clustering only) | 9 of 9 | 0.001 | 0.01 | 10 |
-| 1000 × 100 | 4 | 9 of 9 | 0.087 | 0.21 | 12 |
+| 1000 × 100 | 4 | 9 of 9 | 0.086 | 0.21 | 12 |
 | 1000 × 100 | 8 | 9 of 9 | 0.044 | 0.11 | 10 |
-| 1000 × 100 | 16 | 9 of 9 | 0.020 | 0.04 | 10 |
+| 1000 × 100 | 16 | 9 of 9 | 0.021 | 0.04 | 10 |
 
 **What this means:**
 - The private clustering itself works. With noise off it recovers every archetype that keeps at least 25 people. "Low-key and warm" has exactly 25 followers; the 4-genre cap leaves it just under the bar, so it's suppressed, as it should be.
