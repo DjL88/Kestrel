@@ -138,6 +138,16 @@ test('the key sheet traps focus, closes on Esc and gives focus back', async ({ p
   // ? opens it from the keyboard too.
   await page.keyboard.press('?');
   await expect(sheet).toBeVisible();
+  // A quick Esc then ? (CI's phone run): the browser hides the dialog and gives focus back at once, but its close event
+  // comes a task later. A ? in that gap must still open the sheet, and the late close event must not shut it again.
+  await page.evaluate(() => {
+    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="v3-key-sheet"]')!;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', code: 'Slash', bubbles: true, cancelable: true }));
+  });
+  await expect(sheet).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(sheet).toBeVisible();
 });
 
 test('messages wait: information stays at least 6 s, an error stays until it is dismissed', async ({ page }) => {
