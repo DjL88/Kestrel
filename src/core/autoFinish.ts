@@ -133,3 +133,66 @@ export function finishEdit(pixels: Uint8ClampedArray, width: number, height: num
   }
   return { edit, measures: m, castCorrected };
 }
+
+// ------------------------------------------------------------------ mood
+
+export interface MoodReading {
+  /** True when the frame is dark on purpose (a storm sky over a well-lit subject, or the photographer's own minus EV). */
+  moody: boolean;
+  /** Share of the top 40 % of the frame that is smooth, dull and dark-to-mid grey: an overcast or storm sky. */
+  darkSky: number;
+  /** Mean encoded luminance of that sky, 0..1. */
+  skyLevel: number;
+  /** How much brighter the frame's brightest 0.3 % is than the sky, encoded 0..1. */
+  subjectLead: number;
+  /** Why, in one short phrase, for tests and reports (not shown to people). */
+  cue: 'storm-sky' | 'minus-ev' | null;
+}
+
+/** Darker than this (encoded) is a black backdrop, not a sky. */
+const STORM_SKY_MIN = 0.3;
+/** A dark-sky share at or above this counts as a big storm or overcast sky. */
+const STORM_SKY_SHARE = 0.55;
+/** The sky is darker than this (encoded): a bright overcast sky is not moody. */
+const STORM_SKY_MAX = 0.55;
+/** The subject must stand this far above the sky: it is lit and exposed for, the sky is dark because the scene is. */
+const SUBJECT_LEAD = 0.12;
+
+/**
+ * Is this frame dark on purpose? Classical cues only, on the 8-bit analysis copy (no model):
+ *  - a large, smooth, low-colour, dark-to-mid sky across the top of the frame (a storm or heavy overcast), AND a subject
+ *    (or, with no trusted subject, the brightest part of the frame) clearly brighter than that sky;
+ *  - or the photographer dialled in negative exposure compensation (`exposureBiasEv` ≤ -0.3) on a frame with a dark sky.
+ * When it is, Auto keeps the frame's own brightness and lifts the subject locally instead (autoDevelop.ts). A frame that
+ * is simply underexposed all over (no subject brighter than its sky) is not moody and is still lifted.
+ */
+export function readMood(pixels: Uint8ClampedArray, width: number, height: number, subject: Float32Array | null, exposureBiasEv = 0): MoodReading {
+  const n = width * height;
+  const lum = new Float32Array(n);
+  for (let p = 0; p < n; p += 1) {
+    const i = p * 4;
+    lum[p] = encode(0.2126 * LIN[pixels[i]] + 0.7152 * LIN[pixels[i + 1]] + 0.0722 * LIN[pixels[i + 2]]);
+  }
+  const skyRows = Math.max(1, Math.floor(height * 0.4));
+  let sky = 0, skySum = 0, top = 0;
+  for (let y = 1; y < skyRows; y += 1) for (let x = 1; x < width - 1; x += 1) {
+    const p = y * width + x, i = p * 4;
+    if (subject && subject[p] > 0.3) continue;
+    top += 1;
+    const e = lum[p];
+    const hi = Math.max(pixels[i], pixels[i + 1], pixels[i + 2]), lo = Math.min(pixels[i], pixels[i + 1], pixels[i + 2]);
+    // Grey or blue-grey, never green: out-of-focus foliage is smooth and dark too, but it is not a sky.
+    const dull = hi > 0 && (hi - lo) / hi < 0.18 && pixels[i + 1] <= Math.max(pixels[i], pixels[i + 2]) * 1.02;
+    const smooth = Math.abs(lum[p + 1] - lum[p - 1]) + Math.abs(lum[p + width] - lum[p - width]) < 0.04;
+    if (dull && smooth && e >= STORM_SKY_MIN && e <= STORM_SKY_MAX) { sky += 1; skySum += e; }
+  }
+  const darkSky = top ? sky / top : 0;
+  const skyLevel = sky ? skySum / sky : 0;
+  // Something in the frame is lit and exposed for: the brightest 0.3 % (a lit bird is small; a trusted subject mask can
+  // be the dark perch it sits on, so the frame's own highlights are read, not the mask).
+  const sorted = Float32Array.from(lum).sort();
+  const lead = sorted[Math.floor(n * 0.9995)] - skyLevel;
+  const stormSky = darkSky >= STORM_SKY_SHARE && skyLevel > 0 && lead >= SUBJECT_LEAD;
+  const minusEv = exposureBiasEv <= -0.3 && darkSky >= 0.3;
+  return { moody: stormSky || minusEv, darkSky, skyLevel, subjectLead: lead, cue: stormSky ? 'storm-sky' : minusEv ? 'minus-ev' : null };
+}

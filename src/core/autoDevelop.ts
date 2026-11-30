@@ -9,7 +9,7 @@ import { guardHighlights, CLIP_TOLERANCE, type GuardResult } from './autoHighlig
 import { proposeSubjectAwareAuto } from './insightSubjectAuto';
 import { superviseAutoRender } from './autoRenderSupervisor';
 import { denoiseBudget } from './ownDenoise';
-import { finishEdit } from './autoFinish';
+import { finishEdit, readMood, type MoodReading } from './autoFinish';
 import type { SubjectFound } from './classicalSubject';
 
 /**
@@ -31,7 +31,11 @@ import type { SubjectFound } from './classicalSubject';
  * at a size the checks accept. The recipe is resolution-independent and exports at 16 bits (`master16Blocker`).
  */
 
-export interface AutoDevelopInput { rgba: Uint8ClampedArray; width: number; height: number; iso?: number; subject: SubjectFound | null }
+export interface AutoDevelopInput {
+  rgba: Uint8ClampedArray; width: number; height: number; iso?: number; subject: SubjectFound | null;
+  /** The camera's exposure compensation (EXIF ExposureBiasValue), when known: a dialled-in minus is a cue for a moody frame. */
+  exposureBiasEv?: number;
+}
 export interface AutoDevelopResult {
   recipe: PhotoEdit; steps: { key: string; value?: number }[];
   verdict: 'improved' | 'looks-good' | 'left-as-shot'; reason: string | null;
@@ -56,8 +60,17 @@ const LIFT_LADDER = [1, 0.75, 0.3] as const;
 const DARK_SUBJECT = 0.3;
 /** Denoise starts at this ISO when exposure is lifted. */
 const DENOISE_ISO = 800;
-/** From this ISO, denoise is applied whether or not there is a lift: the noise is visible in a well-exposed frame too. */
-const HIGH_ISO = 1600;
+/**
+ * From this ISO, denoise is applied whether or not there is a lift. On the owner's Nikon Z 8 shoots (calibration run,
+ * 30 Nov 2026) the RAW develop showed 2.8 to 4.4 times the camera JPEG's noise at ISO 1000 to 6400 on frames that needed
+ * no tone change, and the 1024 px copy Auto sees is too small to read that noise from the picture itself, so the ISO
+ * decides. Below ISO 800 a lift still brings denoise only at 800 and above.
+ */
+const HIGH_ISO = 800;
+/** On a moody frame Shadows may open the darkest tones a little, never enough to flatten the mood. */
+const MOODY_MAX_SHADOWS = 0.3;
+/** On a moody frame a trusted, dim subject gets at most this local lift (exposure units, 0.4 EV each). */
+const MOODY_SUBJECT_LIFT = 0.75;
 /** Vibrance never goes above this: the owner's best edits add less colour than his middling ones. */
 const MAX_VIBRANCE = 0.15;
 
@@ -164,7 +177,7 @@ function chromaDenoiseFor(iso: number): number {
   return clamp(hundredth(0.3 + 0.25 * Math.log2(Math.max(1, iso / DENOISE_ISO))), 0.3, 1.2);
 }
 
-/** The denoise a recipe gets: with a lift from ISO 800, without one from ISO 1600; null below. */
+/** The denoise a recipe gets: from ISO 800, with or without a lift; null below. */
 function denoiseFor(iso: number, lifted: boolean): { denoiseOwn: number; denoise: number } | null {
   if (!(iso >= HIGH_ISO || (lifted && iso >= DENOISE_ISO))) return null;
   return { denoiseOwn: ownDenoiseFor(iso), denoise: chromaDenoiseFor(iso) };
@@ -247,7 +260,7 @@ function whiteShare(data: Uint8ClampedArray): number {
 // ------------------------------------------------------------------ the edit
 
 /** Global tone proposal from Natural Auto, made decisive for dark subjects and quiet for well-exposed frames. */
-function toneProposal(natural: NaturalAutoResult, iso: number, small: { pixels: Uint8ClampedArray; width: number; height: number }): { proposal: PhotoEdit; wellExposed: boolean } {
+function toneProposal(natural: NaturalAutoResult, iso: number, small: { pixels: Uint8ClampedArray; width: number; height: number }, mood: MoodReading): { proposal: PhotoEdit; wellExposed: boolean } {
   const { scene } = natural;
   const e = natural.edit;
   const proposal: PhotoEdit = { ...DEFAULT_EDIT };
@@ -257,6 +270,17 @@ function toneProposal(natural: NaturalAutoResult, iso: number, small: { pixels: 
   // The small correct edit a basic editor makes (autoFinish.ts): black and white points, contrast on a flat frame, bright
   // detail pulled in, and a cast taken out only when a confident neutral patch shows it. Each step only past its threshold.
   const finish = finishEdit(small.pixels, small.width, small.height, { lowKey: natural.lowKey });
+  // A frame dark on purpose (a storm sky over a lit subject, or the photographer's own minus EV) keeps its brightness:
+  // no global lift, no white point and no colour change, only the black point and highlight corrections; any lift goes to the subject alone (autoDevelop step 3).
+  if (mood.moody) {
+    // The storm light's colour is part of the mood too: a grey storm sky is not a neutral patch to balance on.
+    const { whites: _whites, contrast: _contrast, warmth: _warmth, tint: _tint, ...keep } = finish.edit;
+    Object.assign(proposal, keep);
+    if ((e.exposure ?? 0) < 0) proposal.exposure = e.exposure;
+    if (e.shadows) proposal.shadows = Math.min(MOODY_MAX_SHADOWS, e.shadows);
+    if (e.highlights) proposal.highlights = e.highlights;
+    return { proposal, wellExposed };
+  }
   if (wellExposed) {
     Object.assign(proposal, finish.edit);
     // Without a neutral patch, only a clear cast from Natural Auto's estimate; and the owner's slight darkening of a bright background.
@@ -318,9 +342,12 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
   const weights = found ? weightsAt(found, width, height, w, h) : null;
 
   const natural = naturalAuto({ pixels, width: w, height: h, segmentation, iso: iso || null });
-  const { proposal: tone, wellExposed } = toneProposal(natural, iso, small);
+  const mood = readMood(pixels, w, h, weights, Number.isFinite(input.exposureBiasEv) ? input.exposureBiasEv : 0);
+  const { proposal: tone, wellExposed } = toneProposal(natural, iso, small, mood);
   // Nothing proposed: "looks good" only when it measured well exposed; otherwise say plainly that no safe edit was found.
-  if (sameRecipe(DEFAULT_EDIT, tone)) return denoiseOnly(iso, wellExposed || natural.lowKey ? asShot('looks-good', null) : asShot('left-as-shot', 'reasonNoSafeEdit'));
+  // (A moody frame with a dim trusted subject goes on: its lift is local, in step 3.)
+  const moodySubjectLift = mood.moody && !!found && natural.scene.referenceMedian > 0 && natural.scene.referenceMedian < LIFT_TARGET;
+  if (sameRecipe(DEFAULT_EDIT, tone) && !moodySubjectLift) return denoiseOnly(iso, wellExposed || natural.lowKey ? asShot('looks-good', null) : asShot('left-as-shot', 'reasonNoSafeEdit'));
 
   // 1. Highlights stay safe: the guard pulls highlights and whites, moves lift into Shadows, or lifts less.
   let guard: GuardResult | null = null;
@@ -376,6 +403,12 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
     if (found && (proposal.masks?.length ?? 0) < MAX_MASKS) {
       const extra: LocalEdit = { ...(natural.subjectEdit ?? {}) };
       if (iso >= 1600) delete extra.sharpen;
+      // A moody frame keeps its brightness, so a dim trusted subject is lifted on its own instead (the halo and subject
+      // checks below still decide).
+      if (moodySubjectLift) {
+        extra.exposure = Math.max(num(extra.exposure), hundredth(Math.min(MOODY_SUBJECT_LIFT,
+          Math.log2(toLinear(LIFT_TARGET) / Math.max(toLinear(natural.scene.referenceMedian), 1e-4)) / EXPOSURE_EV_PER_UNIT)));
+      }
       const subjectProposal = proposeSubjectAwareAuto({
         pixels, width: w, height: h, edit: proposal, subjectKind: 'wildlife', segmentation, framingKey: key, maskId: SUBJECT_ID, extra,
       });
