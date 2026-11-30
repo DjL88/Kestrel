@@ -8,30 +8,76 @@ the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `
 
 ## How the app uses it
 
-- Settings: cloud processing is off, with no address, until the person switches it on and sets an address
-  (`src/providers/processingSettings.ts`).
-- Each Job is planned by `planProcessingJob` (`src/core/processingTarget.ts`): only the photos the person chose, RAW only,
-  with a size, time and cost estimate in words and the consent text. The person confirms that exact job
-  (`confirmCloudJob`); the runner refuses any other.
-- `createCloudRunner` (`src/providers/processingRunner.ts`) sends each original with its recipe (never a file name),
-  checks each answer, saves it as a new file, and returns the Jobs receipt, for example
-  "Ran in the cloud: 24 files sent, 24 returned, originals untouched, copies deleted from the service."
-  `createDeviceRunner` runs the same Job with the V3 engine on the device.
+- Settings › Cloud processing (`src/v3/ui/CloudSection.tsx`): off, with no address, until the person switches it on and
+  sets an address (`src/providers/processingSettings.ts`). An access token, when the service needs one, is kept for that
+  window only (sessionStorage), never in the address.
+- Share › Save (`src/v3/ui/share/CloudConfirm.tsx`, `src/v3/ui/cloudSave.ts`): with cloud processing off, the save runs
+  on the device exactly as before and nothing is contacted. With it on, the app asks the service what it can do
+  (`GET /v1/about`), plans the save with `planProcessingJob` (only the photos being saved, RAW only), and checks the
+  **break-even** (`breakEven` in `src/core/processingTarget.ts`): the cloud is offered only when it is estimated at least
+  20% faster than this device, sending and receiving included. Otherwise the save runs here and the person is told why.
+  When it is faster, the person sees the consent words, the size/time/cost estimate and the break-even, and chooses
+  **Send and save** or **Save on this device**. Nothing leaves the device before Send.
+- The engine (`exportPhotosNow` in `src/v3/engine/engine.ts`) then sends the confirmed RAWs to the service, as many at
+  once as the service says it can work on, while this device does the other photos. **Any file the service cannot do
+  (unreachable, busy, refused, an answer that does not check out) is made on this device instead**, never dropped or
+  marked failed because of the cloud. Switching cloud off in Settings stops any further file from being sent. Stop
+  works as for any export.
+- The Jobs receipt says where they ran ("2 in the cloud, 1 on this device") and names each photo made on this device
+  after the cloud could not, with the service's reason.
+- `createCloudRunner` (`src/providers/processingRunner.ts`) is the same path as a standalone runner (develop/export jobs
+  outside Share); both use `processOnService`, which picks one request or the two-step upload per file.
 
 ## API
 
 | | |
 |---|---|
-| `GET /v1/about` | `{ service, protocol, kinds, maxInputBytes, keepsCopies: false }` |
+| `GET /v1/about` | `{ service, protocol: 2, kinds, maxInputBytes, keepsCopies: false, concurrency, directMaxBytes, uploads: true, msPerMegapixel }` |
 | `GET /healthz` | `ok` |
-| `POST /v1/process` | body: `src/core/processingWire.ts` (original + recipe + output). Answer: the new file; facts in `x-inflight-result`; `x-inflight-kept-copy: false` |
+| `POST /v1/process` | one request: `src/core/processingWire.ts` (original + recipe + output + frame). Answer: the new file; facts in `x-inflight-result`; `x-inflight-kept-copy: false`. Originals above `directMaxBytes` are refused with "Send this file with a two-step upload." |
+| `POST /v1/uploads` | `{ bytes }` → `{ id, url, method: 'PUT', expiresAt }`: a signed address for one original, 15 minutes |
+| `PUT <signed url>` | the original's bytes → `201` |
+| `POST /v1/jobs` | the request header as JSON plus `upload: id` → `{ facts, result: { url, method: 'GET', bytes, contentType, expiresAt } }`; the upload is dropped as the job starts |
+| `GET <signed url>` | the result, once (`x-inflight-kept-copy: false`); a second fetch gets `410` |
+
+Signed addresses work like a storage bucket's signed URLs: expiry and an HMAC-SHA256 signature are in the address
+(a new secret each time the service starts), so the token never rides in one and a changed address is refused.
+Storage is pluggable (`BlobStore` in `src/uploads.ts`). The only store built is `MemoryBlobStore`: this process's memory,
+under a budget, never written to disk, every blob dropped when its job is answered, its result fetched, or it expires.
 
 What it keeps to:
 
-- A token is checked before any byte of the photo is read.
-- It handles one photo at a time, in memory. It never writes the photo to disk and never logs anything about it.
+- A token is checked before any byte of the photo is read (signed addresses carry their own signature instead).
+- Photos are held in memory only. It never writes a photo to disk and never logs anything about it.
 - It refuses, in plain words, anything it cannot do faithfully: a file that isn't RAW, an edit `master16Blocker` refuses,
-  or a file that is too large.
+  or a file that is too large. The app then makes that file on the device.
+- More requests than its workers plus a small queue are told it is busy (`503`), and the app makes those on the device.
+
+## Speed
+
+Two things make it fast:
+
+1. **Native multi-core develop.** `inflight-develop16` (`crates/kestrel-raw/src/bin/inflight-develop16.rs`) is
+   InFlight's own RAW pipeline built natively: rayon across every core and multi-threaded Nikon HE decoding. It reads
+   the original on stdin and writes the 16-bit picture on stdout, in exactly the layout of the WebAssembly's
+   `kr_develop16`. The service uses it when it is there (the Docker image builds it; locally
+   `cargo build --release --bin inflight-develop16` in `crates/kestrel-raw`), else the WebAssembly.
+2. **Several photos at once.** A pool of worker threads (`src/pool.ts`), sized `min(CPUs, memory / 1.5 GB)`; each
+   worker develops, edits (the V3 16-bit maths) and encodes one photo.
+
+Measured on this repository's cloud container (4 vCPU, 15 GB), 30 Nov 2026, synthetic 24 MP DNG
+(`scripts/processing/make-test-dng.mjs`, 48.8 MB):
+
+| Develop of one RAW | Wall clock | 16-bit samples vs the WebAssembly |
+|---|---|---|
+| WebAssembly, one thread (what the browser does) | 24.7 s | — |
+| Native `inflight-develop16`, 4 threads | 4.0 s | identical (0 of 73,156,608 differ) |
+
+End-to-end timings from the real V3 UI are in the PR description. The CC0 Nikon Z 8 NEFs
+(`node scripts/fetch-raw-samples.mjs --raw-gate`) could not be fetched in that container (raw.pixls.us is not on its
+network allowlist), so native/WebAssembly equality on Nikon HE and lossless files is **not yet measured**; the unit
+test `the native develop gives the same 16-bit samples...` runs on the synthetic fixture, and should be re-run with
+`KESTREL_RAW_SAMPLES` on real files before the native path is relied on for them.
 
 ## Run it on this computer
 
@@ -39,17 +85,19 @@ From the repository root (Node 22):
 
 ```powershell
 npm ci
-$env:PORT = '8787'; node --import tsx services/processing/src/main.ts
+# optional, for the fast native develop:
+cd crates/kestrel-raw; cargo build --release --bin inflight-develop16; cd ../..
+$env:PORT = '8787'; $env:INFLIGHT_PROCESSING_ORIGINS = 'http://localhost:3000'; node --import tsx services/processing/src/main.ts
 ```
 
-Then set `http://127.0.0.1:8787` as the processing address in Settings. With no token set, it listens only on this
-computer, and it refuses to listen anywhere else without one.
+Then in Settings › Cloud processing set `http://127.0.0.1:8787`, press Check service, and switch it on. With no token
+set, it listens only on this computer, and it refuses to listen anywhere else without one.
 
 With Docker:
 
 ```powershell
 docker build -f services/processing/Dockerfile -t inflight-processing .
-docker run --rm -p 127.0.0.1:8787:8080 -e INFLIGHT_PROCESSING_TOKEN=<long random value> inflight-processing
+docker run --rm -p 127.0.0.1:8787:8080 -e INFLIGHT_PROCESSING_TOKEN=<long random value> -e INFLIGHT_PROCESSING_ORIGINS=http://localhost:3000 -e INFLIGHT_PROCESSING_PUBLIC_URL=http://127.0.0.1:8787 inflight-processing
 ```
 
 | Variable | Meaning |
@@ -57,33 +105,55 @@ docker run --rm -p 127.0.0.1:8787:8080 -e INFLIGHT_PROCESSING_TOKEN=<long random
 | `PORT`, `HOST` | default `8787`, `127.0.0.1` (the image uses `8080`, `0.0.0.0`) |
 | `INFLIGHT_PROCESSING_TOKEN` | bearer token every POST must carry; required when listening beyond this computer |
 | `INFLIGHT_PROCESSING_MAX_MB` | largest original, default 200 |
+| `INFLIGHT_PROCESSING_DIRECT_MB` | largest original in one POST (MiB); default all of MAX_MB; the image sets 32 (Cloud Run) |
 | `INFLIGHT_PROCESSING_ORIGINS` | comma-separated web origins allowed to call from a browser |
+| `INFLIGHT_PROCESSING_PUBLIC_URL` | the address the app reaches the service at, for signed addresses (default: the request's Host) |
+| `INFLIGHT_PROCESSING_WORKERS` | photos at once; default `min(CPUs, memory / JOB_MB)` |
+| `INFLIGHT_PROCESSING_JOB_MB` | peak memory of one job, default 1500 |
+| `INFLIGHT_DEVELOP16` | the native develop program; `wasm` forces the WebAssembly |
+| `INFLIGHT_DEVELOP_THREADS` | threads for one native develop, default every CPU |
 | `INFLIGHT_RAW_WASM` | path to `kestrel_raw.wasm` |
 
-Tests: `node --import tsx --test services/processing/test/*.test.ts`. They are also part of `npm test`.
+Tests: `node --import tsx --test services/processing/test/*.test.ts` (part of `npm test`), and the browser spec
+`tests/v3-cloud-jobs.spec.ts`, which runs the service on 127.0.0.1 inside the test. The timing spec
+`tests/v3-cloud-bench.spec.ts` is opt-in (`INFLIGHT_CLOUD_BENCH`, `INFLIGHT_BENCH_RAW`).
 
 ## How it relates to the existing cloud code
 
 - `services/cloud-runner` is a Cloud Run job for V2's capability jobs (denoise, mask, upscale, recipe). It works from
   8-bit pixels in a private bucket that the control plane signs (`/v1/cloud/jobs`), and it has no RAW decoder.
-  This service takes the original RAW directly and develops it at 16 bits. It is the V3 Jobs path.
+  This service takes the original RAW directly and develops it at 16 bits. It is the V3 Jobs path. The two are kept
+  apart on purpose rather than merged (different inputs, contracts and trust rules); no third service is added. The
+  `BlobStore` here follows the same signed-address pattern the control plane uses for `cloud-runner`, so a Cloud Storage
+  store, if approved, can reuse that bucket layout and lifecycle rule.
 - The control plane's sign-in, credits and consent ledger are left out on purpose: subscriptions come later. The runner's
   `authorise()` hook is where a control-plane session token goes when they are added.
 
-## Deploying (needs the owner's approval; nothing has been done)
+## Deploying: what the owner must approve (none of it has been done)
 
-1. **Choose where it runs.** Cloud Run (europe-west2, next to the existing services) is the natural fit: it scales to
-   zero and bills only per request. **This is a paid service.** It needs a budget and an alert first.
-2. **Fix request size.** Cloud Run limits HTTP/1 request bodies to 32 MiB, and RAW files are often bigger. Choose one:
-   (a) turn on HTTP/2 end to end, after adding an h2c listener to `main.ts`, which is not built; or (b) upload through a
-   signed bucket URL, as the control plane already does for `cloud-runner`, and process from there. (b) reuses tested
-   code but makes the service hold the upload briefly, so "keeps no copy" becomes "deleted after the job", backed by a
-   bucket lifecycle rule.
-3. **Size it.** About 2–4 GiB of memory per instance for 45 MP frames: the full 16-bit picture plus the decoder.
-   Set concurrency to 1 and a 15-minute timeout.
-4. **Secrets.** Put `INFLIGHT_PROCESSING_TOKEN` in Secret Manager, or better, put the service behind the control
-   plane's session check. Never in the image or in the app.
-5. **Origins.** Set `INFLIGHT_PROCESSING_ORIGINS` to the web app's origins (the /V2Proto preview first).
-6. **Build.** `gcloud builds submit` with a cloudbuild file. None is included, so nothing can be built by accident.
+Nothing in this repository creates a cloud resource, and no step below has been run. Each needs the owner's explicit
+go-ahead, in this order:
+
+1. **Paid service and budget.** Cloud Run in europe-west2 (next to the existing services) bills per request and scales
+   to zero. Approve: the project to use, a monthly budget with an alert, and a maximum instance count (suggest 3).
+2. **Machine size.** Approve CPU and memory per instance. Suggested: 4 vCPU, 8 GiB, concurrency 4 (the pool takes
+   `min(CPUs, memory / 1.5 GB)` = 4 photos at once), request timeout 15 minutes, CPU always allocated during requests.
+3. **Large files.** Cloud Run limits an HTTP/1 request and answer to 32 MiB. The service already does the two-step
+   upload, but with `MemoryBlobStore` an upload and its job must reach the **same instance**. Approve one of:
+   (a) session affinity plus min-instances 1 (simple; uploads stay in that instance's memory; a restart loses only
+   in-flight uploads, which the app then makes on the device); or (b) a private Cloud Storage bucket with a 1-day
+   lifecycle delete rule and a `BlobStore` that returns V4 signed URLs from that bucket (not built: needs the bucket,
+   a service account with `storage.objects.create/get/delete` on it only, and `iam.serviceAccounts.signBlob`). With
+   (b), "keeps no copy" becomes "deleted after the job, and by the bucket's rule within a day", and the consent words
+   in `cloudConsentText` must say so first.
+4. **Secret.** Create `INFLIGHT_PROCESSING_TOKEN` in Secret Manager (or, later, the control plane's session check in
+   place of a shared token). Never in the image or the app.
+5. **Origins and address.** Set `INFLIGHT_PROCESSING_ORIGINS` to the web app's origins (the /V2Proto preview first) and
+   `INFLIGHT_PROCESSING_PUBLIC_URL` to the service's https address.
+6. **Build.** Approve a Cloud Build (or local `docker build` and push to Artifact Registry). No cloudbuild file is
+   included, so nothing can be built in the cloud by accident. The image builds the native develop from
+   `crates/kestrel-raw` (Rust 1.88) on top of `node:22-bookworm-slim`.
 7. **App.** Set `VITE_INFLIGHT_PROCESSING_URL` for the preview build. It only fills in the address in Settings; cloud
-   stays off until the person switches it on.
+   stays off until each person switches it on, and every save still asks.
+8. **Privacy wording.** Approve the consent text (`cloudConsentText`) and the receipt wording as they stand, since
+   photos would then leave the person's device for the first time.
