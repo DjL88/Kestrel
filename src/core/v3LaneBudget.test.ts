@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  developCostFor, LANE_COSTS, laneBudget,
+  developCostFor, developPoolSize, LANE_COSTS, laneBudget,
   coreBudget, LOW_MEMORY_IMPORT, MAX_MEASURE_WORKERS, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, UNKNOWN_CORES, type CoreActivity,
 } from './v3LaneBudget';
 
@@ -219,5 +219,42 @@ test('an export with nothing on screen to render takes every tone helper; with a
   for (let cores = 1; cores <= 32; cores += 1) {
     const x = coreBudget({ cores, activity: { importing: true, editing: false, exporting: true } });
     assert.ok(toneHelpersFor(x, 'background', true, false) <= Math.max(0, x.foreground - 2), `${cores}`);
+  }
+});
+
+// ------------------------------------------------------------------ the develop pool (developPoolSize)
+
+test('the develop pool: cores from the foreground lane, capped by memory, one when memory is unknown', () => {
+  const exportAlone = (cores: number) => coreBudget({ cores, activity: { importing: false, editing: false, exporting: true } });
+  // 4-core box, Chromium says 8 GB: 4.8 GB planned, (4.8 − 0.75) / (1.55 + 0.3) → 2; the cores allow 3 (4 − reserve).
+  const box = developPoolSize({ route: 'wasm', cores: 4, deviceMemoryGB: 8, budget: exportAlone(4) });
+  assert.deepEqual([box.size, box.memoryCap, box.coreCap, box.memoryFrom], [2, 2, 3, 'device']);
+  // Unknown memory: one at a time, as before.
+  assert.equal(developPoolSize({ route: 'wasm', cores: 16, budget: exportAlone(16) }).size, 1);
+  // 4 GB device: one.
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, deviceMemoryGB: 4, budget: exportAlone(8) }).size, 1);
+  // Importing beside it on 4 cores: the foreground lane is one core, so one develop.
+  const busy = coreBudget({ cores: 4, activity: { importing: true, editing: true, exporting: true } });
+  assert.equal(developPoolSize({ route: 'wasm', cores: 4, deviceMemoryGB: 8, budget: busy }).size, 1);
+  // 16 cores, 32 GB measured free: memory holds many, the browser's cap is 4 (half the cores, at most 4).
+  assert.equal(developPoolSize({ route: 'wasm', cores: 16, freeMemoryBytes: 32 * GB, budget: exportAlone(16) }).size, 4);
+  // 16 cores while importing: the owner's 4 edit/export cores.
+  const owner = coreBudget({ cores: 16, activity: { importing: true, editing: true, exporting: true } });
+  assert.equal(developPoolSize({ route: 'wasm', cores: 16, freeMemoryBytes: 32 * GB, budget: owner }).size, 4);
+  // Native: each develop already uses every core: one on a laptop, two on 12 cores or more.
+  assert.equal(developPoolSize({ route: 'native', cores: 10, freeMemoryBytes: 16 * GB, budget: exportAlone(10) }).size, 1);
+  assert.equal(developPoolSize({ route: 'native', cores: 16, freeMemoryBytes: 32 * GB, budget: exportAlone(16) }).size, 2);
+  // A phone keeps one.
+  assert.equal(developPoolSize({ route: 'wasm', mobile: true, cores: 8, deviceMemoryGB: 8, budget: exportAlone(8) }).size, 1);
+});
+
+test('the develop pool never plans more develops than the memory holds at the measured peak', () => {
+  for (const gb of [1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64]) {
+    for (const cores of [2, 4, 8, 10, 16, 32]) {
+      const budget = coreBudget({ cores, activity: { importing: false, editing: false, exporting: true } });
+      const pool = developPoolSize({ route: 'wasm', cores, freeMemoryBytes: gb * GB, budget });
+      if (pool.size > 1) assert.ok(pool.size * (LANE_COSTS.wasmFull + LANE_COSTS.edit) <= gb * GB - LANE_COSTS.uiReserve, `${gb} GB, ${cores} cores`);
+      assert.ok(pool.size >= 1);
+    }
   }
 });

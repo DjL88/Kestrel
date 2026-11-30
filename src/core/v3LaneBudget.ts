@@ -5,9 +5,11 @@
  * Informational for now: the engine records the figure (a user-timing mark) but still develops one RAW at a time under
  * its one lock. Lifting that lock is a separate change, and it will use this budget.
  *
- * The per-job memory costs are estimates for a 45 MP RAW, not measurements on every camera:
- * - WebAssembly full develop: about 1.5 GB (file bytes, sensor data and the 16-bit picture all inside one heap);
- * - WebAssembly half-size develop: about 1.2 GB;
+ * The per-job memory costs are for a 45 MP RAW, not measurements on every camera:
+ * - WebAssembly full develop: 1,658,454,016 bytes (about 1.55 GiB), measured: the decoder's linear memory after
+ *   developing the CC0 Nikon Z 8 lossless NEF (8,256 × 5,504), which is its peak, since WebAssembly memory never shrinks
+ *   (file bytes, sensor data and the 16-bit picture all inside one heap);
+ * - WebAssembly half-size develop: 1,294,925,824 bytes (about 1.21 GiB), measured the same way;
  * - native (desktop) full develop: about 1.0 GB, assumed (the decoder frees the sensor data before the picture is sent);
  * - an edit worker's working copy and stages: about 0.3 GB;
  * - an export: about 0.8 GB;
@@ -18,8 +20,8 @@ const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
 export const LANE_COSTS = {
-  wasmFull: 1.5 * GB,
-  wasmHalf: 1.2 * GB,
+  wasmFull: 1_658_454_016,
+  wasmHalf: 1_294_925_824,
   nativeFull: 1.0 * GB,
   edit: 0.3 * GB,
   export: 0.8 * GB,
@@ -233,3 +235,50 @@ export const toneHelpersFor = (budget: CoreBudget, lane: EditLane, exporting: bo
 
 export const sameBudget = (a: CoreBudget | null, b: CoreBudget | null): boolean =>
   !!a && !!b && a.cores === b.cores && a.reserve === b.reserve && a.foreground === b.foreground && a.import === b.import && a.shared === b.shared;
+
+// ------------------------------------------------------------------ the develop pool: both budgets together
+
+/** Share of the browser's reported device memory a page may plan to use (deviceMemory is a floor, capped at 8 GB). */
+export const DEVICE_MEMORY_SHARE = 0.6;
+
+export interface DevelopPoolFacts {
+  /** Where develops run: the desktop app's native decoder (every core per develop) or WebAssembly (one core each). */
+  route: 'native' | 'wasm';
+  /** A phone or tablet. */
+  mobile?: boolean;
+  cores?: number;
+  /** Free memory the platform measured (the desktop app), in bytes. Preferred when known. */
+  freeMemoryBytes?: number | null;
+  /** navigator.deviceMemory in GB (a floor; Chromium says at most 8). Used when free memory is not measured. */
+  deviceMemoryGB?: number;
+  /** The core budget now (`coreBudget`): its foreground lane is the edit and export work these develops are part of. */
+  budget: CoreBudget;
+}
+
+export interface DevelopPool {
+  /** Full-size develops side by side: the smaller of what the memory holds and what the cores allow. */
+  size: number;
+  /** Develops the memory holds (`laneBudget`, at least 1). */
+  memoryCap: number;
+  /** Develops the cores allow: the foreground lane for WebAssembly (one core each); the memory budget's own cap natively. */
+  coreCap: number;
+  /** Where the memory figure came from: measured free memory, the browser's device memory, or unknown (then 1). */
+  memoryFrom: 'measured' | 'device' | 'unknown';
+}
+
+/**
+ * How many full-size RAW develops V3 runs side by side for exports and background edits (engine.ts sizes its develop
+ * workers and its full-size lock from this). Each WebAssembly develop runs on one core and peaks at LANE_COSTS.wasmFull,
+ * so the pool is the foreground lane's cores, capped by what the memory holds with the interface reserve and an edit
+ * worker beside each develop (`laneBudget`). A native develop already uses every core, so there the memory budget's own
+ * core cap applies (one, two on 12 cores or more). Unknown memory keeps one: never a guess that could thrash.
+ */
+export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
+  const platform: LanePlatform = facts.route === 'native' ? 'desktop' : facts.mobile ? 'phone' : 'browser';
+  const measured = typeof facts.freeMemoryBytes === 'number' && Number.isFinite(facts.freeMemoryBytes) && facts.freeMemoryBytes >= 0;
+  const device = typeof facts.deviceMemoryGB === 'number' && Number.isFinite(facts.deviceMemoryGB) && facts.deviceMemoryGB > 0;
+  const free = measured ? facts.freeMemoryBytes as number : device ? (facts.deviceMemoryGB as number) * GB * DEVICE_MEMORY_SHARE : null;
+  const memoryCap = laneBudget({ platform, cores: facts.cores, freeMemoryBytes: free }).developSlots;
+  const coreCap = facts.route === 'native' ? memoryCap : Math.max(1, facts.budget.foreground);
+  return { size: Math.max(1, Math.min(memoryCap, coreCap)), memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown' };
+}
