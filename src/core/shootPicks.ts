@@ -18,8 +18,12 @@ export const GOOD_SCORE = 50;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** 'Best' goes to at most about this share of a shoot (the top of each burst, among the shoot's highest scores). */
-export const BEST_SHARE = 0.15;
+/**
+ * 'Best' goes to at most about this share of a shoot (the top of each burst, among the shoot's highest scores). A burst
+ * is one moment of a run (about 2-3 s, cullGrouping.ts), so a shoot has many tops; a little over a fifth keeps Best a
+ * short list while each good moment has a fair chance (on the owner's shoots, 15 % left most favourites as Good).
+ */
+export const BEST_SHARE = 0.22;
 /** ... but a small shoot may still have this many. */
 export const BEST_MIN = 3;
 

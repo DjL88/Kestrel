@@ -4,12 +4,12 @@ import { BEST_SCORE, bestScoreCut, choosePicks, suggestedPickCount, tierFor, typ
 
 const ALL = { spreadBursts: true, spreadScenes: true };
 
-test('best is the top of a burst among the shoot\'s highest scores: about 15 % of the shoot, never splitting equal scores', () => {
+test('best is the top of a burst among the shoot\'s highest scores: about 22 % of the shoot, never splitting equal scores', () => {
   // A camera-sharpened shoot of 400 frames in 100 bursts: the burst tops nearly all score 85-99.
   const tops = Array.from({ length: 100 }, (_, i) => 99 - (i % 15));
   const cut = bestScoreCut(tops, 400);
   const atOrAbove = tops.filter((s) => s >= cut).length;
-  assert.ok(atOrAbove >= 60 && atOrAbove <= 66, `${atOrAbove} burst tops reach the cut ${cut} (about 60 = 15 % of 400)`);
+  assert.ok(atOrAbove >= 88 && atOrAbove <= 94, `${atOrAbove} burst tops reach the cut ${cut} (about 88 = 22 % of 400)`);
   assert.equal(bestScoreCut(tops), bestScoreCut(tops, 100), 'the shoot size defaults to the number of tops');
   assert.ok(bestScoreCut(tops) > cut, 'fewer photos: a higher cut');
   assert.equal(tierFor(cut, 0, cut), 'best');
