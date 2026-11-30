@@ -141,6 +141,8 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     return out.value === null ? null : new RanInCloud(out.value);
   }
 
+  if (cloud) runners.modelsDone = (picture) => cloud.photoDone(picture.source);
+
   const boxes = allowed('boxes');
   if (boxes) {
     models.boxes = { id: boxes.id, memoryMB: boxes.memoryMB };

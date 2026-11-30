@@ -103,6 +103,8 @@ export interface PipelineRunners {
   /** The outline for the fused subject (its box, and the whole fusion so an AF-point-only box is not taken for the subject's extent). */
   mask?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<Placed<MaskAlpha>>;
   /** A half-size develop of a RAW (kept in memory for the edit; never cached on disk). */
+  /** Every model stage of a photo has settled (its picture is let go next): e.g. counted once per photo in Jobs. */
+  modelsDone?: (picture: PipelinePicture) => void;
   develop?: (photoId: string, signal: AbortSignal) => Promise<unknown | null>;
   /** The automatic edit, given what the pipeline found. True when it made a recipe. */
   edit?: (photoId: string, inputs: { results: PipelineResults; developed: unknown | null }, signal: AbortSignal) => Promise<boolean | null>;
@@ -221,7 +223,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     if (!entry.picture || !modelStages.every((s) => settled(entry.state[s]))) return;
     const held = entry.picture;
     entry.picture = null;
-    void held.then((picture) => picture?.release?.());
+    void held.then((picture) => { if (picture) { try { runners.modelsDone?.(picture); } catch { /* the runner's own error */ } } picture?.release?.(); });
   };
 
   const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>, modelMB?: number) => {

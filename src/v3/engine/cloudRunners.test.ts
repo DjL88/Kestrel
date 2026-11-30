@@ -82,11 +82,14 @@ test('Subject models switched off in Settings: the device runs it, nothing is se
 test('switched on, connected, the service lists the model: the answer comes from the service, marked as made in the cloud, and counted', async () => {
   deviceCalls = 0;
   const { w, cloud, ledger } = setup();
-  const out = await runnersWith(cloud).labels!(picture, signal);
+  const runners = runnersWith(cloud);
+  const out = await runners.labels!(picture, signal);
   assert.ok(out instanceof RanInCloud);
   assert.deepEqual(out.value, [{ label: 'aircraft', score: 0.11 }]);
   assert.equal(w.posts, 1);
   assert.equal(deviceCalls, 0, 'the device did not run it as well');
+  assert.equal(ledger.tally('analyse').cloud, 0, 'counted once the photo is done, not per model');
+  runners.modelsDone!(picture);
   assert.deepEqual([ledger.tally('analyse').cloud, ledger.tally('analyse').device], [1, 0]);
 });
 
@@ -110,12 +113,28 @@ test('any cloud failure (network, 5xx, refusal, a model that failed there) runs 
   for (const [reply, why] of failures) {
     deviceCalls = 0;
     const { w, cloud, ledger } = setup({ reply });
-    const out = await runnersWith(cloud).labels!(picture, signal);
+    const runners = runnersWith(cloud);
+    const out = await runners.labels!(picture, signal);
     assert.deepEqual(out, [{ label: 'bird', score: 0.12 }], why);
     assert.equal(deviceCalls, 1);
     assert.deepEqual(w.failures, [why]);
+    runners.modelsDone!(picture);
     assert.equal(ledger.tally('analyse').fellBack, 1);
+    assert.equal(ledger.tally('analyse').lastFallback, why);
   }
+});
+
+test('Jobs counts photos, not model calls: in the cloud only when every model of that photo ran there', async () => {
+  let call = 0;
+  const { cloud, ledger } = setup({ reply: async () => { call += 1; return call === 1 ? Response.json(answer('labels', { labels: [{ label: 'aircraft', score: 0.11 }] })) : new Response('{}', { status: 503 }); } });
+  const runners = runnersWith(cloud);
+  const one = { ...picture, source: {} as CanvasImageSource };
+  await runners.labels!(one, signal); // cloud
+  await runners.labels!(one, signal); // fell back: the same photo's second model
+  runners.modelsDone!(one);
+  const two = { ...picture, source: {} as CanvasImageSource };
+  runners.modelsDone!(two); // nothing routed for this photo: not counted
+  assert.deepEqual(ledger.tally('analyse'), { stage: 'analyse', cloud: 0, device: 1, fellBack: 1, lastFallback: 'error' });
 });
 
 test('a stop (abort) is not taken for a failure: nothing runs on the device', async () => {

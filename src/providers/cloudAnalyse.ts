@@ -9,10 +9,10 @@
  * (re-encoded as JPEG, at most 1024 px); never the original. Any failure runs that photo on the device (runHybrid), the
  * connectivity provider is told, and Jobs › "Where work ran" counts it.
  */
-import { routeStage, type RouteContext, type RouteItem } from '../core/processingTarget';
+import { routeStage, type FallbackReason, type RouteContext, type RouteItem } from '../core/processingTarget';
 import { ANALYSE_PATH, DEFAULT_DEVICE_MS, DEFAULT_SERVICE_MS, encodeAnalyseRequest, type AnalyseAnswer, type AnalyseRequestHeader, type AnalyseTask } from '../core/analyseWire';
 import { sharedConnectivity, type Connectivity } from './connectivity';
-import { createAboutCache, runHybrid, StageError, type AboutCache, type HybridLedger } from './hybridPipeline';
+import { createAboutCache, createLedger, hybridLedger, runHybrid, StageError, type AboutCache, type HybridLedger } from './hybridPipeline';
 import { fetchServiceAbout } from './processingRunner';
 import { cloudStageSwitches, readMeasuredUplink, readProcessingSettings, readProcessingToken } from './processingSettings';
 
@@ -64,6 +64,12 @@ export interface CloudAnalyser {
    */
   run<T>(task: AnalyseTask, modelId: string, picture: SendablePicture, extra: Omit<AnalyseRequestHeader, 'protocol' | 'tasks' | 'image'>,
     read: (answer: AnalyseAnswer) => T | null | undefined, device: () => Promise<T | null>, signal: AbortSignal): Promise<CloudPlaced<T>>;
+  /**
+   * Every model of this photo has run (the pipeline's `modelsDone`): it is counted ONCE in Jobs › "Where work ran" —
+   * in the cloud only if every model that was routed ran there, else on this device with the last fallback's reason.
+   * A photo whose models all ran here without being routed (cloud off) is not counted.
+   */
+  photoDone(source: CanvasImageSource): void;
   /** This device's own time for a model (ms) on a preview of `megapixels`, so the router's estimate follows this device. */
   recordDevice(task: AnalyseTask, ms: number, megapixels: number): void;
 }
@@ -81,6 +87,8 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
   const about = deps.about ?? createAboutCache(() => settingsOf().endpoint, (at) => fetchServiceAbout(at));
   const fetcher = deps.fetch ?? ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, init));
   const encode = deps.encode ?? jpegOf;
+  /** Per photo (its preview), where its routed model calls ran, until `photoDone`. */
+  const photos = new WeakMap<object, { cloud: number; device: number; fellBack: FallbackReason | null }>();
   /** ms per megapixel of preview, per model, measured on this device and on the service (its own run time, not loads or queues). */
   const deviceRate = new Map<AnalyseTask, number>();
   const serviceRate = new Map<AnalyseTask, number>();
@@ -122,6 +130,14 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
     recordDevice(task, ms, megapixels) {
       if (megapixels > 0) learn(deviceRate, task, ms / megapixels);
     },
+    photoDone(source) {
+      const seen = photos.get(source as object);
+      if (!seen) return;
+      photos.delete(source as object);
+      const ledger = deps.ledger ?? hybridLedger;
+      if (seen.device === 0) ledger.record('analyse', 'cloud');
+      else ledger.record('analyse', 'device', seen.fellBack);
+    },
     async mayUse(task, modelId) {
       await aboutReady();
       return routeStage('analyse', itemOf('probe', 512, 512), context(task, modelId)).place === 'cloud';
@@ -130,7 +146,8 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
       await aboutReady();
       const outcome = await runHybrid({
         stage: 'analyse', item: itemOf(task, picture.width, picture.height), context: () => context(task, modelId), connectivity: connectivityOf(),
-        ...(deps.ledger ? { ledger: deps.ledger } : {}), signal,
+        // A throwaway ledger per model call: the photo is counted once, in photoDone.
+        ledger: createLedger(), signal,
         cloud: async (limit) => {
           const endpoint = settingsOf().endpoint;
           if (!endpoint) throw new StageError('No cloud processing service is set in Settings.', null, false);
@@ -159,6 +176,9 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
         },
         device,
       });
+      const seen = photos.get(picture.source as object) ?? { cloud: 0, device: 0, fellBack: null };
+      if (outcome.place === 'cloud') seen.cloud += 1; else { seen.device += 1; if (outcome.fellBack) seen.fellBack = outcome.fellBack; }
+      photos.set(picture.source as object, seen);
       return { value: outcome.value, place: outcome.place };
     },
   };
