@@ -25,7 +25,10 @@ export function useSnapshot(engine: V4Engine) {
 export function editList(engine: V4Engine) {
   const photos = engine.snapshot().photos.filter((p) => p.state === 'ready');
   const kept = photos.filter((p) => p.decision === 'keep');
-  return kept.length > 0 ? kept : photos.filter((p) => p.tier === 'best');
+  if (kept.length > 0) return kept;
+  // Nothing kept yet: the suggested best, else the good ones, else every photo not skipped. Never a dead end.
+  for (const tier of ['best', 'good'] as const) { const some = photos.filter((p) => p.tier === tier && p.decision !== 'skip'); if (some.length > 0) return some; }
+  return photos.filter((p) => p.decision !== 'skip');
 }
 
 export default function App({ engine }: { engine: V4Engine }) {

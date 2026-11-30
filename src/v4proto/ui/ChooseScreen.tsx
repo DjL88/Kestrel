@@ -6,7 +6,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { V4Engine } from '../engine/engine';
 import type { Photo } from '../engine/types';
-import { useSnapshot } from './App';
+import { editList, useSnapshot } from './App';
 
 type Filter = 'all' | 'best' | 'kept' | 'undecided' | 'look';
 const FILTERS: { id: Filter; label: string }[] = [
@@ -31,6 +31,7 @@ export function ChooseScreen({ engine, onNext }: { engine: V4Engine; onNext: () 
   const index = Math.max(0, shown.findIndex((p) => p.id === currentId));
   const current: Photo | undefined = shown[index];
   const bestUndecided = snap.photos.filter((p) => p.tier === 'best' && p.decision === null).length;
+  const toEdit = editList(engine).length;
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
@@ -109,8 +110,8 @@ export function ChooseScreen({ engine, onNext }: { engine: V4Engine; onNext: () 
       <footer className="v4-foot">
         <span className="grow v4-status">{snap.counts.kept} kept · {snap.photos.filter((p) => p.decision === null).length} not decided{snap.counts.reading > 0 ? ` · reading ${snap.counts.reading}` : ''}</span>
         <button type="button" className="btn" disabled={bestUndecided === 0} onClick={() => engine.keepAllBest()}>Keep all suggested best ({bestUndecided})</button>
-        <button type="button" className="btn main" disabled={snap.counts.kept === 0 && !snap.photos.some((p) => p.tier === 'best')} onClick={onNext}>
-          Next: Edit {snap.counts.kept > 0 ? snap.counts.kept : snap.photos.filter((p) => p.tier === 'best').length}
+        <button type="button" className="btn main" disabled={toEdit === 0} onClick={onNext}>
+          Next: Edit {toEdit}
         </button>
       </footer>
     </>
