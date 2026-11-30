@@ -7,7 +7,7 @@
  * | Key | Action |
  * |---|---|
  * | ↑ / ↓ | previous / next pick |
- * | + / − (as characters, number pad) | zoom in / out |
+ * (+ and − typed as characters, Shift+= or the number pad, are the registry's zoom commands too: V2's `eventChord` reads them.)
  * | 0 | fit |
  * | 1 / 2 | 100% / 200% (the canvas's one-press zooms) |
  * | C | compare line on or off |
@@ -80,9 +80,6 @@ export function photoKeyAction(event: KeyInput & { type?: string; repeat?: boole
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   if (isShellChord(event, isMac)) return null;
   if (event.key === 'F6' || code === 'F6') return { type: 'filmstrip' };
-  // + and − as characters (Shift+= on many layouts, the number pad): the registry reads only the plain Equal and Minus keys.
-  if (event.key === '+' || code === 'NumpadAdd') return { type: 'zoomIn' };
-  if (code === 'NumpadSubtract' || (event.key === '-' && event.shiftKey)) return { type: 'zoomOut' };
   if (event.shiftKey) return null;
   switch (code || event.key) {
     case 'ArrowUp': return { type: 'previous' };
