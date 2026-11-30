@@ -41,6 +41,8 @@ const GRID_LONG: usize = 128;
 const CELL_SAMPLES: usize = 6;
 /// Quantile levels per channel for the tone curves (between 5% and 95%; the ends are sampled more finely).
 const QUANTILES: usize = 24;
+/// Bins per channel for the binned curves the tints come from (`fit_curve_binned`).
+const BINS: usize = 40;
 /// Share of the identity line mixed into each curve, so it always rises (no detail is crushed or clipped).
 const MIN_SLOPE_MIX: f32 = 0.04;
 /// The JPEG is accepted only if, after the fit, the two pictures agree to within this many 8-bit levels on average.
@@ -181,9 +183,59 @@ pub fn embedded_preview(bytes: &[u8]) -> Option<RgbImage> {
     }))
     .ok()
     .flatten()?;
-    let preview = found.to_rgb8();
+    let mut preview = found.to_rgb8();
     // A postage-stamp thumbnail is too coarse to learn a look from.
-    (preview.width().max(preview.height()) >= 320).then_some(preview)
+    if preview.width().max(preview.height()) < 320 {
+        return None;
+    }
+    if preview_is_adobe_rgb(bytes) {
+        adobe_rgb_to_srgb(&mut preview);
+    }
+    Some(preview)
+}
+
+/// Whether the camera wrote its JPEGs in Adobe RGB. Kestrel's develop is sRGB, and an Adobe RGB JPEG read as sRGB looks
+/// duller and shifted (the owner's Nikon Z 8 files are all Adobe RGB): the look then learned to desaturate. Read from
+/// the RAW's own metadata, since the embedded JPEG usually carries none: Nikon's maker note colour space (tag 0x1e, 2 =
+/// Adobe RGB), or an EXIF interoperability index "R03" (Adobe RGB; "R98" is sRGB) anywhere in the file.
+pub fn preview_is_adobe_rgb(bytes: &[u8]) -> bool {
+    nikon_colour_space(bytes) == Some(2) || interop_r03(bytes)
+}
+
+/// The colour space in a Nikon maker note (1 = sRGB, 2 = Adobe RGB), if the file has one.
+fn nikon_colour_space(bytes: &[u8]) -> Option<u16> {
+    let at = bytes.windows(7).position(|w| w == b"Nikon\0\x02")?;
+    let t = at + 10;
+    let le = match bytes.get(t..t + 2)? { b"II" => true, b"MM" => false, _ => return None };
+    let u16_at = |o: usize| -> Option<u16> { let b = bytes.get(o..o + 2)?; Some(if le { u16::from_le_bytes([b[0], b[1]]) } else { u16::from_be_bytes([b[0], b[1]]) }) };
+    let u32_at = |o: usize| -> Option<u32> { let b = bytes.get(o..o + 4)?; Some(if le { u32::from_le_bytes([b[0], b[1], b[2], b[3]]) } else { u32::from_be_bytes([b[0], b[1], b[2], b[3]]) }) };
+    let ifd = t + u32_at(t + 4)? as usize;
+    let n = u16_at(ifd)? as usize;
+    (0..n.min(512)).find_map(|k| {
+        let e = ifd + 2 + 12 * k;
+        // Tag 0x001e, type SHORT, one value.
+        (u16_at(e)? == 0x1e && u16_at(e + 2)? == 3).then(|| u16_at(e + 8)).flatten()
+    })
+}
+
+/// An EXIF interoperability index entry "R03" (tag 1, ASCII, 4 bytes, value inline), in either byte order.
+fn interop_r03(bytes: &[u8]) -> bool {
+    const LE: [u8; 12] = [1, 0, 2, 0, 4, 0, 0, 0, b'R', b'0', b'3', 0];
+    const BE: [u8; 12] = [0, 1, 0, 2, 0, 0, 0, 4, b'R', b'0', b'3', 0];
+    bytes.windows(12).any(|w| w == LE || w == BE)
+}
+
+/// Adobe RGB (1998) values to sRGB in place: decoded with Adobe RGB's gamma (563/256), converted to sRGB's primaries
+/// (both D65) and encoded as sRGB. Colours outside sRGB are clipped (the look then treats those channels as clipped).
+pub fn adobe_rgb_to_srgb(image: &mut RgbImage) {
+    let decode: Vec<f32> = (0..256).map(|v| (v as f32 / 255.0).powf(563.0 / 256.0)).collect();
+    let encode = |v: f32| { let v = v.clamp(0.0, 1.0); (if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 } * 255.0).round() as u8 };
+    image.as_mut().par_chunks_mut(3).for_each(|p| {
+        let [r, g, b] = [decode[p[0] as usize], decode[p[1] as usize], decode[p[2] as usize]];
+        p[0] = encode(1.398_355_7 * r - 0.398_355_7 * g);
+        p[1] = encode(g);
+        p[2] = encode(-0.042_938_3 * g + 1.042_938_3 * b);
+    });
 }
 
 /// Fit the As shot look of `bytes` to the developed picture `developed` (before orientation) and apply it.
@@ -475,7 +527,7 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
         let weighted: Vec<Sample> = samples.iter().zip(&robust).map(|(s, r)| Sample {
             ours: CameraLook::shade(s.ours, gain_factor(gain, s.r2)), theirs: s.theirs, weight: s.weight * r, r2: s.r2,
         }).collect();
-        let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve(&weighted, c)));
+        let curves = tone_curves(&weighted);
         let curved: Vec<[f32; 3]> = weighted.iter().map(|s| [0, 1, 2].map(|c| curves[c][(s.ours[c].clamp(0.0, 1.0) * 65535.0 + 0.5) as usize])).collect();
         let matrix = fit_matrix(&weighted, &curved);
         look = CameraLook { curves, matrix, gain, by_brightness: ByBrightness::NONE, local: [0.0; 3], before: 0.0, after: 0.0 };
@@ -529,7 +581,8 @@ const BY_BRIGHTNESS_BINS: usize = 10;
 ///
 /// * **grey tint**: the mean difference from the camera on cells the camera renders nearly grey, without its average
 ///   (so brightness is unchanged), applied only to colours near grey and fading out at black and white;
-/// * **colourfulness**: the median ratio of the camera's colourfulness to ours on colourful cells, within 0.7 to 1.2.
+/// * **colourfulness**: the median ratio of the camera's colourfulness to ours on pale colours, within 0.7 to 1.2, and
+///   applied to pale colours only (on the K-3 III sample a pale table drove it to 0.8 and washed out the stickers).
 #[derive(Clone, Copy, Debug)]
 struct ByBrightness {
     tint: [[f32; 3]; BY_BRIGHTNESS_BINS],
@@ -563,8 +616,16 @@ impl ByBrightness {
         let t = self.tint_at(c);
         let c = [c[0] + t[0], c[1] + t[1], c[2] + t[2]];
         let l = Self::luma(c);
-        let s = Self::at(&self.saturation, l, |a, b, f| a + (b - a) * f);
+        // Only pale colours: strong ones are the colour mix's to render (a picture mostly of a pale table must not wash
+        // out the saturated objects on it).
+        let pale = Self::pale_weight(Self::chroma(c));
+        let s = 1.0 + (Self::at(&self.saturation, l, |a, b, f| a + (b - a) * f) - 1.0) * pale;
         c.map(|v| l + (v - l) * s)
+    }
+
+    /// 1 for pale colours (colourfulness up to 0.15), easing to 0 at 0.35.
+    fn pale_weight(chroma: f32) -> f32 {
+        (1.0 - (chroma - 0.15) / 0.2).clamp(0.0, 1.0)
     }
 
     fn smooth<T: Copy>(v: [Option<T>; BY_BRIGHTNESS_BINS], none: T, add: impl Fn(T, T, f32) -> T) -> [T; BY_BRIGHTNESS_BINS] {
@@ -599,8 +660,8 @@ impl ByBrightness {
         for (s, p) in &usable {
             let q = with_tint.apply(*p);
             let ours = Self::chroma(q);
-            if ours < 0.04 { continue; }
-            ratios[Self::bin(Self::luma(q))].push((Self::chroma(s.theirs) / ours, s.weight));
+            if ours < 0.04 || ours > 0.35 { continue; }
+            ratios[Self::bin(Self::luma(q))].push((Self::chroma(s.theirs) / ours, s.weight * Self::pale_weight(ours)));
         }
         let saturation = Self::smooth(std::array::from_fn(|b| {
             let v = &mut ratios[b];
@@ -728,6 +789,87 @@ fn fit_curve(samples: &[Sample], c: usize) -> Vec<f32> {
         .collect()
 }
 
+/// One channel's curve from binned averages of the camera's value at each of our values, made rising (pool adjacent
+/// violators), joined smoothly (monotone cubic) and mixed with a little of the identity line. 65,536 entries. Used only
+/// for how the channels differ from each other (the white balance rendering, `tone_curves`): averages pulled towards the
+/// middle are pulled alike on every channel, so their differences stay right where their shape doesn't.
+fn fit_curve_binned(samples: &[Sample], c: usize) -> Vec<f32> {
+    let mut sx = [0f32; BINS];
+    let mut sy = [0f32; BINS];
+    let mut sw = [0f32; BINS];
+    for s in samples.iter().filter(|s| !censored(s.theirs[c])) {
+        let b = ((s.ours[c] * BINS as f32) as usize).min(BINS - 1);
+        sx[b] += s.ours[c] * s.weight;
+        sy[b] += s.theirs[c] * s.weight;
+        sw[b] += s.weight;
+    }
+    // (x, y, weight) per bin with enough evidence, in rising x.
+    let mut points: Vec<(f32, f32, f32)> = (0..BINS).filter(|&b| sw[b] >= 1.0).map(|b| (sx[b] / sw[b], sy[b] / sw[b], sw[b])).collect();
+    if points.len() < 3 {
+        return (0..65536).map(|v| v as f32 / 65535.0).collect();
+    }
+    // Pool adjacent violators: merge neighbouring bins until y never falls.
+    let mut pooled: Vec<(f32, f32, f32)> = Vec::with_capacity(points.len());
+    for p in points.drain(..) {
+        pooled.push(p);
+        while pooled.len() >= 2 && pooled[pooled.len() - 2].1 > pooled[pooled.len() - 1].1 {
+            let b = pooled.pop().unwrap();
+            let a = pooled.pop().unwrap();
+            let w = a.2 + b.2;
+            pooled.push(((a.0 * a.2 + b.0 * b.2) / w, (a.1 * a.2 + b.1 * b.2) / w, w));
+        }
+    }
+    let mut knots: Vec<(f32, f32)> = Vec::with_capacity(pooled.len() + 2);
+    knots.push((0.0, 0.0));
+    for (x, y, _) in pooled {
+        if x > knots.last().unwrap().0 + 1e-4 && x < 1.0 - 1e-4 {
+            knots.push((x, y.max(knots.last().unwrap().1)));
+        }
+    }
+    // Soft highlight shoulder. Where the camera's JPEG clipped to white, its samples only say "at least this bright",
+    // so they are left out of the bins above, and the curve used to run straight from the last measured bin to (1, 1):
+    // when the camera clips early, everything between came out darker than the camera's picture. Instead, from the
+    // brightness where the camera starts clipping (the lower quartile of our values there), the curve rises to just
+    // under white and then on to white, smoothly (the monotone cubic keeps the slope continuous). The last few levels
+    // stay rising, so highlight detail the RAW holds above that point is compressed, never cut off.
+    let mut clipped: Vec<(f32, f32)> = samples.iter().filter(|s| s.theirs[c] > 253.5 / 255.0).map(|s| (s.ours[c], s.weight)).collect();
+    let clipped_weight: f32 = clipped.iter().map(|p| p.1).sum();
+    let total_weight: f32 = samples.iter().map(|s| s.weight).sum();
+    if clipped.len() >= 8 && clipped_weight > 0.005 * total_weight {
+        clipped.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut acc = 0.0;
+        let quartile = clipped.iter().find(|p| { acc += p.1; acc >= 0.25 * clipped_weight }).map(|p| p.0).unwrap_or(1.0);
+        let last = *knots.last().unwrap();
+        if quartile > last.0 + 0.01 && quartile < 0.995 {
+            knots.push((quartile, last.1.max(SHOULDER_TOP)));
+        }
+    }
+    knots.push((1.0, 1.0f32.max(knots.last().unwrap().1)));
+    let curve = monotone_cubic(&knots);
+    (0..65536)
+        .map(|v| {
+            let x = v as f32 / 65535.0;
+            (curve(x) * (1.0 - MIN_SLOPE_MIX) + x * MIN_SLOPE_MIX).clamp(0.0, 1.0)
+        })
+        .collect()
+}
+
+/// The tone curves: the shape from matching distributions (`fit_curve`) of the channels' mean, shared by all three, and
+/// each channel's steady tint from the binned per-channel curves (`steady_white_balance`).
+///
+/// Matching each channel's distribution on its own also matched the scene's colours as if they were tone: wherever the
+/// camera renders a colour more or less saturated than ours, the per-channel distributions differ by more than a tone
+/// curve, and the three curves pulled apart. On the K-3 III sample a saturated yellow sticker went orange and mottled
+/// (each channel's own steep stretch near white amplified its noise). Tone is what the channels share, so the shape is
+/// matched on their mean; the channels' differences, which averages keep (the dilution is the same on all three), come
+/// from the binned curves as before.
+fn tone_curves(samples: &[Sample]) -> [Vec<f32>; 3] {
+    let mean = |v: [f32; 3]| [(v[0] + v[1] + v[2]) / 3.0; 3];
+    let grey: Vec<Sample> = samples.iter().map(|s| Sample { ours: mean(s.ours), theirs: mean(s.theirs), ..*s }).collect();
+    let shared = fit_curve(&grey, 0);
+    steady_white_balance_around([0, 1, 2].map(|c| fit_curve_binned(samples, c)), Some(&shared))
+}
+
 /// Coarse points across the curves for `steady_white_balance` (every 64th of the 65,536 entries, and the last).
 const STEADY_POINTS: usize = 1025;
 
@@ -744,6 +886,12 @@ const STEADY_POINTS: usize = 1025;
 /// difference from the shared curve is replaced by the closest curve of that kind, x(1-x)(a + bx) (least squares):
 /// it can be warmer or cooler, more in the shadows or the highlights, but it cannot swing back and forth with the scene.
 fn steady_white_balance(curves: [Vec<f32>; 3]) -> [Vec<f32>; 3] {
+    steady_white_balance_around(curves, None)
+}
+
+/// `steady_white_balance` with the shared curve given (`tone_curves`) instead of the curves' mean; the tints are still each
+/// curve's difference from the mean of the three.
+fn steady_white_balance_around(curves: [Vec<f32>; 3], shared: Option<&[f32]>) -> [Vec<f32>; 3] {
     let n = STEADY_POINTS;
     let index = |k: usize| (k * 64).min(65535);
     let x = |k: usize| index(k) as f64 / 65535.0;
@@ -760,7 +908,8 @@ fn steady_white_balance(curves: [Vec<f32>; 3]) -> [Vec<f32>; 3] {
         let (a, b) = if det.abs() > 1e-12 { ((r1 * s22 - r2 * s12) / det, (r2 * s11 - r1 * s12) / det) } else { (0.0, 0.0) };
         let mut coarse: Vec<f32> = (0..n).map(|k| {
             let u = x(k);
-            (mean[k] + u * (1.0 - u) * (a + b * u)).clamp(0.0, 1.0) as f32
+            let base = shared.map(|s| s[index(k)] as f64).unwrap_or(mean[k]);
+            (base + u * (1.0 - u) * (a + b * u)).clamp(0.0, 1.0) as f32
         }).collect();
         for k in 1..n {
             coarse[k] = coarse[k].max(coarse[k - 1]);
@@ -915,7 +1064,7 @@ mod tests {
             let v = (i % 250) as f32 / 255.0;
             Sample { ours: [v; 3], theirs: [(v * 1.06).min(1.0), v, v * 0.94], weight: 1.0, r2: 0.0 }
         }).collect();
-        let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve(&samples, c)));
+        let curves = steady_white_balance([0, 1, 2].map(|c| fit_curve_binned(&samples, c)));
         let look = CameraLook { curves, matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], gain: [0.0, 0.0], by_brightness: ByBrightness::NONE, local: [0.0; 3], before: 0.0, after: 0.0 };
         let mid = look.map([0.5; 3]);
         assert!(mid[0] - mid[1] > 0.015 && mid[1] - mid[2] > 0.015, "still warmer in the mid-tones: {mid:?}");
@@ -981,6 +1130,33 @@ mod tests {
         assert!((chroma(o) / chroma(c) - 1.0).abs() < 0.03, "pale colour as colourful as the camera's: {o:?} vs {c:?}");
         let grey = look.map([0.85 - 0.03 * 0.875, 0.85, 0.85]);
         assert!(chroma(grey) < 0.007, "a light grey comes out neutral: {grey:?}");
+    }
+
+    #[test]
+    fn an_adobe_rgb_camera_jpeg_is_read_as_adobe_rgb() {
+        // Nikon maker note: "Nikon\0" 2.x header, then a little-endian TIFF header and one IFD with ColorSpace = 2.
+        let mut note = b"Nikon\0\x02\x11\0\0II*\0\x08\0\0\0".to_vec();
+        note.extend_from_slice(&[1, 0, 0x1e, 0, 3, 0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+        let mut file = vec![0u8; 100];
+        file.extend_from_slice(&note);
+        assert_eq!(nikon_colour_space(&file), Some(2));
+        assert!(preview_is_adobe_rgb(&file));
+        let srgb_note = { let mut n = file.clone(); let i = n.len() - 10; n[i] = 1; n };
+        assert_eq!(nikon_colour_space(&srgb_note), Some(1));
+        assert!(!preview_is_adobe_rgb(&srgb_note), "an sRGB Nikon file stays sRGB");
+        let mut tagged = vec![0u8; 50];
+        tagged.extend_from_slice(&[1, 0, 2, 0, 4, 0, 0, 0, b'R', b'0', b'3', 0]);
+        assert!(preview_is_adobe_rgb(&tagged), "EXIF interoperability index R03");
+        // Adobe RGB pure green is outside sRGB: red clips to 0, green stays full; greys stay grey.
+        let mut img = RgbImage::from_fn(3, 1, |x, _| Rgb(match x { 0 => [0, 255, 0], 1 => [128, 128, 128], _ => [180, 120, 60] }));
+        adobe_rgb_to_srgb(&mut img);
+        assert_eq!(img.get_pixel(0, 0).0[0], 0);
+        assert_eq!(img.get_pixel(0, 0).0[1], 255);
+        let grey = img.get_pixel(1, 0).0;
+        assert!(grey[0] == grey[1] && grey[1] == grey[2] && (grey[0] as i32 - 128).abs() <= 2, "grey stays grey: {grey:?}");
+        // A colour gets more saturated in sRGB terms (Adobe RGB read as sRGB looked duller).
+        let c = img.get_pixel(2, 0).0;
+        assert!(c[0] as i32 - c[2] as i32 > 180 - 60, "more colourful in sRGB: {c:?}");
     }
 
     #[test]
@@ -1306,6 +1482,8 @@ mod tests {
         let matched = gap(&|x, y| developed.get_pixel(x, y).0.map(|v| v as f32));
         let unmatched = gap(&|x, y| own.get_pixel(x, y).0.map(|v| v as f32 / 257.0));
         eprintln!("gap to the file's JPEG: Kestrel's own look {unmatched:.1} levels, As shot look {matched:.1} levels");
-        assert!(matched < unmatched * 0.5 && matched < 6.0, "As shot look {matched:.1} vs own look {unmatched:.1}");
+        // 7 levels: the tone shape is now shared by the channels (tone_curves), so this synthetic file's patch colours,
+        // which no camera renders as tone, are matched a little less closely (6.3) than per-channel curves did (under 6).
+        assert!(matched < unmatched * 0.5 && matched < 7.0, "As shot look {matched:.1} vs own look {unmatched:.1}");
     }
 }

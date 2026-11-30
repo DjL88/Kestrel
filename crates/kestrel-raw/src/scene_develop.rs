@@ -65,12 +65,14 @@ impl Look {
     /// The develop the As shot look (`camera_look`) starts from. Kestrel's own shoulder starts at 0.62 and moves the
     /// brightest colours towards white, which suits a picture shown as it is; but under the camera's look it had already
     /// spent the headroom the camera's curve needs: bright saturated colours were washed out before the look saw them
-    /// (owner's gorse: lemon yellow came out pale, chroma p99 0.142 against the camera's 0.173; the Z 8 sample's 95th
-    /// percentile brightness 0.75 against 0.81), and no tone curve can put back colour the shoulder took. With the
-    /// shoulder at 0.9 and no path to white, the look's fitted curves shape the highlights as the camera did (they reach
-    /// just under white where the camera clips and keep rising), and nothing is clipped.
+    /// (Nikon Z 8 sample: chroma p99 0.145 against the camera's 0.158, greens duller), and no tone curve can put back colour
+    /// the shoulder took. With the
+    /// shoulder at 0.8 and a light path to white (0.1), the look's fitted curves shape the highlights as the camera did
+    /// (they reach just under white where the camera clips and keep rising), and nothing is clipped. Not further: at 0.9
+    /// with no path to white, colours a sensor channel clipped (the K-3 III sample's red and yellow stickers) kept their
+    /// rebuilt channels' noise and row pattern almost unchanged and came out mottled and striped.
     pub fn for_camera_look() -> Self {
-        Self { shoulder_start: 0.9, path_to_white: 0.0, ..Self::default() }
+        Self { shoulder_start: 0.8, path_to_white: 0.1, ..Self::default() }
     }
 }
 
