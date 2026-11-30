@@ -17,7 +17,8 @@ import { loadGamepadProfile } from '../../../v2/ui/commands/gamepad';
 import { useGamepad } from '../../../v2/ui/commands/useGamepad';
 import { keyContext } from '../keyContext';
 import type { CommandPhase, CommandRegistry } from '../shellContext';
-import { FROM_V2, commandById, fallbackEventInit, resolveV3Command, type V3CommandId } from './commands';
+import { V3_MENU_COMMAND, type V3MenuCommandDetail } from '../../../providers/v3MenuBridge';
+import { FROM_V2, V3_COMMANDS, commandById, fallbackEventInit, resolveV3Command, type V3CommandId } from './commands';
 import { commandForSlot, slotForChord, type ControlsProfile } from './controls';
 
 const sent = new WeakSet<Event>();
@@ -122,12 +123,24 @@ export function useShellInput({ isMac, controls, commands, runShell, onGamepad }
       for (const init of held.current.values()) sendKey('keyup', init);
       held.current.clear();
     };
+    // A native desktop menu choice (src/providers/v3MenuBridge.ts) runs as a pad button does: it is not typing, so a
+    // focused slider or field does not stop it. The first command listed that the place can run is run.
+    const menu = (event: Event) => {
+      if (sheetOpen()) return;
+      const ids = (event as CustomEvent<Partial<V3MenuCommandDetail> | null>).detail?.ids ?? [];
+      const { commands: registry } = latest.current;
+      const id = ids.find((one) => V3_COMMANDS.some((command) => command.id === one)
+        && (Boolean(registry.handler(one)) || commandById(one).owner === 'shell' || Boolean(commandById(one).fallback)));
+      if (id) run(id, 'press', true);
+    };
+    window.addEventListener(V3_MENU_COMMAND, menu);
     window.addEventListener('keydown', deviceDown, true);
     window.addEventListener('keyup', deviceUp, true);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
+      window.removeEventListener(V3_MENU_COMMAND, menu);
       window.removeEventListener('keydown', deviceDown, true);
       window.removeEventListener('keyup', deviceUp, true);
       window.removeEventListener('keydown', down);

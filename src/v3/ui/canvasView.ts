@@ -86,14 +86,17 @@ export function visibleRect(frame: Size, pixels: Size, scale: number, pan: Pan):
 
 /**
  * Does the screen show more detail than the review picture holds? Then exact tiles are needed. `shownWidth` is the
- * review picture's width in pixels (the after picture, about 2560 px long edge). `dpr` is the screen's device pixels per
- * CSS pixel: on a 150% Windows screen the review picture runs out of pixels a third sooner (owner, 30 Nov: 59% zoom
- * on a 45 MP frame already needed about 7,300 device pixels across, almost three times what the review picture holds).
+ * review picture's width in pixels (the after picture, about 2560 px long edge); `pixelsWidth` is the original's.
+ * `dpr` is the screen's device pixels per CSS pixel (2 on a Retina Mac, 3 on many phones): the review picture runs out
+ * of detail on device pixels, so a dense screen needs tiles sooner. It only decides when tiles are asked for; what
+ * "100%" means (`truePercent`, `scaleForPercent`) stays one original pixel per CSS pixel.
+ * Only when zoomed in: at fit the review picture is shown, even on a large dense screen, so just looking at a photo
+ * never holds the engine's heavy lock for a full-size develop.
  */
 export function needsDetail(scale: number, ratio: number, shownWidth: number, pixelsWidth: number, dpr = 1): boolean {
+  if (!ok(scale) || scale <= 1.001) return false;
   if (!ok(shownWidth) || !ok(pixelsWidth) || shownWidth >= pixelsWidth) return false;
-  const density = ok(dpr) ? Math.min(4, dpr) : 1;
-  return (ok(scale) ? scale : 1) * (ok(ratio) ? ratio : 1) * density > (shownWidth / pixelsWidth) * 1.05;
+  return scale * (ok(ratio) ? ratio : 1) * (ok(dpr) ? dpr : 1) > (shownWidth / pixelsWidth) * 1.05;
 }
 
 /** 512² tiles (original pixels, on a fixed grid so a small pan reuses them) covering the visible part. */

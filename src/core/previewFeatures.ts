@@ -61,6 +61,8 @@ export const PREVIEW_FEATURES = [
   preview('brandKits', 'kestrel.preview.brand-kits.v1', false, 'brandKits'),
   preview('editStyle', 'kestrel.preview.edit-style.v1', false, 'editStyle'),
   preview('cullWarmup', 'kestrel.preview.cullWarmup.v1', false, 'cullWarmup'),
+  // Switching it on opens InFlight V3 (v3.html) in this window; V3's Back to InFlight V2 switches it off again.
+  preview('v3Desktop', 'kestrel.preview.v3-desktop.v1'),
 ] as const;
 
 export type PreviewId = (typeof PREVIEW_FEATURES)[number]['id'];

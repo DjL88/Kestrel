@@ -11,7 +11,8 @@
  * photo replaces an older one still waiting (that one is answered 'superseded', so nobody waits for ever).
  *
  * - analyse: takes the full-size 16-bit picture (handed over, or a picture file it decodes itself), keeps a 2560 px
- *   working copy, lets the full-size picture go, finds the subject on a 1024 px 8-bit copy (classical, no model), runs the
+ *   working copy, lets the full-size picture go, finds the subject on a 1024 px 8-bit copy (classical, no model; or the
+ *   outline the background pipeline drew with the optional SAM 2.1 pack, its edge tied to this copy again), runs the
  *   automatic edit on the same copy, and renders before / after (same 16-bit maths as the export) and the mask overlay.
  * - render: renders "after" again from the kept working copy with a new recipe, reusing the denoised stage
  *   (stagedRender.ts) when the stage settings did not change.
@@ -28,7 +29,8 @@ import {
 import { keepStage, renderWorking, renderWorkingSplit, stageOf, type StageCache } from './stagedRender';
 import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
-import { autoDevelop, recipeAtStrength } from '../../core/autoDevelop';
+import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
+import { subjectFromOutline } from '../../core/subjectMaskFusion';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
@@ -107,7 +109,7 @@ async function maskOverlay(rgba: Uint8ClampedArray, width: number, height: numbe
   return encodeRgba(out, width, height, 'image/jpeg', 0.85);
 }
 
-function subjectSummary(found: SubjectFound | null): V3SubjectResult | null {
+function subjectSummary(found: AutoSubject | null): V3SubjectResult | null {
   if (!found) return null;
   return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage };
 }
@@ -124,11 +126,24 @@ async function analyse(job: AnalyseJob) {
   post({ type: 'progress', job: job.job, step: 'subject', progress: 0.3 });
   const small = shrinkRgb16(work, ANALYSIS_EDGE);
   const rgba = rgb16ToRgba(small);
-  let found: SubjectFound | null = null;
+  let classical: SubjectFound | null = null;
   try {
-    found = findSubjectClassical({ rgba, width: small.width, height: small.height, focusBox: job.focusBox });
+    classical = findSubjectClassical({ rgba, width: small.width, height: small.height, focusBox: job.focusBox });
   } catch {
-    found = null;
+    classical = null;
+  }
+  let found: AutoSubject | null = classical;
+  if (job.outline) {
+    // The pipeline's SAM 2.1 outline (made on the small preview): its edge tied to this copy, checked against the
+    // classical subject. Unusable, or strongly contradicted by a sure classical subject: the classical one stands.
+    try {
+      const outlined = subjectFromOutline(job.outline, rgba, small.width, small.height, classical);
+      if (outlined && outlined.method === 'sam2.1' && outlined.confidence !== 'low') {
+        found = { grid: outlined.grid, weights: outlined.weights, box: outlined.box, confidence: outlined.confidence, coverage: outlined.coverage, method: 'subject-outline' };
+      }
+    } catch {
+      found = classical;
+    }
   }
 
   post({ type: 'progress', job: job.job, step: 'auto', progress: 0.5 });
@@ -211,12 +226,11 @@ async function proxy(job: ProxyJob) {
 
 /**
  * Whether the unstaged full-size picture can be kept beside the stage (about 270 MB more for a 45 MP frame), so a
- * Noise or Heal change stages again without a second develop. Not on a device that says it has little memory.
+ * Noise or Heal change stages again without a second develop: only when the engine says the device has room (it
+ * reported 8 GB or more; unknown is not room) and the frame is at most about 70 MP.
  */
-function roomForUnstaged(picture: Rgb16Image): boolean {
-  const memory = (self.navigator as Navigator & { deviceMemory?: number }).deviceMemory;
-  if (typeof memory === 'number' && memory < 8) return false;
-  return picture.width * picture.height * 6 <= 420 * 1024 * 1024;
+function roomForUnstaged(picture: Rgb16Image, asked: boolean | undefined): boolean {
+  return asked === true && picture.width * picture.height * 6 <= 420 * 1024 * 1024;
 }
 
 async function detailOpen(job: DetailOpenJob) {
@@ -227,7 +241,7 @@ async function detailOpen(job: DetailOpenJob) {
     detailSource = null;
     post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
     full = await openFull(job.source);
-    if (roomForUnstaged(full)) detailSource = { id: job.id, picture: { width: full.width, height: full.height, data: full.data.slice() } };
+    if (roomForUnstaged(full, job.keepSource)) detailSource = { id: job.id, picture: { width: full.width, height: full.height, data: full.data.slice() } };
   } else {
     // Stage again from the kept full-size picture: no develop.
     if (!detailSource || detailSource.id !== job.id) { post({ type: 'missing', job: job.job, id: job.id }); return; }
@@ -306,6 +320,7 @@ async function pump() {
 
 function forget(job: Extract<EditJob, { type: 'forget' }>) {
   if (job.detailOnly) {
+    if (job.sourceOnly) { if (!job.id || detailSource?.id === job.id) detailSource = null; return; }
     if (!job.id || detail?.id === job.id) detail = null;
     if (!job.id || detailSource?.id === job.id) detailSource = null;
     return;

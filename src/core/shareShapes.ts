@@ -3,8 +3,9 @@
  * comments 30 Nov 2026).
  *
  * Share starts with "Your frame" (the base frame set in Edit's Frame tab, whole) and "+ Add a shape" offers presets:
- * Instagram 4:5, 1:1 and 1.91:1, a 9:16 story, Facebook 4:3, wide 16:9, 3:2, print A4 and A3, and a custom ratio, for
- * this photo or for every photo. Each shape is framed INSIDE the base frame by `v3Framing.frameShape` (subject whole, on
+ * every common social platform's shapes, most used first (Instagram, Facebook, TikTok, YouTube, X, LinkedIn, Pinterest,
+ * Threads, Bluesky, WhatsApp, Snapchat), wide 16:9 and 3:2, prints A0 to A7 and the common inch sizes, and a custom
+ * ratio, for this photo or for every photo. Each shape is framed INSIDE the base frame by `v3Framing.frameShape` (subject whole, on
  * a third, room in front; unsure subject = the middle, said plainly), and the person can drag it to reframe.
  *
  * Every file is full size for its shape: the shape's rectangle of the base frame, in its own pixels. Nothing is ever
@@ -14,7 +15,41 @@
  */
 import { frameShape, shapePixels, type FrameBox, type ShapeFit, type ShapeOverride } from './v3Framing';
 
-export type SharePresetId = 'frame' | 'ig45' | 'ig11' | 'ig191' | 'story' | 'fb43' | 'wide169' | 'r32' | 'a4' | 'a3' | 'custom';
+/** Social platforms on the "+ Add a shape" sheet, most used first (owner, 30 Nov 2026). Brand names are never translated. */
+export const SOCIAL_PLATFORMS = ['instagram', 'facebook', 'tiktok', 'youtube', 'x', 'linkedin', 'pinterest', 'threads', 'bluesky', 'whatsapp', 'snapchat'] as const;
+export type SocialPlatformId = (typeof SOCIAL_PLATFORMS)[number];
+export const PLATFORM_NAMES: Readonly<Record<SocialPlatformId, string>> = {
+  instagram: 'Instagram', facebook: 'Facebook', tiktok: 'TikTok', youtube: 'YouTube', x: 'X', linkedin: 'LinkedIn', pinterest: 'Pinterest',
+  threads: 'Threads', bluesky: 'Bluesky', whatsapp: 'WhatsApp', snapchat: 'Snapchat',
+};
+
+/** What a social shape is for, in words (translated): post, square, wide, story, reel... */
+export type ShapeUse = 'portrait' | 'square' | 'landscape' | 'story' | 'reel' | 'shorts' | 'thumbnail' | 'pin' | 'status' | 'post';
+
+/** A print size: ISO A sizes (mm) and the common inch sizes. */
+export const PRINT_SIZES = [
+  { id: 'a0', mm: [841, 1189] }, { id: 'a1', mm: [594, 841] }, { id: 'a2', mm: [420, 594] }, { id: 'a3', mm: [297, 420] },
+  { id: 'a4', mm: [210, 297] }, { id: 'a5', mm: [148, 210] }, { id: 'a6', mm: [105, 148] }, { id: 'a7', mm: [74, 105] },
+  { id: 'in4x6', inch: [4, 6] }, { id: 'in5x7', inch: [5, 7] }, { id: 'in6x8', inch: [6, 8] }, { id: 'in8x10', inch: [8, 10] },
+  { id: 'in8x12', inch: [8, 12] }, { id: 'in10x15', inch: [10, 15] }, { id: 'in11x14', inch: [11, 14] }, { id: 'in12x16', inch: [12, 16] },
+  { id: 'in12x18', inch: [12, 18] }, { id: 'in16x20', inch: [16, 20] }, { id: 'in20x30', inch: [20, 30] }, { id: 'in24x36', inch: [24, 36] },
+] as const;
+type PrintId = (typeof PRINT_SIZES)[number]['id'];
+
+type SocialId =
+  | 'ig45' | 'ig11' | 'ig191' | 'story' | 'reel'
+  | 'fb45' | 'fb43' | 'fb191' | 'fbstory'
+  | 'tiktok'
+  | 'yt169' | 'shorts'
+  | 'x169' | 'x11'
+  | 'li191' | 'li11' | 'li45'
+  | 'pin23'
+  | 'th45' | 'th11'
+  | 'bs169' | 'bs45'
+  | 'wastatus'
+  | 'snap';
+
+export type SharePresetId = 'frame' | SocialId | 'wide169' | 'r32' | PrintId | 'custom';
 
 export interface SharePreset {
   id: SharePresetId;
@@ -22,24 +57,46 @@ export interface SharePreset {
   aspect: number | null;
   /** Paper size in millimetres (portrait), for print shapes. */
   paper?: { width: number; height: number };
+  /** Inch sizes are named in inches; A sizes in millimetres. */
+  unit?: 'mm' | 'in';
   /** Turns with the photo: on a wide photo a print or 3:2 shape lies on its side. */
   follow?: boolean;
   /** Shown in the "+ Add a shape" sheet. */
-  group: 'yours' | 'social' | 'print';
+  group: 'yours' | 'social' | 'other' | 'print';
+  platform?: SocialPlatformId;
+  use?: ShapeUse;
 }
+
+const social = (id: SocialId, platform: SocialPlatformId, use: ShapeUse, aspect: number): SharePreset => ({ id, aspect, group: 'social', platform, use });
 
 export const SHARE_PRESETS: readonly SharePreset[] = [
   { id: 'frame', aspect: null, group: 'yours' },
-  { id: 'ig45', aspect: 4 / 5, group: 'social' },
-  { id: 'ig11', aspect: 1, group: 'social' },
-  { id: 'ig191', aspect: 1.91, group: 'social' },
-  { id: 'story', aspect: 9 / 16, group: 'social' },
-  { id: 'fb43', aspect: 4 / 3, group: 'social' },
-  { id: 'wide169', aspect: 16 / 9, group: 'social' },
-  { id: 'r32', aspect: 3 / 2, follow: true, group: 'print' },
-  { id: 'a4', aspect: 210 / 297, paper: { width: 210, height: 297 }, follow: true, group: 'print' },
-  { id: 'a3', aspect: 297 / 420, paper: { width: 297, height: 420 }, follow: true, group: 'print' },
+  social('ig45', 'instagram', 'portrait', 4 / 5), social('ig11', 'instagram', 'square', 1), social('ig191', 'instagram', 'landscape', 1.91),
+  social('story', 'instagram', 'story', 9 / 16), social('reel', 'instagram', 'reel', 9 / 16),
+  social('fb45', 'facebook', 'portrait', 4 / 5), social('fb43', 'facebook', 'post', 4 / 3), social('fb191', 'facebook', 'landscape', 1.91), social('fbstory', 'facebook', 'story', 9 / 16),
+  social('tiktok', 'tiktok', 'post', 9 / 16),
+  social('yt169', 'youtube', 'thumbnail', 16 / 9), social('shorts', 'youtube', 'shorts', 9 / 16),
+  social('x169', 'x', 'landscape', 16 / 9), social('x11', 'x', 'square', 1),
+  social('li191', 'linkedin', 'landscape', 1.91), social('li11', 'linkedin', 'square', 1), social('li45', 'linkedin', 'portrait', 4 / 5),
+  social('pin23', 'pinterest', 'pin', 2 / 3),
+  social('th45', 'threads', 'portrait', 4 / 5), social('th11', 'threads', 'square', 1),
+  social('bs169', 'bluesky', 'landscape', 16 / 9), social('bs45', 'bluesky', 'portrait', 4 / 5),
+  social('wastatus', 'whatsapp', 'status', 9 / 16),
+  social('snap', 'snapchat', 'story', 9 / 16),
+  { id: 'wide169', aspect: 16 / 9, group: 'other' },
+  { id: 'r32', aspect: 3 / 2, follow: true, group: 'other' },
+  ...PRINT_SIZES.map((p): SharePreset => {
+    const mm = 'mm' in p ? p.mm : [p.inch[0] * 25.4, p.inch[1] * 25.4];
+    return { id: p.id, aspect: mm[0] / mm[1], paper: { width: mm[0], height: mm[1] }, unit: 'mm' in p ? 'mm' : 'in', follow: true, group: 'print' };
+  }),
 ];
+
+/** A print size's name: "A2 · 420 × 594 mm" or "8 × 10 in". */
+export function printSizeName(id: SharePresetId): string | null {
+  const p = PRINT_SIZES.find((x) => x.id === id);
+  if (!p) return null;
+  return 'mm' in p ? `${p.id.toUpperCase()} · ${p.mm[0]} × ${p.mm[1]} mm` : `${p.inch[0]} × ${p.inch[1]} in`;
+}
 
 export const presetById = (id: SharePresetId): SharePreset | undefined => SHARE_PRESETS.find((p) => p.id === id);
 
@@ -155,7 +212,7 @@ export function dragOverride(plan: Pick<ShapePlan, 'frac'>, dx: number, dy: numb
 export function shareFileName(name: string, shape: ShareShape, aspect: number, overlay: boolean, ext: 'jpg' | 'tif', used: Set<string>): string {
   const dot = name.lastIndexOf('.');
   const base = (dot > 0 ? name.slice(0, dot) : name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_') || 'photo';
-  const tag = shape.preset === 'frame' ? '' : shape.preset === 'a4' || shape.preset === 'a3' ? shape.preset : ratioLabel(aspect).replace(':', 'x');
+  const tag = shape.preset === 'frame' ? '' : presetById(shape.preset)?.group === 'print' ? shape.preset.replace(/^in/, '') + (shape.preset.startsWith('in') ? 'in' : '') : ratioLabel(aspect).replace(':', 'x');
   const stem = [`${base}-inflight`, tag, overlay ? 'overlay' : ''].filter(Boolean).join('-');
   let candidate = `${stem}.${ext}`;
   for (let n = 2; used.has(candidate.toLowerCase()); n += 1) candidate = `${stem}-${n}.${ext}`;

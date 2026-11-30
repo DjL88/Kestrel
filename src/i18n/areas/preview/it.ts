@@ -77,4 +77,7 @@ export const it: AreaTranslation<typeof source> = {
   importTimingsDesc: "Aggiunge a Informazioni sulla build un pulsante che copia quanto è durato ogni passaggio dell'ultima importazione. Non sono incluse foto né nomi di file.",
   selectSimilarName: "Seleziona area simile",
   selectSimilarDesc: "Aggiunge Seleziona area simile a Maschere. Un tocco seleziona i pixel vicini di colore e luminosità simili. Non trova il soggetto.",
+  v3DesktopName: "Apri InFlight V3",
+  v3DesktopDesc: "Se lo attivi, InFlight V3, il nuovo spazio di lavoro ancora in costruzione, si apre in questa finestra. Il suo pulsante Torna a InFlight V2 ti riporta qui e lo disattiva.",
+  v3DesktopBack: "Torna a InFlight V2",
 };

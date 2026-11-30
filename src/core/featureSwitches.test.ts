@@ -33,13 +33,15 @@ test('with no list at all (offline, first run) amber and green features are as s
     assert.equal(switchableFeature(id)?.licence.verdict, 'red', id);
     assert.equal(ownerSwitchOff(id), true, `${id} is off by default`);
   }
-  for (const name of ['u2netp', 'birefnet-lite-w16', 'efficientsam-ti-fp16', 'efficientsam-ti-fp16.decoder', 'bioclip-image-int8', 'bioclip2-image-fp16']) assert.equal(ownerSwitchOffForModel(name), true, name);
+  for (const name of ['u2netp', 'birefnet-lite-w16', 'efficientsam-ti-fp16', 'efficientsam-ti-fp16.decoder', 'bioclip-image-int8']) assert.equal(ownerSwitchOffForModel(name), true, name);
   assert.equal(featureAvailable('speciesId', full), false);
-  // Amber and green stay on: denoise, CLIP, detectors, similarity, previews.
-  for (const name of ['clip-gate', 'clip-vit-b32-text-int8', 'yolox-tiny', 'rfdetr-nano-fp16', 'dinov2-small-fp16', 'markings-reader']) assert.equal(ownerSwitchOffForModel(name), false, name);
+  // Amber and green stay on: denoise, CLIP, detectors, similarity, previews, and the owner's 30 Nov 2026 packs (SigLIP 2, SAM 2.1, BioCLIP 2).
+  for (const name of ['clip-gate', 'clip-vit-b32-text-int8', 'yolox-tiny', 'rfdetr-nano-fp16', 'dinov2-small-fp16', 'markings-reader',
+    'siglip2-base-p16-224-int8', 'sam21-hiera-tiny', 'sam21-hiera-tiny.encoderdata', 'bioclip2-image-fp16']) assert.equal(ownerSwitchOffForModel(name), false, name);
   assert.equal(ownerSwitchOffForPreview('enhanceLoop'), false);
   for (const f of SWITCHABLE_FEATURES) {
-    assert.ok(f.licence.reason && f.licence.reportDate === '2026-11-28', f.id);
+    // The 28 Nov 2026 audit, or the owner's decision of 30 Nov 2026 on the packs the primary-source review found low risk.
+    assert.ok(f.licence.reason && ['2026-11-28', '2026-11-30'].includes(f.licence.reportDate), f.id);
     assert.equal(f.defaultOn === false, f.licence.verdict === 'red', `${f.id}: only red is off by default for the whole feature`);
   }
   assert.equal(switchableFeature('learned-denoise')?.licence.verdict, 'amber');

@@ -3,6 +3,7 @@ import type { PhotoEdit } from '../../core/photoEdits';
 import type { PhotoFraming } from '../../core/photoFraming';
 import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect } from '../contract';
 import type { V3Hold } from './formats';
+import type { OutlineGrid } from '../../core/subjectMaskFusion';
 
 // ------------------------------------------------------------------ measure worker
 
@@ -23,6 +24,14 @@ export type MeasureReply =
   | { type: 'measured'; job: number; exif: V3Exif; measures: V3Measures; thumb: Blob; width: number; height: number }
   | { type: 'failed'; job: number; exif: V3Exif; problem: string };
 
+/**
+ * A screen-size preview for the large view, the side panel and Edit before the analyse: a RAW's embedded mid JPEG as
+ * it is, or the picture (a decoded HEIC in `picture`) at most 2,048 px. `preview` is null when there is none.
+ */
+export interface ScreenJob { type: 'screen'; job: number; file: Blob; name: string; kind: V3Kind; picture?: Blob }
+
+export interface ScreenReply { type: 'screen'; job: number; preview: Blob | null }
+
 // ------------------------------------------------------------------ edit workers (two lanes: scheduler.ts)
 
 /** The picture to work on: a developed RAW (the decoder's rgb16 layout, handed over) or a picture file to decode. */
@@ -38,6 +47,11 @@ export interface AnalyseJob {
   /** A recipe to show instead of the automatic one (restored from an earlier session, or a reload after eviction). */
   recipe: PhotoEdit | null;
   strength: number;
+  /**
+   * The subject outline the background pipeline drew with the optional SAM 2.1 pack (pipeline.ts mask, source 'model'),
+   * when it is in: used in place of the classical subject, its edge tied to this picture again. Absent: classical.
+   */
+  outline?: OutlineGrid | null;
   /**
    * Background lane: hand the 2560 px working copy back (transferred) so the engine can give it to the foreground lane,
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.
@@ -66,7 +80,11 @@ export interface ProxyJob { type: 'proxy'; job: number; id: string; recipe: Phot
  * Without `source`, the worker stages again from the unstaged full-size picture it kept for this photo (a Noise or
  * Heal change), with no new develop; it answers 'missing' when it kept none.
  */
-export interface DetailOpenJob { type: 'detail-open'; job: number; id: string; source?: EditSource; recipe: PhotoEdit }
+export interface DetailOpenJob {
+  type: 'detail-open'; job: number; id: string; source?: EditSource; recipe: PhotoEdit;
+  /** Keep the unstaged full-size picture too, so a Noise or Heal change restages with no develop (roomy devices only). */
+  keepSource?: boolean;
+}
 
 /** Exact 100% tiles of the open detail session. */
 export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[] }
@@ -90,7 +108,8 @@ export interface ExportJob {
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
 
 /** Let go of working copies (one photo or all), or the detail session. Runs at once, never queued. */
-export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
+/** Let go: everything of a photo (or all), only its detail session, or (`sourceOnly`) only the kept unstaged copy. */
+export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean; sourceOnly?: boolean }
 
 export type EditJob = AnalyseJob | AdoptJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 

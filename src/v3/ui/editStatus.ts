@@ -74,3 +74,17 @@ export function renderWord(edit: Pick<V3EditState, 'renderState' | 'status'>, dr
   if (state === 'preview') return { word: T.renderPreview, state };
   return { word: T.renderExact, state };
 }
+
+/**
+ * What the background pipeline has ready for a pick or a best photo, as a badge word (tiles and Edit): "Finding subject"
+ * while its subject or outline is being found, "Developing" while its develop or automatic edit is being made, "Ready to
+ * edit" once Edit will open at once. Other photos, and photos the pipeline has not taken yet, show nothing.
+ */
+export function readinessBadge(photo: Pick<V3Photo, 'ready' | 'picked' | 'tier'>): { word: string; icon: IconName; kind: 'finding' | 'developing' | 'ready' } | null {
+  const ready = photo.ready;
+  if (!ready || !(photo.picked || photo.tier === 'best')) return null;
+  const pending = (state: string) => state === 'waiting' || state === 'running';
+  if (pending(ready.subject) || pending(ready.mask)) return { word: T.readyFinding, icon: 'waiting', kind: 'finding' };
+  if (pending(ready.develop) || pending(ready.edit)) return { word: T.readyDeveloping, icon: 'sensor', kind: 'developing' };
+  return ready.readyToEdit ? { word: T.readyToEdit, icon: 'tick', kind: 'ready' } : null;
+}

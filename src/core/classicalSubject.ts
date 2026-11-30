@@ -514,7 +514,7 @@ export function findSubjectClassical(input: SubjectFindInput): SubjectFound | nu
   else confidence = 'low';
   confidence = notALandscape(method, coverage, confidence);
 
-  return { grid: toGrid(weights, W, H), weights, box: found, confidence, method, coverage };
+  return { grid: subjectWeightsToGrid(weights, W, H), weights, box: found, confidence, method, coverage };
 }
 
 function validBox(box: SubjectFindInput['focusBox']): { x: number; y: number; w: number; h: number } | null {
@@ -695,7 +695,7 @@ function softWeights(mask: Uint8Array, cues: Cues, rgba: Uint8ClampedArray, W: n
 }
 
 /** Area-average the weights onto a SubjectGrid (row-major w × h bytes, base64), long edge CLASSICAL_GRID_EDGE. */
-function toGrid(weights: Float32Array, W: number, H: number): SubjectGrid {
+export function subjectWeightsToGrid(weights: Float32Array, W: number, H: number): SubjectGrid {
   const long = Math.min(CLASSICAL_GRID_EDGE, Math.max(W, H));
   const gw = W >= H ? long : Math.max(8, Math.round((long * W) / H));
   const gh = W >= H ? Math.max(8, Math.round((long * H) / W)) : long;

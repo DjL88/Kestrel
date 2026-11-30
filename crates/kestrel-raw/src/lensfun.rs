@@ -272,8 +272,13 @@ impl LensfunCorrection {
     /// Where the corrected pixel at offset (dx, dy) pixels from the centre comes from, per plane, as a multiple of the
     /// offset. `mm_per_px` from `mm_per_pixel` for this picture.
     pub fn scale(&self, plane: usize, dx: f64, dy: f64, mm_per_px: f64) -> f64 {
+        self.scales(dx, dy, mm_per_px)[plane]
+    }
+
+    /// `scale` for all three planes at once (one radius, one distortion polynomial).
+    pub fn scales(&self, dx: f64, dy: f64, mm_per_px: f64) -> [f64; 3] {
         let r = (dx * dx + dy * dy).sqrt() * mm_per_px / self.fill / self.hugin_unit();
-        self.radial(r)[plane] / self.fill
+        self.radial(r).map(|s| s / self.fill)
     }
 
     /// Set the zoom that keeps every corrected pixel inside the photo (as darktable's automatic scale does), for a

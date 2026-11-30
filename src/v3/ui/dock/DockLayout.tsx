@@ -67,10 +67,12 @@ export function useDockState(panelId: string, layout: ShellLayout): [DockState, 
   return [state, update];
 }
 
-export function DockLayout({ panelId, title, panel, children, className = '' }: {
+export function DockLayout({ panelId, title, panel, children, className = '', empty = false }: {
   panelId: string;
   title: string;
   panel: ReactNode;
+  /** Nothing to show yet: a docked panel takes no room (the stage fills it) until there is. Floating and sheets are kept. */
+  empty?: boolean;
   children: ReactNode;
   className?: string;
 }) {
@@ -178,10 +180,10 @@ export function DockLayout({ panelId, title, panel, children, className = '' }: 
 
   const host = shown === 'float' && typeof document !== 'undefined' ? document.querySelector('.v3-root') : null;
   return (
-    <div className={`v3-dock ${className}`} data-dock={shown} data-panel-id={panelId}>
-      {shown === 'left' && panelBox}
+    <div className={`v3-dock ${className}`} data-dock={shown} data-panel-id={panelId} data-empty={empty ? 'true' : undefined}>
+      {shown === 'left' && !empty && panelBox}
       <div className="v3-dock-stage">{children}</div>
-      {shown === 'right' && panelBox}
+      {shown === 'right' && !empty && panelBox}
       {shown === 'float' && (host ? createPortal(panelBox, host) : panelBox)}
       {shown === 'collapsed' && (
         <button type="button" ref={showRef} className="v3-dock-show" onClick={() => place('right')} data-testid="v3-dock-show">

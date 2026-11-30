@@ -1,6 +1,7 @@
 /**
  * The Edit panel: the histogram on top (H hides it), then five fixed tabs, Auto | Adjust | Masks | Frame | More, that
- * never reorder or rename. A tab holding changes on this photo shows a dot AND the word "Changed". Auto is open at rest.
+ * never reorder or rename. A tab holding changes on this photo shows a dot, and "Changed" for screen readers, in space it
+ * always keeps (so no tab ever changes width). Auto is open at rest.
  * Alt+1…5 opens a tab; the arrow keys move along the tab row.
  *
  * On a computer it sits in the dock (DockLayout: right, left, floating or collapsed). On a phone it is the one sheet
@@ -76,7 +77,12 @@ export function PhotoPanel(props: PhotoPanelProps) {
           tabIndex={tab === id ? 0 : -1} data-tab={id} aria-keyshortcuts={`Alt+${index + 1}`}
           onClick={() => { onTab(id); if (sheet === 'peek') props.onSheet?.('half'); }}>
           <span>{T[TAB_WORDS[id]]}</span>
-          {changed.has(id) && <span className="v3-tab-changed"><span aria-hidden="true" className="v3-dot" /><span className="v3-tab-changed-word">{T.tabChanged}</span></span>}
+          {/* "Changed" is a small dot beside the word, with the word for screen readers: its space is always kept, so the
+              tab never changes width and nothing beside it moves (owner, 30 Nov). The dot is a shape, not a colour. */}
+          <span className="v3-tab-changed" data-on={changed.has(id) ? 'true' : 'false'} data-testid={`v3-tab-changed-${id}`}>
+            <span aria-hidden="true" className="v3-dot" />
+            {changed.has(id) && <span className="v3-sr-only">{T.tabChanged}</span>}
+          </span>
         </button>
       ))}
     </div>

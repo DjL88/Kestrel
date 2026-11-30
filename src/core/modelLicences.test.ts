@@ -62,6 +62,9 @@ export function scanModels(): ScannedModel[] {
     assert.ok(id, `The licence gate could not find the model id in ${path}. Update scanModels() in src/core/modelLicences.test.ts.`);
     add(id, 'id', path, false);
   }
+  // V3's pipeline gate and pack rule name the ids they may run: each must have an entry, so an unregistered id fails here.
+  for (const m of read('src/v3/engine/pipelineGate.ts').matchAll(/\{ id: '([^']+)'/g)) add(m[1], 'id', 'src/v3/engine/pipelineGate.ts PIPELINE_MODELS', false);
+  for (const m of read('src/core/v3ModelPacks.ts').matchAll(/packId: '([^']+)'/g)) add(m[1], 'id', 'src/core/v3ModelPacks.ts V3_MODEL_PACKS', false);
 
   // 5. The model scripts manifest (tooling and vision lab).
   for (const id of Object.keys((JSON.parse(read('scripts/models/manifest.json')) as { models: Record<string, unknown> }).models)) add(id, 'id', 'scripts/models/manifest.json', false);

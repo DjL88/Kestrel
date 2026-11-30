@@ -1,6 +1,6 @@
 import type { SamMask, SamPrompt, SamTap } from './efficientSam';
 import type { SubjectDetail, SubjectGrid } from './maskTypes';
-import { detailSizeFor } from './subjectModel';
+import { detailSizeFor } from './maskDetail';
 
 /**
  * Tap-to-select results as reversible subject masks. EfficientSAM-Ti answers in mask pixels (long edge ≤ 1024);

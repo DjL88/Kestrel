@@ -77,4 +77,7 @@ export const nl: AreaTranslation<typeof source> = {
   importTimingsDesc: "Voegt bij Buildinformatie een knop toe die kopieert hoe lang elke stap van de laatste import duurde. Foto's en bestandsnamen worden niet meegenomen.",
   selectSimilarName: "Vergelijkbaar gebied selecteren",
   selectSimilarDesc: "Voegt Vergelijkbaar gebied selecteren toe aan Maskers. Een tik selecteert aangrenzende pixels met vergelijkbare kleur en helderheid. Het onderwerp wordt niet gevonden.",
+  v3DesktopName: "InFlight V3 openen",
+  v3DesktopDesc: "Als u dit aanzet, opent InFlight V3, de nieuwe werkruimte die nog wordt gebouwd, in dit venster. De knop Terug naar InFlight V2 brengt u hier terug en zet dit uit.",
+  v3DesktopBack: "Terug naar InFlight V2",
 };

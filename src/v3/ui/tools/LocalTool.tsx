@@ -4,9 +4,14 @@
  * Each area has show/hide, invert, feather, "Limit to brightness" (a gradient limited to the brights is a sky with no
  * model), its own five sliders, number fields for every handle, and Remove after a confirm line.
  * Adding, removing and every released change is one named Undo step (`engine.setMasks`). Auto's own masks belong to the
- * Auto tab and are not listed here. "Show mask" (O) draws the selected area as a striped colour, an outline or grey.
+ * Auto tab and are not listed here. The mask view is on while this tab is open (O turns it off): the selected area, or
+ * with none selected the subject found automatically, as a striped colour, an outline or grey (Settings).
+ * Subject and Background use the automatic subject, the same one Auto's subject lift and background denoise use (the
+ * subject outline pack's outline when it drew one). "Tap an area" stays on for several taps: each tap adds to the area;
+ * Alt-click, a long press or "Take away" removes a part. The subject outline pack answers when it is usable here, else
+ * the built-in similar-colour selection.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { framingKey, MAX_MASKS, TONAL_BANDS, type Mask, type TonalBand } from '../../../core/maskTypes';
 import { DEFAULT_FRAMING } from '../../../core/photoFraming';
 import { prepareSimilarImage, selectSimilar, SIMILAR_EDGE } from '../../../core/similarArea';
@@ -29,6 +34,8 @@ import { NumberField } from './CropTool';
 import { useMaskPen, type PenResult, type PlaceMode } from './BrushLayer';
 import { MaskHandles } from './MaskHandles';
 import type { Rgba } from '../checksInput';
+import { packTapArea, tapAreaByPack, type AreaTap } from '../tapArea';
+import { LONG_PRESS_MS } from '../Tile';
 
 const KIND_WORDS: Record<V3LayerKind, TextKey> = {
   subject: 'maskKindSubject', background: 'maskKindBackground', similar: 'maskKindSimilar', gradient: 'maskKindGradient',
@@ -69,7 +76,12 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const [mode, setMode] = useState<PlaceMode | null>(null);
   const [erase, setErase] = useState(false);
   const [brushSize, setBrushSize] = useState(6);
-  const [show, setShow] = useState(false);
+  const [show, setShow] = useState(true);
+  const [tapRemove, setTapRemove] = useState(false);
+  const [byPack, setByPack] = useState(false);
+  /** The area being built by taps (its id and the taps so far), so a further tap adds to it. */
+  const tapping = useRef<{ maskId: string; taps: AreaTap[] } | null>(null);
+  const altDown = useRef(false);
   const [style, setStyle] = useState<OverlayStyle>(settings.overlay.style);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [picture, setPicture] = useState<Rgba | null>(null);
@@ -81,6 +93,22 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
   const subjectFor = subject ? { grid: subject.grid, confidence: subject.confidence, method: subject.method } : null;
 
   useEffect(() => { setConfirmRemove(false); }, [selectedId]);
+  // Whether taps go to the subject outline pack (asked once per photo; never downloads).
+  useEffect(() => {
+    let live = true;
+    void tapAreaByPack().then((yes) => { if (live) setByPack(yes); });
+    return () => { live = false; };
+  }, [id]);
+  // Alt held while tapping takes that part away.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { altDown.current = event.altKey; };
+    const onBlur = () => { altDown.current = false; };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    window.addEventListener('blur', onBlur);
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey); window.removeEventListener('blur', onBlur); };
+  }, []);
+  useEffect(() => { if (mode !== 'tap') tapping.current = null; }, [mode]);
   // The picture on screen, small, for brightness ranges and for Tap an area.
   const url = photo.edit.afterUrl ?? photo.thumbUrl;
   useEffect(() => {
@@ -144,19 +172,40 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     return build.ok ? null : build.reason;
   };
 
+  /** One tap: a new area, or a part added to (or taken from) the area being built. One Undo step each. */
+  const onTap = async (point: { x: number; y: number }, remove: boolean) => {
+    const was = tapping.current;
+    const building = was && masks.some((m) => m.id === was.maskId) ? was : null;
+    if (!building && remove) { tell('info', T.maskTapFirstAdds); return; }
+    const taps: AreaTap[] = [...(building?.taps ?? []), { x: point.x, y: point.y, add: !remove }];
+    const maskId = building?.maskId ?? nextMaskId(masks);
+    let selection = url ? await packTapArea(url, `${id}|${url}`, taps) : null;
+    if (!selection) {
+      if (!picture) return;
+      selection = selectSimilar(prepareSimilarImage(picture.width, picture.height, picture.data), taps);
+    }
+    const built = similarLayer(maskId, selectionToGrid(selection), fk);
+    if (!built.ok) { tell('info', refusalWord(built.reason)); return; }
+    if (building) {
+      const next = updateLayer(masks, maskId, (m) => ({ ...built.mask, id: m.id, edit: m.edit, invert: m.invert, hidden: m.hidden, feather: m.feather } as Mask));
+      tapping.current = { maskId, taps };
+      commit(next, say('histMaskChanged', { n: numberOf(maskId), what: remove ? T.maskTapRemove : T.maskTapAdd }));
+      return;
+    }
+    const added = addUserLayer(masks, built);
+    if (!added.ok) { tell('info', refusalWord(added.reason)); return; }
+    const newId = added.masks[added.masks.length - 1].id;
+    tapping.current = { maskId: newId, taps };
+    commit(added.masks, say('histMaskAdded', { n: layers.length + 1, kind: T.maskKindSimilar }));
+    select(newId);
+  };
+
   const onPen = (result: PenResult) => {
     const [first] = result.points;
     const last = result.points[result.points.length - 1];
     if (result.mode === 'tap') {
-      if (!picture) return;
-      const image = prepareSimilarImage(picture.width, picture.height, picture.data);
-      const selection = selectSimilar(image, [{ x: last.x, y: last.y, add: true }]);
-      const maskId = nextMaskId(masks);
-      const result2 = addUserLayer(masks, similarLayer(maskId, selectionToGrid(selection), fk));
-      setMode(null);
-      if (!result2.ok) { tell('info', refusalWord(result2.reason)); return; }
-      commit(result2.masks, say('histMaskAdded', { n: layers.length + 1, kind: T.maskKindSimilar }));
-      select(result2.masks[result2.masks.length - 1].id);
+      const longPress = result.heldMs >= LONG_PRESS_MS && Math.hypot(last.x - first.x, last.y - first.y) < 0.01;
+      void onTap(last, tapRemove !== (altDown.current || longPress));
       return;
     }
     if (!selected) return;
@@ -171,17 +220,24 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
     }
   };
   const stroke = useMaskPen(setPen, ready ? mode : null, brushSize, erase, onPen);
+  // With no area selected, the mask view shows the subject found automatically (what Subject would add).
+  const previewKey = subjectFor ? `${subjectFor.confidence}|${subjectFor.grid.w}x${subjectFor.grid.h}|${subjectFor.grid.data.length}|${fk}` : '';
+  const preview = useMemo(() => {
+    const built = subjectLayer('subject-preview', subjectFor, fk);
+    return built.ok ? built.mask : null;
+  }, [previewKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = selected ?? (mode === null ? preview : null);
 
   if (!ready) return <p className="v3-muted v3-studio-note">{T.studioNotReady}</p>;
 
   const limit = selected ? brightnessLimitOf(masks, selected.id) : null;
   const oval = selected ? ovalFields(selected) : null;
   const gradient = selected ? gradientFields(selected) : null;
-  const hint = mode === 'tap' ? T.maskTapHint : mode === 'gradient' ? T.maskDragGradient : mode === 'oval' ? T.maskDragOval : mode === 'brush' ? T.maskBrushHint : null;
+  const hint = mode === 'tap' ? (byPack ? T.maskTapHintPack : T.maskTapHintMore) : mode === 'gradient' ? T.maskDragGradient : mode === 'oval' ? T.maskDragOval : mode === 'brush' ? T.maskBrushHint : null;
 
   return (
     <div className="v3-masks" data-testid="v3-masks">
-      <MaskHandles masks={masks} selected={selected} show={show} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
+      <MaskHandles masks={selected || !shown ? masks : [shown]} selected={shown} show={show} style={style} colour={settings.overlay.colour} picture={picture} aspect={aspect}
         stroke={stroke ? { ...stroke, radius: brushSize / 200 } : null} />
 
       <section aria-labelledby="v3-mask-list-title">
@@ -209,7 +265,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             const refused = refusedOf(kind);
             return (
               <button key={kind} type="button" className="v3-chip" disabled={Boolean(refused)} aria-pressed={kind === 'tap' ? mode === 'tap' : undefined}
-                title={refused ? refusalWord(refused) : T[tip]} onClick={() => add(kind)} data-testid={`v3-mask-add-${kind}`}>
+                title={refused ? refusalWord(refused) : kind === 'subject' && subject?.method === 'subject-outline' ? T.subjectOutlined : kind === 'tap' && byPack ? T.tipMaskTapPack : T[tip]} onClick={() => add(kind)} data-testid={`v3-mask-add-${kind}`}>
                 {T[word]}
               </button>
             );
@@ -219,6 +275,13 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
       </section>
 
       {hint && <p className="v3-hint v3-studio-place" data-testid="v3-mask-hint">{hint}</p>}
+      {mode === 'tap' && (
+        <div className="v3-studio-pills" role="group" aria-label={T.maskAddTap}>
+          <button type="button" className="v3-chip" aria-pressed={!tapRemove} onClick={() => setTapRemove(false)} data-testid="v3-tap-add">{T.maskTapAdd}</button>
+          <button type="button" className="v3-chip" aria-pressed={tapRemove} onClick={() => setTapRemove(true)} title={T.tipMaskTapRemove} data-testid="v3-tap-remove">{T.maskTapRemove}</button>
+          <button type="button" className="v3-chip" onClick={() => setMode(null)} data-testid="v3-tap-done">{T.maskTapDone}</button>
+        </div>
+      )}
 
       <div className="v3-row v3-studio-row">
         <label className="v3-switch-row">
@@ -233,6 +296,11 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
         </label>
       </div>
       {show && selected && <p className="v3-legend" data-testid="v3-mask-legend">{say('maskLegend', { name: nameOf(selected), style: T[STYLE_WORDS[style]] })}</p>}
+      {show && !selected && shown && (
+        <p className="v3-legend" data-testid="v3-mask-legend">
+          {say('maskLegend', { name: subject?.method === 'subject-outline' ? T.subjectOutlined : T.maskSubjectFound, style: T[STYLE_WORDS[style]] })}
+        </p>
+      )}
 
       {selected && (
         <section className="v3-mask-detail" aria-label={nameOf(selected)} data-testid="v3-mask-detail">
