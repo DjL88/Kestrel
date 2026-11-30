@@ -132,6 +132,13 @@ function mark(name: string, detail?: unknown): void {
   } catch { /* user timing is optional */ }
 }
 
+/** A user-timing measure from `start` (performance.now()) to now, with its real duration (the pixel readout, W01). */
+function measureSince(name: string, start: number, detail?: unknown): void {
+  try {
+    if (typeof performance !== 'undefined' && typeof performance.measure === 'function') performance.measure(name, { start, end: now(), detail });
+  } catch { /* user timing is optional */ }
+}
+
 /** An i18n key carried by an error, or the fallback. */
 function keyOf(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
@@ -985,12 +992,22 @@ export function createV3Engine(): V3Engine {
     }
   };
 
+  /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
+  const openSource = async (rec: Rec, forExport: boolean) => {
+    const startedAt = now();
+    try {
+      return await developSource(rec, forExport);
+    } finally {
+      measureSince('v3:develop', startedAt, { id: rec.id, forExport });
+    }
+  };
+
   /**
    * The picture for an edit or an export, whether it came from the sensor, and the developed original's size when the
    * picture is a smaller develop (`pixels`; absent: the worker reads it from the picture). A RAW edit opens the half-size
    * develop (fast; the working copy is 2560 px either way, rawSource.ts); a RAW export always opens the full develop.
    */
-  const openSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
+  const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport });
     if (rec.kind === 'raw') {
@@ -1053,6 +1070,7 @@ export function createV3Engine(): V3Engine {
     const wasRaw = rec.kind === 'raw';
     setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
     let opened;
+    const developAt = now();
     try {
       opened = await openSource(rec, false);
     } catch (error) {
@@ -1060,7 +1078,7 @@ export function createV3Engine(): V3Engine {
       return;
     }
     if (!live(rec)) return;
-    setEdit(rec, { status: 'editing', progress: 0.2 });
+    setEdit(rec, { status: 'editing', progress: 0.2, timing: { ...rec.photo.edit.timing, developMs: now() - developAt } });
     const job = (nextJob += 1);
     const base: EditStep | null = rec.history?.present
       ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual, off: rec.restoredOff, framing: rec.restoredFraming } : null);
@@ -1071,6 +1089,7 @@ export function createV3Engine(): V3Engine {
     if (rec.byHand === null) setRoute(rec, !autoByDefault);
     const startStrength = base?.strength ?? (rec.byHand && !rec.autoAsked ? 0 : 1);
     let reply: EditReply;
+    const analyseAt = now();
     try {
       reply = await askEdit(lane, {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
@@ -1081,7 +1100,10 @@ export function createV3Engine(): V3Engine {
     } catch (error) {
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
       return;
+    } finally {
+      measureSince('v3:analyse', analyseAt, { id: rec.id, lane });
     }
+    const analyseMs = now() - analyseAt;
     if (reply.type !== 'analysed') {
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: 'msgEditFailed' });
       return;
@@ -1114,7 +1136,7 @@ export function createV3Engine(): V3Engine {
       beforeUrl: urlFor(reply.before), afterUrl: urlFor(reply.after), maskUrl: reply.mask ? urlFor(reply.mask) : null,
       fromSensor: opened.fromSensor, pixels: reply.pixels, message: opened.message,
       renderState: 'exact', exactAt: now(), exactSeq: rec.exactSeq, autoParts: partsState(auto.recipe, rec.history.present.off),
-      framing: rec.history.present.framing ?? null,
+      framing: rec.history.present.framing ?? null, timing: { ...rec.photo.edit.timing, analyseMs },
     });
     persist(rec);
     // A change made while it was developing: show it now.
@@ -1167,18 +1189,26 @@ export function createV3Engine(): V3Engine {
         if (head && analyseLane(head) === 'background' && !head.exportWanted) await backgroundGate();
         const rec = byId.get(editQueue.shift() as string);
         if (!rec || rec.photo.edit.status !== 'queued') continue;
-        await runHeavy(() => editOne(rec));
+        await runHeavy(() => { started(rec); return editOne(rec); });
       }
     } finally {
       pumping = false;
     }
   };
 
+  /** It has the full-size lock: the wait since it was queued (the drag pause, the queue and the lock) is 'v3:lock-wait'. */
+  const started = (rec: Rec) => {
+    const startedAt = now();
+    const queuedAt = rec.photo.edit.timing?.queuedAt ?? startedAt;
+    measureSince('v3:lock-wait', queuedAt, { id: rec.id, lockWaitMs: Math.round(startedAt - queuedAt) });
+    setEdit(rec, { timing: { queuedAt, startedAt } });
+  };
+
   const queueEdit = (rec: Rec, front: boolean) => {
     const at = editQueue.indexOf(rec.id);
     if (at >= 0) editQueue.splice(at, 1);
     if (front) editQueue.unshift(rec.id); else editQueue.push(rec.id);
-    if (rec.photo.edit.status !== 'queued') setEdit(rec, { status: 'queued', progress: 0, message: null });
+    if (rec.photo.edit.status !== 'queued') setEdit(rec, { status: 'queued', progress: 0, message: null, timing: { queuedAt: now() } });
     void pumpEdits();
   };
 
@@ -1893,7 +1923,9 @@ export function createV3Engine(): V3Engine {
           const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
           // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
           const framing = currentFraming(rec);
+          const queuedAt = now();
           const reply = await runHeavy(async () => {
+            measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);
             const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
