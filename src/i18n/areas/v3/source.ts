@@ -22,6 +22,7 @@ import { canvas } from './canvas';
 import { round2 } from './round2';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
+import { hybrid } from './hybrid';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -397,4 +398,6 @@ export const source = {
   ...shareFinish,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
+  // The hybrid pipeline: which stages may use cloud processing, where each stage's work ran, the offline badge.
+  ...hybrid,
 };

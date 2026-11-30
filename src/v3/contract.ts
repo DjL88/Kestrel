@@ -355,6 +355,8 @@ export interface V3CloudTally {
   copiesDeletedConfirmed: number;
   /** Photos in the export that ran on this device from the start. */
   onDevice: number;
+  /** Why the most recent photo came back to this device (`connection lost`, `took too long`, ...), for the receipt. */
+  lastFallback?: 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off';
 }
 
 /** One file saved by an export. */

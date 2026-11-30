@@ -9,7 +9,7 @@
  */
 import { Worker } from 'node:worker_threads';
 import { availableParallelism, totalmem } from 'node:os';
-import { ProcessingRefusal } from './develop';
+import { ProcessingRefusal, type HalfPicture } from './develop';
 import type { ProcessedFile } from './render';
 import type { WorkerAnswer, WorkerSetup, WorkerTask } from './worker';
 import type { ProcessingRequestHeader } from '../../../src/core/processingWire';
@@ -25,7 +25,7 @@ export function poolSize(options: { cpus?: number; memoryBytes?: number; jobMemo
   return Math.max(1, Math.min(cpus, byMemory, options.max ?? Infinity));
 }
 
-interface Waiting { task: WorkerTask; resolve: (file: ProcessedFile) => void; reject: (error: Error) => void }
+interface Waiting { task: WorkerTask; resolve: (file: ProcessedFile | HalfPicture) => void; reject: (error: Error) => void }
 interface Slot { worker: Worker; busy: Waiting | null }
 
 export class ProcessingPool {
@@ -49,7 +49,9 @@ export class ProcessingPool {
       const job = slot.busy;
       slot.busy = null;
       if (job && answer.id === job.task.id) {
-        if (answer.ok) {
+        if (answer.ok && 'stage' in answer) {
+          job.resolve({ picture: answer.picture, fullSize: answer.fullSize });
+        } else if (answer.ok) {
           const mp = (answer.facts.width * answer.facts.height) / 1e6;
           if (mp > 0) { const rate = answer.ms / mp; this.msPerMegapixel = this.msPerMegapixel === null ? rate : this.msPerMegapixel * 0.7 + rate * 0.3; }
           job.resolve({ bytes: answer.bytes, contentType: answer.contentType, facts: answer.facts });
@@ -83,9 +85,18 @@ export class ProcessingPool {
 
   /** One photo; the original is handed over (transferred) and must not be used by the caller afterwards. */
   run(header: ProcessingRequestHeader, original: Uint8Array): Promise<ProcessedFile> {
+    return this.queueTask({ header, original }) as Promise<ProcessedFile>;
+  }
+
+  /** The half-size develop of one RAW (edit previews), in the same workers and queue as every other job. */
+  developHalf(original: Uint8Array): Promise<HalfPicture> {
+    return this.queueTask({ header: null, original, stage: 'develop-half' }) as Promise<HalfPicture>;
+  }
+
+  private queueTask(task: Omit<WorkerTask, 'id'>): Promise<ProcessedFile | HalfPicture> {
     if (this.closed) return Promise.reject(new ProcessingRefusal('BUSY', 'The service is stopping.', 503));
     return new Promise((resolve, reject) => {
-      this.queue.push({ task: { id: (this.nextId += 1), header, original }, resolve, reject });
+      this.queue.push({ task: { id: (this.nextId += 1), ...task }, resolve, reject });
       this.pump();
     });
   }

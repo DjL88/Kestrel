@@ -28,7 +28,10 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
-import { inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
+import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
+import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
+import { failureReason, sharedConnectivity } from '../../providers/connectivity';
+import { readProcessingSettings } from '../../providers/processingSettings';
 import { freeMemoryBytes } from '../../providers/nativeResourceSample';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
@@ -252,9 +255,21 @@ export function createV3Engine(): V3Engine {
     cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
     deviceMemoryGB: typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined,
   };
+  // Opt-in hybrid pipeline: the half-size develop of picks may run on the processing service when Settings › Cloud
+  // processing › Edit previews is on and it is estimated faster; on any failure it runs here (providers/hybridPipeline.ts).
+  const serviceAbout = createAboutCache(() => readProcessingSettings().endpoint, (at) => fetchServiceAbout(at));
+  const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
+    ...runners,
+    develop: withHybridHalfDevelop(runners.develop, {
+      fileOf: (id) => byId.get(id)?.file ?? null,
+      megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
+      onScreen: (id) => id === focusId,
+      waiting: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').length,
+    }, serviceAbout),
+  });
   const pipeline = createPhotoPipeline({
     plan: planPool(poolInput),
-    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null }),
+    runners: stubRunners() ?? routedRunners(createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null })),
     cache: pipelineCache,
     onChange: (id) => {
       const rec = byId.get(id);
@@ -1810,18 +1825,25 @@ export function createV3Engine(): V3Engine {
     let cloudLeft = cloudIds.length;
 
     /** One photo through the service; on any failure it joins the device queue with the service's reason. */
+    // The connection is shared with the rest of the hybrid pipeline: once a send fails, the photos still waiting for the
+    // service come back to this device at once instead of each waiting for its own failure (providers/connectivity.ts).
+    const link = route ? sharedConnectivity(() => route.endpoint) : null;
     const cloudOne = async (id: string) => {
       const rec = byId.get(id)!;
-      const back = (reason: string) => { tally!.fellBack.push({ id, name: rec.photo.name, reason }); deviceQueue.push(id); report(); };
+      const back = (reason: string, why: NonNullable<V3CloudTally['lastFallback']> = 'error') => {
+        tally!.fellBack.push({ id, name: rec.photo.name, reason }); tally!.lastFallback = why; deviceQueue.push(id); report();
+      };
       try {
         if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
-        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.'); return; }
+        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.', 'switched-off'); return; }
+        const linkNow = link!.snapshot();
+        if (!linkNow.online || linkNow.service === 'unreachable') { back('No connection to the service.', linkNow.online ? linkNow.reason ?? 'offline' : 'offline'); return; }
         await developForExport(rec, signal);
         if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
         const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
         const framing = currentFraming(rec);
         const frame = framing && !isWholeFrame(framing) ? framing : undefined;
-        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.'); return; }
+        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.', 'switched-off'); return; }
         progress.current = id;
         tally!.sent += 1;
         report();
@@ -1835,9 +1857,13 @@ export function createV3Engine(): V3Engine {
           if (failure?.reached === false) tally!.sent -= 1;
           if (failure?.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
           if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
-          back(error instanceof Error ? error.message : 'The service could not process this file.');
+          const why = failureReason(error, link!.snapshot().online);
+          link!.reportFailure(why);
+          back(error instanceof Error ? error.message : 'The service could not process this file.', why);
           return;
         }
+        link!.reportSuccess();
+        hybridLedger.record('export', 'cloud');
         if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
@@ -1870,6 +1896,10 @@ export function createV3Engine(): V3Engine {
           continue;
         }
         await deviceOne(id);
+        if (route) {
+          const fell = tally!.fellBack.some((f) => f.id === id);
+          hybridLedger.record('export', 'device', fell ? tally!.lastFallback ?? 'error' : null);
+        }
         continue;
       }
       if (cloudLeft <= 0 || stopped()) break;
