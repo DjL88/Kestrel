@@ -105,10 +105,11 @@ let engine: V3Engine;
 test('the full-size lock serves the photo on screen and 100% ahead of exports, and exports ahead of background edits', async (t) => {
   const { createV3Engine } = await import('./engine');
   engine = createV3Engine();
-  engine.addFiles(['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'].map(jpeg));
-  await settle(() => engine.snapshot().counts.measured === 5);
+  const names = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg', 'f.jpg', 'g.jpg', 'h.jpg'];
+  engine.addFiles(names.map(jpeg));
+  await settle(() => engine.snapshot().counts.measured === names.length);
   const byName = (name: string) => engine.snapshot().photos.find((p) => p.name === name)!.id;
-  const [a, b, c, d, e] = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg', 'e.jpg'].map(byName);
+  const [a, b, c, d, e, f, g, h] = names.map(byName);
   const exportsSeen = () => heavy.filter((h) => h.type === 'export').length;
 
   const jobId = engine.startExport({ photoIds: [a, b, c], format: 'jpeg', longEdge: null, quality: 0.9, held: [] });
@@ -151,6 +152,34 @@ test('the full-size lock serves the photo on screen and 100% ahead of exports, a
     await settle(() => engine.snapshot().jobs.find((j) => j.id === jobId)?.status === 'done', 8000);
     await settle(() => heavy.some((h) => h.type === 'analyse' && h.id === e));
     assert.deepEqual(heavy.slice(before + 2).map((h) => h.type), ['analyse']);
+  });
+
+  await t.test('a photo asked for now is not passed by two interleaved exports while a background edit waits', async () => {
+    const status = (id: string) => engine.snapshot().photos.find((p) => p.id === id)!.edit.status;
+    const jobDone = (id: string) => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done';
+    const before = heavy.length;
+    // Two saves at once (Share starts each without waiting for the other): export one's first file runs...
+    const one = engine.startExport({ photoIds: [a, b], format: 'jpeg', longEdge: null, quality: 0.9, held: [] });
+    const two = engine.startExport({ photoIds: [c, f], format: 'jpeg', longEdge: null, quality: 0.9, held: [] });
+    await settle(() => heavy.length === before + 1);
+    // ...export two's first file waits, and so does a background edit for the pick queue...
+    engine.setPicked(g, true);
+    engine.editPicks();
+    await afterDownloadGap();
+    // ...when the person asks for another photo now.
+    engine.editNow(h);
+    await afterDownloadGap();
+    assert.equal(heavy.length, before + 1, 'a running export file is never pre-empted');
+    exportsWaiting.shift()!();
+    await settle(() => heavy.length > before + 1);
+    assert.deepEqual(heavy[before + 1], { type: 'analyse', lane: 'foreground', id: h },
+      `the photo asked for now starts before the next export file (got ${heavy.slice(before + 1).map((j) => j.type).join(', ')})`);
+    // Both exports and the background edit still finish.
+    await settle(() => {
+      if (exportsWaiting.length) exportsWaiting.shift()!();
+      return jobDone(one) && jobDone(two) && status(g) === 'ready' && status(h) === 'ready';
+    }, 10_000);
+    assert.equal(heavy.filter((j) => j.type === 'analyse' && j.id === g).length, 1);
   });
 
   engine.dispose();

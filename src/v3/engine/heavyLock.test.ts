@@ -119,3 +119,22 @@ test('a hold waits its turn by class like any job', async () => {
   await bg;
   assert.deepEqual(log, ['running', 'detail', 'background']);
 });
+
+test('a waiter whose class is a getter is ranked by its class at grant time, not when it asked', async () => {
+  for (const urgent of [false, true]) {
+    const lock = createHeavyLock();
+    const log: string[] = [];
+    const running = gate(log, 'running');
+    void lock.run(HEAVY.exportFile, running.work);
+    await tick();
+    // The edit pump asks as a background edit, and a later export file asks too...
+    let onScreen = false;
+    const pump = lock.run(() => (onScreen ? HEAVY.focusedEdit : HEAVY.backgroundEdit), async () => { log.push('pump'); });
+    const exp = lock.run(HEAVY.exportFile, async () => { log.push('export'); });
+    // ...then, in the second round, the photo on screen joins the pump's queue while it waits.
+    onScreen = urgent;
+    running.finish();
+    await Promise.all([pump, exp]);
+    assert.deepEqual(log, urgent ? ['running', 'pump', 'export'] : ['running', 'export', 'pump']);
+  }
+});

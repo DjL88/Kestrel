@@ -35,7 +35,7 @@ import {
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
-import { createHeavyLock, HEAVY, type HeavyClass } from './heavyLock';
+import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
@@ -838,7 +838,7 @@ export function createV3Engine(): V3Engine {
   // Served by class, then arrival (heavyLock.ts): 100%, then the photo on screen, export files, background edits, and
   // last the sensor measure of a RAW with no preview. A running job is never pre-empted.
   const heavy = createHeavyLock();
-  const runHeavy = <T>(cls: HeavyClass, work: () => Promise<T>): Promise<T> => heavy.run(cls, work);
+  const runHeavy = <T>(cls: HeavyRank, work: () => Promise<T>): Promise<T> => heavy.run(cls, work);
 
   /** Take the lock and keep it until the returned release is called (the 100% detail stage lives that long). */
   const holdHeavy = (): Promise<() => void> => heavy.hold(HEAVY.detail);
@@ -981,17 +981,38 @@ export function createV3Engine(): V3Engine {
 
   const partsState = (auto: PhotoEdit, off: readonly V3AutoPart[] | undefined) => autoPartsIn(auto).map((part) => ({ part, on: !(off ?? []).includes(part) }));
 
+  /** Drops queue entries no longer waiting for an edit, and gives the photo now at the head. */
+  const editQueueHead = (): Rec | undefined => {
+    for (;;) {
+      const rec = byId.get(editQueue[0]);
+      if (!editQueue.length || (rec && rec.photo.edit.status === 'queued')) return rec;
+      editQueue.shift();
+    }
+  };
+
+  /** The pump's class, read when the slot comes free: that of the photo then at the head of the queue (heavyLock.ts). */
+  const pumpClass = (): HeavyClass => {
+    const head = editQueueHead();
+    return head && analyseLane(head) === 'foreground' ? HEAVY.focusedEdit : HEAVY.backgroundEdit;
+  };
+
   const pumpEdits = async () => {
     if (pumping) return;
     pumping = true;
     try {
-      while (editQueue.length && !disposed) {
+      while (editQueueHead() && !disposed) {
         // New background work waits while a slider is held (and a second after), or while editing is paused.
-        const head = byId.get(editQueue[0]);
-        if (head && analyseLane(head) === 'background') await backgroundGate();
-        const rec = byId.get(editQueue.shift() as string);
-        if (!rec || rec.photo.edit.status !== 'queued') continue;
-        await runHeavy(analyseLane(rec) === 'foreground' ? HEAVY.focusedEdit : HEAVY.backgroundEdit, () => editOne(rec));
+        if (analyseLane(editQueueHead()!) === 'background') await backgroundGate();
+        // The head is taken only once the slot is granted, so a photo put on screen while the pump waits runs next.
+        await runHeavy(pumpClass, async () => {
+          const rec = editQueueHead();
+          if (!rec) return;
+          // The head may have changed while waiting: new background work still waits for the gate (back round the loop).
+          const gate = backgroundMayStart(drag, now());
+          if (analyseLane(rec) === 'background' && !(gate.ok && !editPaused)) return;
+          editQueue.shift();
+          await editOne(rec);
+        });
       }
     } finally {
       pumping = false;
