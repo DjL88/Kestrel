@@ -11,7 +11,12 @@ import type { SkyClipReport } from '../../core/clippedSky';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Photo } from '../contract';
 import { autoDraft, autoLines, handChanges, offParts, usedParts, type AutoLine } from './autoLines';
+import { autoBase, sliderAt } from './adjustLogic';
+import { namedStep } from './historyStore';
 import { ChecksList } from './ChecksList';
+import { AdjustSlider } from './SliderGroup';
+import { useV3Settings } from './settings';
+import { BRIGHT_SLIDERS, sliderPatch } from './sliders';
 import type { OverlayId } from './overlays';
 import { T, known, percent, say, signedValue, type TextKey } from './text';
 
@@ -108,6 +113,8 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
           onCommit={(value) => { engine.setInteracting(false); if (Math.abs(value / 100 - strength) > 0.004) engine.setStrength(photo.id, value / 100); onCommit?.(); }} />
       )}
 
+      {auto && ready && edit.recipe && <BrightParts engine={engine} photo={photo} onDraft={onDraft} onCommit={onCommit} />}
+
       <ChecksList checks={checks} overlay={overlay} onOverlay={onOverlay} sky={sky} recipe={edit.recipe}
         onFix={(patch) => { if (edit.recipe) onDraft({ ...edit.recipe, ...patch }); engine.updateRecipe(photo.id, patch); onCommit?.(); }} />
     </div>
@@ -154,5 +161,36 @@ export function DraftSlider({ label, hint, value, disabled, onStart, onDraft, on
         onPointerUp={commit} onKeyUp={commit} onBlur={commit} />
       {hint && <span id={hintId} className="v3-sr-only">{hint}</span>}
     </div>
+  );
+}
+
+/**
+ * Bright parts, on the Auto tab where the photo is first judged (owner, 30 Nov: "some of the processed puffins look a bit
+ * like too much highlights, but I can't seem to correct"): Highlights and Whites, the same sliders as Adjust › Light,
+ * each one Undo step on release. Highlights at its far end brings the brightest parts down by 60%; Whites then moves the
+ * white point. Detail Auto's highlight shoulder already compressed is not invented back.
+ */
+function BrightParts({ engine, photo, onDraft, onCommit }: Pick<AutoTabProps, 'engine' | 'photo' | 'onDraft' | 'onCommit'>) {
+  const { calmReadouts } = useV3Settings();
+  const recipe = photo.edit.recipe;
+  const base = autoBase(photo.edit);
+  return (
+    <section className="v3-bright-parts" aria-labelledby="v3-bright-title" data-testid="v3-auto-bright">
+      <h4 id="v3-bright-title" className="v3-small-heading">{T.brightTitle}</h4>
+      <p className="v3-hint">{T.brightHint}</p>
+      {BRIGHT_SLIDERS.map((spec) => (
+        <AdjustSlider key={spec.field} spec={spec} recipe={recipe} base={base} disabled={!recipe} calm={calmReadouts} actions={{
+          onStart: () => engine.setInteracting(true),
+          onDraft: (s, value) => { if (recipe) onDraft({ ...recipe, ...sliderPatch(s, value) }); },
+          onCommit: (s, value) => {
+            engine.setInteracting(false);
+            const v = sliderAt(s, value);
+            namedStep(engine, photo.id, say('histSlider', { name: T[s.label], value: signedValue(v) }), () => engine.updateRecipe(photo.id, sliderPatch(s, v)));
+            onCommit?.();
+          },
+          onEnd: () => { engine.setInteracting(false); onDraft(null); },
+        }} />
+      ))}
+    </section>
   );
 }

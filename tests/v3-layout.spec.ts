@@ -15,9 +15,9 @@ async function openEditAt(page: Page, size: { width: number; height: number }, p
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, 2, photo);
-  await expect(page.getByRole('button', { name: /^Edit my best 2\b/ })).toBeVisible({ timeout: 60_000 });
+  await expect(page.getByRole('button', { name: /^Edit 2 picks\b/ })).toBeVisible({ timeout: 60_000 });
   if (SHOTS && size.width === 1440) await page.screenshot({ path: `${SHOTS}/desktop-1440x900-choose.png` });
-  await page.getByRole('button', { name: /^Edit my best 2\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 2 picks\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-view-label')).toHaveText('After', { timeout: 90_000 });
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });

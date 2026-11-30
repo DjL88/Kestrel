@@ -1,19 +1,25 @@
 /**
  * Which photos the Choose grid shows, in which order, and the order of the picks list. Pure, works on the contract types only.
  *
- * Five chips (owner-approved wireframe): Best, Good, To look at, Your choice, All. The ⋯ menu holds Kept, Set aside and
- * Picks, and the sort. "Your choice" is the person's keeps and stars plus the camera's own rating or protect mark read
+ * Six chips: Best of bursts, Good, To look at, Your choice, Picked, All (owner, 30 Nov: "50 best, but 150 landed in best",
+ * so the measured tier and the picks to edit are told apart). The ⋯ menu holds Kept, Set aside, the camera's own
+ * rating (★1 or more … ★5) and its reject mark, and the sort. "Your choice" is the person's keeps and stars plus the camera's own rating or protect mark read
  * from the file: it never changes the measured tier, and a camera reject mark is information only.
  */
 import type { V3EditStatus, V3Photo } from '../contract';
 
-export type ChooseFilter = 'best' | 'good' | 'review' | 'yours' | 'all' | 'kept' | 'setAside' | 'picks';
+export type CameraFilter = 'camera1' | 'camera2' | 'camera3' | 'camera4' | 'camera5' | 'cameraRejected';
+export type ChooseFilter = 'best' | 'good' | 'review' | 'yours' | 'all' | 'kept' | 'setAside' | 'picks' | CameraFilter;
 
 /** The chips always on screen, in order. */
-export const CHOOSE_CHIPS: readonly ChooseFilter[] = ['best', 'good', 'review', 'yours', 'all'];
+export const CHOOSE_CHIPS: readonly ChooseFilter[] = ['best', 'good', 'review', 'yours', 'picks', 'all'];
 /** The filters in the ⋯ menu. */
-export const MORE_FILTERS: readonly ChooseFilter[] = ['kept', 'setAside', 'picks'];
-export const CHOOSE_FILTERS: readonly ChooseFilter[] = [...CHOOSE_CHIPS, ...MORE_FILTERS];
+export const MORE_FILTERS: readonly ChooseFilter[] = ['kept', 'setAside'];
+/** The camera's own marks, read from the file (information only: they never set a decision). In the ⋯ menu. */
+export const CAMERA_FILTERS: readonly CameraFilter[] = ['camera1', 'camera2', 'camera3', 'camera4', 'camera5', 'cameraRejected'];
+export const CHOOSE_FILTERS: readonly ChooseFilter[] = [...CHOOSE_CHIPS, ...MORE_FILTERS, ...CAMERA_FILTERS];
+/** The stars a camera filter asks for (that many or more), or 0 for the reject mark. */
+export const cameraFilterStars = (filter: CameraFilter): number => (filter === 'cameraRejected' ? 0 : Number(filter.slice(6)));
 
 export type ChooseSort = 'shoot' | 'time' | 'rating' | 'best';
 export const CHOOSE_SORTS: readonly ChooseSort[] = ['shoot', 'time', 'rating', 'best'];
@@ -47,6 +53,9 @@ export function matchesFilter(photo: FilterPhoto, filter: ChooseFilter): boolean
     case 'kept': return photo.decision === 'keep';
     case 'setAside': return photo.decision === 'reject';
     case 'picks': return photo.picked;
+    case 'cameraRejected': return photo.exif?.cameraFlag === 'rejected';
+    case 'camera1': case 'camera2': case 'camera3': case 'camera4': case 'camera5':
+      return cameraStars(photo) >= cameraFilterStars(filter);
     default: return true;
   }
 }

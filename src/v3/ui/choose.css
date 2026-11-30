@@ -194,3 +194,60 @@
 .v3-badge-word.v3-ready:not(.is-ready) { font-style: italic; color: var(--text-secondary); }
 .v3-found-line { margin: 0; font-weight: 600; }
 .v3-pack-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
+
+/* ---------------------------------------------------------------- Round 2 (owner, 30 Nov): about 80% of the size on a
+   computer and a tablet, so the photos get the room; 36 px targets with a mouse, never under 44 px on touch or pen,
+   and no text under 11 px. The phone keeps its own sizes. */
+.v3-choose.is-places:not(.is-phone) { --v3-target: 36px; gap: 6px; padding: 8px 16px 0; font-size: 13px; }
+.v3-shell:is([data-layout="tablet"], [data-input="touch"], [data-input="pen"]) .v3-choose.is-places:not(.is-phone) { --v3-target: 44px; }
+.v3-choose.is-places:not(.is-phone) .v3-count-heading { font-size: 19px; }
+.v3-choose.is-places:not(.is-phone) .v3-progress-line { font-size: 12px; }
+.v3-choose.is-places:not(.is-phone) .v3-filters { gap: 6px; }
+.v3-choose.is-places:not(.is-phone) .v3-filter { font-size: 12px; padding: 2px 12px; }
+.v3-choose.is-places:not(.is-phone) .v3-filter[aria-pressed="true"] { padding: 1px 11px; }
+.v3-choose.is-places:not(.is-phone) .v3-check { font-size: 12px; gap: 6px; }
+.v3-choose.is-places:not(.is-phone) .v3-check input { width: 16px; height: 16px; }
+.v3-choose.is-places:not(.is-phone) .v3-button { font-size: 12px; padding: 4px 12px; min-height: var(--v3-target); }
+.v3-choose.is-places:not(.is-phone) .v3-more-button { min-width: var(--v3-target); font-size: 15px; padding: 0 10px; }
+.v3-choose.is-places:not(.is-phone) .v3-segmented-label { font-size: 11px; }
+.v3-choose.is-places:not(.is-phone) .v3-segment { font-size: 12px; padding: 2px 11px; }
+.v3-choose.is-places:not(.is-phone) .v3-group-current { font-size: 13px; }
+.v3-choose.is-places:not(.is-phone) .v3-group-hint { font-size: 11px; }
+.v3-choose.is-places:not(.is-phone) .v3-menu-item { min-height: var(--v3-target); font-size: 13px; padding: 4px 10px; }
+.v3-choose.is-places:not(.is-phone) .v3-group-name { font-size: 13px; }
+.v3-choose.is-places:not(.is-phone) .v3-group-meta { font-size: 11px; }
+.v3-choose.is-places:not(.is-phone) .v3-tile-caption { font-size: 11px; line-height: 16px; padding: 0 6px 2px; }
+.v3-choose.is-places:not(.is-phone) .v3-grid { padding: 8px; }
+.v3-choose.is-places:not(.is-phone) .v3-verdict { font-size: 14px; }
+.v3-choose.is-places:not(.is-phone) .v3-source-line, .v3-choose.is-places:not(.is-phone) .v3-yours { font-size: 12px; }
+.v3-choose.is-places:not(.is-phone) .v3-keys { font-size: 11px; }
+
+/* Edit my best: one slim row, 56 px at most; the hint gives way (its words are in its tooltip). */
+.v3-choose.is-places:not(.is-phone) .v3-pickbar {
+  flex-wrap: nowrap; gap: 14px; padding: 6px 16px; margin: 0 -16px; max-height: 56px; overflow: hidden; white-space: nowrap;
+}
+.v3-choose.is-places:not(.is-phone) .v3-pickbar-title { font-size: 13px; flex: none; }
+.v3-choose.is-places:not(.is-phone) .v3-pickbar .v3-pickbar-hint { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.v3-choose.is-places:not(.is-phone) .v3-pickbar .v3-check { flex: none; }
+.v3-choose.is-places:not(.is-phone) .v3-stepper-button { min-width: var(--v3-target); min-height: var(--v3-target); font-size: 16px; }
+.v3-choose.is-places:not(.is-phone) .v3-edit-best { min-height: max(40px, var(--v3-target)); padding: 6px 18px; font-size: 14px; box-shadow: none; flex: none; }
+
+/* In the ⋯ menu: the camera's rating as small chips in two rows. */
+.v3-menu-row { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 8px 6px; max-width: 280px; }
+.v3-menu-chip {
+  display: inline-flex; align-items: center; gap: 4px; min-height: var(--v3-target, 44px); padding: 2px 10px; font: inherit;
+  font-size: 12px; font-weight: 600; color: inherit; background: transparent; border: 1px solid var(--border-default);
+  border-radius: 999px; cursor: pointer;
+}
+.v3-menu-chip:hover { background: var(--bg-surface-hover); }
+.v3-menu-chip[aria-pressed="true"] { border: 2px solid var(--text-primary); font-weight: 800; }
+
+/* The photo's menu (right-click, long press, Shift+F10): fixed, kept in the window, Edit first and in bold. */
+.v3-choose-menu {
+  position: fixed; z-index: 60; min-width: 200px; display: flex; flex-direction: column; padding: 6px;
+  border-radius: var(--radius-lg); background: var(--bg-surface-raised); border: 1px solid var(--border-default); box-shadow: var(--shadow-panel);
+}
+.v3-choose-menu .v3-menu-item { color: inherit; font: inherit; font-size: 13px; cursor: pointer; }
+.v3-choose-menu .v3-menu-item.is-first { font-weight: 800; }
+.v3-menu-item-word { display: inline-flex; align-items: center; gap: 8px; }
+.v3-shell:is([data-layout="phone"], [data-layout="tablet"], [data-input="touch"], [data-input="pen"]) .v3-choose-menu .v3-menu-item { min-height: 48px; font-size: 15px; }
