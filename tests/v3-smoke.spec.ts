@@ -105,16 +105,17 @@ async function touch(page: import('@playwright/test').Page, selector: string, ki
   await cdp.detach();
 }
 
-test('V3 Add screen says how it works, and the steps sit at the bottom on a phone', async ({ page }, testInfo) => {
+test('V3 Add says how it works; the places are a rail on a computer and one tab bar at the bottom of a phone', async ({ page }, testInfo) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('heading', { name: 'How it works' })).toBeVisible();
-  const steps = page.getByRole('navigation', { name: 'Steps' });
-  await expect(steps.getByRole('button', { name: /Add/ })).toHaveAttribute('aria-current', 'step');
-  const box = (await steps.boundingBox())!;
+  const placesNav = page.getByRole('navigation', { name: 'Places' });
+  await expect(placesNav).toHaveCount(1);
+  await expect(placesNav.getByRole('button', { name: /^Add/ })).toHaveAttribute('aria-current', 'page');
+  const box = (await placesNav.boundingBox())!;
   const viewport = page.viewportSize()!;
   if (testInfo.project.name === 'phone') expect(box.y + box.height).toBeGreaterThan(viewport.height - 4);
-  else expect(box.y).toBeLessThan(80);
+  else expect(box.x).toBeLessThan(80);
 });
 
 test('V3 Choose: the large view opens, zooms with + and -, and shows the decisions under the photo', async ({ page }, testInfo) => {

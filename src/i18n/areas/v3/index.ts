@@ -17,8 +17,21 @@ import { sv } from './sv';
 import { nb } from './nb';
 import { fi } from './fi';
 import { is } from './is';
+import { placesDrafts } from './placesDrafts';
+import type { DraftLanguage } from './source';
 
-const translations = { 'en-US': enUS, 'en-CA': enCA, cy, gd, ga, fr, de, es, nl, it, pt, da, sv, nb, fi, is };
+/** Each package's fragment drafts (see `source.ts`), laid over the language's main file. Add a fragment's drafts here. */
+const FRAGMENT_DRAFTS = [placesDrafts] as const;
+const withFragments = <T extends object>(code: DraftLanguage, base: T): T =>
+  Object.assign({}, base, ...FRAGMENT_DRAFTS.map((drafts) => drafts[code])) as T;
+
+const translations = {
+  'en-US': enUS, 'en-CA': enCA,
+  cy: withFragments('cy', cy), gd: withFragments('gd', gd), ga: withFragments('ga', ga), fr: withFragments('fr', fr),
+  de: withFragments('de', de), es: withFragments('es', es), nl: withFragments('nl', nl), it: withFragments('it', it),
+  pt: withFragments('pt', pt), da: withFragments('da', da), sv: withFragments('sv', sv), nb: withFragments('nb', nb),
+  fi: withFragments('fi', fi), is: withFragments('is', is),
+};
 
 /** Words for InFlight V3 (Add photos, Choose, Edit best, Export), in the session's language. */
 export const v3Text = localise(source, translations);
