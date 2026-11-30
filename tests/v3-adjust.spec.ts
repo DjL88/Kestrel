@@ -242,14 +242,15 @@ test('Masks: the brush paints with the mouse on a computer, erase is a switch, e
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   // The mask view is already on while Masks is open.
   await expect(page.getByTestId('v3-mask-overlay')).toBeVisible();
-  const painted = await page.getByTestId('v3-mask-overlay').evaluate((el) => {
+  // The view was on before the stroke, so wait for the committed stroke to be drawn (a slow runner commits after this
+  // line is reached).
+  await expect.poll(() => page.getByTestId('v3-mask-overlay').evaluate((el) => {
     const c = el as HTMLCanvasElement;
     const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
     let n = 0;
     for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n += 1;
     return n;
-  });
-  expect(painted).toBeGreaterThan(50);
+  })).toBeGreaterThan(50);
   await shot(page, 'masks-brush', testInfo.project.name);
   await page.getByTestId('v3-brush-erase').click();
   await expect(page.getByTestId('v3-brush-erase')).toHaveAttribute('aria-pressed', 'true');
