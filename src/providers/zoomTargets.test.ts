@@ -104,6 +104,31 @@ test('no detector either: the outline\'s own failure stands', async () => {
   await assert.rejects(searchZoomTargets(s), /subject mask model/);
 });
 
+test('a detector that failed to load earlier gets one fresh try in this search, so Zoom to eye is not stuck on the centre', async () => {
+  let resets = 0;
+  let failing = true;
+  const s = search({
+    detectorBox: async () => { if (failing) throw new Error('The subject tools could not load. Reload the page and try again.'); return BOX; },
+    retryDetector: () => { resets += 1; failing = false; },
+  });
+  const found = await searchZoomTargets(s);
+  assert.equal(found.source, 'detectorBox');
+  assert.ok(found.subject, 'the subject from the second try');
+  assert.equal(resets, 1);
+  assert.equal(s.boxAsked(), 2);
+});
+
+test("a detector that fails again after its fresh try: the outline's own failure stands, and it is tried only twice", async () => {
+  let resets = 0;
+  const s = search({
+    detectorBox: () => Promise.reject(new Error('The subject tools could not load.')),
+    retryDetector: () => { resets += 1; },
+  });
+  await assert.rejects(searchZoomTargets(s), /subject mask model/);
+  assert.equal(resets, 1);
+  assert.equal(s.boxAsked(), 2);
+});
+
 test('nothing detected, or a doubtful box, gives no subject (the zoom goes to the centre)', async () => {
   assert.deepEqual(await searchZoomTargets(search({ detectorBox: async () => null })), { eye: null, subject: null, source: 'detectorBox' });
   assert.deepEqual(await searchZoomTargets(search({ detectorBox: async () => ({ ...BOX, score: 0.31 }) })), { eye: null, subject: null, source: 'detectorBox' });
