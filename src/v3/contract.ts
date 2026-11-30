@@ -282,7 +282,7 @@ export interface V3ExportProgress {
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 
 /**
@@ -314,6 +314,19 @@ export interface V3Job {
   originalsUntouched: true;
   /** Seen by the person (the Jobs bar's "Done" marker clears). */
   seen: boolean;
+}
+
+/**
+ * Long work a place hands the engine (Share › Video): it runs as a job in the snapshot, so it shows in the Jobs bar,
+ * keeps going when the person leaves the place, can be stopped there, and ends with a receipt. `run` reports progress
+ * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
+ */
+export interface V3TaskRequest {
+  kind: 'video';
+  /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
+  name: string;
+  total: number;
+  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[] }>;
 }
 
 // ---------------------------------------------------------------- fast pictures for the editor
@@ -450,6 +463,8 @@ export interface V3Engine {
 
   /** Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. */
   startExport(request: V3ExportRequest): string;
+  /** Start a place's own long work (a Share video) as a job; returns the job id. Stopped with `stopJob`. */
+  startTask(request: V3TaskRequest): string;
   /** Stop a job after the current file (export) or photo (editing your best). */
   stopJob(jobId: string): void;
   /** Pause or resume editing your best. */
