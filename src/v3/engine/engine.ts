@@ -28,7 +28,7 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
-import { freeMemoryBytes } from '../../providers/nativeResourceSample';
+import { nativeMachine } from '../../providers/nativeResourceSample';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
@@ -48,7 +48,7 @@ import { openPipelineCache } from './pipelineCache';
 import { createPipelineRunners } from './pipelineRunners';
 import { planPool } from './pipelineScheduler';
 import {
-  coreBudget, measureWorkers, pipelineWorkers, sameBudget, toneHelpersPerLane, type CoreActivity, type CoreBudget,
+  coreBudget, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget,
 } from '../../core/coreBudget';
 
 const HEAD_BYTES = 64;
@@ -268,12 +268,15 @@ export function createV3Engine(): V3Engine {
       syncLanes();
     },
   });
-  // The desktop app measures the machine's free memory (src-tauri resource_sample): the budget then follows that, not the
-  // browser's rounded deviceMemory guess (capped at 8 GB). A browser or phone keeps the cautious guess.
-  void freeMemoryBytes().then((bytes) => {
-    if (disposed || bytes === null) return;
-    freeMemoryMB = bytes / (1024 * 1024);
+  // The desktop app measures the machine's free memory and counts its cores (src-tauri resource_sample): the budget then
+  // follows those, not the browser's rounded deviceMemory guess (capped at 8 GB) or a web view's capped core count
+  // (WebKit, the macOS app's web view, says at most 8). A browser or phone keeps what the page reports.
+  void nativeMachine().then((machine) => {
+    if (disposed || !machine) return;
+    if (machine.cores !== null) device.cores = machine.cores;
+    if (machine.freeMemoryBytes !== null) freeMemoryMB = machine.freeMemoryBytes / (1024 * 1024);
     pipeline.scheduler.replan(poolPlan());
+    syncLanes();
   }).catch(() => undefined);
   /** Edits waiting a moment for a photo's subject outline (see waitForOutline). */
   const outlineWaiters = new Map<string, (() => void)[]>();
@@ -515,6 +518,9 @@ export function createV3Engine(): V3Engine {
     slot.worker.postMessage(message);
   };
 
+  /** Measure workers busy now: measuring a photo, or holding one while its HEIC is decoded. */
+  const measuringNow = () => slots.reduce((busy, slot) => busy + (slot.job !== null ? 1 : 0), 0);
+
   /**
    * The import lane shrank (an edit or export began, or the import ended): idle measure workers beyond it are let go
    * now, a worker measuring a photo only once it has finished (the next pump).
@@ -540,6 +546,7 @@ export function createV3Engine(): V3Engine {
       if (!live(rec) || rec.photo.stage !== 'arriving') continue;
       void dispatch(slot, rec);
     }
+    syncLanes();
   };
 
   // ---------------------------------------------------------------- intake
@@ -796,6 +803,17 @@ export function createV3Engine(): V3Engine {
   }
   interface LaneState { worker: Worker | null; waiting: Map<number, Waiting> }
   const lanes: Record<Lane, LaneState> = { foreground: { worker: null, waiting: new Map() }, background: { worker: null, waiting: new Map() } };
+  /** The tone helpers each lane was last told to use (a 'threads' message), so a lane is told again only when it changes. */
+  const sentHelpers: Partial<Record<Lane, number>> = {};
+  /** Each lane's tone helpers from the core budget: the rendering lane's, and the background lane's only while exporting. */
+  const helpersFor = (lane: Lane) => toneHelpersFor(budget, lane, exportStops.size > 0);
+  const sendHelpers = (lane: Lane) => {
+    const worker = lanes[lane].worker;
+    const toneHelpers = helpersFor(lane);
+    if (!worker || sentHelpers[lane] === toneHelpers) return;
+    sentHelpers[lane] = toneHelpers;
+    worker.postMessage({ type: 'threads', toneHelpers } satisfies ThreadsJob);
+  };
   /** Full develops started (RAW sensor decodes or picture decodes for an edit), for the speed spec's double-develop check. */
   let developCount = 0;
 
@@ -830,7 +848,8 @@ export function createV3Engine(): V3Engine {
       if (state.worker === worker) failLane(lane, 'msgEditFailed');
     };
     state.worker = worker;
-    worker.postMessage({ type: 'threads', toneHelpers: toneHelpersPerLane(budget) } satisfies ThreadsJob);
+    sentHelpers[lane] = undefined;
+    sendHelpers(lane);
     return worker;
   };
 
@@ -1290,7 +1309,7 @@ export function createV3Engine(): V3Engine {
 
   /** What is running now, for the core budget. */
   const laneActivity = (): CoreActivity => ({
-    importing: arrivingCount > 0 || admitting() > 0 || measureQueue.length > 0 || running.size > 0 || pipeline.scheduler.pending() > 0,
+    importing: arrivingCount > 0 || admitting() > 0 || measureQueue.length > 0 || measuringNow() > 0 || pipeline.scheduler.pending() > 0,
     editing: focusId !== null || editQueue.length > 0 || lanes.foreground.waiting.size > 0 || lanes.background.waiting.size > 0,
     exporting: exportStops.size > 0,
   });
@@ -1304,20 +1323,26 @@ export function createV3Engine(): V3Engine {
   function syncLanes(): void {
     if (disposed) return;
     const next = coreBudget({ ...device, activity: laneActivity() });
-    const pipe = pipelineWorkers(next, running.size);
+    // The measure workers busy now (a HEIC still being decoded counts: its slot is taken), and while photos wait to be
+    // measured, the workers they will take: a measure that has just finished never lends its core to the pipeline.
+    const pipe = pipelineWorkers(next, measuringNow(), measureQueue.length);
     if (pipe !== pipelineSize) { pipelineSize = pipe; pipeline.scheduler.replan(poolPlan()); }
-    if (sameBudget(budget, next)) return;
-    budget = next;
-    const toneHelpers = toneHelpersPerLane(next);
-    for (const lane of Object.values(lanes)) lane.worker?.postMessage({ type: 'threads', toneHelpers } satisfies ThreadsJob);
+    const resized = !sameBudget(budget, next);
+    if (resized) budget = next;
+    // Sent on an export starting or ending too: that moves helpers between the lanes without changing the budget.
+    for (const lane of Object.keys(lanes) as Lane[]) sendHelpers(lane);
+    if (!resized) return;
     trimMeasure();
-    if (laneMarks) mark('v3:lanes', { ...next, measure: measureWorkers(next), pipeline: pipe, toneHelpers });
+    if (laneMarks) {
+      mark('v3:lanes', { ...next, measure: measureWorkers(next), pipeline: pipe, toneHelpers: { foreground: helpersFor('foreground'), background: helpersFor('background') } });
+    }
   }
 
   /** The lanes as they are now, for the speed spec and a person checking a real machine (`?v3speed=1` only). */
   const laneReadout = () => ({
-    ...budget, measure: measureWorkers(budget), measureWorkers: slots.length, pipeline: pipeline.scheduler.pool.workers,
-    toneHelpers: toneHelpersPerLane(budget), activity: laneActivity(),
+    ...budget, measure: measureWorkers(budget), measureWorkers: slots.length, measuring: measuringNow(),
+    pipeline: pipeline.scheduler.pool.workers, pipelineRunning: pipeline.scheduler.running().length,
+    toneHelpers: { foreground: helpersFor('foreground'), background: helpersFor('background') }, activity: laneActivity(),
   });
 
   // ---------------------------------------------------------------- proxy, focus crop, 100% detail

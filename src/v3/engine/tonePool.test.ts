@@ -39,17 +39,17 @@ function fakeHelper(mode: 'ok' | 'error-reply' | 'crash' | 'silent' | 'unreadabl
   return helper;
 }
 
-test('tone helpers per edit lane while editing alone: from the core budget (src/core/coreBudget.ts), at most three', () => {
-  // The screen keeps 1 core below 8 cores and 2 from 8; the two edit lanes are threads themselves; the rest is halved.
+test('tone helpers for the rendering lane while editing alone: from the core budget (src/core/coreBudget.ts), at most three', () => {
+  // The screen keeps 1 core below 8 cores and 2 from 8; the two edit lanes are threads themselves; the rest renders.
   assert.equal(tonePoolSize(1), 0);
   assert.equal(tonePoolSize(2), 0);
-  assert.equal(tonePoolSize(4), 0);
-  assert.equal(tonePoolSize(6), 1);
-  assert.equal(tonePoolSize(8), 2);
+  assert.equal(tonePoolSize(4), 1);
+  assert.equal(tonePoolSize(6), 3);
+  assert.equal(tonePoolSize(8), 3);
   assert.equal(tonePoolSize(10), 3);
   assert.equal(tonePoolSize(16), MAX_HELPERS);
-  assert.equal(tonePoolSize(undefined), 0);
-  assert.equal(tonePoolSize(Number.NaN), 0);
+  assert.equal(tonePoolSize(undefined), 1); // counted as 4 cores
+  assert.equal(tonePoolSize(Number.NaN), 1);
 });
 
 test('resize takes effect at the next tone pass: extra helpers are let go, new ones made, the pixels the same', async () => {

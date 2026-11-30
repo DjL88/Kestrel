@@ -14,6 +14,12 @@ pub struct Sample {
     /** Whole-machine CPU use since the previous sample, 0 to 1. Absent on the first sample (no interval yet). */
     pub cpu: Option<f32>,
     pub available_memory_bytes: u64,
+    /**
+     * Logical cores the system gives this process (std::thread::available_parallelism). The V3 core budget
+     * (src/core/coreBudget.ts) prefers it to navigator.hardwareConcurrency, which WebKit, the macOS app's web view,
+     * reports as at most 8. Absent when it cannot be read.
+     */
+    pub cores: Option<u32>,
 }
 
 pub struct Sampler(Mutex<Option<System>>);
@@ -35,7 +41,8 @@ impl Sampler {
         system.refresh_cpu_usage();
         system.refresh_memory_specifics(MemoryRefreshKind::nothing().with_ram());
         let cpu = (!first).then(|| (system.global_cpu_usage() / 100.0).clamp(0.0, 1.0));
-        Some(Sample { cpu, available_memory_bytes: system.available_memory() })
+        let cores = std::thread::available_parallelism().ok().and_then(|n| u32::try_from(n.get()).ok());
+        Some(Sample { cpu, available_memory_bytes: system.available_memory(), cores })
     }
 }
 
@@ -49,6 +56,7 @@ mod tests {
         let first = sampler.sample().expect("system figures");
         assert_eq!(first.cpu, None, "no CPU figure before there is an interval to measure");
         assert!(first.available_memory_bytes > 0);
+        assert!(first.cores.expect("a core count") >= 1);
         std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
         let second = sampler.sample().expect("system figures");
         let cpu = second.cpu.expect("a CPU figure once there is an interval");

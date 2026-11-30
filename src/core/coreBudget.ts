@@ -20,8 +20,9 @@
  * measure decodes a picture), as V2's limitsForDevice (src/core/engineScheduler.ts) holds low-memory devices back.
  *
  * The core count is what the platform reports. Browsers may report fewer than the machine has (WebKit reports at most 8,
- * so a 10-core Mac counts as 8 there): the budget then follows the smaller number, never a guess. Unknown counts as
- * UNKNOWN_CORES.
+ * so a 10-core Mac counts as 8 in Safari): the budget then follows the smaller number, never a guess. The desktop app
+ * counts the cores itself (src-tauri resource_sample.rs), so the macOS app, whose web view is WebKit, is not capped.
+ * Unknown counts as UNKNOWN_CORES.
  */
 
 export interface CoreActivity {
@@ -34,7 +35,7 @@ export interface CoreActivity {
 }
 
 export interface CoreBudgetInput {
-  /** navigator.hardwareConcurrency (undefined when the platform does not say). */
+  /** The desktop app's own count, else navigator.hardwareConcurrency (undefined when the platform does not say). */
   cores?: number;
   /** navigator.deviceMemory in GB, when known (Chromium caps it at 8). */
   deviceMemoryGB?: number;
@@ -102,16 +103,31 @@ export function coreBudget(input: CoreBudgetInput): CoreBudget {
  */
 export const measureWorkers = (budget: CoreBudget): number => Math.max(1, Math.min(MAX_MEASURE_WORKERS, budget.import));
 
-/** Pipeline tasks at once: what the busy measure workers leave of the import lane, at least one so it never stalls. */
-export const pipelineWorkers = (budget: CoreBudget, measuring: number): number =>
-  Math.max(1, budget.import - Math.max(0, Math.floor(measuring)));
+/**
+ * Pipeline tasks at once: what the measure workers leave of the import lane, at least one so it never stalls. `measuring`
+ * is the measure workers busy now; while `queued` photos still wait to be measured, the workers they will take are held
+ * back too, so a measure that has just finished never lends its core to the pipeline before the next one starts.
+ */
+export const pipelineWorkers = (budget: CoreBudget, measuring: number, queued = 0): number => {
+  const busy = Math.max(0, Math.floor(measuring));
+  const held = queued > 0 ? Math.max(busy, Math.min(measureWorkers(budget), busy + Math.floor(queued))) : busy;
+  return Math.max(1, budget.import - held);
+};
+
+/** The two edit lanes (engine.ts): the foreground one renders what is on screen, the background one analyses and exports. */
+export type EditLane = 'foreground' | 'background';
 
 /**
- * Tone helpers for each edit lane: the foreground share less the edit lanes themselves, split between the lanes, at
- * most MAX_TONE_HELPERS each (16 cores while importing: 4 = 2 lanes + 1 helper each; 16 cores editing alone: 3 each).
+ * Tone helpers for one edit lane: the foreground share less the two edit lanes themselves, given to the lane that uses
+ * them, at most MAX_TONE_HELPERS each. Only the foreground lane's renders tone on helpers; the background lane gets half
+ * of them only while an export runs (an export's work there), otherwise none. 16 cores while importing and editing:
+ * 4 = 2 lanes + 2 helpers for the foreground lane; exporting too: 1 helper each.
  */
-export const toneHelpersPerLane = (budget: CoreBudget): number =>
-  Math.max(0, Math.min(MAX_TONE_HELPERS, Math.floor((budget.foreground - EDIT_LANES) / EDIT_LANES)));
+export const toneHelpersFor = (budget: CoreBudget, lane: EditLane, exporting: boolean): number => {
+  const spare = Math.max(0, budget.foreground - EDIT_LANES);
+  const share = !exporting ? (lane === 'foreground' ? spare : 0) : lane === 'foreground' ? Math.ceil(spare / 2) : Math.floor(spare / 2);
+  return Math.min(MAX_TONE_HELPERS, share);
+};
 
 export const sameBudget = (a: CoreBudget | null, b: CoreBudget | null): boolean =>
   !!a && !!b && a.cores === b.cores && a.reserve === b.reserve && a.foreground === b.foreground && a.import === b.import && a.shared === b.shared;

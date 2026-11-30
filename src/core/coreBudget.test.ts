@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  coreBudget, LOW_MEMORY_IMPORT, MAX_MEASURE_WORKERS, measureWorkers, pipelineWorkers, sameBudget, toneHelpersPerLane, UNKNOWN_CORES, type CoreActivity,
+  coreBudget, LOW_MEMORY_IMPORT, MAX_MEASURE_WORKERS, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, UNKNOWN_CORES, type CoreActivity,
 } from './coreBudget';
 
 const ALL: CoreActivity = { importing: true, editing: true, exporting: true };
@@ -96,14 +96,48 @@ test('the pipeline takes what the measure workers leave of the import lane, at l
   assert.equal(pipelineWorkers(b, 12), 1);
 });
 
-test('tone helpers per edit lane: the foreground share less the two edit lanes, halved, at most three', () => {
-  const helpers = (cores: number, activity: CoreActivity = ALL) => toneHelpersPerLane(coreBudget({ cores, activity }));
-  assert.equal(helpers(16), 1); // 4 = two lanes + one helper each
-  assert.equal(helpers(10), 0);
-  assert.equal(helpers(16, { importing: false, editing: true, exporting: false }), 3); // 14 threads, capped
-  assert.equal(helpers(8, { importing: false, editing: true, exporting: false }), 2);
-  assert.equal(helpers(4, { importing: false, editing: true, exporting: false }), 0);
-  assert.equal(helpers(16, { importing: true, editing: false, exporting: false }), 0);
+test('photos still waiting to be measured keep their measure workers: a finished measure never lends its core out', () => {
+  const b = coreBudget({ cores: 16, activity: ALL });
+  // One of eight measures finished and photos are queued: the next measure takes that worker, not the pipeline.
+  assert.equal(pipelineWorkers(b, 7, 150), 2);
+  assert.equal(pipelineWorkers(b, 0, 150), 2);
+  // Fewer photos queued than free workers: only those are held back.
+  assert.equal(pipelineWorkers(b, 5, 1), 4);
+  // The queue empty: the measures still running are all that is held back.
+  assert.equal(pipelineWorkers(b, 7, 0), 3);
+  for (let busy = 0; busy <= measureWorkers(b); busy += 1) {
+    for (const queued of [0, 1, 3, 200]) {
+      const measuring = Math.max(busy, queued > 0 ? Math.min(measureWorkers(b), busy + queued) : 0);
+      assert.ok(measuring + pipelineWorkers(b, busy, queued) <= b.import, `${busy} busy, ${queued} queued`);
+    }
+  }
+});
+
+test('tone helpers go to the lane that uses them: the foreground lane renders, the background lane only while exporting', () => {
+  const helpers = (cores: number, activity: CoreActivity = ALL) => {
+    const b = coreBudget({ cores, activity });
+    return [toneHelpersFor(b, 'foreground', activity.exporting), toneHelpersFor(b, 'background', activity.exporting)];
+  };
+  const IMPORT_EDIT: CoreActivity = { importing: true, editing: true, exporting: false };
+  // The owner's case: 4 foreground threads = the two edit lanes + 2 helpers, split while an export runs.
+  assert.deepEqual(helpers(16), [1, 1]);
+  assert.deepEqual(helpers(16, IMPORT_EDIT), [2, 0]);
+  assert.deepEqual(helpers(10), [1, 0]);
+  assert.deepEqual(helpers(8), [0, 0]);
+  // Nothing importing: the borrowed cores, at most MAX_TONE_HELPERS each.
+  assert.deepEqual(helpers(16, { importing: false, editing: true, exporting: false }), [3, 0]);
+  assert.deepEqual(helpers(16, { importing: false, editing: true, exporting: true }), [3, 3]);
+  assert.deepEqual(helpers(8, { importing: false, editing: true, exporting: false }), [3, 0]);
+  assert.deepEqual(helpers(4, { importing: false, editing: true, exporting: false }), [1, 0]);
+  assert.deepEqual(helpers(16, { importing: true, editing: false, exporting: false }), [0, 0]);
+  // Never more than the foreground share: the two lanes and every helper together.
+  for (let cores = 1; cores <= 64; cores += 1) {
+    for (const exporting of [false, true]) {
+      const b = coreBudget({ cores, activity: { importing: true, editing: true, exporting } });
+      const used = 2 + toneHelpersFor(b, 'foreground', exporting) + toneHelpersFor(b, 'background', exporting);
+      assert.ok(used <= Math.max(2, b.foreground), `${cores} cores: ${used} threads in a ${b.foreground}-thread share`);
+    }
+  }
 });
 
 test('sameBudget compares the lanes', () => {

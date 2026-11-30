@@ -41,6 +41,28 @@ export function startNativeResourceSampling(
   return () => { stopped = true; if (timer) clearTimeout(timer); update(null); };
 }
 
+/**
+ * The machine's logical cores and free memory now, from the desktop app (resource_sample.rs), for the V3 core budget
+ * (src/core/coreBudget.ts). The core count matters on macOS: the app's web view (WebKit) reports at most 8 in
+ * navigator.hardwareConcurrency. Null where there is no measurement (a browser, a phone); `cores` is null from an older
+ * build that does not say, or when the figure is not a whole positive number.
+ */
+export async function nativeMachine(
+  read: () => Promise<{ availableMemoryBytes: number; cores?: number | null }> = async () => (await import('@tauri-apps/api/core')).invoke('resource_sample'),
+  available: () => boolean = hasNativeRaw,
+): Promise<{ freeMemoryBytes: number | null; cores: number | null } | null> {
+  if (!available()) return null;
+  try {
+    const { availableMemoryBytes, cores } = await read();
+    return {
+      freeMemoryBytes: Number.isFinite(availableMemoryBytes) && availableMemoryBytes >= 0 ? availableMemoryBytes : null,
+      cores: typeof cores === 'number' && Number.isInteger(cores) && cores >= 1 ? cores : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** The machine's free memory now, from the desktop app; null where there is no measurement (a browser, an older build). */
 export async function freeMemoryBytes(
   read: () => Promise<{ availableMemoryBytes: number }> = async () => (await import('@tauri-apps/api/core')).invoke('resource_sample'),

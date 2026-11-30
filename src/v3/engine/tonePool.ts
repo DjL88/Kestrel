@@ -6,7 +6,7 @@
  * (tonePool.test.ts). The calling thread tones one band itself while the helpers tone the others. A band whose helper
  * fails or is missing is toned here instead, so a render never fails because of a helper.
  */
-import { coreBudget, EDIT_LANES, MAX_TONE_HELPERS, toneHelpersPerLane } from '../../core/coreBudget';
+import { coreBudget, EDIT_LANES, MAX_TONE_HELPERS, toneHelpersFor } from '../../core/coreBudget';
 import { applyToneRgb16 } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
 
@@ -20,12 +20,13 @@ export const MAX_HELPERS = MAX_TONE_HELPERS;
 export const BAND_TIMEOUT_MS = 8_000;
 
 /**
- * Helpers for one edit lane on a machine with `cores` logical cores while the person edits and nothing imports: the
- * core budget's foreground share (src/core/coreBudget.ts) less the two edit lanes, halved, at most MAX_HELPERS. The
- * engine re-sizes each lane from the live budget (`resize`), so an import beside the edit takes its share back.
+ * Helpers for the rendering (foreground) edit lane on a machine with `cores` logical cores while the person edits and
+ * nothing imports or exports: the core budget's foreground share (src/core/coreBudget.ts) less the two edit lanes, at
+ * most MAX_HELPERS. Only a starting size: the engine sends each lane its own number from the live budget before any job
+ * (`resize`), so an import or an export beside the edit takes its share.
  */
 export function tonePoolSize(cores: number | undefined): number {
-  return toneHelpersPerLane(coreBudget({ cores, activity: { importing: false, editing: true, exporting: false } }));
+  return toneHelpersFor(coreBudget({ cores, activity: { importing: false, editing: true, exporting: false } }), 'foreground', false);
 }
 
 /** Whole-pixel bands [start, end) in pixels, as even as can be, for `parts` workers over `pixels` pixels. */

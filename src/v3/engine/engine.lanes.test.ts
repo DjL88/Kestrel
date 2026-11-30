@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { EditJob, EditReply, MeasureJob, MeasureReply, ThreadsJob } from './protocol';
 import type { V3Engine, V3Measures } from '../contract';
-import { coreBudget, toneHelpersPerLane } from '../../core/coreBudget';
+import { coreBudget, toneHelpersFor } from '../../core/coreBudget';
 
 type Sent = { lane: string; job: EditJob | ThreadsJob };
 /** Measure workers alive at once, at most. */
@@ -149,8 +149,8 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
       assert.equal(first.job.type, 'threads', `${lane}: told its helpers before any job`);
     }
     // Every number sent is one the budget gives for some mix of work on this machine.
-    const possible = new Set([false, true].flatMap((importing) => [false, true].map((editing) =>
-      toneHelpersPerLane(coreBudget({ cores, activity: { importing, editing, exporting: false } })))));
+    const possible = new Set([false, true].flatMap((importing) => [false, true].flatMap((editing) => [false, true].flatMap((exporting) =>
+      (['foreground', 'background'] as const).map((lane) => toneHelpersFor(coreBudget({ cores, activity: { importing, editing, exporting } }), lane, exporting))))));
     for (const s of sent) if (s.job.type === 'threads') assert.ok(possible.has(s.job.toneHelpers), `${s.job.toneHelpers} helpers`);
     type LaneMark = { reserve: number; cores: number; import: number };
     const lastMark = () => ((globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:lanes') as PerformanceMark[])
@@ -165,10 +165,12 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => measureAlive === 1);
     // The readout for a real machine: the budget's own numbers, the live pool sizes and what is running.
     const readout = (g.__inflightV3 as { lanes: () => Record<string, unknown> }).lanes();
-    for (const key of ['cores', 'reserve', 'foreground', 'import', 'measure', 'measureWorkers', 'pipeline', 'toneHelpers', 'activity']) {
+    for (const key of ['cores', 'reserve', 'foreground', 'import', 'measure', 'measureWorkers', 'measuring', 'pipeline', 'pipelineRunning', 'toneHelpers', 'activity']) {
       assert.ok(key in readout, key);
     }
-    assert.equal(readout.toneHelpers, toneHelpersPerLane(readout as unknown as Parameters<typeof toneHelpersPerLane>[0]));
+    const budgetNow = readout as unknown as Parameters<typeof toneHelpersFor>[0];
+    const exporting = (readout.activity as { exporting: boolean }).exporting;
+    assert.deepEqual(readout.toneHelpers, { foreground: toneHelpersFor(budgetNow, 'foreground', exporting), background: toneHelpersFor(budgetNow, 'background', exporting) });
   });
 
   await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {
