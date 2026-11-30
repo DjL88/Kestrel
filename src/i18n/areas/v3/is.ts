@@ -98,6 +98,8 @@ export const is: AreaTranslation<typeof source> = {
   reasonFrameDark: "Myndin er dökk",
   reasonFrameBright: "Myndin er ljós",
   reasonTooPlain: "Of einsleitt til að meta skerpu",
+  reasonSharpBesideFocus: "Skarpt rétt við hliðina á þar sem myndavélin fókusaði",
+  reasonPanning: "Fylgimynd: rákóttur bakgrunnurinn er viljandi",
   reasonClipped: "Sum svæði eru hreint hvít eða hreint svört",
   reasonNoisy: "Suðið sést vel",
   reasonStandsOut: "Myndefnið sker sig úr bakgrunninum",

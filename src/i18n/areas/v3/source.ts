@@ -104,6 +104,8 @@ export const source = {
   reasonFrameDark: "The photo is dark",
   reasonFrameBright: "The photo is bright",
   reasonTooPlain: "Too plain to judge sharpness",
+  reasonSharpBesideFocus: "Sharp just beside where the camera focused",
+  reasonPanning: "Panned shot: the streaked background is intended",
   reasonClipped: "Some areas are pure white or pure black",
   reasonNoisy: "Noise is easy to see",
   reasonStandsOut: "The subject stands out from the background",

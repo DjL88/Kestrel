@@ -98,6 +98,8 @@ export const cy: AreaTranslation<typeof source> = {
   reasonFrameDark: "Mae'r llun yn dywyll",
   reasonFrameBright: "Mae'r llun yn olau",
   reasonTooPlain: "Rhy blaen i farnu pa mor finiog yw'r llun",
+  reasonSharpBesideFocus: "Yn finiog wrth ymyl lle ffocysodd y camera",
+  reasonPanning: "Llun panio: mae'r cefndir rhesog yn fwriadol",
   reasonClipped: "Mae rhai mannau'n wyn pur neu'n ddu pur",
   reasonNoisy: "Mae'r sŵn yn hawdd ei weld",
   reasonStandsOut: "Mae'r gwrthrych yn sefyll allan o'r cefndir",

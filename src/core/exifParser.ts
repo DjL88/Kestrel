@@ -303,7 +303,9 @@ export async function parseImageExif(
     // A RAW's start as one buffer, not a Blob: read from a Blob, exifr reads in chunks and missed the lens on Nikon Z 8
     // NEFs (LensModel lies past a 165 KB maker note), so the Info panel said "Lens: Not recorded" for a lens the file names.
     // The bytes are the same head the import already reads (EXIF is within the first 1 MiB on 120/120 real files).
-    const metadata = isHeif ? await readHeifExif(file) : isNikonRaw ? await file.slice(0, RAW_EXIF_BYTES).arrayBuffer() : file;
+    // Where there is no FileReader (Node: the calibration kit, tests), exifr cannot read a Blob at all and every JPEG
+    // came back with no capture time; its head as a buffer reads the same EXIF (APP1 is at most 64 KB, at the start).
+    const metadata = isHeif ? await readHeifExif(file) : isNikonRaw || (typeof FileReader === 'undefined' && typeof Blob !== 'undefined' && file instanceof Blob) ? await file.slice(0, RAW_EXIF_BYTES).arrayBuffer() : file;
     if (!metadata) return { formatLabel, isEmbeddedPreviewOnly: false };
     // A RAW's maker segments (XMP, thumbnails) can sit past the bytes read or be malformed. One bad segment must not
     // lose the camera, lens and size, so a failed full read retries with only the main TIFF and EXIF directories.

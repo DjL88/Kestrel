@@ -98,6 +98,8 @@ export const fi: AreaTranslation<typeof source> = {
   reasonFrameDark: "Kuva on tumma",
   reasonFrameBright: "Kuva on vaalea",
   reasonTooPlain: "Liian tasainen terävyyden arvioimiseen",
+  reasonSharpBesideFocus: "Terävä aivan kameran tarkennuskohdan vieressä",
+  reasonPanning: "Panoroitu kuva: viirumainen tausta on tarkoituksellinen",
   reasonClipped: "Osa alueista on puhtaan valkoisia tai mustia",
   reasonNoisy: "Kohina näkyy selvästi",
   reasonStandsOut: "Kohde erottuu taustasta",

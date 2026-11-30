@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { dhashDistance, measureForCull, scoreCull, type CullMeasures } from './cullSignals';
-
 // ---------------------------------------------------------------- synthetic pictures
 
 const W = 512, H = 341;
@@ -212,6 +211,103 @@ test('focus box is optional, expanded a little, and a tiny box still reads the b
   const outside = measure(SUBJECT, { x: 1.5, y: 1.5, w: 0.1, h: 0.1 });
   assert.equal(outside.focusSharpness, null);
   assert.equal(measure(SUBJECT, { x: NaN, y: 0, w: 0.1, h: 0.1 }).focusSharpness, null);
+});
+
+// ---------------------------------------------------------------- a focus box on plain sky beside the subject
+
+/** A small sharp bird on a plain sky (a gentle gradient with fine grain), as a long lens sees it. */
+const SKY = addNoise(pic(W, H, (_x, y) => [95 + 0.06 * y, 140 + 0.05 * y, 205]), 1.2, 41);
+const BIRD = withSubject(SKY, 300, 160, 30, 20, 42);
+
+test('a focus box on plain sky just beside a sharp subject reads the detail beside it: never "missed", never "the subject"', () => {
+  // The camera's box (wide-area AF) sits on the sky a few pixels to the right of the bird, as on real long-lens frames.
+  const besideBox = { x: 345 / W, y: 150 / H, w: 30 / W, h: 20 / H };
+  const m = measure(BIRD, besideBox);
+  assert.equal(m.focusWhere, 'beside');
+  assert.ok(m.focusSharpness !== null && m.focusSharpness > 0.6, `beside ${m.focusSharpness}`);
+  const s = scoreCull(m);
+  assert.ok(!s.reasons.includes('reasonFocusMissed'), s.reasons.join());
+  assert.ok(!s.reasons.includes('reasonFocusHit'), 'the box was not on it: not a hit either');
+  assert.ok(s.reasons.includes('reasonSharpBesideFocus'));
+  assert.ok(!s.reasons.includes('reasonSharpSubject'), 'never called "the subject" from beside the box');
+  assert.ok(s.score > 70, `score ${s.score}`);
+  // The box right on the bird is still a hit.
+  const on = measure(BIRD, { x: 285 / W, y: 150 / H, w: 30 / W, h: 20 / H });
+  assert.equal(on.focusWhere, 'box');
+  assert.ok(scoreCull(on).reasons.includes('reasonFocusHit'));
+});
+
+test('a focus box on plain sky with nothing sharp near it is unknown, not "missed"', () => {
+  const m = measure(BIRD, { x: 40 / W, y: 280 / H, w: 30 / W, h: 20 / H });
+  assert.equal(m.focusWhere, 'plain');
+  assert.equal(m.focusSharpness, null);
+  const s = scoreCull(m);
+  assert.ok(!s.reasons.includes('reasonFocusMissed'), s.reasons.join());
+  assert.equal(s.score, scoreCull(measure(BIRD)).score, 'scored as if there were no box');
+});
+
+test('a defocused subject in the box stays a miss even with sharp detail beside it (back-focus is never excused)', () => {
+  const r = rng(51);
+  const leaves = Array.from({ length: 129 * 86 }, () => (r() - 0.5) * 90);
+  const busy = pic(W, H, (x, y) => { const v = 110 + 30 * Math.sin(x * 0.9 + y * 0.5) + leaves[Math.floor(y / 4) * 129 + Math.floor(x / 4)]; return [v, v * 1.05, v * 0.9]; });
+  const backFocused = blur(withSubject(busy, 300, 160, 46, 32, 52), 4, 3, inSubject(300, 160, 50, 36));
+  const m = measure(backFocused, SUBJECT_BOX);
+  assert.equal(m.focusWhere, 'box');
+  assert.ok(scoreCull(m).reasons.includes('reasonFocusMissed'));
+});
+
+// ---------------------------------------------------------------- panning
+
+/** Blur along x only (a pan following a subject moving across the frame), `passes` box passes of `radius`. */
+function streakX(p: Pic, radius: number, passes = 3): Pic {
+  let src = new Float32Array(p.rgb);
+  for (let pass = 0; pass < passes; pass += 1) {
+    const dst = new Float32Array(src.length);
+    for (let y = 0; y < p.h; y += 1) for (let x = 0; x < p.w; x += 1) for (let c = 0; c < 3; c += 1) {
+      let sum = 0;
+      for (let k = -radius; k <= radius; k += 1) sum += src[(y * p.w + Math.min(p.w - 1, Math.max(0, x + k))) * 3 + c];
+      dst[(y * p.w + x) * 3 + c] = sum / (2 * radius + 1);
+    }
+    src = dst;
+  }
+  return { w: p.w, h: p.h, rgb: src };
+}
+/** Busy background (trees, a crowd): random 3 px blobs of strong contrast. */
+function busyBackground(seed: number): Pic {
+  const r = rng(seed);
+  const cells = Array.from({ length: Math.ceil(W / 3) * Math.ceil(H / 3) }, () => (r() - 0.5) * 120);
+  return pic(W, H, (x, y) => { const v = 120 + cells[Math.floor(y / 3) * Math.ceil(W / 3) + Math.floor(x / 3)]; return [v * 0.9, v, v * 0.8]; });
+}
+
+/** A subject with detail in every direction (plumage, fur): random 2 px cells, no stripes. */
+function withMottledSubject(bg: Pic, cx: number, cy: number, rx: number, ry: number, seed: number): Pic {
+  const r = rng(seed);
+  const cells = Array.from({ length: Math.ceil(W / 2) * Math.ceil(H / 2) }, () => (r() - 0.5) * 2);
+  const inside = inSubject(cx, cy, rx, ry);
+  return pic(W, H, (x, y) => {
+    const i = (y * W + x) * 3;
+    if (!inside(x, y)) return [bg.rgb[i], bg.rgb[i + 1], bg.rgb[i + 2]];
+    const v = 120 + 50 * cells[Math.floor(y / 2) * Math.ceil(W / 2) + Math.floor(x / 2)];
+    return [v * 1.08, v * 0.95, v * 0.8];
+  });
+}
+
+test('a panned shot: the streaked background is intended, not detail and not a fault; the sharp subject still counts', () => {
+  const panned = withMottledSubject(addNoise(streakX(busyBackground(61), 10), 1, 62), 260, 170, 50, 34, 63);
+  const m = measure(panned, { x: 245 / W, y: 160 / H, w: 30 / W, h: 20 / H });
+  assert.equal(m.panning, true);
+  assert.ok(m.peakSharpness > 0.6, `peak ${m.peakSharpness}`);
+  const s = scoreCull(m);
+  assert.ok(s.reasons.includes('reasonPanning'), s.reasons.join());
+  assert.ok(!s.reasons.includes('reasonSoft') && !s.reasons.includes('reasonFocusMissed'), s.reasons.join());
+  assert.ok(s.score > 70, `score ${s.score}`);
+});
+
+test('an ordinary soft background, or a frame blurred every way, is not a pan', () => {
+  assert.notEqual(measure(SUBJECT).panning, true);
+  const allWays = withSubject(addNoise(blur(busyBackground(71), 4, 3), 1, 72), 260, 170, 50, 34, 73);
+  assert.notEqual(measure(allWays).panning, true);
+  assert.notEqual(measure(BIRD).panning, true);
 });
 
 // ---------------------------------------------------------------- exposure and clipping

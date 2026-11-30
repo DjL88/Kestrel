@@ -1,8 +1,10 @@
 /**
  * InFlight V3: bursts, near-duplicates and scenes, from capture time, a difference hash and a mean colour. No model.
  *
- *  - Burst: frames consecutive in time (gap <= 1.5 s) or, with no capture time, consecutive in order, split as soon as
- *    the picture changes (difference hash distance > 18 from the burst's latest frames).
+ *  - Burst (a sequence): frames consecutive in time (gap <= 1.5 s), split only on a clear change of colour, or, once
+ *    a sequence runs past 20 s, where the picture changes. With no capture time: consecutive in order, split as soon as
+ *    the picture changes (difference hash distance > 18 from the burst's latest frames). A photo with no time is walked
+ *    at the time of the photo before it in order.
  *  - Near-duplicate: a frame that is all but the same picture (distance <= 6) as one of a group joins that group even
  *    across a small pause (<= 10 s), e.g. the same perched bird shot again a few seconds later.
  *  - Scene: a new one starts when the pause between groups is a minute or more, or the mean OKLab colour of one group
@@ -11,7 +13,8 @@
  *    burst or near-duplicate group, even when their shutters interleave within milliseconds. A frame continues the
  *    latest burst from its own body. A missing camera tag never splits a burst (it is unknown, not different).
  *  - Rank inside a group: the person's own choice first (starred, then kept), rejected last (V1's rule: a burst the
- *    person has already chosen from needs no other suggestion), then by score (best first), ties by order.
+ *    person has already chosen from needs no other suggestion), then by fine detail on the camera's larger preview when
+ *    measured (frames within 3 % of the sharpest are tied), then by score, ties by order.
  *
  * Deterministic: the same items always give the same groups.
  */
@@ -24,8 +27,14 @@ export interface GroupInput {
   /** Optional: the person's own decision and stars, so their choice holds its burst's first place. */
   decision?: 'keep' | 'reject' | null;
   rating?: number;
+  /** Optional: fine detail from the camera's larger preview (cullDetail.ts), compared only within one burst. */
+  detail?: number;
 }
-export interface GroupPlace { groupId: string; groupRank: number; groupSize: number; scene: number }
+export interface GroupPlace {
+  groupId: string; groupRank: number; groupSize: number; scene: number;
+  /** How many frames of the burst are equally sharp at the top (within 3 %), when more than one: "several equally sharp". */
+  tiedTop?: number;
+}
 
 export const BURST_GAP_MS = 1500;
 export const BURST_SPLIT_DISTANCE = 18;
@@ -33,6 +42,10 @@ export const NEAR_DUPLICATE_DISTANCE = 6;
 export const NEAR_DUPLICATE_GAP_MS = 10_000;
 export const SCENE_GAP_MS = 60_000;
 export const SCENE_COLOUR_DELTA = 0.12;
+/** A timed sequence longer than this also splits where the picture changes (difference hash), so one is never minutes. */
+export const SEQUENCE_SPAN_MS = 20_000;
+/** Frames whose fine detail is within this share of the burst's sharpest count as equally sharp (a tie, not a rank). */
+export const DETAIL_TIE = 0.03;
 
 /** How many of a burst's latest frames a new frame is compared with (one odd frame, a wing across, does not split). */
 const BURST_LOOKBACK = 3;
@@ -85,10 +98,16 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
   const unique: GroupInput[] = [];
   for (const item of items) if (item && !seen.has(item.id)) { seen.add(item.id); unique.push(item); }
 
-  // Walk in capture order when every photo has a time; otherwise in the order given (times are then used only where
-  // both neighbours have one).
-  const allTimed = unique.length > 0 && unique.every((item) => finite(item.takenAt));
-  const sequence = unique.slice().sort((a, b) => (allTimed ? a.takenAt! - b.takenAt! : 0) || a.order - b.order);
+  // Walk in capture order. A photo with no time (a file whose EXIF could not be read) takes the time of the photo
+  // before it in the order given, for walking only: one untimed file no longer sends the whole shoot back to file order.
+  const byOrder = unique.slice().sort((a, b) => a.order - b.order);
+  const walkAt = new Map<GroupInput, number>();
+  let lastKnown = -Infinity;
+  for (const item of byOrder) {
+    if (finite(item.takenAt)) lastKnown = item.takenAt;
+    walkAt.set(item, lastKnown);
+  }
+  const sequence = byOrder.slice().sort((a, b) => (walkAt.get(a)! - walkAt.get(b)! || 0) || a.order - b.order);
 
   const groups: Group[] = [];
   for (const item of sequence) {
@@ -109,7 +128,14 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
       if (consecutive) {
         const recent = current.members.slice(-BURST_LOOKBACK);
         const distance = Math.min(...recent.map((m) => dhashDistance(m.dhash, item.dhash)));
-        if (distance <= BURST_SPLIT_DISTANCE) target = current;
+        if (at !== null && lastAt !== null) {
+          // A timed sequence (frames at most 1.5 s apart) is one run of shooting: it ends on a clear change of colour,
+          // and a long one also where the picture changes. The difference hash alone does not split it: over plain sky
+          // its bits flip at random, and it split real bursts into single frames that were each called "best".
+          const colourJump = labDelta(item.meanLab, meanLabOf(recent)) > SCENE_COLOUR_DELTA;
+          const long = current.firstAt !== null && at - current.firstAt > SEQUENCE_SPAN_MS && distance > BURST_SPLIT_DISTANCE;
+          if (!colourJump && !long) target = current;
+        } else if (distance <= BURST_SPLIT_DISTANCE) target = current;
       }
     }
 
@@ -155,8 +181,16 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
     previousLab = lab;
 
     const groupId = group.members.slice().sort((a, b) => a.order - b.order)[0].id;
-    const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || scoreOf(b) - scoreOf(a) || a.order - b.order);
-    ranked.forEach((member, rank) => places.set(member.id, { groupId, groupRank: rank, groupSize: ranked.length, scene }));
+    // Fine detail first (measured on the camera's larger preview, where frames of one burst really differ), in bands
+    // of 3 % of the sharpest so noise never decides; then the score; then order.
+    const sharpest = Math.max(0, ...group.members.map((m) => (finite(m.detail) ? m.detail : 0)));
+    const detailBand = (m: GroupInput) => (sharpest > 0 && finite(m.detail) ? Math.floor(Math.max(0, 1 - m.detail / sharpest) / DETAIL_TIE) : 0);
+    const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || detailBand(a) - detailBand(b)
+      || scoreOf(b) - scoreOf(a) || a.order - b.order);
+    const tied = sharpest > 0 ? group.members.filter((m) => finite(m.detail) && detailBand(m) === 0).length : 0;
+    ranked.forEach((member, rank) => places.set(member.id, {
+      groupId, groupRank: rank, groupSize: ranked.length, scene, ...(tied > 1 ? { tiedTop: tied } : {}),
+    }));
   }
   return places;
 }

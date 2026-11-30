@@ -27,8 +27,10 @@ import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measureForCull, scoreCull, type CullMeasures } from '../../src/core/cullSignals';
+import { measureDetail } from '../../src/core/cullDetail';
 import { groupShoot, type GroupInput } from '../../src/core/cullGrouping';
-import { tierFor } from '../../src/core/shootPicks';
+import { bestScoreCut, tierFor } from '../../src/core/shootPicks';
+import { pairCaptures } from '../../src/core/capturePairs';
 import { rgb16ToRgba, shrinkRgb16 } from '../../src/core/master16';
 import { source as words } from '../../src/i18n/areas/v3/source';
 import { analyseEdit, rawAgainstCamera, type EditResult, type RawResult } from './analyse';
@@ -106,6 +108,7 @@ for (const [i, photo] of photos.entries()) {
     if (!px) { item.problem = preview.problem; item.skipped = photo.kind === 'heic'; continue; }
     item.measuredFrom ??= preview.from;
     const m = measureForCull(px.data, px.width, px.height, item.info.focusBox);
+    if (preview.detail) m.subjectDetail = measureDetail(preview.detail.data, preview.detail.width, preview.detail.height, m.focusWindow ?? null);
     const { score, reasons } = scoreCull(m, item.info.iso);
     item.measures = { ...m, score, reasons };
     mkdirSync(join(OUT, 'photos', item.slug), { recursive: true });
@@ -119,17 +122,31 @@ for (const [i, photo] of photos.entries()) {
 
 // The app's grouping and tiers (engine.ts regroup), from the measures and camera body alone: your ratings and decisions
 // are not fed in (the app would put a rated frame first in its burst), so the comparison with them is fair.
-const measured = items.filter((it) => it.measures);
+// A RAW + JPEG pair is one shot (as engine.ts): the RAW is grouped and tiered, its camera JPEG sits beside it untiered.
+const pairs = pairCaptures(items.filter((it) => !it.problem).map((it) => ({
+  id: it.slug, name: it.photo.name, folder: dirname(it.photo.path), ...(it.info?.takenAt !== undefined ? { takenAt: it.info.takenAt } : {}),
+})));
+const measured = items.filter((it) => it.measures && !pairs.has(it.slug));
 const inputs: GroupInput[] = measured.map((it) => ({
   id: it.slug, order: it.order, ...(it.info?.takenAt !== undefined ? { takenAt: it.info.takenAt } : {}),
   // The camera body, as the app passes it (measureWorker's exif.model is this label), so two bodies never share a burst.
   ...(it.info?.camera ? { camera: it.info.camera } : {}),
   dhash: it.measures!.dhash, meanLab: it.measures!.meanLab, score: it.measures!.score,
+  ...(it.measures!.subjectDetail !== undefined ? { detail: it.measures!.subjectDetail } : {}),
 }));
 const places = groupShoot(inputs);
+const bestCut = bestScoreCut(inputs.map((input) => input.score));
 for (const it of measured) {
   const place = places.get(it.slug) ?? { groupId: it.slug, groupRank: 0, groupSize: 1, scene: 0 };
-  Object.assign(it, place, { tier: tierFor(it.measures!.score, place.groupRank) });
+  Object.assign(it, { groupId: place.groupId, groupRank: place.groupRank, groupSize: place.groupSize, scene: place.scene }, { tier: tierFor(it.measures!.score, place.groupRank, bestCut) });
+}
+for (const it of items) {
+  const raw = pairs.get(it.slug);
+  const place = raw ? places.get(raw) : undefined;
+  if (!raw) continue;
+  if (place) Object.assign(it, { groupId: place.groupId, groupRank: place.groupRank, groupSize: place.groupSize, scene: place.scene });
+  it.tier = null;
+  it.measuredFrom = 'paired with its RAW: one shot, culled as the RAW';
 }
 
 // ---------------------------------------------------------------- 2. develop a chosen few in full

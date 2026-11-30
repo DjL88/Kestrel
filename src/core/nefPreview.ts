@@ -338,3 +338,61 @@ export function completeJpegsIn(bytes: Uint8Array, limit = 8): Uint8Array[] {
   }
   return found;
 }
+
+/** The long-edge range of a "mid" preview: enough pixels to tell a crisp eye from a soft one, far fewer than 45 MP. */
+export const MID_PREVIEW_MIN_EDGE = 1000;
+export const MID_PREVIEW_MAX_EDGE = 2048;
+/** How much of the front of a RAW is read for its mid preview (Nikon Z 8: the 1,620 px JPEG ends by about 1.25 MB). */
+const MID_RAW_HEAD_STEPS = [1.25, 2.5].map((megabytes) => Math.round(megabytes * 1024 * 1024));
+/** How much of the end of a camera JPEG is read for the previews it carries there (Nikon Z: 640 and 1,620 px, ~1.3 MB). */
+export const MID_JPEG_TAIL_BYTES = 1.5 * 1024 * 1024;
+
+/** The smallest complete JPEG in these bytes whose long edge is in the mid range and whose shape fits; null when none. */
+function midJpegIn(bytes: Uint8Array, aspect: number | null): Uint8Array | null {
+  let best: { jpeg: Uint8Array; pixels: number } | null = null;
+  for (const jpeg of completeJpegsIn(bytes, 12)) {
+    const facts = jpegFacts(new DataView(jpeg.buffer, jpeg.byteOffset, Math.min(jpeg.byteLength, 256 * 1024)));
+    if (!facts || !facts.width || !facts.height) continue;
+    const long = Math.max(facts.width, facts.height), short = Math.min(facts.width, facts.height);
+    if (long < MID_PREVIEW_MIN_EDGE || long > MID_PREVIEW_MAX_EDGE) continue;
+    // The whole frame, not a crop: the same shape as the main picture when known, else a camera-like shape.
+    const shape = long / short;
+    if (aspect !== null ? Math.abs(shape - aspect) > 0.03 * aspect : shape < 1 || shape > 2) continue;
+    const pixels = facts.width * facts.height;
+    if (!best || pixels < best.pixels) best = { jpeg, pixels };
+  }
+  return best?.jpeg ?? null;
+}
+
+/**
+ * A RAW's embedded JPEG of 1,000 to 2,048 px on its long side (Nikon Z 8 and Z5II: the 1,620 x 1,080 one, about
+ * 0.4 MB into the file), turned upright by the RAW's Orientation. Reads the first megabyte or two only; null when the
+ * RAW has none in that range, and the caller then uses the thumbnail as before.
+ */
+export async function extractMidRawPreview(file: Blob): Promise<Blob | null> {
+  for (const bytes of MID_RAW_HEAD_STEPS) {
+    const head = new Uint8Array(await file.slice(0, Math.min(file.size, bytes)).arrayBuffer());
+    const jpeg = midJpegIn(head, null);
+    if (jpeg) return orientPreview(new Blob([jpeg.slice()], { type: 'image/jpeg' }), await rawOrientation(file));
+    if (bytes >= file.size) break;
+  }
+  return null;
+}
+
+/**
+ * A camera JPEG's own smaller copy of 1,000 to 2,048 px (Nikon Z: a 1,620 px JPEG in the last megabyte or so, after
+ * the main picture), the same shape as the main picture and turned by its Orientation. Culling measures this instead
+ * of decoding all 45 MP. Null when the file carries none (most phones and editors); the caller decodes the picture.
+ */
+export async function extractMidJpegPreview(file: Blob): Promise<Blob | null> {
+  if (file.size < 4096) return null;
+  const head = jpegFacts(new DataView(await file.slice(0, Math.min(file.size, 256 * 1024)).arrayBuffer()));
+  if (!head || !head.width || !head.height) return null;
+  // A main picture no larger than the mid range is measured as it is.
+  if (Math.max(head.width, head.height) <= MID_PREVIEW_MAX_EDGE) return null;
+  const start = Math.max(0, file.size - MID_JPEG_TAIL_BYTES);
+  const tail = new Uint8Array(await file.slice(start, file.size).arrayBuffer());
+  const aspect = Math.max(head.width, head.height) / Math.min(head.width, head.height);
+  const jpeg = midJpegIn(tail, aspect);
+  return jpeg ? orientPreview(new Blob([jpeg.slice()], { type: 'image/jpeg' }), head.orientation) : null;
+}

@@ -31,6 +31,26 @@ export interface CullMeasures {
    * well, the frame is too plain to judge sharpness (V1's "flat" rule), and the reason says so instead of "soft".
    */
   coarseContrast?: number;
+  /**
+   * Optional extra (not part of the V3 contract): where the focus reading came from. 'box': the camera's focus box
+   * itself. 'beside': the box was soft (often plain sky) and sharp detail lies just beside it, so the reading is that
+   * detail (in wide-area AF a camera often puts its box on the plain sky next to a bird). 'plain': the box held nothing
+   * to judge and nothing sharp lies near it, so the reading is unknown (focusSharpness null). Absent with no focus box.
+   */
+  focusWhere?: 'box' | 'beside' | 'plain';
+  /** Optional extra: the area (fractions of the frame) the focus reading came from, for a closer look at more pixels. */
+  focusWindow?: CullBox;
+  /**
+   * Optional extra: a panned shot. Much of the frame is streaked one way while the sharpest part is not, so the
+   * streaks are left out of the sharpness and separation readings (they are intended, not a fault).
+   */
+  panning?: boolean;
+  /**
+   * Optional extra: fine detail where the photo is sharpest (the focus window when known), measured on a larger
+   * preview (about 1,600 px) than the 512 px the other measures use. In its own units (RMS Laplacian at that size,
+   * noise taken off), only for comparing frames of one burst, never against a fixed threshold. See cullDetail.ts.
+   */
+  subjectDetail?: number;
 }
 
 // ---------------------------------------------------------------- tuning
@@ -49,6 +69,30 @@ const WHITE_CLIP = 250;
 const BLACK_CLIP = 3;
 /** The focus box is expanded by this share of its size on every side (AF points are small and approximate). */
 const FOCUS_EXPAND = 0.25;
+/**
+ * A focus box is "plain" when its blocks have almost no coarse structure (8-bit luma, plane removed) and nothing in it
+ * is sharp. Then the camera's box sits on sky or wall beside the subject, and the reading is taken from just beside it.
+ */
+const PLAIN_BOX_COARSE = 4;
+/** Below this share of the frame's peak (RMS Laplacian), the focus box counts as soft. */
+const SOFT_BOX_SHARE = 0.3;
+/** How far beside a plain box to look, as a share of its size on every side: 1 gives a window three times the box. */
+const BESIDE_PLAIN = 1;
+/** The window beside the box spans at least this many blocks each way (a single AF point is smaller than a block). */
+const MIN_BESIDE_BLOCKS = 5;
+/** "On the background": at least this share of the frame's blocks is plain and within this OKLab distance of the box. */
+const BACKGROUND_SHARE = 0.1;
+const BACKGROUND_DELTA = 0.05;
+/** Panning: a block is "streaked" when its gradient coherence is at least this, along the frame's main streak. */
+const STREAK_COHERENCE = 0.6;
+const STREAK_ANGLE = (20 * Math.PI) / 180;
+/** A panned frame: at least this share of its textured blocks is streaked one way, and the sharpest part is not. */
+const PANNING_SHARE = 0.35;
+const PANNING_SUBJECT_COHERENCE = 0.45;
+/** ... and at least this share of all its blocks (a few streaky blocks in a plain frame are not a pan). */
+const PANNING_MIN_BLOCKS = 0.1;
+/** Mean squared gradient (8-bit luma) for a block to count as textured when looking for streaks. */
+const STREAK_MIN_GRADIENT = 6;
 /** Noise sigma reported at most when too little of the frame is flat to measure it. */
 const UNCERTAIN_NOISE_CAP = 3;
 /** Coarse contrast (8-bit luma, see `coarseContrast`) below which a frame with nothing sharp is "too plain to judge". */
@@ -260,10 +304,8 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   const ratioLimit = Math.min(0.8, 1.6 / C);
   const flat: number[] = [];
   const usable: number[] = [];
+  const blockCoarse = new Float64Array(blocks);
   for (let i = 0; i < blocks; i += 1) {
-    // Clipped pixels carry no noise; a block that is mostly clipped says nothing about it.
-    if (blockClipped[i] > 0.25) continue;
-    usable.push(energy[i]);
     let mean = 0;
     for (let k = 0; k < 16; k += 1) mean += cells[i * 16 + k];
     mean /= 16 * perCell;
@@ -280,6 +322,10 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
       ss += res * res;
     }
     const coarse = Math.sqrt(ss / 13);
+    blockCoarse[i] = coarse;
+    // Clipped pixels carry no noise; a block that is mostly clipped says nothing about it.
+    if (blockClipped[i] > 0.25) continue;
+    usable.push(energy[i]);
     const fine = Math.sqrt(energy[i] / 20);
     if (coarse <= 0.6 || coarse <= ratioLimit * fine) flat.push(energy[i]);
   }
@@ -300,8 +346,21 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   const margin = 1 + (4.5 * Math.sqrt(6)) / B;
   const sharp = new Float64Array(blocks);
   for (let i = 0; i < blocks; i += 1) sharp[i] = Math.sqrt(Math.max(0, energy[i] - margin * noiseEnergy));
-  const order = Array.from({ length: blocks }, (_, i) => i).sort((a, b) => sharp[b] - sharp[a]);
-  const topCount = Math.min(blocks, Math.max(MIN_PEAK_BLOCKS, Math.ceil(blocks * PEAK_SHARE)));
+
+  // ---- panning: a structure tensor per block; streaked blocks share one direction and run strongly one way
+  const streak = streakedBlocks(luma, w, h, B, bw, bh);
+  let panning = false;
+  if (streak.share >= PANNING_SHARE && streak.count >= Math.max(8, blocks * PANNING_MIN_BLOCKS)) {
+    // The sharpest textured blocks that are not streaks must be ordinary detail (not one-way): the subject itself.
+    const others = Array.from({ length: blocks }, (_, i) => i).filter((i) => streak.textured[i] && !streak.flag[i]).sort((a, b) => sharp[b] - sharp[a]);
+    const top = others.slice(0, Math.max(MIN_PEAK_BLOCKS, Math.ceil(blocks * PEAK_SHARE)));
+    const coherence = quantile(top.map((i) => streak.coherence[i]), 0.5);
+    panning = top.length >= MIN_PEAK_BLOCKS && sharp[top[0]] >= REGION_MIN_PEAK && coherence < PANNING_SUBJECT_COHERENCE;
+  }
+  // In a panned frame the streaks are crisp across their length but are intended blur: they never count as detail.
+  const counts = (i: number) => !(panning && streak.flag[i]);
+  const order = Array.from({ length: blocks }, (_, i) => i).filter(counts).sort((a, b) => sharp[b] - sharp[a]);
+  const topCount = Math.min(order.length, Math.max(MIN_PEAK_BLOCKS, Math.ceil(blocks * PEAK_SHARE)));
   let peakRaw = 0;
   for (let k = 0; k < topCount; k += 1) peakRaw += sharp[order[k]];
   peakRaw /= topCount;
@@ -310,32 +369,87 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
 
   // ---- focus box: blocks whose centre is inside the expanded box (or the block under its centre)
   let focusSharpness: number | null = null;
+  let focusWhere: CullMeasures['focusWhere'];
+  let focusWindow: CullBox | undefined;
   if (focusBox && finite(focusBox.x) && finite(focusBox.y) && finite(focusBox.w) && finite(focusBox.h) && focusBox.w > 0 && focusBox.h > 0) {
-    const fx0 = (focusBox.x - focusBox.w * FOCUS_EXPAND) * w, fx1 = (focusBox.x + focusBox.w * (1 + FOCUS_EXPAND)) * w;
-    const fy0 = (focusBox.y - focusBox.h * FOCUS_EXPAND) * h, fy1 = (focusBox.y + focusBox.h * (1 + FOCUS_EXPAND)) * h;
-    const inside: number[] = [];
-    for (let by = 0; by < bh; by += 1) {
-      const cy = (by + 0.5) * B;
-      if (cy < fy0 || cy > fy1) continue;
-      for (let bx = 0; bx < bw; bx += 1) {
-        const cx = (bx + 0.5) * B;
-        if (cx >= fx0 && cx <= fx1) inside.push(sharp[by * bw + bx]);
+    const blocksIn = (pad: number, padY = pad): number[] => {
+      const fx0 = (focusBox.x - focusBox.w * pad) * w, fx1 = (focusBox.x + focusBox.w * (1 + pad)) * w;
+      const fy0 = (focusBox.y - focusBox.h * padY) * h, fy1 = (focusBox.y + focusBox.h * (1 + padY)) * h;
+      const found: number[] = [];
+      for (let by = 0; by < bh; by += 1) {
+        const cy = (by + 0.5) * B;
+        if (cy < fy0 || cy > fy1) continue;
+        for (let bx = 0; bx < bw; bx += 1) {
+          const cx = (bx + 0.5) * B;
+          if (cx >= fx0 && cx <= fx1) found.push(by * bw + bx);
+        }
       }
-    }
+      return found;
+    };
+    const labOf = (list: readonly number[]): [number, number, number] | null => {
+      let l = 0, a = 0, b = 0, n = 0;
+      for (const i of list) { l += blockLab[i * 3]; a += blockLab[i * 3 + 1]; b += blockLab[i * 3 + 2]; n += blockLabCount[i]; }
+      return n ? [l / n, a / n, b / n] : null;
+    };
+    /** Enough plain blocks away from the box (outside `window`) share the box's colour: it sits on the background. */
+    const onBackground = (box: readonly number[], window: readonly number[]): boolean => {
+      const lab = labOf(box);
+      if (!lab) return false;
+      const near = new Set(window);
+      let alike = 0;
+      for (let i = 0; i < blocks; i += 1) {
+        if (near.has(i) || blockCoarse[i] >= PLAIN_BOX_COARSE || sharp[i] >= SOFT_BOX_SHARE * peakRaw) continue;
+        const own = labOf([i]);
+        if (own && Math.hypot(own[0] - lab[0], own[1] - lab[1], own[2] - lab[2]) <= BACKGROUND_DELTA) alike += 1;
+      }
+      return alike >= Math.max(4, blocks * BACKGROUND_SHARE);
+    };
+    const inside = blocksIn(FOCUS_EXPAND);
     if (!inside.length) {
       const cx = (focusBox.x + focusBox.w / 2) * w, cy = (focusBox.y + focusBox.h / 2) * h;
       if (cx >= 0 && cy >= 0 && cx < w && cy < h) {
         const bx = Math.min(bw - 1, (cx / B) | 0), by = Math.min(bh - 1, (cy / B) | 0);
-        inside.push(sharp[by * bw + bx]);
+        inside.push(by * bw + bx);
       }
     }
     if (inside.length) {
       // The box holds subject and some background: the sharpest third of it is the subject's focus.
-      inside.sort((a, b) => b - a);
       const take = Math.max(1, Math.ceil(inside.length / 3));
-      let sum = 0;
-      for (let k = 0; k < take; k += 1) sum += inside[k];
-      focusSharpness = toUnit(sum / take);
+      const streaks = inside.filter((i) => !counts(i));
+      const own = inside.filter(counts);
+      const boxRead = meanOfTop(own, sharp, take);
+      const boxSoft = boxRead < SOFT_BOX_SHARE * peakRaw;
+      // The search window: three times the box, and at least MIN_BESIDE_BLOCKS blocks each way (a single AF point is
+      // smaller than one block at this size).
+      const padFor = (size: number) => Math.max(BESIDE_PLAIN, ((MIN_BESIDE_BLOCKS * B) / Math.max(1, size) - 1) / 2);
+      const window = blocksIn(padFor(focusBox.w * w), padFor(focusBox.h * h));
+      // Plain: at least half the box has no coarse structure, or is the panned streaks. On the background: the box is
+      // mostly streaks, or it has the tone and colour of plain background elsewhere in the frame (sky, wall, soft
+      // bokeh). A defocused subject is smooth too, but it differs from the background around it: that stays a miss.
+      const plainCount = streaks.length + own.filter((i) => blockCoarse[i] < PLAIN_BOX_COARSE).length;
+      const smooth = own.filter((i) => blockCoarse[i] < PLAIN_BOX_COARSE);
+      const boxPlain = boxSoft && plainCount * 2 >= inside.length
+        && (streaks.length * 2 >= inside.length || (smooth.length > 0 && onBackground(smooth, window)));
+      focusWhere = 'box';
+      focusSharpness = toUnit(boxRead);
+      focusWindow = expandBox(focusBox, FOCUS_EXPAND);
+      if (boxPlain && peakRaw >= REGION_MIN_PEAK) {
+        // The box sits on plain sky or wall. Before calling the focus missed, look just beside it: detail there that
+        // belongs to the frame's sharpest part is the reading (said as "beside the focus area", never as the subject).
+        // A soft box that does hold structure (a defocused bird, back-focus onto leaves) is a real miss: not searched.
+        const near = window.filter(counts).sort((a, b) => sharp[b] - sharp[a]);
+        const chosen = near.slice(0, take);
+        if (chosen.length && sharp[chosen[0]] >= REGION_SHARE * peakRaw) {
+          focusWhere = 'beside';
+          focusSharpness = toUnit(meanOfTop(chosen, sharp, take));
+          focusWindow = boundsOf(chosen, bw, B, w, h);
+        } else {
+          // A plain box with nothing sharp near it: there is nothing to judge the focus on. Unknown, not "missed".
+          focusWhere = 'plain';
+          focusSharpness = null;
+          focusWindow = undefined;
+        }
+      }
     }
   }
 
@@ -344,7 +458,7 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   let regionCount = 0;
   if (peakRaw >= REGION_MIN_PEAK) {
     const cut = REGION_SHARE * peakRaw;
-    for (let i = 0; i < blocks; i += 1) if (sharp[i] >= cut) { region[i] = 1; regionCount += 1; }
+    for (let i = 0; i < blocks; i += 1) if (counts(i) && sharp[i] >= cut) { region[i] = 1; regionCount += 1; }
   }
   if (regionCount === 0) { region.fill(1); regionCount = blocks; }
 
@@ -356,7 +470,7 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
       tone += blockLuma[i]; regionWhite += blockWhite[i]; regionSharp += sharp[i];
       regionLab[0] += blockLab[i * 3]; regionLab[1] += blockLab[i * 3 + 1]; regionLab[2] += blockLab[i * 3 + 2];
       regionLabN += blockLabCount[i];
-    } else {
+    } else if (counts(i)) {
       restSharp += sharp[i]; restCount += 1;
       restLab[0] += blockLab[i * 3]; restLab[1] += blockLab[i * 3 + 1]; restLab[2] += blockLab[i * 3 + 2];
       restLabN += blockLabCount[i];
@@ -399,7 +513,77 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   return {
     peakSharpness, focusSharpness, exposure, clippedHighlights, clippedShadows, noise, separation,
     dhash: differenceHash(luma, w, h), meanLab, subjectTone: tone, coarseContrast,
+    ...(focusWhere ? { focusWhere } : {}), ...(focusWindow ? { focusWindow } : {}), ...(panning ? { panning } : {}),
   };
+}
+
+/** Mean of the `take` largest values at these indices (all of them when fewer). */
+function meanOfTop(indices: readonly number[], values: Float64Array, take: number): number {
+  if (!indices.length) return 0;
+  const sorted = indices.map((i) => values[i]).sort((a, b) => b - a);
+  const n = Math.max(1, Math.min(take, sorted.length));
+  let sum = 0;
+  for (let k = 0; k < n; k += 1) sum += sorted[k];
+  return sum / n;
+}
+
+function expandBox(box: CullBox, pad: number): CullBox {
+  const x0 = clamp01(box.x - box.w * pad), y0 = clamp01(box.y - box.h * pad);
+  const x1 = clamp01(box.x + box.w * (1 + pad)), y1 = clamp01(box.y + box.h * (1 + pad));
+  return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+}
+
+/** The blocks' bounding box, one block wider on every side, as fractions of the frame. */
+function boundsOf(indices: readonly number[], bw: number, B: number, w: number, h: number): CullBox {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const i of indices) {
+    const bx = i % bw, by = (i / bw) | 0;
+    x0 = Math.min(x0, bx - 1); y0 = Math.min(y0, by - 1); x1 = Math.max(x1, bx + 2); y1 = Math.max(y1, by + 2);
+  }
+  const fx0 = clamp01((x0 * B) / w), fy0 = clamp01((y0 * B) / h), fx1 = clamp01((x1 * B) / w), fy1 = clamp01((y1 * B) / h);
+  return { x: fx0, y: fy0, w: fx1 - fx0, h: fy1 - fy0 };
+}
+
+/**
+ * Blocks whose gradients run one way (a structure tensor per block: coherence near 1 for streaks, near 0 for ordinary
+ * detail or noise) along the frame's main streak direction (within 20 degrees), and their share of the textured blocks.
+ */
+function streakedBlocks(luma: Float32Array, w: number, h: number, B: number, bw: number, bh: number): { flag: Uint8Array; coherence: Float64Array; textured: Uint8Array; share: number; count: number } {
+  const blocks = bw * bh;
+  const coherence = new Float64Array(blocks);
+  const angle = new Float64Array(blocks);
+  const textured = new Uint8Array(blocks);
+  let sumC = 0, sumS = 0, texturedCount = 0;
+  for (let by = 0; by < bh; by += 1) for (let bx = 0; bx < bw; bx += 1) {
+    let jxx = 0, jyy = 0, jxy = 0, n = 0;
+    const yEnd = Math.min(h - 1, (by + 1) * B), xEnd = Math.min(w - 1, (bx + 1) * B);
+    for (let y = Math.max(1, by * B); y < yEnd; y += 1) {
+      const base = y * w;
+      for (let x = Math.max(1, bx * B); x < xEnd; x += 1) {
+        const i = base + x;
+        const gx = luma[i + 1] - luma[i - 1], gy = luma[i + w] - luma[i - w];
+        jxx += gx * gx; jyy += gy * gy; jxy += gx * gy; n += 1;
+      }
+    }
+    const i = by * bw + bx;
+    const trace = jxx + jyy;
+    if (!n || trace / n < STREAK_MIN_GRADIENT) continue;
+    textured[i] = 1; texturedCount += 1;
+    coherence[i] = Math.sqrt((jxx - jyy) ** 2 + 4 * jxy * jxy) / trace;
+    angle[i] = Math.atan2(2 * jxy, jxx - jyy); // twice the main gradient's angle
+    if (coherence[i] >= STREAK_COHERENCE) { sumC += Math.cos(angle[i]); sumS += Math.sin(angle[i]); }
+  }
+  const flag = new Uint8Array(blocks);
+  if (!texturedCount || (sumC === 0 && sumS === 0)) return { flag, coherence, textured, share: 0, count: 0 };
+  const main = Math.atan2(sumS, sumC);
+  let streaked = 0;
+  for (let i = 0; i < blocks; i += 1) {
+    if (!textured[i] || coherence[i] < STREAK_COHERENCE) continue;
+    let d = Math.abs(angle[i] - main) % (2 * Math.PI);
+    if (d > Math.PI) d = 2 * Math.PI - d;
+    if (d / 2 <= STREAK_ANGLE) { flag[i] = 1; streaked += 1; }
+  }
+  return { flag, coherence, textured, share: streaked / texturedCount, count: streaked };
 }
 
 // ---------------------------------------------------------------- scoring
@@ -418,6 +602,8 @@ function allowedNoise(iso?: number): number {
 export function scoreCull(m: CullMeasures, iso?: number): { score: number; reasons: string[] } {
   const peak = clamp01(finite(m.peakSharpness) ? m.peakSharpness : 0);
   const focus = m.focusSharpness === null || m.focusSharpness === undefined || !finite(m.focusSharpness) ? null : clamp01(m.focusSharpness);
+  // Read beside the box: the reading counts, but it is neither a "hit" (the camera's box was not on it) nor a "miss".
+  const beside = m.focusWhere === 'beside';
   const exposure = clamp01(finite(m.exposure) ? m.exposure : 0);
   const clipH = clamp01(finite(m.clippedHighlights) ? m.clippedHighlights : 0);
   const clipS = clamp01(finite(m.clippedShadows) ? m.clippedShadows : 0);
@@ -430,8 +616,8 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
   let effective = peak;
   let focusHit = false, focusMissed = false;
   if (focus !== null) {
-    focusMissed = focus < 0.35 && peak - focus > 0.25;
-    focusHit = focus >= 0.5 && focus >= 0.6 * peak;
+    focusMissed = !beside && focus < 0.35 && peak - focus > 0.25;
+    focusHit = !beside && focus >= 0.5 && focus >= 0.6 * peak;
     effective = focusMissed ? 0.5 * focus + 0.2 * peak : 0.6 * Math.max(focus, 0.85 * peak) + 0.4 * peak;
     effective = Math.min(effective, Math.max(peak, focus));
   }
@@ -439,11 +625,11 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
   const sharpPoints = 55 * clamp01(effective < 0.6 ? (effective / 0.6) ** 1.3 * 0.82 : 0.82 + (effective - 0.6) * 0.45);
   // "The subject" only when the camera's focus box says where the subject is. Without it the sharpest blocks may be a
   // branch or the background, so the words stay about the photo, never a subject that was not found.
-  const knownSubject = focus !== null;
+  const knownSubject = focus !== null && !beside;
   // V1's "flat" rule: a frame with nothing sharp and almost no coarse structure either (a lens cap, a white card, a
   // plain sky, a failed preview) is not "soft"; there is simply nothing to judge. Same score, honest words.
   const plain = finite(m.coarseContrast) && m.coarseContrast < PLAIN_COARSE_CONTRAST && peak < PLAIN_PEAK;
-  if (effective >= 0.6) notes.push({ key: knownSubject ? 'reasonSharpSubject' : 'reasonSharpSomewhere', weight: sharpPoints });
+  if (effective >= 0.6) notes.push({ key: beside ? 'reasonSharpBesideFocus' : knownSubject ? 'reasonSharpSubject' : 'reasonSharpSomewhere', weight: sharpPoints });
   else if (effective < 0.35) notes.push({ key: plain ? 'reasonTooPlain' : 'reasonSoft', weight: -(55 - sharpPoints) });
 
   let focusPoints = 0;
@@ -476,6 +662,9 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
   // Separation.
   const separationPoints = 15 * separation;
   if (separation >= 0.5 && effective >= 0.45) notes.push({ key: 'reasonStandsOut', weight: separationPoints * 0.6 });
+
+  // A panned shot: said, so a streaked background is not read as a fault. No points either way.
+  if (m.panning === true && effective >= 0.45) notes.push({ key: 'reasonPanning', weight: 1 });
 
   const raw = 5 + sharpPoints + focusPoints + exposurePoints + separationPoints - clipPoints - noisePoints;
   const score = Math.round(Math.max(0, Math.min(100, raw)) * 10) / 10;

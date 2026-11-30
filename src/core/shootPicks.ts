@@ -18,11 +18,31 @@ export const GOOD_SCORE = 50;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** The suggestion tier: 'best' only for the top frame of its burst; a strong second frame of a burst is 'good'. */
-export function tierFor(score: number, groupRank: number): ShootTier {
+/** 'Best' goes to at most about this share of a shoot (the top of each burst, among the shoot's highest scores). */
+export const BEST_SHARE = 0.15;
+/** ... but a small shoot may still have this many. */
+export const BEST_MIN = 3;
+
+/**
+ * The score a burst's top frame needs to be 'best' in this shoot: the score of the shoot's BEST_SHARE-th best frame
+ * (at least BEST_MIN), by rank, so equal scores are never split. Scores near the top are close together on a sharp
+ * shoot (most frames of a camera-sharpened shoot score 85-99), so a fixed threshold alone made a third of it 'best'.
+ */
+export function bestScoreCut(scores: readonly number[]): number {
+  const sorted = scores.filter(finite).sort((a, b) => b - a);
+  if (!sorted.length) return BEST_SCORE;
+  const allowed = Math.max(BEST_MIN, Math.ceil(sorted.length * BEST_SHARE));
+  return Math.max(BEST_SCORE, sorted[Math.min(sorted.length, allowed) - 1]);
+}
+
+/**
+ * The suggestion tier: 'best' only for the top frame of its burst, scoring at least `bestCut` (bestScoreCut of the
+ * shoot; BEST_SCORE when not given); a strong frame that is not 'best' is 'good'. Never a rejection.
+ */
+export function tierFor(score: number, groupRank: number, bestCut: number = BEST_SCORE): ShootTier {
   if (!finite(score)) return 'review';
   const top = !finite(groupRank) || groupRank <= 0;
-  if (score >= BEST_SCORE && top) return 'best';
+  if (score >= Math.max(BEST_SCORE, finite(bestCut) ? bestCut : BEST_SCORE) && top) return 'best';
   if (score >= GOOD_SCORE) return 'good';
   return 'review';
 }

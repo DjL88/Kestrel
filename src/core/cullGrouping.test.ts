@@ -39,11 +39,22 @@ test('a burst is frames close in time with a similar picture; it is ranked by sc
   assert.deepEqual(g.get('b1'), { groupId: 'b1', groupRank: 0, groupSize: 1, scene: 0 });
 });
 
-test('a burst splits when the picture changes, even within the time gap', () => {
-  const g = groupShoot([shot('x1', 0, A), shot('x2', 300, near(A, 3)), shot('y1', 600, B), shot('y2', 900, near(B, 2))]);
+test('a timed sequence splits on a clear change of colour, not on the difference hash alone', () => {
+  const g = groupShoot([shot('x1', 0, A), shot('x2', 300, near(A, 3)), shot('y1', 600, B, 50, BLUE), shot('y2', 900, near(B, 2), 50, BLUE)]);
   assert.equal(g.get('x2')!.groupId, 'x1');
-  assert.equal(g.get('y1')!.groupId, 'y1');
+  assert.equal(g.get('y1')!.groupId, 'y1', 'a different colour within the time gap: a new sequence');
   assert.equal(g.get('y2')!.groupId, 'y1');
+  // Same colour, a different hash (over plain sky the hash flips at random): one sequence of shooting.
+  const sky = groupShoot([shot('s1', 0, A), shot('s2', 1000, B), shot('s3', 2000, C), shot('s4', 3000, near(A, 30))]);
+  assert.equal(new Set(['s1', 's2', 's3', 's4'].map((id) => sky.get(id)!.groupId)).size, 1);
+});
+
+test('a sequence running past 20 s also splits where the picture changes', () => {
+  const items = Array.from({ length: 30 }, (_, i) => shot(`l${i}`, i * 1000, i < 25 ? near(A, i % 3) : near(B, i % 3)));
+  const g = groupShoot(items);
+  assert.equal(g.get('l24')!.groupId, 'l0');
+  assert.equal(g.get('l25')!.groupId, 'l25', 'after 20 s a changed picture starts a new sequence');
+  assert.equal(g.get('l29')!.groupId, 'l25');
 });
 
 test('a gap over 1.5 s ends a burst unless the next frame is a near-duplicate', () => {
@@ -62,8 +73,12 @@ test('a near-duplicate rejoins its group across an interruption', () => {
 
 test('one odd frame inside a burst does not split it (compared with the last few frames)', () => {
   const g = groupShoot([shot('r1', 0, A), shot('r2', 150, near(A, 2)), shot('odd', 300, B), shot('r3', 450, near(A, 4))]);
-  assert.equal(g.get('odd')!.groupId, 'odd');
-  assert.equal(g.get('r3')!.groupId, 'r1', 'the burst goes on after the odd frame (near-duplicate of r2)');
+  assert.equal(g.get('odd')!.groupId, 'r1', 'timed: a wing across the frame is still the same sequence');
+  assert.equal(g.get('r3')!.groupId, 'r1');
+  order = 0;
+  const u = groupShoot([shot('r1', undefined, A), shot('r2', undefined, near(A, 2)), shot('odd', undefined, B), shot('r3', undefined, near(A, 4))]);
+  assert.equal(u.get('odd')!.groupId, 'odd', 'without times the hash decides');
+  assert.equal(u.get('r3')!.groupId, 'r1', 'and the burst goes on after the odd frame (near-duplicate of r2)');
 });
 
 test('without times, bursts are consecutive by order and still split on a different picture', () => {
@@ -98,8 +113,31 @@ test('every photo is placed once; repeated ids, odd scores and empty input are f
   assert.equal(g.size, 2);
   assert.equal(g.get('e')!.groupRank, 0, 'a NaN score ranks last');
   assert.equal(g.get('d')!.groupRank, 1);
-  const bad = groupShoot([shot('h1', 0, 'not-a-hash'), shot('h2', 100, 'not-a-hash')]);
-  assert.equal(bad.get('h2')!.groupId, 'h2', 'unreadable hashes never group');
+  const bad = groupShoot([shot('h1', undefined, 'not-a-hash'), shot('h2', undefined, 'not-a-hash')]);
+  assert.equal(bad.get('h2')!.groupId, 'h2', 'without times, unreadable hashes never group');
+});
+
+test('one photo with no time no longer sends the whole shoot back to file order', () => {
+  order = 0;
+  // File order differs from capture order (two cards merged); one file's time could not be read.
+  const g = groupShoot([shot('t3', 2_000_000, B), shot('t1', 0, A), shot('t1b', undefined, near(A, 1)), shot('t2', 500, near(A, 2)), shot('t4', 2_000_400, near(B, 1))]);
+  assert.equal(g.get('t2')!.groupId, 't1', 'walked in capture time: t1 and t2 are one burst');
+  assert.equal(g.get('t4')!.groupId, 't3');
+  assert.equal(g.get('t1b')!.groupId, 't1', 'the untimed file walks with the photo before it');
+});
+
+test('fine detail ranks a burst, frames within 3 % of the sharpest are tied and keep score order, and the tie is reported', () => {
+  order = 0;
+  const withDetail = (item: GroupInput, detail: number): GroupInput => ({ ...item, detail });
+  const g = groupShoot([
+    withDetail(shot('d1', 0, A, 99), 20), withDetail(shot('d2', 300, near(A, 1), 90), 31),
+    withDetail(shot('d3', 600, near(A, 2), 95), 30.5), withDetail(shot('d4', 900, near(A, 3), 98), 25),
+  ]);
+  assert.deepEqual(['d3', 'd2', 'd4', 'd1'].map((id) => g.get(id)!.groupRank), [0, 1, 2, 3], 'd2 and d3 tie on detail; d3 scores higher');
+  assert.equal(g.get('d1')!.tiedTop, 2, 'two frames are equally sharp at the top');
+  const plain = groupShoot([shot('e1', 0, A, 60), shot('e2', 100, near(A, 1), 80)]);
+  assert.equal(plain.get('e2')!.groupRank, 0, 'without detail: by score, as before');
+  assert.equal(plain.get('e2')!.tiedTop, undefined);
 });
 
 test('groups of a long shoot are deterministic', () => {

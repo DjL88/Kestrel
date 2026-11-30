@@ -98,6 +98,8 @@ export const pt: AreaTranslation<typeof source> = {
   reasonFrameDark: "A foto está escura",
   reasonFrameBright: "A foto está clara",
   reasonTooPlain: "Demasiado uniforme para avaliar a nitidez",
+  reasonSharpBesideFocus: "Nítido mesmo ao lado de onde a câmara focou",
+  reasonPanning: "Fotografia em panning: o fundo arrastado é intencional",
   reasonClipped: "Algumas zonas são branco puro ou preto puro",
   reasonNoisy: "O ruído vê-se facilmente",
   reasonStandsOut: "O motivo destaca-se do fundo",

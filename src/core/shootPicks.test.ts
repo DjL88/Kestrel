@@ -1,8 +1,24 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { choosePicks, suggestedPickCount, tierFor, type PickItem } from './shootPicks';
+import { BEST_SCORE, bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from './shootPicks';
 
 const ALL = { spreadBursts: true, spreadScenes: true };
+
+test('best is the top of a burst among the shoot\'s highest scores: about 15 %, never splitting equal scores', () => {
+  // A camera-sharpened shoot: 100 frames, nearly all scoring 85-99.
+  const scores = Array.from({ length: 100 }, (_, i) => 99 - (i % 15));
+  const cut = bestScoreCut(scores);
+  const atOrAbove = scores.filter((s) => s >= cut).length;
+  assert.ok(atOrAbove >= 15 && atOrAbove <= 21, `${atOrAbove} frames reach the cut ${cut}`);
+  assert.equal(tierFor(cut, 0, cut), 'best');
+  assert.equal(tierFor(cut - 0.5, 0, cut), 'good', 'a burst\'s top frame below the cut is good, never review for that');
+  assert.equal(tierFor(99, 1, cut), 'good', 'not the top of its burst');
+  // Never below the fixed bar, and a small shoot may still have a few.
+  assert.equal(bestScoreCut([60, 55, 50]), BEST_SCORE);
+  assert.equal(bestScoreCut([90, 88, 86, 70]), 86, 'at least three in a small shoot');
+  assert.equal(bestScoreCut([]), BEST_SCORE);
+  assert.equal(tierFor(80, 0), 'best', 'without a cut: the fixed bar, as before');
+});
 
 /** A shoot written as scenes of bursts: [[burst sizes...], ...]; score from (scene, burst, frame). */
 function shoot(scenes: number[][], score: (s: number, b: number, f: number) => number): PickItem[] {

@@ -89,6 +89,14 @@ test('embedded XMP ratings and reject flags are parsed from a JPEG segment', asy
   assert.equal(rejected.rejectedByMetadata, true);
 });
 
+test('a JPEG given as a Blob where there is no FileReader (Node: the calibration kit) still has its capture time', async () => {
+  const { parseImageExif } = await import('./exifParser');
+  const { readFileSync } = await import('node:fs');
+  const bytes = readFileSync(new URL('../../tests/fixtures/exif-photo.jpg', import.meta.url));
+  const meta = await parseImageExif(new Blob([bytes]), 'DSC_0007.jpg');
+  assert.equal(typeof meta.capturedAtMs, 'number', 'one untimed JPEG used to put a whole shoot back into file order');
+});
+
 test('Nikon NEF and NRW filenames share the embedded-preview route', () => {
   assert.equal(isNikonEmbeddedPreviewFile('Z8_0001.NEF'), true);
   assert.equal(isNikonEmbeddedPreviewFile('COOLPIX_0001.nrw'), true);
