@@ -28,7 +28,7 @@ import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import {
-  autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
+  autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, measuredTopIds, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
@@ -536,9 +536,15 @@ export function createV3Engine(): V3Engine {
     } catch {
       places = new Map();
     }
+    // The tier is measured only: Best is the best-measured frame of its group. The group's own order (groupRank) puts
+    // the person's stars and keeps first, but that never changes which frame is measured Best (section 9).
+    const measuredTop = measuredTopIds(measured.map((rec) => ({
+      id: rec.id, groupId: places.get(rec.id)?.groupId ?? rec.id, score: rec.photo.measures!.score, order: rec.order,
+    })));
     for (const rec of recs) {
       const place = places.get(rec.id) ?? { groupId: rec.id, groupRank: 0, groupSize: 1, scene: 0 };
-      const tier = rec.photo.measures && rec.photo.stage === 'measured' ? tierFor(rec.photo.measures.score, place.groupRank) : null;
+      const measuredRank = measuredTop.has(rec.id) ? 0 : 1;
+      const tier = rec.photo.measures && rec.photo.stage === 'measured' ? tierFor(rec.photo.measures.score, measuredRank) : null;
       const p = rec.photo;
       if (p.groupId !== place.groupId || p.groupRank !== place.groupRank || p.groupSize !== place.groupSize || p.scene !== place.scene || p.tier !== tier) {
         setPhoto(rec, { ...place, tier });

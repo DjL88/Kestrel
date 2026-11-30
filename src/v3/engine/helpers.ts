@@ -391,3 +391,17 @@ export function cameraMarks(meta: { rating?: number; rejectedByMetadata?: boolea
   if (typeof meta.rating === 'number' && Number.isInteger(meta.rating) && meta.rating >= 0 && meta.rating <= 5) return { cameraRating: meta.rating };
   return {};
 }
+
+/**
+ * The best-measured frame of each group (highest score, earlier on a tie). The Best tier comes from this alone: the
+ * person's stars, keeps and set-asides order a group for them but never change which frame is measured Best.
+ */
+export function measuredTopIds(items: readonly { id: string; groupId: string; score: number; order: number }[]): Set<string> {
+  const top = new Map<string, { id: string; score: number; order: number }>();
+  for (const item of items) {
+    if (!Number.isFinite(item.score)) continue;
+    const now = top.get(item.groupId);
+    if (!now || item.score > now.score || (item.score === now.score && item.order < now.order)) top.set(item.groupId, item);
+  }
+  return new Set([...top.values()].map((item) => item.id));
+}
