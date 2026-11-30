@@ -12,6 +12,8 @@ export interface Saved {
   history: Step[];
   position: number;
   framing?: Partial<Record<FormatId, { x: number; y: number }>>;
+  /** The formats chosen for this photo on Export. */
+  formats?: FormatId[];
   /** When this record was last saved (ms since 1970). */
   touched?: number;
 }

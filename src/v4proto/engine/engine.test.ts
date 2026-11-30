@@ -60,7 +60,7 @@ test('choose: never rejects; bursts rank the sharpest first; reasons are words',
     { id: 'a', takenAt: 1000, order: 0, measures: soft },
     { id: 'b', takenAt: 1500, order: 1, measures: sharp },
   ]);
-  for (const v of r.values()) { assert.notEqual(v.tier, null); assert.ok(['best', 'good', 'look'].includes(v.tier!)); assert.ok(v.reasons.every((x) => /^[A-Z].*\.$/.test(x))); }
+  for (const v of r.values()) { assert.notEqual(v.tier, null); assert.ok(['best', 'good', 'look'].includes(v.tier!)); assert.match(v.reasons[0], /^(Best|Good|Have a look) · /); assert.ok(v.reasons.slice(1).every((x) => /^[A-Z].*\.$/.test(x))); }
 });
 
 test('auto edit: explains every change, never touches white balance or crop', () => {
@@ -70,14 +70,21 @@ test('auto edit: explains every change, never touches white balance or crop', ()
   assert.ok(r.recipe.sliders.exposure > 0.5, `exposure ${r.recipe.sliders.exposure}`);
   assert.equal(r.recipe.sliders.temperature, 0);
   assert.equal(r.recipe.crop, null);
-  assert.ok(r.notes.some((n) => n.startsWith('Brightened') && n.includes('(Exposure)') && n.includes('subject')), r.notes.join(' / '));
+  assert.ok(r.notes.some((n) => n.startsWith('Exposure +') && n.includes('subject')), r.notes.join(' / '));
 });
 
-test('choose: every tier starts with a verdict that says why, and Good says what holds it back', async () => {
+test('choose: every tier starts with a verdict that says why, and Good says what holds it back, in a few words', async () => {
   const { verdictFor } = await import('../choose/choose');
   const m = { subjectSharpness: { known: true, value: 0.4 }, sharpness: { known: true, value: 0.5 }, lightness: 0.5, clippedHighlights: 0 } as unknown as Parameters<typeof verdictFor>[1];
-  assert.match(verdictFor('best', m, 80, 60, 0, 3, false), /^Best: the first pick of its burst of 3/);
-  assert.match(verdictFor('good', m, 50, 60, 1, 3, false), /^Good, not Best: number 2 of a burst of 3/);
-  assert.match(verdictFor('good', m, 50, 60, 0, 1, false), /Best starts at 60.*Sharpness is what holds it back \(40 of 100\)/);
-  assert.match(verdictFor('look', m, 30, 60, 0, 1, true), /^Have a look: .*nothing is skipped/);
+  assert.match(verdictFor('best', m, 80, 60, 0, 3, false), /^Best · first of 3, top of the shoot$/);
+  assert.match(verdictFor('good', m, 50, 60, 1, 3, false), /^Good · 2nd of 3 in its burst$/);
+  assert.match(verdictFor('good', m, 50, 60, 0, 1, false), /^Good · softer than the best$/);
+  assert.match(verdictFor('look', m, 30, 60, 0, 1, true), /^Have a look · subject may be soft$/);
+});
+
+test('auto edit: a bright subject that is not clipped is not pulled down to grey', () => {
+  const w = 160, h = 120, data = new Uint8ClampedArray(w * h * 4);
+  for (let i = 0; i < w * h; i += 1) { data[i * 4] = 215; data[i * 4 + 1] = 218; data[i * 4 + 2] = 222; data[i * 4 + 3] = 255; }
+  const r = autoEdit({ data, width: w, height: h, subject: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 }, subjectTrusted: true, noiseSigma: 1 });
+  assert.ok(r.recipe.sliders.exposure >= -0.31, `exposure ${r.recipe.sliders.exposure}`);
 });

@@ -17,7 +17,7 @@ export const TIER_WORD = { best: '★ Best', good: 'Good', look: 'Have a look' }
 
 const inField = (t: EventTarget | null) => t instanceof HTMLElement && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
 
-export function ChooseScreen({ engine, onNext }: { engine: V4Engine; onNext: () => void }) {
+export function ChooseScreen({ engine, onOpen, onNext }: { engine: V4Engine; onOpen: (id: string, where: 'edit' | 'export') => void; onNext: () => void }) {
   const snap = useSnapshot(engine);
   const [filter, setFilter] = useState<Filter>('all');
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function ChooseScreen({ engine, onNext }: { engine: V4Engine; onNext: () 
             <ul className="v4-grid">
               {shown.map((p) => (
                 <li key={p.id}>
-                  <button type="button" className="v4-tile" aria-current={p.id === current?.id} onClick={() => setCurrentId(p.id)} data-testid="v4-tile"
+                  <button type="button" className="v4-tile" aria-current={p.id === current?.id} onClick={() => setCurrentId(p.id)} onDoubleClick={() => p.state === 'ready' && onOpen(p.id, 'edit')} data-testid="v4-tile"
                     aria-label={`${p.name}${p.tier ? `, ${TIER_WORD[p.tier]}` : ''}${p.decision === 'keep' ? ', kept' : p.decision === 'skip' ? ', skipped' : ''}`}>
                     <span className="pic">{p.thumbUrl ? <img className="photo" src={p.thumbUrl} alt="" loading="lazy" /> : <span className="muted small">{p.state === 'unreadable' ? 'Cannot open' : 'Reading'}</span>}</span>
                     <span className="meta">
@@ -90,8 +90,8 @@ export function ChooseScreen({ engine, onNext }: { engine: V4Engine; onNext: () 
                 <div className="big">{current.thumbUrl ? <img className="photo" src={current.thumbUrl} alt={current.name} /> : <span className="muted">No preview</span>}</div>
                 <p className="small">{current.name}</p>
                 {current.problem && <p>{current.problem}</p>}
-                {current.tier && <p><b>Suggested: {TIER_WORD[current.tier]}</b></p>}
-                {current.reasons.length > 0 && <ul className="v4-reasons small">{current.reasons.map((r) => <li key={r}>{r}</li>)}</ul>}
+                {current.reasons[0] && <p data-testid="v4-verdict"><b>{current.reasons[0]}</b></p>}
+                {current.reasons.length > 1 && <details className="small"><summary>Why?</summary><ul className="v4-reasons">{current.reasons.slice(1).map((r) => <li key={r}>{r}</li>)}</ul></details>}
                 <div className="v4-row">
                   <button type="button" className="btn" aria-pressed={current.decision === 'keep'} onClick={() => engine.setDecision(current.id, current.decision === 'keep' ? null : 'keep')}>{current.decision === 'keep' ? 'Kept ✓' : 'Keep'} <kbd>K</kbd></button>
                   <button type="button" className="btn" aria-pressed={current.decision === 'skip'} onClick={() => engine.setDecision(current.id, current.decision === 'skip' ? null : 'skip')}>{current.decision === 'skip' ? 'Skipped' : 'Skip'} <kbd>X</kbd></button>
@@ -101,7 +101,10 @@ export function ChooseScreen({ engine, onNext }: { engine: V4Engine; onNext: () 
                     <button key={n} type="button" aria-label={`${n} star${n === 1 ? '' : 's'}`} aria-pressed={current.stars >= n} onClick={() => engine.setStars(current.id, current.stars === n ? 0 : n)}>{current.stars >= n ? '★' : '☆'}</button>
                   ))}
                 </div>
-                <p className="muted small">The app never rejects a photo. "Have a look" means a person should decide.</p>
+                <div className="v4-row">
+                  <button type="button" className="btn" disabled={current.state !== 'ready'} onClick={() => onOpen(current.id, 'edit')} data-testid="v4-open-edit">Edit this photo</button>
+                  <button type="button" className="btn quiet" disabled={current.state !== 'ready'} onClick={() => onOpen(current.id, 'export')}>Export</button>
+                </div>
               </>
             ) : <p className="muted">Select a photo.</p>}
           </aside>

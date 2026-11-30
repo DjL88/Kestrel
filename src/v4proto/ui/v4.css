@@ -186,3 +186,9 @@
   .v4-foot .v4-status { display: none; }
   .v4-foot .btn { flex: 1 1 0; justify-content: center; font-size: 14px; padding: 6px 8px; text-align: center; }
 }
+
+/* Auto edit: one short row per change, slider and amount on the left, the reason beside it. */
+.v4-changed { display: grid; gap: 4px; margin: 6px 0 0; }
+.v4-changed > div { display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 10px; }
+.v4-changed dt { font-weight: 600; font-variant-numeric: tabular-nums; }
+.v4-changed dd { margin: 0; color: var(--muted); }

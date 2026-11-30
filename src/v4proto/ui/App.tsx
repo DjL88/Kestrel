@@ -5,6 +5,7 @@
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { V4Engine } from '../engine/engine';
+import type { Photo } from '../engine/types';
 import type { VisionMode } from '../advice/colourVision';
 import { svgMatrixValues } from '../advice/colourVision';
 import { AddScreen } from './AddScreen';
@@ -22,8 +23,15 @@ export function useSnapshot(engine: V4Engine) {
 }
 
 /** Which photos go on to Edit: the ones the person kept, else the suggested best. */
-export function editList(engine: V4Engine) {
+/** The photos Edit and Export work through: those kept, else the suggestions; plus the one opened from the grid. */
+export function editList(engine: V4Engine, opened: string | null = null) {
   const photos = engine.snapshot().photos.filter((p) => p.state === 'ready');
+  const base = baseList(photos);
+  const extra = opened && !base.some((p) => p.id === opened) ? photos.find((p) => p.id === opened) : undefined;
+  return extra ? [extra, ...base] : base;
+}
+
+function baseList(photos: Photo[]) {
   const kept = photos.filter((p) => p.decision === 'keep');
   if (kept.length > 0) return kept;
   // Nothing kept yet: the suggested best, else the good ones, else every photo not skipped. Never a dead end.
@@ -41,7 +49,8 @@ export default function App({ engine }: { engine: V4Engine }) {
   const [focus, setFocusState] = useState(() => read('inflight.v4.focus') === '1');
   const setVision = (v: VisionMode) => { setVisionState(v); write('inflight.v4.vision', v); };
   const setFocus = (v: boolean) => { setFocusState(v); write('inflight.v4.focus', v ? '1' : '0'); };
-  const editable = editList(engine);
+  const [opened, setOpened] = useState<string | null>(null);
+  const openPhoto = (id: string, where: 'edit' | 'export') => { setOpened(id); setScreen(where); };
 
   const addFiles = useCallback((files: readonly File[]) => {
     const images = files.filter((f) => !f.name.startsWith('.'));
@@ -60,8 +69,8 @@ export default function App({ engine }: { engine: V4Engine }) {
   const steps: { id: Screen; label: string; enabled: boolean; done: boolean }[] = [
     { id: 'add', label: 'Add', enabled: true, done: snap.counts.total > 0 },
     { id: 'choose', label: 'Choose', enabled: snap.counts.total > 0, done: snap.counts.kept > 0 },
-    { id: 'edit', label: 'Edit', enabled: editable.length > 0, done: false },
-    { id: 'export', label: 'Export', enabled: editable.length > 0, done: false },
+    { id: 'edit', label: 'Edit', enabled: snap.counts.ready > 0, done: false },
+    { id: 'export', label: 'Export', enabled: snap.counts.ready > 0, done: false },
   ];
 
   return (
@@ -94,9 +103,9 @@ export default function App({ engine }: { engine: V4Engine }) {
         </div>
       </header>
       {screen === 'add' && <AddScreen engine={engine} onFiles={addFiles} onNext={() => setScreen('choose')} />}
-      {screen === 'choose' && <ChooseScreen engine={engine} onNext={() => setScreen('edit')} />}
-      {screen === 'edit' && <EditScreen engine={engine} vision={vision} onVision={setVision} focus={focus} onNext={() => setScreen('export')} onBack={() => setScreen('choose')} />}
-      {screen === 'export' && <ExportScreen engine={engine} />}
+      {screen === 'choose' && <ChooseScreen engine={engine} onOpen={openPhoto} onNext={() => { setOpened(null); setScreen('edit'); }} />}
+      {screen === 'edit' && <EditScreen engine={engine} opened={opened} onOpened={setOpened} vision={vision} onVision={setVision} focus={focus} onNext={() => setScreen('export')} onBack={() => setScreen('choose')} />}
+      {screen === 'export' && <ExportScreen engine={engine} opened={opened} onOpened={setOpened} />}
     </div>
   );
 }

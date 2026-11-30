@@ -12,7 +12,7 @@ import { extractRawPreview, extractSmallRawPreview } from '../../core/nefPreview
 import { developRaw16InBrowser, webRawAvailable } from '../../providers/rawWasm';
 import { choose } from '../choose/choose';
 import type { AutoResult } from '../develop/auto';
-import { FORMATS, formatCrop, type FormatId } from './formats';
+import { DEFAULT_FORMATS, FORMATS, formatCrop, type FormatId } from './formats';
 import { openStore, photoKey, type EarlierWork, type Saved } from './store';
 import {
   ORIGINAL, type Box, type EditView, type Engine, type Exif, type ExportProgress, type ExportRequest, type Kind,
@@ -71,6 +71,7 @@ interface Rec {
   position: number;
   view: EditView;
   framing: Partial<Record<FormatId, { x: number; y: number }>>;
+  formats: FormatId[] | null;
   renderSeq: number;
   opened: boolean;
 }
@@ -85,7 +86,9 @@ export function createEngine(): Engine & {
   setFraming(id: string, format: FormatId, focus: { x: number; y: number } | null): void;
   earlier(): Promise<EarlierWork>;
   forgetEarlier(): Promise<void>;
-  exportFormats(ids: readonly string[], formats: readonly FormatId[], quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<ExportProgress>;
+  formatsFor(id: string): FormatId[];
+  setFormatsFor(id: string, formats: FormatId[]): void;
+  exportFormats(ids: readonly string[], formats: readonly FormatId[] | null, quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<ExportProgress>;
 } {
   const recs: Rec[] = [];
   const byId = new Map<string, Rec>();
@@ -201,7 +204,7 @@ export function createEngine(): Engine & {
       problem: kind === 'unsupported' ? 'InFlight cannot open this kind of file.' : null, thumbUrl: null, measures: null,
       burst: { id, size: 1, rank: 0 }, tier: null, reasons: [], decision: null, stars: 0, edited: false,
     };
-    const rec: Rec = { photo, file, key: photoKey(file), order: order++, auto: null, history: [], position: 0, view: emptyView(), framing: {}, renderSeq: 0, opened: false };
+    const rec: Rec = { photo, file, key: photoKey(file), order: order++, auto: null, history: [], position: 0, view: emptyView(), framing: {}, formats: null, renderSeq: 0, opened: false };
     recs.push(rec);
     byId.set(id, rec);
     notify();
@@ -219,10 +222,11 @@ export function createEngine(): Engine & {
     rec.history = saved.history;
     rec.position = Math.min(saved.position, saved.history.length);
     rec.framing = saved.framing ?? {};
+    rec.formats = saved.formats ?? null;
   }
 
   function save(rec: Rec) {
-    void store.put(rec.key, { decision: rec.photo.decision, stars: rec.photo.stars, history: rec.history, position: rec.position, framing: rec.framing });
+    void store.put(rec.key, { decision: rec.photo.decision, stars: rec.photo.stars, history: rec.history, position: rec.position, framing: rec.framing, formats: rec.formats ?? undefined });
   }
 
   const recipeOf = (rec: Rec): Recipe => (rec.position > 0 ? rec.history[rec.position - 1].recipe : ORIGINAL);
@@ -397,12 +401,14 @@ export function createEngine(): Engine & {
       }
       return progress;
     },
-    async exportFormats(ids: readonly string[], formats: readonly FormatId[], quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal) {
-      const progress: ExportProgress = { done: 0, total: ids.length * formats.length, current: null, failed: [] };
+    /** `formats` null: each photo's own formats (its choice on Export, else the defaults). */
+    async exportFormats(ids: readonly string[], formats: readonly FormatId[] | null, quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal) {
+      const listFor = (id: string) => formats ?? engine.formatsFor(id);
+      const progress: ExportProgress = { done: 0, total: ids.reduce((n, id) => n + listFor(id).length, 0), current: null, failed: [] };
       for (const id of ids) {
         const rec = byId.get(id);
         if (!rec) continue;
-        for (const formatId of formats) {
+        for (const formatId of listFor(id)) {
           if (signal?.aborted) return progress;
           const format = FORMATS.find((f) => f.id === formatId)!;
           onProgress({ ...progress, current: `${rec.photo.name} · ${format.label}` });
@@ -420,6 +426,14 @@ export function createEngine(): Engine & {
       return progress;
     },
     framing(id: string) { return byId.get(id)?.framing ?? {}; },
+    formatsFor(id: string) { return byId.get(id)?.formats ?? [...DEFAULT_FORMATS]; },
+    setFormatsFor(id: string, list: FormatId[]) {
+      const rec = byId.get(id);
+      if (!rec) return;
+      rec.formats = FORMATS.filter((f) => list.includes(f.id)).map((f) => f.id);
+      save(rec);
+      notify();
+    },
     setFraming(id: string, format: FormatId, focus: { x: number; y: number } | null) {
       const rec = byId.get(id);
       if (!rec) return;

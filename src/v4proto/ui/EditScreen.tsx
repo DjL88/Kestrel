@@ -46,10 +46,10 @@ function Slider({ label, k, value, step, disabled, onCommit }: { label: string; 
   );
 }
 
-export function EditScreen({ engine, vision, onVision, focus, onNext, onBack }: { engine: V4Engine; vision: VisionMode; onVision: (v: VisionMode) => void; focus: boolean; onNext: () => void; onBack: () => void }) {
+export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, onNext, onBack }: { engine: V4Engine; opened: string | null; onOpened: (id: string) => void; vision: VisionMode; onVision: (v: VisionMode) => void; focus: boolean; onNext: () => void; onBack: () => void }) {
   useSnapshot(engine);
-  const photos = editList(engine);
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const photos = editList(engine, opened);
+  const currentId = opened, setCurrentId = onOpened;
   const [before, setBefore] = useState(false);
   const [overlay, setOverlay] = useState<OverlayKind>('none');
   const [open, setOpen] = useState<string | null>(null);
@@ -168,9 +168,8 @@ export function EditScreen({ engine, vision, onVision, focus, onNext, onBack }: 
           <aside className="v4-stage" aria-label="Suggestions and adjustments">
             {view.autoNotes.length > 0 && view.history.labels[0] === 'Automatic edit' && (
               <section className="v4-panel" data-testid="v4-what-changed" aria-labelledby="v4-what-title">
-                <h2 id="v4-what-title">What the automatic edit changed</h2>
-                <ul className="v4-notes small">{view.autoNotes.map((n) => <li key={n}>{n}</li>)}</ul>
-                <p className="small muted">{view.history.position === 0 ? 'Undone: you are looking at the original.' : 'White balance and crop were left as shot. Undo removes all of it in one step.'}</p>
+                <h2 id="v4-what-title">Auto edit{view.history.position === 0 ? ' (undone)' : ''}</h2>
+                <dl className="v4-changed small">{view.autoNotes.map((n) => { const [what, why] = n.split(' — '); return <div key={n}><dt>{what}</dt><dd>{why}</dd></div>; })}</dl>
               </section>
             )}
             <section className="v4-panel" data-testid="v4-helper" aria-labelledby="v4-sug-title">

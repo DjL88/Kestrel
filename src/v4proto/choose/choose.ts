@@ -36,28 +36,25 @@ export function reasonsFor(m: Measures, rank: number, size: number): string[] {
 }
 
 /**
- * The first line of the reasons: why this tier and not the next one up, in words a person can check. Scores are the
- * same 0 to 100 used to rank (sharpness 70%, exposure 30%, less for clipped areas); "Best" is the top quarter of this
- * shoot, at least 45, and first pick of its burst.
+ * The first line of the reasons: why this tier, in a few words ("Best · first of 3, top of the shoot"). Best is the
+ * first pick of its burst and in the top quarter of this shoot by score (sharpness 70%, exposure 30%, less for clipping).
  */
-export function verdictFor(tier: Tier, m: Measures, sc: number, bestFrom: number, rank: number, size: number, soft: boolean): string {
-  if (tier === 'look') {
-    return soft
-      ? 'Have a look: the subject may not be sharp. You decide; nothing is skipped for you.'
-      : `Have a look: ${Math.round(m.clippedHighlights * 100)}% of the picture is pure white. You decide; nothing is skipped for you.`;
-  }
-  if (tier === 'best') return `Best: the first pick of ${size > 1 ? `its burst of ${size}` : 'its moment'}, and in the top quarter of this shoot (scores ${sc}; Best starts at ${bestFrom}).`;
-  if (rank > 0) return `Good, not Best: number ${rank + 1} of a burst of ${size}. The first pick of the burst scores higher.`;
-  return `Good, not Best: scores ${sc}, and Best starts at ${bestFrom} for this shoot. ${weakest(m)}`;
+export function verdictFor(tier: Tier, m: Measures, _sc: number, _bestFrom: number, rank: number, size: number, soft: boolean): string {
+  if (tier === 'look') return soft ? 'Have a look · subject may be soft' : 'Have a look · large white areas';
+  if (tier === 'best') return size > 1 ? `Best · first of ${size}, top of the shoot` : 'Best · top of the shoot';
+  if (rank > 0) return `Good · ${ordinal(rank + 1)} of ${size} in its burst`;
+  return `Good · ${weakest(m)}`;
 }
 
-/** The measurement holding a photo back most, as one sentence. */
+const ordinal = (n: number) => `${n}${n % 10 === 1 && n % 100 !== 11 ? 'st' : n % 10 === 2 && n % 100 !== 12 ? 'nd' : n % 10 === 3 && n % 100 !== 13 ? 'rd' : 'th'}`;
+
+/** What holds a photo back most, in a few words. */
 function weakest(m: Measures): string {
   const sharp = m.subjectSharpness.known ? m.subjectSharpness.value : m.sharpness.known ? m.sharpness.value : null;
   const exposure = 1 - Math.min(1, Math.abs(m.lightness - 0.55) / 0.45);
-  if (m.clippedHighlights > 0.02) return 'Some bright areas are pure white.';
-  if (sharp !== null && sharp < exposure) return `Sharpness is what holds it back (${Math.round(sharp * 100)} of 100).`;
-  return m.lightness < 0.55 ? 'It is darker than ideal; the edit can lift it.' : 'It is brighter than ideal; the edit can bring it down.';
+  if (m.clippedHighlights > 0.02) return 'some areas pure white';
+  if (sharp !== null && sharp < exposure) return 'softer than the best';
+  return m.lightness < 0.55 ? 'a little dark (edit lifts it)' : 'a little bright (edit fixes it)';
 }
 
 export function choose(items: readonly ChooseInput[]): Map<string, ChooseResult> {

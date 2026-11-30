@@ -91,27 +91,32 @@ function Framed({ photo, url }: { photo: Photo; url: string }) {
   );
 }
 
-export function ExportScreen({ engine }: { engine: V4Engine }) {
+export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; opened: string | null; onOpened: (id: string) => void }) {
   useSnapshot(engine);
-  const photos = editList(engine);
-  const [index, setIndex] = useState(0);
-  const [formats, setFormats] = useState<FormatId[]>([...DEFAULT_FORMATS]);
+  const photos = editList(engine, opened);
+  const index = Math.max(0, photos.findIndex((p) => p.id === opened));
+  const setIndex = (i: number) => { const p = photos[i]; if (p) onOpened(p.id); };
+  const [scope, setScope] = useState<'one' | 'all'>(opened ? 'one' : 'all');
   const [quality, setQuality] = useState(92);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const abort = useRef<AbortController | null>(null);
   const photo = photos[Math.min(index, photos.length - 1)] ?? null;
+  const formats = photo ? engine.formatsFor(photo.id) : [...DEFAULT_FORMATS];
+  const setFormats = (list: FormatId[]) => { if (photo) engine.setFormatsFor(photo.id, list); };
+  const targets = scope === 'one' && photo ? [photo] : photos;
+  const fileCount = targets.reduce((n, p) => n + engine.formatsFor(p.id).length, 0);
   const view = photo ? engine.edit(photo.id) : null;
   useEffect(() => { if (photo) void engine.openEdit(photo.id); }, [engine, photo?.id]);
   useEffect(() => () => abort.current?.abort(), []);
-  const placement = placeJob({ kind: 'export', photos: photos.length * formats.length, cloud: NO_CLOUD });
+  const placement = placeJob({ kind: 'export', photos: fileCount, cloud: NO_CLOUD });
 
   const start = async () => {
     const controller = new AbortController();
     abort.current = controller;
     setRunning(true);
-    for (const p of photos) await engine.openEdit(p.id);
-    const result = await engine.exportFormats(photos.map((p) => p.id), formats, quality / 100, setProgress, controller.signal);
+    for (const p of targets) await engine.openEdit(p.id);
+    const result = await engine.exportFormats(targets.map((p) => p.id), null, quality / 100, setProgress, controller.signal);
     setProgress(result);
     setRunning(false);
   };
@@ -147,7 +152,7 @@ export function ExportScreen({ engine }: { engine: V4Engine }) {
           </section>
           <aside className="v4-stage">
             <section className="v4-panel" aria-labelledby="v4-which">
-              <h2 id="v4-which">Formats to export</h2>
+              <h2 id="v4-which">Formats for this photo</h2>
               <div className="v4-checks">
                 {FORMATS.map((f) => (
                   <label key={f.id}><input type="checkbox" checked={formats.includes(f.id)} onChange={(e) => setFormats(e.currentTarget.checked ? [...formats, f.id] : formats.filter((x) => x !== f.id))} />{f.label}</label>
@@ -180,8 +185,13 @@ export function ExportScreen({ engine }: { engine: V4Engine }) {
         </div>
       </main>
       <footer className="v4-foot">
-        <span className="grow v4-status">{photos.length} photo{photos.length === 1 ? '' : 's'} × {formats.length} format{formats.length === 1 ? '' : 's'} = {photos.length * formats.length} files</span>
-        <button type="button" className="btn main" disabled={running || formats.length === 0} onClick={() => void start()}>Export {photos.length * formats.length} files</button>
+        <fieldset className="v4-seg" aria-label="Which photos">
+          <legend className="sr">Which photos</legend>
+          <label className={scope === 'one' ? 'on' : undefined}><input type="radio" name="v4-scope" checked={scope === 'one'} onChange={() => setScope('one')} />This photo</label>
+          <label className={scope === 'all' ? 'on' : undefined}><input type="radio" name="v4-scope" checked={scope === 'all'} onChange={() => setScope('all')} />All {photos.length}</label>
+        </fieldset>
+        <span className="grow v4-status">{fileCount} file{fileCount === 1 ? '' : 's'}, full size</span>
+        <button type="button" className="btn main" disabled={running || fileCount === 0} onClick={() => void start()} data-testid="v4-export-go">Export {fileCount} file{fileCount === 1 ? '' : 's'}</button>
       </footer>
     </>
   );

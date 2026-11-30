@@ -28,6 +28,9 @@ function percentile(values: Float32Array, p: number): number {
   return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0;
 }
 
+/** A slider amount as people read it: +0.60, −0.40. */
+const sign = (v: number) => `${v > 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}`;
+
 export function autoEdit(input: AutoInput): AutoResult {
   const { data, width, height } = input;
   const n = width * height;
@@ -57,38 +60,42 @@ export function autoEdit(input: AutoInput): AutoResult {
   // Never push the brightest important areas far past white.
   const headroom = Math.log2(0.98 / Math.max(1e-4, p99)) + 1.2;
   ev = Math.min(ev, Math.max(0, headroom));
+  // Never darken a naturally bright scene (white birds, snow, sky) towards grey: darken by at most a third of a stop
+  // unless the brightest areas are at white and need it.
+  if (ev < 0) ev = Math.max(ev, Math.min(-0.3, Math.log2(0.9 / Math.max(1e-4, p99))));
   if (Math.abs(ev) >= 0.15) {
     sliders.exposure = round(ev);
     notes.push(subjectY !== null
-      ? `${sliders.exposure > 0 ? 'Brightened' : 'Darkened'} by ${Math.abs(sliders.exposure).toFixed(2)} stops (Exposure), so the subject sits at a natural brightness.`
-      : `${sliders.exposure > 0 ? 'Brightened' : 'Darkened'} by ${Math.abs(sliders.exposure).toFixed(2)} stops (Exposure), judged from the whole picture because no clear subject was found.`);
+      ? `Exposure ${sign(sliders.exposure)} — subject was too ${sliders.exposure > 0 ? 'dark' : 'bright'}`
+      : `Exposure ${sign(sliders.exposure)} — picture was too ${sliders.exposure > 0 ? 'dark' : 'bright'}`);
   }
 
   // Highlights: bring back detail when the brightest 1% would sit at or past white.
   const brightAfter = p99 * 2 ** sliders.exposure;
   if (brightAfter > 0.75) {
     sliders.highlights = round(-clamp((brightAfter - 0.75) * 1.6 + 0.2, 0.2, 0.8));
-    notes.push(`Pulled the brightest areas down (Highlights ${sliders.highlights.toFixed(2)}), so clouds, white feathers and sky keep their detail instead of turning pure white.`);
+    notes.push(`Highlights ${sign(sliders.highlights)} — keeps bright detail`);
   }
   // Shadows: open the deepest tones a little unless the picture is deliberately low key.
   const darkAfter = p01 * 2 ** sliders.exposure;
   if (!lowKey && darkAfter < 0.01) {
     sliders.shadows = round(clamp((0.01 - darkAfter) * 30 + 0.1, 0.1, 0.4));
-    notes.push(`Opened the darkest areas a little (Shadows +${sliders.shadows.toFixed(2)}), so detail there is not lost to black.`);
+    notes.push(`Shadows ${sign(sliders.shadows)} — opens dark areas`);
   }
   // Presence: modest, like a careful first pass.
   sliders.clarity = 0.1; sliders.vibrance = 0.15;
-  notes.push('Added a little mid-tone contrast (Clarity +0.10) and gentle colour (Vibrance +0.15), which strengthens muted colours more than strong ones and protects skin.');
+  notes.push('Clarity +0.10 — a little depth');
+  notes.push('Vibrance +0.15 — gentle colour');
 
   // Noise: in proportion to what is measured, never more than needed.
   const sigma = input.noiseSigma ?? 0;
   if (sigma > 1.5 || (input.iso ?? 0) >= 3200) {
     sliders.noise = round(clamp((sigma - 1) / 6 + ((input.iso ?? 0) >= 6400 ? 0.15 : 0), 0.1, 0.7));
     sliders.colourNoise = round(clamp(sliders.noise + 0.1, 0.2, 0.8));
-    notes.push(`Smoothed grain (Noise reduction ${Math.round(sliders.noise * 100)}%)${input.iso ? `, because ISO ${input.iso.toLocaleString('en-GB')} leaves visible grain` : ', because grain was measured in smooth areas'}; fine detail is kept.`);
+    notes.push(`Noise ${Math.round(sliders.noise * 100)}% — ${input.iso ? `grain at ISO ${input.iso.toLocaleString('en-GB')}` : 'grain in smooth areas'}`);
   }
   sliders.sharpen = sigma > 4 ? 0.15 : 0.3;
-  notes.push(`Sharpened edges only (Sharpen ${Math.round(sliders.sharpen * 100)}%)${sigma > 4 ? ', kept light because the photo is noisy' : ''}; smooth areas such as sky are left alone so grain is not sharpened.`);
+  notes.push(`Sharpen ${Math.round(sliders.sharpen * 100)}% — edges only${sigma > 4 ? ', light for noise' : ''}`);
 
   return { recipe: { ...ORIGINAL, sliders }, notes };
 }
