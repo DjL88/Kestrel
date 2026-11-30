@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editSource, pixelAttrs, pixelDebugOn, timingWords, upscaleOf } from './PixelDebug';
+import { containedSize, editSource, pixelAttrs, pixelDebugOn, timingWords, upscaleOf } from './PixelDebug';
 
 test('pixel readout: upscale = CSS long edge × device pixels × zoom / source long edge, to 2 dp', () => {
   // A 512 px thumbnail fitted to 1000 CSS px on a 2× screen is shown 3.91× enlarged.
@@ -14,6 +14,21 @@ test('pixel readout: upscale = CSS long edge × device pixels × zoom / source l
   assert.equal(upscaleOf({ width: 1000, height: 667 }, null, 2, 1), null);
   assert.equal(upscaleOf({ width: 0, height: 0 }, { width: 512, height: 341 }, 2, 1), null);
   assert.equal(upscaleOf({ width: 1000, height: 667 }, { width: 512, height: 341 }, Number.NaN, 1), null);
+});
+
+test('pixel readout: a contained img (object-fit: contain) is enlarged to fill its box, not capped at its own pixels', () => {
+  // The Choose large view: a 512 × 341 thumbnail in a 1100 × 700 box is drawn about 1051 × 700 CSS px.
+  const shown = containedSize({ width: 1100, height: 700 }, { width: 512, height: 341 });
+  assert.ok(shown);
+  assert.ok(Math.abs(shown.width - 1051.03) < 0.01, `width ${shown.width}`);
+  assert.equal(shown.height, 700);
+  // On a 2× screen that is a real upscale of about 4.1, not the 2.00 a fit capped at 1 would report.
+  assert.equal(upscaleOf(shown, { width: 512, height: 341 }, 2, 1), 4.11);
+  // A picture larger than its box is shrunk, by the tighter edge.
+  assert.deepEqual(containedSize({ width: 500, height: 500 }, { width: 2000, height: 1000 }), { width: 500, height: 250 });
+  // Unknown stays unknown.
+  assert.equal(containedSize({ width: 0, height: 700 }, { width: 512, height: 341 }), null);
+  assert.equal(containedSize({ width: 1100, height: 700 }, null), null);
 });
 
 test('pixel readout: which picture is on top, in the order the canvas stacks them', () => {

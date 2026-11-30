@@ -10,9 +10,8 @@ import { classifyUpDown } from './chooseLayout';
 import { Decide } from './Decide';
 import { Icon } from './Icons';
 import { verdictLine } from './Loupe';
-import { fitRatio, fittedSize } from './canvasView';
 import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
-import { PixelDebug, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
+import { PixelDebug, containedSize, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
 import { T, say } from './text';
 import { tierWord } from './Tile';
 
@@ -54,7 +53,8 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   };
   const cancel = () => { flick.current = null; };
 
-  // The pixel readout: the large view always shows the 512 px thumbnail, contained in the img's box.
+  // The pixel readout: the large view always shows the 512 px thumbnail, contained in the img's box (object-fit: contain,
+  // so enlarged to fill it).
   const [image, setImage] = useState<HTMLImageElement | null>(null);
   const [box, setBox] = useState<PixelSize | null>(null);
   const [natural, setNatural] = useState<PixelSize & { src: string } | null>(null);
@@ -65,7 +65,7 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
     return () => observer.disconnect();
   }, [image]);
   const thumbPx = natural && natural.src === photo.thumbUrl ? { width: natural.width, height: natural.height } : null;
-  const shown = thumbPx && box ? fittedSize(thumbPx, fitRatio(box, thumbPx)) : null;
+  const shown = box ? containedSize(box, thumbPx) : null;
   const upscale = shown ? upscaleOf(shown, thumbPx, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, zoom.scale) : null;
   const source = photo.thumbUrl ? 'thumb512' : 'none';
 

@@ -26,6 +26,16 @@ export function upscaleOf(content: PixelSize, source: PixelSize | null, dpr: num
   return Math.round((longEdge(content) * dpr * scale / longEdge(source)) * 100) / 100;
 }
 
+/**
+ * The size an img with `object-fit: contain` draws its picture at inside its box: scaled up or down to fit, never capped
+ * at the picture's own pixels (unlike the Edit canvas's fit). Null when any part is unknown.
+ */
+export function containedSize(box: PixelSize, pixels: PixelSize | null): PixelSize | null {
+  if (!pixels || !(box.width > 0) || !(box.height > 0) || !(pixels.width > 0) || !(pixels.height > 0)) return null;
+  const ratio = Math.min(box.width / pixels.width, box.height / pixels.height);
+  return { width: pixels.width * ratio, height: pixels.height * ratio };
+}
+
 /** The top picture in the Edit canvas, in the order it stacks them (img, exact layer, live draft, detail tiles). */
 export function editSource(shown: { picture: boolean; after: boolean; before: boolean; exact: boolean; draft: boolean; tiles: boolean }): PixelSource {
   if (!shown.picture) return 'none';

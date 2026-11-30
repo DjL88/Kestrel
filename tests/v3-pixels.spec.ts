@@ -24,6 +24,12 @@ async function watchSources(page: Page) {
   });
 }
 
+/** The long edge of a `data-source-px` value ("512x341"). */
+function longEdge(px: string | null): number {
+  const [width, height] = (px ?? '').split('x').map(Number);
+  return Math.max(width, height);
+}
+
 async function openEditAt(page: Page, path: string) {
   await watchSources(page);
   await page.goto(path);
@@ -46,15 +52,20 @@ test('Edit picture says its source: the thumbnail while queued, then the edited 
   expect(editedAt, `sources seen: ${sources.join(' → ')}`).toBeGreaterThan(thumbAt);
 
   await expect(picture).toHaveAttribute('data-upscale', /^\d+(\.\d+)?$/);
-  const upscale = Number(await picture.getAttribute('data-upscale'));
-  expect(Number.isFinite(upscale)).toBe(true);
-  expect(upscale).toBeGreaterThan(0);
   await expect(picture).toHaveAttribute('data-source-px', /^\d+x\d+$/);
+  // The upscale matches the geometry on screen: the picture's drawn long edge × 2 (the screen) over the source's long edge.
+  const upscale = Number(await picture.getAttribute('data-upscale'));
+  const box = (await picture.boundingBox())!;
+  const expected = (Math.max(box.width, box.height) * 2) / longEdge(await picture.getAttribute('data-source-px'));
+  expect(Math.abs(upscale - expected), `data-upscale ${upscale}, geometry ${expected.toFixed(3)}`).toBeLessThanOrEqual(0.01);
 
   const measures = await page.evaluate(() => performance.getEntriesByType('measure')
     .filter((m) => m.name === 'v3:develop' || m.name === 'v3:analyse' || m.name === 'v3:lock-wait')
     .map((m) => ({ name: m.name, duration: m.duration })));
   expect(measures.some((m) => (m.name === 'v3:develop' || m.name === 'v3:analyse') && m.duration > 0), JSON.stringify(measures)).toBe(true);
+  // Each on its own: a JPEG develops in about 0 ms, so the line above alone would pass on the analyse with no develop measure.
+  expect(measures.some((m) => m.name === 'v3:develop' && Number.isFinite(m.duration) && m.duration >= 0), JSON.stringify(measures)).toBe(true);
+  expect(measures.some((m) => m.name === 'v3:analyse' && m.duration > 0), JSON.stringify(measures)).toBe(true);
   expect(measures.some((m) => m.name === 'v3:lock-wait'), JSON.stringify(measures)).toBe(true);
   const report = `sources ${sources.join(' → ')}; upscale ${upscale}; ${measures.map((m) => `${m.name} ${Math.round(m.duration)} ms`).join(', ')}`;
   test.info().annotations.push({ type: 'pixels', description: report });
@@ -72,4 +83,29 @@ test('With ?debug=pixels the readout is on screen in words', async ({ page }) =>
   await expect(overlay).toContainText(/Source (afterJpeg|exactBitmap|draft|tiles)/);
   await expect(overlay).toContainText(/Upscale \d+(\.\d+)?×/);
   await expect(overlay).toContainText(/Analyse \d+ ms/);
+});
+
+test('Choose large view says its source: the 512 px thumbnail, with the upscale of the picture as drawn (contained, so enlarged)', async ({ page }) => {
+  // A big window, so the large view's frame is bigger than the thumbnail and the img enlarges it to fill.
+  await page.setViewportSize({ width: 2200, height: 1400 });
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await addEditPhotos(page, 3);
+  await page.getByTestId('v3-tile').first().dblclick();
+  const large = page.getByTestId('v3-large');
+  await expect(large).toBeVisible();
+  const picture = large.locator('img[data-source]');
+  await expect(picture).toHaveAttribute('data-source', 'thumb512');
+  await expect(picture).toHaveAttribute('data-source-px', /^\d+x\d+$/, { timeout: 30_000 });
+  await expect(picture).toHaveAttribute('data-upscale', /^\d+(\.\d+)?$/);
+  // The img is object-fit: contain, so the picture is drawn at the contain ratio of its box, enlarged when the box is
+  // bigger than the thumbnail. On a 2× screen: that ratio × 2.
+  const [width, height] = (await picture.getAttribute('data-source-px'))!.split('x').map(Number);
+  const box = (await picture.boundingBox())!;
+  const expected = Math.min(box.width / width, box.height / height) * 2;
+  const upscale = Number(await picture.getAttribute('data-upscale'));
+  expect(Math.abs(upscale - expected), `data-upscale ${upscale}, geometry ${expected.toFixed(3)}`).toBeLessThanOrEqual(0.01);
+  console.log(`[v3-pixels] large view ${width}x${height} in ${Math.round(box.width)}x${Math.round(box.height)} CSS px: upscale ${upscale}`);
+  // The box is bigger than the thumbnail, so the picture is drawn enlarged: more than the screen's 2× alone.
+  expect(upscale, `the thumbnail drawn larger than its pixels in a ${Math.round(box.width)}x${Math.round(box.height)} box`).toBeGreaterThan(2);
 });
