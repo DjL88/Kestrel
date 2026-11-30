@@ -453,7 +453,7 @@ export function createV3Engine(): V3Engine {
     } catch {
       places = new Map();
     }
-    const bestCut = bestScoreCut(inputs.map((input) => input.score));
+    const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.groupRank === 0).map((input) => input.score), inputs.length);
     for (const rec of recs) {
       const partner = pairs.get(rec.id);
       const own = places.get(partner ?? rec.id);

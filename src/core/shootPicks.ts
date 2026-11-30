@@ -24,14 +24,17 @@ export const BEST_SHARE = 0.15;
 export const BEST_MIN = 3;
 
 /**
- * The score a burst's top frame needs to be 'best' in this shoot: the score of the shoot's BEST_SHARE-th best frame
- * (at least BEST_MIN), by rank, so equal scores are never split. Scores near the top are close together on a sharp
- * shoot (most frames of a camera-sharpened shoot score 85-99), so a fixed threshold alone made a third of it 'best'.
+ * The score a burst's top frame needs to be 'best' in this shoot. `topScores` are the scores of each burst's top
+ * frame; `shootSize` is how many photos the shoot has. At most about BEST_SHARE of the shoot (at least BEST_MIN) is
+ * 'best': the cut is the score of that many-th best burst top, by rank, so equal scores are never split. Scores near
+ * the top are close together on a sharp shoot (most camera-sharpened frames score 85-99), so a fixed threshold alone
+ * made a third of a shoot 'best'. Never below BEST_SCORE.
  */
-export function bestScoreCut(scores: readonly number[]): number {
-  const sorted = scores.filter(finite).sort((a, b) => b - a);
+export function bestScoreCut(topScores: readonly number[], shootSize: number = topScores.length): number {
+  const sorted = topScores.filter(finite).sort((a, b) => b - a);
   if (!sorted.length) return BEST_SCORE;
-  const allowed = Math.max(BEST_MIN, Math.ceil(sorted.length * BEST_SHARE));
+  const size = finite(shootSize) ? Math.max(sorted.length, shootSize) : sorted.length;
+  const allowed = Math.max(BEST_MIN, Math.ceil(size * BEST_SHARE));
   return Math.max(BEST_SCORE, sorted[Math.min(sorted.length, allowed) - 1]);
 }
 
