@@ -230,3 +230,13 @@ test('V3 reaches no learned model, no model file, and core never imports V3', ()
   console.log(`noModels: ${roots.length} V3 files, ${reached.size} files reached, ${packages.size} packages: ${[...packages.keys()].sort().join(', ') || '(none)'}`);
   assert.deepEqual(problems, [], 'V3 must stay model-free:\n' + problems.join('\n'));
 });
+
+test('the Edit place reaches the classical editing modules it is built on (GPU draft, recipe, curve and mixer, masks)', () => {
+  const roots = filesUnder(v3Dir);
+  const { reached } = walk(roots);
+  const names = new Set([...reached.keys()].map((file) => relative(repo, file).split(sep).join('/')));
+  for (const needed of [
+    'src/providers/webglEdit.ts', 'src/core/photoEdits.ts', 'src/core/curveMixer.ts', 'src/core/maskTypes.ts', 'src/core/v3Masks.ts',
+    'src/core/autoParts.ts', 'src/core/photoChecks.ts', 'src/core/clippedSky.ts',
+  ]) assert.ok(names.has(needed), `V3 should reach ${needed}`);
+});
