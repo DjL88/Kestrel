@@ -77,6 +77,12 @@ test('canvas: detail tiles count device pixels (DPR 1, 2, 3), and "100%" is unch
   for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
     assert.equal(needsDetail(scale, ratio, 2560, 8256, bad), false, `a bad density (${bad}) counts as 1`);
   }
+  // At fit the review picture is shown, never tiles: a 5K screen's ~2000 px wide frame fits an 8256 px original at
+  // 0.227, which is 0.454 original px per device px at DPR 2 (past 0.326), yet the photo is only being looked at.
+  assert.equal(needsDetail(1, 0.227, 2560, 8256, 2), false, 'DPR 2 at fit on a large screen: no tiles');
+  assert.equal(needsDetail(1, 0.227, 2560, 8256, 3), false, 'DPR 3 at fit: no tiles');
+  assert.equal(needsDetail(1.001, 0.227, 2560, 8256, 2), false, 'a hair past fit is still fit');
+  assert.equal(needsDetail(1.2, 0.227, 2560, 8256, 2), true, 'zoomed in a little on that screen: tiles');
   // What "100%" means is the owner's call: it stays one original pixel per CSS pixel.
   assert.equal(truePercent(10, 0.1), 100);
   assert.equal(scaleForPercent(1, 0.1), 10);
