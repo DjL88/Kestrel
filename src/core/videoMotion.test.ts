@@ -189,3 +189,28 @@ test('a subject wider than any crop of the shape is reported', () => {
   assert.ok(plan.notices.includes('video.notice.subjectLargerThanShape'));
   for (const f of plan.frames) assert.ok(inside(f.a.crop, photo));
 });
+
+test('Picks slideshow: the last pick has stopped drifting before the overlay rows fade in', () => {
+  const picks = [{ width: 6000, height: 4000 }, { width: 6000, height: 4000 }];
+  for (const easing of ['calm', 'lively'] as const) {
+    const plan = ok({ style: 'picksSlideshow', shape: '9:16', durationSeconds: 10, easing, overlayRows: 2, sources: picks });
+    const firstOverlay = plan.frames.findIndex((f) => f.overlayOpacity > 0);
+    assert.ok(firstOverlay > 0 && plan.frames[firstOverlay].timeSeconds >= 8 - 1e-9);
+    const under = plan.frames.slice(firstOverlay);
+    for (const f of under) {
+      assert.equal(f.blend, 'none');
+      assert.equal(f.a.source, picks.length - 1);
+      assert.deepEqual(f.a.crop, under[0].a.crop);
+    }
+    // It did drift before then: the last pick's crop at the start of its slot differs from the held one.
+    const lastSlide = plan.frames.filter((f) => f.blend === 'none' && f.a.source === picks.length - 1);
+    assert.notDeepEqual(lastSlide[0].a.crop, under[0].a.crop);
+  }
+});
+
+test('the plan records each source picture size, in source order', () => {
+  assert.deepEqual(ok(base).sources, [photo]);
+  const small = { width: 3000, height: 2000 };
+  assert.deepEqual(ok({ ...base, style: 'picksSlideshow', sources: [photo, small, photo] }).sources, [photo, small, photo]);
+  assert.deepEqual(ok({ ...base, style: 'beforeAfterWipe', sources: [photo, photo, small] }).sources, [photo, photo]);
+});
