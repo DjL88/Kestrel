@@ -99,10 +99,10 @@ export function PhotoPanel(props: PhotoPanelProps) {
     return (
       <div className="v3-photo-panel is-sheet" data-sheet={sheet} data-testid="v3-edit-sheet">
         <SheetGrip height={sheet} onHeight={(height) => props.onSheet?.(height)} />
-        <div className="v3-sheet-head">{tabs}</div>
+        <div className="v3-esheet-head">{tabs}</div>
         {sheet === 'peek'
-          ? <p className="v3-sheet-peek" data-testid="v3-sheet-peek">{auto ? say('sheetPeek', { tab: T[TAB_WORDS[tab]], count, strength }) : T.autoNotYet}</p>
-          : <div className="v3-sheet-body">{body}</div>}
+          ? <p className="v3-esheet-peek" data-testid="v3-sheet-peek">{auto ? say('sheetPeek', { tab: T[TAB_WORDS[tab]], count, strength }) : T.autoNotYet}</p>
+          : <div className="v3-esheet-body">{body}</div>}
       </div>
     );
   }
@@ -121,7 +121,7 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
   const at = SHEET_HEIGHTS.indexOf(height);
   const step = (delta: number) => onHeight(SHEET_HEIGHTS[Math.max(0, Math.min(SHEET_HEIGHTS.length - 1, at + delta))]);
   return (
-    <button type="button" className="v3-sheet-grip" aria-label={T.sheetGrip} aria-valuetext={height} data-testid="v3-sheet-grip"
+    <button type="button" className="v3-esheet-grip" aria-label={T.sheetGrip} aria-valuetext={height} data-testid="v3-sheet-grip"
       onClick={() => { if (!start.current) onHeight(SHEET_HEIGHTS[(at + 1) % SHEET_HEIGHTS.length]); }}
       onKeyDown={(event) => {
         if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); }
@@ -137,7 +137,7 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
         } else start.current = null;
       }}
       onPointerCancel={() => { start.current = null; }}>
-      <span className="v3-sheet-grip-bar" aria-hidden="true" />
+      <span className="v3-esheet-grip-bar" aria-hidden="true" />
     </button>
   );
 }

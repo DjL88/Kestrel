@@ -23,6 +23,8 @@ export interface AutoTabProps {
   overlay: OverlayId | null;
   onOverlay: (id: OverlayId) => void;
   sky: SkyClipReport | null;
+  /** Called after each engine call (a switch, Strength released, the Fix): the draft then waits for Exact. */
+  onCommit?: () => void;
 }
 
 export function lineValue(line: AutoLine): string | null {
@@ -30,7 +32,7 @@ export function lineValue(line: AutoLine): string | null {
   return line.value.kind === 'percent' ? percent(line.value.amount) : signedValue(Math.round(line.value.amount * 100) / 100);
 }
 
-export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sky }: AutoTabProps) {
+export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sky, onCommit }: AutoTabProps) {
   const { edit } = photo;
   const auto = edit.auto;
   const ready = edit.status === 'ready' || edit.status === 'left-as-shot';
@@ -46,11 +48,13 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
   const flip = (line: AutoLine) => {
     draft(strength, setPartOff(off, line.part, !line.on));
     engine.setAutoPart(photo.id, line.part, !line.on);
+    onCommit?.();
   };
   const all = (on: boolean) => {
     const parts = usedParts(lines);
     draft(strength, on ? [] : parts);
     engine.setAutoParts(photo.id, parts, on);
+    onCommit?.();
   };
 
   const heading = !auto ? T.autoNotYet
@@ -101,11 +105,11 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
         <DraftSlider label={T.strength} hint={T.strengthTip} value={Math.round(strength * 100)} disabled={!ready}
           onStart={() => engine.setInteracting(true)}
           onDraft={(value) => draft(value / 100, off)}
-          onCommit={(value) => { engine.setInteracting(false); if (Math.abs(value / 100 - strength) > 0.004) engine.setStrength(photo.id, value / 100); else onDraft(null); }} />
+          onCommit={(value) => { engine.setInteracting(false); if (Math.abs(value / 100 - strength) > 0.004) engine.setStrength(photo.id, value / 100); onCommit?.(); }} />
       )}
 
       <ChecksList checks={checks} overlay={overlay} onOverlay={onOverlay} sky={sky} recipe={edit.recipe}
-        onFix={(patch) => { if (edit.recipe) onDraft({ ...edit.recipe, ...patch }); engine.updateRecipe(photo.id, patch); }} />
+        onFix={(patch) => { if (edit.recipe) onDraft({ ...edit.recipe, ...patch }); engine.updateRecipe(photo.id, patch); onCommit?.(); }} />
     </div>
   );
 }

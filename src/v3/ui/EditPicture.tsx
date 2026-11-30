@@ -11,7 +11,7 @@
  * A tab that paints (P6's brush) hands a `PhotoPen`: the pen (and the mouse, when it asks) then paints with pressure,
  * a hovering pen shows the brush outline, a resting palm is ignored and a finger still moves and zooms the photo.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { SkyClipReport } from '../../core/clippedSky';
 import type { PhotoCheck } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
@@ -34,7 +34,7 @@ export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; cont
 
 export function EditPicture({
   engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, overlay, checks, sky, shapes, draft, panHeld, pen,
-  onGeometry, detailProgress, touchFirst, onProxy,
+  onGeometry, detailProgress, touchFirst, onProxy, tools,
 }: {
   engine: V3Engine;
   photo: V3Photo;
@@ -58,6 +58,8 @@ export function EditPicture({
   touchFirst: boolean;
   /** The working-stage proxy, once the live preview has it (the clipped-sky measure reads it). */
   onProxy?: (proxy: V3Proxy | null) => void;
+  /** More buttons for the row under the photo (the phone keeps Before, Compare and Zoom in one row). */
+  tools?: ReactNode;
 }) {
   const { edit } = photo;
   const after = edit.afterUrl ?? null;
@@ -149,7 +151,7 @@ export function EditPicture({
         )}
         <span data-testid="v3-source">{sourceWords(photo)}</span>
         {(after || draft) && (
-          <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state">
+          <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
             {detailProgress !== null ? say('renderDetail', { percent: Math.round(detailProgress * 100) }) : render.word}
           </span>
         )}
@@ -176,6 +178,7 @@ export function EditPicture({
           <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
             data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
         )}
+        {tools}
       </div>
       <p className="v3-hint">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
     </div>

@@ -32,6 +32,7 @@ import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
 import { T, say } from './text';
 import { chordLabel } from '../../v2/ui/commands/keymap';
+import './edit.css';
 
 const FILMSTRIP_KEY = 'inflight.v3.edit.filmstrip';
 const HISTOGRAM_KEY = 'inflight.v3.edit.histogram';
@@ -96,6 +97,16 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
     if (!id) return;
     setDraftState(recipe ? { id, recipe, since: exactSeq } : null);
   }, [id, exactSeq]);
+  // After a release: when the engine has nothing new to render (the change made no difference), the draft ends at
+  // once; otherwise it ends when the exact picture lands (above).
+  const latestEdit = useRef(current?.edit);
+  latestEdit.current = current?.edit;
+  const onCommit = useCallback(() => {
+    window.setTimeout(() => {
+      const now = latestEdit.current;
+      setDraftState((draft) => (draft && now && now.renderState === 'exact' && (now.exactSeq ?? 0) <= draft.since ? null : draft));
+    }, 60);
+  }, []);
 
   const go = (delta: number) => {
     if (picks.length === 0) return;
@@ -208,7 +219,7 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
 
   const detail = snapshot.detailProgress && snapshot.detailProgress.id === current.id ? snapshot.detailProgress.progress : null;
   const panel = (
-    <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={() => undefined}
+    <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={onCommit}
       checks={checks} overlay={overlay} onOverlay={(next) => setOverlay((now) => toggleOverlay(now, next))} sky={sky}
       histogram={after} histogramOpen={histogramOpen} onHistogram={toggleHistogram} setPen={setPen}
       sheet={phone ? sheet : null} onSheet={setSheet} />
@@ -245,8 +256,13 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
               zoom={zoom} onZoom={setZoom} onSwipe={(direction) => go(direction === 'next' ? 1 : -1)}
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
               panHeld={panHeld} pen={pen} onGeometry={(g) => { geometry.current = g; setFitRatioNow(g.ratio); }} detailProgress={detail} touchFirst={phone}
-              onProxy={setProxy} />
-            <div className="v3-canvas-bar" role="toolbar" aria-label={T.showOnPhoto}>
+              onProxy={setProxy}
+              tools={phone ? (
+                <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
+                  {zoom.scale > 1.001 ? T.zoomFit : T.zoom100}
+                </button>
+              ) : null} />
+            {!phone && <div className="v3-canvas-bar" role="toolbar" aria-label={T.showOnPhoto}>
               <ZoomButtons zoom={zoom} ratio={fitRatioNow} onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy} />
               <label className="v3-select">
                 <span>{T.showOnPhoto}</span>
@@ -270,7 +286,7 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
                   {filmstrip ? T.filmstripHide : T.filmstripShow}
                 </button>
               )}
-            </div>
+            </div>}
           </div>
         </div>
       </DockLayout>
