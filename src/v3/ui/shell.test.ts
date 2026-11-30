@@ -258,7 +258,7 @@ test('jobs: the engine\'s own jobs (when the snapshot has them) are shown too; t
   const base = snap([photo('a')]);
   const withJobs: V3Snapshot = { ...base, jobs: [
     { ...newJob('export-1', 'export', null, 7, 2), done: 3 },
-    { ...newJob('export-0', 'export', null, 7, 1), done: 7, status: 'done', endedAt: 3, held: [{ id: 'h', name: 'h.NEF' }] },
+    { ...newJob('export-0', 'export', null, 7, 1), done: 7, status: 'done', endedAt: 3, saved: { count: 7, where: null }, held: [{ id: 'h', name: 'h.NEF' }] },
   ] };
   const view = jobsFromSnapshot(withJobs);
   assert.ok(view.running.some((job) => job.id === 'export-1' && job.status === '3 of 7'));
