@@ -8,7 +8,7 @@ import { chordLabel, eventChord } from '../../v2/ui/commands/keymap';
 import { LANGUAGES, type LanguageCode } from '../../core/locale';
 import { chooseLanguage, language } from '../../i18n/messages';
 import {
-  BUTTON_COMMANDS, BUTTON_SLOTS, DIAL_MODES, DIAL_SLOTS, canLearn, withButtonCommand, withFunctionKeys, withLearntChord,
+  BUTTON_COMMANDS, BUTTON_SLOTS, DIAL_MODES, DIAL_SLOTS, canLearn, commandForSlot, withButtonCommand, withFunctionKeys, withLearntChord,
   type DialMode, type PadSlot,
 } from './input/controls';
 import { commandById, type V3CommandId } from './input/commands';
@@ -118,7 +118,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt }: {
             }}>
             {commandOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
-        ) : <span className="v3-muted">{T[DIAL_WORDS[controls.dial]]}</span>}
+        ) : <span className="v3-muted">{T[commandById(commandForSlot(controls, slot) ?? 'slider.reset').label]}</span>}
       </td>
     </tr>
   );

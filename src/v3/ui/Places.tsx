@@ -12,7 +12,7 @@ import type { ReactNode, Ref } from 'react';
 import type { ShellLayout } from './dock/dockRules';
 import { disabledReason, type Place, type PlaceContent } from './placeKeys';
 import { Kite, ShellIcon, type ShellIconName } from './ShellIcons';
-import { T, say } from './text';
+import { T, num, say } from './text';
 
 const PLACE_WORDS: Record<Place, { label: 'placeAdd' | 'placeChoose' | 'placeEdit' | 'placeShare'; icon: ShellIconName; key: string }> = {
   add: { label: 'placeAdd', icon: 'add', key: 'A' },
@@ -68,22 +68,28 @@ function PlaceButton({ place, props, className }: { place: Place; props: PlaceNa
 }
 
 function JobsButton({ props, className }: { props: PlaceNavProps; className: string }) {
+  const running = props.running > 0 ? say('badgeRunning', { count: props.running }) : null;
+  const describedId = `${className}-jobs-about`;
   return (
-    <button
-      type="button"
-      className={className}
-      aria-expanded={props.jobsOpen}
-      aria-keyshortcuts="J"
-      onClick={props.onJobs}
-      data-testid="v3-jobs-button"
-    >
-      <ShellIcon name="jobs" size={22} />
-      <span className="v3-place-word">{T.placeJobs}</span>
-      {props.running > 0 && <span className="v3-place-badge">{say('badgeRunning', { count: props.running })}</span>}
-      {props.running === 0 && props.marker && (
-        <span className="v3-place-badge v3-marker" data-marker={props.marker}>{props.marker === 'failed' ? T.markerFailed : T.markerDone}</span>
-      )}
-    </button>
+    <>
+      <button
+        type="button"
+        className={className}
+        aria-expanded={props.jobsOpen}
+        aria-keyshortcuts="J"
+        aria-describedby={running ? describedId : undefined}
+        onClick={props.onJobs}
+        data-testid="v3-jobs-button"
+      >
+        <ShellIcon name="jobs" size={22} />
+        <span className="v3-place-word">{T.placeJobs}</span>
+        {running && <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>}
+        {!running && props.marker && (
+          <span className="v3-place-badge v3-marker" data-marker={props.marker}>{props.marker === 'failed' ? T.markerFailed : T.markerDone}</span>
+        )}
+      </button>
+      {running && <span className="v3-sr-only" id={describedId}>{running}</span>}
+    </>
   );
 }
 
