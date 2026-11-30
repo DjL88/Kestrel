@@ -94,6 +94,29 @@ fn noise(p: &Plane) -> f32 {
     d[mid] / 0.6745
 }
 
+/// Colour noise by scale on a crop: RMS of the colour difference planes (blue minus luminance, red minus luminance,
+/// 8-bit levels) in the finest band (0 to 1 px) and a coarse band (1 to 4 px), where high-ISO colour blotches sit.
+fn chroma_bands(rgb: &dyn Fn(usize, usize) -> [f32; 3], cw: usize, ch: usize) -> [f32; 2] {
+    let (mut cb, mut cr) = (Vec::with_capacity(cw * ch), Vec::with_capacity(cw * ch));
+    for y in 0..ch { for x in 0..cw {
+        let p = rgb(x, y);
+        let l = 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
+        cb.push(p[2] - l); cr.push(p[0] - l);
+    }}
+    let m = 12;
+    let (mut s, mut n) = ([0f64; 2], 0f64);
+    for plane in [&cb, &cr] {
+        let (g1, g4) = (blur(plane, cw, ch, 1.0), blur(plane, cw, ch, 4.0));
+        for y in m..ch - m { for x in m..cw - m {
+            let i = y * cw + x;
+            s[0] += ((plane[i] - g1[i]) as f64).powi(2);
+            s[1] += ((g1[i] - g4[i]) as f64).powi(2);
+            n += 1.0;
+        }}
+    }
+    [(s[0] / n).sqrt() as f32, (s[1] / n).sqrt() as f32]
+}
+
 fn mean(p: &Plane) -> f32 { p.v.iter().sum::<f32>() / p.v.len() as f32 }
 
 /// Halo overshoot: at the strongest 5% of edges, how far the picture goes beyond the range of a smoothed copy of itself
@@ -307,7 +330,7 @@ fn colour_stats(jpeg: &RgbImage, ours: &Img16, (gx, gy): (i32, i32)) -> ColourSt
     ColourStats { l_ours: [lo[0], lo[1], lo[2], lo[3]], l_jpeg: [lj[0], lj[1], lj[2], lj[3]], c99, sky, white, foliage }
 }
 
-struct CropResult { kind: &'static str, b05: f32, b1: f32, grad: f32, noise: f32, mean_diff: f32, halo_ours: f32, halo_jpeg: f32 }
+struct CropResult { kind: &'static str, chroma: [f32; 4], b05: f32, b1: f32, grad: f32, noise: f32, mean_diff: f32, halo_ours: f32, halo_jpeg: f32 }
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -445,6 +468,7 @@ fn main() {
         let picks: Vec<(&'static str, usize, usize)> = tiles.iter().take(3).map(|t| ("subject", t.1, t.2))
             .chain(tiles.iter().rev().take(2).map(|t| ("flat", t.1, t.2))).collect();
         println!("  {:<8} {:>11} {:>6} {:>6} {:>6} {:>6} {:>7} {:>7} {:>10} {:>6} {:>6}", "crop", "at", "b0.5", "b1", "grad", "noise", "jpegN", "oursN", "mean diff", "haloK", "haloJ");
+        println!("  (colour noise per crop: cF finest band, cC coarse 1-4 px band; ours / camera, the camera's in levels in brackets)");
         let mut results = vec![];
         for (k, (kind, x, y)) in picks.iter().enumerate() {
             let ((ox, oy), _) = best_offset(&lo, &lj, (*x, *y, x + tile, y + tile), (gx, gy), 3, 2);
@@ -453,8 +477,12 @@ fn main() {
             let oc = crop(&lo, (*x as i32 + ox) as usize, (*y as i32 + oy) as usize, tile, tile);
             let (jb, ob) = (bands(&jc), bands(&oc));
             let (jn, on) = (noise(&jc), noise(&oc));
-            let r = CropResult { kind, b05: ob[0] / jb[0], b1: ob[1] / jb[1], grad: ob[2] / jb[2], noise: on / jn, mean_diff: mean(&oc) - mean(&jc), halo_ours: overshoot(&oc), halo_jpeg: overshoot(&jc) };
+            let (ax, ay) = ((*x as i32 + ox) as u32, (*y as i32 + oy) as u32);
+            let cj = chroma_bands(&|xx, yy| jpeg.get_pixel(*x as u32 + xx as u32, *y as u32 + yy as u32).0.map(|v| v as f32), tile, tile);
+            let co = chroma_bands(&|xx, yy| ours.get_pixel(ax + xx as u32, ay + yy as u32).0.map(|v| v as f32 / 257.0), tile, tile);
+            let r = CropResult { kind, chroma: [co[0], cj[0], co[1], cj[1]], b05: ob[0] / jb[0], b1: ob[1] / jb[1], grad: ob[2] / jb[2], noise: on / jn, mean_diff: mean(&oc) - mean(&jc), halo_ours: overshoot(&oc), halo_jpeg: overshoot(&jc) };
             println!("  {:<8} {:>11} {:>6.2} {:>6.2} {:>6.2} {:>6.2} {:>7.2} {:>7.2} {:>+10.2} {:>6.2} {:>6.2}", kind, format!("{x},{y}"), r.b05, r.b1, r.grad, r.noise, jn, on, r.mean_diff, r.halo_ours, r.halo_jpeg);
+            println!("  {:<8} {:>11} cF {:.2} ({:.2})  cC {:.2} ({:.2})", "", "", r.chroma[0] / r.chroma[1].max(1e-6), r.chroma[1], r.chroma[2] / r.chroma[3].max(1e-6), r.chroma[3]);
             if let Some(dir) = &out_dir {
                 let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
                 let size = 192u32;
@@ -524,6 +552,19 @@ fn main() {
             for k in 0..sigmas.len() - 1 { parts.push(format!("{}-{}: {:.2}", sigmas[k], sigmas[k + 1], rms(&bo[k], &bo[k + 1]) / rms(&bj[k], &bj[k + 1]))); }
             println!("  local contrast by scale (px), ours / camera: {}", parts.join(", "));
         }
+        if let (Some(dir), Ok(at)) = (&out_dir, std::env::var("KESTREL_REPORT_AT")) {
+            // Extra crops chosen by hand: KESTREL_REPORT_AT=x,y,size[;x,y,size...] in camera JPEG pixels, saved like the
+            // automatic ones (camera left, Kestrel right, 2x), aligned locally.
+            let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
+            for (k, spec) in at.split(';').enumerate() {
+                let v: Vec<u32> = spec.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+                let [x, y, size] = v[..] else { continue };
+                if (x + size) as usize > pw || (y + size) as usize > ph { continue; }
+                let ((ox, oy), _) = best_offset(&lo, &lj, (x as usize, y as usize, (x + size) as usize, (y + size) as usize), (gx, gy), 3, 1);
+                if (x as i32 + ox) < 0 || (y as i32 + oy) < 0 || (x as i32 + ox) as u32 + size > w || (y as i32 + oy) as u32 + size > h { continue; }
+                side_by_side(&jpeg, &ours, (x, y), (ox, oy), size, &dir.join(format!("{stem}_at{k}_{tag}.png")));
+            }
+        }
         if let Some(dir) = &out_dir {
             // Both whole pictures at an eighth of the size, camera JPEG on top.
             let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
@@ -540,15 +581,15 @@ fn main() {
         let flat: Vec<&CropResult> = results.iter().filter(|r| r.kind == "flat").collect();
         let avg = |v: &[&CropResult], f: fn(&CropResult) -> f32| v.iter().map(|r| f(r)).sum::<f32>() / v.len().max(1) as f32;
         let row = (avg(&subject, |r| r.b05), avg(&subject, |r| r.grad), avg(&flat, |r| r.noise), (babs / bn) as f32,
-            avg(&subject, |r| r.halo_ours), avg(&subject, |r| r.halo_jpeg), clip_short);
+            avg(&subject, |r| r.halo_ours), avg(&subject, |r| r.halo_jpeg), clip_short, avg(&flat, |r| r.chroma[2] / r.chroma[3].max(1e-6)));
         summary.push((name, camera, diag.map(|d| (d.before, d.after)), look.is_some(), Some(row), develop_s * 24.0 / megapixels));
     }
     println!("\nSUMMARY ({tag})");
-    println!("{:<58} {:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {:>8} {:>8}", "file", "look bef/aft", "used", "b0.5", "grad", "flatN", "|dY|blur", "halo K/J", "clip p95", "s/24MP");
+    println!("{:<58} {:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {:>8} {:>8} {:>7}", "file", "look bef/aft", "used", "b0.5", "grad", "flatN", "|dY|blur", "halo K/J", "clip p95", "s/24MP", "flatCc");
     for (name, _camera, fit, used, row, per24) in &summary {
         let fit = fit.map(|(b, a)| format!("{b:.2}/{a:.2}")).unwrap_or("-".into());
         match row {
-            Some((b05, grad, flat, dy, hk, hj, clip)) => println!("{name:<58} {fit:>15} {:>8} {b05:>7.2} {grad:>6.2} {flat:>7.2} {dy:>7.2} {:>11} {:>8} {per24:>8.2}", if *used { "yes" } else { "NO" }, format!("{hk:.1}/{hj:.1}"), clip.map(|c| format!("{c:.1}")).unwrap_or("-".into())),
+            Some((b05, grad, flat, dy, hk, hj, clip, fcc)) => println!("{name:<58} {fit:>15} {:>8} {b05:>7.2} {grad:>6.2} {flat:>7.2} {dy:>7.2} {:>11} {:>8} {per24:>8.2} {fcc:>7.2}", if *used { "yes" } else { "NO" }, format!("{hk:.1}/{hj:.1}"), clip.map(|c| format!("{c:.1}")).unwrap_or("-".into())),
             None => println!("{name:<58} {fit:>15} {:>8} {:>7} {:>6} {:>7} {:>7} {:>11} {:>8} {per24:>8.2}", if *used { "yes" } else { "NO" }, "-", "-", "-", "-", "-", "-"),
         }
     }

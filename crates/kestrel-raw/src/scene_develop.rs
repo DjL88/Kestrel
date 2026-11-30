@@ -85,13 +85,16 @@ impl Look {
 /// As shot look with radial shading, robust fitting and the new acceptance rule; 5: colour noise read on flat blocks with
 /// colour detail kept above it, the As shot look's develop with a later shoulder, tone curves by distribution matching,
 /// grey tint and colourfulness by brightness, and the camera's local contrast; 6: luminance noise reduction under the As
-/// shot look, colours outside sRGB compressed instead of cut, and the look's colour mix fitted with every colour counting.
-pub const LOOK_VERSION: u32 = 6;
+/// shot look, colours outside sRGB compressed instead of cut, and the look's colour mix fitted with every colour counting;
+/// 7: colour noise read at every scale the colour smoothing removes (high-ISO blotches), strong edges restored less and
+/// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push).
+pub const LOOK_VERSION: u32 = 7;
 
-/// The capture blur sigma for this file, in pixels of the picture being refined (half for the half-size develop).
-fn psf_sigma(raw: &RawImage, look: &Look, half: bool) -> f32 {
+/// How capture sharpening restores this file: the blur it undoes, in pixels of the picture being refined (half for the
+/// half-size develop), and how much further it pushes fine texture (`capture_texture_boost`).
+fn capture_for(raw: &RawImage, look: &Look, half: bool) -> Capture {
     let sigma = if look.capture_sigma > 0.0 { look.capture_sigma } else { capture_sigma(&raw.camera.make, &raw.camera.model) };
-    sigma * if half { 0.5 } else { 1.0 }
+    Capture { sigma: sigma * if half { 0.5 } else { 1.0 }, texture_boost: capture_texture_boost(&raw.camera.make, &raw.camera.model) }
 }
 
 /// A missing as-shot white balance may be rendered neutral, but malformed supplied
@@ -349,7 +352,7 @@ pub fn develop_display_rgb16_with(raw: &RawImage, look: &Look, half: bool, befor
     let Some((mut picture, half_used)) = develop_unrefined(raw, look, half, false)? else { return Ok(None) };
     before_refine(&mut picture, half_used);
     let (w, h) = (picture.width() as usize, picture.height() as usize);
-    refine(&mut picture, w, h, look, psf_sigma(raw, look, half_used));
+    refine(&mut picture, w, h, look, capture_for(raw, look, half_used));
     Ok(Some(picture))
 }
 
@@ -373,7 +376,7 @@ fn develop_unrefined(raw: &RawImage, look: &Look, half: bool, force_whole: bool)
 pub fn develop_display_rgb16_whole(raw: &RawImage, look: &Look) -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
     let Some((mut picture, _)) = develop_unrefined(raw, look, false, true)? else { return Ok(None) };
     let (w, h) = (picture.width() as usize, picture.height() as usize);
-    refine(&mut picture, w, h, look, psf_sigma(raw, look, false));
+    refine(&mut picture, w, h, look, capture_for(raw, look, false));
     Ok(Some(picture))
 }
 
@@ -730,9 +733,7 @@ const CHROMA_NOISE_MARGIN: f32 = 1.5;
 /// magenta and cyan dots a Bayer sensor leaves on fine leaves and twigs, which the camera's JPEG doesn't show) is not
 /// detail to keep, while a leaf's colour, several pixels across, survives the median. Returns the kept part of the colour
 /// (blue and red differences) at half size.
-fn colour_kept(yh: &[f32], cb: &[f32], cr: &[f32], (ab, bb): (&[f32], &[f32]), (ar, br): (&[f32], &[f32]), w: usize, h: usize,
-    noise: impl Fn(f32) -> f32 + Sync) -> (Vec<f32>, Vec<f32>) {
-    let taken: Vec<(f32, f32)> = (0..w * h).into_par_iter().map(|i| (cb[i] - (ab[i] * yh[i] + bb[i]), cr[i] - (ar[i] * yh[i] + br[i]))).collect();
+fn colour_kept(yh: &[f32], taken: &[(f32, f32)], w: usize, h: usize, noise: impl Fn(f32) -> f32 + Sync) -> (Vec<f32>, Vec<f32>) {
     let energy: Vec<f32> = taken.par_iter().map(|(db, dr)| (db * db + dr * dr) / 2.0).collect();
     let energy = box_mean(&energy, w, h, 1);
     let brightness = box_mean(yh, w, h, 1);
@@ -743,6 +744,61 @@ fn colour_kept(yh: &[f32], cb: &[f32], cr: &[f32], (ab, bb): (&[f32], &[f32]), (
     // Smoothed once more so the share changes gradually.
     let kept = box_mean(&kept, w, h, 1);
     (0..w * h).into_par_iter().map(|i| (kept[i] * taken[i].0, kept[i] * taken[i].1)).unzip()
+}
+
+/// What the guided filter takes away from each colour plane (blue and red differences), per half-size pixel.
+fn colour_taken(yh: &[f32], cb: &[f32], cr: &[f32], (ab, bb): (&[f32], &[f32]), (ar, br): (&[f32], &[f32])) -> Vec<(f32, f32)> {
+    (0..yh.len()).into_par_iter().map(|i| (cb[i] - (ab[i] * yh[i] + bb[i]), cr[i] - (ar[i] * yh[i] + br[i]))).collect()
+}
+
+/// A block counts as flat for the colour noise reading when its luminance noise is within this many times the
+/// luminance noise measured at its brightness (a block of pure noise reads within about 10% of it).
+const FLAT_BLOCK_LUMA: f32 = 1.3;
+
+/// Colour noise at every scale the guided filter removes, per brightness: the RMS of what it took away from the colour
+/// (`colour_taken`) on blocks whose luminance holds only noise, median over those blocks.
+///
+/// The fine reading (`flat_noise_profile_of` on the colour planes: each sample against its four neighbours) sees only
+/// the finest colour noise. At high ISO the colour noise is not fine: demosaicing and the camera's own processing
+/// leave it in blotches 4 to 8 px across (2 to 4 at half size), whose neighbouring samples are nearly equal. The fine
+/// reading measured a fraction of their strength, so `colour_kept` took the blotches for colour detail and put them
+/// back (owner's ISO 2000 frame: purple and green blotches across sky and water while the luminance was clean). On a
+/// block whose luminance is flat there is no detail for the colour to follow, so everything the guided filter took
+/// away there is noise, whatever its scale. Returns None when no block is flat enough to read.
+fn residual_noise_profile(yh: &[f32], luma_profile: &[f32; PROFILE_BINS], taken: &[(f32, f32)], w: usize, h: usize) -> Option<[f32; PROFILE_BINS]> {
+    let b = PROFILE_BLOCK;
+    if w < b + 2 || h < b + 2 { return None; }
+    let (bw, bh) = ((w - 2) / b, (h - 2) / b);
+    let reads: Vec<(usize, f32)> = (0..bw * bh).into_par_iter().filter_map(|k| {
+        let (x0, y0) = (1 + (k % bw) * b, 1 + (k / bw) * b);
+        let (mut sum, mut sq, mut colour, mut lo, mut hi) = (0f32, 0f32, 0f32, f32::MAX, f32::MIN);
+        for y in y0..y0 + b {
+            for x in x0..x0 + b {
+                let i = y * w + x;
+                let c = yh[i];
+                sum += c; lo = lo.min(c); hi = hi.max(c);
+                let d = c - (yh[i - 1] + yh[i + 1] + yh[i - w] + yh[i + w]) / 4.0;
+                sq += d * d;
+                colour += (taken[i].0 * taken[i].0 + taken[i].1 * taken[i].1) / 2.0;
+            }
+        }
+        if lo <= 0.002 || hi >= 0.998 { return None; }
+        let n = (b * b) as f32;
+        let mean = sum / n;
+        let luma_noise = (sq / n / 1.25).sqrt();
+        (luma_noise <= FLAT_BLOCK_LUMA * profile_at(luma_profile, mean)).then(|| (((mean * PROFILE_BINS as f32) as usize).min(PROFILE_BINS - 1), (colour / n).sqrt()))
+    }).collect();
+    let median = |mut v: Vec<f32>| -> Option<f32> {
+        if v.len() < 3 { return None; }
+        v.sort_by(f32::total_cmp);
+        Some(v[v.len() / 2])
+    };
+    let bins: Vec<Option<f32>> = (0..PROFILE_BINS).map(|k| median(reads.iter().filter(|r| r.0 == k).map(|r| r.1).collect())).collect();
+    let all = median(reads.iter().map(|r| r.1).collect())?;
+    Some(std::array::from_fn(|k| {
+        let v = (0..PROFILE_BINS).filter_map(|j| bins[j].map(|v| (k.abs_diff(j), v))).min_by_key(|p| p.0).map(|p| p.1).unwrap_or(all);
+        v.min(all * PROFILE_MAX_SPREAD)
+    }))
 }
 
 /// 3 x 3 median of a plane (edges clamped).
@@ -788,7 +844,7 @@ fn profile_typical(profile: &[f32; PROFILE_BINS]) -> f32 {
 }
 
 /// Denoise chroma and sharpen luminance in place on 16-bit display RGB.
-fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, psf_sigma: f32) {
+fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
     if w < 8 || h < 8 || (look.chroma_denoise <= 0.0 && look.sharpen <= 0.0 && look.flat_smoothing <= 0.0 && look.luma_denoise <= 0.0) {
         return;
     }
@@ -828,18 +884,21 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, psf_sigma: f32) {
     // the colour noise read the same way on the colour planes' flat blocks.
     let keep = coeffs.as_ref().map(|((ab, bb), (ar, br))| {
         let (cbm, crm) = (median3(&cbh, hw, hh), median3(&crh, hw, hh));
-        let colour_noise = flat_noise_profile_of(&yh, &[&cbm, &crm], hw, hh).unwrap_or([0.0; PROFILE_BINS]);
-        colour_kept(&yh, &cbm, &crm, (ab, bb), (ar, br), hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
+        let fine = flat_noise_profile_of(&yh, &[&cbm, &crm], hw, hh).unwrap_or([0.0; PROFILE_BINS]);
+        let taken = colour_taken(&yh, &cbm, &crm, (ab, bb), (ar, br));
+        let residual = residual_noise_profile(&yh, &profile, &taken, hw, hh).unwrap_or(fine);
+        let colour_noise: [f32; PROFILE_BINS] = std::array::from_fn(|k| fine[k].max(residual[k]));
+        colour_kept(&yh, &taken, hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
     });
 
     let at = |plane: &[f32], x: usize, y: usize| plane[(y / 2).min(hh - 1) * hw + (x / 2).min(hw - 1)];
-    let capture = (look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, psf_sigma));
+    let sharpening = (look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, capture));
     // Bands of tile rows; inside each, the tiles across run in parallel too. Tiles read only the unchanged luminance,
     // so the result never depends on the order they run in.
     rgb.par_chunks_mut(CAPTURE_TILE * w * 3).enumerate().for_each(|(band, rows)| {
         let top = band * CAPTURE_TILE;
         let band_rows = rows.len() / (w * 3);
-        let delta = capture.as_ref().map(|c| c.band(&luma, top, band_rows));
+        let delta = sharpening.as_ref().map(|c| c.band(&luma, top, band_rows));
         for (dy, row) in rows.chunks_exact_mut(w * 3).enumerate() {
             let y = top + dy;
             for x in 0..w {
@@ -879,7 +938,12 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, psf_sigma: f32) {
 // * **noise gate**: the photo's own noise is measured (per brightness, on the same detail measure used below), and
 //   only areas whose local detail stands clearly above it are sharpened; out-of-focus backgrounds and skies are not;
 // * **halo clamp**: the sharpened value never leaves the range its 5 x 5 neighbourhood already had, so edges steepen
-//   but don't ring.
+//   but don't ring;
+// * **strong edges and texture**: where the 5 x 5 neighbourhood spans a large range (a dark branch against a bright
+//   sky, sunlit glints on leaves) the clamp narrows to the 3 x 3 range and the restoration is cut, so the edge doesn't
+//   overshoot into a halo; on real texture clearly above the noise (feather barbs, fur, bark) it is pushed further.
+//   The camera's JPEG does the same: its halos at strong edges are smaller than a uniform deconvolution's while its
+//   finest texture is crisper.
 //
 // Flat-area smoothing (`Look::flat_smoothing`) is off by default. It smoothed luminance where only noise was measured,
 // but that is exactly where own denoise's blind noise model reads the noise (the quietest 8 x 8 blocks), so the model
@@ -906,6 +970,26 @@ const GATE_TO: f32 = 2.6;
 /// the camera JPEG's (69 to 78 levels against 55 to 60; the develop before had 38 to 42); within the 5 x 5 range they
 /// are 51 to 56, below the camera's, with the finest detail at 0.85 to 0.90 of the camera's instead of 0.97 to 1.04.
 const CLAMP_RADIUS: usize = 2;
+/// Strong edges: where the 9 x 9 neighbourhood spans from `STRONG_EDGE_FROM` to `STRONG_EDGE_TO` (display units, 77 to
+/// 179 levels) and above, the clamp narrows towards the 3 x 3 range and the restoration is cut by up to
+/// `STRONG_EDGE_CUT`. Read wider than the clamp, so the foot of the edge, where deconvolution rings, counts too. On real
+/// texture (local detail from `TEXTURE_FROM` to `TEXTURE_TO` times the noise and above, away from strong edges) the
+/// restoration is pushed up to 1 + the camera's texture boost times (`capture_texture_boost`). Chosen with
+/// examples/camera_match_report.rs on the CC0 Z 8 samples and owner Z 8 frames (capture blur 0.9 px, push 2): halos 52
+/// to 56 levels against the camera's 54 to 57 (60 to 63 before), finest detail 1.00 to 1.09 of the camera's (0.86 to
+/// 0.93 before); feathers 1.06 to 1.14 (0.87 to 0.89). A cut alone brought halos to 52 but the finest detail down to
+/// 0.70; a push alone brought detail to 1.06 and halos to 69. Without a push (cameras not measured) the cut takes a
+/// little detail with the halos: Canon EOS R5 0.94 to 0.91 (halos 26 to 21, camera 23), Pentax K-3 III 1.19 to 1.10.
+const STRONG_EDGE_FROM: f32 = 0.30;
+const STRONG_EDGE_TO: f32 = 0.70;
+const STRONG_EDGE_CUT: f32 = 0.5;
+/// The strong-edge measure reads a (2r + 1) x (2r + 1) neighbourhood: 9 x 9.
+const STRONG_EDGE_RADIUS: usize = 4;
+const TEXTURE_FROM: f32 = 2.0;
+const TEXTURE_TO: f32 = 4.0;
+/// The texture push and capture blur measured together on the Nikon Z 8 (see `capture_texture_boost`).
+const NIKON_Z_TEXTURE_BOOST: f32 = 2.0;
+const NIKON_Z_CAPTURE_SIGMA: f32 = 0.9;
 /// Brightness bins for the noise profile.
 const NOISE_BINS: usize = 16;
 
@@ -915,13 +999,35 @@ pub fn capture_sigma(make: &str, model: &str) -> f32 {
     let make = make.to_ascii_lowercase();
     let model = model.to_ascii_lowercase();
     // Chosen against the camera's own JPEG with examples/camera_match_report.rs on CC0 samples (Nikon Z 8, Canon EOS R5)
-    // and the owner's Z5II robin probe; every other camera uses the default until it has been measured.
-    if make.contains("canon") && model.contains("eos r") { 1.2 } // anti-aliasing filter
+    // and owner Z 8 frames; every other camera uses the default until it has been measured. On Nikon Z bodies the
+    // deconvolution undoes a little less blur than the 1.1 px measured: with the texture push (`capture_texture_boost`)
+    // the narrower blur restores the finest detail with less overshoot at strong edges.
+    if make.contains("canon") && model.contains("eos r") { CANON_R_CAPTURE_SIGMA } // anti-aliasing filter
+    else if nikon_z(&make, &model) { NIKON_Z_CAPTURE_SIGMA }
     else { DEFAULT_CAPTURE_SIGMA }
 }
 
-/// The capture blur sigma for cameras not yet measured (and for Nikon Z bodies, where it was measured).
+fn nikon_z(make: &str, model: &str) -> bool {
+    make.contains("nikon") && (model.contains("nikon z") || model.starts_with("z "))
+}
+
+/// How much further capture sharpening pushes fine texture, away from strong edges, by camera (0 = no further than
+/// the deconvolution). Measured together with the capture blur, so only where both were: on Nikon Z bodies, the narrower
+/// blur (0.9 px) with a push of 2 matched the camera JPEG's finest detail (1.00 to 1.09) with halos at or under the
+/// camera's. On the Canon EOS R5 (1.2 px) the same push made fabric crunchy and its noise 1.4 times the camera's, and the
+/// Pentax K-3 III was already crisper than its camera JPEG; they, and cameras not yet measured, get none.
+pub fn capture_texture_boost(make: &str, model: &str) -> f32 {
+    if nikon_z(&make.to_ascii_lowercase(), &model.to_ascii_lowercase()) { NIKON_Z_TEXTURE_BOOST } else { 0.0 }
+}
+
+/// How capture sharpening restores a picture: the blur it undoes (Gaussian sigma, px) and the texture push.
+#[derive(Clone, Copy, Debug)]
+struct Capture { sigma: f32, texture_boost: f32 }
+
+/// The capture blur sigma for cameras not yet measured.
 const DEFAULT_CAPTURE_SIGMA: f32 = 1.1;
+/// Canon EOS R bodies (anti-aliasing filter): a little wider.
+const CANON_R_CAPTURE_SIGMA: f32 = 1.2;
 
 struct CaptureSharpening {
     w: usize,
@@ -939,6 +1045,8 @@ struct CaptureSharpening {
     /// Blur from sigma 1 to sigma 2 (the second band's lower edge).
     band2_kernel: Vec<f32>,
     amount: f32,
+    /// How much further fine texture is restored (`capture_texture_boost`).
+    texture_boost: f32,
     flat: f32,
     /// Luminance noise reduction strength (`Look::luma_denoise`).
     denoise: f32,
@@ -1015,14 +1123,44 @@ fn local_rms(a: &[f32], b: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     out
 }
 
+/// The least and greatest value of each pixel's (2r + 1) x (2r + 1) neighbourhood, edges clamped. Separable.
+fn local_min_max(l: &[f32], w: usize, h: usize, r: usize) -> (Vec<f32>, Vec<f32>) {
+    let (mut lo, mut hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
+    for y in 0..h {
+        let row = &l[y * w..(y + 1) * w];
+        for x in 0..w {
+            let part = &row[x.saturating_sub(r)..=(x + r).min(w - 1)];
+            lo[y * w + x] = part.iter().copied().fold(f32::MAX, f32::min);
+            hi[y * w + x] = part.iter().copied().fold(f32::MIN, f32::max);
+        }
+    }
+    let (mut out_lo, mut out_hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
+    for y in 0..h {
+        let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
+        out_lo[y * w..(y + 1) * w].copy_from_slice(&lo[a * w..(a + 1) * w]);
+        out_hi[y * w..(y + 1) * w].copy_from_slice(&hi[a * w..(a + 1) * w]);
+        for yy in a + 1..=b {
+            for (d, s) in out_lo[y * w..(y + 1) * w].iter_mut().zip(&lo[yy * w..(yy + 1) * w]) { *d = d.min(*s); }
+            for (d, s) in out_hi[y * w..(y + 1) * w].iter_mut().zip(&hi[yy * w..(yy + 1) * w]) { *d = d.max(*s); }
+        }
+    }
+    (out_lo, out_hi)
+}
+
+/// 0 at or below `from`, 1 at or above `to`, smooth in between.
+fn smoothstep(from: f32, to: f32, v: f32) -> f32 {
+    let t = ((v - from) / (to - from)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
 fn bin_of(l: f32) -> usize { ((l.clamp(0.0, 1.0) * NOISE_BINS as f32) as usize).min(NOISE_BINS - 1) }
 
 impl CaptureSharpening {
-    fn new(luma: &[f32], w: usize, h: usize, look: &Look, psf_sigma: f32) -> Self {
+    fn new(luma: &[f32], w: usize, h: usize, look: &Look, capture: Capture) -> Self {
         let to_linear: Vec<f32> = (0..65536).map(|v| srgb_to_linear(v as f32 / 65535.0)).collect();
-        let mut this = Self { w, h, tile_size: CAPTURE_TILE, kernel: gaussian_kernel(psf_sigma.max(0.3)), smooth_kernel: gaussian_kernel(1.0), noise: [0.0; NOISE_BINS],
+        let mut this = Self { w, h, tile_size: CAPTURE_TILE, kernel: gaussian_kernel(capture.sigma.max(0.3)), smooth_kernel: gaussian_kernel(1.0), noise: [0.0; NOISE_BINS],
             noise1: [0.0; NOISE_BINS], noise2: [0.0; NOISE_BINS], band2_kernel: gaussian_kernel(3f32.sqrt()),
-            amount: look.sharpen.max(0.0), flat: look.flat_smoothing.clamp(0.0, 1.0), denoise: look.luma_denoise.clamp(0.0, 1.0), to_linear };
+            amount: look.sharpen.max(0.0), texture_boost: capture.texture_boost.max(0.0), flat: look.flat_smoothing.clamp(0.0, 1.0), denoise: look.luma_denoise.clamp(0.0, 1.0), to_linear };
         [this.noise, this.noise1, this.noise2] = this.noise_profile(luma);
         this
     }
@@ -1107,6 +1245,14 @@ impl CaptureSharpening {
         // Damped Richardson-Lucy on scene-linear luminance (display luminance through the inverse sRGB curve).
         // Skipped where nothing in the tile stands above the noise (skies, out-of-focus backgrounds): the result is the same.
         let any_detail = (0..th).any(|y| (0..tw).any(|x| { let i = (y + y0 - ry0) * rw + x + x0 - rx0; detail[i] / self.noise[bin_of(original[i])] > GATE_FROM }));
+        // How near a strong edge each pixel is: the range of its 9 x 9 neighbourhood. Read wider than the clamp, so the
+        // foot of a strong edge, where deconvolution rings, counts as part of the edge and is not pushed as texture.
+        // The clamp's ranges: 5 x 5, and 3 x 3 for strong edges.
+        let ranges = (self.amount > 0.0 && any_detail).then(|| {
+            let (lo9, hi9) = local_min_max(&l, rw, rh, STRONG_EDGE_RADIUS);
+            let span: Vec<f32> = hi9.iter().zip(&lo9).map(|(h, l)| h - l).collect();
+            (span, local_min_max(&l, rw, rh, CLAMP_RADIUS), local_min_max(&l, rw, rh, 1))
+        });
         let est = if self.amount > 0.0 && any_detail {
             let obs: Vec<f32> = l.iter().map(|&v| self.to_linear[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize]+ RL_OFFSET).collect();
             let mut est = obs.clone();
@@ -1127,17 +1273,18 @@ impl CaptureSharpening {
                 let v = l[i];
                 let noise = self.noise[bin_of(original[i])];
                 let ratio = detail[i] / noise;
-                let t = ((ratio - GATE_FROM) / (GATE_TO - GATE_FROM)).clamp(0.0, 1.0);
-                let gate = t * t * (3.0 - 2.0 * t);
+                let gate = smoothstep(GATE_FROM, GATE_TO, ratio);
                 let mut target = v;
                 if let Some(est) = &est {
                     let sharp = linear_to_srgb((est[i] - RL_OFFSET).max(0.0));
-                    // No halos: never beyond the range the 5 x 5 neighbourhood already had before sharpening.
-                    let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-                    for yy in ly.saturating_sub(CLAMP_RADIUS)..=(ly + CLAMP_RADIUS).min(rh - 1) {
-                        for xx in lx.saturating_sub(CLAMP_RADIUS)..=(lx + CLAMP_RADIUS).min(rw - 1) { lo = lo.min(l[yy * rw + xx]); hi = hi.max(l[yy * rw + xx]); }
-                    }
-                    target = v + (sharp.clamp(lo, hi) - v) * self.amount * gate;
+                    // No halos: never beyond the range the 5 x 5 neighbourhood already had before sharpening, narrowing
+                    // to the 3 x 3 range at strong edges.
+                    let (span, (lo5, hi5), (lo3, hi3)) = ranges.as_ref().expect("computed with the estimate");
+                    let strong = smoothstep(STRONG_EDGE_FROM, STRONG_EDGE_TO, span[i]);
+                    let (lo, hi) = (lo5[i] + (lo3[i] - lo5[i]) * strong, hi5[i] + (hi3[i] - hi5[i]) * strong);
+                    let texture = smoothstep(TEXTURE_FROM, TEXTURE_TO, ratio) * (1.0 - strong);
+                    let amount = self.amount * (1.0 + self.texture_boost * texture) * (1.0 - STRONG_EDGE_CUT * strong);
+                    target = v + ((v + (sharp - v) * amount).clamp(lo, hi) - v) * gate;
                 }
                 // Where there is only noise, smooth it a little, as the camera's JPEG does.
                 target += (smooth[i] - v) * self.flat * (1.0 - gate);
@@ -1225,6 +1372,9 @@ pub fn develop_display(raw: &RawImage) -> Result<Option<DynamicImage>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Capture sharpening as on a Nikon Z body, with the 1.1 px blur the test scenes are made with.
+    const TEST_CAPTURE: Capture = Capture { sigma: 1.1, texture_boost: NIKON_Z_TEXTURE_BOOST };
 
         #[test]
     fn as_shot_white_reads_daylight_and_tungsten_from_xyz() {
@@ -1335,7 +1485,7 @@ mod tests {
             let (mut whole, _) = develop_unrefined(&raw, &Look::default(), false, true).unwrap().unwrap();
             geometry(&mut whole);
             let (ww, wh) = (whole.width() as usize, whole.height() as usize);
-            refine(&mut whole, ww, wh, &Look::default(), psf_sigma(&raw, &Look::default(), false));
+            refine(&mut whole, ww, wh, &Look::default(), capture_for(&raw, &Look::default(), false));
             assert_eq!(strips.dimensions(), whole.dimensions(), "{w}x{h}: size");
             let differing = strips.as_raw().iter().zip(whole.as_raw()).filter(|(a, b)| a != b).count();
             assert_eq!(differing, 0, "{w}x{h}: {differing} samples differ");
@@ -1487,7 +1637,7 @@ mod tests {
         let look = Look { sharpen: 0.0, ..Look::default() };
         let mut v = noisy_patch(w, h, true);
         let before = chroma_spread(&v);
-        refine(&mut v, w, h, &look, 1.1);
+        refine(&mut v, w, h, &look, TEST_CAPTURE);
         assert!(chroma_spread(&v) < before * 0.5, "colour noise at least halved");
         let left = v[(20 * w + 10) * 3 + 1] as f32 / 65535.0;
         let right = v[(20 * w + 54) * 3 + 1] as f32 / 65535.0;
@@ -1508,7 +1658,7 @@ mod tests {
             for c in 0..3 { v[(y * w + x) * 3 + c] = (p[c].clamp(0.0, 1.0) * 65535.0) as u16; }
         }}
         let before = chroma_spread(&v);
-        refine(&mut v, w, h, &Look { sharpen: 0.0, ..Look::default() }, 1.1);
+        refine(&mut v, w, h, &Look { sharpen: 0.0, ..Look::default() }, TEST_CAPTURE);
         assert!(chroma_spread(&v) < before * 0.15, "colour noise cut to under 15% (a fixed level left 27%): {} -> {}", before, chroma_spread(&v));
     }
 
@@ -1568,6 +1718,55 @@ mod tests {
         (luma, rgb)
     }
 
+    /// Flat grey with high-ISO noise: luminance grain (`grain`, per channel) and colour blotches several pixels
+    /// across (white noise blurred by sigma `size` px, RMS `colour` on each colour difference), 16-bit RGB.
+    fn blotchy_grey(w: usize, h: usize, grain: f32, colour: f32, size: f32) -> Vec<u16> {
+        let mut seed = 0x5eed_b10bu32;
+        let field = |seed: &mut u32| -> Vec<f32> {
+            let white: Vec<f32> = (0..w * h).map(|_| gaussian(seed)).collect();
+            let (mut tmp, mut out) = (Vec::new(), Vec::new());
+            blur_plane(&white, w, h, &gaussian_kernel(size), &mut tmp, &mut out);
+            let rms = (out.iter().map(|v| v * v).sum::<f32>() / out.len() as f32).sqrt();
+            out.iter().map(|v| v * colour / rms).collect()
+        };
+        let (cb, cr) = (field(&mut seed), field(&mut seed));
+        (0..w * h).flat_map(|i| {
+            let l = 0.45 + grain * gaussian(&mut seed);
+            let (r, b) = (l + cr[i], l + cb[i]);
+            let g = (l - R709 * r - B709 * b) / G709;
+            [r, g, b].map(|v| (v.clamp(0.0, 1.0) * 65535.0) as u16)
+        }).collect()
+    }
+
+    /// RMS of the colour differences (red and blue minus luminance) after a sigma-1 blur: blotches, not speckle.
+    fn blotch_rms(v: &[u16], w: usize, h: usize) -> f32 {
+        let mut total = 0f32;
+        for c in [0, 2] {
+            let d: Vec<f32> = v.chunks_exact(3).map(|p| {
+                let p = [p[0], p[1], p[2]].map(|x| x as f32 / 65535.0);
+                p[c] - (R709 * p[0] + G709 * p[1] + B709 * p[2])
+            }).collect();
+            let (mut tmp, mut s) = (Vec::new(), Vec::new());
+            blur_plane(&d, w, h, &gaussian_kernel(1.0), &mut tmp, &mut s);
+            let m = s.iter().sum::<f32>() / s.len() as f32;
+            total += s.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / s.len() as f32;
+        }
+        (total / 2.0).sqrt()
+    }
+
+    #[test]
+    fn high_iso_colour_blotches_are_removed_not_kept_as_colour_detail() {
+        // ISO 2000-like: luminance grain and colour noise in blotches about 6 px across, on a flat sky. Neighbouring
+        // samples of a blotch are nearly equal, so the fine colour noise reading saw a fraction of it and the blotches
+        // were put back as colour detail (77% of them remained; now about 36%).
+        let (w, h) = (256, 192);
+        let original = blotchy_grey(w, h, 0.02, 0.02, 2.5);
+        let mut refined = original.clone();
+        refine(&mut refined, w, h, &Look { sharpen: 0.0, ..Look::for_camera_look() }, TEST_CAPTURE);
+        let (before, after) = (blotch_rms(&original, w, h), blotch_rms(&refined, w, h));
+        assert!(after < 0.45 * before, "colour blotches cut to under 45%: {before:.4} -> {after:.4} ({:.2})", after / before);
+    }
+
     #[test]
     fn leaf_texture_is_not_read_as_noise() {
         // The old whole-frame median read the leaves (here 0.07, as the Z 8 sample's 0.016 to 0.019 at ISO 64) and
@@ -1588,7 +1787,7 @@ mod tests {
         let (w, h) = (320, 240);
         let (_, original) = leaves_under_sky(w, h, 0.002);
         let mut refined = original.clone();
-        refine(&mut refined, 2 * w, 2 * h, &Look { sharpen: 0.0, ..Look::default() }, 1.1);
+        refine(&mut refined, 2 * w, 2 * h, &Look { sharpen: 0.0, ..Look::default() }, TEST_CAPTURE);
         // Mean change of the warm-cool colour (red minus blue) averaged over 5 x 5 pixels (so a softer edge between two
         // leaves, as in any JPEG's half-size colour, doesn't count; mixing leaves over a wider window does), against the
         // colour difference between leaves.
@@ -1615,7 +1814,7 @@ mod tests {
         let look = Look { chroma_denoise: 0.0, ..Look::default() };
         let mut v = noisy_patch(w, h, false);
         let before: Vec<u16> = v.clone();
-        refine(&mut v, w, h, &look, 1.1);
+        refine(&mut v, w, h, &look, TEST_CAPTURE);
         let luma = |p: &[u16]| 0.2126 * p[0] as f32 + 0.7152 * p[1] as f32 + 0.0722 * p[2] as f32;
         let spread = |x: &[u16]| { let l: Vec<f32> = x.chunks_exact(3).map(luma).collect(); let m = l.iter().sum::<f32>() / l.len() as f32; l.iter().map(|v| (v - m).abs()).sum::<f32>() / l.len() as f32 };
         assert!(spread(&v) <= spread(&before) * 1.05, "noise is not sharpened");
@@ -1660,9 +1859,9 @@ mod tests {
         let (w, h) = (300, 120);
         let (sharp, blurred) = blurred_scene(w, h, 0.002);
         let mut refined = blurred.clone();
-        refine(&mut refined, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
+        refine(&mut refined, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, TEST_CAPTURE);
         let mut old = blurred.clone();
-        refine(&mut old, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, flat_smoothing: 0.0, ..Look::default() }, 1.1);
+        refine(&mut old, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, flat_smoothing: 0.0, ..Look::default() }, TEST_CAPTURE);
         for (name, region) in [("bars", 6..w / 3 - 4), ("fine checks", w / 3 + 4..2 * w / 3 - 4)] {
             let truth = fine_energy(&sharp, w, h, region.clone());
             let (before, after) = (fine_energy(&blurred, w, h, region.clone()), fine_energy(&refined, w, h, region.clone()));
@@ -1680,7 +1879,7 @@ mod tests {
         let (mut tmp, mut blurred) = (Vec::new(), Vec::new());
         blur_plane(&scene, w, h, &gaussian_kernel(1.1), &mut tmp, &mut blurred);
         let mut v: Vec<u16> = blurred.iter().flat_map(|&l| [(linear_to_srgb(l) * 65535.0) as u16; 3]).collect();
-        refine(&mut v, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
+        refine(&mut v, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, TEST_CAPTURE);
         let (dark, light) = (linear_to_srgb(0.03), linear_to_srgb(0.5));
         let row: Vec<f32> = (0..w).map(|x| v[(20 * w + x) * 3] as f32 / 65535.0).collect();
         let (lo, hi) = (row.iter().copied().fold(1.0, f32::min), row.iter().copied().fold(0.0, f32::max));
@@ -1689,6 +1888,65 @@ mod tests {
         let steepest = row.windows(2).map(|p| (p[1] - p[0]).abs()).fold(0.0, f32::max);
         let original = (0..w - 1).map(|x| (linear_to_srgb(blurred[20 * w + x + 1]) - linear_to_srgb(blurred[20 * w + x])).abs()).fold(0.0, f32::max);
         assert!(steepest > original * 1.2, "the edge is crisper: {steepest:.3} vs {original:.3}");
+    }
+
+    #[test]
+    fn a_strong_edge_is_restored_less_than_texture() {
+        // A blurred step from dark to light (a branch against the sky). Restored as fully as texture, strong edges came
+        // out steeper than the camera's (Z 8 halos 60 to 63 levels against the camera's 54 to 57). At a strong edge the
+        // clamp narrows to the 3 x 3 range and the restoration is cut.
+        let (w, h) = (120, 40);
+        let scene: Vec<f32> = (0..w * h).map(|i| if i % w < w / 2 { 0.01 } else { 0.85 }).collect();
+        let (mut tmp, mut blurred) = (Vec::new(), Vec::new());
+        blur_plane(&scene, w, h, &gaussian_kernel(1.1), &mut tmp, &mut blurred);
+        let before: Vec<u16> = blurred.iter().flat_map(|&l| [(linear_to_srgb(l) * 65535.0) as u16; 3]).collect();
+        let mut v = before.clone();
+        refine(&mut v, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, TEST_CAPTURE);
+        let g = |v: &[u16], x: usize| v[(20 * w + x) * 3 + 1] as i32;
+        // The steepest step across the edge, after over before: 1.60 with the uniform restoration, 1.23 now.
+        let steepest = |v: &[u16]| (1..w).map(|x| (g(v, x) - g(v, x - 1)).abs()).max().unwrap() as f32;
+        let gain = steepest(&v) / steepest(&before);
+        assert!(gain > 1.1 && gain < 1.4, "the edge is sharpened, but held back: steepness x {gain:.2}");
+        // And nothing rings far beyond the 3 x 3 range it had (4% of the step: a few levels at the edge's foot).
+        let step = g(&before, w - 5) - g(&before, 5);
+        let beyond = (1..w - 1).map(|x| {
+            let (lo, hi) = ((x - 1..=x + 1).map(|xx| g(&before, xx)).min().unwrap(), (x - 1..=x + 1).map(|xx| g(&before, xx)).max().unwrap());
+            (lo - g(&v, x)).max(g(&v, x) - hi).max(0)
+        }).max().unwrap();
+        assert!((beyond as f32) < 0.04 * step as f32, "overshoot beyond the 3 x 3 range: {:.3} of the step", beyond as f32 / step as f32);
+    }
+
+    /// Low-contrast fine texture (feather barbs, fur) beside a plain area: cells of 2 to 3 px between two close greys,
+    /// blurred like a lens and sensor (sigma 1.1 px), display-encoded, with a little noise. Returns (sharp, blurred).
+    fn soft_texture(w: usize, h: usize) -> (Vec<u16>, Vec<u16>) {
+        let scene: Vec<f32> = (0..w * h).map(|i| {
+            let (x, y) = (i % w, i / w);
+            // A plain area on the left (so the noise can be read), irregular cells 2 to 3 px across on the right.
+            if x < w / 3 { return 0.23; }
+            let (cx, cy) = ((x + (y / 3) % 2) / 2, (y + (x / 2) % 3) / 3);
+            if (cx * 7 + cy * 13 + cx * cy * 5) % 11 < 5 { 0.20 } else { 0.26 }
+        }).collect();
+        let (mut tmp, mut blurred) = (Vec::new(), Vec::new());
+        blur_plane(&scene, w, h, &gaussian_kernel(1.1), &mut tmp, &mut blurred);
+        let mut seed = 0x7e57_u32;
+        let encode = |plane: &[f32], noise: f32, seed: &mut u32| -> Vec<u16> {
+            plane.iter().flat_map(|&v| [((linear_to_srgb(v) + noise * gaussian(seed)).clamp(0.0, 1.0) * 65535.0) as u16; 3]).collect()
+        };
+        (encode(&scene, 0.0, &mut seed), encode(&blurred, 0.001, &mut seed))
+    }
+
+    #[test]
+    fn fine_low_contrast_texture_is_restored_further_than_strong_edges() {
+        // Feather edges came out a touch softer than the camera's (finest detail 0.84 to 0.98 of it): texture well above
+        // the noise is now restored further, while strong edges are held back (see above).
+        let (w, h) = (200, 120);
+        let (sharp, blurred) = soft_texture(w, h);
+        let mut refined = blurred.clone();
+        refine(&mut refined, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, TEST_CAPTURE);
+        let texture = w / 3 + 6..w - 6;
+        let (truth, before, after) = (fine_energy(&sharp, w, h, texture.clone()), fine_energy(&blurred, w, h, texture.clone()), fine_energy(&refined, w, h, texture));
+        assert!(after > truth * 0.32, "fine texture restored to {:.2} of the sharp scene (from {:.2}; 0.25 with the uniform restoration)", after / truth, before / truth);
+        assert!(after < truth * 1.15, "not pushed far past the real scene ({:.2})", after / truth);
     }
 
     #[test]
@@ -1704,11 +1962,11 @@ mod tests {
         }).collect();
         let spread = |v: &[u16]| { let l: Vec<f32> = v.chunks_exact(3).map(|p| p[1] as f32).collect(); let m = l.iter().sum::<f32>() / l.len() as f32; (l.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / l.len() as f32).sqrt() };
         let mut default = v.clone();
-        refine(&mut default, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
+        refine(&mut default, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, TEST_CAPTURE);
         let (before, after) = (spread(&v), spread(&default));
         assert!(after >= before * 0.97 && after <= before * 1.05, "noise alone is neither smoothed nor sharpened by default: {before:.0} -> {after:.0}");
         let mut smoothed = v.clone();
-        refine(&mut smoothed, w, h, &Look { chroma_denoise: 0.0, flat_smoothing: 0.85, ..Look::default() }, 1.1);
+        refine(&mut smoothed, w, h, &Look { chroma_denoise: 0.0, flat_smoothing: 0.85, ..Look::default() }, TEST_CAPTURE);
         assert!(spread(&smoothed) < spread(&v) * 0.8, "with flat-area smoothing on: {:.0} -> {:.0}", spread(&v), spread(&smoothed));
     }
 
@@ -1718,7 +1976,7 @@ mod tests {
         let (w, h) = (300, 120);
         let (_, blurred) = blurred_scene(w, h, 0.002);
         let mut refined = blurred.clone();
-        refine(&mut refined, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
+        refine(&mut refined, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, TEST_CAPTURE);
         let g = |v: &[u16], x: usize, y: usize| v[(y * w + x) * 3 + 1] as i32;
         let mut changed = 0;
         for y in 0..h { for x in 0..w {
@@ -1739,8 +1997,8 @@ mod tests {
         let (_, blurred) = blurred_scene(w, h, 0.004);
         let luma: Vec<f32> = blurred.chunks_exact(3).map(|p| p[1] as f32 / 65535.0).collect();
         let look = Look::default();
-        let tiled = CaptureSharpening::new(&luma, w, h, &look, 1.1);
-        let mut whole = CaptureSharpening::new(&luma, w, h, &look, 1.1);
+        let tiled = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
+        let mut whole = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
         whole.tile_size = w;
         let one = whole.tile(&luma, 0, 0, w, h);
         let mut worst = 0f32;
@@ -1773,7 +2031,7 @@ mod tests {
         for sigma in [0.004f32, 0.015] {
             let noisy = noisy_grey(w, h, sigma, 0x2468_ace1);
             let mut cleaned = noisy.clone();
-            refine(&mut cleaned, w, h, &look, 1.1);
+            refine(&mut cleaned, w, h, &look, TEST_CAPTURE);
             let (before, after) = (luma_spread(&noisy), luma_spread(&cleaned));
             assert!(after < before * 0.45, "sigma {sigma}: noise {:.5} -> {:.5} ({:.2})", before, after, after / before);
             assert!(after > before * 0.05, "sigma {sigma}: a little grain is left, not a plastic wash ({:.2})", after / before);
@@ -1781,7 +2039,7 @@ mod tests {
         // Kestrel's own look (no camera JPEG) leaves noise to own denoise, as before.
         let noisy = noisy_grey(w, h, 0.015, 0x2468_ace1);
         let mut plain = noisy.clone();
-        refine(&mut plain, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, 1.1);
+        refine(&mut plain, w, h, &Look { chroma_denoise: 0.0, ..Look::default() }, TEST_CAPTURE);
         assert!(luma_spread(&plain) > luma_spread(&noisy) * 0.97);
     }
 
@@ -1803,10 +2061,12 @@ mod tests {
             picture
         };
         // The noisy picture with and without the noise reduction, and the same scene with no noise at all (its detail).
+        // Without capture sharpening: it pushes texture further the further it stands above the noise, so the noise-free
+        // scene would be sharpened more than the noisy one; this is about what the noise reduction keeps.
         let (mut with, mut without, mut clean) = (picture(0.004), picture(0.004), picture(0.0));
-        refine(&mut with, w, h, &Look { chroma_denoise: 0.0, ..Look::for_camera_look() }, 1.1);
-        refine(&mut without, w, h, &Look { chroma_denoise: 0.0, luma_denoise: 0.0, ..Look::for_camera_look() }, 1.1);
-        refine(&mut clean, w, h, &Look { chroma_denoise: 0.0, luma_denoise: 0.0, ..Look::for_camera_look() }, 1.1);
+        refine(&mut with, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, ..Look::for_camera_look() }, TEST_CAPTURE);
+        refine(&mut without, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, luma_denoise: 0.0, ..Look::for_camera_look() }, TEST_CAPTURE);
+        refine(&mut clean, w, h, &Look { chroma_denoise: 0.0, sharpen: 0.0, luma_denoise: 0.0, ..Look::for_camera_look() }, TEST_CAPTURE);
         let energy = |v: &[u16], rows: std::ops::Range<usize>, cols: std::ops::Range<usize>| -> f64 {
             let g = |x: usize, y: usize| v[(y * w + x) * 3 + 1] as f64 / 65535.0;
             let (mut s, mut n) = (0f64, 0f64);
@@ -1833,8 +2093,8 @@ mod tests {
         let (_, blurred) = blurred_scene(w, h, 0.01);
         let luma: Vec<f32> = blurred.chunks_exact(3).map(|p| p[1] as f32 / 65535.0).collect();
         let look = Look::for_camera_look();
-        let tiled = CaptureSharpening::new(&luma, w, h, &look, 1.1);
-        let mut whole = CaptureSharpening::new(&luma, w, h, &look, 1.1);
+        let tiled = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
+        let mut whole = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
         whole.tile_size = w;
         let one = whole.tile(&luma, 0, 0, w, h);
         let mut worst = 0f32;
@@ -1848,9 +2108,15 @@ mod tests {
 
     #[test]
     fn every_platform_gets_the_same_capture_blur() {
-        assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON Z5_2"), DEFAULT_CAPTURE_SIGMA);
+        assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON Z5_2"), NIKON_Z_CAPTURE_SIGMA);
+        assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON Z 8"), NIKON_Z_CAPTURE_SIGMA);
+        assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON D850"), DEFAULT_CAPTURE_SIGMA);
         assert!((capture_sigma("Canon", "Canon EOS R5") - 1.2).abs() < 1e-6);
         assert_eq!(capture_sigma("Unknown", "Camera"), DEFAULT_CAPTURE_SIGMA);
+        // The texture push only where it was measured with its blur: Nikon Z bodies.
+        assert_eq!(capture_texture_boost("NIKON CORPORATION", "NIKON Z 8"), NIKON_Z_TEXTURE_BOOST);
+        assert_eq!(capture_texture_boost("Canon", "Canon EOS R5"), 0.0);
+        assert_eq!(capture_texture_boost("RICOH IMAGING COMPANY, LTD.", "PENTAX K-3 Mark III"), 0.0);
     }
 
     #[test]
