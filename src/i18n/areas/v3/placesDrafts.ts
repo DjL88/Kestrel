@@ -64,7 +64,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Oublier cette séance ? Vos fichiers ne sont pas touchés.", forgetYes: "Oui, oublier",
     folderUnsupported: "Ce navigateur ne peut pas choisir un dossier entier, alors choisissez plutôt les photos.",
     openKeyHint: "{keys} ajoute des photos depuis n'importe quel lieu.",
-    howShare: "Partager : enregistrez des copies en pleine taille dans les formats voulus. Vos originaux ne changent jamais.",
+    howShare: "Enregistrez des copies en pleine taille dans les formats voulus. Vos originaux ne changent jamais.",
   },
   de: {
     placesLabel: "Bereiche", placeAdd: "Hinzufügen", placeChoose: "Auswählen", placeEdit: "Bearbeiten", placeShare: "Teilen", placeJobs: "Aufgaben",
@@ -124,7 +124,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Diese Sitzung vergessen? Ihre Dateien werden nicht angerührt.", forgetYes: "Ja, vergessen",
     folderUnsupported: "Dieser Browser kann keinen ganzen Ordner wählen, wählen Sie stattdessen die Fotos.",
     openKeyHint: "{keys} fügt von überall Fotos hinzu.",
-    howShare: "Teilen: Kopien in voller Größe in den gewünschten Formen speichern. Ihre Originale ändern sich nie.",
+    howShare: "Kopien in voller Größe in den gewünschten Formen speichern. Ihre Originale ändern sich nie.",
   },
   es: {
     placesLabel: "Lugares", placeAdd: "Añadir", placeChoose: "Elegir", placeEdit: "Editar", placeShare: "Compartir", placeJobs: "Tareas",
@@ -184,7 +184,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "¿Olvidar esta sesión? Tus archivos no se tocan.", forgetYes: "Sí, olvidar",
     folderUnsupported: "Este navegador no puede elegir una carpeta entera, así que elige las fotos.",
     openKeyHint: "{keys} añade fotos desde cualquier lugar.",
-    howShare: "Compartir: guarda copias a tamaño completo en las formas que necesites. Tus originales nunca cambian.",
+    howShare: "Guarda copias a tamaño completo en las formas que necesites. Tus originales nunca cambian.",
   },
   it: {
     placesLabel: "Luoghi", placeAdd: "Aggiungi", placeChoose: "Scegli", placeEdit: "Modifica", placeShare: "Condividi", placeJobs: "Lavori",
@@ -244,7 +244,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Dimenticare questa sessione? I tuoi file non vengono toccati.", forgetYes: "Sì, dimentica",
     folderUnsupported: "Questo browser non può scegliere una cartella intera, quindi scegli le foto.",
     openKeyHint: "{keys} aggiunge foto da qualsiasi luogo.",
-    howShare: "Condividi: salva copie a grandezza piena nelle forme che servono. I tuoi originali non cambiano mai.",
+    howShare: "Salva copie a grandezza piena nelle forme che servono. I tuoi originali non cambiano mai.",
   },
   pt: {
     placesLabel: "Lugares", placeAdd: "Adicionar", placeChoose: "Escolher", placeEdit: "Editar", placeShare: "Partilhar", placeJobs: "Trabalhos",
@@ -304,7 +304,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Esquecer esta sessão? Os seus ficheiros não são tocados.", forgetYes: "Sim, esquecer",
     folderUnsupported: "Este navegador não consegue escolher uma pasta inteira, por isso escolha as fotos.",
     openKeyHint: "{keys} adiciona fotos a partir de qualquer lugar.",
-    howShare: "Partilhar: guarde cópias em tamanho total nas formas de que precisa. Os seus originais nunca mudam.",
+    howShare: "Guarde cópias em tamanho total nas formas de que precisa. Os seus originais nunca mudam.",
   },
   nl: {
     placesLabel: "Plekken", placeAdd: "Toevoegen", placeChoose: "Kiezen", placeEdit: "Bewerken", placeShare: "Delen", placeJobs: "Taken",
@@ -364,7 +364,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Deze sessie vergeten? Je bestanden worden niet aangeraakt.", forgetYes: "Ja, vergeten",
     folderUnsupported: "Deze browser kan geen hele map kiezen, dus kies de foto's.",
     openKeyHint: "{keys} voegt foto's toe vanaf elke plek.",
-    howShare: "Delen: bewaar kopieën op volle grootte in de vormen die je nodig hebt. Je originelen veranderen nooit.",
+    howShare: "Bewaar kopieën op volle grootte in de vormen die je nodig hebt. Je originelen veranderen nooit.",
   },
   da: {
     placesLabel: "Steder", placeAdd: "Tilføj", placeChoose: "Vælg", placeEdit: "Rediger", placeShare: "Del", placeJobs: "Opgaver",
@@ -424,7 +424,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Glemme denne session? Dine filer bliver ikke rørt.", forgetYes: "Ja, glem",
     folderUnsupported: "Denne browser kan ikke vælge en hel mappe, så vælg fotoene i stedet.",
     openKeyHint: "{keys} tilføjer fotos fra ethvert sted.",
-    howShare: "Del: gem kopier i fuld størrelse i de former, du skal bruge. Dine originaler ændres aldrig.",
+    howShare: "Gem kopier i fuld størrelse i de former, du skal bruge. Dine originaler ændres aldrig.",
   },
   sv: {
     placesLabel: "Platser", placeAdd: "Lägg till", placeChoose: "Välj", placeEdit: "Redigera", placeShare: "Dela", placeJobs: "Jobb",
@@ -484,7 +484,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Glömma den här sessionen? Dina filer rörs inte.", forgetYes: "Ja, glöm",
     folderUnsupported: "Den här webbläsaren kan inte välja en hel mapp, så välj fotona i stället.",
     openKeyHint: "{keys} lägger till foton från vilken plats som helst.",
-    howShare: "Dela: spara kopior i full storlek i de former du behöver. Dina original ändras aldrig.",
+    howShare: "Spara kopior i full storlek i de former du behöver. Dina original ändras aldrig.",
   },
   nb: {
     placesLabel: "Steder", placeAdd: "Legg til", placeChoose: "Velg", placeEdit: "Rediger", placeShare: "Del", placeJobs: "Jobber",
@@ -544,7 +544,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Glemme denne økten? Filene dine blir ikke rørt.", forgetYes: "Ja, glem",
     folderUnsupported: "Denne nettleseren kan ikke velge en hel mappe, så velg bildene i stedet.",
     openKeyHint: "{keys} legger til bilder fra hvilket som helst sted.",
-    howShare: "Del: lagre kopier i full størrelse i formene du trenger. Originalene dine endres aldri.",
+    howShare: "Lagre kopier i full størrelse i formene du trenger. Originalene dine endres aldri.",
   },
   fi: {
     placesLabel: "Paikat", placeAdd: "Lisää", placeChoose: "Valitse", placeEdit: "Muokkaa", placeShare: "Jaa", placeJobs: "Työt",
@@ -604,7 +604,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Unohdetaanko tämä istunto? Tiedostoihisi ei kosketa.", forgetYes: "Kyllä, unohda",
     folderUnsupported: "Tämä selain ei voi valita kokonaista kansiota, joten valitse kuvat.",
     openKeyHint: "{keys} lisää kuvia mistä tahansa paikasta.",
-    howShare: "Jaa: tallenna täysikokoiset kopiot tarvitsemiisi muotoihin. Alkuperäisiäsi ei koskaan muuteta.",
+    howShare: "Tallenna täysikokoiset kopiot tarvitsemiisi muotoihin. Alkuperäisiäsi ei koskaan muuteta.",
   },
   is: {
     placesLabel: "Staðir", placeAdd: "Bæta við", placeChoose: "Velja", placeEdit: "Breyta", placeShare: "Deila", placeJobs: "Verk",
@@ -664,7 +664,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Gleyma þessari lotu? Skránum þínum er ekki snert.", forgetYes: "Já, gleyma",
     folderUnsupported: "Þessi vafri getur ekki valið heila möppu, svo veldu myndirnar í staðinn.",
     openKeyHint: "{keys} bætir við myndum frá hvaða stað sem er.",
-    howShare: "Deila: vistaðu afrit í fullri stærð í þeim formum sem þú þarft. Frumritunum þínum er aldrei breytt.",
+    howShare: "Vistaðu afrit í fullri stærð í þeim formum sem þú þarft. Frumritunum þínum er aldrei breytt.",
   },
   cy: {
     placesLabel: "Lleoedd", placeAdd: "Ychwanegu", placeChoose: "Dewis", placeEdit: "Golygu", placeShare: "Rhannu", placeJobs: "Tasgau",
@@ -724,7 +724,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Anghofio'r sesiwn hon? Ni chaiff eich ffeiliau eu cyffwrdd.", forgetYes: "Ie, anghofio",
     folderUnsupported: "All y porwr hwn ddim dewis ffolder cyfan, felly dewiswch y lluniau.",
     openKeyHint: "Mae {keys} yn ychwanegu lluniau o unrhyw le.",
-    howShare: "Rhannu: cadw copïau maint llawn yn y siapiau sydd eu hangen arnoch. Dydy'ch gwreiddiolion byth yn newid.",
+    howShare: "Cadw copïau maint llawn yn y siapiau sydd eu hangen arnoch. Dydy'ch gwreiddiolion byth yn newid.",
   },
   gd: {
     placesLabel: "Àitichean", placeAdd: "Cuir ris", placeChoose: "Tagh", placeEdit: "Deasaich", placeShare: "Co-roinn", placeJobs: "Obraichean",
@@ -784,7 +784,7 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "A bheil thu airson an seisean seo a dhìochuimhneachadh? Cha tèid suathadh ris na faidhlichean agad.", forgetYes: "Tha, dìochuimhnich",
     folderUnsupported: "Chan urrainn dhan bhrabhsair seo pasgan slàn a thaghadh, mar sin tagh na dealbhan.",
     openKeyHint: "Cuiridh {keys} dealbhan ris o àite sam bith.",
-    howShare: "Co-roinn: sàbhail lethbhreacan làn-mheud anns na cumaidhean a tha a dhìth ort. Chan atharraich na tùsan agad idir.",
+    howShare: "Sàbhail lethbhreacan làn-mheud anns na cumaidhean a tha a dhìth ort. Chan atharraich na tùsan agad idir.",
   },
   ga: {
     placesLabel: "Áiteanna", placeAdd: "Cuir leis", placeChoose: "Roghnaigh", placeEdit: "Cuir in eagar", placeShare: "Comhroinn", placeJobs: "Jabanna",
@@ -844,6 +844,6 @@ export const placesDrafts: FragmentDrafts<typeof places> = {
     forgetConfirm: "Dearmad a dhéanamh ar an seisiún seo? Ní dhéantar teagmháil le do chomhaid.", forgetYes: "Déan, déan dearmad",
     folderUnsupported: "Ní féidir leis an mbrabhsálaí seo fillteán iomlán a roghnú, mar sin roghnaigh na grianghraif.",
     openKeyHint: "Cuireann {keys} grianghraif leis ó áit ar bith.",
-    howShare: "Comhroinn: sábháil cóipeanna lánmhéide sna cruthanna atá uait. Ní athraítear do bhunchóipeanna riamh.",
+    howShare: "Sábháil cóipeanna lánmhéide sna cruthanna atá uait. Ní athraítear do bhunchóipeanna riamh.",
   },
 };

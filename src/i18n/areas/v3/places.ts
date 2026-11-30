@@ -186,5 +186,5 @@ export const places = {
   forgetYes: "Yes, forget",
   folderUnsupported: "This browser cannot pick a whole folder, so choose the photos instead.",
   openKeyHint: "{keys} adds photos from any place.",
-  howShare: "Share: save full-size copies in the shapes you need. Your originals are never changed.",
+  howShare: "Save full-size copies in the shapes you need. Your originals are never changed.",
 };

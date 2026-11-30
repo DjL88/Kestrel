@@ -33,7 +33,7 @@ import { Sheet } from './Sheet';
 import { dragHasFiles, filesFromDrop } from './drop';
 import { coarseProgress } from './format';
 import { isEditing, isSettled } from './filters';
-import { T, say } from './text';
+import { T, num, say } from './text';
 import { useSnapshot } from './useEngine';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
@@ -98,11 +98,13 @@ export default function App({ engine }: { engine: V3Engine }) {
   useEffect(() => trackSliderInUse(), []);
   useEffect(() => trackPointerKind(), []);
 
+  // Read the engine now, not the last render: "Edit my best" picks and opens Edit in one press.
   const go = useCallback((next: Place) => {
-    const reason = disabledReason(next, content);
+    const now = engine.snapshot();
+    const reason = disabledReason(next, { photos: now.photos.length, picks: now.counts.picks });
     if (reason) { tell('info', T[reason]); return; }
     setPlace(next);
-  }, [content, tell]);
+  }, [engine, tell]);
 
   const openReceipts = useCallback((open: boolean) => {
     if (open) setSeen(new Set(jobs.receipts.map(receiptSignature)));
@@ -179,8 +181,8 @@ export default function App({ engine }: { engine: V3Engine }) {
   const navProps: PlaceNavProps = {
     place, content, onPlace: go, onBlocked: (reason) => tell('info', reason),
     badges: {
-      choose: content.photos > 0 ? String(content.photos) : undefined,
-      share: ready > 0 ? say('badgeReady', { count: ready }) : undefined,
+      choose: content.photos > 0 ? { text: num(content.photos), description: say('badgePhotos', { count: content.photos }) } : undefined,
+      share: ready > 0 ? { text: num(ready), description: say('badgeReady', { count: ready }) } : undefined,
     },
     jobsOpen: layout === 'phone' ? sheet === 'jobs' : receiptsOpen,
     onJobs: () => runShell('jobs.toggle'),

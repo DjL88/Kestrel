@@ -26,8 +26,8 @@ export const placeName = (place: Place) => T[PLACE_WORDS[place].label];
 export interface PlaceNavProps {
   place: Place;
   content: PlaceContent;
-  /** Count shown on Choose (photos) and Share (ready). */
-  badges: Partial<Record<Place, string>>;
+  /** Count shown on Choose (photos) and Share (ready): short text on the badge, and the same in words for screen readers. */
+  badges: Partial<Record<Place, { text: string; description: string }>>;
   onPlace: (place: Place) => void;
   onBlocked: (reason: string) => void;
   jobsOpen: boolean;
@@ -41,22 +41,29 @@ function PlaceButton({ place, props, className }: { place: Place; props: PlaceNa
   const reason = disabledReason(place, props.content);
   const current = props.place === place;
   const badge = props.badges[place];
+  // The name is the place's word alone; its count or the reason it is closed is its description, in words.
+  const described = reason ? T[reason] : badge?.description;
+  const describedId = `${className}-${place}-about`;
   return (
+    <>
     <button
       type="button"
       className={className}
       aria-current={current ? 'page' : undefined}
       aria-disabled={reason ? 'true' : undefined}
       aria-keyshortcuts={words.key}
+      aria-describedby={described ? describedId : undefined}
       title={reason ? T[reason] : undefined}
       data-place={place}
       onClick={() => (reason ? props.onBlocked(T[reason]) : props.onPlace(place))}
     >
       <ShellIcon name={words.icon} size={22} />
       <span className="v3-place-word">{T[words.label]}</span>
-      {badge && <span className="v3-place-badge">{badge}</span>}
-      {reason && <span className="v3-sr-only">, {T[reason]}</span>}
+      {badge && <span className="v3-place-badge" aria-hidden="true">{badge.text}</span>}
     </button>
+    {/* Outside the button, so it describes the place without changing its name. */}
+    {described && <span className="v3-sr-only" id={describedId}>{described}</span>}
+    </>
   );
 }
 

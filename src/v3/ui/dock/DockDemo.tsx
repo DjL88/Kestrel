@@ -17,7 +17,8 @@ export function DockDemo() {
       panelId="check"
       title={T.placeEdit}
       panel={(
-        <div className="v3-dock-demo-panel">
+        // The slider says its Auto value (0), so a dial press can put it back (see input/sliderDial.ts).
+        <div className="v3-dock-demo-panel" ref={(element) => element?.querySelector('input[type="range"]')?.setAttribute('data-auto-value', '0')}>
           <CommitSlider label="Exposure" min={-5} max={5} step={0.1} value={value}
             format={(v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1))}
             onCommit={(next) => { setValue(next); setCommits((n) => n + 1); }} />

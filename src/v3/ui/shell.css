@@ -143,8 +143,9 @@
 .v3-recent-list svg { flex: none; margin-top: 3px; }
 
 /* ---------------------------------------------------------------- messages that wait */
-.v3-messages { position: absolute; top: 12px; right: 16px; z-index: 35; width: min(380px, calc(100% - 32px)); pointer-events: none; }
-.v3-shell[data-layout="phone"] .v3-messages { top: auto; bottom: 8px; right: 16px; }
+/* Bottom left of the stage, just above the Jobs bar: never over a panel's header or the place's primary button. */
+.v3-messages { position: absolute; bottom: 12px; left: 16px; z-index: 35; width: min(380px, calc(100% - 32px)); pointer-events: none; }
+.v3-shell[data-layout="phone"] .v3-messages { bottom: 8px; left: 16px; }
 .v3-message-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .v3-message-list + .v3-message-list { margin-top: 8px; }
 .v3-message-list:empty { display: none; }

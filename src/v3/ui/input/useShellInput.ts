@@ -63,52 +63,73 @@ export function useShellInput({ isMac, controls, commands, runShell, onGamepad }
   }).current;
 
   useEffect(() => {
-    const down = (event: KeyboardEvent) => {
-      if (sent.has(event) || event.isComposing) return;
-      // An open sheet (Keys, Settings, Receipts) has the keyboard to itself.
-      if (document.querySelector('dialog[open]')) return;
-      const { controls: profile, commands: registry, isMac: mac } = latest.current;
-      if (keyAlreadyHandled(event.target as Element | null, event)) return;
+    // An open sheet (Keys, Settings, Receipts) has the keyboard to itself, Learn included.
+    const sheetOpen = () => Boolean(document.querySelector('dialog[open]'));
+
+    /** The slot a device key comes from. A key-up carries no modifiers once they are released, so a held key also matches by its key alone. */
+    const deviceSlot = (event: KeyboardEvent) => {
+      const { controls: profile, isMac: mac } = latest.current;
       const chord = eventChord(event, mac);
-      const slot = slotForChord(profile, chord);
-      if (slot && chord) {
-        const id = commandForSlot(profile, slot);
-        event.preventDefault();
-        if (!id) return;
-        const command = commandById(id);
-        if (event.repeat && (!command.allowRepeat || command.hold)) return;
-        run(id, 'press', true, chord);
-        return;
+      if (event.type === 'keyup') {
+        const holdKey = [...held.current.keys()].find((key) => key === chord || key.split('+').pop() === event.code);
+        if (holdKey) return { slot: slotForChord(profile, holdKey), chord: holdKey };
       }
+      return { slot: slotForChord(profile, chord), chord };
+    };
+
+    // Device keys (a pad's or dial's) are taken first, before any place hears them, down and up: the place gets the
+    // command (or its usual key), never the pad's own key, so a dial's key-up cannot commit a slider on every click.
+    const deviceDown = (event: KeyboardEvent) => {
+      if (sent.has(event) || event.isComposing || sheetOpen()) return;
+      const { slot, chord } = deviceSlot(event);
+      if (!slot || !chord) return;
+      // A pad learnt on a plain letter or digit never takes that key from a text field.
+      if (/^(Key|Digit)/.test(chord) && keyContext(event.target).inField && !(event.target as Element | null)?.matches?.('input[type="range"]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const id = commandForSlot(latest.current.controls, slot);
+      if (!id) return;
+      const command = commandById(id);
+      if (event.repeat && (!command.allowRepeat || command.hold)) return;
+      run(id, 'press', true, chord);
+    };
+    const deviceUp = (event: KeyboardEvent) => {
+      if (sent.has(event) || sheetOpen()) return;
+      const { slot, chord } = deviceSlot(event);
+      if (!slot) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const id = commandForSlot(latest.current.controls, slot);
+      if (id && commandById(id).hold) run(id, 'release', true, chord ?? '');
+    };
+
+    const down = (event: KeyboardEvent) => {
+      if (sent.has(event) || event.isComposing || sheetOpen()) return;
+      const { commands: registry, isMac: mac } = latest.current;
+      if (keyAlreadyHandled(event.target as Element | null, event)) return;
       const { inField } = keyContext(event.target);
-      const command = resolveV3Command({ chord, isMac: mac, inField, repeat: event.repeat, registered: registry.registered() });
+      const command = resolveV3Command({ chord: eventChord(event, mac), isMac: mac, inField, repeat: event.repeat, registered: registry.registered() });
       if (!command) return;
       event.preventDefault();
       run(command.id, 'press', false);
     };
     const up = (event: KeyboardEvent) => {
       if (sent.has(event)) return;
-      const { controls: profile, isMac: mac } = latest.current;
-      // A key-up carries no modifiers once they are released, so match the device slot by the key alone as well.
-      const chord = eventChord(event, mac);
-      const holdKey = [...held.current.keys()].find((key) => key === chord || key.split('+').pop() === event.code) ?? null;
-      const slot = slotForChord(profile, holdKey ?? chord);
-      if (!slot) {
-        const id = registryHold(latest.current.commands, chord, mac);
-        if (id) run(id, 'release', false);
-        return;
-      }
-      const id = commandForSlot(profile, slot);
-      if (id && commandById(id).hold) run(id, 'release', true, holdKey ?? chord ?? '');
+      const id = registryHold(latest.current.commands, eventChord(event, latest.current.isMac), latest.current.isMac);
+      if (id) run(id, 'release', false);
     };
     const blur = () => {
       for (const init of held.current.values()) sendKey('keyup', init);
       held.current.clear();
     };
+    window.addEventListener('keydown', deviceDown, true);
+    window.addEventListener('keyup', deviceUp, true);
     window.addEventListener('keydown', down);
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
+      window.removeEventListener('keydown', deviceDown, true);
+      window.removeEventListener('keyup', deviceUp, true);
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
       window.removeEventListener('blur', blur);
