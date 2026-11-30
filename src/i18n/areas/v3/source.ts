@@ -14,6 +14,7 @@ import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
 import { shareVideo } from './shareVideo';
+import { shareFinish } from './shareFinish';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -372,4 +373,7 @@ export const source = {
   ...tools,
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
+
+  // Share round 2: V2's overlays, watermark library, borders, platform shapes, prints, carousel editor, export first.
+  ...shareFinish,
 };

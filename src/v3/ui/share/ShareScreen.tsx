@@ -16,7 +16,7 @@ import {
   addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setVersion,
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
-import { SHARE_PRESETS, parseRatio, type SharePresetId } from '../../../core/shareShapes';
+import { PLATFORM_NAMES, SHARE_PRESETS, SOCIAL_PLATFORMS, parseRatio, planShape, printSizeName, ratioLabel, type SharePreset, type SharePresetId } from '../../../core/shareShapes';
 import type { V3Engine, V3Photo, V3Snapshot } from '../../contract';
 import { CommitSlider } from '../CommitSlider';
 import { DockLayout } from '../dock/DockLayout';
@@ -25,14 +25,15 @@ import { Icon } from '../Icons';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from '../shellContext';
 import { Sheet } from '../Sheet';
 import { collagePage } from '../../../core/collage';
-import { layoutPhoto, photoBase, photoFacts, WHOLE } from '../sharePlan';
-import { T, known, percent, say } from '../text';
+import { layoutPhoto, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
+import { T, known, percent, say, type TextKey } from '../text';
 import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, type CarouselSettings } from './CarouselView';
 import { CollagePanelControls, CollageView, pageName, startCollage, type CollageState } from './CollageView';
 import { FinishPanel, type FinishTab } from './FinishPanel';
 import { FormatsCanvas, shapeName } from './FormatsCanvas';
+import { PlatformMark } from './PlatformLogo';
 import { colourOf, loadImage, type DrawSource } from './shareDraw';
-import { countFiles, saveCarousel, saveCollage, saveCollagePdf, saveShapes, type SaveProgress } from './shareSave';
+import { countFiles, saveCollage, saveCollagePdf, startCarouselSave, startShareSave, type SaveProgress } from './shareSave';
 import { pdfCheck } from '../collageEdit';
 import { useShareHistory, useSharePrefs } from './shareState';
 import { useReducedMotion } from '../useMedia';
@@ -40,6 +41,26 @@ import { DEFAULT_VIDEO, picturesFor, type VideoSettings } from '../videoPlan';
 import { VideoCard, VideoPanelControls, VideoView, useVideoPreview, type VideoSupport } from './VideoView';
 import { startVideoJob, videoSupport } from './videoSave';
 import './share.css';
+// V2's favourite fonts for overlay rows and signatures, bundled (SIL OFL) so a font looks the same offline and in every
+// file. Inter and Plus Jakarta Sans load with the app.
+import '@fontsource/playfair-display/latin-400.css';
+import '@fontsource/playfair-display/latin-700.css';
+import '@fontsource/outfit/latin-400.css';
+import '@fontsource/outfit/latin-700.css';
+import '@fontsource/jetbrains-mono/latin-400.css';
+import '@fontsource/jetbrains-mono/latin-700.css';
+import '@fontsource/fraunces/latin-400.css';
+import '@fontsource/fraunces/latin-700.css';
+import '@fontsource/cormorant-garamond/latin-400.css';
+import '@fontsource/cormorant-garamond/latin-700.css';
+import '@fontsource/dm-sans/latin-400.css';
+import '@fontsource/dm-sans/latin-700.css';
+import '@fontsource/lora/latin-400.css';
+import '@fontsource/lora/latin-700.css';
+import '@fontsource/oswald/latin-400.css';
+import '@fontsource/oswald/latin-700.css';
+import '@fontsource/caveat/latin-400.css';
+import '@fontsource/caveat/latin-700.css';
 
 type Mode = 'formats' | 'carousel' | 'collage' | 'video';
 
@@ -96,6 +117,10 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   const reducedMotion = useReducedMotion();
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [running, setRunning] = useState(false);
+  /** The Jobs item of the last Formats or Carousel save: one progress bar for every photo and file in it. */
+  const [jobId, setJobId] = useState<string | null>(null);
+  const job = jobId ? snapshot.jobs.find((j) => j.id === jobId) ?? null : null;
+  const jobRunning = !!job && (job.status === 'running' || job.status === 'paused');
   const stop = useRef<AbortController | null>(null);
   const saveNow = useRef<() => void>(() => {});
   // A save belongs to this screen: leaving Share stops it (the message says how many files were saved), so no save
@@ -176,9 +201,13 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   const save = () => {
     if (mode === 'formats') {
       const photos = picks.filter((p) => saveIds.includes(p.id));
-      void run((signal) => saveShapes(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy }, setProgress, signal));
+      setProgress(null);
+      setJobId(startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy }));
+      tell('info', `${say('shareSavingJob', { count: fileCount })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
     } else if (mode === 'carousel') {
-      void run((signal) => saveCarousel(engine, carouselList, prefs.quality, setProgress, signal));
+      setProgress(null);
+      setJobId(startCarouselSave(engine, carouselList, prefs.quality));
+      tell('info', say('shareSavingJob', { count: carouselList.length }));
     } else if (mode === 'video') {
       startVideoJob(engine, { photo: current, picks: ready, settings: video, reducedMotion, rows: videoRows });
       tell('info', T.videoStarted);
@@ -201,7 +230,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
     const check = pdfCheck(collagePage(collage.doc), collage.pdfSize ?? 'a4', (id) => { const p = picks.find((x) => x.id === id); return p && p.edit.pixels ? photoBase(p) : null; });
     return check.filled > 0 && check.low === 0;
   })();
-  const canSave = !running && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselList.length >= 2
+  const canSave = !running && !jobRunning && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselList.length >= 2
     : mode === 'video' ? support.state === 'ok' && !!videoPlan : !!collage && pdfReady);
   saveNow.current = () => { if (canSave) save(); };
 
@@ -227,7 +256,20 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
       )}
       <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />
       {mode === 'formats' && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
-      {(running || progress) && (
+      {job && (mode === 'formats' || mode === 'carousel') && (
+        <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
+          <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />
+          <p>{jobRunning ? say('saveProgress', { done: job.done, total: job.total }) : job.status === 'stopped' ? say('saveStopped', { count: Math.max(0, job.done - job.failed.length) }) : say('saveDone', { count: Math.max(0, job.done - job.failed.length) })}</p>
+          {jobRunning && <button type="button" className="v3-button v3-small" onClick={() => engine.stopJob(job.id)}>{T.exportStop}</button>}
+          {!jobRunning && job.failed.length > 0 && (
+            <div className="v3-share-failed">
+              <h4><Icon name="warning" size={14} /> {T.saveFailedHeading}</h4>
+              <ul className="v3-plain-list">{job.failed.map((f, i) => <li key={i}><strong>{f.name}</strong>: {known(f.message) ?? T.msgShareCouldNotDraw}</li>)}</ul>
+            </div>
+          )}
+        </div>
+      )}
+      {(running || progress) && mode === 'collage' && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           {progress && <progress className="v3-progress" max={Math.max(1, progress.total)} value={progress.done} aria-label={say('saveProgress', { done: progress.done, total: progress.total })} />}
           <p>{running ? say('saveProgress', { done: progress?.done ?? 0, total: progress?.total ?? fileCount }) : progress ? say('saveDone', { count: progress.saved }) : ''}
@@ -235,7 +277,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
           {running && <button type="button" className="v3-button v3-small" onClick={() => stop.current?.abort()}>{T.exportStop}</button>}
         </div>
       )}
-      {progress && progress.failed.length > 0 && (
+      {progress && mode === 'collage' && progress.failed.length > 0 && (
         <div className="v3-share-failed">
           <h4><Icon name="warning" size={14} /> {T.saveFailedHeading}</h4>
           <ul className="v3-plain-list">{progress.failed.map((f, i) => <li key={i}><strong>{f.name}</strong>: {known(f.reason) ?? T.msgShareCouldNotDraw}</li>)}</ul>
@@ -250,6 +292,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
       counts={{ selected: scopeCount(doc, current.id, 'selected', allIds), shapes: share.shapes.length, photos: allIds.length }}
       onChange={(fn) => change((d) => applyFinish(d, current.id, focusId, scope, fn, allIds))}
       presets={prefs.presets} onPresets={(presets) => setPrefs({ presets })}
+      library={prefs.marks} onLibrary={(marks) => setPrefs({ marks })}
       footer={footer}
     />
   );
@@ -287,6 +330,9 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
         onVersion={(shapeId, version) => { setFocus(shapeId); change((d) => setVersion(d, current.id, shapeId, version)); }}
         onRemove={(shapeId) => { change((d) => removeShape(d, current.id, shapeId)); if (focus === shapeId) setFocus('frame'); }}
         onAdd={() => setAdding(true)}
+        onPlace={(shapeId, what, place) => { setFocus(shapeId); change((d) => applyFinish(d, current.id, shapeId, scope, (f) => (what === 'text'
+          ? { ...f, overlay: { ...f.overlay, at: place.at, free: place.free } }
+          : { ...f, watermark: { ...f.watermark, at: place.at, free: place.free } }), allIds)); }}
         extra={video.onFormats ? <VideoCard settings={video} onOpen={() => setMode('video')} compact={phone} /> : null}
       />
     );
@@ -316,7 +362,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
       <DockLayout panelId={`share-${mode}`} title={title} panel={panel} className="v3-share-dock">
         <div className="v3-share-stage">{stage}</div>
       </DockLayout>
-      <AddShapeSheet open={adding} onClose={() => setAdding(false)} onAdd={(preset, aspect, every) => {
+      <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onAdd={(preset, aspect, every) => {
         const name = preset === 'custom' ? say('presetCustom', { ratio: String(aspect) }) : shapeName({ id: preset, preset });
         if (preset !== 'custom' && share.shapes.some((s) => s.preset === preset) && !every) { tell('info', say('shareAlreadyThere', { name })); return; }
         change((d) => addShape(d, current.id, preset, aspect, every, allIds));
@@ -327,31 +373,52 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   );
 }
 
-/** "+ Add a shape": presets by group, a custom ratio, for this photo or all photos. */
-function AddShapeSheet({ open, onClose, onAdd }: { open: boolean; onClose: () => void; onAdd: (preset: SharePresetId, aspect: number | undefined, every: boolean) => void }) {
+/** "+ Add a shape": social platforms most used first (with their logos), general shapes, prints (A0–A7 and inches, each
+ * saying in words how sharp it prints from this photo), and a custom ratio, for this photo or all photos. */
+function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose: () => void; onAdd: (preset: SharePresetId, aspect: number | undefined, every: boolean) => void; base: PhotoBase }) {
   const [every, setEvery] = useState(false);
   const [ratio, setRatio] = useState('');
   const [bad, setBad] = useState(false);
-  const group = (g: 'social' | 'print') => SHARE_PRESETS.filter((p) => p.group === g);
+  const button = (p: SharePreset, label: string) => (
+    <button key={p.id} type="button" className="v3-button v3-share-preset" onClick={() => onAdd(p.id, undefined, every)} data-testid={`v3-share-preset-${p.id}`}>
+      <span className="v3-share-preset-shape" aria-hidden="true" style={{ aspectRatio: String(p.aspect ?? 1.5) }} />
+      <span>{label}</span>
+    </button>
+  );
   return (
-    <Sheet open={open} title={T.shareAddShape} onClose={onClose} testId="v3-share-add-sheet">
+    <Sheet open={open} title={T.shareAddShape} onClose={onClose} testId="v3-share-add-sheet" wide>
       <div className="v3-share-seg" role="radiogroup" aria-label={T.shareAddFor}>
         <button type="button" role="radio" aria-checked={!every} onClick={() => setEvery(false)}>{T.shareForThisPhoto}</button>
         <button type="button" role="radio" aria-checked={every} onClick={() => setEvery(true)}>{T.shareAllPhotos}</button>
       </div>
-      {(['social', 'print'] as const).map((g) => (
-        <section key={g}>
-          <h3 className="v3-small-heading">{g === 'social' ? T.shareGroupSocial : T.shareGroupPrint}</h3>
-          <div className="v3-share-presets">
-            {group(g).map((p) => (
-              <button key={p.id} type="button" className="v3-button" onClick={() => onAdd(p.id, undefined, every)}>
-                <span className="v3-share-preset-shape" aria-hidden="true" style={{ aspectRatio: String(p.aspect ?? 1.5) }} />
-                <span>{shapeName({ id: p.id, preset: p.id })}</span>
-              </button>
-            ))}
-          </div>
-        </section>
-      ))}
+      <h3 className="v3-small-heading">{T.shareGroupSocial}</h3>
+      <ul className="v3-plain-list v3-share-platforms" data-testid="v3-share-platforms">
+        {SOCIAL_PLATFORMS.map((platform) => (
+          <li key={platform} className="v3-share-platform" data-platform={platform}>
+            <span className="v3-share-platform-name"><PlatformMark platform={platform} /> {PLATFORM_NAMES[platform]}</span>
+            <span className="v3-share-presets">
+              {SHARE_PRESETS.filter((p) => p.platform === platform).map((p) => button(p, `${T[`use${p.use}` as TextKey]} ${ratioLabel(p.aspect ?? 1)}`))}
+            </span>
+          </li>
+        ))}
+      </ul>
+      <h3 className="v3-small-heading">{T.shareGroupOther}</h3>
+      <div className="v3-share-presets">{SHARE_PRESETS.filter((p) => p.group === 'other').map((p) => button(p, shapeName({ id: p.id, preset: p.id })))}</div>
+      <h3 className="v3-small-heading">{T.shareGroupPrint}</h3>
+      <p className="v3-muted v3-small">{T.printNeverUpsized}</p>
+      <div className="v3-share-presets v3-share-prints" data-testid="v3-share-prints">
+        {SHARE_PRESETS.filter((p) => p.group === 'print').map((p) => {
+          const plan = planShape({ id: p.id, preset: p.id }, base.width, base.height, base.subject);
+          const print = plan?.print;
+          return (
+            <button key={p.id} type="button" className="v3-button v3-share-preset" onClick={() => onAdd(p.id, undefined, every)} data-testid={`v3-share-preset-${p.id}`}>
+              <span className="v3-share-preset-shape" aria-hidden="true" style={{ aspectRatio: String(p.aspect ?? 1.5) }} />
+              <span>{printSizeName(p.id)}</span>
+              {print && <span className="v3-muted v3-small">{say(print.quality === 'sharp' ? 'printSharp' : print.quality === 'good' ? 'printGood' : 'printSoft', { ppi: print.ppi })}</span>}
+            </button>
+          );
+        })}
+      </div>
       <h3 className="v3-small-heading">{T.shareCustom}</h3>
       <form className="v3-row" onSubmit={(event) => {
         event.preventDefault();

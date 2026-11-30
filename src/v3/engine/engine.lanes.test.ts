@@ -219,5 +219,31 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
   });
 
+  await t.test('a Share save goes ahead of the edit queue: the photo it needs is edited first, other edits wait', async () => {
+    engine.addFiles([jpeg('c.jpg'), jpeg('d.jpg')]);
+    await settle(() => engine.snapshot().counts.measured === 4);
+    const [c, d] = engine.snapshot().photos.filter((p) => p.name === 'c.jpg' || p.name === 'd.jpg').map((p) => p.id);
+    let release: () => void = () => {};
+    let preparedStatus = '';
+    const id = engine.startTask({
+      kind: 'export', name: 'Share · 1 photos', total: 1,
+      run: async (report, signal) => {
+        const photo = await engine.prepareForExport(c, signal);
+        preparedStatus = photo?.edit.status ?? 'missing';
+        await new Promise<void>((resolve) => { release = resolve; });
+        report(1, 1);
+        return { failed: [] };
+      },
+    });
+    await settle(() => preparedStatus !== '');
+    assert.equal(preparedStatus, 'ready', 'edited first, at the save\'s priority');
+    engine.editNow(d);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(engine.snapshot().photos.find((p) => p.id === d)!.edit.status, 'queued', 'other edits wait while the save runs');
+    release();
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
+    await settle(() => engine.snapshot().photos.find((p) => p.id === d)!.edit.status === 'ready');
+  });
+
   engine.dispose();
 });

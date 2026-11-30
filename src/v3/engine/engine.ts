@@ -75,6 +75,8 @@ interface Rec {
   stepAt: number;
   /** Asked for by editNow or on screen: analysed in the foreground lane, ahead of the drag pause. */
   urgent: boolean;
+  /** An export (or a Share save) needs this photo edited: it goes ahead of the edit queue and past its pauses. */
+  exportWanted?: boolean;
   /** A picked photo whose recipe came back from an earlier session: it is edited again once it has been measured. */
   editRestored: boolean;
   /** A RAW with no preview inside has been developed from its sensor data for measuring (tried once). */
@@ -887,14 +889,46 @@ export function createV3Engine(): V3Engine {
 
   const partsState = (auto: PhotoEdit, off: readonly V3AutoPart[] | undefined) => autoPartsIn(auto).map((part) => ({ part, on: !(off ?? []).includes(part) }));
 
+  /** Exports (and Share saves) running now. While any runs, the edit queue waits for them. */
+  let exportsActive = 0;
+  const exportGate = () => new Promise<void>((resolve) => {
+    const check = () => {
+      if (disposed || exportsActive === 0 || byId.get(editQueue[0])?.exportWanted) resolve();
+      else setTimeout(check, 100);
+    };
+    check();
+  });
+  const settledEdit = (rec: Rec) => ['ready', 'left-as-shot', 'failed'].includes(rec.photo.edit.status);
+
+  /** Edit a photo an export needs, ahead of the edit queue, and wait for it (or for the export to be stopped). */
+  const developForExport = async (rec: Rec, signal?: AbortSignal): Promise<void> => {
+    if (!editable(rec) || settledEdit(rec)) return;
+    rec.exportWanted = true;
+    try {
+      if (rec.photo.edit.status === 'none' || rec.photo.edit.status === 'queued') { rec.urgent = true; queueEdit(rec, true); }
+      while (!disposed && !signal?.aborted && live(rec) && !settledEdit(rec)) await new Promise((resolve) => setTimeout(resolve, 100));
+    } finally {
+      rec.exportWanted = false;
+    }
+  };
+
+  const prepareForExport = async (id: string, signal?: AbortSignal): Promise<V3Photo | null> => {
+    const rec = byId.get(id);
+    if (!rec) return null;
+    await developForExport(rec, signal);
+    return byId.get(id)?.photo ?? null;
+  };
+
   const pumpEdits = async () => {
     if (pumping) return;
     pumping = true;
     try {
       while (editQueue.length && !disposed) {
+        // An export goes first: while one runs, only the photos it needs are edited (they are put at the front).
+        if (exportsActive > 0 && !byId.get(editQueue[0])?.exportWanted) { await exportGate(); continue; }
         // New background work waits while a slider is held (and a second after), or while editing is paused.
         const head = byId.get(editQueue[0]);
-        if (head && analyseLane(head) === 'background') await backgroundGate();
+        if (head && analyseLane(head) === 'background' && !head.exportWanted) await backgroundGate();
         const rec = byId.get(editQueue.shift() as string);
         if (!rec || rec.photo.edit.status !== 'queued') continue;
         await runHeavy(() => editOne(rec));
@@ -1288,6 +1322,7 @@ export function createV3Engine(): V3Engine {
     const nameOf = (id: string) => byId.get(id)?.photo.name ?? id;
     const held = [...new Set(request.held ?? [])].filter((id) => !ids.includes(id)).map((id) => ({ id, name: nameOf(id) }));
     putJob({ ...newJob(jobId, 'export', typeof request.name === 'string' && request.name.trim() ? request.name.trim() : null, ids.length, Date.now()), held });
+    exportsActive += 1;
     const done = exportPhotosNow(request, (p) => {
       const job = jobs.get(jobId);
       if (job && !isFinished(job)) {
@@ -1297,7 +1332,7 @@ export function createV3Engine(): V3Engine {
         });
       }
       if (onProgress) { try { onProgress(p); } catch { /* the caller's own error */ } }
-    }, stop.signal).then((result) => {
+    }, stop.signal).finally(() => { exportsActive -= 1; void pumpEdits(); }).then((result) => {
       exportStops.delete(jobId);
       const job = jobs.get(jobId);
       if (job) putJob(endJob({ ...job, failed: job.failed.filter((f) => f.message !== 'msgExportCancelled') }, Date.now(), stop.signal.aborted));
@@ -1322,6 +1357,9 @@ export function createV3Engine(): V3Engine {
     exportStops.set(jobId, stop);
     const name = typeof request.name === 'string' && request.name.trim() ? request.name.trim() : null;
     putJob(newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now()));
+    // A Share save goes ahead of the edit queue, as an export does.
+    const exporting = request.kind === 'export';
+    if (exporting) exportsActive += 1;
     const report = (done: number, total: number) => {
       const job = jobs.get(jobId);
       if (job && !isFinished(job) && Number.isFinite(done) && Number.isFinite(total)) putJob({ ...job, done: Math.max(0, Math.round(done)), total: Math.max(0, Math.round(total)) });
@@ -1334,10 +1372,11 @@ export function createV3Engine(): V3Engine {
       }])
       .then((failed) => {
         exportStops.delete(jobId);
+        if (exporting) { exportsActive -= 1; void pumpEdits(); }
         const job = jobs.get(jobId);
         if (!job || isFinished(job)) return;
         // A stopped job is "stopped", not failed: the cancellation itself is not listed as a failure.
-        const kept = failed.filter((f) => f.message !== 'videoErrCancelled');
+        const kept = failed.filter((f) => f.message !== 'videoErrCancelled' && f.message !== 'msgExportCancelled');
         putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0) }, Date.now(), stop.signal.aborted), ...(kept.length && !stop.signal.aborted ? { status: 'failed' as const } : {}) });
       });
     return jobId;
@@ -1402,6 +1441,9 @@ export function createV3Engine(): V3Engine {
         progress.failed.push({ id, message: rec.photo.problem ?? 'problemCouldNotRead' });
       } else {
         try {
+          // A photo not edited yet is edited first, ahead of the edit queue, so the file has its edit.
+          await developForExport(rec, signal);
+          if (signal?.aborted) throw new Error('msgExportCancelled');
           const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
           // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
           const framing = currentFraming(rec);
@@ -1537,6 +1579,8 @@ export function createV3Engine(): V3Engine {
     setInteracting,
     setFocus,
     startExport,
+    prepareForExport,
+    exportNow: (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal) => exportPhotosNow(request, onProgress, signal),
     startTask,
     stopJob,
     pauseJob,
