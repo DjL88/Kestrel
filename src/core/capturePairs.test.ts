@@ -14,9 +14,9 @@ test('a RAW and a JPEG with the same name in the same folder are one shot: the J
 
 test('names are matched without case or extension case, and only within one folder', () => {
   const pairs = pairCaptures([
-    { id: 'r', name: '_djl5000.nef', folder: 'D:\\Photos\\Ospreys' },
-    { id: 'j', name: '_DJL5000.JPEG', folder: 'd:/photos/ospreys/' },
-    { id: 'other', name: '_DJL5000.JPG', folder: 'D:/Photos/Elsewhere' },
+    { id: 'r', name: '_dsc0001.nef', folder: 'E:\\Card\\Day1' },
+    { id: 'j', name: '_DSC0001.JPEG', folder: 'e:/card/day1/' },
+    { id: 'other', name: '_DSC0001.JPG', folder: 'E:/Card/Elsewhere' },
   ]);
   assert.equal(pairs.get('j'), 'r');
   assert.equal(pairs.has('other'), false);
