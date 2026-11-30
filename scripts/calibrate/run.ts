@@ -167,10 +167,10 @@ const inputs: GroupInput[] = measured.map((it) => ({
   ...burstExtras(it.measures!),
 }));
 const places = groupShoot(inputs);
-const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.groupRank === 0).map((input) => input.score), inputs.length);
+const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0).map((input) => input.score), inputs.length);
 for (const it of measured) {
-  const place = places.get(it.slug) ?? { groupId: it.slug, groupRank: 0, groupSize: 1, scene: 0 };
-  Object.assign(it, { groupId: place.groupId, groupRank: place.groupRank, groupSize: place.groupSize, scene: place.scene }, { tier: tierFor(it.measures!.score, place.groupRank, bestCut) });
+  const place = places.get(it.slug) ?? { groupId: it.slug, groupRank: 0, groupSize: 1, scene: 0, measuredRank: 0 };
+  Object.assign(it, { groupId: place.groupId, groupRank: place.groupRank, groupSize: place.groupSize, scene: place.scene }, { tier: tierFor(it.measures!.score, place.measuredRank, bestCut) });
 }
 for (const it of items) {
   const raw = pairs.get(it.slug);

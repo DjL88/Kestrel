@@ -503,14 +503,35 @@ export function editStageKey(edit: PhotoEdit): string {
 }
 
 /** The rest of `editRgb16` after `editStageRgb16`: dehaze, capture detail, tone and colour, detail, masks and finishing. */
-export function finishStageRgb16(image: Rgb16Image, edit: PhotoEdit): void {
+export function finishStageRgb16(image: Rgb16Image, edit: PhotoEdit, imageEdge = Math.max(image.width, image.height)): void {
   const { data } = image;
   applyDehaze(data, image.width, image.height, 3, 65535, edit.dehaze);
-  applyCaptureDetailRgb16(data, image.width, image.height, edit, Math.max(image.width, image.height));
+  applyCaptureDetailRgb16(data, image.width, image.height, edit, imageEdge);
   applyToneRgb16(data, edit);
-  applyDetailRgb16(data, image.width, image.height, edit, Math.max(image.width, image.height));
+  applyDetailRgb16(data, image.width, image.height, edit, imageEdge);
   applyToneMasksRgb16(image, edit.masks);
   applyFinishingRgb16(data, image.width, image.height, edit);
+}
+
+/**
+ * True when `finishStageRgb16` on a crop (with `finishTileMargin` pixels of context, and the whole picture's long edge as
+ * `imageEdge`) gives the same pixels as on the whole picture: tone, curve, mixer and detail are local, but masks,
+ * vignette, grain, dehaze (whole-picture airlight) and capture deconvolution depend on the whole frame or a wider reach.
+ * Used by the V3 100% detail tiles (src/v3/engine/detailTile.ts), which fall back to the whole picture otherwise.
+ */
+export function finishTileSafe(edit: PhotoEdit): boolean {
+  if (edit.masks?.some(maskIsActive)) return false;
+  if (edit.vignette !== undefined || edit.grain !== undefined) return false;
+  if (edit.dehaze !== undefined && edit.dehaze !== 0) return false;
+  if (edit.captureSharpen !== undefined || (edit.deblur !== undefined && edit.deblur !== 0)) return false;
+  return true;
+}
+
+/** Pixels of context a tile needs on each side so its finish equals the whole picture's (see finishTileSafe). */
+export function finishTileMargin(edit: PhotoEdit, imageEdge: number): number {
+  if (!hasDetail(edit)) return 0;
+  const d = detailParams(edit, imageEdge);
+  return Math.ceil(2 * Math.max(d.sharpenRadius, d.textureRadius, d.clarityRadius)) + 8;
 }
 
 /**

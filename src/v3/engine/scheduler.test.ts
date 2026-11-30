@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, LaneQueue, laneFor, prefetchOrder } from './scheduler';
+
+test('a render is never served behind an analyse or an export, whatever the arrival order', () => {
+  const q = new LaneQueue<string>();
+  q.push('export-1', 'export', 'a', 0);
+  q.push('analyse-b', 'analyse', 'b', 1);
+  q.push('proxy-a', 'proxy', 'a', 2);
+  q.push('render-a', 'render', 'a', 3);
+  q.push('encode-c', 'encode', 'c', 4);
+  q.push('tile-a', 'tile', 'a', 5);
+  assert.deepEqual(q.order(), ['render', 'tile', 'proxy', 'encode', 'analyse', 'export']);
+  assert.equal(q.next()?.job, 'render-a');
+  assert.equal(q.next()?.job, 'tile-a');
+  assert.equal(q.next()?.job, 'proxy-a');
+  assert.equal(q.next()?.job, 'encode-c');
+  assert.equal(q.next()?.job, 'analyse-b');
+  assert.equal(q.next()?.job, 'export-1');
+  assert.equal(q.next(), null);
+});
+
+test('an adopted working copy is served before the render that needs it', () => {
+  const q = new LaneQueue<string>();
+  q.push('render-a', 'render', 'a', 0);
+  q.push('adopt-a', 'adopt', 'a', 1);
+  assert.equal(q.next()?.job, 'adopt-a');
+  assert.equal(q.next()?.job, 'render-a');
+});
+
+test('the newest render for a photo replaces the older one still waiting, and its stale JPEG encode', () => {
+  const q = new LaneQueue<string>();
+  q.push('render-a1', 'render', 'a', 0);
+  q.push('encode-a1', 'encode', 'a', 1);
+  q.push('render-b1', 'render', 'b', 2);
+  const dropped = q.push('render-a2', 'render', 'a', 3);
+  assert.deepEqual(dropped.sort(), ['encode-a1', 'render-a1']);
+  assert.equal(q.size, 2);
+  assert.equal(q.next()?.job, 'render-b1', 'another photo keeps its place');
+  assert.equal(q.next()?.job, 'render-a2');
+});
+
+test('analyses are not superseded: each pick is analysed once, in order', () => {
+  const q = new LaneQueue<string>();
+  assert.deepEqual(q.push('a1', 'analyse', 'a', 0), []);
+  assert.deepEqual(q.push('a2', 'analyse', 'b', 1), []);
+  assert.equal(q.next()?.job, 'a1');
+  assert.equal(q.next()?.job, 'a2');
+});
+
+test('drop clears one photo or everything', () => {
+  const q = new LaneQueue<string>();
+  q.push('r-a', 'render', 'a', 0);
+  q.push('p-a', 'proxy', 'a', 0);
+  q.push('r-b', 'render', 'b', 0);
+  assert.deepEqual(q.drop('a').sort(), ['p-a', 'r-a']);
+  assert.deepEqual(q.drop(), ['r-b']);
+  assert.equal(q.size, 0);
+});
+
+test('lanes: renders, tiles and proxies are foreground; picks are analysed in the background unless on screen', () => {
+  assert.equal(laneFor('render', false), 'foreground');
+  assert.equal(laneFor('tile', false), 'foreground');
+  assert.equal(laneFor('proxy', false), 'foreground');
+  assert.equal(laneFor('analyse', false), 'background');
+  assert.equal(laneFor('analyse', true), 'foreground');
+  assert.equal(laneFor('export', true), 'background');
+});
+
+test('background work pauses while a slider is held and for a second after', () => {
+  let drag = idleDrag();
+  assert.deepEqual(backgroundMayStart(drag, 0), { ok: true });
+  drag = dragAt(drag, true, 100);
+  assert.equal(backgroundMayStart(drag, 5000).ok, false);
+  drag = dragAt(drag, false, 2000);
+  const soon = backgroundMayStart(drag, 2400);
+  assert.equal(soon.ok, false);
+  assert.equal(soon.ok === false && soon.waitMs, DRAG_PAUSE_MS - 400);
+  assert.deepEqual(backgroundMayStart(drag, 2000 + DRAG_PAUSE_MS), { ok: true });
+  // A second "let go" without a press does not restart the pause.
+  assert.equal(dragAt(drag, false, 9000).endedAt, 2000);
+});
+
+test('prefetch takes the nearest neighbours, never the photo on screen, never twice', () => {
+  assert.deepEqual(prefetchOrder('b', ['c', 'a', 'b', 'c', 'd']), ['c', 'a']);
+  assert.deepEqual(prefetchOrder(null, ['x'], 3), ['x']);
+});

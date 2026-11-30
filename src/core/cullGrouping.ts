@@ -46,6 +46,11 @@ export interface GroupPlace {
   tiedTop?: number;
   /** The run of continuous shooting this burst is a moment of: the groupId of the run's first burst (its own id when alone). */
   sequenceId: string;
+  /**
+   * The same order measured only (subject detail in its tie bands, then score, then order), without the person's stars,
+   * keeps or rejects. 0 is the measured best of the group: the tier's Best follows this, never a choice (V3 section 9).
+   */
+  measuredRank: number;
 }
 
 export const BURST_GAP_MS = 1500;
@@ -237,11 +242,13 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
     // the best so noise never decides; then the score in whole points (a tenth of a point is noise too); then order.
     const sharpest = Math.max(0, ...group.members.map((m) => (finite(m.detail) ? m.detail : 0)));
     const detailBand = (m: GroupInput) => (sharpest > 0 && finite(m.detail) ? Math.floor(Math.max(0, 1 - m.detail / sharpest) / DETAIL_TIE) : 0);
-    const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || detailBand(a) - detailBand(b)
-      || Math.floor(scoreOf(b)) - Math.floor(scoreOf(a)) || a.order - b.order);
+    const measuredOrder = (a: GroupInput, b: GroupInput) => detailBand(a) - detailBand(b)
+      || Math.floor(scoreOf(b)) - Math.floor(scoreOf(a)) || a.order - b.order;
+    const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || measuredOrder(a, b));
+    const measuredRank = new Map(group.members.slice().sort(measuredOrder).map((member, rank) => [member.id, rank]));
     const tied = sharpest > 0 ? group.members.filter((m) => finite(m.detail) && detailBand(m) === 0).length : 0;
     ranked.forEach((member, rank) => places.set(member.id, {
-      groupId, groupRank: rank, groupSize: ranked.length, scene, sequenceId: runFirst.get(group.run)!, ...(tied > 1 ? { tiedTop: tied } : {}),
+      groupId, groupRank: rank, groupSize: ranked.length, scene, sequenceId: runFirst.get(group.run)!, measuredRank: measuredRank.get(member.id)!, ...(tied > 1 ? { tiedTop: tied } : {}),
     }));
   }
   return places;

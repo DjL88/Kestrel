@@ -132,7 +132,7 @@ test('format: the status line counts in tenths for big imports and exactly for s
 
 type P = Parameters<typeof visiblePhotos>[0][number] & { measures: { score: number } | null; edit: { status: 'none' } };
 const photo = (id: string, extra: Partial<P> = {}): P => ({
-  id, tier: 'good', decision: null, picked: false, groupId: id, groupRank: 0, groupSize: 1, measures: null, edit: { status: 'none' }, ...extra,
+  id, tier: 'good', decision: null, picked: false, groupId: id, groupRank: 0, groupSize: 1, rating: 0, measures: null, edit: { status: 'none' }, ...extra,
 });
 
 test('filters: tiers and decisions filter, bursts show their best frame until opened', () => {
@@ -148,7 +148,7 @@ test('filters: tiers and decisions filter, bursts show their best frame until op
   assert.deepEqual(visiblePhotos(photos, 'all', true, 'a').map((p) => p.id), ['a', 'b', 'c', 'd', 'e']);
   assert.deepEqual(visiblePhotos(photos, 'review', true, null).map((p) => p.id), ['c', 'd'], 'the best remaining frame of a burst stands in');
   assert.deepEqual(visiblePhotos(photos, 'kept', true, null).map((p) => p.id), ['b']);
-  assert.deepEqual(visiblePhotos(photos, 'rejected', false, null).map((p) => p.id), ['d']);
+  assert.deepEqual(visiblePhotos(photos, 'setAside', false, null).map((p) => p.id), ['d']);
   assert.deepEqual(visiblePhotos(photos, 'picks', false, null).map((p) => p.id), ['e']);
   const counts = filterCounts(photos);
   assert.equal(counts.all, 5);

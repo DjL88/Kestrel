@@ -1,0 +1,373 @@
+import { expect, test, type Page } from '@playwright/test';
+
+// InFlight V3 "Places" shell (package P3): the rail and the phone tab bar, place keys, the thumb row, Jobs and receipts,
+// messages that wait, the key sheet, Settings and Controls, docking panels, tablets and pencils. Synthetic pictures are
+// drawn in the page; nothing comes from a camera or a person. Screenshots go to V3_SHOTS when it is set.
+
+const SHOTS = process.env.V3_SHOTS;
+
+async function open(page: Page, query = '') {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`/v3.html${query}`);
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  return errors;
+}
+
+async function addDrawnPhotos(page: Page, count: number, extra: { name: string; mimeType: string; buffer: Buffer }[] = []) {
+  const pictures = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 600; canvas.height = 400;
+    const g = canvas.getContext('2d')!;
+    const gradient = g.createLinearGradient(0, 0, 600, 400);
+    gradient.addColorStop(0, ['#2b4a6f', '#1f3b2a', '#5a3a2a', '#3a2a40'][i % 4]); gradient.addColorStop(1, '#d9b37a');
+    g.fillStyle = gradient; g.fillRect(0, 0, 600, 400);
+    g.fillStyle = '#111'; g.fillRect(60 + i * 110, 60 + (i % 2) * 140, 180, 140);
+    g.fillStyle = '#c86a2a'; g.beginPath(); g.arc(200 + i * 70, 200, 40, 0, Math.PI * 2); g.fill();
+    return canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+  }), count);
+  await page.getByTestId('v3-add-input').setInputFiles([
+    ...pictures.map((data, i) => ({ name: `drawn-${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') })),
+    ...extra,
+  ]);
+}
+
+const places = (page: Page) => page.getByRole('navigation', { name: 'Places' });
+const placeButton = (page: Page, name: string) => places(page).getByRole('button', { name: new RegExp(`^${name}`) });
+const currentPlace = (page: Page) => page.locator('.v3-shell').getAttribute('data-place');
+
+test('every place is reachable by the rail or tab bar and by keys; a closed place says why', async ({ page }, testInfo) => {
+  const errors = await open(page);
+  const phone = testInfo.project.name === 'phone';
+  await expect(places(page)).toHaveCount(1);
+  await expect(placeButton(page, 'Add')).toHaveAttribute('aria-current', 'page');
+
+  // Closed places stay in view and say why, in words, when pressed.
+  await expect(placeButton(page, 'Choose')).toHaveAttribute('aria-disabled', 'true');
+  await placeButton(page, 'Choose').click({ force: true }); // aria-disabled: still pressable, so it can say why
+  await expect(page.getByTestId('v3-message').filter({ hasText: 'Add photos first' })).toBeVisible();
+  expect(await currentPlace(page)).toBe('add');
+
+  await addDrawnPhotos(page, 2);
+  // The only automatic change of place, and it says so.
+  await expect(placeButton(page, 'Choose')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByTestId('v3-message').filter({ hasText: 'Choose has opened' })).toBeVisible();
+  await expect(page.getByTestId('v3-tile')).toHaveCount(2, { timeout: 60_000 });
+
+  // Keys: A to Add, G to Choose (focus on the page, not in a field).
+  await page.locator('body').click({ position: { x: 2, y: 2 } }).catch(() => {});
+  await page.keyboard.press('a');
+  await expect.poll(() => currentPlace(page)).toBe('add');
+  await page.keyboard.press('g');
+  await expect.poll(() => currentPlace(page)).toBe('choose');
+
+  // Edit and Share open once there are picks.
+  await page.getByRole('button', { name: /^Edit my best/ }).click({ timeout: 60_000 });
+  await expect.poll(() => currentPlace(page)).toBe('edit');
+  await expect(placeButton(page, 'Edit')).toHaveAttribute('aria-current', 'page');
+  await placeButton(page, 'Share').click();
+  await expect.poll(() => currentPlace(page)).toBe('share');
+  await page.keyboard.press('e');
+  await expect.poll(() => currentPlace(page)).toBe('edit');
+  await page.keyboard.press('s');
+  await expect.poll(() => currentPlace(page)).toBe('share');
+  await placeButton(page, 'Add').click();
+  await expect.poll(() => currentPlace(page)).toBe('add');
+  await expect(page.getByTestId('v3-carry-on')).toContainText('Carry on with 2 photos');
+
+  if (phone) {
+    // Back on a phone goes one place towards Add.
+    await placeButton(page, 'Share').click();
+    await page.getByTestId('v3-back').click();
+    await expect.poll(() => currentPlace(page)).toBe('edit');
+    // Back in Edit opens the picks grid, never Choose (section 9).
+    await page.getByTestId('v3-back').click();
+    await expect.poll(() => currentPlace(page)).toBe('edit');
+    await expect(page.getByTestId('v3-picks-grid')).toBeVisible();
+  }
+  expect(errors).toEqual([]);
+});
+
+test('phone: exactly one bottom bar, the primary button in thumb reach, Back and the title only on top, no sideways scroll', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'phone layout');
+  await page.setViewportSize({ width: 375, height: 812 });
+  await open(page);
+  const viewport = page.viewportSize()!;
+  const tabbar = page.getByTestId('v3-tabbar');
+  const box = (await tabbar.boundingBox())!;
+  expect(box.y + box.height).toBeGreaterThan(viewport.height - 2);
+  await expect(page.locator('.v3-rail')).toHaveCount(0);
+  await expect(page.getByTestId('v3-jobs-bar')).toHaveCount(0);
+  for (const button of await tabbar.getByRole('button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+
+  const primary = page.getByTestId('v3-add-photos');
+  const primaryBox = (await primary.boundingBox())!;
+  expect(primaryBox.y, 'the primary button sits in the bottom third').toBeGreaterThan(viewport.height * 0.66);
+  expect(primaryBox.height).toBeGreaterThanOrEqual(48);
+
+  const scroll = () => page.evaluate(() => {
+    const main = document.getElementById('v3-main')!;
+    return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, main: main.scrollWidth - main.clientWidth };
+  });
+  expect(await scroll()).toEqual({ page: 0, main: 0 });
+  await addDrawnPhotos(page, 3);
+  await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
+  expect((await scroll()).page).toBe(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-choose-shell.png` });
+});
+
+test('the key sheet traps focus, closes on Esc and gives focus back', async ({ page }) => {
+  await open(page);
+  const opener = page.getByRole('button', { name: 'Keys' }).first();
+  await opener.focus();
+  await opener.press('Enter');
+  const sheet = page.getByTestId('v3-key-sheet');
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('heading', { name: 'Keys' })).toBeVisible();
+  await expect(sheet.getByText('Go to Add')).toBeVisible();
+  for (let i = 0; i < 12; i += 1) {
+    await page.keyboard.press(i % 3 === 2 ? 'Shift+Tab' : 'Tab');
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="v3-key-sheet"]')))).toBe(true);
+  }
+  // Place keys do nothing while a sheet is open.
+  await page.keyboard.press('g');
+  expect(await currentPlace(page)).toBe('add');
+  await page.keyboard.press('Escape');
+  await expect(sheet).toBeHidden();
+  await expect(opener).toBeFocused();
+  // ? opens it from the keyboard too.
+  await page.keyboard.press('?');
+  await expect(sheet).toBeVisible();
+  // A quick Esc then ? (CI's phone run): the browser hides the dialog and gives focus back at once, but its close event
+  // comes a task later. A ? in that gap must still open the sheet, and the late close event must not shut it again.
+  await page.evaluate(() => {
+    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="v3-key-sheet"]')!;
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', code: 'Slash', bubbles: true, cancelable: true }));
+  });
+  await expect(sheet).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(sheet).toBeVisible();
+});
+
+test('messages wait: information stays at least 6 s, an error stays until it is dismissed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await open(page);
+  await placeButton(page, 'Edit').click({ force: true });
+  const info = page.getByTestId('v3-message').filter({ hasText: 'Add photos first' });
+  await expect(info).toBeVisible();
+  await page.waitForTimeout(5_500);
+  await expect(info).toBeVisible();
+  await expect(info).toBeHidden({ timeout: 4_000 });
+
+  await addDrawnPhotos(page, 1, [{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('this is not a picture') }]);
+  const error = page.getByTestId('v3-message').filter({ hasText: 'could not be opened' });
+  await expect(error).toBeVisible({ timeout: 60_000 });
+  await expect(error).toHaveAttribute('data-kind', 'error');
+  await page.waitForTimeout(10_000);
+  await expect(error).toBeVisible();
+  await error.getByRole('button', { name: /^Dismiss/ }).click();
+  await expect(error).toBeHidden();
+});
+
+test('Jobs: the import leaves a receipt that names the file that could not be opened; the Done mark stays until seen', async ({ page }, testInfo) => {
+  await open(page);
+  await addDrawnPhotos(page, 2, [{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') }]);
+  await expect(page.getByTestId('v3-tile').first()).toBeVisible({ timeout: 60_000 });
+  const jobsButton = page.getByTestId('v3-jobs-button');
+  await expect(jobsButton).toContainText('Failed', { timeout: 60_000 });
+  if (testInfo.project.name === 'phone') {
+    await expect(page.getByTestId('v3-jobs-line')).toBeVisible();
+    await jobsButton.click();
+    const sheet = page.getByTestId('v3-jobs-sheet');
+    await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId('v3-receipt').first()).toContainText('2 read · originals untouched · 1 could not be opened');
+    await sheet.getByText(/^\d+ photos$/).first().click();
+    await expect(sheet).toContainText('broken.jpg');
+    await page.keyboard.press('Escape');
+  } else {
+    await expect(page.getByTestId('v3-jobs-bar')).toContainText('Import done · 2 read');
+    await page.getByTestId('v3-receipts-toggle').click();
+    const receipts = page.getByTestId('v3-receipts');
+    await expect(receipts.getByTestId('v3-receipt').first()).toContainText('could not be opened');
+    await receipts.getByText(/^\d+ photos$/).first().click();
+    await expect(receipts).toContainText('broken.jpg');
+    await expect(receipts).toContainText('Recent messages');
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-jobs-receipts.png` });
+  }
+  await expect(jobsButton).not.toContainText('Failed');
+});
+
+test('reduced motion and calm motion: nothing in the shell has a transition or animation', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  const longest = () => page.evaluate(() => {
+    let most = 0;
+    for (const element of document.querySelectorAll('.v3-shell, .v3-shell *')) {
+      const style = getComputedStyle(element);
+      for (const part of `${style.transitionDuration},${style.animationDuration}`.split(',')) most = Math.max(most, parseFloat(part) || 0);
+    }
+    return most;
+  });
+  expect(await longest()).toBe(0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByTestId('v3-settings-button').first().click();
+  await page.getByTestId('v3-calm-motion').check();
+  await expect(page.locator('.v3-shell')).toHaveAttribute('data-calm-motion', 'true');
+  await page.keyboard.press('Escape');
+  expect(await longest()).toBe(0);
+});
+
+test('docking: the panel docks right, left, floats and collapses with Ctrl+Shift+D, and is remembered', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'phones never float: the panel is the sheet');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, '?check=dock');
+  const panel = page.getByTestId('v3-dock-panel');
+  const photo = page.getByTestId('v3-demo-photo');
+  await expect(panel).toHaveAttribute('data-dock', 'right');
+  expect((await panel.boundingBox())!.x).toBeGreaterThan((await photo.boundingBox())!.x);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-dock-right.png` });
+
+  await page.keyboard.press('Control+Shift+D');
+  await expect(panel).toHaveAttribute('data-dock', 'left');
+  expect((await panel.boundingBox())!.x).toBeLessThan((await photo.boundingBox())!.x);
+  await expect(page.getByTestId('v3-message').filter({ hasText: 'Panel docked on the left.' })).toBeVisible();
+
+  await page.keyboard.press('Control+Shift+D');
+  await expect(panel).toHaveAttribute('data-dock', 'float');
+  const before = (await panel.boundingBox())!;
+  await page.getByTestId('v3-dock-grip').focus();
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('Shift+ArrowDown');
+  const after = (await panel.boundingBox())!;
+  expect(Math.round(after.x)).toBe(Math.round(before.x) - 16);
+  expect(Math.round(after.y)).toBe(Math.round(before.y) + 64);
+  // Dragged by the header, it stays inside the window.
+  const head = panel.locator('.v3-dock-title');
+  const headBox = (await head.boundingBox())!;
+  await page.mouse.move(headBox.x + 10, headBox.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(-400, -400, { steps: 4 });
+  await page.mouse.up();
+  const dragged = (await panel.boundingBox())!;
+  expect(dragged.x).toBeGreaterThanOrEqual(12);
+  expect(dragged.y).toBeGreaterThanOrEqual(56);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-dock-float.png` });
+
+  await page.keyboard.press('Control+Shift+D');
+  await expect(page.getByTestId('v3-dock-show')).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('v3-dock-show')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('v3-dock-show').click();
+  await expect(panel).toHaveAttribute('data-dock', 'right');
+
+  // The same places from the panel's menu, as ticked menu items.
+  await page.getByTestId('v3-dock-menu').click();
+  await expect(page.getByTestId('v3-dock-right')).toHaveAttribute('aria-checked', 'true');
+  await page.getByTestId('v3-dock-left').click();
+  await expect(panel).toHaveAttribute('data-dock', 'left');
+
+  // Dragging a docked panel's header floats it (as in V2).
+  const dockedHead = (await panel.locator('.v3-dock-title').boundingBox())!;
+  await page.mouse.move(dockedHead.x + 10, dockedHead.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(dockedHead.x + 300, dockedHead.y + 120, { steps: 6 });
+  await page.mouse.up();
+  await expect(panel).toHaveAttribute('data-dock', 'float');
+});
+
+test('docking on a phone: the panel is the sheet under the photo and never floats', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'phone', 'phone layout');
+  await open(page, '?check=dock');
+  await expect(page.locator('.v3-dock')).toHaveAttribute('data-dock', 'sheet');
+  await page.keyboard.press('Control+Shift+D');
+  await expect(page.locator('.v3-dock')).toHaveAttribute('data-dock', 'sheet');
+  await expect(page.getByTestId('v3-dock-menu')).toHaveCount(0);
+});
+
+test('Controls: a dial turns the slider in use (one Undo step per turn) and its press goes back to Auto; a button can be learnt', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'macro pads and dials are checked on the computer layout');
+  await open(page, '?check=dock');
+  const slider = page.getByRole('slider', { name: 'Exposure' });
+  await slider.focus();
+  // The default dial keys: F19 turned left, F20 turned right, F21 pressed (Settings › Controls). Pads send these keys
+  // through the system keyboard; Playwright's keyboard has no F13 to F24, so they are sent through Chromium's input.
+  const cdp = await page.context().newCDPSession(page);
+  const padKey = async (n: number) => {
+    for (const type of ['rawKeyDown', 'keyUp'] as const) {
+      await cdp.send('Input.dispatchKeyEvent', { type, key: `F${n}`, code: `F${n}`, windowsVirtualKeyCode: 111 + n, nativeVirtualKeyCode: 111 + n });
+    }
+  };
+  await padKey(20);
+  await padKey(20);
+  await padKey(20);
+  await expect(page.locator('.v3-slider output')).toHaveText('+0.3');
+  await expect(page.getByTestId('v3-demo-commits')).toHaveText('1');
+  await padKey(21);
+  await expect(page.locator('.v3-slider output')).toHaveText('0.0');
+  await expect(page.getByTestId('v3-demo-commits')).toHaveText('2');
+
+  await page.getByTestId('v3-settings-button').click();
+  const controls = page.getByTestId('v3-controls');
+  await controls.getByRole('button', { name: 'Learn: Button 1' }).click();
+  await expect(controls.getByText('Press the button on your device now')).toBeVisible();
+  await page.keyboard.press('F2');
+  await cdp.detach();
+  await expect(controls.getByRole('row', { name: /Button 1/ })).toContainText('F2');
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/desktop-settings-controls.png` });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-message').filter({ hasText: 'Button 1 now sends F2.' })).toBeVisible();
+});
+
+test('pencil: a pen press is recognised, the shell switches to 48 px targets, and Settings says what was last used', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'the pen is driven through the desktop browser');
+  await open(page);
+  const cdp = await page.context().newCDPSession(page);
+  for (const type of ['mousePressed', 'mouseReleased'] as const) {
+    await cdp.send('Input.dispatchMouseEvent', { type, x: 600, y: 400, button: 'left', clickCount: 1, pointerType: 'pen', force: 0.6 });
+  }
+  await cdp.detach();
+  await expect(page.locator('.v3-shell')).toHaveAttribute('data-input', 'pen');
+  const settings = page.getByTestId('v3-settings-button');
+  expect((await settings.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+  await page.keyboard.press('Control+Comma'); // a mouse click would make the mouse the last input
+  await expect(page.getByTestId('v3-controls')).toContainText('Last input: pencil or stylus');
+});
+
+test('Settings: left-handed puts the places on the right; theme and text size apply at once', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'the rail is the computer layout');
+  await open(page);
+  await page.getByTestId('v3-settings-button').click();
+  await page.getByTestId('v3-left-handed').check();
+  await page.getByRole('radio', { name: 'Dark' }).check();
+  await page.getByRole('radio', { name: '200%' }).check();
+  await page.keyboard.press('Escape');
+  const shell = page.locator('.v3-shell');
+  await expect(shell).toHaveAttribute('data-hand', 'left');
+  await expect(shell).toHaveAttribute('data-v2-theme', 'dark');
+  expect((await page.locator('.v3-rail').boundingBox())!.x).toBeGreaterThan((await page.locator('#v3-main').boundingBox())!.x);
+  expect(await shell.evaluate((el) => getComputedStyle(el).fontSize)).toBe('30px');
+  // Kept in this browser.
+  await page.reload();
+  await expect(page.locator('.v3-shell')).toHaveAttribute('data-hand', 'left', { timeout: 30_000 });
+});
+
+test.describe('tablets', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test('held sideways: the computer layout with 48 px targets; held upright: the phone layout', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'phone', 'tablet sizes are set here');
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await open(page);
+    const shell = page.locator('.v3-shell');
+    await expect(shell).toHaveAttribute('data-layout', 'tablet');
+    await expect(page.locator('.v3-rail')).toBeVisible();
+    for (const button of await page.locator('.v3-rail-button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-landscape-add.png` });
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await expect(shell).toHaveAttribute('data-layout', 'phone');
+    await expect(page.getByTestId('v3-tabbar')).toBeVisible();
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-portrait-add.png` });
+  });
+});

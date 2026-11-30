@@ -1,85 +1,271 @@
 /**
- * InFlight V3: four calm screens (Add photos → Choose → Edit best → Export) over one `V3Engine`.
- * The app shell owns the screen, the file pickers, drop-anywhere and the polite status line; each screen is its own
- * component. Every word comes from the `v3` i18n area (`text.ts`).
+ * InFlight V3 "Places": Add → Choose → Edit → Share, plus Jobs, over one `V3Engine`.
+ *
+ * The shell owns the way round (rail on a computer, one tab bar on a phone), the top bar with the place's primary
+ * button, Undo and Redo, the Jobs bar and its receipts, messages that wait, the key sheet, Settings, every key and
+ * device input (input/useShellInput.ts), docking panels (dock/), drop-anywhere and the file pickers. Each place is its
+ * own component and talks to the shell through `shellContext.tsx`. Every word comes from the `v3` i18n area.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { V3Engine } from '../contract';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { resolveTheme } from '../../v2/ui/themePreference';
+import type { V3Engine, V3Snapshot } from '../contract';
 import { AddScreen } from './AddScreen';
 import { ChooseScreen } from './ChooseScreen';
+import { DockDemo, isDockCheck } from './dock/DockDemo';
+import { shellLayoutFor, type ShellLayout } from './dock/dockRules';
 import { EditScreen } from './EditScreen';
 import { ExportScreen } from './ExportScreen';
 import { FilePickers, type FilePickersHandle } from './FilePickers';
-import { StepsBar, type Screen } from './StepsBar';
+import { isMacPlatform, type V3CommandId } from './input/commands';
+import { lastPointerKind, subscribePointerKind, trackPointerKind } from './input/pen';
+import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sliderDial';
+import { useShellInput } from './input/useShellInput';
+import { JobsBar, JobsReceipts } from './JobsBar';
+import { jobsFromSnapshot, jobsMarker, receiptSignature } from './jobs';
+import { KeySheet } from './KeySheet';
+import { MessageStack, useMessageQueue } from './Messages';
+import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
+import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
+import { SettingsSheet } from './SettingsSheet';
+import { useV3Settings } from './settings';
+import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
+import { Sheet } from './Sheet';
 import { dragHasFiles, filesFromDrop } from './drop';
 import { coarseProgress } from './format';
 import { isEditing, isSettled } from './filters';
-import { T, say } from './text';
+import { T, num, say } from './text';
 import { useSnapshot } from './useEngine';
-import { useTheme } from './useMedia';
+import { useReducedMotion, useTheme } from './useMedia';
+import './shell.css';
+
+type SheetName = 'keys' | 'settings' | 'jobs' | null;
+
+/** The shell layout for this window, following resizes and the pointer (touch tablets get big targets). */
+function useLayout(): ShellLayout {
+  const read = () => (typeof window === 'undefined' ? 'desktop' : shellLayoutFor({
+    width: window.innerWidth, height: window.innerHeight,
+    coarse: typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches,
+  }));
+  return useSyncExternalStore((listener) => {
+    window.addEventListener('resize', listener);
+    return () => window.removeEventListener('resize', listener);
+  }, read, () => 'desktop' as ShellLayout);
+}
+
+/** The engine's save state, once the engine reports one (package P1); until then the saved line is not shown. */
+function saveStateOf(snapshot: V3Snapshot): SaveState | null {
+  const value = (snapshot as V3Snapshot & { saveState?: unknown }).saveState;
+  return value === 'saved' || value === 'saving' || value === 'failed' ? value : null;
+}
 
 export default function App({ engine }: { engine: V3Engine }) {
   const snapshot = useSnapshot(engine);
-  const theme = useTheme();
-  const [screen, setScreen] = useState<Screen>('add');
+  const settings = useV3Settings();
+  const systemTheme = useTheme();
+  const reducedMotion = useReducedMotion();
+  const layout = useLayout();
+  const isMac = useMemo(isMacPlatform, []);
+  const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
+  const [place, setPlace] = useState<Place>('add');
+  /** The pick Edit opens on when Choose sends one (Enter on a pick); null opens the first pick. */
+  const [editStart, setEditStart] = useState<string | null>(null);
+  const [sheet, setSheet] = useState<SheetName>(null);
+  const [receiptsOpen, setReceiptsOpen] = useState(false);
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState(false);
+  const [gamepadName, setGamepadName] = useState<string | null>(null);
+  const [primarySlot, setPrimarySlot] = useState<HTMLDivElement | null>(null);
+  const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
   const pickers = useRef<FilePickersHandle>(null);
   const main = useRef<HTMLElement>(null);
-  const hasPhotos = snapshot.photos.length > 0;
-  const picks = snapshot.counts.picks;
+  const messages = useMessageQueue();
+  const commands = useMemo(() => new CommandRegistry(), []);
+  const docks = useMemo(() => new DockRegistry(), []);
+  const [registeredVersion, setRegisteredVersion] = useState(0);
+  useEffect(() => commands.subscribe(() => setRegisteredVersion((v) => v + 1)), [commands]);
 
-  // With no photos there is only the Add screen; the first photos take the person straight to Choose.
-  useEffect(() => { if (!hasPhotos) setScreen('add'); }, [hasPhotos]);
+  const tell = messages.say;
+  const photoCount = snapshot.photos.length;
+  const pickCount = snapshot.counts.picks;
+  const content = useMemo(() => ({ photos: photoCount, picks: pickCount }), [photoCount, pickCount]);
+  const jobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
+  const marker = jobsMarker(jobs, seen);
+  const theme = resolveTheme(settings.theme, systemTheme === 'dark');
+  const dockCheck = useMemo(isDockCheck, []);
+
+  // A place with nothing left to show (Start again, Forget) settles on the nearest open place.
+  useEffect(() => { setPlace((now) => settlePlace(now, content)); }, [content]);
+  // Each place starts at its top.
+  useEffect(() => { main.current?.scrollTo?.({ top: 0 }); }, [place]);
+  useEffect(() => trackSliderInUse(), []);
+  useEffect(() => trackPointerKind(), []);
+
+  // Read the engine now, not the last render: "Edit my best" picks and opens Edit in one press.
+  const go = useCallback((next: Place) => {
+    const now = engine.snapshot();
+    const reason = disabledReason(next, { photos: now.photos.length, picks: now.counts.picks });
+    if (reason) { tell('info', T[reason]); return; }
+    setPlace(next);
+  }, [engine, tell]);
+
+  const openReceipts = useCallback((open: boolean) => {
+    if (open) { setSeen(new Set(jobs.receipts.map(receiptSignature))); engine.markJobsSeen(); }
+    if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
+  }, [engine, jobs, layout]);
 
   const addFiles = useCallback((files: readonly File[]) => {
     if (files.length === 0) return;
     engine.addFiles(files);
-    setScreen((current) => (current === 'add' ? 'choose' : current));
-  }, [engine]);
+    setPlace((current) => {
+      if (current !== 'add') return current;
+      tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
+      return 'choose';
+    });
+  }, [engine, tell]);
 
   useDropAnywhere(addFiles, setDragging);
-  // Each screen starts at its top.
-  useEffect(() => { main.current?.scrollTo?.({ top: 0 }); }, [screen]);
+
+  // Messages when reading finishes: how many were read, and (until dismissed) how many could not be opened.
+  const wasReading = useRef(false);
+  useEffect(() => {
+    const reading = snapshot.importing || snapshot.counts.arriving > 0;
+    if (wasReading.current && !reading && snapshot.counts.total > 0) {
+      tell('done', say('msgPhotosRead', { count: snapshot.counts.total - snapshot.counts.unreadable }));
+      if (snapshot.counts.unreadable > 0) tell('error', say('msgCouldNotOpen', { count: snapshot.counts.unreadable }));
+    }
+    wasReading.current = reading;
+  }, [snapshot, tell]);
+
+  const runShell = useCallback((id: V3CommandId) => {
+    const target = placeForCommand(id);
+    if (target) { go(target); return; }
+    switch (id) {
+      case 'jobs.toggle': openReceipts(layout === 'phone' ? sheet !== 'jobs' : !receiptsOpen); break;
+      case 'help.keys': setSheet('keys'); break;
+      case 'app.settings': setSheet('settings'); break;
+      case 'file.open': pickers.current?.openFiles(); break;
+      case 'panel.dockCycle': docks.cycle(); break;
+      case 'slider.up': case 'slider.down': case 'slider.upMore': case 'slider.downMore': {
+        const steps = { 'slider.up': 1, 'slider.down': -1, 'slider.upMore': 10, 'slider.downMore': -10 }[id];
+        if (!stepSliderInUse(steps)) tell('info', T.msgNothingToStep);
+        break;
+      }
+      case 'slider.reset': if (!resetSliderInUse()) tell('info', T.msgNothingToStep); break;
+      default: break;
+    }
+  }, [go, openReceipts, layout, sheet, receiptsOpen, docks, tell]);
+
+  const run = useShellInput({ isMac, controls: settings.controls, commands, runShell, onGamepad: setGamepadName });
+
+  const back = useCallback(() => {
+    const handler = commands.handler('nav.back');
+    if (handler) { handler('press'); return; }
+    const to = backPlace(place);
+    if (to) go(to);
+  }, [commands, place, go]);
+
+  const registered = useMemo(() => commands.registered(), [commands, registeredVersion]);
+  const showUndo = place === 'edit' || registered.has('edit.undo');
+  const undo = showUndo ? <UndoRedo onUndo={() => run('edit.undo')} onRedo={() => run('edit.redo')} /> : null;
 
   const status = useMemo(() => {
     const { total, measured, arriving } = snapshot.counts;
     if (arriving > 0 || snapshot.importing) return say('measuring', { done: coarseProgress(measured, total), total });
     const pickPhotos = snapshot.photos.filter((photo) => photo.picked);
-    const working = pickPhotos.some((photo) => isEditing(photo.edit.status));
-    if (working) {
+    if (pickPhotos.some((photo) => isEditing(photo.edit.status))) {
       const settled = pickPhotos.filter((photo) => isSettled(photo.edit.status)).length;
       return say('summaryWorking', { done: coarseProgress(settled, pickPhotos.length), total: pickPhotos.length });
     }
     return total > 0 ? say('allMeasured', { total }) : '';
   }, [snapshot]);
 
+  const ready = snapshot.photos.filter((photo) => photo.picked && isSettled(photo.edit.status)).length;
+  const navProps: PlaceNavProps = {
+    place, content, onPlace: go, onBlocked: (reason) => tell('info', reason),
+    badges: {
+      choose: content.photos > 0 ? { text: num(content.photos), description: say('badgePhotos', { count: content.photos }) } : undefined,
+      share: ready > 0 ? { text: num(ready), description: say('badgeReady', { count: ready }) } : undefined,
+    },
+    jobsOpen: layout === 'phone' ? sheet === 'jobs' : receiptsOpen,
+    onJobs: () => runShell('jobs.toggle'),
+    running: jobs.running.length,
+    marker,
+  };
+
+  const shell: ShellApi = useMemo(() => ({
+    layout, commands, docks, say: tell, primarySlot, titleSlot,
+  }), [layout, commands, docks, tell, primarySlot, titleSlot]);
+
+  const phone = layout === 'phone';
+  const style = { '--v3-text-scale': String(settings.textScale) } as CSSProperties;
   return (
-    <div className="inflight-v2 v3-root" data-v2-theme={theme} data-screen={screen}>
-      <StepsBar
-        screen={screen}
-        canChoose={hasPhotos}
-        canEdit={picks > 0}
-        onScreen={setScreen}
-        onStartAgain={hasPhotos ? () => { engine.clear(); setScreen('add'); } : undefined}
-        theme={theme}
-      />
-      <main ref={main} className="v3-main" id="v3-main">
-        {screen === 'add' && (
-          <AddScreen
-            snapshot={snapshot}
-            onAddPhotos={() => pickers.current?.openFiles()}
-            onAddFolder={() => pickers.current?.openFolder()}
-            onContinue={hasPhotos ? () => setScreen('choose') : undefined}
+    <ShellContext.Provider value={shell}>
+      <div
+        className="inflight-v2 inflight-v3 v3-root v3-shell"
+        data-v2-theme={theme}
+        data-layout={layout}
+        data-place={place}
+        data-screen={place}
+        data-hand={settings.leftHanded ? 'left' : 'right'}
+        data-calm-motion={settings.calmMotion || reducedMotion ? 'true' : undefined}
+        data-calm-readouts={settings.calmReadouts ? 'true' : undefined}
+        data-input={pointer ?? undefined}
+        style={style}
+      >
+        <a className="v3-skip" href="#v3-main">{T.skipToMain}</a>
+        {!phone && <Rail props={navProps} onKeys={() => setSheet('keys')} onSettings={() => setSheet('settings')} />}
+        <div className="v3-shell-column">
+          <TopBar
+            layout={layout}
+            place={place}
+            counts={content.photos > 0 ? say('shootCounts', { count: content.photos, picks: content.picks }) : null}
+            onBack={phone && backPlace(place) ? back : null}
+            backLabel={T.back}
+            saveState={saveStateOf(snapshot)}
+            undo={phone ? null : undo}
+            titleSlot={setTitleSlot}
+            primarySlot={phone ? null : setPrimarySlot}
+            onKeys={() => setSheet('keys')}
+            onSettings={() => setSheet('settings')}
           />
-        )}
-        {screen === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={() => setScreen('edit')} />}
-        {screen === 'edit' && <EditScreen engine={engine} snapshot={snapshot} onChoose={() => setScreen('choose')} onExport={() => setScreen('export')} />}
-        {screen === 'export' && <ExportScreen engine={engine} snapshot={snapshot} />}
-      </main>
-      <FilePickers ref={pickers} onFiles={addFiles} />
-      <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
-      {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}
-    </div>
+          <div className="v3-stage-area">
+            <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
+              {dockCheck ? <DockDemo /> : (
+                <>
+                  {place === 'add' && (
+                    <AddScreen
+                      snapshot={snapshot}
+                      onAddPhotos={() => pickers.current?.openFiles()}
+                      onAddFolder={() => pickers.current?.openFolder()}
+                      onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
+                      onForget={content.photos > 0 ? () => { engine.clear(); setPlace('add'); } : undefined}
+                    />
+                  )}
+                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={(id) => { setEditStart(id ?? null); go('edit'); }} />}
+                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={editStart} onChoose={() => go('choose')} onExport={() => go('share')} />}
+                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} />}
+                </>
+              )}
+            </main>
+            <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
+          </div>
+          {phone && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
+          <JobsBar view={jobs} messages={messages.state} open={receiptsOpen} compact={phone} marker={marker}
+            onToggle={() => runShell('jobs.toggle')} />
+          {phone && <TabBar props={navProps} />}
+        </div>
+        <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
+        <SettingsSheet open={sheet === 'settings'} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName}
+          onLearnt={(text) => tell('done', text)} />
+        <Sheet open={sheet === 'jobs'} title={T.receiptsHeading} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
+          <JobsReceipts view={jobs} messages={messages.state} />
+          <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>
+        </Sheet>
+        <FilePickers ref={pickers} onFiles={addFiles} />
+        <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
+        {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}
+      </div>
+    </ShellContext.Provider>
   );
 }
 

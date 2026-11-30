@@ -36,7 +36,7 @@ test('a burst is frames close in time with a similar picture; it is ranked by sc
   assert.equal(g.get('a3')!.groupId, 'a1');
   assert.equal(g.get('a1')!.groupSize, 3);
   assert.deepEqual(['a2', 'a3', 'a1'].map((id) => g.get(id)!.groupRank), [0, 1, 2]);
-  assert.deepEqual(g.get('b1'), { groupId: 'b1', groupRank: 0, groupSize: 1, scene: 0, sequenceId: 'b1' });
+  assert.deepEqual(g.get('b1'), { groupId: 'b1', groupRank: 0, groupSize: 1, scene: 0, sequenceId: 'b1', measuredRank: 0 });
 });
 
 test('a timed sequence splits on a clear change of colour, not on the difference hash alone', () => {
@@ -281,4 +281,8 @@ test('the person\'s own choice holds first place in its burst; a rejected frame 
   assert.equal(rejected.get('k3')!.groupRank, 0, 'the next best takes over');
   assert.equal(rejected.get('k1')!.groupRank, 2, 'rejected is last');
   assert.equal(rejected.get('k1')!.groupId, 'k1', 'groups and ids do not move with decisions');
+  // The measured order never follows the person: k1 stays the measured best however they choose (the tier's Best).
+  for (const places of [untouched, kept, starred, rejected]) {
+    assert.deepEqual(['k1', 'k3', 'k2'].map((id) => places.get(id)!.measuredRank), [0, 1, 2]);
+  }
 });

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  countsOf, detectKind, editOrder, exportFileName, fitLongEdge, focusBoxFrom, kindFromHead, kindFromName, patchKey,
+  countsOf, detectKind, measuredTopIds, editOrder, exportFileName, fitLongEdge, focusBoxFrom, kindFromHead, kindFromName, patchKey,
   mergeManual, patchRecipe, photoKey, poolSize, recipeWithStrength, sanitisePersisted, UndoHistory, type EditStep,
 } from './helpers';
 import type { V3EditState, V3Photo } from '../contract';
@@ -249,4 +249,14 @@ test('stored hand changes are checked: only plain keys with finite numbers, and 
     { exposure: 1.2 });
   assert.equal(sanitisePersisted({ recipe, manual: { warmth: 'x' } })?.manual, undefined);
   assert.equal(sanitisePersisted({ recipe: null, manual: { exposure: 1 } })?.manual, undefined);
+});
+
+test('measured Best: the best-measured frame of each group, whatever the person starred or set aside', () => {
+  const tops = measuredTopIds([
+    { id: 'a', groupId: 'g1', score: 0.9, order: 0 },
+    { id: 'b', groupId: 'g1', score: 0.7, order: 1 },
+    { id: 'c', groupId: 'g2', score: 0.5, order: 2 },
+    { id: 'd', groupId: 'g2', score: 0.5, order: 3 },
+  ]);
+  assert.deepEqual([...tops].sort(), ['a', 'c']);
 });

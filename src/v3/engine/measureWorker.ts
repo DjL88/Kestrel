@@ -11,7 +11,7 @@ import { measureForCull, scoreCull } from '../../core/cullSignals';
 import type { V3Exif, V3Measures } from '../contract';
 import { parseRgb16, rgb16ToRgba, shrinkRgb16 } from '../../core/master16';
 import { decodeSmall, type Rgba8 } from './decode';
-import { focusBoxFrom } from './helpers';
+import { cameraMarks, focusBoxFrom } from './helpers';
 import type { MeasureJob, MeasureReply } from './protocol';
 
 const MEASURE_EDGE = 512;
@@ -44,6 +44,8 @@ async function readExif(file: Blob, name: string, kind: MeasureJob['kind']): Pro
     const takenAt = meta.capturedAtUtcMs ?? meta.capturedAtMs;
     if (typeof takenAt === 'number' && Number.isFinite(takenAt)) exif.takenAt = takenAt;
     exif.focusBox = focusBoxFrom(meta.cameraFocus?.uprightArea);
+    // The camera's own star rating or reject mark (XMP first, then TIFF Rating), when the file carries one. Read only.
+    Object.assign(exif, cameraMarks(meta));
     return exif;
   } catch {
     return {};

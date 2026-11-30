@@ -1,16 +1,18 @@
 /**
- * A picture the person can handle directly, the same on Choose (large view) and Edit best:
- * - swipe left or right for the next or previous photo (touch and pen; mouse users have the buttons and arrow keys);
- * - pinch, or Ctrl + wheel (a laptop trackpad pinch), to zoom up to 400%; drag to move round a zoomed photo;
- * - double-tap (double-click with a mouse) for 200% and back to fit;
+ * A picture the person can handle directly, the same on Choose (large view) and Edit:
+ * - swipe for the next or previous photo (touch and pen; mouse users have the buttons and arrow keys). Edit reads up and
+ *   down (`swipeAxis='y'`, the owner's map); Choose keeps sideways until it moves over. Never while zoomed;
+ * - pinch, or Ctrl + wheel (a laptop trackpad pinch), to zoom; Edit's canvas also zooms with the plain wheel;
+ * - drag to move round a zoomed photo (and with Space held, as in V2);
+ * - double-tap (double-click with a mouse) to zoom in and back to fit (Edit: 100% of the pixels; Choose: 200%);
  * - press and hold to see the before picture, where the screen offers one (release to go back).
  * Nothing is drawn over the picture: zoom level, Before/After and hints are shown by the caller beside it.
- * The maths is in `gestures.ts`; this file only turns pointer events into it.
+ * The maths is in `gestures.ts` (and `canvasView.ts` for Edit); this file only turns pointer events into it.
  */
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  DOUBLE_TAP_MS, HOLD_MS, ZOOM_DOUBLE_TAP, ZOOM_MAX, ZOOM_MIN, clampPan, clampZoom, classifySwipe, pinchScale, wheelScale,
-  withinSlop, zoomAbout, zoomStep, type Pan,
+  DOUBLE_TAP_MS, HOLD_MS, ZOOM_DOUBLE_TAP, ZOOM_MAX, ZOOM_MIN, clampPan, clampPanTo, clampZoom, classifySwipeOn, pinchScale, wheelScale,
+  withinSlop, zoomAbout, zoomStep, type Pan, type SwipeAxis,
 } from './gestures';
 import { Icon } from './Icons';
 
@@ -44,7 +46,10 @@ interface Track {
 
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
-export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', busy, aspect, children }: {
+export function PictureFrame({
+  zoom, onZoom, onSwipe, onHold, className = '', busy, aspect, children, swipeAxis = 'x', maxScale = ZOOM_MAX, content = null,
+  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes,
+}: {
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
   onSwipe?: (direction: 'next' | 'previous') => void;
@@ -54,16 +59,32 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
   /** The picture's width / height, so a phone can size the frame to the photo instead of leaving empty bands. */
   aspect?: number;
   children: ReactNode;
+  /** 'y': swipe up for the next photo, down for the previous (Edit). 'x': sideways. */
+  swipeAxis?: SwipeAxis;
+  /** The largest scale (fit = 1). Edit passes its own: up to 400% of the original's pixels. */
+  maxScale?: number;
+  /** The picture's fitted size in px when it may be smaller than the frame (Edit never enlarges a small picture to fit). */
+  content?: { width: number; height: number } | null;
+  /** The plain wheel zooms too (the V2 canvas), not only Ctrl + wheel. */
+  wheelZooms?: boolean;
+  /** Double-click or double-tap goes from fit to this scale, else 200% of fit. */
+  doubleTapScale?: number;
+  /** Space is held: a drag only pans and never holds for before. */
+  panHeld?: boolean;
+  frameRef?: (element: HTMLDivElement | null) => void;
+  testId?: string;
+  /** Pointer types a tool on the photo takes (a pen painting a brush mask): they never pan, zoom, swipe or hold. */
+  ignorePointerTypes?: readonly string[];
 }) {
-  const frame = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLDivElement | null>(null);
   const track = useRef<Track>({
     pointers: new Map(), start: null, multi: false, moved: false, holding: false, holdTimer: 0, pinch: null,
     panStart: { x: 0, y: 0 }, lastTap: null,
   });
-  // How far the picture follows a sideways finger before it lets go (a hint that a swipe is coming), px.
+  // How far the picture follows a finger before it lets go (a hint that a swipe is coming), px.
   const [slide, setSlide] = useState(0);
-  const latest = useRef({ zoom, onZoom, onSwipe, onHold });
-  latest.current = { zoom, onZoom, onSwipe, onHold };
+  const latest = useRef({ zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld });
+  latest.current = { zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld };
 
   const size = () => {
     const rect = frame.current?.getBoundingClientRect();
@@ -76,8 +97,10 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
   };
   const apply = useCallback((scale: number, pan: Pan) => {
     const box = size();
-    const s = clampZoom(scale);
-    latest.current.onZoom({ scale: s, pan: s <= ZOOM_MIN ? { x: 0, y: 0 } : clampPan(pan, s, box.width, box.height) });
+    const { maxScale: most, content: inner } = latest.current;
+    const s = clampZoom(scale, most);
+    const kept = inner ? clampPanTo(pan, s, box, inner, most) : clampPan(pan, s, box.width, box.height);
+    latest.current.onZoom({ scale: s, pan: s <= ZOOM_MIN ? { x: 0, y: 0 } : kept });
   }, []);
 
   const endHold = () => {
@@ -91,11 +114,11 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
     const element = frame.current;
     if (!element) return;
     const wheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
+      if (!event.ctrlKey && !latest.current.wheelZooms) return;
       event.preventDefault();
-      const { zoom: current } = latest.current;
-      const next = wheelScale(current.scale, event.deltaY);
-      apply(next, zoomAbout(current.pan, current.scale, next, fromCentre(event.clientX, event.clientY)));
+      const { zoom: current, maxScale: most } = latest.current;
+      const next = wheelScale(current.scale, event.deltaY, most);
+      apply(next, zoomAbout(current.pan, current.scale, next, fromCentre(event.clientX, event.clientY), most));
     };
     element.addEventListener('wheel', wheel, { passive: false });
     return () => element.removeEventListener('wheel', wheel);
@@ -103,8 +126,10 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
 
   useEffect(() => () => window.clearTimeout(track.current.holdTimer), []);
 
+  const ignored = (event: ReactPointerEvent<HTMLDivElement>) => Boolean(ignorePointerTypes?.includes(event.pointerType));
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
+    if (ignored(event)) return;
     const t = track.current;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -114,7 +139,7 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
       t.moved = false;
       t.panStart = latest.current.zoom.pan;
       window.clearTimeout(t.holdTimer);
-      if (latest.current.onHold) {
+      if (latest.current.onHold && !latest.current.panHeld) {
         t.holdTimer = window.setTimeout(() => {
           if (t.pointers.size === 1 && !t.moved && !t.multi) { t.holding = true; latest.current.onHold?.(true); }
         }, HOLD_MS);
@@ -135,9 +160,10 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (t.pointers.size >= 2 && t.pinch) {
       const [a, b] = [...t.pointers.values()];
-      const next = pinchScale(t.pinch.scale, t.pinch.distance, distance(a, b));
+      const most = latest.current.maxScale;
+      const next = pinchScale(t.pinch.scale, t.pinch.distance, distance(a, b), most);
       const mid = fromCentre((a.x + b.x) / 2, (a.y + b.y) / 2);
-      const about = zoomAbout(t.pinch.pan, t.pinch.scale, next, t.pinch.mid);
+      const about = zoomAbout(t.pinch.pan, t.pinch.scale, next, t.pinch.mid, most);
       apply(next, { x: about.x + (mid.x - t.pinch.mid.x), y: about.y + (mid.y - t.pinch.mid.y) });
       return;
     }
@@ -152,8 +178,10 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
     const { zoom: current } = latest.current;
     if (current.scale > ZOOM_MIN) {
       if (t.moved) apply(current.scale, { x: t.panStart.x + dx, y: t.panStart.y + dy });
-    } else if (latest.current.onSwipe && t.start.type !== 'mouse' && t.moved && Math.abs(dx) > Math.abs(dy)) {
-      setSlide(Math.max(-48, Math.min(48, dx * 0.35)));
+    } else if (latest.current.onSwipe && t.start.type !== 'mouse' && t.moved) {
+      const along = latest.current.swipeAxis === 'y' ? dy : dx;
+      const across = latest.current.swipeAxis === 'y' ? dx : dy;
+      if (Math.abs(along) > Math.abs(across)) setSlide(Math.max(-48, Math.min(48, along * 0.35)));
     }
   };
 
@@ -181,10 +209,10 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
     const ms = event.timeStamp - start.t;
     const { zoom: current, onSwipe } = latest.current;
     if (start.type !== 'mouse' && current.scale <= ZOOM_MIN && onSwipe) {
-      const swipe = classifySwipe(dx, dy, ms);
+      const swipe = classifySwipeOn(latest.current.swipeAxis, dx, dy, ms);
       if (swipe) { onSwipe(swipe); t.lastTap = null; return; }
     }
-    // A double-tap (touch and pen) zooms to 200% about the finger, or back to fit. Mice use double-click below.
+    // A double-tap (touch and pen) zooms in about the finger, or back to fit. Mice use double-click below.
     if (start.type !== 'mouse' && withinSlop(dx, dy) && ms < 300) {
       const last = t.lastTap;
       if (last && event.timeStamp - last.t < DOUBLE_TAP_MS && withinSlop(event.clientX - last.x, event.clientY - last.y)) {
@@ -197,20 +225,25 @@ export function PictureFrame({ zoom, onZoom, onSwipe, onHold, className = '', bu
   };
 
   const toggleZoom = (x: number, y: number) => {
-    const { zoom: current } = latest.current;
-    if (current.scale > ZOOM_MIN) apply(ZOOM_MIN, { x: 0, y: 0 });
-    else apply(ZOOM_DOUBLE_TAP, zoomAbout(current.pan, current.scale, ZOOM_DOUBLE_TAP, fromCentre(x, y)));
+    const { zoom: current, doubleTapScale: target, maxScale: most } = latest.current;
+    const to = Math.max(ZOOM_MIN, target ?? ZOOM_DOUBLE_TAP);
+    if (current.scale > ZOOM_MIN + 0.001 || to <= ZOOM_MIN + 0.001) apply(ZOOM_MIN, { x: 0, y: 0 });
+    else apply(to, zoomAbout(current.pan, current.scale, to, fromCentre(x, y), most));
   };
 
   const zoomed = zoom.scale > ZOOM_MIN;
-  const x = zoomed ? zoom.pan.x : slide;
-  const y = zoomed ? zoom.pan.y : 0;
+  const x = zoomed ? zoom.pan.x : swipeAxis === 'x' ? slide : 0;
+  const y = zoomed ? zoom.pan.y : swipeAxis === 'y' ? slide : 0;
   return (
     <div
-      ref={frame}
-      className={`v3-frame${zoomed ? ' is-zoomed' : ''} ${className}`}
+      ref={(element) => { frame.current = element; frameRef?.(element); }}
+      className={`v3-frame${zoomed ? ' is-zoomed' : ''}${panHeld ? ' is-pan-held' : ''} ${className}`}
       aria-busy={busy}
-      style={{ touchAction: zoomed ? 'none' : 'pan-y', ...(aspect && Number.isFinite(aspect) ? { ['--v3-aspect' as string]: String(aspect) } : {}) }}
+      data-testid={testId}
+      style={{
+        touchAction: zoomed || swipeAxis === 'y' ? 'none' : 'pan-y',
+        ...(aspect && Number.isFinite(aspect) ? { ['--v3-aspect' as string]: String(aspect) } : {}),
+      }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={(event) => onPointerEnd(event, false)}

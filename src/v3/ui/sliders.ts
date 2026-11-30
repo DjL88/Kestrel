@@ -8,12 +8,14 @@
  */
 import type { PhotoEdit } from '../../core/photoEdits';
 
-export type SliderField = 'exposure' | 'contrast' | 'shadows' | 'highlights' | 'whites' | 'blacks' | 'warmth' | 'tint' | 'vibrance' | 'denoiseOwn';
+export type SliderField = 'exposure' | 'contrast' | 'shadows' | 'highlights' | 'whites' | 'blacks' | 'warmth' | 'tint' | 'vibrance' | 'denoiseOwn'
+  | 'colour' | 'texture' | 'clarity' | 'sharpen';
 
 export interface SliderSpec {
   field: SliderField;
   /** Key of the label in the `v3` words. */
-  label: 'sliderExposure' | 'sliderContrast' | 'sliderShadows' | 'sliderHighlights' | 'sliderWhites' | 'sliderBlacks' | 'sliderWarmth' | 'sliderTint' | 'sliderVibrance' | 'sliderNoise';
+  label: 'sliderExposure' | 'sliderContrast' | 'sliderShadows' | 'sliderHighlights' | 'sliderWhites' | 'sliderBlacks' | 'sliderWarmth' | 'sliderTint' | 'sliderVibrance' | 'sliderNoise'
+    | 'adjSaturation' | 'adjTexture' | 'adjClarity' | 'adjSharpen';
   min: number;
   max: number;
   step: number;
@@ -53,3 +55,46 @@ export function sliderPatch(spec: SliderSpec, value: number): Partial<PhotoEdit>
   const rounded = Math.round(clamped / spec.step) * spec.step;
   return { [spec.field]: Math.round(rounded * 100) / 100 } as Partial<PhotoEdit>;
 }
+
+// ---------------------------------------------------------------- the Adjust tab (package P6a)
+
+/**
+ * Saturation is the recipe's `colour`. Its -2 means black and white in photoEdits.ts, so the slider stops short of it:
+ * a slider must never switch the photo to monochrome by surprise.
+ */
+export const SATURATION_LIMITS: readonly [number, number] = [-1.5, 1.5];
+/** Sharpening only adds detail (a negative amount would blur), so it runs 0..2. */
+export const SHARPEN_LIMITS: readonly [number, number] = [0, 2];
+
+export type AdjustGroupId = 'light' | 'colour' | 'detail';
+
+const spec = (field: SliderField, label: SliderSpec['label'], [min, max]: readonly [number, number], step = 0.05): SliderSpec => ({ field, label, min, max, step });
+
+/** The 14 sliders of the Adjust tab in three groups, one open at a time (spec section 4). */
+export const ADJUST_GROUPS: readonly { id: AdjustGroupId; sliders: readonly SliderSpec[] }[] = [
+  {
+    id: 'light',
+    sliders: [
+      spec('exposure', 'sliderExposure', EXPOSURE_LIMITS), spec('contrast', 'sliderContrast', TONE),
+      spec('highlights', 'sliderHighlights', TONE), spec('shadows', 'sliderShadows', TONE),
+      spec('whites', 'sliderWhites', TONE), spec('blacks', 'sliderBlacks', TONE),
+    ],
+  },
+  {
+    id: 'colour',
+    sliders: [
+      spec('warmth', 'sliderWarmth', WARMTH_LIMITS), spec('tint', 'sliderTint', TINT_LIMITS),
+      spec('vibrance', 'sliderVibrance', TONE), spec('colour', 'adjSaturation', SATURATION_LIMITS),
+    ],
+  },
+  {
+    id: 'detail',
+    sliders: [
+      spec('denoiseOwn', 'sliderNoise', [0, 2]), spec('texture', 'adjTexture', TONE),
+      spec('clarity', 'adjClarity', TONE), spec('sharpen', 'adjSharpen', SHARPEN_LIMITS),
+    ],
+  },
+];
+
+/** Every Adjust slider, in group order. */
+export const ADJUST_SLIDERS: readonly SliderSpec[] = ADJUST_GROUPS.flatMap((group) => group.sliders);

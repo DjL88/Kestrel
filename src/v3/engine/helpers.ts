@@ -4,8 +4,14 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { recipeAtStrength } from '../../core/autoDevelop';
+import {
+  AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_PARTS as CORE_AUTO_PARTS, AUTO_SUBJECT_MASK, cleanOffParts, isAutoPartId,
+  recipeWithoutParts, setPartOff, splitAutoParts,
+} from '../../core/autoParts';
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
-import type { V3Box, V3Decision, V3Kind, V3Photo, V3Snapshot } from '../contract';
+import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
+import { master16Blocker } from '../../core/master16';
+import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
 // ------------------------------------------------------------------ file kinds
 
@@ -117,7 +123,15 @@ export function exportFileName(name: string, format: 'jpeg' | 'tiff16', used: Se
  * One step of a photo's edit: the recipe, the strength of the automatic edit it came from, and the person's own hand
  * changes on top (kept apart so Strength scales only the automatic part and never throws the hand changes away).
  */
-export interface EditStep { recipe: PhotoEdit; strength: number; manual?: Partial<PhotoEdit> }
+export interface EditStep {
+  recipe: PhotoEdit;
+  strength: number;
+  manual?: Partial<PhotoEdit>;
+  /** Auto parts switched off (absent = all on). Strength never brings them back. */
+  off?: V3AutoPart[];
+  /** The base frame; absent or null = the whole picture. */
+  framing?: PhotoFraming | null;
+}
 
 /** Hand changes after one more patch: the patch's keys replace earlier ones; an undefined value removes the key. */
 export function mergeManual(manual: Partial<PhotoEdit> | undefined, patch: Partial<PhotoEdit>): Partial<PhotoEdit> {
@@ -206,6 +220,10 @@ export interface PersistedPhoto {
   strength: number;
   /** The person's hand changes on top of the automatic edit (absent when there are none). */
   manual?: Partial<PhotoEdit>;
+  /** Auto parts switched off (absent when none). */
+  off?: V3AutoPart[];
+  /** The base frame (absent = the whole picture). */
+  framing?: PhotoFraming;
 }
 
 /** Hand changes read back: only plain keys with finite numbers survive. */
@@ -229,7 +247,12 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
     ? (v.recipe as PhotoEdit) : null;
   const strength = typeof v.strength === 'number' && Number.isFinite(v.strength) ? clamp(v.strength, 0, 1) : 1;
   const manual = recipe ? sanitiseManual(v.manual) : null;
-  return { decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}) };
+  const off = recipe && Array.isArray(v.off) ? switchParts([], v.off.filter((p): p is V3AutoPart => AUTO_PARTS.includes(p as V3AutoPart)), false) : [];
+  const framing = recipe ? sanitiseFraming(v.framing) : null;
+  return {
+    decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
+    ...(framing && !isWholeFrame(framing) ? { framing } : {}),
+  };
 }
 
 function isRecipeShape(recipe: Record<string, unknown>): boolean {
@@ -257,4 +280,128 @@ export function editOrder(photos: readonly Pick<V3Photo, 'id' | 'measures'>[], o
   return [...photos]
     .sort((a, b) => (b.measures?.score ?? -1) - (a.measures?.score ?? -1) || order(a.id) - order(b.id))
     .map((photo) => photo.id);
+}
+
+// ------------------------------------------------------------------ auto parts (switchable pieces of the automatic edit)
+
+/**
+ * The automatic edit's eight parts. The split (which fields and masks each part owns, and the background pair as one
+ * part) is P2's pure `src/core/autoParts.ts`, following spec section 4; the engine only adds its own recipe order.
+ */
+export const AUTO_PARTS: readonly V3AutoPart[] = CORE_AUTO_PARTS;
+
+/** Auto's own mask ids of each part, so a hand-carried mask list loses them too. */
+const PART_MASKS: Readonly<Record<V3AutoPart, readonly string[]>> = {
+  lift: [], highlights: [], cast: [], points: [], finish: [], noise: [],
+  background: [AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK],
+  subject: [AUTO_SUBJECT_MASK],
+};
+
+/** The parts this automatic recipe actually uses, in the fixed order. */
+export function autoPartsIn(auto: PhotoEdit): V3AutoPart[] {
+  return splitAutoParts(auto).parts.map((part) => part.id);
+}
+
+/** The automatic recipe without the parts switched off: their fields back to neutral, their masks removed. */
+export function withoutParts(auto: PhotoEdit, off: readonly V3AutoPart[] | undefined): PhotoEdit {
+  if (!off?.length) return auto;
+  return recipeWithoutParts(auto, off);
+}
+
+/**
+ * The display recipe: Auto's switched-on parts at `strength`, then the person's hand changes on top. A part switched off
+ * stays off at every strength; hand changes are never scaled. Auto's masks of a switched-off part are removed even when
+ * the hand changes carry the mask list.
+ */
+export function recipeWithParts(auto: PhotoEdit, strength: number, manual: Partial<PhotoEdit> | undefined, off: readonly V3AutoPart[] | undefined): PhotoEdit {
+  const recipe = recipeWithStrength(withoutParts(auto, off), strength, manual);
+  if (!off?.length || !recipe.masks) return recipe;
+  const drop = new Set(off.flatMap((part) => PART_MASKS[part] ?? []));
+  const masks = recipe.masks.filter((mask) => !drop.has(mask.id));
+  if (masks.length === recipe.masks.length) return recipe;
+  const out = { ...recipe };
+  if (masks.length) out.masks = masks; else delete out.masks;
+  return out;
+}
+
+/** The switched-off set after switching `parts` on or off: in the fixed order, no repeats. */
+export function switchParts(off: readonly V3AutoPart[] | undefined, parts: readonly V3AutoPart[], on: boolean): V3AutoPart[] {
+  let next = cleanOffParts(off);
+  for (const part of parts) if (isAutoPartId(part)) next = setPartOff(next, part, on);
+  return next;
+}
+
+/** A framing read back from storage or a caller: plain finite numbers only, else null (the whole picture). */
+export function sanitiseFraming(value: unknown): PhotoFraming | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const num = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+  if (!(v.ratio === null || (num(v.ratio) && v.ratio > 0))) return null;
+  if (!Number.isInteger(v.turns) || !num(v.straighten) || !num(v.x) || !num(v.y)) return null;
+  if (v.size !== undefined && !(num(v.size) && v.size > 0)) return null;
+  const framing: PhotoFraming = {
+    ratio: v.ratio as number | null, turns: (((v.turns as number) % 4) + 4) % 4, straighten: clamp(v.straighten, -45, 45),
+    x: clamp(v.x, 0, 1), y: clamp(v.y, 0, 1),
+  };
+  if (num(v.size)) framing.size = clamp(v.size, MIN_CROP_SIZE, 1);
+  if (v.free === true) framing.free = true;
+  return master16Blocker(undefined, framing) ? null : framing;
+}
+
+/**
+ * A box of the whole picture in the coordinates of the framed picture (a plain crop), clipped; null when it falls outside
+ * or when the frame turns or straightens the picture (then the formats frame without it, and say so).
+ */
+export function boxInFrame(box: V3Box | null, framing: PhotoFraming | null | undefined, width: number, height: number): V3Box | null {
+  if (!box || !framing || isWholeFrame(framing)) return box;
+  if (framing.turns !== 0 || framing.straighten !== 0 || !(width > 0) || !(height > 0)) return null;
+  const crop = cropRectangle(width, height, framing);
+  const x0 = Math.max(0, (box.x * width - crop.x) / crop.width), y0 = Math.max(0, (box.y * height - crop.y) / crop.height);
+  const x1 = Math.min(1, ((box.x + box.w) * width - crop.x) / crop.width), y1 = Math.min(1, ((box.y + box.h) * height - crop.y) / crop.height);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
+}
+
+/** True when a framing changes nothing (the whole picture, upright, not straightened). */
+export function isWholeFrame(framing: PhotoFraming | null | undefined): boolean {
+  return !framing || (framing.ratio === null && framing.turns === 0 && framing.straighten === 0 && (framing.size ?? 1) >= 1);
+}
+
+// ------------------------------------------------------------------ "Your choice": the person's and the camera's marks
+
+/**
+ * A photo the person chose: kept, starred here, or carrying a camera rating of one star or more (read from the file,
+ * never written back). It goes into "Edit my best" first but never changes the measured tier. A camera reject mark is
+ * information only: it is not a choice and never sets a decision.
+ */
+export function isYourChoice(photo: Pick<V3Photo, 'decision' | 'rating' | 'exif'>): boolean {
+  if (photo.decision === 'reject') return false;
+  return photo.decision === 'keep' || photo.rating > 0 || (photo.exif.cameraRating ?? 0) > 0 || photo.exif.cameraFlag === 'protected';
+}
+
+/** The rating the pick order uses: the person's own stars win; otherwise the camera's, when the file carries one. */
+export function choiceRating(photo: Pick<V3Photo, 'rating' | 'exif'>): number {
+  if (photo.rating > 0) return photo.rating;
+  const camera = photo.exif.cameraRating;
+  return typeof camera === 'number' && Number.isInteger(camera) && camera >= 1 && camera <= 5 ? camera : 0;
+}
+
+/** Camera rating fields for V3Exif from what the EXIF reader found (`readEmbeddedRating`'s result); unknown stays absent. */
+export function cameraMarks(meta: { rating?: number; rejectedByMetadata?: boolean }): Pick<V3Exif, 'cameraRating' | 'cameraFlag'> {
+  if (meta.rejectedByMetadata === true) return { cameraFlag: 'rejected' };
+  if (typeof meta.rating === 'number' && Number.isInteger(meta.rating) && meta.rating >= 0 && meta.rating <= 5) return { cameraRating: meta.rating };
+  return {};
+}
+
+/**
+ * The best-measured frame of each group (highest score, earlier on a tie). The Best tier comes from this alone: the
+ * person's stars, keeps and set-asides order a group for them but never change which frame is measured Best.
+ */
+export function measuredTopIds(items: readonly { id: string; groupId: string; score: number; order: number }[]): Set<string> {
+  const top = new Map<string, { id: string; score: number; order: number }>();
+  for (const item of items) {
+    if (!Number.isFinite(item.score)) continue;
+    const now = top.get(item.groupId);
+    if (!now || item.score > now.score || (item.score === now.score && item.order < now.order)) top.set(item.groupId, item);
+  }
+  return new Set([...top.values()].map((item) => item.id));
 }
