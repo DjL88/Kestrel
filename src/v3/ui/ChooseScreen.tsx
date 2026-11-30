@@ -75,7 +75,14 @@ function summaryWord(item: ShootLineItem): string {
   }
 }
 
-export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; snapshot: V3Snapshot; onEdit: (id?: string) => void }) {
+export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurrent }: {
+  engine: V3Engine;
+  snapshot: V3Snapshot;
+  onEdit: (id?: string) => void;
+  /** The photo you were on in Edit or Share: Choose opens with it selected. */
+  startId?: string | null;
+  onCurrent?: (id: string) => void;
+}) {
   const tell = useSay();
   const shellPhone = useShellLayout() === 'phone';
   const narrow = useMedia('(max-width: 760px)');
@@ -92,7 +99,8 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const edits = useMemo(() => editsFromKeys(storedEdits, snapshot.photos), [storedEdits, snapshot.photos]);
   const photosNow = useRef(snapshot.photos);
   photosNow.current = snapshot.photos;
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => (startId && snapshot.photos.some((p) => p.id === startId) ? startId : null));
+  useEffect(() => { if (selectedId) onCurrent?.(selectedId); }, [selectedId]); // eslint-disable-line react-hooks/exhaustive-deps
   const [large, setLarge] = useState(false);
   const [focusOpen, setFocusOpen] = useState(false);
   const [selecting, setSelecting] = useState(false);

@@ -411,7 +411,8 @@ test('Settings: left-handed puts the places on the right; theme and text size ap
   await expect(shell).toHaveAttribute('data-hand', 'left');
   await expect(shell).toHaveAttribute('data-v2-theme', 'dark');
   expect((await page.locator('.v3-rail').boundingBox())!.x).toBeGreaterThan((await page.locator('#v3-main').boundingBox())!.x);
-  expect(await shell.evaluate((el) => getComputedStyle(el).fontSize)).toBe('30px');
+  // 13 px on a computer (the 80% density, owner 30 Nov) at 200%.
+  expect(await shell.evaluate((el) => getComputedStyle(el).fontSize)).toBe('26px');
   // Kept in this browser.
   await page.reload();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-hand', 'left', { timeout: 30_000 });

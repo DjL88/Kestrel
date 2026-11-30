@@ -119,6 +119,10 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /** A second version of a photo ("Copy 2"): the original's id. Absent or null for an original. */
+  copyOf?: string | null;
+  /** The copy's number (2, 3, …), shown as "Copy 2". Absent for an original. */
+  copyNumber?: number;
 }
 
 // ---------------------------------------------------------------- the automatic edit
@@ -441,6 +445,11 @@ export interface V3Engine {
   setHeal(id: string, spots: HealSpot[]): void;
   /** Copy this photo's hand changes, part switches and frame to others: one Undo step on each. Returns how many changed. */
   copyEditTo(id: string, ids: readonly string[]): number;
+  /**
+   * A second version to edit differently: it shares the original file (never copied or written), starts from this
+   * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.
+   */
+  makeCopy(id: string): string | null;
 
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;

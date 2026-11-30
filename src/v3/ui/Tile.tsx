@@ -8,6 +8,7 @@
 import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
 import { cameraStars, isYourChoice } from './filters';
+import { copyNumberOf } from './canvasTools';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 
@@ -29,6 +30,8 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
 /** Everything a screen reader hears for a tile, in one line. */
 export function tileLabel(photo: V3Photo, selected = false): string {
   const parts = [photo.name, tierWord(photo).word];
+  const copy = copyNumberOf(photo);
+  if (copy) parts.splice(1, 0, say('copyLabel', { n: copy }));
   if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
   if (photo.decision === 'keep') parts.push(T.chKept);
   if (photo.decision === 'reject') parts.push(T.chSetAside);
@@ -121,6 +124,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
             {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
             {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.chPick}</span></span>}
+            {copyNumberOf(photo) && <span className="v3-badge-word is-copy" data-testid="v3-copy-badge"><span>{say('copyLabel', { n: copyNumberOf(photo)! })}</span></span>}
             {yours && photo.decision !== 'keep' && camera > 0 && photo.rating === 0 && (
               <span className="v3-badge-word is-yours">{say('chCameraStars', { count: camera })}</span>
             )}
