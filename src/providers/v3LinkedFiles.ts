@@ -1,0 +1,96 @@
+/**
+ * V3 on the desktop app: photos linked by their path, so a project remembers where they are and reopens them. The system
+ * dialogs choose photos or a folder (the same pickers V2 imports with, `linkedOriginals.ts`); the app's file system reads
+ * them when the engine needs them. Nothing here writes, moves or copies an original. In a browser none of this runs: a
+ * page is never given a file's path, so V3 on the web adds files exactly as before.
+ */
+import type { V3LinkedFile } from '../v3/contract';
+import { nameOfPath, type V3FileLocation, type V3FileStat } from '../v3/engine/locations';
+import { isDesktopApp, isMobileShell } from './desktopShell';
+import { pickFolderNatively, pickPhotosNatively, type PickedPhoto } from './linkedOriginals';
+import { discoverPhotoPaths } from './nativeFolderDiscovery';
+import { nativePhotoStats, oneWholeFileReadAtATime } from './nativeImportIo';
+import { PHOTO_EXTENSIONS } from '../core/rawFormats';
+
+/** Linking needs the desktop app on a computer (phone shells hand over copies, not paths). */
+export const canLinkFiles = () => isDesktopApp() && !isMobileShell();
+
+/** Where a linked photo is, as a project keeps it (a reopened or relinked one keeps its recorded location as it was). */
+export const locationOf = (file: Pick<V3LinkedFile, 'path' | 'name' | 'size' | 'lastModified'>): V3FileLocation =>
+  (file as { location?: V3FileLocation }).location ?? { path: file.path, name: nameOfPath(file.path), size: file.size, lastModified: file.lastModified };
+
+/**
+ * The original at this location, read when needed. It must still have the recorded size, or it is refused (a different
+ * photo now at the same path is never shown as this one). The recorded time is kept, so its kept decisions come back.
+ */
+export function linkedFile(location: V3FileLocation): V3LinkedFile & { location: V3FileLocation } {
+  const { path, name, size, lastModified } = location;
+  return {
+    path, name, size, lastModified, location,
+    async read() {
+      const fs = await import('@tauri-apps/plugin-fs');
+      const before = await fs.stat(path);
+      if (before.size !== size) throw new Error('Linked original differs from the photo that was added.');
+      // One whole-file read at a time, as V2's import: several at once make a spinning disk seek between files.
+      const bytes = await oneWholeFileReadAtATime(() => fs.readFile(path));
+      if (bytes.byteLength !== size) throw new Error('Linked original changed while it was read.');
+      return new File([bytes], name, { lastModified });
+    },
+    async head(bytes) {
+      const { openLinkedRange } = await import('./rangeBlob');
+      const range = await openLinkedRange(path, size, '', Math.min(size, bytes));
+      try {
+        return new Uint8Array(await range.blob.slice(0, Math.min(size, bytes)).arrayBuffer());
+      } finally {
+        await range.close();
+      }
+    },
+  };
+}
+
+const fromPicked = (photo: PickedPhoto): V3LinkedFile | null =>
+  photo.path ? linkedFile({ path: photo.path, name: nameOfPath(photo.path), size: photo.size, lastModified: photo.lastModified }) : null;
+
+/** The system dialog for photos, or for a folder (looked through, nested folders too). Linked, never copied. */
+export async function pickLinkedFiles(kind: 'files' | 'folder'): Promise<V3LinkedFile[] | 'cancelled'> {
+  const picked = kind === 'files' ? await pickPhotosNatively() : await pickFolderNatively();
+  if (picked === 'cancelled') return picked;
+  return picked.map(fromPicked).filter((file): file is V3LinkedFile => file !== null);
+}
+
+/** What is at each path now (size and time), or null where nothing readable is. */
+export async function statPaths(paths: readonly string[]): Promise<(V3FileStat | null)[]> {
+  const native = await nativePhotoStats(paths);
+  if (native) return native.map((stat) => (stat ? { size: stat.size, lastModified: stat.modifiedMs } : null));
+  const fs = await import('@tauri-apps/plugin-fs');
+  const out: (V3FileStat | null)[] = [];
+  for (const path of paths) {
+    try {
+      const info = await fs.stat(path);
+      out.push(info.isFile ? { size: info.size, lastModified: info.mtime ? info.mtime.getTime() : 0 } : null);
+    } catch {
+      out.push(null);
+    }
+  }
+  return out;
+}
+
+const extensions = new Set(PHOTO_EXTENSIONS.map((entry) => entry.replace(/^\./, '').toLowerCase()));
+
+/**
+ * Relink: the person chooses a folder; the photos in it (nested folders too) whose names are wanted are listed with
+ * their size and time. Only reads names and sizes here; matching is `matchRelink` in the engine's pure rules.
+ */
+export async function filesForRelink(wantedNames: ReadonlySet<string>, title: string): Promise<V3FileLocation[] | 'cancelled'> {
+  const [{ open }, fs] = await Promise.all([import('@tauri-apps/plugin-dialog'), import('@tauri-apps/plugin-fs')]);
+  const folder = await open({ directory: true, multiple: false, recursive: true, title });
+  if (typeof folder !== 'string' || !folder) return 'cancelled';
+  const wanted = new Set([...wantedNames].map((name) => name.toLowerCase()));
+  const found = await discoverPhotoPaths(folder, fs.readDir, extensions);
+  const paths = found.paths.filter((path) => wanted.has(nameOfPath(path).toLowerCase()));
+  const stats = await statPaths(paths);
+  return paths.flatMap((path, i) => {
+    const stat = stats[i];
+    return stat ? [{ path, name: nameOfPath(path), size: stat.size, lastModified: stat.lastModified }] : [];
+  });
+}

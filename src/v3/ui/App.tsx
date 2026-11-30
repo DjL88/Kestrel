@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
-import type { V3Engine, V3Snapshot } from '../contract';
+import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { AddScreen } from './AddScreen';
@@ -30,6 +30,7 @@ import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } f
 import { ProjectsHome } from './ProjectsHome';
 import { openAction } from './projects';
 import { ProSheet } from './ProSheet';
+import { RelinkCard } from './RelinkCard';
 import { SettingsSheet } from './SettingsSheet';
 import { useV3Settings } from './settings';
 import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
@@ -41,6 +42,7 @@ import { T, num, say } from './text';
 import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
+import { useRelink } from './useRelink';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 
@@ -93,6 +95,10 @@ export default function App({ engine }: { engine: V3Engine }) {
   const tell = messages.say;
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
+  // Desktop app: where each project's photos are, reopening from there, and Relink. Not used in a browser.
+  const relink = useRelink({ engine, tell });
+  const { available: canLink, remember } = relink;
+  const { ensureActive } = projects;
   const account = useAccount();
   const online = useOnline();
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
@@ -127,15 +133,18 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
   }, [engine, jobs, layout]);
 
-  const addFiles = useCallback((files: readonly File[]) => {
+  const addFiles = useCallback((files: readonly (File | V3LinkedFile)[]) => {
     if (files.length === 0) return;
     engine.addFiles(files);
+    const projectId = canLink ? ensureActive() : null;
+    if (projectId) remember(projectId, files);
     setPlace((current) => {
       if (current !== 'add') return current;
       tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
       return 'choose';
     });
-  }, [engine, tell]);
+  }, [engine, tell, canLink, ensureActive, remember]);
+  const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
   useDropAnywhere(addFiles, setDragging);
 
@@ -146,10 +155,17 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (now.photos.length > 0) engine.clear();
     projects.activate(id);
     const record = projects.state.projects.find((p) => p.id === id);
-    tell('info', say('msgReaddShoot', { name: record?.title ?? '' }));
+    const name = record?.title ?? '';
     setPlace('add');
-    pickers.current?.openFiles();
-  }, [engine, projects, go, tell]);
+    const readd = () => { tell('info', say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
+    if (!relink.available) { readd(); return; }
+    // Desktop app: the photos are read again from where they were; any not there are listed on Add with Relink.
+    void relink.reopen(id).then((opened) => {
+      if (!opened) readd();
+      else if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
+      else { tell('info', T.msgOpenedChoose); setPlace('choose'); }
+    }, readd);
+  }, [engine, projects, go, tell, relink]);
 
   const newProject = useCallback(() => {
     const now = engine.snapshot();
@@ -284,10 +300,13 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onNew={newProject}
                       onOpen={openProject}
                       onRename={projects.rename}
-                      onRemove={projects.remove}
+                      onRemove={(id) => { projects.remove(id); relink.forget(id); }}
                       onSignIn={() => setSheet('account')}
                       onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
                     />
+                  )}
+                  {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
+                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAnswer={relink.answer} onHide={relink.hide} />
                   )}
                   {place === 'add' && (
                     <AddScreen
@@ -321,7 +340,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           <JobsReceipts view={jobs} messages={messages.state} />
           <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>
         </Sheet>
-        <FilePickers ref={pickers} onFiles={addFiles} />
+        <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
         {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}
       </div>

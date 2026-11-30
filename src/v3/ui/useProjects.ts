@@ -81,6 +81,8 @@ export function useProjects(snapshot: V3Snapshot) {
   return {
     state,
     create,
+    /** The open shoot's id, starting one now when none is open (photos linked on the desktop are kept in it). */
+    ensureActive: useCallback(() => latest.current.activeId ?? create(), [create]),
     activate: useCallback((id: string | null) => update((s) => setActive(s, id)), [update]),
     rename: useCallback((id: string, title: string) => update((s) => renameProject(s, id, title, Date.now())), [update]),
     remove: useCallback((id: string) => update((s) => removeProject(s, id)), [update]),
