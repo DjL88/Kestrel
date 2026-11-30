@@ -287,7 +287,7 @@ function AddShapeSheet({ open, onClose, onAdd }: { open: boolean; onClose: () =>
   return (
     <Sheet open={open} title={T.shareAddShape} onClose={onClose} testId="v3-share-add-sheet">
       <div className="v3-share-seg" role="radiogroup" aria-label={T.shareAddFor}>
-        <button type="button" role="radio" aria-checked={!every} onClick={() => setEvery(false)}>{T.shareThisPhoto}</button>
+        <button type="button" role="radio" aria-checked={!every} onClick={() => setEvery(false)}>{T.shareForThisPhoto}</button>
         <button type="button" role="radio" aria-checked={every} onClick={() => setEvery(true)}>{T.shareAllPhotos}</button>
       </div>
       {(['social', 'print'] as const).map((g) => (

@@ -28,7 +28,7 @@ export const share = {
   shareZoomLevel: "{value}%",
   shareAddShape: "Add a shape",
   shareAddFor: "Add to",
-  shareThisPhoto: "This photo",
+  shareForThisPhoto: "This photo",
   shareAllPhotos: "All photos",
   shareGroupSocial: "Social",
   shareGroupPrint: "Print",
