@@ -14,7 +14,7 @@ test('Edit canvas on a 2x screen: exact detail tiles at 25% of a 6400 px photo',
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2);
   await addEditPhotos(page, 1, { width: 6400, height: 4266 });
-  await page.getByRole('button', { name: /^Edit my best 1\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
 
@@ -40,7 +40,7 @@ test('Edit canvas on a large 2x screen: no detail tiles at fit', async ({ page }
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   expect(await page.evaluate(() => window.devicePixelRatio)).toBe(2);
   await addEditPhotos(page, 1, { width: 6400, height: 4266 });
-  await page.getByRole('button', { name: /^Edit my best 1\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
 
