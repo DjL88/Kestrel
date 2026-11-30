@@ -16,7 +16,7 @@
  */
 import type {
   V3AutoPart, V3AutoResult, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
-  V3FocusCrop, V3Job, V3Kind, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
+  V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
@@ -66,9 +66,20 @@ const EXPORT_TIMEOUT_MS = 600_000;
 /** How long an edit waits for the pipeline's subject outline of its photo before using the classical subject. */
 const OUTLINE_WAIT_MS = 4_000;
 
+/** A picked File, or (desktop app) an original linked by its path and read only when needed. */
+type Source = File | V3LinkedFile;
+const isLinked = (source: Source): source is V3LinkedFile =>
+  typeof (source as Partial<V3LinkedFile>).path === 'string' && typeof (source as Partial<V3LinkedFile>).read === 'function';
+
+/** The folder a photo came from, for pairing a RAW with its camera JPEG: its path's folder, or the picked folder's part. */
+function folderOf(source: Source): string {
+  const where = isLinked(source) ? source.path.replace(/\\/g, '/') : (source as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
+  return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
+}
+
 interface Rec {
   id: string;
-  file: File;
+  file: Source;
   key: string;
   order: number;
   kind: V3Kind;
@@ -271,7 +282,7 @@ export function createV3Engine(): V3Engine {
   };
   const pipeline = createPhotoPipeline({
     plan: planPool(poolInput),
-    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null }),
+    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; } }),
     cache: pipelineCache,
     onChange: (id) => {
       const rec = byId.get(id);
@@ -347,6 +358,8 @@ export function createV3Engine(): V3Engine {
   };
 
   const live = (rec: Rec) => !disposed && byId.get(rec.id) === rec;
+  /** The photo's bytes: a picked File as it is; a linked original read from its path now and never kept here. */
+  const bytesOf = (rec: Rec): Promise<File> => (isLinked(rec.file) ? rec.file.read() : Promise.resolve(rec.file));
 
   // ---------------------------------------------------------------- object URLs
 
@@ -577,10 +590,11 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     let reply: MeasureReply;
     try {
-      const sensor = await developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS });
+      const file = await bytesOf(rec);
+      const sensor = await developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS });
       if (!live(rec)) return;
       rec.fullPixels = rgb16Size(sensor) ?? rec.fullPixels;
-      reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
+      reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
     } catch {
       reply = { type: 'failed', job: 0, exif, problem: 'problemNoPreview' };
     }
@@ -603,9 +617,19 @@ export function createV3Engine(): V3Engine {
     const job = (nextJob += 1);
     slot.job = job;
     let picture: Blob | undefined;
+    let file: File;
+    try {
+      file = await bytesOf(rec);
+    } catch {
+      // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
+      slot.job = null;
+      if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); }
+      pumpMeasure();
+      return;
+    }
     if (rec.kind === 'heic') {
       try {
-        picture = await decodeHeifForDisplay(rec.file);
+        picture = await decodeHeifForDisplay(file);
       } catch {
         slot.job = null;
         if (canDecodeHeic === null) canDecodeHeic = false;
@@ -617,7 +641,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
     const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
     running.set(job, { rec, slot, timer });
-    const message: MeasureJob = { type: 'measure', job, file: rec.file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
+    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
     slot.worker.postMessage(message);
   };
 
@@ -641,7 +665,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     let head: Uint8Array | null = null;
     try {
-      head = new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+      head = isLinked(rec.file) ? await rec.file.head(HEAD_BYTES) : new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
     } catch {
       head = null;
     }
@@ -660,7 +684,7 @@ export function createV3Engine(): V3Engine {
    * the page's own thread: about 0.75 ms each, 1.5 s for 2,000 files), so files are admitted in short slices: the first
    * photos go to the measure workers at once and the page keeps drawing. Every file is admitted, in the order chosen.
    */
-  const admitQueue: File[] = [];
+  const admitQueue: Source[] = [];
   let admitHead = 0;
   let admitTimer: ReturnType<typeof setTimeout> | null = null;
   const admitting = () => admitQueue.length - admitHead;
@@ -668,7 +692,7 @@ export function createV3Engine(): V3Engine {
   /** Files waiting to be admitted, each with the import job it belongs to. */
   const admitJob: string[] = [];
 
-  const addFiles = (files: readonly File[]) => {
+  const addFiles = (files: readonly Source[]) => {
     if (disposed || !files.length) return;
     mark('v3:add', { files: files.length });
     const jobId = `j${(nextJobId += 1)}`;
@@ -702,7 +726,7 @@ export function createV3Engine(): V3Engine {
   };
 
   /** Admit one file; returns its photo id, or null when it is already here (the same file twice is one photo). */
-  const admitOne = (file: File): string | null => {
+  const admitOne = (file: Source): string | null => {
     const key = photoKey(file);
     if (keys.has(key)) return null;
     const id = `p${(nextId += 1)}`;
@@ -739,8 +763,7 @@ export function createV3Engine(): V3Engine {
    * camera JPEG sits beside it untiered. A RAW that could not be read leaves its JPEG a photo of its own.
    */
   const capturePairs = () => pairCaptures(recs.filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).map((rec) => {
-    const where = (rec.file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
-    return { id: rec.id, name: rec.file.name, folder: where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '', ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}) };
+    return { id: rec.id, name: rec.file.name, folder: folderOf(rec.file), ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}) };
   }));
 
   const regroup = () => {
@@ -1010,6 +1033,7 @@ export function createV3Engine(): V3Engine {
   const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport });
+    const file = await bytesOf(rec);
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
@@ -1017,8 +1041,8 @@ export function createV3Engine(): V3Engine {
           // next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
           const opened = await developRawFor(forExport, {
-            full: () => developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
-            half: () => developRaw16HalfInBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            full: () => developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            half: () => developRaw16HalfInBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
@@ -1031,18 +1055,18 @@ export function createV3Engine(): V3Engine {
         throw new Error('msgExportNeedsRawDecoder');
       }
       // Review only: the camera's embedded JPEG, said plainly (fromSensor false).
-      const preview = await extractRawPreview(rec.file).catch(() => null);
+      const preview = await extractRawPreview(file).catch(() => null);
       if (!preview) throw new Error('msgRawDevelopFailed');
       return { source: { picture: preview }, transfer: [], fromSensor: false, message: 'msgEditingPreviewNotRaw' };
     }
     if (rec.kind === 'heic') {
       try {
-        return { source: { picture: await decodeHeifForDisplay(rec.file) }, transfer: [], fromSensor: false, message: null };
+        return { source: { picture: await decodeHeifForDisplay(file) }, transfer: [], fromSensor: false, message: null };
       } catch {
         throw new Error('problemHeicNotSupported');
       }
     }
-    return { source: { picture: rec.file }, transfer: [], fromSensor: false, message: null };
+    return { source: { picture: file }, transfer: [], fromSensor: false, message: null };
   };
 
   // ---------------------------------------------------------------- editing
@@ -1571,11 +1595,15 @@ export function createV3Engine(): V3Engine {
   const makeScreen = async (rec: Rec): Promise<string | null> => {
     const started = now();
     let picture: Blob | undefined;
+    // A linked photo (desktop) is read from where it is, one whole read, as the measure does.
+    if (!screenable(rec)) return null;
+    let file: File;
+    try { file = await bytesOf(rec); } catch { return null; }
     if (rec.kind === 'heic') {
-      try { picture = await decodeHeifForDisplay(rec.file); } catch { return null; }
+      try { picture = await decodeHeifForDisplay(file); } catch { return null; }
     }
     if (!screenable(rec)) return null;
-    const reply = await askScreen({ type: 'screen', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) });
+    const reply = await askScreen({ type: 'screen', job: (nextJob += 1), file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) });
     if (!reply || !live(rec)) return null;
     if (!reply.preview) { noScreen.add(rec.id); return null; }
     const url = urlFor(reply.preview);
@@ -1658,9 +1686,10 @@ export function createV3Engine(): V3Engine {
     let picture: Blob | null = null;
     let source: V3FocusCrop['source'] = 'file';
     try {
-      if (rec.kind === 'raw') { picture = await extractRawPreview(rec.file); source = 'embedded'; }
-      else if (rec.kind === 'heic') picture = await decodeHeifForDisplay(rec.file);
-      else picture = rec.file;
+      const file = await bytesOf(rec);
+      if (rec.kind === 'raw') { picture = await extractRawPreview(file); source = 'embedded'; }
+      else if (rec.kind === 'heic') picture = await decodeHeifForDisplay(file);
+      else picture = file;
     } catch {
       picture = null;
     }

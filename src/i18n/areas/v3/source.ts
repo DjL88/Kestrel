@@ -23,6 +23,7 @@ import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { editRoute } from './editRoute';
+import { relink } from './relink';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -371,4 +372,6 @@ export const source = {
 
   // Edit my best with or without the batch Auto, Edit's Auto button, and Share saves counted in files (30 Nov 2026).
   ...editRoute,
+  // Desktop app: a project's photos reopened from where they are, and Relink for the ones that moved.
+  ...relink,
 };
