@@ -182,12 +182,12 @@ test('Share › Carousel splits one wide photo into touching panels at their own
   await page.getByTestId('v3-share-fill').click();
   await expect(page.getByTestId('v3-share-sufficiency')).toContainText('2,160 × 2,700');
   await shot(page, 'share-collage', testInfo.project.name);
+  // These 1,500 × 1,000 drawn photos are too small for a 2,160 × 2,700 page: the panel says so, and the save refuses
+  // rather than enlarging them (never upsized).
+  await expect(page.getByTestId('v3-share-sufficiency')).toContainText('enlarged');
   await page.getByTestId('v3-share-save').click();
-  await expect.poll(() => downloads.length, { timeout: 120_000 }).toBe(4);
-  const page4 = downloads[3];
-  const path = testInfo.outputPath(page4.suggestedFilename());
-  await page4.saveAs(path);
-  expect(jpegSize(readFileSync(path))).toEqual({ width: 2160, height: 2700 });
+  await expect(page.getByTestId('v3-message').filter({ hasText: 'a photo would be enlarged' })).toBeVisible({ timeout: 120_000 });
+  expect(downloads.length).toBe(3);
   expect(errors).toEqual([]);
 });
 

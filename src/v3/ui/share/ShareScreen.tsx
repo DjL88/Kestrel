@@ -140,6 +140,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
       tell(done.failed.length ? 'error' : 'done', [
         controller.signal.aborted ? say('saveStopped', { count: done.saved }) : say('saveDone', { count: done.saved }),
         done.inJob ? say('saveInJobs', { count: done.inJob }) : '',
+        done.failed.length ? known(done.failed[0].reason) ?? T.msgShareCouldNotDraw : '',
       ].filter(Boolean).join(' '));
     } finally {
       setRunning(false);

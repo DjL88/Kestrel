@@ -1,5 +1,5 @@
 /**
- * Messages that wait (rules in `messages.ts`). They sit beside the photo, never over a control: top right on a computer, under
+ * Messages that wait (rules in `messages.ts`). They sit beside the photo, bottom left of the stage on a computer, under
  * the top bar on a phone, one at a time besides errors. An error is read out at once and stays until dismissed; anything else is read politely and
  * stays at least 6 s, its clock stopped while the pointer is over the messages or focus is inside them. Each message
  * says what it is in words and an icon (never colour alone). Recent messages lists everything said, newest first.

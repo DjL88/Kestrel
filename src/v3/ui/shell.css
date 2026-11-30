@@ -143,9 +143,10 @@
 .v3-recent-list svg { flex: none; margin-top: 3px; }
 
 /* ---------------------------------------------------------------- messages that wait */
-/* Top right of the stage on a computer (beside the photo's corner, clear of the tool rows, footers and the primary
-   button below), and just under the top bar on a phone (the sheet's controls stay free). One message at a time. */
-.v3-messages { position: absolute; top: 12px; right: 16px; z-index: 35; width: min(360px, calc(100% - 32px)); pointer-events: none; }
+/* Bottom left of the stage on a computer (never over a docked panel's header or the primary button), and just under
+   the top bar on a phone (the sheet's controls stay free). One message at a time besides errors, so they never stack
+   up over the tool rows. */
+.v3-messages { position: absolute; bottom: 12px; left: 16px; z-index: 35; width: min(360px, calc(100% - 32px)); pointer-events: none; }
 .v3-shell[data-layout="phone"] .v3-messages { top: 8px; right: 12px; left: 12px; width: auto; }
 .v3-message-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .v3-message-list + .v3-message-list { margin-top: 8px; }
