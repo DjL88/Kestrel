@@ -102,6 +102,15 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
 
 const KIND_TITLE: Record<V3JobKind, () => string> = { import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport };
 
+/** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
+function engineReceiptTitle(job: V3Job): string {
+  if (job.name) return job.name;
+  const failed = job.failed.length;
+  if (job.kind === 'import') return say('jobImportDone', { count: Math.max(0, job.done - failed) });
+  if (job.kind === 'edit-best') return say('jobEditDone', { count: Math.max(0, job.done - job.held.length - failed) });
+  return T.jobExport;
+}
+
 function engineSummary(job: V3Job): string {
   const failed = job.failed.length;
   if (job.kind === 'import') {
@@ -137,7 +146,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
     const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : T.receiptCouldNotEdit;
     receipts.push({
-      id: raw.id, title, summary: engineSummary(raw),
+      id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
       notes: held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : [],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),

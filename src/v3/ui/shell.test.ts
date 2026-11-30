@@ -279,6 +279,7 @@ test('jobs: engine-reported import and edit jobs replace the ones worked out fro
   assert.deepEqual(view.running.map((job) => [job.id, job.title, job.status]), [['edit-1', 'Editing your best', '1 of 2']]);
   assert.deepEqual(view.receipts.map((r) => r.id), ['import-1']);
   const receipt = view.receipts[0];
+  assert.equal(receipt.title, 'Import done · 1 read');
   assert.match(receipt.summary, /1 read · originals untouched · 1 could not be opened/);
   assert.deepEqual(receipt.items.map((item) => [item.name, item.reason]), [['b.NEF', 'Could not be opened']]);
   assert.equal(receipt.failed, true);
