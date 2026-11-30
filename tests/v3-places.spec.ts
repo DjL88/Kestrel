@@ -257,6 +257,14 @@ test('docking: the panel docks right, left, floats and collapses with Ctrl+Shift
   await expect(page.getByTestId('v3-dock-right')).toHaveAttribute('aria-checked', 'true');
   await page.getByTestId('v3-dock-left').click();
   await expect(panel).toHaveAttribute('data-dock', 'left');
+
+  // Dragging a docked panel's header floats it (as in V2).
+  const dockedHead = (await panel.locator('.v3-dock-title').boundingBox())!;
+  await page.mouse.move(dockedHead.x + 10, dockedHead.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(dockedHead.x + 300, dockedHead.y + 120, { steps: 6 });
+  await page.mouse.up();
+  await expect(panel).toHaveAttribute('data-dock', 'float');
 });
 
 test('docking on a phone: the panel is the sheet under the photo and never floats', async ({ page }, testInfo) => {

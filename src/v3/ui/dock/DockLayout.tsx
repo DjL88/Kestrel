@@ -56,6 +56,9 @@ export function useDockState(panelId: string, layout: ShellLayout): [DockState, 
   return [state, update];
 }
 
+/** How far a docked panel's header is dragged before the panel floats. */
+const UNDOCK_PX = 24;
+
 export function DockLayout({ panelId, title, panel, children, className = '' }: {
   panelId: string;
   title: string;
@@ -97,15 +100,27 @@ export function DockLayout({ panelId, title, panel, children, className = '' }: 
     return () => window.removeEventListener('resize', keep);
   }, [shown, update]);
 
-  const drag = useRef<{ x: number; y: number; fromX: number; fromY: number } | null>(null);
+  // Dragging the header moves a floating panel; dragging a docked panel's header more than a few pixels floats it
+  // under the pointer (as in V2), and it then moves with the drag.
+  const drag = useRef<{ x: number; y: number; fromX: number; fromY: number; docked: boolean } | null>(null);
   const down = (event: ReactPointerEvent<HTMLElement>) => {
-    if (shown !== 'float' || (event.target as HTMLElement).closest('button, select, input')) return;
+    if ((shown !== 'float' && shown !== 'left' && shown !== 'right') || (event.target as HTMLElement).closest('button, select, input')) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, y: event.clientY, fromX: state.x ?? 0, fromY: state.y ?? 0 };
+    const box = panelRef.current?.getBoundingClientRect();
+    const docked = shown !== 'float';
+    drag.current = { x: event.clientX, y: event.clientY, fromX: docked ? box?.left ?? 0 : state.x ?? 0, fromY: docked ? box?.top ?? 0 : state.y ?? 0, docked };
   };
   const move = (event: ReactPointerEvent<HTMLElement>) => {
     const from = drag.current;
     if (!from) return;
+    if (from.docked) {
+      if (Math.hypot(event.clientX - from.x, event.clientY - from.y) < UNDOCK_PX) return;
+      from.docked = false;
+      const at = clampFloat(from.fromX + event.clientX - from.x, from.fromY + event.clientY - from.y, bounds());
+      update((now) => ({ ...now, ...at }));
+      place('float');
+      return;
+    }
     const next = clampFloat(from.fromX + event.clientX - from.x, from.fromY + event.clientY - from.y, bounds());
     update((now) => ({ ...now, ...next }));
   };
