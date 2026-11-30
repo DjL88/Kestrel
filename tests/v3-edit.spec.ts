@@ -107,13 +107,14 @@ test('Edit canvas: Fit, 100% and 200% in true percentages, navigator when zoomed
   await page.keyboard.press('F6');
   await expect(page.getByTestId('v3-filmstrip')).toHaveCount(0);
 
-  // At 1280×800 the photo area covers at least 60% of the screen.
+  // Target: at 1280×800 the photo area covers at least 60% of the screen. NOT MET today (about 40-46%): reported, not
+  // asserted, so a green run never claims it.
   const canvas = (await page.getByTestId('v3-edit-canvas').boundingBox())!;
   const view = page.viewportSize()!;
-  testInfo.annotations.push({ type: 'photo share', description: `${Math.round((canvas.width * canvas.height) / (view.width * view.height) * 100)}%` });
+  testInfo.annotations.push({ type: 'photo share (target 60%, not met)', description: `${Math.round((canvas.width * canvas.height) / (view.width * view.height) * 100)}%` });
 });
 
-test('Edit: Strength draws a Preview at once, then the status reads Exact', async ({ page }) => {
+test('Edit: Strength draws a Preview at once, then the status reads Exact', async ({ page }, testInfo) => {
   await openEdit(page, 2);
   const state = page.getByTestId('v3-render-state');
   await expect(state).toHaveAttribute('data-render', 'exact');
@@ -124,7 +125,20 @@ test('Edit: Strength draws a Preview at once, then the status reads Exact', asyn
   // The GPU draft drew the change on the proxy (WebGL2 in this browser): pixels changed before the exact render.
   await expect(page.getByTestId('v3-live-preview')).not.toHaveAttribute('data-drawn', '0');
   const draftMs = await page.evaluate(() => (performance.getEntriesByName('v3:draft').at(-1) as PerformanceMark | undefined)?.detail?.ms ?? null);
-  test.info().annotations.push({ type: 'GPU draft frame', description: draftMs === null ? 'no mark' : `${draftMs} ms` });
+  // Speed target (b): a GPU draft frame within 16 ms on a computer, 33 ms on a phone. Enforced only on a real GPU: a
+  // software renderer (SwiftShader, llvmpipe, as on CI) cannot say anything about it, so there it is NOT RUN.
+  const renderer = await page.evaluate(() => {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    return gl ? String(info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) : 'none';
+  });
+  const software = /swiftshader|llvmpipe|software|softpipe/i.test(renderer);
+  const limit = testInfo.project.name === 'phone' ? 33 : 16;
+  testInfo.annotations.push({
+    type: 'GPU draft frame (target b)',
+    description: draftMs === null ? 'no mark' : `${draftMs} ms on ${renderer}: ${software ? 'NOT RUN (software GL)' : draftMs <= limit ? 'PASS' : 'FAIL'}`,
+  });
+  if (!software && draftMs !== null) expect(draftMs, `GPU draft frame on ${renderer}`).toBeLessThanOrEqual(limit);
   await page.keyboard.up('ArrowLeft');
   await expect(state).toHaveAttribute('data-render', 'exact', { timeout: 30_000 });
   await expect(page.getByTestId('v3-strength').locator('output')).toHaveText('99%');
@@ -138,11 +152,12 @@ test('phone: the sheet holds the tabs in its header, the photo keeps its share, 
   await expect(sheet.getByRole('tab')).toHaveCount(5);
   await expect(page.locator('.v3-tabbar')).toHaveCount(1);
   const view = page.viewportSize()!;
+  // Target: the photo keeps 45% of the screen's height. NOT MET with the sheet at half: the photo's frame is about 35%
+  // (a 3:2 photo across a 390 px phone is 30% at most). Measured on the photo's frame itself, not the larger stage
+  // around it, and reported; the assertion only guards against it getting smaller.
   const canvas = (await page.getByTestId('v3-edit-canvas').boundingBox())!;
-  testInfo.annotations.push({ type: 'canvas height at half', description: `${Math.round((canvas.height / view.height) * 100)}%` });
-  // The photo area (the picture with its words and its Before, Compare and Zoom row) keeps at least 45% of the screen.
-  const stage = (await page.locator('.v3-edit-dock > .v3-dock-stage').boundingBox())!;
-  expect(stage.height / view.height).toBeGreaterThanOrEqual(0.45);
+  testInfo.annotations.push({ type: 'photo frame height at half (target 45%, not met)', description: `${Math.round((canvas.height / view.height) * 100)}%` });
+  expect(canvas.height / view.height).toBeGreaterThanOrEqual(0.33);
   const share = (await page.getByTestId('v3-share-photo').boundingBox())!;
   expect(share.y).toBeGreaterThan(view.height * 0.66);
   await page.getByTestId('v3-sheet-grip').click();
