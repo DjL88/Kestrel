@@ -94,6 +94,12 @@ export interface ExportedOutput { format: V3FormatId; file: Blob; width: number;
 /** Let go of working copies (one photo or all), or the detail session. Runs at once, never queued. */
 export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
 
+/**
+ * Not a job: the tone helpers this edit lane may use from its next render on, from the core budget
+ * (src/core/coreBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
+ */
+export interface ThreadsJob { type: 'threads'; toneHelpers: number }
+
 export type EditJob = AnalyseJob | AdoptJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 
 export type EditReply =

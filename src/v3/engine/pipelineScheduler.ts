@@ -45,6 +45,11 @@ export interface PoolInput {
   deviceMemoryGB?: number;
   /** Free memory measured by the platform (the desktop shell can ask the system), in MB. Preferred when known. */
   freeMemoryMB?: number;
+  /**
+   * Tasks at once from the import lane of the core budget (src/core/coreBudget.ts `pipelineWorkers`): the one source of
+   * this number in the app. When missing, one fewer than the cores (tests and callers without a budget).
+   */
+  workers?: number;
 }
 
 export interface PoolPlan {
@@ -59,14 +64,16 @@ export interface PoolPlan {
 const finite = (value: number | undefined): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 
 /**
- * The pool for this device. Workers: one fewer than the cores (at least 1, at most `MAX_PIPELINE_WORKERS`). Memory: the
- * measured free memory when known, else half the device memory (the browser shares the rest), else a cautious 2 GB;
- * the interface reserve comes off first. Develop slots: as many 1 GB develops as the budget holds, never more than half
- * the workers, and at least one so a pick can always be developed (it then runs alone when memory is tight).
+ * The pool for this device. Workers: the core budget's share when given, else one fewer than the cores (at least 1, at
+ * most `MAX_PIPELINE_WORKERS`). Memory: the measured free memory when known, else half the device memory (the browser
+ * shares the rest), else a cautious 2 GB; the interface reserve comes off first. Develop slots: as many 1 GB develops
+ * as the budget holds, never more than half the workers, and at least one so a pick can always be developed (it then
+ * runs alone when memory is tight).
  */
 export function planPool(input: PoolInput = {}): PoolPlan {
   const cores = finite(input.cores) ? Math.floor(input.cores) : 2;
-  const workers = Math.max(1, Math.min(MAX_PIPELINE_WORKERS, cores - 1));
+  const wanted = typeof input.workers === 'number' && !Number.isNaN(input.workers) ? Math.floor(input.workers) : cores - 1;
+  const workers = Math.max(1, Math.min(MAX_PIPELINE_WORKERS, wanted));
   const free = finite(input.freeMemoryMB) ? input.freeMemoryMB : finite(input.deviceMemoryGB) ? input.deviceMemoryGB * 1024 * 0.5 : 2048;
   const memoryBudgetMB = Math.max(256, Math.floor(free - INTERFACE_RESERVE_MB));
   const developSlots = Math.max(1, Math.min(Math.floor(memoryBudgetMB / DEVELOP_MB), Math.floor(workers / 2)));
@@ -167,6 +174,8 @@ export class PipelineScheduler<T = unknown> {
     if (close) this.closed = true;
   }
 
+  /** Tasks waiting or running: the pipeline is busy while this is above 0 (cheap: no sort). */
+  pending(): number { return this.waiting.length + this.runningTasks.size; }
   /** Tasks running now (for tests and the speed marks). */
   running(): PipelineTask[] { return [...this.runningTasks].map((r) => r.task); }
   /** Tasks waiting, in the order they would start if every slot were free. */

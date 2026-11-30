@@ -38,7 +38,7 @@ import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
 import type {
-  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob,
+  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
 
 const WORKING_EDGE = 2560;
@@ -59,8 +59,9 @@ const proxyAlphas = new Map<string, { id: string; alpha: Uint8Array; key: string
 let detail: DetailSession | null = null;
 /**
  * Helper threads for the release-to-exact render's whole-photo tone pass (about 1 s of one core on a 2560 px working
- * copy): each pixel is toned on its own, so it is split into bands and toned at once on every spare core, with the
- * same code, so the pixels are the same. Made on the first render; any helper that fails is done here instead.
+ * copy): each pixel is toned on its own, so it is split into bands and toned at once on the lane's share of the
+ * foreground cores, with the same code, so the pixels are the same. Made on the first render; any helper that fails is
+ * done here instead. The engine sends the share from the core budget ('threads'); until then, editing alone.
  */
 const tonePool = new TonePool(tonePoolSize(typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency),
   () => new Worker(new URL('./toneWorker.ts', import.meta.url), { type: 'module', name: 'inflight-v3-tone' }));
@@ -308,8 +309,9 @@ function forget(job: Extract<EditJob, { type: 'forget' }>) {
   }
 }
 
-self.onmessage = (event: MessageEvent<EditJob>) => {
+self.onmessage = (event: MessageEvent<EditJob | ThreadsJob>) => {
   const job = event.data;
+  if (job.type === 'threads') { tonePool.resize(job.toneHelpers); return; }
   if (job.type === 'forget') { forget(job); return; }
   for (const dropped of queue.push(job, classOf(job), photoOf(job), performance.now())) post({ type: 'superseded', job: dropped.job });
   void pump();

@@ -6,10 +6,14 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
+import type { EditJob, EditReply, MeasureJob, MeasureReply, ThreadsJob } from './protocol';
 import type { V3Engine, V3Measures } from '../contract';
+import { coreBudget, toneHelpersPerLane } from '../../core/coreBudget';
 
-type Sent = { lane: string; job: EditJob };
+type Sent = { lane: string; job: EditJob | ThreadsJob };
+/** Measure workers alive at once, at most. */
+let measureAlive = 0;
+let measureMost = 0;
 const sent: Sent[] = [];
 
 /** A stand-in edit or measure worker: answers each job at once with the protocol's replies. */
@@ -23,15 +27,16 @@ class FakeWorker {
   constructor(url: URL | string, options?: { name?: string }) {
     this.kind = String(url).includes('measureWorker') ? 'measure' : 'edit';
     this.lane = options?.name?.replace('inflight-v3-', '') ?? 'measure';
+    if (this.kind === 'measure') measureMost = Math.max(measureMost, (measureAlive += 1));
   }
 
-  terminate() { /* nothing running */ }
+  terminate() { if (this.kind === 'measure') measureAlive -= 1; }
 
   private reply(data: EditReply | MeasureReply) {
     setTimeout(() => this.onmessage?.({ data }), 0);
   }
 
-  postMessage(message: EditJob | MeasureJob) {
+  postMessage(message: EditJob | ThreadsJob | MeasureJob) {
     if (this.kind === 'measure') {
       const job = message as MeasureJob;
       const measures: V3Measures = {
@@ -41,9 +46,9 @@ class FakeWorker {
       this.reply({ type: 'measured', job: job.job, exif: job.name === 'b.jpg' ? { cameraRating: 4 } : {}, measures, thumb: new Blob(['t']), width: 64, height: 48 });
       return;
     }
-    const job = message as EditJob;
+    const job = message as EditJob | ThreadsJob;
     sent.push({ lane: this.lane, job });
-    if (job.type === 'forget') return;
+    if (job.type === 'forget' || job.type === 'threads') return;
     this.reply({ type: 'started', job: job.job, waitedMs: 0 });
     const bitmap = { close() { /* stand-in */ } } as unknown as ImageBitmap;
     if (job.type === 'analyse') {
@@ -98,6 +103,8 @@ let engine: V3Engine;
 
 test('the engine lanes, end to end with stand-in workers', async (t) => {
   const { createV3Engine } = await import('./engine');
+  // The speed flag: the lanes' marks and readout (window.__inflightV3.lanes) are on only with it.
+  g.location = { search: '?v3speed=1' };
   engine = createV3Engine();
   engine.addFiles([jpeg('a.jpg'), jpeg('b.jpg')]);
   await settle(() => engine.snapshot().counts.measured === 2);
@@ -132,6 +139,36 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => sent.filter((s) => s.job.type === 'adopt').length === 2);
     assert.ok(sent.filter((s) => s.job.type === 'adopt').every((s) => s.lane === 'foreground'));
     await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
+  });
+
+  await t.test('the lanes follow the core budget: tone helpers sent to each edit lane before its jobs, changes marked', async () => {
+    const cores = (globalThis as unknown as { navigator?: Navigator }).navigator?.hardwareConcurrency;
+    const lanesUsed = [...new Set(sent.filter((s) => s.job.type !== 'threads').map((s) => s.lane))];
+    for (const lane of lanesUsed) {
+      const first = sent.find((s) => s.lane === lane)!;
+      assert.equal(first.job.type, 'threads', `${lane}: told its helpers before any job`);
+    }
+    // Every number sent is one the budget gives for some mix of work on this machine.
+    const possible = new Set([false, true].flatMap((importing) => [false, true].map((editing) =>
+      toneHelpersPerLane(coreBudget({ cores, activity: { importing, editing, exporting: false } })))));
+    for (const s of sent) if (s.job.type === 'threads') assert.ok(possible.has(s.job.toneHelpers), `${s.job.toneHelpers} helpers`);
+    type LaneMark = { reserve: number; cores: number; import: number };
+    const lastMark = () => ((globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:lanes') as PerformanceMark[])
+      .at(-1)?.detail as LaneMark | undefined;
+    const last = lastMark();
+    assert.ok(last, 'a budget change is marked');
+    assert.equal(last.reserve, last.cores >= 8 ? 2 : 1);
+    // Two photos: never more measure workers than photos or than the budget's import lane allows.
+    assert.ok(measureMost >= 1 && measureMost <= 2);
+    // Once the import lane shrinks below them (the import done, the picks being edited), idle measure workers are let
+    // go, down to one; none is stopped while it measures.
+    await settle(() => measureAlive === 1);
+    // The readout for a real machine: the budget's own numbers, the live pool sizes and what is running.
+    const readout = (g.__inflightV3 as { lanes: () => Record<string, unknown> }).lanes();
+    for (const key of ['cores', 'reserve', 'foreground', 'import', 'measure', 'measureWorkers', 'pipeline', 'toneHelpers', 'activity']) {
+      assert.ok(key in readout, key);
+    }
+    assert.equal(readout.toneHelpers, toneHelpersPerLane(readout as unknown as Parameters<typeof toneHelpersPerLane>[0]));
   });
 
   await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {

@@ -39,15 +39,57 @@ function fakeHelper(mode: 'ok' | 'error-reply' | 'crash' | 'silent' | 'unreadabl
   return helper;
 }
 
-test('tone helpers per edit lane: the spare cores shared by the two lanes, at most three, none on one or two cores', () => {
+test('tone helpers per edit lane while editing alone: from the core budget (src/core/coreBudget.ts), at most three', () => {
+  // The screen keeps 1 core below 8 cores and 2 from 8; the two edit lanes are threads themselves; the rest is halved.
   assert.equal(tonePoolSize(1), 0);
   assert.equal(tonePoolSize(2), 0);
-  assert.equal(tonePoolSize(4), 1);
-  assert.equal(tonePoolSize(6), 2);
-  assert.equal(tonePoolSize(8), 3);
+  assert.equal(tonePoolSize(4), 0);
+  assert.equal(tonePoolSize(6), 1);
+  assert.equal(tonePoolSize(8), 2);
+  assert.equal(tonePoolSize(10), 3);
   assert.equal(tonePoolSize(16), MAX_HELPERS);
   assert.equal(tonePoolSize(undefined), 0);
   assert.equal(tonePoolSize(Number.NaN), 0);
+});
+
+test('resize takes effect at the next tone pass: extra helpers are let go, new ones made, the pixels the same', async () => {
+  const pixels = SPLIT_MIN_PIXELS + 17;
+  const source = noisy(pixels, 11);
+  const whole = source.slice();
+  applyToneRgb16(whole, RECIPE);
+  const made: ReturnType<typeof fakeHelper>[] = [];
+  const pool = new TonePool(3, () => { const h = fakeHelper(); made.push(h); return h; });
+  let data = source.slice();
+  await pool.tone(data, RECIPE);
+  assert.deepEqual(data, whole);
+  assert.equal(made.length, 3);
+  // Shrink: nothing is stopped until the next pass begins.
+  pool.resize(1);
+  assert.equal(made.filter((h) => h.ended).length, 0);
+  data = source.slice();
+  await pool.tone(data, RECIPE);
+  assert.deepEqual(data, whole);
+  assert.deepEqual(made.map((h) => h.ended), [false, true, true]);
+  assert.deepEqual(made.map((h) => h.jobs), [2, 1, 1]);
+  // Grow again: new helpers are made for the next pass.
+  pool.resize(2);
+  data = source.slice();
+  await pool.tone(data, RECIPE);
+  assert.deepEqual(data, whole);
+  assert.equal(made.length, 4);
+  assert.deepEqual(made.map((h) => h.jobs), [3, 1, 1, 1]);
+  // None at all: toned here alone.
+  pool.resize(0);
+  data = source.slice();
+  await pool.tone(data, RECIPE);
+  assert.deepEqual(data, whole);
+  assert.deepEqual(made.map((h) => h.ended), [true, true, true, true]);
+  // Before the first pass a resize only changes how many are made.
+  let started = 0;
+  const lazy = new TonePool(3, () => { started += 1; return fakeHelper(); });
+  lazy.resize(1);
+  await lazy.tone(source.slice(), RECIPE);
+  assert.equal(started, 1);
 });
 
 test('tone bands cover every pixel once, in order, as even as can be', () => {

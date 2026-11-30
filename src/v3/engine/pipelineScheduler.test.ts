@@ -35,6 +35,27 @@ test('the pool follows the cores and the free memory, leaving a core and memory 
   assert.ok(unknown.memoryBudgetMB >= 256);
 });
 
+test('the import lane of the core budget (src/core/coreBudget.ts) sets the workers when given, within 1..MAX', () => {
+  assert.equal(planPool({ cores: 16, workers: 4, freeMemoryMB: 16000 }).workers, 4);
+  assert.equal(planPool({ cores: 16, workers: 0 }).workers, 1);
+  assert.equal(planPool({ cores: 16, workers: 40 }).workers, MAX_PIPELINE_WORKERS);
+  assert.equal(planPool({ cores: 16, workers: Number.NaN }).workers, MAX_PIPELINE_WORKERS);
+  // Fewer workers also mean fewer develops at once (never more than half the workers, at least one).
+  assert.equal(planPool({ cores: 16, workers: 2, freeMemoryMB: 16000 }).developSlots, 1);
+});
+
+test('pending counts waiting and running tasks, so the engine can tell the pipeline is busy without sorting', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 1 }), s.run);
+  assert.equal(q.pending(), 0);
+  void q.enqueue(light('a')).catch(() => undefined);
+  void q.enqueue(light('b')).catch(() => undefined);
+  assert.equal(q.pending(), 2);
+  q.cancelAll();
+  await tick();
+  assert.equal(q.pending(), 0);
+});
+
 test('light model tasks run wide, but one session per model: two tasks for one model never run together', async () => {
   const s = stubs();
   const q = new PipelineScheduler(plan(), s.run);
