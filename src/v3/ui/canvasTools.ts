@@ -60,3 +60,19 @@ export function versionsOf<P extends Pick<V3Photo, 'id' | 'copyOf' | 'copyNumber
 export function keptPhoto(current: string | null, shown: readonly { id: string }[]): string | null {
   return current && shown.some((photo) => photo.id === current) ? current : null;
 }
+
+/** Where a keyboard tap point starts: the middle of the photo. */
+export const TAP_POINT_START = { x: 0.5, y: 0.5 } as const;
+
+/**
+ * The keyboard tap point (Edit › Masks › Tap an area) after an arrow key: 2% of the photo a press, 10% with Shift,
+ * kept inside the photo. Null for any other key (the key is then not the tap point's).
+ */
+export function moveTapPoint(point: { x: number; y: number }, key: string, shift: boolean): { x: number; y: number } | null {
+  const step = shift ? 0.1 : 0.02;
+  const delta: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
+  const move = delta[key];
+  if (!move) return null;
+  const clamp = (v: number) => Math.round(Math.min(0.999, Math.max(0, v)) * 1000) / 1000;
+  return { x: clamp(point.x + move[0]), y: clamp(point.y + move[1]) };
+}

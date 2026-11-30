@@ -1,14 +1,17 @@
 /**
- * Share (P7): saving. A Formats or Carousel save is ONE Jobs item (`engine.startTask`, kind 'export') for every photo
+ * Share (P7): saving. A Formats or Carousel save is ONE Jobs item (`engine.startTask`, kind 'share' or 'export') for every photo
  * and file in it, with one progress bar, and it goes AHEAD of the edit queue (owner, 30 Nov 2026): while it runs,
- * editing waits, and a photo not edited yet is edited first at the save's priority (`engine.prepareForExport`). It
+ * background (pick-queue) edits wait, the photo on screen or one asked for now still goes first (heavyLock), and a photo
+ * not edited yet is edited first at the save's priority (`engine.prepareForExport`). It
  * keeps going when the person leaves Share and ends with a receipt. Every file is full size, never enlarged; originals
  * are only ever read. Inside the job, two routes:
  *
  * 1. The engine's export (`engine.exportNow`) makes each photo's clean "Your frame" file (JPEG or 16-bit TIFF, exact
  *    16-bit develop).
- * 2. Every other file (other shapes, borders, overlays, carousel panels) is drawn by the SAME code as the preview
+ * 2. Every other file (other formats, borders, overlays, carousel panels) is drawn by the SAME code as the preview
  *    (shareDraw.ts) from the engine's full-size exact develop (`engine.detailTiles` of the base frame), as JPEG.
+ *    A Formats save's job (kind 'share') and its receipt count every file of every chosen format ("3 files from 1
+ *    photo", one line per format). (Before, its receipt said "1 of 1" for one photo however many formats were saved.)
  *    Files too large for this browser's canvas are refused with a reason (msgShareTooLarge), never shrunk; a collage
  *    with a photo that would be enlarged is not saved (msgShareEnlarged).
  */
@@ -19,14 +22,17 @@ import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../col
 import { maxCanvasPixels } from '../../../core/exportLimits';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
-import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
+import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
-import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { captionBlock, type CarouselPanel } from './CarouselView';
 import { T, say } from '../text';
+import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
+import { shapeName } from './FormatsCanvas';
 import { colourOf, drawRows, drawShape, fontsReady, loadImage, type DrawSource } from './shareDraw';
 
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
@@ -75,23 +81,59 @@ export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCop
 type Failed = { id: string; name: string; message: string };
 
 /**
- * Save every ticked shape of these photos as ONE Jobs item, ahead of the edit queue; returns the job id. `total` is
- * the number of files; progress is in the snapshot's job.
+ * Where a save's files go: downloads in a browser; in the desktop app, one folder question for the whole save (shared
+ * with the engine's own export, so one question). Null: the question was cancelled, nothing is made (the job ends as
+ * stopped, each file listed as cancelled). A folder that cannot be written: each file is listed as not saved.
+ */
+async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExportCancelled' | 'msgExportFailed' }> {
+  try {
+    const saving = await startSavingFiles();
+    return saving ? { saving } : { message: 'msgExportCancelled' };
+  } catch {
+    return { message: 'msgExportFailed' };
+  }
+}
+
+/**
+ * Save every ticked format of these photos as ONE Jobs item (kind 'share'), ahead of the edit queue; returns the job id.
+ * N photos with M formats each make N × M files (plus any "With overlay" copies): the job's title, progress and receipt
+ * count FILES ("Share · 3 files from 1 photo", "3 of 3 files saved"), and the receipt lists each format ("Instagram
+ * 4:5: 1 file"). `onEnd` is told the closing words ("Saved 3 files from 1 photo. Originals untouched.") when it ends.
+ * Only files really written (desktop) or handed to the browser (web) are counted as saved; the receipt says where, and
+ * "Nothing was saved." when none was.
  */
 export function startShareSave(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean },
+  onEnd?: (summary: string) => void,
 ): string {
   const outputs = photoOutputs(doc, photos, options.overlayCopy);
+  const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
   return engine.startTask({
-    kind: 'export',
-    name: say('shareJobName', { count: order.length }),
+    kind: 'share',
+    name: say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }),
     total: outputs.length,
     run: async (report, signal) => {
       const failed: Failed[] = [];
+      /** The files really saved, for the receipt's lines and the closing words. */
+      const made: ShareOutput[] = [];
       let done = 0;
       const step = () => report(done, outputs.length);
       const used = new Set<string>();
+      // One job, one receipt: it counts only the files really written (or handed to the browser), and says where.
+      let where: string | null = null;
+      const finish = () => {
+        const tally = tallyOutputs(made, shapeName);
+        onEnd?.(tally.files === 0 ? T.savedNothing : say(signal.aborted ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) }));
+        return { failed, notes: formatLines(tally), ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}) };
+      };
+      const place = await savingFor();
+      if (!('saving' in place)) {
+        for (const o of outputs) failed.push({ id: o.photoId, name: photos.find((p) => p.id === o.photoId)?.name ?? o.photoId, message: place.message });
+        return finish();
+      }
+      const { saving } = place;
+      where = saving.where;
       for (const id of order) {
         if (signal.aborted) break;
         const list = outputs.filter((o) => o.photoId === id);
@@ -101,12 +143,15 @@ export function startShareSave(
         if (signal.aborted) break;
         if (!photo) { fail(id, 'msgPhotoNotFound', list.length); continue; }
         const share = photoShare(doc, id);
-        // Route 1: the engine's own export for a clean Your frame.
+        // Route 1: the engine's own export for a clean Your frame, counted in this job (not a second job of its own).
         const engineFiles = list.filter((o) => isEngineFile(o.shape, share, o.overlay));
         if (engineFiles.length) {
-          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'] }, () => undefined, signal);
-          for (const f of got.failed) if (f.message !== 'msgExportCancelled') failed.push({ id, name: photo.name, message: f.message });
-          done += engineFiles.length;
+          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving }, () => undefined, signal);
+          // Only files really saved or really failed are done: a file a Stop kept the engine from making is neither.
+          const settled = engineFilesSettled(engineFiles, got);
+          for (const out of engineFiles) if (settled.saved.has(out.photoId)) made.push(out);
+          for (const f of settled.failed) failed.push({ id, name: photo.name, message: f.message });
+          done += settled.done;
           step();
         }
         // Route 2: everything else, drawn as the preview is, from the full-size develop.
@@ -131,7 +176,8 @@ export function startShareSave(
               drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
               const blob = await encode(canvas, options.quality);
               release(canvas);
-              downloadBlob(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              made.push(out);
               await pause(DOWNLOAD_GAP_MS);
             } catch (error) {
               failed.push({ id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -144,7 +190,7 @@ export function startShareSave(
           engine.cancelDetail(id);
         }
       }
-      return { failed };
+      return finish();
     },
   });
 }
@@ -158,6 +204,13 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
     run: async (report, signal) => {
       const failed: Failed[] = [];
       const used = new Set<string>();
+      let count = 0;
+      const place = await savingFor();
+      if (!('saving' in place)) {
+        for (const { photo } of panels) failed.push({ id: photo.id, name: photo.name, message: place.message });
+        return { failed };
+      }
+      const { saving } = place;
       let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
       try {
         for (let index = 0; index < panels.length; index += 1) {
@@ -192,7 +245,8 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
             for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
             used.add(name);
-            downloadBlob(blob, name);
+            await saving.save(blob, name);
+            count += 1;
             await pause(DOWNLOAD_GAP_MS);
           } catch (error) {
             failed.push({ id: photo.id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -202,7 +256,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       } finally {
         if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
       }
-      return { failed };
+      return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
     },
   });
 }
@@ -259,7 +313,7 @@ export async function saveCollage(
     if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
-    downloadBlob(blob, `inflight-collage-${page}.jpg`);
+    if (!(await saveOneFile(blob, `inflight-collage-${page}.jpg`)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name: say('collageSave', { page }), reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -340,7 +394,7 @@ export async function saveCollagePdf(
     const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
     // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
     if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
-    downloadBlob(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name);
+    if (!(await saveOneFile(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });

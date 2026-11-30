@@ -16,7 +16,7 @@ test('a Share video runs in the Jobs bar under its own name, with its frames as 
 });
 
 test('a finished video says it was saved; a failed one says why, in words, never as a key', () => {
-  const done = endJob(newJob('j1', 'video', 'Video · A.jpg', 180, 0), 1, false);
+  const done = endJob({ ...newJob('j1', 'video', 'Video · A.jpg', 180, 0), saved: { count: 1, where: null } }, 1, false);
   const saved = contractJobs(snap([done])).receipts[0];
   assert.equal(saved.summary, 'Video saved. Originals untouched.');
   assert.equal(saved.failed, false);
