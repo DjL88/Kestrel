@@ -18,7 +18,7 @@ import { PacksSection } from './PacksSection';
 import { Sheet } from './Sheet';
 import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
-  type GestureSwitches, type OverlayColour, type OverlayStyle, type ThemeChoice,
+  type GestureSwitches, type LookChoice, type OverlayColour, type OverlayStyle, type ThemeChoice,
 } from './settings';
 import { T, say } from './text';
 
@@ -134,6 +134,9 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <Choice<ThemeChoice> legend={T.theme} name="v3-theme" value={settings.theme}
           options={[{ value: 'auto', label: T.themeSystem }, { value: 'dark', label: T.themeDark }, { value: 'light', label: T.themeLight }]}
           onChange={(theme) => updateSettings((now) => ({ ...now, theme }))} />
+        <Choice<LookChoice> legend={T.look} name="v3-look" value={settings.look}
+          options={[{ value: 'classic', label: T.lookClassic }, { value: 'clay', label: T.lookClay }, { value: 'tide', label: T.lookTide }, { value: 'graphite', label: T.lookGraphite }]}
+          onChange={(look) => updateSettings((now) => ({ ...now, look }))} />
         <Choice legend={T.textSize} name="v3-text" value={settings.textScale}
           options={TEXT_SCALES.map((scale) => ({ value: scale, label: say('jobPercent', { value: Math.round(scale * 100) }) }))}
           onChange={(textScale) => updateSettings((now) => ({ ...now, textScale }))} />

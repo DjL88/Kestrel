@@ -43,6 +43,7 @@ import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
+import './skins.css';
 
 type SheetName = 'keys' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
@@ -248,6 +249,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       <div
         className="inflight-v2 inflight-v3 v3-root v3-shell"
         data-v2-theme={theme}
+        data-skin={settings.look === 'classic' ? undefined : settings.look}
         data-layout={layout}
         data-place={place}
         data-screen={place}

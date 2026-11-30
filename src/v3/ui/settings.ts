@@ -7,6 +7,9 @@ import { useSyncExternalStore } from 'react';
 import { DEFAULT_CONTROLS, sanitiseControls, type ControlsProfile } from './input/controls';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
+/** The look (skin): only colour, type, shape, depth and motion change (skins.css); 'classic' is V3 as designed. */
+export type LookChoice = 'classic' | 'clay' | 'tide' | 'graphite';
+export const LOOKS: readonly LookChoice[] = ['classic', 'clay', 'tide', 'graphite'];
 export type OverlayColour = 'copper' | 'blue' | 'yellow' | 'magenta' | 'white';
 export type OverlayStyle = 'tint' | 'outline' | 'grey';
 
@@ -24,6 +27,7 @@ export interface GestureSwitches { swipe: boolean; pinch: boolean; doubleTap: bo
 
 export interface V3Settings {
   theme: ThemeChoice;
+  look: LookChoice;
   textScale: TextScale;
   calmMotion: boolean;
   calmReadouts: boolean;
@@ -35,6 +39,7 @@ export interface V3Settings {
 
 export const DEFAULT_SETTINGS: V3Settings = {
   theme: 'auto',
+  look: 'classic',
   textScale: 1,
   calmMotion: false,
   calmReadouts: false,
@@ -55,6 +60,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
   const d = DEFAULT_SETTINGS;
   return {
     theme: oneOf<ThemeChoice>(['auto', 'dark', 'light'], value.theme, d.theme),
+    look: oneOf<LookChoice>(LOOKS, value.look, d.look),
     textScale: oneOf<TextScale>(TEXT_SCALES, value.textScale, d.textScale),
     calmMotion: bool(value.calmMotion, d.calmMotion),
     calmReadouts: bool(value.calmReadouts, d.calmReadouts),

@@ -196,6 +196,9 @@ test('settings: unknown or missing values are the defaults; known ones are kept'
   assert.deepEqual(back.overlay, { colour: 'magenta', style: 'tint' });
   assert.equal(back.gestures.swipe, false);
   assert.equal(back.gestures.pinch, true);
+  assert.equal(back.look, 'classic');
+  assert.equal(sanitiseSettings({ look: 'tide' }).look, 'tide');
+  assert.equal(sanitiseSettings({ look: 'neon' }).look, 'classic');
 });
 
 // ---------------------------------------------------------------- jobs and receipts
