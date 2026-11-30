@@ -1,5 +1,5 @@
 /**
- * Where InFlight V3 saves what it makes (exports, share files, videos, judge packs). Originals are never written.
+ * Where InFlight V3 saves what it makes (exports, share files, videos). Originals are never written.
  *  - In a browser, and in the phone and tablet shells: an ordinary download through an `<a download>` link, as always.
  *  - In the desktop app: the system's own Save dialog for one file; for several, one folder question, then each file is
  *    written into a new run folder inside it ("InFlight Exports/<run>", as V2 does), never replacing an existing file.

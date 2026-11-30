@@ -127,11 +127,13 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
   /** The Jobs item of the last Formats or Carousel save: one progress bar for every photo and file in it. */
   const [jobId, setJobId] = useState<string | null>(null);
   const job = jobId ? snapshot.jobs.find((j) => j.id === jobId) ?? null : null;
+  /** A Formats save's closing words, counted in files and photos, once its job ends. */
+  const [endWords, setEndWords] = useState<{ jobId: string; words: string } | null>(null);
   const jobRunning = !!job && (job.status === 'running' || job.status === 'paused');
   const stop = useRef<AbortController | null>(null);
   const saveNow = useRef<() => void>(() => {});
-  // A save belongs to this screen: leaving Share stops it (the message says how many files were saved), so no save
-  // runs on unseen and a second one can never start alongside it.
+  // A collage save belongs to this screen: leaving Share stops it (the message says how many files were saved), so no
+  // save runs on unseen. A Formats or Carousel save is a job in the Jobs bar, so it keeps going and is seen there.
   useEffect(() => () => stop.current?.abort(), []);
 
   useEffect(() => { if (mode === 'collage' && !collage && picks.length) setCollage(startCollage(picks)); }, [mode, collage, picks]);
@@ -209,7 +211,10 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
     if (mode === 'formats') {
       const photos = picks.filter((p) => saveIds.includes(p.id));
       setProgress(null);
-      setJobId(startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy }));
+      // The closing words count files and the photos they come from ("Saved 3 files from 1 photo. Originals untouched.").
+      let id = '';
+      id = startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy }, (words) => setEndWords({ jobId: id, words }));
+      setJobId(id);
       tell('info', `${say('shareSavingJob', { count: fileCount })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
     } else if (mode === 'carousel') {
       setProgress(null);
@@ -266,7 +271,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
       {job && (mode === 'formats' || mode === 'carousel') && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />
-          <p>{jobRunning ? say('saveProgress', { done: job.done, total: job.total }) : job.status === 'stopped' ? say('saveStopped', { count: Math.max(0, job.done - job.failed.length) }) : say('saveDone', { count: Math.max(0, job.done - job.failed.length) })}</p>
+          <p>{jobRunning ? say('saveProgress', { done: job.done, total: job.total }) : endWords?.jobId === job.id ? endWords.words : job.status === 'stopped' ? say('saveStopped', { count: Math.max(0, job.done - job.failed.length) }) : say('saveDone', { count: Math.max(0, job.done - job.failed.length) })}</p>
           {jobRunning && <button type="button" className="v3-button v3-small" onClick={() => engine.stopJob(job.id)}>{T.exportStop}</button>}
           {!jobRunning && job.failed.length > 0 && (
             <div className="v3-share-failed">
