@@ -253,6 +253,11 @@ export interface V3EditState {
   autoParts?: { part: V3AutoPart; on: boolean }[];
   /** The base frame (crop, straighten, turns) the export and every Share shape start from; null = the whole picture. */
   framing?: PhotoFraming | null;
+  /**
+   * How this pick is prepared, kept with it (and across reloads): true = by hand ("Edit by hand": opened as shot, Auto is
+   * one button), false = with Auto. Absent until it is first prepared.
+   */
+  byHand?: boolean;
 }
 
 // ---------------------------------------------------------------- picking
@@ -474,6 +479,11 @@ export interface V3Engine {
    * hand) nothing is queued: each pick is prepared only when it is on screen, opened as shot, and Auto is one button.
    */
   editPicks(options?: { auto?: boolean }): void;
+  /**
+   * The remembered Choose setting "Auto edit all", given at start and whenever it changes: how a pick that has no route
+   * of its own yet is prepared when it is first opened. Never changes a pick that has one.
+   */
+  setEditRoute(auto: boolean): void;
   /** Auto for this one photo (Edit's Auto button): full Strength, every part on, hand changes kept. One Undo step; never starts the batch. */
   autoEdit(id: string): void;
   /** Develop and auto-edit one photo now (moves it to the front of the queue). */

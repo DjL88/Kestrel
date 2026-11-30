@@ -45,3 +45,18 @@ export function tallyOutputs(outputs: readonly Pick<ShareOutput, 'photoId' | 'sh
 export function formatLines(tally: SaveTally): string[] {
   return tally.formats.map((f) => say('receiptShareFormat', { format: f.label, files: fileCount(f.files) }));
 }
+
+/**
+ * How many of a save's engine-made files are settled once the engine's export returns: each one saved or failed. A
+ * file the engine never got to because the save was stopped is neither, so it is not counted as done (a receipt that
+ * counted it would say more files were saved than really were).
+ */
+export function engineFilesSettled(
+  outputs: readonly Pick<ShareOutput, 'photoId'>[], result: { files?: readonly { id: string }[]; failed: readonly { id: string; message: string }[] },
+): { done: number; saved: Set<string>; failed: { id: string; message: string }[] } {
+  const saved = new Set((result.files ?? []).map((f) => f.id));
+  const failed = result.failed.filter((f) => f.message !== 'msgExportCancelled' && !saved.has(f.id));
+  const failedIds = new Set(failed.map((f) => f.id));
+  const done = outputs.filter((o) => saved.has(o.photoId) || failedIds.has(o.photoId)).length;
+  return { done, saved, failed };
+}

@@ -73,7 +73,9 @@ function importJob(snapshot: V3Snapshot): { job: ShellJob | null; receipt: Recei
 }
 
 function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: Receipt | null } {
-  const picks = photos.filter((photo) => photo.picked);
+  // A pick edited by hand is not part of "Editing your best": preparing the photo on screen is not a batch job, and a
+  // photo opened as shot was not edited, so neither is shown or counted here.
+  const picks = photos.filter((photo) => photo.picked && photo.edit.byHand !== true);
   if (picks.length === 0) return { job: null, receipt: null };
   const settled = picks.filter((photo) => SETTLED.has(photo.edit.status));
   if (picks.some((photo) => isEditing(photo.edit.status))) {

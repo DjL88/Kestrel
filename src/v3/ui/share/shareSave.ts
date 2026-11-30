@@ -27,7 +27,7 @@ import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { say } from '../text';
-import { filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
+import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
 import { colourOf, drawShape, loadImage, type DrawSource } from './shareDraw';
 
@@ -116,7 +116,8 @@ export function saveShapes(
           await saveBoth(engine, photos, doc, options, outputs, progress, made, fail, tell, jobSignal);
         } catch {
           // A failure the routes did not name: every file not yet made is reported, never silently dropped.
-          for (const out of outputs.slice(progress.done)) { const photo = photos.find((p) => p.id === out.photoId); if (photo) fail(photo, 'msgShareCouldNotDraw'); }
+          const left = outputs.filter((out) => !made.includes(out)).slice(0, Math.max(0, progress.total - progress.done));
+          for (const out of left) { const photo = photos.find((p) => p.id === out.photoId); if (photo) fail(photo, 'msgShareCouldNotDraw'); progress.done += 1; }
         }
         tell();
         return { failed: failedIds, notes: finish(jobSignal.aborted) };
@@ -149,15 +150,15 @@ async function saveBoth(
     const result = await engine.exportPhotos({
       photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], inJob: false,
     }, (p) => { progress.done = before + p.done; tell(); }, signal);
-    const savedIds = new Set((result.files ?? []).map((f) => f.id));
-    for (const out of engineOutputs) if (savedIds.has(out.photoId)) made.push(out);
-    progress.saved += savedIds.size;
-    for (const f of result.failed) {
-      if (f.message === 'msgExportCancelled') continue;
+    // Only files really saved or really failed are done: a file a Stop kept the engine from making is neither.
+    const settled = engineFilesSettled(engineOutputs, result);
+    for (const out of engineOutputs) if (settled.saved.has(out.photoId)) made.push(out);
+    progress.saved += engineOutputs.filter((o) => settled.saved.has(o.photoId)).length;
+    for (const f of settled.failed) {
       const photo = byId.get(f.id);
       if (photo) fail(photo, f.message);
     }
-    progress.done = before + engineIds.length;
+    progress.done = before + settled.done;
     tell();
   }
 

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { addShape, newShareDoc, setVersion, applyFinish, type ShareDoc } from '../../core/shareDoc';
 import type { V3Photo } from '../contract';
 import { photoOutputs } from './sharePlan';
-import { fileCount, filesFromPhotos, formatLines, outputLabel, tallyOutputs } from './shareTally';
+import { engineFilesSettled, fileCount, filesFromPhotos, formatLines, outputLabel, tallyOutputs } from './shareTally';
 
 type Facts = Pick<V3Photo, 'id' | 'name' | 'exif' | 'rating'>;
 const photos = (n: number): Facts[] => Array.from({ length: n }, (_, i) => ({ id: `p${i}`, name: `DSC_${i}.NEF`, exif: {}, rating: 0 }));
@@ -69,4 +69,20 @@ test('file and photo counts are worded for one and for many', () => {
   assert.equal(fileCount(1200), '1,200 files');
   assert.equal(filesFromPhotos(40, 20), '40 files from 20 photos');
   assert.equal(filesFromPhotos(1, 1), '1 file from 1 photo');
+});
+
+test('a stopped save counts only the engine files really saved or failed, never the ones Stop kept from being made', () => {
+  // Five photos' Your frame files; Stop pressed after two were written. The engine names the other three as cancelled.
+  const outputs = ['p0', 'p1', 'p2', 'p3', 'p4'].map((photoId) => ({ photoId }));
+  const settled = engineFilesSettled(outputs, {
+    files: [{ id: 'p0' }, { id: 'p1' }],
+    failed: [{ id: 'p2', message: 'msgExportCancelled' }, { id: 'p3', message: 'msgExportCancelled' }, { id: 'p4', message: 'msgExportCancelled' }],
+  });
+  assert.equal(settled.done, 2, 'two files done, not five');
+  assert.deepEqual([...settled.saved], ['p0', 'p1']);
+  assert.deepEqual(settled.failed, [], 'a cancelled file is not a failure either');
+  // A real failure is done (and named); the receipt's "saved" is done minus failed.
+  const mixed = engineFilesSettled(outputs, { files: [{ id: 'p0' }], failed: [{ id: 'p1', message: 'msgExportFailed' }, { id: 'p2', message: 'msgExportCancelled' }] });
+  assert.equal(mixed.done, 2);
+  assert.equal(mixed.done - mixed.failed.length, 1, 'one file saved');
 });

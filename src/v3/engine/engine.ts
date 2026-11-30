@@ -84,6 +84,11 @@ interface Rec {
   stepAt: number;
   /** Auto was asked for on this photo by hand (the Auto button): it opens with the automatic look even on the hand route. */
   autoAsked: boolean;
+  /**
+   * How this pick is prepared, decided once per photo and remembered with it: true = by hand (opened as shot, Auto one
+   * button), false = with Auto. null = not decided yet: the remembered Choose setting decides when it is first prepared.
+   */
+  byHand: boolean | null;
   /** Asked for by editNow or on screen: analysed in the foreground lane, ahead of the drag pause. */
   urgent: boolean;
   /** A picked photo whose recipe came back from an earlier session: it is edited again once it has been measured. */
@@ -349,6 +354,7 @@ export function createV3Engine(): V3Engine {
     if (off?.length) value.off = off;
     const framing = currentFraming(rec);
     if (framing && !isWholeFrame(framing)) value.framing = framing;
+    if (rec.byHand !== null) value.byHand = rec.byHand;
     store.write(rec.key, value);
   };
 
@@ -367,6 +373,11 @@ export function createV3Engine(): V3Engine {
       rec.strength = saved.strength;
       patch.edit = { ...rec.photo.edit, recipe: saved.recipe, strength: saved.strength, framing: saved.framing ?? null };
       rec.editRestored = true;
+    }
+    // The pick's own route comes back with it: a pick prepared by hand stays by hand after a reload.
+    if (rec.byHand === null && typeof saved.byHand === 'boolean') {
+      rec.byHand = saved.byHand;
+      patch.edit = { ...(patch.edit ?? rec.photo.edit), byHand: saved.byHand };
     }
     setPhoto(rec, patch);
     if (patch.decision !== undefined || patch.rating !== undefined) scheduleRegroup();
@@ -597,7 +608,7 @@ export function createV3Engine(): V3Engine {
       id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
       restoredManual: undefined, restoredOff: undefined, restoredFraming: null, editRestored: false, sensorMeasureTried: false,
       touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
-      exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false,
+      exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false, byHand: null,
     };
     recs.push(rec);
     arrivingCount += 1;
@@ -939,7 +950,9 @@ export function createV3Engine(): V3Engine {
     await waitForOutline(rec.id);
     if (!live(rec)) return;
     // The hand route opens a photo as shot (Strength 0): Auto is measured, ready behind the Auto button, never applied unasked.
-    const startStrength = base?.strength ?? (byHand && !rec.autoAsked ? 0 : 1);
+    // A pick with no route of its own yet takes the remembered setting now, and keeps it.
+    if (rec.byHand === null) setRoute(rec, !autoByDefault);
+    const startStrength = base?.strength ?? (rec.byHand && !rec.autoAsked ? 0 : 1);
     let reply: EditReply;
     try {
       reply = await askEdit(lane, {
@@ -988,8 +1001,8 @@ export function createV3Engine(): V3Engine {
     persist(rec);
     // A change made while it was developing: show it now.
     if (JSON.stringify(rec.history.present.recipe) !== JSON.stringify(reply.recipe)) scheduleRender(rec);
-    // Auto asked for while it was being prepared as shot: applied now, as its own Undo step.
-    if (rec.autoAsked && startStrength === 0 && !base) { rec.autoAsked = false; autoEdit(rec.id); }
+    // Auto asked for while it was being prepared as shot (the Auto button, or "Auto edit all"): applied now, one Undo step.
+    if (rec.autoAsked) { rec.autoAsked = false; if (startStrength < 1) autoEdit(rec.id); }
   };
 
   const partsState = (auto: PhotoEdit, off: readonly V3AutoPart[] | undefined) => autoPartsIn(auto).map((part) => ({ part, on: !(off ?? []).includes(part) }));
@@ -1022,12 +1035,54 @@ export function createV3Engine(): V3Engine {
   const editable = (rec: Rec) => rec.photo.stage !== 'unreadable' && rec.photo.kind !== 'unsupported';
   const waitingForEdit = (rec: Rec) => rec.photo.edit.status === 'none' || rec.photo.edit.status === 'failed';
 
-  /** The hand route ("Edit by hand"): no batch; each pick is prepared when it is on screen, opened as shot. */
-  let byHand = false;
+  /**
+   * The remembered Choose setting "Auto edit all" (setEditRoute at start, and each "Edit my best"): how a pick with no
+   * route of its own is prepared when it is first opened. Each pick then keeps its own route (Rec.byHand), across reloads.
+   */
+  let autoByDefault = true;
+
+  const setRoute = (rec: Rec, hand: boolean) => {
+    if (rec.byHand === hand) return;
+    rec.byHand = hand;
+    setEdit(rec, { byHand: hand });
+    persist(rec);
+  };
+
+  /** Opened as shot and not touched since: Strength 0, no hand changes, no part switched off (a Reset is a choice). */
+  const openedAsShot = (rec: Rec) => {
+    const step = presentOf(rec);
+    return step.strength === 0 && !Object.keys(step.manual ?? {}).length && !step.off?.length;
+  };
+
+  const preparing = (rec: Rec) => rec.photo.edit.status === 'developing' || rec.photo.edit.status === 'editing';
 
   const editPicks = (options?: { auto?: boolean }) => {
-    byHand = options?.auto === false;
-    if (byHand) return;
+    const auto = options?.auto !== false;
+    autoByDefault = auto;
+    if (!auto) {
+      // Edit by hand: the batch stops after the photo it is on (its receipt says it was stopped and counts only what was
+      // really edited), and nothing else waits in the background. Each pick not prepared yet is prepared by hand.
+      if (editJobId) stopJob(editJobId);
+      for (const rec of recs) if (rec.photo.edit.status === 'queued' && rec.id !== focusId && !rec.urgent) unqueue(rec);
+      for (const rec of recs) {
+        if (!rec.photo.picked || !editable(rec) || rec.history || preparing(rec)) continue;
+        setRoute(rec, true);
+      }
+      return;
+    }
+    // Auto edit all: every pick, including those opened as shot by hand and not touched since (Auto is applied to each,
+    // one Undo step). A pick with hand changes keeps them, and its route.
+    for (const rec of recs) {
+      if (!rec.photo.picked || !editable(rec)) continue;
+      if (rec.byHand) {
+        const prepared = !!rec.history || !!rec.restoredRecipe;
+        if (prepared && !openedAsShot(rec)) continue;
+        const settled = !!rec.history && (rec.photo.edit.status === 'ready' || rec.photo.edit.status === 'left-as-shot');
+        if (settled) autoEdit(rec.id);
+        else if (prepared || preparing(rec)) rec.autoAsked = true; // applied when it lands
+      }
+      setRoute(rec, false);
+    }
     const picks = recs.filter((rec) => rec.photo.picked && editable(rec) && waitingForEdit(rec));
     const order = (id: string) => byId.get(id)?.order ?? 0;
     const ids = editOrder(picks.map((rec) => rec.photo), order);
@@ -1047,6 +1102,9 @@ export function createV3Engine(): V3Engine {
     }
     for (const id of ids) queueEdit(byId.get(id) as Rec, false);
   };
+
+  /** The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet. */
+  const setEditRoute = (auto: boolean) => { autoByDefault = auto !== false; };
 
   const editNow = (id: string) => {
     const rec = byId.get(id);
@@ -1666,6 +1724,7 @@ export function createV3Engine(): V3Engine {
     editPicks,
     editNow,
     autoEdit,
+    setEditRoute,
     updateRecipe,
     setStrength,
     undo,

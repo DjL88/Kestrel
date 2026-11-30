@@ -260,3 +260,10 @@ test('measured Best: the best-measured frame of each group, whatever the person 
   ]);
   assert.deepEqual([...tops].sort(), ['a', 'c']);
 });
+
+test('a pick\'s route (by hand or with Auto) is kept with it and read back; anything else is dropped', () => {
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: true })?.byHand, true);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: false })?.byHand, false);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: 'yes' })?.byHand, undefined);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null })?.byHand, undefined);
+});
