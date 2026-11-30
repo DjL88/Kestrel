@@ -1,0 +1,253 @@
+/**
+ * InFlight V3 "Places", Share: what the person set up on the Formats canvas, for every photo (owner decisions,
+ * wireframe comments 30 Nov 2026). Pure: no DOM. Unit-tested in shareDoc.test.ts.
+ *
+ * Per photo: the shapes on its canvas, which are ticked (ticked shapes are the "Selected shapes" and are the ones
+ * saved), each shape's own reframing, and each shape's finish:
+ *  - overlay: V2-style rows from the photo's own metadata (overlayRows.ts), snapped as one block to 9 points;
+ *  - watermark: the InFlight kite, the person's own PNG or SVG, or a signature line; size, opacity, 9-point snap;
+ *  - border: none / warm white / black / colour from the photo, width, deeper bottom; it SHRINKS the photo
+ *    (borderLayout.ts), never covers it.
+ * A shape has two versions: Clean (the photo and its border) and With overlay (plus overlay rows and watermark).
+ *
+ * "Apply to: Selected shapes | All shapes | All N photos" changes the finish of those targets in one go, and the
+ * caller keeps the whole document per Undo step, so each change (even across every photo) is ONE Undo step.
+ * Photos the person has not opened yet follow the `template`, so "All N photos" also reaches them.
+ */
+import { cleanBorder, type BorderSpec } from './borderLayout';
+import { DEFAULT_ROWS_BLOCK, NINE_POINTS, readRowsBlock, type NinePoint, type OverlayRowsBlock } from './overlayRows';
+import { DEFAULT_SHAPES, newShapeId, presetById, type ShareShape, type SharePresetId } from './shareShapes';
+import type { ShapeOverride } from './v3Framing';
+
+export type WatermarkKind = 'none' | 'kite' | 'image' | 'signature';
+
+export interface ShareWatermark {
+  kind: WatermarkKind;
+  /** The signature line, for 'signature'. */
+  text: string;
+  /** The person's own PNG or SVG as a data URL, kept in memory only (never uploaded). */
+  imageData?: string;
+  /** Width of the mark as a share of the shape's long side, 0.02..0.3. */
+  size: number;
+  /** 0.1..1. */
+  opacity: number;
+  at: NinePoint;
+}
+
+export interface ShareFinish {
+  overlay: OverlayRowsBlock;
+  watermark: ShareWatermark;
+  border: BorderSpec;
+}
+
+export type ShareVersion = 'clean' | 'overlay';
+
+export interface PhotoShare {
+  shapes: ShareShape[];
+  /** Ticked shapes: saved, and the "Selected shapes" for Apply to. */
+  selected: string[];
+  overrides: Record<string, ShapeOverride>;
+  finish: Record<string, ShareFinish>;
+  /** Which version each shape shows on the canvas. */
+  version: Record<string, ShareVersion>;
+}
+
+export interface ShareDoc {
+  /** Photos not opened yet in Share look like this. */
+  template: PhotoShare;
+  photos: Record<string, PhotoShare>;
+}
+
+export const DEFAULT_WATERMARK: ShareWatermark = { kind: 'none', text: '', size: 0.06, opacity: 0.8, at: 'bottom-right' };
+export const DEFAULT_FINISH: ShareFinish = {
+  overlay: DEFAULT_ROWS_BLOCK,
+  watermark: DEFAULT_WATERMARK,
+  border: { kind: 'none', width: 0 },
+};
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export function cleanWatermark(value: Partial<ShareWatermark> | null | undefined): ShareWatermark {
+  const kinds: WatermarkKind[] = ['none', 'kite', 'image', 'signature'];
+  const kind = value && kinds.includes(value.kind as WatermarkKind) ? (value.kind as WatermarkKind) : 'none';
+  const imageData = typeof value?.imageData === 'string' && /^data:image\/(png|svg\+xml|jpeg|webp);/.test(value.imageData) ? value.imageData : undefined;
+  return {
+    kind: kind === 'image' && !imageData ? 'none' : kind,
+    text: typeof value?.text === 'string' ? value.text.slice(0, 80) : '',
+    ...(imageData ? { imageData } : {}),
+    size: finite(value?.size) ? clamp(value.size, 0.02, 0.3) : DEFAULT_WATERMARK.size,
+    opacity: finite(value?.opacity) ? clamp(value.opacity, 0.1, 1) : DEFAULT_WATERMARK.opacity,
+    at: NINE_POINTS.includes(value?.at as NinePoint) ? (value!.at as NinePoint) : DEFAULT_WATERMARK.at,
+  };
+}
+
+export function cleanFinish(value: Partial<ShareFinish> | null | undefined): ShareFinish {
+  return {
+    overlay: readRowsBlock(value?.overlay ?? DEFAULT_FINISH.overlay),
+    watermark: cleanWatermark(value?.watermark),
+    border: cleanBorder(value?.border),
+  };
+}
+
+/** Is there anything to draw on the "With overlay" version? */
+export function hasOverlay(finish: ShareFinish): boolean {
+  const mark = finish.watermark;
+  const markOn = mark.kind === 'kite' || (mark.kind === 'signature' && mark.text.trim() !== '') || (mark.kind === 'image' && !!mark.imageData);
+  return markOn || finish.overlay.rows.some((row) => row.shown && row.text.trim() !== '');
+}
+
+const copyPhoto = (p: PhotoShare): PhotoShare => ({
+  shapes: p.shapes.map((s) => ({ ...s })),
+  selected: [...p.selected],
+  overrides: Object.fromEntries(Object.entries(p.overrides).map(([k, v]) => [k, { ...v }])),
+  finish: Object.fromEntries(Object.entries(p.finish).map(([k, v]) => [k, cleanFinish(v)])),
+  version: { ...p.version },
+});
+
+export function newShareDoc(): ShareDoc {
+  const shapes = DEFAULT_SHAPES.map((s) => ({ ...s }));
+  return { template: { shapes, selected: shapes.map((s) => s.id), overrides: {}, finish: {}, version: {} }, photos: {} };
+}
+
+/** One photo's Share set-up (the template until it is changed). */
+export function photoShare(doc: ShareDoc, photoId: string): PhotoShare {
+  return copyPhoto(doc.photos[photoId] ?? doc.template);
+}
+
+/** A shape's finish on a photo (the default until one is set). */
+export function finishOf(share: PhotoShare, shapeId: string): ShareFinish {
+  return cleanFinish(share.finish[shapeId] ?? DEFAULT_FINISH);
+}
+
+const withPhoto = (doc: ShareDoc, photoId: string, change: (p: PhotoShare) => PhotoShare): ShareDoc =>
+  ({ template: doc.template, photos: { ...doc.photos, [photoId]: change(photoShare(doc, photoId)) } });
+
+export type ApplyScope = 'selected' | 'all-shapes' | 'all-photos';
+
+/**
+ * Change the finish of the targets: this photo's ticked shapes (or, when none is ticked, the one in focus), all of this
+ * photo's shapes, or every shape of every photo (`allPhotoIds`, and the template for photos not opened yet).
+ */
+export function applyFinish(
+  doc: ShareDoc, photoId: string, focusShape: string | null, scope: ApplyScope,
+  change: (finish: ShareFinish) => ShareFinish, allPhotoIds: readonly string[] = [],
+): ShareDoc {
+  const update = (p: PhotoShare, ids: readonly string[]): PhotoShare => {
+    const next = copyPhoto(p);
+    for (const id of ids) if (next.shapes.some((s) => s.id === id)) next.finish[id] = cleanFinish(change(finishOf(next, id)));
+    return next;
+  };
+  if (scope === 'all-photos') {
+    const photos: Record<string, PhotoShare> = { ...doc.photos };
+    for (const id of new Set([...allPhotoIds, ...Object.keys(doc.photos), photoId])) {
+      const p = photoShare(doc, id);
+      photos[id] = update(p, p.shapes.map((s) => s.id));
+    }
+    const template = update(doc.template, doc.template.shapes.map((s) => s.id));
+    return { template, photos };
+  }
+  return withPhoto(doc, photoId, (p) => {
+    const ids = scope === 'all-shapes' ? p.shapes.map((s) => s.id)
+      : p.selected.length ? p.selected : focusShape ? [focusShape] : [];
+    return update(p, ids);
+  });
+}
+
+/** How many shapes a change would reach, for the "Selected shapes (3)" words. */
+export function scopeCount(doc: ShareDoc, photoId: string, scope: ApplyScope, allPhotoIds: readonly string[]): number {
+  const p = photoShare(doc, photoId);
+  if (scope === 'selected') return p.selected.length;
+  if (scope === 'all-shapes') return p.shapes.length;
+  return allPhotoIds.length;
+}
+
+/** Add a shape to this photo, or to every photo (and the template). Ticked, so it is saved. */
+export function addShape(doc: ShareDoc, photoId: string, preset: SharePresetId, aspect: number | undefined, everyPhoto: boolean, allPhotoIds: readonly string[] = []): ShareDoc {
+  if (!presetById(preset) && preset !== 'custom') return doc;
+  if (preset === 'custom' && !(finite(aspect) && aspect > 0)) return doc;
+  const add = (p: PhotoShare): PhotoShare => {
+    const next = copyPhoto(p);
+    // A preset already on the canvas is not added twice; a custom ratio is.
+    if (preset !== 'custom' && next.shapes.some((s) => s.preset === preset)) return next;
+    const id = newShapeId(preset, next.shapes.map((s) => s.id));
+    next.shapes.push(preset === 'custom' ? { id, preset, aspect } : { id, preset });
+    next.selected.push(id);
+    return next;
+  };
+  if (!everyPhoto) return withPhoto(doc, photoId, add);
+  const photos: Record<string, PhotoShare> = { ...doc.photos };
+  for (const id of new Set([...allPhotoIds, ...Object.keys(doc.photos), photoId])) photos[id] = add(photoShare(doc, id));
+  return { template: add(doc.template), photos };
+}
+
+/** Remove a shape from this photo. Your frame always stays. */
+export function removeShape(doc: ShareDoc, photoId: string, shapeId: string): ShareDoc {
+  if (shapeId === 'frame') return doc;
+  return withPhoto(doc, photoId, (p) => {
+    const next = copyPhoto(p);
+    next.shapes = next.shapes.filter((s) => s.id !== shapeId);
+    next.selected = next.selected.filter((s) => s !== shapeId);
+    delete next.overrides[shapeId]; delete next.finish[shapeId]; delete next.version[shapeId];
+    return next;
+  });
+}
+
+export function setSelected(doc: ShareDoc, photoId: string, shapeId: string, on: boolean): ShareDoc {
+  return withPhoto(doc, photoId, (p) => {
+    const next = copyPhoto(p);
+    const has = next.selected.includes(shapeId);
+    if (on && !has && next.shapes.some((s) => s.id === shapeId)) next.selected.push(shapeId);
+    if (!on && has) next.selected = next.selected.filter((s) => s !== shapeId);
+    next.selected = next.shapes.map((s) => s.id).filter((id) => next.selected.includes(id));
+    return next;
+  });
+}
+
+/** The person's reframing of one shape; null resets it to the automatic framing (double-click or R). */
+export function setOverride(doc: ShareDoc, photoId: string, shapeId: string, override: ShapeOverride | null): ShareDoc {
+  return withPhoto(doc, photoId, (p) => {
+    const next = copyPhoto(p);
+    if (override && finite(override.cx) && finite(override.cy)) next.overrides[shapeId] = { cx: clamp(override.cx, 0, 1), cy: clamp(override.cy, 0, 1), ...(finite(override.zoom) ? { zoom: clamp(override.zoom, 1, 8) } : {}) };
+    else delete next.overrides[shapeId];
+    return next;
+  });
+}
+
+export function setVersion(doc: ShareDoc, photoId: string, shapeId: string, version: ShareVersion): ShareDoc {
+  return withPhoto(doc, photoId, (p) => ({ ...copyPhoto(p), version: { ...p.version, [shapeId]: version } }));
+}
+
+/** One file to make. */
+export interface ShareOutput { photoId: string; shape: ShareShape; overlay: boolean }
+
+/**
+ * Every file of a save: each ticked shape of each photo in the version it shows (With overlay only when there is
+ * something to draw), and, when `both` is on ("Also save a copy with the overlay", on by default) and the shape has an
+ * overlay, its other version too.
+ */
+export function shareOutputs(doc: ShareDoc, photoIds: readonly string[], both: boolean): ShareOutput[] {
+  const out: ShareOutput[] = [];
+  for (const photoId of photoIds) {
+    const p = photoShare(doc, photoId);
+    for (const shape of p.shapes) {
+      if (!p.selected.includes(shape.id)) continue;
+      const drawn = hasOverlay(finishOf(p, shape.id));
+      const shownOverlay = drawn && p.version[shape.id] === 'overlay';
+      out.push({ photoId, shape, overlay: shownOverlay });
+      if (drawn && both) out.push({ photoId, shape, overlay: !shownOverlay });
+    }
+  }
+  return out;
+}
+
+/** A small, bounded Undo history of whole documents: each change is one step, however many photos it reached. */
+export interface ShareHistory { past: ShareDoc[]; present: ShareDoc; future: ShareDoc[] }
+export const MAX_SHARE_UNDO = 50;
+export const startHistory = (doc: ShareDoc): ShareHistory => ({ past: [], present: doc, future: [] });
+export function commit(h: ShareHistory, next: ShareDoc): ShareHistory {
+  if (next === h.present) return h;
+  return { past: [...h.past, h.present].slice(-MAX_SHARE_UNDO), present: next, future: [] };
+}
+export const undo = (h: ShareHistory): ShareHistory => (h.past.length ? { past: h.past.slice(0, -1), present: h.past[h.past.length - 1], future: [h.present, ...h.future] } : h);
+export const redo = (h: ShareHistory): ShareHistory => (h.future.length ? { past: [...h.past, h.present], present: h.future[0], future: h.future.slice(1) } : h);

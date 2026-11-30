@@ -10,6 +10,7 @@
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
+import { share } from './share';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -355,4 +356,7 @@ export const source = {
 
   // Edit (package P5): the canvas, picks grid, panel tabs, Auto tab, checks, histogram, compare and live preview.
   ...edit,
+
+  // Share (package P7): the Formats canvas, finishing, Carousel and Collage.
+  ...share,
 };
