@@ -1,50 +1,77 @@
 /**
- * "Pick my best": how many (20 to 50, never more than there are measured photos; the engine suggests a number from the
- * shoot), then one big button that picks with variety, starts the edits and moves to Edit best.
+ * "Edit my best": how many (5 to 50, never more than there are measured photos; it starts at the engine's suggestion),
+ * then one primary button that picks with variety, starts the edits and opens Edit. The person's choices (keeps, stars,
+ * the camera's own ratings) go in first; the line under it says how many. On a computer it is the footer under the grid;
+ * on a phone the stepper and the button sit in the thumb row above the tab bar.
  */
 import { useId, useState } from 'react';
 import type { V3Engine, V3Snapshot } from '../contract';
+import { choiceSummary } from './filters';
 import { clampCount } from './format';
 import { Icon } from './Icons';
+import { PlacePrimary } from './shellContext';
 import { T, num, say } from './text';
 
-export const PICK_MIN = 20;
+export const PICK_MIN = 5;
 export const PICK_MAX = 50;
 
-export function PickBar({ engine, snapshot, onEdit }: { engine: V3Engine; snapshot: V3Snapshot; onEdit: () => void }) {
-  const sliderId = useId();
+/** The stepper's range for a shoot: 5 to 50, never more than the measured photos not set aside. */
+export function pickRange(measured: number): { low: number; high: number } {
+  return { low: Math.min(PICK_MIN, measured), high: Math.min(PICK_MAX, measured) };
+}
+
+export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine; snapshot: V3Snapshot; onEdit: () => void; phone: boolean }) {
+  const id = useId();
   const [chosen, setChosen] = useState<number | null>(null);
+  const [spreadBursts, setSpreadBursts] = useState(true);
+  const [spreadScenes, setSpreadScenes] = useState(true);
   const measured = snapshot.photos.reduce((sum, photo) => sum + (photo.measures && photo.decision !== 'reject' ? 1 : 0), 0);
-  const low = Math.min(PICK_MIN, measured);
-  const high = Math.min(PICK_MAX, measured);
+  const { low, high } = pickRange(measured);
   const count = clampCount(chosen ?? engine.suggestedCount(), low, high);
-  const stillMeasuring = snapshot.counts.arriving > 0;
+  const choices = choiceSummary(snapshot.photos);
 
   const start = () => {
     if (count <= 0) return;
-    engine.pick({ count, spreadBursts: true, spreadScenes: true });
+    engine.pick({ count, spreadBursts, spreadScenes });
     engine.editPicks();
     onEdit();
   };
+  const step = (by: number) => setChosen(clampCount(count + by, low, high));
+
+  const stepper = (
+    <div className="v3-stepper" role="group" aria-label={T.chHowMany}>
+      <button type="button" className="v3-button v3-stepper-button" onClick={() => step(-1)} disabled={count <= low}
+        aria-label={T.chFewer} title={T.chTipFewer} aria-controls={`${id}-count`}><span aria-hidden="true">−</span></button>
+      <output id={`${id}-count`} className="v3-count" aria-live="polite" aria-label={`${T.chHowMany}: ${num(count)}`}>{num(count)}</output>
+      <button type="button" className="v3-button v3-stepper-button" onClick={() => step(1)} disabled={count >= high}
+        aria-label={T.chMoreCount} title={T.chTipMoreCount} aria-controls={`${id}-count`}><span aria-hidden="true">+</span></button>
+    </div>
+  );
+  const primary = (
+    <button type="button" className="v3-primary v3-edit-best" disabled={count <= 0} onClick={start} title={T.chTipEditBest} data-testid="v3-edit-best">
+      <span>{say('editBest', { count })}</span><Icon name="right" size={18} />
+    </button>
+  );
+
+  if (phone) {
+    return (
+      <PlacePrimary>
+        <div className="v3-choose-thumbrow" data-testid="v3-pick-thumb">{stepper}{primary}</div>
+      </PlacePrimary>
+    );
+  }
 
   return (
-    <section className="v3-pickbar" aria-labelledby={`${sliderId}-title`}>
-      <div className="v3-pickbar-text">
-        <h2 id={`${sliderId}-title`}>{T.pickHeading}</h2>
-        <p className="v3-muted v3-pickbar-hint">{measured > 0 ? T.pickHint : T.noPhotosToPick}</p>
-        {stillMeasuring && measured > 0 && <p className="v3-muted">{T.pickStillMeasuring}</p>}
-      </div>
-      {high > low && (
-        <div className="v3-pickbar-count">
-          <label htmlFor={sliderId}>{T.pickCount}</label>
-          <input id={sliderId} type="range" className="inflight-slider" min={low} max={high} step={1} value={count}
-            aria-valuetext={num(count)} onChange={(event) => setChosen(Number(event.currentTarget.value))} />
-          <output htmlFor={sliderId} className="v3-count">{num(count)}</output>
-        </div>
-      )}
-      <button type="button" className="v3-primary" disabled={count <= 0} onClick={start}>
-        <Icon name="edit" size={20} /><span>{say('editBest', { count })}</span>
-      </button>
-    </section>
+    <footer className="v3-pickbar" aria-labelledby={`${id}-title`} data-testid="v3-pickbar">
+      <h2 id={`${id}-title`} className="v3-pickbar-title">{T.chEditMyBest}</h2>
+      {stepper}
+      <label className="v3-check"><input type="checkbox" checked={spreadBursts} onChange={(e) => setSpreadBursts(e.currentTarget.checked)} /><span>{T.chOnePerBurst}</span></label>
+      <label className="v3-check"><input type="checkbox" checked={spreadScenes} onChange={(e) => setSpreadScenes(e.currentTarget.checked)} /><span>{T.chSpread}</span></label>
+      <p className="v3-muted v3-pickbar-hint">
+        {measured === 0 ? T.noPhotosToPick
+          : choices.total > 0 ? say('chChoicesFirst', { count: choices.total, here: choices.here, camera: choices.camera }) : T.chChoicesFirstNone}
+      </p>
+      {primary}
+    </footer>
   );
 }

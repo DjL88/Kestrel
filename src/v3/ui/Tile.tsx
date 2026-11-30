@@ -1,79 +1,131 @@
 /**
- * One photo in the grid: the preview, then under it (never on it) its tier as an icon and a word, stars, the person's
- * decision, pick and burst size. Nothing is shown by colour alone. Memoised: a 5,000-photo grid only re-renders tiles whose photo changed.
+ * One photo in the Choose grid: the preview, then UNDER it (never on it) a caption row: the measured tier as an icon and
+ * a word, the person's stars, the decision (Kept / Set aside), Pick, the burst size, "Your choice" with the camera's own
+ * rating, and "Camera preview" for a RAW (the picture shown is the camera's, not a develop). Nothing is shown by colour
+ * alone. In Select mode a tick box shape and the word Selected show the choice. Memoised: a 5,000-photo grid only
+ * re-renders tiles whose photo changed.
  */
-import { memo } from 'react';
+import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
+import { cameraStars, isYourChoice } from './filters';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 
 export const tileDomId = (id: string) => `v3-tile-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
+/** Press this long on a tile (touch) to start selecting several photos, ms. */
+export const LONG_PRESS_MS = 500;
+
 export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconName; word: string } {
   if (photo.stage === 'unreadable') return { icon: 'warning', word: T.unreadable };
   switch (photo.tier) {
-    case 'best': return { icon: 'best', word: T.tierBest };
-    case 'good': return { icon: 'good', word: T.tierGood };
-    case 'review': return { icon: 'review', word: T.tierReview };
-    default: return { icon: 'waiting', word: T.tierWaiting };
+    case 'best': return { icon: 'best', word: T.chTierBest };
+    case 'good': return { icon: 'good', word: T.chTierGood };
+    case 'review': return { icon: 'review', word: T.chTierLook };
+    default: return { icon: 'waiting', word: T.chTierWaiting };
   }
 }
 
 /** Everything a screen reader hears for a tile, in one line. */
-export function tileLabel(photo: V3Photo): string {
+export function tileLabel(photo: V3Photo, selected = false): string {
   const parts = [photo.name, tierWord(photo).word];
   if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
-  if (photo.decision === 'keep') parts.push(T.decisionKept);
-  if (photo.decision === 'reject') parts.push(T.decisionRejected);
-  if (photo.picked) parts.push(T.pickedBadge);
+  if (photo.decision === 'keep') parts.push(T.chKept);
+  if (photo.decision === 'reject') parts.push(T.chSetAside);
+  if (photo.picked) parts.push(T.chPick);
   parts.push(photo.rating > 0 ? say('starsOf', { count: photo.rating }) : T.noStars);
+  const camera = cameraStars(photo);
+  if (camera > 0 && photo.rating === 0) parts.push(say('chRatedInCamera', { count: camera }));
+  if (photo.kind === 'raw') parts.push(T.chCameraPreview);
+  if (selected) parts.push(T.chSelectedMark);
   return parts.join(', ');
 }
 
-export const Tile = memo(function Tile({ photo, top, left, width, height, selected, onSelect, onOpen }: {
+export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onLongPress }: {
   photo: V3Photo;
   top: number;
   left: number;
   width: number;
   height: number;
+  /** The photo shown in the panel. */
   selected: boolean;
-  onSelect: (id: string) => void;
+  /** Ticked in Select mode. */
+  checked?: boolean;
+  selecting?: boolean;
+  /** Phone: a two-line caption. */
+  compact?: boolean;
+  onSelect: (id: string, how: { range: boolean; toggle: boolean }) => void;
   onOpen: (id: string) => void;
+  onLongPress?: (id: string) => void;
 }) {
   const tier = tierWord(photo);
+  const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
+  const camera = cameraStars(photo);
+  const yours = isYourChoice(photo);
+
+  const down = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (event.pointerType === 'mouse' || !onLongPress) return;
+    const start = { x: event.clientX, y: event.clientY };
+    const state = { timer: 0, ...start, fired: false };
+    state.timer = window.setTimeout(() => { state.fired = true; onLongPress?.(photo.id); }, LONG_PRESS_MS);
+    press.current = state;
+  };
+  const move = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = press.current;
+    if (state && Math.hypot(event.clientX - state.x, event.clientY - state.y) > 10) { clearTimeout(state.timer); press.current = null; }
+  };
+  const up = () => { if (press.current) clearTimeout(press.current.timer); };
+
   return (
     <div
       id={tileDomId(photo.id)}
       role="option"
-      aria-selected={selected}
-      aria-label={tileLabel(photo)}
+      aria-selected={selecting ? checked : selected}
+      aria-label={tileLabel(photo, selecting && checked)}
       data-testid="v3-tile"
       data-tier={photo.tier ?? 'none'}
-      className={`v3-tile${selected ? ' is-selected' : ''}${photo.decision === 'reject' ? ' is-rejected' : ''}`}
+      data-photo-id={photo.id}
+      className={`v3-tile${selected ? ' is-selected' : ''}${checked ? ' is-checked' : ''}${photo.decision === 'reject' ? ' is-rejected' : ''}`}
       style={{ transform: `translate(${left}px, ${top}px)`, width, height }}
-      onClick={() => onSelect(photo.id)}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onContextMenu={(event) => { if (press.current?.fired) event.preventDefault(); }}
+      onClick={(event) => {
+        if (press.current?.fired) { press.current = null; return; }
+        onSelect(photo.id, { range: event.shiftKey, toggle: event.ctrlKey || event.metaKey });
+      }}
       onDoubleClick={() => onOpen(photo.id)}
     >
-      <div className="v3-tile-picture" style={{ height: width }}>
+      <div className="v3-tile-picture" style={{ height: width }} data-testid="v3-tile-picture">
         {photo.thumbUrl
           ? <img src={photo.thumbUrl} alt="" loading="lazy" decoding="async" draggable={false} />
           : <span className="v3-tile-wait">{photo.stage === 'unreadable' ? T.unreadable : T.noPreview}</span>}
       </div>
-      <div className="v3-tile-caption">
+      <div className="v3-tile-caption" data-testid="v3-tile-caption">
         <span className="v3-tile-line">
+          {selecting && (
+            <span className={`v3-tick${checked ? ' is-on' : ''}`} aria-hidden="true">{checked ? <Icon name="tick" size={12} /> : null}</span>
+          )}
           <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
-          <Stars rating={photo.rating} />
+          {photo.groupSize > 1 && (
+            <span className="v3-badge-word v3-burst" title={say('burstOf', { count: photo.groupSize })}>
+              <span>{say('chBurstCount', { count: photo.groupSize })}</span>
+            </span>
+          )}
+          {!compact && <Stars rating={photo.rating} />}
         </span>
-        {(photo.decision || photo.picked || photo.groupSize > 1) && (
+        {(photo.decision || photo.picked || yours || (!compact && photo.kind === 'raw')) && (
           <span className="v3-tile-line v3-tile-badges">
-            {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.decisionKept}</span></span>}
-            {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.decisionRejected}</span></span>}
-            {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.pickedBadge}</span></span>}
-            {photo.groupSize > 1 && (
-              <span className="v3-badge-word v3-burst" title={say('burstOf', { count: photo.groupSize })}>
-                <Icon name="burst" size={13} /><span>{photo.groupSize}</span>
-              </span>
+            {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
+            {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
+            {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.chPick}</span></span>}
+            {yours && photo.decision !== 'keep' && camera > 0 && photo.rating === 0 && (
+              <span className="v3-badge-word is-yours">{say('chCameraStars', { count: camera })}</span>
             )}
+            {compact && photo.rating > 0 && <Stars rating={photo.rating} />}
+            {!compact && photo.kind === 'raw' && <span className="v3-source-mark">{T.chCameraPreview}</span>}
           </span>
         )}
       </div>

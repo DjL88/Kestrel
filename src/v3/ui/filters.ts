@@ -1,13 +1,41 @@
 /**
- * Which photos the Choose grid shows, and the order of the picks list. Pure, works on the contract types only.
+ * Which photos the Choose grid shows, in which order, and the order of the picks list. Pure, works on the contract types only.
+ *
+ * Five chips (owner-approved wireframe): Best, Good, To look at, Your choice, All. The ⋯ menu holds Kept, Set aside and
+ * Picks, and the sort. "Your choice" is the person's keeps and stars plus the camera's own rating or protect mark read
+ * from the file: it never changes the measured tier, and a camera reject mark is information only.
  */
 import type { V3EditStatus, V3Photo } from '../contract';
 
-export type ChooseFilter = 'all' | 'best' | 'good' | 'review' | 'kept' | 'rejected' | 'picks';
+export type ChooseFilter = 'best' | 'good' | 'review' | 'yours' | 'all' | 'kept' | 'setAside' | 'picks';
 
-export const CHOOSE_FILTERS: readonly ChooseFilter[] = ['all', 'best', 'good', 'review', 'kept', 'rejected', 'picks'];
+/** The chips always on screen, in order. */
+export const CHOOSE_CHIPS: readonly ChooseFilter[] = ['best', 'good', 'review', 'yours', 'all'];
+/** The filters in the ⋯ menu. */
+export const MORE_FILTERS: readonly ChooseFilter[] = ['kept', 'setAside', 'picks'];
+export const CHOOSE_FILTERS: readonly ChooseFilter[] = [...CHOOSE_CHIPS, ...MORE_FILTERS];
 
-type FilterPhoto = Pick<V3Photo, 'id' | 'tier' | 'decision' | 'picked' | 'groupId' | 'groupRank' | 'groupSize'>;
+export type ChooseSort = 'shoot' | 'time' | 'rating' | 'best';
+export const CHOOSE_SORTS: readonly ChooseSort[] = ['shoot', 'time', 'rating', 'best'];
+
+type ChoicePhoto = Pick<V3Photo, 'decision' | 'rating'> & { exif?: Pick<V3Photo['exif'], 'cameraRating' | 'cameraFlag'> };
+type FilterPhoto = Pick<V3Photo, 'id' | 'tier' | 'decision' | 'picked' | 'groupId' | 'groupRank' | 'groupSize' | 'rating'>
+  & { exif?: Pick<V3Photo['exif'], 'cameraRating' | 'cameraFlag'> };
+
+/** A camera rating the file carries, 1..5, else 0 (unknown stays unknown, and 0 stars is not a choice). */
+export function cameraStars(photo: { exif?: Pick<V3Photo['exif'], 'cameraRating'> }): number {
+  const value = photo.exif?.cameraRating;
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5 ? value : 0;
+}
+
+/**
+ * "Your choice": kept, starred here, or rated (one star or more) or protected in the camera. The same rule as the
+ * engine's pick order (src/v3/engine/helpers.ts `isYourChoice`; logic.test.ts checks they agree). Set aside is never a choice.
+ */
+export function isYourChoice(photo: ChoicePhoto): boolean {
+  if (photo.decision === 'reject') return false;
+  return photo.decision === 'keep' || photo.rating > 0 || cameraStars(photo) > 0 || photo.exif?.cameraFlag === 'protected';
+}
 
 export function matchesFilter(photo: FilterPhoto, filter: ChooseFilter): boolean {
   switch (filter) {
@@ -15,8 +43,9 @@ export function matchesFilter(photo: FilterPhoto, filter: ChooseFilter): boolean
     case 'best': return photo.tier === 'best';
     case 'good': return photo.tier === 'good';
     case 'review': return photo.tier === 'review';
+    case 'yours': return isYourChoice(photo);
     case 'kept': return photo.decision === 'keep';
-    case 'rejected': return photo.decision === 'reject';
+    case 'setAside': return photo.decision === 'reject';
     case 'picks': return photo.picked;
     default: return true;
   }
@@ -40,9 +69,28 @@ export function visiblePhotos<P extends FilterPhoto>(photos: readonly P[], filte
 }
 
 export function filterCounts(photos: readonly FilterPhoto[]): Record<ChooseFilter, number> {
-  const counts = { all: 0, best: 0, good: 0, review: 0, kept: 0, rejected: 0, picks: 0 } as Record<ChooseFilter, number>;
+  const counts = Object.fromEntries(CHOOSE_FILTERS.map((f) => [f, 0])) as Record<ChooseFilter, number>;
   for (const photo of photos) for (const filter of CHOOSE_FILTERS) if (matchesFilter(photo, filter)) counts[filter] += 1;
   return counts;
+}
+
+type SortPhoto = Pick<V3Photo, 'rating'> & { exif?: Pick<V3Photo['exif'], 'takenAt' | 'cameraRating'>; measures?: { score: number } | null };
+
+/**
+ * Photos in the chosen order. `order` is each photo's place in the shoot (import order), used for ties so the order
+ * never jumps. Stars: the person's own, else the camera's; best first: the measured score (unmeasured last).
+ */
+export function sortPhotos<P extends SortPhoto>(photos: readonly P[], sort: ChooseSort, order: (photo: P) => number): P[] {
+  const list = photos.slice();
+  const byOrder = (a: P, b: P) => order(a) - order(b);
+  const time = (p: P) => (typeof p.exif?.takenAt === 'number' && Number.isFinite(p.exif.takenAt) ? p.exif.takenAt : Infinity);
+  const stars = (p: P) => (p.rating > 0 ? p.rating : cameraStars(p));
+  switch (sort) {
+    case 'time': return list.sort((a, b) => (time(a) - time(b)) || byOrder(a, b));
+    case 'rating': return list.sort((a, b) => (stars(b) - stars(a)) || byOrder(a, b));
+    case 'best': return list.sort((a, b) => ((b.measures?.score ?? -1) - (a.measures?.score ?? -1)) || byOrder(a, b));
+    default: return list.sort(byOrder);
+  }
 }
 
 /** Picks, best first (the engine edits in that order), then by their place in the shoot. */
@@ -62,3 +110,14 @@ export const isSettled = (status: V3EditStatus) => status === 'ready' || status 
 
 /** Picks that can be exported by default: every pick whose edit has settled. */
 export const exportableByDefault = (photo: Pick<V3Photo, 'picked' | 'edit'>) => photo.picked && isSettled(photo.edit.status);
+
+/** "Your N choices go in first (a kept here, b rated in the camera)": the person's own, and the camera's only. */
+export function choiceSummary(photos: readonly ChoicePhoto[]): { total: number; here: number; camera: number } {
+  let total = 0, here = 0, camera = 0;
+  for (const photo of photos) {
+    if (!isYourChoice(photo)) continue;
+    total += 1;
+    if (photo.decision === 'keep' || photo.rating > 0) here += 1; else camera += 1;
+  }
+  return { total, here, camera };
+}
