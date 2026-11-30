@@ -31,8 +31,9 @@ test('V3 sends its automatic edits to Swipe as one pack file, and reads Swipe\'s
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
 
   await page.getByRole('button', { name: /^Choose$/ }).first().click();
-  // Wait until all three are measured and offered, or a slow run picks fewer (as in v3-share).
-  await page.getByRole('button', { name: /^Edit my best 3\b/ }).click({ timeout: 120_000 });
+  // A tile shows before its photo is measured, and the Edit button offers only measured photos (it says how many):
+  // wait until it offers all of them, or a slow run picks fewer.
+  await page.getByRole('button', { name: /^Edit 3 picks?\b/ }).click({ timeout: 120_000 });
   // Edit's summary of all picks (and Send to Swipe) lives under the picks grid (G).
   await page.getByTestId('v3-picks-open').click();
   const send = page.getByRole('button', { name: 'Send to Swipe to judge' });

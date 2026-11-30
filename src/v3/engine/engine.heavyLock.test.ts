@@ -111,6 +111,11 @@ test('the full-size lock serves the photo on screen and 100% ahead of exports, a
   const byName = (name: string) => engine.snapshot().photos.find((p) => p.name === name)!.id;
   const [a, b, c, d, e, f, g, h] = names.map(byName);
   const exportsSeen = () => heavy.filter((h) => h.type === 'export').length;
+  // An export edits a photo not edited yet before its file (engine.ts developForExport), so the photos exported here are
+  // edited first, and the lock order is then seen file by file.
+  for (const id of [a, b, c, f]) engine.editNow(id);
+  await settle(() => [a, b, c, f].every((id) => engine.snapshot().photos.find((p) => p.id === id)!.edit.status === 'ready'));
+  heavy.length = 0;
 
   const jobId = engine.startExport({ photoIds: [a, b, c], format: 'jpeg', longEdge: null, quality: 0.9, held: [] });
   await settle(() => exportsSeen() === 1);
