@@ -49,17 +49,29 @@ class SchemaAndAnonymity(unittest.TestCase):
     def test_free_text_unknown_fields_and_non_edits_are_dropped(self):
         good = generate(people=1, per_person=5, seed=1)[0]
         edited = next(r for r in good if r['action'] == 'edited')
+        ctx = edited['context']
         bad = [
-            {**edited, 'fileName': 'IMG_0001.NEF'},
-            {**edited, 'lens': 'my lens, bought in Leeds on 3 May!'},
-            {**edited, 'camera': {'make': 'Nikon', 'model': 'Z 8', 'serial': '123'}},
-            {**edited, 'final': {'exposure': float('nan')}},
-            {**edited, 'subject': 'alice@example.com'},
-            {**edited, 'action': 'accepted'},
+            {**edited, 'fileName': 'IMG_0001.NEF', 'ref': 'a'},
+            {**edited, 'context': {**ctx, 'lens': 'my lens, bought in Leeds on 3 May!'}, 'ref': 'b'},
+            {**edited, 'context': {**ctx, 'camera': {'make': 'Nikon', 'model': 'Z 8', 'serial': '123'}}, 'ref': 'c'},
+            {**edited, 'context': {**ctx, 'iso': 123}, 'ref': 'd'},
+            {**edited, 'context': {**ctx, 'scene': 'my back garden'}, 'ref': 'e'},
+            {**edited, 'final': {'exposure': float('nan')}, 'ref': 'f'},
+            {**edited, 'final': {'clarity': 0.5}, 'ref': 'g'},
+            {**edited, 'subject': 'alice@example.com', 'ref': 'h'},
+            {**edited, 'capability': 'colour', 'ref': 'i'},
+            {**edited, 'action': 'accepted', 'ref': 'j'},
         ]
         report = Report()
         self.assertEqual(read_records(bad + [edited], report), [edited])
         self.assertEqual(sum(report.dropped.values()), len(bad))
+
+    def test_latest_version_of_a_photo_wins(self):
+        edited = next(r for r in generate(people=1, per_person=5, seed=1)[0] if r['action'] == 'edited')
+        newer = {**edited, 'final': {**edited['final'], 'exposure': 9.0}}
+        report = Report()
+        self.assertEqual(read_records([edited, newer], report), [newer])
+        self.assertEqual(report.dropped, {'older version of the same photo (latest wins)': 1})
 
     def test_pseudonyms_days_and_rare_cameras_never_leave(self):
         records = generate(people=30, per_person=20, seed=2)[0]
@@ -77,6 +89,7 @@ class SchemaAndAnonymity(unittest.TestCase):
 
     def test_genre_follows_the_app_and_unknown_stays_unknown(self):
         self.assertEqual(genre_of('bird', 'in-flight'), 'birds-in-flight')
+        self.assertEqual(genre_of('building', 'building'), 'architecture')
         self.assertEqual(genre_of('bird', None), 'perched-birds')
         self.assertEqual(genre_of('landscape', 'sunset'), 'golden-hour')
         self.assertIsNone(genre_of('scene', None))

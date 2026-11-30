@@ -10,14 +10,20 @@ This folder turns **opt-in** edit records into a **community styles pack**. The 
 
 This folder adds no second upload path. Its only input is an export of the learning records that the "Help improve automatic edits" opt-in sends (`services/control-plane/src/learningSignal.ts`, Worker K, `claude/v3-edit-learning`). That opt-in is off by default, needs the person to be signed in, and withdrawing it deletes their records.
 
-The pipeline reads JSONL or a JSON array of records in this shape:
+The pipeline reads K's `learning_signals` documents (PR #2093, capability `auto-edit`) as JSONL or a JSON array:
 
 ```json
-{ "subject": "<sha256 pseudonym>", "receivedDay": "2026-11-30", "source": "on-device", "capability": "exposure",
+{ "subject": "<sha256 pseudonym>", "receivedDay": "2026-11-30", "source": "on-device", "capability": "auto-edit",
   "action": "edited", "proposal": { "exposure": 0.4, "contrast": 0.1 }, "final": { "exposure": 0.7, "contrast": 0.5 },
-  "appVersion": "26.12.0", "camera": { "make": "Nikon", "model": "Z 8" }, "lens": "zoom", "isoBucket": "800-3200",
-  "exposureBucket": "normal", "subjectKind": "bird", "scene": "in-flight" }
+  "appVersion": "26.12.0", "ref": "<device record id>", "cameraKey": "nikon|z 8", "expireAt": "…",
+  "context": { "camera": { "make": "Nikon", "model": "Z 8" }, "lens": "…", "iso": 3200, "shutter": "1/500-1/125",
+               "subjectKind": "bird", "scene": null, "strength": 1, "tuning": null } }
 ```
+
+- The latest version of a photo wins, per (subject, `ref`).
+- The records carry **nine sliders**: exposure, contrast, highlights, shadows, whites, blacks, warmth, tint and vibrance. A community style moves only those. The other style sliders stay at a public 0, so they get no noise either.
+- K's scene words have no "in flight", so bird photos go to *perched birds*. Birds in flight need a scene word from K first.
+- A photo with no subject kind takes its genre from the scene word (landscape, building and so on).
 
 The style vector is `final − proposal` over the style sliders: what the person did beyond Auto. The app's "Save as my style" measures a style the same way.
 
@@ -51,34 +57,34 @@ The people count is a count of pseudonyms. Someone with several signed-in accoun
 
 ## Proof on synthetic data
 
-`python tools/styles/proof.py --scale` reproduces these tables. The data is 100 made-up people × 1,000 made-up edits each, across 6 genres, with known archetypes. Each person has a small personal bias. 8% switch between two looks, 3% of edits are outliers and 10% are "accepted as is" (ignored). No real photo, person or catalogue is used.
+`python tools/styles/proof.py --scale` reproduces these tables. The data is 100 made-up people × 1,000 made-up edits each, across 6 genres (landscape, perched birds, architecture, aircraft, mammals, night sky), with known archetypes over K's nine sliders. Each person has a small personal bias. 8% switch between two looks, 3% of edits are outliers and 10% are "accepted as is" (ignored). No real photo, person or catalogue is used.
 
 ### Recovery
 
 | Genre | True archetype | People who prefer it | Published as (noise on) | Error, noise off (L2 / largest slider) | Error, noise on (L2 / largest slider) |
 |---|---|---|---|---|---|
-| landscape | Bright and open | 50 | Bright and open | 0.012 / 0.01 (highlights) | 0.129 / 0.08 (texture) |
-| landscape | Low-key and warm | 31 | Warm and punchy | 0.008 / 0.01 (blacks) | 0.288 / 0.19 (whites) |
-| landscape | Muted film (rare) | 7 | suppressed | – | – |
-| perched-birds | Punchy and vivid | 34 | Punchy and vivid | 0.017 / 0.01 (contrast) | 0.336 / 0.14 (brightness) |
-| perched-birds | Soft and bright | 35 | Bright and soft | 0.008 / 0.01 (highlights) | 0.268 / 0.19 (clarity) |
-| birds-in-flight | Open sky | 26 | Low-key and open | 0.014 / 0.01 (highlights) | 0.364 / 0.18 (shadows) |
-| birds-in-flight | Crisp | 32 | Crisp | 0.008 / 0.01 (texture) | 0.215 / 0.10 (texture) |
-| aircraft-motorsport | Crisp and cool | 40 | Cool and crisp | 0.008 / 0.01 (clarity) | 0.148 / 0.07 (brightness) |
-| mammals | Warm woodland | 47 | Warm and low-key | 0.008 / 0.01 (colour) | 0.173 / 0.11 (shadows) |
+| landscape | Bright and open | 49 | Bright and open | 0.012 / 0.01 (shadows) | 0.104 / 0.07 (whites) |
+| landscape | Low-key and warm | 25 | Low-key and punchy | 0.008 / 0.01 (contrast) | 0.223 / 0.16 (shadows) |
+| landscape | Muted and flat (rare) | 8 | suppressed | – | – |
+| perched-birds | Punchy and vivid | 34 | Punchy and vivid | 0.000 / 0.00 (exposure) | 0.229 / 0.17 (shadows) |
+| perched-birds | Soft and bright | 32 | Bright | 0.012 / 0.01 (shadows) | 0.163 / 0.16 (contrast) |
+| architecture | Cool and clean | 30 | Cool | 0.008 / 0.01 (shadows) | 0.134 / 0.11 (shadows) |
+| architecture | Warm and soft | 28 | Warm | 0.017 / 0.02 (contrast) | 0.253 / 0.19 (contrast) |
+| aircraft-motorsport | Punchy and cool | 41 | Cool and punchy | 0.008 / 0.01 (vibrance) | 0.091 / 0.07 (contrast) |
+| mammals | Warm and low-key | 51 | Warm and low-key | 0.013 / 0.01 (exposure) | 0.187 / 0.09 (blacks) |
 | night-astro | Deep night (small genre) | 7 | suppressed | – | – |
 
 Errors are in normalised units (each slider divided by its style limit), and the largest error per slider is in slider units.
 
 - **Noise off:** the clustering finds every archetype with enough people almost exactly.
-- **Noise on:** at about 30 people per style, the privacy noise is the main error. It's up to 0.19 on one slider, against archetype moves of 0.2–0.6. A noisy style keeps its direction, but the name can change ("Low-key and warm" came out as "Warm and punchy").
-- **With 10× the people** (1,000 people × 100 edits, noise on), all 10 of 10 published archetypes are recovered, with mean L2 0.027 and worst slider error 0.04. The noise shrinks roughly as 1 / people.
+- **Noise on:** at about 30 people per style, the privacy noise is the main error. It's up to 0.19 on one slider, against archetype moves of 0.2–0.6. A noisy style keeps its direction, but the name can change ("Low-key and warm" came out as "Low-key and punchy").
+- **With 10× the people** (1,000 people × 100 edits, noise on), all 10 of 10 archetypes are recovered, with mean L2 0.020 and worst slider error 0.04. The noise shrinks roughly as 1 / people.
 
 ### Suppressed
 
 | Genre | Why | People |
 |---|---|---|
-| landscape (the rare "Muted film" look) | fewer than 25 people | <25 |
+| landscape (the rare "Muted and flat" look) | fewer than 25 people | <25 |
 | night-astro (whole genre) | fewer than 25 people in the genre | <25 |
 
 ### One heavy user (20,000 edits) added to landscape, noise off
@@ -86,7 +92,7 @@ Errors are in normalised units (each slider divided by its style limit), and the
 | Heavy user's look | Landscape styles published | Nearest published style to that look (normalised L2) | Largest centroid change (slider units) | Bound (clip × limit / n, n = 25) |
 |---|---|---|---|---|
 | extreme (far from everyone) | 2 → 2 | 1.80 | 0.000 | ≤ 0.048 |
-| near "Bright and open", more contrast | 2 → 2 | 0.53 | 0.010 | ≤ 0.048 |
+| near "Bright and open", more contrast | 2 → 2 | 0.45 | 0.010 | ≤ 0.048 |
 
 The heavy user creates no style and moves the style they join by less than one person's bound.
 
