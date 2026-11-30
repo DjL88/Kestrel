@@ -5,7 +5,7 @@
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { recipeAtStrength } from '../../core/autoDevelop';
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
-import { MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
+import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
 import { master16Blocker } from '../../core/master16';
 import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
@@ -375,6 +375,19 @@ export function sanitiseFraming(value: unknown): PhotoFraming | null {
   if (num(v.size)) framing.size = clamp(v.size, MIN_CROP_SIZE, 1);
   if (v.free === true) framing.free = true;
   return master16Blocker(undefined, framing) ? null : framing;
+}
+
+/**
+ * A box of the whole picture in the coordinates of the framed picture (a plain crop), clipped; null when it falls outside
+ * or when the frame turns or straightens the picture (then the formats frame without it, and say so).
+ */
+export function boxInFrame(box: V3Box | null, framing: PhotoFraming | null | undefined, width: number, height: number): V3Box | null {
+  if (!box || !framing || isWholeFrame(framing)) return box;
+  if (framing.turns !== 0 || framing.straighten !== 0 || !(width > 0) || !(height > 0)) return null;
+  const crop = cropRectangle(width, height, framing);
+  const x0 = Math.max(0, (box.x * width - crop.x) / crop.width), y0 = Math.max(0, (box.y * height - crop.y) / crop.height);
+  const x1 = Math.min(1, ((box.x + box.w) * width - crop.x) / crop.width), y1 = Math.min(1, ((box.y + box.h) * height - crop.y) / crop.height);
+  return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 
 /** True when a framing changes nothing (the whole picture, upright, not straightened). */

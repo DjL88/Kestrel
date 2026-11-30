@@ -1,52 +1,71 @@
 /// <reference lib="webworker" />
 /**
- * The V3 edit worker. One job at a time, in the order sent.
+ * A V3 edit worker. The engine runs two of them, one per lane (scheduler.ts):
+ *
+ * - foreground: the photo on screen. Renders (an exact ImageBitmap, no JPEG round trip), proxies for the GPU draft,
+ *   100% detail tiles and `editNow` analyses. Working copies handed over by the background lane are adopted, so nothing
+ *   is developed twice.
+ * - background: analyses for the pick queue (handing each working copy and its denoised stage over) and exports.
+ *
+ * Jobs wait in a priority queue: a render is never served behind an analyse or an export, and the newest render for a
+ * photo replaces an older one still waiting (that one is answered 'superseded', so nobody waits for ever).
  *
  * - analyse: takes the full-size 16-bit picture (handed over, or a picture file it decodes itself), keeps a 2560 px
  *   working copy, lets the full-size picture go, finds the subject on a 1024 px 8-bit copy (classical, no model), runs the
  *   automatic edit on the same copy, and renders before / after (same 16-bit maths as the export) and the mask overlay.
- * - render: renders "after" again from the kept working copy with a new recipe.
- * - export: edits a full-size picture with the recipe once, then cuts, sizes and encodes every chosen format from it
- *   (formatsRender.ts) as JPEG or 16-bit TIFF.
+ * - render: renders "after" again from the kept working copy with a new recipe, reusing the denoised stage
+ *   (stagedRender.ts) when the stage settings did not change.
+ * - export: frames (the base frame) and edits a full-size picture once, then cuts, sizes and encodes every chosen
+ *   format from it (formatsRender.ts) as JPEG or 16-bit TIFF.
  *
- * At most one full-size picture is alive here at a time; working copies are kept for the last few photos only.
- *
- * Renders are fast after the first: the slow part at high ISO (the own denoise and the other noise reduction,
- * master16.ts `editStageRgb16`) is kept per photo with the settings it was made with (`editStageKey`), so moving a tone
- * slider re-renders only the tone (`finishStageRgb16`; stagedRender.ts). The result is value for value what `editRgb16` gives.
+ * At most one full-size picture is alive here at a time (an export, or the 100% detail stage); working copies are kept
+ * for the last few photos only.
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
-import { encodeTiff16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image } from '../../core/master16';
-import { renderWorking, type StageCache } from './stagedRender';
+import {
+  encodeTiff16, finishStageRgb16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image,
+} from '../../core/master16';
+import { keepStage, renderWorking, stageOf, type StageCache } from './stagedRender';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength } from '../../core/autoDevelop';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
-import type { AnalyseJob, EditJob, EditReply, EditSource, ExportJob, RenderJob } from './protocol';
+import { LaneQueue, type JobClass } from './scheduler';
+import { makeProxy } from './proxy';
+import { DetailSession, stageFull } from './detailTile';
+import type {
+  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob,
+} from './protocol';
 
 const WORKING_EDGE = 2560;
 const ANALYSIS_EDGE = 1024;
 /** Working copies kept (each about 26 MB at 2560 x 1707): the photos the person is most likely reviewing. */
 const KEEP_WORKING = 6;
+/** Last rendered pictures kept for a later JPEG encode. */
+const KEEP_RENDERED = 2;
+/** Proxies' mask alphas kept for reuse. */
+const KEEP_PROXY_ALPHAS = 3;
 const PREVIEW_QUALITY = 0.9;
 
 const working = new Map<string, Rgb16Image>();
 /** Denoised working copies, for the photos most recently rendered (stagedRender.ts). */
 const staged: StageCache = new Map();
+const rendered = new Map<string, { rgba: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }>();
+const proxyAlphas = new Map<string, { id: string; alpha: Uint8Array; key: string }[]>();
+let detail: DetailSession | null = null;
 
 function post(reply: EditReply, transfer: Transferable[] = []) {
   self.postMessage(reply, transfer);
 }
 
-function keep(id: string, picture: Rgb16Image) {
-  working.delete(id);
-  working.set(id, picture);
-  while (working.size > KEEP_WORKING) {
-    const oldest = working.keys().next().value as string;
-    working.delete(oldest);
-  }
+function keepIn<T>(map: Map<string, T>, id: string, value: T, limit: number) {
+  map.delete(id);
+  map.set(id, value);
+  while (map.size > limit) map.delete(map.keys().next().value as string);
 }
+
+const keep = (id: string, picture: Rgb16Image) => keepIn(working, id, picture, KEEP_WORKING);
 
 async function openFull(source: EditSource): Promise<Rgb16Image> {
   if ('buffer' in source) return parseRgb16(source.buffer, true);
@@ -57,10 +76,15 @@ async function openFull(source: EditSource): Promise<Rgb16Image> {
   }
 }
 
-async function renderJpeg(id: string | null, picture: Rgb16Image, recipe: PhotoEdit): Promise<Blob> {
+async function toBitmap(rgba: Uint8ClampedArray<ArrayBuffer>, width: number, height: number): Promise<ImageBitmap> {
+  return createImageBitmap(new ImageData(rgba, width, height));
+}
+
+async function renderJpeg(id: string | null, picture: Rgb16Image, recipe: PhotoEdit): Promise<{ blob: Blob; rgba: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }> {
   if (master16Blocker(recipe, undefined)) throw new Error('msgEditNotSupported');
   const result = renderWorking(staged, id, picture, recipe);
-  return encodeRgba(rgb16ToRgba(result), result.width, result.height, 'image/jpeg', PREVIEW_QUALITY);
+  const rgba = rgb16ToRgba(result);
+  return { blob: await encodeRgba(rgba, result.width, result.height, 'image/jpeg', PREVIEW_QUALITY), rgba, width: result.width, height: result.height };
 }
 
 /** The subject at full strength, the background dimmed: what the mask covers, shown without colour alone. */
@@ -84,8 +108,8 @@ async function analyse(job: AnalyseJob) {
   const pixels = { width: full.width, height: full.height };
   const work = shrinkRgb16(full, WORKING_EDGE);
   full = null; // the full-size picture goes now; only the working copy is kept
-  keep(job.id, work);
   staged.delete(job.id);
+  rendered.delete(job.id);
 
   post({ type: 'progress', job: job.job, step: 'subject', progress: 0.3 });
   const small = shrinkRgb16(work, ANALYSIS_EDGE);
@@ -106,47 +130,129 @@ async function analyse(job: AnalyseJob) {
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 
   post({ type: 'progress', job: job.job, step: 'rendering', progress: 0.7 });
-  const before = await renderJpeg(null, work, DEFAULT_EDIT);
-  const after = await renderJpeg(job.id, work, recipe);
+  const before = (await renderJpeg(null, work, DEFAULT_EDIT)).blob;
   const mask = found && found.confidence !== 'low' && found.weights.length === small.width * small.height
     ? await maskOverlay(rgba, small.width, small.height, found.weights) : null;
-  post({ type: 'analysed', job: job.job, id: job.id, auto, recipe, before, after, mask, pixels });
+  if (job.handOver) {
+    // Background lane: render "after" with a stage of its own, then hand the working copy and that stage over.
+    const stage = stageOf(new Map(), null, work, recipe);
+    if (master16Blocker(recipe, undefined)) throw new Error('msgEditNotSupported');
+    const out: Rgb16Image = { width: stage.picture.width, height: stage.picture.height, data: stage.picture.data.slice() };
+    finishStageRgb16(out, recipe);
+    const afterRgba = rgb16ToRgba(out);
+    const after = await encodeRgba(afterRgba, out.width, out.height, 'image/jpeg', PREVIEW_QUALITY);
+    const workBuffer = work.data.buffer as ArrayBuffer;
+    const stageBuffer = stage.picture.data.buffer as ArrayBuffer;
+    post({
+      type: 'analysed', job: job.job, id: job.id, auto, recipe, before, after, mask, pixels,
+      working: { buffer: workBuffer, width: work.width, height: work.height, stage: { buffer: stageBuffer, key: stage.key } },
+    }, [workBuffer, stageBuffer]);
+    return;
+  }
+  keep(job.id, work);
+  const after = await renderJpeg(job.id, work, recipe);
+  keepIn(rendered, job.id, { rgba: after.rgba, width: after.width, height: after.height }, KEEP_RENDERED);
+  const bitmap = await toBitmap(after.rgba, after.width, after.height);
+  post({ type: 'analysed', job: job.job, id: job.id, auto, recipe, before, after: after.blob, mask, pixels, bitmap }, [bitmap]);
+}
+
+function adopt(job: AdoptJob) {
+  const picture: Rgb16Image = { width: job.width, height: job.height, data: new Uint16Array(job.buffer) };
+  keep(job.id, picture);
+  rendered.delete(job.id);
+  if (job.stage) keepStage(staged, job.id, { key: job.stage.key, picture: { width: job.width, height: job.height, data: new Uint16Array(job.stage.buffer) } });
+  else staged.delete(job.id);
+  post({ type: 'adopted', job: job.job, id: job.id });
 }
 
 async function render(job: RenderJob) {
   const work = working.get(job.id);
   if (!work) { post({ type: 'missing', job: job.job, id: job.id }); return; }
+  if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
   keep(job.id, work);
-  const after = await renderJpeg(job.id, work, job.recipe);
-  post({ type: 'rendered', job: job.job, id: job.id, after });
+  const started = performance.now();
+  const result = renderWorking(staged, job.id, work, job.recipe);
+  const rgba = rgb16ToRgba(result);
+  keepIn(rendered, job.id, { rgba, width: result.width, height: result.height }, KEEP_RENDERED);
+  const bitmap = await toBitmap(rgba, result.width, result.height);
+  post({ type: 'rendered', job: job.job, id: job.id, bitmap, width: result.width, height: result.height, ms: performance.now() - started }, [bitmap]);
+}
+
+async function encode(job: EncodeJob) {
+  const last = rendered.get(job.id);
+  if (!last) { post({ type: 'superseded', job: job.job }); return; }
+  const after = await encodeRgba(last.rgba, last.width, last.height, 'image/jpeg', PREVIEW_QUALITY);
+  post({ type: 'encoded', job: job.job, id: job.id, after });
+}
+
+async function proxy(job: ProxyJob) {
+  const work = working.get(job.id);
+  if (!work) { post({ type: 'missing', job: job.job, id: job.id }); return; }
+  const stage = stageOf(staged, job.id, work, job.recipe);
+  const made = makeProxy(stage.picture, job.recipe, job.edge, proxyAlphas.get(job.id));
+  keepIn(proxyAlphas, job.id, made.maskAlphas, KEEP_PROXY_ALPHAS);
+  const bitmap = await toBitmap(made.rgba, made.width, made.height);
+  // Alphas are copied out (the kept ones are reused for the next proxy), so they can be transferred.
+  const maskAlphas = made.maskAlphas.map((m) => ({ id: m.id, alpha: m.alpha.slice() }));
+  post({
+    type: 'proxied', job: job.job, id: job.id, bitmap, width: made.width, height: made.height, edge: job.edge, stageKey: stage.key, maskAlphas,
+  }, [bitmap, ...maskAlphas.map((m) => m.alpha.buffer as ArrayBuffer)]);
+}
+
+async function detailOpen(job: DetailOpenJob) {
+  detail = null; // one full-size picture at a time
+  const started = performance.now();
+  post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
+  const full = await openFull(job.source);
+  post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
+  const key = stageFull(full, job.recipe);
+  detail = new DetailSession(job.id, full, key);
+  post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
+}
+
+async function tiles(job: DetailTilesJob) {
+  if (!detail || detail.id !== job.id) { post({ type: 'missing', job: job.job, id: job.id }); return; }
+  if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
+  const started = performance.now();
+  const made = detail.tiles(job.recipe, job.rects);
+  if (!made) { detail = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
+  const out: { rect: (typeof made)[number]['rect']; bitmap: ImageBitmap }[] = [];
+  for (const tile of made) out.push({ rect: tile.rect, bitmap: await toBitmap(rgb16ToRgba(tile.picture), tile.picture.width, tile.picture.height) });
+  post({ type: 'tiles', job: job.job, id: job.id, tiles: out, ms: performance.now() - started }, out.map((t) => t.bitmap));
 }
 
 async function exportOne(job: ExportJob) {
-  if (master16Blocker(job.recipe, undefined)) throw new Error('msgExportEditNotSupported');
+  if (master16Blocker(job.recipe, job.framing)) throw new Error('msgExportEditNotSupported');
   post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
   let picture: Rgb16Image | null = await openFull(job.source);
   post({ type: 'progress', job: job.job, step: 'rendering', progress: 0.3 });
-  // One edit of the whole picture; every format is cut from it (formatsRender.ts), so all match the review.
-  picture = frameAndEditRgb16(picture, 0, job.recipe, undefined);
+  // One frame and edit of the whole picture; every format is cut from it (formatsRender.ts), so all match the review.
+  picture = frameAndEditRgb16(picture, 0, job.recipe, job.framing);
   const quality = Math.min(1, Math.max(0.5, job.quality));
-  const encode = async (out: Rgb16Image) => (job.format === 'tiff16'
+  const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
     ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));
-  const files = await renderFormats(picture, job.formats, job.hold, encode, (done, total) => {
+  const files = await renderFormats(picture, job.formats, job.hold, encodeOut, (done, total) => {
     post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
   });
   picture = null;
   post({ type: 'exported', job: job.job, files });
 }
 
-async function run(job: EditJob) {
-  if (job.type === 'forget') {
-    if (job.id) { working.delete(job.id); staged.delete(job.id); } else { working.clear(); staged.clear(); }
-    return;
-  }
+type Queueable = Exclude<EditJob, { type: 'forget' }>;
+
+const classOf = (job: Queueable): JobClass => job.type;
+const photoOf = (job: Queueable): string | null => ('id' in job ? job.id : null);
+
+async function run(job: Queueable, waitedMs: number) {
   try {
-    post({ type: 'started', job: job.job });
+    post({ type: 'started', job: job.job, waitedMs });
     if (job.type === 'analyse') await analyse(job);
+    else if (job.type === 'adopt') adopt(job);
     else if (job.type === 'render') await render(job);
+    else if (job.type === 'encode') await encode(job);
+    else if (job.type === 'proxy') await proxy(job);
+    else if (job.type === 'detail-open') await detailOpen(job);
+    else if (job.type === 'tile') await tiles(job);
     else await exportOne(job);
   } catch (error) {
     const message = error instanceof Error && /^(msg|problem)[A-Z]/.test(error.message) ? error.message : 'msgEditFailed';
@@ -154,8 +260,34 @@ async function run(job: EditJob) {
   }
 }
 
-let chain: Promise<void> = Promise.resolve();
+const queue = new LaneQueue<Queueable>();
+let busy = false;
+
+async function pump() {
+  if (busy) return;
+  busy = true;
+  try {
+    for (let next = queue.next(); next; next = queue.next()) await run(next.job, performance.now() - next.at);
+  } finally {
+    busy = false;
+  }
+}
+
+function forget(job: Extract<EditJob, { type: 'forget' }>) {
+  if (job.detailOnly) { if (!job.id || detail?.id === job.id) detail = null; return; }
+  if (job.id) {
+    working.delete(job.id); staged.delete(job.id); rendered.delete(job.id); proxyAlphas.delete(job.id);
+    if (detail?.id === job.id) detail = null;
+    for (const dropped of queue.drop(job.id)) post({ type: 'superseded', job: dropped.job });
+  } else {
+    working.clear(); staged.clear(); rendered.clear(); proxyAlphas.clear(); detail = null;
+    for (const dropped of queue.drop()) post({ type: 'superseded', job: dropped.job });
+  }
+}
+
 self.onmessage = (event: MessageEvent<EditJob>) => {
   const job = event.data;
-  chain = chain.then(() => run(job));
+  if (job.type === 'forget') { forget(job); return; }
+  for (const dropped of queue.push(job, classOf(job), photoOf(job), performance.now())) post({ type: 'superseded', job: dropped.job });
+  void pump();
 };

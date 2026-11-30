@@ -3,7 +3,7 @@ import test from 'node:test';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import {
-  autoPartsIn, cameraMarks, choiceRating, isWholeFrame, isYourChoice, recipeWithParts, sanitiseFraming, sanitisePersisted,
+  autoPartsIn, boxInFrame, cameraMarks, choiceRating, isWholeFrame, isYourChoice, recipeWithParts, sanitiseFraming, sanitisePersisted,
   switchParts, withoutParts,
 } from './helpers';
 
@@ -59,6 +59,16 @@ test('framing is checked and kept inside its ranges; a whole frame is recognised
     { ratio: 0.8, turns: 1, straighten: 45, x: 1, y: 0, size: 0.5 });
   assert.equal(isWholeFrame({ ratio: null, turns: 0, straighten: 0, x: 0.5, y: 0.5 }), true);
   assert.equal(isWholeFrame({ ratio: 0.8, turns: 0, straighten: 0, x: 0.5, y: 0.5 }), false);
+});
+
+test('a subject box moves into a plain crop\'s coordinates; a turned or straightened frame drops it', () => {
+  const box = { x: 0.5, y: 0.4, w: 0.1, h: 0.2 };
+  assert.deepEqual(boxInFrame(box, null, 1000, 800), box);
+  // A square crop of 800 × 800 centred: x from 100 to 900.
+  const square = boxInFrame(box, { ratio: 1, turns: 0, straighten: 0, x: 0.5, y: 0.5 }, 1000, 800)!;
+  assert.ok(Math.abs(square.x - 0.5) < 1e-9 && Math.abs(square.w - 0.125) < 1e-9 && Math.abs(square.y - 0.4) < 1e-9);
+  assert.equal(boxInFrame({ x: 0, y: 0, w: 0.05, h: 0.05 }, { ratio: 1, turns: 0, straighten: 0, x: 0.5, y: 0.5 }, 1000, 800), null);
+  assert.equal(boxInFrame(box, { ratio: null, turns: 1, straighten: 0, x: 0.5, y: 0.5 }, 1000, 800), null);
 });
 
 test('switched-off parts and the frame are stored and read back', () => {
