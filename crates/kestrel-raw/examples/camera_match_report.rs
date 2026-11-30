@@ -242,6 +242,67 @@ fn blind_noise_reading(img: &Img16) -> Vec<Option<f32>> {
     }).collect()
 }
 
+fn oklab(rgb: [f32; 3]) -> [f32; 3] {
+    let lin = |c: f32| { let c = c.clamp(0.0, 1.0); if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) } };
+    let [r, g, b] = rgb.map(lin);
+    let l = (0.412_221_46 * r + 0.536_332_55 * g + 0.051_445_995 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_85 * g + 0.629_978_7 * b).cbrt();
+    [0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s, 1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s, 0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s]
+}
+
+/// Colour and tone agreement on aligned 8 x 8 block means (inside a 5% border): OKLab L percentiles, chroma p99, blue
+/// sky hue error and chroma ratio, near-white (cool, unclipped) sky RGB, green foliage chroma ratio.
+struct ColourStats { l_ours: [f32; 4], l_jpeg: [f32; 4], c99: [f32; 2], sky: Option<(f32, f32, f32)>, white: Option<([f32; 3], [f32; 3], f32)>, foliage: Option<(f32, f32)> }
+
+fn colour_stats(jpeg: &RgbImage, ours: &Img16, (gx, gy): (i32, i32)) -> ColourStats {
+    let b = 8i32;
+    let (pw, ph) = (jpeg.width() as i32, jpeg.height() as i32);
+    let rows: Vec<i32> = (0..).map(|k| ph / 20 + k * b).take_while(|y| y + b <= ph - ph / 20).collect();
+    // (ours RGB, camera RGB, camera brightest channel), 0..1.
+    let pairs: Vec<([f32; 3], [f32; 3], f32)> = rows.par_iter().flat_map_iter(|&by| {
+        (0..).map(move |k| pw / 20 + k * b).take_while(move |x| x + b <= pw - pw / 20).filter_map(move |bx| {
+            let (ox, oy) = (bx + gx, by + gy);
+            if ox < 0 || oy < 0 || ox + b > ours.width() as i32 || oy + b > ours.height() as i32 { return None; }
+            let (mut so, mut sj, mut mx) = ([0f32; 3], [0f32; 3], 0f32);
+            for y in 0..b { for x in 0..b {
+                let j = jpeg.get_pixel((bx + x) as u32, (by + y) as u32).0;
+                let o = ours.get_pixel((ox + x) as u32, (oy + y) as u32).0;
+                for c in 0..3 { sj[c] += j[c] as f32 / 255.0; so[c] += o[c] as f32 / 65535.0; mx = mx.max(j[c] as f32 / 255.0); }
+            }}
+            let n = (b * b) as f32;
+            Some((so.map(|v| v / n), sj.map(|v| v / n), mx))
+        })
+    }).collect();
+    let lab: Vec<([f32; 3], [f32; 3])> = pairs.par_iter().map(|(o, j, _)| (oklab(*o), oklab(*j))).collect();
+    let pct = |mut v: Vec<f32>, ps: &[f32]| -> Vec<f32> { v.sort_by(|a, b| a.total_cmp(b)); ps.iter().map(|p| v[((v.len() - 1) as f32 * p) as usize]).collect() };
+    let lo = pct(lab.iter().map(|p| p.0[0]).collect(), &[0.05, 0.25, 0.75, 0.95]);
+    let lj = pct(lab.iter().map(|p| p.1[0]).collect(), &[0.05, 0.25, 0.75, 0.95]);
+    let chroma = |p: &[f32; 3]| (p[1] * p[1] + p[2] * p[2]).sqrt();
+    let c99 = [pct(lab.iter().map(|p| chroma(&p.0)).collect(), &[0.99])[0], pct(lab.iter().map(|p| chroma(&p.1)).collect(), &[0.99])[0]];
+    let n = lab.len() as f32;
+    let sky: Vec<&([f32; 3], [f32; 3])> = lab.iter().filter(|p| p.1[0] > 0.75 && p.1[0] < 0.995 && p.1[2] < -0.008 && chroma(&p.1) > 0.012).collect();
+    let sky = (sky.len() as f32 > 0.003 * n).then(|| {
+        let (mut ao, mut bo, mut aj, mut bj, mut co, mut cj) = (0f32, 0f32, 0f32, 0f32, 0f32, 0f32);
+        for p in &sky { ao += p.0[1]; bo += p.0[2]; aj += p.1[1]; bj += p.1[2]; co += chroma(&p.0); cj += chroma(&p.1); }
+        let mut d = (bo.atan2(ao) - bj.atan2(aj)).to_degrees();
+        if d > 180.0 { d -= 360.0 } else if d < -180.0 { d += 360.0 }
+        (d, co / cj, sky.len() as f32 / n)
+    });
+    let white: Vec<&([f32; 3], [f32; 3], f32)> = pairs.iter().zip(&lab).filter(|(_, l)| l.1[0] < 0.995 && l.1[0] > 0.85 && l.1[2] < -0.005 && chroma(&l.1) < 0.08).map(|(p, _)| p).collect();
+    let white = (white.len() as f32 > 0.003 * n).then(|| {
+        let (mut so, mut sj) = ([0f32; 3], [0f32; 3]);
+        for p in &white { for c in 0..3 { so[c] += p.0[c]; sj[c] += p.1[c]; } }
+        let k = 255.0 / white.len() as f32;
+        (so.map(|v| v * k), sj.map(|v| v * k), white.len() as f32 / n)
+    });
+    let green: Vec<&([f32; 3], [f32; 3])> = lab.iter().filter(|p| { let h = p.1[2].atan2(p.1[1]).to_degrees(); chroma(&p.1) > 0.03 && (95.0..=160.0).contains(&h) }).collect();
+    let foliage = (green.len() as f32 > 0.01 * n).then(|| {
+        (green.iter().map(|p| chroma(&p.0)).sum::<f32>() / green.iter().map(|p| chroma(&p.1)).sum::<f32>(), green.len() as f32 / n)
+    });
+    ColourStats { l_ours: [lo[0], lo[1], lo[2], lo[3]], l_jpeg: [lj[0], lj[1], lj[2], lj[3]], c99, sky, white, foliage }
+}
+
 struct CropResult { kind: &'static str, b05: f32, b1: f32, grad: f32, noise: f32, mean_diff: f32, halo_ours: f32, halo_jpeg: f32 }
 
 fn main() {
@@ -434,6 +495,14 @@ fn main() {
             Some(p95)
         };
         drop((bo, bj));
+        {
+            let cs = colour_stats(&jpeg, &ours, (gx, gy));
+            println!("  OKLab L p5/p25/p75/p95: ours {:.3}/{:.3}/{:.3}/{:.3} camera {:.3}/{:.3}/{:.3}/{:.3}; chroma p99 ours {:.3} camera {:.3}",
+                cs.l_ours[0], cs.l_ours[1], cs.l_ours[2], cs.l_ours[3], cs.l_jpeg[0], cs.l_jpeg[1], cs.l_jpeg[2], cs.l_jpeg[3], cs.c99[0], cs.c99[1]);
+            match cs.sky { Some((d, r, f)) => println!("  blue sky ({:.1}% of blocks): hue error {d:+.1} deg, chroma ratio {r:.2}", f * 100.0), None => println!("  blue sky: none") }
+            match cs.white { Some((o, j, f)) => println!("  near-white sky ({:.1}%): ours RGB {:.0},{:.0},{:.0} camera {:.0},{:.0},{:.0}", f * 100.0, o[0], o[1], o[2], j[0], j[1], j[2]), None => println!("  near-white sky: none") }
+            match cs.foliage { Some((r, f)) => println!("  green foliage ({:.1}%): chroma ratio {r:.2}", f * 100.0), None => println!("  green foliage: none") }
+        }
         println!("  whole frame luminance vs camera JPEG: mean |diff| {:.2} levels ({:.2} on 4 px blurred copies), mean diff {:+.2}", abs / n, babs / bn, signed / n);
         if let Some(dir) = &out_dir {
             // Both whole pictures at an eighth of the size, camera JPEG on top.
