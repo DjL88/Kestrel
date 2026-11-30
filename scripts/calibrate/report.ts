@@ -76,7 +76,8 @@ function photoCard(p: SheetPhoto): string {
   const favouriteInReview = p.tier === 'review' && !p.rejected && (p.rating ?? 0) >= 4;
   const rejectInBest = p.tier === 'best' && p.rejected;
   const flag = favouriteInReview ? '<span class="flag">⚠ Favourite in Review</span>' : rejectInBest ? '<span class="flag">⚠ Reject tiered Best</span>' : '';
-  const tier = p.tier ? `<span class="tier tier-${p.tier}">${TIER_WORD[p.tier]}</span>` : '<span class="tier">Not measured</span>';
+  const paired = !p.tier && (p.from ?? '').startsWith('paired with its RAW');
+  const tier = p.tier ? `<span class="tier tier-${p.tier}">${TIER_WORD[p.tier]}</span>` : `<span class="tier">${paired ? 'Same shot as its RAW' : 'Not measured'}</span>`;
   const img = p.thumb ? `<img src="${href(p.thumb)}" alt="${esc(p.name)}" loading="lazy">` : `<div class="noimg">${esc(p.problem ?? 'No preview')}</div>`;
   const title = p.developed ? `<a href="#${esc(p.anchor)}">${esc(p.name)}</a>` : esc(p.name);
   return `<figure class="card${p.tier === 'best' ? ' is-best' : ''}${flag ? ' is-flagged' : ''}">${img}

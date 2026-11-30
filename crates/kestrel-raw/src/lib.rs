@@ -3,6 +3,7 @@
 
 pub mod camera_look;
 pub mod camera_profile;
+mod local_contrast;
 pub mod lens_correction;
 pub mod lensfun;
 pub mod nikon_he;
@@ -10,4 +11,4 @@ pub mod reference_jpeg;
 pub mod scene_develop;
 mod develop;
 
-pub use develop::{apply_orientation, correct_geometry, correct_sensor, with_comment, develop_jpeg, develop_jpeg_screen, develop_rgb16, explain, rgb16_bytes};
+pub use develop::{apply_orientation, correct_geometry, correct_sensor, develop_as_shot, develop_corrected, with_comment, develop_jpeg, develop_jpeg_screen, develop_rgb16, explain, rgb16_bytes};

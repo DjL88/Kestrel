@@ -30,6 +30,12 @@ export interface ZoomSearch {
   outline: () => Promise<{ usable: boolean; grid: SubjectGrid }>;
   /** The detector's best box, in pixels of the framed picture, or null when it saw nothing. */
   detectorBox: () => Promise<{ box: PixelBox; score: number } | null>;
+  /**
+   * Forget a detector failure remembered from earlier (objectDetector's resetDetectorFailure), so the detector gets one
+   * fresh try in this search. A model fetch that failed once (as it can under load) otherwise stays failed for the rest
+   * of the session, and every Zoom to eye found from then on would go to the centre.
+   */
+  retryDetector?: () => Promise<void> | void;
   /** The framed picture's size, which the detector's pixels are counted in. */
   framed: { width: number; height: number };
   /** The 'Zoom to the detected subject' preview (subjectBoxZoom): when the outline cannot run, use the detector's box instead. */
@@ -60,7 +66,16 @@ export async function searchZoomTargets(search: ZoomSearch): Promise<ZoomTargets
     if (!search.boxWithoutOutline || ownerSwitchOff('subject-detector')) throw problem;
     let found: { box: PixelBox; score: number } | null;
     // No detector either: the outline's own failure is the honest answer (the zoom then goes to the centre).
-    try { found = await search.detectorBox(); } catch { throw problem; }
+    try {
+      found = await search.detectorBox();
+    } catch {
+      // One fresh try, as a cull scan gets (browserAutoCull.ts). A detector that really cannot run fails again here.
+      if (!search.retryDetector) throw problem;
+      try {
+        await search.retryDetector();
+        found = await search.detectorBox();
+      } catch { throw problem; }
+    }
     subject = found ? detectorBoxToPicture(found.box, found.score, search.framed.width, search.framed.height) : null;
     source = 'detectorBox';
   }
@@ -113,6 +128,7 @@ export async function findZoomTargets(picture: Picture, boxWithoutOutline = prev
       const found = await findSubject(framed);
       return found ? { box: found.detection.box, score: found.detection.score } : null;
     },
+    retryDetector: async () => { (await import('./objectDetector')).resetDetectorFailure(); },
     framed: { width: framed.width, height: framed.height },
     boxWithoutOutline,
     readCrop: (region) => {

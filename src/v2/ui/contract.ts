@@ -817,6 +817,8 @@ export interface PhotoSurfaceProps {
   onBusyChange?: (busy: boolean) => void;
   /** True while the zoomed-in part of the photo is being drawn at full detail from the full-resolution picture. */
   onDetailLoading?: (loading: boolean) => void;
+  /** Which picture is on screen now: the zoomed-in part's own source, and whether the picture under it is a screen-size drawing. */
+  onShownPicture?: (shown: import('../../core/pictureSource').ShownPicture) => void;
 }
 
 export type HubViewState = 'ready' | 'empty' | 'loading' | 'error';

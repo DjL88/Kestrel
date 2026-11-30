@@ -182,7 +182,9 @@ test('sliders: ranges come from the editor limits, values are clamped and rounde
   assert.ok(exposure.min <= KNOB_LIMITS.exposure[0] && exposure.max >= KNOB_LIMITS.exposure[1]);
   const warmth = SLIDERS.find((spec) => spec.field === 'warmth')!;
   assert.deepEqual([warmth.min, warmth.max], [...KNOB_LIMITS.warmth]);
-  assert.deepEqual(SLIDERS.map((spec) => spec.field), ['exposure', 'shadows', 'highlights', 'warmth', 'vibrance', 'denoiseOwn']);
+  assert.deepEqual(SLIDERS.map((spec) => spec.field), ['exposure', 'contrast', 'shadows', 'highlights', 'whites', 'blacks', 'warmth', 'tint', 'vibrance', 'denoiseOwn']);
+  // Every tone and colour value Auto's finishing edit writes (autoFinish.ts) can be reached by hand.
+  for (const field of ['contrast', 'whites', 'blacks', 'tint'] as const) assert.ok(SLIDERS.some((spec) => spec.field === field), field);
   assert.deepEqual(sliderPatch(exposure, 9), { exposure: 5 });
   assert.deepEqual(sliderPatch(exposure, 0.333), { exposure: 0.35 });
   const noise = SLIDERS.find((spec) => spec.field === 'denoiseOwn')!;
@@ -208,7 +210,7 @@ test('words: every reason, step and message key the engine and core send has V3 
   const keys = [
     'reasonSharpSubject', 'reasonSharpSomewhere', 'reasonFrameDark', 'reasonFrameBright', 'reasonSoft', 'reasonTooPlain', 'reasonFocusMissed', 'reasonFocusHit', 'reasonWellExposed', 'reasonDark', 'reasonBright',
     'reasonClipped', 'reasonNoisy', 'reasonStandsOut', 'reasonWouldClip', 'reasonWouldLoseDetail', 'reasonColourShift', 'reasonNoSafeEdit',
-    'didLift', 'didDarken', 'didShadows', 'didHighlights', 'didContrast', 'didWarmth', 'didVibrance', 'didSubjectLift', 'didSubjectDetail',
+    'didLift', 'didDarken', 'didShadows', 'didHighlights', 'didContrast', 'didWarmth', 'didTint', 'didBlacks', 'didVibrance', 'didSubjectLift', 'didSubjectDetail',
     'didDenoise', 'didBackgroundDenoise', 'didGuardHighlights', 'didNothing',
     'msgEditingPreviewNotRaw', 'msgRawDevelopFailed', 'msgExportFailed',
     'problemCouldNotRead', 'problemUnsupportedFormat', 'problemHeicNotSupported', 'problemCouldNotDecode', 'problemNoPreview', 'problemMeasureTimedOut',
