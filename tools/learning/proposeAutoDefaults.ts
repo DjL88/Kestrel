@@ -30,7 +30,7 @@ export function fromFirestoreDoc(doc: Record<string, unknown>): PersonRecord | n
   const day = typeof doc.receivedDay === 'string' ? doc.receivedDay : '';
   const record = sanitiseEditRecord({
     v: 1, day, appVersion: doc.appVersion, camera: c.camera, lens: c.lens, iso: c.iso, shutter: c.shutter, subjectKind: c.subjectKind,
-    scene: c.scene, strength: c.strength, action: doc.action, proposal: doc.proposal, final: doc.final, tuning: c.tuning ?? undefined,
+    scene: c.scene, backdrop: c.backdrop, strength: c.strength, action: doc.action, proposal: doc.proposal, final: doc.final, tuning: c.tuning ?? undefined,
   });
   return record ? { person: typeof doc.subject === 'string' ? doc.subject : 'unknown', record } : null;
 }

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  biasPatch, editAction, editRecord, isoBucket, normaliseCamera, normaliseLens, sanitiseEditRecord, sceneOf, shutterBucket, untouchedAuto, type EditRecord,
+  backdropOf, biasPatch, editAction, editRecord, isoBucket, normaliseCamera, normaliseLens, sanitiseEditRecord, sceneOf, shutterBucket, untouchedAuto, type EditRecord,
 } from './editLearning';
 
 const fixture = JSON.parse(readFileSync(new URL('../../tests/fixtures/edit-learning/synthetic-history.json', import.meta.url), 'utf8')) as { records: unknown[] };
@@ -41,6 +41,10 @@ test('ISO and shutter are kept only as buckets', () => {
   assert.equal(shutterBucket(undefined), null);
   assert.equal(sceneOf(['bird', 'seascape']), 'seascape');
   assert.equal(sceneOf(['Puffin on a cliff']), null);
+  assert.equal(backdropOf(['bird', 'sky']), 'open-sky');
+  assert.equal(backdropOf(['bird', 'sky', 'seascape']), 'other');
+  assert.equal(backdropOf(['bird']), 'unknown', 'no sky label: never guessed');
+  assert.equal(backdropOf([]), 'unknown');
 });
 
 test('a record holds numbers and fixed words only: no file names, paths, GPS, serials or times finer than a day', () => {
@@ -58,7 +62,7 @@ test('a record holds numbers and fixed words only: no file names, paths, GPS, se
   assert.equal(record.final.exposure, 0.7);
   const text = JSON.stringify(record);
   for (const banned of ['.NEF', '.jpg', '/', 'GPS', 'serial', 'T23:']) if (banned !== '/') assert.ok(!text.includes(banned), banned);
-  assert.deepEqual(Object.keys(record).sort(), ['action', 'appVersion', 'camera', 'day', 'final', 'iso', 'lens', 'proposal', 'scene', 'shutter', 'strength', 'subjectKind', 'v']);
+  assert.deepEqual(Object.keys(record).sort(), ['action', 'appVersion', 'backdrop', 'camera', 'day', 'final', 'iso', 'lens', 'proposal', 'scene', 'shutter', 'strength', 'subjectKind', 'v']);
   // Species names never reach a record: only the fixed subject kinds.
   assert.equal(editRecord({ autoRecipe: {}, finalRecipe: {}, strength: 1, exif: {}, subjectKind: 'Atlantic puffin', appVersion: '26.12.0', nowMs: 0 }).subjectKind, null);
 });

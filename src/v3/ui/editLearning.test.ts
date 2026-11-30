@@ -62,7 +62,7 @@ test('sharing: off by default sends nothing; turning it on asks consent and queu
   const batches = calls.filter((c) => c.path === '/v1/learning/auto-edit');
   assert.equal(batches.length, Math.ceil(records.length / BATCH_MAX));
   const first = (batches[0].body as { records: Record<string, unknown>[] }).records[0];
-  assert.deepEqual(Object.keys(first).sort(), ['action', 'appVersion', 'camera', 'final', 'iso', 'lens', 'proposal', 'ref', 'scene', 'shutter', 'strength', 'subjectKind', 'tuning']);
+  assert.deepEqual(Object.keys(first).sort(), ['action', 'appVersion', 'backdrop', 'camera', 'final', 'iso', 'lens', 'proposal', 'ref', 'scene', 'shutter', 'strength', 'subjectKind', 'tuning']);
   assert.equal(first.ref, historyEntry(keys[0])!.ref);
   assert.equal(queuedCount(), 0);
 

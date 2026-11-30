@@ -32,7 +32,7 @@ test(`firestore${process.env.FIRESTORE_EMULATOR_HOST ? ' (emulator)' : ''}: auto
   const auto = (subject: string, ref: string, exposure: number) => ({
     subject, receivedDay: '2026-11-30', source: 'on-device' as const, capability: 'auto-edit' as const, action: 'edited' as const,
     proposal: { exposure: 0.2 }, final: { exposure }, appVersion: '26.12.0', ref,
-    context: { camera: { make: 'Nikon', model: 'Z 8' }, lens: null, iso: 3200 as const, shutter: null, subjectKind: 'bird' as const, scene: null, strength: 1, tuning: null },
+    context: { camera: { make: 'Nikon', model: 'Z 8' }, lens: null, iso: 3200 as const, shutter: null, subjectKind: 'bird' as const, scene: null, backdrop: 'open-sky' as const, strength: 1, tuning: null },
   });
   await s.append(auto('a', '0123456789abcdef', 0.5));
   await s.append(auto('a', '0123456789abcdef', 0.6));

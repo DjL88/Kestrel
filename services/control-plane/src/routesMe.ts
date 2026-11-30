@@ -389,7 +389,7 @@ export function meRoutes(ctx: AppContext): Route[] {
           subject, receivedDay, source: 'on-device', capability: 'auto-edit', action: r.action,
           proposal: definedOnly(r.proposal), final: definedOnly(r.final), appVersion: r.appVersion, ref: r.ref,
           context: {
-            camera: r.camera, lens: r.lens, iso: r.iso as AutoEditContext['iso'], shutter: r.shutter, subjectKind: r.subjectKind, scene: r.scene,
+            camera: r.camera, lens: r.lens, iso: r.iso as AutoEditContext['iso'], shutter: r.shutter, subjectKind: r.subjectKind, scene: r.scene, backdrop: r.backdrop ?? 'unknown',
             strength: r.strength, tuning: r.tuning ? definedOnly(r.tuning) : null,
           },
         });

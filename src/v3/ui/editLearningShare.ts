@@ -16,7 +16,7 @@ const SEND_EVERY_MS = 2 * 60_000;
 /** What one record looks like on the wire: the record, its random ref, and nothing else. */
 export interface WireRecord {
   ref: string; action: EditRecord['action']; proposal: EditRecord['proposal']; final: EditRecord['final']; tuning: EditRecord['proposal'] | null;
-  camera: EditRecord['camera']; lens: string | null; iso: number | null; shutter: string | null; subjectKind: string | null; scene: string | null;
+  camera: EditRecord['camera']; lens: string | null; iso: number | null; shutter: string | null; subjectKind: string | null; scene: string | null; backdrop: string;
   strength: number; appVersion: string;
 }
 
@@ -24,7 +24,7 @@ export function toWire(entry: HistoryEntry): WireRecord {
   const r = entry.record;
   return {
     ref: entry.ref, action: r.action, proposal: r.proposal, final: r.final, tuning: r.tuning ?? null, camera: r.camera, lens: r.lens,
-    iso: r.iso, shutter: r.shutter, subjectKind: r.subjectKind, scene: r.scene, strength: r.strength, appVersion: r.appVersion,
+    iso: r.iso, shutter: r.shutter, subjectKind: r.subjectKind, scene: r.scene, backdrop: r.backdrop, strength: r.strength, appVersion: r.appVersion,
   };
 }
 

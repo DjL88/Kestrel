@@ -48,6 +48,22 @@ export type ShutterBucket = (typeof SHUTTER_BUCKETS)[number];
 export const SCENE_KINDS = ['landscape', 'seascape', 'sky', 'night-sky', 'building', 'scene'] as const satisfies readonly SubjectKind[];
 export type SceneKind = (typeof SCENE_KINDS)[number];
 
+/**
+ * What is behind the subject, from the pipeline's own labels (src/core/subjectLabels.ts), never a guess: 'open-sky' when
+ * the labels say sky and nothing on the ground; 'other' when they name ground, water, plants, buildings or vehicles;
+ * 'unknown' otherwise (no labels pack, or the labels say neither). There is no flight or perch label, so a bird against
+ * open sky is NOT claimed to be flying: it is the honest stand-in for the birds-in-flight genre.
+ */
+export const BACKDROPS = ['open-sky', 'other', 'unknown'] as const;
+export type Backdrop = (typeof BACKDROPS)[number];
+const GROUND_LABELS: ReadonlySet<string> = new Set(['landscape', 'seascape', 'plant', 'flower', 'building', 'vehicle', 'boat', 'train', 'night-sky']);
+
+export function backdropOf(labels: readonly string[] | null | undefined): Backdrop {
+  if (!labels?.length) return 'unknown';
+  if (labels.some((label) => GROUND_LABELS.has(label))) return 'other';
+  return labels.includes('sky') ? 'open-sky' : 'unknown';
+}
+
 export interface EditRecordCamera { make: string; model: string }
 
 /** One photo's record, version 1. Every field is a number, a fixed word, or a cleaned camera/lens name. */
@@ -62,6 +78,8 @@ export interface EditRecord {
   shutter: ShutterBucket | null;
   subjectKind: SubjectKind | null;
   scene: SceneKind | null;
+  /** What is behind the subject (see `backdropOf`). */
+  backdrop: Backdrop;
   /** Auto's strength behind the final recipe, 0..1. */
   strength: number;
   action: EditAction;
@@ -191,7 +209,7 @@ export function editRecord(input: EditRecordInput): EditRecord {
     v: 1, day: dayOf(input.nowMs), appVersion: /^\d+\.\d+\.\d+$/.test(input.appVersion) ? input.appVersion : '0.0.0',
     camera: normaliseCamera(input.exif.make, input.exif.model), lens: normaliseLens(input.exif.lens),
     iso: isoBucket(input.exif.iso), shutter: shutterBucket(input.exif.exposureTime),
-    subjectKind: isSubjectKind(input.subjectKind) ? input.subjectKind : null, scene: sceneOf(input.labels),
+    subjectKind: isSubjectKind(input.subjectKind) ? input.subjectKind : null, scene: sceneOf(input.labels), backdrop: backdropOf(input.labels),
     strength, action: editAction(proposal, final, strength, tuning, input.allPartsOff),
     proposal, final, ...(tuning ? { tuning } : {}),
   };
@@ -227,6 +245,7 @@ export function sanitiseEditRecord(raw: unknown): EditRecord | null {
     shutter: (SHUTTER_BUCKETS as readonly unknown[]).includes(r.shutter) ? r.shutter as ShutterBucket : null,
     subjectKind: isSubjectKind(r.subjectKind) ? r.subjectKind : null,
     scene: (SCENE_KINDS as readonly unknown[]).includes(r.scene) ? r.scene as SceneKind : null,
+    backdrop: (BACKDROPS as readonly unknown[]).includes(r.backdrop) ? r.backdrop as Backdrop : 'unknown',
     strength: finite(r.strength) ? clamp(r.strength, 0, 1) : 1, action: r.action as EditAction,
     proposal: cleanValues(r.proposal), final: cleanValues(r.final), ...(Object.keys(tuning).length ? { tuning } : {}),
   };
@@ -257,4 +276,4 @@ export function untouchedAuto(recipe: Partial<PhotoEdit> | null | undefined, aut
 }
 
 /** Every subject kind and scene word a record may carry (for the server's and the tool's allowlists). */
-export const RECORD_VOCABULARY = { subjectKinds: SUBJECT_KINDS, scenes: SCENE_KINDS, isoBuckets: ISO_BUCKETS, shutterBuckets: SHUTTER_BUCKETS, actions: EDIT_ACTIONS, sliders: LEARNED_SLIDERS };
+export const RECORD_VOCABULARY = { subjectKinds: SUBJECT_KINDS, scenes: SCENE_KINDS, backdrops: BACKDROPS, isoBuckets: ISO_BUCKETS, shutterBuckets: SHUTTER_BUCKETS, actions: EDIT_ACTIONS, sliders: LEARNED_SLIDERS };

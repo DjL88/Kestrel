@@ -81,7 +81,7 @@ test('learning feature unconfigured: new opt-in is unavailable and legacy intake
 // ---- Auto-edit learning (V3): strict schema, consent first, latest wins, withdrawal deletes.
 const autoRecord = (over: Record<string, unknown> = {}) => ({
   ref: '0123456789abcdef', action: 'edited', proposal: { exposure: 0.4, warmth: 0.1 }, final: { exposure: 0.7, warmth: 0.05 }, tuning: null,
-  camera: { make: 'Nikon', model: 'Z 8' }, lens: 'NIKKOR Z 400mm f/4.5 VR S', iso: 3200, shutter: 'faster-1/2000', subjectKind: 'bird', scene: 'seascape',
+  camera: { make: 'Nikon', model: 'Z 8' }, lens: 'NIKKOR Z 400mm f/4.5 VR S', iso: 3200, shutter: 'faster-1/2000', subjectKind: 'bird', scene: 'seascape', backdrop: 'other',
   strength: 1, appVersion: '26.12.0', ...over,
 });
 
@@ -105,10 +105,15 @@ test('auto-edit records: refused before consent, stored after, latest version wi
     assert.equal(latest.capability, 'auto-edit');
     assert.equal(latest.source, 'on-device');
     assert.deepEqual(latest.context?.camera, { make: 'Nikon', model: 'Z 8' });
+    assert.equal(latest.context?.backdrop, 'other');
+    const older = autoRecord({ ref: 'aaaaaaaaaaaaaaaa' }) as Record<string, unknown>;
+    delete older.backdrop;
+    assert.equal((await h.call('POST', '/v1/learning/auto-edit', { token: h.user.token, body: { records: [older] } })).status, 200);
+    assert.equal(sink.all().find((r) => r.ref === 'aaaaaaaaaaaaaaaa')?.context?.backdrop, 'unknown');
     assert.match(latest.receivedDay, /^\d{4}-\d{2}-\d{2}$/);
     assert.notEqual(latest.subject, h.user.accountId);
     const withdrawal = await h.call('POST', '/v1/me/learning-consent', { token: h.user.token, body: { consent: false } });
-    assert.equal(withdrawal.body.deleted, 2);
+    assert.equal(withdrawal.body.deleted, 3);
     assert.equal(sink.count(), 0);
   } finally { await h.close(); }
 });
@@ -126,6 +131,7 @@ test('auto-edit records: anything outside the allowlist is refused whole', async
       autoRecord({ lens: 'a'.repeat(61) }),
       autoRecord({ iso: 1000 }),
       autoRecord({ shutter: '1/250' }),
+      autoRecord({ backdrop: 'in-flight' }),
       autoRecord({ proposal: { exposure: 9 } }),
       autoRecord({ final: { clarity: 0.2 } }),
       autoRecord({ strength: 1.5 }),

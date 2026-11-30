@@ -36,6 +36,8 @@ export const AUTO_EDIT_SUBJECT_KINDS = [
   'person', 'flower', 'plant', 'landscape', 'seascape', 'sky', 'night-sky', 'building', 'scene',
 ] as const;
 export const AUTO_EDIT_SCENES = ['landscape', 'seascape', 'sky', 'night-sky', 'building', 'scene'] as const;
+/** What is behind the subject, from the app's own labels (src/core/editLearning.ts backdropOf); never a claim of flight. */
+export const AUTO_EDIT_BACKDROPS = ['open-sky', 'other', 'unknown'] as const;
 export const AUTO_EDIT_ISO = [100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 102400] as const;
 export const AUTO_EDIT_SHUTTER = ['faster-1/2000', '1/2000-1/500', '1/500-1/125', '1/125-1/30', '1/30-1/4', 'slower-1/4'] as const;
 /** A camera or lens name: letters, digits, spaces and . + - / ( ) only (the app's own tidy), so free text never fits. */
@@ -49,6 +51,7 @@ export interface AutoEditContext {
   shutter: typeof AUTO_EDIT_SHUTTER[number] | null;
   subjectKind: typeof AUTO_EDIT_SUBJECT_KINDS[number] | null;
   scene: typeof AUTO_EDIT_SCENES[number] | null;
+  backdrop: typeof AUTO_EDIT_BACKDROPS[number];
   strength: number;
   tuning: Record<string, number> | null;
 }

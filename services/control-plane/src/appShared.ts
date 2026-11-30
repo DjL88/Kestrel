@@ -13,7 +13,7 @@ import { type GoogleKeys } from './googleIdToken.ts';
 import { type OidcKeys } from './oidcIdToken.ts';
 import { CLOUD_KINDS, RECIPE_INPUT_KINDS, type CloudOptions } from './cloudJobs.ts';
 import {
-  AUTO_EDIT_BATCH_MAX, AUTO_EDIT_ISO, AUTO_EDIT_RANGE, AUTO_EDIT_SCENES, AUTO_EDIT_SHUTTER, AUTO_EDIT_SLIDERS, AUTO_EDIT_SUBJECT_KINDS, LENS_NAME, NAME_PART,
+  AUTO_EDIT_BACKDROPS, AUTO_EDIT_BATCH_MAX, AUTO_EDIT_ISO, AUTO_EDIT_RANGE, AUTO_EDIT_SCENES, AUTO_EDIT_SHUTTER, AUTO_EDIT_SLIDERS, AUTO_EDIT_SUBJECT_KINDS, LENS_NAME, NAME_PART,
   LEARNING_ACTIONS, LEARNING_CAPABILITIES, LEARNING_SOURCES, type LearningSink,
 } from './learningSignal.ts';
 import { type CollabStore } from './collaboration.ts';
@@ -201,6 +201,8 @@ export const AutoEditRecord = z.object({
   shutter: z.enum(AUTO_EDIT_SHUTTER).nullable(),
   subjectKind: z.enum(AUTO_EDIT_SUBJECT_KINDS).nullable(),
   scene: z.enum(AUTO_EDIT_SCENES).nullable(),
+  /** Optional so a client from before the field still sends; stored as 'unknown' when absent. */
+  backdrop: z.enum(AUTO_EDIT_BACKDROPS).optional(),
   strength: z.number().finite().min(0).max(1),
   appVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
 }).strict();
