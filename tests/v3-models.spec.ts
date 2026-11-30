@@ -130,6 +130,9 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
     await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.5);
     await expect(page.getByTestId('v3-mask-row')).toHaveCount(1);
     await expect(page.getByTestId('v3-mask-row')).toContainText('Area 1');
+    // What drew it is recorded in the recipe and said in words (not only by colour or an icon).
+    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveAttribute('data-drawn-by', 'outline-pack');
+    await expect(page.getByTestId('v3-mask-row')).toContainText('Tapped area');
     await page.waitForTimeout(800);
     await page.keyboard.down('Alt');
     await page.mouse.click(box.x + box.width * 0.53, box.y + box.height * 0.5);
@@ -137,6 +140,35 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
     await expect(page.getByTestId('v3-mask-row')).toHaveCount(1); // the same area, changed, not a second one
     await page.getByTestId('v3-tap-done').click();
     await expect(page.getByTestId('v3-mask-hint')).toHaveCount(0);
+
+    // From the keyboard: arrows move the tap point (a crosshair with its place in words), Enter adds a new area there,
+    // Shift+Enter takes a part away from it; each tap is marked by shape (+ or −), not colour.
+    await page.getByTestId('v3-mask-add-tap').click();
+    await expect(page.getByTestId('v3-tap-point')).toHaveAttribute('aria-label', 'Tap point: 50% across, 50% down');
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    for (let n = 0; n < 3; n += 1) await page.keyboard.press('ArrowLeft');
+    await expect(page.getByTestId('v3-tap-point')).toHaveAttribute('aria-label', 'Tap point: 44% across, 50% down');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('v3-mask-row')).toHaveCount(2);
+    await expect(page.locator('[data-testid="v3-tap-marker"][data-add="yes"]')).toHaveCount(1);
+    await page.waitForTimeout(800);
+    for (let n = 0; n < 3; n += 1) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+Enter');
+    await expect(page.locator('[data-testid="v3-tap-marker"][data-add="no"]')).toHaveCount(1);
+    await expect(page.getByTestId('v3-mask-row')).toHaveCount(2);
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('v3-tap-point')).toHaveCount(0);
+
+    // One-click Subject from the pipeline's outline: says the outline pack drew it. Undo and Redo take it out and back.
+    await page.getByTestId('v3-mask-add-subject').click();
+    await expect(page.getByTestId('v3-mask-row')).toHaveCount(3);
+    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack \(SAM 2\.1\)/);
+    await page.waitForTimeout(800);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    await page.keyboard.press('Control+z');
+    await expect(page.getByTestId('v3-mask-row')).toHaveCount(2);
+    await page.keyboard.press('Control+Shift+z');
+    await expect(page.getByTestId('v3-mask-row')).toHaveCount(3);
   }
 
   // Back in Choose, each pick says it is ready to edit (the pipeline found its subject and outline first).
