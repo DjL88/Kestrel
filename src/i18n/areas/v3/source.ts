@@ -14,6 +14,7 @@ import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
 import { account } from './account';
+import { bursts } from './bursts';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -373,4 +374,6 @@ export const source = {
 
   // Projects home, optional account and Pro (kept from V2, switched off).
   ...account,
+  // Choose: the burst compare at 100% and the one-line shoot summary.
+  ...bursts,
 };

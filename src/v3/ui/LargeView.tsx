@@ -14,7 +14,7 @@ import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
 import { T, say } from './text';
 import { tierWord } from './Tile';
 
-export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone }: {
+export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst }: {
   engine: V3Engine;
   photo: V3Photo;
   index: number;
@@ -25,6 +25,8 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   onPrevious: () => void;
   onNext: () => void;
   phone: boolean;
+  /** Opens the burst's top three at 100% (shown only for a photo in a burst). */
+  onBurst?: () => void;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
@@ -79,6 +81,11 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} /><span>{verdictLine(photo)}</span></p>
         <ZoomControls zoom={zoom} onZoom={onZoom} label={say('zoomLevel', { value: Math.round(zoom.scale * 100) })}
           zoomInLabel={T.zoomIn} zoomOutLabel={T.zoomOut} fitLabel={T.zoomFit} keys={{ in: '+', out: '-' }} />
+        {onBurst && photo.groupSize > 1 && (
+          <button type="button" className="v3-button" aria-keyshortcuts="B" title={T.bcTipOpen} onClick={onBurst} data-testid="v3-large-burst">
+            <Icon name="burst" /><span>{T.chOpenBurst}</span>{!phone && <kbd>B</kbd>}
+          </button>
+        )}
         {phone && <p className="v3-hint">{T.chSwipeHint}</p>}
       </div>
       <div className="v3-large-decide">

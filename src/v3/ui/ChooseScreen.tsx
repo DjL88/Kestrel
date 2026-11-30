@@ -5,8 +5,10 @@
  *   Picks and the sort.
  * - Group by: Parts of the day | Subjects (approximate) | None. Each group can be renamed, split and merged
  *   (src/core/shootGroups.ts); names are kept in this browser.
+ * - After measuring, one calm summary line: photos · best · held for you · best light (unknown items left out).
  * - The windowed grid (captions under each thumbnail, never on it), "This photo" in a docking panel on a computer, the
- *   large view (Space), the focus check at 100% (Z) and "Edit my best" with its −/+ stepper.
+ *   large view (Space), the focus check at 100% (Z), a burst's top three side by side at 100% (B) and "Edit my best"
+ *   with its −/+ stepper.
  * - On a phone: a three-column grid, a tap opens the photo full screen with the decisions under it, up/down or ▲ ▼ change
  *   photo, Select (or a long press) chooses several, and the primary sits in the thumb row above the tab bar.
  * Nothing here decides on its own: only the person's buttons and keys keep or set aside a photo.
@@ -15,6 +17,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
+import { BurstCompare } from './BurstCompare';
+import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
 import {
   chooseGrouping, chooseSections, editsFromKeys, editsToKeys, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits,
@@ -60,6 +64,17 @@ function timeRange(group: ShootGroup): string {
   return from === to ? from : `${from}–${to}`;
 }
 
+/** One item of the summary line in words; an item that cannot be said (no clock) is left out. */
+function summaryWord(item: ShootLineItem): string {
+  switch (item.key) {
+    case 'ssTotal': return photoCount(item.count);
+    case 'ssBest': return say('ssBest', { count: item.count });
+    case 'ssHeld': return say('ssHeld', { count: item.count });
+    case 'ssLight': return clock ? say('ssLight', { time: clock.format(item.at) }) : '';
+    default: return '';
+  }
+}
+
 export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; snapshot: V3Snapshot; onEdit: (id?: string) => void }) {
   const tell = useSay();
   const shellPhone = useShellLayout() === 'phone';
@@ -70,6 +85,7 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const [sort, setSort] = useState<ChooseSort>('shoot');
   const [stackBursts, setStackBursts] = useState(true);
   const [openBurst, setOpenBurst] = useState<string | null>(null);
+  const [compare, setCompare] = useState<BurstView | null>(null);
   const [groupBy, setGroupByState] = useState<GroupBy>(loadGroupBy);
   // Kept by each photo's lasting key (file name, size, capture time), turned into this session's photo ids here.
   const [storedEdits, setStoredEdits] = useState<GroupEdit[]>(loadGroupEdits);
@@ -177,11 +193,21 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   }, [flat, selectedIndex]);
   const closeLarge = useCallback(() => { setLarge(false); focusGrid(); }, [focusGrid]);
   const closeFocus = useCallback(() => { setFocusOpen(false); focusGrid(); }, [focusGrid]);
+  /** Opening a burst shows its top three at 100%; its frames also open in the grid, for after. */
   const toggleBurst = useCallback(() => {
+    if (compare) { setCompare(null); focusGrid(); return; }
     if (!selected || selected.groupSize <= 1) return;
     if (!stackBursts) setStackBursts(true);
-    setOpenBurst((group) => (group === selected.groupId ? null : selected.groupId));
-  }, [selected, stackBursts]);
+    setOpenBurst(selected.groupId);
+    setLarge(false);
+    setFocusOpen(false);
+    setCompare(burstView(photosNow.current, selected.groupId));
+  }, [selected, stackBursts, compare, focusGrid]);
+  const closeCompare = useCallback((currentId: string | null) => {
+    setCompare(null);
+    if (currentId) { setSelectedId(currentId); anchor.current = currentId; }
+    focusGrid();
+  }, [focusGrid]);
   const openInEdit = useCallback(() => {
     if (!selected) return;
     if (!selected.picked) { tell('info', T.chAddToPicksFirst); return; }
@@ -242,6 +268,9 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
 
   const { total, measured, arriving, unreadable } = snapshot.counts;
   const heldForYou = counts.review;
+  const measuringDone = total > 0 && arriving === 0 && !snapshot.importing;
+  const summaryItems = useMemo(() => (measuringDone ? shootLine(snapshot.photos) : []), [measuringDone, snapshot.photos]);
+  const summaryText = summaryItems.map(summaryWord).filter(Boolean).join(' · ');
   const groupLabel = currentGroup ? groupName(currentGroup, words) : '';
 
   const grid = (
@@ -251,14 +280,15 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
         focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex} />
       {large && selected && (
         <LargeView engine={engine} photo={selected} index={selectedIndex} total={flat.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
-          onPrevious={() => stepPhoto(-1)} onNext={() => stepPhoto(1)} phone={phone} />
+          onPrevious={() => stepPhoto(-1)} onNext={() => stepPhoto(1)} phone={phone} onBurst={toggleBurst} />
       )}
       {focusOpen && selected && <FocusCheck engine={engine} photo={selected} onClose={closeFocus} />}
+      {compare && <BurstCompare engine={engine} photos={byId} view={compare} phone={phone} onClose={closeCompare} />}
     </div>
   );
   const panel = (
     <Loupe engine={engine} photo={selected} onOpenLarge={() => setLarge(true)} onFocusCheck={() => setFocusOpen(true)}
-      onToggleBurst={toggleBurst} burstOpen={Boolean(selected && openBurst === selected.groupId)} />
+      onToggleBurst={toggleBurst} burstOpen={compare !== null} />
   );
 
   return (
@@ -266,7 +296,9 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
       <div className="v3-choose-head">
         <h2 className="v3-count-heading">{photoCount(total)}</h2>
         <p className="v3-progress-line" data-testid="v3-choose-summary">
-          {say('chHeader', { count: total, best: counts.best, look: heldForYou })}
+          {summaryText
+            ? <span title={T.ssTip} aria-label={`${T.ssLabel}: ${summaryText}`} data-testid="v3-shoot-summary">{summaryText}</span>
+            : say('chHeader', { count: total, best: counts.best, look: heldForYou })}
           <span className="v3-muted"> · {arriving > 0 || snapshot.importing ? say('measuring', { done: measured, total }) : say('allMeasured', { total: measured })}</span>
           {unreadable > 0 && <span className="v3-muted"> · {say('unreadableCount', { count: unreadable })}</span>}
         </p>
