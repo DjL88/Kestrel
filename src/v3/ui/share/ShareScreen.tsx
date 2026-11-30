@@ -186,7 +186,6 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
         </>
       )}
       <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />
-      {phone ? null : <button type="button" className="v3-primary v3-wide" disabled={!canSave} onClick={save} data-testid="v3-share-save-panel"><Icon name="export" /><span>{primaryLabel}</span></button>}
       {mode === 'formats' && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
       {(running || progress) && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">

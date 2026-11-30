@@ -146,7 +146,7 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
   const focused = props.focus === shape.id;
   return (
     <div className={`v3-share-card${focused ? ' is-focus' : ''}${ticked ? ' is-ticked' : ''}`} data-testid="v3-share-shape" data-shape={shape.id}
-      style={{ width }}>
+      style={{ width: Math.max(width, CARD_MIN_W) }}>
       <div className="v3-share-card-head">
         <label className="v3-check v3-share-tick">
           <input type="checkbox" checked={ticked} onChange={(event) => props.onTick(shape.id, event.currentTarget.checked)} aria-label={say('shapeSave', { name })} />
@@ -188,6 +188,11 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
 }
 
 const ROW_HEIGHT = 230;
+/** A card's words and buttons under or over its photo (name, tick, size, fit, versions), in screen pixels. */
+const CARD_CHROME = 150;
+/** The narrowest a card is, so its name and buttons fit beside a small photo. */
+const CARD_MIN_W = 170;
+const CARD_GAP = 24;
 
 export function FormatsCanvas(props: CanvasProps) {
   return props.phone ? <PhoneFormats {...props} /> : <BoardFormats {...props} />;
@@ -211,13 +216,38 @@ function BoardFormats(props: CanvasProps) {
   }, []);
 
   const aspects = props.layouts.map((l) => l.output.width / l.output.height);
-  const spots = canvasRows(aspects, Math.max(400, size.width - 48), ROW_HEIGHT);
-  const contentW = Math.max(1, ...spots.map((s) => s.x + s.w));
-  const contentH = Math.max(1, ...spots.map((s) => s.y + s.h + 120));
+  const world = canvasRows(aspects, Math.max(400, size.width - 48), ROW_HEIGHT);
+  // Only the photos zoom: each card's words, tick boxes and version buttons stay at their own size (11 px text and
+  // 44-48 px targets at every zoom), so the cards are laid out on screen from the photos' zoomed sizes.
+  const rows = [...new Set(world.map((s) => s.y))];
+  const rowOf = world.map((s) => rows.indexOf(s.y));
+  const rowPhotoH = rows.map((_, r) => Math.max(...world.filter((_, i) => rowOf[i] === r).map((s) => s.h)));
+  const rowPhotoW = rows.map((_, r) => world.filter((_, i) => rowOf[i] === r).reduce((sum, s) => sum + s.w, 0));
+  const rowCount = rows.map((_, r) => rowOf.filter((k) => k === r).length);
+  const place = (zoom: number) => {
+    const out: { x: number; y: number; w: number; h: number }[] = [];
+    let y = 0;
+    rows.forEach((_, r) => {
+      let x = 0;
+      world.forEach((s, i) => {
+        if (rowOf[i] !== r) return;
+        const w = Math.round(s.w * zoom), h = Math.round(s.h * zoom);
+        out[i] = { x, y, w, h };
+        x += Math.max(w, CARD_MIN_W) + CARD_GAP;
+      });
+      y += Math.round(rowPhotoH[r] * zoom) + CARD_CHROME + CARD_GAP;
+    });
+    return out;
+  };
+  const spots = place(view.zoom).map((s) => ({ ...s, x: s.x + view.x, y: s.y + view.y }));
 
   const fitAll = () => {
-    const zoom = clampViewZoom(Math.min(1.6, (size.width - 48) / contentW, (size.height - 48) / contentH));
-    setView({ zoom, x: Math.max(24, (size.width - contentW * zoom) / 2), y: 24 });
+    const widest = Math.max(1, ...rows.map((_, r) => rowPhotoW[r] / Math.max(1, size.width - 48 - (rowCount[r] - 1) * CARD_GAP)));
+    const tall = rowPhotoH.reduce((a, b) => a + b, 0) / Math.max(1, size.height - 48 - rows.length * (CARD_CHROME + CARD_GAP));
+    const zoom = clampViewZoom(Math.min(1.6, 1 / widest, 1 / Math.max(1e-6, tall)));
+    const laid = place(zoom);
+    const contentW = Math.max(1, ...laid.map((s) => s.x + Math.max(s.w, CARD_MIN_W)));
+    setView({ zoom, x: Math.max(24, (size.width - contentW) / 2), y: 24 });
   };
   // A new photo or a new shape starts with everything in view.
   const shapeKey = props.layouts.map((l) => l.shape.id).join(' ');
@@ -269,9 +299,9 @@ function BoardFormats(props: CanvasProps) {
     <div className="v3-share-board">
       <div ref={box} className="v3-share-surface" aria-label={T.shareCanvasLabel} role="region" data-testid="v3-share-canvas"
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
-        <div className="v3-share-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
-          {props.layouts.map((layout, i) => (
-            <div key={layout.shape.id} className="v3-share-spot" style={{ left: spots[i].x, top: spots[i].y }}>
+        <div className="v3-share-world">
+          {props.layouts.map((layout, i) => spots[i] && (
+            <div key={layout.shape.id} className="v3-share-spot" style={{ left: spots[i].x, top: spots[i].y, minWidth: CARD_MIN_W }}>
               <ShapeCard props={props} layout={layout} width={spots[i].w} height={spots[i].h} />
             </div>
           ))}

@@ -16,6 +16,8 @@ import { loadImage } from './shareDraw';
 export type CarouselHow = 'wide' | 'several';
 
 export interface CarouselSettings { how: CarouselHow; panels: number; shape: CarouselShape; keepOff: boolean; offset: number | null; order: string[] }
+const baseCache = new WeakMap<V3Photo, PhotoBase>();
+const baseOf = (photo: V3Photo): PhotoBase => { let base = baseCache.get(photo); if (!base) { base = photoBase(photo); baseCache.set(photo, base); } return base; };
 export const DEFAULT_CAROUSEL: CarouselSettings = { how: 'wide', panels: 3, shape: '45', keepOff: true, offset: null, order: [] };
 
 /** A panel: which photo, and its rectangle in whole pixels of that photo's base frame. */
@@ -83,7 +85,9 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
   const panels = carouselPanels(settings, current, picks);
   const count = panels.length;
   useEffect(() => { if (at >= count) setAt(Math.max(0, count - 1)); }, [at, count]);
-  const bases = useMemo(() => new Map(panels.map((p) => [p.photo.id, photoBase(p.photo)])), [panels]);
+  // One base per photo object (a WeakMap): the same photo gives the same base, so the panel canvases redraw only when
+  // a photo really changes, not on every snapshot tick.
+  const bases = new Map(panels.map((p) => [p.photo.id, baseOf(p.photo)]));
   const wide = settings.how === 'wide' && current ? planCarousel({ width: bases.get(current.id)!.width, height: bases.get(current.id)!.height, panels: settings.panels, panelAspect: CAROUSEL_ASPECT[settings.shape], subject: bases.get(current.id)!.subject, keepOffJoins: settings.keepOff, offset: settings.offset }) : null;
   const swipe = useRef<number | null>(null);
   const stripWidth = phone ? 340 : 720;
