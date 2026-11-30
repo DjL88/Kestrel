@@ -1,6 +1,6 @@
 /**
  * Edit's own keys, as pure rules (unit-tested in photoKeys.test.ts). Keys that are commands in the shell's one registry
- * (input/commands.ts: ← → photo, \ before, Z fit or 100%, + − zoom, G picks, Esc back, Mod+Z undo) are NOT read here:
+ * (input/commands.ts: ← → photo, \ before, Z fit or 100%, + − zoom, E zoom to eye, G picks, Esc back, Mod+Z undo) are NOT read here:
  * Edit registers those commands, so the keyboard, macro pads, dials and controllers all reach them the same way. This
  * file reads only the rest:
  *

@@ -98,8 +98,8 @@ test('import and export: a small file of names and numbers; bad, foreign or newe
 });
 
 test('genre from what the pipeline found; unknown stays unknown; this photo\'s genre is listed first', () => {
-  assert.deepEqual(genresForPhoto('bird', ['bird in flight']), ['birds-in-flight', 'perched-birds']);
-  assert.deepEqual(genresForPhoto('bird', []), ['perched-birds', 'birds-in-flight']);
+  assert.deepEqual(genresForPhoto('bird', ['bird in flight']), ['birds-in-flight', 'birds', 'perched-birds']);
+  assert.deepEqual(genresForPhoto('bird', []), ['birds', 'perched-birds', 'birds-in-flight'], 'a bird of unknown pose is "birds", never assumed perched');
   assert.deepEqual(genresForPhoto('aircraft'), ['aircraft-motorsport']);
   assert.deepEqual(genresForPhoto(null), []);
   assert.deepEqual(genresForPhoto('scene'), []);

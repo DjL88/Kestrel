@@ -90,7 +90,7 @@ class SchemaAndAnonymity(unittest.TestCase):
     def test_genre_follows_the_app_and_unknown_stays_unknown(self):
         self.assertEqual(genre_of('bird', 'in-flight'), 'birds-in-flight')
         self.assertEqual(genre_of('building', 'building'), 'architecture')
-        self.assertEqual(genre_of('bird', None), 'perched-birds')
+        self.assertEqual(genre_of('bird', None), 'birds')
         self.assertEqual(genre_of('landscape', 'sunset'), 'golden-hour')
         self.assertIsNone(genre_of('scene', None))
         self.assertIsNone(genre_of(None, 'in-flight'))

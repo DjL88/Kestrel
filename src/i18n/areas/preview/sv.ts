@@ -80,4 +80,6 @@ export const sv: AreaTranslation<typeof source> = {
   v3DesktopName: "Öppna InFlight V3",
   v3DesktopDesc: "När du slår på detta öppnas InFlight V3, den nya arbetsytan som fortfarande byggs, i det här fönstret. Knappen Tillbaka till InFlight V2 tar dig tillbaka hit och slår av detta.",
   v3DesktopBack: "Tillbaka till InFlight V2",
+  v3LinkedProjectsName: "InFlight V3-projekt kommer ihåg sina foton",
+  v3LinkedProjectsDesc: "Endast i skrivbordsappen. Foton som läggs till i InFlight V3 länkas till där de ligger, så att ett projekt öppnar dem igen och Länka om hittar de som har flyttats. Varje foto läses helt från sin mapp, vilket kan gå långsammare.",
 };
