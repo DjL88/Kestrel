@@ -16,6 +16,12 @@ import { isDesktopApp } from './providers/desktopShell.ts';
 import { keepsNativeMenu } from './core/appChrome.ts';
 import { manageOfflineWorker } from './providers/offlineWorker.ts';
 import { installOverlayBack } from './providers/overlayBack.ts';
+import { v3StartPage } from './v2/engineClient/workflowPreview.ts';
+
+// Open InFlight V3 (Settings → Preview features) holds over a restart in the desktop app: go straight to V3, before V2
+// draws anything. Switched off, nothing changes. Storage that cannot be read counts as off.
+const startInV3 = (() => { try { return v3StartPage(window.location.pathname, isDesktopApp(), localStorage); } catch { return null; } })();
+if (startInV3) window.location.replace(startInV3);
 
 // The InFlight workspace (V2). The previous Library and Editor were retired on 26 Nov 2026.
 const V2Root = lazy(() => import('./v2/V2Root.tsx'));
@@ -27,7 +33,7 @@ applyDisplay(loadDisplay());
 installOverlayBack();
 setGpuRenderer(renderEditOnGpu);
 
-createRoot(document.getElementById('root')!).render(
+if (!startInV3) createRoot(document.getElementById('root')!).render(
   <><Suspense fallback={null}><V2Root /></Suspense><Splash /></>,
 );
 

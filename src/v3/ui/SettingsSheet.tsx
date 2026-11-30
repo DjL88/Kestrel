@@ -14,6 +14,7 @@ import {
 import { commandById, type V3CommandId } from './input/commands';
 import { lastPointerKind, subscribePointerKind } from './input/pen';
 import { slotName } from './KeySheet';
+import { BuildInfoSection } from './BuildInfoSection';
 import { PacksSection } from './PacksSection';
 import { Sheet } from './Sheet';
 import {
@@ -201,6 +202,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <p className="v3-muted">{T.penHint}</p>
         {pointer && <p className="v3-muted">{say('penSeen', { kind: pointer === 'pen' ? T.inputPen : pointer === 'touch' ? T.inputTouch : T.inputMouse })}</p>}
       </section>
+
+      <BuildInfoSection />
     </Sheet>
   );
 }
