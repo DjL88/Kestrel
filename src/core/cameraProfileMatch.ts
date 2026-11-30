@@ -6,7 +6,7 @@
  *
  *   1. the person's own profile for this model and picture style;
  *   2. the person's own profile for this model, nearest style (the brand's Standard-equivalent, else any);
- *   3. a shipped or shared profile for this model and style;
+ *   3. a shipped or shared profile for this model and style, else for this model's nearest style;
  *   4. the same series (Z6, Z6II and Z6III);
  *   5. the same family (any Z);
  *   6. the same brand (any Nikon);
@@ -39,6 +39,7 @@ export type MatchLevel =
   | 'own-model-style'
   | 'own-model-nearest-style'
   | 'shared-model-style'
+  | 'shared-model-nearest-style'
   | 'series'
   | 'family'
   | 'brand'
@@ -68,6 +69,7 @@ export const LOOK_STRENGTH: Record<MatchLevel, number> = {
   'own-model-style': 1,
   'own-model-nearest-style': 0.85,
   'shared-model-style': 0.95,
+  'shared-model-nearest-style': 0.8,
   series: 0.75,
   family: 0.6,
   brand: 0.45,
@@ -215,8 +217,18 @@ export function matchCameraProfile(camera: CameraIdentity, profiles: readonly Ca
       `Look: your ${brandLabel(want.brand)} ${label}, ${nearest.style} (no ${style || 'matching'} profile yet)`,
     );
   }
-  const sharedExact = shared.find((x) => style !== '' && sameStyle(x.p.style, style)) ?? (style === '' ? preferStandard(shared)[0] : undefined);
+  const sharedExact = shared.find((x) => style !== '' && sameStyle(x.p.style, style));
   if (sharedExact) return result('shared-model-style', sharedExact.p, 'cameraLook.shared', `Look: ${brandLabel(want.brand)} ${label}, ${sharedExact.p.style}`);
+  if (shared.length > 0) {
+    // This model's own profile in another style is still nearer than any relative.
+    const nearest = preferStandard(shared)[0]!.p;
+    return result(
+      'shared-model-nearest-style',
+      nearest,
+      'cameraLook.sharedNearestStyle',
+      `Look: ${brandLabel(want.brand)} ${label}, ${nearest.style} (no ${style || 'matching'} profile yet)`,
+    );
+  }
 
   const pick = (xs: typeof withN) => {
     // Prefer own over shared, the same style, then the Standard-equivalent.

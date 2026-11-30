@@ -78,7 +78,7 @@ test('only the look is borrowed: sensor values never come from another model', (
 });
 
 test('borrowed looks are softened more the further away they are', () => {
-  const order = ['own-model-style', 'shared-model-style', 'own-model-nearest-style', 'series', 'family', 'brand', 'neutral'] as const;
+  const order = ['own-model-style', 'shared-model-style', 'own-model-nearest-style', 'shared-model-nearest-style', 'series', 'family', 'brand', 'neutral'] as const;
   for (let i = 1; i < order.length; i++) assert.ok(LOOK_STRENGTH[order[i]!] < LOOK_STRENGTH[order[i - 1]!], order[i]);
   const z6iii = { make: 'Nikon', model: 'Z6III', style: 'AUTO' };
   const series = matchCameraProfile(z6iii, [p('a', 'Nikon', 'Z 6_2', 'AUTO')]);
@@ -86,4 +86,19 @@ test('borrowed looks are softened more the further away they are', () => {
   const brand = matchCameraProfile(z6iii, [p('c', 'Nikon', 'D850', 'AUTO')]);
   assert.ok(series.softening < fam.softening && fam.softening < brand.softening);
   assert.equal(Math.round((series.strength + series.softening) * 100) / 100, 1);
+});
+
+test('a shared profile of the same model in another style is used before any relative, with a true reason', () => {
+  const z6iii = { make: 'NIKON CORPORATION', model: 'NIKON Z 6_3', style: 'AUTO' };
+  const m = matchCameraProfile(z6iii, [
+    p('shared-z63-vivid', 'Nikon', 'Z6III', 'VIVID', 'shared'),
+    p('shared-z63-std', 'Nikon', 'Z6III', 'STANDARD', 'shared'),
+    p('own-z62', 'NIKON CORPORATION', 'NIKON Z 6_2', 'AUTO'),
+  ]);
+  assert.equal(m.level, 'shared-model-nearest-style');
+  assert.equal(m.look?.id, 'shared-z63-std', 'the Standard-equivalent before Vivid');
+  assert.equal(m.sensor?.id, 'shared-z63-std', 'same model, so its sensor values apply');
+  assert.equal(m.strength, LOOK_STRENGTH['shared-model-nearest-style']);
+  assert.equal(m.reason, 'Look: Nikon Z6III, STANDARD (no AUTO profile yet)');
+  assert.doesNotMatch(m.reason, /no Z6III profile/);
 });
