@@ -70,5 +70,14 @@ test('auto edit: explains every change, never touches white balance or crop', ()
   assert.ok(r.recipe.sliders.exposure > 0.5, `exposure ${r.recipe.sliders.exposure}`);
   assert.equal(r.recipe.sliders.temperature, 0);
   assert.equal(r.recipe.crop, null);
-  assert.ok(r.notes.some((n) => n.startsWith('Exposure')));
+  assert.ok(r.notes.some((n) => n.startsWith('Brightened') && n.includes('(Exposure)') && n.includes('subject')), r.notes.join(' / '));
+});
+
+test('choose: every tier starts with a verdict that says why, and Good says what holds it back', async () => {
+  const { verdictFor } = await import('../choose/choose');
+  const m = { subjectSharpness: { known: true, value: 0.4 }, sharpness: { known: true, value: 0.5 }, lightness: 0.5, clippedHighlights: 0 } as unknown as Parameters<typeof verdictFor>[1];
+  assert.match(verdictFor('best', m, 80, 60, 0, 3, false), /^Best: the first pick of its burst of 3/);
+  assert.match(verdictFor('good', m, 50, 60, 1, 3, false), /^Good, not Best: number 2 of a burst of 3/);
+  assert.match(verdictFor('good', m, 50, 60, 0, 1, false), /Best starts at 60.*Sharpness is what holds it back \(40 of 100\)/);
+  assert.match(verdictFor('look', m, 30, 60, 0, 1, true), /^Have a look: .*nothing is skipped/);
 });

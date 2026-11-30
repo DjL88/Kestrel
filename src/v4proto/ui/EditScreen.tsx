@@ -166,6 +166,13 @@ export function EditScreen({ engine, vision, onVision, focus, onNext, onBack }: 
             </p>
           </section>
           <aside className="v4-stage" aria-label="Suggestions and adjustments">
+            {view.autoNotes.length > 0 && view.history.labels[0] === 'Automatic edit' && (
+              <section className="v4-panel" data-testid="v4-what-changed" aria-labelledby="v4-what-title">
+                <h2 id="v4-what-title">What the automatic edit changed</h2>
+                <ul className="v4-notes small">{view.autoNotes.map((n) => <li key={n}>{n}</li>)}</ul>
+                <p className="small muted">{view.history.position === 0 ? 'Undone: you are looking at the original.' : 'White balance and crop were left as shot. Undo removes all of it in one step.'}</p>
+              </section>
+            )}
             <section className="v4-panel" data-testid="v4-helper" aria-labelledby="v4-sug-title">
               <h2 id="v4-sug-title">Suggestions{shown.length ? ` (${shown.length} of ${shown.length + more})` : ''}</h2>
               {!ready && !measured ? <p className="muted small">Looking at the picture.</p>
@@ -209,9 +216,7 @@ export function EditScreen({ engine, vision, onVision, focus, onNext, onBack }: 
                   {view.history.labels.map((label, i) => <li key={`${label}-${i}`} className={i >= view.history.position ? 'future' : undefined}>{label}</li>)}
                 </ol>
               )}
-              {view.autoNotes.length > 0 && view.history.labels[0] === 'Automatic edit' && (
-                <details><summary className="small">What the automatic edit did</summary><ul className="v4-notes">{view.autoNotes.map((n) => <li key={n}>{n}</li>)}</ul></details>
-              )}
+
               <div className="v4-row">
                 <button type="button" className="btn" disabled={view.history.position === 0} onClick={() => engine.undo(photo.id)}>Undo</button>
                 <button type="button" className="btn" disabled={view.history.position >= view.history.labels.length} onClick={() => engine.redo(photo.id)}>Redo</button>

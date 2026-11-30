@@ -35,6 +35,31 @@ export function reasonsFor(m: Measures, rank: number, size: number): string[] {
   return out;
 }
 
+/**
+ * The first line of the reasons: why this tier and not the next one up, in words a person can check. Scores are the
+ * same 0 to 100 used to rank (sharpness 70%, exposure 30%, less for clipped areas); "Best" is the top quarter of this
+ * shoot, at least 45, and first pick of its burst.
+ */
+export function verdictFor(tier: Tier, m: Measures, sc: number, bestFrom: number, rank: number, size: number, soft: boolean): string {
+  if (tier === 'look') {
+    return soft
+      ? 'Have a look: the subject may not be sharp. You decide; nothing is skipped for you.'
+      : `Have a look: ${Math.round(m.clippedHighlights * 100)}% of the picture is pure white. You decide; nothing is skipped for you.`;
+  }
+  if (tier === 'best') return `Best: the first pick of ${size > 1 ? `its burst of ${size}` : 'its moment'}, and in the top quarter of this shoot (scores ${sc}; Best starts at ${bestFrom}).`;
+  if (rank > 0) return `Good, not Best: number ${rank + 1} of a burst of ${size}. The first pick of the burst scores higher.`;
+  return `Good, not Best: scores ${sc}, and Best starts at ${bestFrom} for this shoot. ${weakest(m)}`;
+}
+
+/** The measurement holding a photo back most, as one sentence. */
+function weakest(m: Measures): string {
+  const sharp = m.subjectSharpness.known ? m.subjectSharpness.value : m.sharpness.known ? m.sharpness.value : null;
+  const exposure = 1 - Math.min(1, Math.abs(m.lightness - 0.55) / 0.45);
+  if (m.clippedHighlights > 0.02) return 'Some bright areas are pure white.';
+  if (sharp !== null && sharp < exposure) return `Sharpness is what holds it back (${Math.round(sharp * 100)} of 100).`;
+  return m.lightness < 0.55 ? 'It is darker than ideal; the edit can lift it.' : 'It is brighter than ideal; the edit can bring it down.';
+}
+
 export function choose(items: readonly ChooseInput[]): Map<string, ChooseResult> {
   const sorted = [...items].sort((a, b) => (a.takenAt ?? a.order) - (b.takenAt ?? b.order) || a.order - b.order);
   const groups: ChooseInput[][] = [];
@@ -59,7 +84,8 @@ export function choose(items: readonly ChooseInput[]): Map<string, ChooseResult>
       const sc = score(m);
       const soft = m.subjectSharpness.known ? m.subjectSharpness.value < 0.45 : m.sharpness.known && m.sharpness.value < 0.25;
       const tier: Tier = soft || m.clippedHighlights > 0.08 ? 'look' : rank === 0 && sc >= bestLine && sc >= 45 ? 'best' : 'good';
-      results.set(item.id, { burst, tier, reasons: reasonsFor(m, rank, group.length) });
+      const verdict = verdictFor(tier, m, sc, Math.max(45, bestLine), rank, group.length, soft);
+      results.set(item.id, { burst, tier, reasons: [verdict, ...reasonsFor(m, rank, group.length)] });
     });
   }
   return results;
