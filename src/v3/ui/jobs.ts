@@ -40,6 +40,8 @@ export interface Receipt {
   notes: string[];
   items: ReceiptItem[];
   failed: boolean;
+  /** A file or folder on this computer the job really wrote, for Show in folder (desktop app only). */
+  reveal?: string;
 }
 
 export interface JobsView {
@@ -159,9 +161,17 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const held = raw.held ?? [];
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
     const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed : T.receiptCouldNotEdit;
+    // A save says "saved" only for files really written (desktop) or handed to the browser (web), and where. A save
+    // job that ended without saving anything says so plainly, and is not a tick (D1: the desktop app once said
+    // "✓ Share · 1 photos" with no file written).
+    const saves = raw.kind === 'export' || raw.kind === 'video';
+    const saved = saves && raw.saved && raw.saved.count > 0 ? raw.saved : null;
+    const savedNothing = saves && !saved && raw.status !== 'stopped';
+    const where = saved ? (saved.where ? say('savedIn', { place: saved.where }) : T.savedToDownloads) : null;
     receipts.push({
-      id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
+      id: raw.id, title: engineReceiptTitle(raw), summary: savedNothing && (raw.kind === 'export' || failed.length === 0) ? T.savedNothing : engineSummary(raw),
       notes: [
+        ...(where ? [where] : []),
         ...(raw.status === 'stopped' ? [T.jobStoppedWord] : []),
         ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
       ],
@@ -169,7 +179,8 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
       ],
-      failed: raw.status === 'failed' || failed.length > 0,
+      failed: raw.status === 'failed' || failed.length > 0 || savedNothing,
+      ...(saved?.where ? { reveal: saved.where } : {}),
     });
   }
   return { jobs, receipts, kinds };
