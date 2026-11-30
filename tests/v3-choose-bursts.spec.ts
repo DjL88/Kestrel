@@ -143,11 +143,13 @@ test('a burst opens as its top three side by side at 100%, with plain reasons; k
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('p');
     await expect(frames.first().getByRole('button', { name: 'Keep' })).toHaveAttribute('aria-pressed', 'true');
-    // Every control has a one-line tooltip and a 44 px target.
+    // Every control has a one-line tooltip; targets are 44 px on touch and 36 px with a mouse (owner, 30 Nov: Choose at
+    // about 80% of its size on a computer).
+    const least = info.project.name === 'phone' ? 44 : 36;
     for (const button of await compare.locator('button').all()) {
       const title = (await button.getAttribute('title')) ?? (await button.evaluate((b) => b.closest('[title]')?.getAttribute('title') ?? null));
       expect(title, await button.innerText()).toBeTruthy();
-      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(least);
     }
     await page.keyboard.press('Escape');
   }

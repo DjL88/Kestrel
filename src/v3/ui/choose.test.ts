@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 import type { V3Photo } from '../contract';
 import { isYourChoice as engineIsYourChoice } from '../engine/helpers';
 import { chooseKeyAction, type KeyInput } from './keys';
-import { CHOOSE_CHIPS, MORE_FILTERS, choiceSummary, filterCounts, isYourChoice, sortPhotos, visiblePhotos } from './filters';
+import { CAMERA_FILTERS, CHOOSE_CHIPS, MORE_FILTERS, cameraFilterStars, choiceSummary, filterCounts, isYourChoice, sortPhotos, visiblePhotos } from './filters';
 import { classifyUpDown, moveInSections, revealTile, sectionLayout, sectionOf, sectionWindow, tileAt } from './chooseLayout';
-import { chooseSections, editsFromKeys, editsToKeys, groupName, shootPhotos, subjectLook } from './chooseGroups';
+import { cameraOf, chooseSections, editsFromKeys, editsToKeys, groupName, shootPhotos, subjectLook } from './chooseGroups';
 import { pickRange } from './PickBar';
 import { shootGrouping, splitAtEdit, mergeEdit, renameEdit } from '../../core/shootGroups';
 import { choose } from '../../i18n/areas/v3/choose';
@@ -49,9 +49,9 @@ const p = (id: string, extra: Partial<FP> = {}): FP => ({
   id, tier: 'good', decision: null, picked: false, groupId: id, groupRank: 0, groupSize: 1, rating: 0, exif: {}, ...extra,
 });
 
-test('filters: five chips and a ⋯ menu; "Your choice" is keeps, stars and the camera’s rating or protect mark', () => {
-  assert.deepEqual(CHOOSE_CHIPS, ['best', 'good', 'review', 'yours', 'all']);
-  assert.deepEqual(MORE_FILTERS, ['kept', 'setAside', 'picks']);
+test('filters: six chips (Picked beside Best of bursts) and a ⋯ menu; "Your choice" is keeps, stars and the camera’s rating or protect mark', () => {
+  assert.deepEqual(CHOOSE_CHIPS, ['best', 'good', 'review', 'yours', 'picks', 'all']);
+  assert.deepEqual(MORE_FILTERS, ['kept', 'setAside']);
   const photos = [
     p('kept', { decision: 'keep' }),
     p('starred', { rating: 2 }),
@@ -239,4 +239,28 @@ test('group edits are stored by each file, so a reload (ids from p1 again) never
     { op: 'rename', by: 'parts', anchor: 'p2', name: 'Puffins' },
     { op: 'split', by: 'parts', anchor: 'p2', photoIds: ['p1'] },
   ]);
+});
+
+test('in-camera rating filters: ★N means N stars or more from the file; the reject mark is its own filter; unknown matches none', () => {
+  assert.deepEqual(CAMERA_FILTERS, ['camera1', 'camera2', 'camera3', 'camera4', 'camera5', 'cameraRejected']);
+  assert.equal(cameraFilterStars('camera3'), 3);
+  const photos = [
+    p('none'), p('one', { exif: { cameraRating: 1 } }), p('three', { exif: { cameraRating: 3 } }), p('five', { exif: { cameraRating: 5 } }),
+    p('zero', { exif: { cameraRating: 0 } }), p('rejected', { exif: { cameraFlag: 'rejected' } }), p('mine', { rating: 4 }),
+  ];
+  const ids = (filter: Parameters<typeof visiblePhotos>[1]) => visiblePhotos(photos, filter, false, null).map((x) => x.id);
+  assert.deepEqual(ids('camera1'), ['one', 'three', 'five']);
+  assert.deepEqual(ids('camera3'), ['three', 'five']);
+  assert.deepEqual(ids('camera5'), ['five']);
+  assert.deepEqual(ids('cameraRejected'), ['rejected']);
+  assert.equal(filterCounts(photos).camera1, 3);
+  assert.deepEqual(ids('picks'), []);
+});
+
+test('camera and lens from the file: make and model joined once, nothing guessed when the file says nothing', () => {
+  const at = (exif: V3Photo['exif']) => cameraOf({ exif });
+  assert.deepEqual(at({ make: 'NIKON CORPORATION', model: 'NIKON Z 9', lens: 'NIKKOR Z 800mm f/6.3 VR S' }), { camera: 'NIKON Z 9', lens: 'NIKKOR Z 800mm f/6.3 VR S' });
+  assert.deepEqual(at({ make: 'SONY', model: 'ILCE-1' }), { camera: 'SONY ILCE-1' });
+  assert.deepEqual(at({ make: 'Canon', model: 'Canon EOS R5' }), { camera: 'Canon EOS R5' });
+  assert.deepEqual(at({}), {});
 });

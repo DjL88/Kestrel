@@ -1,10 +1,12 @@
 /**
  * Choose (package P4): one cull pass, as in the owner-approved wireframe.
  * - Header: the shoot's counts in words, and a thin measuring bar while photos are being read.
- * - Five chips (Best, Good, To look at, Your choice, All) with counts, "Stack bursts", and a ⋯ menu with Kept, Set aside,
- *   Picks and the sort.
- * - Group by: Parts of the day | Subjects (approximate) | None. Each group can be renamed, split and merged
- *   (src/core/shootGroups.ts); names are kept in this browser.
+ * - Six chips (Best of bursts, Good, To look at, Your choice, Picked, All) with counts, "Stack bursts", and a ⋯ menu with
+ *   Kept, Set aside, the camera's own rating (★1+ … ★5) and reject mark, Group by Camera or Lens, and the sort.
+ * - Group by: Parts of the day | Subjects (approximate) | None (and Camera, Lens from the ⋯ menu). Each group can be
+ *   renamed, split and merged (src/core/shootGroups.ts); names are kept in this browser.
+ * - Any photo opens in Edit: double-click, Enter, or "Edit" in its menu (right-click, long press, Shift+F10). A photo
+ *   that is not a pick yet is added to the picks first, and a short message says so.
  * - After measuring, one calm summary line: photos · best · held for you · best light (unknown items left out).
  * - The windowed grid (captions under each thumbnail, never on it), "This photo" in a docking panel on a computer, the
  *   large view (Space), the focus check at 100% (Z), a burst's top three side by side at 100% (B) and "Edit my best"
@@ -20,12 +22,15 @@ import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/sho
 import { BurstCompare } from './BurstCompare';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
+import { ChooseMenu, type ChooseMenuAction } from './ChooseMenu';
 import {
   chooseGrouping, chooseSections, editsFromKeys, editsToKeys, groupName, groupStats, loadGroupBy, loadGroupEdits, saveGroupBy, saveGroupEdits,
 } from './chooseGroups';
 import { moveInSections, sectionOf, type SectionLayout } from './chooseLayout';
 import { DockLayout } from './dock/DockLayout';
-import { CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, filterCounts, visiblePhotos, type ChooseFilter, type ChooseSort } from './filters';
+import {
+  CAMERA_FILTERS, CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, filterCounts, visiblePhotos, type ChooseFilter, type ChooseSort,
+} from './filters';
 import { FocusCheck } from './FocusCheck';
 import { zoomStep } from './gestures';
 import { Icon } from './Icons';
@@ -36,23 +41,33 @@ import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
 import { useSay, useShellLayout } from './shellContext';
+import { tileDomId } from './Tile';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
 import { useSubjectLooks } from './useSubjectLooks';
 import './choose.css';
 
 const CHIP_WORD: Record<ChooseFilter, TextKey> = {
-  best: 'chFilterBest', good: 'chFilterGood', review: 'chFilterLook', yours: 'chFilterYours', all: 'chFilterAll',
-  kept: 'chFilterKept', setAside: 'chFilterSetAside', picks: 'chFilterPicks',
+  best: 'chFilterBestBursts', good: 'chFilterGood', review: 'chFilterLook', yours: 'chFilterYours', all: 'chFilterAll',
+  kept: 'chFilterKept', setAside: 'chFilterSetAside', picks: 'chFilterPicked',
+  camera1: 'chCam1', camera2: 'chCam2', camera3: 'chCam3', camera4: 'chCam4', camera5: 'chCam5', cameraRejected: 'chCamRejected',
 };
+const CHIP_TIP: Partial<Record<ChooseFilter, TextKey>> = {
+  best: 'chTipBestBursts', good: 'chTipGood', review: 'chTipLook', yours: 'chTipYours', picks: 'chTipPicked', all: 'chTipAll',
+};
+/** Filters that live in the ⋯ menu: a chip for the one in use shows beside the others, and a press clears it. */
+const MENU_FILTERS: readonly ChooseFilter[] = [...MORE_FILTERS, ...CAMERA_FILTERS];
 const SORT_WORD: Record<ChooseSort, TextKey> = { shoot: 'chSortShoot', time: 'chSortTime', rating: 'chSortRating', best: 'chSortBest' };
 const GROUP_BY: readonly { by: GroupBy; word: TextKey }[] = [
   { by: 'parts', word: 'chByParts' }, { by: 'subjects', word: 'chBySubjects' }, { by: 'none', word: 'chByNone' },
 ];
+/** Group by the file's own camera or lens: in the ⋯ menu (owner: "if kept tidy"); shown in the bar while in use. */
+const GROUP_BY_MORE: readonly { by: GroupBy; word: TextKey }[] = [{ by: 'camera', word: 'chByCamera' }, { by: 'lens', word: 'chByLens' }];
 
 /** The default group names in the session's language, for src/core/shootGroups.ts's keys. */
 export const groupWords = (): Record<string, string> => ({
   groupPart: T.chGroupPart, groupSubject: T.chGroupSubject, groupNoSubject: T.chGroupNoSubject, groupAll: T.chGroupAll,
+  groupNoCamera: T.chGroupNoCamera, groupNoLens: T.chGroupNoLens,
 });
 
 const clock = (() => {
@@ -98,6 +113,7 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const [selecting, setSelecting] = useState(false);
   const [checked, setChecked] = useState<ReadonlySet<string>>(() => new Set());
   const [moreOpen, setMoreOpen] = useState(false);
+  const [menu, setMenu] = useState<{ id: string; at: { x: number; y: number } } | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [topIndex, setTopIndex] = useState(0);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -184,8 +200,6 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
     if (phone) setLarge(true);
     else gridRef.current?.focus({ preventScroll: true });
   }, [flat, selecting, toggleCheck, phone]);
-  const onOpen = useCallback((id: string) => { setSelectedId(id); setLarge(true); }, []);
-  const onLongPress = useCallback((id: string) => { setSelecting(true); toggleCheck(id); setSelectedId(id); }, [toggleCheck]);
 
   const stepPhoto = useCallback((by: 1 | -1) => {
     const next = Math.max(0, Math.min(flat.length - 1, (selectedIndex < 0 ? 0 : selectedIndex + by)));
@@ -208,18 +222,48 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
     if (currentId) { setSelectedId(currentId); anchor.current = currentId; }
     focusGrid();
   }, [focusGrid]);
-  const openInEdit = useCallback(() => {
-    if (!selected) return;
-    if (!selected.picked) { tell('info', T.chAddToPicksFirst); return; }
-    engine.setFocus(selected.id);
-    onEdit(selected.id);
-  }, [selected, engine, onEdit, tell]);
+  /** Any photo opens in Edit; one that is not a pick yet joins the picks first (and the message says so). */
+  const openInEdit = useCallback((id?: string) => {
+    const photo = id ? byId.get(id) : selected;
+    if (!photo) return;
+    if (photo.stage === 'unreadable') { tell('info', T.cmCannotEdit); return; }
+    if (!photo.picked) {
+      engine.setPicked(photo.id, true);
+      tell('done', T.cmAddedToPicks);
+    }
+    engine.setFocus(photo.id);
+    onEdit(photo.id);
+  }, [byId, selected, engine, onEdit, tell]);
+  const onOpen = useCallback((id: string) => { setSelectedId(id); openInEdit(id); }, [openInEdit]);
+  const onMenu = useCallback((id: string, at: { x: number; y: number }) => { setSelectedId(id); anchor.current = id; setMenu({ id, at }); }, []);
+  const closeMenu = useCallback(() => { setMenu(null); focusGrid(); }, [focusGrid]);
+  const onMenuAction = useCallback((action: ChooseMenuAction) => {
+    const id = menu?.id;
+    setMenu(null);
+    if (!id) return;
+    switch (action.type) {
+      case 'edit': openInEdit(id); return;
+      case 'large': setSelectedId(id); setLarge(true); return;
+      // Only from the person's click on Keep or Set aside in the menu.
+      case 'decision': engine.setDecision(id, action.value); break;
+      case 'select': setSelecting(true); toggleCheck(id); break;
+      default: break;
+    }
+    focusGrid();
+  }, [menu, openInEdit, engine, toggleCheck, focusGrid]);
 
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (renaming) return;
+    if (renaming || menu) return;
+    // The menu key or Shift+F10 opens the selected photo's menu, under its tile.
+    if ((event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) && selected && !large && !focusOpen) {
+      event.preventDefault();
+      const rect = document.getElementById(tileDomId(selected.id))?.getBoundingClientRect();
+      onMenu(selected.id, rect ? { x: rect.left + 12, y: rect.top + Math.min(rect.height, 120) } : { x: 80, y: 120 });
+      return;
+    }
     const action = chooseKeyAction(event, keyContext(event.target));
     if (!action) return;
     if (focusOpen && action.type !== 'closeLarge' && action.type !== 'focusCheck' && action.type !== 'decision' && action.type !== 'rating') return;
@@ -276,14 +320,17 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
   const grid = (
     <div className="v3-choose-grid">
       <ChooseGrid sections={gridSections} flat={flat} selectedId={selectedId} checked={checked} selecting={selecting || checked.size > 0}
-        compact={phone} showHeaders={groupBy !== 'none'} onSelect={onSelect} onOpen={onOpen} onLongPress={onLongPress}
+        compact={phone} showHeaders={groupBy !== 'none'} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu}
         focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex} />
       {large && selected && (
         <LargeView engine={engine} photo={selected} index={selectedIndex} total={flat.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
-          onPrevious={() => stepPhoto(-1)} onNext={() => stepPhoto(1)} phone={phone} onBurst={toggleBurst} />
+          onPrevious={() => stepPhoto(-1)} onNext={() => stepPhoto(1)} phone={phone} onBurst={toggleBurst} onEdit={() => openInEdit(selected.id)} />
       )}
       {focusOpen && selected && <FocusCheck engine={engine} photo={selected} onClose={closeFocus} />}
       {compare && <BurstCompare engine={engine} photos={byId} view={compare} phone={phone} onClose={closeCompare} />}
+      {menu && byId.get(menu.id) && (
+        <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu} />
+      )}
     </div>
   );
   const panel = (
@@ -310,12 +357,12 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
       <div className="v3-filters" role="group" aria-label={T.chFiltersLabel}>
         {CHOOSE_CHIPS.map((name) => (
           <button key={name} type="button" className="v3-filter" aria-pressed={filter === name} onClick={() => setFilter(name)}
-            title={name === 'yours' ? T.chTipYours : undefined} data-filter={name}>
+            title={CHIP_TIP[name] ? T[CHIP_TIP[name]!] : undefined} data-filter={name}>
             <span>{T[CHIP_WORD[name]]}</span> <span className="v3-filter-count">{num(counts[name])}</span>
           </button>
         ))}
-        {MORE_FILTERS.includes(filter) && (
-          <button type="button" className="v3-filter" aria-pressed onClick={() => setFilter('all')} data-filter={filter}>
+        {MENU_FILTERS.includes(filter) && (
+          <button type="button" className="v3-filter" aria-pressed onClick={() => setFilter('all')} data-filter={filter} title={T.chTipClearFilter}>
             <span>{T[CHIP_WORD[filter]]}</span> <span className="v3-filter-count">{num(counts[filter])}</span>
           </button>
         )}
@@ -334,6 +381,23 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
                 <button key={name} type="button" className="v3-menu-item" aria-pressed={filter === name}
                   onClick={() => { setFilter(name); setMoreOpen(false); }}>
                   <span>{T[CHIP_WORD[name]]}</span><span className="v3-filter-count">{num(counts[name])}</span>
+                </button>
+              ))}
+              <p className="v3-menu-heading">{T.chCameraHeading}</p>
+              <div className="v3-menu-row" role="group" aria-label={T.chCameraHeading} title={T.chTipCameraRating}>
+                {CAMERA_FILTERS.map((name) => (
+                  <button key={name} type="button" className="v3-menu-chip" aria-pressed={filter === name} data-filter={name}
+                    aria-label={`${T[CHIP_WORD[name]]}, ${num(counts[name])}`} title={T.chTipCameraRating}
+                    onClick={() => { setFilter(name); setMoreOpen(false); }}>
+                    <span>{T[CHIP_WORD[name]]}</span> <span className="v3-filter-count">{num(counts[name])}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="v3-menu-heading">{T.chGroupBy}</p>
+              {GROUP_BY_MORE.map(({ by, word }) => (
+                <button key={by} type="button" className="v3-menu-item" aria-pressed={groupBy === by} data-group-by={by}
+                  title={T.chTipGroupByFile} onClick={() => { setGroupBy(groupBy === by ? 'parts' : by); setMoreOpen(false); }}>
+                  <span>{T[word]}</span>{groupBy === by && <Icon name="tick" size={14} />}
                 </button>
               ))}
               <p className="v3-menu-heading">{T.chSortHeading}</p>
@@ -357,8 +421,9 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
       <div className="v3-groupbar" data-testid="v3-groupbar">
         <div className="v3-segmented" role="group" aria-label={T.chGroupBy} title={T.chTipGroupBy}>
           <span className="v3-segmented-label">{T.chGroupBy}</span>
-          {GROUP_BY.map(({ by, word }) => (
-            <button key={by} type="button" className="v3-segment" aria-pressed={groupBy === by} onClick={() => setGroupBy(by)} data-group-by={by}>
+          {[...GROUP_BY, ...GROUP_BY_MORE.filter((item) => item.by === groupBy)].map(({ by, word }) => (
+            <button key={by} type="button" className="v3-segment" aria-pressed={groupBy === by} onClick={() => setGroupBy(by)} data-group-by={by}
+              title={T.chTipGroupBy}>
               {groupBy === by && <Icon name="tick" size={14} />}<span>{T[word]}</span>
             </button>
           ))}
@@ -403,15 +468,15 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
       {checked.size > 0 && (
         <div className="v3-selection-bar" role="group" aria-label={T.chSelectionLabel} data-testid="v3-selection-bar">
           <strong aria-live="polite">{say('chSelected', { count: checked.size })}</strong>
-          <button type="button" className="v3-button" onClick={() => { for (const id of checked) engine.setDecision(id, 'keep'); }}><Icon name="keep" /><span>{T.chKeep}</span></button>
-          <button type="button" className="v3-button" onClick={() => { for (const id of checked) engine.setDecision(id, 'reject'); }}><Icon name="reject" /><span>{T.chSetAside}</span></button>
-          <button type="button" className="v3-button v3-quiet" onClick={() => { for (const id of checked) engine.setDecision(id, null); }}><span>{T.chUndecided}</span></button>
-          <button type="button" className="v3-button" onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
-          <button type="button" className="v3-button v3-quiet" onClick={clearSelection}>{T.chSelectClear}</button>
+          <button type="button" className="v3-button" title={T.chTipKeep} onClick={() => { for (const id of checked) engine.setDecision(id, 'keep'); }}><Icon name="keep" /><span>{T.chKeep}</span></button>
+          <button type="button" className="v3-button" title={T.chTipSetAside} onClick={() => { for (const id of checked) engine.setDecision(id, 'reject'); }}><Icon name="reject" /><span>{T.chSetAside}</span></button>
+          <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => { for (const id of checked) engine.setDecision(id, null); }}><span>{T.chUndecided}</span></button>
+          <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
+          <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>
         </div>
       )}
 
-      {phone ? grid : <DockLayout panelId="choose" title={T.chPanelTitle} panel={panel} className="v3-choose-dock">{grid}</DockLayout>}
+      {phone ? grid : <DockLayout panelId="choose" title={T.chPanelTitle} panel={panel} className="v3-choose-dock" empty={!selected}>{grid}</DockLayout>}
 
       <PickBar engine={engine} snapshot={snapshot} onEdit={onEdit} phone={phone} />
       {phone && <p className="v3-hint v3-phone-hint">{T.chPhoneHint}</p>}

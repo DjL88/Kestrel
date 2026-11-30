@@ -2,7 +2,7 @@
  * InFlight V3 "Places": Add → Choose → Edit → Share, plus Jobs, over one `V3Engine`.
  *
  * The shell owns the way round (rail on a computer, one tab bar on a phone), the top bar with the place's primary
- * button, Undo and Redo, the Jobs bar and its receipts, messages that wait, the key sheet, Settings, every key and
+ * button, Undo and Redo, the Jobs bar and its list (running, then Done), messages that wait, the key sheet, Settings, every key and
  * device input (input/useShellInput.ts), docking panels (dock/), drop-anywhere and the file pickers. Each place is its
  * own component and talks to the shell through `shellContext.tsx`. Every word comes from the `v3` i18n area.
  */
@@ -21,14 +21,15 @@ import { isMacPlatform, type V3CommandId } from './input/commands';
 import { lastPointerKind, subscribePointerKind, trackPointerKind } from './input/pen';
 import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sliderDial';
 import { useShellInput } from './input/useShellInput';
-import { JobsBar, JobsReceipts } from './JobsBar';
+import { JobsBar, JobsList } from './JobsBar';
 import { jobsFromSnapshot, jobsMarker, receiptSignature } from './jobs';
 import { KeySheet } from './KeySheet';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
-import { openAction } from './projects';
+import { carryOnName, editedWhen, openAction } from './projects';
+import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
 import { SettingsSheet } from './SettingsSheet';
 import { useV3Settings } from './settings';
@@ -106,6 +107,15 @@ export default function App({ engine }: { engine: V3Engine }) {
   const jobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
   const marker = jobsMarker(jobs, seen);
   const theme = resolveTheme(settings.theme, systemTheme === 'dark');
+  // The Carry on card names the open shoot: its project, else the first photo's folder or file name.
+  const openRecord = projects.state.projects.find((p) => p.id === projects.state.activeId) ?? null;
+  const firstPhoto = snapshot.photos[0] ?? null;
+  const carryOn = useMemo(() => (photoCount > 0 ? {
+    name: carryOnName(openRecord, firstPhoto ? { name: firstPhoto.name } : null),
+    count: photoCount,
+    edited: snapshot.counts.edited,
+    when: openRecord ? editedWhen(openRecord.lastUpdatedAt, Date.now(), language) : null,
+  } : null), [photoCount, openRecord, firstPhoto, snapshot.counts.edited]);
 
   // A place with nothing left to show (Start again, Forget) settles on the nearest open place.
   useEffect(() => { setPlace((now) => settlePlace(now, content)); }, [content]);
@@ -176,7 +186,7 @@ export default function App({ engine }: { engine: V3Engine }) {
     const reading = snapshot.importing || snapshot.counts.arriving > 0;
     if (wasReading.current && !reading && snapshot.counts.total > 0) {
       tell('done', say('msgPhotosRead', { count: snapshot.counts.total - snapshot.counts.unreadable }));
-      if (snapshot.counts.unreadable > 0) tell('error', say('msgCouldNotOpen', { count: snapshot.counts.unreadable }));
+      if (snapshot.counts.unreadable > 0) tell('error', say('msgCouldNotOpenDone', { count: snapshot.counts.unreadable }));
     }
     wasReading.current = reading;
   }, [snapshot, tell]);
@@ -276,7 +286,14 @@ export default function App({ engine }: { engine: V3Engine }) {
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
                   {place === 'add' && (
-                    <ProjectsHome
+                    <AddScreen
+                      snapshot={snapshot}
+                      onAddPhotos={() => pickers.current?.openFiles()}
+                      onAddFolder={() => pickers.current?.openFolder()}
+                      onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
+                      onForget={content.photos > 0 ? () => { engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
+                      carryOn={carryOn}
+                      projects={<ProjectsHome
                       state={projects.state}
                       photosOpen={content.photos}
                       greeting={greeting}
@@ -287,15 +304,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onRemove={projects.remove}
                       onSignIn={() => setSheet('account')}
                       onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
-                    />
-                  )}
-                  {place === 'add' && (
-                    <AddScreen
-                      snapshot={snapshot}
-                      onAddPhotos={() => pickers.current?.openFiles()}
-                      onAddFolder={() => pickers.current?.openFolder()}
-                      onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
-                      onForget={content.photos > 0 ? () => { engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
+                    />}
                     />
                   )}
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={(id) => { setEditStart(id ?? null); go('edit'); }} />}
@@ -305,7 +314,7 @@ export default function App({ engine }: { engine: V3Engine }) {
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
           {phone && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
-          <JobsBar view={jobs} messages={messages.state} open={receiptsOpen} compact={phone} marker={marker}
+          <JobsBar view={jobs} messages={messages.state} engine={engine} open={receiptsOpen} compact={phone} marker={marker}
             onToggle={() => runShell('jobs.toggle')} />
           {phone && <TabBar props={navProps} />}
         </div>
@@ -317,8 +326,8 @@ export default function App({ engine }: { engine: V3Engine }) {
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
           onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
         {proOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => setSheet(null)} onSignIn={() => setSheet('account')} />}
-        <Sheet open={sheet === 'jobs'} title={T.receiptsHeading} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
-          <JobsReceipts view={jobs} messages={messages.state} />
+        <Sheet open={sheet === 'jobs'} title={T.jobsLabel} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
+          <JobsList view={jobs} messages={messages.state} engine={engine} />
           <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>
         </Sheet>
         <FilePickers ref={pickers} onFiles={addFiles} />

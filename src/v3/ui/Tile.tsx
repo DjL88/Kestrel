@@ -41,7 +41,7 @@ export function tileLabel(photo: V3Photo, selected = false): string {
   return parts.join(', ');
 }
 
-export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onLongPress }: {
+export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu }: {
   photo: V3Photo;
   top: number;
   left: number;
@@ -56,7 +56,8 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   compact?: boolean;
   onSelect: (id: string, how: { range: boolean; toggle: boolean }) => void;
   onOpen: (id: string) => void;
-  onLongPress?: (id: string) => void;
+  /** Right-click, or a long press on touch: the photo's menu (Edit first) at that point. */
+  onMenu?: (id: string, at: { x: number; y: number }) => void;
 }) {
   const tier = tierWord(photo);
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
@@ -64,10 +65,10 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const yours = isYourChoice(photo);
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse' || !onLongPress) return;
+    if (event.pointerType === 'mouse' || !onMenu) return;
     const start = { x: event.clientX, y: event.clientY };
     const state = { timer: 0, ...start, fired: false };
-    state.timer = window.setTimeout(() => { state.fired = true; onLongPress?.(photo.id); }, LONG_PRESS_MS);
+    state.timer = window.setTimeout(() => { state.fired = true; onMenu?.(photo.id, start); }, LONG_PRESS_MS);
     press.current = state;
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -91,7 +92,12 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      onContextMenu={(event) => { if (press.current?.fired) event.preventDefault(); }}
+      onContextMenu={(event) => {
+        if (!onMenu) return;
+        event.preventDefault();
+        // A long press already opened the menu (touch browsers send contextmenu too).
+        if (!press.current?.fired) onMenu(photo.id, { x: event.clientX, y: event.clientY });
+      }}
       onClick={(event) => {
         if (press.current?.fired) { press.current = null; return; }
         onSelect(photo.id, { range: event.shiftKey, toggle: event.ctrlKey || event.metaKey });

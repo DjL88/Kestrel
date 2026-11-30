@@ -48,7 +48,7 @@ async function toShare(page: Page, count: number) {
   await expect(page.getByTestId('v3-tile')).toHaveCount(count, { timeout: 60_000 });
   // A tile shows as soon as its photo arrives, before it is measured, and "Edit my best" offers only measured photos (it
   // says how many). Pressed early on a slow run it picks 2 of 3, so wait until it offers all of them (as v3-tools does).
-  await page.getByRole('button', { name: new RegExp(`^Edit my best ${count}\\b`) }).click({ timeout: 120_000 });
+  await page.getByRole('button', { name: new RegExp(`^Edit ${count} picks?\\b`) }).click({ timeout: 120_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
