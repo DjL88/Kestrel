@@ -13,6 +13,17 @@ async function open(page: Page) {
   return errors;
 }
 
+/** Settings: on a phone it is in the top bar's ⋯ menu (#2051), on a computer in the rail. */
+async function openSettings(page: Page) {
+  const more = page.getByTestId('v3-more-menu');
+  if (await more.isVisible()) {
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
+  } else {
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+  }
+}
+
 async function addDrawnPhotos(page: Page, count: number, prefix = 'drawn') {
   const pictures = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
     const canvas = document.createElement('canvas');
@@ -99,7 +110,7 @@ test('signed out and offline: add, choose, edit, share and Projects all work; no
 
 test('sign in or create an account is reachable from Settings › Account and the first-run line, and closes', async ({ page, context }) => {
   const errors = await open(page);
-  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await openSettings(page);
   const account = page.getByTestId('v3-account-section');
   await expect(account).toContainText('Not signed in.');
   await expect(account).toContainText('Optional. Everything works without one.');
@@ -135,7 +146,7 @@ test('Pro screens are not reachable while the Pro flag is off (the default)', as
   const paymentRequests: string[] = [];
   page.on('request', (request) => { if (/paddle|checkout|pricing/i.test(request.url())) paymentRequests.push(request.url()); });
   const errors = await open(page);
-  await page.getByRole('button', { name: 'Settings' }).first().click();
+  await openSettings(page);
   await expect(page.getByTestId('v3-account-section')).toBeVisible();
   await expect(page.getByTestId('v3-pro-plans')).toHaveCount(0);
   await expect(page.getByTestId('v3-pro-sheet')).toHaveCount(0);
