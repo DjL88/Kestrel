@@ -36,6 +36,7 @@ export const styles = {
   stylesPackLoaded: "Community styles, revision {revision}: {count} styles.",
   stylesPreviewNote: "Previews are small and approximate.",
   stylesNotReady: "Styles can be used once this photo is prepared.",
+  genreBirds: "Birds",
   genreBirdsInFlight: "Birds in flight",
   genrePerchedBirds: "Perched birds",
   genreMammals: "Mammals",

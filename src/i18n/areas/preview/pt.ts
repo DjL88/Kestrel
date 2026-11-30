@@ -80,4 +80,6 @@ export const pt: AreaTranslation<typeof source> = {
   v3DesktopName: "Abrir o InFlight V3",
   v3DesktopDesc: "Ao ativar isto, o InFlight V3, o novo espaço de trabalho ainda em construção, abre nesta janela. O botão Voltar ao InFlight V2 traz você de volta aqui e desativa isto.",
   v3DesktopBack: "Voltar ao InFlight V2",
+  v3LinkedProjectsName: "Os projetos do InFlight V3 lembram as suas fotos",
+  v3LinkedProjectsDesc: "Só na aplicação de computador. As fotos adicionadas no InFlight V3 ficam ligadas ao sítio onde estão, para que um projeto as reabra, e Religar encontra as que mudaram de sítio. Cada foto é lida inteira a partir da sua pasta, o que pode ser mais lento.",
 };

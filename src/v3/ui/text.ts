@@ -32,6 +32,11 @@ export function known(key: string | null | undefined): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+/** The Edit button for the picks: "Edit 1 pick" / "Edit 3 picks". */
+export function editPicksLabel(n: number): string {
+  return n === 1 ? T.editPicksCountOne : say('editPicksCount', { count: n });
+}
+
 /** "1 photo" / "1,200 photos". */
 export function photoCount(n: number): string {
   return n === 1 ? T.photoCountOne : say('photoCountOther', { count: n });
