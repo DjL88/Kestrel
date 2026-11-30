@@ -39,8 +39,8 @@ pub const AS_SHOT_LOOK_PREFIX: &str = "InFlight-AsShotLook/1 ";
 const GRID_LONG: usize = 128;
 /// Sample points per grid cell along each axis.
 const CELL_SAMPLES: usize = 6;
-/// Tone curve bins per channel.
-const BINS: usize = 40;
+/// Quantile levels per channel for the tone curves (between 5% and 95%; the ends are sampled more finely).
+const QUANTILES: usize = 24;
 /// Share of the identity line mixed into each curve, so it always rises (no detail is crushed or clipped).
 const MIN_SLOPE_MIX: f32 = 0.04;
 /// The JPEG is accepted only if, after the fit, the two pictures agree to within this many 8-bit levels on average.
@@ -501,58 +501,77 @@ fn plausible_gain(k: [f32; 2]) -> bool {
     d0 * d1 >= 0.0
 }
 
-/// One channel's tone curve: binned averages of the camera's value at each of our values, made rising (pool adjacent
-/// violators), joined smoothly (monotone cubic) and mixed with a little of the identity line. 65,536 entries.
+/// One channel's tone curve, by matching distributions: the camera's value at each quantile of the comparison grid is
+/// mapped from ours at the same quantile, joined smoothly (monotone cubic) and mixed with a little of the identity line.
+/// 65,536 entries.
+///
+/// It used to take the camera's average value in bins of ours (a regression of theirs on ours). Wherever the two
+/// pictures don't agree cell for cell (a local tone effect of the camera, half a pixel of misalignment at an edge, the
+/// colour of a cell on another channel), an average of that kind is pulled towards the middle, so the learned curve came
+/// out flatter than the camera's: on the Nikon Z 8 sample it gave 0.80 at 0.8 and 0.91 at 0.9 where the camera's
+/// rendering is 0.88 and 0.97, and the whole frame was darker and duller than the camera JPEG. Clipped cells made it
+/// worse at both ends: they were left out of the bins, which kept the brightest bins to cells the camera made darker and
+/// dropped the camera's crushed blacks. Distributions don't have either problem: if the camera's picture is ours through
+/// a rising curve, the q-th darkest cell of each is the same cell, whatever the scatter. Clipped cells keep their place
+/// in the order: where the camera starts clipping white is exactly the quantile at which its values reach white (from
+/// there the curve rises to just under white and on to white, so highlight detail the RAW holds is compressed, never cut
+/// off), and its crushed blacks are matched as blacks. The grid weights (flat areas and the robust Huber weights) weigh
+/// both distributions alike.
 fn fit_curve(samples: &[Sample], c: usize) -> Vec<f32> {
-    let mut sx = [0f32; BINS];
-    let mut sy = [0f32; BINS];
-    let mut sw = [0f32; BINS];
-    for s in samples.iter().filter(|s| !censored(s.theirs[c])) {
-        let b = ((s.ours[c] * BINS as f32) as usize).min(BINS - 1);
-        sx[b] += s.ours[c] * s.weight;
-        sy[b] += s.theirs[c] * s.weight;
-        sw[b] += s.weight;
+    let identity = || (0..65536).map(|v| v as f32 / 65535.0).collect();
+    let mut ours: Vec<(f32, f32)> = samples.iter().filter(|s| s.weight > 0.0).map(|s| (s.ours[c].clamp(0.0, 1.0), s.weight)).collect();
+    let mut theirs: Vec<(f32, f32)> = samples.iter().filter(|s| s.weight > 0.0).map(|s| (s.theirs[c].clamp(0.0, 1.0), s.weight)).collect();
+    let total: f32 = ours.iter().map(|p| p.1).sum();
+    if ours.len() < 64 || total <= 0.0 {
+        return identity();
     }
-    // (x, y, weight) per bin with enough evidence, in rising x.
-    let mut points: Vec<(f32, f32, f32)> = (0..BINS).filter(|&b| sw[b] >= 1.0).map(|b| (sx[b] / sw[b], sy[b] / sw[b], sw[b])).collect();
-    if points.len() < 3 {
-        return (0..65536).map(|v| v as f32 / 65535.0).collect();
-    }
-    // Pool adjacent violators: merge neighbouring bins until y never falls.
-    let mut pooled: Vec<(f32, f32, f32)> = Vec::with_capacity(points.len());
-    for p in points.drain(..) {
-        pooled.push(p);
-        while pooled.len() >= 2 && pooled[pooled.len() - 2].1 > pooled[pooled.len() - 1].1 {
-            let b = pooled.pop().unwrap();
-            let a = pooled.pop().unwrap();
-            let w = a.2 + b.2;
-            pooled.push(((a.0 * a.2 + b.0 * b.2) / w, (a.1 * a.2 + b.1 * b.2) / w, w));
+    ours.sort_by(|a, b| a.0.total_cmp(&b.0));
+    theirs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // Value at cumulative weight share q (linear between neighbouring samples' midpoints).
+    let quantile = |v: &[(f32, f32)], q: f32| -> f32 {
+        let target = q * total;
+        let mut acc = 0f32;
+        for (i, &(x, w)) in v.iter().enumerate() {
+            if acc + w >= target {
+                // Interpolate towards the next value within this sample's share for a smooth curve.
+                let t = ((target - acc) / w).clamp(0.0, 1.0);
+                let next = v.get(i + 1).map(|p| p.0).unwrap_or(x);
+                let prev = if i > 0 { v[i - 1].0 } else { x };
+                let lo = (prev + x) / 2.0;
+                let hi = (x + next) / 2.0;
+                return lo + (hi - lo) * t;
+            }
+            acc += w;
         }
-    }
-    let mut knots: Vec<(f32, f32)> = Vec::with_capacity(pooled.len() + 2);
-    knots.push((0.0, 0.0));
-    for (x, y, _) in pooled {
-        if x > knots.last().unwrap().0 + 1e-4 && x < 1.0 - 1e-4 {
-            knots.push((x, y.max(knots.last().unwrap().1)));
-        }
-    }
-    // Soft highlight shoulder. Where the camera's JPEG clipped to white, its samples only say "at least this bright",
-    // so they are left out of the bins above, and the curve used to run straight from the last measured bin to (1, 1):
-    // when the camera clips early, everything between came out darker than the camera's picture. Instead, from the
-    // brightness where the camera starts clipping (the lower quartile of our values there), the curve rises to just
-    // under white and then on to white, smoothly (the monotone cubic keeps the slope continuous). The last few levels
-    // stay rising, so highlight detail the RAW holds above that point is compressed, never cut off.
-    let mut clipped: Vec<(f32, f32)> = samples.iter().filter(|s| s.theirs[c] > 253.5 / 255.0).map(|s| (s.ours[c], s.weight)).collect();
-    let clipped_weight: f32 = clipped.iter().map(|p| p.1).sum();
-    let total_weight: f32 = samples.iter().map(|s| s.weight).sum();
-    if clipped.len() >= 8 && clipped_weight > 0.005 * total_weight {
-        clipped.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut acc = 0.0;
-        let quartile = clipped.iter().find(|p| { acc += p.1; acc >= 0.25 * clipped_weight }).map(|p| p.0).unwrap_or(1.0);
+        v.last().map(|p| p.0).unwrap_or(1.0)
+    };
+    // The share of the camera's cells clipped to white on this channel.
+    let white_share = theirs.iter().filter(|p| p.0 > 253.5 / 255.0).map(|p| p.1).sum::<f32>() / total;
+    let mut knots: Vec<(f32, f32)> = vec![(0.0, 0.0)];
+    let push = |knots: &mut Vec<(f32, f32)>, x: f32, y: f32| {
         let last = *knots.last().unwrap();
-        if quartile > last.0 + 0.01 && quartile < 0.995 {
-            knots.push((quartile, last.1.max(SHOULDER_TOP)));
+        if x > last.0 + 2e-3 && x < 1.0 - 1e-3 {
+            knots.push((x, y.max(last.1)));
         }
+    };
+    // Denser at the ends, where the curve bends most (toe and shoulder).
+    let levels: Vec<f32> = [0.002f32, 0.005, 0.01, 0.02, 0.035].into_iter()
+        .chain((1..QUANTILES).map(|k| 0.05 + 0.9 * k as f32 / QUANTILES as f32))
+        .chain([0.965f32, 0.98, 0.99, 0.995, 0.998])
+        .collect();
+    for q in levels {
+        if q >= 1.0 - white_share { break; }
+        push(&mut knots, quantile(&ours, q), quantile(&theirs, q));
+    }
+    if white_share > 0.005 {
+        // Where the camera reaches white: ours at that quantile goes to just under white.
+        let x = quantile(&ours, 1.0 - white_share);
+        if x < 0.995 {
+            push(&mut knots, x, SHOULDER_TOP);
+        }
+    }
+    if knots.len() < 4 {
+        return identity();
     }
     knots.push((1.0, 1.0f32.max(knots.last().unwrap().1)));
     let curve = monotone_cubic(&knots);
@@ -981,11 +1000,10 @@ mod tests {
     #[test]
     fn a_mirrored_picture_is_refused_even_though_a_fit_would_bring_it_closer() {
         // "Is this the same picture?" stays strict. Mirrored left to right (not a turn the camera could store), the frame
-        // has the same tones, so curves can still shrink the average difference, but the shapes don't line up.
+        // has the same tones, so its tone distribution matches, but the shapes don't line up.
         let ours = developed(960, 640);
         let camera = image::imageops::flip_horizontal(&as_jpeg(&ours, 3, camera_style));
         let report = diagnose(&ours, &camera).unwrap();
-        assert!(report.after < report.before, "a fit alone would 'help': {report:?}");
         assert!(!report.accepted && report.similarity[0] < 0.5, "but it is a different picture: {report:?}");
         assert!(fit(&ours, &camera).is_none());
     }
@@ -1004,6 +1022,36 @@ mod tests {
         let look = fit(&ours, &camera).expect("same picture");
         let gap = full_size_gap(&ours, &camera, 3, &look, |x, y| !local(x, y) && radius2(x * 3, y * 3, 960, 640) < GAIN_REACH_R2);
         assert!(gap < 3.0, "outside the local effect the camera's picture is matched: {gap:.2} levels");
+    }
+
+    #[test]
+    fn a_known_curve_is_recovered_through_scatter_including_clipped_ends() {
+        // Both pictures see the scene with their own small local differences (misalignment, local effects), and the
+        // camera renders it through a contrasty curve that crushes the deepest shadows and clips the brightest cells.
+        // Averages of the camera's value per bin of ours were pulled towards the middle (0.80 at 0.8 where the camera
+        // was at 0.88 on the Z 8 sample); matching distributions recovers the curve, ends included.
+        let camera_curve = |x: f32| (1.12 * x.max(0.0).powf(0.85) - 0.035).clamp(0.0, 1.0);
+        let mut seed = 0x5eed_1234u32;
+        let mut normal = || {
+            let mut next = || { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; (seed as f32 + 1.0) / (u32::MAX as f32 + 2.0) };
+            let (u, v) = (next(), next());
+            (-2.0 * u.ln()).sqrt() * (std::f32::consts::TAU * v).cos()
+        };
+        let samples: Vec<Sample> = (0..12_000).map(|k| {
+            let scene = (k as f32 + 0.5) / 12_000.0;
+            let ours = (scene + 0.035 * normal()).clamp(0.0, 1.0);
+            let theirs = camera_curve(scene + 0.035 * normal());
+            let q = |v: f32| (v * 255.0).round() / 255.0;
+            Sample { ours: [ours; 3], theirs: [q(theirs); 3], weight: 1.0, r2: 0.0 }
+        }).collect();
+        let curve = fit_curve(&samples, 1);
+        let at = |v: f32| curve[(v * 65535.0) as usize];
+        for x in [0.1f32, 0.2, 0.35, 0.5, 0.65, 0.8] {
+            assert!((at(x) - camera_curve(x)).abs() < 0.025, "at {x}: {} against the camera's {}", at(x), camera_curve(x));
+        }
+        assert!(at(0.03) < 0.03, "the camera's crushed shadows are matched: {}", at(0.03));
+        assert!(at(0.9) > 0.95, "near white where the camera clips: {}", at(0.9));
+        assert!(at(0.995) > at(0.95), "still rising above the clip: {} to {}", at(0.95), at(0.995));
     }
 
     #[test]
