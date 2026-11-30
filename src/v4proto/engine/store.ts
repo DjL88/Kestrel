@@ -12,7 +12,12 @@ export interface Saved {
   history: Step[];
   position: number;
   framing?: Partial<Record<FormatId, { x: number; y: number }>>;
+  /** When this record was last saved (ms since 1970). */
+  touched?: number;
 }
+
+/** What earlier sessions left in this browser, for the Add screen. Names only; no pictures are kept. */
+export interface EarlierWork { photos: number; kept: number; edited: number; names: string[]; touched: number | null }
 
 export const photoKey = (file: File) => `${file.name}|${file.size}|${file.lastModified}`;
 
@@ -30,6 +35,37 @@ export function openStore() {
     return db;
   };
   return {
+    async summary(): Promise<EarlierWork> {
+      const empty: EarlierWork = { photos: 0, kept: 0, edited: 0, names: [], touched: null };
+      const d = await open();
+      if (!d) return empty;
+      return new Promise((resolve) => {
+        const out = { ...empty, names: [] as string[] };
+        const request = d.transaction('photos').objectStore('photos').openCursor();
+        request.onsuccess = () => {
+          const cursor = request.result;
+          if (!cursor) { resolve(out); return; }
+          const v = cursor.value as Saved;
+          out.photos += 1;
+          if (v.decision === 'keep') out.kept += 1;
+          if (v.position > 1) out.edited += 1;
+          if (out.names.length < 5) out.names.push(String(cursor.key).split('|')[0]);
+          if (v.touched && (out.touched === null || v.touched > out.touched)) out.touched = v.touched;
+          cursor.continue();
+        };
+        request.onerror = () => resolve(empty);
+      });
+    },
+    async forgetAll(): Promise<void> {
+      const d = await open();
+      if (!d) return;
+      await new Promise<void>((resolve) => {
+        const tx = d.transaction('photos', 'readwrite');
+        tx.objectStore('photos').clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    },
     async get(key: string): Promise<Saved | null> {
       const d = await open();
       if (!d) return null;
@@ -44,7 +80,7 @@ export function openStore() {
       if (!d) return;
       await new Promise<void>((resolve) => {
         const tx = d.transaction('photos', 'readwrite');
-        tx.objectStore('photos').put(value, key);
+        tx.objectStore('photos').put({ ...value, touched: Date.now() }, key);
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       });

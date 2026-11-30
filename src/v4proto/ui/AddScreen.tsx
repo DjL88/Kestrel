@@ -1,5 +1,6 @@
 /** Add: drop photos or a folder, or choose them. Says plainly what happens to originals. Shows reading progress. */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { EarlierWork } from '../engine/store';
 import type { V4Engine } from '../engine/engine';
 import { useSnapshot } from './App';
 
@@ -8,6 +9,8 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
   const files = useRef<HTMLInputElement>(null);
   const folder = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  const [earlier, setEarlier] = useState<EarlierWork | null>(null);
+  useEffect(() => { let live = true; void engine.earlier().then((w) => { if (live) setEarlier(w); }); return () => { live = false; }; }, [engine]);
   const { total, ready, reading, unreadable } = snap.counts;
   return (
     <>
@@ -25,6 +28,17 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
             <input ref={folder} type="file" multiple hidden {...{ webkitdirectory: '' }}
               onChange={(e) => { onFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
           </div>
+          {total === 0 && earlier && earlier.photos > 0 && (
+            <div className="v4-panel" data-testid="v4-earlier">
+              <h2>Earlier work in this browser</h2>
+              <p>
+                {earlier.photos} photo{earlier.photos === 1 ? '' : 's'} with saved choices{earlier.kept ? `, ${earlier.kept} kept` : ''}{earlier.edited ? `, ${earlier.edited} edited by you` : ''}
+                {earlier.touched ? `. Last changed ${new Date(earlier.touched).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}.
+              </p>
+              <p className="small muted">Add the same files again and your choices, edits and framing come back. Only these small records are kept here, never the photos. For example: {earlier.names.join(', ')}{earlier.photos > earlier.names.length ? ', …' : ''}</p>
+              <div><button type="button" className="btn quiet" onClick={() => { void engine.forgetEarlier().then(() => engine.earlier()).then(setEarlier); }}>Forget earlier work</button></div>
+            </div>
+          )}
           <div className="v4-panel">
             <h2>What happens</h2>
             <ul className="v4-list">

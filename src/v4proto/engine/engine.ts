@@ -13,7 +13,7 @@ import { developRaw16InBrowser, webRawAvailable } from '../../providers/rawWasm'
 import { choose } from '../choose/choose';
 import type { AutoResult } from '../develop/auto';
 import { FORMATS, formatCrop, type FormatId } from './formats';
-import { openStore, photoKey, type Saved } from './store';
+import { openStore, photoKey, type EarlierWork, type Saved } from './store';
 import {
   ORIGINAL, type Box, type EditView, type Engine, type Exif, type ExportProgress, type ExportRequest, type Kind,
   type Photo, type Recipe, type Snapshot, type Step,
@@ -83,6 +83,8 @@ const emptyView = (): EditView => ({
 export function createEngine(): Engine & {
   framing(id: string): Partial<Record<FormatId, { x: number; y: number }>>;
   setFraming(id: string, format: FormatId, focus: { x: number; y: number } | null): void;
+  earlier(): Promise<EarlierWork>;
+  forgetEarlier(): Promise<void>;
   exportFormats(ids: readonly string[], formats: readonly FormatId[], quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<ExportProgress>;
 } {
   const recs: Rec[] = [];
@@ -432,6 +434,9 @@ export function createEngine(): Engine & {
       if (!rec?.view.afterUrl) return null;
       return (await fetch(rec.view.afterUrl)).blob();
     },
+    /** Decisions and edits saved here by earlier sessions; adding the same files again restores them. */
+    earlier: () => store.summary(),
+    forgetEarlier: () => store.forgetAll(),
     clear() {
       for (const rec of recs) { if (rec.photo.thumbUrl) URL.revokeObjectURL(rec.photo.thumbUrl); void developer.ask({ type: 'forget', id: rec.photo.id }); }
       recs.length = 0; byId.clear(); measuringQueue = []; notify();
