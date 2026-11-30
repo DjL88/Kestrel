@@ -13,7 +13,10 @@
  *    when there are none;
  *  - the camera bodies and lenses, from EXIF, most used first.
  *
- * Groups and scenes come from `groupShoot` (cullGrouping) when the caller has not already placed the photos.
+ * Groups and scenes come from `groupShoot` (cullGrouping) when the caller has not already placed the photos. A burst is
+ * a group of two or more frames; a lone frame is not a burst. Scenes are unknown (null) when any photo could not be
+ * placed (no placement and no `dhash`/`meanLab` to compute one), or when caller-given and computed placements are
+ * mixed, because the two numberings cannot be matched and one real scene could be counted twice.
  */
 import { groupShoot, type GroupInput, type GroupPlace } from './cullGrouping';
 import type { CullMeasures } from './cullSignals';
@@ -52,8 +55,12 @@ export interface ShootSummary {
   heldForYou: number;
   kept: number;
   rejectedByYou: number;
+  /** Groups of two or more frames among the placed photos. Unplaced photos are never counted as bursts. */
   bursts: number;
-  scenes: number;
+  /** Distinct scenes; null (unknown) when any photo is unplaced or placements come from both the caller and groupShoot. */
+  scenes: number | null;
+  /** Photos with no placement (none given, and too few measures to compute one). */
+  unplaced: number;
   /** null when no photo has a capture time. */
   parts: TimeRange[] | null;
   untimed: number;
@@ -89,10 +96,11 @@ function tally(values: readonly string[]): { label: string; count: number }[] {
   return [...counts].map(([l, count]) => ({ label: l, count })).sort((a, b) => b.count - a.count || (a.label < b.label ? -1 : 1));
 }
 
-function placements(photos: readonly SummaryPhoto[]): Map<string, GroupPlace> {
+function placements(photos: readonly SummaryPhoto[]): { places: Map<string, GroupPlace>; mixed: boolean } {
   const given = new Map<string, GroupPlace>();
   for (const p of photos) if (p.group) given.set(p.id, p.group);
-  if (given.size === photos.length) return given;
+  if (given.size === photos.length) return { places: given, mixed: false };
+  const callerPlaced = given.size;
   const inputs: GroupInput[] = [];
   for (const p of photos) {
     if (given.has(p.id) || !p.measures || typeof p.measures.dhash !== 'string' || !Array.isArray(p.measures.meanLab)) continue;
@@ -101,8 +109,10 @@ function placements(photos: readonly SummaryPhoto[]): Map<string, GroupPlace> {
       decision: p.decision ?? null, rating: p.rating });
   }
   const computed = inputs.length ? groupShoot(inputs) : new Map<string, GroupPlace>();
+  // Prefixed so computed group ids never collide with caller-given ones, and scene numbers are kept apart the same way.
+  // The two numberings cannot be matched, so the summary reports scenes as unknown when both sources are present.
   for (const [id, place] of computed) given.set(id, { ...place, groupId: `auto:${place.groupId}`, scene: place.scene + 1e6 });
-  return given;
+  return { places: given, mixed: callerPlaced > 0 && computed.size > 0 };
 }
 
 function partsOfDay(times: number[]): TimeRange[] {
@@ -157,14 +167,18 @@ function bestLight(photos: readonly SummaryPhoto[]): Pick<ShootSummary, 'bestLig
 export function summariseShoot(input: readonly SummaryPhoto[]): ShootSummary {
   const seen = new Set<string>();
   const photos = (input ?? []).filter((p) => p && typeof p.id === 'string' && !seen.has(p.id) && !!seen.add(p.id));
-  const places = placements(photos);
+  const { places, mixed } = placements(photos);
 
   let best = 0, held = 0, kept = 0, rejected = 0;
-  const groups = new Set<string>(), scenes = new Set<number>();
+  const bursts = new Set<string>(), scenes = new Set<number>();
+  let unplaced = 0;
   for (const p of photos) {
     const place = places.get(p.id);
-    groups.add(place ? place.groupId : `solo:${p.id}`);
-    if (place) scenes.add(place.scene);
+    if (!place) unplaced += 1;
+    else {
+      if (finite(place.groupSize) && place.groupSize >= 2) bursts.add(place.groupId);
+      scenes.add(place.scene);
+    }
     if (p.decision === 'reject') { rejected += 1; continue; }
     if (p.decision === 'keep') kept += 1;
     const tier = p.tier ?? (finite(p.score) ? tierFor(p.score, place ? place.groupRank : 0) : 'review');
@@ -201,8 +215,9 @@ export function summariseShoot(input: readonly SummaryPhoto[]): ShootSummary {
     heldForYou: held,
     kept,
     rejectedByYou: rejected,
-    bursts: groups.size,
-    scenes: scenes.size,
+    bursts: bursts.size,
+    scenes: unplaced > 0 || mixed ? null : scenes.size,
+    unplaced,
     parts,
     untimed: photos.length - times.length,
     ...light,

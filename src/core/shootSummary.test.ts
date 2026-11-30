@@ -102,9 +102,52 @@ test('groups come from groupShoot when the caller has not placed photos', () => 
     { id: 'b', order: 1, score: 85, takenAt: T0 + 300, measures: m('0000000000000001') },
     { id: 'c', order: 2, score: 75, takenAt: T0 + 5 * MIN, measures: m('ffffffffffffffff') },
   ]);
-  assert.equal(s.bursts, 2);
+  assert.equal(s.bursts, 1); // a and b are one burst; c is a lone frame, not a burst
   assert.equal(s.scenes, 2);
+  assert.equal(s.unplaced, 0);
   assert.equal(s.best, 2); // b leads its burst, c leads its own; a is second
+});
+
+test('lone frames are not bursts; only groups of two or more count', () => {
+  const s = summariseShoot([
+    P(1, { group: { groupId: 'burst', groupRank: 0, groupSize: 3, scene: 0 } }),
+    P(2, { group: { groupId: 'burst', groupRank: 1, groupSize: 3, scene: 0 } }),
+    P(3, { group: { groupId: 'burst', groupRank: 2, groupSize: 3, scene: 0 } }),
+    P(4, { group: { groupId: 'lone', groupRank: 0, groupSize: 1, scene: 1 } }),
+    P(5, { group: { groupId: 'lone2', groupRank: 0, groupSize: 1, scene: 1 } }),
+  ]);
+  assert.equal(s.bursts, 1);
+  assert.equal(s.scenes, 2);
+  assert.equal(s.unplaced, 0);
+});
+
+test('unplaced photos are never bursts, and scenes stay unknown rather than 0', () => {
+  const unplaced = (n: number): SummaryPhoto => ({ id: `u${n}`, order: n, score: 60, measures: { exposure: 0.8, clippedHighlights: 0 } });
+  const all = summariseShoot([unplaced(1), unplaced(2), unplaced(3), unplaced(4)]);
+  assert.equal(all.total, 4);
+  assert.equal(all.bursts, 0);
+  assert.equal(all.scenes, null);
+  assert.equal(all.unplaced, 4);
+
+  // One unplaced photo among placed ones still makes the scene count unknown.
+  const some = summariseShoot([
+    P(1, { group: { groupId: 'b', groupRank: 0, groupSize: 2, scene: 0 } }),
+    P(2, { group: { groupId: 'b', groupRank: 1, groupSize: 2, scene: 0 } }),
+    unplaced(3),
+  ]);
+  assert.equal(some.bursts, 1);
+  assert.equal(some.scenes, null);
+  assert.equal(some.unplaced, 1);
+});
+
+test('scenes are unknown when caller-given and computed placements are mixed', () => {
+  const m = (dhash: string) => ({ exposure: 0.8, clippedHighlights: 0, dhash, meanLab: [0.6, 0, 0] as [number, number, number] });
+  const s = summariseShoot([
+    P(1, { takenAt: T0, group: { groupId: 'g', groupRank: 0, groupSize: 1, scene: 0 } }),
+    { id: 'x', order: 2, score: 70, takenAt: T0 + 1000, measures: m('0000000000000000') },
+  ]);
+  assert.equal(s.unplaced, 0);
+  assert.equal(s.scenes, null);
 });
 
 test('lines carry keys and values only, never prose', () => {
