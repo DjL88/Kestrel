@@ -552,6 +552,19 @@ fn main() {
             for k in 0..sigmas.len() - 1 { parts.push(format!("{}-{}: {:.2}", sigmas[k], sigmas[k + 1], rms(&bo[k], &bo[k + 1]) / rms(&bj[k], &bj[k + 1]))); }
             println!("  local contrast by scale (px), ours / camera: {}", parts.join(", "));
         }
+        if let (Some(dir), Ok(at)) = (&out_dir, std::env::var("KESTREL_REPORT_AT")) {
+            // Extra crops chosen by hand: KESTREL_REPORT_AT=x,y,size[;x,y,size...] in camera JPEG pixels, saved like the
+            // automatic ones (camera left, Kestrel right, 2x), aligned locally.
+            let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
+            for (k, spec) in at.split(';').enumerate() {
+                let v: Vec<u32> = spec.split(',').filter_map(|t| t.trim().parse().ok()).collect();
+                let [x, y, size] = v[..] else { continue };
+                if (x + size) as usize > pw || (y + size) as usize > ph { continue; }
+                let ((ox, oy), _) = best_offset(&lo, &lj, (x as usize, y as usize, (x + size) as usize, (y + size) as usize), (gx, gy), 3, 1);
+                if (x as i32 + ox) < 0 || (y as i32 + oy) < 0 || (x as i32 + ox) as u32 + size > w || (y as i32 + oy) as u32 + size > h { continue; }
+                side_by_side(&jpeg, &ours, (x, y), (ox, oy), size, &dir.join(format!("{stem}_at{k}_{tag}.png")));
+            }
+        }
         if let Some(dir) = &out_dir {
             // Both whole pictures at an eighth of the size, camera JPEG on top.
             let stem = Path::new(&name).file_stem().unwrap().to_string_lossy().to_string();
