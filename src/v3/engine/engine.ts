@@ -16,7 +16,7 @@
  */
 import type {
   V3AutoPart, V3AutoResult, V3CloudTally, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
-  V3FocusCrop, V3Job, V3Kind, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
+  V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
@@ -59,6 +59,8 @@ const ADMIT_SLICE_MS = 8;
 const REGROUP_DELAY_MS = 300;
 /** A short pause after a change before the exact render is asked for: a newer change in it replaces the render. */
 export const RENDER_DELAY_MS = 30;
+/** How long a background pick must stay on screen before its JPEG is upgraded: photos passed through get no render. */
+export const UPGRADE_SETTLE_MS = 400;
 const MEASURE_TIMEOUT_MS = 60_000;
 const DEVELOP_TIMEOUT_MS = 240_000;
 const ANALYSE_TIMEOUT_MS = 180_000;
@@ -67,9 +69,20 @@ const EXPORT_TIMEOUT_MS = 600_000;
 /** How long an edit waits for the pipeline's subject outline of its photo before using the classical subject. */
 const OUTLINE_WAIT_MS = 4_000;
 
+/** A picked File, or (desktop app) an original linked by its path and read only when needed. */
+type Source = File | V3LinkedFile;
+const isLinked = (source: Source): source is V3LinkedFile =>
+  typeof (source as Partial<V3LinkedFile>).path === 'string' && typeof (source as Partial<V3LinkedFile>).read === 'function';
+
+/** The folder a photo came from, for pairing a RAW with its camera JPEG: its path's folder, or the picked folder's part. */
+function folderOf(source: Source): string {
+  const where = isLinked(source) ? source.path.replace(/\\/g, '/') : (source as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
+  return where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '';
+}
+
 interface Rec {
   id: string;
-  file: File;
+  file: Source;
   key: string;
   order: number;
   kind: V3Kind;
@@ -272,7 +285,7 @@ export function createV3Engine(): V3Engine {
   };
   const pipeline = createPhotoPipeline({
     plan: planPool(poolInput),
-    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null }),
+    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; } }),
     cache: pipelineCache,
     onChange: (id) => {
       const rec = byId.get(id);
@@ -348,6 +361,8 @@ export function createV3Engine(): V3Engine {
   };
 
   const live = (rec: Rec) => !disposed && byId.get(rec.id) === rec;
+  /** The photo's bytes: a picked File as it is; a linked original read from its path now and never kept here. */
+  const bytesOf = (rec: Rec): Promise<File> => (isLinked(rec.file) ? rec.file.read() : Promise.resolve(rec.file));
 
   // ---------------------------------------------------------------- object URLs
 
@@ -578,10 +593,11 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     let reply: MeasureReply;
     try {
-      const sensor = await developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS });
+      const file = await bytesOf(rec);
+      const sensor = await developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS });
       if (!live(rec)) return;
       rec.fullPixels = rgb16Size(sensor) ?? rec.fullPixels;
-      reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
+      reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
     } catch {
       reply = { type: 'failed', job: 0, exif, problem: 'problemNoPreview' };
     }
@@ -604,9 +620,19 @@ export function createV3Engine(): V3Engine {
     const job = (nextJob += 1);
     slot.job = job;
     let picture: Blob | undefined;
+    let file: File;
+    try {
+      file = await bytesOf(rec);
+    } catch {
+      // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
+      slot.job = null;
+      if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); }
+      pumpMeasure();
+      return;
+    }
     if (rec.kind === 'heic') {
       try {
-        picture = await decodeHeifForDisplay(rec.file);
+        picture = await decodeHeifForDisplay(file);
       } catch {
         slot.job = null;
         if (canDecodeHeic === null) canDecodeHeic = false;
@@ -618,7 +644,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
     const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
     running.set(job, { rec, slot, timer });
-    const message: MeasureJob = { type: 'measure', job, file: rec.file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
+    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
     slot.worker.postMessage(message);
   };
 
@@ -642,7 +668,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     let head: Uint8Array | null = null;
     try {
-      head = new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+      head = isLinked(rec.file) ? await rec.file.head(HEAD_BYTES) : new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
     } catch {
       head = null;
     }
@@ -661,7 +687,7 @@ export function createV3Engine(): V3Engine {
    * the page's own thread: about 0.75 ms each, 1.5 s for 2,000 files), so files are admitted in short slices: the first
    * photos go to the measure workers at once and the page keeps drawing. Every file is admitted, in the order chosen.
    */
-  const admitQueue: File[] = [];
+  const admitQueue: Source[] = [];
   let admitHead = 0;
   let admitTimer: ReturnType<typeof setTimeout> | null = null;
   const admitting = () => admitQueue.length - admitHead;
@@ -669,7 +695,7 @@ export function createV3Engine(): V3Engine {
   /** Files waiting to be admitted, each with the import job it belongs to. */
   const admitJob: string[] = [];
 
-  const addFiles = (files: readonly File[]) => {
+  const addFiles = (files: readonly Source[]) => {
     if (disposed || !files.length) return;
     mark('v3:add', { files: files.length });
     const jobId = `j${(nextJobId += 1)}`;
@@ -703,7 +729,7 @@ export function createV3Engine(): V3Engine {
   };
 
   /** Admit one file; returns its photo id, or null when it is already here (the same file twice is one photo). */
-  const admitOne = (file: File): string | null => {
+  const admitOne = (file: Source): string | null => {
     const key = photoKey(file);
     if (keys.has(key)) return null;
     const id = `p${(nextId += 1)}`;
@@ -740,8 +766,7 @@ export function createV3Engine(): V3Engine {
    * camera JPEG sits beside it untiered. A RAW that could not be read leaves its JPEG a photo of its own.
    */
   const capturePairs = () => pairCaptures(recs.filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).map((rec) => {
-    const where = (rec.file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
-    return { id: rec.id, name: rec.file.name, folder: where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '', ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}) };
+    return { id: rec.id, name: rec.file.name, folder: folderOf(rec.file), ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}) };
   }));
 
   const regroup = () => {
@@ -1011,6 +1036,7 @@ export function createV3Engine(): V3Engine {
   const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport });
+    const file = await bytesOf(rec);
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
@@ -1018,8 +1044,8 @@ export function createV3Engine(): V3Engine {
           // next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
           const opened = await developRawFor(forExport, {
-            full: () => developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
-            half: () => developRaw16HalfInBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            full: () => developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            half: () => developRaw16HalfInBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
@@ -1032,18 +1058,18 @@ export function createV3Engine(): V3Engine {
         throw new Error('msgExportNeedsRawDecoder');
       }
       // Review only: the camera's embedded JPEG, said plainly (fromSensor false).
-      const preview = await extractRawPreview(rec.file).catch(() => null);
+      const preview = await extractRawPreview(file).catch(() => null);
       if (!preview) throw new Error('msgRawDevelopFailed');
       return { source: { picture: preview }, transfer: [], fromSensor: false, message: 'msgEditingPreviewNotRaw' };
     }
     if (rec.kind === 'heic') {
       try {
-        return { source: { picture: await decodeHeifForDisplay(rec.file) }, transfer: [], fromSensor: false, message: null };
+        return { source: { picture: await decodeHeifForDisplay(file) }, transfer: [], fromSensor: false, message: null };
       } catch {
         throw new Error('problemHeicNotSupported');
       }
     }
-    return { source: { picture: rec.file }, transfer: [], fromSensor: false, message: null };
+    return { source: { picture: file }, transfer: [], fromSensor: false, message: null };
   };
 
   // ---------------------------------------------------------------- editing
@@ -1136,12 +1162,15 @@ export function createV3Engine(): V3Engine {
       status: auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto, recipe: rec.history.present.recipe, strength: rec.strength,
       beforeUrl: urlFor(reply.before), afterUrl: urlFor(reply.after), maskUrl: reply.mask ? urlFor(reply.mask) : null,
       fromSensor: opened.fromSensor, pixels: reply.pixels, message: opened.message,
-      renderState: 'exact', exactAt: now(), exactSeq: rec.exactSeq, autoParts: partsState(auto.recipe, rec.history.present.off),
-      framing: rec.history.present.framing ?? null, timing: { ...rec.photo.edit.timing, analyseMs },
+      // Exact only with the exact picture: the background lane sends a JPEG alone, which is a Preview until upgraded.
+      renderState: reply.bitmap ? 'exact' : 'preview', exactAt: reply.bitmap ? now() : null, exactSeq: rec.exactSeq,
+      autoParts: partsState(auto.recipe, rec.history.present.off), framing: rec.history.present.framing ?? null,
+      timing: { ...rec.photo.edit.timing, analyseMs },
     });
     persist(rec);
     // A change made while it was developing: show it now.
     if (JSON.stringify(rec.history.present.recipe) !== JSON.stringify(reply.recipe)) scheduleRender(rec);
+    else if (rec.id === focusId) upgradeToExact(rec); // opened while the background lane had it
     // Auto asked for while it was being prepared as shot (the Auto button, or "Auto edit all"): applied now, one Undo step.
     if (rec.autoAsked) { rec.autoAsked = false; if (startStrength < 1) autoEdit(rec.id); }
   };
@@ -1322,21 +1351,27 @@ export function createV3Engine(): V3Engine {
     rec.renderTimer = setTimeout(() => { rec.renderTimer = null; void renderNow(rec); }, RENDER_DELAY_MS);
   };
 
-  const renderNow = async (rec: Rec) => {
+  /**
+   * `ifResident`: the lossless upgrade of a background pick's JPEG (upgradeToExact). It says Preview until the exact
+   * picture lands, and if the working copy has gone, or the render fails, the JPEG simply stays: nothing is developed again.
+   */
+  const renderNow = async (rec: Rec, ifResident = false) => {
     if (!live(rec) || !rec.history) return;
     const seq = (rec.renderSeq += 1);
     const recipe = rec.history.present.recipe;
-    const askedAt = rec.stepAt || now();
-    if (rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
+    const askedAt = ifResident ? now() : rec.stepAt || now();
+    if (!ifResident && rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}) }, [], RENDER_TIMEOUT_MS);
     } catch (error) {
-      if (live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
+      if (!ifResident && live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
       return;
     }
     if (reply.type === 'superseded') return; // a newer render for this photo replaced it
     if (!live(rec) || seq !== rec.renderSeq) { if (reply.type === 'rendered') closeBitmap(reply.bitmap); return; }
+    // An upgrade that lands after focus moved on is not kept: the JPEG already shows that recipe.
+    if (ifResident && reply.type === 'rendered' && rec.id !== focusId) { closeBitmap(reply.bitmap); return; }
     if (reply.type === 'rendered') {
       // The exact picture lands as a bitmap at once; the JPEG for object URLs follows later, at low priority.
       closeBitmap(rec.exact);
@@ -1348,12 +1383,62 @@ export function createV3Engine(): V3Engine {
         renderState: 'exact', exactAt: at, exactSeq: rec.exactSeq,
         message: rec.photo.edit.message === 'msgEditFailed' || rec.photo.edit.message === 'msgEditTimedOut' ? null : rec.photo.edit.message,
       });
-      void encodeAfter(rec, seq);
-    } else if (reply.type === 'missing') {
+      upgradedId = ifResident ? rec.id : upgradedId === rec.id ? null : upgradedId;
+      if (!ifResident) void encodeAfter(rec, seq); // an upgrade renders the recipe its JPEG already shows
+    } else if (reply.type === 'missing' && !ifResident) {
       // The worker let this photo's working copy go: develop it again, keeping the recipe and its Undo history.
       rec.urgent = true;
       queueEdit(rec, true);
     }
+  };
+
+  /**
+   * A background pick shows its quality-0.9 JPEG (no bitmap, so no memory held for it). When it has stayed on screen for
+   * UPGRADE_SETTLE_MS, render it once from the working copy the foreground lane adopted, so the picture becomes exact
+   * without a slider being moved. Photos only passed through get no render, and one upgrade runs at a time, so the photo
+   * on screen never waits behind a queue of them. Never over a render already asked for (that one makes it exact, or
+   * develops it again if the copy has gone). The bitmap is let go when focus leaves (leaveUpgrade).
+   */
+  let upgradeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The photo focus has settled on (until its upgrade starts), the one upgrade in flight, and the photo holding an upgrade bitmap. */
+  let settledOn: string | null = null;
+  let upgrading = false;
+  let upgradedId: string | null = null;
+
+  const wantsUpgrade = (rec: Rec) => !rec.exact && !!rec.history && !!rec.photo.edit.afterUrl && !rec.renderTimer
+    && rec.photo.edit.renderState === 'preview' && (rec.photo.edit.status === 'ready' || rec.photo.edit.status === 'left-as-shot');
+
+  const startUpgrade = () => {
+    const rec = focusId && focusId === settledOn ? byId.get(focusId) : undefined;
+    if (upgrading || !rec || !wantsUpgrade(rec)) return;
+    upgrading = true;
+    settledOn = null; // one try per visit: a copy that has gone keeps its JPEG, and is not asked for again
+    void renderNow(rec, true).finally(() => { upgrading = false; startUpgrade(); });
+  };
+
+  const upgradeToExact = (rec: Rec) => {
+    if (!wantsUpgrade(rec)) return;
+    if (rec.id === settledOn) { startUpgrade(); return; }
+    if (upgradeTimer) clearTimeout(upgradeTimer);
+    upgradeTimer = setTimeout(() => {
+      upgradeTimer = null;
+      if (rec.id !== focusId) return;
+      settledOn = rec.id;
+      startUpgrade();
+    }, UPGRADE_SETTLE_MS);
+  };
+
+  /** Focus leaves a photo: its waiting upgrade is dropped, and an upgrade-only bitmap is let go (its JPEG stays). */
+  const leaveUpgrade = () => {
+    if (upgradeTimer) clearTimeout(upgradeTimer);
+    upgradeTimer = null;
+    settledOn = null;
+    const rec = upgradedId ? byId.get(upgradedId) : undefined;
+    upgradedId = null;
+    if (!rec?.exact) return;
+    closeBitmap(rec.exact);
+    rec.exact = null;
+    if (rec.photo.edit.renderState === 'exact') setEdit(rec, { renderState: 'preview', exactAt: null });
   };
 
   /** The JPEG of the last exact render, for `afterUrl` (kept for views that show an image URL). */
@@ -1504,13 +1589,17 @@ export function createV3Engine(): V3Engine {
   };
 
   const setFocus = (id: string | null, neighbours: readonly string[] = []) => {
-    focusId = id && byId.has(id) ? id : null;
+    const onScreen = id && byId.has(id) ? id : null;
+    if (onScreen !== focusId) leaveUpgrade();
+    focusId = onScreen;
     pipeline.focus(focusId);
     if (!focusId) return;
     const rec = byId.get(focusId)!;
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
     if (rec.photo.picked && waitingForEdit(rec)) editNow(rec.id);
     else if (rec.photo.edit.status === 'queued') { rec.urgent = true; queueEdit(rec, true); }
+    // A background pick on screen: its JPEG is upgraded to the exact picture, if its working copy is still kept.
+    else upgradeToExact(rec);
     // Its neighbours are prepared next, nearest first, right behind it.
     const next = prefetchOrder(focusId, neighbours).map((n) => byId.get(n)).filter((r): r is Rec => !!r && r.photo.edit.status === 'queued');
     for (const neighbour of next.reverse()) {
@@ -1572,11 +1661,15 @@ export function createV3Engine(): V3Engine {
   const makeScreen = async (rec: Rec): Promise<string | null> => {
     const started = now();
     let picture: Blob | undefined;
+    // A linked photo (desktop) is read from where it is, one whole read, as the measure does.
+    if (!screenable(rec)) return null;
+    let file: File;
+    try { file = await bytesOf(rec); } catch { return null; }
     if (rec.kind === 'heic') {
-      try { picture = await decodeHeifForDisplay(rec.file); } catch { return null; }
+      try { picture = await decodeHeifForDisplay(file); } catch { return null; }
     }
     if (!screenable(rec)) return null;
-    const reply = await askScreen({ type: 'screen', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) });
+    const reply = await askScreen({ type: 'screen', job: (nextJob += 1), file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) });
     if (!reply || !live(rec)) return null;
     if (!reply.preview) { noScreen.add(rec.id); return null; }
     const url = urlFor(reply.preview);
@@ -1659,9 +1752,10 @@ export function createV3Engine(): V3Engine {
     let picture: Blob | null = null;
     let source: V3FocusCrop['source'] = 'file';
     try {
-      if (rec.kind === 'raw') { picture = await extractRawPreview(rec.file); source = 'embedded'; }
-      else if (rec.kind === 'heic') picture = await decodeHeifForDisplay(rec.file);
-      else picture = rec.file;
+      const file = await bytesOf(rec);
+      if (rec.kind === 'raw') { picture = await extractRawPreview(file); source = 'embedded'; }
+      else if (rec.kind === 'heic') picture = await decodeHeifForDisplay(file);
+      else picture = file;
     } catch {
       picture = null;
     }
@@ -1985,13 +2079,16 @@ export function createV3Engine(): V3Engine {
         const framing = currentFraming(rec);
         const frame = framing && !isWholeFrame(framing) ? framing : undefined;
         if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.'); return; }
+        // A desktop project's linked original is read now (it refuses a file changed on disk since it was added).
+        let original: Blob;
+        try { original = isLinked(rec.file) ? await rec.file.read() : rec.file; } catch { back('The original could not be read for sending.'); return; }
         progress.current = id;
         tally!.sent += 1;
         report();
         let answer: Awaited<ReturnType<typeof processOnService>>;
         try {
           answer = await processOnService(route!.endpoint, route!.service, {
-            header: { kind: 'export', recipe, output: { format, longEdge: null, quality }, ...(frame ? { framing: frame } : {}) }, original: rec.file,
+            header: { kind: 'export', recipe, output: { format, longEdge: null, quality }, ...(frame ? { framing: frame } : {}) }, original,
           }, { token: route!.token ?? null, signal });
         } catch (error) {
           const failure = error as ServiceError & { keptNoCopy?: boolean };
@@ -2059,6 +2156,7 @@ export function createV3Engine(): V3Engine {
     inPipeline.clear();
     if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
     for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
+    leaveUpgrade();
     // Exports stop after the current file; running jobs end as stopped; receipts of finished ones go with the session.
     for (const stop of exportStops.values()) stop.abort();
     jobs.clear();

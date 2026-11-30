@@ -535,6 +535,22 @@ export interface V3Snapshot {
   detailProgress: { id: string; progress: number } | null;
 }
 
+/**
+ * A photo the desktop app linked by its path rather than handing the page its bytes: read when needed, never held, never
+ * written. A browser never offers these (it gives a page no paths), so the web adds plain Files exactly as before.
+ */
+export interface V3LinkedFile {
+  /** The original's absolute path on this computer. */
+  path: string;
+  name: string;
+  size: number;
+  lastModified: number;
+  /** The whole original, read now. Refuses a file whose size or time on disk is no longer the one recorded. */
+  read(): Promise<File>;
+  /** The first bytes only (format check), without reading the whole original. */
+  head(bytes: number): Promise<Uint8Array>;
+}
+
 export interface V3Engine {
   /** Current state; the same object until something changes. */
   snapshot(): V3Snapshot;
@@ -542,7 +558,7 @@ export interface V3Engine {
   subscribe(listener: () => void): () => void;
 
   /** Add files (from a picker or a drop). Starts measuring at once; previews appear as they are ready. */
-  addFiles(files: readonly File[]): void;
+  addFiles(files: readonly (File | V3LinkedFile)[]): void;
   /** Forget all photos in this session (originals are never touched). */
   clear(): void;
 
