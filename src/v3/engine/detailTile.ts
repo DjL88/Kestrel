@@ -1,0 +1,115 @@
+/**
+ * Detail at 100%: exact tiles from the full-size develop (pure; detailTile.test.ts).
+ *
+ * The first request develops the whole picture once and runs the slow, whole-picture part of the edit on it
+ * (master16.ts `editStageRgb16`: lens, heal, own denoise; the 14–18 s per Z 8 frame). After that, each 512² tile is the
+ * stage cut with a margin of context and finished alone (`finishStageRgb16` with the whole picture's long edge), which
+ * is value for value the same crop of the whole render. A recipe whose finish depends on the whole frame (masks,
+ * vignette, grain, dehaze, capture deconvolution: `finishTileSafe`) is finished once on the whole stage instead and cut.
+ *
+ * Only the staged picture is kept (one full-size picture at a time). When the stage itself changes (a noise slider),
+ * the session says so and the engine develops again.
+ */
+import type { PhotoEdit } from '../../core/photoEdits';
+import {
+  editStageKey, editStageRgb16, finishStageRgb16, finishTileMargin, finishTileSafe, type Rgb16Image,
+} from '../../core/master16';
+import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
+import type { V3PixelRect } from '../contract';
+
+export const TILE_EDGE = 512;
+/** Tiles kept (about 1.5 MB each at 16 bits): 24 is about 37 MB. */
+export const KEEP_TILES = 24;
+
+/** The grid tiles (TILE_EDGE squares, clipped at the picture's edges) that cover `view`. */
+export function tilesFor(width: number, height: number, view: V3PixelRect, edge = TILE_EDGE): V3PixelRect[] {
+  const x0 = Math.max(0, Math.floor(Math.max(0, view.x) / edge) * edge);
+  const y0 = Math.max(0, Math.floor(Math.max(0, view.y) / edge) * edge);
+  const x1 = Math.min(width, view.x + view.width), y1 = Math.min(height, view.y + view.height);
+  const out: V3PixelRect[] = [];
+  for (let y = y0; y < y1; y += edge) for (let x = x0; x < x1; x += edge) {
+    out.push({ x, y, width: Math.min(edge, width - x), height: Math.min(edge, height - y) });
+  }
+  return out;
+}
+
+/** A rectangle clipped to the picture, whole pixels; null when nothing is left. */
+export function clipRect(width: number, height: number, rect: V3PixelRect): V3PixelRect | null {
+  const x = Math.max(0, Math.floor(rect.x)), y = Math.max(0, Math.floor(rect.y));
+  const right = Math.min(width, Math.ceil(rect.x + rect.width)), bottom = Math.min(height, Math.ceil(rect.y + rect.height));
+  return right > x && bottom > y ? { x, y, width: right - x, height: bottom - y } : null;
+}
+
+/** A copy of part of a picture. */
+export function cropRgb16(image: Rgb16Image, rect: V3PixelRect): Rgb16Image {
+  const data = new Uint16Array(rect.width * rect.height * 3);
+  for (let row = 0; row < rect.height; row += 1) {
+    const from = ((rect.y + row) * image.width + rect.x) * 3;
+    data.set(image.data.subarray(from, from + rect.width * 3), row * rect.width * 3);
+  }
+  return { width: rect.width, height: rect.height, data };
+}
+
+/** One tile of a staged picture, finished alone with enough context to equal the whole render (finishTileSafe only). */
+export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect): Rgb16Image {
+  const edge = Math.max(stage.width, stage.height);
+  const margin = finishTileMargin(recipe, edge);
+  const outer = clipRect(stage.width, stage.height, { x: rect.x - margin, y: rect.y - margin, width: rect.width + 2 * margin, height: rect.height + 2 * margin })!;
+  const piece = cropRgb16(stage, outer);
+  finishStageRgb16(piece, recipe, edge);
+  return cropRgb16(piece, { x: rect.x - outer.x, y: rect.y - outer.y, width: rect.width, height: rect.height });
+}
+
+/** Stage a full-size picture in place for detail tiles; returns its stage key. */
+export function stageFull(picture: Rgb16Image, recipe: PhotoEdit): string {
+  editStageRgb16(picture, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0));
+  return editStageKey(recipe);
+}
+
+const recipeKey = (recipe: PhotoEdit) => JSON.stringify(recipe);
+
+/**
+ * One photo's detail session: the staged full picture, the whole finish for a recipe that is not tile-safe (at most one),
+ * and the last KEEP_TILES tiles. `tiles` returns null when the stage no longer matches (develop again).
+ */
+export class DetailSession {
+  private readonly cache = new Map<string, Rgb16Image>();
+  private whole: { key: string; picture: Rgb16Image } | null = null;
+  /** Finishes run (tile or whole), for tests and the speed marks. */
+  finishes = 0;
+
+  constructor(readonly id: string, private readonly stage: Rgb16Image, readonly stageKey: string) {}
+
+  get width(): number { return this.stage.width; }
+  get height(): number { return this.stage.height; }
+
+  tiles(recipe: PhotoEdit, rects: readonly V3PixelRect[]): { rect: V3PixelRect; picture: Rgb16Image }[] | null {
+    if (editStageKey(recipe) !== this.stageKey) return null;
+    const key = recipeKey(recipe);
+    const out: { rect: V3PixelRect; picture: Rgb16Image }[] = [];
+    for (const asked of rects) {
+      const rect = clipRect(this.stage.width, this.stage.height, asked);
+      if (!rect) continue;
+      const cacheKey = `${key}|${rect.x},${rect.y},${rect.width},${rect.height}`;
+      let picture = this.cache.get(cacheKey);
+      if (picture) {
+        this.cache.delete(cacheKey);
+      } else if (finishTileSafe(recipe)) {
+        picture = finishTile(this.stage, recipe, rect);
+        this.finishes += 1;
+      } else {
+        if (!this.whole || this.whole.key !== key) {
+          const copy: Rgb16Image = { width: this.stage.width, height: this.stage.height, data: this.stage.data.slice() };
+          finishStageRgb16(copy, recipe);
+          this.whole = { key, picture: copy };
+          this.finishes += 1;
+        }
+        picture = cropRgb16(this.whole.picture, rect);
+      }
+      this.cache.set(cacheKey, picture);
+      while (this.cache.size > KEEP_TILES) this.cache.delete(this.cache.keys().next().value as string);
+      out.push({ rect, picture });
+    }
+    return out;
+  }
+}

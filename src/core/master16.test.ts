@@ -1,7 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyDetail, applyDetailRgb16, applyPhotoEdit, applyPhotoEditLinear, DEFAULT_EDIT, decodeEncoded, type PhotoEdit } from './photoEdits';
-import { editRgb16, applyToneMasksRgb16, encodeTiff16, frameRgb16, master16Blocker, parseRgb16, shrinkRgb16, thumbRgb16, type Rgb16Image } from './master16';
+import {
+  editRgb16, applyToneMasksRgb16, editStageRgb16, encodeTiff16, finishStageRgb16, finishTileMargin, finishTileSafe, frameRgb16, master16Blocker,
+  parseRgb16, shrinkRgb16, thumbRgb16, type Rgb16Image,
+} from './master16';
+
+test('finishTileSafe: local finishes are tile-safe; masks, vignette, grain, dehaze and capture deconvolution are not', () => {
+  assert.equal(finishTileSafe({ ...DEFAULT_EDIT, exposure: 1, sharpen: 0.5, clarity: 0.4 }), true);
+  assert.equal(finishTileSafe({ ...DEFAULT_EDIT, masks: [{ ...createMask('radial', 'm'), edit: { exposure: 1 } }] }), false);
+  assert.equal(finishTileSafe({ ...DEFAULT_EDIT, dehaze: 0.3 }), false);
+  assert.equal(finishTileMargin(DEFAULT_EDIT, 8000), 0, 'no detail, no margin');
+  assert.ok(finishTileMargin({ ...DEFAULT_EDIT, clarity: 0.5 }, 8000) > 8);
+});
+
+test('finishStageRgb16 with the picture\'s own long edge is exactly editRgb16', () => {
+  const size = 64, data = new Uint16Array(size * size * 3);
+  for (let i = 0; i < data.length; i += 1) data[i] = (i * 2654435761) % 65536;
+  const edit: PhotoEdit = { ...DEFAULT_EDIT, exposure: 0.4, sharpen: 0.6, clarity: 0.3 };
+  const a = { width: size, height: size, data: data.slice() };
+  editStageRgb16(a, edit); finishStageRgb16(a, edit, size);
+  const ref = { width: size, height: size, data: data.slice() };
+  editRgb16(ref, edit);
+  assert.deepEqual(a.data, ref.data);
+});
 import { DEFAULT_FRAMING } from './photoFraming';
 import { THUMB } from './orientMatch';
 import { blendSrgb16 } from './linearRgb16';
