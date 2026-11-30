@@ -197,7 +197,7 @@
 .if-jobs { max-width: 640px; margin: 0 auto; padding: 24px 16px; display: grid; gap: 12px; }
 .if-job { background: var(--surface); border: 1px solid var(--accent); border-radius: var(--radius); padding: 14px 16px; display: grid; gap: 8px; }
 .if-job.done { border-color: var(--line); }
-.if-job.quiet { background: none; }
+.if-job.quiet { background: none; border-color: var(--line); }
 .if-receipt { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 15px; }
 .v4-brand { margin: 0; line-height: 0; }
 
@@ -273,3 +273,6 @@
   .if-share { padding: 12px; }
 }
 .if-modes { align-self: flex-start; }
+.if-receipt li { display: flex; gap: 6px; align-items: center; }
+.if-receipt svg { flex: none; width: 16px; height: 16px; }
+.if-finish { border-color: var(--accent); }
