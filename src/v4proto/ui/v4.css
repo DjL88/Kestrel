@@ -2,25 +2,26 @@
    no motion unless the person allows it. Light and dark follow the system. */
 
 .v4 {
-  --bg: #f4f2ee; --surface: #fbfaf7; --surface-2: #ece9e2; --ink: #1d1c1a; --muted: #5d5a53; --line: #d3cfc5;
-  --accent: #2f5d8a; --accent-ink: #ffffff; --accent-soft: #dfe8f1; --photo-bg: #e3e0d8; --focus: #1c4a75;
+  /* Kestrel / InFlight brand tokens (src/v2/ui/tokens.css): warm alabaster or night, one copper accent. */
+  --bg: #f3f1ec; --surface: #fbfaf7; --surface-2: #eeebe4; --ink: #171920; --muted: #4c5260; --line: rgba(120, 72, 36, 0.22);
+  --accent: #a84514; --accent-ink: #ffffff; --accent-soft: rgba(201, 86, 32, 0.12); --photo-bg: #e4dfd5; --focus: #923a10;
   --radius: 10px; --gap: 16px;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .v4 {
-    --bg: #151618; --surface: #1d1f22; --surface-2: #26292d; --ink: #ecebe7; --muted: #a9a69f; --line: #3a3d42;
-    --accent: #8fb6e0; --accent-ink: #0f1a26; --accent-soft: #233446; --photo-bg: #0f1012; --focus: #b9d3ee;
+    --bg: #0c0e13; --surface: #13161e; --surface-2: #1a1e28; --ink: #e4ddd1; --muted: #b3ada3; --line: rgba(246, 196, 160, 0.18);
+    --accent: #e8743c; --accent-ink: #140d0a; --accent-soft: rgba(232, 116, 60, 0.15); --photo-bg: #1b1f2a; --focus: #f0834d;
     color-scheme: dark;
   }
 }
 :root[data-theme="dark"] .v4 {
-    --bg: #151618; --surface: #1d1f22; --surface-2: #26292d; --ink: #ecebe7; --muted: #a9a69f; --line: #3a3d42;
-    --accent: #8fb6e0; --accent-ink: #0f1a26; --accent-soft: #233446; --photo-bg: #0f1012; --focus: #b9d3ee;
+    --bg: #0c0e13; --surface: #13161e; --surface-2: #1a1e28; --ink: #e4ddd1; --muted: #b3ada3; --line: rgba(246, 196, 160, 0.18);
+    --accent: #e8743c; --accent-ink: #140d0a; --accent-soft: rgba(232, 116, 60, 0.15); --photo-bg: #1b1f2a; --focus: #f0834d;
     color-scheme: dark;
   }
 .v4 { height: 100dvh; display: flex; flex-direction: column; background: var(--bg); color: var(--ink);
-  font: 16px/1.5 "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif; }
+  font: 16px/1.5 "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
 .v4 *, .v4 *::before, .v4 *::after { box-sizing: border-box; }
 .v4 h1, .v4 h2, .v4 h3, .v4 p { margin: 0; }
 .v4 h2 { font-size: 17px; }
@@ -44,7 +45,8 @@
 
 /* Top bar: the same on every screen. */
 .v4-top { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; padding: 10px 16px; background: var(--surface); border-bottom: 1px solid var(--line); }
-.v4-brand { font-size: 20px; font-weight: 700; letter-spacing: 0.01em; }
+.v4-brand { margin: 0; line-height: 0; }
+.v4-brand img { height: 28px; width: auto; display: block; }
 .v4-steps { display: flex; gap: 4px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
 .v4-step { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-radius: 999px; border: 2px solid transparent; background: none; cursor: pointer; }
 .v4-step:disabled { opacity: 0.45; cursor: not-allowed; }
@@ -164,3 +166,23 @@
   .v4-side { position: static; }
 }
 @media (prefers-reduced-motion: no-preference) { .v4 .btn, .v4-step { transition: background-color 0.15s; } }
+
+/* Touch screens: no keyboard hints, and holding Before never selects text or opens a menu. */
+@media (hover: none), (pointer: coarse) { .v4 kbd, .v4 .keys { display: none; } }
+.v4 .hold { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: none; }
+.v4 details > summary { cursor: pointer; font-weight: 700; }
+
+/* Phone width: logo and Focus on one row, the four steps as one even row beneath, footers on one row. */
+@media (max-width: 640px) {
+  .v4-top { display: grid; grid-template-columns: 1fr auto; gap: 8px; padding: 8px 12px; }
+  .v4-top nav { grid-column: 1 / -1; grid-row: 2; }
+  .v4-tools { grid-column: 2; grid-row: 1; margin: 0; }
+  .v4-brand img { height: 24px; }
+  .v4-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; flex-wrap: nowrap; }
+  .v4-step { width: 100%; justify-content: center; gap: 4px; padding: 4px 2px; font-size: 14px; min-height: 44px; }
+  .v4-step .num { width: 20px; height: 20px; font-size: 12px; }
+  .v4-step .done { display: none; }
+  .v4-foot { flex-wrap: nowrap; gap: 8px; padding: 8px 12px; }
+  .v4-foot .v4-status { display: none; }
+  .v4-foot .btn { flex: 1 1 0; justify-content: center; font-size: 14px; padding: 6px 8px; text-align: center; }
+}

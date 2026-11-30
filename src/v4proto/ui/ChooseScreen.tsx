@@ -63,7 +63,7 @@ export function ChooseScreen({ engine, onNext }: { engine: V4Engine; onNext: () 
                   {FILTERS.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </select>
               </label>
-              <span className="muted small">{shown.length} shown · keys: <kbd>K</kbd> keep, <kbd>X</kbd> skip, <kbd>1</kbd>–<kbd>5</kbd> stars, arrows move</span>
+              <span className="muted small">{shown.length} shown<span className="keys"> · keys: <kbd>K</kbd> keep, <kbd>X</kbd> skip, <kbd>1</kbd>–<kbd>5</kbd> stars, arrows move</span></span>
             </div>
             <ul className="v4-grid">
               {shown.map((p) => (

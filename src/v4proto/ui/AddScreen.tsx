@@ -16,7 +16,8 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
     <>
       <main className="v4-main">
         <section className="v4-add">
-          <h1>Add photos. InFlight suggests your best, edits them carefully, and you check each one.</h1>
+          <h1>Add photos</h1>
+          <p className="muted">Your originals stay where they are. Nothing is uploaded.</p>
           <div className={`v4-drop${over ? ' over' : ''}`} onDragEnter={() => setOver(true)} onDragLeave={() => setOver(false)} onDrop={() => setOver(false)}>
             <p>Drop photos or a folder here, or</p>
             <div className="row">
@@ -39,15 +40,15 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
               <div><button type="button" className="btn quiet" onClick={() => { void engine.forgetEarlier().then(() => engine.earlier()).then(setEarlier); }}>Forget earlier work</button></div>
             </div>
           )}
-          <div className="v4-panel">
-            <h2>What happens</h2>
+          <details className="v4-panel hide-in-focus">
+            <summary>How it works</summary>
             <ul className="v4-list">
               <li>Your originals stay where they are. Nothing is copied, changed or uploaded.</li>
               <li>RAW files are developed from the sensor data. When that is not possible here, the photo is labelled "Embedded preview only".</li>
               <li>Every photo is measured on this computer with plain maths: sharpness, exposure, noise. No AI models.</li>
               <li>Nothing is ever rejected for you. Photos the app is unsure about are marked "Have a look".</li>
             </ul>
-          </div>
+          </details>
           {total > 0 && (
             <div className="v4-panel" aria-live="polite">
               <h2>Reading</h2>

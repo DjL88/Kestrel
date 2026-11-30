@@ -68,8 +68,8 @@ function Framed({ photo, url }: { photo: Photo; url: string }) {
       const size = Math.max(14, Math.round(band * 0.3));
       g.textAlign = 'center'; g.textBaseline = 'middle';
       const y = border + h + band / 2 + border / 2;
-      if (title) { g.fillStyle = '#1d1c1a'; g.font = `700 ${size}px "Atkinson Hyperlegible", system-ui, sans-serif`; g.fillText(title, c.width / 2, withDetails && details ? y - size * 0.6 : y); }
-      if (withDetails && details) { g.fillStyle = '#5d5a53'; g.font = `400 ${Math.round(size * 0.75)}px "Atkinson Hyperlegible", system-ui, sans-serif`; g.fillText(details, c.width / 2, title ? y + size * 0.6 : y); }
+      if (title) { g.fillStyle = '#1d1c1a'; g.font = `700 ${size}px "Plus Jakarta Sans", system-ui, sans-serif`; g.fillText(title, c.width / 2, withDetails && details ? y - size * 0.6 : y); }
+      if (withDetails && details) { g.fillStyle = '#5d5a53'; g.font = `400 ${Math.round(size * 0.75)}px "Plus Jakarta Sans", system-ui, sans-serif`; g.fillText(details, c.width / 2, title ? y + size * 0.6 : y); }
     };
     image.src = url;
   }, [url, title, withDetails, details]);

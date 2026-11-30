@@ -31,6 +31,9 @@ export function editList(engine: V4Engine) {
   return photos.filter((p) => p.decision !== 'skip');
 }
 
+const LOGO_LIGHT = new URL('../../assets/brand/logo/inflight-logo-horizontal-light.svg', import.meta.url).href;
+const LOGO_DARK = new URL('../../assets/brand/logo/inflight-logo-horizontal-dark.svg', import.meta.url).href;
+
 export default function App({ engine }: { engine: V4Engine }) {
   const snap = useSnapshot(engine);
   const [screen, setScreen] = useState<Screen>('add');
@@ -68,7 +71,12 @@ export default function App({ engine }: { engine: V4Engine }) {
         <filter id="v4-cv-blue-yellow" colorInterpolationFilters="linearRGB"><feColorMatrix type="matrix" values={svgMatrixValues('blue-yellow')} /></filter>
       </svg>
       <header className="v4-top">
-        <h1 className="v4-brand" data-testid="v4-heading">InFlight</h1>
+        <h1 className="v4-brand" data-testid="v4-heading">
+          <picture>
+            <source srcSet={LOGO_DARK} media="(prefers-color-scheme: dark)" />
+            <img src={LOGO_LIGHT} alt="InFlight" height={28} />
+          </picture>
+        </h1>
         <nav aria-label="Steps">
           <ol className="v4-steps">
             {steps.map((step, i) => (
@@ -82,19 +90,12 @@ export default function App({ engine }: { engine: V4Engine }) {
           </ol>
         </nav>
         <div className="v4-tools">
-          <label>Colour vision
-            <select value={vision} onChange={(e) => setVision(e.currentTarget.value as VisionMode)} data-testid="v4-vision">
-              <option value="off">Off</option>
-              <option value="red-green">Red-green</option>
-              <option value="blue-yellow">Blue-yellow</option>
-            </select>
-          </label>
           <button type="button" className="btn" aria-pressed={focus} onClick={() => setFocus(!focus)}>{focus ? 'Focus: on' : 'Focus: off'}</button>
         </div>
       </header>
       {screen === 'add' && <AddScreen engine={engine} onFiles={addFiles} onNext={() => setScreen('choose')} />}
       {screen === 'choose' && <ChooseScreen engine={engine} onNext={() => setScreen('edit')} />}
-      {screen === 'edit' && <EditScreen engine={engine} vision={vision} focus={focus} onNext={() => setScreen('export')} onBack={() => setScreen('choose')} />}
+      {screen === 'edit' && <EditScreen engine={engine} vision={vision} onVision={setVision} focus={focus} onNext={() => setScreen('export')} onBack={() => setScreen('choose')} />}
       {screen === 'export' && <ExportScreen engine={engine} />}
     </div>
   );

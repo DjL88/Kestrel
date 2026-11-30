@@ -46,7 +46,7 @@ function Slider({ label, k, value, step, disabled, onCommit }: { label: string; 
   );
 }
 
-export function EditScreen({ engine, vision, focus, onNext, onBack }: { engine: V4Engine; vision: VisionMode; focus: boolean; onNext: () => void; onBack: () => void }) {
+export function EditScreen({ engine, vision, onVision, focus, onNext, onBack }: { engine: V4Engine; vision: VisionMode; onVision: (v: VisionMode) => void; focus: boolean; onNext: () => void; onBack: () => void }) {
   useSnapshot(engine);
   const photos = editList(engine);
   const [currentId, setCurrentId] = useState<string | null>(null);
@@ -137,7 +137,8 @@ export function EditScreen({ engine, vision, focus, onNext, onBack }: { engine: 
               {view.status === 'working' && picture && <span className="v4-working">Updating</span>}
             </div>
             <div className="v4-row">
-              <button type="button" className="btn" aria-pressed={before} disabled={!view.afterUrl}
+              <button type="button" className="btn hold" aria-pressed={before} disabled={!view.afterUrl}
+                onContextMenu={(e) => e.preventDefault()}
                 onPointerDown={() => setBefore(true)} onPointerUp={() => setBefore(false)} onPointerLeave={() => setBefore(false)}
                 onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); setBefore(true); } }} onKeyUp={() => setBefore(false)}>
                 Hold for before <kbd>\</kbd>
@@ -151,6 +152,13 @@ export function EditScreen({ engine, vision, focus, onNext, onBack }: { engine: 
                 ))}
               </fieldset>
             </div>
+            <label className="v4-row small">Check how it looks with colour-blind vision
+              <select value={vision} onChange={(e) => onVision(e.currentTarget.value as VisionMode)} data-testid="v4-vision">
+                <option value="off">Off</option>
+                <option value="red-green">Red-green (most common)</option>
+                <option value="blue-yellow">Blue-yellow</option>
+              </select>
+            </label>
             {legend && <p className="v4-legend" data-testid="v4-legend">{legend}</p>}
             <p className="v4-source">
               {view.source === 'sensor' ? 'Developed from the RAW sensor data' : photo.kind === 'raw' ? 'Embedded preview only (the RAW could not be developed here)' : `From the ${photo.kind.toUpperCase()} file`}
@@ -214,7 +222,7 @@ export function EditScreen({ engine, vision, focus, onNext, onBack }: { engine: 
         </div>
       </main>
       <footer className="v4-foot">
-        <span className="grow v4-status">Every change is one Undo (<kbd>Ctrl</kbd>+<kbd>Z</kbd>). Originals are never changed.</span>
+        <span className="grow v4-status">Every change can be undone<span className="keys"> (<kbd>Ctrl</kbd>+<kbd>Z</kbd>)</span>. Originals are never changed.</span>
         {similar.length > 0 && <button type="button" className="btn hide-in-focus" onClick={() => engine.copyRecipe(photo.id, similar.map((p) => p.id))}>Copy this edit to {similar.length} similar</button>}
         <button type="button" className="btn main" onClick={onNext}>Next: Export</button>
       </footer>
