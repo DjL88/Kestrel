@@ -20,6 +20,8 @@ import {
   clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
   type Size,
 } from './canvasView';
+import BrandIcon from '../../v2/ui/icons/BrandIcon';
+import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
 import { readinessBadge, renderWord } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
@@ -34,7 +36,7 @@ export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; cont
 
 export function EditPicture({
   engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, overlay, checks, sky, shapes, draft, panHeld, pen,
-  onGeometry, detailProgress, touchFirst, onProxy, tools,
+  onGeometry, detailProgress, touchFirst, onProxy, tools, grid = 'off', edited = false,
 }: {
   engine: V3Engine;
   photo: V3Photo;
@@ -60,6 +62,10 @@ export function EditPicture({
   onProxy?: (proxy: V3Proxy | null) => void;
   /** More buttons for the row under the photo (the phone keeps Before, Compare and Zoom in one row). */
   tools?: ReactNode;
+  /** The composition grid over the photo (V2's cycle). */
+  grid?: GridMode;
+  /** The recipe differs from the original look: the frame label says "Edited", else "Original". */
+  edited?: boolean;
 }) {
   const { edit } = photo;
   const after = edit.afterUrl ?? null;
@@ -103,6 +109,12 @@ export function EditPicture({
   };
   const contentStyle: CSSProperties = { width: content.width, height: content.height };
 
+  // V2's frame label above the photo: what is shown and its size in the original's pixels ("Original · 3119×2012").
+  const labelTop = Math.floor((frame.height - content.height) / 2) - 20;
+  const frameLabel = pixels
+    ? say(before || !edited ? 'frameOriginal' : 'frameEdited', { width: String(pixels.width), height: String(pixels.height) })
+    : null;
+
   return (
     <div className="v3-edit-picture">
       <div className="v3-canvas-wrap">
@@ -132,8 +144,15 @@ export function EditPicture({
               </>
             )}
             {!before && <CheckOverlay overlay={overlay} checks={checks} subject={subject} sky={sky} shapes={shapes} width={content.width} height={content.height} />}
+            {grid !== 'off' && <CompositionGrid mode={grid} scale={zoom.scale} />}
           </div>
         </PictureFrame>
+        {/* V2's frame label, just above the photo's top edge in the canvas's margin; never over the picture (it is left
+            out when the photo meets the top, and while zoomed). */}
+        {frameLabel && (
+          <p className="v3-frame-label" data-testid="v3-frame-label"
+            data-room={!zoomed && labelTop >= 0 ? 'yes' : 'no'} style={{ top: Math.max(0, labelTop) }}>{frameLabel}</p>
+        )}
         {frameEl && pen && <PenSurface element={frameEl} pen={pen} zoom={zoom} frame={frame} content={content} />}
         {zoomed && pixels && (
           <Navigator picture={edit.afterUrl ?? photo.thumbUrl} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
@@ -168,6 +187,11 @@ export function EditPicture({
         {legend && <span className="v3-legend" data-testid="v3-legend">{legend}</span>}
         {shapes && <span className="v3-legend">{T.legendShapes}</span>}
         {live === false && draft && <span className="v3-muted">{T.liveNoGpu}</span>}
+        {/* The compare line's slider sits with the words, so the buttons beside them never move when it comes and goes. */}
+        {compare !== null && (
+          <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
+            data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
+        )}
       </p>
 
       <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel}>
@@ -181,18 +205,45 @@ export function EditPicture({
         </button>
         <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
-          <span aria-hidden="true">◑</span><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
+          <BrandIcon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
         </button>
-        {compare !== null && (
-          <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
-            data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
-        )}
         {tools}
       </div>
       </div>
       {/* The canvas's gestures in words for screen readers; on screen the tooltips and the key sheet teach them. */}
       <p className="v3-hint v3-sr-only">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
     </div>
+  );
+}
+
+/**
+ * V2's composition grid (Canvas.tsx), readable on any photo: a solid light line over a darker halo, one screen pixel
+ * at every zoom (the layer is scaled with the photo, so the widths are divided by the zoom). Thirds rings the four points
+ * where its lines cross. Never exported, never over the panel; it moves with the photo.
+ */
+function CompositionGrid({ mode, scale }: { mode: GridMode; scale: number }) {
+  const { main, fine, points } = gridLines(mode);
+  const s = Math.max(0.01, scale);
+  return (
+    <>
+    <svg className="v3-composition-grid" aria-hidden="true" data-testid="v3-composition-grid" data-grid={mode} viewBox="0 0 100 100" preserveAspectRatio="none">
+      {(['halo', 'line'] as const).map((layer) => (
+        <g key={layer} fill="none" stroke={layer === 'halo' ? 'black' : 'white'} strokeOpacity={layer === 'halo' ? 0.5 : 0.9}>
+          {fine.flatMap((at) => [
+            <line key={`fv${at}`} x1={at} y1="0" x2={at} y2="100" vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 2 : 0.6) / s} strokeOpacity={layer === 'halo' ? 0.25 : 0.45} />,
+            <line key={`fh${at}`} x1="0" y1={at} x2="100" y2={at} vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 2 : 0.6) / s} strokeOpacity={layer === 'halo' ? 0.25 : 0.45} />,
+          ])}
+          {main.flatMap((at) => [
+            <line key={`v${at}`} x1={at} y1="0" x2={at} y2="100" vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 3 : 1) / s} />,
+            <line key={`h${at}`} x1="0" y1={at} x2="100" y2={at} vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 3 : 1) / s} />,
+          ])}
+        </g>
+      ))}
+    </svg>
+    {points.map((p) => (
+      <span key={`${p.x},${p.y}`} className="v3-grid-point" aria-hidden="true" style={{ left: `${p.x}%`, top: `${p.y}%`, transform: `translate(-50%, -50%) scale(${1 / s})` }} />
+    ))}
+    </>
   );
 }
 

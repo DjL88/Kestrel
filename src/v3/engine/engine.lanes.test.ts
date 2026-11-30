@@ -217,6 +217,35 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     const failId = engine.startTask({ kind: 'video', name: 'Video · c.jpg', total: 1, run: async () => { throw new Error('videoNoEncoder'); } });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === failId)?.status === 'failed');
     assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
+  await t.test('a copy to edit differently: same file, beside the original, its own edit and Undo, never touches the original', async () => {
+    const before = engine.snapshot().photos.find((p) => p.id === a)!;
+    const copyId = engine.makeCopy(a)!;
+    assert.ok(copyId && copyId !== a);
+    let photos = engine.snapshot().photos;
+    const at = photos.findIndex((p) => p.id === a);
+    assert.equal(photos[at + 1].id, copyId, 'the copy sits right after its original');
+    const copy = photos[at + 1];
+    assert.equal(copy.copyOf, a);
+    assert.equal(copy.copyNumber, 2);
+    assert.equal(copy.name, before.name);
+    assert.equal(copy.picked, true);
+    assert.equal(copy.groupId, before.groupId, 'same burst and scene as its original');
+    await settle(() => engine.snapshot().photos.find((p) => p.id === copyId)!.edit.status === 'ready');
+    assert.deepEqual(engine.snapshot().photos.find((p) => p.id === copyId)!.edit.recipe, before.edit.recipe, 'starts from the original\'s edit');
+    engine.updateRecipe(copyId, { contrast: -0.8 });
+    photos = engine.snapshot().photos;
+    assert.equal(photos.find((p) => p.id === copyId)!.edit.recipe!.contrast, -0.8);
+    assert.equal(photos.find((p) => p.id === a)!.edit.recipe!.contrast, before.edit.recipe!.contrast, 'the original keeps its own edit');
+    engine.undo(copyId);
+    assert.equal(engine.snapshot().photos.find((p) => p.id === copyId)!.edit.recipe!.contrast, before.edit.recipe!.contrast);
+    // A second copy (from the copy) is Copy 3 and goes after Copy 2; a new pick suggestion never drops a copy.
+    const third = engine.makeCopy(copyId)!;
+    photos = engine.snapshot().photos;
+    assert.equal(photos.find((p) => p.id === third)!.copyNumber, 3);
+    assert.deepEqual(photos.slice(at, at + 3).map((p) => p.id), [a, copyId, third]);
+    engine.pick({ count: 2, spreadBursts: true, spreadScenes: true });
+    assert.ok(engine.snapshot().photos.filter((p) => p.copyOf === a).every((p) => p.picked));
+    assert.equal(engine.makeCopy('nope'), null);
   });
 
   engine.dispose();

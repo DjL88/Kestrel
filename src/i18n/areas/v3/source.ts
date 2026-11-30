@@ -18,6 +18,7 @@ import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { packs } from './packs';
 import { found } from './found';
+import { canvas } from './canvas';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -385,4 +386,5 @@ export const source = {
   ...packs,
   // What the background pipeline found: subject kinds, species, readiness, Masks taps, Settings › Models.
   ...found,
+  ...canvas,
 };

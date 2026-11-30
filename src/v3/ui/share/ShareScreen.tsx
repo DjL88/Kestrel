@@ -70,7 +70,13 @@ function useMarks(datas: readonly string[]): ReadonlyMap<string, HTMLImageElemen
   return marks;
 }
 
-export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: V3Snapshot }) {
+export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
+  engine: V3Engine;
+  snapshot: V3Snapshot;
+  /** The photo you were on in Choose or Edit: Share opens on it while it is a pick. */
+  startId?: string | null;
+  onCurrent?: (id: string) => void;
+}) {
   const layout = useShellLayout();
   const phone = layout === 'phone';
   const tell = useSay();
@@ -78,7 +84,8 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   const ready = useMemo(() => picks.filter(exportableByDefault), [picks]);
   const allIds = useMemo(() => picks.map((p) => p.id), [picks]);
   const [mode, setMode] = useState<Mode>('formats');
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(startId);
+  useEffect(() => { if (currentId && picks.some((p) => p.id === currentId)) onCurrent?.(currentId); }, [currentId]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = Math.max(0, picks.findIndex((p) => p.id === currentId));
   const current = picks[index] ?? null;
   const history = useShareHistory();
