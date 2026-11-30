@@ -77,8 +77,10 @@ impl Look {
 /// Bump when the look changes, so cached developments can be told apart from new ones.
 /// 2: the As shot look (camera_look) on top; 3: its white balance steady, colour smoothing matched to the noise;
 /// 4: lens geometry before sharpening (Catmull-Rom), Richardson-Lucy capture sharpening with a 5 x 5 halo clamp, and the
-/// As shot look with radial shading, robust fitting and the new acceptance rule.
-pub const LOOK_VERSION: u32 = 4;
+/// As shot look with radial shading, robust fitting and the new acceptance rule; 5: colour noise read on flat blocks with
+/// colour detail kept above it, the As shot look's develop with a later shoulder, tone curves by distribution matching,
+/// grey tint and colourfulness by brightness, and the camera's local contrast.
+pub const LOOK_VERSION: u32 = 5;
 
 /// The capture blur sigma for this file, in pixels of the picture being refined (half for the half-size develop).
 fn psf_sigma(raw: &RawImage, look: &Look, half: bool) -> f32 {
