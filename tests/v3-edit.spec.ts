@@ -121,6 +121,10 @@ test('Edit: Strength draws a Preview at once, then the status reads Exact', asyn
   await strength.focus();
   await page.keyboard.down('ArrowLeft');
   await expect(state).toHaveAttribute('data-render', 'preview');
+  // The GPU draft drew the change on the proxy (WebGL2 in this browser): pixels changed before the exact render.
+  await expect(page.getByTestId('v3-live-preview')).not.toHaveAttribute('data-drawn', '0');
+  const draftMs = await page.evaluate(() => (performance.getEntriesByName('v3:draft').at(-1) as PerformanceMark | undefined)?.detail?.ms ?? null);
+  test.info().annotations.push({ type: 'GPU draft frame', description: draftMs === null ? 'no mark' : `${draftMs} ms` });
   await page.keyboard.up('ArrowLeft');
   await expect(state).toHaveAttribute('data-render', 'exact', { timeout: 30_000 });
   await expect(page.getByTestId('v3-strength').locator('output')).toHaveText('99%');

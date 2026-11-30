@@ -27,7 +27,8 @@
 }
 .v3-canvas-content > img { object-fit: fill; }
 .v3-canvas-content > .v3-muted { position: absolute; inset: 0; display: grid; place-items: center; }
-.v3-live-preview { opacity: 0; }
+.v3-live-preview, .v3-exact-layer { opacity: 0; }
+.v3-exact-layer.is-showing { opacity: 1; }
 .v3-live-preview.is-showing { opacity: 1; }
 .v3-detail-tiles canvas { position: absolute; image-rendering: auto; }
 .v3-compare-rule { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
@@ -35,7 +36,7 @@
 .v3-mark-line { stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
 .v3-mark-line.is-strong { stroke-width: 2.5; }
 .v3-mark-line.is-shape { stroke: var(--brand-accent); stroke-width: 2; }
-.v3-mark-label { fill: #fff; font: 600 12px var(--font-ui, system-ui); paint-order: stroke; stroke: rgba(0, 0, 0, 0.8); stroke-width: 3px; }
+.v3-mark-label { fill: #fff; font: 600 12px var(--font-ui, system-ui); paint-order: stroke; stroke: rgba(0, 0, 0, 0.7); stroke-width: 2px; }
 .v3-pen-hover { position: absolute; border-radius: 50%; border: 1.5px dashed #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; z-index: 3; }
 
 .v3-navigator {
@@ -56,9 +57,9 @@
 .v3-picture-tools, .v3-canvas-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
 .v3-picture-tools .v3-button, .v3-canvas-bar .v3-button { min-height: var(--v3-target, 44px); }
 .v3-compare-range { flex: 1; min-width: 140px; max-width: 320px; }
-.v3-canvas-bar .v3-zoom { display: flex; align-items: center; gap: 4px; }
-.v3-canvas-bar .v3-zoom-level { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
-.v3-canvas-bar .v3-button[aria-pressed="true"] { border: 2px solid var(--brand-accent); font-weight: 800; }
+.v3-picture-tools .v3-zoom { display: flex; align-items: center; gap: 4px; }
+.v3-picture-tools .v3-zoom-level { min-width: 48px; text-align: center; font-variant-numeric: tabular-nums; }
+.v3-picture-tools .v3-button[aria-pressed="true"] { border: 2px solid var(--brand-accent); font-weight: 800; }
 .v3-select { display: inline-flex; align-items: center; gap: 6px; font-size: 0.93em; }
 .v3-select select { min-height: var(--v3-target, 44px); border-radius: var(--radius-md); background: var(--bg-input); color: var(--text-primary); border: 1px solid var(--border-default); padding: 0 8px; font: inherit; }
 .v3-edit-picture .v3-hint { margin: 0; font-size: 0.8em; color: var(--text-muted); }

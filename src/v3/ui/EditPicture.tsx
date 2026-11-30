@@ -119,10 +119,9 @@ export function EditPicture({
                   if (width > 0 && height > 0 && !before) setNatural((now) => (now && now.width === width && now.height === height ? now : { width, height }));
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
-            {!before && (
-              <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={draft}
-                stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive} onProxy={onProxy} />
-            )}
+            <ExactLayer engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} />
+            <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={before ? null : draft}
+              stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive} onProxy={onProxy} />
             {!before && detail && pixels && visible && (
               <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} />
             )}
@@ -207,6 +206,28 @@ function overlayLegend(overlay: OverlayId | null, checks: readonly PhotoCheck[])
   if (overlay === 'sky') return T.legendSky;
   const key = checks.find((check) => check.id === overlay)?.evidence?.legendKey;
   return key ? (T as unknown as Record<string, string>)[key] ?? null : null;
+}
+
+/**
+ * The exact picture as the engine's bitmap, drawn the moment it lands (the JPEG for the img follows later at low
+ * priority), so "Exact" in the status is always the exact picture on screen.
+ */
+function ExactLayer({ engine, id, seq, hidden }: { engine: V3Engine; id: string; seq: number; hidden: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [drawn, setDrawn] = useState<{ id: string; seq: number } | null>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    const bitmap = seq > 0 ? engine.exactBitmap(id) : null;
+    if (!canvas || !bitmap) return;
+    try {
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+      setDrawn({ id, seq });
+    } catch { /* a bitmap already let go: the img shows the same picture */ }
+  }, [engine, id, seq]);
+  const showing = !hidden && drawn !== null && drawn.id === id;
+  return <canvas ref={ref} className={showing ? 'v3-exact-layer is-showing' : 'v3-exact-layer'} aria-hidden="true" data-testid="v3-exact-layer" data-seq={drawn?.seq ?? 0} />;
 }
 
 /** Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. */

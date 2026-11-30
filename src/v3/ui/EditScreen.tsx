@@ -261,32 +261,33 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
                 <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
                   {zoom.scale > 1.001 ? T.zoomFit : T.zoom100}
                 </button>
-              ) : null} />
-            {!phone && <div className="v3-canvas-bar" role="toolbar" aria-label={T.showOnPhoto}>
-              <ZoomButtons zoom={zoom} ratio={fitRatioNow} onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy} />
-              <label className="v3-select">
-                <span>{T.showOnPhoto}</span>
-                <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
-                  <option value="">{T.overlayNone}</option>
-                  {checks.filter((check) => check.evidence).map((check) => (
-                    <option key={check.id} value={check.id}>{T[check.id === 'focus' ? 'checkFocus' : check.id === 'light' ? 'checkLight' : 'checkColour']}</option>
-                  ))}
-                  {current.edit.auto?.subject && current.edit.auto.subject.confidence !== 'low' && <option value="subject">{T.overlaySubject}</option>}
-                  <option value="thirds">{T.overlayThirds}</option>
-                </select>
-              </label>
-              <button type="button" className="v3-button" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip} data-testid="v3-shapes">
-                {T.shareShapes}
-              </button>
-              <button type="button" className="v3-button v3-quiet" aria-keyshortcuts="M" disabled={!overlay && !shapes} onClick={() => { setOverlay(null); setShapes(false); }}>
-                {T.marksOff}
-              </button>
-              {!phone && (
-                <button type="button" className="v3-button v3-quiet" aria-pressed={filmstrip} aria-keyshortcuts="F6" onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
-                  {filmstrip ? T.filmstripHide : T.filmstripShow}
-                </button>
-              )}
-            </div>}
+              ) : (
+                <>
+                  <ZoomButtons zoom={zoom} ratio={fitRatioNow} onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy} />
+                  <label className="v3-select">
+                    <span>{T.showOnPhoto}</span>
+                    <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
+                      <option value="">{T.overlayNone}</option>
+                      {checks.filter((check) => check.evidence).map((check) => (
+                        <option key={check.id} value={check.id}>{T[check.id === 'focus' ? 'checkFocus' : check.id === 'light' ? 'checkLight' : 'checkColour']}</option>
+                      ))}
+                      {current.edit.auto?.subject && current.edit.auto.subject.confidence !== 'low' && <option value="subject">{T.overlaySubject}</option>}
+                      <option value="thirds">{T.overlayThirds}</option>
+                    </select>
+                  </label>
+                  <button type="button" className="v3-button" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip} data-testid="v3-shapes">
+                    {T.shareShapes}
+                  </button>
+                  <button type="button" className="v3-button v3-quiet" aria-keyshortcuts="M" disabled={!overlay && !shapes} onClick={() => { setOverlay(null); setShapes(false); }}>
+                    {T.marksOff}
+                  </button>
+                  {(
+                    <button type="button" className="v3-button v3-quiet" aria-pressed={filmstrip} aria-keyshortcuts="F6" onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
+                      {filmstrip ? T.filmstripHide : T.filmstripShow}
+                    </button>
+                  )}
+                </>
+              )} />
           </div>
         </div>
       </DockLayout>
