@@ -121,7 +121,7 @@ test('Share › Video: styles, boxes, shape, length and movement; ▶ card on Fo
     expect(bytes.includes(Buffer.from('soun'))).toBe(false);
     // The job's receipt is in the Jobs bar (desktop) or the Jobs sheet (phone).
     if (phone) {
-      await page.getByTestId('v3-jobs-button').click();
+      await page.getByTestId('v3-jobs-line').click();
       const sheet = page.getByTestId('v3-jobs-sheet');
       await expect(sheet.getByTestId('v3-receipt').first()).toContainText('Video · SYNTH_1.jpg');
       await expect(sheet.getByTestId('v3-receipt').first()).toContainText('Video saved. Originals untouched.');

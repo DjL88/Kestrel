@@ -43,6 +43,14 @@ export interface JobsView {
 
 export const percentOf = (done: number, total: number) => (total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0);
 
+/** All running work as one figure for the progress line along the Jobs bar: every counted step of every running job.
+ * Null when nothing is running or no running job knows its size yet (the line then shows a still, part-filled stripe). */
+export function overallPercent(running: readonly Pick<ShellJob, 'done' | 'total'>[]): number | null {
+  let done = 0, total = 0;
+  for (const job of running) if (job.total > 0) { done += Math.min(job.done, job.total); total += job.total; }
+  return total > 0 ? percentOf(done, total) : null;
+}
+
 const SETTLED = new Set(['ready', 'left-as-shot', 'failed']);
 
 function importJob(snapshot: V3Snapshot): { job: ShellJob | null; receipt: Receipt | null } {

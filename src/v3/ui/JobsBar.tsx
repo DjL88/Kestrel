@@ -6,9 +6,24 @@
  */
 import type { MessageState } from './messageQueue';
 import { RecentMessages } from './Messages';
-import { percentOf, type JobsView, type Receipt } from './jobs';
+import { overallPercent, percentOf, type JobsView, type Receipt } from './jobs';
 import { ShellIcon } from './ShellIcons';
 import { T, say } from './text';
+
+/** V2's edge line: a slim accent line along the top of the Jobs bar for all running work, with a progressbar role and a
+ * label in words for screen readers. Shown only while something runs; a still, part-filled stripe when the size is not
+ * known yet (no motion, so calm and reduced motion need nothing extra). */
+function JobsEdge({ view }: { view: JobsView }) {
+  if (view.running.length === 0) return null;
+  const value = overallPercent(view.running);
+  const label = view.running.map((job) => job.title).join(' · ');
+  return (
+    <div className="v3-jobs-edge" role="progressbar" aria-label={label} data-testid="v3-jobs-edge"
+      aria-valuemin={value === null ? undefined : 0} aria-valuemax={value === null ? undefined : 100} aria-valuenow={value ?? undefined}>
+      <div className={value === null ? 'v3-jobs-edge-fill is-unknown' : 'v3-jobs-edge-fill'} style={value === null ? undefined : { width: `${Math.max(2, value)}%` }} />
+    </div>
+  );
+}
 
 export function JobsReceipts({ view, messages }: { view: JobsView; messages: MessageState }) {
   return (
@@ -59,9 +74,10 @@ export function JobsBar({ view, messages, open, onToggle, compact, marker }: {
   const latest = view.receipts[0];
   if (compact) {
     const job = view.running[0];
-    if (!job && !marker) return null;
+    // Always shown (owner, 30 Nov 2026: no Jobs tab, the jobs live along the bottom), so the receipts are one tap away.
     return (
       <button type="button" className="v3-jobs-line" onClick={onToggle} data-testid="v3-jobs-line" aria-haspopup="dialog">
+        <JobsEdge view={view} />
         <ShellIcon name="jobs" size={18} />
         {job ? (
           <>
@@ -70,13 +86,16 @@ export function JobsBar({ view, messages, open, onToggle, compact, marker }: {
             <span className="v3-jobs-status">{say('jobPercent', { value: percentOf(job.done, job.total) })}</span>
           </>
         ) : (
-          <span className="v3-jobs-name">{latest?.title} · {marker === 'failed' ? T.markerFailed : T.markerDone}</span>
+          marker
+            ? <span className="v3-jobs-name">{latest?.title} · {marker === 'failed' ? T.markerFailed : T.markerDone}</span>
+            : <span className="v3-jobs-name">{T.jobsLabel} <span className="v3-muted">· {T.jobsNone}</span></span>
         )}
       </button>
     );
   }
   return (
     <footer className="v3-jobs" aria-label={T.jobsLabel} data-testid="v3-jobs-bar">
+      <JobsEdge view={view} />
       <div className="v3-jobs-panel" id="v3-jobs-panel" hidden={!open}>
         {open && <JobsReceipts view={view} messages={messages} />}
       </div>

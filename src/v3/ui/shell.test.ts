@@ -12,7 +12,7 @@ import {
 import { nextSliderValue } from './input/sliderDial';
 import { EMPTY_PALM, PALM_GRACE_MS, brushFromPressure, isPenHover, palmFilter, penErases, pointerKind } from './input/pen';
 import { DEFAULT_SETTINGS, sanitiseSettings } from './settings';
-import { jobsFromSnapshot, jobsMarker, percentOf, receiptSignature } from './jobs';
+import { jobsFromSnapshot, jobsMarker, overallPercent, percentOf, receiptSignature } from './jobs';
 import { newJob } from '../engine/jobs';
 import type { V3Photo, V3Snapshot } from '../contract';
 
@@ -227,6 +227,11 @@ test('jobs: reading photos is a running job with "n of N"; nothing at all means 
   assert.equal(view.running[0].id, 'import');
   assert.equal(view.running[0].status, '1 of 2');
   assert.equal(percentOf(1, 2), 50);
+  // The Jobs bar's line: every counted step of every running job, unknown sizes left out, null when none is known.
+  assert.equal(overallPercent([]), null);
+  assert.equal(overallPercent([{ done: 0, total: 0 }]), null);
+  assert.equal(overallPercent([{ done: 2, total: 8 }, { done: 6, total: 8 }]), 50);
+  assert.equal(overallPercent([{ done: 9, total: 8 }, { done: 0, total: 0 }]), 100);
 });
 
 test('jobs: the import receipt names every file that could not be opened and every photo held for you', () => {

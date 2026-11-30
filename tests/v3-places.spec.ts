@@ -193,10 +193,11 @@ test('Jobs: the import leaves a receipt that names the file that could not be op
   await open(page);
   await addDrawnPhotos(page, 2, [{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') }]);
   await expect(page.getByTestId('v3-tile').first()).toBeVisible({ timeout: 60_000 });
-  const jobsButton = page.getByTestId('v3-jobs-button');
+  // No Jobs tab: the Jobs line (phone) or the Receipts button in the Jobs bar (computer) carries the Failed mark.
+  const phone = testInfo.project.name === 'phone';
+  const jobsButton = page.getByTestId(phone ? 'v3-jobs-line' : 'v3-receipts-toggle');
   await expect(jobsButton).toContainText('Failed', { timeout: 60_000 });
-  if (testInfo.project.name === 'phone') {
-    await expect(page.getByTestId('v3-jobs-line')).toBeVisible();
+  if (phone) {
     await jobsButton.click();
     const sheet = page.getByTestId('v3-jobs-sheet');
     await expect(sheet).toBeVisible();
