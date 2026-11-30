@@ -218,3 +218,43 @@ test('a well-exposed frame at ISO 6400 is denoised without a lift (own denoise a
   const higher = run(scene, subjectOf(scene, 'high'), 25600);
   assert.ok((higher.recipe.denoise ?? 0) >= (high.recipe.denoise ?? 0) && (higher.recipe.denoise ?? 0) <= 1.2);
 });
+
+test('a storm-sky frame with a lit subject keeps its brightness (no global lift); the same frame without the lit subject is lifted', async () => {
+  const W = 240, H = 160;
+  const scene = (bird: number) => {
+    const px = new Uint8ClampedArray(W * H * 4);
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+      const i = (y * W + x) * 4;
+      let c: number[];
+      if (Math.hypot(x - 120, y - 44) < 4) c = [bird, bird - 5, bird - 15];
+      else if (y < H * 0.55) { const v = 112 + Math.round(4 * Math.sin(x / 30)); c = [v - 2, v, v + 4]; }
+      else { const t = ((x * 7 + y * 13) % 9) * 6; c = [20 + t / 2, 45 + t, 18 + t / 3]; }
+      px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2]; px[i + 3] = 255;
+    }
+    return px;
+  };
+  const mean = (p: Uint8ClampedArray) => { let s = 0; for (let i = 0; i < p.length; i += 4) s += 0.2126 * p[i] + 0.7152 * p[i + 1] + 0.0722 * p[i + 2]; return s / (p.length / 4) / 255; };
+  const moody = scene(230);
+  const kept = autoDevelop({ rgba: moody, width: W, height: H, iso: 1600, subject: null });
+  assert.ok(!(kept.recipe.exposure > 0), `no global lift: ${JSON.stringify(kept.recipe)}`);
+  assert.equal(kept.recipe.whites, undefined);
+  assert.equal(kept.recipe.warmth, 0, 'the storm light keeps its colour');
+  const { denoiseOwn: _o, denoise: _d, ...tone } = kept.recipe;
+  assert.ok(Math.abs(mean(renderRecipePreview(moody, W, H, tone)) - mean(moody)) < 0.02, 'mean brightness kept');
+  assert.ok((kept.recipe.denoiseOwn ?? 0) > 0, 'ISO 1600 is still denoised');
+  // Nothing lit in it: an underexposed frame, lifted as before.
+  const flat = autoDevelop({ rgba: scene(115), width: W, height: H, iso: 400, subject: null });
+  assert.ok(flat.recipe.exposure > 0, JSON.stringify(flat.recipe));
+  // Minus EV from the camera is a cue on its own (with a dark sky), and it holds the lift back too.
+  const dull = scene(115);
+  const biased = autoDevelop({ rgba: dull, width: W, height: H, iso: 400, subject: null, exposureBiasEv: -1 });
+  assert.ok(!(biased.recipe.exposure > 0), JSON.stringify(biased.recipe));
+});
+
+test('ISO 1000 with no tone change still gets own denoise and colour noise reduction', () => {
+  const scene = darkBackgroundBird(130);
+  const result = run(scene, subjectOf(scene, 'high'), 1000);
+  assert.ok((result.recipe.denoiseOwn ?? 0) > 0 && (result.recipe.denoise ?? 0) > 0, JSON.stringify(result.recipe));
+  assert.ok(result.steps.some((s) => s.key === 'didDenoise'));
+  assertExportable(result);
+});

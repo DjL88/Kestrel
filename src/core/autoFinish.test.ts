@@ -73,3 +73,36 @@ test('a low-key frame never gets a white point or contrast; a blown sky is not p
   const sky = paint((x, y) => y < H / 3 ? [255, 250, 255] : [(x * 7) % 200 + 20, (y * 5) % 200 + 20, 60]);
   assert.equal(finishEdit(sky, W, H).edit.highlights, undefined);
 });
+
+// ---- mood: a frame dark on purpose keeps its brightness
+
+/** A storm sky (smooth mid-dark grey over the top 55 %), dark textured trees below and a small lit bird in the sky. */
+function stormScene(sky = 112, bird = 225): Uint8ClampedArray {
+  return paint((x, y) => {
+    if (Math.hypot(x - 60, y - 22) < 2.5) return [bird, bird - 5, bird - 15];
+    if (y < H * 0.55) { const v = sky + Math.round(4 * Math.sin(x / 15)); return [v - 2, v, v + 4]; }
+    const t = ((x * 7 + y * 13) % 9) * 6;
+    return [20 + t / 2, 45 + t, 18 + t / 3];
+  });
+}
+
+test('a storm sky over a lit subject reads as moody; the same frame with nothing lit in it does not', async () => {
+  const { readMood } = await import('./autoFinish');
+  const moody = readMood(stormScene(), W, H, null);
+  assert.equal(moody.moody, true, JSON.stringify(moody));
+  assert.equal(moody.cue, 'storm-sky');
+  // Nothing brighter than the sky: an underexposed frame, to be lifted as usual.
+  assert.equal(readMood(stormScene(112, 115), W, H, null).moody, false);
+  // A bright overcast sky is not moody, nor is a black backdrop.
+  assert.equal(readMood(stormScene(200, 250), W, H, null).moody, false);
+  assert.equal(readMood(stormScene(30, 200), W, H, null).moody, false);
+});
+
+test('smooth dark-green foliage is not a storm sky; a minus EV with a dark sky is a moody cue', async () => {
+  const { readMood } = await import('./autoFinish');
+  const bokeh = paint((x, y) => y < H * 0.55 ? [70, 100, 60] : [(x * 7) % 90, (y * 5) % 90 + 20, 30]);
+  assert.equal(readMood(bokeh, W, H, null).darkSky, 0);
+  const halfSky = paint((x, y) => y < H * 0.25 ? [108, 112, 118] : [(x * 7) % 90, (y * 5) % 90 + 20, 30]);
+  assert.equal(readMood(halfSky, W, H, null, 0).moody, false);
+  assert.equal(readMood(halfSky, W, H, null, -1).cue, 'minus-ev');
+});
