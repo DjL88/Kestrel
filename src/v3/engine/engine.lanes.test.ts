@@ -217,6 +217,8 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     const failId = engine.startTask({ kind: 'video', name: 'Video · c.jpg', total: 1, run: async () => { throw new Error('videoNoEncoder'); } });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === failId)?.status === 'failed');
     assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
+  });
+
   await t.test('a copy to edit differently: same file, beside the original, its own edit and Undo, never touches the original', async () => {
     const before = engine.snapshot().photos.find((p) => p.id === a)!;
     const copyId = engine.makeCopy(a)!;
