@@ -41,3 +41,11 @@ export function renderWord(edit: Pick<V3EditState, 'renderState' | 'status'>, dr
   if (state === 'preview') return { word: T.renderPreview, state };
   return { word: T.renderExact, state };
 }
+
+/**
+ * The picture Edit shows before any live render: the edited picture once there is one, else the camera's larger preview
+ * (up to 2560 px, made for the photo on screen), else the 512 px tile. Neither preview is the RAW's sensor data.
+ */
+export function shownPictureUrl(photo: Pick<V3Photo, 'edit' | 'previewUrl' | 'thumbUrl'>): string | null {
+  return photo.edit.afterUrl ?? photo.previewUrl ?? photo.thumbUrl ?? null;
+}

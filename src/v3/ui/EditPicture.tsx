@@ -21,7 +21,7 @@ import {
   type Size,
 } from './canvasView';
 import { CheckOverlay } from './CheckOverlay';
-import { renderWord } from './editStatus';
+import { renderWord, shownPictureUrl } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -64,7 +64,7 @@ export function EditPicture({
   const { edit } = photo;
   const after = edit.afterUrl ?? null;
   const beforeUrl = edit.beforeUrl ?? after;
-  const picture = after ?? photo.thumbUrl;
+  const picture = shownPictureUrl(photo);
   const [natural, setNatural] = useState<Size | null>(null);
   const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);

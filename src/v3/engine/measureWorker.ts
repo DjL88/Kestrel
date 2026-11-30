@@ -3,6 +3,9 @@
  * One measure worker of the pool: reads a photo's EXIF, takes its preview (a RAW's embedded JPEG, otherwise the picture
  * itself; for a RAW with none inside, a picture the engine developed from the sensor data), shrinks it to at most 512 px,
  * measures it with classical maths (no model) and returns the measures plus a JPEG tile thumbnail. One job at a time.
+ *
+ * It also makes, when asked (a 'preview' job), the camera's largest embedded preview of a RAW shrunk to at most 2560 px,
+ * which Edit shows before the RAW is developed. That is still the camera's preview, and is labelled so.
  */
 import { parseImageExif } from '../../core/exifParser';
 import { extractMidJpegPreview, extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview, MID_PREVIEW_MAX_EDGE } from '../../core/nefPreview';
@@ -12,7 +15,7 @@ import type { V3Exif, V3Measures } from '../contract';
 import { parseRgb16, rgb16ToRgba, shrinkRgb16 } from '../../core/master16';
 import { decodeSmall, type Rgba8 } from './decode';
 import { cameraMarks, focusBoxFrom } from './helpers';
-import type { MeasureJob, MeasureReply } from './protocol';
+import type { MeasureJob, MeasureReply, PreviewJob, PreviewReply } from './protocol';
 
 const MEASURE_EDGE = 512;
 /**
@@ -131,7 +134,26 @@ async function measure(job: MeasureJob): Promise<MeasureReply> {
   return { type: 'measured', job: job.job, exif, measures, thumb, width: pixels.width, height: pixels.height };
 }
 
-self.onmessage = async (event: MessageEvent<MeasureJob>) => {
+/** The camera's largest embedded preview, upright, at most `job.edge` px, as a JPEG; null when the RAW has none. */
+async function largePreview(job: PreviewJob): Promise<PreviewReply> {
+  const none: PreviewReply = { type: 'preview', job: job.job, preview: null, width: 0, height: 0 };
+  const embedded = await extractRawPreview(job.file).catch(() => null);
+  if (!embedded) return none;
+  try {
+    const { canvas, pixels } = await decodeSmall(embedded, job.edge);
+    const preview = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
+    return { type: 'preview', job: job.job, preview, width: pixels.width, height: pixels.height };
+  } catch {
+    return none;
+  }
+}
+
+self.onmessage = async (event: MessageEvent<MeasureJob | PreviewJob>) => {
+  if (event.data.type === 'preview') {
+    const asked = event.data;
+    self.postMessage(await largePreview(asked).catch((): PreviewReply => ({ type: 'preview', job: asked.job, preview: null, width: 0, height: 0 })));
+    return;
+  }
   const job = event.data;
   let reply: MeasureReply;
   try {

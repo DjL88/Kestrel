@@ -101,6 +101,11 @@ export interface V3Photo {
   exif: V3Exif;
   /** Object URL of a small preview (<= 512 px) for the grid, once ready. */
   thumbUrl: string | null;
+  /**
+   * Object URL of the camera's largest embedded preview of a RAW, at most 2560 px, made for the photo on screen in Edit
+   * before it is developed (only the last few are kept). Still the camera's preview, not the sensor data.
+   */
+  previewUrl?: string | null;
   measures: V3Measures | null;
   /** Burst / near-duplicate group id; photos alone have their own id. */
   groupId: string;

@@ -26,7 +26,10 @@ import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../..
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
-import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
+import { RawDevelopTimedOut } from '../../providers/rawWasm';
+import { createDevelopService } from './developService';
+import { createLargePreviews, previewInWorker } from './largePreview';
+import { laneBudget } from '../../core/v3LaneBudget';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
@@ -115,7 +118,11 @@ export function createV3Engine(): V3Engine {
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const store = openPhotoStore();
-  const canDevelopRaw = webRawAvailable();
+  // Native (every core) in the desktop app, WebAssembly in the browser (developService.ts).
+  const develop = createDevelopService();
+  const canDevelopRaw = develop.canDevelop();
+  // Informational only: what could run side by side here. One develop still runs at a time under the lock.
+  mark('v3:lane-budget', { route: develop.route(), ...laneBudget({ platform: develop.route() === 'native' ? 'desktop' : 'browser', cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : null }) });
   /** Unknown (null) until a HEIC has been decoded or has failed to decode. */
   let canDecodeHeic: boolean | null = null;
   let lastPick: V3PickSummary | null = null;
@@ -233,6 +240,11 @@ export function createV3Engine(): V3Engine {
   const urlFor = (blob: Blob) => { const url = URL.createObjectURL(blob); urls.add(url); return url; };
   const revoke = (url: string | null) => { if (url && urls.delete(url)) URL.revokeObjectURL(url); };
   const revokeAll = () => { for (const url of urls) URL.revokeObjectURL(url); urls.clear(); };
+  /** The bigger camera preview Edit shows before a RAW is developed (largePreview.ts); the last few only. */
+  const largePreviews = createLargePreviews({
+    make: previewInWorker, urlFor, revoke: (url) => revoke(url),
+    onChange: (id, url) => { const rec = byId.get(id); if (rec && live(rec)) setPhoto(rec, { previewUrl: url }); },
+  });
 
   // ---------------------------------------------------------------- persistence
 
@@ -364,7 +376,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     let reply: MeasureReply;
     try {
-      const sensor = await developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS });
+      const sensor = await develop.developFull(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS });
       if (!live(rec)) return;
       reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
     } catch {
@@ -768,13 +780,13 @@ export function createV3Engine(): V3Engine {
   /** The full-size picture for an edit or an export, and whether it came from the sensor. */
   const openSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null }> => {
     developCount += 1;
-    mark('v3:develop', { id: rec.id, count: developCount, forExport });
+    mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
           // The limit counts from when the decoder starts this file; a develop that runs past it is stopped, so the
           // next file gets a fresh decoder rather than waiting behind it.
-          const buffer = await developRaw16InBrowser(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch((error: unknown) => {
+          const buffer = await develop.developFull(rec.file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch((error: unknown) => {
             throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error;
           });
           return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null };
@@ -1135,6 +1147,7 @@ export function createV3Engine(): V3Engine {
     focusId = id && byId.has(id) ? id : null;
     if (!focusId) return;
     const rec = byId.get(focusId)!;
+    if (rec.kind === 'raw' && rec.photo.stage !== 'unreadable' && !rec.photo.edit.afterUrl) largePreviews.want(rec.id, rec.file);
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
     if (rec.photo.picked && waitingForEdit(rec)) editNow(rec.id);
     else if (rec.photo.edit.status === 'queued') { rec.urgent = true; queueEdit(rec, true); }
@@ -1476,6 +1489,7 @@ export function createV3Engine(): V3Engine {
     byId.clear();
     keys.clear();
     lastPick = null;
+    largePreviews.clear();
     revokeAll();
     if (regroupTimer) { clearTimeout(regroupTimer); regroupTimer = null; }
   };

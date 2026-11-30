@@ -23,6 +23,13 @@ export type MeasureReply =
   | { type: 'measured'; job: number; exif: V3Exif; measures: V3Measures; thumb: Blob; width: number; height: number }
   | { type: 'failed'; job: number; exif: V3Exif; problem: string };
 
+/**
+ * The camera's largest embedded preview of a RAW, decoded and shrunk to at most `edge` px (2560), for Edit to show before
+ * the RAW is developed. Still the camera's preview, never the sensor data: the UI says so.
+ */
+export interface PreviewJob { type: 'preview'; job: number; file: Blob; edge: number }
+export type PreviewReply = { type: 'preview'; job: number; preview: Blob | null; width: number; height: number };
+
 // ------------------------------------------------------------------ edit workers (two lanes: scheduler.ts)
 
 /** The picture to work on: a developed RAW (the decoder's rgb16 layout, handed over) or a picture file to decode. */
