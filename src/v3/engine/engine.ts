@@ -48,6 +48,7 @@ import { ScreenPreviewCache } from './screenPreviewCache';
 import { createPhotoPipeline, type PhotoRole, type PipelinePicture } from './pipeline';
 import { openPipelineCache } from './pipelineCache';
 import { createPipelineRunners } from './pipelineRunners';
+import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { planPool } from './pipelineScheduler';
 
 const HEAD_BYTES = 64;
@@ -254,7 +255,8 @@ export function createV3Engine(): V3Engine {
   };
   const pipeline = createPhotoPipeline({
     plan: planPool(poolInput),
-    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null }),
+    // Opt-in cloud analysis (off by default; Settings › Cloud processing, confirmed for this window): see cloudAnalyse.ts.
+    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null, cloud: createCloudAnalyser() }),
     cache: pipelineCache,
     onChange: (id) => {
       const rec = byId.get(id);

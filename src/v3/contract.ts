@@ -158,6 +158,11 @@ export interface V3Found {
    * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
    */
   subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+  /**
+   * Where the models that answered ran: 'device', 'cloud' (opt-in cloud analysis, src/providers/cloudAnalyse.ts), or
+   * 'both'. Absent when no model answered.
+   */
+  analysedIn?: 'device' | 'cloud' | 'both';
 }
 
 /**

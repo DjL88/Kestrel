@@ -70,3 +70,4 @@ public/models/birefnet-lite-w16.onnx
 
 # golden-path scorecard output (npm run golden-path)
 /golden-path-out/
+public/models/siglip2-base-p16-224-vision-int8.onnx

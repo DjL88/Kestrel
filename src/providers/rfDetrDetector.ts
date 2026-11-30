@@ -141,8 +141,8 @@ export async function findSubjectsRfDetr(source: Source, signal?: AbortSignal): 
   return mergeDetections(found);
 }
 
-/** The same bar YOLOX's subject list uses (0.5), so the two answers are compared like for like. */
-export const RFDETR_KEEP_SCORE = 0.5;
+import { RFDETR_KEEP_SCORE } from '../core/rfDetr';
+export { RFDETR_KEEP_SCORE };
 
 /**
  * Both detectors, compared (`tandemDetections`), given YOLOX's own answer for the same photo. RF-DETR runs only when
