@@ -61,8 +61,12 @@ export interface EncodeJob { type: 'encode'; job: number; id: string }
 /** The GPU draft's proxy of a photo's denoised stage (proxy.ts). */
 export interface ProxyJob { type: 'proxy'; job: number; id: string; recipe: PhotoEdit; edge: number }
 
-/** Start a 100% detail session: the full-size picture (handed over) is staged once for this recipe (detailTile.ts). */
-export interface DetailOpenJob { type: 'detail-open'; job: number; id: string; source: EditSource; recipe: PhotoEdit }
+/**
+ * Start a 100% detail session: the full-size picture (handed over) is staged once for this recipe (detailTile.ts).
+ * Without `source`, the worker stages again from the unstaged full-size picture it kept for this photo (a Noise or
+ * Heal change), with no new develop; it answers 'missing' when it kept none.
+ */
+export interface DetailOpenJob { type: 'detail-open'; job: number; id: string; source?: EditSource; recipe: PhotoEdit }
 
 /** Exact 100% tiles of the open detail session. */
 export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[] }

@@ -8,7 +8,8 @@
  * A receipt names every photo that needs a person: files that could not be opened (with the reason), photos held for
  * you to look at, photos left as shot and photos that could not be edited. Nothing is ever quietly dropped.
  */
-import type { V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
+import type { V3ExportedFile, V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
+import { isDesktopApp } from '../../providers/desktopShell';
 import { isEditing } from './filters';
 import { T, known, say } from './text';
 
@@ -20,9 +21,12 @@ export interface ShellJob {
   state: JobState;
   done: number;
   total: number;
-  /** Plain words for where it is: "24 of 32", "waiting". */
+  /** Plain words for where it is: "24 of 32", "waiting", "3 of 20 · developing DSC_1.NEF". */
   status: string;
 }
+
+/** A file a receipt can open or show in its folder (desktop app: it has a path). */
+export interface ReceiptFile { name: string; path?: string; folder?: string }
 
 export interface ReceiptItem { photoId?: string; name: string; reason: string }
 
@@ -34,6 +38,9 @@ export interface Receipt {
   notes: string[];
   items: ReceiptItem[];
   failed: boolean;
+  kind?: V3JobKind;
+  /** Export: the files saved, so the receipt can name them and, in the desktop app, open them or show their folder. */
+  files?: ReceiptFile[];
 }
 
 export interface JobsView {
@@ -126,7 +133,40 @@ function engineSummary(job: V3Job): string {
     if (job.status === 'stopped') return T.videoErrCancelled;
     return failed > 0 ? known(job.failed[0].message) ?? T.videoErrFailed : T.videoSaved;
   }
+  if (job.kind === 'export') {
+    const files = job.files ?? [];
+    return files.length ? savedWhereWords(files, isDesktopApp()) : T.savedNothing;
+  }
   return say('jobOf', { done: job.done, total: job.total });
+}
+
+/**
+ * Where an export's files went, in plain words (owner, 30 Nov: "I have no idea where it saved to"): the folder, in the
+ * desktop app; else the browser's (or, in the desktop app without a chosen folder, the system's) Downloads.
+ */
+export function savedWhereWords(files: readonly Pick<V3ExportedFile, 'where' | 'folder'>[], desktop: boolean): string {
+  const count = files.length;
+  const folder = files.find((f) => f.where === 'folder' && f.folder)?.folder;
+  if (folder) return count === 1 ? say('savedToFolderOne', { folder }) : say('savedToFolder', { count, folder });
+  if (desktop) return count === 1 ? T.savedToDownloadsOne : say('savedToDownloads', { count });
+  return count === 1 ? T.savedToBrowserOne : say('savedToBrowser', { count });
+}
+
+/** What a running job is doing, in words: "3 of 20", then the step and photo, or what it waits for. */
+export function runningStatus(raw: Pick<V3Job, 'status' | 'done' | 'total' | 'step' | 'waitingFor' | 'currentName'>): { state: JobState; status: string } {
+  if (raw.status === 'paused') return { state: 'waiting', status: T.jobWaiting };
+  const base = say('jobOf', { done: raw.done, total: raw.total });
+  if (raw.step === 'waiting') {
+    const why = raw.waitingFor === 'detail' ? T.jobWaitingDetail : raw.waitingFor === 'export' ? T.jobWaitingExport
+      : raw.waitingFor === 'edit' ? T.jobWaitingEdit : T.jobWaiting;
+    return { state: 'waiting', status: `${base} · ${why}` };
+  }
+  const name = raw.currentName;
+  if (name && raw.step) {
+    const key = raw.step === 'developing' ? 'jobStepDeveloping' : raw.step === 'editing' ? 'jobStepEditing' : 'jobStepSaving';
+    return { state: 'running', status: `${base} · ${say(key, { name })}` };
+  }
+  return { state: 'running', status: base };
 }
 
 /** The engine's own jobs (snapshot.jobs, package P1): import receipts, editing your best and exports. */
@@ -142,17 +182,26 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const done = Number.isFinite(raw.done) ? raw.done : 0;
     const total = Number.isFinite(raw.total) ? raw.total : 0;
     if (raw.status === 'running' || raw.status === 'paused') {
-      const state: JobState = raw.status === 'paused' ? 'waiting' : 'running';
-      jobs.push({ id: raw.id, title, state, done, total, status: state === 'waiting' ? T.jobWaiting : say('jobOf', { done, total }) });
+      const { state, status } = runningStatus({ ...raw, done, total });
+      // The bar moves inside one large photo too (part of the current item), never a frozen 0%.
+      const part = Number.isFinite(raw.part) && raw.part! > 0 && done < total ? Math.min(0.99, raw.part!) : 0;
+      jobs.push({ id: raw.id, title, state, done: done + part, total, status });
       continue;
     }
     const failed = raw.failed ?? [];
     const held = raw.held ?? [];
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
-    const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed : T.receiptCouldNotEdit;
+    const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed
+      : raw.kind === 'export' ? T.receiptCouldNotSave : T.receiptCouldNotEdit;
+    const files = raw.kind === 'export' ? (raw.files ?? []) : [];
+    const browserSaved = files.some((f) => f.where !== 'folder') && !isDesktopApp();
     receipts.push({
-      id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
-      notes: held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : [],
+      id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw), kind: raw.kind,
+      ...(raw.kind === 'export' ? { files: files.map((f) => ({ name: f.name, ...(f.path ? { path: f.path } : {}), ...(f.folder ? { folder: f.folder } : {}) })) } : {}),
+      notes: [
+        ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
+        ...(browserSaved ? [T.savedBrowserHint] : []),
+      ],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),

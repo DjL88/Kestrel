@@ -9,9 +9,12 @@ import { tools } from './tools';
 import { account } from './account';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
+import { zoomSave } from './zoomSave';
+import { zoomSaveDrafts } from './zoomSaveDrafts';
+import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, zoomSave };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -19,4 +22,19 @@ test('V3 word fragments never share a key (a later fragment would silently repla
       owner.set(key, name);
     }
   }
+});
+
+const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+
+test('Full detail and save-location words: every language drafts every key with the same {placeholders}, and uses them', () => {
+  for (const [code, words] of Object.entries(zoomSaveDrafts)) {
+    for (const [key, source] of Object.entries(zoomSave)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  const de = v3TextFor('de') as unknown as Record<string, string>;
+  assert.equal(de.saveShowInFolder, zoomSaveDrafts.de.saveShowInFolder);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).saveShowInFolder, 'Show in folder');
 });

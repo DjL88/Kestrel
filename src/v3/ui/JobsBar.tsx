@@ -6,7 +6,9 @@
  */
 import type { MessageState } from './messageQueue';
 import { RecentMessages } from './Messages';
-import { percentOf, type JobsView, type Receipt } from './jobs';
+import { useState } from 'react';
+import { openSaved, showSavedInFolder } from '../engine/saveFile';
+import { percentOf, type JobsView, type Receipt, type ReceiptFile } from './jobs';
 import { ShellIcon } from './ShellIcons';
 import { T, say } from './text';
 
@@ -33,6 +35,7 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
       </p>
       <p>{receipt.summary}</p>
       {receipt.notes.map((note) => <p key={note}>{note}</p>)}
+      {receipt.files && receipt.files.length > 0 && <SavedFiles files={receipt.files} />}
       {receipt.items.length > 0 && (
         <details>
           <summary>{say('badgePhotos', { count: receipt.items.length })}</summary>
@@ -44,6 +47,43 @@ function ReceiptCard({ receipt }: { receipt: Receipt }) {
         </details>
       )}
     </li>
+  );
+}
+
+/** Most files listed by name in a receipt; the rest are in the same folder. */
+const LIST_FILES = 6;
+
+/**
+ * The files an export saved, by name. In the desktop app each has Open and Show in folder (text buttons, reachable by
+ * keyboard); a browser download's folder is the browser's, so it is named only.
+ */
+function SavedFiles({ files }: { files: readonly ReceiptFile[] }) {
+  const [problem, setProblem] = useState<string | null>(null);
+  const act = (file: ReceiptFile, how: 'open' | 'show') => {
+    if (!file.path) return;
+    setProblem(null);
+    void (how === 'open' ? openSaved(file.path) : showSavedInFolder(file.path)).then((ok) => {
+      if (!ok) setProblem(say('saveOpenFailed', { folder: file.folder ?? file.path ?? '' }));
+    });
+  };
+  return (
+    <>
+      <ul className="v3-receipt-items v3-receipt-files" data-testid="v3-receipt-files">
+        {files.slice(0, LIST_FILES).map((file, index) => (
+          <li key={`${file.path ?? file.name}-${index}`}>
+            <span className="v3-receipt-name">{file.name}</span>
+            {file.path && (
+              <span className="v3-receipt-actions">
+                <button type="button" className="v3-link-button" onClick={() => act(file, 'open')} data-testid="v3-receipt-open">{T.saveOpenFile}</button>
+                <button type="button" className="v3-link-button" onClick={() => act(file, 'show')} data-testid="v3-receipt-show">{T.saveShowInFolder}</button>
+              </span>
+            )}
+          </li>
+        ))}
+        {files.length > LIST_FILES && <li className="v3-muted">{say('badgePhotos', { count: files.length - LIST_FILES })}</li>}
+      </ul>
+      {problem && <p role="status">{problem}</p>}
+    </>
   );
 }
 

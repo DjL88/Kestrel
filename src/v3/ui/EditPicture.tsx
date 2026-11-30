@@ -15,13 +15,13 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import type { SkyClipReport } from '../../core/clippedSky';
 import type { PhotoCheck } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
-import type { V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
+import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
   clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
   type Size,
 } from './canvasView';
 import { CheckOverlay } from './CheckOverlay';
-import { renderWord } from './editStatus';
+import { detailWords, renderWord, screenWords } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -54,7 +54,8 @@ export function EditPicture({
   panHeld: boolean;
   pen: PhotoPen | null;
   onGeometry: (geometry: CanvasGeometry) => void;
-  detailProgress: number | null;
+  /** Full detail for 100% being made for this photo (or failed), from the snapshot; null when none. */
+  detailProgress: V3DetailProgress | null;
   touchFirst: boolean;
   /** The working-stage proxy, once the live preview has it (the clipped-sky measure reads it). */
   onProxy?: (proxy: V3Proxy | null) => void;
@@ -93,7 +94,25 @@ export function EditPicture({
   const zoomed = zoom.scale > 1.001;
   const percent = truePercent(zoom.scale, ratio);
   const visible = pixels && frame.width > 0 ? visibleRect(frame, pixels, zoom.scale, zoom.pan) : null;
-  const detail = Boolean(pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width) && edit.status === 'ready');
+  // Past what the review picture holds on this screen (device pixels count: a 150% screen needs half as many again).
+  const dpr = typeof window !== 'undefined' && Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+  const zoomedPast = Boolean(zoomed && pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width, dpr));
+  const detail = zoomedPast && (edit.status === 'ready' || edit.status === 'left-as-shot');
+  const [covered, setCovered] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => setCovered(false), [photo.id]);
+
+  // Full detail's words tick each second while it is being made, so the time shown is never frozen.
+  const [clock, setClock] = useState(() => now());
+  const making = detailProgress?.step === 'developing' || detailProgress?.step === 'staging';
+  useEffect(() => {
+    if (!making) return undefined;
+    setClock(now());
+    const timer = window.setInterval(() => setClock(now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [making]);
+  const detailSaid = detailWords(detailProgress, clock);
+  const screenSaid = screenWords({ zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0 });
 
   const render = renderWord(edit, Boolean(draft));
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
@@ -123,7 +142,7 @@ export function EditPicture({
             <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={before ? null : draft}
               stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive} onProxy={onProxy} />
             {!before && detail && pixels && visible && (
-              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} />
+              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} />
             )}
             {!before && compare !== null && beforeUrl && (
               <>
@@ -153,8 +172,13 @@ export function EditPicture({
         <span data-testid="v3-source" title={sourceWords(photo)}>{sourceWords(photo)}</span>
         {(after || draft) && (
           <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
-            {detailProgress !== null ? say('renderDetail', { percent: Math.round(detailProgress * 100) }) : render.word}
+            {detailSaid && !before ? detailSaid.word : render.word}
           </span>
+        )}
+        {screenSaid && <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span>}
+        {detailSaid?.state === 'failed' && !before && (
+          <button type="button" className="v3-link-button" data-testid="v3-detail-retry"
+            onClick={() => { engine.cancelDetail(photo.id); setRetry((n) => n + 1); }}>{T.detailTryAgain}</button>
         )}
         <output data-testid="v3-zoom-level">{say('zoomLevel', { value: percent })}</output>
         {legend && <span className="v3-legend" data-testid="v3-legend">{legend}</span>}
@@ -195,6 +219,8 @@ function stageKeyOf(recipe: PhotoEdit | null): string {
   return JSON.stringify([r.denoise, r.denoiseLuminance, r.denoiseOwn, r.denoiseZones, r.heal]);
 }
 
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
 export function sourceWords(photo: V3Photo): string {
   const { edit } = photo;
   if (edit.fromSensor && edit.pixels) return say('sourceSensor', { width: edit.pixels.width, height: edit.pixels.height });
@@ -234,8 +260,14 @@ function ExactLayer({ engine, id, seq, hidden }: { engine: V3Engine; id: string;
   return <canvas ref={ref} className={showing ? 'v3-exact-layer is-showing' : 'v3-exact-layer'} aria-hidden="true" data-testid="v3-exact-layer" data-seq={drawn?.seq ?? 0} />;
 }
 
-/** Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. */
-function DetailTiles({ engine, id, pixels, visible, seq }: { engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number }) {
+/**
+ * Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. Says
+ * (onCovered) whether every visible tile has landed, so the words under the photo never claim detail that is not there.
+ * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
+ */
+function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered }: {
+  engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number; retry: number; onCovered: (covered: boolean) => void;
+}) {
   const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
   const rects = useMemo(() => tileRects(visible, pixels), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
@@ -255,8 +287,12 @@ function DetailTiles({ engine, id, pixels, visible, seq }: { engine: V3Engine; i
       });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, key, seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => engine.cancelDetail(id), [engine, id]);
+  }, [engine, id, key, seq, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
+  const visibleCount = useMemo(() => tileRects(visible, pixels, undefined, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const covered = rects.length > 0 && rects.length >= visibleCount && rects.every((r) => tiles.has(`${r.x},${r.y}`));
+  useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size}>
       {[...tiles.values()].map(({ rect, bitmap }) => (

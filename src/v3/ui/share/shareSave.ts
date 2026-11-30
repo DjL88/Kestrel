@@ -21,14 +21,30 @@ import type { CarouselPlan } from '../../../core/carouselSplit';
 import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
-import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
-import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import type { V3Engine, V3ExportFormat, V3Photo, V3SaveTarget } from '../../contract';
+import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { saveOutput, type SavedFile } from '../../engine/saveFile';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
-import { say } from '../text';
+import { T, say } from '../text';
 import { colourOf, drawShape, loadImage, type DrawSource } from './shareDraw';
 
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
-export interface SaveProgress { done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
+export interface SaveProgress {
+  done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null;
+  /** Where each file went (a folder in the desktop app, else the browser's downloads), for the words at the end. */
+  files?: SavedFile[];
+}
+
+/** Save one drawn file and count it; the caller's catch names a failure. */
+async function keep(progress: SaveProgress, blob: Blob, name: string, target: V3SaveTarget | undefined): Promise<void> {
+  const saved = await saveOutput(blob, name, target);
+  progress.saved += 1;
+  progress.files = [...(progress.files ?? []), saved];
+  if (saved.where === 'downloads') await pause(DOWNLOAD_GAP_MS);
+}
+
+/** "Share · 1 photo" / "Share · 3 photos". */
+export const shareJobName = (count: number) => (count === 1 ? T.shareJobNameOne : say('shareJobName', { count }));
 
 /** The largest canvas this browser can draw (iOS and iPadOS Safari stop near 16.7 MP); larger files are refused, never shrunk. */
 function canvasLimit(): number {
@@ -72,7 +88,7 @@ export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCop
 
 /** Save every ticked shape of these photos. */
 export async function saveShapes(
-  engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean },
+  engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; saveTo?: V3SaveTarget },
   onProgress: (p: SaveProgress) => void, signal: AbortSignal,
 ): Promise<SaveProgress> {
   const outputs = photoOutputs(doc, photos, options.overlayCopy);
@@ -86,7 +102,8 @@ export async function saveShapes(
   if (engineIds.length) {
     progress.jobId = engine.startExport({
       photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'],
-      name: say('shareJobName', { count: engineIds.length }),
+      name: shareJobName(engineIds.length),
+      ...(options.saveTo ? { saveTo: options.saveTo } : {}),
     });
     progress.done += engineIds.length;
     progress.inJob = engineIds.length;
@@ -124,9 +141,7 @@ export async function saveShapes(
           drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
           const blob = await encode(canvas, options.quality);
           release(canvas);
-          downloadBlob(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
-          progress.saved += 1;
-          await pause(DOWNLOAD_GAP_MS);
+          await keep(progress, blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used), options.saveTo);
         } catch (error) {
           progress.failed.push({ name: photo.name, reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
         }
@@ -145,7 +160,7 @@ export async function saveShapes(
 /** Save a carousel: one wide photo cut into panels, or several photos each framed in the panel's shape. */
 export async function saveCarousel(
   engine: V3Engine, panels: { photo: V3Photo; cut: (base: PhotoBase) => { x: number; y: number; width: number; height: number } | null }[], quality: number,
-  onProgress: (p: SaveProgress) => void, signal: AbortSignal,
+  onProgress: (p: SaveProgress) => void, signal: AbortSignal, target?: V3SaveTarget,
 ): Promise<SaveProgress> {
   const progress: SaveProgress = { done: 0, total: panels.length, saved: 0, inJob: 0, failed: [], jobId: null };
   const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
@@ -177,9 +192,7 @@ export async function saveCarousel(
         let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
         for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
         used.add(name);
-        downloadBlob(blob, name);
-        progress.saved += 1;
-        await pause(DOWNLOAD_GAP_MS);
+        await keep(progress, blob, name, target);
       } catch {
         progress.failed.push({ name: photo.name, reason: 'msgShareCouldNotDraw' });
       }
@@ -214,7 +227,7 @@ function blurredCover(image: CanvasImageSource, sw: number, sh: number, width: n
 /** Save the collage's active page with V2's collage renderer (the same geometry as the preview). */
 export async function saveCollage(
   engine: V3Engine, doc: CollageDocument, page: SharePage, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
-  background?: CollageBackground,
+  background?: CollageBackground, target?: V3SaveTarget,
 ): Promise<SaveProgress> {
   const progress: SaveProgress = { done: 0, total: 1, saved: 0, inJob: 0, failed: [], jobId: null };
   const blur = background?.kind === 'blurred-photo' ? background : null;
@@ -244,8 +257,7 @@ export async function saveCollage(
     if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
-    downloadBlob(blob, `inflight-collage-${page}.jpg`);
-    progress.saved = 1;
+    await keep(progress, blob, `inflight-collage-${page}.jpg`, target);
   } catch (error) {
     progress.failed.push({ name: say('collageSave', { page }), reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
   }
@@ -267,7 +279,7 @@ async function jpegBytes(canvas: HTMLCanvasElement, quality = 92): Promise<Uint8
  */
 export async function saveCollagePdf(
   engine: V3Engine, doc: CollageDocument, size: PdfSize, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
-  background?: CollageBackground,
+  background?: CollageBackground, target?: V3SaveTarget,
 ): Promise<SaveProgress> {
   const page = collagePage(doc);
   const filled = page.slots.filter((slot) => slot.photoId);
@@ -325,8 +337,7 @@ export async function saveCollagePdf(
     const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
     // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
     if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
-    downloadBlob(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name);
-    progress.saved = 1;
+    await keep(progress, new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name, target);
   } catch (error) {
     progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
   }

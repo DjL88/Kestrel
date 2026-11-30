@@ -105,6 +105,15 @@ export default function App({ engine }: { engine: V3Engine }) {
   const content = useMemo(() => ({ photos: photoCount, picks: pickCount }), [photoCount, pickCount]);
   const jobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
   const marker = jobsMarker(jobs, seen);
+  // When a save finishes, wherever the person is, say where its files went (the receipt has Open and Show in folder).
+  const announced = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    for (const receipt of jobs.receipts) {
+      if (receipt.kind !== 'export' || announced.current.has(receipt.id)) continue;
+      announced.current.add(receipt.id);
+      tell(receipt.failed ? 'error' : 'done', [receipt.summary, ...receipt.notes].join(' '));
+    }
+  }, [jobs, tell]);
   const theme = resolveTheme(settings.theme, systemTheme === 'dark');
 
   // A place with nothing left to show (Start again, Forget) settles on the nearest open place.

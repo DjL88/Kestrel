@@ -17,7 +17,10 @@ import {
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
 import { SHARE_PRESETS, parseRatio, type SharePresetId } from '../../../core/shareShapes';
-import type { V3Engine, V3Photo, V3Snapshot } from '../../contract';
+import type { V3Engine, V3Photo, V3SaveTarget, V3Snapshot } from '../../contract';
+import { isDesktopApp } from '../../../providers/desktopShell';
+import { chooseSaveFolder, savesToFolder } from '../../engine/saveFile';
+import { shareSaveLevel, shareSaveWords } from './saveWords';
 import { CommitSlider } from '../CommitSlider';
 import { DockLayout } from '../dock/DockLayout';
 import { exportableByDefault, picksInOrder } from '../filters';
@@ -153,20 +156,29 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   const fileCount = countFiles(doc, picks.filter((p) => saveIds.includes(p.id)), prefs.overlayCopy);
   const carouselList = carouselPanels(carousel, current, picks);
 
-  const run = async (work: (signal: AbortSignal) => Promise<SaveProgress>) => {
+  const run = async (work: (signal: AbortSignal, target: V3SaveTarget) => Promise<SaveProgress>) => {
     if (running) return;
+    // The desktop app asks where to save now, at the press (a save that ends minutes later then never asks, and its
+    // receipt names the folder); a browser downloads to its own Downloads.
+    let target: V3SaveTarget = { where: 'downloads' };
+    if (savesToFolder()) {
+      try {
+        const chosen = await chooseSaveFolder(T.saveChooseFolder);
+        if (!chosen) { tell('info', T.saveNoFolder); return; }
+        target = chosen;
+      } catch {
+        tell('error', T.saveFolderFailed);
+        return;
+      }
+    }
     const controller = new AbortController();
     stop.current = controller;
     setRunning(true);
     setProgress(null);
     try {
-      const done = await work(controller.signal);
+      const done = await work(controller.signal, target);
       setProgress(done);
-      tell(done.failed.length ? 'error' : 'done', [
-        controller.signal.aborted ? say('saveStopped', { count: done.saved }) : say('saveDone', { count: done.saved }),
-        done.inJob ? say('saveInJobs', { count: done.inJob }) : '',
-        done.failed.length ? known(done.failed[0].reason) ?? T.msgShareCouldNotDraw : '',
-      ].filter(Boolean).join(' '));
+      tell(shareSaveLevel(done), shareSaveWords(done, controller.signal.aborted, isDesktopApp()));
     } finally {
       setRunning(false);
       stop.current = null;
@@ -176,17 +188,17 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   const save = () => {
     if (mode === 'formats') {
       const photos = picks.filter((p) => saveIds.includes(p.id));
-      void run((signal) => saveShapes(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy }, setProgress, signal));
+      void run((signal, target) => saveShapes(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, saveTo: target }, setProgress, signal));
     } else if (mode === 'carousel') {
-      void run((signal) => saveCarousel(engine, carouselList, prefs.quality, setProgress, signal));
+      void run((signal, target) => saveCarousel(engine, carouselList, prefs.quality, setProgress, signal, target));
     } else if (mode === 'video') {
       startVideoJob(engine, { photo: current, picks: ready, settings: video, reducedMotion, rows: videoRows });
       tell('info', T.videoStarted);
     } else if (collage) {
       const byId = new Map(picks.map((p) => [p.id, p]));
-      void run(() => (collage.output === 'pdf'
-        ? saveCollagePdf(engine, collage.doc, collage.pdfSize ?? 'a4', byId, setProgress, collage.bg)
-        : saveCollage(engine, collage.doc, collage.page, byId, setProgress, collage.bg)));
+      void run((_signal, target) => (collage.output === 'pdf'
+        ? saveCollagePdf(engine, collage.doc, collage.pdfSize ?? 'a4', byId, setProgress, collage.bg, target)
+        : saveCollage(engine, collage.doc, collage.page, byId, setProgress, collage.bg, target)));
     }
   };
 

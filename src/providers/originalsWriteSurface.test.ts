@@ -29,6 +29,11 @@ const ALLOWED: Record<string, { calls: number; why: string; mustContain?: RegExp
     why: "The app's private storage folder (appDataDir), never the person's photo folders.",
     mustContain: [/appDataDir\(\)/],
   },
+  'src/v3/engine/saveFile.ts': {
+    calls: 2,
+    why: 'V3 saves: a new "InFlight Exports/<date time>" folder inside the folder the person chose, every file opened with createNew (a taken name gets a number); removes only its own incomplete file.',
+    mustContain: [/join\(chosen, 'InFlight Exports', runFolderName\(new Date\(\)\)\)/, /open\(path, \{ write: true, createNew: true \}\)/],
+  },
   'src/providers/projectBackupFile.ts': {
     calls: 2,
     why: 'Project backup through the browser save picker: a new file the person names.',

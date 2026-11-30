@@ -92,6 +92,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     engine.setFocus(id, neighbours);
   }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => engine.setFocus(null), [engine]);
+  // Once the photo on screen is edited, its full detail is made ahead (lowest priority), so the first zoom is quick.
+  const settled = current?.edit.status === 'ready' || current?.edit.status === 'left-as-shot';
+  useEffect(() => { engine.prepareDetail?.(settled && id ? id : null); }, [engine, id, settled]);
+  useEffect(() => () => engine.prepareDetail?.(null), [engine]);
   useEffect(() => { setBefore(false); setDraftState(null); setProxy(null); }, [id]);
 
   // The draft ends when the exact picture of the change has landed.
@@ -224,7 +228,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     );
   }
 
-  const detail = snapshot.detailProgress && snapshot.detailProgress.id === current.id ? snapshot.detailProgress.progress : null;
+  const detail = snapshot.detailProgress && snapshot.detailProgress.id === current.id ? snapshot.detailProgress : null;
   const panel = (
     <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={onCommit}
       checks={checks} overlay={overlay} onOverlay={(next) => setOverlay((now) => toggleOverlay(now, next))} sky={sky}

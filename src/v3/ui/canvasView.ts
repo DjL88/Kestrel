@@ -86,11 +86,14 @@ export function visibleRect(frame: Size, pixels: Size, scale: number, pan: Pan):
 
 /**
  * Does the screen show more detail than the review picture holds? Then exact tiles are needed. `shownWidth` is the
- * review picture's width in pixels (the after picture, about 2560 px long edge).
+ * review picture's width in pixels (the after picture, about 2560 px long edge). `dpr` is the screen's device pixels per
+ * CSS pixel: on a 150% Windows screen the review picture runs out of pixels a third sooner (owner, 30 Nov: 59% zoom
+ * on a 45 MP frame already needed about 7,300 device pixels across, almost three times what the review picture holds).
  */
-export function needsDetail(scale: number, ratio: number, shownWidth: number, pixelsWidth: number): boolean {
+export function needsDetail(scale: number, ratio: number, shownWidth: number, pixelsWidth: number, dpr = 1): boolean {
   if (!ok(shownWidth) || !ok(pixelsWidth) || shownWidth >= pixelsWidth) return false;
-  return (ok(scale) ? scale : 1) * (ok(ratio) ? ratio : 1) > (shownWidth / pixelsWidth) * 1.05;
+  const density = ok(dpr) ? Math.min(4, dpr) : 1;
+  return (ok(scale) ? scale : 1) * (ok(ratio) ? ratio : 1) * density > (shownWidth / pixelsWidth) * 1.05;
 }
 
 /** 512² tiles (original pixels, on a fixed grid so a small pan reuses them) covering the visible part. */

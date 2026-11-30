@@ -19,6 +19,7 @@ class FakeWorker {
   private readonly kind: 'measure' | 'edit';
   private readonly lane: string;
   private readonly working = new Set<string>();
+  private readonly detail = new Set<string>();
 
   constructor(url: URL | string, options?: { name?: string }) {
     this.kind = String(url).includes('measureWorker') ? 'measure' : 'edit';
@@ -43,7 +44,7 @@ class FakeWorker {
     }
     const job = message as EditJob;
     sent.push({ lane: this.lane, job });
-    if (job.type === 'forget') return;
+    if (job.type === 'forget') { if (job.detailOnly) { if (job.id) this.detail.delete(job.id); else this.detail.clear(); } return; }
     this.reply({ type: 'started', job: job.job, waitedMs: 0 });
     const bitmap = { close() { /* stand-in */ } } as unknown as ImageBitmap;
     if (job.type === 'analyse') {
@@ -65,7 +66,18 @@ class FakeWorker {
     } else if (job.type === 'encode') {
       this.reply({ type: 'encoded', job: job.job, id: job.id, after: new Blob(['e']) });
     } else if (job.type === 'export') {
+      this.reply({ type: 'progress', job: job.job, step: 'encoding', progress: 0.5 } as EditReply);
       this.reply({ type: 'exported', job: job.job, files: [{ format: 'full', file: new Blob(['x']), width: 10, height: 10, fit: 'whole' }] });
+    } else if (job.type === 'detail-open') {
+      // A restage (no source) needs the kept full develop; this stand-in keeps one per photo it opened.
+      if (job.source) this.detail.add(job.id);
+      this.reply(this.detail.has(job.id)
+        ? { type: 'detail-ready', job: job.job, id: job.id, width: 6000, height: 4000, ms: 1 }
+        : { type: 'missing', job: job.job, id: job.id });
+    } else if (job.type === 'tile') {
+      this.reply(this.detail.has(job.id)
+        ? { type: 'tiles', job: job.job, id: job.id, tiles: job.rects.map((rect) => ({ rect, bitmap })), ms: 1 }
+        : { type: 'missing', job: job.job, id: job.id });
     } else {
       this.reply({ type: 'error', job: job.job, message: 'msgEditFailed' });
     }
@@ -173,11 +185,35 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     const job = engine.snapshot().jobs.find((j) => j.id === jobId)!;
     assert.equal(job.name, 'Ceremony');
     assert.equal(job.files.length, 1);
+    assert.equal(job.files[0].where, 'downloads', 'a browser saves through its own download, and the receipt says so');
+    assert.equal(job.step ?? null, null, 'a finished job has no step left');
     assert.deepEqual(job.held.map((h) => h.id), [a]);
     engine.markJobsSeen();
     assert.ok(engine.snapshot().jobs.every((j) => j.seen || j.status === 'running'));
     engine.dismissJob(jobId);
     assert.equal(engine.snapshot().jobs.some((j) => j.id === jobId), false);
+  });
+
+  await t.test('full detail says what it is doing, and is kept after zooming out: zooming in again develops nothing', async () => {
+    const opens = () => sent.filter((s) => s.job.type === 'detail-open').length;
+    const before = opens();
+    const rect = { x: 0, y: 0, width: 512, height: 512 };
+    const asked = engine.detailTiles(a, [rect]);
+    const said = engine.snapshot().detailProgress;
+    assert.equal(said?.id, a);
+    assert.equal(said?.step, 'waiting', 'never a bare 0%: it says it is waiting (and for what)');
+    assert.equal((await asked).length, 1);
+    assert.equal(engine.snapshot().detailProgress, null, 'ready: nothing more to say');
+    engine.cancelDetail(a);
+    assert.equal((await engine.detailTiles(a, [rect])).length, 1);
+    assert.equal(opens() - before, 1, 'one develop for two zooms');
+    engine.cancelDetail(a);
+    engine.setFocus(b);
+    assert.equal(engine.snapshot().detailProgress, null);
+    // Another photo on screen: the first photo's full detail is let go (one full-size picture at a time).
+    const forgets = sent.filter((s) => s.job.type === 'forget' && (s.job as { detailOnly?: boolean }).detailOnly);
+    assert.ok(forgets.some((s) => (s.job as { id?: string }).id === a));
+    engine.setFocus(null);
   });
 
   await t.test('copy this edit to another photo: one step there, same parts and frame', () => {

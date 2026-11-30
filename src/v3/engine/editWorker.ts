@@ -55,6 +55,8 @@ const staged: StageCache = new Map();
 const rendered = new Map<string, { rgba: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }>();
 const proxyAlphas = new Map<string, { id: string; alpha: Uint8Array; key: string }[]>();
 let detail: DetailSession | null = null;
+/** The unstaged full-size develop behind `detail`, when there is room for it: a stage change needs no new develop. */
+let detailSource: { id: string; picture: Rgb16Image } | null = null;
 /**
  * Helper threads for the release-to-exact render's whole-photo tone pass (about 1 s of one core on a 2560 px working
  * copy): each pixel is toned on its own, so it is split into bands and toned at once on every spare core, with the
@@ -207,11 +209,32 @@ async function proxy(job: ProxyJob) {
   }, [bitmap, ...maskAlphas.map((m) => m.alpha.buffer as ArrayBuffer)]);
 }
 
+/**
+ * Whether the unstaged full-size picture can be kept beside the stage (about 270 MB more for a 45 MP frame), so a
+ * Noise or Heal change stages again without a second develop. Not on a device that says it has little memory.
+ */
+function roomForUnstaged(picture: Rgb16Image): boolean {
+  const memory = (self.navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  if (typeof memory === 'number' && memory < 8) return false;
+  return picture.width * picture.height * 6 <= 420 * 1024 * 1024;
+}
+
 async function detailOpen(job: DetailOpenJob) {
-  detail = null; // one full-size picture at a time
   const started = performance.now();
-  post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
-  const full = await openFull(job.source);
+  let full: Rgb16Image;
+  if (job.source) {
+    detail = null; // one full-size picture at a time
+    detailSource = null;
+    post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
+    full = await openFull(job.source);
+    if (roomForUnstaged(full)) detailSource = { id: job.id, picture: { width: full.width, height: full.height, data: full.data.slice() } };
+  } else {
+    // Stage again from the kept full-size picture: no develop.
+    if (!detailSource || detailSource.id !== job.id) { post({ type: 'missing', job: job.job, id: job.id }); return; }
+    detail = null;
+    const kept = detailSource.picture;
+    full = { width: kept.width, height: kept.height, data: kept.data.slice() };
+  }
   post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
   const key = stageFull(full, job.recipe);
   detail = new DetailSession(job.id, full, key);
@@ -282,13 +305,18 @@ async function pump() {
 }
 
 function forget(job: Extract<EditJob, { type: 'forget' }>) {
-  if (job.detailOnly) { if (!job.id || detail?.id === job.id) detail = null; return; }
+  if (job.detailOnly) {
+    if (!job.id || detail?.id === job.id) detail = null;
+    if (!job.id || detailSource?.id === job.id) detailSource = null;
+    return;
+  }
   if (job.id) {
     working.delete(job.id); staged.delete(job.id); rendered.delete(job.id); proxyAlphas.delete(job.id);
     if (detail?.id === job.id) detail = null;
+    if (detailSource?.id === job.id) detailSource = null;
     for (const dropped of queue.drop(job.id)) post({ type: 'superseded', job: dropped.job });
   } else {
-    working.clear(); staged.clear(); rendered.clear(); proxyAlphas.clear(); detail = null;
+    working.clear(); staged.clear(); rendered.clear(); proxyAlphas.clear(); detail = null; detailSource = null;
     for (const dropped of queue.drop()) post({ type: 'superseded', job: dropped.job });
   }
 }

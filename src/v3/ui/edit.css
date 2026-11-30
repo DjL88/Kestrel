@@ -90,6 +90,12 @@
 .v3-picture-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; font-size: 0.87em; color: var(--text-secondary); }
 .v3-picture-status output { font-variant-numeric: tabular-nums; }
 .v3-render-word { font-weight: 700; color: var(--text-primary); }
+/* What is on screen when zoomed: the review picture enlarged, or full detail (words, never colour alone). */
+.v3-screen-word { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
+.v3-screen-word[data-covered="no"]::before { content: "◌ "; }
+.v3-screen-word[data-covered="yes"]::before { content: "● "; }
+.v3-receipt-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.v3-receipt-actions { display: inline-flex; gap: 4px; }
 .v3-render-word[data-render="preview"]::before { content: "◔ "; }
 .v3-render-word[data-render="refining"]::before { content: "◑ "; }
 .v3-render-word[data-render="exact"]::before { content: "● "; }

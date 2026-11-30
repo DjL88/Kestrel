@@ -258,7 +258,15 @@ export interface V3ExportRequest {
   held?: string[];
   /** A name for the job in the Jobs bar, when the caller has one (e.g. a group name). */
   name?: string;
+  /**
+   * Where the files go. Absent: the browser's own download (its Downloads folder). In the desktop app, a folder the
+   * person chose when they pressed Save (asked at that moment, so a save that ends minutes later is never blocked).
+   */
+  saveTo?: V3SaveTarget;
 }
+
+/** Where saved files go: the browser's (or webview's) own downloads, or a folder the person chose in the desktop app. */
+export type V3SaveTarget = { where: 'downloads' } | { where: 'folder'; folder: string };
 
 /** One file saved by an export. */
 export interface V3ExportedFile {
@@ -268,6 +276,10 @@ export interface V3ExportedFile {
   width: number;
   height: number;
   fit: V3FrameFit;
+  /** Where it went: 'folder' with its full path (desktop app), else the browser's downloads (the path is never known). */
+  where?: 'folder' | 'downloads';
+  path?: string;
+  folder?: string;
 }
 
 export interface V3ExportProgress {
@@ -284,6 +296,9 @@ export interface V3ExportProgress {
 
 export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
+export type V3JobStep = 'waiting' | 'developing' | 'editing' | 'saving';
+/** What a job or the 100% detail waits for: the photo being looked at closely, an export, a photo being edited. */
+export type V3WaitingFor = 'detail' | 'export' | 'edit' | 'prepare';
 
 /**
  * Long work owned by the engine, so it keeps running when the person leaves a place, with a receipt when it ends.
@@ -310,6 +325,15 @@ export interface V3Job {
   held: { id: string; name: string }[];
   /** Export only: files saved so far. */
   files: V3ExportedFile[];
+  /**
+   * What the job is doing with its current item, so a long photo never shows a frozen 0%: waiting for the one-at-a-time
+   * full-size work (and for what), developing, editing or saving. Absent or null when not known.
+   */
+  step?: V3JobStep | null;
+  waitingFor?: V3WaitingFor | null;
+  /** How far through the current item, 0..1 (the bar shows done + part of total). */
+  part?: number;
+
   /** Originals are only ever read. Always true; stated so a receipt can say so. */
   originalsUntouched: true;
   /** Seen by the person (the Jobs bar's "Done" marker clears). */
@@ -374,20 +398,34 @@ export interface V3DetailTile {
 
 // ---------------------------------------------------------------- the engine
 
+export interface V3DetailProgress {
+  id: string;
+  progress: number;
+  step?: 'waiting' | 'developing' | 'staging' | 'failed';
+  waitingFor?: V3WaitingFor | null;
+  startedAt?: number;
+  /** Failed only: why (an i18n key). */
+  message?: string | null;
+}
+
 export interface V3Snapshot {
   photos: V3Photo[];
   /** Counts for headers and the summary. */
   counts: { total: number; measured: number; arriving: number; unreadable: number; picks: number; edited: number };
   importing: boolean;
   lastPick: V3PickSummary | null;
-  /** The RAW decoder runs in this browser (WASM present). */
+  /** The RAW decoder runs here: natively in the desktop app, or WebAssembly in this browser. */
   canDevelopRaw: boolean;
   /** HEIC decodes in this browser: null until a HEIC has been tried (unknown stays unknown). */
   canDecodeHeic: boolean | null;
   /** Jobs, newest first (import receipts, editing your best, exports). */
   jobs: V3Job[];
-  /** Full-size detail develop in progress for 100% (0..1), or null when none is running. */
-  detailProgress: { id: string; progress: number } | null;
+  /**
+   * Full-size detail for 100% on a photo: being made (progress 0..1 where it is known), or failed (with the reason), or
+   * null when none is being made. `step` says what is happening in words the UI can say honestly: waiting (for what),
+   * developing or staging (with `startedAt`, ms on the performance clock, so the UI can say how long it has run).
+   */
+  detailProgress: V3DetailProgress | null;
 }
 
 export interface V3Engine {
@@ -451,8 +489,16 @@ export interface V3Engine {
    * whole picture once (slow, progress in `snapshot().detailProgress`); later tiles are fast. Superseded calls resolve empty.
    */
   detailTiles(id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]>;
-  /** Let the full-size detail picture go (leaving 100%). */
+  /**
+   * The person stopped looking at 100% (zoomed out, held Before, changed photo): requests still waiting resolve empty.
+   * The full-size stage of the photo on screen is kept, so zooming in again is instant.
+   */
   cancelDetail(id?: string): void;
+  /**
+   * Make the full-size detail of this photo ahead of time, at the lowest priority (only when nothing else needs the
+   * one-at-a-time full-size work), so the first zoom is fast. null: the person left Edit. Optional for stand-in engines.
+   */
+  prepareDetail?(id: string | null): void;
   /** The exact picture of a photo's current recipe as a bitmap (no JPEG round trip), or null until rendered. */
   exactBitmap(id: string): ImageBitmap | null;
 

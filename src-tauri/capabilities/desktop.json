@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop only: show a saved file in Finder or Explorer, and the (currently switched off) updater.",
+  "description": "Desktop only: show a saved file in Finder or Explorer, open a saved export (only inside an 'InFlight Exports' folder) with its own app, and the (currently switched off) updater.",
   "windows": [
     "main"
   ],
@@ -12,6 +12,9 @@
   ],
   "permissions": [
     "opener:allow-reveal-item-in-dir",
+    { "identifier": "opener:allow-open-path", "allow": [
+      { "path": "**/InFlight Exports/**" }
+    ] },
     { "identifier": "opener:allow-open-url", "allow": [
       { "url": "https://inflight.studio/#pricing" },
       { "url": "https://inflight.studio/privacy.html" },

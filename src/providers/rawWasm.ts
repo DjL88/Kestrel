@@ -57,6 +57,22 @@ export class RawDevelopTimedOut extends Error {
   }
 }
 
+/** A develop stopped on purpose, to let more urgent work (the photo the person is looking at closely) go first. */
+export class RawDevelopStopped extends Error {
+  constructor() {
+    super('The RAW decoder was stopped to let more urgent work go first.');
+    this.name = 'RawDevelopStopped';
+  }
+}
+
+/**
+ * Stop the develop running now (and any waiting) so more urgent work can start on a fresh decoder. Each is rejected
+ * with `RawDevelopStopped`; its caller decides whether to try again later.
+ */
+export function stopRawDevelop(): void {
+  if (waiting.size > 0) stopWorker(new RawDevelopStopped());
+}
+
 /**
  * Stop the decoder now: what it is working on is rejected with `error`, and the next request starts a fresh worker.
  * A stalled or very slow file would otherwise hold the one-at-a-time queue for every later file.
