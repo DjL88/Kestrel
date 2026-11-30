@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { V4Engine } from '../engine/engine';
-import { FORMATS, DEFAULT_FORMATS, formatCrop, formatPixels, keepsSubject, type Format, type FormatId } from '../engine/formats';
+import { FORMATS, DEFAULT_FORMATS, MAX_PANELS, MAX_ZOOM, formatCrop, formatPixels, keepsSubject, type Format, type FormatId } from '../engine/formats';
 import { placeJob, type CloudState } from '../engine/placement';
 import type { ExportProgress, Photo } from '../engine/types';
 import { detailsLine } from '../advice/details';
@@ -17,33 +17,46 @@ const NO_CLOUD: CloudState = { connected: false, consented: false, online: typeo
 function FormatCard({ engine, photo, format, url, size }: { engine: V4Engine; photo: Photo; format: Format; url: string; size: { width: number; height: number } }) {
   const subject = photo.measures?.subject.known ? photo.measures.subject.value : null;
   const own = engine.framing(photo.id)[format.id];
-  const focus = own ?? (subject ? { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2 } : null);
-  const crop = formatCrop(format, size.width, size.height, focus);
+  const focus = own?.x !== undefined && own.y !== undefined ? { x: own.x, y: own.y } : (subject ? { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2 } : null);
+  const zoom = own?.zoom ?? 1, panels = format.ratio === null ? 1 : own?.panels ?? 1;
+  const crop = formatCrop(format, size.width, size.height, focus, { zoom, panels });
   const ratio = (crop.w * size.width) / (crop.h * size.height);
-  const height = ratio > 1.4 ? CARD_HEIGHT * 0.8 : CARD_HEIGHT;
+  const height = Math.min(CARD_HEIGHT, (CARD_HEIGHT * 2.2) / Math.max(1, ratio)) * (ratio > 1.4 && panels === 1 ? 0.8 : 1);
   const width = height * ratio;
   const imgW = width / crop.w, imgH = height / crop.h;
   const drag = useRef<{ x: number; y: number; fx: number; fy: number } | null>(null);
   const keeps = keepsSubject(crop, subject);
+  const movable = format.ratio !== null || zoom > 1;
+  const set = (change: Parameters<V4Engine['setFraming']>[2]) => engine.setFraming(photo.id, format.id, change);
   return (
     <figure className="v4-card" style={{ margin: 0 }}>
       <div className="shape" style={{ width, height }} role="img"
-        aria-label={`${format.label} framing preview. Drag to move the framing.`}
+        aria-label={`${format.label} framing preview${panels > 1 ? `, split into ${panels}` : ''}. Drag to move the framing.`}
         onPointerDown={(e) => { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, fx: crop.x + crop.w / 2, fy: crop.y + crop.h / 2 }; }}
         onPointerMove={(e) => {
-          if (!drag.current || format.ratio === null) return;
+          if (!drag.current || !movable) return;
           const fx = drag.current.fx - (e.clientX - drag.current.x) / imgW, fy = drag.current.fy - (e.clientY - drag.current.y) / imgH;
-          engine.setFraming(photo.id, format.id, { x: Math.min(1, Math.max(0, fx)), y: Math.min(1, Math.max(0, fy)) });
+          set({ x: Math.min(1, Math.max(0, fx)), y: Math.min(1, Math.max(0, fy)) });
         }}
         onPointerUp={() => { drag.current = null; }}
-        onDoubleClick={() => engine.setFraming(photo.id, format.id, null)}>
+        onDoubleClick={() => set(null)}>
         <img className="photo" src={url} alt="" style={{ width: imgW, height: imgH, left: -crop.x * imgW, top: -crop.y * imgH }} draggable={false} />
+        {Array.from({ length: panels - 1 }, (_, i) => <span key={i} className="cut" style={{ left: `${((i + 1) * 100) / panels}%` }} aria-hidden="true" />)}
       </div>
       <figcaption className="cap">
-        <b>{format.label}</b>
+        <b>{format.label}{panels > 1 ? ` × ${panels}` : ''}</b>
         <span className="muted">{format.use}</span>
-        <span className="muted">{Math.round(crop.w * 100)}% × {Math.round(crop.h * 100)}% of the frame{own ? ' · moved by you' : ''}</span>
-        {keeps === false && <span>The subject is cut at this shape.</span>}
+        {keeps === false && <span>! Cuts the subject</span>}
+        <span className="v4-card-tools">
+          <label>Zoom <input type="range" min={1} max={MAX_ZOOM} step={0.05} value={zoom} aria-label={`${format.label} zoom`}
+            onChange={(e) => set({ zoom: Number(e.currentTarget.value) })} /></label>
+          {format.ratio !== null && (
+            <label>Split <select value={panels} aria-label={`${format.label} split into panels`} onChange={(e) => set({ panels: Number(e.currentTarget.value) })}>
+              {Array.from({ length: MAX_PANELS }, (_, i) => <option key={i} value={i + 1}>{i === 0 ? 'No' : `${i + 1} panels`}</option>)}
+            </select></label>
+          )}
+          {own && <button type="button" className="btn quiet" onClick={() => set(null)}>Reset</button>}
+        </span>
       </figcaption>
     </figure>
   );
@@ -105,7 +118,7 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
   const formats = photo ? engine.formatsFor(photo.id) : [...DEFAULT_FORMATS];
   const setFormats = (list: FormatId[]) => { if (photo) engine.setFormatsFor(photo.id, list); };
   const targets = scope === 'one' && photo ? [photo] : photos;
-  const fileCount = targets.reduce((n, p) => n + engine.formatsFor(p.id).length, 0);
+  const fileCount = targets.reduce((n, p) => n + engine.filesFor(p.id), 0);
   const view = photo ? engine.edit(photo.id) : null;
   useEffect(() => { if (photo) void engine.openEdit(photo.id); }, [engine, photo?.id]);
   useEffect(() => () => abort.current?.abort(), []);
@@ -125,10 +138,12 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
   const size = view.pixels ?? { width: 3, height: 2 };
   const fullSize = (f: Format) => {
     const base = view.full ?? size;
-    const crop = formatCrop(f, base.width, base.height, null);
+    const own = engine.framing(photo.id)[f.id];
+    const panels = f.ratio === null ? 1 : own?.panels ?? 1;
+    const crop = formatCrop(f, base.width, base.height, null, { zoom: own?.zoom, panels });
     if (!view.full) return f.ratio === null ? 'full size' : `${Math.round(crop.w * 100)}% × ${Math.round(crop.h * 100)}% of full size`;
-    const px = formatPixels(crop, view.full.width, view.full.height);
-    return `${px.width.toLocaleString('en-GB')} × ${px.height.toLocaleString('en-GB')} px`;
+    const px = formatPixels({ ...crop, w: crop.w / panels }, view.full.width, view.full.height);
+    return `${panels > 1 ? `${panels} × ` : ''}${px.width.toLocaleString('en-GB')} × ${px.height.toLocaleString('en-GB')} px`;
   };
 
   return (
@@ -147,7 +162,7 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
                 ? FORMATS.filter((f) => formats.includes(f.id)).map((f) => <FormatCard key={f.id} engine={engine} photo={photo} format={f} url={view.afterUrl!} size={size} />)
                 : <p className="muted">Preparing the photo.</p>}
             </div>
-            <p className="small muted">Each shape is framed around the subject. Drag inside a shape to move its framing; double-click to put it back. Framing is saved for this photo only.</p>
+            <p className="small muted">Drag to move. Zoom to crop. Split makes a carousel.</p>
             {view.afterUrl && <Framed photo={photo} url={view.afterUrl} />}
           </section>
           <aside className="v4-stage">

@@ -4,14 +4,14 @@
  * stored or changed; only these small records are.
  */
 import type { Step } from './types';
-import type { FormatId } from './formats';
+import type { FormatId, Framing } from './formats';
 
 export interface Saved {
   decision: 'keep' | 'skip' | null;
   stars: number;
   history: Step[];
   position: number;
-  framing?: Partial<Record<FormatId, { x: number; y: number }>>;
+  framing?: Partial<Record<FormatId, Framing>>;
   /** The formats chosen for this photo on Export. */
   formats?: FormatId[];
   /** When this record was last saved (ms since 1970). */

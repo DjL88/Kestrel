@@ -12,7 +12,7 @@ import { extractRawPreview, extractSmallRawPreview } from '../../core/nefPreview
 import { developRaw16InBrowser, webRawAvailable } from '../../providers/rawWasm';
 import { choose } from '../choose/choose';
 import type { AutoResult } from '../develop/auto';
-import { DEFAULT_FORMATS, FORMATS, formatCrop, type FormatId } from './formats';
+import { DEFAULT_FORMATS, FORMATS, formatCrop, splitPanels, type FormatId, type Framing } from './formats';
 import { openStore, photoKey, type EarlierWork, type Saved } from './store';
 import {
   ORIGINAL, type Box, type EditView, type Engine, type Exif, type ExportProgress, type ExportRequest, type Kind,
@@ -70,7 +70,7 @@ interface Rec {
   history: Step[];
   position: number;
   view: EditView;
-  framing: Partial<Record<FormatId, { x: number; y: number }>>;
+  framing: Partial<Record<FormatId, Framing>>;
   formats: FormatId[] | null;
   renderSeq: number;
   opened: boolean;
@@ -82,11 +82,13 @@ const emptyView = (): EditView => ({
 });
 
 export function createEngine(): Engine & {
-  framing(id: string): Partial<Record<FormatId, { x: number; y: number }>>;
-  setFraming(id: string, format: FormatId, focus: { x: number; y: number } | null): void;
+  framing(id: string): Partial<Record<FormatId, Framing>>;
+  /** Merges into the format's framing; null puts the format back to its automatic framing. */
+  setFraming(id: string, format: FormatId, change: Partial<Framing> | null): void;
   earlier(): Promise<EarlierWork>;
   forgetEarlier(): Promise<void>;
   formatsFor(id: string): FormatId[];
+  filesFor(id: string, list?: readonly FormatId[]): number;
   setFormatsFor(id: string, formats: FormatId[]): void;
   exportFormats(ids: readonly string[], formats: readonly FormatId[] | null, quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<ExportProgress>;
 } {
@@ -404,7 +406,7 @@ export function createEngine(): Engine & {
     /** `formats` null: each photo's own formats (its choice on Export, else the defaults). */
     async exportFormats(ids: readonly string[], formats: readonly FormatId[] | null, quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal) {
       const listFor = (id: string) => formats ?? engine.formatsFor(id);
-      const progress: ExportProgress = { done: 0, total: ids.reduce((n, id) => n + listFor(id).length, 0), current: null, failed: [] };
+      const progress: ExportProgress = { done: 0, total: ids.reduce((n, id) => n + engine.filesFor(id, listFor(id)), 0), current: null, failed: [] };
       for (const id of ids) {
         const rec = byId.get(id);
         if (!rec) continue;
@@ -415,9 +417,16 @@ export function createEngine(): Engine & {
           try {
             const pixels = rec.view.full ?? rec.view.pixels ?? { width: 3, height: 2 };
             const subject = subjectOf(rec);
-            const focus = rec.framing[formatId] ?? (subject ? { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2 } : null);
-            const crop = formatCrop(format, pixels.width, pixels.height, focus);
-            await exportOne(rec, { ...recipeOf(rec), crop: format.ratio === null ? recipeOf(rec).crop : crop }, 'jpeg', quality, null, format.ratio === null ? '-inflight' : `-inflight-${format.id.replace(':', 'x')}`);
+            const own = rec.framing[formatId];
+            const focus = own?.x !== undefined && own.y !== undefined ? { x: own.x, y: own.y } : (subject ? { x: subject.x + subject.w / 2, y: subject.y + subject.h / 2 } : null);
+            const crop = formatCrop(format, pixels.width, pixels.height, focus, own ?? {});
+            const name = format.ratio === null ? '-inflight' : `-inflight-${format.id.replace(':', 'x')}`;
+            const untouched = format.ratio === null && (own?.zoom ?? 1) === 1;
+            const panels = splitPanels(crop, format.ratio === null ? 1 : own?.panels ?? 1);
+            for (const [i, panel] of panels.entries()) {
+              if (i > 0) { progress.done += 1; onProgress({ ...progress }); }
+              await exportOne(rec, { ...recipeOf(rec), crop: untouched ? recipeOf(rec).crop : panel }, 'jpeg', quality, null, panels.length > 1 ? `${name}-${i + 1}of${panels.length}` : name);
+            }
           } catch (error) { progress.failed.push({ id, message: error instanceof Error ? error.message : 'Export failed.' }); }
           progress.done += 1;
           onProgress({ ...progress });
@@ -426,6 +435,11 @@ export function createEngine(): Engine & {
       return progress;
     },
     framing(id: string) { return byId.get(id)?.framing ?? {}; },
+    /** How many files a photo exports: one per format, one per panel when a format is split. */
+    filesFor(id: string, list?: readonly FormatId[]) {
+      const framing = byId.get(id)?.framing ?? {};
+      return (list ?? engine.formatsFor(id)).reduce((n, f) => n + (f === 'shot' ? 1 : Math.max(1, framing[f]?.panels ?? 1)), 0);
+    },
     formatsFor(id: string) { return byId.get(id)?.formats ?? [...DEFAULT_FORMATS]; },
     setFormatsFor(id: string, list: FormatId[]) {
       const rec = byId.get(id);
@@ -434,11 +448,11 @@ export function createEngine(): Engine & {
       save(rec);
       notify();
     },
-    setFraming(id: string, format: FormatId, focus: { x: number; y: number } | null) {
+    setFraming(id: string, format: FormatId, change: Partial<Framing> | null) {
       const rec = byId.get(id);
       if (!rec) return;
       const next = { ...rec.framing };
-      if (focus) next[format] = focus; else delete next[format];
+      if (change) next[format] = { ...next[format], ...change }; else delete next[format];
       rec.framing = next;
       save(rec);
       notify();

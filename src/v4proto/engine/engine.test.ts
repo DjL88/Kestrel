@@ -88,3 +88,15 @@ test('auto edit: a bright subject that is not clipped is not pulled down to grey
   const r = autoEdit({ data, width: w, height: h, subject: { x: 0.3, y: 0.3, w: 0.4, h: 0.4 }, subjectTrusted: true, noiseSigma: 1 });
   assert.ok(r.recipe.sliders.exposure >= -0.31, `exposure ${r.recipe.sliders.exposure}`);
 });
+
+test('formats: zoom crops in around the focus, split makes equal panels of the format shape', async () => {
+  const { FORMATS, formatCrop, splitPanels } = await import('./formats');
+  const square = FORMATS.find((f) => f.id === '1:1')!, shot = FORMATS.find((f) => f.id === 'shot')!;
+  const z = formatCrop(square, 3000, 2000, { x: 0.5, y: 0.5 }, { zoom: 2 });
+  assert.ok(Math.abs(z.w * 3000 - 1000) < 1 && Math.abs(z.h * 2000 - 1000) < 1);
+  assert.deepEqual(formatCrop(shot, 3000, 2000, null), { x: 0, y: 0, w: 1, h: 1 });
+  const c = formatCrop(square, 3000, 1000, null, { panels: 3 });
+  const p = splitPanels(c, 3);
+  assert.equal(p.length, 3);
+  for (const q of p) assert.ok(Math.abs(q.w * 3000 - q.h * 1000) < 1, 'each panel is square');
+});

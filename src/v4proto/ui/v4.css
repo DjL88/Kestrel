@@ -199,3 +199,11 @@
 .v4-checklist .mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); font-size: 12px; font-weight: 700; }
 .v4-checklist li[data-ok="false"] .mark { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .v4-checklist details > summary { font-weight: 600; }
+
+/* Format cards: split lines show where each carousel panel ends; zoom and split sit under the shape. */
+.v4-card .shape .cut { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed #fff; mix-blend-mode: difference; pointer-events: none; }
+.v4-card-tools { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 14px; }
+.v4-card-tools label { display: inline-flex; gap: 6px; align-items: center; }
+.v4-card-tools input[type="range"] { width: 90px; }
+.v4-card-tools select { min-height: 32px; padding: 2px 6px; }
+.v4 input[type="range"], .v4 input[type="checkbox"], .v4 input[type="radio"] { accent-color: var(--accent); }
