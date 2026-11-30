@@ -108,7 +108,7 @@ async function openTools(page: Page) {
     await page.keyboard.press('p');
   }
   // Every photo measured before starting, so all three are picks.
-  await page.getByRole('button', { name: new RegExp(`^Edit my best ${SHOOT.length}\\b`) }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: new RegExp(`^Edit ${SHOOT.length} picks?\\b`) }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-edit-position')).toContainText(`of ${SHOOT.length}`);
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
