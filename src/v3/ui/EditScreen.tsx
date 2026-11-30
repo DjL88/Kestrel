@@ -33,6 +33,7 @@ import { toggleOverlay, type OverlayId } from './overlays';
 import { photoKeyAction, type EditTab } from './photoKeys';
 import { PhotoPanel, type SheetHeight } from './PhotoPanel';
 import { EditSummary } from './EditSummary';
+import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
@@ -105,6 +106,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   // Told only once it is a photo you are really on (a start photo that is not a pick opens the first pick, and the photo
   // you chose elsewhere stays the one remembered until you move).
   useEffect(() => { if (id && id === currentId) onCurrent?.(id); }, [id, currentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Edit learning: this photo was looked at in Edit, so its Auto vs final is recorded; leaving Edit writes it at once.
+  useEffect(() => { noteEditSeen(id ?? null); }, [id]);
+  useEffect(() => () => flushEditLearning(), []);
 
   // The photo on screen goes to the engine's fast lane; its neighbours are prepared next.
   useEffect(() => {

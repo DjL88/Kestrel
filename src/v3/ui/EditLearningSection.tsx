@@ -1,0 +1,88 @@
+/**
+ * Settings › Learning from your edits: what is kept on this device, the "Learn from my edits" switch (on this device),
+ * saving the history as JSON, deleting it, and the separate, opt-in "Help improve automatic edits" with the exact words
+ * of what is sent. Sharing needs sign-in; turning it off deletes everything shared (the server's consent route).
+ */
+import { useEffect, useState } from 'react';
+import { version as appVersion } from '../../../package.json';
+import { clearHistory, exportHistoryJson, historyKeys, loadHistory, setLearningSwitches, useEditHistory } from './editHistory';
+import { setSharing, sharingAvailable, startSharing } from './editLearningShare';
+import { T, say } from './text';
+
+function saveText(name: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: boolean; onSignIn: () => void; onDone: (text: string) => void }) {
+  const { size, switches } = useEditHistory();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => { void loadHistory(); }, []);
+
+  const share = async (on: boolean) => {
+    setProblem(null);
+    if (!signedIn) { setProblem(T.learnShareSignIn); return; }
+    setBusy(true);
+    const answer = await setSharing(on, historyKeys());
+    setBusy(false);
+    if (answer === 'signed-out') setProblem(T.learnShareSignIn);
+    else if (answer === 'unavailable') setProblem(T.learnShareUnavailable);
+    else if (answer === 'failed') setProblem(T.learnShareFailed);
+  };
+
+  return (
+    <section className="v3-settings-section" aria-labelledby="v3-set-learning" data-testid="v3-learning">
+      <h3 id="v3-set-learning">{T.learnHeading}</h3>
+      <p className="v3-muted">{T.learnIntro}</p>
+      <label className="v3-switch-row">
+        <input type="checkbox" role="switch" checked={switches.learnFromEdits} data-testid="v3-learn-switch"
+          onChange={(event) => setLearningSwitches({ learnFromEdits: event.currentTarget.checked })} />
+        <span className="v3-switch-text"><span>{T.learnSwitch}</span><span className="v3-muted">{T.learnSwitchHint}</span></span>
+        <span className="v3-switch-word" aria-hidden="true">{switches.learnFromEdits ? '✓' : ''}</span>
+      </label>
+      <p data-testid="v3-learn-count">{say('learnCount', { count: size })}</p>
+      <p className="v3-learn-actions">
+        <button type="button" className="v3-shell-button" disabled={size === 0} data-testid="v3-learn-export"
+          onClick={() => saveText('inflight-edit-history.json', exportHistoryJson(appVersion))}>{T.learnExport}</button>{' '}
+        {!confirming && (
+          <button type="button" className="v3-shell-button" disabled={size === 0} data-testid="v3-learn-delete" onClick={() => setConfirming(true)}>{T.learnDelete}</button>
+        )}
+      </p>
+      {confirming && (
+        <div role="alertdialog" aria-labelledby="v3-learn-confirm" className="v3-learn-confirm">
+          <p id="v3-learn-confirm">{T.learnDeleteConfirm}</p>
+          <button type="button" className="v3-shell-button" data-testid="v3-learn-delete-confirm"
+            onClick={() => { void clearHistory().then(() => onDone(T.learnDeleted)); setConfirming(false); }}>{T.learnDelete}</button>{' '}
+          <button type="button" className="v3-shell-button" onClick={() => setConfirming(false)}>{T.cancel}</button>
+        </div>
+      )}
+
+      {sharingAvailable() && (
+        <>
+          <label className="v3-switch-row">
+            <input type="checkbox" role="switch" checked={switches.shareEdits} disabled={busy} data-testid="v3-learn-share"
+              onChange={(event) => { void share(event.currentTarget.checked); }} />
+            <span className="v3-switch-text"><span>{T.learnShareSwitch}</span><span className="v3-muted">{T.learnShareHint}</span></span>
+            <span className="v3-switch-word" aria-hidden="true">{switches.shareEdits ? '✓' : ''}</span>
+          </label>
+          <p className="v3-muted" data-testid="v3-learn-share-what">{T.learnShareWhat}</p>
+          {switches.shareEdits && <p className="v3-muted">{T.learnShareOff}</p>}
+          {problem && <p role="status">{problem}{problem === T.learnShareSignIn && !signedIn && <>{' '}<button type="button" className="v3-link-button" onClick={onSignIn}>{T.accountSignIn}</button></>}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Sharing runs only while it is switched on. */
+export function useEditLearningSharing(on: boolean) {
+  useEffect(() => (on ? startSharing() : undefined), [on]);
+}

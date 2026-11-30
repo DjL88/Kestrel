@@ -32,6 +32,9 @@ import { carryOnName, editedWhen, openAction } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
 import { SettingsSheet } from './SettingsSheet';
+import { EditLearningSection, useEditLearningSharing } from './EditLearningSection';
+import { startEditLearning } from './editLearning';
+import { useEditHistory } from './editHistory';
 import { useV3Settings } from './settings';
 import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
 import { Sheet } from './Sheet';
@@ -98,6 +101,9 @@ export default function App({ engine }: { engine: V3Engine }) {
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
   const account = useAccount();
+  // Edit learning: the on-device record of Auto vs final (editLearning.ts), and opt-in sharing only while it is on.
+  useEffect(() => startEditLearning(engine), [engine]);
+  useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
@@ -325,6 +331,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
         <SettingsSheet open={sheet === 'settings'} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName}
           onLearnt={(text) => tell('done', text)}
+          learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}
             proOn={proOn} onPlans={() => setSheet('pro')} />} />
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}

@@ -12,7 +12,10 @@ import { type PaddleEnvironment } from './commerce/paddle.ts';
 import { type GoogleKeys } from './googleIdToken.ts';
 import { type OidcKeys } from './oidcIdToken.ts';
 import { CLOUD_KINDS, RECIPE_INPUT_KINDS, type CloudOptions } from './cloudJobs.ts';
-import { LEARNING_ACTIONS, LEARNING_CAPABILITIES, LEARNING_SOURCES, type LearningSink } from './learningSignal.ts';
+import {
+  AUTO_EDIT_BATCH_MAX, AUTO_EDIT_ISO, AUTO_EDIT_RANGE, AUTO_EDIT_SCENES, AUTO_EDIT_SHUTTER, AUTO_EDIT_SLIDERS, AUTO_EDIT_SUBJECT_KINDS, LENS_NAME, NAME_PART,
+  LEARNING_ACTIONS, LEARNING_CAPABILITIES, LEARNING_SOURCES, type LearningSink,
+} from './learningSignal.ts';
 import { type CollabStore } from './collaboration.ts';
 import { CLOUD_VARIANTS, type CloudPhotoStore } from './cloudPhotos.ts';
 import { type AllowancePolicy, type UsageMeter } from './usageMeter.ts';
@@ -185,6 +188,22 @@ export const SignedEnvelopeSchema = z.object({ payload: z.unknown(), signature: 
 
 /** Slider name to value: short identifiers and bounded numbers only, so a free-text field cannot hide in here. */
 export const SliderMap = z.record(z.string().regex(/^[a-z][a-zA-Z0-9]{0,23}$/), z.number().finite().min(-100).max(100)).refine((m) => Object.keys(m).length <= 16, 'at most 16 sliders');
+/** Auto-edit slider values: only the learned sliders, each inside its own range. */
+export const AutoEditSliders = z.object(Object.fromEntries(AUTO_EDIT_SLIDERS.map((k) => [k, z.number().finite().min(-AUTO_EDIT_RANGE[k]).max(AUTO_EDIT_RANGE[k]).optional()])) as Record<typeof AUTO_EDIT_SLIDERS[number], z.ZodOptional<z.ZodNumber>>).strict();
+export const AutoEditRecord = z.object({
+  /** The device's random id for this record (not a photo or file id): a newer version replaces the older one. */
+  ref: z.string().regex(/^[0-9a-f]{16,32}$/),
+  action: z.enum(LEARNING_ACTIONS),
+  proposal: AutoEditSliders, final: AutoEditSliders, tuning: AutoEditSliders.nullable(),
+  camera: z.object({ make: z.string().regex(NAME_PART), model: z.string().regex(NAME_PART) }).strict().nullable(),
+  lens: z.string().regex(LENS_NAME).nullable(),
+  iso: z.number().int().refine((n) => (AUTO_EDIT_ISO as readonly number[]).includes(n), 'an ISO bucket').nullable(),
+  shutter: z.enum(AUTO_EDIT_SHUTTER).nullable(),
+  subjectKind: z.enum(AUTO_EDIT_SUBJECT_KINDS).nullable(),
+  scene: z.enum(AUTO_EDIT_SCENES).nullable(),
+  strength: z.number().finite().min(0).max(1),
+  appVersion: z.string().regex(/^\d+\.\d+\.\d+$/),
+}).strict();
 export const Sha = z.string().regex(/^[0-9a-f]{64}$/);
 /** The app's opaque photo id: never a file name. */
 export const PhotoId = z.string().regex(/^[A-Za-z0-9_-]{1,96}$/);
@@ -334,6 +353,10 @@ export const Schemas = {
     source: z.enum(LEARNING_SOURCES), capability: z.enum(LEARNING_CAPABILITIES), action: z.enum(LEARNING_ACTIONS),
     candidateRank: z.number().int().min(1).max(3).optional(),
     proposal: SliderMap, final: SliderMap, appVersion: Version,
+  }).strict(),
+  /** Auto-edit learning (V3): a batch of device records, every field allowlisted, every word from a fixed list. */
+  AutoEditSignals: z.object({
+    records: z.array(AutoEditRecord).min(1).max(AUTO_EDIT_BATCH_MAX),
   }).strict(),
   ImageRequest: ImageBody,
   IdentifyResponse: z.object({ kind: z.string(), species: z.string().nullable(), scientific: z.string().nullable(), confidence: z.enum(['high', 'medium', 'low']), tags: z.array(z.string()), abstained: z.boolean() }),
