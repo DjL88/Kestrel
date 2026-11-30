@@ -730,9 +730,7 @@ const CHROMA_NOISE_MARGIN: f32 = 1.5;
 /// magenta and cyan dots a Bayer sensor leaves on fine leaves and twigs, which the camera's JPEG doesn't show) is not
 /// detail to keep, while a leaf's colour, several pixels across, survives the median. Returns the kept part of the colour
 /// (blue and red differences) at half size.
-fn colour_kept(yh: &[f32], cb: &[f32], cr: &[f32], (ab, bb): (&[f32], &[f32]), (ar, br): (&[f32], &[f32]), w: usize, h: usize,
-    noise: impl Fn(f32) -> f32 + Sync) -> (Vec<f32>, Vec<f32>) {
-    let taken: Vec<(f32, f32)> = (0..w * h).into_par_iter().map(|i| (cb[i] - (ab[i] * yh[i] + bb[i]), cr[i] - (ar[i] * yh[i] + br[i]))).collect();
+fn colour_kept(yh: &[f32], taken: &[(f32, f32)], w: usize, h: usize, noise: impl Fn(f32) -> f32 + Sync) -> (Vec<f32>, Vec<f32>) {
     let energy: Vec<f32> = taken.par_iter().map(|(db, dr)| (db * db + dr * dr) / 2.0).collect();
     let energy = box_mean(&energy, w, h, 1);
     let brightness = box_mean(yh, w, h, 1);
@@ -743,6 +741,61 @@ fn colour_kept(yh: &[f32], cb: &[f32], cr: &[f32], (ab, bb): (&[f32], &[f32]), (
     // Smoothed once more so the share changes gradually.
     let kept = box_mean(&kept, w, h, 1);
     (0..w * h).into_par_iter().map(|i| (kept[i] * taken[i].0, kept[i] * taken[i].1)).unzip()
+}
+
+/// What the guided filter takes away from each colour plane (blue and red differences), per half-size pixel.
+fn colour_taken(yh: &[f32], cb: &[f32], cr: &[f32], (ab, bb): (&[f32], &[f32]), (ar, br): (&[f32], &[f32])) -> Vec<(f32, f32)> {
+    (0..yh.len()).into_par_iter().map(|i| (cb[i] - (ab[i] * yh[i] + bb[i]), cr[i] - (ar[i] * yh[i] + br[i]))).collect()
+}
+
+/// A block counts as flat for the colour noise reading when its luminance noise is within this many times the
+/// luminance noise measured at its brightness (a block of pure noise reads within about 10% of it).
+const FLAT_BLOCK_LUMA: f32 = 1.3;
+
+/// Colour noise at every scale the guided filter removes, per brightness: the RMS of what it took away from the colour
+/// (`colour_taken`) on blocks whose luminance holds only noise, median over those blocks.
+///
+/// The fine reading (`flat_noise_profile_of` on the colour planes: each sample against its four neighbours) sees only
+/// the finest colour noise. At high ISO the colour noise is not fine: demosaicing and the camera's own processing
+/// leave it in blotches 4 to 8 px across (2 to 4 at half size), whose neighbouring samples are nearly equal. The fine
+/// reading measured a fraction of their strength, so `colour_kept` took the blotches for colour detail and put them
+/// back (owner's ISO 2000 frame: purple and green blotches across sky and water while the luminance was clean). On a
+/// block whose luminance is flat there is no detail for the colour to follow, so everything the guided filter took
+/// away there is noise, whatever its scale. Returns None when no block is flat enough to read.
+fn residual_noise_profile(yh: &[f32], luma_profile: &[f32; PROFILE_BINS], taken: &[(f32, f32)], w: usize, h: usize) -> Option<[f32; PROFILE_BINS]> {
+    let b = PROFILE_BLOCK;
+    if w < b + 2 || h < b + 2 { return None; }
+    let (bw, bh) = ((w - 2) / b, (h - 2) / b);
+    let reads: Vec<(usize, f32)> = (0..bw * bh).into_par_iter().filter_map(|k| {
+        let (x0, y0) = (1 + (k % bw) * b, 1 + (k / bw) * b);
+        let (mut sum, mut sq, mut colour, mut lo, mut hi) = (0f32, 0f32, 0f32, f32::MAX, f32::MIN);
+        for y in y0..y0 + b {
+            for x in x0..x0 + b {
+                let i = y * w + x;
+                let c = yh[i];
+                sum += c; lo = lo.min(c); hi = hi.max(c);
+                let d = c - (yh[i - 1] + yh[i + 1] + yh[i - w] + yh[i + w]) / 4.0;
+                sq += d * d;
+                colour += (taken[i].0 * taken[i].0 + taken[i].1 * taken[i].1) / 2.0;
+            }
+        }
+        if lo <= 0.002 || hi >= 0.998 { return None; }
+        let n = (b * b) as f32;
+        let mean = sum / n;
+        let luma_noise = (sq / n / 1.25).sqrt();
+        (luma_noise <= FLAT_BLOCK_LUMA * profile_at(luma_profile, mean)).then(|| (((mean * PROFILE_BINS as f32) as usize).min(PROFILE_BINS - 1), (colour / n).sqrt()))
+    }).collect();
+    let median = |mut v: Vec<f32>| -> Option<f32> {
+        if v.len() < 3 { return None; }
+        v.sort_by(f32::total_cmp);
+        Some(v[v.len() / 2])
+    };
+    let bins: Vec<Option<f32>> = (0..PROFILE_BINS).map(|k| median(reads.iter().filter(|r| r.0 == k).map(|r| r.1).collect())).collect();
+    let all = median(reads.iter().map(|r| r.1).collect())?;
+    Some(std::array::from_fn(|k| {
+        let v = (0..PROFILE_BINS).filter_map(|j| bins[j].map(|v| (k.abs_diff(j), v))).min_by_key(|p| p.0).map(|p| p.1).unwrap_or(all);
+        v.min(all * PROFILE_MAX_SPREAD)
+    }))
 }
 
 /// 3 x 3 median of a plane (edges clamped).
@@ -828,8 +881,11 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, psf_sigma: f32) {
     // the colour noise read the same way on the colour planes' flat blocks.
     let keep = coeffs.as_ref().map(|((ab, bb), (ar, br))| {
         let (cbm, crm) = (median3(&cbh, hw, hh), median3(&crh, hw, hh));
-        let colour_noise = flat_noise_profile_of(&yh, &[&cbm, &crm], hw, hh).unwrap_or([0.0; PROFILE_BINS]);
-        colour_kept(&yh, &cbm, &crm, (ab, bb), (ar, br), hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
+        let fine = flat_noise_profile_of(&yh, &[&cbm, &crm], hw, hh).unwrap_or([0.0; PROFILE_BINS]);
+        let taken = colour_taken(&yh, &cbm, &crm, (ab, bb), (ar, br));
+        let residual = residual_noise_profile(&yh, &profile, &taken, hw, hh).unwrap_or(fine);
+        let colour_noise: [f32; PROFILE_BINS] = std::array::from_fn(|k| fine[k].max(residual[k]));
+        colour_kept(&yh, &taken, hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
     });
 
     let at = |plane: &[f32], x: usize, y: usize| plane[(y / 2).min(hh - 1) * hw + (x / 2).min(hw - 1)];
@@ -1566,6 +1622,55 @@ mod tests {
             (at(0, 0) + at(1, 0) + at(0, 1) + at(1, 1)) / 4.0
         }).collect();
         (luma, rgb)
+    }
+
+    /// Flat grey with high-ISO noise: luminance grain (`grain`, per channel) and colour blotches several pixels
+    /// across (white noise blurred by sigma `size` px, RMS `colour` on each colour difference), 16-bit RGB.
+    fn blotchy_grey(w: usize, h: usize, grain: f32, colour: f32, size: f32) -> Vec<u16> {
+        let mut seed = 0x5eed_b10bu32;
+        let field = |seed: &mut u32| -> Vec<f32> {
+            let white: Vec<f32> = (0..w * h).map(|_| gaussian(seed)).collect();
+            let (mut tmp, mut out) = (Vec::new(), Vec::new());
+            blur_plane(&white, w, h, &gaussian_kernel(size), &mut tmp, &mut out);
+            let rms = (out.iter().map(|v| v * v).sum::<f32>() / out.len() as f32).sqrt();
+            out.iter().map(|v| v * colour / rms).collect()
+        };
+        let (cb, cr) = (field(&mut seed), field(&mut seed));
+        (0..w * h).flat_map(|i| {
+            let l = 0.45 + grain * gaussian(&mut seed);
+            let (r, b) = (l + cr[i], l + cb[i]);
+            let g = (l - R709 * r - B709 * b) / G709;
+            [r, g, b].map(|v| (v.clamp(0.0, 1.0) * 65535.0) as u16)
+        }).collect()
+    }
+
+    /// RMS of the colour differences (red and blue minus luminance) after a sigma-1 blur: blotches, not speckle.
+    fn blotch_rms(v: &[u16], w: usize, h: usize) -> f32 {
+        let mut total = 0f32;
+        for c in [0, 2] {
+            let d: Vec<f32> = v.chunks_exact(3).map(|p| {
+                let p = [p[0], p[1], p[2]].map(|x| x as f32 / 65535.0);
+                p[c] - (R709 * p[0] + G709 * p[1] + B709 * p[2])
+            }).collect();
+            let (mut tmp, mut s) = (Vec::new(), Vec::new());
+            blur_plane(&d, w, h, &gaussian_kernel(1.0), &mut tmp, &mut s);
+            let m = s.iter().sum::<f32>() / s.len() as f32;
+            total += s.iter().map(|x| (x - m) * (x - m)).sum::<f32>() / s.len() as f32;
+        }
+        (total / 2.0).sqrt()
+    }
+
+    #[test]
+    fn high_iso_colour_blotches_are_removed_not_kept_as_colour_detail() {
+        // ISO 2000-like: luminance grain and colour noise in blotches about 6 px across, on a flat sky. Neighbouring
+        // samples of a blotch are nearly equal, so the fine colour noise reading saw a fraction of it and the blotches
+        // were put back as colour detail (77% of them remained; now about 36%).
+        let (w, h) = (256, 192);
+        let original = blotchy_grey(w, h, 0.02, 0.02, 2.5);
+        let mut refined = original.clone();
+        refine(&mut refined, w, h, &Look { sharpen: 0.0, ..Look::for_camera_look() }, 1.1);
+        let (before, after) = (blotch_rms(&original, w, h), blotch_rms(&refined, w, h));
+        assert!(after < 0.45 * before, "colour blotches cut to under 45%: {before:.4} -> {after:.4} ({:.2})", after / before);
     }
 
     #[test]
