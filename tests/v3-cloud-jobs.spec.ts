@@ -116,7 +116,8 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
   expect(seen.jobs).toBe(2);
 
   // The receipt says where they ran, and names the one made here after the cloud could not.
-  await expect(page.getByTestId('v3-jobs-bar')).toContainText('1 in the cloud, 2 on this device', { timeout: 30_000 });
+  await expect(page.getByTestId('v3-jobs-bar')).toContainText('3 files from 3 photos', { timeout: 30_000 });
+  await expect(page.getByTestId('v3-jobs-bar')).toContainText('Nothing running.', { timeout: 30_000 });
   await page.getByTestId('v3-jobs-toggle').click();
   const receipts = page.getByTestId('v3-jobs-list');
   await receipts.getByTestId('v3-jobs-done').locator(':scope > summary').click();

@@ -40,6 +40,31 @@ export function releaseModelSource(env) {
     [name, typeof env[name] === 'string' && env[name].trim() !== '' ? env[name] : fallback]));
 }
 
+const SIGLIP2 = 'https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/ba1f3b0843f24bc5417d38e19c37b287d719b2f4/onnx/';
+const SAM21 = 'https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/resolve/814a066640debee5a91e70aa401fb8e17e030503/onnx/';
+
+/**
+ * Where an installer downloads the V3 packs the models bucket does not hold yet (SigLIP 2 subject labels, SAM 2.1
+ * subject outline; both Apache-2.0): the upstream file at the exact revision pinned in src/core/optionalModels.ts. Each
+ * file is still checked against its pinned SHA-256 and size on arrival and on every read, and nothing downloads without
+ * the photographer's consent. Without these the packs were offered in the app but every download failed (the bucket's
+ * <sha256>/<file> addresses are 404). The SHA-256 here is only for the test that keeps it in step with the pins.
+ * BioCLIP 2's fp16 export and species lists have no upstream copy; they must be uploaded to the bucket first.
+ */
+export const DESKTOP_PACK_UPSTREAM = {
+  VITE_SIGLIP2_MODEL_URL: { url: SIGLIP2 + 'vision_model_int8.onnx', sha256: '0dd31785a2713f1113ef2272472165c69d580473dae38d7b47568ac587795e70' },
+  VITE_SAM21_ENCODER_URL: { url: SAM21 + 'vision_encoder_int8.onnx', sha256: 'd848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f' },
+  VITE_SAM21_ENCODER_DATA_URL: { url: SAM21 + 'vision_encoder_int8.onnx_data', sha256: '4359d45f8aafcbc69f945e714af7fb06b74b24c753b5af86b6a230ecd0e737bc' },
+  VITE_SAM21_DECODER_URL: { url: SAM21 + 'prompt_encoder_mask_decoder.onnx', sha256: '874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf' },
+  VITE_SAM21_DECODER_DATA_URL: { url: SAM21 + 'prompt_encoder_mask_decoder.onnx_data', sha256: 'e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47' },
+};
+
+/** The upstream pack addresses for a desktop build: a value already set in .env.local or the environment wins. */
+export function desktopPackUpstream(env) {
+  return Object.fromEntries(Object.entries(DESKTOP_PACK_UPSTREAM).map(([name, { url }]) =>
+    [name, typeof env[name] === 'string' && env[name].trim() !== '' ? env[name] : url]));
+}
+
 /**
  * Public client ids that switch on "Sign in with Dropbox / Google Drive / OneDrive" (docs/CLOUD-CONNECTORS.md). Not
  * required: without one that button says the copy is not registered. A release build lists the missing ones as a warning.

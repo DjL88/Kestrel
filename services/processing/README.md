@@ -42,8 +42,13 @@ the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `
 
 Signed addresses work like a storage bucket's signed URLs: expiry and an HMAC-SHA256 signature are in the address
 (a new secret each time the service starts), so the token never rides in one and a changed address is refused.
-Storage is pluggable (`BlobStore` in `src/uploads.ts`). The only store built is `MemoryBlobStore`: this process's memory,
-under a budget, never written to disk, every blob dropped when its job is answered, its result fetched, or it expires.
+**No Kestrel-hosted cloud storage (owner decision, 30 Nov 2026).** The two-step upload is strictly transient: one upload
+area per job, deleted when the job ends, with expiry as a backstop (15 minutes for an upload, 10 for an unfetched
+result). Nothing is ever listed, browsed, searched or reused as a library; there is no endpoint that could. The consent
+words (`cloudConsentText`) say so. Storage is pluggable (`BlobStore` in `src/uploads.ts`) only so that the same
+transient contract can sit on a bucket if one is ever approved; the only store built is `MemoryBlobStore`: this
+process's memory, under a budget, never written to disk, every blob dropped when its job starts (upload), its result is
+fetched (result), or it expires. Do not add storage or library features here.
 
 What it keeps to:
 
@@ -141,18 +146,19 @@ go-ahead, in this order:
 3. **Large files.** Cloud Run limits an HTTP/1 request and answer to 32 MiB. The service already does the two-step
    upload, but with `MemoryBlobStore` an upload and its job must reach the **same instance**. Approve one of:
    (a) session affinity plus min-instances 1 (simple; uploads stay in that instance's memory; a restart loses only
-   in-flight uploads, which the app then makes on the device); or (b) a private Cloud Storage bucket with a 1-day
-   lifecycle delete rule and a `BlobStore` that returns V4 signed URLs from that bucket (not built: needs the bucket,
-   a service account with `storage.objects.create/get/delete` on it only, and `iam.serviceAccounts.signBlob`). With
-   (b), "keeps no copy" becomes "deleted after the job, and by the bucket's rule within a day", and the consent words
-   in `cloudConsentText` must say so first.
+   in-flight uploads, which the app then makes on the device); or (b) a private Cloud Storage bucket used only as
+   a per-job transit area: each object deleted by the service when its job ends, the bucket's shortest lifecycle delete
+   rule (1 day) as a backstop, no listing permission for anyone, and a `BlobStore` that returns V4 signed URLs (not
+   built: needs the bucket, a service account with `storage.objects.create/get/delete` on it only, and
+   `iam.serviceAccounts.signBlob`). Under (b) the consent words' "at the latest after 15 minutes" must change to the
+   bucket's backstop before it ships. Never a library: no listing, browsing or reuse (owner decision).
 4. **Secret.** Create `INFLIGHT_PROCESSING_TOKEN` in Secret Manager (or, later, the control plane's session check in
    place of a shared token). Never in the image or the app.
 5. **Origins and address.** Set `INFLIGHT_PROCESSING_ORIGINS` to the web app's origins (the /V2Proto preview first) and
    `INFLIGHT_PROCESSING_PUBLIC_URL` to the service's https address.
 6. **Build.** Approve a Cloud Build (or local `docker build` and push to Artifact Registry). No cloudbuild file is
    included, so nothing can be built in the cloud by accident. The image builds the native develop from
-   `crates/kestrel-raw` (Rust 1.88) on top of `node:22-bookworm-slim`.
+   `crates/kestrel-raw` (Rust 1.91; rawler 0.8 needs 1.89 or later) on top of `node:22-bookworm-slim`.
 7. **App.** Set `VITE_INFLIGHT_PROCESSING_URL` for the preview build. It only fills in the address in Settings; cloud
    stays off until each person switches it on, and every save still asks.
 8. **Privacy wording.** Approve the consent text (`cloudConsentText`) and the receipt wording as they stand, since

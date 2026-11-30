@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   confirmCloudJob, consentCoversPlan, DEFAULT_PROCESSING_SETTINGS, normaliseOutput, parseProcessingEndpoint,
   parseProcessingSettings, parseServiceAbout, planProcessingJob, receiptText, type ProcessingFile, type ProcessingServiceAbout,
-  breakEven, CLOUD_MARGIN, isLoopbackEndpoint, PROCESSING_PROTOCOL,
+  breakEven, CLOUD_MARGIN, cloudConsentText, isLoopbackEndpoint, PROCESSING_PROTOCOL,
 } from './processingTarget';
 
 const ON = { cloudEnabled: true, endpoint: 'https://process.example.test' };
@@ -64,7 +64,7 @@ test('a cloud plan sends only the chosen RAW files and says why the rest stay', 
   assert.match(plan.consentText ?? '', /^Send 1 original RAW file \(40 MB\) to the InFlight processing service to export them\?/);
   assert.match(plan.consentText ?? '', /Only the photos you chose are sent/);
   assert.match(plan.consentText ?? '', /originals are never changed/i);
-  assert.match(plan.consentText ?? '', /InFlight cannot check that/);
+  assert.match(plan.consentText ?? '', /InFlight cannot check it/);
   assert.match(plan.consentText ?? '', /3 chosen photos cannot go to the cloud/);
   const none = planProcessingJob({ kind: 'export', files: [jpeg('b')], place: 'cloud', settings: ON, service: SERVICE });
   assert.match(none.blocked ?? '', /None of the chosen photos/);
@@ -141,6 +141,13 @@ test('break-even: the cloud is used only when it is estimated clearly faster, se
   // A device measured as fast as the service, one file: not worth sending.
   assert.equal(breakEven({ files: files.slice(0, 1), output, service, uplinkBytesPerSecond: 125_000_000, deviceMsPerMegapixel: 300 }).cloudFaster, false);
   assert.equal(breakEven({ files: [], output, service }).cloudFaster, false);
+  // A stage with no measured defaults is never sent on a guess; with measured rates it is routed like export.
+  assert.equal(breakEven({ stage: 'models', files, output, service: { concurrency: 4, msPerMegapixel: null }, uplinkBytesPerSecond: 125_000_000 }).cloudFaster, false);
+  assert.equal(breakEven({ stage: 'models', files, output, service, uplinkBytesPerSecond: 125_000_000, deviceMsPerMegapixel: 1300 }).cloudFaster, true);
+});
+
+test('the consent words say nothing is stored in the cloud: per job, deleted when it ends, never a library', () => {
+  assert.match(cloudConsentText('export', 2, 96_000_000), /Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends \(at the latest after 15 minutes\), never listed, browsed or kept as a library\./);
 });
 
 test('the service answer carries its concurrency and limits, with safe defaults', () => {
