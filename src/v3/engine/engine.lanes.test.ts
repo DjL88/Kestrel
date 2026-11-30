@@ -282,5 +282,21 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
   });
 
+  await t.test('"Edit N picks" then Edit opening on the first pick in the same task: that pick is analysed in the foreground lane', async () => {
+    engine.addFiles([jpeg('e.jpg')]);
+    await settle(() => Boolean(engine.snapshot().photos.find((p) => p.name === 'e.jpg')?.measures));
+    const e = engine.snapshot().photos.find((p) => p.name === 'e.jpg')!.id;
+    engine.setPicked(e, true);
+    const before = sent.length;
+    // PickBar queues the picks, then Edit mounts and puts the first pick on screen (React flushes that in a microtask).
+    engine.editPicks();
+    queueMicrotask(() => engine.setFocus(e));
+    await settle(() => engine.snapshot().photos.find((p) => p.id === e)!.edit.status === 'ready');
+    const analyses = sent.slice(before).filter((s) => s.job.type === 'analyse' && (s.job as { id: string }).id === e);
+    assert.deepEqual(analyses.map((s) => s.lane), ['foreground'], 'the photo on screen gets its exact picture, not a background hand-over');
+    assert.ok(engine.exactBitmap(e), 'its exact picture is there to draw');
+    engine.setFocus(null);
+  });
+
   engine.dispose();
 });

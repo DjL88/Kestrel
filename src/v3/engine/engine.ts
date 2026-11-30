@@ -1154,6 +1154,10 @@ export function createV3Engine(): V3Engine {
     if (pumping) return;
     pumping = true;
     try {
+      // Let the task that queued the work finish first. "Edit N picks" queues the picks and then opens Edit, which puts
+      // the first pick on screen (setFocus). A free slot is granted at once, so without this the first pick would start
+      // in the background lane before it is on screen, and its exact picture would never be drawn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
       while (editQueueHead() && !disposed) {
         // Background work waits its turn (startWait); the head is read again each time, so a photo put on screen or one an
         // export needs is not stuck behind it.
