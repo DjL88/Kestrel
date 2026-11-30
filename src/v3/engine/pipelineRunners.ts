@@ -20,7 +20,7 @@ type Drawable = HTMLCanvasElement | ImageBitmap | HTMLImageElement;
 /** What the pack door's labels runner (SigLIP 2) and outline runner (SAM 2.1) export (src/providers/v3Models/). */
 export interface LabelsProvider {
   labelsUsable(): Promise<boolean>;
-  labelPicture(picture: Drawable & { width: number; height: number }, signal?: AbortSignal): Promise<Label[] | null>;
+  labelPicture(picture: Drawable & { width: number; height: number }, signal?: AbortSignal, options?: { subjectBox?: UnitBox | null }): Promise<Label[] | null>;
 }
 export interface MaskProvider {
   outlineUsable(): Promise<boolean>;
@@ -116,7 +116,12 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   if (labels && labelsLoader) {
     models.labels = { id: labels.id, memoryMB: labels.memoryMB };
     usable.labels = memo(async () => gate(labels.id).ok && (await labelsLoader()).labelsUsable());
-    runners.labels = async (picture, signal) => (gate(labels.id).ok ? (await labelsLoader()).labelPicture(sized(picture), signal) : null);
+    runners.labels = async (picture, signal, hints) => {
+      if (!gate(labels.id).ok) return null;
+      // An AF point alone is not the subject's extent, so only a detector's box is offered for the crop.
+      const subjectBox = hints?.subject && hints.subject.source !== 'focus-point' ? hints.subject.box ?? null : null;
+      return (await labelsLoader()).labelPicture(sized(picture), signal, { subjectBox });
+    };
   }
 
   const mask = allowed('mask');
@@ -146,5 +151,31 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     };
   }
   if (options.edit) runners.edit = options.edit;
+  timed(runners);
   return runners;
+}
+
+/**
+ * Each model call leaves a `v3:model` performance mark ({ stage, id, ms, answered }), so a browser check
+ * (tests/v3-models-real.spec.ts, scripts/v3/measure-packs.mjs) can report load and inference time from the real path.
+ * The first call of a stage includes loading its model. Marks only; nothing is sent anywhere.
+ */
+function timed(runners: PipelineRunners): void {
+  const stages = ['labels', 'boxes', 'species', 'mask'] as const;
+  for (const stage of stages) {
+    const run = runners[stage] as ((...args: unknown[]) => Promise<unknown>) | undefined;
+    if (!run) continue;
+    const id = runners.models[stage]?.id ?? stage;
+    (runners as unknown as Record<string, unknown>)[stage] = async (...args: unknown[]) => {
+      const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let answered = false;
+      try {
+        const answer = await run(...args);
+        answered = answer !== null && answer !== undefined;
+        return answer;
+      } finally {
+        try { performance.mark('v3:model', { detail: { stage, id, photo: (args[0] as { name?: string } | undefined)?.name ?? null, ms: Math.round(performance.now() - started), answered } }); } catch { /* no performance marks */ }
+      }
+    };
+  }
 }
