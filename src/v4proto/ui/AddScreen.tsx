@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { EarlierWork } from '../engine/store';
 import type { V4Engine } from '../engine/engine';
 import { useSnapshot } from './App';
+import { CameraScreen } from './CameraScreen';
+import { Icon } from './Icon';
 
 type Picker = Window & {
   showOpenFilePicker?(o: object): Promise<FileSystemFileHandle[]>;
@@ -29,6 +31,31 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
   useEffect(() => { let live = true; void engine.earlier().then((w) => { if (live) setEarlier(w); }); return () => { live = false; }; }, [engine]);
   const { total, ready, reading, unreadable } = snap.counts;
   const keep = canKeep();
+  const [camera, setCamera] = useState(false);
+  const hasCamera = typeof navigator !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+  // Tethering through a folder: the camera's own software (or a card reader) saves into it; new photos come in by themselves.
+  const [watching, setWatching] = useState<{ name: string; added: number } | null>(null);
+  const watch = useRef<{ stop: boolean } | null>(null);
+  useEffect(() => () => { if (watch.current) watch.current.stop = true; }, []);
+  const startWatch = async () => {
+    try {
+      const dir = await (window as Picker).showDirectoryPicker!({ mode: 'read' });
+      const token = { stop: false }; watch.current = token;
+      const seen = new Set((await folderFiles(dir)).map((p) => `${p.file.name}|${p.file.size}|${p.file.lastModified}`));
+      setWatching({ name: dir.name, added: 0 });
+      while (!token.stop) {
+        await new Promise((r) => setTimeout(r, 2000));
+        if (token.stop) break;
+        const fresh = (await folderFiles(dir).catch(() => [])).filter((p) => !seen.has(`${p.file.name}|${p.file.size}|${p.file.lastModified}`));
+        // A file still being written grows between looks: wait until its size holds.
+        if (fresh.length === 0) continue;
+        await new Promise((r) => setTimeout(r, 800));
+        const settled = (await folderFiles(dir).catch(() => [])).filter((p) => fresh.some((f) => f.file.name === p.file.name && f.file.size === p.file.size));
+        for (const p of settled) seen.add(`${p.file.name}|${p.file.size}|${p.file.lastModified}`);
+        if (settled.length) { void engine.rememberHandles(settled); engine.addFiles(settled.map((p) => p.file)); setWatching((w) => (w ? { ...w, added: w.added + settled.length } : w)); }
+      }
+    } catch { /* cancelled */ }
+  };
   const pick = async (folderPick: boolean) => {
     if (!keep) { (folderPick ? folder : files).current?.click(); return; }
     try {
@@ -52,6 +79,12 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
               <button type="button" className="btn main" onClick={() => void pick(false)}>Choose photos</button>
               <button type="button" className="btn" onClick={() => void pick(true)}>Choose a folder</button>
             </div>
+          </div>
+          <div className="if-sources">
+            {hasCamera && <button type="button" className="if-source" onClick={() => setCamera(true)} data-testid="v4-open-camera"><Icon name="camera" /><b>Camera</b><span className="muted small">Shoot with any lens</span></button>}
+            {keep && (watching
+              ? <div className="if-source on" aria-live="polite"><Icon name="jobs" /><b>Watching {watching.name}</b><span className="muted small">{watching.added} new · tethered</span><button type="button" className="btn quiet" onClick={() => { if (watch.current) watch.current.stop = true; setWatching(null); }}>Stop</button></div>
+              : <button type="button" className="if-source" onClick={() => void startWatch()}><Icon name="jobs" /><b>Tether</b><span className="muted small">Watch a folder your camera saves to</span></button>)}
             <input ref={files} type="file" multiple accept="image/*,.nef,.nrw,.cr2,.cr3,.arw,.raf,.orf,.rw2,.dng,.pef,.srw" hidden data-testid="v4-add-input"
               onChange={(e) => { onFiles([...(e.currentTarget.files ?? [])]); e.currentTarget.value = ''; }} />
             <input ref={folder} type="file" multiple hidden {...{ webkitdirectory: '' }}
@@ -95,6 +128,7 @@ export function AddScreen({ engine, onFiles, onNext }: { engine: V4Engine; onFil
         <span className="grow v4-status">{total === 0 ? 'No photos yet.' : `${total} photo${total === 1 ? '' : 's'} added.`}</span>
         <button type="button" className="btn main" disabled={total === 0} onClick={onNext}>Next: Choose</button>
       </footer>
+      {camera && <CameraScreen onShot={(file) => engine.addFiles([file])} onClose={() => setCamera(false)} />}
     </>
   );
 }
