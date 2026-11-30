@@ -23,7 +23,8 @@ import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
-import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { captionBlock, type CarouselPanel } from './CarouselView';
 import { T, say } from '../text';
@@ -75,6 +76,20 @@ export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCop
 type Failed = { id: string; name: string; message: string };
 
 /**
+ * Where a save's files go: downloads in a browser; in the desktop app, one folder question for the whole save (shared
+ * with the engine's own export, so one question). Null: the question was cancelled, nothing is made (the job ends as
+ * stopped, each file listed as cancelled). A folder that cannot be written: each file is listed as not saved.
+ */
+async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExportCancelled' | 'msgExportFailed' }> {
+  try {
+    const saving = await startSavingFiles();
+    return saving ? { saving } : { message: 'msgExportCancelled' };
+  } catch {
+    return { message: 'msgExportFailed' };
+  }
+}
+
+/**
  * Save every ticked shape of these photos as ONE Jobs item, ahead of the edit queue; returns the job id. `total` is
  * the number of files; progress is in the snapshot's job.
  */
@@ -90,8 +105,15 @@ export function startShareSave(
     run: async (report, signal) => {
       const failed: Failed[] = [];
       let done = 0;
+      let count = 0;
       const step = () => report(done, outputs.length);
       const used = new Set<string>();
+      const place = await savingFor();
+      if (!('saving' in place)) {
+        for (const o of outputs) failed.push({ id: o.photoId, name: photos.find((p) => p.id === o.photoId)?.name ?? o.photoId, message: place.message });
+        return { failed };
+      }
+      const { saving } = place;
       for (const id of order) {
         if (signal.aborted) break;
         const list = outputs.filter((o) => o.photoId === id);
@@ -104,7 +126,8 @@ export function startShareSave(
         // Route 1: the engine's own export for a clean Your frame.
         const engineFiles = list.filter((o) => isEngineFile(o.shape, share, o.overlay));
         if (engineFiles.length) {
-          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'] }, () => undefined, signal);
+          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving }, () => undefined, signal);
+          count += got.files?.length ?? 0;
           for (const f of got.failed) if (f.message !== 'msgExportCancelled') failed.push({ id, name: photo.name, message: f.message });
           done += engineFiles.length;
           step();
@@ -131,7 +154,8 @@ export function startShareSave(
               drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
               const blob = await encode(canvas, options.quality);
               release(canvas);
-              downloadBlob(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              count += 1;
               await pause(DOWNLOAD_GAP_MS);
             } catch (error) {
               failed.push({ id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -144,7 +168,7 @@ export function startShareSave(
           engine.cancelDetail(id);
         }
       }
-      return { failed };
+      return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
     },
   });
 }
@@ -158,6 +182,13 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
     run: async (report, signal) => {
       const failed: Failed[] = [];
       const used = new Set<string>();
+      let count = 0;
+      const place = await savingFor();
+      if (!('saving' in place)) {
+        for (const { photo } of panels) failed.push({ id: photo.id, name: photo.name, message: place.message });
+        return { failed };
+      }
+      const { saving } = place;
       let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
       try {
         for (let index = 0; index < panels.length; index += 1) {
@@ -192,7 +223,8 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
             for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
             used.add(name);
-            downloadBlob(blob, name);
+            await saving.save(blob, name);
+            count += 1;
             await pause(DOWNLOAD_GAP_MS);
           } catch (error) {
             failed.push({ id: photo.id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -202,7 +234,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       } finally {
         if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
       }
-      return { failed };
+      return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
     },
   });
 }
@@ -259,7 +291,7 @@ export async function saveCollage(
     if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
-    downloadBlob(blob, `inflight-collage-${page}.jpg`);
+    if (!(await saveOneFile(blob, `inflight-collage-${page}.jpg`)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name: say('collageSave', { page }), reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -340,7 +372,7 @@ export async function saveCollagePdf(
     const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
     // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
     if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
-    downloadBlob(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name);
+    if (!(await saveOneFile(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
