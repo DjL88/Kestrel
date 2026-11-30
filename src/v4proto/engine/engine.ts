@@ -86,6 +86,10 @@ export function createEngine(): Engine & {
   /** Merges into the format's framing; null puts the format back to its automatic framing. */
   setFraming(id: string, format: FormatId, change: Partial<Framing> | null): void;
   earlier(): Promise<EarlierWork>;
+  /** Remember where picked files live, so earlier work can reopen them (where the browser allows it). */
+  rememberHandles(pairs: readonly { file: File; handle: FileSystemFileHandle }[]): Promise<void>;
+  /** The files from earlier work, after the person allows access again. Call from a click. */
+  reopenEarlier(): Promise<File[]>;
   forgetEarlier(): Promise<void>;
   formatsFor(id: string): FormatId[];
   filesFor(id: string, list?: readonly FormatId[]): number;
@@ -464,6 +468,19 @@ export function createEngine(): Engine & {
     },
     /** Decisions and edits saved here by earlier sessions; adding the same files again restores them. */
     earlier: () => store.summary(),
+    rememberHandles: (pairs: readonly { file: File; handle: FileSystemFileHandle }[]) => store.putHandles(pairs.map((p) => [photoKey(p.file), p.handle] as [string, FileSystemFileHandle])),
+    async reopenEarlier() {
+      const files: File[] = [];
+      for (const handle of await store.handles()) {
+        try {
+          const h = handle as FileSystemFileHandle & { queryPermission?(o: object): Promise<string>; requestPermission?(o: object): Promise<string> };
+          const state = (await h.queryPermission?.({ mode: 'read' })) ?? 'granted';
+          if (state !== 'granted' && (await h.requestPermission?.({ mode: 'read' })) !== 'granted') continue;
+          files.push(await handle.getFile());
+        } catch { /* moved, renamed or not allowed: leave it out */ }
+      }
+      return files;
+    },
     forgetEarlier: () => store.forgetAll(),
     clear() {
       for (const rec of recs) { if (rec.photo.thumbUrl) URL.revokeObjectURL(rec.photo.thumbUrl); void developer.ask({ type: 'forget', id: rec.photo.id }); }

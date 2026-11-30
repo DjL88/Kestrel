@@ -19,7 +19,7 @@ export interface Saved {
 }
 
 /** What earlier sessions left in this browser, for the Add screen. Names only; no pictures are kept. */
-export interface EarlierWork { photos: number; kept: number; edited: number; names: string[]; touched: number | null }
+export interface EarlierWork { photos: number; kept: number; edited: number; names: string[]; touched: number | null; reopenable: number }
 
 export const photoKey = (file: File) => `${file.name}|${file.size}|${file.lastModified}`;
 
@@ -28,8 +28,13 @@ export function openStore() {
   const open = () => {
     db ??= new Promise((resolve) => {
       try {
-        const request = indexedDB.open('inflight-v4', 1);
-        request.onupgradeneeded = () => request.result.createObjectStore('photos');
+        const request = indexedDB.open('inflight-v4', 2);
+        request.onupgradeneeded = () => {
+          const d = request.result;
+          if (!d.objectStoreNames.contains('photos')) d.createObjectStore('photos');
+          // File handles (Chrome and Edge on a computer): let earlier work reopen the same files, with permission.
+          if (!d.objectStoreNames.contains('handles')) d.createObjectStore('handles');
+        };
         request.onsuccess = () => resolve(request.result);
         request.onerror = () => resolve(null);
       } catch { resolve(null); }
@@ -38,7 +43,7 @@ export function openStore() {
   };
   return {
     async summary(): Promise<EarlierWork> {
-      const empty: EarlierWork = { photos: 0, kept: 0, edited: 0, names: [], touched: null };
+      const empty: EarlierWork = { photos: 0, kept: 0, edited: 0, names: [], touched: null, reopenable: 0 };
       const d = await open();
       if (!d) return empty;
       return new Promise((resolve) => {
@@ -46,7 +51,12 @@ export function openStore() {
         const request = d.transaction('photos').objectStore('photos').openCursor();
         request.onsuccess = () => {
           const cursor = request.result;
-          if (!cursor) { resolve(out); return; }
+          if (!cursor) {
+            const count = d.transaction('handles').objectStore('handles').count();
+            count.onsuccess = () => resolve({ ...out, reopenable: count.result });
+            count.onerror = () => resolve(out);
+            return;
+          }
           const v = cursor.value as Saved;
           out.photos += 1;
           if (v.decision === 'keep') out.kept += 1;
@@ -58,12 +68,32 @@ export function openStore() {
         request.onerror = () => resolve(empty);
       });
     },
+    async putHandles(entries: readonly [string, FileSystemFileHandle][]): Promise<void> {
+      const d = await open();
+      if (!d || entries.length === 0) return;
+      await new Promise<void>((resolve) => {
+        const tx = d.transaction('handles', 'readwrite');
+        for (const [key, handle] of entries) tx.objectStore('handles').put(handle, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    },
+    async handles(): Promise<FileSystemFileHandle[]> {
+      const d = await open();
+      if (!d) return [];
+      return new Promise((resolve) => {
+        const request = d.transaction('handles').objectStore('handles').getAll();
+        request.onsuccess = () => resolve((request.result as FileSystemFileHandle[]) ?? []);
+        request.onerror = () => resolve([]);
+      });
+    },
     async forgetAll(): Promise<void> {
       const d = await open();
       if (!d) return;
       await new Promise<void>((resolve) => {
-        const tx = d.transaction('photos', 'readwrite');
+        const tx = d.transaction(['photos', 'handles'], 'readwrite');
         tx.objectStore('photos').clear();
+        tx.objectStore('handles').clear();
         tx.oncomplete = () => resolve();
         tx.onerror = () => resolve();
       });
