@@ -81,7 +81,7 @@ export interface RenderJob {
   ifResident?: boolean;
 }
 
-/** Encode the last rendered picture of a photo as a JPEG (for object URLs and the judge pack). Low priority. */
+/** Encode the last rendered picture of a photo as a JPEG (for object URLs). Low priority. */
 export interface EncodeJob { type: 'encode'; job: number; id: string }
 
 /** The GPU draft's proxy of a photo's denoised stage (proxy.ts). */
