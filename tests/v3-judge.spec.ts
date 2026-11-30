@@ -32,6 +32,8 @@ test('V3 sends its automatic edits to Swipe as one pack file, and reads Swipe\'s
 
   await page.getByRole('button', { name: /^Choose$/ }).first().click();
   await page.getByRole('button', { name: /^Edit my best/ }).click();
+  // Edit's summary of all picks (and Send to Swipe) lives under the picks grid (G).
+  await page.getByTestId('v3-picks-open').click();
   const send = page.getByRole('button', { name: 'Send to Swipe to judge' });
   await expect(send).toBeVisible({ timeout: 30_000 });
   // wait until nothing is still being edited

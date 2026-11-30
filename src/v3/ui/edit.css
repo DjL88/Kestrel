@@ -84,6 +84,7 @@
 }
 .v3-picks-grid-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
 .v3-picks-grid-head h2 { font-size: 1.1em; margin: 0; }
+.v3-picks-grid .v3-summary { margin-top: 16px; }
 .v3-picks-grid-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 
 /* The panel */

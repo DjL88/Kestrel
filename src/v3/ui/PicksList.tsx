@@ -5,7 +5,7 @@
  * - `PicksList`: the optional filmstrip beside the photo, off by default (F6), the same words.
  * The photo on screen is outlined and marked "Showing" in words as well.
  */
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import type { V3Photo } from '../contract';
 import { pickStatus } from './editStatus';
 import { Icon } from './Icons';
@@ -43,11 +43,13 @@ export function PicksList({ picks, currentId, onChoose }: { picks: readonly V3Ph
   );
 }
 
-export function PicksGrid({ picks, currentId, onChoose, onClose }: {
+export function PicksGrid({ picks, currentId, onChoose, onClose, children }: {
   picks: readonly V3Photo[];
   currentId: string | null;
   onChoose: (id: string) => void;
   onClose: () => void;
+  /** Shown under the picks: Edit puts its summary of all picks here (how they were picked, Send to Swipe to judge). */
+  children?: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -76,6 +78,7 @@ export function PicksGrid({ picks, currentId, onChoose, onClose }: {
             <li key={photo.id}><PickButton photo={photo} current={photo.id === currentId} onChoose={(id) => { onChoose(id); onClose(); }} /></li>
           ))}
         </ol>
+        {children}
       </div>
     </div>
   );

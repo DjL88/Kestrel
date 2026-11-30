@@ -27,6 +27,7 @@ import { sampleBitmap, usePictureSample } from './live/sample';
 import { toggleOverlay, type OverlayId } from './overlays';
 import { photoKeyAction, type EditTab } from './photoKeys';
 import { PhotoPanel, type SheetHeight } from './PhotoPanel';
+import { EditSummary } from './EditSummary';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
@@ -294,7 +295,11 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         </div>
       </DockLayout>
 
-      {grid && <PicksGrid picks={picks} currentId={current.id} onChoose={setCurrentId} onClose={() => setGrid(false)} />}
+      {grid && (
+        <PicksGrid picks={picks} currentId={current.id} onChoose={setCurrentId} onClose={() => setGrid(false)}>
+          <EditSummary snapshot={snapshot} picks={picks} />
+        </PicksGrid>
+      )}
     </div>
   );
 }
