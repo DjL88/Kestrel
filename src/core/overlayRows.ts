@@ -164,19 +164,69 @@ export function rowText(template: string, facts: OverlayFacts, options: OverlayW
 // ------------------------------------------------------------------ the rows block
 
 export type OverlayRowStyle = 'title' | 'normal' | 'small';
-export interface OverlayRow { id: string; text: string; style: OverlayRowStyle; shown: boolean }
+/** V2's bundled fonts (SIL Open Font Licence, src/v2/ui/stub.ts INITIAL_FONTS): the same offline and in every file. */
+export const OVERLAY_FONTS = ['jakarta', 'inter', 'dm-sans', 'outfit', 'oswald', 'playfair', 'lora', 'fraunces', 'cormorant', 'jetbrains', 'caveat'] as const;
+export type OverlayFontId = (typeof OVERLAY_FONTS)[number];
+/** Each bundled font's name and CSS family (as V2's INITIAL_FONTS). Only these can be chosen: no arbitrary CSS. */
+export const OVERLAY_FONT_FACES: Readonly<Record<OverlayFontId, { label: string; css: string; family: string }>> = {
+  jakarta: { label: 'Plus Jakarta Sans', family: 'Plus Jakarta Sans', css: '"Plus Jakarta Sans", system-ui, sans-serif' },
+  inter: { label: 'Inter', family: 'Inter', css: 'Inter, system-ui, sans-serif' },
+  'dm-sans': { label: 'DM Sans', family: 'DM Sans', css: '"DM Sans", system-ui, sans-serif' },
+  outfit: { label: 'Outfit', family: 'Outfit', css: 'Outfit, system-ui, sans-serif' },
+  oswald: { label: 'Oswald', family: 'Oswald', css: 'Oswald, "Arial Narrow", sans-serif' },
+  playfair: { label: 'Playfair Display', family: 'Playfair Display', css: '"Playfair Display", Georgia, serif' },
+  lora: { label: 'Lora', family: 'Lora', css: 'Lora, Georgia, serif' },
+  fraunces: { label: 'Fraunces', family: 'Fraunces', css: 'Fraunces, Georgia, serif' },
+  cormorant: { label: 'Cormorant Garamond', family: 'Cormorant Garamond', css: '"Cormorant Garamond", Georgia, serif' },
+  jetbrains: { label: 'JetBrains Mono', family: 'JetBrains Mono', css: '"JetBrains Mono", ui-monospace, monospace' },
+  caveat: { label: 'Caveat', family: 'Caveat', css: 'Caveat, cursive' },
+};
+export const OVERLAY_WEIGHTS = [400, 500, 600, 700] as const;
+export type OverlayWeight = (typeof OVERLAY_WEIGHTS)[number];
+
+export interface OverlayRow {
+  id: string;
+  text: string;
+  style: OverlayRowStyle;
+  shown: boolean;
+  /** V2's per-row look. Missing values follow the style (title: Plus Jakarta Sans 700 at 5%; small: Inter 500 at 2.6%). */
+  font?: OverlayFontId;
+  /** Text height as a share of the shape's shorter side, 0.012..0.12. */
+  size?: number;
+  weight?: OverlayWeight;
+  /** #rrggbb; missing = white (or dark on a light border band). */
+  colour?: string;
+  upper?: boolean;
+}
 
 export type NinePoint = 'top-left' | 'top' | 'top-right' | 'left' | 'centre' | 'right' | 'bottom-left' | 'bottom' | 'bottom-right';
 export const NINE_POINTS: readonly NinePoint[] = ['top-left', 'top', 'top-right', 'left', 'centre', 'right', 'bottom-left', 'bottom', 'bottom-right'];
 
-export interface OverlayRowsBlock { rows: OverlayRow[]; at: NinePoint }
+/** A box behind the text (V2's "text background"): colour, opacity, padding and corner radius as shares of the text size. */
+export interface OverlayBox { on: boolean; colour: string; opacity: number; padding: number; radius: number }
+export const DEFAULT_BOX: OverlayBox = { on: false, colour: '#000000', opacity: 0.55, padding: 0.6, radius: 0.3 };
+
+export type OverlayAlign = 'left' | 'centre' | 'right';
+
+export interface OverlayRowsBlock {
+  rows: OverlayRow[];
+  at: NinePoint;
+  /** Off by default: nothing is written on a photo until the person turns the text on (owner, 30 Nov 2026). */
+  on?: boolean;
+  /** Dragged off the nine points: the block's centre as fractions of the photo. Null = snapped to `at`. */
+  free?: { x: number; y: number } | null;
+  /** How the rows line up inside the block; missing = by the side it sits on. */
+  align?: OverlayAlign;
+  box?: OverlayBox;
+}
 
 export const MAX_ROWS = 12;
 export const MAX_ROW_TEXT = 200;
 
-/** The wireframe's starting rows. */
+/** The wireframe's starting rows, off until the person turns the text on. */
 export const DEFAULT_ROWS_BLOCK: OverlayRowsBlock = {
   at: 'bottom-left',
+  on: false,
   rows: [
     { id: 'row-1', text: '{Title}', style: 'title', shown: true },
     { id: 'row-2', text: '{Camera} · {Lens}', style: 'small', shown: true },
@@ -186,6 +236,31 @@ export const DEFAULT_ROWS_BLOCK: OverlayRowsBlock = {
 };
 
 const STYLES: readonly OverlayRowStyle[] = ['title', 'normal', 'small'];
+export const STYLE_SIZE: Readonly<Record<OverlayRowStyle, number>> = { title: 0.05, normal: 0.032, small: 0.026 };
+export const HEX = /^#[0-9a-f]{6}$/i;
+const clampTo = (v: unknown, lo: number, hi: number, fallback: number) => (finite(v) ? Math.min(hi, Math.max(lo, v)) : fallback);
+
+/** A row's look with every value filled in. */
+export function rowLook(row: OverlayRow): { font: OverlayFontId; size: number; weight: OverlayWeight; colour: string | null; upper: boolean } {
+  return {
+    font: row.font ?? (row.style === 'title' ? 'jakarta' : 'inter'),
+    size: row.size ?? STYLE_SIZE[row.style],
+    weight: row.weight ?? (row.style === 'title' ? 700 : 500),
+    colour: row.colour ?? null,
+    upper: !!row.upper,
+  };
+}
+
+export function cleanBox(value: unknown): OverlayBox {
+  const v = (value && typeof value === 'object' ? value : {}) as Partial<OverlayBox>;
+  return {
+    on: v.on === true,
+    colour: typeof v.colour === 'string' && HEX.test(v.colour) ? v.colour.toLowerCase() : DEFAULT_BOX.colour,
+    opacity: clampTo(v.opacity, 0, 1, DEFAULT_BOX.opacity),
+    padding: clampTo(v.padding, 0, 2, DEFAULT_BOX.padding),
+    radius: clampTo(v.radius, 0, 1, DEFAULT_BOX.radius),
+  };
+}
 
 /** A block read back safely: unknown values replaced, at most 12 rows, ids unique. */
 export function readRowsBlock(value: unknown): OverlayRowsBlock {
@@ -198,41 +273,80 @@ export function readRowsBlock(value: unknown): OverlayRowsBlock {
     const r = raw as Record<string, unknown>;
     if (typeof r.id !== 'string' || !r.id || seen.has(r.id) || typeof r.text !== 'string') return [];
     seen.add(r.id);
-    return [{ id: r.id, text: r.text.slice(0, MAX_ROW_TEXT), style: STYLES.includes(r.style as OverlayRowStyle) ? (r.style as OverlayRowStyle) : 'normal', shown: r.shown !== false }];
+    const row: OverlayRow = { id: r.id, text: r.text.slice(0, MAX_ROW_TEXT), style: STYLES.includes(r.style as OverlayRowStyle) ? (r.style as OverlayRowStyle) : 'normal', shown: r.shown !== false };
+    if (OVERLAY_FONTS.includes(r.font as OverlayFontId)) row.font = r.font as OverlayFontId;
+    if (finite(r.size)) row.size = Math.min(0.12, Math.max(0.012, r.size));
+    if (OVERLAY_WEIGHTS.includes(r.weight as OverlayWeight)) row.weight = r.weight as OverlayWeight;
+    if (typeof r.colour === 'string' && HEX.test(r.colour)) row.colour = r.colour.toLowerCase();
+    if (r.upper === true) row.upper = true;
+    return [row];
   }).slice(0, MAX_ROWS);
-  return { at, rows };
+  // A block saved before the on switch existed was drawn, so it stays on.
+  const block: OverlayRowsBlock = { at, rows, on: v.on !== false };
+  const free = v.free as { x?: unknown; y?: unknown } | null | undefined;
+  if (free && finite(free.x) && finite(free.y)) block.free = { x: Math.min(1, Math.max(0, free.x)), y: Math.min(1, Math.max(0, free.y)) };
+  if (v.align === 'left' || v.align === 'centre' || v.align === 'right') block.align = v.align;
+  if (v.box) block.box = cleanBox(v.box);
+  return block;
 }
 
-const structuredCopy = (block: OverlayRowsBlock): OverlayRowsBlock => ({ at: block.at, rows: block.rows.map((r) => ({ ...r })) });
+const structuredCopy = (block: OverlayRowsBlock): OverlayRowsBlock => ({
+  ...block, rows: block.rows.map((r) => ({ ...r })), ...(block.free ? { free: { ...block.free } } : {}), ...(block.box ? { box: { ...block.box } } : {}),
+});
 
 export function addRow(block: OverlayRowsBlock, text = '{Title}', style: OverlayRowStyle = 'normal'): OverlayRowsBlock {
   if (block.rows.length >= MAX_ROWS) return structuredCopy(block);
   const used = new Set(block.rows.map((r) => r.id));
   let n = block.rows.length + 1;
   while (used.has(`row-${n}`)) n += 1;
-  return { at: block.at, rows: [...block.rows.map((r) => ({ ...r })), { id: `row-${n}`, text: text.slice(0, MAX_ROW_TEXT), style, shown: true }] };
+  return { ...structuredCopy(block), rows: [...block.rows.map((r) => ({ ...r })), { id: `row-${n}`, text: text.slice(0, MAX_ROW_TEXT), style, shown: true }] };
 }
 
-export const removeRow = (block: OverlayRowsBlock, id: string): OverlayRowsBlock => ({ at: block.at, rows: block.rows.filter((r) => r.id !== id).map((r) => ({ ...r })) });
+export const removeRow = (block: OverlayRowsBlock, id: string): OverlayRowsBlock => ({ ...structuredCopy(block), rows: block.rows.filter((r) => r.id !== id).map((r) => ({ ...r })) });
 
 export function updateRow(block: OverlayRowsBlock, id: string, patch: Partial<Omit<OverlayRow, 'id'>>): OverlayRowsBlock {
-  return readRowsBlock({ at: block.at, rows: block.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
+  return readRowsBlock({ ...block, rows: block.rows.map((r) => (r.id === id ? { ...r, ...patch } : r)) });
 }
 
 /** Drag to reorder (or Alt+arrow): the row at `from` moves to `to`. */
 export function moveRow(block: OverlayRowsBlock, from: number, to: number): OverlayRowsBlock {
   const rows = block.rows.map((r) => ({ ...r }));
-  if (!Number.isInteger(from) || from < 0 || from >= rows.length) return { at: block.at, rows };
+  if (!Number.isInteger(from) || from < 0 || from >= rows.length) return { ...structuredCopy(block), rows };
   const target = Math.max(0, Math.min(rows.length - 1, Number.isInteger(to) ? to : from));
   const [row] = rows.splice(from, 1);
   rows.splice(target, 0, row);
-  return { at: block.at, rows };
+  return { ...structuredCopy(block), rows };
 }
 
 /** Insert a field at the end of a row's text, joined with " · " when the row already has words. */
 export function appendField(rowTextValue: string, field: OverlayFieldName): string {
   const trimmed = rowTextValue.trim();
   return (trimmed ? `${trimmed} · {${field}}` : `{${field}}`).slice(0, MAX_ROW_TEXT);
+}
+
+/** Where each of the nine points puts a block's centre, as fractions of the photo, with `margin` from the edges. */
+export function ninePointCentre(at: NinePoint, half: { w: number; h: number }, margin: number): { x: number; y: number } {
+  const col = at.endsWith('left') || at === 'left' ? 0 : at.endsWith('right') || at === 'right' ? 2 : 1;
+  const row = at.startsWith('top') ? 0 : at.startsWith('bottom') ? 2 : 1;
+  const x = col === 0 ? margin + half.w : col === 2 ? 1 - margin - half.w : 0.5;
+  const y = row === 0 ? margin + half.h : row === 2 ? 1 - margin - half.h : 0.5;
+  return { x, y };
+}
+
+/**
+ * A drop of a block (its centre at x, y, fractions of the photo): snapped to the nearest of the nine points when it lands
+ * within `snap` of one, else placed freely there. `half` is the block's half size, for where each point would put it.
+ */
+export function placeDrop(x: number, y: number, half: { w: number; h: number }, margin: number, snap = 0.06): { at: NinePoint; free: { x: number; y: number } | null } {
+  const cx = finite(x) ? Math.min(1, Math.max(0, x)) : 0.5, cy = finite(y) ? Math.min(1, Math.max(0, y)) : 0.5;
+  let best: NinePoint = 'centre', bestD = Infinity;
+  for (const at of NINE_POINTS) {
+    const c = ninePointCentre(at, half, margin);
+    const d = Math.hypot(c.x - cx, c.y - cy);
+    if (d < bestD) { bestD = d; best = at; }
+  }
+  if (bestD <= snap) return { at: best, free: null };
+  return { at: best, free: { x: Math.round(cx * 1e4) / 1e4, y: Math.round(cy * 1e4) / 1e4 } };
 }
 
 /** The nearest of the nine points to a drop position (fractions of the shape). */
@@ -243,8 +357,9 @@ export function snapToNine(x: number, y: number): NinePoint {
 }
 
 /** The lines to draw for one photo: shown rows with words left after dropping missing fields. */
-export function drawnRows(block: OverlayRowsBlock, facts: OverlayFacts, options: OverlayWordOptions = {}): { id: string; text: string; style: OverlayRowStyle }[] {
-  return block.rows.filter((r) => r.shown).map((r) => ({ id: r.id, text: rowText(r.text, facts, options), style: r.style })).filter((r) => r.text);
+export function drawnRows(block: OverlayRowsBlock, facts: OverlayFacts, options: OverlayWordOptions = {}): { id: string; text: string; style: OverlayRowStyle; row: OverlayRow }[] {
+  if (block.on === false) return [];
+  return block.rows.filter((r) => r.shown).map((r) => ({ id: r.id, text: rowText(r.text, facts, options), style: r.style, row: r })).filter((r) => r.text);
 }
 
 /** A saved preset: a name and the rows block. */
@@ -257,7 +372,7 @@ export function savePreset(presets: readonly OverlayPreset[], name: string, bloc
   return existing ? presets.map((p) => (p === existing ? preset : p)) : [...presets, preset].slice(-50);
 }
 
-export const applyPreset = (preset: OverlayPreset): OverlayRowsBlock => readRowsBlock(preset.block);
+export const applyPreset = (preset: OverlayPreset): OverlayRowsBlock => ({ ...readRowsBlock(preset.block), on: true });
 
 /** A V2 row's field list as token text (V2 field ids from src/v2/ui/contract.ts OverlayFieldId). */
 export function textFromV2Fields(fields: readonly string[], customText = ''): string {

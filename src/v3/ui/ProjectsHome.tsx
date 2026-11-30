@@ -48,7 +48,7 @@ export function ProjectsHome({ state, photosOpen, greeting, showHint, onNew, onO
             <div className="v3-row">
               {carryOn && (
                 <button type="button" className="v3-button" onClick={() => onOpen(carryOn.id)} title={T.projectsCarryOnHint} data-testid="v3-projects-carry-on">
-                  <span>{T.projectsCarryOn}</span><Icon name="right" />
+                  <span>{say('projectsCarryOnNamed', { name: carryOn.title })}</span><Icon name="right" />
                 </button>
               )}
               <button type="button" className="v3-button" onClick={onNew} title={T.projectsNewHint} data-testid="v3-projects-new">

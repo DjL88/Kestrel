@@ -174,3 +174,11 @@ export function editedWhen(at: number, now: number, language: string): string {
 export function shortDate(at: number, language: string): string {
   try { return new Intl.DateTimeFormat(language, { day: 'numeric', month: 'short' }).format(at); } catch { return new Date(at).toDateString(); }
 }
+
+/**
+ * The Carry on card's name for the open shoot (owner, 30 Nov: "Image / project name for the Carry on with…"): the
+ * project's own name, else the first photo's file name.
+ */
+export function carryOnName(record: Pick<V3ProjectRecord, 'title'> | null, firstPhoto: { name: string } | null): string {
+  return record?.title.trim() || firstPhoto?.name || '';
+}

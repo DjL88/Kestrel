@@ -1,17 +1,23 @@
 /**
- * Add: a calm front door in one centred column. The promise first ("Your originals stay where they are"), then a drop
+ * Add: a calm front door in one centred column. The full InFlight logo and the promise first ("Your originals stay where
+ * they are"), the shoots (Projects home), then a drop
  * area with Add photos and Add a folder, Carry on (or Forget, after asking) when photos are already open in this window,
- * how it works in four lines (no tour), what it opens, and the privacy promise. On a phone Add photos sits in the thumb
+ * named with the shoot, its photo count and when it was last edited; where else photos can come from (a NAS, Dropbox,
+ * OneDrive, Google Drive: read-only, and plain about what is not in this build yet); how it works in four lines (no
+ * tour), what it opens, and the privacy promise. On a phone Add photos sits in the thumb
  * row in the bottom third, and Add a folder is hidden where the browser cannot pick folders, with a line that says so.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
+import { ProviderIcon } from '../../components/ProviderIcon';
+import logoOnDark from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-dark.svg';
+import logoOnLight from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-light.svg';
+import { SOURCE_NAME, sourceCards } from './addSources';
 import { chordLabel } from '../../v2/ui/commands/keymap';
 import type { V3Snapshot } from '../contract';
 import { Icon, type IconName } from './Icons';
 import { isMacPlatform } from './input/commands';
 import { PlacePrimary, useShellLayout } from './shellContext';
-import { Kite } from './ShellIcons';
-import { T, say } from './text';
+import { T, photoCount as photoCountWords, say } from './text';
 
 const HOW: readonly { icon: IconName; step: 'placeAdd' | 'placeChoose' | 'placeEdit' | 'placeShare'; text: 'howAdd' | 'howChoose' | 'howEdit' | 'howShare' }[] = [
   { icon: 'add', step: 'placeAdd', text: 'howAdd' },
@@ -28,17 +34,34 @@ export function canPickFolders(): boolean {
   return 'webkitdirectory' in input && !mobileApple && !/Android/.test(navigator.userAgent);
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onForget }: {
+/** What the Carry on card says about the open shoot: its name, photos, and when it was last edited (null: not known). */
+export interface CarryOnInfo { name: string; count: number; edited: number; when: string | null }
+
+/** The full horizontal InFlight logo: the light-ink version on paper, the light-text version on night (theme follows). */
+export function HomeLogo() {
+  return (
+    <span className="v3-home-logo" role="img" aria-label="InFlight" data-testid="v3-home-logo">
+      <img className="is-on-light" src={logoOnLight} alt="" draggable={false} />
+      <img className="is-on-dark" src={logoOnDark} alt="" draggable={false} />
+    </span>
+  );
+}
+
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onForget, carryOn, projects }: {
   snapshot: V3Snapshot;
   onAddPhotos: () => void;
   onAddFolder: () => void;
   onCarryOn?: () => void;
   onForget?: () => void;
+  carryOn?: CarryOnInfo | null;
+  /** Projects home, shown under the logo. */
+  projects?: ReactNode;
 }) {
   const layout = useShellLayout();
   const [confirming, setConfirming] = useState(false);
   const count = snapshot.photos.length;
   const folders = canPickFolders();
+  const sources = sourceCards({ canPickFolders: folders });
   const addPhotos = (
     <button type="button" className="v3-primary v3-big" onClick={onAddPhotos} data-testid="v3-add-photos">
       <Icon name="add" size={22} />
@@ -48,10 +71,11 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
   return (
     <section className="v3-add" aria-labelledby="v3-add-title">
       <header className="v3-add-head">
-        <Kite size={56} />
+        <HomeLogo />
         <h2 id="v3-add-title" className="v3-add-title">{T.addPromise}</h2>
         <p className="v3-muted">{T.tagline}</p>
       </header>
+      {projects}
 
       <div className="v3-dropzone">
         <span className="v3-dropzone-icon" aria-hidden="true"><Icon name="drop" size={28} /></span>
@@ -70,7 +94,15 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
 
       {count > 0 && onCarryOn && (
         <div className="v3-card v3-carry-on" data-testid="v3-carry-on">
-          <p><strong>{say('carryOnTitle', { count, edited: snapshot.counts.edited })}</strong></p>
+          {carryOn ? (
+            <p className="v3-carry-on-text">
+              <strong data-testid="v3-carry-on-name">{say('carryOnNamed', { name: carryOn.name })}</strong>
+              <span className="v3-muted">
+                {[photoCountWords(carryOn.count), carryOn.edited > 0 ? say('carryOnEditedCount', { count: carryOn.edited }) : '',
+                  carryOn.when ? say('projectEdited', { when: carryOn.when }) : ''].filter(Boolean).join(' · ')}
+              </span>
+            </p>
+          ) : <p><strong>{say('carryOnTitle', { count, edited: snapshot.counts.edited })}</strong></p>}
           {confirming ? (
             <div role="group" aria-label={T.forget} className="v3-confirm">
               <p>{T.forgetConfirm}</p>
@@ -79,12 +111,36 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
             </div>
           ) : (
             <div className="v3-row">
-              <button type="button" className="v3-button" onClick={onCarryOn}><span>{T.carryOn}</span><Icon name="right" /></button>
-              {onForget && <button type="button" className="v3-button v3-quiet" onClick={() => setConfirming(true)}><Icon name="restart" /><span>{T.forget}</span></button>}
+              <button type="button" className="v3-button" onClick={onCarryOn} title={T.carryOnTip}><span>{T.carryOn}</span><Icon name="right" /></button>
+              {onForget && <button type="button" className="v3-button v3-quiet" onClick={() => setConfirming(true)} title={T.forgetTip}><Icon name="restart" /><span>{T.forget}</span></button>}
             </div>
           )}
         </div>
       )}
+
+      <section className="v3-sources" aria-labelledby="v3-sources-title" data-testid="v3-sources">
+        <h3 id="v3-sources-title" className="v3-section-heading">{T.srcHeading}</h3>
+        <p className="v3-muted v3-sources-note">{T.srcReadOnly}</p>
+        <ul className="v3-source-list">
+          {sources.map((card) => {
+            const name = SOURCE_NAME[card.kind];
+            return (
+              <li key={card.kind} className="v3-source" data-testid="v3-source" data-source={card.kind}>
+                <span className="v3-source-icon" aria-hidden="true"><ProviderIcon kind={card.kind === 'nas' ? 'webdav' : card.kind} className="v3-source-mark" /></span>
+                <span className="v3-source-text">
+                  <strong>{name}</strong>
+                  <span className="v3-muted">{say(card.how, { name })}</span>
+                  <span className="v3-muted v3-source-not-yet">{say(card.notYet, { name })}</span>
+                </span>
+                <button type="button" className="v3-button v3-small" title={say(card.tip, { name })}
+                  aria-label={`${T[card.button]}: ${name}`} onClick={card.action === 'folder' ? onAddFolder : onAddPhotos}>
+                  <Icon name={card.action === 'folder' ? 'folder' : 'add'} /><span>{T[card.button]}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
       <section className="v3-how" aria-labelledby="v3-how-title">
         <h3 id="v3-how-title" className="v3-section-heading">{T.howHeading}</h3>

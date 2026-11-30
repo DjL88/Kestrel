@@ -39,7 +39,7 @@ export async function openEdit(page: Page, count = 3, { rest = false }: { rest?:
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, count);
   // Every photo measured first: the button picks from the photos measured so far and says how many.
-  await page.getByRole('button', { name: new RegExp(`^Edit my best ${count}\\b`) }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: new RegExp(`^Edit ${count} picks?\\b`) }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   // The first pick is edited and its exact picture is on screen.
   await expect(page.getByTestId('v3-view-label')).toHaveText('After', { timeout: 90_000 });

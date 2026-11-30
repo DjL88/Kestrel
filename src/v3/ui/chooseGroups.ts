@@ -9,7 +9,7 @@
 import type { SubjectFound } from '../../core/classicalSubject';
 import { toOklab } from '../../core/colourCheck';
 import {
-  readGroupEdits, shootGrouping, type GroupBy, type GroupEdit, type ShootGroup, type ShootGrouping, type ShootPhoto,
+  isGroupBy, readGroupEdits, shootGrouping, type GroupBy, type GroupEdit, type ShootGroup, type ShootGrouping, type ShootPhoto,
 } from '../../core/shootGroups';
 import type { V3Photo } from '../contract';
 import { isSubjectKind, kindWordKey, speciesShown } from '../../core/subjectKinds';
@@ -19,6 +19,13 @@ export type SubjectLook = NonNullable<ShootPhoto['subject']>;
 
 /** A photo's place in the shoot (its import order), for sorting and ties. */
 export type OrderOf = (photo: V3Photo) => number;
+
+/** The camera body and lens a photo's file names: make and model joined (the make left out when the model repeats it). */
+export function cameraOf(photo: Pick<V3Photo, 'exif'>): { camera?: string; lens?: string } {
+  const make = photo.exif.make?.trim() ?? '', model = photo.exif.model?.trim() ?? '', lens = photo.exif.lens?.trim() ?? '';
+  const camera = model && make && !model.toLowerCase().startsWith(make.toLowerCase().split(/\s+/)[0]) ? `${make} ${model}` : (model || make);
+  return { ...(camera ? { camera } : {}), ...(lens ? { lens } : {}) };
+}
 
 /** V3 photos as the grouping sees them. A photo whose subject look is not known has none (never guessed). */
 export function shootPhotos(photos: readonly V3Photo[], looks: ReadonlyMap<string, SubjectLook | null>): ShootPhoto[] {
@@ -30,6 +37,7 @@ export function shootPhotos(photos: readonly V3Photo[], looks: ReadonlyMap<strin
     scene: photo.scene,
     subject: looks.get(photo.id) ?? null,
     ...subjectOf(photo),
+    ...cameraOf(photo),
   }));
 }
 
@@ -146,7 +154,7 @@ export function saveGroupEdits(edits: readonly GroupEdit[]): void {
 export function loadGroupBy(): GroupBy {
   try {
     const value = localStorage.getItem(BY_KEY);
-    return value === 'subjects' || value === 'none' || value === 'parts' ? value : 'parts';
+    return isGroupBy(value) ? value : 'parts';
   } catch { return 'parts'; }
 }
 
@@ -169,6 +177,7 @@ export function groupNameFor(photos: readonly V3Photo[], photoId: string, words:
 /** The name to show: the person's own, else "Part 2", "Subject 1 (approximate)", "No subject found". */
 export function groupName(group: ShootGroup, words: Readonly<Record<string, string>>, pluralSpecies: (name: string) => string = (n) => n): string {
   if (group.name) return group.name;
+  if (group.label) return group.label;
   if (group.defaultKey === 'groupKind' && group.kindName) {
     const name = group.kindName;
     if (name.form === 'species') return pluralSpecies(name.species);
