@@ -198,6 +198,7 @@ fn look_from_env() -> kestrel_raw::scene_develop::Look {
         capture_sigma: get("KESTREL_SIGMA").unwrap_or(base.capture_sigma),
         shoulder_start: get("KESTREL_SHOULDER").unwrap_or(base.shoulder_start),
         path_to_white: get("KESTREL_PATH").unwrap_or(base.path_to_white),
+        luma_denoise: get("KESTREL_DENOISE").unwrap_or(base.luma_denoise),
         ..base
     }
 }
