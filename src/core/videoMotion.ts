@@ -86,6 +86,8 @@ export interface VideoPlan {
   frameCount: number;
   durationSeconds: number;
   frames: VideoFramePlan[];
+  /** Width and height of each source picture the crops were planned against, by source index. The renderer refuses pictures of any other size. */
+  sources: Size[];
   notices: VideoNotice[];
   /** Labels to draw on picture a and picture b (two-picture styles only). */
   labels?: { a: VideoLabelKey; b: VideoLabelKey };
@@ -308,7 +310,8 @@ export function planVideo(input: VideoPlanInput): VideoPlanResult {
       const sl = slides[s];
       if (reduced) return sl.wide;
       // Drift runs across the slide's whole visible time (including its fades), linear so the speed stays even.
-      const k = progress(t, s * slot - fade / 2, (s + 1) * slot + fade / 2);
+      // The last slide's drift stops at motionEnd, so nothing moves under the overlay rows.
+      const k = progress(t, s * slot - fade / 2, Math.min((s + 1) * slot + fade / 2, motionEnd));
       return interpolateCrop(sl.photo, cropAspect, sl.wide, sl.near, k, sl.subject, sl.minW);
     };
     for (let i = 0; i < frameCount; i++) {
@@ -328,7 +331,7 @@ export function planVideo(input: VideoPlanInput): VideoPlanResult {
     }
   }
 
-  const plan: VideoPlan = { ok: true, output, fps, frameCount, durationSeconds: frameCount / fps, frames, notices: [...notices] };
+  const plan: VideoPlan = { ok: true, output, fps, frameCount, durationSeconds: frameCount / fps, frames, sources: used.map((u) => ({ width: u.width, height: u.height })), notices: [...notices] };
   if (style === 'rawVsEdit') {
     const raw = input.rawSide ?? 'unknown';
     plan.labels = { a: raw === 'rawDecode' ? 'video.label.rawDecode' : raw === 'embeddedPreview' ? 'video.label.cameraPreview' : 'video.label.originalUnknown', b: 'video.label.edit' };

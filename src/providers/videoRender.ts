@@ -110,20 +110,30 @@ export function drawFrame(ctx: Ctx, frame: VideoFramePlan, pictures: CanvasImage
   drawOverlay(ctx, opts.overlayRows ?? [], frame.overlayOpacity, w, h);
 }
 
+/**
+ * Check the pictures against the plan before anything is drawn. Each picture must be exactly the size the plan's crops
+ * were made for: a larger decode (say full resolution against a plan made from preview sizes) would otherwise put every
+ * crop on the wrong, mis-scaled region with no error. Returns null when the pictures fit the plan.
+ */
+export function checkVideoPictures(plan: VideoPlan, pictures: readonly (VideoPicture | undefined)[]): 'video.error.missingPicture' | 'video.error.pictureSizeMismatch' | null {
+  const needed = new Set<number>(plan.sources.map((_, i) => i));
+  for (const f of plan.frames) { needed.add(f.a.source); if (f.b) needed.add(f.b.source); }
+  for (const i of needed) if (!pictures[i] || !plan.sources[i]) return 'video.error.missingPicture';
+  for (const i of needed) {
+    const p = pictures[i]!, s = plan.sources[i];
+    if (p.width !== s.width || p.height !== s.height) return 'video.error.pictureSizeMismatch';
+  }
+  return null;
+}
+
 export async function renderVideo(options: RenderVideoOptions): Promise<RenderVideoResult> {
   const { plan, signal } = options;
+  const pictureProblem = checkVideoPictures(plan, options.pictures);
+  if (pictureProblem) return { ok: false, reason: pictureProblem };
   if (typeof OffscreenCanvas !== 'function') return { ok: false, reason: 'video.unsupported.noOffscreenCanvas' };
   const settings = { width: plan.output.width, height: plan.output.height, fps: plan.fps, bitrate: options.bitrate };
   const support = await detectVideoEncode(settings);
   if (!support.supported) return { ok: false, reason: support.reason };
-  const needed = new Set(plan.frames.flatMap((f) => (f.b ? [f.a.source, f.b.source] : [f.a.source])));
-  for (const i of needed) if (!options.pictures[i]) return { ok: false, reason: 'video.error.missingPicture' };
-  for (const f of plan.frames) {
-    for (const layer of f.b ? [f.a, f.b] : [f.a]) {
-      const p = options.pictures[layer.source];
-      if (layer.crop.x + layer.crop.width > p.width + 0.5 || layer.crop.y + layer.crop.height > p.height + 0.5) return { ok: false, reason: 'video.error.pictureSizeMismatch' };
-    }
-  }
 
   let encoder: Mp4Encoder | undefined;
   const onAbort = () => encoder?.close();
