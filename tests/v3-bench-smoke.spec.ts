@@ -1,0 +1,49 @@
+import { expect, test } from '@playwright/test';
+import { addAndTime, batchExportAndTime, editOneAndTime, openV3, type BenchFile } from './bench/v3E2eFlow';
+
+// A CI-sized run of the end-to-end V3 benchmark's steps (tests/bench/v3E2eFlow.ts, `npm run bench:v3`) on drawn JPEGs,
+// so the benchmark keeps working as the UI changes. No NEF and no one's photo. The numbers are printed, never
+// enforced: what is asserted is that every step finishes and the saves happen.
+
+async function drawn(page: import('@playwright/test').Page, n: number): Promise<BenchFile[]> {
+  const pictures = await page.evaluate((count) => Array.from({ length: count }, (_, i) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 3000; canvas.height = 2000;
+    const g = canvas.getContext('2d')!;
+    const sky = g.createLinearGradient(0, 0, 0, 2000);
+    sky.addColorStop(0, '#5f7fa3'); sky.addColorStop(1, '#c9d6e3');
+    g.fillStyle = sky; g.fillRect(0, 0, 3000, 2000);
+    for (let y = 800; y < 1400; y += 8) for (let x = 1600 + i * 40; x < 2200 + i * 40; x += 8) {
+      g.fillStyle = (x + y) % 16 === 0 ? '#101010' : '#f0e6d0';
+      g.fillRect(x, y, 8, 8);
+    }
+    return canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+  }), n);
+  return pictures.map((data, i) => ({ name: `BENCH_${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') }));
+}
+
+test('V3 end-to-end benchmark steps run on drawn JPEGs (smoke; numbers reported only)', async ({ page, browser }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'the benchmark is timed on the computer layout');
+  test.setTimeout(300_000);
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openV3(page);
+  const imported = await addAndTime(page, await drawn(page, 1), 60_000);
+  expect(imported.allMeasuredMs, 'the photo was measured').not.toBeNull();
+  const one = await editOneAndTime(page, 120_000, { raw: false });
+  expect(one.exactRawMs, 'Edit reached Exact').not.toBeNull();
+  expect(one.detailMs, '100% detail finished').not.toBeNull();
+  expect(one.exportMs, 'the save finished').not.toBeNull();
+  expect(one.exportFiles).toBeGreaterThan(0);
+
+  const second = await browser.newPage();
+  await openV3(second);
+  await addAndTime(second, await drawn(second, 2), 60_000);
+  const batch = await batchExportAndTime(second, 2, 180_000);
+  expect(batch.exportMs, 'the batch save finished').not.toBeNull();
+  expect(batch.exportFiles).toBeGreaterThanOrEqual(2);
+  await second.close();
+
+  console.log(`[v3-bench-smoke] import ${JSON.stringify(imported)}\n  one ${JSON.stringify(one)}\n  batch ${JSON.stringify(batch)}`);
+  expect(errors).toEqual([]);
+});

@@ -40,8 +40,12 @@ export const STYLE_RESULT_RANGES: Readonly<Record<StyleKey, readonly [number, nu
 };
 
 export type StyleSource = 'built-in' | 'mine' | 'community';
-export const STYLE_GENRES = STYLE_SUBJECTS;
-export type StyleGenre = StyleSubject;
+/**
+ * 'birds' is a bird whose pose is not known (the pipeline does not say whether it is flying or perched, and Kestrel never
+ * guesses): community styles for birds use it. The built-in guides keep their two bird genres.
+ */
+export const STYLE_GENRES = ['birds', ...STYLE_SUBJECTS] as const;
+export type StyleGenre = 'birds' | StyleSubject;
 
 export interface Style {
   id: string;
@@ -115,13 +119,13 @@ export const BUILT_IN_SUMMARIES: Readonly<Record<string, string>> = Object.fromE
 
 /**
  * The genres that fit a photo, from what the pipeline found (src/core/subjectKinds.ts kind, and its labels). A bird
- * is offered both bird genres unless a label says it is flying; an unknown kind gives none (nothing is guessed).
+ * is 'birds' first (its pose is not known) and both bird guides after, unless a label says it is flying; an unknown kind gives none (nothing is guessed).
  */
 export function genresForPhoto(kind: string | null | undefined, labels: readonly string[] = []): StyleGenre[] {
   const text = labels.join(' ').toLowerCase();
   const flying = /\b(flight|flying|in-flight)\b/.test(text);
   switch (kind) {
-    case 'bird': return flying ? ['birds-in-flight', 'perched-birds'] : ['perched-birds', 'birds-in-flight'];
+    case 'bird': return flying ? ['birds-in-flight', 'birds', 'perched-birds'] : ['birds', 'perched-birds', 'birds-in-flight'];
     case 'mammal': case 'animal': case 'dog': case 'cat': case 'horse': return ['mammals'];
     case 'insect': case 'butterfly': case 'flower': case 'plant': return ['macro'];
     case 'aircraft': case 'helicopter': case 'vehicle': return ['aircraft-motorsport'];
