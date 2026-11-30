@@ -192,3 +192,10 @@
 .v4-changed > div { display: grid; grid-template-columns: minmax(120px, auto) 1fr; gap: 10px; }
 .v4-changed dt { font-weight: 600; font-variant-numeric: tabular-nums; }
 .v4-changed dd { margin: 0; color: var(--muted); }
+
+/* Checks: a mark and words, never colour alone. A flagged item opens to say why. */
+.v4-checklist { list-style: none; margin: 6px 0 10px; padding: 0; display: grid; gap: 4px; }
+.v4-checklist li { display: grid; grid-template-columns: 22px 1fr; align-items: start; }
+.v4-checklist .mark { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; border: 1px solid var(--line); font-size: 12px; font-weight: 700; }
+.v4-checklist li[data-ok="false"] .mark { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.v4-checklist details > summary { font-weight: 600; }

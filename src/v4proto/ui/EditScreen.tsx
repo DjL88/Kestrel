@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { V4Engine } from '../engine/engine';
 import { RANGES, type Recipe, type SliderKey } from '../engine/types';
 import { colourPatches, familyMap, findConfusions, type VisionMode } from '../advice/colourVision';
+import { colourCheck } from '../advice/colourCheck';
 import { measureLook } from '../advice/look';
 import { shownSuggestions, suggest } from '../advice/helper';
 import { editList, useSnapshot } from './App';
@@ -63,7 +64,10 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
   const measured = useMemo(() => {
     if (!view?.look) return null;
     const { data, width, height, subject } = view.look;
-    return { look: measureLook({ data, width, height, subject }), patches: colourPatches(data, width, height), families: familyMap(data, width, height) };
+    const look = measureLook({ data, width, height, subject });
+    const patches = colourPatches(data, width, height);
+    const blueShare = patches.filter((p) => p.family === 'blue' || p.family === 'teal').reduce((s, p) => s + p.share, 0);
+    return { look, patches, families: familyMap(data, width, height), blueShare, colour: colourCheck({ data, width, height }, look, blueShare) };
   }, [view?.look]);
   const confusions = useMemo(() => (measured && vision !== 'off' ? findConfusions(measured.patches, vision) : []), [measured, vision]);
   const m = photo?.measures;
@@ -71,7 +75,7 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
     if (!measured || !view || !photo) return [];
     return suggest({
       look: measured.look, recipe: view.recipe, iso: photo.exif.iso, noise: m?.noise.known ? m.noise.value : null, vision, confusions,
-      blueShare: measured.patches.filter((p) => p.family === 'blue' || p.family === 'teal').reduce((s, p) => s + p.share, 0),
+      blueShare: measured.blueShare,
       subjectSharpness: m?.subjectSharpness.known ? m.subjectSharpness.value : null,
       subjectTrusted: Boolean(m?.subject.known && m.subject.confidence !== 'low'),
     });
@@ -152,13 +156,6 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
                 ))}
               </fieldset>
             </div>
-            <label className="v4-row small">Check how it looks with colour-blind vision
-              <select value={vision} onChange={(e) => onVision(e.currentTarget.value as VisionMode)} data-testid="v4-vision">
-                <option value="off">Off</option>
-                <option value="red-green">Red-green (most common)</option>
-                <option value="blue-yellow">Blue-yellow</option>
-              </select>
-            </label>
             {legend && <p className="v4-legend" data-testid="v4-legend">{legend}</p>}
             <p className="v4-source">
               {view.source === 'sensor' ? 'Developed from the RAW sensor data' : photo.kind === 'raw' ? 'Embedded preview only (the RAW could not be developed here)' : `From the ${photo.kind.toUpperCase()} file`}
@@ -170,6 +167,26 @@ export function EditScreen({ engine, opened, onOpened, vision, onVision, focus, 
               <section className="v4-panel" data-testid="v4-what-changed" aria-labelledby="v4-what-title">
                 <h2 id="v4-what-title">Auto edit{view.history.position === 0 ? ' (undone)' : ''}</h2>
                 <dl className="v4-changed small">{view.autoNotes.map((n) => { const [what, why] = n.split(' — '); return <div key={n}><dt>{what}</dt><dd>{why}</dd></div>; })}</dl>
+              </section>
+            )}
+            {measured && (
+              <section className="v4-panel" data-testid="v4-colour-check" aria-labelledby="v4-colour-title">
+                <h2 id="v4-colour-title">Colour check</h2>
+                <ul className="v4-checklist small">
+                  {measured.colour.map((c) => (
+                    <li key={c.id} data-ok={c.ok}>
+                      <span className="mark" aria-hidden="true">{c.ok ? '✓' : '!'}</span>
+                      {c.ok ? <span>{c.title}</span> : <details><summary>{c.title}</summary><p className="muted">{c.detail}</p></details>}
+                    </li>
+                  ))}
+                </ul>
+                <label className="v4-row small">Colour-blind view
+                  <select value={vision} onChange={(e) => onVision(e.currentTarget.value as VisionMode)} data-testid="v4-vision">
+                    <option value="off">Off</option>
+                    <option value="red-green">Red-green</option>
+                    <option value="blue-yellow">Blue-yellow</option>
+                  </select>
+                </label>
               </section>
             )}
             <section className="v4-panel" data-testid="v4-helper" aria-labelledby="v4-sug-title">

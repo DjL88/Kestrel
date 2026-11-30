@@ -101,3 +101,16 @@ test('details line: only what the file says', () => {
     'Nikon Z 8 · 600 mm · f/6.3 · 1/3200 s · ISO 1,600');
   assert.equal(detailsLine({}), '');
 });
+
+test('colour check: a grey scene passes; a yellow-leaning grey, clipped reds and neon colour are flagged', async () => {
+  const { colourCheck } = await import('./colourCheck');
+  const grey = picture(64, 64, () => [128, 128, 128]);
+  const ok = colourCheck(grey, measureLook({ ...grey, subject: null }), 0);
+  assert.deepEqual(ok.map((c) => c.ok), [true, true, true]);
+  const warm = picture(64, 64, () => [140, 134, 116]);
+  assert.equal(colourCheck(warm, measureLook({ ...warm, subject: null }), 0)[0].title, 'Leans yellow');
+  const neon = picture(64, 64, (x) => (x < 32 ? [255, 10, 20] : [128, 128, 128]));
+  const flags = colourCheck(neon, measureLook({ ...neon, subject: null }), 0);
+  assert.equal(flags[1].ok, false);
+  assert.equal(flags[2].ok, false);
+});
