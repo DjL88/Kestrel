@@ -358,7 +358,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'learn-style';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 
 /**
@@ -400,8 +400,11 @@ export interface V3Job {
  * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
  */
 export interface V3TaskRequest {
-  /** 'export': a Share save. While it runs, the edit queue waits (photos it needs are edited first, at its priority). */
-  kind: 'video' | 'export';
+  /**
+   * 'export': a Share save. While it runs, the edit queue waits (photos it needs are edited first, at its priority).
+   * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
+   */
+  kind: 'video' | 'export' | 'learn-style';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;

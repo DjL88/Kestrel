@@ -39,7 +39,15 @@ export interface StyleSample {
   kept: number;
   outcome: StyleOutcome;
   at: number;
+  /**
+   * A starting example from "Learn my style from my library" (src/core/styleCalibration.ts), not a real edit. Priors
+   * count half as much as real edits, give way to them as they arrive, and can be removed on their own.
+   */
+  prior?: true;
 }
+
+/** How much one prior example counts, relative to a real edit. */
+export const PRIOR_WEIGHT = 0.5;
 
 export interface EditStyle {
   version: 1;
@@ -76,36 +84,60 @@ export function parseStyle(raw: unknown): EditStyle {
   const samples = (raw as EditStyle).samples.filter((sample): sample is StyleSample => Boolean(sample) && isKey(sample.key)
     && typeof sample.kept === 'number' && Number.isFinite(sample.kept) && sample.kept >= 0 && sample.kept <= 2
     && (sample.outcome === 'kept' || sample.outcome === 'corrected' || sample.outcome === 'undone')
-    && typeof sample.at === 'number' && Number.isFinite(sample.at));
+    && typeof sample.at === 'number' && Number.isFinite(sample.at)
+    && (sample.prior === undefined || sample.prior === true));
   return { version: 1, samples: trim(samples) };
 }
 
+/** The most recent RECENT_EXAMPLES per slider, real edits first: priors only fill places real edits leave free. */
 function trim(samples: StyleSample[]): StyleSample[] {
   const counts = new Map<StyleKey, number>();
-  const kept: StyleSample[] = [];
-  for (let index = samples.length - 1; index >= 0; index -= 1) {
-    const sample = samples[index];
-    const count = counts.get(sample.key) ?? 0;
-    if (count >= RECENT_EXAMPLES) continue;
-    counts.set(sample.key, count + 1);
-    kept.push(sample);
+  const keep = new Set<number>();
+  for (const priors of [false, true]) {
+    for (let index = samples.length - 1; index >= 0; index -= 1) {
+      const sample = samples[index];
+      if (Boolean(sample.prior) !== priors) continue;
+      const count = counts.get(sample.key) ?? 0;
+      if (count >= RECENT_EXAMPLES) continue;
+      counts.set(sample.key, count + 1);
+      keep.add(index);
+    }
   }
-  return kept.reverse();
+  return samples.filter((_, index) => keep.has(index));
+}
+
+const weightOf = (sample: StyleSample) => (sample.prior ? PRIOR_WEIGHT : 1);
+
+function weightedMedian(values: { value: number; weight: number }[]): number {
+  const sorted = [...values].sort((a, b) => a.value - b.value);
+  const total = sorted.reduce((sum, v) => sum + v.weight, 0);
+  let run = 0;
+  for (let i = 0; i < sorted.length; i += 1) {
+    run += sorted[i].weight;
+    if (run > total / 2) return sorted[i].value;
+    if (run === total / 2) return (sorted[i].value + sorted[i + 1].value) / 2;
+  }
+  return sorted[sorted.length - 1]?.value ?? 1;
 }
 
 /** The learnt leaning for one slider, or null until there are enough consistent examples. */
 export function leaningFor(style: EditStyle, key: StyleKey): Leaning | null {
-  const values = style.samples.filter((sample) => sample.key === key).map((sample) => sample.kept);
-  if (values.length < MIN_EXAMPLES) return null;
+  const own = style.samples.filter((sample) => sample.key === key);
+  const values = own.map((sample) => sample.kept);
+  // Priors (library calibration) count PRIOR_WEIGHT each; with none, this is exactly the plain count and median.
+  const weight = (list: StyleSample[]) => list.reduce((sum, sample) => sum + weightOf(sample), 0);
+  if (weight(own) < MIN_EXAMPLES) return null;
   // Outlier guard: drop examples far from the median, measured by the median absolute deviation (with a floor, so
   // a run of identical examples does not make every slightly different one an outlier).
   const centre = median(values);
   const spread = Math.max(median(values.map((value) => Math.abs(value - centre))), 0.1);
-  const inliers = values.filter((value) => Math.abs(value - centre) <= 3 * spread);
-  if (inliers.length < MIN_EXAMPLES) return null;
+  const inliers = own.filter((sample) => Math.abs(sample.kept - centre) <= 3 * spread);
+  const effective = weight(inliers);
+  if (effective < MIN_EXAMPLES) return null;
   // Pulled back towards "as suggested" while examples are few: 5 examples give half the measured leaning.
-  const confidence = inliers.length / (inliers.length + MIN_EXAMPLES);
-  const multiplier = clamp(1 + (median(inliers) - 1) * confidence, MIN_MULTIPLIER, MAX_MULTIPLIER);
+  const confidence = effective / (effective + MIN_EXAMPLES);
+  const centreIn = weightedMedian(inliers.map((sample) => ({ value: sample.kept, weight: weightOf(sample) })));
+  const multiplier = clamp(1 + (centreIn - 1) * confidence, MIN_MULTIPLIER, MAX_MULTIPLIER);
   if (Math.abs(multiplier - 1) < NOTICEABLE) return null;
   return { key, multiplier: Math.round(multiplier * 100) / 100, examples: inliers.length, outliers: values.length - inliers.length };
 }
@@ -170,4 +202,21 @@ export function recordOutcome(style: EditStyle, outcome: AutoOutcome): EditStyle
 /** How many photos have taught the learner anything (distinct moments), for the plain-words summary. */
 export function photosLearnedFrom(style: EditStyle): number {
   return new Set(style.samples.map((sample) => sample.at)).size;
+}
+
+/** Replace any earlier library-calibration examples with `priors` (each marked prior). Real edits are kept. */
+export function seedPriors(style: EditStyle, priors: readonly StyleSample[]): EditStyle {
+  const real = style.samples.filter((sample) => !sample.prior);
+  const marked = priors.filter((sample) => isKey(sample.key)).map((sample) => ({ ...sample, prior: true as const }));
+  return { version: 1, samples: trim([...marked, ...real]) };
+}
+
+/** Forget the library-calibration examples only; real edits stay. */
+export function removePriors(style: EditStyle): EditStyle {
+  return { version: 1, samples: style.samples.filter((sample) => !sample.prior) };
+}
+
+/** Photos the library calibration contributed (distinct moments among prior examples still kept). */
+export function priorPhotos(style: EditStyle): number {
+  return new Set(style.samples.filter((sample) => sample.prior).map((sample) => sample.at)).size;
 }

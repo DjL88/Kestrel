@@ -12,6 +12,9 @@
 //! 5. `fit_tone`, `fit_colour`, `fit_detail_noise`: the exposure-independent fit;
 //! 6. `profile`: the shareable result (fitted statistics only).
 //!
+//! A second mode, `style`, does the opposite pairing for "Learn my style from my library": it wants the person's own
+//! edited exports (crops and resizes included) and leaves the camera's JPEG out; see `style.rs`.
+//!
 //! Everything is pure except `cache` and `guard`, which the command-line tool (`bin/inflight-camera-profile.rs`) uses
 //! for its output folder. Applying a profile in the develop and the fallback between cameras (a TypeScript matcher, kept at commit 7540fa9 for
 //! the integration PR) come after.
@@ -28,3 +31,4 @@ pub mod pairs;
 pub mod profile;
 pub mod robust;
 pub mod sample;
+pub mod style;
