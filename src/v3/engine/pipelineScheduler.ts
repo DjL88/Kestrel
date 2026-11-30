@@ -46,7 +46,7 @@ export interface PoolInput {
   /** Free memory measured by the platform (the desktop shell can ask the system), in MB. Preferred when known. */
   freeMemoryMB?: number;
   /**
-   * Tasks at once from the import lane of the core budget (src/core/coreBudget.ts `pipelineWorkers`): the one source of
+   * Tasks at once from the import lane of the core budget (src/core/v3LaneBudget.ts `pipelineWorkers`): the one source of
    * this number in the app. When missing, one fewer than the cores (tests and callers without a budget).
    */
   workers?: number;

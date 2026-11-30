@@ -1,6 +1,14 @@
 <!doctype html>
 <html lang="en-GB" class="dark">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="color-scheme" content="dark">
+    <script>
+      // As index.html: inside the installed app on a touch device the page behaves like an app, not a web page (no pinch,
+      // double-tap or focus zoom). A browser keeps its own zoom, which people rely on to read.
+      if ('__TAURI_INTERNALS__' in window && navigator.maxTouchPoints > 0) {
+        document.querySelector('meta[name="viewport"]').setAttribute('content',
+          'width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover');
+      }
+    </script>
     <meta name="theme-color" content="#0e1116" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
     <link rel="icon" type="image/svg+xml" href="/assets/brand/inflight/app-icons/favicon.svg" data-inflight-theme-icon />
@@ -8,6 +16,21 @@
     <link rel="icon" type="image/png" sizes="16x16" href="/brand/favicon-16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/brand/app-icon-rust-180.png" />
     <link rel="manifest" href="/manifest.webmanifest" />
-    <title>InFlight V3</title></head>
+    <title>InFlight V3</title>
+    <style>
+      /* Back to InFlight V2 (src/v3/main.tsx), shown only when V3 was opened from V2's Settings. It sits outside V3's
+         themed root, so it carries its own dark pill, readable on both themes: in the Jobs bar on a computer, and at the
+         top on a phone, where the bottom has the place tabs. */
+      .v3-back-to-v2 {
+        position: fixed; z-index: 70; left: 50%; bottom: calc(3px + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+        min-height: 28px; padding: 2px 12px; border-radius: 999px; border: 1px solid rgba(246, 196, 160, 0.35);
+        background: #13161e; color: #e4ddd1; font: 600 13px/1.2 Inter, system-ui, sans-serif; cursor: pointer; white-space: nowrap;
+      }
+      .v3-back-to-v2:hover { background: #1d212b; }
+      .v3-back-to-v2:focus-visible { outline: 3px solid #e8743c; outline-offset: 2px; }
+      @media (max-width: 767px) {
+        .v3-back-to-v2 { bottom: auto; top: calc(10px + env(safe-area-inset-top, 0px)); min-height: 32px; }
+      }
+    </style></head>
 <body style="margin:0;background:#0e1116"><div id="root"></div><script type="module" src="/src/v3/main.tsx"></script></body>
 </html>

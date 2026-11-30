@@ -9,6 +9,8 @@ export interface GridGeometryInput {
   count: number;
   /** Smallest tile edge on a wide screen, px. */
   minTile?: number;
+  /** At most this many columns on a wide screen (Choose: 6, so tiles stay big enough to judge at 1440 px). */
+  maxColumns?: number;
   gap?: number;
   /** Below this width the grid always has `phoneColumns` columns (owner: 3 on a phone). */
   phoneWidth?: number;
@@ -34,7 +36,7 @@ export function gridGeometry(input: GridGeometryInput): GridGeometry {
   const width = Math.max(0, Number.isFinite(input.width) ? input.width : 0);
   const columns = width < phoneWidth
     ? Math.max(1, input.phoneColumns ?? 3)
-    : Math.max(1, Math.floor((width + gap) / (minTile + gap)));
+    : Math.max(1, Math.min(input.maxColumns ?? Infinity, Math.floor((width + gap) / (minTile + gap))));
   const tileWidth = Math.max(1, Math.floor((width - gap * (columns - 1)) / columns));
   const rowHeight = tileWidth + caption + gap;
   const count = Math.max(0, Math.floor(input.count));

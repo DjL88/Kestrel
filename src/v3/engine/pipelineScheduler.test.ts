@@ -35,7 +35,7 @@ test('the pool follows the cores and the free memory, leaving a core and memory 
   assert.ok(unknown.memoryBudgetMB >= 256);
 });
 
-test('the import lane of the core budget (src/core/coreBudget.ts) sets the workers when given, within 1..MAX', () => {
+test('the import lane of the core budget (src/core/v3LaneBudget.ts) sets the workers when given, within 1..MAX', () => {
   assert.equal(planPool({ cores: 16, workers: 4, freeMemoryMB: 16000 }).workers, 4);
   assert.equal(planPool({ cores: 16, workers: 0 }).workers, 1);
   assert.equal(planPool({ cores: 16, workers: 40 }).workers, MAX_PIPELINE_WORKERS);

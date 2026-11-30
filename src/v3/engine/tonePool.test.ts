@@ -39,7 +39,7 @@ function fakeHelper(mode: 'ok' | 'error-reply' | 'crash' | 'silent' | 'unreadabl
   return helper;
 }
 
-test('tone helpers for the rendering lane while editing alone: from the core budget (src/core/coreBudget.ts), at most three', () => {
+test('tone helpers for the rendering lane while editing alone: from the core budget (src/core/v3LaneBudget.ts), at most three', () => {
   // The screen keeps 1 core below 8 cores and 2 from 8; the two edit lanes are threads themselves; the rest renders.
   assert.equal(tonePoolSize(1), 0);
   assert.equal(tonePoolSize(2), 0);

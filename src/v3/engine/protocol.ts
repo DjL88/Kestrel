@@ -24,6 +24,14 @@ export type MeasureReply =
   | { type: 'measured'; job: number; exif: V3Exif; measures: V3Measures; thumb: Blob; width: number; height: number }
   | { type: 'failed'; job: number; exif: V3Exif; problem: string };
 
+/**
+ * A screen-size preview for the large view, the side panel and Edit before the analyse: a RAW's embedded mid JPEG as
+ * it is, or the picture (a decoded HEIC in `picture`) at most 2,048 px. `preview` is null when there is none.
+ */
+export interface ScreenJob { type: 'screen'; job: number; file: Blob; name: string; kind: V3Kind; picture?: Blob }
+
+export interface ScreenReply { type: 'screen'; job: number; preview: Blob | null }
+
 // ------------------------------------------------------------------ edit workers (two lanes: scheduler.ts)
 
 /** The picture to work on: a developed RAW (the decoder's rgb16 layout, handed over) or a picture file to decode. */
@@ -96,7 +104,7 @@ export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
 
 /**
  * Not a job: the tone helpers this edit lane may use from its next render on, from the core budget
- * (src/core/coreBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
+ * (src/core/v3LaneBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
  */
 export interface ThreadsJob { type: 'threads'; toneHelpers: number }
 

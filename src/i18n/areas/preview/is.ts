@@ -77,4 +77,7 @@ export const is: AreaTranslation<typeof source> = {
   importTimingsDesc: "Bætir hnappi við Upplýsingar um smíð sem afritar hve langan tíma hvert skref síðasta innflutnings tók. Engar myndir eða skráaheiti fylgja.",
   selectSimilarName: "Velja svipað svæði",
   selectSimilarDesc: "Bætir Velja svipað svæði við Grímur. Snerting velur aðliggjandi díla með svipuðum lit og birtu. Það finnur ekki viðfangsefnið.",
+  v3DesktopName: "Opna InFlight V3",
+  v3DesktopDesc: "Ef þú kveikir á þessu opnast InFlight V3, nýja vinnusvæðið sem enn er í smíðum, í þessum glugga. Hnappurinn Aftur í InFlight V2 færir þig aftur hingað og slekkur á þessu.",
+  v3DesktopBack: "Aftur í InFlight V2",
 };

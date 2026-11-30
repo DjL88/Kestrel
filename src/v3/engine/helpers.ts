@@ -11,7 +11,10 @@ import {
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
 import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
 import { master16Blocker } from '../../core/master16';
-import { coreBudget, measureWorkers } from '../../core/coreBudget';
+import { coreBudget, measureWorkers } from '../../core/v3LaneBudget';
+import { validCurve, validMixer } from '../../core/curveMixer';
+import { validHeal } from '../../core/heal';
+import { validMasks } from '../../core/maskTypes';
 import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
 // ------------------------------------------------------------------ file kinds
@@ -85,7 +88,7 @@ export function photoKey(file: { name: string; size: number; lastModified: numbe
 export const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
 /**
- * Measure workers while an import runs alone: the core budget's import lane (src/core/coreBudget.ts). The engine sizes
+ * Measure workers while an import runs alone: the core budget's import lane (src/core/v3LaneBudget.ts). The engine sizes
  * its pool from the live budget; this is for tools that measure as the app would (scripts/calibrate).
  */
 export function poolSize(hardwareConcurrency: number | undefined): number {
@@ -227,14 +230,26 @@ export interface PersistedPhoto {
   off?: V3AutoPart[];
   /** The base frame (absent = the whole picture). */
   framing?: PhotoFraming;
+  /** An original's second versions, by number (absent when it has none); each is kept under `<key>#copy<n>`. */
+  copies?: number[];
 }
 
-/** Hand changes read back: only plain keys with finite numbers survive. */
+/** The hand changes the V3 tools write that are not plain numbers, each with the core check the renderers use. */
+const MANUAL_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
+  curve: validCurve, mixer: validMixer, masks: validMasks, heal: validHeal,
+};
+
+/**
+ * Hand changes read back: plain keys with finite numbers, plus a curve, mixer, masks or heal spots that pass their
+ * shape check (copied, so storage never shares objects with the recipe). Anything else is dropped, never trusted.
+ */
 function sanitiseManual(value: unknown): Partial<PhotoEdit> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const out: Record<string, number> = {};
+  const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
-    if (/^[A-Za-z]+$/.test(key) && typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    if (!/^[A-Za-z]+$/.test(key)) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    else if (Object.hasOwn(MANUAL_SHAPES, key) && MANUAL_SHAPES[key](v)) out[key] = structuredClone(v);
   }
   return Object.keys(out).length ? (out as Partial<PhotoEdit>) : null;
 }
@@ -252,9 +267,12 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
   const manual = recipe ? sanitiseManual(v.manual) : null;
   const off = recipe && Array.isArray(v.off) ? switchParts([], v.off.filter((p): p is V3AutoPart => AUTO_PARTS.includes(p as V3AutoPart)), false) : [];
   const framing = recipe ? sanitiseFraming(v.framing) : null;
+  const copies = Array.isArray(v.copies)
+    ? [...new Set(v.copies.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 99))].sort((x, y) => x - y)
+    : [];
   return {
     decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
-    ...(framing && !isWholeFrame(framing) ? { framing } : {}),
+    ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
   };
 }
 

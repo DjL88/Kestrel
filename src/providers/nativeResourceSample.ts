@@ -43,7 +43,7 @@ export function startNativeResourceSampling(
 
 /**
  * The machine's logical cores and free memory now, from the desktop app (resource_sample.rs), for the V3 core budget
- * (src/core/coreBudget.ts). The core count matters on macOS: the app's web view (WebKit) reports at most 8 in
+ * (src/core/v3LaneBudget.ts). The core count matters on macOS: the app's web view (WebKit) reports at most 8 in
  * navigator.hardwareConcurrency. Null where there is no measurement (a browser, a phone); `cores` is null from an older
  * build that does not say, or when the figure is not a whole positive number.
  */

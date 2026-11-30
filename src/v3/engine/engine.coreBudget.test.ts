@@ -1,5 +1,5 @@
 /**
- * The core budget in the running engine (src/core/coreBudget.ts), under Node with stand-in workers: the owner's case of a
+ * The core budget in the running engine (src/core/v3LaneBudget.ts), under Node with stand-in workers: the owner's case of a
  * 16-core machine importing many photos while the person edits and exports. Measure replies are held and let through
  * one at a time, so the check sees the engine at every measure boundary: the measure workers busy plus the pipeline's
  * tasks at once never go over the import lane's 10 threads.

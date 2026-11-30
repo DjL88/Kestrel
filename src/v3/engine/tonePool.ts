@@ -6,7 +6,7 @@
  * (tonePool.test.ts). The calling thread tones one band itself while the helpers tone the others. A band whose helper
  * fails or is missing is toned here instead, so a render never fails because of a helper.
  */
-import { coreBudget, EDIT_LANES, MAX_TONE_HELPERS, toneHelpersFor } from '../../core/coreBudget';
+import { coreBudget, EDIT_LANES, MAX_TONE_HELPERS, toneHelpersFor } from '../../core/v3LaneBudget';
 import { applyToneRgb16 } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
 
@@ -21,7 +21,7 @@ export const BAND_TIMEOUT_MS = 8_000;
 
 /**
  * Helpers for the rendering (foreground) edit lane on a machine with `cores` logical cores while the person edits and
- * nothing imports or exports: the core budget's foreground share (src/core/coreBudget.ts) less the two edit lanes, at
+ * nothing imports or exports: the core budget's foreground share (src/core/v3LaneBudget.ts) less the two edit lanes, at
  * most MAX_HELPERS. Only a starting size: the engine sends each lane its own number from the live budget before any job
  * (`resize`), so an import or an export beside the edit takes its share.
  */

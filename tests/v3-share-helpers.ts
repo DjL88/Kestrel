@@ -28,7 +28,9 @@ export async function toShare(page: Page, count: number, size = { width: 1500, h
   }), { n: count, w: size.width, h: size.height });
   await page.getByTestId('v3-add-input').setInputFiles(pictures.map((data, i) => ({ name: `SYNTH_${i + 1}.jpg`, mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') })));
   await expect(page.getByTestId('v3-tile')).toHaveCount(count, { timeout: 60_000 });
-  await page.getByRole('button', { name: /^Edit my best/ }).click({ timeout: 60_000 });
+  // A tile shows before its photo is measured, and the Edit button offers only measured photos (it says how many):
+  // wait until it offers all of them, or a slow run picks fewer.
+  await page.getByRole('button', { name: new RegExp(`^Edit ${count} picks?\\b`) }).click({ timeout: 120_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');

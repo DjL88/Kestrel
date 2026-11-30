@@ -77,4 +77,7 @@ export const fi: AreaTranslation<typeof source> = {
   importTimingsDesc: "Lisää Koontiversion tiedot -kohtaan painikkeen, joka kopioi viimeisimmän tuonnin kunkin vaiheen keston. Kuvia tai tiedostonimiä ei ole mukana.",
   selectSimilarName: "Valitse samankaltainen alue",
   selectSimilarDesc: "Lisää Maskeihin Valitse samankaltainen alue. Napautus valitsee vierekkäiset pikselit, joiden väri ja kirkkaus ovat samankaltaiset. Se ei löydä kohdetta.",
+  v3DesktopName: "Avaa InFlight V3",
+  v3DesktopDesc: "Kun otat tämän käyttöön, InFlight V3, vielä rakenteilla oleva uusi työtila, avautuu tähän ikkunaan. Sen painike Takaisin InFlight V2:een tuo sinut takaisin tänne ja poistaa tämän käytöstä.",
+  v3DesktopBack: "Takaisin InFlight V2:een",
 };
