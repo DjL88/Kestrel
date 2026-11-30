@@ -75,6 +75,7 @@ export function EditPicture({
   const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const [live, setLive] = useState<boolean | null>(null);
+  const dpr = useDevicePixelRatio();
 
   useEffect(() => setNatural(null), [photo.id]);
   useEffect(() => {
@@ -99,7 +100,7 @@ export function EditPicture({
   const zoomed = zoom.scale > 1.001;
   const percent = truePercent(zoom.scale, ratio);
   const visible = pixels && frame.width > 0 ? visibleRect(frame, pixels, zoom.scale, zoom.pan) : null;
-  const detail = Boolean(pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width) && edit.status === 'ready');
+  const detail = Boolean(pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width, dpr) && edit.status === 'ready');
 
   const render = renderWord(edit, Boolean(draft));
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
@@ -291,6 +292,27 @@ function ExactLayer({ engine, id, seq, hidden }: { engine: V3Engine; id: string;
   }, [engine, id, seq]);
   const showing = !hidden && drawn !== null && drawn.id === id;
   return <canvas ref={ref} className={showing ? 'v3-exact-layer is-showing' : 'v3-exact-layer'} aria-hidden="true" data-testid="v3-exact-layer" data-seq={drawn?.seq ?? 0} />;
+}
+
+/**
+ * The screen's device pixels per CSS pixel, kept up to date when it changes (the window moves to another screen, or the
+ * browser zoom changes): a matchMedia query for the current resolution stops matching, and is asked again.
+ */
+function useDevicePixelRatio(): number {
+  const [dpr, setDpr] = useState(readDevicePixelRatio);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    const changed = () => setDpr(readDevicePixelRatio());
+    query.addEventListener?.('change', changed);
+    return () => query.removeEventListener?.('change', changed);
+  }, [dpr]);
+  return dpr;
+}
+
+function readDevicePixelRatio(): number {
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
+  return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
 }
 
 /** Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. */
