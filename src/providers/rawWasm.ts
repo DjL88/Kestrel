@@ -22,7 +22,7 @@ const wasmUrl = assets['../assets/wasm/kestrel_raw.wasm'] ?? null;
  */
 export const webRawAvailable = () => wasmUrl !== null && typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined';
 
-type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer } | { type: 'developed16'; id: number; picture: ArrayBuffer } | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'error'; id: number; message: string };
+type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer } | { type: 'developed16'; id: number; picture: ArrayBuffer; fullSize?: { width: number; height: number } | null } | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'error'; id: number; message: string };
 
 let worker: Worker | null = null;
 let nextId = 0;
@@ -124,13 +124,21 @@ export async function developRaw16InBrowser(file: Blob, options: RawAskOptions =
  * looks like the full develop shrunk by half, several times faster and with less memory. Same layout as
  * `developRaw16InBrowser` (read the size from the picture: sensors the half-size develop doesn't cover come back at full
  * size), same queue, and the same `timeoutMs` behaviour: a develop still running that long after it started is stopped
- * (`RawDevelopTimedOut`) and the next file gets a fresh decoder. Detail views and exports keep the full develop.
+ * (`RawDevelopTimedOut`) and the next file gets a fresh decoder. Detail views and exports keep the full develop. Also
+ * gives the full develop's size (`fullSize`), so the app can say the original's real size without developing it.
  */
-export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptions = {}): Promise<ArrayBuffer> {
+export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptions = {}): Promise<HalfDevelopInBrowser> {
   const bytes = await file.arrayBuffer();
   const reply = await ask({ type: 'develop16half', bytes }, [bytes], options);
   if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
-  return reply.picture;
+  return { picture: reply.picture, fullSize: reply.fullSize ?? null };
+}
+
+/** A half-size develop for the page: the picture (`parseRgb16` layout) and the full develop's size. */
+export interface HalfDevelopInBrowser {
+  picture: ArrayBuffer;
+  /** Width and height of the full develop of this file, turned as the camera was held (null only from an old decoder). */
+  fullSize: { width: number; height: number } | null;
 }
 
 /** Inspect the file header and propagate unavailable or failed inspections. */

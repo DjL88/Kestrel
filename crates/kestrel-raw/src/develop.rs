@@ -66,7 +66,7 @@ pub fn explain(error: &str) -> String {
 /// The developed picture at 16 bits per channel (display-encoded sRGB), turned the way the camera was held: exactly what
 /// `develop_jpeg` encodes, before it is reduced to 8 bits. The editor's 16-bit export starts from this.
 pub fn develop_rgb16(bytes: &[u8]) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
-    develop_rgb16_sized(bytes, false)
+    develop_rgb16_sized(bytes, false).map(|(picture, _)| picture)
 }
 
 /// The same 16-bit picture at half the sensor's width and height (about 4,100 px across on a 45-megapixel Nikon Z 8),
@@ -77,12 +77,20 @@ pub fn develop_rgb16(bytes: &[u8]) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, St
 /// fraction of its memory, and it looks like the full develop shrunk by half (tests:
 /// `the_half_as_shot_develop_looks_like_the_full_one_shrunk*`). Sensors the half-size path doesn't cover (X-Trans,
 /// four-colour, monochrome) come back at full size, so callers read the size from the picture. Detail views and exports
-/// keep the full develop.
+/// keep the full develop. `develop_rgb16_half_sized` also says the full develop's size.
 pub fn develop_rgb16_half(bytes: &[u8]) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
+    develop_rgb16_sized(bytes, true).map(|(picture, _)| picture)
+}
+
+/// `develop_rgb16_half` with the width and height `develop_rgb16` would give for the same file (turned the way the
+/// camera was held), so the app can say the original's real size without developing it at full size. Where the half-size
+/// path doesn't apply, the picture is already full size and so is the size given.
+pub fn develop_rgb16_half_sized(bytes: &[u8]) -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32)), String> {
     develop_rgb16_sized(bytes, true)
 }
 
-fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
+/// The develop, turned upright, and the full develop's size (turned too).
+fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32)), String> {
     let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
     let lens = correct_sensor(bytes, &mut raw);
     // Start from the camera's own look (its embedded JPEG), as the editor's picture does.
@@ -96,8 +104,14 @@ fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<ImageBuffer<Rgb<u16>,
             .to_rgb16(),
     };
     let orientation = raw.orientation.to_u16();
+    // The full develop is the picture's frame on the sensor (`scene_develop::picture_frame`, the same crop the strip and
+    // half-size paths use). The half-size path gives exactly half of it, rounded down; anything else is the full size.
+    let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
+    let (w, h) = rgb16.dimensions();
+    let full = if half && (w as usize, h as usize) == (frame_w / 2, frame_h / 2) && (w as usize) < frame_w { (frame_w as u32, frame_h as u32) } else { (w, h) };
+    let full = if (5..=8).contains(&orientation) { (full.1, full.0) } else { full };
     drop(raw);
-    Ok(apply_orientation(rgb16, orientation))
+    Ok((apply_orientation(rgb16, orientation), full))
 }
 
 /// A 16-bit picture as bytes for the page: width and height (u32, little-endian), then R, G, B samples (u16,
@@ -318,6 +332,35 @@ mod tests {
         assert_eq!(bytes16.len(), 8 + 64 * 96 * 6);
         assert_eq!(&bytes16[..8], &[64, 0, 0, 0, 96, 0, 0, 0]);
         assert_eq!(u16::from_le_bytes([bytes16[8], bytes16[9]]), rgb16.as_raw()[0]);
+    }
+
+    #[test]
+    fn the_half_develop_says_the_full_develops_size() {
+        // Synthetic 96 x 64 Bayer DNG, orientation 6: the full develop is 64 x 96 (turned); the half one half of that.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/synthetic-z8.dng");
+        let bytes = std::fs::read(path).unwrap();
+        let full = super::develop_rgb16(&bytes).unwrap();
+        let (half, size) = super::develop_rgb16_half_sized(&bytes).unwrap();
+        assert_eq!(size, full.dimensions(), "the full develop's size, turned as the camera was held");
+        assert_eq!(half.dimensions(), (full.width() / 2, full.height() / 2));
+        assert!(super::develop_rgb16_half_sized(&[0u8; 4096]).is_err());
+    }
+
+    /// Real files (the CC0 samples in raw-samples/, or KESTREL_RAW_SAMPLES): the size the half develop gives is exactly
+    /// the full develop's, for sensors the half path covers and for those it doesn't (full size both ways).
+    #[test]
+    fn the_half_develop_says_the_full_develops_size_on_real_files() {
+        let folder = std::env::var_os("KESTREL_RAW_SAMPLES").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../raw-samples"));
+        let Ok(entries) = std::fs::read_dir(&folder) else { eprintln!("skipped: no RAW samples"); return };
+        let mut checked = 0;
+        for path in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let (Ok(full), Ok((_, size))) = (super::develop_rgb16(&bytes), super::develop_rgb16_half_sized(&bytes)) else { continue };
+            assert_eq!(size, full.dimensions(), "{}", path.display());
+            checked += 1;
+        }
+        eprintln!("{checked} real files: the half develop's full size matches the full develop");
     }
 
     #[test]
