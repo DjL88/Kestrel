@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dhashDistance, measureForCull, scoreCull, type CullMeasures } from './cullSignals';
+import { dhashDistance, maskedHashDistance, measureForCull, scoreCull, type CullMeasures } from './cullSignals';
 // ---------------------------------------------------------------- synthetic pictures
 
 const W = 512, H = 341;
@@ -310,6 +310,36 @@ test('an ordinary soft background, or a frame blurred every way, is not a pan', 
   assert.notEqual(measure(BIRD).panning, true);
 });
 
+test('crisp streaks all one way (grass or reeds in focus, ripples on water) round a still subject are not a pan', () => {
+  // Fine vertical lines across the whole frame, as sharp as the subject: grass in the focal plane, not panning blur.
+  const r = rng(81);
+  const blades = Array.from({ length: W }, () => (r() - 0.5) * 140);
+  const grass = pic(W, H, (x, y) => { const v = 110 + blades[x] * (0.8 + 0.2 * Math.sin(y * 0.05)); return [v * 0.7, v, v * 0.6]; });
+  const m = measure(withMottledSubject(addNoise(grass, 1, 82), 260, 170, 50, 34, 83), { x: 245 / W, y: 160 / H, w: 30 / W, h: 20 / H });
+  assert.notEqual(m.panning, true);
+  assert.ok(!scoreCull(m).reasons.includes('reasonPanning'));
+});
+
+test('a failed pan, the subject smeared as well as the background, is not excused as a pan', () => {
+  // The same panned background, but the subject is streaked too (the camera did not follow it).
+  const smeared = streakX(withMottledSubject(addNoise(streakX(busyBackground(61), 10), 1, 62), 260, 170, 50, 34, 63), 6);
+  const m = measure(smeared, { x: 245 / W, y: 160 / H, w: 30 / W, h: 20 / H });
+  assert.notEqual(m.panning, true);
+  const sc = scoreCull(m);
+  assert.ok(!sc.reasons.includes('reasonPanning'), sc.reasons.join());
+  assert.ok(!sc.reasons.includes('reasonSharpBesideFocus'), sc.reasons.join());
+});
+
+test('a soft subject beside a plain focus box is no "sharp beside the focus area": the box reading stands, a miss', () => {
+  // The bird beside the box is motion-smeared: something lies beside the box, but nothing there is sharp.
+  const smearedBird = blur(BIRD, 2, 3, inSubject(300, 160, 40, 30));
+  const m = measure(smearedBird, { x: 345 / W, y: 150 / H, w: 30 / W, h: 20 / H });
+  assert.notEqual(m.focusWhere, 'beside');
+  assert.ok(!scoreCull(m).reasons.includes('reasonSharpBesideFocus'));
+  // The same box beside the crisp bird still reads the detail beside it.
+  assert.equal(measure(BIRD, { x: 345 / W, y: 150 / H, w: 30 / W, h: 20 / H }).focusWhere, 'beside');
+});
+
 // ---------------------------------------------------------------- exposure and clipping
 
 test('a well-lit subject on a dark background is well exposed, not "dark"', () => {
@@ -391,6 +421,27 @@ test('difference hash: a slightly shifted and brightened copy is close, a differ
   const d = dhashDistance(a, measure(other).dhash);
   assert.ok(d > 18, `different scene ${d}`);
   assert.equal(dhashDistance(a, a), 0);
+});
+
+test('the hash mask marks textured bits: plain sky has (almost) none, a textured scene has many', () => {
+  const plain = measure(SKY);
+  // Structure at the hash's scale (a ninth of the frame): fine texture alone averages out within a cell.
+  const textured = measure(withSubject(softBackground(77, [60, 80, 140], 60), 120, 220, 80, 60, 78));
+  const bits = (hex: string) => [...hex].reduce((n, c) => n + parseInt(c, 16).toString(2).replace(/0/g, '').length, 0);
+  assert.match(plain.dhashMask ?? '', /^[0-9a-f]{16}$/);
+  assert.ok(bits(plain.dhashMask!) <= 4, `plain sky mask ${plain.dhashMask}`);
+  assert.ok(bits(textured.dhashMask!) >= 40, `textured mask ${textured.dhashMask}`);
+});
+
+test('maskedHashDistance counts only bits textured in both; plain sky never reads as a change', () => {
+  const FULL = 'ffffffffffffffff', NONE = '0000000000000000';
+  assert.equal(maskedHashDistance('0000000000000000', FULL, 'ffffffffffffffff', FULL), 64);
+  assert.equal(maskedHashDistance('0000000000000000', FULL, '00000000000000ff', FULL), 8);
+  assert.equal(maskedHashDistance('0000000000000000', NONE, 'ffffffffffffffff', NONE), 0, 'nothing textured: no change');
+  assert.equal(maskedHashDistance('0123456789abcdef', '00000000000000ff', 'fedcba9876543210', '00000000000000ff'), 64, 'only the textured byte counts, and it differs');
+  // A bit textured in only one picture counts as half a difference (something appeared or went).
+  assert.equal(maskedHashDistance('0000000000000000', 'ffffffff00000000', '0000000000000000', 'ffffffffffffffff'), 64 * (32 / 4) / (32 + 16));
+  assert.equal(maskedHashDistance('bad', FULL, NONE, FULL), 64);
 });
 
 test('dhashDistance counts bits and treats malformed hashes as far apart', () => {

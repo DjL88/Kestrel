@@ -51,6 +51,11 @@ export interface CullMeasures {
    * noise taken off), only for comparing frames of one burst, never against a fixed threshold. See cullDetail.ts.
    */
   subjectDetail?: number;
+  /**
+   * Optional extra: which bits of `dhash` are textured (the two cells really differ), same layout, 16 hex characters.
+   * Burst splitting compares only those bits (`maskedHashDistance`), so plain sky never splits a burst on noise.
+   */
+  dhashMask?: string;
 }
 
 // ---------------------------------------------------------------- tuning
@@ -89,8 +94,27 @@ const STREAK_ANGLE = (20 * Math.PI) / 180;
 /** A panned frame: at least this share of its textured blocks is streaked one way, and the sharpest part is not. */
 const PANNING_SHARE = 0.35;
 const PANNING_SUBJECT_COHERENCE = 0.45;
-/** ... and at least this share of all its blocks (a few streaky blocks in a plain frame are not a pan). */
-const PANNING_MIN_BLOCKS = 0.1;
+/** ... and at least this share of all its blocks (a few streaky blocks, or the soft edge of a foreground blur, are not a pan). */
+const PANNING_MIN_BLOCKS = 0.2;
+/**
+ * ... and the subject (the sharpest blocks that are not streaks, noise-corrected RMS Laplacian at 512 px) is at least
+ * this sharp: about 0.76 on the peak scale. A pan whose subject is smeared too is a failed pan, not an intended one.
+ */
+const PANNING_SUBJECT_SHARP = 20;
+/**
+ * ... and the streaks are soft: their median sharpness is at most this (and at most PANNING_STREAK_SHARE of the
+ * subject's). Panning blur is soft across the streak as well; grass, reeds or ripples in focus are crisp lines.
+ */
+const PANNING_STREAK_SOFT = 10;
+const PANNING_STREAK_SHARE = 0.35;
+/**
+ * ... and spread across most of the frame: in at least this share of the frame's ninths that have texture, at least
+ * PANNING_REGION_SHARE of the textured blocks are streaks (a streaky patch in one corner is not a pan).
+ */
+const PANNING_SPREAD = 2 / 3;
+const PANNING_REGION_SHARE = 0.25;
+/** A beside-the-box reading must itself be this sharp (same units as PANNING_SUBJECT_SHARP), or it is not a reason. */
+const BESIDE_MIN_SHARP = 16;
 /** Mean squared gradient (8-bit luma) for a block to count as textured when looking for streaks. */
 const STREAK_MIN_GRADIENT = 6;
 /** Noise sigma reported at most when too little of the frame is flat to measure it. */
@@ -170,8 +194,18 @@ function residualAfterPlane(values: Float64Array, bw: number, bh: number): numbe
   return Math.sqrt(ss / n);
 }
 
-/** 9x8 area-averaged luma, each row's eight left > right comparisons, as 16 hex characters (row-major, MSB first). */
-function differenceHash(luma: Float32Array, w: number, h: number): string {
+/**
+ * Two neighbouring cells of the hash grid whose mean luma differs by less than this (8-bit) say nothing about the
+ * picture: over plain sky or a smooth wall their order is noise, and the plain difference hash flips there at random.
+ */
+const HASH_MIN_STEP = 3;
+
+/**
+ * 9x8 area-averaged luma, each row's eight left > right comparisons, as 16 hex characters (row-major, MSB first), and
+ * a mask of the same layout with a 1 where the two cells really differ (by HASH_MIN_STEP or more): the textured part of
+ * the picture, so a comparison can ignore the bits that plain sky flips at random (`maskedHashDistance`).
+ */
+function differenceHashes(luma: Float32Array, w: number, h: number): { hash: string; mask: string } {
   const cols = 9, rows = 8;
   const sums = new Float64Array(cols * rows);
   const counts = new Float64Array(cols * rows);
@@ -183,13 +217,43 @@ function differenceHash(luma: Float32Array, w: number, h: number): string {
     for (let x = 0; x < w; x += 1) { sums[row + colOf[x]] += luma[base + x]; counts[row + colOf[x]] += 1; }
   }
   for (let i = 0; i < sums.length; i += 1) sums[i] = counts[i] ? sums[i] / counts[i] : 0;
-  let hex = '';
+  let hex = '', maskHex = '';
   for (let r = 0; r < rows; r += 1) {
-    let byte = 0;
-    for (let c = 0; c < 8; c += 1) byte = (byte << 1) | (sums[r * cols + c] > sums[r * cols + c + 1] ? 1 : 0);
+    let byte = 0, maskByte = 0;
+    for (let c = 0; c < 8; c += 1) {
+      const left = sums[r * cols + c], right = sums[r * cols + c + 1];
+      byte = (byte << 1) | (left > right ? 1 : 0);
+      maskByte = (maskByte << 1) | (Math.abs(left - right) >= HASH_MIN_STEP ? 1 : 0);
+    }
     hex += byte.toString(16).padStart(2, '0');
+    maskHex += maskByte.toString(16).padStart(2, '0');
   }
-  return hex;
+  return { hash: hex, mask: maskHex };
+}
+
+/** Below this many bits textured in both pictures, the masked comparison cannot tell: it reads as no change. */
+const MASKED_MIN_BITS = 8;
+
+/**
+ * How different two pictures are, 0..64, counting only the hash bits that are textured in both (`dhashMask`): the share
+ * of those bits that differ, scaled to 64 so it reads like `dhashDistance`. A bit textured in only one picture counts
+ * as half a difference (something appeared or went). Plain sky in both says nothing, so a bird against an empty sky does
+ * not split its burst on noise. Too few textured bits to tell: 0. Anything malformed: 64.
+ */
+export function maskedHashDistance(a: string, aMask: string, b: string, bMask: string): number {
+  if ([a, aMask, b, bMask].some((s) => typeof s !== 'string' || s.length !== 16)) return 64;
+  let both = 0, differ = 0, one = 0;
+  for (let i = 0; i < 16; i += 1) {
+    const va = HEX_VALUE[a.charCodeAt(i)] ?? -1, vb = HEX_VALUE[b.charCodeAt(i)] ?? -1;
+    const ma = HEX_VALUE[aMask.charCodeAt(i)] ?? -1, mb = HEX_VALUE[bMask.charCodeAt(i)] ?? -1;
+    if (va < 0 || vb < 0 || ma < 0 || mb < 0) return 64;
+    both += POPCOUNT4[ma & mb];
+    differ += POPCOUNT4[(va ^ vb) & ma & mb];
+    one += POPCOUNT4[ma ^ mb];
+  }
+  const weight = both + one / 2;
+  if (weight < MASKED_MIN_BITS) return 0;
+  return (64 * (differ + one / 4)) / weight;
 }
 
 const POPCOUNT4 = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4];
@@ -347,7 +411,10 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   const sharp = new Float64Array(blocks);
   for (let i = 0; i < blocks; i += 1) sharp[i] = Math.sqrt(Math.max(0, energy[i] - margin * noiseEnergy));
 
-  // ---- panning: a structure tensor per block; streaked blocks share one direction and run strongly one way
+  // ---- panning: a structure tensor per block; streaked blocks share one direction and run strongly one way.
+  // A panned shot only when (1) much of the frame is streaked one way, spread across most of it, (2) the streaks are
+  // soft (intended blur: grass, reeds or ripples in focus are crisp lines, not a pan) and (3) the subject, the sharpest
+  // part that is not streaked, is itself sharp (a failed pan, the subject smeared too, is not excused).
   const streak = streakedBlocks(luma, w, h, B, bw, bh);
   let panning = false;
   if (streak.share >= PANNING_SHARE && streak.count >= Math.max(8, blocks * PANNING_MIN_BLOCKS)) {
@@ -355,7 +422,14 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
     const others = Array.from({ length: blocks }, (_, i) => i).filter((i) => streak.textured[i] && !streak.flag[i]).sort((a, b) => sharp[b] - sharp[a]);
     const top = others.slice(0, Math.max(MIN_PEAK_BLOCKS, Math.ceil(blocks * PEAK_SHARE)));
     const coherence = quantile(top.map((i) => streak.coherence[i]), 0.5);
-    panning = top.length >= MIN_PEAK_BLOCKS && sharp[top[0]] >= REGION_MIN_PEAK && coherence < PANNING_SUBJECT_COHERENCE;
+    const subject = top.length ? meanOfTop(top, sharp, top.length) : 0;
+    const streaks: number[] = [];
+    for (let i = 0; i < blocks; i += 1) if (streak.flag[i]) streaks.push(sharp[i]);
+    const streakSharpness = quantile(streaks, 0.5);
+    panning = top.length >= MIN_PEAK_BLOCKS && coherence < PANNING_SUBJECT_COHERENCE
+      && subject >= PANNING_SUBJECT_SHARP
+      && streakSharpness <= Math.min(PANNING_STREAK_SOFT, PANNING_STREAK_SHARE * subject)
+      && streaksSpread(streak, bw, bh);
   }
   // In a panned frame the streaks are crisp across their length but are intended blur: they never count as detail.
   const counts = (i: number) => !(panning && streak.flag[i]);
@@ -439,10 +513,14 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
         // A soft box that does hold structure (a defocused bird, back-focus onto leaves) is a real miss: not searched.
         const near = window.filter(counts).sort((a, b) => sharp[b] - sharp[a]);
         const chosen = near.slice(0, take);
-        if (chosen.length && sharp[chosen[0]] >= REGION_SHARE * peakRaw) {
+        const besideRead = meanOfTop(chosen, sharp, take);
+        if (chosen.length && sharp[chosen[0]] >= REGION_SHARE * peakRaw && besideRead >= BESIDE_MIN_SHARP) {
           focusWhere = 'beside';
-          focusSharpness = toUnit(meanOfTop(chosen, sharp, take));
+          focusSharpness = toUnit(besideRead);
           focusWindow = boundsOf(chosen, bw, B, w, h);
+        } else if (chosen.length && sharp[chosen[0]] >= REGION_SHARE * peakRaw) {
+          // Something lies beside the box, but it is soft too (a smeared subject, a failed pan): no excuse. The box's
+          // own reading stands, a soft one, as it would for any missed focus.
         } else {
           // A plain box with nothing sharp near it: there is nothing to judge the focus on. Unknown, not "missed".
           focusWhere = 'plain';
@@ -509,10 +587,11 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   }
 
   const meanLab: [number, number, number] = labN ? [labL / labN, labA / labN, labB / labN] : [0, 0, 0];
+  const hashes = differenceHashes(luma, w, h);
 
   return {
     peakSharpness, focusSharpness, exposure, clippedHighlights, clippedShadows, noise, separation,
-    dhash: differenceHash(luma, w, h), meanLab, subjectTone: tone, coarseContrast,
+    dhash: hashes.hash, dhashMask: hashes.mask, meanLab, subjectTone: tone, coarseContrast,
     ...(focusWhere ? { focusWhere } : {}), ...(focusWindow ? { focusWindow } : {}), ...(panning ? { panning } : {}),
   };
 }
@@ -542,6 +621,27 @@ function boundsOf(indices: readonly number[], bw: number, B: number, w: number, 
   }
   const fx0 = clamp01((x0 * B) / w), fy0 = clamp01((y0 * B) / h), fx1 = clamp01((x1 * B) / w), fy1 = clamp01((y1 * B) / h);
   return { x: fx0, y: fy0, w: fx1 - fx0, h: fy1 - fy0 };
+}
+
+/** The streaks reach across most of the frame: enough of its ninths (those with texture) are largely streaks. */
+function streaksSpread(streak: { flag: Uint8Array; textured: Uint8Array }, bw: number, bh: number): boolean {
+  const textured = new Array<number>(9).fill(0), streaked = new Array<number>(9).fill(0);
+  for (let by = 0; by < bh; by += 1) {
+    for (let bx = 0; bx < bw; bx += 1) {
+      const i = by * bw + bx;
+      if (!streak.textured[i]) continue;
+      const r = Math.min(2, Math.floor((bx * 3) / bw)) + 3 * Math.min(2, Math.floor((by * 3) / bh));
+      textured[r] += 1;
+      if (streak.flag[i]) streaked[r] += 1;
+    }
+  }
+  let regions = 0, streaky = 0;
+  for (let r = 0; r < 9; r += 1) {
+    if (textured[r] < 4) continue;
+    regions += 1;
+    if (streaked[r] >= PANNING_REGION_SHARE * textured[r]) streaky += 1;
+  }
+  return regions >= 3 && streaky >= PANNING_SPREAD * regions;
 }
 
 /**
