@@ -3,6 +3,7 @@
  * so the web app develops sensor data like the desktop app does. One file at a time. Messages:
  *   in  { type: 'develop', id, url, bytes }           out { type: 'developed', id, jpeg } or { type: 'error', id, message }
  *   in  { type: 'develop16', id, url, bytes }         out { type: 'developed16', id, picture } or { type: 'error', id, message }
+ *   in  { type: 'develop16half', id, url, bytes }     out { type: 'developed16', id, picture } or { type: 'error', id, message }
  *   in  { type: 'mode', id, url, prefix, fileLength } out { type: 'mode', id, mode }      or { type: 'error', id, message }
  * After a failure that stopped the module, the next request starts a fresh instance.
  */
@@ -37,8 +38,9 @@ scope.onmessage = async (event: MessageEvent) => {
       // WebAssembly memory never shrinks: after a big frame, let this instance go so the memory is given back.
       if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) instance = null;
       scope.postMessage({ type: 'developed', id: message.id, jpeg: jpeg.buffer }, [jpeg.buffer]);
-    } else if (message.type === 'develop16') {
-      const picture = raw.develop16(new Uint8Array(message.bytes as ArrayBuffer));
+    } else if (message.type === 'develop16' || message.type === 'develop16half') {
+      const bytes = new Uint8Array(message.bytes as ArrayBuffer);
+      const picture = message.type === 'develop16half' ? raw.develop16Half(bytes) : raw.develop16(bytes);
       if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) instance = null;
       scope.postMessage({ type: 'developed16', id: message.id, picture: picture.buffer }, [picture.buffer]);
     } else if (message.type === 'mode') {

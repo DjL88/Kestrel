@@ -9,4 +9,4 @@ pub mod nikon_he;
 pub mod scene_develop;
 mod develop;
 
-pub use develop::{apply_orientation, correct_geometry, correct_sensor, develop_as_shot, develop_corrected, with_comment, develop_jpeg, develop_jpeg_screen, develop_rgb16, explain, rgb16_bytes};
+pub use develop::{apply_orientation, correct_geometry, correct_sensor, develop_as_shot, develop_corrected, with_comment, develop_jpeg, develop_jpeg_screen, develop_rgb16, develop_rgb16_half, explain, rgb16_bytes};

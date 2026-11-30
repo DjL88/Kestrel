@@ -66,10 +66,27 @@ pub fn explain(error: &str) -> String {
 /// The developed picture at 16 bits per channel (display-encoded sRGB), turned the way the camera was held: exactly what
 /// `develop_jpeg` encodes, before it is reduced to 8 bits. The editor's 16-bit export starts from this.
 pub fn develop_rgb16(bytes: &[u8]) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
+    develop_rgb16_sized(bytes, false)
+}
+
+/// The same 16-bit picture at half the sensor's width and height (about 4,100 px across on a 45-megapixel Nikon Z 8),
+/// for editing copies the app shrinks to a few thousand pixels anyway. Each 2 x 2 Bayer block is taken as one pixel
+/// instead of demosaicing (`scene_develop::develop_display_rgb16_half`), then the same As shot develop runs at this
+/// size: the camera's look, lens geometry, colour and luminance noise reduction read from this picture's own (binned,
+/// so lower) noise, and capture sharpening for this size. About five times faster than the full develop with a
+/// fraction of its memory, and it looks like the full develop shrunk by half (tests:
+/// `the_half_as_shot_develop_looks_like_the_full_one_shrunk*`). Sensors the half-size path doesn't cover (X-Trans,
+/// four-colour, monochrome) come back at full size, so callers read the size from the picture. Detail views and exports
+/// keep the full develop.
+pub fn develop_rgb16_half(bytes: &[u8]) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
+    develop_rgb16_sized(bytes, true)
+}
+
+fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<ImageBuffer<Rgb<u16>, Vec<u16>>, String> {
     let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
     let lens = correct_sensor(bytes, &mut raw);
     // Start from the camera's own look (its embedded JPEG), as the editor's picture does.
-    let rgb16 = match develop_as_shot(bytes, &raw, &lens, false)? {
+    let rgb16 = match develop_as_shot(bytes, &raw, &lens, half)? {
         Some((display, _look)) => display,
         None => RawDevelop::default()
             .develop_intermediate(&raw)

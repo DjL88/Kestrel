@@ -112,6 +112,22 @@ export async function developRaw16InBrowser(file: Blob, options: RawAskOptions =
   return reply.picture;
 }
 
+/**
+ * The same 16-bit picture at half the sensor's width and height (about 4,100 px across on a 45-megapixel frame), for
+ * editing copies that are shrunk to a few thousand pixels anyway: each 2 × 2 sensor block becomes one pixel, then the
+ * same As shot develop runs (camera look, lens geometry, noise reduction and capture sharpening for that size), so it
+ * looks like the full develop shrunk by half, faster and with a fraction of the memory. Same layout as
+ * `developRaw16InBrowser` (read the size from the picture: sensors the half-size develop doesn't cover come back at full
+ * size), same queue, and the same `timeoutMs` behaviour: a develop still running that long after it started is stopped
+ * (`RawDevelopTimedOut`) and the next file gets a fresh decoder. Detail views and exports keep the full develop.
+ */
+export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptions = {}): Promise<ArrayBuffer> {
+  const bytes = await file.arrayBuffer();
+  const reply = await ask({ type: 'develop16half', bytes }, [bytes], options);
+  if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
+  return reply.picture;
+}
+
 /** Inspect the file header and propagate unavailable or failed inspections. */
 export async function inspectSensorModeInBrowser(file: Blob, prefixBytes: number): Promise<WasmSensorMode> {
   const prefix = await file.slice(0, prefixBytes).arrayBuffer();

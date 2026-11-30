@@ -81,6 +81,8 @@ interface RawExports {
   kr_free(pointer: number, length: number): void;
   kr_develop(pointer: number, length: number): number;
   kr_develop16(pointer: number, length: number): number;
+  /** Binaries built before the half-size develop don't have it. */
+  kr_develop16_half?(pointer: number, length: number): number;
   kr_sensor_mode(pointer: number, length: number, fileLength: number): number;
   kr_result_pointer(): number;
   kr_result_len(): number;
@@ -93,6 +95,12 @@ export interface RawWasm {
   develop(file: Uint8Array): Uint8Array;
   /** The full-size 16-bit picture: width and height (u32), then RGB samples (u16), all little-endian. */
   develop16(file: Uint8Array): Uint8Array;
+  /**
+   * The same picture at half the sensor's width and height (each 2 × 2 sensor block one pixel, then the same develop),
+   * about five times faster: for editing copies. Same layout; read the size from it, because sensors the half-size
+   * develop doesn't cover (and binaries built before it) give the full size.
+   */
+  develop16Half(file: Uint8Array): Uint8Array;
   sensorMode(prefix: Uint8Array, fileLength: number): WasmSensorMode;
   /** The module's memory now. WebAssembly memory only ever grows, so this is the high-water mark so far. */
   memoryBytes(): number;
@@ -134,6 +142,7 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
   return {
     develop: (file) => run(file, (pointer, length) => raw.kr_develop(pointer, length)),
     develop16: (file) => run(file, (pointer, length) => raw.kr_develop16(pointer, length)),
+    develop16Half: (file) => run(file, (pointer, length) => (raw.kr_develop16_half ?? raw.kr_develop16)(pointer, length)),
     memoryBytes: () => raw.memory.buffer.byteLength,
     sensorMode(prefix, fileLength) {
       const code = withInput(prefix, (pointer) => raw.kr_sensor_mode(pointer, prefix.length, Math.max(fileLength, prefix.length)));

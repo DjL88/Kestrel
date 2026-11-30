@@ -66,6 +66,23 @@ pub unsafe extern "C" fn kr_develop16(pointer: *const u8, len: usize) -> u32 {
     }
 }
 
+/// Develop the RAW file to its 16-bit picture at half the sensor's width and height (`kestrel_raw::develop_rgb16_half`,
+/// same layout as `kr_develop16`), for editing copies: about five times faster than `kr_develop16` and a fraction of
+/// its memory. Sensors the half-size path doesn't cover come back at full size; the size is in the result. Returns 0
+/// with the picture as the result, or 1 with a plain-English message as the result.
+///
+/// # Safety
+/// `pointer` must point to `len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_develop16_half(pointer: *const u8, len: usize) -> u32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    keep(Vec::new());
+    match kestrel_raw::develop_rgb16_half(bytes) {
+        Ok(picture) => { let out = kestrel_raw::rgb16_bytes(&picture); drop(picture); keep(out); 0 }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
+}
+
 /// 0 for an ordinary RAW, 1 for Nikon High Efficiency, 2 for High Efficiency*, 3 for "send more of the file", from a
 /// file's first bytes and full length.
 ///
