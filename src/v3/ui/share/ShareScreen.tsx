@@ -84,6 +84,10 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   const [progress, setProgress] = useState<SaveProgress | null>(null);
   const [running, setRunning] = useState(false);
   const stop = useRef<AbortController | null>(null);
+  const saveNow = useRef<() => void>(() => {});
+  // A save belongs to this screen: leaving Share stops it (the message says how many files were saved), so no save
+  // runs on unseen and a second one can never start alongside it.
+  useEffect(() => () => stop.current?.abort(), []);
 
   useEffect(() => { if (mode === 'collage' && !collage && picks.length) setCollage(startCollage(picks)); }, [mode, collage, picks]);
 
@@ -108,6 +112,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
     'edit.redo': (phase) => { if (phase === 'press') history.redo(); },
     'photo.next': (phase) => { if (phase === 'press') go(1); },
     'photo.prev': (phase) => { if (phase === 'press') go(-1); },
+    'share.save': (phase) => { if (phase === 'press') saveNow.current(); },
   });
 
   if (!current || !share || !base || !finish) {
@@ -158,6 +163,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
     : mode === 'carousel' ? say('carouselSave', { count: carouselList.length })
       : say('collageSave', { page: collage ? pageName(collage.page) : '' });
   const canSave = !running && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselList.length >= 2 : !!collage);
+  saveNow.current = () => { if (canSave) save(); };
 
   const footer = (
     <section className="v3-share-save" aria-label={T.saveHeading}>

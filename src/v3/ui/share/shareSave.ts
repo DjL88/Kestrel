@@ -6,9 +6,13 @@
  * 2. Every other file (other shapes, borders, overlays, carousel panels, collage pages) is drawn by the SAME code as
  *    the preview (shareDraw.ts) from the engine's full-size exact develop (`engine.detailTiles` of the base frame), and
  *    saved as JPEG. LOCAL ADAPTER: the engine contract has no way to carry shapes, borders or overlays yet; when P1
- *    adds one (see the P7 report), route 2 moves into the export job and shows in the Jobs bar too.
+ *    adds one (see the P7 report), route 2 moves into the export job and shows in the Jobs bar too. Until then route 2
+ *    stops when the person leaves Share (ShareScreen aborts it), so no save runs unseen.
+ *    Files too large for this browser's canvas are refused with a reason (msgShareTooLarge), never shrunk; a collage
+ *    with a photo that would be enlarged is not saved (msgShareEnlarged).
  */
 import { collagePage, type CollageDocument } from '../../../core/collage';
+import { maxCanvasPixels } from '../../../core/exportLimits';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
 import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
@@ -23,12 +27,18 @@ import { colourOf, drawShape, loadImage, type DrawSource } from './shareDraw';
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
 export interface SaveProgress { done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
 
+/** The largest canvas this browser can draw (iOS and iPadOS Safari stop near 16.7 MP); larger files are refused, never shrunk. */
+function canvasLimit(): number {
+  return maxCanvasPixels({ userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints });
+}
+
 /** The full-size exact picture of a photo's base frame, or the reason it cannot be had. */
 async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ source: DrawSource & { image: ImageBitmap }; base: PhotoBase } | { reason: string }> {
   const base = photoBase(photo);
   if (base.turned) return { reason: 'msgShareTurned' };
   const rect = basePixelRect(base);
   if (!rect) return { reason: 'msgShareNeedsEdit' };
+  if (rect.width * rect.height > canvasLimit()) return { reason: 'msgShareTooLarge' };
   const tiles = await engine.detailTiles(photo.id, [rect]);
   const tile = tiles[0];
   if (!tile) return { reason: 'msgShareNeedsEdit' };
@@ -42,6 +52,7 @@ async function encode(canvas: HTMLCanvasElement, quality: number): Promise<Blob>
 }
 
 function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
+  if (width * height > canvasLimit()) throw new Error('msgShareTooLarge');
   const canvas = document.createElement('canvas');
   canvas.width = width; canvas.height = height;
   const ctx = canvas.getContext('2d');
@@ -74,8 +85,6 @@ export async function saveShapes(
       photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'],
       name: say('shareJobName', { count: engineIds.length }),
     });
-    const ext = options.file === 'tiff16' ? 'tif' : 'jpg';
-    for (const id of engineIds) shareFileName(byId.get(id)?.name ?? id, { id: 'frame', preset: 'frame' }, 1, false, ext, used);
     progress.done += engineIds.length;
     progress.inJob = engineIds.length;
     tell();
@@ -90,6 +99,7 @@ export async function saveShapes(
     if (!photo) continue;
     if (signal.aborted) break;
     const got = await fullSource(engine, photo);
+    if (signal.aborted) { if (!('reason' in got)) got.source.image.close(); break; }
     if ('reason' in got) {
       for (const _ of list) { progress.failed.push({ name: photo.name, reason: got.reason }); progress.done += 1; }
       tell();
@@ -146,6 +156,7 @@ export async function saveCarousel(
         if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
         held = { id: photo.id, got: await fullSource(engine, photo) };
       }
+      if (signal.aborted) break;
       const got = held.got;
       if ('reason' in got) { progress.failed.push({ name: photo.name, reason: got.reason }); progress.done += 1; tell(); continue; }
       try {
@@ -193,7 +204,10 @@ export async function saveCollage(
   try {
     const format = PAGE_FORMAT[page];
     const output = format === 'a4-portrait' ? { kind: 'print' as const, dpi: 300 as const } : { kind: 'social' as const, scale: { kind: 'x2' as const } };
-    const canvas = await renderCollagePage({ ...doc, format }, collagePage(doc), load, false, { output, acceptLowResolution: true });
+    // Never enlarged: a window with too few pixels for this page stops the save (the panel says how many, before).
+    let enlarged = 0;
+    const canvas = await renderCollagePage({ ...doc, format }, collagePage(doc), load, false, { output, onWindow: (drawn) => { if (drawn.low) enlarged += 1; } });
+    if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
     downloadBlob(blob, `inflight-collage-${page}.jpg`);

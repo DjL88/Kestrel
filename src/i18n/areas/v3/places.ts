@@ -59,6 +59,7 @@ export const places = {
   cmdPlaceChoose: "Go to Choose (in Edit: the picks grid)",
   cmdPlaceEdit: "Go to Edit",
   cmdPlaceShare: "Go to Share (on Share: save the files)",
+  cmdShareSave: "Save the files (on Share)",
   cmdJobs: "Show or hide the receipts",
   cmdKeys: "Show this list of keys",
   cmdSettings: "Settings",

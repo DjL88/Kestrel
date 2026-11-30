@@ -143,6 +143,8 @@ export const share = {
   shareJobName: "Share · {count} photos",
   msgShareNeedsEdit: "Edit this photo first.",
   msgShareTurned: "Turned or straightened: Your frame only for now.",
+  msgShareTooLarge: "Too large for this device: Your frame only.",
+  msgShareEnlarged: "Not saved: a photo would be enlarged.",
   msgShareCouldNotDraw: "Could not make this file.",
 
   // Carousel

@@ -18,6 +18,7 @@ import type { TextKey } from '../text';
 export type V3CommandId =
   | 'place.add' | 'place.choose' | 'place.edit' | 'place.share'
   | 'jobs.toggle' | 'help.keys' | 'app.settings' | 'file.open' | 'panel.dockCycle' | 'nav.back'
+  | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
   | 'view.before' | 'view.zoom' | 'view.zoomIn' | 'view.zoomOut' | 'view.picks'
@@ -56,6 +57,9 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'file.open', group: 'places', label: 'cmdOpen', owner: 'shell', chords: ['Mod+KeyO'], worksInFields: true, allowRepeat: false },
   { id: 'nav.back', group: 'places', label: 'cmdBack', owner: 'place', chords: ['Escape'], worksInFields: false, allowRepeat: false,
     fallback: { key: 'Escape', code: 'Escape' } },
+
+  // On Share, Mod+E saves the files (Share registers it); elsewhere Mod+E goes to Share.
+  { id: 'share.save', group: 'places', label: 'cmdShareSave', owner: 'place', chords: ['Mod+KeyE'], worksInFields: false, allowRepeat: false },
 
   { id: 'edit.undo', group: 'photo', label: 'cmdUndo', owner: 'place', chords: ['Mod+KeyZ'], worksInFields: false, allowRepeat: true,
     fallback: { key: 'z', code: 'KeyZ', mod: true } },
