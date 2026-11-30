@@ -52,7 +52,7 @@ async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline
   const t0 = Date.now();
   await page.getByTestId('v3-add-input').setInputFiles(copies);
   await expect(page.getByTestId('v3-tile')).toHaveCount(N, { timeout: 600_000 });
-  const edit = page.getByRole('button', { name: new RegExp(`^Edit ${N} picks?\\b`) });
+  const edit = page.getByRole('button', { name: new RegExp(`^Edit (${N} picks?|my best ${N})\\b`) });
   await edit.waitFor({ timeout: 1_200_000 });
   const tMeasured = Date.now();
   await edit.click();
