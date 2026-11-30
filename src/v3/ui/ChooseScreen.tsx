@@ -58,7 +58,7 @@ function timeRange(group: ShootGroup): string {
   return from === to ? from : `${from}–${to}`;
 }
 
-export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; snapshot: V3Snapshot; onEdit: () => void }) {
+export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; snapshot: V3Snapshot; onEdit: (id?: string) => void }) {
   const tell = useSay();
   const shellPhone = useShellLayout() === 'phone';
   const narrow = useMedia('(max-width: 760px)');
@@ -178,7 +178,7 @@ export function ChooseScreen({ engine, snapshot, onEdit }: { engine: V3Engine; s
     if (!selected) return;
     if (!selected.picked) { tell('info', T.chAddToPicksFirst); return; }
     engine.setFocus(selected.id);
-    onEdit();
+    onEdit(selected.id);
   }, [selected, engine, onEdit, tell]);
 
   /** A decision for the ticked photos when there are any, else the selected one. */

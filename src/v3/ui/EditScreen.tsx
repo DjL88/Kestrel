@@ -46,9 +46,11 @@ function remember(key: string, on: boolean) {
 
 interface Draft { id: string; recipe: PhotoEdit; since: number }
 
-export function EditScreen({ engine, snapshot, onChoose, onExport }: {
+export function EditScreen({ engine, snapshot, startId = null, onChoose, onExport }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
+  /** The pick to open on (Choose's Enter); null or a photo that is no longer a pick opens the first pick. */
+  startId?: string | null;
   onChoose: () => void;
   onExport: () => void;
 }) {
@@ -56,7 +58,7 @@ export function EditScreen({ engine, snapshot, onChoose, onExport }: {
   const phone = layout === 'phone';
   const tell = useSay();
   const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [currentId, setCurrentId] = useState<string | null>(startId);
   const index = Math.max(0, picks.findIndex((photo) => photo.id === currentId));
   const current = picks[index] ?? null;
   const id = current?.id ?? null;

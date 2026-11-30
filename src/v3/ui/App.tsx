@@ -67,6 +67,8 @@ export default function App({ engine }: { engine: V3Engine }) {
   const isMac = useMemo(isMacPlatform, []);
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
   const [place, setPlace] = useState<Place>('add');
+  /** The pick Edit opens on when Choose sends one (Enter on a pick); null opens the first pick. */
+  const [editStart, setEditStart] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetName>(null);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
@@ -239,8 +241,8 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onForget={content.photos > 0 ? () => { engine.clear(); setPlace('add'); } : undefined}
                     />
                   )}
-                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={() => go('edit')} />}
-                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} onChoose={() => go('choose')} onExport={() => go('share')} />}
+                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={(id) => { setEditStart(id ?? null); go('edit'); }} />}
+                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={editStart} onChoose={() => go('choose')} onExport={() => go('share')} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} />}
                 </>
               )}
