@@ -11,6 +11,8 @@ import type { V3Engine, V3Measures } from '../contract';
 
 type Sent = { lane: string; job: EditJob };
 const sent: Sent[] = [];
+/** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
+const evicted = new Set<string>();
 
 /** A stand-in edit or measure worker: answers each job at once with the protocol's replies. */
 class FakeWorker {
@@ -59,7 +61,7 @@ class FakeWorker {
       this.working.add(job.id);
       this.reply({ type: 'adopted', job: job.job, id: job.id });
     } else if (job.type === 'render') {
-      this.reply(this.working.has(job.id)
+      this.reply(this.working.has(job.id) && !evicted.has(job.id)
         ? { type: 'rendered', job: job.job, id: job.id, bitmap, width: 2, height: 1, ms: 1 }
         : { type: 'missing', job: job.job, id: job.id });
     } else if (job.type === 'encode') {
@@ -123,6 +125,12 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
 
   const [a, b] = engine.snapshot().photos.map((p) => p.id);
 
+  // "Exact" always means the exact picture is on screen: never said while no exact picture has landed.
+  const saidExactTooSoon: string[] = [];
+  const stopWatching = engine.subscribe(() => {
+    for (const p of engine.snapshot().photos) if (p.edit.renderState === 'exact' && !p.edit.exactSeq) saidExactTooSoon.push(p.id);
+  });
+
   await t.test('picks are analysed in the background lane and adopted by the foreground lane: developed once each', async () => {
     const developsBefore = sent.length;
     engine.editPicks();
@@ -132,6 +140,53 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => sent.filter((s) => s.job.type === 'adopt').length === 2);
     assert.ok(sent.filter((s) => s.job.type === 'adopt').every((s) => s.lane === 'foreground'));
     await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
+  });
+
+  await t.test('a background pick (a JPEG, no bitmap) reads Preview, never Exact', () => {
+    for (const p of engine.snapshot().photos) {
+      assert.equal(p.edit.exactSeq, 0);
+      assert.equal(p.edit.renderState, 'preview');
+      assert.equal(engine.exactBitmap(p.id), null);
+    }
+    assert.deepEqual(saidExactTooSoon, []);
+  });
+
+  await t.test('opening an evicted background pick keeps its JPEG: no develop, no second render', async () => {
+    evicted.add(a);
+    const before = sent.length;
+    const afterUrl = engine.snapshot().photos.find((p) => p.id === a)!.edit.afterUrl;
+    engine.setFocus(a);
+    await settle(() => sent.slice(before).some((s) => s.job.type === 'render'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const jobs = sent.slice(before).map((s) => s.job);
+    assert.deepEqual(jobs.map((j) => j.type), ['render'], 'one render only, and no develop after "missing"');
+    assert.equal((jobs[0] as { ifResident?: boolean }).ifResident, true);
+    const photo = engine.snapshot().photos.find((p) => p.id === a)!;
+    assert.equal(photo.edit.status, 'ready');
+    assert.equal(photo.edit.renderState, 'preview');
+    assert.equal(photo.edit.afterUrl, afterUrl, 'the JPEG stays');
+    assert.equal(photo.edit.message, null);
+    engine.setFocus(null);
+    evicted.delete(a);
+  });
+
+  await t.test('opening a resident background pick renders it exactly once: lossless, then Exact', async () => {
+    const before = sent.length;
+    engine.setFocus(b);
+    await settle(() => (engine.snapshot().photos.find((p) => p.id === b)!.edit.exactSeq ?? 0) >= 1);
+    const photo = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(photo.edit.renderState, 'exact');
+    assert.ok(engine.exactBitmap(b));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const renders = sent.slice(before).filter((s) => s.job.type === 'render');
+    assert.equal(renders.length, 1);
+    assert.equal(renders[0].lane, 'foreground');
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'analyse').length, 0, 'no develop');
+    engine.setFocus(b); // already exact: nothing more to do
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'render').length, 1);
+    engine.setFocus(null);
+    assert.deepEqual(saidExactTooSoon, []);
   });
 
   await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {
@@ -219,5 +274,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.find((j) => j.id === failId)!.failed[0].message, 'videoNoEncoder');
   });
 
+  stopWatching();
+  assert.deepEqual(saidExactTooSoon, [], 'never Exact before an exact picture');
   engine.dispose();
 });
