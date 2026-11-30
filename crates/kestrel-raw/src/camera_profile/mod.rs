@@ -13,7 +13,8 @@
 //! 6. `profile`: the shareable result (fitted statistics only).
 //!
 //! Everything is pure except `cache` and `guard`, which the command-line tool (`bin/inflight-camera-profile.rs`) uses
-//! for its output folder. Applying a profile in the develop and the fallback between cameras (`src/core/cameraProfileMatch.ts`) come after.
+//! for its output folder. Applying a profile in the develop and the fallback between cameras (a TypeScript matcher, kept at commit 7540fa9 for
+//! the integration PR) come after.
 
 pub mod align;
 pub mod cache;
