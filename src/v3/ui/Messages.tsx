@@ -1,6 +1,6 @@
 /**
- * Messages that wait (rules in `messages.ts`). They sit beside the photo, never on it: top right on a computer, above
- * the thumb row on a phone. An error is read out at once and stays until dismissed; anything else is read politely and
+ * Messages that wait (rules in `messages.ts`). They sit beside the photo, never over a control: top right on a computer, under
+ * the top bar on a phone, one at a time besides errors. An error is read out at once and stays until dismissed; anything else is read politely and
  * stays at least 6 s, its clock stopped while the pointer is over the messages or focus is inside them. Each message
  * says what it is in words and an icon (never colour alone). Recent messages lists everything said, newest first.
  */
@@ -53,7 +53,9 @@ export function MessageStack({ state, onDismiss, onPause }: {
   const focus = useRef(false);
   const update = () => onPause(hover.current || focus.current);
   const errors = state.showing.filter((m) => m.kind === 'error');
-  const others = state.showing.filter((m) => m.kind !== 'error');
+  // One message at a time besides errors: the newest says what just happened, the rest are in Recent messages. A stack
+  // of three covered working controls (Choose's stepper, Share's version buttons, the phone sheet).
+  const others = state.showing.filter((m) => m.kind !== 'error').slice(-1);
   return (
     <section
       className="v3-messages"

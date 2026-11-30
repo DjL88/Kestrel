@@ -39,7 +39,7 @@
   border: 1px solid transparent; background: transparent; color: var(--text-primary); cursor: pointer; padding: 0;
 }
 .v3-shell-icon-button:hover { background: var(--bg-surface-hover); border-color: var(--border-default); }
-.v3-shell-icon-button.is-small { width: 40px; height: 40px; }
+.v3-shell-icon-button.is-small { width: var(--v3-target); height: var(--v3-target); }
 .v3-shell[data-layout="tablet"] .v3-shell-icon-button.is-small, .v3-shell[data-input="pen"] .v3-shell-icon-button.is-small,
 .v3-shell[data-input="touch"] .v3-shell-icon-button.is-small { width: 48px; height: 48px; }
 
@@ -113,7 +113,7 @@
   font: inherit; font-size: 0.8em; font-weight: 600; cursor: pointer;
 }
 .v3-tab[aria-current="page"] { border-top-color: var(--brand-accent); background: var(--brand-accent-soft); color: var(--text-primary); font-weight: 800; }
-.v3-tab .v3-place-badge { position: absolute; top: 4px; right: 50%; transform: translateX(26px); font-size: 0.75em; line-height: 16px; max-width: 48px; }
+.v3-tab .v3-place-badge { position: absolute; top: 4px; right: 50%; transform: translateX(26px); font-size: 11px; line-height: 16px; max-width: 48px; }
 
 /* ---------------------------------------------------------------- Jobs */
 .v3-jobs { flex: none; background: var(--bg-surface); border-top: 1px solid var(--border-default); }
@@ -135,7 +135,7 @@
 .v3-receipt-list, .v3-receipt-items, .v3-recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .v3-receipt { padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface); display: flex; flex-direction: column; gap: 4px; }
 .v3-receipt-title { display: flex; align-items: center; gap: 6px; }
-.v3-receipt details summary { cursor: pointer; min-height: 32px; display: flex; align-items: center; font-weight: 600; }
+.v3-receipt details summary { cursor: pointer; min-height: var(--v3-target); display: flex; align-items: center; font-weight: 600; }
 .v3-receipt-items { max-height: 220px; overflow-y: auto; font-size: 0.9em; }
 .v3-receipt-name { font-weight: 600; overflow-wrap: anywhere; }
 .v3-recent { margin-top: 8px; }
@@ -143,9 +143,10 @@
 .v3-recent-list svg { flex: none; margin-top: 3px; }
 
 /* ---------------------------------------------------------------- messages that wait */
-/* Bottom left of the stage, just above the Jobs bar: never over a panel's header or the place's primary button. */
-.v3-messages { position: absolute; bottom: 12px; left: 16px; z-index: 35; width: min(380px, calc(100% - 32px)); pointer-events: none; }
-.v3-shell[data-layout="phone"] .v3-messages { bottom: 8px; left: 16px; }
+/* Top right of the stage on a computer (beside the photo's corner, clear of the tool rows, footers and the primary
+   button below), and just under the top bar on a phone (the sheet's controls stay free). One message at a time. */
+.v3-messages { position: absolute; top: 12px; right: 16px; z-index: 35; width: min(360px, calc(100% - 32px)); pointer-events: none; }
+.v3-shell[data-layout="phone"] .v3-messages { top: 8px; right: 12px; left: 12px; width: auto; }
 .v3-message-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .v3-message-list + .v3-message-list { margin-top: 8px; }
 .v3-message-list:empty { display: none; }
