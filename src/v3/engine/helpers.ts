@@ -227,6 +227,8 @@ export interface PersistedPhoto {
   off?: V3AutoPart[];
   /** The base frame (absent = the whole picture). */
   framing?: PhotoFraming;
+  /** How the pick is prepared: true = by hand (opened as shot), false = with Auto (absent until first prepared). */
+  byHand?: boolean;
   /** An original's second versions, by number (absent when it has none); each is kept under `<key>#copy<n>`. */
   copies?: number[];
 }
@@ -270,6 +272,7 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
   return {
     decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
     ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
+    ...(typeof v.byHand === 'boolean' ? { byHand: v.byHand } : {}),
   };
 }
 

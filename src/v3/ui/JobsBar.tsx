@@ -10,6 +10,7 @@ import type { MessageState } from './messageQueue';
 import { RecentMessages } from './Messages';
 import { percentOf, type JobsView, type Receipt, type ShellJob } from './jobs';
 import { ShellIcon } from './ShellIcons';
+import { canShowSaved, showSaved } from '../../providers/v3Save';
 import { HybridPlaces } from './HybridStatus';
 import { T, say } from './text';
 
@@ -78,6 +79,13 @@ function DoneCard({ receipt }: { receipt: Receipt }) {
       </p>
       <p>{receipt.summary}</p>
       {receipt.notes.map((note) => <p key={note}>{note}</p>)}
+      {receipt.reveal && canShowSaved() && (
+        <p>
+          <button type="button" className="v3-shell-button" data-testid="v3-receipt-show" title={T.savedTipShowFolder} onClick={() => { void showSaved(receipt.reveal!); }}>
+            {T.savedShowFolder}
+          </button>
+        </p>
+      )}
       {receipt.items.length > 0 && (
         <details>
           <summary>{say('badgePhotos', { count: receipt.items.length })}</summary>
