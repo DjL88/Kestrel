@@ -318,7 +318,7 @@ export function CollagePanelControls({ state, onState, picks, footer }: { state:
   const aspect = size.width / size.height;
   const output = state.output ?? 'jpeg';
   const pdfSize = state.pdfSize ?? 'a4';
-  const pdf = pdfCheck(page, pdfSize, (id) => { const p = photos.get(id); return p && p.edit.pixels ? photoBase(p) : null; });
+  const pdf = pdfCheck(page, state.doc.format, pdfSize, (id) => { const p = photos.get(id); return p && p.edit.pixels ? photoBase(p) : null; });
   const bg = state.bg ?? { kind: 'colour' as const, colour: page.background };
   const setBg = (next: CollageBackground) => onState({ ...state, bg: next, doc: modifyCollagePage(state.doc, backgroundPatch(next)) });
   const fromPhotos = async () => {
@@ -431,7 +431,7 @@ export function CollagePanelControls({ state, onState, picks, footer }: { state:
           </div>
           <p className="v3-muted v3-small"><span>{T.collagePdfNote}</span> · <span title={T.collageBleedTip}>{T.collageBleed}</span></p>
           <p className="v3-small" data-testid="v3-collage-pdf-check" role="status">
-            {pdf.low > 0 ? say('collagePdfLow', { count: pdf.low }) : pdf.unknown > 0 ? T.collagePdfUnknown : T.collagePdfOk}
+            {pdf.unsupported ? T.collagePdfUnsupported : pdf.low > 0 ? say('collagePdfLow', { count: pdf.low }) : pdf.unknown > 0 ? T.collagePdfUnknown : T.collagePdfOk}
           </p>
         </>
       )}

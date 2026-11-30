@@ -236,21 +236,17 @@ export function VideoView({ settings, onSettings, preview, rows, phone, reducedM
             <div className="v3-video-screen" style={{ width, height }}>
               {plan ? <canvas ref={canvas} className="v3-video-canvas" data-testid="v3-video-preview" role="img" aria-label={say('videoPreview', { shape: settings.shape })} />
                 : <div className="v3-share-waiting">{failed ?? T.sharePreviewWaiting}</div>}
-              {phone && plan && (
-                <>
-                  <button type="button" className="v3-video-play-over" aria-label={playLabel} title={playLabel} onClick={toggle}>{playing ? '❚❚' : '▶'}</button>
-                  <span className="v3-video-badge">{say('videoSeconds', { n: settings.seconds })} · {settings.shape}</span>
-                </>
-              )}
             </div>
           </figure>
         </div>
         {plan && (
           <div className="v3-video-timeline">
-            {!phone && <button type="button" className="v3-video-play" aria-label={playLabel} title={playLabel} onClick={toggle} data-testid="v3-video-play">{playing ? '❚❚' : '▶'}</button>}
+            {/* Play and the length sit under the picture on a phone too: nothing is drawn over the photo. */}
+            <button type="button" className="v3-video-play" aria-label={playLabel} title={playLabel} onClick={toggle} data-testid="v3-video-play">{playing ? '❚❚' : '▶'}</button>
             <input type="range" min={0} max={Math.max(0, frames - 1)} step={1} value={at} aria-label={T.videoTimeline} title={T.videoTimeline} aria-valuetext={time}
               onChange={(event) => { setPlaying(false); setAt(Number(event.currentTarget.value)); }} data-testid="v3-video-scrub" />
             <span className="v3-video-time" aria-hidden="true">{time}</span>
+            {phone && <span className="v3-video-length-note v3-muted v3-small">{say('videoSeconds', { n: settings.seconds })} · {settings.shape}</span>}
           </div>
         )}
       </div>
