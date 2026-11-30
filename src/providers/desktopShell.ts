@@ -5,6 +5,18 @@ export const isDesktopApp = () => typeof window !== 'undefined' && '__TAURI_INTE
 /** The app shell on a phone or tablet (Tauri mobile). It has no native RAW commands; it uses the WebAssembly pipeline. */
 export const isMobileShell = () => isDesktopApp() && typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
+/**
+ * Which optional model packs this device takes: 'desktop' in the desktop app, 'phone' on a phone or tablet and in an
+ * ordinary browser. Desktop-only packs (SAM 2.1, BioCLIP 2) are offered in the desktop app; a development or test build
+ * may also offer them in a desktop browser (`VITE_V3_DESKTOP_PACKS_IN_BROWSER=1`, never set for a release), so the
+ * same onnxruntime-web path the desktop app's web view runs can be measured in Chromium. A phone never gets them.
+ */
+const desktopPacksInBrowser = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_V3_DESKTOP_PACKS_IN_BROWSER === '1';
+const phoneLike = () => typeof navigator !== 'undefined'
+  && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && !globalThis.matchMedia?.('(pointer: fine)').matches));
+export const packDeviceTier = (): 'desktop' | 'phone' =>
+  (isDesktopApp() ? (isMobileShell() ? 'phone' : 'desktop') : desktopPacksInBrowser && !phoneLike() ? 'desktop' : 'phone');
+
 /** InFlight's RAW pipeline is compiled into this shell natively (Windows, macOS, Linux). Same code as the WebAssembly one. */
 export const hasNativeRaw = () => isDesktopApp() && !isMobileShell();
 

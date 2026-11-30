@@ -25,7 +25,9 @@ const PACK_FILES: Record<string, Record<string, number>> = {
   },
   speciesBestPicks: { 'bioclip2-image-fp16.onnx': 608152397, 'bioclip2-species.json': 13250338 },
 };
-const present = (role: string) => Object.entries(PACK_FILES[role]).every(([file, bytes]) => existsSync(join(MODELS, file)) && statSync(join(MODELS, file)).size === bytes);
+// BioCLIP 2 may be a local re-export (its own sizes, recorded in bioclip2-local.json and repinned by the config).
+const present = (role: string) => Object.entries(PACK_FILES[role]).every(([file, bytes]) => existsSync(join(MODELS, file))
+  && (statSync(join(MODELS, file)).size === bytes || (role === 'speciesBestPicks' && existsSync(join(MODELS, 'bioclip2-local.json')))));
 const CORE_PACKS = ['subjectLabels', 'subjectBoxes', 'subjectOutline'];
 
 /** What each photo shows, by hand (scripts/v3/subject-photos.mjs). */
