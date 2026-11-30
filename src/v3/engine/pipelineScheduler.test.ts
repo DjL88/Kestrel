@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { DEVELOP_MB, INTERFACE_RESERVE_MB, MAX_PIPELINE_WORKERS, PipelineScheduler, planPool, type PipelineTask, type PoolPlan } from './pipelineScheduler';
+
+/** A stub runner: every task waits until the test finishes it, so what is running at each moment can be checked. */
+function stubs() {
+  const open = new Map<string, { resolve: (v: string) => void; reject: (e: unknown) => void; signal: AbortSignal }>();
+  const started: string[] = [];
+  const name = (t: PipelineTask) => `${t.photo}:${t.stage}`;
+  const run = (task: PipelineTask, signal: AbortSignal) => new Promise<string>((resolve, reject) => {
+    started.push(name(task));
+    open.set(name(task), { resolve, reject, signal });
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  const finish = async (key: string) => { open.get(key)!.resolve(key); open.delete(key); await tick(); };
+  return { run, started, open, finish };
+}
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+const light = (photo: string, stage: PipelineTask['stage'] = 'labels', modelKey: string | null = null, memoryMB = 100): PipelineTask =>
+  ({ photo, stage, resource: 'light', memoryMB, modelKey });
+const develop = (photo: string): PipelineTask => ({ photo, stage: 'develop', resource: 'develop', memoryMB: DEVELOP_MB });
+const plan = (patch: Partial<PoolPlan> = {}): PoolPlan => ({ workers: 4, developSlots: 2, memoryBudgetMB: 8000, ...patch });
+
+test('the pool follows the cores and the free memory, leaving a core and memory for the interface', () => {
+  assert.deepEqual(planPool({ cores: 8, freeMemoryMB: 8192 }), { workers: 7, developSlots: 3, memoryBudgetMB: 8192 - INTERFACE_RESERVE_MB });
+  // Little memory: one develop at a time however many cores.
+  assert.equal(planPool({ cores: 16, freeMemoryMB: 1500 }).developSlots, 1);
+  assert.equal(planPool({ cores: 64, freeMemoryMB: 64000 }).workers, MAX_PIPELINE_WORKERS);
+  // deviceMemory is shared with the browser: half of it counts.
+  assert.equal(planPool({ cores: 4, deviceMemoryGB: 8 }).memoryBudgetMB, 4096 - INTERFACE_RESERVE_MB);
+  // Nothing known: a cautious single worker.
+  const unknown = planPool();
+  assert.equal(unknown.workers, 1);
+  assert.equal(unknown.developSlots, 1);
+  assert.ok(unknown.memoryBudgetMB >= 256);
+});
+
+test('light model tasks run wide, but one session per model: two tasks for one model never run together', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan(), s.run);
+  for (const p of ['a', 'b']) {
+    void q.enqueue(light(p, 'labels', 'siglip')).catch(() => undefined);
+    void q.enqueue(light(p, 'boxes', 'rfdetr')).catch(() => undefined);
+  }
+  await tick();
+  assert.deepEqual(s.started.sort(), ['a:boxes', 'a:labels']);
+  await s.finish('a:labels');
+  assert.ok(s.started.includes('b:labels'));
+});
+
+test('RAW develops are capped by develop slots and by memory', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 6, developSlots: 2, memoryBudgetMB: 2500 }), s.run);
+  for (const p of ['a', 'b', 'c']) void q.enqueue(develop(p)).catch(() => undefined);
+  await tick();
+  assert.equal(q.running().length, 2, 'two develop slots');
+  assert.equal(q.usedMemoryMB(), 2 * DEVELOP_MB);
+  // A light task still fits beside them; one that would break the memory budget waits.
+  void q.enqueue(light('x', 'labels', 'm1', 300)).catch(() => undefined);
+  void q.enqueue(light('y', 'species', 'm2', 1400)).catch(() => undefined);
+  await tick();
+  assert.ok(s.started.includes('x:labels'));
+  assert.ok(!s.started.includes('y:species'), 'waits for memory');
+  await s.finish('a:develop');
+  assert.ok(s.started.includes('c:develop'));
+});
+
+test('a task larger than the whole budget still runs, alone, so it never waits for ever', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ memoryBudgetMB: 500 }), s.run);
+  const done = q.enqueue(develop('big'));
+  await tick();
+  assert.deepEqual(s.started, ['big:develop']);
+  await s.finish('big:develop');
+  assert.equal(await done, 'big:develop');
+});
+
+test('the photo on screen jumps the queue, then exports, then picks, then the best, then the rest', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 1 }), s.run);
+  void q.enqueue(light('blocker')).catch(() => undefined);
+  await tick();
+  for (const p of ['rest', 'best', 'pick', 'export', 'screen']) void q.enqueue(light(p, 'boxes', p)).catch(() => undefined);
+  q.setUrgency('best', 'best');
+  q.setUrgency('pick', 'pick');
+  q.setUrgency('export', 'export');
+  q.setUrgency('screen', 'screen');
+  assert.deepEqual(q.queued().map((t) => t.photo), ['screen', 'export', 'pick', 'best', 'rest']);
+  await s.finish('blocker:labels');
+  assert.equal(s.started.at(-1), 'screen:boxes');
+});
+
+test('once the photo on screen waits for memory, nothing less urgent takes that memory', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 4, developSlots: 2, memoryBudgetMB: 1500 }), s.run);
+  void q.enqueue(develop('other')).catch(() => undefined);
+  await tick();
+  q.setUrgency('shown', 'screen');
+  void q.enqueue(develop('shown')).catch(() => undefined);
+  void q.enqueue(light('rest', 'labels', 'm', 400)).catch(() => undefined);
+  await tick();
+  assert.ok(!s.started.includes('rest:labels'), 'the rest waits behind the photo on screen');
+  await s.finish('other:develop');
+  assert.ok(s.started.includes('shown:develop'));
+});
+
+test('cancelling a photo drops its waiting tasks and aborts its running ones; others carry on', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 1 }), s.run);
+  const running = q.enqueue(light('a', 'boxes'));
+  const waiting = q.enqueue(light('a', 'labels'));
+  const other = q.enqueue(light('b', 'labels'));
+  await tick();
+  q.cancel('a');
+  await assert.rejects(running, { name: 'AbortError' });
+  await assert.rejects(waiting, { name: 'AbortError' });
+  await tick();
+  assert.deepEqual(s.started, ['a:boxes', 'b:labels']);
+  await s.finish('b:labels');
+  assert.equal(await other, 'b:labels');
+});
+
+test('pause holds new starts; cancelAll(close) refuses new work', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan(), s.run);
+  q.pause(true);
+  const held = q.enqueue(light('a'));
+  await tick();
+  assert.equal(s.started.length, 0);
+  q.pause(false);
+  await tick();
+  assert.equal(s.started.length, 1);
+  q.cancelAll(true);
+  await assert.rejects(held, { name: 'AbortError' });
+  await assert.rejects(q.enqueue(light('b')), { name: 'AbortError' });
+});
+
+test('a failing task rejects with its own error and frees its slot', async () => {
+  const q = new PipelineScheduler(plan({ workers: 1 }), async (task) => { if (task.photo === 'bad') throw new Error('model failed'); return 'ok'; });
+  await assert.rejects(q.enqueue(light('bad')), /model failed/);
+  assert.equal(await q.enqueue(light('good')), 'ok');
+});
+
+test('a loaded model keeps its memory counted after its task ends, until it is released', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 4, developSlots: 1, memoryBudgetMB: 2500 }), s.run);
+  const sam = (photo: string): PipelineTask => ({ ...light(photo, 'mask', 'sam21', 64), modelMB: 1600 });
+  void q.enqueue(sam('a')).catch(() => undefined);
+  await tick();
+  assert.equal(q.usedMemoryMB(), 1600 + 64);
+  await s.finish('a:mask');
+  assert.equal(q.usedMemoryMB(), 1600, 'the session stays loaded (and counted) between photos');
+  assert.deepEqual(q.loadedModels(), ['sam21']);
+  // A second photo for the same model adds only its working memory.
+  void q.enqueue(sam('b')).catch(() => undefined);
+  await tick();
+  assert.equal(q.usedMemoryMB(), 1600 + 64);
+  // A 1 GB develop does not fit beside the loaded model in a 2.5 GB budget while another task runs.
+  void q.enqueue(develop('c')).catch(() => undefined);
+  await tick();
+  assert.ok(!s.started.includes('c:develop'));
+  await s.finish('b:mask');
+  // Nothing runs now: the develop starts (a task never waits for ever), the loaded model still counted.
+  assert.ok(s.started.includes('c:develop'));
+  q.release('sam21');
+  assert.equal(q.residentMB(), 0);
+});

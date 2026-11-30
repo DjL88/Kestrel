@@ -41,7 +41,7 @@ interface Deps {
 }
 
 /**
- * Tap-to-select on the V2 canvas with the optional EfficientSAM-Ti pack (src/providers/tapSelect.ts). The photo is read
+ * Tap-to-select on the V2 canvas with the optional SAM 2.1 pack (src/providers/tapSelect.ts). The photo is read
  * once (about half a minute in single-thread WASM), then every tap updates the active subject's own reversible subject
  * mask in a fraction of a second. With the pack installed, the photo open in the editor is read ahead in the background
  * (in a worker, only while no other heavy work runs), so the first tap usually answers at once. Each tap is one undo step. Taps live only for this session; the saved recipe holds

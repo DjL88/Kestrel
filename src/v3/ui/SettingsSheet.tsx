@@ -1,6 +1,6 @@
 /**
  * Settings: appearance (theme, text size, calm motion, calm readouts, left-handed), how an area is shown on the photo,
- * which gestures are on, the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
+ * which gestures are on, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
  * pencil). Every change applies at once and is kept in this browser only.
  */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -14,6 +14,7 @@ import {
 import { commandById, type V3CommandId } from './input/commands';
 import { lastPointerKind, subscribePointerKind } from './input/pen';
 import { slotName } from './KeySheet';
+import { PacksSection } from './PacksSection';
 import { Sheet } from './Sheet';
 import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
@@ -161,6 +162,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
             onChange={(on) => updateSettings((now) => ({ ...now, gestures: { ...now.gestures, [gesture]: on } }))} />
         ))}
       </section>
+
+      <PacksSection open={open} />
 
       <section className="v3-settings-section" aria-labelledby="v3-set-language">
         <h3 id="v3-set-language">{T.languageHeading}</h3>

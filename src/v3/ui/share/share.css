@@ -182,3 +182,41 @@
 @media (prefers-reduced-motion: reduce) { .v3-share * { transition: none !important; animation: none !important; } }
 .v3-shell[data-calm-motion="true"] .v3-share * { transition: none !important; animation: none !important; }
 .v3-video-length-note { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Round 2: V2's overlays, watermark library, borders, zoom in shapes, platform shapes, carousel editor. */
+.v3-share-switch { font-weight: 700; }
+.v3-share-row { grid-template-columns: auto 1fr auto auto; }
+.v3-share-look-button { min-width: var(--v3-target, 44px); font-size: 16px; }
+.v3-share-look { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-top: 1px solid var(--border-subtle); }
+.v3-share-colour { display: inline-flex; align-items: center; gap: 8px; min-height: var(--v3-target, 44px); }
+.v3-share-colour input[type="color"] { width: 44px; height: 36px; padding: 0; border: 1px solid var(--border-default); border-radius: var(--radius-md); background: none; cursor: pointer; }
+.v3-share-colour code { font-size: 12px; color: var(--text-secondary); }
+.v3-share-box-controls { display: flex; flex-direction: column; gap: 6px; padding-left: 8px; border-left: 2px solid var(--border-subtle); }
+.v3-share-mark-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.v3-share-mark-tile { position: relative; }
+.v3-share-mark-tile > button[role="radio"] { width: 100%; min-height: 72px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  border: 1px solid var(--border-default); border-radius: var(--radius-md); background: var(--bg-surface, transparent); color: var(--text-primary); cursor: pointer; padding: 6px; }
+.v3-share-mark-tile.is-chosen > button[role="radio"] { border: 2px solid var(--brand-accent); background: var(--brand-accent-soft); font-weight: 700; }
+.v3-share-mark-art { display: grid; place-items: center; height: 28px; max-width: 100%; overflow: hidden; }
+.v3-share-mark-art img { max-height: 28px; max-width: 80px; object-fit: contain; }
+.v3-share-mark-art span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 80px; }
+.v3-share-mark-name { font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-share-mark-remove { position: absolute; top: -6px; right: -6px; min-width: 32px; min-height: 32px; }
+.v3-share-signing { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px dashed var(--border-default); border-radius: var(--radius-md); }
+.v3-share-card-zoom { display: flex; align-items: center; gap: 4px; }
+.v3-share-photo.is-placing { cursor: grabbing; }
+.v3-share-logo { display: inline-flex; align-items: center; color: var(--text-secondary); }
+.v3-share-platforms { display: flex; flex-direction: column; gap: 8px; }
+.v3-share-platform { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding-bottom: 6px; border-bottom: 1px solid var(--border-subtle); }
+.v3-share-platform-name { display: inline-flex; align-items: center; gap: 6px; min-width: 120px; font-weight: 700; }
+.v3-share-preset { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; }
+.v3-share-prints { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.v3-share-panel-edit { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.v3-share-strip-panel { position: relative; touch-action: none; }
+.v3-share-strip-panel.is-chosen { outline: 2px solid var(--brand-accent); outline-offset: 2px; }
+.v3-share-strip-panel.is-chosen::after { content: "✓"; position: absolute; top: 4px; right: 6px; font-weight: 800; color: #fff; text-shadow: 0 0 3px #000; }
+.v3-share-seam { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px dashed currentColor; pointer-events: none; }
+.v3-share-seam.is-warn { border-left-style: solid; border-left-width: 3px; }
+/* Longer shape names ("Instagram Portrait 4:5", "Print A2 · 420 × 594 mm") stay inside their card. */
+.v3-share-card-head .v3-check { min-width: 0; flex: 1 1 auto; }
+.v3-share-card-head .v3-share-card-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

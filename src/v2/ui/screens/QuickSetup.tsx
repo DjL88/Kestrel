@@ -40,7 +40,7 @@ async function offeredExtras(): Promise<Extra[]> {
     });
   }
   for (const entry of MODEL_CATALOGUE) {
-    if (!entry.pack) continue;
+    if (!entry.pack || entry.v3Only) continue;
     const place = await entry.place().catch(() => 'not-offered' as const);
     if (place !== 'not-downloaded') continue;
     const pack = entry.pack;
