@@ -8,11 +8,13 @@
  * Either way the picture comes back as a fresh ArrayBuffer that the caller hands on (transfers) to a worker: it is never
  * copied here. The original file is only read.
  *
- * Half size: there is no native half-size 16-bit command yet (#2055), so `developHalf` develops at full size natively
- * on desktop for now, and in the browser does what V3 already does (full size). Callers must not label it as half.
+ * Half size: in the browser `developHalf` is the WebAssembly half-size develop (#2055, #2059: each 2 x 2 sensor block
+ * becomes one pixel, and it says the full develop's size). There is no native half-size 16-bit command yet (only a JPEG
+ * one), so on desktop `developHalf` gives the full-size picture and its own size; the engine opens the full develop there.
  */
 import { hasNativeRaw } from '../../providers/desktopShell';
-import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable, type RawAskOptions } from '../../providers/rawWasm';
+import { developRaw16HalfInBrowser, developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable, type RawAskOptions } from '../../providers/rawWasm';
+import { rgb16Size, type HalfDeveloped } from './rawSource';
 
 export type DevelopRoute = 'native' | 'wasm' | 'none';
 
@@ -23,6 +25,7 @@ export interface DevelopDeps {
   web: () => boolean;
   developNative: (file: Blob) => Promise<ArrayBuffer>;
   developWasm: (file: Blob, options: RawAskOptions) => Promise<ArrayBuffer>;
+  developWasmHalf: (file: Blob, options: RawAskOptions) => Promise<HalfDeveloped>;
 }
 
 export interface DevelopService {
@@ -31,8 +34,8 @@ export interface DevelopService {
   canDevelop(): boolean;
   /** The full-size 16-bit picture. With `timeoutMs`, a develop running that long rejects with `RawDevelopTimedOut`. */
   developFull(file: Blob, options?: RawAskOptions): Promise<ArrayBuffer>;
-  /** For now the full-size picture as well (see the note at the top); its size is what the buffer says. */
-  developHalf(file: Blob, options?: RawAskOptions): Promise<ArrayBuffer>;
+  /** Browser: the half-size picture and the full develop's size. Desktop: the full-size picture (see the note at the top). */
+  developHalf(file: Blob, options?: RawAskOptions): Promise<HalfDeveloped>;
 }
 
 export const defaultDevelopDeps: DevelopDeps = {
@@ -40,6 +43,7 @@ export const defaultDevelopDeps: DevelopDeps = {
   web: webRawAvailable,
   developNative: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16(file),
   developWasm: developRaw16InBrowser,
+  developWasmHalf: developRaw16HalfInBrowser,
 };
 
 /**
@@ -62,10 +66,15 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     if (via === 'wasm') return deps.developWasm(file, options);
     throw new Error('This build cannot develop RAW files here.');
   };
+  const developHalf = async (file: Blob, options: RawAskOptions = {}): Promise<HalfDeveloped> => {
+    if (route() === 'wasm') return deps.developWasmHalf(file, options);
+    const picture = await developFull(file, options);
+    return { picture, fullSize: rgb16Size(picture) };
+  };
   return {
     route,
     canDevelop: () => route() !== 'none',
     developFull,
-    developHalf: developFull,
+    developHalf,
   };
 }

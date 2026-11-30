@@ -14,6 +14,7 @@ function fakes(native: boolean, web: boolean, nativeResult?: Promise<ArrayBuffer
     web: () => web,
     developNative: async () => { calls.push('native'); return nativeResult ? nativeResult : new ArrayBuffer(16); },
     developWasm: async (_file, options) => { calls.push(`wasm:${options.timeoutMs ?? '-'}`); return new ArrayBuffer(32); },
+    developWasmHalf: async (_file, options) => { calls.push(`wasm-half:${options.timeoutMs ?? '-'}`); return { picture: new ArrayBuffer(8), fullSize: { width: 40, height: 30 } }; },
   };
   return { deps, calls };
 }
@@ -39,13 +40,19 @@ test('the browser develops with WebAssembly, keeping its time limit', async () =
   assert.deepEqual(calls, ['wasm:1234']);
 });
 
-test('the half-size develop is the full one for now, on both routes', async () => {
-  const desktop = fakes(true, true);
-  await createDevelopService(desktop.deps).developHalf(raw);
+test('the half-size develop is WebAssembly\'s half in the browser, and the full native develop on desktop (no native half yet)', async () => {
+  const head = new ArrayBuffer(16);
+  new DataView(head).setUint32(0, 6000, true);
+  new DataView(head).setUint32(4, 4000, true);
+  const desktop = fakes(true, true, Promise.resolve(head));
+  const native = await createDevelopService(desktop.deps).developHalf(raw, { timeoutMs: 1000 });
   assert.deepEqual(desktop.calls, ['native']);
+  assert.equal(native.picture, head);
+  assert.deepEqual(native.fullSize, { width: 6000, height: 4000 });
   const browser = fakes(false, true);
-  await createDevelopService(browser.deps).developHalf(raw);
-  assert.deepEqual(browser.calls, ['wasm:-']);
+  const half = await createDevelopService(browser.deps).developHalf(raw, { timeoutMs: 1234 });
+  assert.deepEqual(browser.calls, ['wasm-half:1234']);
+  assert.deepEqual(half.fullSize, { width: 40, height: 30 });
 });
 
 test('the buffer is handed back as the decoder gave it (no copy)', async () => {

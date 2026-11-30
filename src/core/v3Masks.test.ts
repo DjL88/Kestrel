@@ -5,7 +5,7 @@ import { validMasks, type Mask, type SubjectGrid } from './maskTypes';
 import {
   addLayer, addStrokes, backgroundLayer, brightnessLimitOf, brushLayer, canAddLayer, featherLayer, gradientFields, gradientLayer,
   invertLayer, layerKind, limitToBrightness, masksFromJson, masksToJson, nextMaskId, nudgeOval, ovalFields, ovalLayer,
-  radiusForPressure, rangeLayer, removeLayer, setLayerValue, showLayer, similarLayer, strokesFromPoints, subjectLayer,
+  radiusForPressure, rangeLayer, removeLayer, setLayerValue, showLayer, similarLayer, strokesFromPoints, subjectDrawnBy, subjectLayer,
   V3_MASK_WORDS_EN, V3_MAX_LAYERS, v3Layers, withGradientFields, withOvalFields,
 } from './v3Masks';
 
@@ -34,6 +34,47 @@ test('similar area is always approximate and low confidence; a spreading tap is 
   assert.equal(built.mask.kind === 'subject' && built.mask.confidence, 'low');
   assert.equal(built.mask.kind === 'subject' && built.mask.approximate, true);
   assert.equal(layerKind(built.mask), 'similar');
+});
+
+test('subject layers record what drew them: the outline pack, or the built-in finder', () => {
+  const outlined = subjectLayer('a', { grid, confidence: 'high', method: 'subject-outline' }, 'k');
+  assert.ok(outlined.ok && outlined.mask.kind === 'subject' && outlined.mask.drawnBy === 'outline-pack');
+  const classical = subjectLayer('a', { grid, confidence: 'medium', method: 'classical' }, 'k');
+  assert.ok(classical.ok && classical.mask.kind === 'subject' && classical.mask.drawnBy === 'built-in');
+  const background = backgroundLayer('b', { grid, confidence: 'high', method: 'subject-outline' }, 'k');
+  assert.ok(background.ok && background.mask.kind === 'subject' && background.mask.drawnBy === 'outline-pack' && background.mask.invert);
+  assert.equal(subjectDrawnBy(undefined), 'built-in');
+});
+
+test('a tapped area drawn by the outline pack is an outline, not approximate, and survives the recipe round trip', () => {
+  const built = similarLayer('t', { mask: grid, share: 0.2, refused: null }, 'k', 'outline-pack');
+  assert.ok(built.ok && built.mask.kind === 'subject');
+  assert.equal(built.mask.approximate, undefined);
+  assert.equal(built.mask.confidence, 'medium');
+  assert.equal(built.mask.drawnBy, 'outline-pack');
+  assert.equal(layerKind(built.mask), 'tapped');
+  assert.ok(validMasks([built.mask]));
+  const back = masksFromJson(masksToJson([built.mask]));
+  assert.deepEqual(back, [built.mask]);
+  const builtIn = similarLayer('u', { mask: grid, share: 0.2, refused: null }, 'k');
+  assert.ok(builtIn.ok && builtIn.mask.kind === 'subject' && builtIn.mask.drawnBy === 'built-in' && layerKind(builtIn.mask) === 'similar');
+});
+
+test('an unknown drawnBy is refused by the recipe check; an older mask without one still passes', () => {
+  const built = similarLayer('t', { mask: grid, share: 0.2, refused: null }, 'k', 'outline-pack');
+  assert.ok(built.ok);
+  assert.equal(validMasks([{ ...built.mask, drawnBy: 'cloud' } as unknown as Mask]), false);
+  const { drawnBy: _unused, ...older } = built.mask as Mask & { drawnBy?: string };
+  assert.equal(validMasks([older as Mask]), true);
+});
+
+test('a second tapped area gets its own id (the first holds its id under the Similar prefix)', () => {
+  const first = similarLayer(nextMaskId([]), { mask: grid, share: 0.2, refused: null }, 'k', 'outline-pack');
+  assert.ok(first.ok);
+  const masks = add([], first);
+  const second = similarLayer(nextMaskId(masks), { mask: grid, share: 0.2, refused: null }, 'k', 'outline-pack');
+  assert.ok(second.ok && second.mask.id !== first.mask.id);
+  assert.equal(add(masks, second).length, 2);
 });
 
 test('at most six layers; helpers do not count', () => {

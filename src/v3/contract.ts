@@ -250,7 +250,7 @@ export interface V3EditState {
   maskUrl: string | null;
   /** True when the review pictures came from the RAW sensor data (never the embedded JPEG). */
   fromSensor: boolean;
-  /** Width × height of the developed original. */
+  /** Width × height of the developed original (for a RAW reviewed from its half-size develop, the full develop's size). */
   pixels: { width: number; height: number } | null;
   message: string | null;
   /** What the picture shown is (see V3RenderState). Absent on states made before this field existed = 'exact'. */
@@ -321,6 +321,11 @@ export interface V3ExportRequest {
   held?: string[];
   /** A name for the job in the Jobs bar, when the caller has one (e.g. a group name). */
   name?: string;
+  /**
+   * Where the files go when the caller has already asked (Share saves its own files too, so the desktop app asks for
+   * one folder for both). Absent = the job asks itself (a download in a browser, one folder question on the desktop).
+   */
+  saveTo?: { save(blob: Blob, fileName: string): Promise<void>; readonly where: string | null };
 }
 
 /** One file saved by an export. */
@@ -341,7 +346,15 @@ export interface V3ExportProgress {
   failed: { id: string; message: string }[];
   /** Files saved so far, in order. */
   files?: V3ExportedFile[];
+  /** Where they were really written: a folder on this computer (desktop app); null = handed to the browser as downloads. */
+  savedTo?: string | null;
 }
+
+/**
+ * What a save job really saved, for its receipt: `count` files written (desktop) or handed to the browser (web), and
+ * where: a file or folder on this computer, or null for browser downloads. Absent while nothing has been saved.
+ */
+export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
@@ -373,6 +386,8 @@ export interface V3Job {
   held: { id: string; name: string }[];
   /** Export only: files saved so far. */
   files: V3ExportedFile[];
+  /** Export and video: what was really saved, and where (absent = the job does not report saving, or saved nothing). */
+  saved?: V3SavedFiles;
   /** Originals are only ever read. Always true; stated so a receipt can say so. */
   originalsUntouched: true;
   /** Seen by the person (the Jobs bar's "Done" marker clears). */
@@ -390,7 +405,8 @@ export interface V3TaskRequest {
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
-  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[] }>;
+  /** `saved`: the files really written (or handed to the browser) and where, for the receipt; omitted = nothing saved. */
+  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[]; saved?: V3SavedFiles }>;
 }
 
 // ---------------------------------------------------------------- fast pictures for the editor
