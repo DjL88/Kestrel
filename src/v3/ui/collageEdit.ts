@@ -9,7 +9,7 @@
  * - Background: a colour, a colour picked from the photos, or one of the photos blurred.
  * - Saving as a PDF photobook: 300 ppi with 3 mm bleed, and the frames that would be enlarged counted before saving.
  */
-import { collagePage, type CollageDocument, type CollagePage } from '../../core/collage';
+import { COLLAGE_FORMATS, collagePage, type CollageDocument, type CollageFormat, type CollagePage } from '../../core/collage';
 import { type CollageBackground } from '../../core/collageBackground';
 import {
   addCustomFrame, applyCustomLayoutToPage, customLayoutFromPage, moveCustomFrame, removeCustomFrame, resizeCustomFrame,
@@ -109,14 +109,58 @@ export function backgroundPatch(background: CollageBackground): Pick<CollagePage
   return { background: background.colour, backgroundPhotoId: null };
 }
 
-/** How the page's frames fare printed at 300 ppi on this paper: how many would be enlarged, how many are not known yet. */
-export function pdfCheck(page: Pick<CollagePage, 'slots' | 'gap'>, size: PdfSize, sizeOf: (photoId: string) => { width: number; height: number } | null): { low: number; unknown: number; filled: number } {
-  const frames = page.slots.map((s) => ({ id: s.id, photoId: s.photoId, w: Math.max(1, s.width - page.gap), h: Math.max(1, s.height - page.gap), zoom: s.zoom }));
-  const reports = framePixelReports(frames, photobookTrimMm(size), PDF_DPI, sizeOf);
+/**
+ * Where the page sits on the paper, in percent of the paper's trim: its own shape kept and centred, never stretched. A
+ * 4:5 or square page on A4 leaves a margin in the page's own colour, so the print shows the frames as the preview does.
+ */
+export function pageOnPaper(format: CollageFormat, size: PdfSize): { x: number; y: number; w: number; h: number } {
+  const f = COLLAGE_FORMATS[format];
+  const trim = photobookTrimMm(size);
+  const pageAspect = f.width / f.height, paperAspect = trim.width / trim.height;
+  // The same shape (an A4 page on A4) fills the paper exactly: no float crumbs below 0 that the writer would refuse.
+  if (Math.abs(pageAspect / paperAspect - 1) < 1e-9) return { x: 0, y: 0, w: 100, h: 100 };
+  if (pageAspect >= paperAspect) { const h = (100 * paperAspect) / pageAspect; return { x: 0, y: (100 - h) / 2, w: 100, h }; }
+  const w = (100 * pageAspect) / paperAspect;
+  return { x: (100 - w) / 2, y: 0, w, h: 100 };
+}
+
+/** Each frame of the page on the paper (percent of the trim), after the page's gap: what the PDF draws, in slot order. */
+export function pdfFrames(page: Pick<CollagePage, 'slots' | 'gap'>, format: CollageFormat, size: PdfSize): { x: number; y: number; w: number; h: number }[] {
+  const on = pageOnPaper(format, size);
+  const gap = Math.max(0, page.gap);
+  return page.slots.map((s) => {
+    const x = s.x + gap / 2, y = s.y + gap / 2, w = Math.max(0.01, s.width - gap), h = Math.max(0.01, s.height - gap);
+    return { x: on.x + (x / 100) * on.w, y: on.y + (y / 100) * on.h, w: (w / 100) * on.w, h: (h / 100) * on.h };
+  });
+}
+
+/** True when the page has something the PDF cannot draw yet: a turned frame, a shaped (cut) frame or a caption. */
+export function pdfUnsupported(page: Pick<CollagePage, 'slots' | 'caption'>): boolean {
+  return Boolean(page.caption?.trim()) || page.slots.some((s) => (Number.isFinite(s.angle) && Math.abs(s.angle) > 0.01) || Boolean(s.clip));
+}
+
+/**
+ * How the page's frames fare printed at 300 ppi on this paper: how many would be enlarged, how many are not known yet,
+ * and whether the page has anything the PDF cannot draw. Each frame is judged on the size the PDF draws it, including
+ * the 3 mm bleed a frame on the trim edge runs into, so Save is never offered for a page the writer would then refuse.
+ */
+export function pdfCheck(page: Pick<CollagePage, 'slots' | 'gap' | 'caption'>, format: CollageFormat, size: PdfSize,
+  sizeOf: (photoId: string) => { width: number; height: number } | null): { low: number; unknown: number; filled: number; unsupported: boolean } {
+  const trim = photobookTrimMm(size);
+  const edge = 1e-6;
+  const reports = pdfFrames(page, format, size).flatMap((f, i) => {
+    const slot = page.slots[i];
+    const drawn = {
+      width: (f.w / 100) * trim.width + (f.x <= edge ? PDF_BLEED_MM : 0) + (f.x + f.w >= 100 - edge ? PDF_BLEED_MM : 0),
+      height: (f.h / 100) * trim.height + (f.y <= edge ? PDF_BLEED_MM : 0) + (f.y + f.h >= 100 - edge ? PDF_BLEED_MM : 0),
+    };
+    return framePixelReports([{ id: slot.id, photoId: slot.photoId, w: 100, h: 100, zoom: slot.zoom }], drawn, PDF_DPI, sizeOf);
+  });
   return {
     low: reports.filter((r) => r.upsized === true).length,
     unknown: reports.filter((r) => r.status === 'collage.pixels.sourceUnknown').length,
     filled: reports.filter((r) => r.photoId).length,
+    unsupported: pdfUnsupported(page),
   };
 }
 

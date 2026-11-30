@@ -15,7 +15,7 @@
 import { collagePage, type CollageDocument } from '../../../core/collage';
 import type { CollageBackground } from '../../../core/collageBackground';
 import { writePhotobookPdf, type PhotobookFrame } from '../../../core/pdfPhotobook';
-import { pdfCheck, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../collageEdit';
+import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../collageEdit';
 import { maxCanvasPixels } from '../../../core/exportLimits';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
@@ -290,20 +290,27 @@ export async function saveCollagePdf(
   const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
   const name = `inflight-photobook-${size}.pdf`;
   try {
-    const check = pdfCheck(page, size, (id) => { const p = photos.get(id); return p && p.edit.pixels ? photoBase(p) : null; });
+    const check = pdfCheck(page, doc.format, size, (id) => { const p = photos.get(id); return p && p.edit.pixels ? photoBase(p) : null; });
+    if (check.unsupported) throw new Error('collagePdfUnsupported');
     if (check.low > 0) throw new Error('collagePdfEnlarged');
+    // The page keeps its own shape on the paper (pageOnPaper), with the gap already taken off each frame.
+    const placed = pdfFrames(page, doc.format, size);
     const frames: PhotobookFrame[] = [];
-    for (const slot of page.slots) {
-      const frame: PhotobookFrame = { x: slot.x, y: slot.y, w: slot.width, h: slot.height, image: null, zoom: slot.zoom, panX: slot.panX, panY: slot.panY };
+    for (const [index, slot] of page.slots.entries()) {
+      const at = placed[index];
+      const frame: PhotobookFrame = { x: at.x, y: at.y, w: at.w, h: at.h, image: null, zoom: slot.zoom, panX: slot.panX, panY: slot.panY };
       const photo = slot.photoId ? photos.get(slot.photoId) : null;
       if (photo) {
         const got = await fullSource(engine, photo);
         if ('reason' in got) throw new Error(got.reason);
         try {
           const [canvas, ctx] = canvasOf(got.source.width, got.source.height);
-          ctx.drawImage(got.source.image, 0, 0);
-          frame.image = { jpeg: await jpegBytes(canvas) };
-          release(canvas);
+          try {
+            ctx.drawImage(got.source.image, 0, 0);
+            frame.image = { jpeg: await jpegBytes(canvas) };
+          } finally {
+            release(canvas);
+          }
         } finally {
           got.source.image.close();
           engine.cancelDetail(photo.id);
@@ -324,14 +331,13 @@ export async function saveCollagePdf(
         const mm = size === 'a3' ? { width: 297, height: 420 } : { width: 210, height: 297 };
         const px = (v: number) => Math.round(((v + 2 * PDF_BLEED_MM) / 25.4) * 100);
         const canvas = blurredCover(got.source.image, got.source.width, got.source.height, px(mm.width), px(mm.height), blur);
-        backgroundImage = { jpeg: await jpegBytes(canvas, 85) };
-        release(canvas);
+        try { backgroundImage = { jpeg: await jpegBytes(canvas, 85) }; } finally { release(canvas); }
       } finally {
         got.source.image.close();
         engine.cancelDetail(bgPhoto.id);
       }
     }
-    const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: page.gap, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
+    const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
     // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
     if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
     downloadBlob(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name);

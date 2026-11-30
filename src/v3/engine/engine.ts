@@ -16,7 +16,7 @@
  */
 import type {
   V3AutoPart, V3AutoResult, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
-  V3FocusCrop, V3Job, V3Kind, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Proxy, V3Snapshot,
+  V3FocusCrop, V3Job, V3Kind, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
@@ -1202,7 +1202,7 @@ export function createV3Engine(): V3Engine {
     return { id, bitmap: reply.bitmap, width: reply.width, height: reply.height, edge: reply.edge, maskAlphas: reply.maskAlphas, stageKey: reply.stageKey };
   };
 
-  const focusCrop = async (id: string, size = FOCUS_CROP_SIZE): Promise<V3FocusCrop | null> => {
+  const focusCrop = async (id: string, size = FOCUS_CROP_SIZE, centre: V3Point | null = null): Promise<V3FocusCrop | null> => {
     const rec = byId.get(id);
     if (!rec || rec.photo.stage === 'unreadable' || typeof createImageBitmap !== 'function') return null;
     const started = now();
@@ -1220,7 +1220,7 @@ export function createV3Engine(): V3Engine {
     let whole: ImageBitmap | null = null;
     try {
       whole = await createImageBitmap(picture);
-      const plan = planFocusCrop(whole.width, whole.height, rec.photo.exif.focusBox, rec.photo.edit.auto?.subject?.box, size);
+      const plan = planFocusCrop(whole.width, whole.height, rec.photo.exif.focusBox, rec.photo.edit.auto?.subject?.box, size, centre);
       const bitmap = await createImageBitmap(whole, plan.rect.x, plan.rect.y, plan.rect.width, plan.rect.height);
       mark('v3:focus-crop', { id, ms: Math.round(now() - started), source });
       return { bitmap, box: plan.box, centredOn: plan.centredOn, source, previewWidth: whole.width, previewHeight: whole.height };

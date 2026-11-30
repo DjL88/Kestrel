@@ -11,8 +11,9 @@ import { T } from './text';
 
 type State = { kind: 'loading' } | { kind: 'none' } | { kind: 'ready'; crop: V3FocusCrop };
 
+// 'requested' never happens here (no centre is asked for); it would read as the middle, never as the subject.
 const CENTRED: Record<V3FocusCrop['centredOn'], 'chFocusOnPoint' | 'chFocusOnSubject' | 'chFocusOnCentre'> = {
-  'focus-point': 'chFocusOnPoint', subject: 'chFocusOnSubject', centre: 'chFocusOnCentre',
+  'focus-point': 'chFocusOnPoint', subject: 'chFocusOnSubject', centre: 'chFocusOnCentre', requested: 'chFocusOnCentre',
 };
 
 export function FocusCheck({ engine, photo, onClose }: { engine: V3Engine; photo: V3Photo; onClose: () => void }) {

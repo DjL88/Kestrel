@@ -227,8 +227,8 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
         : collage?.output === 'pdf' ? say('collageSavePdf', { size: collage.pdfSize === 'a3' ? T.pdfA3 : T.pdfA4 })
           : say('collageSave', { page: collage ? pageName(collage.page) : '' });
   const pdfReady = !collage || collage.output !== 'pdf' || (() => {
-    const check = pdfCheck(collagePage(collage.doc), collage.pdfSize ?? 'a4', (id) => { const p = picks.find((x) => x.id === id); return p && p.edit.pixels ? photoBase(p) : null; });
-    return check.filled > 0 && check.low === 0;
+    const check = pdfCheck(collagePage(collage.doc), collage.doc.format, collage.pdfSize ?? 'a4', (id) => { const p = picks.find((x) => x.id === id); return p && p.edit.pixels ? photoBase(p) : null; });
+    return check.filled > 0 && check.low === 0 && !check.unsupported;
   })();
   const canSave = !running && !jobRunning && (mode === 'formats' ? fileCount > 0 : mode === 'carousel' ? carouselList.length >= 2
     : mode === 'video' ? support.state === 'ok' && !!videoPlan : !!collage && pdfReady);

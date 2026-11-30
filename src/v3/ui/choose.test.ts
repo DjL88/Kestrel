@@ -201,12 +201,14 @@ function sources(dir: string): string[] {
 test('never auto-reject: only the person’s buttons and keys call setDecision, and the engine never sets aside by itself', () => {
   const root = join(here, '..');
   const callers = sources(root).filter((file) => /\.setDecision\(/.test(readFileSync(file, 'utf8'))).map((file) => relative(root, file).replace(/\\/g, '/')).sort();
-  assert.deepEqual(callers, ['ui/ChooseScreen.tsx', 'ui/Decide.tsx'], 'a new caller of setDecision needs a person behind it');
+  assert.deepEqual(callers, ['ui/BurstCompare.tsx', 'ui/ChooseScreen.tsx', 'ui/Decide.tsx'], 'a new caller of setDecision needs a person behind it');
   const engine = readFileSync(join(root, 'engine', 'engine.ts'), 'utf8');
   assert.doesNotMatch(engine, /decision\s*[:=]\s*'reject'/, 'the engine never assigns a set-aside decision');
-  const screen = readFileSync(join(here, 'ChooseScreen.tsx'), 'utf8');
-  for (const line of screen.split('\n').filter((l) => l.includes('.setDecision('))) {
-    assert.match(line, /onClick=|action\.value/, `setDecision only from a click or a key: ${line.trim()}`);
+  for (const name of ['ChooseScreen.tsx', 'BurstCompare.tsx']) {
+    const screen = readFileSync(join(here, name), 'utf8');
+    for (const line of screen.split('\n').filter((l) => l.includes('.setDecision('))) {
+      assert.match(line, /onClick=|action\.value/, `setDecision only from a click or a key: ${name}: ${line.trim()}`);
+    }
   }
 });
 

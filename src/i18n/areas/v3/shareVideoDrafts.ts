@@ -163,6 +163,7 @@ Chaque cadre a 300 ppp ou plus
 Pixels pas encore connus
 Enregistrer le PDF · {size}
 Non enregistré : un cadre serait agrandi.
+Le PDF ne peut pas encore imprimer les cadres tournés ou découpés ni la légende : enregistrez cette page en JPEG.
 Vidéo enregistrée. Originaux intacts.
 `,
   de: `
@@ -305,6 +306,7 @@ Jeder Rahmen hat 300 ppi oder mehr
 Pixel noch nicht bekannt
 PDF speichern · {size}
 Nicht gespeichert: ein Rahmen würde vergrößert.
+Das PDF kann gedrehte oder zugeschnittene Rahmen und Bildunterschriften noch nicht drucken: Speichere diese Seite als JPEG.
 Video gespeichert. Originale unberührt.
 `,
   es: `
@@ -447,6 +449,7 @@ Cada marco tiene 300 ppp o más
 Píxeles aún no conocidos
 Guardar PDF · {size}
 No guardado: un marco se ampliaría.
+El PDF aún no puede imprimir marcos girados o recortados ni un pie de foto: guarda esta página como JPEG.
 Vídeo guardado. Originales intactos.
 `,
   it: `
@@ -589,6 +592,7 @@ Ogni cornice ha 300 ppi o più
 Pixel non ancora noti
 Salva PDF · {size}
 Non salvato: una cornice verrebbe ingrandita.
+Il PDF non può ancora stampare cornici ruotate o sagomate né una didascalia: salva questa pagina come JPEG.
 Video salvato. Originali intatti.
 `,
   pt: `
@@ -731,6 +735,7 @@ Cada moldura tem 300 ppp ou mais
 Píxeis ainda desconhecidos
 Guardar PDF · {size}
 Não guardado: uma moldura seria ampliada.
+O PDF ainda não consegue imprimir molduras rodadas ou recortadas nem uma legenda: guarde esta página como JPEG.
 Vídeo guardado. Originais intactos.
 `,
   nl: `
@@ -873,6 +878,7 @@ Elk kader heeft 300 ppi of meer
 Pixels nog niet bekend
 PDF bewaren · {size}
 Niet bewaard: een kader zou worden vergroot.
+De pdf kan gedraaide of gevormde kaders en een bijschrift nog niet afdrukken: bewaar deze pagina als JPEG.
 Video bewaard. Originelen onaangeroerd.
 `,
   da: `
@@ -1015,6 +1021,7 @@ Hver ramme har 300 ppi eller mere
 Pixels endnu ukendte
 Gem PDF · {size}
 Ikke gemt: en ramme ville blive forstørret.
+PDF'en kan endnu ikke udskrive drejede eller formede rammer eller en billedtekst: gem siden som JPEG.
 Video gemt. Originaler urørte.
 `,
   sv: `
@@ -1157,6 +1164,7 @@ Varje ram har 300 ppi eller mer
 Pixlar ännu okända
 Spara PDF · {size}
 Inte sparad: en ram skulle förstoras.
+PDF:en kan ännu inte skriva ut vridna eller formade ramar eller en bildtext: spara sidan som JPEG.
 Video sparad. Originalen orörda.
 `,
   nb: `
@@ -1299,6 +1307,7 @@ Hver ramme har 300 ppi eller mer
 Piksler ikke kjent ennå
 Lagre PDF · {size}
 Ikke lagret: en ramme ville blitt forstørret.
+PDF-en kan ennå ikke skrive ut roterte eller formede rammer eller en bildetekst: lagre siden som JPEG.
 Video lagret. Originalene urørt.
 `,
   fi: `
@@ -1441,6 +1450,7 @@ Jokaisessa kehyksessä on vähintään 300 ppi
 Pikseleitä ei vielä tiedetä
 Tallenna PDF · {size}
 Ei tallennettu: kehys suurennettaisiin.
+PDF ei vielä osaa tulostaa käännettyjä tai muotoiltuja kehyksiä eikä kuvatekstiä: tallenna sivu JPEG-muodossa.
 Video tallennettu. Alkuperäiset koskemattomia.
 `,
   is: `
@@ -1583,6 +1593,7 @@ Hver rammi hefur 300 ppi eða meira
 Dílar ekki þekktir enn
 Vista PDF · {size}
 Ekki vistað: rammi yrði stækkaður.
+PDF-skjalið getur ekki enn prentað snúna eða mótaða ramma né myndatexta: vistaðu síðuna sem JPEG.
 Myndband vistað. Frumrit ósnert.
 `,
   cy: `
@@ -1725,6 +1736,7 @@ Mae gan bob ffrâm 300 ppi neu fwy
 Picseli heb eu gwybod eto
 Cadw PDF · {size}
 Heb ei gadw: byddai ffrâm yn cael ei chwyddo.
+Ni all y PDF argraffu fframiau wedi'u troi neu eu siapio na chapsiwn eto: cadwch y dudalen hon fel JPEG.
 Fideo wedi'i gadw. Y gwreiddiolion heb eu cyffwrdd.
 `,
   ga: `
@@ -1867,6 +1879,7 @@ Tá 300 ppi nó níos mó i ngach fráma
 Picteilíní nach eol fós
 Sábháil PDF · {size}
 Níor sábháladh: mhéadófaí fráma.
+Ní féidir leis an PDF frámaí casta nó múnlaithe ná fotheideal a phriontáil fós: sábháil an leathanach seo mar JPEG.
 Físeán sábháilte. Na bunleaganacha gan teagmháil.
 `,
   gd: `
@@ -2009,6 +2022,7 @@ Tha 300 ppi no barrachd aig gach frèam
 Piogsailean nach aithne fhathast
 Sàbhail PDF · {size}
 Cha deach a shàbhaladh: rachadh frèam a mheudachadh.
+Chan urrainn don PDF frèaman air an tionndadh no air an cumadh no fo-thiotal a chlò-bhualadh fhathast: sàbhail an duilleag seo mar JPEG.
 Bhidio air a shàbhaladh. Na tùsail gun bhuntainn.
 `,
 };
