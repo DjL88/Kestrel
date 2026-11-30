@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3CloudTally, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
@@ -28,6 +28,7 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
+import { inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
 import { freeMemoryBytes } from '../../providers/nativeResourceSample';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
@@ -1642,6 +1643,7 @@ export function createV3Engine(): V3Engine {
         putJob({
           ...job, done: p.done, total: p.total, currentId: p.current, currentName: p.current ? nameOf(p.current) : null,
           failed: p.failed.map((f) => ({ id: f.id, name: nameOf(f.id), message: f.message })), files: [...(p.files ?? [])],
+          ...(p.cloud ? { cloud: p.cloud } : {}),
         });
       }
       if (onProgress) { try { onProgress(p); } catch { /* the caller's own error */ } }
@@ -1680,7 +1682,10 @@ export function createV3Engine(): V3Engine {
     void Promise.resolve()
       // Stopped before it began: nothing runs.
       .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
-      .then((result) => (Array.isArray(result?.failed) ? result.failed : []), (error: unknown) => [{
+      .then((result) => {
+        if (result?.cloud) { const job = jobs.get(jobId); if (job) putJob({ ...job, cloud: result.cloud }); }
+        return Array.isArray(result?.failed) ? result.failed : [];
+      }, (error: unknown) => [{
         id: jobId, name: name ?? '', message: error instanceof Error && /^(video|msg)/.test(error.message) ? error.message : 'videoErrFailed',
       }])
       .then((failed) => {
@@ -1732,19 +1737,20 @@ export function createV3Engine(): V3Engine {
   const exportPhotosNow = async (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
     const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
-    const report = () => { try { onProgress({ ...progress, failed: [...progress.failed], files: [...files] }); } catch { /* the caller's own error */ } };
+    const route = request.cloud ?? null;
+    const tally: V3CloudTally | null = route ? { sent: 0, returned: 0, fellBack: [], copiesDeletedConfirmed: 0, onDevice: 0 } : null;
+    const report = () => {
+      try { onProgress({ ...progress, failed: [...progress.failed], files: [...files], ...(tally ? { cloud: { ...tally, fellBack: [...tally.fellBack] } } : {}) }); } catch { /* the caller's own error */ }
+    };
     const used = new Set<string>();
     const formats = exportFormatsOf(request);
     const files: V3ExportedFile[] = [];
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
-    report();
-    for (let index = 0; index < ids.length; index += 1) {
-      const id = ids[index];
-      if (signal?.aborted || disposed) {
-        for (const rest of ids.slice(index)) progress.failed.push({ id: rest, message: 'msgExportCancelled' });
-        break;
-      }
+    const stopped = () => signal?.aborted || disposed;
+
+    /** One photo on this device: the export as it has always been. */
+    const deviceOne = async (id: string) => {
       const rec = byId.get(id);
       progress.current = id;
       report();
@@ -1778,7 +1784,7 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
             downloadBlob(out.file, name);
-            files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit });
+            files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
           }
@@ -1789,10 +1795,97 @@ export function createV3Engine(): V3Engine {
       }
       progress.done += 1;
       report();
+    };
+
+    // The cloud takes only RAW photos the person confirmed, as one whole-picture file each (other shapes are cut on
+    // this device). Everything else, and anything the service cannot do, runs here.
+    const confirmed = new Set(route?.photoIds ?? []);
+    const wholeOnly = formats.length === 1 && formats[0] === 'full' && !request.framingOverrides;
+    const cloudIds = route && wholeOnly ? ids.filter((id) => confirmed.has(id) && byId.get(id)?.kind === 'raw' && byId.get(id)?.photo.stage !== 'unreadable') : [];
+    const cloudSet = new Set(cloudIds);
+    const deviceQueue = ids.filter((id) => !cloudSet.has(id));
+    if (tally) tally.onDevice = deviceQueue.length;
+    let wake: (() => void) | null = null;
+    const nudge = () => { const w = wake; wake = null; w?.(); };
+    let cloudLeft = cloudIds.length;
+
+    /** One photo through the service; on any failure it joins the device queue with the service's reason. */
+    const cloudOne = async (id: string) => {
+      const rec = byId.get(id)!;
+      const back = (reason: string) => { tally!.fellBack.push({ id, name: rec.photo.name, reason }); deviceQueue.push(id); report(); };
+      try {
+        if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
+        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.'); return; }
+        await developForExport(rec, signal);
+        if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
+        const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
+        const framing = currentFraming(rec);
+        const frame = framing && !isWholeFrame(framing) ? framing : undefined;
+        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.'); return; }
+        progress.current = id;
+        tally!.sent += 1;
+        report();
+        let answer: Awaited<ReturnType<typeof processOnService>>;
+        try {
+          answer = await processOnService(route!.endpoint, route!.service, {
+            header: { kind: 'export', recipe, output: { format, longEdge: null, quality }, ...(frame ? { framing: frame } : {}) }, original: rec.file,
+          }, { token: route!.token ?? null, signal });
+        } catch (error) {
+          const failure = error as ServiceError & { keptNoCopy?: boolean };
+          if (failure?.reached === false) tally!.sent -= 1;
+          if (failure?.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
+          if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
+          back(error instanceof Error ? error.message : 'The service could not process this file.');
+          return;
+        }
+        if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
+        const { width, height } = answer.facts;
+        const name = formatFileName(rec.file.name, 'full', format, used, width, height);
+        downloadBlob(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), name);
+        files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
+        tally!.returned += 1;
+        progress.done += 1;
+        mark('v3:cloud-export', { id, route: answer.route, sendMs: answer.sendMs });
+        if (answer.route === 'two-step') { try { route!.onSent?.(answer.sentBytes, answer.sendMs); } catch { /* the caller's own error */ } }
+        report();
+        await pause(DOWNLOAD_GAP_MS);
+      } catch (error) {
+        back(error instanceof Error && error.message.length < 200 ? error.message : 'The service could not process this file.');
+      } finally {
+        cloudLeft -= 1;
+        nudge();
+      }
+    };
+
+    report();
+    const cloudDone = route && cloudIds.length
+      ? inLanes(cloudIds, Math.max(1, route.service.concurrency), cloudOne, stopped)
+      : Promise.resolve();
+    // This device works through its own photos while the service works on the rest, then on anything that came back.
+    for (;;) {
+      const id = deviceQueue.shift();
+      if (id !== undefined) {
+        if (stopped()) {
+          for (const rest of [id, ...deviceQueue.splice(0)]) { progress.failed.push({ id: rest, message: 'msgExportCancelled' }); progress.done += 1; }
+          continue;
+        }
+        await deviceOne(id);
+        continue;
+      }
+      if (cloudLeft <= 0 || stopped()) break;
+      await new Promise<void>((resolve) => { wake = resolve; });
+    }
+    await cloudDone;
+    for (const rest of deviceQueue.splice(0)) { progress.failed.push({ id: rest, message: 'msgExportCancelled' }); progress.done += 1; }
+    // Photos never started because the export was stopped.
+    for (const id of cloudIds) {
+      if (!files.some((f) => f.id === id) && !progress.failed.some((f) => f.id === id) && !tally!.fellBack.some((f) => f.id === id)) {
+        progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1;
+      }
     }
     progress.current = null;
     report();
-    return { ...progress, failed: [...progress.failed], files: [...files] };
+    return { ...progress, failed: [...progress.failed], files: [...files], ...(tally ? { cloud: { ...tally, fellBack: [...tally.fellBack] } } : {}) };
   };
 
   // ---------------------------------------------------------------- clear and dispose

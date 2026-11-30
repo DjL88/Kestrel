@@ -40,6 +40,7 @@ import { useReducedMotion } from '../useMedia';
 import { DEFAULT_VIDEO, picturesFor, type VideoSettings } from '../videoPlan';
 import { VideoCard, VideoPanelControls, VideoView, useVideoPreview, type VideoSupport } from './VideoView';
 import { startVideoJob, videoSupport } from './videoSave';
+import { useCloudSave } from './CloudConfirm';
 import './share.css';
 // V2's favourite fonts for overlay rows and signatures, bundled (SIL OFL) so a font looks the same offline and in every
 // file. Inter and Plus Jakarta Sans load with the app.
@@ -101,6 +102,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
   const layout = useShellLayout();
   const phone = layout === 'phone';
   const tell = useSay();
+  const cloudSave = useCloudSave(tell);
   const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
   const ready = useMemo(() => picks.filter(exportableByDefault), [picks]);
   const allIds = useMemo(() => picks.map((p) => p.id), [picks]);
@@ -208,9 +210,12 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
   const save = () => {
     if (mode === 'formats') {
       const photos = picks.filter((p) => saveIds.includes(p.id));
-      setProgress(null);
-      setJobId(startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy }));
-      tell('info', `${say('shareSavingJob', { count: fileCount })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
+      // Cloud processing off (the default): starts at once on this device. On: asks first (CloudConfirm.tsx).
+      cloudSave.save(photos, prefs.file, prefs.quality, (cloud) => {
+        setProgress(null);
+        setJobId(startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud }));
+        tell('info', `${say('shareSavingJob', { count: fileCount })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
+      });
     } else if (mode === 'carousel') {
       setProgress(null);
       setJobId(startCarouselSave(engine, carouselList, prefs.quality));
@@ -369,6 +374,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
       <DockLayout panelId={`share-${mode}`} title={title} panel={panel} className="v3-share-dock">
         <div className="v3-share-stage">{stage}</div>
       </DockLayout>
+      {cloudSave.sheet}
       <AddShapeSheet base={base} open={adding} onClose={() => setAdding(false)} onAdd={(preset, aspect, every) => {
         const name = preset === 'custom' ? say('presetCustom', { ratio: String(aspect) }) : shapeName({ id: preset, preset });
         if (preset !== 'custom' && share.shapes.some((s) => s.preset === preset) && !every) { tell('info', say('shareAlreadyThere', { name })); return; }

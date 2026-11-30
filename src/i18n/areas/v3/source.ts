@@ -21,6 +21,7 @@ import { found } from './found';
 import { canvas } from './canvas';
 import { round2 } from './round2';
 import { shareFinish } from './shareFinish';
+import { cloudJobs } from './cloudJobs';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -394,4 +395,6 @@ export const source = {
   ...round2,
   // Share round 2: V2's overlays, watermark library, borders, platform shapes, prints, carousel editor, export first.
   ...shareFinish,
+  // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
+  ...cloudJobs,
 };

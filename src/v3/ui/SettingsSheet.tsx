@@ -15,6 +15,7 @@ import { commandById, type V3CommandId } from './input/commands';
 import { lastPointerKind, subscribePointerKind } from './input/pen';
 import { slotName } from './KeySheet';
 import { PacksSection } from './PacksSection';
+import { CloudSection } from './CloudSection';
 import { Sheet } from './Sheet';
 import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
@@ -164,6 +165,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       </section>
 
       <PacksSection open={open} />
+
+      <CloudSection />
 
       <section className="v3-settings-section" aria-labelledby="v3-set-language">
         <h3 id="v3-set-language">{T.languageHeading}</h3>

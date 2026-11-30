@@ -321,6 +321,40 @@ export interface V3ExportRequest {
   held?: string[];
   /** A name for the job in the Jobs bar, when the caller has one (e.g. a group name). */
   name?: string;
+  /**
+   * Opt-in cloud processing for this export: only when cloud processing is on in Settings AND the person confirmed this
+   * job for exactly these photos (src/core/processingTarget.ts). Absent: everything runs on this device. A photo the
+   * service cannot do is made on this device instead, never dropped.
+   */
+  cloud?: V3CloudRoute;
+}
+
+/** Where and how an export may use the processing service (services/processing/). */
+export interface V3CloudRoute {
+  endpoint: string;
+  service: import('../core/processingTarget').ProcessingServiceAbout;
+  /** The photos the person confirmed for the cloud; every other photo in the export runs on this device. */
+  photoIds: readonly string[];
+  /** A bearer token for the service, or null. Never stored by the engine. */
+  token?: string | null;
+  /** Read before each file is sent: switching cloud off in Settings stops anything more leaving the device. */
+  stillOn: () => boolean;
+  /** Told how long a two-step upload took (bytes, ms), for the next break-even estimate. */
+  onSent?: (bytes: number, ms: number) => void;
+}
+
+/** What the cloud part of an export did, for its receipt. */
+export interface V3CloudTally {
+  /** Photos sent (some or all of their bytes left this device). */
+  sent: number;
+  /** Files that came back from the service and were saved. */
+  returned: number;
+  /** Photos the service could not do that were then made on this device, each with the service's reason (plain words). */
+  fellBack: { id: string; name: string; reason: string }[];
+  /** Answers in which the service stated it kept no copy. */
+  copiesDeletedConfirmed: number;
+  /** Photos in the export that ran on this device from the start. */
+  onDevice: number;
 }
 
 /** One file saved by an export. */
@@ -331,6 +365,8 @@ export interface V3ExportedFile {
   width: number;
   height: number;
   fit: V3FrameFit;
+  /** Where it was made. Absent on older receipts: this device. */
+  place?: 'device' | 'cloud';
 }
 
 export interface V3ExportProgress {
@@ -341,6 +377,8 @@ export interface V3ExportProgress {
   failed: { id: string; message: string }[];
   /** Files saved so far, in order. */
   files?: V3ExportedFile[];
+  /** Present when the export used the cloud. */
+  cloud?: V3CloudTally;
 }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
@@ -373,6 +411,8 @@ export interface V3Job {
   held: { id: string; name: string }[];
   /** Export only: files saved so far. */
   files: V3ExportedFile[];
+  /** Export only, when it used the cloud: where its photos ran. */
+  cloud?: V3CloudTally;
   /** Originals are only ever read. Always true; stated so a receipt can say so. */
   originalsUntouched: true;
   /** Seen by the person (the Jobs bar's "Done" marker clears). */
@@ -390,7 +430,7 @@ export interface V3TaskRequest {
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
-  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[] }>;
+  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[]; cloud?: V3CloudTally }>;
 }
 
 // ---------------------------------------------------------------- fast pictures for the editor

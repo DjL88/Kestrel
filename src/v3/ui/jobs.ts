@@ -159,15 +159,20 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const held = raw.held ?? [];
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
     const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed : T.receiptCouldNotEdit;
+    const cloud = raw.cloud;
     receipts.push({
       id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
       notes: [
         ...(raw.status === 'stopped' ? [T.jobStoppedWord] : []),
         ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
+        // Where its photos ran: never more than the counts show.
+        ...(cloud ? [say('jobCloudSummary', { cloud: cloud.returned, device: cloud.onDevice + cloud.fellBack.length })] : []),
       ],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
+        // Made on this device after the service could not: named with the service's own reason, never dropped.
+        ...(cloud?.fellBack ?? []).map((item) => ({ photoId: item.id, name: item.name, reason: `${T.jobCloudFellBack} (${item.reason})` })),
       ],
       failed: raw.status === 'failed' || failed.length > 0,
     });
