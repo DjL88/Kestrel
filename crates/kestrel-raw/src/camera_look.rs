@@ -607,9 +607,14 @@ impl ByBrightness {
         let l = Self::luma(c);
         let t = Self::at(&self.tint, l, |a, b, f| [0, 1, 2].map(|i| a[i] + (b[i] - a[i]) * f));
         // Only near grey, and fading out at black and white (pure white and black stay exactly so).
-        let near_grey = (1.0 - Self::chroma(c) / 0.25).clamp(0.0, 1.0);
+        let near_grey = Self::near_grey(c);
         let ends = ((1.0 - l) / 0.08).clamp(0.0, 1.0) * (l / 0.05).clamp(0.0, 1.0);
         t.map(|v| v * near_grey * ends)
+    }
+
+    /// 1 for grey, easing to 0 at colourfulness 0.25: how much of the grey tint a colour takes.
+    fn near_grey(c: [f32; 3]) -> f32 {
+        (1.0 - Self::chroma(c) / 0.25).clamp(0.0, 1.0)
     }
 
     fn apply(&self, c: [f32; 3]) -> [f32; 3] {
@@ -631,7 +636,10 @@ impl ByBrightness {
     fn smooth<T: Copy>(v: [Option<T>; BY_BRIGHTNESS_BINS], none: T, add: impl Fn(T, T, f32) -> T) -> [T; BY_BRIGHTNESS_BINS] {
         let filled: [T; BY_BRIGHTNESS_BINS] = std::array::from_fn(|k| v[k].unwrap_or(none));
         std::array::from_fn(|k| {
-            let (a, b) = (filled[k.saturating_sub(1)], filled[(k + 1).min(BY_BRIGHTNESS_BINS - 1)]);
+            // A neighbour with no reading takes this bin's own, so a measured bin isn't pulled halfway to nothing (the
+            // K-3 III sample's table, alone at its brightness, kept only half of its tint and stayed blue).
+            let near = |j: usize| if v[j].is_some() { filled[j] } else { filled[k] };
+            let (a, b) = (near(k.saturating_sub(1)), near((k + 1).min(BY_BRIGHTNESS_BINS - 1)));
             add(add(a, b, 0.5), filled[k], 0.5)
         })
     }
@@ -644,15 +652,20 @@ impl ByBrightness {
         // Grey tint.
         let mut sum = [[0f32; 3]; BY_BRIGHTNESS_BINS];
         let mut weight = [0f32; BY_BRIGHTNESS_BINS];
+        let mut count = [0f32; BY_BRIGHTNESS_BINS];
         for (s, p) in &usable {
             if Self::chroma(s.theirs) > 0.06 { continue; }
             let d = [0, 1, 2].map(|c| s.theirs[c] - p[c]);
             let mean = (d[0] + d[1] + d[2]) / 3.0;
             let b = Self::bin(Self::luma(*p));
-            for c in 0..3 { sum[b][c] += (d[c] - mean) * s.weight; }
-            weight[b] += s.weight;
+            // The tint is applied in proportion to how near grey a colour is (`tint_at`), so it is fitted the same way
+            // (least squares of d = g t): a pale table, not quite grey, would otherwise get only part of its tint.
+            let g = Self::near_grey(*p);
+            for c in 0..3 { sum[b][c] += (d[c] - mean) * s.weight * g; }
+            weight[b] += s.weight * g * g;
+            count[b] += s.weight;
         }
-        let tint = Self::smooth(std::array::from_fn(|b| (weight[b] >= MIN_WEIGHT).then(|| sum[b].map(|v| (v / weight[b]).clamp(-0.04, 0.04)))),
+        let tint = Self::smooth(std::array::from_fn(|b| (count[b] >= MIN_WEIGHT && weight[b] > 0.0).then(|| sum[b].map(|v| (v / weight[b]).clamp(-0.06, 0.06)))),
             [0.0; 3], |a, b, f| [0, 1, 2].map(|i| a[i] * (1.0 - f) + b[i] * f));
         let with_tint = ByBrightness { tint, saturation: [1.0; BY_BRIGHTNESS_BINS] };
         // Colourfulness.
@@ -967,10 +980,11 @@ fn fit_matrix(samples: &[Sample], curved: &[[f32; 3]]) -> [[f32; 3]; 3] {
     if usable.len() < 200 {
         return IDENTITY;
     }
+    let balance = colour_balance(&usable, curved);
     let mut a = [[0f64; 3]; 3];
     let mut xty = [[0f64; 3]; 3]; // per output row
-    for &i in &usable {
-        let (x, y, w) = (curved[i].map(f64::from), samples[i].theirs.map(f64::from), samples[i].weight as f64);
+    for (k, &i) in usable.iter().enumerate() {
+        let (x, y, w) = (curved[i].map(f64::from), samples[i].theirs.map(f64::from), samples[i].weight as f64 * balance[k]);
         for r in 0..3 {
             for c in 0..3 {
                 a[r][c] += w * x[r] * x[c];
@@ -998,6 +1012,41 @@ fn fit_matrix(samples: &[Sample], curved: &[[f32; 3]]) -> [[f32; 3]; 3] {
     if plausible { m } else { IDENTITY }
 }
 
+/// Hue sectors and chroma tiers of the colour bins `colour_balance` counts samples in.
+const BALANCE_HUES: usize = 12;
+const BALANCE_TIERS: [f32; 3] = [0.04, 0.1, 0.2];
+/// Each sample counts 1 / (its bin's count)^BALANCE_POWER, bins counted as at least BALANCE_MIN_COUNT (so a handful of
+/// stray cells is not a colour). Full balance (power 1) fitted the K-3 III stickers best but left the synthetic DNG test 7.6
+/// levels from its JPEG over the frame (6.3 unbalanced); 0.75 gives 6.7 there and keeps the reds red.
+const BALANCE_POWER: f64 = 0.75;
+const BALANCE_MIN_COUNT: usize = 30;
+
+/// A weight per usable sample so that each colour in the scene counts about alike in the colour mix, not each cell.
+///
+/// The mix is one matrix for the whole picture, so it is decided by whichever colours fill the frame. On the K-3 III
+/// sample a bluish white table filled 40% of it; the mix fitted to the table (and the blue sticker) added 0.31 of red
+/// into blue, which no tone curve could take back, so every red sticker went pink (blue 60 to 86 levels where the
+/// camera's has 49) and the oranges salmon. Samples are binned by hue and colourfulness (display values after the curves,
+/// opponent differences); near-greys share one bin. Each sample's weight is divided by its bin's count to the power
+/// `BALANCE_POWER`: a colour covering a large area still counts a little more, but far less than in proportion, so a few
+/// saturated stickers are not outvoted by a table. With it the K-3 III reds come out red (blue 64 levels against the
+/// camera's 49, from 86) and the oranges orange.
+fn colour_balance(usable: &[usize], curved: &[[f32; 3]]) -> Vec<f64> {
+    let bin = |c: &[f32; 3]| -> usize {
+        // Opponent axes: red-green-ish and yellow-blue-ish differences from the mean.
+        let (a, b) = (c[0] - c[1], (c[0] + c[1]) / 2.0 - c[2]);
+        let chroma = (a * a + b * b).sqrt();
+        let tier = BALANCE_TIERS.iter().filter(|&&t| chroma >= t).count();
+        if tier == 0 { return 0; }
+        let hue = ((b.atan2(a) / std::f32::consts::TAU + 1.0) * BALANCE_HUES as f32) as usize % BALANCE_HUES;
+        1 + (tier - 1) * BALANCE_HUES + hue
+    };
+    let bins: Vec<usize> = usable.iter().map(|&i| bin(&curved[i])).collect();
+    let mut counts = vec![0usize; 1 + BALANCE_TIERS.len() * BALANCE_HUES];
+    for &b in &bins { counts[b] += 1; }
+    bins.iter().map(|&b| 1.0 / (counts[b].max(BALANCE_MIN_COUNT) as f64).powf(BALANCE_POWER)).collect()
+}
+
 fn invert3(m: [[f64; 3]; 3]) -> Option<[[f64; 3]; 3]> {
     let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
@@ -1023,6 +1072,40 @@ fn is_identity(m: &[[f32; 3]; 3]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_large_pale_area_does_not_decide_the_colour_mix_for_saturated_colours() {
+        // The K-3 III sample in miniature: a bluish table fills most of the frame and the camera renders it and a blue
+        // sticker with less blue; a few saturated red and yellow stickers the camera renders as we do. The mix must not
+        // carry the table's correction onto the reds (it turned them pink: blue 60 to 86 levels).
+        let mut samples = Vec::new();
+        let mut curved = Vec::new();
+        let mut push = |ours: [f32; 3], theirs: [f32; 3]| { samples.push(Sample { ours, theirs, weight: 1.0, r2: 0.0 }); curved.push(ours); };
+        let bluer = |c: [f32; 3]| [c[0], c[1], 0.65 * c[2] + 0.35 * c[0]];
+        for k in 0..3000 {
+            let (v, t) = (0.6 + 0.3 * (k % 100) as f32 / 100.0, (k / 100) as f32 / 30.0);
+            let ours = [v * (0.8 + 0.15 * t), v * (0.9 - 0.05 * t), v];
+            push(ours, bluer(ours));
+        }
+        for k in 0..200 {
+            let v = 0.6 + 0.3 * (k % 20) as f32 / 20.0;
+            let blue = [0.2 * v, 0.4 * v, v];
+            push(blue, bluer(blue));
+        }
+        for k in 0..80 {
+            let v = 0.85 + 0.1 * (k % 10) as f32 / 10.0;
+            let red = [v, 0.18, 0.24];
+            push(red, red);
+            let yellow = [v, v * 0.8, 0.15];
+            push(yellow, yellow);
+        }
+        let m = fit_matrix(&samples, &curved);
+        // Red's blue rose by 0.054 when every cell counted alike, 0.026 now. (A yellow still gains blue: one matrix can't
+        // both take blue out of the bluish table and the blue stickers and leave a yellow's alone.)
+        let red = [0.9f32, 0.18, 0.24];
+        let out = mix(&m, red);
+        assert!(out[2] - red[2] < 0.04, "red: blue {:.3} -> {:.3} (matrix {m:?})", red[2], out[2]);
+    }
 
     /// How fast a grey's tint changes with brightness: the worst change of R-G or B-G between two greys 24 levels apart
     /// (8-bit levels). This is what turns smooth shading on a white bird into colour blotches.
