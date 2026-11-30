@@ -23,6 +23,20 @@ export function safeExportName(name: string): string {
   return boundedName(extension ? cleaned.slice(0, -extension.length) : cleaned, extension);
 }
 
+/**
+ * A safe name (from safeExportName) not yet in `used`, which it joins: the name itself, else "-2", "-3"… on the stem.
+ * The stem is cut so the number always survives the length limit; names are compared as the disk would (NFC, any case).
+ */
+export function unusedExportName(name: string, used: Set<string>): string {
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const ending = dot > 0 ? name.slice(dot) : '';
+  let candidate = name;
+  for (let n = 2; used.has(filenameKey(candidate)); n += 1) candidate = boundedName(stem, ending, `-${n}`);
+  used.add(filenameKey(candidate));
+  return candidate;
+}
+
 /** Where each file goes. Two files with the same name in one save get a number, so neither replaces the other. */
 export function exportPaths(files: readonly { name: string; platform?: ExportFormat['platform'] }[], now: Date, runId?: string): string[] {
   const folder = exportRunFolder(now, runId);

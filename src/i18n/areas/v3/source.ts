@@ -20,6 +20,7 @@ import { packs } from './packs';
 import { found } from './found';
 import { canvas } from './canvas';
 import { round2 } from './round2';
+import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { editRoute } from './editRoute';
 
@@ -364,6 +365,7 @@ export const source = {
 
   // Round 2 (owner feedback, 30 Nov): open any photo in Edit, Best of bursts vs Picked, Jobs list, sources, logo.
   ...round2,
+  ...saving,
   // Share round 2: V2's overlays, watermark library, borders, platform shapes, prints, carousel editor, export first.
   ...shareFinish,
 

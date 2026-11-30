@@ -180,6 +180,19 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.some((j) => j.id === jobId), false);
   });
 
+  await t.test('an export given a place already chosen saves there and asks nothing itself', async () => {
+    const saved: string[] = [];
+    const jobId = engine.startExport({
+      photoIds: [b], format: 'jpeg', longEdge: null, quality: 0.9, saveTo: { where: '/Out/run', save: async (_blob, name) => { saved.push(name); } },
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === jobId)?.status === 'done', 8000);
+    assert.deepEqual(saved, engine.snapshot().jobs.find((j) => j.id === jobId)!.files.map((f) => f.name));
+    assert.equal(saved.length, 1);
+    // The receipt says what was really saved, and where.
+    assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === jobId)!.saved, { count: 1, where: '/Out/run' });
+    engine.dismissJob(jobId);
+  });
+
   await t.test('copy this edit to another photo: one step there, same parts and frame', () => {
     engine.setAutoPart(a, 'noise', false);
     assert.equal(engine.copyEditTo(a, [b, a, 'nope']), 1);
@@ -192,7 +205,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     let release: () => void = () => {};
     const id = engine.startTask({
       kind: 'video', name: 'Video · a.jpg', total: 1,
-      run: async (report) => { report(10, 180); await new Promise<void>((resolve) => { release = resolve; }); report(180, 180); return { failed: [] }; },
+      run: async (report) => { report(10, 180); await new Promise<void>((resolve) => { release = resolve; }); report(180, 180); return { failed: [], saved: { count: 1, where: '/Out/a.mp4' } }; },
     });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.done === 10);
     const running = engine.snapshot().jobs.find((j) => j.id === id)!;
@@ -201,6 +214,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(running.total, 180);
     release();
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
+    assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === id)!.saved, { count: 1, where: '/Out/a.mp4' }, 'the receipt knows the file and where');
 
     const stopId = engine.startTask({
       kind: 'video', name: 'Video · b.jpg', total: 1,
@@ -213,6 +227,24 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     engine.stopJob(stopId);
     await settle(() => engine.snapshot().jobs.find((j) => j.id === stopId)?.status === 'stopped');
     assert.deepEqual(engine.snapshot().jobs.find((j) => j.id === stopId)!.failed, [], 'stopping is not a failure');
+
+    // The desktop Save dialog cancelled: the video is not saved, so the job ends as stopped (never "Video saved.").
+    const cancelId = engine.startTask({
+      kind: 'video', name: 'Video · d.jpg', total: 1, run: async () => ({ failed: [{ id: 'd', name: 'd', message: 'videoErrCancelled' }] }),
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === cancelId)?.status !== 'running');
+    const cancelled = engine.snapshot().jobs.find((j) => j.id === cancelId)!;
+    assert.equal(cancelled.status, 'stopped');
+    assert.deepEqual(cancelled.failed, []);
+    assert.equal(cancelled.saved, undefined, 'nothing saved is never reported as saved');
+
+    // A Share save whose folder question was cancelled: every file listed as cancelled, so the job is stopped, not "done".
+    const shareCancelId = engine.startTask({
+      kind: 'export', name: 'Share · 1 photo', total: 2,
+      run: async () => ({ failed: [{ id: 'a', name: 'a', message: 'msgExportCancelled' }, { id: 'a', name: 'a', message: 'msgExportCancelled' }] }),
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === shareCancelId)?.status !== 'running');
+    assert.equal(engine.snapshot().jobs.find((j) => j.id === shareCancelId)!.status, 'stopped');
 
     const failId = engine.startTask({ kind: 'video', name: 'Video · c.jpg', total: 1, run: async () => { throw new Error('videoNoEncoder'); } });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === failId)?.status === 'failed');
@@ -286,7 +318,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
         exported = result.files?.length ?? 0;
         report(3, 3);
         // One drawn file could not be made: the save is still done (two files were saved), and the failure is named.
-        return { failed: [{ id: a, name: 'a.jpg', message: 'msgShareTooLarge' }], notes: ['Your frame: 1 file', 'Instagram 4:5: 1 file'] };
+        return { failed: [{ id: a, name: 'a.jpg', message: 'msgShareTooLarge' }], notes: ['Your frame: 1 file', 'Instagram 4:5: 1 file'], saved: { count: 2, where: null } };
       },
     });
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done', 8000);
@@ -296,6 +328,8 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(job.kind, 'share');
     assert.deepEqual(job.notes, ['Your frame: 1 file', 'Instagram 4:5: 1 file']);
     assert.equal(job.failed[0].message, 'msgShareTooLarge');
+    // The receipt's files come from what the run really saved (#2071), with the per-format lines (#2064).
+    assert.deepEqual(job.saved, { count: 2, where: null });
   });
 
   await t.test('Edit by hand: no batch; the photo on screen opens as shot; Auto is one Undo step for that photo only', async () => {

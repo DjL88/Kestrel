@@ -40,6 +40,8 @@ export interface Receipt {
   notes: string[];
   items: ReceiptItem[];
   failed: boolean;
+  /** A file or folder on this computer the job really wrote, for Show in folder (desktop app only). */
+  reveal?: string;
 }
 
 export interface JobsView {
@@ -130,7 +132,8 @@ function engineSummary(job: V3Job): string {
     return say('receiptEdit', { ready: Math.max(0, job.done - left - failed), left, failed });
   }
   // A Share save counts files (every chosen format of every photo), never photos.
-  if (job.kind === 'share') return say('receiptShare', { saved: Math.max(0, job.done - failed), total: job.total });
+  // It counts only the files really written (or handed to the browser), as the engine recorded them in `saved`.
+  if (job.kind === 'share') return say('receiptShare', { saved: Math.min(job.saved?.count ?? 0, job.total), total: job.total });
   // A Share video is one file: its receipt says it was saved, or why not (the reason is also its item).
   if (job.kind === 'video') {
     if (job.status === 'stopped') return T.videoErrCancelled;
@@ -164,9 +167,17 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
     const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed
       : raw.kind === 'share' ? T.msgShareCouldNotDraw : T.receiptCouldNotEdit;
+    // A save says "saved" only for files really written (desktop) or handed to the browser (web), and where. A save
+    // job that ended without saving anything says so plainly, and is not a tick (D1: the desktop app once said
+    // "✓ Share · 1 photos" with no file written).
+    const saves = raw.kind === 'export' || raw.kind === 'video' || raw.kind === 'share';
+    const saved = saves && raw.saved && raw.saved.count > 0 ? raw.saved : null;
+    const savedNothing = saves && !saved && raw.status !== 'stopped';
+    const where = saved ? (saved.where ? say('savedIn', { place: saved.where }) : T.savedToDownloads) : null;
     receipts.push({
-      id: raw.id, title: engineReceiptTitle(raw), summary: engineSummary(raw),
+      id: raw.id, title: engineReceiptTitle(raw), summary: savedNothing && (raw.kind !== 'video' || failed.length === 0) ? T.savedNothing : engineSummary(raw),
       notes: [
+        ...(where ? [where] : []),
         ...(raw.status === 'stopped' ? [T.jobStoppedWord] : []),
         ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
         // A Share save lists what it saved, one line per format.
@@ -176,7 +187,8 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
       ],
-      failed: raw.status === 'failed' || failed.length > 0,
+      failed: raw.status === 'failed' || failed.length > 0 || savedNothing,
+      ...(saved?.where ? { reveal: saved.where } : {}),
     });
   }
   return { jobs, receipts, kinds };
