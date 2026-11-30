@@ -11,6 +11,7 @@ import type { ExportProgress, Photo } from '../engine/types';
 import { TOKENS, detailsText, overlayPlan, tokenValues, type DetailsStyle } from '../advice/overlay';
 import { drawDetails } from '../advice/overlayDraw';
 import { editList, useSnapshot } from './App';
+import { CollageScreen } from './CollageScreen';
 
 const CARD_HEIGHT = 220;
 const NO_CLOUD: CloudState = { connected: false, consented: false, online: typeof navigator === 'undefined' ? true : navigator.onLine };
@@ -145,6 +146,7 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
   const setIndex = (i: number) => { const p = photos[i]; if (p) onOpened(p.id); };
   const [scope, setScope] = useState<'one' | 'all'>(opened ? 'one' : 'all');
   const [quality, setQuality] = useState(92);
+  const [mode, setMode] = useState<'formats' | 'collage'>('formats');
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ExportProgress | null>(null);
   const abort = useRef<AbortController | null>(null);
@@ -169,6 +171,17 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
   };
 
   if (!photo || !view) return <main className="v4-main"><section className="v4-add"><p>Nothing to export yet.</p></section></main>;
+  const tabs = (
+    <div className="v4-seg if-modes" role="group" aria-label="Share as">
+      <button type="button" aria-pressed={mode === 'formats'} onClick={() => setMode('formats')} data-testid="v4-mode-formats">Formats</button>
+      <button type="button" aria-pressed={mode === 'collage'} onClick={() => setMode('collage')} data-testid="v4-mode-collage">Collage</button>
+    </div>
+  );
+  if (mode === 'collage') {
+    const all = engine.snapshot().photos.filter((p) => p.state === 'ready' && p.decision !== 'skip');
+    const order = [...photos, ...all.filter((p) => !photos.some((q) => q.id === p.id))];
+    return <main className="v4-main if-share">{tabs}<CollageScreen engine={engine} photos={order} /></main>;
+  }
   const size = view.pixels ?? { width: 3, height: 2 };
   const fullSize = (f: Format) => {
     const base = view.full ?? size;
@@ -188,7 +201,8 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
         <div className="v4-export">
           <section className="v4-stage" aria-labelledby="v4-board-title">
             <div className="v4-row">
-              <h2 id="v4-board-title" className="grow">Formats, side by side</h2>
+              <h2 id="v4-board-title" className="sr">Formats, side by side</h2>
+              <span className="grow">{tabs}</span>
               <button type="button" className="btn quiet" disabled={index === 0} onClick={() => setIndex(index - 1)}>← Previous photo</button>
               <span className="muted small">{index + 1} of {photos.length}</span>
               <button type="button" className="btn quiet" disabled={index >= photos.length - 1} onClick={() => setIndex(index + 1)}>Next photo →</button>

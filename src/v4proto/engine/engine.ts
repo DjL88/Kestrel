@@ -96,6 +96,9 @@ export function createEngine(): Engine & {
   forgetEarlier(): Promise<void>;
   /** Bulk jobs this session, newest first. */
   jobs(): readonly Job[];
+  startJob(label: string, total: number): { now(current: string): void; done(failed?: { id: string; message: string }): void; finish(state?: Job['state']): void };
+  developed(id: string, longEdge: number | null): Promise<Blob>;
+  saveFile(blob: Blob, name: string): void;
   /** How details (title, camera settings, your mark) go on exports: one style for the shoot. */
   details(): DetailsStyle;
   setDetails(change: Partial<DetailsStyle>): void;
@@ -461,6 +464,26 @@ export function createEngine(): Engine & {
       return finish('done');
     },
     jobs: () => jobList,
+    /** A bulk job on the Jobs list that the screen drives (collages, finishing a shoot). */
+    startJob(label: string, total: number) {
+      const job: Job = { id: `job-${Date.now()}-${jobList.length}`, label, state: 'running', progress: { done: 0, total, current: null, failed: [] }, startedAt: Date.now(), endedAt: null };
+      jobList = [job, ...jobList]; notify();
+      const touch = () => { job.progress = { ...job.progress }; jobList = [...jobList]; notify(); };
+      return {
+        now(current: string) { job.progress.current = current; touch(); },
+        done(failed?: { id: string; message: string }) { job.progress.done += 1; if (failed) job.progress.failed = [...job.progress.failed, failed]; touch(); },
+        finish(state: Job['state'] = 'done') { job.state = state; job.endedAt = Date.now(); job.progress.current = null; touch(); },
+      };
+    },
+    /** This photo developed with its edit, at most `longEdge` on the long side, as a JPEG (for collages). */
+    async developed(id: string, longEdge: number | null): Promise<Blob> {
+      const rec = byId.get(id);
+      if (!rec) throw new Error('Photo not found.');
+      const { source, transfer } = await developSource(rec);
+      const reply = await developer.ask<{ blob: Blob }>({ type: 'export', source, recipe: recipeOf(rec), subject: subjectOf(rec), format: 'jpeg', quality: 0.95, longEdge }, transfer);
+      return reply.blob;
+    },
+    saveFile(blob: Blob, name: string) { download(blob, name); },
     details(): DetailsStyle {
       try { const raw = localStorage.getItem(DETAILS_KEY); if (raw) return { ...DEFAULT_STYLE, ...JSON.parse(raw) as Partial<DetailsStyle> }; } catch { /* private window */ }
       return DEFAULT_STYLE;

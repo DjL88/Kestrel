@@ -254,3 +254,22 @@
 .if-field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .if-field input { font: inherit; font-size: 15px; font-weight: 400; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .if-group { grid-column: 1 / -1; font-weight: 600; margin-top: 4px; }
+
+/* Share: collage */
+.if-share { display: flex; flex-direction: column; gap: 12px; padding: 16px; overflow: auto; }
+.if-collage { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; min-height: 0; }
+.if-collage-stage { display: grid; gap: 10px; align-content: start; justify-items: center; }
+.if-collage-preview { max-width: 100%; max-height: calc(100dvh - 140px); width: auto; height: auto; border-radius: 8px; box-shadow: 0 2px 16px rgba(0, 0, 0, 0.35); }
+.if-collage h2 { font-size: 15px; margin: 4px 0 0; }
+.if-picks { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 6px; }
+.if-picks button { position: relative; width: 100%; aspect-ratio: 1; padding: 0; border: 2px solid transparent; border-radius: 8px; overflow: hidden; background: var(--surface-2); cursor: pointer; }
+.if-picks button[aria-pressed="true"] { border-color: var(--accent); }
+.if-picks button[aria-pressed="false"] img { opacity: 0.45; }
+.if-picks img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.if-picks .n { position: absolute; top: 3px; left: 3px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font-size: 12px; font-weight: 700; line-height: 20px; text-align: center; }
+@media (max-width: 760px) {
+  .if-collage { grid-template-columns: minmax(0, 1fr); }
+  .if-collage-preview { max-height: 60dvh; }
+  .if-share { padding: 12px; }
+}
+.if-modes { align-self: flex-start; }
