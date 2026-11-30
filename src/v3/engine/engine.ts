@@ -35,7 +35,8 @@ import {
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
-import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
+import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
@@ -1658,10 +1659,12 @@ export function createV3Engine(): V3Engine {
         });
       }
       if (onProgress) { try { onProgress(p); } catch { /* the caller's own error */ } }
-    }, stop.signal).finally(() => { exportsActive -= 1; void pumpEdits(); }).then((result) => {
+    }, stop.signal, () => stop.abort()).finally(() => { exportsActive -= 1; void pumpEdits(); }).then((result) => {
       exportStops.delete(jobId);
       const job = jobs.get(jobId);
-      if (job) putJob(endJob({ ...job, failed: job.failed.filter((f) => f.message !== 'msgExportCancelled') }, Date.now(), stop.signal.aborted));
+      const files = result.files?.length ?? 0;
+      // The receipt says "saved" only for files really written (or handed to the browser), and where.
+      if (job) putJob(endJob({ ...job, failed: job.failed.filter((f) => f.message !== 'msgExportCancelled'), ...(files > 0 ? { saved: { count: files, where: result.savedTo ?? null } } : {}) }, Date.now(), stop.signal.aborted));
       return result;
     });
     return { jobId, done };
@@ -1693,17 +1696,24 @@ export function createV3Engine(): V3Engine {
     void Promise.resolve()
       // Stopped before it began: nothing runs.
       .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
-      .then((result) => (Array.isArray(result?.failed) ? result.failed : []), (error: unknown) => [{
+      .then((result) => {
+        const count = result?.saved?.count;
+        const saved = typeof count === 'number' && Number.isFinite(count) && count > 0
+          ? { count: Math.round(count), where: typeof result?.saved?.where === 'string' ? result.saved.where : null } : null;
+        return { failed: Array.isArray(result?.failed) ? result.failed : [], saved };
+      }, (error: unknown) => ({ failed: [{
         id: jobId, name: name ?? '', message: error instanceof Error && /^(video|msg)/.test(error.message) ? error.message : 'videoErrFailed',
-      }])
-      .then((failed) => {
+      }], saved: null }))
+      .then(({ failed, saved }) => {
         exportStops.delete(jobId);
         if (exporting) { exportsActive -= 1; void pumpEdits(); }
         const job = jobs.get(jobId);
         if (!job || isFinished(job)) return;
         // A stopped job is "stopped", not failed: the cancellation itself is not listed as a failure.
+        // The run may end itself as cancelled too (the desktop Save dialog or folder question cancelled): nothing saved, so it is stopped.
         const kept = failed.filter((f) => f.message !== 'videoErrCancelled' && f.message !== 'msgExportCancelled');
-        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0) }, Date.now(), stop.signal.aborted), ...(kept.length && !stop.signal.aborted ? { status: 'failed' as const } : {}) });
+        const stopped = stop.signal.aborted || kept.length < failed.length;
+        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0), ...(saved ? { saved } : {}) }, Date.now(), stopped), ...(kept.length && !stopped ? { status: 'failed' as const } : {}) });
       });
     return jobId;
   };
@@ -1742,7 +1752,9 @@ export function createV3Engine(): V3Engine {
     changed();
   };
 
-  const exportPhotosNow = async (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress> => {
+  const exportPhotosNow = async (
+    request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal, stopExport?: () => void,
+  ): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
     const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
     const report = () => { try { onProgress({ ...progress, failed: [...progress.failed], files: [...files] }); } catch { /* the caller's own error */ } };
@@ -1752,6 +1764,14 @@ export function createV3Engine(): V3Engine {
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
     report();
+    // Where the caller already chose; else downloads in a browser and, in the desktop app, one folder question.
+    let saving: SavingFiles | null = null;
+    if (ids.length > 0) {
+      try {
+        saving = request.saveTo ?? await startSavingFiles();
+        if (!saving) stopExport?.(); // The folder question was cancelled: the export ends as stopped, with nothing made.
+      } catch { /* The chosen folder cannot be written: each photo is reported as not exported. */ }
+    }
     for (let index = 0; index < ids.length; index += 1) {
       const id = ids[index];
       if (signal?.aborted || disposed) {
@@ -1763,6 +1783,8 @@ export function createV3Engine(): V3Engine {
       report();
       if (!rec) {
         progress.failed.push({ id, message: 'msgPhotoNotFound' });
+      } else if (!saving) {
+        progress.failed.push({ id, message: 'msgExportFailed' });
       } else if (rec.photo.stage === 'unreadable' || rec.kind === 'unsupported') {
         progress.failed.push({ id, message: rec.photo.problem ?? 'problemCouldNotRead' });
       } else {
@@ -1790,7 +1812,7 @@ export function createV3Engine(): V3Engine {
           if (reply.type !== 'exported') throw new Error('msgExportFailed');
           for (const out of reply.files) {
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            downloadBlob(out.file, name);
+            await saving.save(out.file, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -1804,6 +1826,7 @@ export function createV3Engine(): V3Engine {
       report();
     }
     progress.current = null;
+    if (saving) progress.savedTo = saving.where;
     report();
     return { ...progress, failed: [...progress.failed], files: [...files] };
   };
