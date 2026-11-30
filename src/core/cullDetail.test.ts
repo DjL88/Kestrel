@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { measureDetail, shrinkArea, type Rgba8Picture } from './cullDetail';
+import { measureDetail, measureDetailParts, shrinkArea, type Rgba8Picture } from './cullDetail';
 import { measureForCull } from './cullSignals';
 
 // Synthetic pictures only: a soft sky-like gradient with a small textured subject, at the size of a camera's 1,620 px
@@ -88,4 +88,53 @@ test('shrinkArea keeps the shape, never enlarges, and averages', () => {
   const flat = shrinkArea({ width: 4, height: 2, data: new Uint8ClampedArray(32).fill(100) }, 2);
   assert.deepEqual([flat.width, flat.height], [2, 1]);
   assert.deepEqual(Array.from(flat.data), new Array(8).fill(100));
+});
+
+// ---------------------------------------------------------------- the subject, not the clutter around it
+
+/** A grey picture with a disc of fine texture at (cx, cy) radius r, and optionally crisp clutter (twigs) all round it. */
+function discScene(cx: number, cy: number, r: number, clutter: boolean, seed = 11): Rgba8Picture {
+  const rand = rng(seed);
+  const cells = new Float32Array(Math.ceil(W / 2) * Math.ceil(H / 2)).map(() => (rand() - 0.5) * 2);
+  const data = new Uint8ClampedArray(W * H * 4);
+  for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) {
+    const t = cells[(y >> 1) * Math.ceil(W / 2) + (x >> 1)];
+    const inside = (x - cx) ** 2 + (y - cy) ** 2 <= r * r;
+    // Twigs: thin crisp lines every 9 px each way.
+    const twig = clutter && (x - cx) ** 2 + (y - cy) ** 2 <= (4 * r) ** 2 && (x % 9 === 0 || y % 9 === 0 || (x + y) % 13 === 0);
+    const v = inside ? 100 + 55 * t : twig ? 60 : 165 + 20 * (y / H);
+    const o = (y * W + x) * 4;
+    data[o] = v; data[o + 1] = v; data[o + 2] = v; data[o + 3] = 255;
+  }
+  return { width: W, height: H, data };
+}
+const windowOn = (cx: number, cy: number, r: number) => ({ x: (cx - r * 0.6) / W, y: (cy - r * 0.6) / H, w: (1.2 * r) / W, h: (1.2 * r) / H });
+
+test('the same subject lost in crisp clutter ranks below it against a clean background (twigs are not the subject)', () => {
+  const clean = measureDetailParts(discScene(900, 500, 70, false).data, W, H, windowOn(900, 500, 70));
+  const busy = measureDetailParts(discScene(900, 500, 70, true).data, W, H, windowOn(900, 500, 70));
+  assert.ok(Math.abs(clean.subject - busy.subject) / clean.subject < 0.1, `subject ${clean.subject} vs ${busy.subject}`);
+  assert.ok(busy.ring > 3 * clean.ring, `ring ${busy.ring} vs ${clean.ring}`);
+  assert.ok(clean.value > 1.3 * busy.value, `clean ${clean.value} vs busy ${busy.value}`);
+});
+
+test('a subject cut by the frame edge, or too small to judge, ranks below a whole one of the same sharpness', () => {
+  const whole = measureDetailParts(discScene(900, 500, 70, false).data, W, H, windowOn(900, 500, 70));
+  const cut = measureDetailParts(discScene(1600, 500, 70, false).data, W, H, windowOn(1580, 500, 50));
+  assert.equal(whole.edge, false);
+  assert.equal(cut.edge, true);
+  assert.ok(cut.value < 0.9 * whole.value, `cut ${cut.value} vs whole ${whole.value}`);
+  const tiny = measureDetailParts(discScene(900, 500, 14, false).data, W, H, windowOn(900, 500, 14));
+  assert.ok(tiny.area < 0.002, `tiny area ${tiny.area}`);
+  assert.ok(tiny.value < 0.9 * tiny.subject, `tiny ${tiny.value} of ${tiny.subject}`);
+  assert.ok(whole.value >= 0.99 * whole.subject, 'a whole, clean, large enough subject keeps its reading');
+});
+
+test('measuring only the window, its ring and a sparse grid is quick at 1,620 px', () => {
+  const picture = discScene(900, 500, 70, true);
+  measureDetail(picture.data, W, H, windowOn(900, 500, 70));
+  const t = performance.now();
+  for (let k = 0; k < 5; k += 1) measureDetail(picture.data, W, H, windowOn(900, 500, 70));
+  const each = (performance.now() - t) / 5;
+  assert.ok(each < 40, `${each.toFixed(1)} ms per frame`);
 });
