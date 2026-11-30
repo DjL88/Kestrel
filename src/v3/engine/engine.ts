@@ -15,8 +15,8 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest,
-  V3FocusCrop, V3Job, V3Kind, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Proxy, V3Snapshot,
+  V3AutoPart, V3AutoResult, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3FocusCrop, V3Job, V3Kind, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
@@ -1168,7 +1168,7 @@ export function createV3Engine(): V3Engine {
     return { id, bitmap: reply.bitmap, width: reply.width, height: reply.height, edge: reply.edge, maskAlphas: reply.maskAlphas, stageKey: reply.stageKey };
   };
 
-  const focusCrop = async (id: string, size = FOCUS_CROP_SIZE): Promise<V3FocusCrop | null> => {
+  const focusCrop = async (id: string, size = FOCUS_CROP_SIZE, centre: V3Point | null = null): Promise<V3FocusCrop | null> => {
     const rec = byId.get(id);
     if (!rec || rec.photo.stage === 'unreadable' || typeof createImageBitmap !== 'function') return null;
     const started = now();
@@ -1186,7 +1186,7 @@ export function createV3Engine(): V3Engine {
     let whole: ImageBitmap | null = null;
     try {
       whole = await createImageBitmap(picture);
-      const plan = planFocusCrop(whole.width, whole.height, rec.photo.exif.focusBox, rec.photo.edit.auto?.subject?.box, size);
+      const plan = planFocusCrop(whole.width, whole.height, rec.photo.exif.focusBox, rec.photo.edit.auto?.subject?.box, size, centre);
       const bitmap = await createImageBitmap(whole, plan.rect.x, plan.rect.y, plan.rect.width, plan.rect.height);
       mark('v3:focus-crop', { id, ms: Math.round(now() - started), source });
       return { bitmap, box: plan.box, centredOn: plan.centredOn, source, previewWidth: whole.width, previewHeight: whole.height };
@@ -1315,10 +1315,38 @@ export function createV3Engine(): V3Engine {
     return jobId;
   };
 
+  /** A place's own long work as a job (Share › Video). A throw ends it as failed with the thrown key, never silently. */
+  const startTask = (request: V3TaskRequest): string => {
+    const jobId = `j${(nextJobId += 1)}`;
+    const stop = new AbortController();
+    exportStops.set(jobId, stop);
+    const name = typeof request.name === 'string' && request.name.trim() ? request.name.trim() : null;
+    putJob(newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now()));
+    const report = (done: number, total: number) => {
+      const job = jobs.get(jobId);
+      if (job && !isFinished(job) && Number.isFinite(done) && Number.isFinite(total)) putJob({ ...job, done: Math.max(0, Math.round(done)), total: Math.max(0, Math.round(total)) });
+    };
+    void Promise.resolve()
+      // Stopped before it began: nothing runs.
+      .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
+      .then((result) => (Array.isArray(result?.failed) ? result.failed : []), (error: unknown) => [{
+        id: jobId, name: name ?? '', message: error instanceof Error && /^(video|msg)/.test(error.message) ? error.message : 'videoErrFailed',
+      }])
+      .then((failed) => {
+        exportStops.delete(jobId);
+        const job = jobs.get(jobId);
+        if (!job || isFinished(job)) return;
+        // A stopped job is "stopped", not failed: the cancellation itself is not listed as a failure.
+        const kept = failed.filter((f) => f.message !== 'videoErrCancelled');
+        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0) }, Date.now(), stop.signal.aborted), ...(kept.length && !stop.signal.aborted ? { status: 'failed' as const } : {}) });
+      });
+    return jobId;
+  };
+
   const stopJob = (jobId: string) => {
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
-    if (job.kind === 'export') { exportStops.get(jobId)?.abort(); return; }
+    if (job.kind === 'export' || job.kind === 'video') { exportStops.get(jobId)?.abort(); return; }
     if (job.kind === 'edit-best') {
       // Stop after the photo being edited: the rest leave the queue (their decisions and picks are untouched).
       const follow = jobPhotos.get(jobId);
@@ -1509,6 +1537,7 @@ export function createV3Engine(): V3Engine {
     setInteracting,
     setFocus,
     startExport,
+    startTask,
     stopJob,
     pauseJob,
     markJobsSeen,

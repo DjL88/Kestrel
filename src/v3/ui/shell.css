@@ -287,8 +287,51 @@
 .v3-add-head .v3-add-title { font-size: 1.75em; max-width: 20em; }
 .v3-carry-on { display: flex; flex-direction: column; gap: 10px; }
 
+/* ---------------------------------------------------------------- Projects home and the optional account (from V2) */
+.v3-projects { width: 100%; max-width: 760px; margin: 0 auto; padding: 24px 24px 0; display: flex; flex-direction: column; gap: 12px; }
+.v3-projects-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.v3-welcome-back { font-size: 1.15em; }
+.v3-account-hint { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 4px 4px 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle); background: var(--bg-surface); color: var(--text-secondary); }
+.v3-account-hint > span { flex: 1; }
+.v3-account-hint .v3-account-hint-close { background: transparent; border-color: transparent; font-size: 20px; }
+.v3-project-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
+.v3-project { position: relative; display: flex; flex-direction: column; border-radius: var(--radius-lg); border: 1px solid var(--border-subtle);
+  background: var(--bg-surface); min-inline-size: 0; }
+.v3-project[data-open="true"] { border: 2px solid var(--brand-accent); }
+.v3-project[data-menu="true"] { z-index: 6; }
+.v3-project-open { display: flex; flex-direction: column; gap: 0; width: 100%; padding: 0; text-align: left; font: inherit; color: inherit;
+  background: transparent; border: 0; border-radius: var(--radius-lg); cursor: pointer; min-height: 48px; }
+.v3-project-open:hover { background: var(--bg-surface-hover); }
+.v3-project-cover { display: block; aspect-ratio: 3 / 2; overflow: hidden; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg-surface-raised); }
+.v3-project-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.v3-project-nocover { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-secondary); }
+.v3-project-text { display: flex; flex-direction: column; gap: 2px; padding: 10px 56px 12px 12px; font-size: 14px; min-inline-size: 0; }
+.v3-project-name { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-project-here { display: inline-flex; align-items: center; gap: 4px; font-weight: 700; }
+.v3-project-more { position: absolute; right: 6px; bottom: 6px; }
+.v3-project-menu { position: absolute; right: 0; bottom: 48px; z-index: 5; display: flex; flex-direction: column; min-width: 200px; padding: 4px;
+  border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
+.v3-project-menu .v3-button { justify-content: flex-start; width: 100%; }
+.v3-project-rename, .v3-project-confirm { padding: 0 12px 12px; }
+.v3-input { min-height: 44px; flex: 1; min-width: 0; padding: 8px 12px; font: inherit; color: var(--text-primary); border-radius: var(--radius-md);
+  border: 1px solid var(--border-default); background: var(--bg-input, var(--bg-surface-raised)); }
+.v3-account-panel { display: flex; flex-direction: column; gap: 12px; }
+/* V2's sign-in panel, restyled to V3: 48 px targets and V3's pill for the main action. */
+.v3-account-panel button { min-height: 48px; }
+.v3-account-panel input { min-height: 48px; }
+.v3-account-panel [data-testid="welcome-sign-in"] button[type="submit"] { border-radius: 999px; }
+.v3-pro-panels { display: flex; flex-direction: column; gap: 16px; }
+
 /* ---------------------------------------------------------------- phone */
 .v3-shell[data-layout="phone"] .v3-add { padding: 20px 16px 24px; gap: 20px; }
+.v3-shell[data-layout="phone"] .v3-projects { padding: 16px 16px 0; }
+.v3-shell[data-layout="phone"] .v3-project-list { grid-template-columns: minmax(0, 1fr); }
+.v3-shell[data-layout="phone"] .v3-project-open { flex-direction: row; align-items: stretch; }
+.v3-shell[data-layout="phone"] .v3-project-cover { flex: none; width: 96px; aspect-ratio: auto; min-height: 96px; border-radius: var(--radius-lg) 0 0 var(--radius-lg); }
+.v3-shell[data-layout="phone"] .v3-project-text { justify-content: center; }
+.v3-shell[data-layout="phone"] .v3-project-more { top: 50%; bottom: auto; transform: translateY(-50%); }
+.v3-shell[data-layout="phone"] .v3-project-menu { bottom: auto; top: 48px; }
 .v3-shell[data-layout="phone"] .v3-add-head .v3-add-title { font-size: 1.35em; }
 .v3-shell[data-layout="phone"] .v3-add-head svg { width: 40px; height: 26px; }
 .v3-shell[data-layout="phone"] .v3-add-actions { width: 100%; flex-direction: column; align-items: stretch; }

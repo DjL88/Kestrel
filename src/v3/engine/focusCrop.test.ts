@@ -21,3 +21,11 @@ test('the crop stays inside the preview and is never enlarged', () => {
   assert.deepEqual(small.rect, { x: 0, y: 0, width: 500, height: 300 });
   assert.deepEqual(small.box, { x: 0, y: 0, w: 1, h: 1 });
 });
+
+test('a requested centre (the burst compare) wins and says so; a bad one falls back', () => {
+  const asked = planFocusCrop(6000, 4000, { x: 0.7, y: 0.4, w: 0.02, h: 0.03 }, null, 800, { x: 0.25, y: 0.5 });
+  assert.equal(asked.centredOn, 'requested');
+  assert.deepEqual(asked.rect, { x: 1100, y: 1600, width: 800, height: 800 });
+  const bad = planFocusCrop(6000, 4000, { x: 0.7, y: 0.4, w: 0.02, h: 0.03 }, null, 800, { x: Number.NaN, y: 2 });
+  assert.equal(bad.centredOn, 'focus-point');
+});

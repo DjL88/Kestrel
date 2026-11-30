@@ -12,6 +12,9 @@
  *    with a photo that would be enlarged is not saved (msgShareEnlarged).
  */
 import { collagePage, type CollageDocument } from '../../../core/collage';
+import type { CollageBackground } from '../../../core/collageBackground';
+import { writePhotobookPdf, type PhotobookFrame } from '../../../core/pdfPhotobook';
+import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../collageEdit';
 import { maxCanvasPixels } from '../../../core/exportLimits';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
@@ -33,7 +36,7 @@ function canvasLimit(): number {
 }
 
 /** The full-size exact picture of a photo's base frame, or the reason it cannot be had. */
-async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ source: DrawSource & { image: ImageBitmap }; base: PhotoBase } | { reason: string }> {
+export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ source: DrawSource & { image: ImageBitmap }; base: PhotoBase } | { reason: string }> {
   const base = photoBase(photo);
   if (base.turned) return { reason: 'msgShareTurned' };
   const rect = basePixelRect(base);
@@ -189,16 +192,47 @@ export async function saveCarousel(
   return progress;
 }
 
+/**
+ * A blurred (and dimmed) copy of a photo, drawn to cover a page of this size: the background "Photo…" of a collage.
+ * It is made at the page's own size, so it is never reported as enlarged; the photo itself is only read.
+ */
+function blurredCover(image: CanvasImageSource, sw: number, sh: number, width: number, height: number, bg: Extract<CollageBackground, { kind: 'blurred-photo' }>): HTMLCanvasElement {
+  const [canvas, ctx] = canvasOf(Math.max(1, Math.round(width)), Math.max(1, Math.round(height)));
+  ctx.fillStyle = bg.fallbackColour;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const scale = Math.max(canvas.width / sw, canvas.height / sh);
+  const radius = Math.max(canvas.width, canvas.height) * bg.blur / 100;
+  ctx.filter = radius > 0 ? `blur(${radius.toFixed(1)}px)` : 'none';
+  // Drawn a little larger than the page so the blur's soft edge falls outside it.
+  const pad = radius * 2;
+  ctx.drawImage(image, (canvas.width - sw * scale) / 2 - pad, (canvas.height - sh * scale) / 2 - pad, sw * scale + pad * 2, sh * scale + pad * 2);
+  ctx.filter = 'none';
+  if (bg.dim > 0) { ctx.fillStyle = `rgba(0,0,0,${bg.dim})`; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+  return canvas;
+}
+
 /** Save the collage's active page with V2's collage renderer (the same geometry as the preview). */
 export async function saveCollage(
   engine: V3Engine, doc: CollageDocument, page: SharePage, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
+  background?: CollageBackground,
 ): Promise<SaveProgress> {
   const progress: SaveProgress = { done: 0, total: 1, saved: 0, inJob: 0, failed: [], jobId: null };
-  const load = async (id: string): Promise<CollageImage> => {
+  const blur = background?.kind === 'blurred-photo' ? background : null;
+  let backgroundPending = !!collagePage(doc).backgroundPhotoId;
+  const load = async (id: string, need?: { width: number; height: number }): Promise<CollageImage> => {
     const photo = photos.get(id);
     if (!photo) throw new Error('msgShareNeedsEdit');
     const got = await fullSource(engine, photo);
     if ('reason' in got) throw new Error(got.reason);
+    // The renderer asks for the background photo first, at the page's size.
+    if (backgroundPending && id === collagePage(doc).backgroundPhotoId && blur && need) {
+      backgroundPending = false;
+      const canvas = blurredCover(got.source.image, got.source.width, got.source.height, need.width, need.height, blur);
+      got.source.image.close();
+      engine.cancelDetail(id);
+      return { image: canvas, width: canvas.width, height: canvas.height, release: () => release(canvas) };
+    }
+    backgroundPending = false;
     return { image: got.source.image, width: got.source.width, height: got.source.height, release: () => { got.source.image.close(); engine.cancelDetail(id); } };
   };
   try {
@@ -221,3 +255,82 @@ export async function saveCollage(
 }
 
 export type { ShareShape, CarouselPlan };
+
+async function jpegBytes(canvas: HTMLCanvasElement, quality = 92): Promise<Uint8Array> {
+  return new Uint8Array(await (await encode(canvas, quality)).arrayBuffer());
+}
+
+/**
+ * Save the collage's active page as a PDF photobook page (pdfPhotobook.ts): 300 ppi, 3 mm bleed, every photo embedded
+ * as a full-size JPEG of its base frame (never resampled). A frame that would be enlarged in print stops the save, as
+ * for the JPEG page; the panel counts them before Save is offered.
+ */
+export async function saveCollagePdf(
+  engine: V3Engine, doc: CollageDocument, size: PdfSize, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
+  background?: CollageBackground,
+): Promise<SaveProgress> {
+  const page = collagePage(doc);
+  const filled = page.slots.filter((slot) => slot.photoId);
+  const progress: SaveProgress = { done: 0, total: filled.length + 1, saved: 0, inJob: 0, failed: [], jobId: null };
+  const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
+  const name = `inflight-photobook-${size}.pdf`;
+  try {
+    const check = pdfCheck(page, doc.format, size, (id) => { const p = photos.get(id); return p && p.edit.pixels ? photoBase(p) : null; });
+    if (check.unsupported) throw new Error('collagePdfUnsupported');
+    if (check.low > 0) throw new Error('collagePdfEnlarged');
+    // The page keeps its own shape on the paper (pageOnPaper), with the gap already taken off each frame.
+    const placed = pdfFrames(page, doc.format, size);
+    const frames: PhotobookFrame[] = [];
+    for (const [index, slot] of page.slots.entries()) {
+      const at = placed[index];
+      const frame: PhotobookFrame = { x: at.x, y: at.y, w: at.w, h: at.h, image: null, zoom: slot.zoom, panX: slot.panX, panY: slot.panY };
+      const photo = slot.photoId ? photos.get(slot.photoId) : null;
+      if (photo) {
+        const got = await fullSource(engine, photo);
+        if ('reason' in got) throw new Error(got.reason);
+        try {
+          const [canvas, ctx] = canvasOf(got.source.width, got.source.height);
+          try {
+            ctx.drawImage(got.source.image, 0, 0);
+            frame.image = { jpeg: await jpegBytes(canvas) };
+          } finally {
+            release(canvas);
+          }
+        } finally {
+          got.source.image.close();
+          engine.cancelDetail(photo.id);
+        }
+        progress.done += 1;
+        tell();
+      }
+      frames.push(frame);
+    }
+    let backgroundImage = null;
+    const blur = background?.kind === 'blurred-photo' ? background : null;
+    const bgPhoto = page.backgroundPhotoId ? photos.get(page.backgroundPhotoId) : null;
+    if (blur && bgPhoto) {
+      const got = await fullSource(engine, bgPhoto);
+      if ('reason' in got) throw new Error(got.reason);
+      try {
+        // A blurred background carries no detail: drawn at 100 ppi of the page with its bleed, embedded as is.
+        const mm = size === 'a3' ? { width: 297, height: 420 } : { width: 210, height: 297 };
+        const px = (v: number) => Math.round(((v + 2 * PDF_BLEED_MM) / 25.4) * 100);
+        const canvas = blurredCover(got.source.image, got.source.width, got.source.height, px(mm.width), px(mm.height), blur);
+        try { backgroundImage = { jpeg: await jpegBytes(canvas, 85) }; } finally { release(canvas); }
+      } finally {
+        got.source.image.close();
+        engine.cancelDetail(bgPhoto.id);
+      }
+    }
+    const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
+    // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
+    if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
+    downloadBlob(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name);
+    progress.saved = 1;
+  } catch (error) {
+    progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
+  }
+  progress.done = progress.total;
+  tell();
+  return progress;
+}

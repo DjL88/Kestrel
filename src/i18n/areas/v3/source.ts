@@ -13,6 +13,9 @@ import { choose } from './choose';
 import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
+import { account } from './account';
+import { bursts } from './bursts';
+import { shareVideo } from './shareVideo';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -369,4 +372,11 @@ export const source = {
 
   // Edit's More tools (package P6b): point curve, colour mixer, spot heal, Detail at 100%, Copy to similar.
   ...tools,
+
+  // Projects home, optional account and Pro (kept from V2, switched off).
+  ...account,
+  // Choose: the burst compare at 100% and the one-line shoot summary.
+  ...bursts,
+  // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
+  ...shareVideo,
 };

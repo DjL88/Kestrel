@@ -64,6 +64,9 @@ export interface V3Exif {
 /** A box as fractions 0..1 of the upright picture. */
 export interface V3Box { x: number; y: number; w: number; h: number }
 
+/** A point as fractions 0..1 of the upright picture. */
+export interface V3Point { x: number; y: number }
+
 /** Classical measurements of one photo, all from a <=512 px preview (fast, model-free). */
 export interface V3Measures {
   /** 0..1, sharpness of the sharpest region (block Laplacian energy, noise-corrected). */
@@ -279,7 +282,7 @@ export interface V3ExportProgress {
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 
 /**
@@ -313,6 +316,19 @@ export interface V3Job {
   seen: boolean;
 }
 
+/**
+ * Long work a place hands the engine (Share › Video): it runs as a job in the snapshot, so it shows in the Jobs bar,
+ * keeps going when the person leaves the place, can be stopped there, and ends with a receipt. `run` reports progress
+ * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
+ */
+export interface V3TaskRequest {
+  kind: 'video';
+  /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
+  name: string;
+  total: number;
+  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[] }>;
+}
+
 // ---------------------------------------------------------------- fast pictures for the editor
 
 /** A photo's proxy for the GPU draft: the denoised working stage at <= edge px, plus an 8-bit alpha per mask. */
@@ -334,8 +350,11 @@ export interface V3FocusCrop {
   bitmap: ImageBitmap;
   /** The crop as fractions of the upright preview. */
   box: V3Box;
-  /** What it is centred on, said plainly: the camera's AF point, the found subject, or the middle. */
-  centredOn: 'focus-point' | 'subject' | 'centre';
+  /**
+   * What it is centred on, said plainly: the camera's AF point, the found subject, the middle, or 'requested' (the
+   * caller's own centre, e.g. the burst compare lining frames up; the caller says what that place is).
+   */
+  centredOn: 'focus-point' | 'subject' | 'centre' | 'requested';
   /** 'embedded': the camera's JPEG inside a RAW. 'file': the picture file itself (a JPEG, PNG...). */
   source: 'embedded' | 'file';
   /** Size of the preview it was cut from. */
@@ -426,7 +445,7 @@ export interface V3Engine {
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;
   /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
-  focusCrop(id: string, size?: number): Promise<V3FocusCrop | null>;
+  focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
   /**
    * Exact 100% tiles of the full-size develop for these rectangles (full-size pixels). The first call develops the
    * whole picture once (slow, progress in `snapshot().detailProgress`); later tiles are fast. Superseded calls resolve empty.
@@ -444,6 +463,8 @@ export interface V3Engine {
 
   /** Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. */
   startExport(request: V3ExportRequest): string;
+  /** Start a place's own long work (a Share video) as a job; returns the job id. Stopped with `stopJob`. */
+  startTask(request: V3TaskRequest): string;
   /** Stop a job after the current file (export) or photo (editing your best). */
   stopJob(jobId: string): void;
   /** Pause or resume editing your best. */
