@@ -2,9 +2,9 @@
  * Keyboard mapping for the V3 screens, as pure functions so the keys are tested without a browser.
  *
  * Choose: P keep, X reject, U unflag, 1-5 stars, 0 no stars, arrows move, Home/End, PageUp/PageDown, Space or Enter
- * opens large, Escape closes large, B shows or groups a burst.
- * Edit best: left/right arrows move between picks, hold \ to see before, M shows the mask, Ctrl/Cmd+Z undo,
- * Ctrl/Cmd+Shift+Z or Ctrl+Y redo.
+ * opens large, Escape closes large, B shows or groups a burst, + and - zoom the large view.
+ * Edit best: left/right arrows move between picks, hold \ to see before, M shows the mask, + and - zoom, 0 fits,
+ * Ctrl/Cmd+Z undo, Ctrl/Cmd+Shift+Z or Ctrl+Y redo.
  */
 
 export interface KeyInput {
@@ -33,7 +33,8 @@ export type ChooseAction =
   | { type: 'page'; direction: 1 | -1 }
   | { type: 'toggleLarge' }
   | { type: 'closeLarge' }
-  | { type: 'toggleBurst' };
+  | { type: 'toggleBurst' }
+  | { type: 'zoom'; direction: 1 | -1 };
 
 export function chooseKeyAction(event: KeyInput, context: KeyContext): ChooseAction | null {
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
@@ -46,6 +47,8 @@ export function chooseKeyAction(event: KeyInput, context: KeyContext): ChooseAct
     case 'x': return { type: 'decision', value: 'reject' };
     case 'u': return { type: 'decision', value: null };
     case 'b': return { type: 'toggleBurst' };
+    case '+': case '=': return { type: 'zoom', direction: 1 };
+    case '-': case '_': return { type: 'zoom', direction: -1 };
     case 'ArrowLeft': return { type: 'move', dx: -1, dy: 0 };
     case 'ArrowRight': return { type: 'move', dx: 1, dy: 0 };
     case 'ArrowUp': return { type: 'move', dx: 0, dy: -1 };
@@ -84,7 +87,10 @@ export type EditAction =
   | { type: 'beforeDown' }
   | { type: 'toggleMask' }
   | { type: 'undo' }
-  | { type: 'redo' };
+  | { type: 'redo' }
+  | { type: 'zoomIn' }
+  | { type: 'zoomOut' }
+  | { type: 'zoomFit' };
 
 export function editKeyAction(event: KeyInput, context: KeyContext): EditAction | null {
   const mod = Boolean(event.ctrlKey || event.metaKey);
@@ -97,6 +103,9 @@ export function editKeyAction(event: KeyInput, context: KeyContext): EditAction 
   if (context.inField || event.altKey) return null;
   if (key === '\\') return { type: 'beforeDown' };
   if (key === 'm') return { type: 'toggleMask' };
+  if (key === '+' || key === '=') return { type: 'zoomIn' };
+  if (key === '-' || key === '_') return { type: 'zoomOut' };
+  if (key === '0') return { type: 'zoomFit' };
   if (key === 'ArrowLeft') return { type: 'previous' };
   if (key === 'ArrowRight') return { type: 'next' };
   return null;

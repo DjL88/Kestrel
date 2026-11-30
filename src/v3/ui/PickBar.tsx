@@ -5,6 +5,7 @@
 import { useId, useState } from 'react';
 import type { V3Engine, V3Snapshot } from '../contract';
 import { clampCount } from './format';
+import { Icon } from './Icons';
 import { T, num, say } from './text';
 
 export const PICK_MIN = 20;
@@ -30,7 +31,7 @@ export function PickBar({ engine, snapshot, onEdit }: { engine: V3Engine; snapsh
     <section className="v3-pickbar" aria-labelledby={`${sliderId}-title`}>
       <div className="v3-pickbar-text">
         <h2 id={`${sliderId}-title`}>{T.pickHeading}</h2>
-        <p className="v3-muted">{measured > 0 ? T.pickHint : T.noPhotosToPick}</p>
+        <p className="v3-muted v3-pickbar-hint">{measured > 0 ? T.pickHint : T.noPhotosToPick}</p>
         {stillMeasuring && measured > 0 && <p className="v3-muted">{T.pickStillMeasuring}</p>}
       </div>
       {high > low && (
@@ -42,7 +43,7 @@ export function PickBar({ engine, snapshot, onEdit }: { engine: V3Engine; snapsh
         </div>
       )}
       <button type="button" className="v3-primary" disabled={count <= 0} onClick={start}>
-        {say('editBest', { count })}
+        <Icon name="edit" size={20} /><span>{say('editBest', { count })}</span>
       </button>
     </section>
   );
