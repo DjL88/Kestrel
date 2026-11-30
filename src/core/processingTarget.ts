@@ -65,6 +65,12 @@ export const DEFAULT_PROCESSING_SETTINGS: ProcessingSettings = { cloudEnabled: f
 
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** A service on this computer: nothing crosses a network, so sending is as fast as the disk. */
+export function isLoopbackEndpoint(endpoint: string | null | undefined): boolean {
+  if (!endpoint) return false;
+  try { return LOOPBACK.has(new URL(endpoint).hostname); } catch { return false; }
+}
+
 /**
  * A processing service address the app may talk to, without a trailing slash, or null. https only, except plain http
  * to this computer (for running the service locally). No user name, password, query or fragment: a credential must
@@ -99,9 +105,21 @@ export interface ProcessingServiceAbout {
   maxInputBytes: number;
   /** The service's own statement that it keeps no copy after answering. Shown as its statement, never as proof. */
   keepsCopies: boolean;
+  /** Files it works on at the same time (bounded by its CPUs and memory). 1 when it does not say. */
+  concurrency: number;
+  /**
+   * The largest single request body it takes in one POST. Larger originals go in two steps (`uploads`): a signed upload
+   * address first, then the job. Cloud Run's HTTP/1 limit is 32 MiB, so a deployed service says about that.
+   */
+  directMaxBytes: number;
+  /** It accepts two-step uploads (POST /v1/uploads, PUT to the signed address, POST /v1/jobs). */
+  uploads: boolean;
+  /** Its own estimate of milliseconds per megapixel for one file (develop + edit + encode), for the break-even check. */
+  msPerMegapixel: number | null;
 }
 
-export const PROCESSING_PROTOCOL = 1;
+/** 2: framing in the request header, two-step uploads and results by signed address. */
+export const PROCESSING_PROTOCOL = 2;
 
 export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -110,7 +128,74 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
   if (!Array.isArray(v.kinds) || typeof v.keepsCopies !== 'boolean') return null;
   if (typeof v.maxInputBytes !== 'number' || !Number.isSafeInteger(v.maxInputBytes) || v.maxInputBytes < 1) return null;
   const kinds = PROCESSING_JOB_KINDS.filter((kind) => (v.kinds as unknown[]).includes(kind));
-  return { service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds, maxInputBytes: v.maxInputBytes, keepsCopies: v.keepsCopies };
+  const whole = (n: unknown, low: number, high: number) => (typeof n === 'number' && Number.isSafeInteger(n) && n >= low && n <= high ? n : null);
+  const concurrency = whole(v.concurrency, 1, 256) ?? 1;
+  const directMaxBytes = Math.min(v.maxInputBytes, whole(v.directMaxBytes, 1, Number.MAX_SAFE_INTEGER) ?? v.maxInputBytes);
+  const ms = typeof v.msPerMegapixel === 'number' && Number.isFinite(v.msPerMegapixel) && v.msPerMegapixel > 0 && v.msPerMegapixel < 600_000 ? v.msPerMegapixel : null;
+  return {
+    service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds, maxInputBytes: v.maxInputBytes, keepsCopies: v.keepsCopies,
+    concurrency, directMaxBytes, uploads: v.uploads === true, msPerMegapixel: ms,
+  };
+}
+
+// ---------------------------------------------------------------- break-even: is the cloud actually faster?
+
+/** Cautious device speed for a full-size RAW export when nothing has been measured: one WebAssembly thread, ~1.3 s/MP. */
+export const DEFAULT_DEVICE_MS_PER_MEGAPIXEL = 1300;
+/** Cautious service speed when it does not say. */
+export const DEFAULT_SERVICE_MS_PER_MEGAPIXEL = 600;
+/** The cloud must be estimated at least this much faster (fraction of the device time) before a job is sent. */
+export const CLOUD_MARGIN = 0.8;
+/** Megapixels assumed for a RAW whose size is not known yet (a 24 MP camera). */
+const DEFAULT_MEGAPIXELS = 24;
+
+export interface BreakEvenInput {
+  files: readonly ProcessingFile[];
+  output: ProcessingOutput;
+  service: Pick<ProcessingServiceAbout, 'concurrency' | 'msPerMegapixel'>;
+  /** Bytes per second up and down; unknown speeds use the cautious 10 Mbit/s up and 4x that down. */
+  uplinkBytesPerSecond?: number;
+  downlinkBytesPerSecond?: number;
+  /** Measured on this device, when known. */
+  deviceMsPerMegapixel?: number | null;
+}
+
+export interface BreakEven {
+  deviceMs: number;
+  cloudMs: number;
+  /** Cloud only when it is estimated at least CLOUD_MARGIN faster. */
+  cloudFaster: boolean;
+  /** "On this device about 4 minutes; in the cloud about 1 minute (estimates)." */
+  words: string;
+}
+
+const megapixels = (file: ProcessingFile) => (file.pixels && file.pixels.width > 0 && file.pixels.height > 0 ? (file.pixels.width * file.pixels.height) / 1e6 : DEFAULT_MEGAPIXELS);
+const speed = (value: number | undefined, fallback: number) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback);
+
+/**
+ * Whether sending these files is estimated to finish sooner than doing them here. The service works on `concurrency`
+ * files at once; this device does one at a time. Sending and receiving are counted in full (they share one connection).
+ */
+export function breakEven(input: BreakEvenInput): BreakEven {
+  const up = speed(input.uplinkBytesPerSecond, DEFAULT_UPLINK_BYTES_PER_SECOND);
+  const down = speed(input.downlinkBytesPerSecond, up * 4);
+  const deviceRate = speed(input.deviceMsPerMegapixel ?? undefined, DEFAULT_DEVICE_MS_PER_MEGAPIXEL);
+  const serviceRate = speed(input.service.msPerMegapixel ?? undefined, DEFAULT_SERVICE_MS_PER_MEGAPIXEL);
+  const lanes = Math.max(1, Math.min(input.service.concurrency, input.files.length));
+  let deviceMs = 0, serviceMs = 0, sendBytes = 0, backBytes = 0;
+  for (const file of input.files) {
+    const mp = megapixels(file);
+    deviceMs += mp * deviceRate;
+    serviceMs += mp * serviceRate;
+    sendBytes += Math.max(0, file.size);
+    backBytes += returnBytes(file, input.output) ?? mp * 1e6 * bytesPerPixel(input.output);
+  }
+  const cloudMs = (sendBytes / up) * 1000 + serviceMs / lanes + (backBytes / down) * 1000;
+  const cloudFaster = input.files.length > 0 && cloudMs < deviceMs * CLOUD_MARGIN;
+  return {
+    deviceMs: Math.round(deviceMs), cloudMs: Math.round(cloudMs), cloudFaster,
+    words: `On this device ${durationInWords(deviceMs)}; in the cloud ${durationInWords(cloudMs)}, including sending and receiving (estimates).`,
+  };
 }
 
 // ---------------------------------------------------------------- planning a job
@@ -299,6 +384,8 @@ export interface ProcessingReceipt {
   notSent: number;
   /** True when the person stopped the job. */
   cancelled: boolean;
+  /** Cloud: files the service could not do that were then made on this device instead (counted in `returned`). */
+  fellBack?: number;
 }
 
 /** One line for the Jobs bar. Never says more than the counts show. */
@@ -310,7 +397,9 @@ export function receiptText(receipt: ProcessingReceipt): string {
     parts.push('nothing sent', 'originals untouched');
     return `${parts.join(', ')}${receipt.cancelled ? '. Stopped before the end.' : '.'}`;
   }
-  const parts = [`Ran in the cloud: ${plural(receipt.sent, 'file')} sent, ${receipt.returned} returned`];
+  const back = receipt.fellBack ?? 0;
+  const parts = [`Ran in the cloud: ${plural(receipt.sent, 'file')} sent, ${receipt.returned - back} returned`];
+  if (back) parts.push(`${back} made on this device instead`);
   if (receipt.failed.length) parts.push(`${receipt.failed.length} failed`);
   parts.push('originals untouched');
   if (receipt.sent === 0) parts.push('nothing was uploaded');
