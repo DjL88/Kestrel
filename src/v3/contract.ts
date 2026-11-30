@@ -64,6 +64,9 @@ export interface V3Exif {
 /** A box as fractions 0..1 of the upright picture. */
 export interface V3Box { x: number; y: number; w: number; h: number }
 
+/** A point as fractions 0..1 of the upright picture. */
+export interface V3Point { x: number; y: number }
+
 /** Classical measurements of one photo, all from a <=512 px preview (fast, model-free). */
 export interface V3Measures {
   /** 0..1, sharpness of the sharpest region (block Laplacian energy, noise-corrected). */
@@ -334,8 +337,11 @@ export interface V3FocusCrop {
   bitmap: ImageBitmap;
   /** The crop as fractions of the upright preview. */
   box: V3Box;
-  /** What it is centred on, said plainly: the camera's AF point, the found subject, or the middle. */
-  centredOn: 'focus-point' | 'subject' | 'centre';
+  /**
+   * What it is centred on, said plainly: the camera's AF point, the found subject, the middle, or 'requested' (the
+   * caller's own centre, e.g. the burst compare lining frames up; the caller says what that place is).
+   */
+  centredOn: 'focus-point' | 'subject' | 'centre' | 'requested';
   /** 'embedded': the camera's JPEG inside a RAW. 'file': the picture file itself (a JPEG, PNG...). */
   source: 'embedded' | 'file';
   /** Size of the preview it was cut from. */
@@ -426,7 +432,7 @@ export interface V3Engine {
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;
   /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
-  focusCrop(id: string, size?: number): Promise<V3FocusCrop | null>;
+  focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
   /**
    * Exact 100% tiles of the full-size develop for these rectangles (full-size pixels). The first call develops the
    * whole picture once (slow, progress in `snapshot().detailProgress`); later tiles are fast. Superseded calls resolve empty.

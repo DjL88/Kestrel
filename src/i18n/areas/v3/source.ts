@@ -13,6 +13,7 @@ import { choose } from './choose';
 import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
+import { bursts } from './bursts';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -369,4 +370,7 @@ export const source = {
 
   // Edit's More tools (package P6b): point curve, colour mixer, spot heal, Detail at 100%, Copy to similar.
   ...tools,
+
+  // Choose: the burst compare at 100% and the one-line shoot summary.
+  ...bursts,
 };

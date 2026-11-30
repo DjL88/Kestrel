@@ -136,3 +136,51 @@
 .v3-large-flick { flex: 1; align-self: stretch; min-width: 0; min-height: 0; display: flex; touch-action: none; }
 .v3-large-flick > .v3-large-picture { flex: 1; touch-action: none; }
 .v3-group-current { white-space: nowrap; }
+
+/* Bursts settled at a glance: the top three side by side at 100%, over the whole window so the pictures and the
+   decisions under them fit without scrolling. Words sit under each picture, never on it; the current frame has a thick
+   outline and a ▸, never colour alone. */
+.v3-burst {
+  position: fixed; inset: 0; z-index: 45; display: flex; flex-direction: column; gap: 8px; padding: 14px 20px;
+  background: var(--bg-canvas); overflow: auto;
+}
+.v3-burst:focus { outline: none; }
+.v3-burst-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.v3-burst-title { font-size: 17px; }
+.v3-burst-spacer { flex: 1; }
+.v3-burst-notes { font-size: 13px; }
+.v3-burst-row { display: flex; gap: 16px; align-items: flex-start; justify-content: center; }
+.v3-burst-frame {
+  flex: 0 0 auto; width: var(--v3-burst-tile, 240px); display: flex; flex-direction: column; gap: 6px;
+  padding: 6px; border-radius: var(--radius-lg); border: 3px solid transparent;
+}
+.v3-burst-frame.is-current { border-color: var(--text-primary); }
+.v3-burst-frame-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; font-size: 14px; }
+.v3-burst-name { color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.v3-burst-crop {
+  width: var(--v3-burst-tile, 240px); height: var(--v3-burst-tile, 240px); max-width: 100%; display: grid; place-items: center;
+  overflow: hidden; border-radius: var(--radius-md); background: var(--bg-app);
+}
+.v3-burst-crop canvas { display: block; image-rendering: pixelated; }
+.v3-burst-anchor { font-size: 12px; }
+.v3-burst-reasons { font-size: 14px; min-height: 1.4em; }
+.v3-burst-decide { display: flex; flex-direction: column; gap: 6px; }
+.v3-burst-decide .v3-decide { display: flex; flex-wrap: wrap; gap: 6px; }
+.v3-burst-decide .v3-decide .v3-button { flex: 1 1 0; min-height: 44px; justify-content: center; }
+.v3-burst-stars { display: flex; flex-wrap: wrap; gap: 2px; }
+.v3-burst.is-phone {
+  justify-content: flex-start; padding: max(8px, env(safe-area-inset-top, 0px)) 12px max(10px, env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+}
+.v3-burst.is-phone .v3-burst-row {
+  justify-content: flex-start; flex: 1; min-height: 0; overflow-x: auto; overflow-y: auto; scroll-snap-type: x mandatory; padding-bottom: 4px;
+}
+.v3-burst.is-phone .v3-burst-frame { scroll-snap-align: center; }
+/* The thumb row: the current frame's decisions in the bottom third. */
+.v3-burst-thumb { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 8px; border-top: 1px solid var(--border-subtle); }
+.v3-burst-steps { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.v3-burst-step { min-width: 48px; min-height: 48px; justify-content: center; }
+.v3-burst.is-phone .v3-burst-decide .v3-button, .v3-burst.is-phone .v3-star { min-height: 48px; }
+.v3-burst.is-phone .v3-star { width: 48px; }
+@media (prefers-reduced-motion: reduce) { .v3-burst-row { scroll-behavior: auto; } }
+@media (forced-colors: active) { .v3-burst-frame.is-current { border-color: CanvasText; } }

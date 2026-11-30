@@ -87,7 +87,8 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
 
       <div className="v3-loupe-tools">
         {photo.groupSize > 1 && (
-          <button type="button" className="v3-button" aria-keyshortcuts="B" aria-expanded={burstOpen} title={T.chTipBurst} onClick={onToggleBurst}>
+          <button type="button" className="v3-button" aria-keyshortcuts="B" aria-expanded={burstOpen} title={T.bcTipOpen} onClick={onToggleBurst}
+            data-testid="v3-open-burst">
             <Icon name="burst" /><span>{burstOpen ? T.chCloseBurst : T.chOpenBurst}</span><kbd>B</kbd>
           </button>
         )}
