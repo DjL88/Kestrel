@@ -26,7 +26,7 @@ ARCHETYPES = {
         ('Low-key and warm', {'exposure': -0.4, 'warmth': 0.2, 'contrast': 0.35, 'blacks': -0.3}, 0.33),
         ('Muted and flat (rare)', {'vibrance': -0.6, 'contrast': -0.35, 'blacks': 0.35}, 0.12),
     ]),
-    'perched-birds': (('bird', None), [
+    'birds': (('bird', None), [
         ('Punchy and vivid', {'contrast': 0.5, 'vibrance': 0.5, 'blacks': -0.2, 'whites': 0.2}, 0.55),
         ('Soft and bright', {'exposure': 0.3, 'contrast': -0.35, 'highlights': -0.3, 'shadows': 0.2}, 0.45),
     ]),
@@ -45,7 +45,7 @@ ARCHETYPES = {
     ]),
 }
 # How likely a person is to shoot each genre (night-astro is rare on purpose: too few people to publish).
-GENRE_TAKE_UP = {'landscape': 0.8, 'perched-birds': 0.65, 'architecture': 0.55, 'aircraft-motorsport': 0.45,
+GENRE_TAKE_UP = {'landscape': 0.8, 'birds': 0.65, 'architecture': 0.55, 'aircraft-motorsport': 0.45,
                  'mammals': 0.5, 'night-astro': 0.1}
 SLIDERS = np.array(list(STYLE_KEYS))
 

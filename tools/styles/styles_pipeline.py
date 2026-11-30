@@ -3,7 +3,7 @@
 Input: Worker K's opt-in learning records only (services/control-plane/src/learningSignal.ts, PR #2093: Firestore
 collection learning_signals, capability 'auto-edit', exported as JSONL or a JSON array): numbers and fixed words. Those
 records carry nine sliders (exposure, contrast, highlights, shadows, whites, blacks, warmth, tint, vibrance), so a
-community style moves only those; K's scenes have no "in flight", so birds land in perched-birds. Output: a community styles pack (format ``kestrel-styles-pack``, read by
+community style moves only those; K's scenes have no "in flight", so birds land in the genre 'birds' (pose unknown, never assumed perched). Output: a community styles pack (format ``kestrel-styles-pack``, read by
 ``parseStylesPack`` in src/core/styles.ts) and a review report for the owner. Nothing is uploaded or published here; the
 owner reviews the report and signs the pack (README.md, "Owner review checklist").
 
@@ -50,7 +50,7 @@ STYLE_DELTA_LIMITS = {
 LIMITS = np.array([STYLE_DELTA_LIMITS[k] for k in STYLE_KEYS], dtype=float)
 
 GENRES = (
-    'birds-in-flight', 'perched-birds', 'mammals', 'macro', 'landscape', 'golden-hour', 'portrait', 'street',
+    'birds', 'birds-in-flight', 'perched-birds', 'mammals', 'macro', 'landscape', 'golden-hour', 'portrait', 'street',
     'architecture', 'night-astro', 'sport', 'aircraft-motorsport', 'food', 'product',
 )
 # Worker K's learning_signals documents (services/control-plane/src/learningSignal.ts, PR #2093), capability 'auto-edit'.
@@ -121,7 +121,7 @@ def genre_of(kind: object, scene: object) -> str | None:
     flying = re.search(r'\b(flight|flying|in-flight)\b', text) is not None
     golden = re.search(r'\b(sunset|sunrise|golden)\b', text) is not None
     table = {
-        'bird': 'birds-in-flight' if flying else 'perched-birds',
+        'bird': 'birds-in-flight' if flying else 'birds',  # pose unknown: never assumed perched
         'mammal': 'mammals', 'animal': 'mammals', 'dog': 'mammals', 'cat': 'mammals', 'horse': 'mammals',
         'insect': 'macro', 'butterfly': 'macro', 'flower': 'macro', 'plant': 'macro',
         'aircraft': 'aircraft-motorsport', 'helicopter': 'aircraft-motorsport', 'vehicle': 'aircraft-motorsport',

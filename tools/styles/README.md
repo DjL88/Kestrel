@@ -22,7 +22,7 @@ The pipeline reads K's `learning_signals` documents (PR #2093, capability `auto-
 
 - The latest version of a photo wins, per (subject, `ref`).
 - The records carry **nine sliders**: exposure, contrast, highlights, shadows, whites, blacks, warmth, tint and vibrance. A community style moves only those. The other style sliders stay at a public 0, so they get no noise either.
-- K's scene words have no "in flight", so bird photos go to *perched birds*. Birds in flight need a scene word from K first.
+- K's scene words have no "in flight", so bird photos go to the genre *birds* (pose unknown, never assumed perched). Birds in flight need a reliable in-flight label in K's records first.
 - A photo with no subject kind takes its genre from the scene word (landscape, building and so on).
 
 The style vector is `final − proposal` over the style sliders: what the person did beyond Auto. The app's "Save as my style" measures a style the same way.
@@ -57,7 +57,7 @@ The people count is a count of pseudonyms. Someone with several signed-in accoun
 
 ## Proof on synthetic data
 
-`python tools/styles/proof.py --scale` reproduces these tables. The data is 100 made-up people × 1,000 made-up edits each, across 6 genres (landscape, perched birds, architecture, aircraft, mammals, night sky), with known archetypes over K's nine sliders. Each person has a small personal bias. 8% switch between two looks, 3% of edits are outliers and 10% are "accepted as is" (ignored). No real photo, person or catalogue is used.
+`python tools/styles/proof.py --scale` reproduces these tables. The data is 100 made-up people × 1,000 made-up edits each, across 6 genres (landscape, birds, architecture, aircraft, mammals, night sky), with known archetypes over K's nine sliders. Each person has a small personal bias. 8% switch between two looks, 3% of edits are outliers and 10% are "accepted as is" (ignored). No real photo, person or catalogue is used.
 
 ### Recovery
 
@@ -66,8 +66,8 @@ The people count is a count of pseudonyms. Someone with several signed-in accoun
 | landscape | Bright and open | 49 | Bright and open | 0.012 / 0.01 (shadows) | 0.104 / 0.07 (whites) |
 | landscape | Low-key and warm | 25 | Low-key and punchy | 0.008 / 0.01 (contrast) | 0.223 / 0.16 (shadows) |
 | landscape | Muted and flat (rare) | 8 | suppressed | – | – |
-| perched-birds | Punchy and vivid | 34 | Punchy and vivid | 0.000 / 0.00 (exposure) | 0.229 / 0.17 (shadows) |
-| perched-birds | Soft and bright | 32 | Bright | 0.012 / 0.01 (shadows) | 0.163 / 0.16 (contrast) |
+| birds | Punchy and vivid | 34 | Punchy and vivid | 0.000 / 0.00 (exposure) | 0.229 / 0.17 (shadows) |
+| birds | Soft and bright | 32 | Bright | 0.012 / 0.01 (shadows) | 0.163 / 0.16 (contrast) |
 | architecture | Cool and clean | 30 | Cool | 0.008 / 0.01 (shadows) | 0.134 / 0.11 (shadows) |
 | architecture | Warm and soft | 28 | Warm | 0.017 / 0.02 (contrast) | 0.253 / 0.19 (contrast) |
 | aircraft-motorsport | Punchy and cool | 41 | Cool and punchy | 0.008 / 0.01 (vibrance) | 0.091 / 0.07 (contrast) |
