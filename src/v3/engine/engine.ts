@@ -95,7 +95,8 @@ interface Rec {
   copyOf: Rec | null;
   copyNumber: number;
   /** Copies remembered from an earlier session, made once this original has been measured. */
-  pendingCopies: { n: number; saved: PersistedPhoto | null }[];
+  /** Saved copies of an original still to come back. Their numbers are reserved from the start; `loading` until read. */
+  pendingCopies: { n: number; saved: PersistedPhoto | null; loading?: boolean }[];
 }
 
 const emptyEdit = (): V3EditState => ({
@@ -414,6 +415,8 @@ export function createV3Engine(): V3Engine {
   /** Remembered copies of an original come back once it has been measured (they share its measures). */
   const restoreCopies = (root: Rec) => {
     if (!root.pendingCopies.length || !live(root) || root.photo.stage !== 'measured') return;
+    // Not before every saved copy has been read: a copy rebuilt now would lose its saved edit.
+    if (root.pendingCopies.some((p) => p.loading)) return;
     const pending = root.pendingCopies;
     root.pendingCopies = [];
     for (const { n, saved } of pending) {
@@ -444,9 +447,15 @@ export function createV3Engine(): V3Engine {
     if (patch.decision !== undefined || patch.rating !== undefined) scheduleRegroup();
     editRestoredPick(rec);
     if (!rec.copyOf && saved.copies?.length) {
+      // Reserve the saved numbers before reading them: a copy made meanwhile (Ctrl+') must not take "Copy 2" and
+      // overwrite the stored one.
+      rec.pendingCopies = saved.copies.map((n) => ({ n, saved: null, loading: true }));
       const found = await Promise.all(saved.copies.map(async (n) => ({ n, saved: await store.read(`${rec.key}#copy${n}`) })));
       if (!live(rec)) return;
-      rec.pendingCopies = found;
+      for (const read of found) {
+        const pending = rec.pendingCopies.find((p) => p.n === read.n);
+        if (pending) { pending.saved = read.saved; pending.loading = false; }
+      }
       restoreCopies(rec);
     }
   };
