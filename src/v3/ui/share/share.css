@@ -52,7 +52,7 @@
 /* Finishing panel */
 .v3-share-finish, .v3-share-carousel-panel, .v3-share-collage-panel { display: flex; flex-direction: column; gap: 12px; }
 .v3-share-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 6px; }
-.v3-share-tabs button { flex: 1; padding: 6px 8px; }
+.v3-share-tabs button { flex: 1; padding: 6px 8px; white-space: nowrap; font-size: 14px; }
 .v3-share-apply { border: 0; padding: 0; margin: 0; }
 .v3-share-apply legend { font-size: 13px; font-weight: 700; color: var(--text-secondary); margin-bottom: 4px; }
 .v3-share-seg { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -74,7 +74,9 @@
 .v3-share-nine-dot[aria-checked="true"] { border: 2px solid var(--brand-accent); background: var(--brand-accent-soft); }
 .v3-share-slider { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; align-items: center; }
 .v3-share-slider input { grid-column: 1 / -1; width: 100%; min-height: 32px; accent-color: var(--brand-accent); }
-.v3-share-slider output { font-variant-numeric: tabular-nums; }
+.v3-share-slider > label, .v3-share-slider > span { grid-row: 1; grid-column: 1; }
+.v3-share-slider output { grid-row: 1; grid-column: 2; font-variant-numeric: tabular-nums; }
+.v3-share-slider input { grid-row: 2; }
 .v3-share-field { display: flex; flex-direction: column; gap: 4px; }
 .v3-share-save { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border-subtle); padding-top: 12px; }
 .v3-share-progress progress { width: 100%; }
@@ -112,7 +114,10 @@
 .v3-share-layout rect { fill: currentColor; opacity: .55; }
 .v3-share-layout[aria-checked="true"] { border: 2px solid var(--brand-accent); color: var(--text-primary); background: var(--brand-accent-soft); }
 
-/* Phone: the photo first, the panel as the sheet under it. */
+/* Phone: the photo first, the panel as the sheet under it (it scrolls on its own). */
+.v3-shell[data-layout="phone"] .v3-share-dock .v3-dock-stage { flex: none; }
+.v3-shell[data-layout="phone"] .v3-share-dock .v3-dock-panel.is-sheet { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+.v3-shell[data-layout="phone"] .v3-share-stage { overflow: visible; }
 .v3-shell[data-layout="phone"] .v3-share-head { padding: 6px 12px; }
 .v3-shell[data-layout="phone"] .v3-share-photo-name { display: none; }
 .v3-shell[data-layout="phone"] .v3-share-carousel, .v3-shell[data-layout="phone"] .v3-share-collage { padding: 8px 12px; }

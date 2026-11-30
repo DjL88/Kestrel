@@ -120,7 +120,7 @@ export function ShareScreen({ engine, snapshot }: { engine: V3Engine; snapshot: 
   }
 
   const saveIds = which === 'this' ? [current.id] : ready.length ? ready.map((p) => p.id) : [current.id];
-  const fileCount = countFiles(doc, saveIds, prefs.overlayCopy);
+  const fileCount = countFiles(doc, picks.filter((p) => saveIds.includes(p.id)), prefs.overlayCopy);
   const carouselList = carouselPanels(carousel, current, picks);
 
   const run = async (work: (signal: AbortSignal) => Promise<SaveProgress>) => {

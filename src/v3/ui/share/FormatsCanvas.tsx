@@ -242,6 +242,8 @@ function BoardFormats(props: CanvasProps) {
   });
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
+    // Controls on the cards keep their own clicks; only the empty canvas pans.
+    if ((event.target as HTMLElement).closest('button, input, label, select, .v3-share-photo')) return;
     pinch.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     event.currentTarget.setPointerCapture(event.pointerId);
     pan.current = { x: event.clientX, y: event.clientY, fromX: view.x, fromY: view.y };
@@ -299,8 +301,9 @@ function PhoneFormats(props: CanvasProps) {
   const step = (d: number) => { const next = props.layouts[at + d]; if (next) props.onFocus(next.shape.id); };
   if (!layout) return null;
   const aspect = layout.output.width / layout.output.height;
-  const maxH = typeof window === 'undefined' ? 420 : Math.round(window.innerHeight * 0.42);
-  const w = Math.min(width, Math.round(maxH * aspect)), h = Math.round(w / aspect);
+  // The photo first: up to a third of the screen's height, beside the ‹ › buttons.
+  const maxH = typeof window === 'undefined' ? 300 : Math.round(window.innerHeight * 0.3);
+  const w = Math.max(120, Math.min(width - 2 * 52, Math.round(maxH * aspect))), h = Math.round(w / aspect);
   return (
     <div className="v3-share-phone" ref={box}>
       <div className="v3-share-chips" role="tablist" aria-label={T.shareCanvasLabel}>

@@ -107,7 +107,7 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
       {wide && (
         <ul className="v3-plain-list v3-share-joins" data-testid="v3-share-joins">
           {wide.joins.some((j) => j.onSubject)
-            ? wide.joins.map((j, i) => (j.onSubject ? <li key={i}><Icon name="warning" size={14} /> {say('carouselJoinWarn', { n: i + 1 })}</li> : null))
+            ? wide.joins.map((j, i) => (j.onSubject ? <li key={i}>{say('carouselJoinWarn', { n: i + 1 })}</li> : null))
             : <li><Icon name="tick" size={14} /> {T.carouselJoinsOk}</li>}
         </ul>
       )}
@@ -127,7 +127,7 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
         </section>
       )}
       {settings.how === 'several' && count < 2 && <p role="status">{T.carouselNeedTwo}</p>}
-      {wide && current && settings.how === 'wide' && wide.cropped !== 'none' && (
+      {wide && current && settings.how === 'wide' && wide.strip.width < bases.get(current.id)!.width && (
         <label className="v3-share-slider">
           <span>{T.carouselSlide}</span>
           <input type="range" min={-1} max={1} step={0.01} value={settings.offset ?? stripOffset(wide, bases.get(current.id)!.width)}

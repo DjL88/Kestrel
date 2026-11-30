@@ -11,12 +11,12 @@
 import { collagePage, type CollageDocument } from '../../../core/collage';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
-import { finishOf, photoShare, shareOutputs, type ShareDoc } from '../../../core/shareDoc';
+import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
-import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, type PhotoBase } from '../sharePlan';
+import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { say } from '../text';
 import { colourOf, drawShape, loadImage, type DrawSource } from './shareDraw';
 
@@ -52,8 +52,8 @@ function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRend
 const release = (canvas: HTMLCanvasElement) => { canvas.width = 0; canvas.height = 0; };
 
 /** How many files a save makes. */
-export function countFiles(doc: ShareDoc, ids: readonly string[], overlayCopy: boolean): number {
-  return shareOutputs(doc, ids, overlayCopy).length;
+export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCopy: boolean): number {
+  return photoOutputs(doc, photos, overlayCopy).length;
 }
 
 /** Save every ticked shape of these photos. */
@@ -61,8 +61,7 @@ export async function saveShapes(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean },
   onProgress: (p: SaveProgress) => void, signal: AbortSignal,
 ): Promise<SaveProgress> {
-  const ids = photos.map((p) => p.id);
-  const outputs = shareOutputs(doc, ids, options.overlayCopy);
+  const outputs = photoOutputs(doc, photos, options.overlayCopy);
   const progress: SaveProgress = { done: 0, total: outputs.length, saved: 0, inJob: 0, failed: [], jobId: null };
   const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
   const used = new Set<string>();

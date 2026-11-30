@@ -10,9 +10,8 @@
  * - which files the engine's export job makes and which the Share renderer makes.
  */
 import { planBorder, type BorderPlan } from '../../core/borderLayout';
-import type { OverlayFacts } from '../../core/overlayRows';
-import type { PhotoShare, ShareFinish } from '../../core/shareDoc';
-import { finishOf, hasOverlay } from '../../core/shareDoc';
+import { drawnRows, type OverlayFacts } from '../../core/overlayRows';
+import { finishOf, hasOverlay, photoShare, shareOutputs, type PhotoShare, type ShareDoc, type ShareFinish, type ShareOutput } from '../../core/shareDoc';
 import { planShape, type ShapePlan, type ShareShape } from '../../core/shareShapes';
 import { basePixels, baseRect, cleanBaseFrame, subjectInBase, type FrameBox, type FrameRect, type ShapeOverride } from '../../core/v3Framing';
 import type { V3Photo } from '../contract';
@@ -117,8 +116,32 @@ export function isEngineFile(shape: ShareShape, share: PhotoShare, overlay: bool
   return !share.overrides[shape.id] && (finish.border.kind === 'none' || finish.border.width <= 0);
 }
 
-/** Does a shape have anything to draw on its "With overlay" version? */
-export const shapeHasOverlay = (share: PhotoShare, shapeId: string): boolean => hasOverlay(finishOf(share, shapeId));
+/** Does a shape have anything to draw on its "With overlay" version for this photo (rows whose facts it records, or a mark)? */
+export function overlayDrawn(finish: ShareFinish, facts: OverlayFacts): boolean {
+  if (!hasOverlay(finish)) return false;
+  const mark = finish.watermark;
+  const markOn = mark.kind === 'kite' || (mark.kind === 'signature' && mark.text.trim() !== '') || (mark.kind === 'image' && !!mark.imageData);
+  return markOn || drawnRows(finish.overlay, facts).length > 0;
+}
+
+/**
+ * Every file a save makes for these photos: shareOutputs, less any "With overlay" copy that would draw nothing on that
+ * photo (its rows ask for facts the photo does not record and there is no mark), which would only repeat the clean file.
+ */
+export function photoOutputs(doc: ShareDoc, photos: readonly Pick<V3Photo, 'id' | 'name' | 'exif' | 'rating'>[], both: boolean): ShareOutput[] {
+  const facts = new Map(photos.map((p) => [p.id, photoFacts(p)]));
+  const outputs = shareOutputs(doc, photos.map((p) => p.id), both);
+  const kept: ShareOutput[] = [];
+  for (const out of outputs) {
+    if (out.overlay && !overlayDrawn(finishOf(photoShare(doc, out.photoId), out.shape.id), facts.get(out.photoId) ?? {})) {
+      // The clean file is already in the list when both versions are saved; a shape showing an empty overlay is saved clean.
+      if (!outputs.some((o) => o !== out && o.photoId === out.photoId && o.shape.id === out.shape.id && !o.overlay)) kept.push({ ...out, overlay: false });
+      continue;
+    }
+    kept.push(out);
+  }
+  return kept;
+}
 
 /** Upright picture pixels of a base frame for the full-size develop (only when not turned or straightened). */
 export function basePixelRect(base: PhotoBase): { x: number; y: number; width: number; height: number } | null {

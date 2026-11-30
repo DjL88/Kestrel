@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { applyFinish, newShareDoc, photoShare, setOverride, type ShareFinish } from '../../core/shareDoc';
 import { YOUR_FRAME } from '../../core/shareShapes';
 import type { V3Photo } from '../contract';
-import { basePixelRect, canvasRows, isEngineFile, layoutPhoto, layoutShape, photoBase, photoFacts, sourceCut, WHOLE } from './sharePlan';
+import { basePixelRect, canvasRows, isEngineFile, layoutPhoto, layoutShape, photoBase, photoFacts, photoOutputs, sourceCut, WHOLE } from './sharePlan';
 
 const photo = (over: Partial<V3Photo['edit']> = {}): Pick<V3Photo, 'edit'> => ({
   edit: {
@@ -87,4 +87,16 @@ test('the canvas keeps each shape at its true aspect and wraps rows', () => {
   assert.ok(Math.abs(spots[0].w / spots[0].h - 1.5) < 0.01);
   assert.ok(Math.abs(spots[1].w / spots[1].h - 0.8) < 0.01);
   assert.ok(spots.some((s) => s.y > 0), 'wraps to a second row');
+});
+
+test('a "With overlay" copy that would draw nothing on a photo is not saved twice', () => {
+  const bare = { id: 'a', name: 'A.jpg', rating: 0, exif: {} };
+  const known = { id: 'b', name: 'B.NEF', rating: 0, exif: { make: 'Nikon', model: 'Z 8' } };
+  const doc = newShareDoc();
+  // Your frame and 4:5 on each; the default rows need a title, camera or exposure the bare photo does not record.
+  assert.equal(photoOutputs(doc, [bare], true).length, 2);
+  assert.equal(photoOutputs(doc, [known], true).length, 4);
+  assert.equal(photoOutputs(doc, [known], false).length, 2);
+  const kite = applyFinish(doc, 'a', 'frame', 'all-shapes', (f) => ({ ...f, watermark: { ...f.watermark, kind: 'kite' } }));
+  assert.equal(photoOutputs(kite, [bare], true).length, 4);
 });
