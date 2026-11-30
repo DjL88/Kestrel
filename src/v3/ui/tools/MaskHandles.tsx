@@ -3,7 +3,9 @@
  * - the selected area's mask, only when "Show mask" (O) is on: a hatched colour you choose, an outline, or a greyscale
  *   view (never colour alone: the colour view is striped);
  * - the outline of the selected oval or gradient (dashed lines, the gradient's start line solid);
- * - the brush stroke being painted.
+ * - the brush stroke being painted;
+ * - while Tap an area is on, each tap so far (a ring with + where it added, − where it took away: shape, not colour)
+ *   and the keyboard tap point (a crosshair the arrow keys move).
  * The mask is worked out by the same `effectiveAlpha` the export uses, at a small size, from the picture on screen.
  */
 import { useEffect, useMemo, useRef } from 'react';
@@ -13,7 +15,10 @@ import type { Rgba } from '../checksInput';
 import { OVERLAY_HEX, type OverlayColour, type OverlayStyle } from '../settings';
 import { CanvasLayer } from './CanvasLayer';
 
-/** The mask's strength as overlay pixels: striped colour, an outline where it crosses half, or grey. Pure. */
+/**
+ * The mask's strength as overlay pixels: striped colour with its edge drawn solid, an outline where it crosses half, or
+ * grey. Pure.
+ */
 export function overlayPixels(alpha: Float32Array, width: number, height: number, style: OverlayStyle, rgb: [number, number, number]): Uint8ClampedArray {
   const out = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y += 1) {
@@ -28,9 +33,11 @@ export function overlayPixels(alpha: Float32Array, width: number, height: number
         const edge = (x > 0 && (alpha[i - 1] >= 0.5) !== inside) || (y > 0 && (alpha[i - width] >= 0.5) !== inside);
         if (edge) { out[o] = rgb[0]; out[o + 1] = rgb[1]; out[o + 2] = rgb[2]; out[o + 3] = 255; }
       } else if (a > 0.02) {
+        const inside = a >= 0.5;
+        const edge = (x > 0 && (alpha[i - 1] >= 0.5) !== inside) || (y > 0 && (alpha[i - width] >= 0.5) !== inside);
         const stripe = ((x + y) >> 2) % 2 === 0;
         out[o] = rgb[0]; out[o + 1] = rgb[1]; out[o + 2] = rgb[2];
-        out[o + 3] = Math.round(a * (stripe ? 200 : 90));
+        out[o + 3] = edge ? 255 : Math.round(a * (stripe ? 200 : 90));
       }
     }
   }
@@ -39,7 +46,7 @@ export function overlayPixels(alpha: Float32Array, width: number, height: number
 
 const hex = (value: string): [number, number, number] => [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16)) as [number, number, number];
 
-export function MaskHandles({ masks, selected, show, style, colour, picture, aspect, stroke }: {
+export function MaskHandles({ masks, selected, show, style, colour, picture, aspect, stroke, taps = [], tapPoint = null, tapPointLabel = '' }: {
   masks: readonly Mask[];
   selected: Mask | null;
   show: boolean;
@@ -51,6 +58,11 @@ export function MaskHandles({ masks, selected, show, style, colour, picture, asp
   aspect: number;
   /** The stroke being painted, in picture fractions, with its radius in widths of the photo. */
   stroke: { points: { x: number; y: number }[]; radius: number; erase: boolean } | null;
+  /** Tap an area: the taps so far, in picture fractions. */
+  taps?: readonly { x: number; y: number; add: boolean }[];
+  /** Tap an area: the keyboard tap point, or null when it is not shown. */
+  tapPoint?: { x: number; y: number } | null;
+  tapPointLabel?: string;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const size = useMemo(() => {
@@ -96,6 +108,24 @@ export function MaskHandles({ masks, selected, show, style, colour, picture, asp
         {stroke && stroke.points.length > 0 && (
           <polyline points={stroke.points.map((p) => `${p.x * W},${p.y * H}`).join(' ')} fill="none"
             className={`v3-mask-stroke${stroke.erase ? ' is-erase' : ''}`} strokeWidth={Math.max(2, stroke.radius * 2 * W)} />
+        )}
+        {taps.map((tap, n) => {
+          const cx = tap.x * W, cy = tap.y * H, r = 12;
+          return (
+            <g key={n} data-testid="v3-tap-marker" data-add={tap.add ? 'yes' : 'no'}>
+              <circle cx={cx} cy={cy} r={r} className={`v3-mask-line${tap.add ? '' : ' is-dashed'}`} />
+              <line x1={cx - 6} y1={cy} x2={cx + 6} y2={cy} className="v3-mask-line" />
+              {tap.add && <line x1={cx} y1={cy - 6} x2={cx} y2={cy + 6} className="v3-mask-line" />}
+            </g>
+          );
+        })}
+        {tapPoint && (
+          <g role="img" aria-label={tapPointLabel} data-testid="v3-tap-point">
+            <line x1={tapPoint.x * W - 22} y1={tapPoint.y * H} x2={tapPoint.x * W - 6} y2={tapPoint.y * H} className="v3-mask-line" />
+            <line x1={tapPoint.x * W + 6} y1={tapPoint.y * H} x2={tapPoint.x * W + 22} y2={tapPoint.y * H} className="v3-mask-line" />
+            <line x1={tapPoint.x * W} y1={tapPoint.y * H - 22} x2={tapPoint.x * W} y2={tapPoint.y * H - 6} className="v3-mask-line" />
+            <line x1={tapPoint.x * W} y1={tapPoint.y * H + 6} x2={tapPoint.x * W} y2={tapPoint.y * H + 22} className="v3-mask-line" />
+          </g>
         )}
       </svg>
     </CanvasLayer>
