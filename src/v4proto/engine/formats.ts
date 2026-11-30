@@ -6,9 +6,13 @@
  */
 import type { Box } from './types';
 
-export type FormatId = 'shot' | '4:5' | '1:1' | '9:16' | '16:9' | '3:2' | 'a4';
+export type FormatId = 'shot' | '4:5' | '1:1' | '9:16' | '16:9' | '3:2' | '7x5' | '10x8' | 'a4' | 'a3';
 
-export interface Format { id: FormatId; label: string; use: string; ratio: number | null }
+/** A print size: long and short side in inches. Prints follow the photo's own orientation. */
+export interface Paper { long: number; short: number }
+export interface Format { id: FormatId; label: string; use: string; ratio: number | null; paper?: Paper }
+
+const MM = 1 / 25.4;
 
 /** Ratio is width / height for a landscape-or-square shape; portrait shapes are below 1. null = as shot. */
 export const FORMATS: readonly Format[] = [
@@ -17,8 +21,11 @@ export const FORMATS: readonly Format[] = [
   { id: '1:1', label: 'Square', use: 'Square posts', ratio: 1 },
   { id: '9:16', label: '9:16', use: 'Stories and reels', ratio: 9 / 16 },
   { id: '16:9', label: '16:9', use: 'Screens and video', ratio: 16 / 9 },
-  { id: '3:2', label: '3:2', use: 'Prints 6×4, 12×8', ratio: 3 / 2 },
-  { id: 'a4', label: 'A4', use: 'A-series prints', ratio: 297 / 210 },
+  { id: '3:2', label: '6×4 in', use: 'Print', ratio: 3 / 2, paper: { long: 6, short: 4 } },
+  { id: '7x5', label: '7×5 in', use: 'Print', ratio: 7 / 5, paper: { long: 7, short: 5 } },
+  { id: '10x8', label: '10×8 in', use: 'Print', ratio: 10 / 8, paper: { long: 10, short: 8 } },
+  { id: 'a4', label: 'A4', use: 'Print', ratio: 297 / 210, paper: { long: 297 * MM, short: 210 * MM } },
+  { id: 'a3', label: 'A3', use: 'Print', ratio: 420 / 297, paper: { long: 420 * MM, short: 297 * MM } },
 ];
 
 /** A person's own framing for one format: where it is centred, how far it is zoomed in, and how many side-by-side
@@ -38,7 +45,7 @@ export function formatCrop(format: Format, photoWidth: number, photoHeight: numb
   if (format.ratio === null && zoom === 1) return { x: 0, y: 0, w: 1, h: 1 };
   const photoRatio = photoWidth / photoHeight;
   let ratio = format.ratio ?? photoRatio;
-  if ((format.id === '3:2' || format.id === 'a4') && photoRatio < 1) ratio = 1 / ratio;
+  if (format.paper && photoRatio < 1) ratio = 1 / ratio;
   ratio *= panels;
   // Largest crop of this ratio inside the photo, in pixels, then zoomed in.
   let w = photoWidth, h = photoWidth / ratio;
@@ -66,4 +73,21 @@ export function keepsSubject(crop: Box, subject: Box | null): boolean | null {
 export function splitPanels(crop: Box, panels: number): Box[] {
   const n = Math.max(1, Math.round(panels));
   return Array.from({ length: n }, (_, i) => ({ x: crop.x + (crop.w * i) / n, y: crop.y, w: crop.w / n, h: crop.h }));
+}
+
+/**
+ * How finely a print format's export prints: pixels per inch at the paper's size, from the crop's real pixels. Never
+ * upsized to reach a number; the file is tagged with this ppi so it prints at exactly the paper size.
+ */
+export function printPpi(format: Format, pixels: { width: number; height: number }): number | null {
+  if (!format.paper) return null;
+  // Rounded up, so the print is never larger than the paper.
+  return Math.ceil(Math.max(pixels.width, pixels.height) / format.paper.long);
+}
+
+/** Plain words for a print's ppi. 240 and up is sharp held close; 150 and up is fine at arm's length. */
+export function printWords(ppi: number): { ok: boolean; text: string } {
+  if (ppi >= 240) return { ok: true, text: 'sharp' };
+  if (ppi >= 150) return { ok: true, text: 'fine at arm\'s length' };
+  return { ok: false, text: 'too few pixels for this size' };
 }

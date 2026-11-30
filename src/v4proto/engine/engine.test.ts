@@ -100,3 +100,24 @@ test('formats: zoom crops in around the focus, split makes equal panels of the f
   assert.equal(p.length, 3);
   for (const q of p) assert.ok(Math.abs(q.w * 3000 - q.h * 1000) < 1, 'each panel is square');
 });
+
+test('print sizes: follow the photo, report honest ppi, and tag the JPEG without touching pixels', async () => {
+  const { FORMATS, formatCrop, printPpi, printWords } = await import('./formats');
+  const { setJpegDensity, readJpegDensity } = await import('./jpegDensity');
+  const a3 = FORMATS.find((f) => f.id === 'a3')!;
+  const crop = formatCrop(a3, 8256, 5504, null);
+  const px = { width: Math.round(crop.w * 8256), height: Math.round(crop.h * 5504) };
+  assert.ok(px.width > px.height);
+  const ppi = printPpi(a3, px)!;
+  assert.equal(ppi, Math.ceil(px.width / (420 / 25.4)));
+  assert.ok(px.width / ppi <= 420 / 25.4);
+  assert.equal(printWords(ppi).ok, true);
+  assert.equal(printWords(100).ok, false);
+  assert.equal(printPpi(FORMATS[0], px), null);
+  const jfif = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, 0, 0, 1, 0, 1, 0, 0, 0xff, 0xd9]);
+  const tagged = setJpegDensity(jfif, 300);
+  assert.deepEqual(readJpegDensity(tagged), { unit: 1, x: 300, y: 300 });
+  assert.equal(tagged.length, jfif.length);
+  const bare = new Uint8Array([0xff, 0xd8, 0xff, 0xdb, 0, 2, 0xff, 0xd9]);
+  assert.deepEqual(readJpegDensity(setJpegDensity(bare, 254)), { unit: 1, x: 254, y: 254 });
+});

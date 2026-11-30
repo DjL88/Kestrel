@@ -5,7 +5,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { V4Engine } from '../engine/engine';
-import { FORMATS, DEFAULT_FORMATS, MAX_PANELS, MAX_ZOOM, formatCrop, formatPixels, keepsSubject, type Format, type FormatId } from '../engine/formats';
+import { FORMATS, DEFAULT_FORMATS, MAX_PANELS, MAX_ZOOM, formatCrop, formatPixels, keepsSubject, printPpi, printWords, type Format, type FormatId } from '../engine/formats';
 import { placeJob, type CloudState } from '../engine/placement';
 import type { ExportProgress, Photo } from '../engine/types';
 import { TOKENS, detailsText, overlayPlan, tokenValues, type DetailsStyle } from '../advice/overlay';
@@ -177,7 +177,9 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
     const crop = formatCrop(f, base.width, base.height, null, { zoom: own?.zoom, panels });
     if (!view.full) return f.ratio === null ? 'full size' : `${Math.round(crop.w * 100)}% × ${Math.round(crop.h * 100)}% of full size`;
     const px = formatPixels({ ...crop, w: crop.w / panels }, view.full.width, view.full.height);
-    return `${panels > 1 ? `${panels} × ` : ''}${px.width.toLocaleString('en-GB')} × ${px.height.toLocaleString('en-GB')} px`;
+    const ppi = printPpi(f, px);
+    const print = ppi === null ? '' : `, ${ppi} ppi, ${printWords(ppi).text}`;
+    return `${panels > 1 ? `${panels} × ` : ''}${px.width.toLocaleString('en-GB')} × ${px.height.toLocaleString('en-GB')} px${print}`;
   };
 
   return (
@@ -202,11 +204,14 @@ export function ExportScreen({ engine, opened, onOpened }: { engine: V4Engine; o
             {view.afterUrl && <DetailsPanel engine={engine} photo={photo} url={view.afterUrl} formats={FORMATS.filter((f) => formats.includes(f.id))} />}
             <section className="v4-panel" aria-labelledby="v4-which">
               <h2 id="v4-which">Formats for this photo</h2>
-              <div className="v4-checks">
-                {FORMATS.map((f) => (
-                  <label key={f.id}><input type="checkbox" checked={formats.includes(f.id)} onChange={(e) => setFormats(e.currentTarget.checked ? [...formats, f.id] : formats.filter((x) => x !== f.id))} />{f.label}</label>
-                ))}
-              </div>
+              {([['Screen and social', false], ['Print', true]] as const).map(([group, paper]) => (
+                <div key={group} className="v4-checks" role="group" aria-label={group}>
+                  <span className="small muted if-group">{group}</span>
+                  {FORMATS.filter((f) => Boolean(f.paper) === paper).map((f) => (
+                    <label key={f.id}><input type="checkbox" checked={formats.includes(f.id)} onChange={(e) => setFormats(e.currentTarget.checked ? [...formats, f.id] : formats.filter((x) => x !== f.id))} />{f.label}</label>
+                  ))}
+                </div>
+              ))}
               <ul className="v4-list small muted">{FORMATS.filter((f) => formats.includes(f.id)).map((f) => <li key={f.id}>{f.label}: {fullSize(f)}, JPEG</li>)}</ul>
               <label className="v4-slider small">
                 <span className="head"><span>JPEG quality</span><span>{quality}%</span></span>

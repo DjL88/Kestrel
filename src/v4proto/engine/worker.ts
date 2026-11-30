@@ -14,6 +14,7 @@
 import { SRGB_TO_LINEAR, srgb16ToLinear } from '../develop/colour';
 import { overlayPlan, type DetailsStyle } from '../advice/overlay';
 import { drawDetails } from '../advice/overlayDraw';
+import { setJpegDensity } from './jpegDensity';
 import FONT_400 from '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-400-normal.woff2?url';
 import FONT_700 from '@fontsource/plus-jakarta-sans/files/plus-jakarta-sans-latin-700-normal.woff2?url';
 import { expandDisplay, render, toRgb16, toRgba8, type LinearImage } from '../develop/pipeline';
@@ -136,7 +137,7 @@ type Job =
   | { type: 'measure'; job: number; source: Source; iso?: number }
   | { type: 'open'; job: number; id: string; source: Source }
   | { type: 'render'; job: number; id: string; recipe: Recipe; subject: Box | null; withBefore: boolean; draft?: boolean }
-  | { type: 'export'; job: number; source: Source; recipe: Recipe; subject: Box | null; format: 'jpeg' | 'tiff16'; quality: number; longEdge: number | null; details?: ExportDetails | null }
+  | { type: 'export'; job: number; source: Source; recipe: Recipe; subject: Box | null; format: 'jpeg' | 'tiff16'; quality: number; longEdge: number | null; details?: ExportDetails | null; ppi?: number | null }
   | { type: 'forget'; job: number; id: string };
 
 self.onmessage = async (event: MessageEvent<Job>) => {
@@ -174,7 +175,8 @@ self.onmessage = async (event: MessageEvent<Job>) => {
       const blob = job.format === 'tiff16'
         ? new Blob([encodeTiff16(out.width, out.height, toRgb16(out))], { type: 'image/tiff' })
         : job.details ? await jpegWithDetails(toRgba8(out), out.width, out.height, job.quality, job.details) : await jpeg(toRgba8(out), out.width, out.height, job.quality);
-      self.postMessage({ type: 'exported', job: job.job, blob, width: out.width, height: out.height });
+      const tagged = job.ppi && job.format === 'jpeg' ? new Blob([setJpegDensity(new Uint8Array(await blob.arrayBuffer()), job.ppi) as Uint8Array<ArrayBuffer>], { type: 'image/jpeg' }) : blob;
+      self.postMessage({ type: 'exported', job: job.job, blob: tagged, width: out.width, height: out.height });
     } else if (job.type === 'forget') {
       working.delete(job.id);
       self.postMessage({ type: 'forgotten', job: job.job });

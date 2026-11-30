@@ -14,7 +14,7 @@ import { choose } from '../choose/choose';
 import type { AutoResult } from '../develop/auto';
 import { DEFAULT_STYLE, detailsText, type DetailsStyle } from '../advice/overlay';
 import type { ExportDetails } from './worker';
-import { DEFAULT_FORMATS, FORMATS, formatCrop, splitPanels, type FormatId, type Framing } from './formats';
+import { DEFAULT_FORMATS, FORMATS, formatCrop, printPpi, splitPanels, type FormatId, type Framing } from './formats';
 import { openStore, photoKey, type EarlierWork, type Saved } from './store';
 import {
   ORIGINAL, type Box, type EditView, type Engine, type Exif, type ExportProgress, type ExportRequest, type Kind,
@@ -356,9 +356,9 @@ export function createEngine(): Engine & {
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
 
-  async function exportOne(rec: Rec, recipe: Recipe, format: 'jpeg' | 'tiff16', quality: number, longEdge: number | null, suffix: string, details: ExportDetails | null = null) {
+  async function exportOne(rec: Rec, recipe: Recipe, format: 'jpeg' | 'tiff16', quality: number, longEdge: number | null, suffix: string, details: ExportDetails | null = null, ppi: number | null = null) {
     const { source, transfer } = await developSource(rec);
-    const reply = await developer.ask<{ blob: Blob }>({ type: 'export', source, recipe, subject: subjectOf(rec), format, quality, longEdge, details }, transfer);
+    const reply = await developer.ask<{ blob: Blob }>({ type: 'export', source, recipe, subject: subjectOf(rec), format, quality, longEdge, details, ppi }, transfer);
     const base = rec.photo.name.replace(/\.[^.]+$/, '');
     download(reply.blob, `${base}${suffix}.${format === 'tiff16' ? 'tif' : 'jpg'}`);
     await new Promise((r) => setTimeout(r, 350));
@@ -450,7 +450,8 @@ export function createEngine(): Engine & {
               if (i > 0) { progress.done += 1; onProgress({ ...progress }); }
               // Details go on the last panel of a carousel only, so the swipe reads as one picture.
               const details = style.on && i === panels.length - 1 ? { style, title: rec.title, line: detailsText(rec.photo.exif, style.tokens) } : null;
-              await exportOne(rec, { ...recipeOf(rec), crop: untouched ? recipeOf(rec).crop : panel }, 'jpeg', quality, null, panels.length > 1 ? `${name}-${i + 1}of${panels.length}` : name, details);
+              await exportOne(rec, { ...recipeOf(rec), crop: untouched ? recipeOf(rec).crop : panel }, 'jpeg', quality, null, panels.length > 1 ? `${name}-${i + 1}of${panels.length}` : name, details,
+                printPpi(format, { width: panel.w * pixels.width, height: panel.h * pixels.height }));
             }
           } catch (error) { progress.failed.push({ id, message: error instanceof Error ? error.message : 'Export failed.' }); }
           progress.done += 1;

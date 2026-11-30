@@ -253,3 +253,4 @@
 .chip:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .if-field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); font-weight: 600; }
 .if-field input { font: inherit; font-size: 15px; font-weight: 400; color: var(--ink); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.if-group { grid-column: 1 / -1; font-weight: 600; margin-top: 4px; }
