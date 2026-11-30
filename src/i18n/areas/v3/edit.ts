@@ -34,13 +34,10 @@ export const edit = {
   sourcePreview: "Camera preview, not RAW",
   zoom100: "100%",
   zoom200: "200%",
-  zoomTip: "Fit, or the true size",
   navigator: "Navigator",
   navigatorTip: "Drag the box to move the view",
   canvasHint: "Drag to move · scroll to zoom · double-click 100% · hold \\ for before",
   canvasHintTouch: "Pinch to zoom · double-tap 100% · hold for before",
-  previousPhotoArrow: "Previous photo (up)",
-  nextPhotoArrow: "Next photo (down)",
   liveNoGpu: "No live preview here: the exact picture follows.",
 
   // Before and compare
