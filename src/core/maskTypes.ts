@@ -52,7 +52,16 @@ export type MaskShape =
        * A soft area inside the object detector's box, made when the outline model was unavailable, or an area chosen by
        * Select similar area (similar colour and brightness, no model). Never an outline: labelled approximate.
        */
-      approximate?: boolean };
+      approximate?: boolean;
+      /**
+       * What drew the area, so the editor can say so: the subject outline pack (SAM 2.1, on this device) or the built-in,
+       * model-free method. Absent in older recipes (then unknown, and nothing is claimed).
+       */
+      drawnBy?: MaskDrawnBy };
+
+/** What drew a subject-kind area (see `drawnBy`). */
+export type MaskDrawnBy = 'outline-pack' | 'built-in';
+export const MASK_DRAWN_BY: readonly MaskDrawnBy[] = ['outline-pack', 'built-in'];
 
 export type TonalBand = 'shadows' | 'highlights' | 'blacks' | 'whites' | 'range';
 export const TONAL_BANDS: readonly TonalBand[] = ['shadows', 'highlights', 'blacks', 'whites', 'range'];
@@ -215,6 +224,7 @@ export function validMasks(value: unknown): value is Mask[] {
     if (mask.kind === 'brush') return strokesValid(mask.strokes);
     if (mask.kind === 'subject') {
       if (!validGrid(mask.grid) || !validDetail(mask.detail)) return false;
+      if (mask.drawnBy !== undefined && !MASK_DRAWN_BY.includes(mask.drawnBy as MaskDrawnBy)) return false;
       return typeof mask.framingKey === 'string' && mask.framingKey.length <= 80 &&
         ['high', 'medium', 'low'].includes(mask.confidence as string) && strokesValid(mask.strokes);
     }
