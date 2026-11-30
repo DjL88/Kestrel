@@ -194,6 +194,11 @@ export interface V3EditState {
   renderState?: V3RenderState;
   /** performance.now() when the current exact picture landed, or null. */
   exactAt?: number | null;
+  /**
+   * Where the time went for the current edit, in performance.now() ms (the pixel readout, ?debug=pixels): when it was
+   * queued, when it got the one full-size lock and started, how long the develop and the analyse took.
+   */
+  timing?: { queuedAt?: number; startedAt?: number; developMs?: number; analyseMs?: number };
   /** Monotonic number of the exact picture (`exactBitmap`), so a view can tell a new one from the last. */
   exactSeq?: number;
   /** Auto parts present in this photo's automatic edit, each with whether it is switched on. Empty until edited. */
