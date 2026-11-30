@@ -101,6 +101,12 @@ export interface V3Photo {
   exif: V3Exif;
   /** Object URL of a small preview (<= 512 px) for the grid, once ready. */
   thumbUrl: string | null;
+  /**
+   * Object URL of a screen-size preview (a RAW's embedded mid JPEG, about 1,600 px; otherwise the picture at most
+   * 2,048 px) for the large view, the side panel and Edit before the analyse; asked for with `screenPreview`. Only a
+   * few are kept at a time: absent or null means show `thumbUrl`.
+   */
+  screenUrl?: string | null;
   measures: V3Measures | null;
   /** Burst / near-duplicate group id; photos alone have their own id. */
   groupId: string;
@@ -444,6 +450,12 @@ export interface V3Engine {
 
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;
+  /**
+   * The photo's screen-size preview (see `V3Photo.screenUrl`), made on demand and kept in a small LRU; `neighbours`
+   * are made next. Earlier requests not yet started for other photos are dropped. Null when there is none (a RAW with
+   * no mid preview inside, an unreadable file): the thumbnail stays.
+   */
+  screenPreview(id: string, neighbours?: readonly string[]): Promise<string | null>;
   /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
   focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
   /**
