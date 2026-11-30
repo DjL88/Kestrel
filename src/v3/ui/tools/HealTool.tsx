@@ -75,7 +75,13 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
     return () => setPen(null);
   }, [setPen]);
 
-  const replace = (next: HealSpot) => spots.map((spot) => (spot.id === next.id ? next : spot));
+  const replace = (next: HealSpot, list = spots) => list.map((spot) => (spot.id === next.id ? next : spot));
+  /** A spot moved to a new place copies from the best source measured there (the old ones were for the old place). */
+  const relocated = (spot: HealSpot): HealSpot => {
+    const found = measure(spot.x, spot.y, spot.r);
+    sources.current.set(spot.id, { list: found, at: 0 });
+    return found.length ? withSource(spot, found, 0) : spot;
+  };
   const current = spots.find((spot) => spot.id === selected) ?? null;
   const sourceOf = (spot: HealSpot) => sources.current.get(spot.id);
 
@@ -106,13 +112,13 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
     event.preventDefault();
     event.stopPropagation(); // the arrows move the spot, never the photo
     moving.current = true;
-    sources.current.delete(spot.id); // the measured sources were for the old place
-    setSpots(replace(next));
+    setSpots((list) => replace(next, list));
   };
   const onSpotKeyUp = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (!event.key.startsWith('Arrow') || !moving.current) return;
     event.stopPropagation();
-    save(spots);
+    const moved = spots.find((spot) => spot.id === selected);
+    save(moved ? replace(relocated(moved)) : spots);
   };
 
   const sourceWords = (spot: HealSpot) => {
@@ -154,11 +160,11 @@ export function HealTool({ engine, id, photo, recipe, onCommit, setPen, onBack }
       {current && (
         <div className="v3-tool-fields" role="group" aria-label={say('healSpot', { n: spots.indexOf(current) + 1 })}>
           <NumberField label={T.healAcross} value={pct1(current.x)} min={0} max={100} step={0.5} testId="v3-heal-x"
-            onCommit={(value) => { sources.current.delete(current.id); save(replace(moveHealSpot(current, value / 100, current.y))); }} />
+            onCommit={(value) => save(replace(relocated(moveHealSpot(current, value / 100, current.y))))} />
           <NumberField label={T.healDown} value={pct1(current.y)} min={0} max={100} step={0.5} testId="v3-heal-y"
-            onCommit={(value) => { sources.current.delete(current.id); save(replace(moveHealSpot(current, current.x, value / 100))); }} />
+            onCommit={(value) => save(replace(relocated(moveHealSpot(current, current.x, value / 100))))} />
           <NumberField label={T.healSize} value={pct1(current.r)} min={pct1(MIN_HEAL_RADIUS)} max={pct1(MAX_HEAL_RADIUS)} step={0.1} testId="v3-heal-size"
-            onCommit={(value) => save(replace(sizedHealSpot(current, value / 100)))} />
+            onCommit={(value) => save(replace(relocated(sizedHealSpot(current, value / 100))))} />
         </div>
       )}
       {note && <p className="v3-tool-note" role="status">{note}</p>}
