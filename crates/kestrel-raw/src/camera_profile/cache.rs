@@ -70,6 +70,29 @@ impl Cache {
     }
 }
 
+/// The stop file: creating `<out>/STOP` asks a running tool to stop cleanly after the current pair. A new run clears
+/// it at start-up (starting a run is the request to go again), so a stop never blocks the next run.
+pub struct StopFile {
+    pub path: PathBuf,
+}
+
+impl StopFile {
+    pub fn new(out: &Path) -> Self {
+        StopFile { path: out.join("STOP") }
+    }
+    pub fn requested(&self) -> bool {
+        self.path.exists()
+    }
+    /// Remove a stop left by an earlier run. Returns whether there was one.
+    pub fn clear(&self) -> std::io::Result<bool> {
+        match fs::remove_file(&self.path) {
+            Ok(()) => Ok(true),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+}
+
 /// Sample every pair not yet cached. `work(id)` does the expensive part; returns how many pairs were computed and
 /// how many were skipped because they were cached. `stop()` is checked before each pair.
 pub fn sample_missing<F, S>(cache: &Cache, ids: &[String], mut work: F, stop: S) -> (usize, usize, Vec<(String, String)>)
@@ -138,6 +161,38 @@ mod tests {
         let (c3, s3, _) = sample_missing(&cache, &ids, |_| panic!("nothing left to do"), || false);
         assert_eq!((c3, s3), (0, 6));
         assert_eq!(cache.all().len(), 6);
+        let _ = fs::remove_dir_all(&out);
+    }
+
+    #[test]
+    fn a_real_stop_file_stops_a_run_and_the_next_run_clears_it_and_carries_on() {
+        let out = tmpdir("stopfile");
+        fs::create_dir_all(&out).unwrap();
+        let cache = Cache::new(&out);
+        let stop = StopFile::new(&out);
+        let ids: Vec<String> = (0..5).map(|i| format!("s{i}")).collect();
+        // The person creates STOP while the third pair is being sampled.
+        let mut n = 0;
+        let (c1, _, _) = sample_missing(
+            &cache,
+            &ids,
+            |id| {
+                n += 1;
+                if n == 3 {
+                    fs::write(&stop.path, b"").unwrap();
+                }
+                Ok(fake(id))
+            },
+            || stop.requested(),
+        );
+        assert_eq!(c1, 3, "stops cleanly after the current pair");
+        assert!(stop.requested());
+        // A rerun clears the stop at start-up and does only the remaining pairs.
+        assert!(stop.clear().unwrap());
+        assert!(!stop.requested());
+        let (c2, s2, _) = sample_missing(&cache, &ids, |id| Ok(fake(id)), || stop.requested());
+        assert_eq!((c2, s2), (2, 3));
+        assert!(!stop.clear().unwrap(), "nothing to clear the second time");
         let _ = fs::remove_dir_all(&out);
     }
 

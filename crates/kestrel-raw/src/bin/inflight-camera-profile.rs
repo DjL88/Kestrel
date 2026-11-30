@@ -7,14 +7,15 @@
 //!
 //! * The photo folders are only read. `--out` must lie outside every `--in` (any spelling), or the tool refuses.
 //! * Runs at below-normal priority, so the laptop stays usable.
-//! * Creating `<out>/STOP` stops the run cleanly after the current pair; `--resume` (or just running again) carries on.
-//!   Each pair's samples are cached atomically, so nothing is redone.
+//! * Creating `<out>/STOP` stops the run cleanly after the current pair. The next run removes the STOP file at
+//!   start-up and carries on: each pair's samples are cached atomically, so nothing is redone. `--resume` with `all`
+//!   also keeps the existing scan instead of scanning again.
 //! * `<out>/journal.log` records each stage's counts; `<out>/receipt.json` holds numbers only. File paths appear only in
 //!   its `errors` section, and the profiles in `<out>/profiles/` hold fitted statistics only (shareable).
 
 use image::{ImageBuffer, Rgb, RgbImage};
 use kestrel_raw::camera_profile::align::{measure_shift, Plane};
-use kestrel_raw::camera_profile::cache::{sample_missing, write_atomic, Cache};
+use kestrel_raw::camera_profile::cache::{sample_missing, write_atomic, Cache, StopFile};
 use kestrel_raw::camera_profile::fit_colour::{delta_e00, fit_look, lab};
 use kestrel_raw::camera_profile::fit_detail_noise::{fit as fit_detail_noise, measure as measure_detail};
 use kestrel_raw::camera_profile::guard::check_output;
@@ -112,7 +113,7 @@ struct Run {
 
 impl Run {
     fn stop_requested(&self) -> bool {
-        self.out.join("STOP").exists()
+        StopFile::new(&self.out).requested()
     }
     fn journal(&self, line: &str) {
         let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -283,7 +284,7 @@ fn scan(a: &Args, run: &mut Run) -> Result<(), String> {
     let mut rejections: BTreeMap<String, usize> = BTreeMap::new();
     for (k, p) in pairs.iter().enumerate() {
         if k % 200 == 0 && run.stop_requested() {
-            return Err("stopped (STOP file); run again with --resume".into());
+            return Err("stopped (STOP file); run again to carry on".into());
         }
         let head = match read_prefix(&p.jpeg, 4 << 20) {
             Ok(b) => b,
@@ -540,7 +541,7 @@ fn sample(a: &Args, run: &mut Run) -> Result<(), String> {
         run.errors.extend(errors.into_iter().filter(|(_, e)| e.starts_with("cache write")).map(|(id, e)| (format!("pair {id}"), e)));
         run.journal(&format!("sample [{key_id}]: {computed} sampled, {skipped} already cached, {failed} failed"));
         if run.stop_requested() {
-            return Err("stopped (STOP file); run again with --resume".into());
+            return Err("stopped (STOP file); run again to carry on".into());
         }
     }
     Ok(())
@@ -734,6 +735,17 @@ fn main() {
         std::process::exit(1);
     }
     let mut run = Run { out: a.out.clone(), errors: Vec::new() };
+    // Starting a run is the request to go again: clear a stop left by an earlier run (`status` only looks).
+    if a.cmd != "status" {
+        match StopFile::new(&a.out).clear() {
+            Ok(true) => run.journal("start: removed the STOP file left by the previous run"),
+            Ok(false) => {}
+            Err(e) => {
+                eprintln!("cannot remove {}: {e}", StopFile::new(&a.out).path.display());
+                std::process::exit(1);
+            }
+        }
+    }
     let result: Result<(), String> = (|| {
         match a.cmd.as_str() {
             "scan" => {
