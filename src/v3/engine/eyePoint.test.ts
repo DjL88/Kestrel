@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findSubjectClassical } from '../../core/classicalSubject';
 import { eyeInSubject, eyeZoomTarget } from './eyePoint';
-import type { V3SubjectResult } from '../contract';
+import type { V3AutoResult, V3SubjectResult } from '../contract';
 
 // Synthetic birds only (drawn here, no one's photo): a textured mid-grey body and head on a soft, smooth background,
 // found by the classical subject finder exactly as the edit worker finds it, then searched for an eye.
@@ -61,13 +61,13 @@ test('eye point: no eye drawn, no eye claimed', () => {
   assert.equal(eyeInSubject(bird.rgba, W, H, subject), null);
 });
 
-test('eye point: never searched without a subject, or with one too unsure for local edits', () => {
+test('eye point: never searched without a subject, or with one too unsure for local edits, and says it did not look', () => {
   const bird = drawBird();
-  assert.equal(eyeInSubject(bird.rgba, W, H, null), null);
+  assert.equal(eyeInSubject(bird.rgba, W, H, null), undefined);
   const subject = subjectOf(bird.rgba)!;
-  assert.equal(eyeInSubject(bird.rgba, W, H, { ...subject, confidence: 'low' }), null);
-  assert.equal(eyeInSubject(bird.rgba, W, H, { ...subject, weights: subject.weights.subarray(1) }), null, 'mismatched weights are refused');
-  assert.equal(eyeInSubject(bird.rgba.subarray(4), W, H, subject), null, 'short pixels are refused');
+  assert.equal(eyeInSubject(bird.rgba, W, H, { ...subject, confidence: 'low' }), undefined, 'an unsure subject is not searched: not "none found"');
+  assert.equal(eyeInSubject(bird.rgba, W, H, { ...subject, weights: subject.weights.subarray(1) }), undefined, 'mismatched weights are refused');
+  assert.equal(eyeInSubject(bird.rgba.subarray(4), W, H, subject), undefined, 'short pixels are refused');
 });
 
 const subjectResult = (eye: V3SubjectResult['eye']): V3SubjectResult => ({
@@ -77,12 +77,41 @@ const subjectResult = (eye: V3SubjectResult['eye']): V3SubjectResult => ({
 
 const near = (t: { x: number; y: number; on: string }) => ({ x: Math.round(t.x * 1000) / 1000, y: Math.round(t.y * 1000) / 1000, on: t.on });
 
+const done = (subject: V3SubjectResult | null) => ({
+  status: 'ready' as const, auto: { subject } as V3AutoResult,
+});
+const box = { x: 0.6, y: 0.6, w: 0.2, h: 0.2 };
+
 test('zoom target: the eye when one was found, else the subject centre, else the camera focus box, else the middle', () => {
-  assert.deepEqual(eyeZoomTarget(subjectResult({ x: 0.31, y: 0.45, confidence: 'likely' }), null), { x: 0.31, y: 0.45, on: 'eye' });
-  assert.deepEqual(near(eyeZoomTarget(subjectResult(null), null)), { x: 0.3, y: 0.6, on: 'subject' });
-  assert.deepEqual(near(eyeZoomTarget(subjectResult(undefined), { x: 0.6, y: 0.6, w: 0.2, h: 0.2 })), { x: 0.3, y: 0.6, on: 'subject' },
-    'a result from before eyes were looked for is never taken as an eye');
-  assert.deepEqual(near(eyeZoomTarget(null, { x: 0.6, y: 0.6, w: 0.2, h: 0.2 })), { x: 0.7, y: 0.7, on: 'focus' });
-  assert.deepEqual(eyeZoomTarget(null, null), { x: 0.5, y: 0.5, on: 'middle' });
-  assert.deepEqual(eyeZoomTarget(subjectResult({ x: Number.NaN, y: 0.4, confidence: 'likely' }), null).on, 'subject', 'a broken point is not an eye');
+  assert.deepEqual(eyeZoomTarget(done(subjectResult({ x: 0.31, y: 0.45, confidence: 'likely' })), null), { x: 0.31, y: 0.45, on: 'eye' });
+  assert.deepEqual(near(eyeZoomTarget(done(subjectResult(null)), null)), { x: 0.3, y: 0.6, on: 'subject' });
+  assert.deepEqual(near(eyeZoomTarget(done(null), box)), { x: 0.7, y: 0.7, on: 'focus' });
+  assert.deepEqual(eyeZoomTarget(done(null), null), { x: 0.5, y: 0.5, on: 'middle' });
+  assert.deepEqual(eyeZoomTarget(done(subjectResult({ x: Number.NaN, y: 0.4, confidence: 'likely' })), null).on, 'subjectNotLooked',
+    'a broken point is neither an eye nor "none found"');
+});
+
+test('zoom target: a possible eye is centred on but never called likely', () => {
+  assert.deepEqual(eyeZoomTarget(done(subjectResult({ x: 0.31, y: 0.45, confidence: 'possible' })), null), { x: 0.31, y: 0.45, on: 'possibleEye' });
+  const odd = { x: 0.31, y: 0.45, confidence: 'sure' } as unknown as V3SubjectResult['eye'];
+  assert.equal(eyeZoomTarget(done(subjectResult(odd)), null).on, 'possibleEye', 'anything but "likely" is said as possible');
+});
+
+test('zoom target: a subject whose eye was not looked for is never "no eye found"', () => {
+  assert.deepEqual(near(eyeZoomTarget(done(subjectResult(undefined)), box)), { x: 0.3, y: 0.6, on: 'subjectNotLooked' },
+    'a result from before eyes were looked for, or an unsure subject, is neither an eye nor "none found"');
+});
+
+test('zoom target: before the automatic edit has finished, or when it failed, nothing is said to be missing', () => {
+  for (const status of ['queued', 'developing', 'editing'] as const) {
+    assert.deepEqual(near(eyeZoomTarget({ status, auto: null }, box)), { x: 0.7, y: 0.7, on: 'focusStillLooking' }, status);
+    assert.deepEqual(eyeZoomTarget({ status, auto: null }, null), { x: 0.5, y: 0.5, on: 'middleStillLooking' }, status);
+  }
+  for (const status of ['failed', 'none'] as const) {
+    assert.deepEqual(near(eyeZoomTarget({ status, auto: null }, box)), { x: 0.7, y: 0.7, on: 'focusNotLooked' }, status);
+    assert.deepEqual(eyeZoomTarget({ status, auto: null }, null), { x: 0.5, y: 0.5, on: 'middleNotLooked' }, status);
+  }
+  assert.equal(eyeZoomTarget(undefined, null).on, 'middleNotLooked', 'no photo state: nothing was looked for');
+  // An edit that failed after its analysis landed still has what the analysis found.
+  assert.equal(eyeZoomTarget({ status: 'failed', auto: { subject: subjectResult(null) } as V3AutoResult }, null).on, 'subject');
 });

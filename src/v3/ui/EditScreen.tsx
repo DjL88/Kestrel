@@ -16,7 +16,7 @@ import { photoChecks } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
-import { eyeZoomTarget } from '../engine/eyePoint';
+import { eyeZoomTarget, type EyeZoomOn } from '../engine/eyePoint';
 import { DockLayout } from './dock/DockLayout';
 import { EditPicture, type CanvasGeometry } from './EditPicture';
 import type { PhotoPen } from './editTabSlots';
@@ -136,11 +136,12 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
   };
   // Zoom to eye (E): 100% on the likely eye the edit worker found inside the subject (model-free), else on the subject,
-  // and it says which in words. It only moves the view: it never says the eye is sharp.
+  // and it says which in words (a possible eye as "check it"; a search not yet run is never "none found"). It only moves
+  // the view: it never says the eye is sharp.
   const zoomEye = () => {
     const g = geometry.current;
     if (!g) return;
-    const target = eyeZoomTarget(current?.edit.auto?.subject, current?.exif.focusBox);
+    const target = eyeZoomTarget(current?.edit, current?.exif.focusBox);
     const scale = scaleForPercent(1, g.ratio);
     setZoom({ scale, pan: panForNavigator(target.x, target.y, scale, g.frame, g.content, g.ratio) });
     tell('info', T[EYE_WORDS[target.on]]);
@@ -328,7 +329,11 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 }
 
 /** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`). */
-const EYE_WORDS = { eye: 'msgZoomEye', subject: 'msgZoomNoEyeSubject', focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle' } as const;
+const EYE_WORDS = {
+  eye: 'msgZoomEye', possibleEye: 'msgZoomPossibleEye', subject: 'msgZoomNoEyeSubject', subjectNotLooked: 'msgZoomNoEyeLooked',
+  focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle', focusStillLooking: 'msgZoomStillFocus', middleStillLooking: 'msgZoomStillMiddle',
+  focusNotLooked: 'msgZoomNotLookedFocus', middleNotLooked: 'msgZoomNotLookedMiddle',
+} as const satisfies Record<EyeZoomOn, string>;
 
 /** A computer screen with room for the histogram open at rest (at least 900 px tall); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {

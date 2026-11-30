@@ -53,6 +53,12 @@ export const places = {
   msgZoomNoEyeSubject: "No eye found: 100%, centred on the subject.",
   msgZoomNoEyeFocus: "No eye or subject found: 100%, centred on the camera's focus point.",
   msgZoomNoEyeMiddle: "No eye or subject found: 100%, centred on the middle.",
+  msgZoomPossibleEye: "100%, centred on a possible eye. Check it; focus is not checked.",
+  msgZoomNoEyeLooked: "No eye looked for: 100%, centred on the subject.",
+  msgZoomStillFocus: "Still looking for the subject: 100%, centred on the camera's focus point.",
+  msgZoomStillMiddle: "Still looking for the subject: 100%, centred on the middle.",
+  msgZoomNotLookedFocus: "Subject not looked for: 100%, centred on the camera's focus point.",
+  msgZoomNotLookedMiddle: "Subject not looked for: 100%, centred on the middle.",
 
   // Key sheet
   keySheetTitle: "Keys",

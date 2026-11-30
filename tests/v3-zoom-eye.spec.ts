@@ -27,7 +27,8 @@ test('Edit: Zoom to eye goes to 100% and says where it centred; with no eye draw
   await button.click();
   await expect(level).toHaveText('Zoom 100%');
   await expect(page.getByTestId('v3-navigator')).toBeVisible();
-  await expect(message).toHaveText(/^No eye (or subject )?found: 100%, centred on the /);
+  // Where no eye was looked for in the subject (today, on this drawn photo), it must say so, never "No eye found".
+  await expect(message).toHaveText(/^No eye (or subject found|found|looked for): 100%, centred on the /);
 });
 
 test('Edit: with a drawn eye in the subject, Zoom to eye centres on it and says "likely", never "sharp"', async ({ page }, testInfo) => {
