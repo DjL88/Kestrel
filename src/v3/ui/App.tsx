@@ -68,6 +68,9 @@ function saveStateOf(snapshot: V3Snapshot): SaveState | null {
 export default function App({ engine }: { engine: V3Engine }) {
   const snapshot = useSnapshot(engine);
   const settings = useV3Settings();
+  // The remembered "Auto edit all" reaches the engine at start (and on each change), so a pick first opened after a
+  // reload is prepared the way the person chose; a pick that already has its own route keeps it.
+  useEffect(() => { engine.setEditRoute(settings.autoEditAll); }, [engine, settings.autoEditAll]);
   const systemTheme = useTheme();
   const reducedMotion = useReducedMotion();
   const layout = useLayout();
