@@ -1,7 +1,7 @@
 /**
- * InFlight V4 prototype: Add, Choose, Edit, Export on one engine, with one helper, colour-vision guidance and Focus.
- * The top bar is the same on every screen; each screen has one main button, bottom right; nothing moves or appears
- * unless the person asks; no pop-ups.
+ * InFlight (concept build): four places you can move between at any time — Library, Photo, Share, Jobs — plus Add.
+ * Desktop: a rail on the left. Phone: a tab bar at the bottom with Add in the middle. The photo is always the biggest
+ * thing; checks (focus, colour, light) are built in, never a switch.
  */
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import type { V4Engine } from '../engine/engine';
@@ -12,8 +12,10 @@ import { AddScreen } from './AddScreen';
 import { ChooseScreen } from './ChooseScreen';
 import { EditScreen } from './EditScreen';
 import { ExportScreen } from './ExportScreen';
+import { JobsScreen } from './JobsScreen';
+import { Icon, type IconName } from './Icon';
 
-export type Screen = 'add' | 'choose' | 'edit' | 'export';
+export type Screen = 'add' | 'choose' | 'edit' | 'export' | 'jobs';
 
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private window */ } };
@@ -39,16 +41,13 @@ function baseList(photos: Photo[]) {
   return photos.filter((p) => p.decision !== 'skip');
 }
 
-const LOGO_LIGHT = new URL('../../assets/brand/logo/inflight-logo-horizontal-light.svg', import.meta.url).href;
-const LOGO_DARK = new URL('../../assets/brand/logo/inflight-logo-horizontal-dark.svg', import.meta.url).href;
+const LOGO = new URL('../../assets/brand/logo/inflight-logo-horizontal-dark.svg', import.meta.url).href;
 
 export default function App({ engine }: { engine: V4Engine }) {
   const snap = useSnapshot(engine);
   const [screen, setScreen] = useState<Screen>('add');
   const [vision, setVisionState] = useState<VisionMode>(() => (read('inflight.v4.vision') as VisionMode | null) ?? 'off');
-  const [focus, setFocusState] = useState(() => read('inflight.v4.focus') === '1');
   const setVision = (v: VisionMode) => { setVisionState(v); write('inflight.v4.vision', v); };
-  const setFocus = (v: boolean) => { setFocusState(v); write('inflight.v4.focus', v ? '1' : '0'); };
   const [opened, setOpened] = useState<string | null>(null);
   const openPhoto = (id: string, where: 'edit' | 'export') => { setOpened(id); setScreen(where); };
 
@@ -66,46 +65,40 @@ export default function App({ engine }: { engine: V4Engine }) {
     return () => { window.removeEventListener('dragover', over); window.removeEventListener('drop', drop); };
   }, [addFiles]);
 
-  const steps: { id: Screen; label: string; enabled: boolean; done: boolean }[] = [
-    { id: 'add', label: 'Add', enabled: true, done: snap.counts.total > 0 },
-    { id: 'choose', label: 'Choose', enabled: snap.counts.total > 0, done: snap.counts.kept > 0 },
-    { id: 'edit', label: 'Edit', enabled: snap.counts.ready > 0, done: false },
-    { id: 'export', label: 'Export', enabled: snap.counts.ready > 0, done: false },
+  const has = snap.counts.ready > 0;
+  const places: { id: Screen; label: string; icon: IconName; enabled: boolean; badge?: string }[] = [
+    { id: 'choose', label: 'Library', icon: 'library', enabled: snap.counts.total > 0, badge: snap.counts.total ? String(snap.counts.total) : undefined },
+    { id: 'edit', label: 'Photo', icon: 'photo', enabled: has },
+    { id: 'add', label: 'Add', icon: 'add', enabled: true },
+    { id: 'export', label: 'Share', icon: 'share', enabled: has },
+    { id: 'jobs', label: 'Jobs', icon: 'jobs', enabled: snap.counts.total > 0, badge: snap.counts.reading ? String(snap.counts.reading) : undefined },
   ];
 
   return (
-    <div className={`v4${focus ? ' focus' : ''}${vision !== 'off' ? ` cv-${vision}` : ''}`}>
+    <div className={`v4 at-${screen}${vision !== 'off' ? ` cv-${vision}` : ''}`}>
       <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute' }}>
         <filter id="v4-cv-red-green" colorInterpolationFilters="linearRGB"><feColorMatrix type="matrix" values={svgMatrixValues('red-green')} /></filter>
         <filter id="v4-cv-blue-yellow" colorInterpolationFilters="linearRGB"><feColorMatrix type="matrix" values={svgMatrixValues('blue-yellow')} /></filter>
       </svg>
-      <header className="v4-top">
-        <h1 className="v4-brand" data-testid="v4-heading">
-          <picture>
-            <source srcSet={LOGO_DARK} media="(prefers-color-scheme: dark)" />
-            <img src={LOGO_LIGHT} alt="InFlight" height={28} />
-          </picture>
-        </h1>
-        <nav aria-label="Steps">
-          <ol className="v4-steps">
-            {steps.map((step, i) => (
-              <li key={step.id}>
-                <button type="button" className="v4-step" aria-current={screen === step.id ? 'step' : undefined} disabled={!step.enabled} onClick={() => setScreen(step.id)}>
-                  <span className="num" aria-hidden="true">{i + 1}</span><span>{step.label}</span>
-                  {step.done && screen !== step.id && <span className="done" aria-label="done">✓</span>}
-                </button>
-              </li>
-            ))}
-          </ol>
-        </nav>
-        <div className="v4-tools">
-          <button type="button" className="btn" aria-pressed={focus} onClick={() => setFocus(!focus)}>{focus ? 'Focus: on' : 'Focus: off'}</button>
-        </div>
-      </header>
-      {screen === 'add' && <AddScreen engine={engine} onFiles={addFiles} onNext={() => setScreen('choose')} />}
-      {screen === 'choose' && <ChooseScreen engine={engine} onOpen={openPhoto} onNext={() => { setOpened(null); setScreen('edit'); }} />}
-      {screen === 'edit' && <EditScreen engine={engine} opened={opened} onOpened={setOpened} vision={vision} onVision={setVision} focus={focus} onNext={() => setScreen('export')} onBack={() => setScreen('choose')} />}
-      {screen === 'export' && <ExportScreen engine={engine} opened={opened} onOpened={setOpened} />}
+      <nav className="if-nav" aria-label="InFlight">
+        <h1 className="v4-brand" data-testid="v4-heading"><img src={LOGO} alt="InFlight" height={24} /></h1>
+        <ul>
+          {places.map((p) => (
+            <li key={p.id} className={p.id === 'add' ? 'add' : undefined}>
+              <button type="button" aria-current={screen === p.id ? 'page' : undefined} disabled={!p.enabled} onClick={() => setScreen(p.id)} data-testid={`nav-${p.id}`}>
+                <Icon name={p.icon} /><span>{p.label}</span>{p.badge && <span className="badge" aria-label={`${p.badge} photos`}>{p.badge}</span>}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="if-body">
+        {screen === 'add' && <AddScreen engine={engine} onFiles={addFiles} onNext={() => setScreen('choose')} />}
+        {screen === 'choose' && <ChooseScreen engine={engine} onOpen={openPhoto} onNext={() => { setOpened(null); setScreen('edit'); }} />}
+        {screen === 'edit' && <EditScreen engine={engine} opened={opened} onOpened={setOpened} vision={vision} onVision={setVision} focus={false} onNext={() => setScreen('export')} onBack={() => setScreen('choose')} />}
+        {screen === 'export' && <ExportScreen engine={engine} opened={opened} onOpened={setOpened} />}
+        {screen === 'jobs' && <JobsScreen engine={engine} onOpen={openPhoto} />}
+      </div>
     </div>
   );
 }

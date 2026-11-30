@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 
-// InFlight V4 prototype smoke: the page opens on its own engine, a JPEG becomes a tile, the brand logo and Focus are
+// InFlight V4 prototype smoke: the page opens on its own engine, a JPEG becomes a tile, the brand logo and the Add button are
 // in the top bar, and no model file is ever requested (classical maths only).
 
 test('V4 prototype opens, takes a photo, and never asks for a model file', async ({ page }) => {
@@ -12,7 +12,7 @@ test('V4 prototype opens, takes a photo, and never asks for a model file', async
   await page.goto('/v4proto.html');
   await expect(page.getByTestId('v4-heading')).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('img', { name: 'InFlight' })).toBeVisible();
-  await expect(page.getByRole('button', { name: /Focus: off/ })).toBeVisible();
+  await expect(page.getByTestId('nav-add')).toBeVisible();
   await page.getByTestId('v4-add-input').setInputFiles([
     { name: 'DSC_0001.jpg', mimeType: 'image/jpeg', buffer: readFileSync('tests/fixtures/exif-photo.jpg') },
   ]);

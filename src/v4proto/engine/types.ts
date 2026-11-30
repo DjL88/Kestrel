@@ -153,6 +153,9 @@ export type ExportFormat = 'jpeg' | 'tiff16';
 export interface ExportRequest { ids: string[]; format: ExportFormat; quality: number; longEdge: number | null }
 export interface ExportProgress { done: number; total: number; current: string | null; failed: { id: string; message: string }[] }
 
+/** A bulk job on the Jobs list: what it is, how far it has got, and its receipt when it ends. */
+export interface Job { id: string; label: string; state: 'running' | 'done' | 'stopped'; progress: ExportProgress; startedAt: number; endedAt: number | null }
+
 // ------------------------------------------------------------------ the engine
 
 export interface Snapshot {

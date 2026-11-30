@@ -16,7 +16,7 @@ import { DEFAULT_FORMATS, FORMATS, formatCrop, splitPanels, type FormatId, type 
 import { openStore, photoKey, type EarlierWork, type Saved } from './store';
 import {
   ORIGINAL, type Box, type EditView, type Engine, type Exif, type ExportProgress, type ExportRequest, type Kind,
-  type Photo, type Recipe, type Snapshot, type Step,
+  type Photo, type Recipe, type Snapshot, type Step, type Job,
 } from './types';
 import type { Pixels16, Source } from './worker';
 
@@ -91,12 +91,15 @@ export function createEngine(): Engine & {
   /** The files from earlier work, after the person allows access again. Call from a click. */
   reopenEarlier(): Promise<File[]>;
   forgetEarlier(): Promise<void>;
+  /** Bulk jobs this session, newest first. */
+  jobs(): readonly Job[];
   formatsFor(id: string): FormatId[];
   filesFor(id: string, list?: readonly FormatId[]): number;
   setFormatsFor(id: string, formats: FormatId[]): void;
   exportFormats(ids: readonly string[], formats: readonly FormatId[] | null, quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal): Promise<ExportProgress>;
 } {
   const recs: Rec[] = [];
+  let jobList: Job[] = [];
   const byId = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const measurers = [new WorkerClient(), new WorkerClient()];
@@ -411,11 +414,16 @@ export function createEngine(): Engine & {
     async exportFormats(ids: readonly string[], formats: readonly FormatId[] | null, quality: number, onProgress: (p: ExportProgress) => void, signal?: AbortSignal) {
       const listFor = (id: string) => formats ?? engine.formatsFor(id);
       const progress: ExportProgress = { done: 0, total: ids.reduce((n, id) => n + engine.filesFor(id, listFor(id)), 0), current: null, failed: [] };
+      const job: Job = { id: `job-${Date.now()}`, label: `Export ${progress.total} file${progress.total === 1 ? '' : 's'}`, state: 'running', progress, startedAt: Date.now(), endedAt: null };
+      jobList = [job, ...jobList];
+      const outer = onProgress;
+      onProgress = (p) => { job.progress = { ...p }; jobList = [...jobList]; outer(p); notify(); };
+      const finish = (state: Job['state']) => { job.state = state; job.endedAt = Date.now(); job.progress = { ...progress, current: null }; jobList = [...jobList]; notify(); return progress; };
       for (const id of ids) {
         const rec = byId.get(id);
         if (!rec) continue;
         for (const formatId of listFor(id)) {
-          if (signal?.aborted) return progress;
+          if (signal?.aborted) return finish('stopped');
           const format = FORMATS.find((f) => f.id === formatId)!;
           onProgress({ ...progress, current: `${rec.photo.name} · ${format.label}` });
           try {
@@ -436,8 +444,9 @@ export function createEngine(): Engine & {
           onProgress({ ...progress });
         }
       }
-      return progress;
+      return finish('done');
     },
+    jobs: () => jobList,
     framing(id: string) { return byId.get(id)?.framing ?? {}; },
     /** How many files a photo exports: one per format, one per panel when a format is split. */
     filesFor(id: string, list?: readonly FormatId[]) {
