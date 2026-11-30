@@ -1,4 +1,4 @@
-import type { WasmSensorMode } from './wasiShim';
+import { WASM_SIMD_MESSAGE, wasmSimdSupported, type WasmSensorMode } from './wasiShim';
 
 /**
  * InFlight's RAW pipeline in the browser: the same Rust code as the desktop app (crates/kestrel-raw), compiled to
@@ -15,7 +15,11 @@ const assets: Record<string, string> = (() => {
 })();
 const wasmUrl = assets['../assets/wasm/kestrel_raw.wasm'] ?? null;
 
-/** Whether this build of the web app carries the RAW decoder. */
+/**
+ * Whether this build of the web app carries the RAW decoder. It needs WebAssembly SIMD (Safari 16.4 and later); a browser
+ * without it is still offered the decoder, and every develop is refused with a plain message (which says what the
+ * browser lacks), so the reason is shown rather than a silent fallback or a slower build.
+ */
 export const webRawAvailable = () => wasmUrl !== null && typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined';
 
 type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer } | { type: 'developed16'; id: number; picture: ArrayBuffer } | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'error'; id: number; message: string };
@@ -78,6 +82,7 @@ export interface RawAskOptions {
 function ask(message: Record<string, unknown>, transfer: Transferable[], options: RawAskOptions = {}): Promise<Reply> {
   const run = () => new Promise<Reply>((resolve, reject) => {
     if (!wasmUrl) { reject(new Error('This build cannot develop RAW files in the browser.')); return; }
+    if (!wasmSimdSupported()) { reject(new Error(WASM_SIMD_MESSAGE)); return; }
     const id = (nextId += 1);
     let timer: ReturnType<typeof setTimeout> | null = null;
     const done = () => { if (timer) { clearTimeout(timer); timer = null; } };
@@ -116,7 +121,7 @@ export async function developRaw16InBrowser(file: Blob, options: RawAskOptions =
  * The same 16-bit picture at half the sensor's width and height (about 4,100 px across on a 45-megapixel frame), for
  * editing copies that are shrunk to a few thousand pixels anyway: each 2 × 2 sensor block becomes one pixel, then the
  * same As shot develop runs (camera look, lens geometry, noise reduction and capture sharpening for that size), so it
- * looks like the full develop shrunk by half, faster and with a fraction of the memory. Same layout as
+ * looks like the full develop shrunk by half, several times faster and with less memory. Same layout as
  * `developRaw16InBrowser` (read the size from the picture: sensors the half-size develop doesn't cover come back at full
  * size), same queue, and the same `timeoutMs` behaviour: a develop still running that long after it started is stopped
  * (`RawDevelopTimedOut`) and the next file gets a fresh decoder. Detail views and exports keep the full develop.

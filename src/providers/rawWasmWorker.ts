@@ -7,7 +7,7 @@
  *   in  { type: 'mode', id, url, prefix, fileLength } out { type: 'mode', id, mode }      or { type: 'error', id, message }
  * After a failure that stopped the module, the next request starts a fresh instance.
  */
-import { instantiateRawWasm, type RawWasm } from './wasiShim';
+import { instantiateRawWasm, WASM_SIMD_MESSAGE, wasmSimdSupported, type RawWasm } from './wasiShim';
 
 const scope = self as unknown as {
   onmessage: ((event: MessageEvent) => void) | null;
@@ -21,6 +21,8 @@ let instance: RawWasm | null = null;
 
 async function decoder(url: string): Promise<RawWasm> {
   if (instance) return instance;
+  // Checked here too, so a compile error never stands in for the plain reason.
+  if (!wasmSimdSupported()) throw new Error(WASM_SIMD_MESSAGE);
   compiled ??= fetch(url).then(async (response) => {
     if (!response.ok) throw new Error('The RAW decoder could not be loaded.');
     return WebAssembly.compile(await response.arrayBuffer());

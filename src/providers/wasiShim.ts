@@ -97,7 +97,7 @@ export interface RawWasm {
   develop16(file: Uint8Array): Uint8Array;
   /**
    * The same picture at half the sensor's width and height (each 2 × 2 sensor block one pixel, then the same develop),
-   * about five times faster: for editing copies. Same layout; read the size from it, because sensors the half-size
+   * several times faster: for editing copies. Same layout; read the size from it, because sensors the half-size
    * develop doesn't cover (and binaries built before it) give the full size.
    */
   develop16Half(file: Uint8Array): Uint8Array;
@@ -105,6 +105,25 @@ export interface RawWasm {
   /** The module's memory now. WebAssembly memory only ever grows, so this is the high-water mark so far. */
   memoryBytes(): number;
 }
+
+/**
+ * A 30-byte module that only validates where WebAssembly SIMD (simd128) is supported: it splats a constant into a vector
+ * and counts its bits (i8x16.popcnt, from the final SIMD proposal). The RAW decoder is built with SIMD
+ * (scripts/build-raw-wasm.mjs), so a browser without it (Safari before 16.4) can't compile it at all.
+ */
+const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+
+/** Whether this browser runs the RAW decoder: WebAssembly with SIMD. */
+export function wasmSimdSupported(): boolean {
+  try {
+    return typeof WebAssembly !== 'undefined' && WebAssembly.validate(SIMD_PROBE);
+  } catch {
+    return false;
+  }
+}
+
+/** What a browser without WebAssembly SIMD is told instead of a develop, in plain words. */
+export const WASM_SIMD_MESSAGE = 'This browser is too old to develop RAW files here (it needs WebAssembly SIMD: Safari 16.4 or later, or a current Chrome, Edge or Firefox). InFlight keeps using the preview stored in the file.';
 
 /** Instantiate the RAW decoder from its compiled module. Works in a Web Worker and in Node (for tests). */
 export async function instantiateRawWasm(module: WebAssembly.Module): Promise<RawWasm> {

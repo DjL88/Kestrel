@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { instantiateRawWasm } from './wasiShim';
+import { instantiateRawWasm, WASM_SIMD_MESSAGE, wasmSimdSupported } from './wasiShim';
 
 const WASM = new URL('../assets/wasm/kestrel_raw.wasm', import.meta.url);
 // A 96 × 64 Bayer mosaic written by ticoraw's DNG writer, orientation 6 (portrait). Synthetic: no camera data.
@@ -123,4 +123,12 @@ test('the committed WebAssembly runs the develop the app caches it under (not a 
   assert.ok(exported, 'the committed kestrel_raw.wasm predates kr_look_version: rebuild it with npm run raw:wasm');
   const instance = await WebAssembly.instantiate(module, new Proxy({}, { get: () => new Proxy({}, { get: () => () => 0 }) }));
   assert.equal((instance.exports.kr_look_version as () => number)(), crate, 'the committed kestrel_raw.wasm runs this develop: rebuild it with npm run raw:wasm');
+});
+
+test('the decoder is built with WebAssembly SIMD, and a browser without it is told why in plain words', () => {
+  // Node has SIMD, as Safari 16.4+, Chrome, Edge and Firefox do; the probe is what the worker checks first.
+  assert.equal(wasmSimdSupported(), true);
+  assert.ok(readFileSync(new URL('../../scripts/build-raw-wasm.mjs', import.meta.url), 'utf8').includes('target-feature=+simd128'));
+  assert.ok(WASM_SIMD_MESSAGE.includes('Safari 16.4'));
+  assert.match(WASM_SIMD_MESSAGE, /preview stored in the file/);
 });
