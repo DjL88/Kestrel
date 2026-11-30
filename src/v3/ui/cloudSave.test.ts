@@ -52,7 +52,7 @@ test('a remote service over an unmeasured connection: not estimated faster, so t
 test('the Jobs receipt says where photos ran and names each one made here after the cloud could not', () => {
   const job: V3Job = {
     id: 'j1', kind: 'export', name: null, status: 'done', done: 3, total: 3, currentId: null, currentName: null, startedAt: 1, endedAt: 2,
-    failed: [], held: [], files: [], originalsUntouched: true, seen: false,
+    failed: [], held: [], files: [], originalsUntouched: true, seen: false, saved: { count: 3, where: null },
     cloud: { sent: 2, returned: 1, fellBack: [{ id: 'b', name: 'b.NEF', reason: 'The service is busy. Try again later.' }], copiesDeletedConfirmed: 2, onDevice: 1 },
   };
   const { receipts } = contractJobs({ jobs: [job] } as unknown as V3Snapshot);

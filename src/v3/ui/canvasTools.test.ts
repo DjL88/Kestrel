@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { GRID_MODES, gridLines, keptPhoto, nextGrid, versionsOf, copyNumberOf } from './canvasTools';
+import { GRID_MODES, gridLines, keptPhoto, moveTapPoint, nextGrid, TAP_POINT_START, versionsOf, copyNumberOf } from './canvasTools';
 import { v3TextFor } from '../../i18n/areas/v3';
 
 test('the grid cycles off → thirds → 3×3 → 4×4 → off, as V2 did plus thirds', () => {
@@ -82,4 +82,12 @@ test('a too-bright subject (a puffin\'s white chest after Auto\'s lift) can be p
   // Half way is a usable middle: clearly darker than Auto, still bright.
   const half = render({ ...auto, ...sliderPatch(BRIGHT_SLIDERS[0], -1) });
   assert.ok(half[4] < 235 && half[4] > 190, `half way: ${half}`);
+});
+
+test('the keyboard tap point moves 2% a press, 10% with Shift, stays on the photo, and ignores other keys', () => {
+  assert.deepEqual(moveTapPoint(TAP_POINT_START, 'ArrowRight', false), { x: 0.52, y: 0.5 });
+  assert.deepEqual(moveTapPoint(TAP_POINT_START, 'ArrowUp', true), { x: 0.5, y: 0.4 });
+  assert.deepEqual(moveTapPoint({ x: 0.01, y: 0.99 }, 'ArrowLeft', true), { x: 0, y: 0.99 });
+  assert.deepEqual(moveTapPoint({ x: 0.5, y: 0.98 }, 'ArrowDown', true), { x: 0.5, y: 0.999 });
+  assert.equal(moveTapPoint(TAP_POINT_START, 'Enter', false), null);
 });

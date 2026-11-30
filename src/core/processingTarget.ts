@@ -149,7 +149,19 @@ export const CLOUD_MARGIN = 0.8;
 /** Megapixels assumed for a RAW whose size is not known yet (a 24 MP camera). */
 const DEFAULT_MEGAPIXELS = 24;
 
+/**
+ * The pipeline stages a break-even can be asked about. Only `export` has measured defaults (24 MP RAW, 30 Nov 2026); a
+ * stage without them needs measured rates from the caller, else the answer is "not faster" (unknown stays unknown).
+ */
+export type ProcessingStage = 'import' | 'cull' | 'develop' | 'models' | 'export';
+
+export const STAGE_DEFAULTS: Partial<Record<ProcessingStage, { deviceMsPerMegapixel: number; serviceMsPerMegapixel: number }>> = {
+  export: { deviceMsPerMegapixel: DEFAULT_DEVICE_MS_PER_MEGAPIXEL, serviceMsPerMegapixel: DEFAULT_SERVICE_MS_PER_MEGAPIXEL },
+};
+
 export interface BreakEvenInput {
+  /** Which stage is being routed; default `export`. */
+  stage?: ProcessingStage;
   files: readonly ProcessingFile[];
   output: ProcessingOutput;
   service: Pick<ProcessingServiceAbout, 'concurrency' | 'msPerMegapixel'>;
@@ -179,8 +191,14 @@ const speed = (value: number | undefined, fallback: number) => (typeof value ===
 export function breakEven(input: BreakEvenInput): BreakEven {
   const up = speed(input.uplinkBytesPerSecond, DEFAULT_UPLINK_BYTES_PER_SECOND);
   const down = speed(input.downlinkBytesPerSecond, up * 4);
-  const deviceRate = speed(input.deviceMsPerMegapixel ?? undefined, DEFAULT_DEVICE_MS_PER_MEGAPIXEL);
-  const serviceRate = speed(input.service.msPerMegapixel ?? undefined, DEFAULT_SERVICE_MS_PER_MEGAPIXEL);
+  const defaults = STAGE_DEFAULTS[input.stage ?? 'export'];
+  const measuredDevice = speed(input.deviceMsPerMegapixel ?? undefined, NaN);
+  const measuredService = speed(input.service.msPerMegapixel ?? undefined, NaN);
+  if (!defaults && !(Number.isFinite(measuredDevice) && Number.isFinite(measuredService))) {
+    return { deviceMs: 0, cloudMs: 0, cloudFaster: false, words: 'Not measured for this step yet, so it runs on this device.' };
+  }
+  const deviceRate = Number.isFinite(measuredDevice) ? measuredDevice : defaults!.deviceMsPerMegapixel;
+  const serviceRate = Number.isFinite(measuredService) ? measuredService : defaults!.serviceMsPerMegapixel;
   const lanes = Math.max(1, Math.min(input.service.concurrency, input.files.length));
   let deviceMs = 0, serviceMs = 0, sendBytes = 0, backBytes = 0;
   for (const file of input.files) {
@@ -336,7 +354,7 @@ export function cloudConsentText(kind: ProcessingJobKind, files: number, bytes: 
     `Send ${plural(files, 'original RAW file')} (${sizeInWords(bytes)}) to the InFlight processing service to ${job} them?`,
     'Only the photos you chose are sent, with their edit settings. File names and your other photos stay on this device.',
     'Your originals are never changed. The results come back as new files.',
-    'The service says it deletes its copies as soon as it has answered; InFlight cannot check that for itself.',
+    'Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends (at the latest after 15 minutes), never listed, browsed or kept as a library. That is the service\'s statement; InFlight cannot check it for itself.',
   ];
   if (stayingBehind) parts.push(`${plural(stayingBehind, 'chosen photo')} cannot go to the cloud and will not be sent.`);
   return parts.join(' ');

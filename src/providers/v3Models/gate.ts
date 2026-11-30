@@ -42,7 +42,13 @@ const permitted = (packId: string, registry?: LicenceRegistry): OptionalModel =>
   return model;
 };
 
-export const thisDevice = (): ModelTier => (isDesktopApp() && !isMobileShell() ? 'desktop' : 'phone');
+/**
+ * Development and browser proofs only: a build made with VITE_V3_PACKS_ANY_DEVICE=1 lets a plain browser use the
+ * desktop-tier packs (licence, owner switch, consent and the SHA-256 checks still apply). Never set for a shipped build.
+ */
+const PACKS_ANY_DEVICE = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_V3_PACKS_ANY_DEVICE === '1';
+
+export const thisDevice = (): ModelTier => (PACKS_ANY_DEVICE || (isDesktopApp() && !isMobileShell()) ? 'desktop' : 'phone');
 
 // ---- Consent: one line on first use, remembered on this device ------------------------------------------------------
 

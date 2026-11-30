@@ -205,6 +205,13 @@ export interface V3SubjectResult {
   method: 'focus-and-separation' | 'focus-box' | 'sharp-region' | 'subject-outline' | 'none';
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
+  /**
+   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye:
+   * 'likely' when distinct, 'possible' when a rival or weak contrast leaves doubt (said as "check it"). Only where to
+   * look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not looked
+   * for (a subject too unsure for local edits, damaged input, or a result from before eyes were looked for).
+   */
+  eye?: (V3Point & { confidence: 'likely' | 'possible' }) | null;
 }
 
 export interface V3AutoResult {
@@ -250,19 +257,29 @@ export interface V3EditState {
   maskUrl: string | null;
   /** True when the review pictures came from the RAW sensor data (never the embedded JPEG). */
   fromSensor: boolean;
-  /** Width × height of the developed original. */
+  /** Width × height of the developed original (for a RAW reviewed from its half-size develop, the full develop's size). */
   pixels: { width: number; height: number } | null;
   message: string | null;
   /** What the picture shown is (see V3RenderState). Absent on states made before this field existed = 'exact'. */
   renderState?: V3RenderState;
   /** performance.now() when the current exact picture landed, or null. */
   exactAt?: number | null;
+  /**
+   * Where the time went for the current edit, in performance.now() ms (the pixel readout, ?debug=pixels): when it was
+   * queued, when it got the one full-size lock and started, how long the develop and the analyse took.
+   */
+  timing?: { queuedAt?: number; startedAt?: number; developMs?: number; analyseMs?: number };
   /** Monotonic number of the exact picture (`exactBitmap`), so a view can tell a new one from the last. */
   exactSeq?: number;
   /** Auto parts present in this photo's automatic edit, each with whether it is switched on. Empty until edited. */
   autoParts?: { part: V3AutoPart; on: boolean }[];
   /** The base frame (crop, straighten, turns) the export and every Share shape start from; null = the whole picture. */
   framing?: PhotoFraming | null;
+  /**
+   * How this pick is prepared, kept with it (and across reloads): true = by hand ("Edit by hand": opened as shot, Auto is
+   * one button), false = with Auto. Absent until it is first prepared.
+   */
+  byHand?: boolean;
 }
 
 // ---------------------------------------------------------------- picking
@@ -322,6 +339,11 @@ export interface V3ExportRequest {
   /** A name for the job in the Jobs bar, when the caller has one (e.g. a group name). */
   name?: string;
   /**
+   * Where the files go when the caller has already asked (Share saves its own files too, so the desktop app asks for
+   * one folder for both). Absent = the job asks itself (a download in a browser, one folder question on the desktop).
+   */
+  saveTo?: { save(blob: Blob, fileName: string): Promise<void>; readonly where: string | null };
+  /**
    * Opt-in cloud processing for this export: only when cloud processing is on in Settings AND the person confirmed this
    * job for exactly these photos (src/core/processingTarget.ts). Absent: everything runs on this device. A photo the
    * service cannot do is made on this device instead, never dropped.
@@ -379,11 +401,19 @@ export interface V3ExportProgress {
   files?: V3ExportedFile[];
   /** Present when the export used the cloud. */
   cloud?: V3CloudTally;
+  /** Where they were really written: a folder on this computer (desktop app); null = handed to the browser as downloads. */
+  savedTo?: string | null;
 }
+
+/**
+ * What a save job really saved, for its receipt: `count` files written (desktop) or handed to the browser (web), and
+ * where: a file or folder on this computer, or null for browser downloads. Absent while nothing has been saved.
+ */
+export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 
 /**
@@ -413,6 +443,10 @@ export interface V3Job {
   files: V3ExportedFile[];
   /** Export only, when it used the cloud: where its photos ran. */
   cloud?: V3CloudTally;
+  /** Lines a place's own job adds to its receipt (a Share save: each file it saved, by photo and format). */
+  notes?: string[];
+  /** Export and video: what was really saved, and where (absent = the job does not report saving, or saved nothing). */
+  saved?: V3SavedFiles;
   /** Originals are only ever read. Always true; stated so a receipt can say so. */
   originalsUntouched: true;
   /** Seen by the person (the Jobs bar's "Done" marker clears). */
@@ -425,12 +459,19 @@ export interface V3Job {
  * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
  */
 export interface V3TaskRequest {
-  /** 'export': a Share save. While it runs, the edit queue waits (photos it needs are edited first, at its priority). */
-  kind: 'video' | 'export';
+  /**
+   * 'export': a Share carousel save; 'share': a Share Formats save, whose job and receipt count files ("3 files from 1
+   * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
+   */
+  kind: 'video' | 'export' | 'share';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
-  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[]; cloud?: V3CloudTally }>;
+  /**
+   * `saved`: the files really written (or handed to the browser) and where, for the receipt; omitted = nothing saved.
+   * `notes`: lines for the receipt (what was saved, e.g. one line per format), shown under its summary.
+   */
+  run(report: (done: number, total: number) => void, signal: AbortSignal): Promise<{ failed: { id: string; name: string; message: string }[]; saved?: V3SavedFiles; notes?: string[]; cloud?: V3CloudTally }>;
 }
 
 // ---------------------------------------------------------------- fast pictures for the editor
@@ -515,8 +556,18 @@ export interface V3Engine {
   /** Suggested pick count for the current shoot (between 20 and 50, or a tenth of a small shoot). */
   suggestedCount(): number;
 
-  /** Develop and auto-edit every pick (best first), one at a time. */
-  editPicks(): void;
+  /**
+   * Develop and auto-edit every pick (best first), one at a time: "Editing your best". With `{ auto: false }` (Edit by
+   * hand) nothing is queued: each pick is prepared only when it is on screen, opened as shot, and Auto is one button.
+   */
+  editPicks(options?: { auto?: boolean }): void;
+  /**
+   * The remembered Choose setting "Auto edit all", given at start and whenever it changes: how a pick that has no route
+   * of its own yet is prepared when it is first opened. Never changes a pick that has one.
+   */
+  setEditRoute(auto: boolean): void;
+  /** Auto for this one photo (Edit's Auto button): full Strength, every part on, hand changes kept. One Undo step; never starts the batch. */
+  autoEdit(id: string): void;
   /** Develop and auto-edit one photo now (moves it to the front of the queue). */
   editNow(id: string): void;
   /** Change the recipe by hand (one Undo step per call). Re-renders the review preview. */
@@ -583,7 +634,7 @@ export interface V3Engine {
    */
   startExport(request: V3ExportRequest): string;
   /**
-   * For a Share save (a `startTask` of kind 'export'): make sure this photo is edited, ahead of the edit queue, and
+   * For a Share save (a `startTask` of kind 'export' or 'share'): make sure this photo is edited, ahead of the edit queue, and
    * resolve with its current state (null when it is not in the session). A photo that cannot be edited resolves as is.
    */
   prepareForExport(id: string, signal?: AbortSignal): Promise<V3Photo | null>;
