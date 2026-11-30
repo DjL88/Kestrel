@@ -158,6 +158,15 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
   const selectedIndex = selected ? flat.findIndex((photo) => photo.id === selected.id) : -1;
 
+  // The selected photo's screen-size preview for the side panel and the large view; its two neighbours are made next.
+  const previousId = selectedIndex > 0 ? flat[selectedIndex - 1].id : null;
+  const nextId = selectedIndex >= 0 ? flat[selectedIndex + 1]?.id ?? null : null;
+  const selectedMeasured = selected?.stage === 'measured';
+  useEffect(() => {
+    if (!selectedId || !selectedMeasured) return;
+    void engine.screenPreview(selectedId, [nextId, previousId].filter((n): n is string => Boolean(n)));
+  }, [engine, selectedId, selectedMeasured, previousId, nextId]);
+
   // The group the bar acts on: the selected photo's, else the first one in view.
   const layout = layoutRef.current.layout;
   const currentGroup = useMemo(() => {

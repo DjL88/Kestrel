@@ -38,11 +38,12 @@ import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export'
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
-import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
+import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply } from './protocol';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
+import { ScreenPreviewCache } from './screenPreviewCache';
 import { createPhotoPipeline, type PhotoRole, type PipelinePicture } from './pipeline';
 import { openPipelineCache } from './pipelineCache';
 import { createPipelineRunners } from './pipelineRunners';
@@ -1380,6 +1381,117 @@ export function createV3Engine(): V3Engine {
       editQueue.splice(at, 1);
       editQueue.splice(editQueue[0] === focusId ? 1 : 0, 0, neighbour.id);
     }
+    // The screen previews Edit shows until each photo's analyse lands (a photo already edited needs none).
+    const unedited = [focusId, ...neighbours].filter((n) => !byId.get(n)?.photo.edit.afterUrl);
+    if (unedited.length) void screenPreview(unedited[0], unedited.slice(1));
+  };
+
+  // ---------------------------------------------------------------- screen previews (screenPreviewCache.ts)
+
+  /** At most eight held; one let go is revoked, and its photo shows the grid thumbnail again. */
+  const screens = new ScreenPreviewCache((id, url) => {
+    revoke(url);
+    const rec = byId.get(id);
+    if (rec && rec.photo.screenUrl === url) setPhoto(rec, { screenUrl: null });
+  });
+  interface ScreenWant { rec: Rec; promise: Promise<string | null>; resolve: (url: string | null) => void }
+  /** Asked for and not started yet, in order; and the one being made (one at a time, in a measure worker of its own). */
+  let screenQueue: ScreenWant[] = [];
+  let screenRunning: ScreenWant | null = null;
+  let screenWorker: Worker | null = null;
+  let screenAsk: { job: number; resolve: (reply: ScreenReply | null) => void; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** Photos found to have no screen preview (a RAW with no mid JPEG inside): never asked again this session. */
+  const noScreen = new Set<string>();
+
+  const screenable = (rec: Rec) => live(rec) && rec.photo.stage === 'measured' && !noScreen.has(rec.id);
+
+  const stopScreenWorker = () => {
+    screenWorker?.terminate();
+    screenWorker = null;
+    const ask = screenAsk;
+    screenAsk = null;
+    if (ask) { clearTimeout(ask.timer); ask.resolve(null); }
+  };
+
+  /** The worker's answer, or null when it failed or ran out of time (then not remembered as "none"). */
+  const askScreen = (job: ScreenJob) => new Promise<ScreenReply | null>((resolve) => {
+    if (!screenWorker) {
+      const worker = new Worker(new URL('./measureWorker.ts', import.meta.url), { type: 'module', name: 'inflight-v3-screen' });
+      worker.onmessage = (event: MessageEvent<ScreenReply>) => {
+        const ask = screenAsk;
+        if (!ask || event.data.job !== ask.job) return;
+        screenAsk = null;
+        clearTimeout(ask.timer);
+        ask.resolve(event.data);
+      };
+      worker.onerror = (event) => { event.preventDefault(); stopScreenWorker(); };
+      screenWorker = worker;
+    }
+    screenAsk = { job: job.job, resolve, timer: setTimeout(stopScreenWorker, MEASURE_TIMEOUT_MS) };
+    screenWorker.postMessage(job);
+  });
+
+  const makeScreen = async (rec: Rec): Promise<string | null> => {
+    const started = now();
+    let picture: Blob | undefined;
+    if (rec.kind === 'heic') {
+      try { picture = await decodeHeifForDisplay(rec.file); } catch { return null; }
+    }
+    if (!screenable(rec)) return null;
+    const reply = await askScreen({ type: 'screen', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) });
+    if (!reply || !live(rec)) return null;
+    if (!reply.preview) { noScreen.add(rec.id); return null; }
+    const url = urlFor(reply.preview);
+    screens.put(rec.id, url);
+    setPhoto(rec, { screenUrl: url });
+    mark('v3:screen-preview', { id: rec.id, ms: Math.round(now() - started), bytes: reply.preview.size });
+    return url;
+  };
+
+  const pumpScreen = () => {
+    if (disposed || screenRunning || !screenQueue.length) return;
+    const want = screenQueue.shift() as ScreenWant;
+    screenRunning = want;
+    void makeScreen(want.rec).catch(() => null).then((url) => {
+      if (screenRunning === want) screenRunning = null;
+      want.resolve(url);
+      pumpScreen();
+    });
+  };
+
+  const wantScreen = (rec: Rec): Promise<string | null> => {
+    const held = screens.get(rec.id);
+    if (held) return Promise.resolve(held);
+    if (screenRunning?.rec === rec) return screenRunning.promise;
+    const queued = screenQueue.find((want) => want.rec === rec);
+    if (queued) return queued.promise;
+    let resolve!: (url: string | null) => void;
+    const promise = new Promise<string | null>((done) => { resolve = done; });
+    screenQueue.push({ rec, promise, resolve });
+    return promise;
+  };
+
+  /** Drop every screen preview and request (clear and dispose): requests resolve null, URLs are revoked. */
+  const forgetScreens = () => {
+    const waiting = screenQueue;
+    screenQueue = [];
+    for (const want of waiting) want.resolve(null);
+    screens.clear();
+    noScreen.clear();
+  };
+
+  const screenPreview = (id: string, neighbours: readonly string[] = []): Promise<string | null> => {
+    const wanted = [id, ...neighbours.filter((n) => n !== id)].map((n) => byId.get(n)).filter((r): r is Rec => !!r && screenable(r));
+    // Requests not started yet for photos no longer on or beside the screen are dropped.
+    const keep = new Set(wanted);
+    const dropped = screenQueue.filter((want) => !keep.has(want.rec));
+    screenQueue = screenQueue.filter((want) => keep.has(want.rec));
+    for (const want of dropped) want.resolve(null);
+    const asked = wanted.map(wantScreen);
+    // The photo first, then its neighbours, nearest first.
+    screenQueue.sort((a, b) => wanted.indexOf(a.rec) - wanted.indexOf(b.rec));
+    pumpScreen();
+    return wanted[0]?.id === id ? asked[0] : Promise.resolve(null);
   };
 
   // ---------------------------------------------------------------- proxy, focus crop, 100% detail
@@ -1722,6 +1834,7 @@ export function createV3Engine(): V3Engine {
     byId.clear();
     keys.clear();
     lastPick = null;
+    forgetScreens();
     revokeAll();
     if (regroupTimer) { clearTimeout(regroupTimer); regroupTimer = null; }
   };
@@ -1739,6 +1852,7 @@ export function createV3Engine(): V3Engine {
     slots.length = 0;
     forgetAll();
     disposed = true;
+    stopScreenWorker();
     failLane('foreground', 'msgEditFailed');
     failLane('background', 'msgEditFailed');
     if (notifyTimer) clearTimeout(notifyTimer);
@@ -1779,6 +1893,7 @@ export function createV3Engine(): V3Engine {
     copyEditTo,
     makeCopy,
     proxy,
+    screenPreview,
     focusCrop,
     detailTiles,
     cancelDetail,

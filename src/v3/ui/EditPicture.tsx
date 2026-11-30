@@ -70,7 +70,9 @@ export function EditPicture({
   const { edit } = photo;
   const after = edit.afterUrl ?? null;
   const beforeUrl = edit.beforeUrl ?? after;
-  const picture = after ?? photo.thumbUrl;
+  // Before the analyse: the camera's mid preview (or the picture at 2,048 px) once made, else the grid thumbnail.
+  const waiting = photo.screenUrl ?? photo.thumbUrl;
+  const picture = after ?? waiting;
   const [natural, setNatural] = useState<Size | null>(null);
   const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
@@ -156,7 +158,7 @@ export function EditPicture({
         )}
         {frameEl && pen && <PenSurface element={frameEl} pen={pen} zoom={zoom} frame={frame} content={content} />}
         {zoomed && pixels && (
-          <Navigator picture={edit.afterUrl ?? photo.thumbUrl} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
+          <Navigator picture={edit.afterUrl ?? waiting} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
             onMove={(fx, fy) => onZoom({ scale: zoom.scale, pan: panForNavigator(fx, fy, zoom.scale, frame, content, ratio) })}
             onNudge={(key, big) => { const pan = nudgePan(zoom.pan, key, big, frame); if (pan) onZoom({ scale: zoom.scale, pan: clampCanvasPan(pan, zoom.scale, frame, content, ratio) }); }} />
         )}

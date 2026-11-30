@@ -33,6 +33,8 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => { panel.current?.focus({ preventScroll: true }); }, []);
   const tier = tierWord(photo);
+  // The camera's mid preview (or the picture at 2,048 px) once made; the grid thumbnail until then.
+  const picture = photo.screenUrl ?? photo.thumbUrl;
 
   // Up and down flicks on the photo (touch and pen only, never while zoomed, never with two fingers).
   const flick = useRef<{ x: number; y: number; t: number; pointers: number; many: boolean } | null>(null);
@@ -71,7 +73,7 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
         )}
         <div className="v3-large-flick" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} data-testid="v3-large-flick">
           <PictureFrame zoom={zoom} onZoom={onZoom} className="v3-large-picture">
-            {photo.thumbUrl ? <img src={photo.thumbUrl} alt={photo.name} draggable={false} /> : <span className="v3-muted">{T.noPreview}</span>}
+            {picture ? <img src={picture} alt={photo.name} draggable={false} data-testid="v3-large-image" /> : <span className="v3-muted">{T.noPreview}</span>}
           </PictureFrame>
         </div>
         {!phone && (
