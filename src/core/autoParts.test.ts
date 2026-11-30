@@ -7,7 +7,7 @@ import {
   setPartOff, splitAutoParts,
 } from './autoParts';
 
-const grid: SubjectGrid = { w: 8, h: 8, data: 'A'.repeat(88) };
+const grid: SubjectGrid = { w: 8, h: 8, data: Buffer.from(new Uint8Array(64).fill(128)).toString('base64') };
 const back: Mask = { ...createSubjectMask('auto-denoise-background', grid, 'k', 'high'), invert: true, edit: { denoiseLuminance: 0.8 } };
 const front: Mask = { ...createSubjectMask('auto-denoise', grid, 'k', 'high'), edit: { denoiseLuminance: 0.2 } };
 const subject: Mask = { ...createSubjectMask('auto-subject', grid, 'k', 'high'), edit: { exposure: 0.3 } };
