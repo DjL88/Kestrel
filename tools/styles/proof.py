@@ -79,6 +79,31 @@ def heavy_user_check(seed: int = 11) -> str:
     return '\n'.join(lines)
 
 
+def dp_table(seeds: int = 5) -> str:
+    """End-to-end private clustering (dp_clustering.py): recovery at 100 and 1000 people for several pack epsilons,
+    each the median over `seeds` independent noise draws."""
+    from dp_clustering import DPSettings, build_pack_dp, pack_epsilon
+    lines = ['| People × edits | Pack ε (δ = 1e-6) | Archetypes recovered (≥25 people) | Mean L2 (normalised) | Worst slider error | Styles published |',
+             '|---|---|---|---|---|---|']
+    for people, per, seed in ((100, 1000, 11), (1000, 100, 5)):
+        records, truth = generate(people=people, per_person=per, seed=seed)
+        for eps in (None, 4.0, 8.0, 16.0):
+            found, l2s, worst, count = [], [], [], []
+            for s in range(seeds if eps else 1):
+                settings = DPSettings(epsilon=eps or 4.0, noise=eps is not None, seed=100 + s)
+                assert abs(pack_epsilon(settings) - settings.epsilon) < 1e-6
+                pack, _, published = build_pack_dp(records, settings)
+                rows = [r for r in match(truth, published) if r['followers'] >= 25 and r['genre'] != 'night-astro']
+                ok = [r for r in rows if r['published'] and r['l2'] <= MATCHED]
+                found.append(len(ok)); count.append(len(pack['styles']))
+                l2s.append(np.mean([r['l2'] for r in ok]) if ok else float('nan'))
+                worst.append(max((r['max_abs'] for r in ok), default=float('nan')))
+            label = 'no noise (clustering only)' if eps is None else f'{eps:g}'
+            lines.append(f"| {people} × {per} | {label} | {int(np.median(found))} of {len(rows)} | {np.nanmedian(l2s):.3f} | "
+                         f"{np.nanmedian(worst):.2f} | {int(np.median(count))} |")
+    return '\n'.join(lines)
+
+
 if __name__ == '__main__':
     clean = recovery(noise=False)[0]
     rows, pack, report, published = recovery()
@@ -86,6 +111,9 @@ if __name__ == '__main__':
     print(table(clean, rows))
     if '--scale' in sys.argv:
         print('\n' + scale_check())
+    if '--dp' in sys.argv:
+        print('\n## End-to-end private clustering (median of 5 noise draws)\n')
+        print(dp_table())
     print('\n## Suppressed\n')
     print('| Genre | Why | People |\n|---|---|---|')
     for s in report['suppressed']:

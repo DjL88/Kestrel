@@ -6,6 +6,44 @@ This folder turns **opt-in** edit records into a **community styles pack**. The 
 
 **Nothing here runs by itself, uploads anything or publishes anything.** It runs on a file that the owner exported. The owner reads the report and signs the pack before anyone receives it.
 
+## End-to-end private mode (default since `claude/styles-dp-clustering`)
+
+The "thresholded" pipeline below noises only what it releases: it picks clusters on raw data first. `dp_clustering.py` closes that gap, so **one (ε, δ) covers the whole pack, clustering included**. The CLI uses it by default (`--mode dp --epsilon 8`). `--mode thresholded` keeps the earlier pipeline for comparison.
+
+| Step | How it stays private |
+|---|---|
+| Starting centres | Public and fixed: neutral, plus ± a gentle step along exposure, contrast, warmth, colour, crispness and "open" (13 seeds). No data is used. |
+| Each person | At most `max_genres` = 4 genres (their busiest), with at least 10 edits in each. In each genre they give their 1–2 personal modes, weights summing to 1, each clipped to L2 ≤ 1. Modes come from their own edits only. |
+| Sensitivity, whole pack | Cluster sums: L2 ≤ √4 × 1. Counts: L2 ≤ √4. |
+| DP Lloyd | 4 rounds. Each round assigns modes to the nearest centre, then releases every cluster's sum and count with Gaussian noise. New centre = noisy sum / noisy count. A cluster under a quarter of the bar keeps its centre, so a small group is suppressed rather than absorbed. Centres within 0.25 are merged by adding their noisy numbers (post-processing). |
+| Release | The last round's noisy numbers. A style is published only if its noisy people count is ≥ 25. |
+| Accounting | zCDP. ρ per round = 4 × (clip²/2σ_s² + 1/2σ_c²); the pack's ρ = 4 rounds × that. Converted with ε = ρ + 2√(ρ ln 1/δ) (Bun & Steinke 2016). The settings solve σ from the target ε, and the tests check the recomputed ε matches. |
+
+### Recovery with end-to-end privacy (`python tools/styles/proof.py --dp`, median of 5 noise draws)
+
+| People × edits | Pack ε (δ = 1e-6) | Archetypes recovered (≥25 people) | Mean L2 (normalised) | Worst slider error | Styles published |
+|---|---|---|---|---|---|
+| 100 × 1000 | no noise (clustering only) | 8 of 8 | 0.010 | 0.01 | 8 |
+| 100 × 1000 | 4 | 1 of 8 | 0.456 | 0.27 | 6 |
+| 100 × 1000 | 8 | 6 of 8 | 0.322 | 0.30 | 7 |
+| 100 × 1000 | 16 | 7 of 8 | 0.210 | 0.21 | 7 |
+| 1000 × 100 | no noise (clustering only) | 9 of 9 | 0.001 | 0.01 | 10 |
+| 1000 × 100 | 4 | 9 of 9 | 0.096 | 0.14 | 10 |
+| 1000 × 100 | 8 | 9 of 9 | 0.046 | 0.07 | 10 |
+| 1000 × 100 | 16 | 9 of 9 | 0.022 | 0.04 | 10 |
+
+**What this means:**
+- The private clustering itself works. With noise off it recovers every archetype that has at least 25 people (L2 ≤ 0.01).
+- **At 100 people, an honest pack ε does not give useful styles.**
+  - At ε = 4, 1 of 8 archetypes is recovered, and most of the styles published are noise-shaped. Publishing them would mislead.
+  - At ε = 16, 7 of 8 are recovered with errors up to 0.21 on one slider. That's a weak guarantee.
+- **At 1,000 people, ε = 4–8 works:** all 9 are recovered, with the worst slider error 0.07–0.14.
+- **Recommendation for the owner:** don't publish a pack until about 1,000 people have opted in. Then use ε ≤ 8 (δ = 1e-6) for the whole pack.
+
+**Not covered:**
+- `report.json`. It's owner-only and never published.
+- People with several accounts. Each pseudonym is treated as a separate person.
+
 ## Input: Worker K's opt-in records only
 
 This folder adds no second upload path. Its only input is an export of the learning records that the "Help improve automatic edits" opt-in sends (`services/control-plane/src/learningSignal.ts`, Worker K, `claude/v3-edit-learning`). That opt-in is off by default, needs the person to be signed in, and withdrawing it deletes their records.
@@ -45,7 +83,7 @@ The style vector is `final − proposal` over the style sliders: what the person
 | Per person, whole pack | at most 2 styles per genre, so at most 2 × (genres they shoot) × 3 by basic composition. That's loose: a person in 5 genres has ε ≤ 30. A tighter accountant (zCDP/RDP) is follow-up work. |
 | Shown in the app | people rounded down to steps of 5, photos rounded down to steps of 100 |
 
-**The formal guarantee doesn't cover everything.** It covers the released numbers (each centroid, and the count used for the publish decision), given the clusters. Choosing the clusters (medoids and k) uses the raw data and isn't itself differentially private. That step is protected by the thresholds, the one-vector-per-person cap, clipping and the stability check, not by a proof.
+**In the thresholded mode, the formal guarantee doesn't cover everything** (the end-to-end private mode above closes this gap). It covers the released numbers (each centroid, and the count used for the publish decision), given the clusters. Choosing the clusters (medoids and k) uses the raw data and isn't itself differentially private. That step is protected by the thresholds, the one-vector-per-person cap, clipping and the stability check, not by a proof.
 
 The people count is a count of pseudonyms. Someone with several signed-in accounts could count more than once. Signing in and the 25-person bar make that harder, but they don't make it impossible.
 
@@ -104,7 +142,7 @@ It uses numpy only. It makes no network calls and writes nothing outside `--out`
 
 1. **The record source.** K's Firestore sink is written but not deployed, and its runbook lists the project, UK/EU location, rules, IAM and cost. Until the owner approves it, there are no records and this pipeline only runs on synthetic data.
 2. **The export.** A one-off export of the opt-in learning collection to a local file, by the owner. It contains pseudonyms and numbers only. This tool needs no cloud job. A scheduled Cloud Run job would be a separate approval and isn't written here.
-3. **The privacy settings.** `k_min` = 25, `n_min` = 500, the clip, ε and δ above. Raising ε lowers the noise and weakens the guarantee. Change them only with the owner's say-so, and record the change in the pack's `privacy` block.
+3. **The privacy settings.** In the default private mode: the pack's ε (recommended ≤ 8 with δ = 1e-6, and only with ~1,000+ people), `k_min` = 25, 4 genres per person, 4 rounds. In thresholded mode: `k_min` = 25, `n_min` = 500, the clip, ε and δ above. Raising ε lowers the noise and weakens the guarantee. Change them only with the owner's say-so, and record the change in the pack's `privacy` block.
 4. **The pack.** Go through the checklist below, then sign it with the existing data-manifest key and process. Add `manifest-entry.json`'s line to a new manifest revision.
 5. **Distribution.** The app installs a community pack only on the person's opt-in, and uses it offline. Today a pack can be read from a file (Edit › More › Styles › Import styles). The signed download goes through the existing data-update path (`dataUpdateManifest.ts`, kind `styles-pack`). Wiring the download into V3's Settings › Models is follow-up work.
 
@@ -116,6 +154,6 @@ It uses numpy only. It makes no network calls and writes nothing outside `--out`
 - [ ] Names are plain descriptive words. No brand, camera, place, person or editor name.
 - [ ] Look at each style's deltas. None sits at a style limit on several sliders at once, which would suggest an outlier group. Spot-check by applying each style to two or three of your own photos.
 - [ ] The pack has no pseudonyms, days, cameras, lenses or free text (`grep` for `@`, `202`, and camera makes).
-- [ ] `privacy` matches the approved ε, δ, clip and thresholds, and `noise` is `true`.
+- [ ] `privacy` matches the approved ε, δ, clip and thresholds, `noise` is `true`, and `endToEnd` is `true` (default private mode).
 - [ ] `revision` is higher than the last published pack. The `manifest-entry.json` SHA-256 matches the file you sign.
 - [ ] Keep `report.json` private. It's for review only and is never published.
