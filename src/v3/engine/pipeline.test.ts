@@ -104,6 +104,41 @@ test('answers are cached per file and model: a reopened shoot runs nothing again
   assert.equal(b.readiness('a2').species, 'done');
 });
 
+test('a cached answer is not shown once the model is switched off (the person\'s "Use" or an owner kill switch)', async () => {
+  const cache = memoryCache();
+  const a = createPhotoPipeline({ plan, runners: stubRunners(), cache });
+  a.add(photo('a', { role: 'best' }));
+  await settle();
+  assert.equal(a.readiness('a').species, 'done');
+  const off = stubRunners();
+  off.usable = { species: async () => false, labels: async () => false };
+  const b = createPhotoPipeline({ plan, runners: off, cache });
+  b.add(photo('a2', { key: 'a.nef:1:1', role: 'best' }));
+  await settle();
+  assert.equal(b.readiness('a2').species, 'classical');
+  assert.equal(b.results('a2')!.species, 'unknown', 'the cached species name is not used');
+  assert.equal(b.results('a2')!.labels?.length ?? 0, 0, 'nor the cached labels');
+  assert.equal(b.readiness('a2').subject, 'done', 'a model still on keeps its cached answer');
+});
+
+test('species runs only when the labels (or the detector) say a living subject', async () => {
+  const { livingSubject } = await import('./pipeline');
+  const log: string[] = [];
+  const runners = stubRunners(log);
+  runners.labels = async () => [{ label: 'aircraft', score: 0.6 }];
+  runners.boxes = async () => [{ label: 'bird', score: 0.8, box: { x: 0.35, y: 0.35, w: 0.2, h: 0.2 } }];
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a', { role: 'pick' }));
+  await settle();
+  assert.equal(p.readiness('a').species, 'skipped', 'the labels say aircraft: no species model');
+  assert.equal(p.results('a')!.species, null);
+  assert.ok(!log.includes('species'));
+  assert.equal(livingSubject({ labels: [{ label: 'raptor', score: 0.3 }], subject: null }), true);
+  assert.equal(livingSubject({ labels: [], subject: { box: null, label: 'bird', score: 0.8, source: 'detector', agreesWithFocus: null, others: [] } }), true);
+  assert.equal(livingSubject({ labels: [], subject: { box: { x: 0, y: 0, w: 0.1, h: 0.1 }, label: null, score: 0, source: 'focus-point', agreesWithFocus: true, others: [] } }), false,
+    'an AF point alone says nothing about what is there');
+});
+
 test('removing a photo cancels its work; its late answers are ignored', async () => {
   let release!: () => void;
   const runners = stubRunners();

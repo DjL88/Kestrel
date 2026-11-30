@@ -224,6 +224,17 @@ onnxruntime-web 1.31.1 in Node (single thread): load 2.2 s, one 384 px tile 3.5 
 
 The lowest IoU, 0.98, is for the box prompt in both variants. It comes from the official export upsampling bilinearly where the PyTorch code upsamples bicubically. onnxruntime-web 1.31.1, single thread, in Node: encoding a 1024 px input gave the same mask as Python on the original photo (IoU 0.998). **Speed is the open problem:** about 35–37 s to encode one photo in single-thread WASM on the loaded Windows laptop, then about 0.6 s per tap. A browser needs multi-threaded WASM (cross-origin isolation) or WebGPU before this feels instant. **Not measured:** phones, real wildlife edges (feathers, fur), and the desktop native runtime.
 
+### SigLIP 2 ViT-B/16 (what the photo shows: V3 subject labels, 30 Nov 2026)
+| | |
+| --- | --- |
+| Files | `siglip2-base-p16-224-vision-int8.onnx` (the export's `onnx/vision_model_int8.onnx`, image encoder only): 94,553,333 B, SHA-256 `0dd31785a2713f1113ef2272472165c69d580473dae38d7b47568ac587795e70`. The label vectors (`src/assets/siglip2/vectors.json`, 24 labels, 768-d, text only) are made once by `scripts/models/make-siglip2-label-vectors.ts` from `text_model_int8.onnx` (`3a0603d3…`) and `tokenizer.json` (`cb9140fa…`); neither file ships |
+| Model and weights | SigLIP 2 base patch16 224 (Google), Apache-2.0; licence verdict amber-low, owner decision 30 Nov 2026 (models/licences.json) |
+| Source | onnx-community's export of google/siglip2-base-patch16-224, https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX revision `ba1f3b0843f24bc5417d38e19c37b287d719b2f4` (Google publishes no ONNX export) |
+| Input / output | `pixel_values` [1,3,224,224], the preview squashed to the square (no crop), mean and deviation 0.5; out `pooler_output` [1,768], compared by cosine with the label vectors |
+
+**Checks (30 Nov 2026, onnxruntime-node 1.31.1 on the Windows laptop, no Python).** The tokenizer script against `tokenizer.json`'s own settings: normalizer replaces spaces with "▁" (the space pre-tokenizer then has nothing to split), BPE by merge rank with byte fallback, `ignore_merges` false, no dropout, `<eos>` appended (post-processor), lower case (`do_lower_case`), padded to 64. All 24 label prompts decode back exactly to the lower-cased prompt (24/24) and none needed byte fallback. Re-running the int8 text model on those ids reproduces the committed vectors (worst cosine 0.999993). Two CC0 sample frames through the int8 image encoder: top labels building/plant/landscape and landscape/plant/building, which fit what they show. Image encoder 249 to 526 ms per photo here (an earlier run, other work running: 702 ms median warm, load 2.6 s, 210 MB peak RSS).
+**NOT RUN:** comparison with a reference tokenizer library or the PyTorch/float32 checkpoint (no Python on the laptop, and the float32 ONNX export is not downloaded), so the int8 image encoder's drift from the reference and the label thresholds (`src/core/subjectLabels.ts`) are not checked against it; the image encoder in onnxruntime-web; a real browser; a phone.
+
 ### SAM 2.1 hiera-tiny (subject outline and tap to select; replaces EfficientSAM-Ti, 30 Nov 2026)
 | | |
 | --- | --- |

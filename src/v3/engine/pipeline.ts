@@ -4,7 +4,7 @@
  *
  *   subject boxes (RF-DETR Nano, fused with the camera AF point)  ┐ on the ≤512 px preview, every photo
  *   subject labels (SigLIP 2)                                     ┘
- *   species (BioCLIP 2 on the subject crop)    best and picks only; "unknown" below the bar, never a forced name
+ *   species (BioCLIP 2 on the subject crop)    best and picks whose labels (or detector) say a living subject; "unknown" below the bar, never a forced name
  *   mask (SAM 2.1, prompted by the fused box)  picks first, then the best
  *   half-size develop                          picks that are RAW, when the RAW provider offers it
  *   automatic edit                             picks, once the develop and mask are in
@@ -18,6 +18,7 @@
  */
 import type { V3Readiness, V3StageState } from '../contract';
 import type { Suggestion } from '../../core/speciesMatch';
+import { isLivingKind, kindOfLabels } from '../../core/subjectKinds';
 import { fuseSubject, type BoxCandidate, type FusedSubject, type UnitBox } from '../../core/subjectFusion';
 import {
   DEVELOP_MB, PipelineScheduler, type PipelineStage, type PipelineTask, type PoolPlan, type Urgency,
@@ -110,6 +111,22 @@ export function speciesAnswerFrom(ranked: readonly Pick<Suggestion, 'label' | 'p
   const common = top.label.common?.trim();
   const scientific = top.label.scientific?.trim();
   return common && scientific ? { common, scientific, share: top.probability } : 'unknown';
+}
+
+/** Detector (RF-DETR, COCO) labels that are animals: a species name can belong to these. */
+const LIVING_DETECTOR_LABELS: ReadonlySet<string> = new Set(['bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe']);
+
+/**
+ * Does what was found say a living subject (so a species model is worth running)? The subject labels decide when they
+ * name a kind we know; with no known label, the detector's own label for the fused subject decides. Neither: no (an AF
+ * point alone says nothing about what is there), so the species model never runs on an aircraft, a landscape or an
+ * unknown subject.
+ */
+export function livingSubject(results: Pick<PipelineResults, 'labels' | 'subject'>): boolean {
+  const kind = kindOfLabels(results.labels);
+  if (kind) return isLivingKind(kind);
+  const label = results.subject?.label?.toLowerCase() ?? null;
+  return !!label && LIVING_DETECTOR_LABELS.has(label);
 }
 
 export interface PipelineCache {
@@ -216,9 +233,10 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     void held.then((picture) => picture?.release?.());
   };
 
-  const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>) => {
+  const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>, modelMB?: number) => {
     const task: WorkTask = {
       photo: entry.photo.id, stage: SCHEDULER_STAGE[stage], resource: stage === 'develop' ? 'develop' : 'light', memoryMB, modelKey, work,
+      ...(modelMB ? { modelMB } : {}),
     };
     return scheduler.enqueue(task);
   };
@@ -234,21 +252,24 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       set(entry, stage, fromModel ? 'done' : 'classical');
     };
     if (!run || !model) { done(classical(), false); return; }
+    // Usable first (licence gate, owner kill switch, the person's "Use" switch, installed), and only then the cache: a
+    // cached answer is never shown for a model the person or the owner has switched off since it was made.
+    const usable = runners.usable?.[runnerKey];
+    if (usable && !(await usable().catch(() => false))) { if (entry.generation === gen) done(classical(), false); return; }
+    if (entry.generation !== gen) return;
     const key = cacheKey(entry, stage, model.id);
     const cached = await cache.get(key).catch(() => undefined);
     if (entry.generation !== gen) return;
     if (cached !== undefined && cached !== null) { done(cached as T, true); return; }
-    const usable = runners.usable?.[runnerKey];
-    if (usable && !(await usable().catch(() => false))) { if (entry.generation === gen) done(classical(), false); return; }
-    if (entry.generation !== gen) return;
     set(entry, stage, 'running');
     try {
-      const value = await enqueue(entry, stage, model.memoryMB + LIGHT_MB, model.id, async (signal) => {
+      // The model's session is counted while it stays loaded (modelMB); the task itself holds only a light working set.
+      const value = await enqueue(entry, stage, LIGHT_MB, model.id, async (signal) => {
         const picture = await pictureOf(entry);
         if (!picture) return null;
         signal.throwIfAborted?.();
         return run(picture, signal);
-      }) as T | null;
+      }, model.memoryMB) as T | null;
       if (value === null || value === undefined) { done(classical(), false); return; }
       cache.put(key, value);
       done(value, true);
@@ -273,7 +294,9 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
   const ready = (entry: Entry, stage: Stage): boolean => {
     switch (stage) {
       case 'subject': case 'labels': case 'develop': return true;
-      case 'species': case 'mask': return settled(entry.state.subject);
+      // Species also waits for the labels: it runs only on a living subject (livingSubject), never on an aircraft.
+      case 'species': return settled(entry.state.subject) && settled(entry.state.labels);
+      case 'mask': return settled(entry.state.subject);
       case 'edit': return settled(entry.state.mask) && settled(entry.state.develop);
     }
   };
@@ -289,6 +312,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       case 'species': {
         const box = entry.results.subject?.box ?? null;
         if (!box) { entry.results.species = 'unknown'; set(entry, 'species', 'classical'); return Promise.resolve(); }
+        if (runners.species && runners.models.species && !livingSubject(entry.results)) { entry.results.species = null; set(entry, 'species', 'skipped'); return Promise.resolve(); }
         const run = runners.species ? (picture: PipelinePicture, signal: AbortSignal) => runners.species!(picture, box, signal) : null;
         return modelStage<SpeciesAnswer | 'unknown'>(entry, 'species', 'species', run, () => 'unknown', (answer) => { entry.results.species = answer; });
       }

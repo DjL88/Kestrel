@@ -186,8 +186,9 @@ export const MODEL_CATALOGUE: readonly CatalogueEntry[] = [
     },
   },
   {
-    // SAM 2.1 (owner decision 30 Nov 2026): V2's tap to select and V3's subject outline. Peak memory is not shown: it was
-    // measured only with native onnxruntime on the laptop (1.6 GB RSS, 30 Nov 2026), not the app's runtime.
+    // SAM 2.1 (owner decision 30 Nov 2026): V2's tap to select and V3's subject outline. Peak memory is not shown to the
+    // person: it was measured only with native onnxruntime on the laptop (1.6 GB RSS, 30 Nov 2026), not the app's runtime.
+    // V3's pipeline still budgets that measured 1.6 GB for it (src/v3/engine/pipelineGate.ts).
     id: SAM21_TINY.id, name: 'SAM 2.1 hiera-tiny', role: 'tapSelect', version: '814a0666', licence: SAM21_TINY.licence,
     files: packFiles(SAM21_TINY), peakMemory: null,
     place: () => packPlace(SAM21_TINY),

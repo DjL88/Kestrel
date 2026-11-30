@@ -7,6 +7,9 @@
  *
  * - The pool is sized from the processor count AND the free memory (`planPool`): one core is always left for the
  *   interface, and a task only starts when its memory fits what is left of the budget.
+ * - A model's loaded session is counted against the budget from the first task that loads it until it is released
+ *   (`release`), not only while a task runs: providers keep their sessions loaded between photos, so a loaded model
+ *   still holds its memory when it is idle (`residentMB`).
  * - Light tasks (a small model on the ≤512 px preview) run wide. A model keeps one session (one worker), so two tasks
  *   for the same model never run at once (`modelKey`), but different models run side by side.
  * - RAW develops are capped: about 1 GB each, and at most `developSlots` at once.
@@ -74,8 +77,13 @@ export interface PipelineTask {
   photo: string;
   stage: PipelineStage;
   resource: Resource;
-  /** Memory the task holds while it runs, in MB (a model's session is counted once, by the first task that loads it). */
+  /** Working memory the task holds while it runs, in MB, NOT counting its model's loaded session (that is `modelMB`). */
   memoryMB: number;
+  /**
+   * Memory the model's loaded session holds, in MB: counted from the first task that loads it and kept counted after
+   * the task ends (the provider keeps the session for the next photo), until `release(modelKey)`.
+   */
+  modelMB?: number;
   /** The model it runs, when it runs one: one session per model, so one task per model at a time. */
   modelKey?: string | null;
 }
@@ -108,6 +116,8 @@ export class PipelineScheduler<T = unknown> {
   private waiting: Waiting<T>[] = [];
   private readonly runningTasks = new Set<Running>();
   private readonly urgencies = new Map<string, Urgency>();
+  /** Loaded model sessions (modelKey → MB), counted against the budget until released. */
+  private readonly resident = new Map<string, number>();
   private seq = 0;
   private paused = false;
   private closed = false;
@@ -161,7 +171,20 @@ export class PipelineScheduler<T = unknown> {
   running(): PipelineTask[] { return [...this.runningTasks].map((r) => r.task); }
   /** Tasks waiting, in the order they would start if every slot were free. */
   queued(): PipelineTask[] { return [...this.waiting].sort((a, b) => this.compare(a, b)).map((w) => w.task); }
-  usedMemoryMB(): number { let sum = 0; for (const r of this.runningTasks) sum += r.task.memoryMB; return sum; }
+  /** Memory held now: the running tasks' working memory plus every loaded model session. */
+  usedMemoryMB(): number { let sum = this.residentMB(); for (const r of this.runningTasks) sum += r.task.memoryMB; return sum; }
+  /** Memory the loaded model sessions hold, running or idle. */
+  residentMB(): number { let sum = 0; for (const mb of this.resident.values()) sum += mb; return sum; }
+  /** Models counted as loaded now. */
+  loadedModels(): string[] { return [...this.resident.keys()]; }
+  /** A model's session was let go (the provider disposed it): its memory is free for other tasks. */
+  release(modelKey: string): void { if (this.resident.delete(modelKey)) this.pump(); }
+
+  /** What starting this task adds to the memory held: its working memory, and its model's session when not loaded yet. */
+  private addedMB(task: PipelineTask): number {
+    const load = task.modelKey && task.modelMB && !this.resident.has(task.modelKey) ? task.modelMB : 0;
+    return task.memoryMB + load;
+  }
 
   private compare(a: Waiting<T>, b: Waiting<T>): number {
     return URGENCY_ORDER[this.urgencyOf(a.task.photo)] - URGENCY_ORDER[this.urgencyOf(b.task.photo)]
@@ -175,9 +198,9 @@ export class PipelineScheduler<T = unknown> {
     if (running.length >= this.plan.workers) return false;
     if (task.resource === 'develop' && running.filter((r) => r.task.resource === 'develop').length >= this.plan.developSlots) return false;
     if (task.modelKey && running.some((r) => r.task.modelKey === task.modelKey)) return false;
-    // A task bigger than the whole budget still runs, but only alone: it must never wait for ever.
+    // A task bigger than what is left still runs, but only when nothing else runs: it must never wait for ever.
     if (running.length === 0) return true;
-    return this.usedMemoryMB() + task.memoryMB <= this.plan.memoryBudgetMB;
+    return this.usedMemoryMB() + this.addedMB(task) <= this.plan.memoryBudgetMB;
   }
 
   private pump(): void {
@@ -200,6 +223,7 @@ export class PipelineScheduler<T = unknown> {
   private start(item: Waiting<T>): void {
     this.waiting = this.waiting.filter((w) => w !== item);
     const running: Running = { task: item.task, controller: new AbortController() };
+    if (item.task.modelKey && item.task.modelMB) this.resident.set(item.task.modelKey, item.task.modelMB);
     this.runningTasks.add(running);
     let settled = false;
     const finish = () => {

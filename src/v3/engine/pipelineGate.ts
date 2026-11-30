@@ -18,7 +18,7 @@ export interface PipelineModel {
   id: string;
   /** What it does in the pipeline. */
   job: string;
-  /** Memory one loaded session holds while it runs, in MB (measured where noted, else a cautious estimate). */
+  /** Memory one loaded session holds (counted while it stays loaded, not only while it runs), in MB: measured where noted, else a cautious estimate. */
   memoryMB: number;
 }
 
@@ -30,8 +30,8 @@ export interface PipelineModel {
 export const PIPELINE_MODELS: Readonly<Record<ModelStage, readonly PipelineModel[]>> = {
   labels: [{ id: 'siglip2-base-p16-224-int8', job: 'What the photo shows (SigLIP 2 ViT-B/16 on the ≤512 px preview).', memoryMB: 450 }],
   boxes: [{ id: 'rfdetr-nano-fp16', job: 'Where the subjects are (RF-DETR Nano), fused with the camera AF point.', memoryMB: 250 }],
-  species: [{ id: 'bioclip2-image-fp16', job: 'Which species, on the subject crop of the best and the picks (BioCLIP 2).', memoryMB: 1400 }],
-  mask: [{ id: 'sam21-hiera-tiny', job: 'The subject outline, prompted by the fused box (SAM 2.1 hiera-tiny).', memoryMB: 400 }],
+  species: [{ id: 'bioclip2-image-fp16', job: 'Which species, on the subject crop of the best and the picks (BioCLIP 2).', memoryMB: 1950 }], // 1.95 GB peak measured natively (docs/models.md)
+  mask: [{ id: 'sam21-hiera-tiny', job: 'The subject outline, prompted by the fused box (SAM 2.1 hiera-tiny).', memoryMB: 1600 }], // peak measured for the encoder and decoder (docs/models.md)
 };
 
 export type GateAnswer =

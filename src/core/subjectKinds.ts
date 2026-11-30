@@ -5,7 +5,9 @@
  *
  * Honest by construction:
  *  - a photo with no label (no labels pack, or the reading was unsure) has no kind: it is never guessed into one;
- *  - a species is said plainly only at a share of SPECIES_SURE_SHARE or more; below that (but named at all, which the
+ *  - a species name is always a suggestion, never a fact. The share is relative among the names the species pack knows
+ *    (src/providers/speciesValidator.ts rankWithValidator), NOT a calibrated probability: at SPECIES_SURE_SHARE or more
+ *    the name is shown on its own with a "suggested, not a certainty" tip; below that (but named at all, which the
  *    pipeline already holds to its own bar) it is "may be …"; 'unknown' says nothing;
  *  - a group is named after a species only when every photo in it has that same sure species.
  */
@@ -33,7 +35,10 @@ const KIND_OF_LABEL: Readonly<Record<string, SubjectKind>> = {
 /** Kinds a species name can belong to (a species is never shown for an aircraft or a landscape). */
 const LIVING: ReadonlySet<SubjectKind> = new Set(['bird', 'mammal', 'animal', 'dog', 'cat', 'horse', 'insect', 'butterfly', 'flower', 'plant']);
 
-/** A species is said plainly from this share up; between the pipeline's own bar and this it is "may be". */
+/**
+ * A clear lead among the known names (relative share, not a probability): from here the name is shown without "may be",
+ * still as a suggestion (its tip says so). Between the pipeline's own bar and this it is "may be".
+ */
 export const SPECIES_SURE_SHARE = 0.85;
 
 export interface KindLabel { label: string; score?: number }
@@ -49,6 +54,9 @@ export const isSubjectKind = (value: unknown): value is SubjectKind => typeof va
 
 /** Can a photo of this kind carry a species name? (Unknown kind: yes, the species model only runs on living subjects' crops.) */
 export const kindTakesSpecies = (kind: SubjectKind | null): boolean => kind === null || LIVING.has(kind);
+
+/** Is this a living kind (one a species name can belong to)? Unknown kind: no. */
+export const isLivingKind = (kind: SubjectKind | null): boolean => kind !== null && LIVING.has(kind);
 
 export type SpeciesShown = { name: string; sure: true } | { name: string; sure: false } | null;
 

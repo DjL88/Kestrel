@@ -28,6 +28,7 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
+import { freeMemoryBytes } from '../../providers/nativeResourceSample';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
@@ -237,11 +238,12 @@ export function createV3Engine(): V3Engine {
    * with every model off it gives the classical answers. Readiness is in each photo's `ready`.
    */
   const pipelineCache = openPipelineCache();
+  const poolInput = {
+    cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+    deviceMemoryGB: typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined,
+  };
   const pipeline = createPhotoPipeline({
-    plan: planPool({
-      cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
-      deviceMemoryGB: typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined,
-    }),
+    plan: planPool(poolInput),
     runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null }),
     cache: pipelineCache,
     onChange: (id) => {
@@ -253,6 +255,12 @@ export function createV3Engine(): V3Engine {
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
     },
   });
+  // The desktop app measures the machine's free memory (src-tauri resource_sample): the budget then follows that, not the
+  // browser's rounded deviceMemory guess (capped at 8 GB). A browser or phone keeps the cautious guess.
+  void freeMemoryBytes().then((bytes) => {
+    if (disposed || bytes === null) return;
+    pipeline.scheduler.replan(planPool({ ...poolInput, freeMemoryMB: bytes / (1024 * 1024) }));
+  }).catch(() => undefined);
   /** Edits waiting a moment for a photo's subject outline (see waitForOutline). */
   const outlineWaiters = new Map<string, (() => void)[]>();
   const outlineSettled = (id: string) => {

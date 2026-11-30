@@ -140,3 +140,28 @@ test('a failing task rejects with its own error and frees its slot', async () =>
   await assert.rejects(q.enqueue(light('bad')), /model failed/);
   assert.equal(await q.enqueue(light('good')), 'ok');
 });
+
+test('a loaded model keeps its memory counted after its task ends, until it is released', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 4, developSlots: 1, memoryBudgetMB: 2500 }), s.run);
+  const sam = (photo: string): PipelineTask => ({ ...light(photo, 'mask', 'sam21', 64), modelMB: 1600 });
+  void q.enqueue(sam('a')).catch(() => undefined);
+  await tick();
+  assert.equal(q.usedMemoryMB(), 1600 + 64);
+  await s.finish('a:mask');
+  assert.equal(q.usedMemoryMB(), 1600, 'the session stays loaded (and counted) between photos');
+  assert.deepEqual(q.loadedModels(), ['sam21']);
+  // A second photo for the same model adds only its working memory.
+  void q.enqueue(sam('b')).catch(() => undefined);
+  await tick();
+  assert.equal(q.usedMemoryMB(), 1600 + 64);
+  // A 1 GB develop does not fit beside the loaded model in a 2.5 GB budget while another task runs.
+  void q.enqueue(develop('c')).catch(() => undefined);
+  await tick();
+  assert.ok(!s.started.includes('c:develop'));
+  await s.finish('b:mask');
+  // Nothing runs now: the develop starts (a task never waits for ever), the loaded model still counted.
+  assert.ok(s.started.includes('c:develop'));
+  q.release('sam21');
+  assert.equal(q.residentMB(), 0);
+});

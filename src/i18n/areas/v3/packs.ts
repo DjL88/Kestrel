@@ -11,7 +11,7 @@ export const packs = {
   packLabelsConsent: "Download subject labels ({size}) so edits suit birds, aircraft and scenes? It stays on this device.",
   packBoxesConsent: "Download a second subject finder ({size}) to check what is in each photo? It stays on this device.",
   packOutlineConsent: "Download subject outline ({size}) for one-tap masks? It stays on this device.",
-  packSpeciesConsent: "Download species names ({size}) for your best photos? You confirm every name.",
+  packSpeciesConsent: "Download species names ({size}) for your best photos? Names are suggestions: check them before you share.",
   packConsentYes: "Download",
   packConsentNo: "Not now",
   packOff: "Using the built-in method instead.",

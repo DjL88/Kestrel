@@ -11,7 +11,7 @@ import { Icon } from './Icons';
 import { shutterText } from './format';
 import { T, known, num, say } from './text';
 import { subjectLine, tierWord } from './Tile';
-import { speciesShown } from '../../core/subjectKinds';
+import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
 
 /** At most three reasons, in the order the measurements gave them. */
 export const MAX_REASONS = 3;
@@ -71,7 +71,8 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
           // What it shows, from the subject labels and species packs: plainly when sure, "May be …" when not.
           const line = subjectLine(photo);
           if (!line) return null;
-          const species = speciesShown(photo.found?.species ?? null);
+          const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
+          const species = speciesShown(photo.found?.species ?? null, kind);
           return <p className="v3-found-line" title={species ? (species.sure ? T.tipSpeciesSure : T.tipSpeciesMayBe) : T.chTipKindGroup} data-testid="v3-found-line">{line}</p>;
         })()}
       </div>
