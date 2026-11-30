@@ -1,7 +1,9 @@
 """Community styles from opt-in, anonymised edit records (owner, 30 Nov 2026). Written and proven; NOT deployed.
 
-Input: Worker K's opt-in learning records only (services/control-plane/src/learningSignal.ts, exported as JSONL or a
-JSON array): numbers and fixed words. Output: a community styles pack (format ``kestrel-styles-pack``, read by
+Input: Worker K's opt-in learning records only (services/control-plane/src/learningSignal.ts, PR #2093: Firestore
+collection learning_signals, capability 'auto-edit', exported as JSONL or a JSON array): numbers and fixed words. Those
+records carry nine sliders (exposure, contrast, highlights, shadows, whites, blacks, warmth, tint, vibrance), so a
+community style moves only those; K's scenes have no "in flight", so birds land in perched-birds. Output: a community styles pack (format ``kestrel-styles-pack``, read by
 ``parseStylesPack`` in src/core/styles.ts) and a review report for the owner. Nothing is uploaded or published here; the
 owner reviews the report and signs the pack (README.md, "Owner review checklist").
 
@@ -51,10 +53,21 @@ GENRES = (
     'birds-in-flight', 'perched-birds', 'mammals', 'macro', 'landscape', 'golden-hour', 'portrait', 'street',
     'architecture', 'night-astro', 'sport', 'aircraft-motorsport', 'food', 'product',
 )
+# Worker K's learning_signals documents (services/control-plane/src/learningSignal.ts, PR #2093), capability 'auto-edit'.
 RECORD_FIELDS = {
     'subject', 'receivedDay', 'source', 'capability', 'action', 'candidateRank', 'proposal', 'final', 'appVersion',
-    'camera', 'lens', 'isoBucket', 'exposureBucket', 'subjectKind', 'scene',
+    'ref', 'cameraKey', 'expireAt', 'context',
 }
+CONTEXT_FIELDS = {'camera', 'lens', 'iso', 'shutter', 'subjectKind', 'scene', 'strength', 'tuning'}
+# The sliders K's records carry (AUTO_EDIT_SLIDERS). Community styles can only learn these; the other style keys stay 0.
+LEARNED_KEYS = ('exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'warmth', 'tint', 'vibrance')
+# Style keys K's records carry; the others are always 0 (public), so they get no noise either.
+LEARNED_MASK = np.array([k in LEARNED_KEYS for k in STYLE_KEYS], dtype=float)
+SCENES = {'landscape', 'seascape', 'sky', 'night-sky', 'building', 'scene'}
+ISO_TOPS = {100, 200, 400, 800, 1600, 3200, 6400, 12800, 25600, 51200, 102400}
+SHUTTERS = {'faster-1/2000', '1/2000-1/500', '1/500-1/125', '1/125-1/30', '1/30-1/4', 'slower-1/4'}
+NAME_PART = re.compile(r'^[A-Za-z0-9 .+\-/()]{1,40}$')
+LENS_NAME = re.compile(r'^[A-Za-z0-9 .+\-/()]{1,60}$')
 FIXED_WORD = re.compile(r'^[a-z0-9][a-z0-9 ._+/-]{0,47}$', re.IGNORECASE)
 PSEUDONYM = re.compile(r'^[0-9a-f]{64}$')
 PACK_FORMAT = 'kestrel-styles-pack'
@@ -134,28 +147,58 @@ def _word(value: object) -> str | None:
     return value if isinstance(value, str) and FIXED_WORD.match(value) else None
 
 
+def _context_ok(c: object) -> bool:
+    """K's context: fixed words, buckets and numbers only (the same rules as learningSignal.ts)."""
+    if not isinstance(c, dict) or not set(c) <= CONTEXT_FIELDS:
+        return False
+    cam = c.get('camera')
+    if cam is not None and not (isinstance(cam, dict) and set(cam) == {'make', 'model'}
+                                and all(isinstance(v, str) and NAME_PART.match(v) for v in cam.values())):
+        return False
+    lens = c.get('lens')
+    if lens is not None and not (isinstance(lens, str) and LENS_NAME.match(lens)):
+        return False
+    if c.get('iso') is not None and c.get('iso') not in ISO_TOPS:
+        return False
+    if c.get('shutter') is not None and c.get('shutter') not in SHUTTERS:
+        return False
+    if c.get('scene') is not None and c.get('scene') not in SCENES:
+        return False
+    kind = c.get('subjectKind')
+    if kind is not None and _word(kind) is None:
+        return False
+    tuning = c.get('tuning')
+    return tuning is None or _numbers(tuning) is not None
+
+
 def read_records(lines: Iterable[dict], report: Report) -> list[dict]:
-    """Keep only well-formed, edited records made of numbers and fixed words. Everything else is counted and dropped."""
-    kept = []
-    for record in lines:
+    """Keep only well-formed 'auto-edit' edits made of numbers and fixed words; latest wins per (subject, ref).
+    Everything else is counted and dropped."""
+    kept: dict[object, dict] = {}
+    for at, record in enumerate(lines):
         report.records_in += 1
         if not isinstance(record, dict) or not set(record) <= RECORD_FIELDS:
             report.drop('unknown or extra fields'); continue
+        if record.get('capability') != 'auto-edit':
+            report.drop('not an auto-edit record'); continue
         if not isinstance(record.get('subject'), str) or not PSEUDONYM.match(record['subject']):
             report.drop('no pseudonym'); continue
+        if not _context_ok(record.get('context')):
+            report.drop('free text or unknown value in context'); continue
+        proposal, final = _numbers(record.get('proposal')), _numbers(record.get('final'))
+        if proposal is None or final is None or not set(proposal) | set(final) <= set(LEARNED_KEYS):
+            report.drop('non-numeric or unknown sliders'); continue
+        ref = record.get('ref')
+        key = (record['subject'], ref) if isinstance(ref, str) else ('row', at)
+        if key in kept:
+            report.drop('older version of the same photo (latest wins)')
+        kept[key] = record
+    out = []
+    for record in kept.values():
         if record.get('action') != 'edited':
             report.drop('not an edit (accepted or rejected)'); continue
-        proposal, final = _numbers(record.get('proposal')), _numbers(record.get('final'))
-        if proposal is None or final is None:
-            report.drop('non-numeric recipe'); continue
-        camera = record.get('camera')
-        if camera is not None and not (isinstance(camera, dict) and set(camera) <= {'make', 'model'}
-                                       and all(_word(v) for v in camera.values())):
-            report.drop('free text in camera'); continue
-        if any(record.get(k) is not None and _word(record.get(k)) is None for k in ('lens', 'scene', 'subjectKind', 'isoBucket', 'exposureBucket')):
-            report.drop('free text in a fixed word'); continue
-        kept.append(record)
-    return kept
+        out.append(record)
+    return out
 
 
 def anonymise(records: list[dict], settings: Settings, report: Report) -> list[Row]:
@@ -164,16 +207,18 @@ def anonymise(records: list[dict], settings: Settings, report: Report) -> list[R
     people_by: dict[tuple[str, str], set[int]] = {}
     staged = []
     for record in records:
-        genre = genre_of(record.get('subjectKind'), record.get('scene'))
+        context = record['context']
+        # K's subjectKind first; a photo with no subject kind falls back to its scene word (landscape, building, ...).
+        genre = genre_of(context.get('subjectKind') or context.get('scene'), context.get('scene'))
         if genre is None:
             report.drop('genre unknown'); continue
         person = index.setdefault(record['subject'], len(index))
         proposal, final = record['proposal'], record['final']
-        raw = np.array([final.get(k, 0.0) - proposal.get(k, 0.0) for k in STYLE_KEYS], dtype=float)
+        raw = np.array([final.get(k, 0.0) - proposal.get(k, 0.0) if k in LEARNED_KEYS else 0.0 for k in STYLE_KEYS], dtype=float)
         vector = np.clip(raw / LIMITS, -1.0, 1.0)
-        cam = record.get('camera') or {}
+        cam = context.get('camera') or {}
         camera = f"{cam.get('make', '')} {cam.get('model', '')}".strip() or 'unknown'
-        lens = record.get('lens') or 'unknown'
+        lens = context.get('lens') or 'unknown'
         people_by.setdefault(('camera', camera), set()).add(person)
         people_by.setdefault(('lens', lens), set()).add(person)
         staged.append((person, genre, vector, camera, lens))
@@ -398,7 +443,7 @@ def build_pack(raw_records: Iterable[dict], settings: Settings, revision: int = 
             total = vectors.sum(0)
             count = float(len(people))
             if settings.noise:
-                total = total + noise_rng.normal(0, sigma_sum, size=total.shape)
+                total = total + noise_rng.normal(0, sigma_sum, size=total.shape) * LEARNED_MASK
                 count = count + noise_rng.normal(0, sigma_count)
             photo_count = int(photos[inside].sum())
             why = None

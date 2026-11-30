@@ -16,35 +16,36 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from styles_pipeline import LIMITS, STYLE_KEYS  # noqa: E402
+from styles_pipeline import LEARNED_KEYS, LIMITS, STYLE_KEYS  # noqa: E402
 
-# genre -> (subjectKind, scene) used in the records, and its archetypes: (name, delta in slider units, popularity)
+# genre -> (subjectKind, scene) used in the records, and its archetypes: (name, delta in slider units, popularity).
+# Only K's nine learned sliders (exposure, contrast, highlights, shadows, whites, blacks, warmth, tint, vibrance).
 ARCHETYPES = {
-    'landscape': (('landscape', None), [
-        ('Bright and open', {'exposure': 0.3, 'highlights': -0.45, 'shadows': 0.35, 'vibrance': 0.3, 'clarity': 0.2}, 0.55),
+    'landscape': (('landscape', 'landscape'), [
+        ('Bright and open', {'exposure': 0.3, 'highlights': -0.45, 'shadows': 0.35, 'vibrance': 0.3, 'whites': 0.2}, 0.55),
         ('Low-key and warm', {'exposure': -0.4, 'warmth': 0.2, 'contrast': 0.35, 'blacks': -0.3}, 0.33),
-        ('Muted film (rare)', {'colour': -0.55, 'contrast': -0.35, 'blacks': 0.35}, 0.12),
+        ('Muted and flat (rare)', {'vibrance': -0.6, 'contrast': -0.35, 'blacks': 0.35}, 0.12),
     ]),
-    'perched-birds': (('bird', 'perched'), [
-        ('Punchy and vivid', {'contrast': 0.5, 'vibrance': 0.5, 'texture': 0.4, 'clarity': 0.3}, 0.55),
-        ('Soft and bright', {'exposure': 0.3, 'contrast': -0.35, 'highlights': -0.3, 'texture': -0.15}, 0.45),
+    'perched-birds': (('bird', None), [
+        ('Punchy and vivid', {'contrast': 0.5, 'vibrance': 0.5, 'blacks': -0.2, 'whites': 0.2}, 0.55),
+        ('Soft and bright', {'exposure': 0.3, 'contrast': -0.35, 'highlights': -0.3, 'shadows': 0.2}, 0.45),
     ]),
-    'birds-in-flight': (('bird', 'in-flight'), [
-        ('Open sky', {'exposure': -0.15, 'highlights': -0.6, 'shadows': 0.45, 'contrast': 0.2}, 0.5),
-        ('Crisp', {'clarity': 0.5, 'texture': 0.5, 'vibrance': 0.2, 'dehaze': 0.15}, 0.5),
+    'architecture': ((None, 'building'), [
+        ('Cool and clean', {'warmth': -0.2, 'tint': 0.1, 'contrast': 0.3, 'highlights': -0.3, 'shadows': 0.3}, 0.5),
+        ('Warm and soft', {'warmth': 0.25, 'contrast': -0.3, 'exposure': 0.2}, 0.5),
     ]),
-    'aircraft-motorsport': (('aircraft', None), [
-        ('Crisp and cool', {'warmth': -0.15, 'contrast': 0.4, 'clarity': 0.4, 'dehaze': 0.2}, 1.0),
+    'aircraft-motorsport': (('aircraft', 'sky'), [
+        ('Punchy and cool', {'warmth': -0.15, 'contrast': 0.4, 'vibrance': 0.25, 'highlights': -0.3}, 1.0),
     ]),
     'mammals': (('mammal', None), [
-        ('Warm woodland', {'warmth': 0.2, 'colour': -0.25, 'shadows': 0.3, 'exposure': -0.2}, 1.0),
+        ('Warm and low-key', {'warmth': 0.2, 'vibrance': -0.25, 'shadows': 0.3, 'exposure': -0.25}, 1.0),
     ]),
-    'night-astro': (('night-sky', None), [
+    'night-astro': ((None, 'night-sky'), [
         ('Deep night (small genre)', {'exposure': -0.3, 'contrast': 0.4, 'warmth': -0.2}, 1.0),
     ]),
 }
 # How likely a person is to shoot each genre (night-astro is rare on purpose: too few people to publish).
-GENRE_TAKE_UP = {'landscape': 0.8, 'perched-birds': 0.65, 'birds-in-flight': 0.55, 'aircraft-motorsport': 0.45,
+GENRE_TAKE_UP = {'landscape': 0.8, 'perched-birds': 0.65, 'architecture': 0.55, 'aircraft-motorsport': 0.45,
                  'mammals': 0.5, 'night-astro': 0.1}
 SLIDERS = np.array(list(STYLE_KEYS))
 
@@ -58,23 +59,23 @@ def pseudonym(i: int) -> str:
 
 
 def record(person: int, genre: str, style: np.ndarray, rng: np.random.Generator, action: str = 'edited') -> dict:
+    """One document shaped like K's learning_signals docs (learningSignal.ts, capability 'auto-edit')."""
     kind, scene = ARCHETYPES[genre][0]
-    proposal = {k: round(float(v), 3) for k, v in zip(STYLE_KEYS, rng.normal(0, 0.25, len(STYLE_KEYS)) * LIMITS)}
-    final = dict(proposal) if action != 'edited' else {k: round(proposal[k] + float(s), 3) for k, s in zip(STYLE_KEYS, style)}
-    cameras = [('Nikon', 'Z 8'), ('Canon', 'EOS R5'), ('Sony', 'A1'), ('OM System', 'OM-1'), ('Fujifilm', 'X-H2S')]
+    proposal = {k: round(float(v), 3) for k, v in zip(STYLE_KEYS, rng.normal(0, 0.25, len(STYLE_KEYS)) * LIMITS) if k in LEARNED_KEYS}
+    final = dict(proposal) if action != 'edited' else {k: round(proposal[k] + float(s), 3) for k, s in zip(STYLE_KEYS, style) if k in LEARNED_KEYS}
+    cameras = [('Nikon', 'Z 8'), ('Canon', 'EOS R5'), ('Sony', 'ILCE-1'), ('OM System', 'OM-1'), ('Fujifilm', 'X-H2S')]
     make, model = cameras[person % len(cameras)] if person % 17 else ('Rarecam', 'One')
-    out = {'subject': pseudonym(person), 'receivedDay': '2026-11-30', 'source': 'on-device', 'capability': 'exposure',
-           'action': action, 'proposal': proposal, 'final': final, 'appVersion': '26.12.0',
-           'camera': {'make': make, 'model': model}, 'lens': 'zoom' if person % 2 else 'prime',
-           'isoBucket': ['100-400', '800-3200', '6400+'][person % 3], 'exposureBucket': 'normal', 'subjectKind': kind}
-    if scene:
-        out['scene'] = scene
-    return out
+    return {'subject': pseudonym(person), 'receivedDay': '2026-11-30', 'source': 'on-device', 'capability': 'auto-edit',
+            'action': action, 'proposal': proposal, 'final': final, 'appVersion': '26.12.0',
+            'ref': f'r{int(rng.integers(0, 2**62)):x}', 'cameraKey': f'{make}|{model}'.lower(),
+            'context': {'camera': {'make': make, 'model': model}, 'lens': 'zoom' if person % 2 else 'prime',
+                        'iso': [400, 3200, 12800][person % 3], 'shutter': '1/500-1/125', 'subjectKind': kind,
+                        'scene': scene, 'strength': 1, 'tuning': None}}
 
 
-HEAVY_EXTREME = {'exposure': -0.9, 'contrast': 1.1, 'colour': -1.1, 'warmth': -0.45}
+HEAVY_EXTREME = {'exposure': -0.9, 'contrast': 1.1, 'vibrance': -1.1, 'warmth': -0.45}
 # Close to 'Bright and open' but pulled towards more contrast and less colour: joins that style's cluster.
-HEAVY_NEARBY = {'exposure': 0.3, 'highlights': -0.45, 'shadows': 0.35, 'vibrance': -0.1, 'clarity': 0.2, 'contrast': 0.5}
+HEAVY_NEARBY = {'exposure': 0.3, 'highlights': -0.45, 'shadows': 0.35, 'vibrance': 0.1, 'whites': 0.2, 'contrast': 0.5}
 
 
 def generate(people: int = 100, per_person: int = 1000, seed: int = 11, heavy_user: int = 0, heavy_style: dict | None = None) -> tuple[list[dict], dict]:
