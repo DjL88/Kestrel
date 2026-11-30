@@ -23,6 +23,7 @@ import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { editRoute } from './editRoute';
+import { styles } from './styles';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -371,4 +372,7 @@ export const source = {
 
   // Edit my best with or without the batch Auto, Edit's Auto button, and Share saves counted in files (30 Nov 2026).
   ...editRoute,
+
+  // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
+  ...styles,
 };
