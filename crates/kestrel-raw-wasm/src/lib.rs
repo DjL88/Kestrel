@@ -94,3 +94,12 @@ pub extern "C" fn kr_result_pointer() -> *const u8 {
 pub extern "C" fn kr_result_len() -> usize {
     RESULT.lock().map(|slot| slot.len()).unwrap_or(0)
 }
+
+/// The develop this binary runs (`kestrel_raw::scene_develop::LOOK_VERSION`). The web app's caches are keyed by
+/// `DEVELOP_VERSION` (src/core/backgroundDevelop.ts); a unit test (src/providers/wasiShim.test.ts) checks the committed
+/// binary reports the version the crate source and the app expect, so a stale binary can't store old pictures under a
+/// new version's keys.
+#[no_mangle]
+pub extern "C" fn kr_look_version() -> u32 {
+    kestrel_raw::scene_develop::LOOK_VERSION
+}

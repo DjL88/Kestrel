@@ -558,9 +558,18 @@ export interface NaturalGate { safe: boolean; reason: string }
  * Objective checks for an automatic recipe, on top of the existing clipping and hue guard. These are preview
  * measurements, not proof of RAW colour accuracy. They block, rather than judge taste.
  */
+export interface NaturalGateOptions {
+  /**
+   * Judge background crunch against the background's own brightness lift everywhere, not only where it stays near
+   * black: an exposure lift raises the local contrast of every textured area with its brightness, which is not
+   * sharpening. InFlight V3 Auto asks for this because its lifts always carry a denoise; V2 callers keep the strict test.
+   */
+  crunchAgainstLift?: boolean;
+}
+
 export function assessNaturalAuto(
   before: Uint8ClampedArray, after: Uint8ClampedArray, width: number, height: number,
-  segmentation?: NaturalAutoInput['segmentation'],
+  segmentation?: NaturalAutoInput['segmentation'], options: NaturalGateOptions = {},
 ): NaturalGate {
   const base = assessAutoQuality(before, after);
   if (!base.safe) return base;
@@ -621,7 +630,7 @@ export function assessNaturalAuto(
   // everything else): that is not sharpening and cannot be seen as crunch, so there the rise is measured against the
   // lift. Anywhere the background ends up visible (dark foliage lifted into grey), the check is as strict as before.
   const bgStaysBlack = bgPixels > 0 && bgLumAfter / bgPixels < LOW_KEY_BACKGROUND;
-  const bgLift = bgStaysBlack ? Math.max(1, bgLumBefore > 0 ? bgLumAfter / bgLumBefore : 1) : 1;
+  const bgLift = bgStaysBlack || options.crunchAgainstLift ? Math.max(1, bgLumBefore > 0 ? bgLumAfter / bgLumBefore : 1) : 1;
   if (bgCount >= 4 && bgEnergyBefore > 0 && bgEnergyAfter / bgEnergyBefore / bgLift > 1.2 && (bgEnergyAfter - bgEnergyBefore * bgLift) / bgCount > 0.002) {
     return { safe: false, reason: 'The out-of-focus background would look crunchier' };
   }
@@ -665,7 +674,7 @@ export type StagedOutcome = 'full' | 'gentler' | 'declined' | 'nothing-needed';
  */
 export function stageNaturalRecipe(
   source: Uint8ClampedArray, width: number, height: number, base: PhotoEdit, proposal: PhotoEdit,
-  segmentation?: NaturalAutoInput['segmentation'],
+  segmentation?: NaturalAutoInput['segmentation'], gate: NaturalGateOptions = {},
 ): { edit: PhotoEdit; outcome: StagedOutcome; reason: string } {
   if (sameRecipe(base, proposal)) return { edit: base, outcome: 'nothing-needed', reason: 'Nothing to change' };
   let last = '';
@@ -673,7 +682,7 @@ export function stageNaturalRecipe(
   for (const [factor, outcome] of [[1, 'full'], [0.5, 'gentler']] as const) {
     const candidate = factor === 1 ? proposal : scaleRecipe(base, proposal, factor);
     const after = renderRecipePreview(source, width, height, candidate);
-    const naturalGate = assessNaturalAuto(before, after, width, height, segmentation);
+    const naturalGate = assessNaturalAuto(before, after, width, height, segmentation, gate);
     const weights = segmentation && segmentation.confidence !== 'low' ? subjectWeights(segmentation.grid, width, height) : null;
     const verdict = naturalGate.safe ? superviseAutoRender({data: before,width,height}, {data: after,width,height}, weights ? [weights] : []) : naturalGate;
     if (verdict.safe) return { edit: candidate, outcome, reason: verdict.reason };

@@ -198,3 +198,78 @@ test('a Nikon Z 8 NEF names its lens (CC0 sample; skipped when the samples are n
   assert.equal(metadata.lens, 'NIKKOR Z 14-24mm f/2.8 S', 'read from the same 1 MiB head the import reads');
   assert.equal(metadata.formatLabel, 'NEF RAW');
 });
+
+// ---- Canon CR3, Fujifilm RAF and Panasonic RW2: ISO (and camera) from containers exifr does not read itself.
+
+type Entry = [tag: number, type: 3 | 4 | 2 | 5, value: number | string | [number, number]];
+/** A little-endian TIFF with one directory (and an optional EXIF directory behind tag 0x8769). `magic` 0x2a or 0x55 (RW2). */
+function tiff(ifd0: Entry[], exif: Entry[] = [], magic = 0x2a): Uint8Array<ArrayBuffer> {
+  const out: number[] = [0x49, 0x49, magic, 0, 8, 0, 0, 0];
+  const dirs: Entry[][] = exif.length ? [[...ifd0, [0x8769, 4, 0]], exif] : [ifd0];
+  const dirSize = (d: Entry[]) => 2 + d.length * 12 + 4;
+  let extraAt = 8 + dirs.reduce((s, d) => s + dirSize(d), 0);
+  const extra: number[] = [];
+  const u16 = (a: number[], v: number) => a.push(v & 255, (v >> 8) & 255);
+  const u32 = (a: number[], v: number) => a.push(v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255);
+  dirs.forEach((d, k) => {
+    const sorted = [...d].sort((a, b) => a[0] - b[0]);
+    u16(out, sorted.length);
+    for (const [tag, type, value] of sorted) {
+      u16(out, tag); u16(out, type);
+      if (tag === 0x8769) { u32(out, 1); u32(out, 8 + dirSize(dirs[0])); continue; }
+      if (type === 2) { const s = `${value}\0`; u32(out, s.length); u32(out, extraAt + extra.length); for (const c of s) extra.push(c.charCodeAt(0)); continue; }
+      if (type === 5) { const [n, dd] = value as [number, number]; u32(out, 1); u32(out, extraAt + extra.length); u32(extra, n); u32(extra, dd); continue; }
+      u32(out, 1); if (type === 3) { u16(out, value as number); u16(out, 0); } else u32(out, value as number);
+    }
+    u32(out, 0);
+    void k;
+  });
+  return new Uint8Array([...out, ...extra]);
+}
+const be32 = (v: number) => [(v >>> 24) & 255, (v >> 16) & 255, (v >> 8) & 255, v & 255];
+
+test('a Fujifilm RAF reads its ISO and camera from the embedded JPEG; the size stays unknown (it is the preview size)', async () => {
+  const { parseImageExif } = await import('./exifParser');
+  const exifTiff = tiff([[0x10f, 2, 'FUJIFILM'], [0x110, 2, 'X-T5']], [[0x8827, 3, 6400], [0x829a, 5, [1, 250]]]);
+  const jpeg = [0xff, 0xd8, 0xff, 0xe1, ...[(exifTiff.length + 8) >> 8, (exifTiff.length + 8) & 255], ...'Exif\0\0'.split('').map((c) => c.charCodeAt(0)), ...exifTiff, 0xff, 0xd9];
+  const header = new Uint8Array(160);
+  header.set('FUJIFILMCCD-RAW 0201FF383501'.split('').map((c) => c.charCodeAt(0)), 0);
+  header.set(be32(160), 84); header.set(be32(jpeg.length), 88);
+  const meta = await parseImageExif(new Blob([header, new Uint8Array(jpeg)]), 'DSCF0001.RAF');
+  assert.equal(meta.iso, 6400);
+  assert.equal(meta.camera, 'FUJIFILM X-T5');
+  assert.equal(meta.exposureSeconds, 1 / 250);
+  assert.equal(meta.width, undefined);
+});
+
+test('a Canon CR3 reads its ISO, camera and capture time from the CMT boxes', async () => {
+  const { parseImageExif } = await import('./exifParser');
+  const cmt1 = tiff([[0x10f, 2, 'Canon'], [0x110, 2, 'Canon EOS R5']]);
+  const cmt2 = tiff([[0x8827, 3, 12800], [0x9003, 2, '2021:05:15 13:03:47'], [0x829d, 5, [56, 10]]]);
+  const box = (name: string, body: Uint8Array) => [...be32(body.length + 8), ...name.split('').map((c) => c.charCodeAt(0)), ...body];
+  const file = new Uint8Array([...box('ftyp', new Uint8Array([0x63, 0x72, 0x78, 0x20, 0, 0, 0, 1])), ...box('moov', new Uint8Array([...box('CMT1', cmt1), ...box('CMT2', cmt2)]))]);
+  const meta = await parseImageExif(new Blob([file]), 'IMG_0001.CR3');
+  assert.equal(meta.iso, 12800);
+  assert.equal(meta.camera, 'Canon EOS R5');
+  assert.equal(meta.apertureF, 5.6);
+  const taken = new Date(meta.capturedAtMs!);
+  assert.deepEqual([taken.getFullYear(), taken.getMonth(), taken.getDate(), taken.getHours(), taken.getMinutes()], [2021, 4, 15, 13, 3]);
+});
+
+test('a Panasonic RW2 reads its ISO from the main directory tag 0x17', async () => {
+  const { parseImageExif } = await import('./exifParser');
+  const file = tiff([[0x17, 3, 3200], [0x10f, 2, 'Panasonic'], [0x110, 2, 'DC-S5']], [], 0x55);
+  const meta = await parseImageExif(new Blob([file]), 'P1000001.RW2');
+  assert.equal(meta.iso, 3200);
+  assert.equal(meta.camera, 'Panasonic DC-S5');
+});
+
+test('CC0 CR3, RAF and RW2 samples read their ISO (skipped when the samples are not fetched)', async () => {
+  const { existsSync, readFileSync } = await import('node:fs');
+  const { parseImageExif } = await import('./exifParser');
+  for (const [name, iso] of [['Canon_EOS_R5_RAW_ISO_100_crop_nodual.CR3', 100], ['DSCF0022.RAF', 125], ['dc-s5_6k4k.RW2', 640]] as const) {
+    const sample = new URL(`../../raw-samples/${name}`, import.meta.url);
+    if (!existsSync(sample)) continue;
+    assert.equal((await parseImageExif(new Blob([readFileSync(sample)]), name)).iso, iso, name);
+  }
+});

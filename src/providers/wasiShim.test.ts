@@ -84,3 +84,18 @@ test('the web build also gives the full 16-bit picture the JPEG was made from', 
   assert.equal(picture.byteLength, 8 + 64 * 96 * 6);
   assert.throws(() => raw.develop16(new Uint8Array(4096)), /RAW file/);
 });
+
+test('the committed WebAssembly runs the develop the app caches it under (not a stale build)', { skip }, async () => {
+  // DEVELOP_VERSION keys every cached web develop. If the binary is older than the crate source, the web app would store
+  // the old develop's pictures under the new version's keys, and they would stay valid after a later rebuild. Rebuild
+  // with `npm run raw:wasm` whenever crates/kestrel-raw changes the develop.
+  const { DEVELOP_LOOK_VERSION } = await import('../core/backgroundDevelop');
+  const source = readFileSync(new URL('../../crates/kestrel-raw/src/scene_develop.rs', import.meta.url), 'utf8');
+  const crate = Number(/pub const LOOK_VERSION: u32 = (\d+);/.exec(source)?.[1]);
+  assert.equal(DEVELOP_LOOK_VERSION, crate, 'DEVELOP_LOOK_VERSION matches the crate source');
+  const module = new WebAssembly.Module(readFileSync(WASM));
+  const exported = WebAssembly.Module.exports(module).some(e => e.name === 'kr_look_version');
+  assert.ok(exported, 'the committed kestrel_raw.wasm predates kr_look_version: rebuild it with npm run raw:wasm');
+  const instance = await WebAssembly.instantiate(module, new Proxy({}, { get: () => new Proxy({}, { get: () => () => 0 }) }));
+  assert.equal((instance.exports.kr_look_version as () => number)(), crate, 'the committed kestrel_raw.wasm runs this develop: rebuild it with npm run raw:wasm');
+});
