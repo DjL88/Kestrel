@@ -5,8 +5,11 @@
  * - Edits (review previews) open the half-size develop (`developRaw16HalfInBrowser`): each 2 × 2 sensor block becomes one
  *   pixel, several times faster than the full develop. The edit worker shrinks every picture to a WORKING_EDGE working
  *   copy anyway, so on any sensor whose half develop is at least that long the preview is the same size as before. A
- *   half develop shorter than that (a small sensor) is developed again at full size, so a preview is never silently
- *   smaller than it was.
+ *   half develop a little shorter (down to HALF_MIN_EDGE, four fifths of the working copy: 12 and 16 MP sensors) is
+ *   kept, because developing again at full size would make those edits slower than before for a slightly larger
+ *   review picture. Only a half develop shorter than that (an old, small sensor) is developed again at full size, so a
+ *   review picture is never more than a fifth shorter than it was. When a full develop of the photo has already given
+ *   its size, that choice is made before developing, so the half develop is not run only to be thrown away.
  * - Exports always open the full develop. An export is never made from the half develop.
  * - The size said to the person ("Width × height of the developed original") is only ever a size Kestrel has really
  *   developed at full size. The half develop's picture does not say whether it was halved (sensors it doesn't cover come
@@ -16,6 +19,14 @@
 
 /** Long edge of the edit worker's working copy (the review pictures and every re-render come from it). */
 export const WORKING_EDGE = 2560;
+
+/**
+ * Shortest long edge an edit keeps from the half develop (four fifths of WORKING_EDGE). A 16 MP sensor's half (2464 or
+ * 2304 px) and a 12 MP sensor's (2120 px) are kept; a sensor under about 10 MP (half under 2048 px) is developed at full size.
+ */
+export const HALF_MIN_EDGE = 2048;
+
+const longEdge = (size: PixelSize): number => Math.max(size.width, size.height);
 
 export interface PixelSize { width: number; height: number }
 
@@ -42,16 +53,18 @@ export interface OpenedRaw {
 }
 
 /**
- * Develop a RAW for an edit (`forExport` false: half size, full again if that is shorter than the working copy) or an
- * export (`forExport` true: always full). `knownFull` is a full size remembered from an earlier full develop of this photo.
+ * Develop a RAW for an edit (`forExport` false: half size, full instead if the half would be shorter than HALF_MIN_EDGE)
+ * or an export (`forExport` true: always full). `knownFull` is a full size remembered from an earlier full develop of
+ * this photo; when it says the half would be too short, the full develop runs alone.
  */
 export async function developRawFor(forExport: boolean, develops: RawDevelops, knownFull: PixelSize | null = null): Promise<OpenedRaw> {
-  if (!forExport) {
+  const halfTooShort = knownFull !== null && Math.floor(longEdge(knownFull) / 2) < HALF_MIN_EDGE;
+  if (!forExport && !halfTooShort) {
     const buffer = await develops.half();
     const size = rgb16Size(buffer);
-    if (size && Math.max(size.width, size.height) >= WORKING_EDGE) return { buffer, develop: 'half', pixels: knownFull };
-    // Too small to fill the working copy (or unreadable here: the edit worker reports a bad picture plainly).
-    if (!size) return { buffer, develop: 'half', pixels: knownFull };
+    // Long enough for the working copy, or unreadable here (the edit worker reports a bad picture plainly).
+    if (!size || longEdge(size) >= HALF_MIN_EDGE) return { buffer, develop: 'half', pixels: knownFull };
+    // Too short: a small sensor, developed at full size (the engine then remembers its size, so next time is one develop).
   }
   const buffer = await develops.full();
   return { buffer, develop: 'full', pixels: rgb16Size(buffer) };

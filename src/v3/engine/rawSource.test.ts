@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { developRawFor, rgb16Size, WORKING_EDGE, type RawDevelops } from './rawSource';
+import { developRawFor, HALF_MIN_EDGE, rgb16Size, WORKING_EDGE, type RawDevelops } from './rawSource';
 
 /** A 16-bit picture header in the decoder's layout (pixels left empty: only the size is read here). */
 function picture(width: number, height: number): ArrayBuffer {
@@ -52,17 +52,36 @@ test('an export always opens the full develop and reports its full size', async 
   assert.deepEqual(opened.pixels, { width: 8256, height: 5504 });
 });
 
-test('a half develop shorter than the working copy is developed again at full size, so the preview is never smaller', async () => {
-  // A 12 MP frame: its half (2120 px) would give a working copy smaller than the full develop gives.
-  const { d, calls, full } = develops(picture(4240, 2832), picture(2120, 1416));
-  assert.ok(2120 < WORKING_EDGE);
+test('a 12 or 16 MP half develop a little shorter than the working copy is kept: no second, full develop', async () => {
+  // 16 MP (4928 px: half 2464) and 12 MP (4240 px: half 2120). Developing again at full size would make these edits
+  // slower than before the half develop, for a review picture at most a fifth larger.
+  for (const [full, half] of [[picture(4928, 3264), picture(2464, 1632)], [picture(4240, 2832), picture(2120, 1416)]]) {
+    const { d, calls } = develops(full, half);
+    const opened = await developRawFor(false, d);
+    assert.deepEqual(calls, { full: 0, half: 1 });
+    assert.equal(opened.develop, 'half');
+    assert.equal(opened.buffer, half);
+    assert.equal(opened.pixels, null);
+  }
+});
+
+test('a half develop shorter than HALF_MIN_EDGE (a small sensor) is developed again at full size', async () => {
+  // An 8 MP frame: its half (1752 px) is well under the working copy.
+  const { d, calls, full } = develops(picture(3504, 2336), picture(1752, 1168));
+  assert.ok(1752 < HALF_MIN_EDGE && HALF_MIN_EDGE < WORKING_EDGE);
   const opened = await developRawFor(false, d);
   assert.deepEqual(calls, { full: 1, half: 1 });
   assert.equal(opened.develop, 'full');
   assert.equal(opened.buffer, full);
-  assert.deepEqual(opened.pixels, { width: 4240, height: 2832 });
+  assert.deepEqual(opened.pixels, { width: 3504, height: 2336 });
 });
 
+test('once a small sensor\'s full size is known, an edit runs the full develop alone, not the half one first', async () => {
+  const { d, calls } = develops(picture(3504, 2336), picture(1752, 1168));
+  const opened = await developRawFor(false, d, { width: 3504, height: 2336 });
+  assert.deepEqual(calls, { full: 1, half: 0 });
+  assert.equal(opened.develop, 'full');
+});
 test('a sensor the half develop does not cover (full size back) is used as it is, its size still not claimed', async () => {
   // X-Trans: the half develop returns the full picture; nothing in it says so, so the size stays unknown.
   const { d, calls } = develops(picture(6240, 4160), picture(6240, 4160));
