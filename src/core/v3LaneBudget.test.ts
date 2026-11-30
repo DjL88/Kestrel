@@ -208,3 +208,16 @@ test('sameBudget compares the lanes', () => {
   assert.equal(sameBudget(a, coreBudget({ cores: 16, activity: { importing: false, editing: true, exporting: false } })), false);
   assert.equal(sameBudget(null, a), false);
 });
+
+test('an export with nothing on screen to render takes every tone helper; with a render beside it they are shared', () => {
+  const b = coreBudget({ cores: 16, activity: { importing: true, editing: true, exporting: true } });
+  assert.deepEqual([toneHelpersFor(b, 'foreground', true), toneHelpersFor(b, 'background', true)], [1, 1]);
+  assert.deepEqual([toneHelpersFor(b, 'foreground', true, false), toneHelpersFor(b, 'background', true, false)], [0, 2]);
+  const alone = coreBudget({ cores: 10, activity: { importing: false, editing: false, exporting: true } });
+  assert.deepEqual([toneHelpersFor(alone, 'foreground', true, false), toneHelpersFor(alone, 'background', true, false)], [0, 3]);
+  // Never more threads than the foreground share: the two lanes and their helpers.
+  for (let cores = 1; cores <= 32; cores += 1) {
+    const x = coreBudget({ cores, activity: { importing: true, editing: false, exporting: true } });
+    assert.ok(toneHelpersFor(x, 'background', true, false) <= Math.max(0, x.foreground - 2), `${cores}`);
+  }
+});

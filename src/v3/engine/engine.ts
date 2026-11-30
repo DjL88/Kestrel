@@ -908,7 +908,9 @@ export function createV3Engine(): V3Engine {
   /** The tone helpers each lane was last told to use (a 'threads' message), so a lane is told again only when it changes. */
   const sentHelpers: Partial<Record<Lane, number>> = {};
   /** Each lane's tone helpers from the core budget: the rendering lane's, and the background lane's only while exporting. */
-  const helpersFor = (lane: Lane) => toneHelpersFor(budget, lane, exportStops.size > 0);
+  /** Something on screen is being rendered (a photo in Edit, edits queued, or a render in the foreground lane). */
+  const rendering = () => focusId !== null || editQueue.length > 0 || lanes.foreground.waiting.size > 0;
+  const helpersFor = (lane: Lane) => toneHelpersFor(budget, lane, exportStops.size > 0, rendering());
   const sendHelpers = (lane: Lane) => {
     const worker = lanes[lane].worker;
     const toneHelpers = helpersFor(lane);
