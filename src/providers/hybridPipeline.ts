@@ -232,7 +232,9 @@ export function withHybridHalfDevelop(device: HalfRunner | undefined, host: Half
     const settings = settingsOf();
     if (!file || !settings.cloudEnabled || !settings.endpoint) return device(id, signal);
     const connectivity = connectivityOf();
-    about.refresh();
+    // Not even the service's description is asked for while there is no connection.
+    const link = connectivity.snapshot();
+    if (link.online && link.service !== 'unreachable') about.refresh();
     const outcome = await runHybrid({
       stage: 'develop-half', signal, ledger: deps.ledger, connectivity,
       item: { id, bytes: file.size, megapixels: host.megapixelsOf(id), isRaw: true, onScreen: host.onScreen(id) },
