@@ -1,12 +1,12 @@
 import type { TiffExportMetadata } from '../core/tiffExportMetadata';
-import { encodeTiff16, master16Blocker, renderTurned16, shrinkRgb16, thumbRgb16, type Rgb16Image } from '../core/master16';
+import { encodeTiff16, master16Blocker, renderTurned16, thumbRgb16, type Rgb16Image } from '../core/master16';
 import { bestTurn } from '../core/orientMatch';
 import type { PhotoEdit } from '../core/photoEdits';
 import type { PhotoFraming } from '../core/photoFraming';
 import { encodePng16, provePng } from '../core/png16';
 import { thumbOf } from './rawDevelop';
 import { openSensorWorkingRaster } from './rawWorkingRaster';
-import { frameAndEditOffThread } from './raw16Edit';
+import { frameAndEditOffThread, shrinkOffThread } from './raw16Edit';
 
 /** The RAW's sensor picture at 16 bits, bound to the recorded original fingerprint when there is one. Not yet framed or edited. */
 export async function openRaw16(original: Blob, filename: string, options?: { originalSha256?: string; signal?: AbortSignal }): Promise<Rgb16Image> {
@@ -60,13 +60,16 @@ export interface Raw16Working {
   turn: number;
 }
 
-/** Develop the RAW at 16 bits once and keep a measuring-size copy (longest edge maxEdge). Same checks as renderRaw16. */
+/** Develop the RAW at 16 bits once and keep a smaller copy (longest edge maxEdge), shrunk off the main thread. Same checks as renderRaw16. */
 export async function openRaw16Working(original: Blob, filename: string, shown: HTMLImageElement, maxEdge = 512, options?: { originalSha256: string; signal?: AbortSignal }): Promise<Raw16Working> {
   options?.signal?.throwIfAborted();
   const { image: full } = await openSensorWorkingRaster(original, filename, undefined, options?.originalSha256, options?.signal);
   options?.signal?.throwIfAborted();
   const turn = await turnToShown(full, shown);
-  return { picture: shrinkRgb16(full, maxEdge), turn };
+  options?.signal?.throwIfAborted();
+  // Shrunk in a worker (a 6,048 px frame to 2,560 px is a few hundred milliseconds): the full picture is handed over, so
+  // the page thread is never held while a RAW opens, and only the small copy comes back.
+  return { picture: await shrinkOffThread(full, maxEdge, { signal: options?.signal }), turn };
 }
 
 /** The kept copy with this edit and framing applied, by the same 16-bit maths as the export; null when an edit cannot be carried at 16 bits yet. */

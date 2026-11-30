@@ -489,6 +489,64 @@ test('shrinkRgb16 averages whole blocks and never invents a level', () => {
   assert.deepEqual(Array.from(same.data), Array.from(small.data));
 });
 
+/** The old whole-block shrink, kept here to prove a whole-number ratio gives exactly the same pixels as before. */
+function wholeBlockReference(image: { width: number; height: number; data: Uint16Array }, step: number) {
+  const width = Math.floor(image.width / step), height = Math.floor(image.height / step);
+  const data = new Uint16Array(width * height * 3);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) for (let c = 0; c < 3; c += 1) {
+    let sum = 0;
+    for (let dy = 0; dy < step; dy += 1) for (let dx = 0; dx < step; dx += 1) sum += image.data[((y * step + dy) * image.width + x * step + dx) * 3 + c];
+    data[(y * width + x) * 3 + c] = Math.round(sum / (step * step));
+  }
+  return { width, height, data };
+}
+
+function noisyRgb16(width: number, height: number, seed = 7) {
+  const data = new Uint16Array(width * height * 3);
+  let state = seed;
+  for (let i = 0; i < data.length; i += 1) { state = (state * 1103515245 + 12345) >>> 0; data[i] = state >>> 16; }
+  return { width, height, data };
+}
+
+test('shrinkRgb16 at a whole-number ratio gives exactly the pixels whole blocks always gave', () => {
+  for (const [w, h, edge] of [[12, 8, 4], [12, 8, 6], [9, 6, 3], [10, 7, 5]] as const) {
+    const image = noisyRgb16(w, h);
+    const step = Math.max(w, h) / edge;
+    const got = shrinkRgb16(image, edge), want = wholeBlockReference(image, step);
+    assert.equal(got.width, want.width); assert.equal(got.height, want.height);
+    assert.deepEqual(Array.from(got.data), Array.from(want.data), `${w}x${h} to ${edge}`);
+  }
+});
+
+test('shrinkRgb16 reaches the asked edge at a fractional ratio (6,048 px to 2,560, not 2,016)', () => {
+  // A Nikon Z5II frame's shape, scaled down so the test stays quick: 6048 x 4032 to 2560 is the same 2.3625 ratio.
+  const image = noisyRgb16(756, 504);
+  const small = shrinkRgb16(image, 320);
+  assert.equal(small.width, 320, 'the long edge is the one asked for');
+  assert.equal(small.height, Math.round(504 / (756 / 320)));
+  assert.equal(small.data.length, small.width * small.height * 3);
+  // The full-size case: only the sizes, without allocating a real 24 MP picture.
+  const ratio = 6048 / 2560;
+  assert.ok(Math.round(6048 / ratio) >= 2156, 'large enough for raw16SharpEnough (98% of 2,200)');
+});
+
+test('shrinkRgb16 at a fractional ratio averages the area each pixel covers and never invents a level', () => {
+  // A flat picture stays exactly flat.
+  const flat = { width: 7, height: 5, data: new Uint16Array(7 * 5 * 3).fill(40000) };
+  assert.ok(shrinkRgb16(flat, 3).data.every((v) => v === 40000));
+  // Every level lies within the source's own range, and the mean is kept (area weights sum to one).
+  const image = noisyRgb16(23, 17, 3);
+  const small = shrinkRgb16(image, 10);
+  let min = 65535, max = 0, sourceMean = 0, smallMean = 0;
+  for (const v of image.data) { min = Math.min(min, v); max = Math.max(max, v); sourceMean += v; }
+  for (const v of small.data) { assert.ok(v >= min && v <= max); smallMean += v; }
+  sourceMean /= image.data.length; smallMean /= small.data.length;
+  assert.ok(Math.abs(sourceMean - smallMean) < 0.01 * 65535, `mean kept (${sourceMean.toFixed(0)} vs ${smallMean.toFixed(0)})`);
+  // A hard edge between two columns of a 3 px source shrunk to 2 px: the middle source pixel is split half and half.
+  const edge = { width: 3, height: 1, data: new Uint16Array([0, 0, 0, 30000, 30000, 30000, 60000, 60000, 60000]) };
+  assert.deepEqual(Array.from(shrinkRgb16(edge, 2).data), [10000, 10000, 10000, 50000, 50000, 50000]);
+});
+
 test('camera-aware denoise is accepted by the 16-bit export, validated, and runs in editRgb16', async () => {
   const { addSensorNoise, makeChart, toRgba8 } = await import('./denoiseEvalScene');
   const { DEFAULT_EDIT } = await import('./photoEdits');

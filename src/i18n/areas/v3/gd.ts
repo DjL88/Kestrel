@@ -98,6 +98,8 @@ export const gd: AreaTranslation<typeof source> = {
   reasonFrameDark: "Tha an dealbh dorcha",
   reasonFrameBright: "Tha an dealbh soilleir",
   reasonTooPlain: "Ro shìmplidh airson geurad a mheasadh",
+  reasonSharpBesideFocus: "Geur dìreach ri taobh far an do chuir an camara fòcas",
+  reasonPanning: "Dealbh panaidh: tha an cùlaibh stiallach a dh'aon ghnothach",
   reasonClipped: "Tha cuid a dh’àiteachan geal glan no dubh glan",
   reasonNoisy: "Tha an gràinne furasta fhaicinn",
   reasonStandsOut: "Tha an cuspair a’ seasamh a-mach bhon chùlaibh",

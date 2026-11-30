@@ -41,7 +41,7 @@ export interface CullMeasures {
   dhash: string; meanLab: [number, number, number];
 }
 export function measureForCull(rgba: Uint8ClampedArray, width: number, height: number, focusBox?: CullBox | null): CullMeasures;
-export function scoreCull(m: CullMeasures, iso?: number): { score: number; reasons: string[] };   // score 0..100
+export function scoreCull(m: CullMeasures, iso?: number, options?: { raw?: boolean }): { score: number; reasons: string[] };   // score 0..100; raw: a dark subject the RAW can recover costs little
 export function dhashDistance(a: string, b: string): number;                                      // 0..64
 ```
 Reason keys (all exist in the `v3` area): `reasonSharpSubject`, `reasonSoft`, `reasonFocusMissed`, `reasonFocusHit`,

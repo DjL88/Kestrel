@@ -11,19 +11,22 @@ export function pictureSourceWords(picture: PictureProvenance): { label: string;
     return {
       label: codec ? `${words.camera} (${codec})` : words.camera,
       short: words.cameraShort,
-      detail: words.cameraDetail,
+      detail: picture.zoomed ? words.cameraZoomDetail : words.cameraDetail,
     };
   }
+  // A screen-size copy and the full-size develop are told apart in the label itself, not only in the detail.
+  const raw = picture.size === 'full' ? words.rawFull : words.rawScreen;
   return {
-    label: codec ? `${words.raw} (${codec})` : words.raw,
+    label: codec ? `${raw} (${codec})` : raw,
     short: codecShort ? `${words.rawShort} ${codecShort}` : words.rawShort,
     detail: picture.size === 'full' ? words.rawFullDetail : words.rawScreenDetail,
   };
 }
 
 /**
- * Says which picture of a RAW is on screen, in words and an icon (never colour alone): the camera's embedded preview, or
- * InFlight's develop from the sensor data, Nikon HE/HE* named when the file's headers said so.
+ * Says which picture of a RAW is on screen, in words and an icon (never colour alone): the camera's embedded preview
+ * (also when it is the zoomed-in part, until the full-size develop is ready), a screen-size copy developed from the
+ * sensor data, or the full-size develop; Nikon HE/HE* named when the file's headers said so.
  */
 export default function PictureSourceBadge({ picture, compact = false, className = '' }: { picture?: PictureProvenance; compact?: boolean; className?: string }) {
   if (!picture) return null;

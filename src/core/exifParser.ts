@@ -363,7 +363,10 @@ export async function parseImageExif(
     // (RAF) or the CMT boxes (CR3), so their ISO, camera and capture time are known like any other RAW's.
     const isCr3 = isNikonRaw && lower.endsWith('.cr3');
     const raf = isNikonRaw && lower.endsWith('.raf') ? await rafExifSource(file).catch(() => null) : null;
-    const metadata = isHeif ? await readHeifExif(file) : raf ? raf : isNikonRaw ? await file.slice(0, RAW_EXIF_BYTES).arrayBuffer() : file;
+    // Where there is no FileReader (Node: the calibration kit, tests), exifr cannot read a Blob at all and every JPEG
+    // came back with no capture time; its head as a buffer reads the same EXIF (APP1 is at most 64 KB, at the start).
+    const headOnly = isNikonRaw || (typeof FileReader === 'undefined' && typeof Blob !== 'undefined' && file instanceof Blob);
+    const metadata = isHeif ? await readHeifExif(file) : raf ? raf : headOnly ? await file.slice(0, RAW_EXIF_BYTES).arrayBuffer() : file;
     if (!metadata) return { formatLabel, isEmbeddedPreviewOnly: false };
     // A RAW's maker segments (XMP, thumbnails) can sit past the bytes read or be malformed. One bad segment must not
     // lose the camera, lens and size, so a failed full read retries with only the main TIFF and EXIF directories.

@@ -98,6 +98,8 @@ export const nl: AreaTranslation<typeof source> = {
   reasonFrameDark: "De foto is donker",
   reasonFrameBright: "De foto is licht",
   reasonTooPlain: "Te egaal om de scherpte te beoordelen",
+  reasonSharpBesideFocus: "Scherp vlak naast waar de camera scherpstelde",
+  reasonPanning: "Meegetrokken opname: de strepen in de achtergrond zijn bedoeld",
   reasonClipped: "Sommige delen zijn puur wit of puur zwart",
   reasonNoisy: "Ruis is goed te zien",
   reasonStandsOut: "Het onderwerp komt los van de achtergrond",

@@ -18,11 +18,38 @@ export const GOOD_SCORE = 50;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** The suggestion tier: 'best' only for the top frame of its burst; a strong second frame of a burst is 'good'. */
-export function tierFor(score: number, groupRank: number): ShootTier {
+/**
+ * 'Best' goes to at most about this share of a shoot (the top of each burst, among the shoot's highest scores). A burst
+ * is one moment of a run (about 2-3 s, cullGrouping.ts), so a shoot has many tops; a little over a fifth keeps Best a
+ * short list while each good moment has a fair chance (on the owner's shoots, 15 % left most favourites as Good).
+ */
+export const BEST_SHARE = 0.22;
+/** ... but a small shoot may still have this many. */
+export const BEST_MIN = 3;
+
+/**
+ * The score a burst's top frame needs to be 'best' in this shoot. `topScores` are the scores of each burst's top
+ * frame; `shootSize` is how many photos the shoot has. At most about BEST_SHARE of the shoot (at least BEST_MIN) is
+ * 'best': the cut is the score of that many-th best burst top, by rank, so equal scores are never split. Scores near
+ * the top are close together on a sharp shoot (most camera-sharpened frames score 85-99), so a fixed threshold alone
+ * made a third of a shoot 'best'. Never below BEST_SCORE.
+ */
+export function bestScoreCut(topScores: readonly number[], shootSize: number = topScores.length): number {
+  const sorted = topScores.filter(finite).sort((a, b) => b - a);
+  if (!sorted.length) return BEST_SCORE;
+  const size = finite(shootSize) ? Math.max(sorted.length, shootSize) : sorted.length;
+  const allowed = Math.max(BEST_MIN, Math.ceil(size * BEST_SHARE));
+  return Math.max(BEST_SCORE, sorted[Math.min(sorted.length, allowed) - 1]);
+}
+
+/**
+ * The suggestion tier: 'best' only for the top frame of its burst, scoring at least `bestCut` (bestScoreCut of the
+ * shoot; BEST_SCORE when not given); a strong frame that is not 'best' is 'good'. Never a rejection.
+ */
+export function tierFor(score: number, groupRank: number, bestCut: number = BEST_SCORE): ShootTier {
   if (!finite(score)) return 'review';
   const top = !finite(groupRank) || groupRank <= 0;
-  if (score >= BEST_SCORE && top) return 'best';
+  if (score >= Math.max(BEST_SCORE, finite(bestCut) ? bestCut : BEST_SCORE) && top) return 'best';
   if (score >= GOOD_SCORE) return 'good';
   return 'review';
 }

@@ -146,12 +146,22 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
  * extraTurns first aligns the RAW to the picture the editor shows.
  */
 /**
- * A smaller copy of a 16-bit picture for measuring (the histogram), averaged over whole source blocks so no level is
- * invented. The longest edge becomes at most maxEdge; a picture already that small is copied unchanged.
+ * A smaller copy of a 16-bit picture (the editor's working copy, or one for measuring the histogram), averaged over the
+ * source area each new pixel covers (a box filter), so no level is invented. The longest edge becomes maxEdge exactly; a
+ * picture already that small is copied unchanged. When the source edge is a whole multiple of maxEdge, every new pixel
+ * averages one whole block, exactly as before; otherwise the blocks are fractional, so a 6,048 px frame shrunk to 2,560
+ * really is 2,560 px across, not 2,016 (whole blocks of 3), which was too soft to replace the 8-bit picture.
  */
 export function shrinkRgb16(image: Rgb16Image, maxEdge: number): Rgb16Image {
-  const step = Math.max(1, Math.ceil(Math.max(image.width, image.height) / Math.max(1, maxEdge)));
-  if (step === 1) return { width: image.width, height: image.height, data: image.data.slice() };
+  const longEdge = Math.max(image.width, image.height);
+  const target = Math.max(1, Math.floor(maxEdge));
+  if (longEdge <= target) return { width: image.width, height: image.height, data: image.data.slice() };
+  if (longEdge % target === 0) return shrinkWholeBlocks(image, longEdge / target);
+  return shrinkFractional(image, longEdge / target);
+}
+
+/** Each new pixel is the mean of one step x step block (a whole-number ratio). */
+function shrinkWholeBlocks(image: Rgb16Image, step: number): Rgb16Image {
   const width = Math.max(1, Math.floor(image.width / step));
   const height = Math.max(1, Math.floor(image.height / step));
   const data = new Uint16Array(width * height * 3);
@@ -167,6 +177,76 @@ export function shrinkRgb16(image: Rgb16Image, maxEdge: number): Rgb16Image {
       data[o] = Math.round(r / area); data[o + 1] = Math.round(g / area); data[o + 2] = Math.round(b / area);
     }
   }
+  return { width, height, data };
+}
+
+/**
+ * Along one axis shrunk by a factor of at least 1, each source pixel falls in at most two new pixels: `to` (with weight
+ * `first`) and the next (with weight `second`), each weight the share of that new pixel the source pixel covers. So a
+ * new pixel's weights sum to 1.
+ */
+function boxSplits(sourceLength: number, length: number): { to: Int32Array; first: Float64Array; second: Float64Array } {
+  const factor = sourceLength / length;
+  const to = new Int32Array(sourceLength), first = new Float64Array(sourceLength), second = new Float64Array(sourceLength);
+  for (let s = 0; s < sourceLength; s += 1) {
+    const d = Math.min(length - 1, Math.floor(s / factor));
+    const boundary = (d + 1) * factor;
+    to[s] = d;
+    if (boundary < s + 1 - 1e-9 && d + 1 < length) {
+      first[s] = (boundary - s) / factor;
+      second[s] = (s + 1 - boundary) / factor;
+    } else {
+      first[s] = 1 / factor;
+    }
+  }
+  return { to, first, second };
+}
+
+/**
+ * A fractional ratio: each new pixel averages the source area it covers, partial pixels at its edges weighted by how much
+ * of them it covers. Each source row is read once, in order, into at most two rows of sums (the new row it lies in and
+ * the next), so only those two rows are held beside the result.
+ */
+function shrinkFractional(image: Rgb16Image, factor: number): Rgb16Image {
+  const width = Math.max(1, Math.min(image.width, Math.round(image.width / factor)));
+  const height = Math.max(1, Math.min(image.height, Math.round(image.height / factor)));
+  const across = boxSplits(image.width, width), down = boxSplits(image.height, height);
+  const data = new Uint16Array(width * height * 3);
+  const n = width * 3;
+  const row = new Float64Array(n);
+  let current = new Float64Array(n), next = new Float64Array(n);
+  let currentRow = 0;
+  const flush = () => {
+    const o = currentRow * n;
+    for (let i = 0; i < n; i += 1) data[o + i] = Math.min(65535, Math.max(0, Math.round(current[i])));
+  };
+  const src = image.data, to = across.to, first = across.first, second = across.second;
+  for (let sy = 0; sy < image.height; sy += 1) {
+    while (down.to[sy] > currentRow) {
+      flush();
+      const done = current; current = next; next = done; next.fill(0);
+      currentRow += 1;
+    }
+    // Across: running sums for the new pixel being filled and the share carried into the next one. Every new pixel is
+    // reached (each covers at least one source pixel's width), so every place in `row` is written.
+    let d = 0, r = 0, g = 0, bl = 0, cr = 0, cg = 0, cb = 0;
+    for (let sx = 0, i = sy * image.width * 3; sx < image.width; sx += 1, i += 3) {
+      const t = to[sx];
+      if (t !== d) {
+        row[d * 3] = r; row[d * 3 + 1] = g; row[d * 3 + 2] = bl;
+        r = cr; g = cg; bl = cb; cr = 0; cg = 0; cb = 0; d = t;
+      }
+      const a = first[sx], b = second[sx];
+      const vr = src[i], vg = src[i + 1], vb = src[i + 2];
+      r += vr * a; g += vg * a; bl += vb * a;
+      if (b !== 0) { cr += vr * b; cg += vg * b; cb += vb * b; }
+    }
+    row[d * 3] = r; row[d * 3 + 1] = g; row[d * 3 + 2] = bl;
+    const wa = down.first[sy], wb = down.second[sy];
+    for (let i = 0; i < n; i += 1) current[i] += row[i] * wa;
+    if (wb !== 0) for (let i = 0; i < n; i += 1) next[i] += row[i] * wb;
+  }
+  flush();
   return { width, height, data };
 }
 

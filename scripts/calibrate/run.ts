@@ -15,24 +15,30 @@
  *                       Windows, no Rust needed. cargo: crates/kestrel-raw's develop_full16 example (the desktop's native
  *                       code; needs Rust; quicker).
  *   --recursive         include sub-folders.
+ *   --workers <n>       how many photos to measure at once (default: as many as the app's measure pool, poolSize).
  *
  * Writes into --out: index.html (open it in any browser), report.json, and pictures under photos/. Nothing is sent
  * anywhere: the kit turns off fetch before it starts and uses no network module. File names appear in the report, never
  * folder paths. Exit code 0 when it ran (whatever the verdicts), 2 for a usage error.
  */
 import { execSync } from 'node:child_process';
+import { availableParallelism } from 'node:os';
+import { Worker } from 'node:worker_threads';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { measureForCull, scoreCull, type CullMeasures } from '../../src/core/cullSignals';
-import { groupShoot, type GroupInput } from '../../src/core/cullGrouping';
-import { tierFor } from '../../src/core/shootPicks';
+import { burstExtras, groupShoot, type GroupInput } from '../../src/core/cullGrouping';
+import { bestScoreCut, tierFor } from '../../src/core/shootPicks';
+import { pairCaptures } from '../../src/core/capturePairs';
 import { rgb16ToRgba, shrinkRgb16 } from '../../src/core/master16';
 import { source as words } from '../../src/i18n/areas/v3/source';
 import { analyseEdit, rawAgainstCamera, type EditResult, type RawResult } from './analyse';
-import { cameraJpeg, cullPreview, developRaw, encodeJpeg, findPhotos, pictureToRgb16, readInfo, shrinkRgba, type Engine, type PhotoFile, type PhotoInfo } from './photos';
+import { cameraJpeg, developRaw, encodeJpeg, findPhotos, pictureToRgb16, shrinkRgba, type Engine, type PhotoFile, type PhotoInfo } from './photos';
+import { cullOne, type CullDone, type CullJob } from './cullWorker';
+import { poolSize } from '../../src/v3/engine/helpers';
 import { renderReport, type DevelopedPhoto, type SheetGroup, type SheetPhoto } from './report';
 import { autoVerdicts, chooseToDevelop, cullFacts, cullVerdicts, maskBuckets, maskVerdicts, ratingAgreement, rawVerdicts, readVerdict, type AutoRow, type CullRow, type MaskRow, type RawRow, type Tier } from './stats';
 
@@ -47,7 +53,7 @@ const argv = process.argv.slice(2);
 const arg = (name: string) => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
 const flag = (name: string) => argv.includes(`--${name}`);
 function usage(message: string): never {
-  console.error(`${message}\n\nUsage: npm run calibrate -- --folder <photos> [--masks <folder>] [--out <folder outside the repo>] [--develop 12|all] [--engine wasm|cargo] [--recursive]`);
+  console.error(`${message}\n\nUsage: npm run calibrate -- --folder <photos> [--masks <folder>] [--out <folder outside the repo>] [--develop 12|all] [--engine wasm|cargo] [--recursive] [--workers n]`);
   process.exit(2);
 }
 const inside = (child: string, parent: string) => { const rel = relative(resolve(parent), resolve(child)); return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel)); };
@@ -67,6 +73,31 @@ const developArg = arg('develop') ?? '12';
 const DEVELOP = developArg === 'all' ? Infinity : Number(developArg);
 if (!(DEVELOP >= 0)) usage('--develop is a number or all');
 const RECURSIVE = flag('recursive');
+const workersArg = arg('workers');
+const WORKERS = workersArg === undefined ? poolSize(availableParallelism()) : Math.floor(Number(workersArg));
+if (!(WORKERS >= 1)) usage('--workers is a number, 1 or more');
+
+/** Every job through `workers` worker threads (1: in this thread), results in job order. */
+async function cullAll(all: CullJob[], workers: number, onDone: () => void): Promise<CullDone[]> {
+  const out: CullDone[] = new Array(all.length);
+  if (workers <= 1 || all.length <= 1) {
+    for (const job of all) { out[job.index] = await cullOne(job); onDone(); }
+    return out;
+  }
+  let next = 0;
+  const pool = Array.from({ length: Math.min(workers, all.length) }, () => new Worker(new URL('./cullWorker.ts', import.meta.url)));
+  try {
+    await Promise.all(pool.map((worker) => new Promise<void>((resolve, reject) => {
+      const feed = () => { if (next < all.length) worker.postMessage(all[next++]); else resolve(); };
+      worker.on('message', (done: CullDone) => { out[done.index] = done; onDone(); feed(); });
+      worker.on('error', reject);
+      feed();
+    })));
+  } finally {
+    await Promise.all(pool.map((worker) => worker.terminate()));
+  }
+  return out;
+}
 
 mkdirSync(join(OUT, 'photos'), { recursive: true });
 const SCRATCH = join(OUT, '.scratch');
@@ -88,48 +119,66 @@ const { photos, ignored } = findPhotos(FOLDER, RECURSIVE, (p) => inside(p, OUT))
 console.log(`InFlight calibration: ${photos.length} photos in ${basename(FOLDER)}${ignored ? ` (${ignored} other files ignored)` : ''}; report in ${OUT}`);
 if (!photos.length) console.log('No photos found (RAW, JPEG, PNG or HEIC).');
 
-const items: Item[] = [];
-for (const [i, photo] of photos.entries()) {
-  const item: Item = { photo, order: i, slug: slug(photo.name, i), info: null, measures: null, thumb: null, problem: null, skipped: false, groupId: `solo-${i}`, groupRank: 0, groupSize: 1, scene: 0, tier: null };
-  items.push(item);
+// Measured in a pool of workers, as the app does (src/v3/engine/measureWorker.ts, poolSize): the same per-photo work,
+// several photos at once. Each worker reads, measures and scores one photo and writes its thumbnail.
+const items: Item[] = photos.map((photo, i) => ({ photo, order: i, slug: slug(photo.name, i), info: null, measures: null, thumb: null, problem: null, skipped: false, groupId: `solo-${i}`, groupRank: 0, groupSize: 1, scene: 0, tier: null }));
+const jobs: CullJob[] = items.map((it) => ({ index: it.order, photo: it.photo, slug: it.slug, out: OUT, scratch: SCRATCH, measureEdge: MEASURE_EDGE, thumbEdge: THUMB_EDGE }));
+let finished = 0;
+const results = await cullAll(jobs, WORKERS, () => {
+  finished += 1;
+  if (finished % 25 === 0 || finished === jobs.length) console.log(`  measured ${finished} of ${jobs.length} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
+});
+for (const done of results) {
+  const item = items[done.index];
+  Object.assign(item, { info: done.info, measures: done.measures, thumb: done.thumb, problem: done.problem });
+  if (done.measures) item.measuredFrom = done.from ?? undefined;
+  if (!done.needsDevelop || !item.info) { if (!done.measures && item.photo.kind === 'heic') item.skipped = true; continue; }
+  // As the app does (engine.ts): a RAW with no preview inside is measured from a picture developed from its sensor data.
   try {
-    item.info = await readInfo(photo);
-    const preview = await cullPreview(photo, MEASURE_EDGE, SCRATCH);
-    let px = preview.picture;
-    if (!px && photo.kind === 'raw') {
-      // As the app does (engine.ts): a RAW with no preview inside is measured from a picture developed from its sensor data.
-      console.log(`  ${photo.name}: no embedded preview, measuring a develop instead (slow) ...`);
-      const small = shrinkRgb16(await developRaw(photo.path, engine, ROOT, SCRATCH), MEASURE_EDGE);
-      px = { width: small.width, height: small.height, data: rgb16ToRgba(small) };
-      item.measuredFrom = 'a develop of the sensor data (no preview inside)';
-    }
-    if (!px) { item.problem = preview.problem; item.skipped = photo.kind === 'heic'; continue; }
-    item.measuredFrom ??= preview.from;
+    console.log(`  ${item.photo.name}: no embedded preview, measuring a develop instead (slow) ...`);
+    const small = shrinkRgb16(await developRaw(item.photo.path, engine, ROOT, SCRATCH), MEASURE_EDGE);
+    const px = { width: small.width, height: small.height, data: rgb16ToRgba(small) };
     const m = measureForCull(px.data, px.width, px.height, item.info.focusBox);
-    const { score, reasons } = scoreCull(m, item.info.iso);
+    const { score, reasons } = scoreCull(m, item.info.iso, { raw: true });
     item.measures = { ...m, score, reasons };
+    item.problem = null;
+    item.measuredFrom = 'a develop of the sensor data (no preview inside)';
     mkdirSync(join(OUT, 'photos', item.slug), { recursive: true });
     writeFileSync(join(OUT, 'photos', item.slug, 'thumb.jpg'), encodeJpeg(shrinkRgba(px, THUMB_EDGE), 82));
     item.thumb = `photos/${item.slug}/thumb.jpg`;
   } catch (error) {
     item.problem = (error as Error).message;
   }
-  if ((i + 1) % 25 === 0 || i + 1 === photos.length) console.log(`  measured ${i + 1} of ${photos.length} (${((Date.now() - started) / 1000).toFixed(0)} s)`);
 }
+const measuredSeconds = (Date.now() - started) / 1000;
 
 // The app's grouping and tiers (engine.ts regroup), from the measures and camera body alone: your ratings and decisions
 // are not fed in (the app would put a rated frame first in its burst), so the comparison with them is fair.
-const measured = items.filter((it) => it.measures);
+// A RAW + JPEG pair is one shot (as engine.ts): the RAW is grouped and tiered, its camera JPEG sits beside it untiered.
+const pairs = pairCaptures(items.filter((it) => !it.problem).map((it) => ({
+  id: it.slug, name: it.photo.name, folder: dirname(it.photo.path), ...(it.info?.takenAt !== undefined ? { takenAt: it.info.takenAt } : {}),
+})));
+const measured = items.filter((it) => it.measures && !pairs.has(it.slug));
 const inputs: GroupInput[] = measured.map((it) => ({
   id: it.slug, order: it.order, ...(it.info?.takenAt !== undefined ? { takenAt: it.info.takenAt } : {}),
   // The camera body, as the app passes it (measureWorker's exif.model is this label), so two bodies never share a burst.
   ...(it.info?.camera ? { camera: it.info.camera } : {}),
   dhash: it.measures!.dhash, meanLab: it.measures!.meanLab, score: it.measures!.score,
+  ...burstExtras(it.measures!),
 }));
 const places = groupShoot(inputs);
+const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0).map((input) => input.score), inputs.length);
 for (const it of measured) {
-  const place = places.get(it.slug) ?? { groupId: it.slug, groupRank: 0, groupSize: 1, scene: 0 };
-  Object.assign(it, place, { tier: tierFor(it.measures!.score, place.groupRank) });
+  const place = places.get(it.slug) ?? { groupId: it.slug, groupRank: 0, groupSize: 1, scene: 0, measuredRank: 0 };
+  Object.assign(it, { groupId: place.groupId, groupRank: place.groupRank, groupSize: place.groupSize, scene: place.scene }, { tier: tierFor(it.measures!.score, place.measuredRank, bestCut) });
+}
+for (const it of items) {
+  const raw = pairs.get(it.slug);
+  const place = raw ? places.get(raw) : undefined;
+  if (!raw) continue;
+  if (place) Object.assign(it, { groupId: place.groupId, groupRank: place.groupRank, groupSize: place.groupSize, scene: place.scene });
+  it.tier = null;
+  it.measuredFrom = 'paired with its RAW: one shot, culled as the RAW';
 }
 
 // ---------------------------------------------------------------- 2. develop a chosen few in full
@@ -230,7 +279,7 @@ const settings = [
   `Developed in full: ${chosen.length} of ${measured.length} (${developArg === 'all' ? 'all' : `--develop ${developArg}`}), the top frame of each burst first, then rated photos.`,
   `Subject and auto edit: src/core/classicalSubject.ts and src/core/autoDevelop.ts on a ${1024} px copy of a ${2560} px working copy, strength 1, as the V3 edit worker does; the after is rendered at full size by src/core/master16.ts.`,
   `RAW against camera JPEG: scripts/raw-gate/metrics.ts (detail and edges on the 8 sharpest 100 % crops; noise on flat tiles; colour and tone over the frame in OKLab).`,
-  `Time: ${((Date.now() - started) / 1000).toFixed(0)} s in all${timings.length ? `; develop ${(timings.reduce((s, t) => s + t.develop, 0) / timings.length).toFixed(0)} s per photo on average` : ''}; memory high-water ${Math.round(process.memoryUsage().rss / 1e6)} MB.`,
+  `Time: ${((Date.now() - started) / 1000).toFixed(0)} s in all (culling ${measuredSeconds.toFixed(0)} s with ${WORKERS} worker${WORKERS === 1 ? '' : 's'})${timings.length ? `; develop ${(timings.reduce((s, t) => s + t.develop, 0) / timings.length).toFixed(0)} s per photo on average` : ''}; memory high-water ${Math.round(process.memoryUsage().rss / 1e6)} MB.`,
 ];
 const notes = [
   'The kit resizes previews by an area average where the browser uses its own high-quality resize, so a culling score here can differ from the app\'s by a point or so.',

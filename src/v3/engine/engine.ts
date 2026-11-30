@@ -22,13 +22,14 @@ import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
 import type { PhotoFraming } from '../../core/photoFraming';
-import { groupShoot, type GroupInput } from '../../core/cullGrouping';
-import { choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
+import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../../core/cullGrouping';
+import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
+import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import {
-  autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, measuredTopIds, mergeManual, originalLook, patchKey,
+  autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
@@ -519,8 +520,18 @@ export function createV3Engine(): V3Engine {
     regroupTimer = setTimeout(() => { regroupTimer = null; regroup(); }, REGROUP_DELAY_MS);
   };
 
+  /**
+   * [cull-real-photos] JPEG id → RAW id for each RAW + JPEG pair (one shot): the RAW is grouped, tiered and picked, its
+   * camera JPEG sits beside it untiered. A RAW that could not be read leaves its JPEG a photo of its own.
+   */
+  const capturePairs = () => pairCaptures(recs.filter((rec) => rec.photo.stage !== 'unreadable').map((rec) => {
+    const where = (rec.file as File & { webkitRelativePath?: string }).webkitRelativePath ?? '';
+    return { id: rec.id, name: rec.file.name, folder: where.includes('/') ? where.slice(0, where.lastIndexOf('/')) : '', ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}) };
+  }));
+
   const regroup = () => {
-    const measured = recs.filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures);
+    const pairs = capturePairs();
+    const measured = recs.filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id));
     const inputs: GroupInput[] = measured.map((rec) => {
       const m = rec.photo.measures!;
       const camera = [rec.photo.exif.make, rec.photo.exif.model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
@@ -528,23 +539,29 @@ export function createV3Engine(): V3Engine {
         id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
         ...(camera ? { camera } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score,
         decision: rec.photo.decision, rating: rec.photo.rating,
+        // [cull-real-photos] subject detail, the sky-robust hash mask and where the subject is (optional measures extras).
+        ...burstExtras(m as { subjectDetail?: unknown; dhashMask?: unknown; focusWindow?: unknown }),
       };
     });
-    let places: Map<string, { groupId: string; groupRank: number; groupSize: number; scene: number }>;
+    let places: Map<string, GroupPlace>;
     try {
       places = groupShoot(inputs);
     } catch {
       places = new Map();
     }
-    // The tier is measured only: Best is the best-measured frame of its group. The group's own order (groupRank) puts
-    // the person's stars and keeps first, but that never changes which frame is measured Best (section 9).
-    const measuredTop = measuredTopIds(measured.map((rec) => ({
-      id: rec.id, groupId: places.get(rec.id)?.groupId ?? rec.id, score: rec.photo.measures!.score, order: rec.order,
-    })));
+    // The tier is measured only: Best is the measured best of its group (cullGrouping measuredRank: subject detail in
+    // its tie bands, then score). The group's own order (groupRank) puts the person's stars and keeps first, but that
+    // never changes which frame is measured Best (section 9). [cull-real-photos] Best is also held to the shoot's own cut
+    // (bestScoreCut over each group's measured best), and the camera JPEG of a RAW + JPEG pair shows its RAW's tier.
+    const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0).map((input) => input.score), inputs.length);
     for (const rec of recs) {
-      const place = places.get(rec.id) ?? { groupId: rec.id, groupRank: 0, groupSize: 1, scene: 0 };
-      const measuredRank = measuredTop.has(rec.id) ? 0 : 1;
-      const tier = rec.photo.measures && rec.photo.stage === 'measured' ? tierFor(rec.photo.measures.score, measuredRank) : null;
+      const partner = pairs.get(rec.id);
+      const own = places.get(partner ?? rec.id);
+      const place = own ? { groupId: own.groupId, groupRank: own.groupRank, groupSize: own.groupSize, scene: own.scene } : { groupId: rec.id, groupRank: 0, groupSize: 1, scene: 0 };
+      const measuredRank = own ? own.measuredRank : 0;
+      const judged = partner ? byId.get(partner)?.photo : rec.photo;
+      const tier = own && judged?.measures && judged.stage === 'measured' ? tierFor(judged.measures.score, measuredRank, bestCut)
+        : !partner && rec.photo.measures && rec.photo.stage === 'measured' ? tierFor(rec.photo.measures.score, measuredRank, bestCut) : null;
       const p = rec.photo;
       if (p.groupId !== place.groupId || p.groupRank !== place.groupRank || p.groupSize !== place.groupSize || p.scene !== place.scene || p.tier !== tier) {
         setPhoto(rec, { ...place, tier });
@@ -572,7 +589,18 @@ export function createV3Engine(): V3Engine {
 
   // ---------------------------------------------------------------- decisions and picks
 
+  /** [cull-real-photos] This photo and, for a RAW + JPEG pair, the other file of the shot: one decision covers both. */
+  const withPartner = (id: string): string[] => {
+    const pairs = capturePairs();
+    const partner = pairs.get(id) ?? [...pairs].find(([, raw]) => raw === id)?.[0];
+    return partner ? [id, partner] : [id];
+  };
+
   const setDecision = (id: string, decision: V3Decision) => {
+    for (const one of withPartner(id)) decideOne(one, decision);
+  };
+
+  const decideOne = (id: string, decision: V3Decision) => {
     const rec = byId.get(id);
     if (!rec || (decision !== 'keep' && decision !== 'reject' && decision !== null)) return;
     rec.touched.decision = true;
@@ -586,17 +614,21 @@ export function createV3Engine(): V3Engine {
   };
 
   const setRating = (id: string, rating: number) => {
-    const rec = byId.get(id);
-    if (!rec || !Number.isFinite(rating)) return;
-    rec.touched.rating = true;
-    setPhoto(rec, { rating: clamp(Math.round(rating), 0, 5) });
-    persist(rec);
+    if (!Number.isFinite(rating)) return;
+    for (const one of withPartner(id)) {
+      const rec = byId.get(one);
+      if (!rec) continue;
+      rec.touched.rating = true;
+      setPhoto(rec, { rating: clamp(Math.round(rating), 0, 5) });
+      persist(rec);
+    }
     scheduleRegroup();
   };
 
   const pick = (request: V3PickRequest): V3PickSummary => {
+    const pairs = capturePairs(); // [cull-real-photos] the camera JPEG of a RAW + JPEG pair is never picked as well
     const items: PickItem[] = recs
-      .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures)
+      .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id))
       .map((rec) => ({
         // "Your choice": the person's own stars, else the camera's rating from the file, put a photo in first. It never
         // changes the measured tier, and a camera reject mark is never a decision.

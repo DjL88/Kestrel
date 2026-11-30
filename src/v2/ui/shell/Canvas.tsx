@@ -35,6 +35,7 @@ import MaskOutlineLayer from './MaskOutlineLayer';
 import CropSuggestionLayer from './CropSuggestionLayer';
 import { addCropDismissal, readCropDismissals } from './cropDismissals';
 import { proposeCrop } from '../../../core/proposeCrop';
+import { shownProvenance, type ShownPicture } from '../../../core/pictureSource';
 import { createDoubleTapDetector, DOUBLE_TAP_GAP_MS } from '../../../core/touchGestures';
 import { readGesture } from '../../../core/gestureSettings';
 import { cropPatchForRect, isUntouchedCrop } from '../../engineClient/cropOps';
@@ -811,6 +812,13 @@ export default function Canvas({
   const [pictureBusy, setPictureBusy] = useState(false);
   // Zoomed in: the part on screen is being drawn at full detail. Said beside the picture, never over it.
   const [detailLoading, setDetailLoading] = useState(false);
+  // Which picture is on screen (the zoomed-in part's own source, a screen-size drawing), so the label says what is shown.
+  const [shownPicture, setShownPicture] = useState<{ photoId: string; shown: ShownPicture } | null>(null);
+  const reportShownPicture = useCallback((shown: ShownPicture) => {
+    if (!shownPhotoId) return;
+    setShownPicture((current) => (current?.photoId === shownPhotoId && current.shown.detail === shown.detail && current.shown.screenCopy === shown.screenCopy
+      ? current : { photoId: shownPhotoId, shown }));
+  }, [shownPhotoId]);
   const reportPictureSize = useCallback((size: { width: number; height: number }) => {
     if (!shownPhotoId || !(size.width > 0 && size.height > 0)) return;
     const aspect = size.width / size.height;
@@ -1616,7 +1624,8 @@ export default function Canvas({
         maskGuideId={variant === 'edited' && alt && !compareMode && maskOverlayVisible ? maskGuideId : undefined} maskGuideStyle={maskOverlayStyle} guideZoom={canvasZoom}
         maskOutline={variant === 'edited' && alt && !compareMode && hasCanvasMarks ? renderCanvasMarks : undefined}
         lookPreview={variant === 'edited' ? hoveredLook?.recipeDelta : undefined} alt={alt} className="h-full w-full" style={style}
-        onPictureSize={reportPictureSize} onBusyChange={alt ? setPictureBusy : undefined} onDetailLoading={alt ? setDetailLoading : undefined} />
+        onPictureSize={reportPictureSize} onBusyChange={alt ? setPictureBusy : undefined} onDetailLoading={alt ? setDetailLoading : undefined}
+        onShownPicture={alt && variant === 'edited' ? reportShownPicture : undefined} />
     ) : (
       <img src={photo.previewUrl} alt={alt} referrerPolicy="no-referrer" draggable={false}
         className="h-full w-full object-cover" style={{ ...style, filter }} />
@@ -2304,7 +2313,7 @@ export default function Canvas({
             </button>
           </div>
           {/* Which picture is shown, for the single view and the All formats board alike (camera preview or RAW develop). */}
-          <PictureSourceBadge picture={photo.picture?.preview} className="h-7 text-[0.6875rem]" />
+          <PictureSourceBadge picture={shownProvenance(photo.picture?.preview, canvasLayoutMode === 'single' && shownPicture?.photoId === photo.id ? shownPicture.shown : undefined)} className="h-7 text-[0.6875rem]" />
           {photo.fullDevelop && onDevelopFullSize && (
             <button
               type="button"

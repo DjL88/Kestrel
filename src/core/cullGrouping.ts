@@ -1,21 +1,30 @@
 /**
  * InFlight V3: bursts, near-duplicates and scenes, from capture time, a difference hash and a mean colour. No model.
  *
- *  - Burst: frames consecutive in time (gap <= 1.5 s) or, with no capture time, consecutive in order, split as soon as
- *    the picture changes (difference hash distance > 18 from the burst's latest frames).
+ *  - Run: frames consecutive in time (gap <= 1.5 s), ended by a clear change of colour. With no capture time:
+ *    consecutive in order, ended as soon as the picture changes (difference hash distance > 18 from the run's latest
+ *    frames). A photo with no time is walked at the time of the photo before it in order.
+ *  - Burst (a sub-burst, one moment of a run; this is the group): a timed run is cut into moments so each has its own
+ *    top frame. A moment ends after about 2-3 s of shooting (EXIF times are whole seconds), or when the picture has
+ *    moved on from its first frames: the colour drifted (the camera panned to a new background), the textured part of
+ *    the picture changed (a difference hash that ignores plain sky, whose bits flip at random), or the subject moved
+ *    across the frame. Frames of one second keep file order.
  *  - Near-duplicate: a frame that is all but the same picture (distance <= 6) as one of a group joins that group even
- *    across a small pause (<= 10 s), e.g. the same perched bird shot again a few seconds later.
+ *    across a small pause (<= 10 s), e.g. the same perched bird shot again a few seconds later; never a moment of its own
+ *    run (those stay in order).
  *  - Scene: a new one starts when the pause between groups is a minute or more, or the mean OKLab colour of one group
  *    differs clearly (deltaE > 0.12) from the group before it.
  *  - Two camera bodies (V1's rule, from src/core/burstIdentity.ts): frames from two different known bodies are never one
  *    burst or near-duplicate group, even when their shutters interleave within milliseconds. A frame continues the
  *    latest burst from its own body. A missing camera tag never splits a burst (it is unknown, not different).
  *  - Rank inside a group: the person's own choice first (starred, then kept), rejected last (V1's rule: a burst the
- *    person has already chosen from needs no other suggestion), then by score (best first), ties by order.
+ *    person has already chosen from needs no other suggestion), then by detail on the subject in the camera's larger
+ *    preview when measured (cullDetail.ts; frames within 5 % of the best are tied), then by score in whole points, ties
+ *    by order.
  *
  * Deterministic: the same items always give the same groups.
  */
-import { dhashDistance } from './cullSignals';
+import { dhashDistance, maskedHashDistance } from './cullSignals';
 
 export interface GroupInput {
   id: string; order: number; takenAt?: number; dhash: string; meanLab: [number, number, number]; score: number;
@@ -24,8 +33,25 @@ export interface GroupInput {
   /** Optional: the person's own decision and stars, so their choice holds its burst's first place. */
   decision?: 'keep' | 'reject' | null;
   rating?: number;
+  /** Optional: fine detail from the camera's larger preview (cullDetail.ts), compared only within one burst. */
+  detail?: number;
+  /** Optional: which bits of `dhash` are textured (cullSignals.ts `dhashMask`), for the sky-robust picture comparison. */
+  dhashMask?: string;
+  /** Optional: where the subject is (centre of the focus window, fractions of the frame), when the camera says. */
+  subjectAt?: [number, number];
 }
-export interface GroupPlace { groupId: string; groupRank: number; groupSize: number; scene: number }
+export interface GroupPlace {
+  groupId: string; groupRank: number; groupSize: number; scene: number;
+  /** How many frames of the burst are equally sharp at the top (within 5 %), when more than one: "several equally sharp". */
+  tiedTop?: number;
+  /** The run of continuous shooting this burst is a moment of: the groupId of the run's first burst (its own id when alone). */
+  sequenceId: string;
+  /**
+   * The same order measured only (subject detail in its tie bands, then score, then order), without the person's stars,
+   * keeps or rejects. 0 is the measured best of the group: the tier's Best follows this, never a choice (V3 section 9).
+   */
+  measuredRank: number;
+}
 
 export const BURST_GAP_MS = 1500;
 export const BURST_SPLIT_DISTANCE = 18;
@@ -33,6 +59,22 @@ export const NEAR_DUPLICATE_DISTANCE = 6;
 export const NEAR_DUPLICATE_GAP_MS = 10_000;
 export const SCENE_GAP_MS = 60_000;
 export const SCENE_COLOUR_DELTA = 0.12;
+/**
+ * Sub-bursts: one run of continuous shooting is split into moments, each with its own top frame, so a 20-second run of a
+ * bird flying past is not one burst with one "best". A sub-burst ends when it has run this long from its first frame
+ * (EXIF times are whole seconds: frames stamped in at most three consecutive seconds, about 2 to 3 s of shooting) ...
+ */
+export const SUB_BURST_SPAN_MS = 2000;
+/** ... or the mean colour has drifted this far (OKLab) from its first frames (the camera panned to a new background) ... */
+export const SUB_BURST_DRIFT = 0.06;
+/** ... or the textured part of the picture differs this much (maskedHashDistance, 0..64) from every one of its first frames ... */
+export const SUB_BURST_PICTURE = 30;
+/** ... or the subject (the focus window's centre) has moved this far across the frame (fraction of the frame's width or height). */
+export const SUB_BURST_MOVE = 0.3;
+/** The first frames of a sub-burst that later frames are compared with. */
+const SUB_BURST_ANCHOR = 3;
+/** Frames whose fine detail is within this share of the burst's sharpest count as equally sharp (a tie, not a rank). */
+export const DETAIL_TIE = 0.05;
 
 /** How many of a burst's latest frames a new frame is compared with (one odd frame, a wing across, does not split). */
 const BURST_LOOKBACK = 3;
@@ -44,7 +86,8 @@ const BODY_LOOKBACK = 4;
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-interface Group { members: GroupInput[]; firstAt: number | null; lastAt: number | null; camera: string | null }
+/** `run`: the run of continuous shooting the group belongs to (its sub-bursts share it). */
+interface Group { members: GroupInput[]; firstAt: number | null; lastAt: number | null; camera: string | null; run: number }
 
 const cameraOf = (item: GroupInput): string | null => {
   const camera = typeof item.camera === 'string' ? item.camera.trim() : '';
@@ -77,6 +120,23 @@ function meanLabOf(members: readonly GroupInput[]): [number, number, number] {
   return count ? [sum[0] / count, sum[1] / count, sum[2] / count] : [0, 0, 0];
 }
 
+/** Has this frame moved on from the sub-burst's first frames: too long, a new background, a new picture, the subject moved? */
+function subBurstEnds(group: Group, item: GroupInput, at: number): boolean {
+  if (group.firstAt !== null && at - group.firstAt > SUB_BURST_SPAN_MS) return true;
+  const anchor = group.members.slice(0, SUB_BURST_ANCHOR);
+  if (labDelta(item.meanLab, meanLabOf(anchor)) > SUB_BURST_DRIFT) return true;
+  if (typeof item.dhashMask === 'string' && anchor.every((m) => typeof m.dhashMask === 'string')) {
+    const distance = Math.min(...anchor.map((m) => maskedHashDistance(m.dhash, m.dhashMask!, item.dhash, item.dhashMask!)));
+    if (distance > SUB_BURST_PICTURE) return true;
+  }
+  const where = item.subjectAt;
+  if (where && finite(where[0]) && finite(where[1])) {
+    const placed = anchor.filter((m) => m.subjectAt && finite(m.subjectAt[0]) && finite(m.subjectAt[1]));
+    if (placed.length && placed.every((m) => Math.max(Math.abs(m.subjectAt![0] - where[0]), Math.abs(m.subjectAt![1] - where[1])) > SUB_BURST_MOVE)) return true;
+  }
+  return false;
+}
+
 const scoreOf = (item: GroupInput) => (finite(item.score) ? item.score : -Infinity);
 
 /** Place every photo in a group and a scene. Keys are the input ids; a repeated id is placed once (its first entry). */
@@ -85,12 +145,19 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
   const unique: GroupInput[] = [];
   for (const item of items) if (item && !seen.has(item.id)) { seen.add(item.id); unique.push(item); }
 
-  // Walk in capture order when every photo has a time; otherwise in the order given (times are then used only where
-  // both neighbours have one).
-  const allTimed = unique.length > 0 && unique.every((item) => finite(item.takenAt));
-  const sequence = unique.slice().sort((a, b) => (allTimed ? a.takenAt! - b.takenAt! : 0) || a.order - b.order);
+  // Walk in capture order. A photo with no time (a file whose EXIF could not be read) takes the time of the photo
+  // before it in the order given, for walking only: one untimed file no longer sends the whole shoot back to file order.
+  const byOrder = unique.slice().sort((a, b) => a.order - b.order);
+  const walkAt = new Map<GroupInput, number>();
+  let lastKnown = -Infinity;
+  for (const item of byOrder) {
+    if (finite(item.takenAt)) lastKnown = item.takenAt;
+    walkAt.set(item, lastKnown);
+  }
+  const sequence = byOrder.slice().sort((a, b) => (walkAt.get(a)! - walkAt.get(b)! || 0) || a.order - b.order);
 
   const groups: Group[] = [];
+  let runs = 0;
   for (const item of sequence) {
     const at = finite(item.takenAt) ? item.takenAt : null;
     const camera = cameraOf(item);
@@ -100,6 +167,9 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
       if (sameBody(groups[g], camera)) { current = groups[g]; break; }
     }
     let target: Group | null = null;
+    // The run this frame continues (null: it starts a new one). A sub-burst of the same run is never rejoined as a
+    // near-duplicate below: the moments of one run stay in order.
+    let run: number | null = null;
 
     if (current) {
       const last = current.members[current.members.length - 1];
@@ -107,9 +177,19 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
       // Both timed: a short gap. Otherwise: next in order is consecutive.
       const consecutive = at !== null && lastAt !== null ? Math.abs(at - lastAt) <= BURST_GAP_MS : true;
       if (consecutive) {
+        run = current.run;
         const recent = current.members.slice(-BURST_LOOKBACK);
         const distance = Math.min(...recent.map((m) => dhashDistance(m.dhash, item.dhash)));
-        if (distance <= BURST_SPLIT_DISTANCE) target = current;
+        if (at !== null && lastAt !== null) {
+          // A timed sequence (frames at most 1.5 s apart) is one run of shooting: it ends on a clear change of colour.
+          // Within it, a new moment (sub-burst) starts when the moment has moved on (subBurstEnds). The plain difference
+          // hash never splits it: over plain sky its bits flip at random, and it split real bursts into single frames
+          // that were each called "best"; only its textured bits are compared.
+          const colourJump = labDelta(item.meanLab, meanLabOf(recent)) > SCENE_COLOUR_DELTA;
+          if (colourJump) run = null;
+          else if (!subBurstEnds(current, item, at)) target = current;
+        } else if (distance <= BURST_SPLIT_DISTANCE) target = current;
+        else run = null;
       }
     }
 
@@ -118,7 +198,7 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
       let bestDistance = NEAR_DUPLICATE_DISTANCE + 1;
       for (let g = groups.length - 1; g >= Math.max(0, groups.length - DUPLICATE_GROUPS); g -= 1) {
         const group = groups[g];
-        if (!sameBody(group, camera)) continue;
+        if (!sameBody(group, camera) || group.run === run) continue;
         // With times, only across a small pause; without, only among the last few groups in order.
         if (at !== null && group.lastAt !== null && Math.abs(at - group.lastAt) > NEAR_DUPLICATE_GAP_MS) continue;
         for (const m of group.members.slice(-DUPLICATE_FRAMES)) {
@@ -136,7 +216,7 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
         target.firstAt = target.firstAt === null ? at : Math.min(target.firstAt, at);
       }
     } else {
-      groups.push({ members: [item], firstAt: at, lastAt: at, camera });
+      groups.push({ members: [item], firstAt: at, lastAt: at, camera, run: run ?? (runs += 1) });
     }
   }
 
@@ -145,6 +225,7 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
   let scene = 0;
   let previous: Group | null = null;
   let previousLab: [number, number, number] | null = null;
+  const runFirst = new Map<number, string>();
   for (const group of groups) {
     const lab = meanLabOf(group.members);
     if (previous && previousLab) {
@@ -155,8 +236,34 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
     previousLab = lab;
 
     const groupId = group.members.slice().sort((a, b) => a.order - b.order)[0].id;
-    const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || scoreOf(b) - scoreOf(a) || a.order - b.order);
-    ranked.forEach((member, rank) => places.set(member.id, { groupId, groupRank: rank, groupSize: ranked.length, scene }));
+    if (!runFirst.has(group.run)) runFirst.set(group.run, groupId);
+    // Detail on the subject first (cullDetail.ts: measured on the camera's larger preview, where frames of one burst
+    // really differ; background clutter, a subject cut by the edge or too small count against it), in bands of 5 % of
+    // the best so noise never decides; then the score in whole points (a tenth of a point is noise too); then order.
+    const sharpest = Math.max(0, ...group.members.map((m) => (finite(m.detail) ? m.detail : 0)));
+    const detailBand = (m: GroupInput) => (sharpest > 0 && finite(m.detail) ? Math.floor(Math.max(0, 1 - m.detail / sharpest) / DETAIL_TIE) : 0);
+    const measuredOrder = (a: GroupInput, b: GroupInput) => detailBand(a) - detailBand(b)
+      || Math.floor(scoreOf(b)) - Math.floor(scoreOf(a)) || a.order - b.order;
+    const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || measuredOrder(a, b));
+    const measuredRank = new Map(group.members.slice().sort(measuredOrder).map((member, rank) => [member.id, rank]));
+    const tied = sharpest > 0 ? group.members.filter((m) => finite(m.detail) && detailBand(m) === 0).length : 0;
+    ranked.forEach((member, rank) => places.set(member.id, {
+      groupId, groupRank: rank, groupSize: ranked.length, scene, sequenceId: runFirst.get(group.run)!, measuredRank: measuredRank.get(member.id)!, ...(tied > 1 ? { tiedTop: tied } : {}),
+    }));
   }
   return places;
+}
+
+/**
+ * The optional burst inputs a stored measures object carries (cullSignals.ts extras: `subjectDetail`, `dhashMask`,
+ * `focusWindow`), checked, for the app (engine.ts) and the calibration kit alike. Anything missing or malformed is left
+ * out, so measures stored before these existed still group (by time, colour and the plain hash).
+ */
+export function burstExtras(m: { subjectDetail?: unknown; dhashMask?: unknown; focusWindow?: unknown }): Pick<GroupInput, 'detail' | 'dhashMask' | 'subjectAt'> {
+  const out: Pick<GroupInput, 'detail' | 'dhashMask' | 'subjectAt'> = {};
+  if (finite(m.subjectDetail)) out.detail = m.subjectDetail;
+  if (typeof m.dhashMask === 'string' && /^[0-9a-f]{16}$/i.test(m.dhashMask)) out.dhashMask = m.dhashMask;
+  const box = m.focusWindow as { x?: unknown; y?: unknown; w?: unknown; h?: unknown } | null | undefined;
+  if (box && finite(box.x) && finite(box.y) && finite(box.w) && finite(box.h)) out.subjectAt = [box.x + box.w / 2, box.y + box.h / 2];
+  return out;
 }
