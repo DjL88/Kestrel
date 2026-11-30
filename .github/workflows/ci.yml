@@ -112,3 +112,68 @@ jobs:
           path: test-results/
           if-no-files-found: ignore
           retention-days: 7
+  # RAW quality gate (scripts/raw-gate): Kestrel's develop, with no edits, against the camera's own embedded JPEG of the
+  # same frame, on three CC0 Nikon Z8 files from raw.pixls.us (HE, HE* and 14-bit lossless; about 115 MB, cached, never
+  # committed). Fails when detail, noise, colour or tone moves the wrong way past the committed baseline
+  # (scripts/raw-gate/baseline.json); the targets (detail ratio at least 1.0, colour difference at most 2) are printed in
+  # the job summary. Runs by hand, and on PRs and main merges that touch the develop, the web decoder or the gate itself.
+  # The WebAssembly the web app ships is always measured; a PR that changes crates/kestrel-raw is also measured natively
+  # (cargo), so a develop change is gated before the WebAssembly is rebuilt.
+  raw-gate:
+    if: github.event.pull_request.draft != true
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Does this change touch the develop?
+        id: scope
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"; echo "native=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # A PR is checked out as a merge commit and main is squash-merged, so HEAD^1..HEAD is the whole change.
+          changed="$(git diff --name-only HEAD^1 HEAD)"
+          echo "$changed" | grep -Eq '^(crates/kestrel-raw|crates/kestrel-raw-wasm|src/assets/wasm|scripts/raw-gate)/|^(src/core/nefPreview\.ts|src/providers/wasiShim\.ts|scripts/fetch-raw-samples\.mjs|\.github/workflows/ci\.yml)$' \
+            && echo "run=true" >> "$GITHUB_OUTPUT" || echo "run=false" >> "$GITHUB_OUTPUT"
+          echo "$changed" | grep -Eq '^crates/kestrel-raw/' \
+            && echo "native=true" >> "$GITHUB_OUTPUT" || echo "native=false" >> "$GITHUB_OUTPUT"
+      - if: steps.scope.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - if: steps.scope.outputs.run == 'true'
+        run: npm ci --no-audit --no-fund
+      - if: steps.scope.outputs.run == 'true'
+        uses: actions/cache@v4
+        with:
+          path: raw-samples
+          key: raw-samples-gate-v1
+      - name: Fetch the CC0 Nikon Z8 samples
+        if: steps.scope.outputs.run == 'true'
+        run: node scripts/fetch-raw-samples.mjs --raw-gate
+      - name: RAW quality gate (the web app's WebAssembly)
+        if: steps.scope.outputs.run == 'true'
+        run: npm run raw-gate -- --engine wasm --out "$RUNNER_TEMP/raw-gate/wasm"
+      - if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.native == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            crates/kestrel-raw/target
+          key: raw-gate-cargo-${{ runner.os }}-${{ hashFiles('crates/kestrel-raw/Cargo.toml', 'crates/kestrel-raw/Cargo.lock') }}
+          restore-keys: raw-gate-cargo-${{ runner.os }}-
+      - name: RAW quality gate (native develop, crates/kestrel-raw)
+        # Also when the WebAssembly step failed, so both sets of numbers are reported.
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.native == 'true' }}
+        run: npm run raw-gate -- --engine cargo --out "$RUNNER_TEMP/raw-gate/cargo"
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.scope.outputs.run == 'true'
+        with:
+          name: raw-gate-crops
+          path: ${{ runner.temp }}/raw-gate/
+          if-no-files-found: ignore
+          retention-days: 14

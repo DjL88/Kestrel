@@ -186,20 +186,49 @@ export interface V3PickSummary {
 
 export type V3ExportFormat = 'jpeg' | 'tiff16';
 
+/**
+ * The ready-to-post formats (src/v3/engine/formats.ts): the whole picture at full size or 2048 px, Instagram 4:5 and
+ * 1:1, a 9:16 story, 3:2 (2:3 for an upright picture) and 16:9. Shaped ones are cropped round the subject.
+ */
+export type V3FormatId = 'full' | 'long2048' | 'ig45' | 'ig11' | 'story' | 'r32' | 'r169';
+
+/**
+ * How one file was framed, said to the person:
+ * whole: the whole picture; subject: round the subject with room; tight: the whole subject, with little room;
+ * kept-whole: the subject is larger than this shape can show, so the whole picture was kept rather than cut;
+ * focus: no subject found, slid to keep the camera's focus point; centred: no subject or focus point, the middle.
+ */
+export type V3FrameFit = 'whole' | 'subject' | 'tight' | 'kept-whole' | 'focus' | 'centred';
+
 export interface V3ExportRequest {
   photoIds: string[];
   format: V3ExportFormat;
-  /** Long edge in px, or null for full size. */
+  /** Long edge in px, or null for full size. Used only when `formats` is absent. */
   longEdge: number | null;
   /** JPEG quality 0.5..1. */
   quality: number;
+  /** Several formats of each photo in one go, from one develop. Absent = one whole-picture file at `longEdge`. */
+  formats?: V3FormatId[];
+}
+
+/** One file saved by an export. */
+export interface V3ExportedFile {
+  id: string;
+  format: V3FormatId;
+  name: string;
+  width: number;
+  height: number;
+  fit: V3FrameFit;
 }
 
 export interface V3ExportProgress {
+  /** Photos finished (saved or failed). */
   done: number;
   total: number;
   current: string | null;
   failed: { id: string; message: string }[];
+  /** Files saved so far, in order. */
+  files?: V3ExportedFile[];
 }
 
 // ---------------------------------------------------------------- the engine

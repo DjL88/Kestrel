@@ -529,18 +529,21 @@ export default function Canvas({
   // else the subject, else the centre, from the preview, so the zoom menu can name where it will go and both zooms are
   // instant. Only the view moves; nothing is judged sharp. A result from a detector box alone (the 'Zoom to the detected
   // subject' preview) is for Zoom to eye only: sharedZoomFocus keeps it from 100%, zoom-in and the focus ring.
-  const [zoomFocus, setZoomFocus] = useState<{ photoId: string; focus: ZoomFocus; subject: PictureBox | null; subjectSource: SubjectSource | null } | null>(null);
-  const focusSearch = useRef<{ photoId: string; promise: Promise<ZoomFocus | null> } | null>(null);
+  // Keyed by the preview as well as the photo: straight after import `previewUrl` is the small thumbnail until the full
+  // preview is made (frameToPhoto), and an answer found on the thumbnail (often "centre") must not outlive it.
+  const [zoomFocus, setZoomFocus] = useState<{ photoId: string; previewUrl: string; focus: ZoomFocus; subject: PictureBox | null; subjectSource: SubjectSource | null } | null>(null);
+  const focusSearch = useRef<{ photoId: string; previewUrl: string; promise: Promise<ZoomFocus | null> } | null>(null);
   const findZoomFocus = (photoId: string): Promise<ZoomFocus | null> => {
-    if (focusSearch.current?.photoId === photoId) return focusSearch.current.promise;
     const previewUrl = photoRef.current?.id === photoId ? photoRef.current.previewUrl : '';
+    if (focusSearch.current?.photoId === photoId && focusSearch.current.previewUrl === previewUrl) return focusSearch.current.promise;
     if (!previewUrl) return Promise.resolve(null);
+    const current = (search: typeof focusSearch.current) => search?.photoId === photoId && search.previewUrl === previewUrl;
     const promise = lookForZoomFocus(photoId, previewUrl).then((lookup) => {
-      if (lookup.kind !== 'ready') { if (focusSearch.current?.photoId === photoId) focusSearch.current = null; return null; }
-      setZoomFocus((current) => (focusSearch.current?.photoId === photoId ? { photoId, focus: lookup.focus, subject: lookup.subject, subjectSource: lookup.subjectSource } : current));
+      if (lookup.kind !== 'ready') { if (current(focusSearch.current)) focusSearch.current = null; return null; }
+      setZoomFocus((was) => (current(focusSearch.current) ? { photoId, previewUrl, focus: lookup.focus, subject: lookup.subject, subjectSource: lookup.subjectSource } : was));
       return lookup.focus;
     });
-    focusSearch.current = { photoId, promise };
+    focusSearch.current = { photoId, previewUrl, promise };
     return promise;
   };
   const focusKind = zoomFocus && zoomFocus.photoId === photo?.id ? zoomFocus.focus.kind : null;
@@ -575,7 +578,8 @@ export default function Canvas({
   useEffect(() => {
     const photoId = photo?.id;
     if (!photoId) return;
-    if (focusSearch.current?.photoId === photoId && zoomFocus?.photoId === photoId) return;
+    const previewUrl = photo?.previewUrl ?? '';
+    if (focusSearch.current?.photoId === photoId && focusSearch.current.previewUrl === previewUrl && zoomFocus?.photoId === photoId && zoomFocus.previewUrl === previewUrl) return;
     focusSearch.current = null;
     // A short wait, so flicking through photos never queues a search for each one. Found results are kept, so coming
     // back to a photo is instant.

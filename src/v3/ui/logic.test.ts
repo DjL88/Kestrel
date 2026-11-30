@@ -206,7 +206,7 @@ test('export: each file shows waiting, exporting, saved or failed from the engin
 
 test('words: every reason, step and message key the engine and core send has V3 words', () => {
   const keys = [
-    'reasonSharpSubject', 'reasonSharpSomewhere', 'reasonFrameDark', 'reasonFrameBright', 'reasonSoft', 'reasonFocusMissed', 'reasonFocusHit', 'reasonWellExposed', 'reasonDark', 'reasonBright',
+    'reasonSharpSubject', 'reasonSharpSomewhere', 'reasonFrameDark', 'reasonFrameBright', 'reasonSoft', 'reasonTooPlain', 'reasonFocusMissed', 'reasonFocusHit', 'reasonWellExposed', 'reasonDark', 'reasonBright',
     'reasonClipped', 'reasonNoisy', 'reasonStandsOut', 'reasonWouldClip', 'reasonWouldLoseDetail', 'reasonColourShift', 'reasonNoSafeEdit',
     'didLift', 'didDarken', 'didShadows', 'didHighlights', 'didContrast', 'didWarmth', 'didVibrance', 'didSubjectLift', 'didSubjectDetail',
     'didDenoise', 'didBackgroundDenoise', 'didGuardHighlights', 'didNothing',

@@ -1,0 +1,48 @@
+{
+  "note": "Kestrel develop vs the camera's embedded JPEG on the CC0 raw.pixls.us Nikon Z8 samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.",
+  "engine": "wasm",
+  "files": [
+    {
+      "file": "Nikon_Z8_high_efficiency_low.NEF",
+      "sha256": "82df041542b8d328738443bb5ff3373b396e406ecc8cbe7dc3b35252790c53e7",
+      "detailRatio": 0.604,
+      "gradientRatio": 0.599,
+      "noiseRatio": 0.633,
+      "dE": 1.916,
+      "dL": 1.156,
+      "da": 0.126,
+      "db": -0.169,
+      "chromaRatio": 0.976,
+      "toneMaxDiff": 1.572,
+      "contrastRatio": 0.979
+    },
+    {
+      "file": "Nikon_Z8_raw_high_efficiency_hight.NEF",
+      "sha256": "ea8b093cd11c946c5eeb501b775859e8e617ce1d79577abc41b233c339e4004c",
+      "detailRatio": 0.63,
+      "gradientRatio": 0.599,
+      "noiseRatio": 1.075,
+      "dE": 1.956,
+      "dL": 1.21,
+      "da": 0.119,
+      "db": -0.135,
+      "chromaRatio": 0.982,
+      "toneMaxDiff": 1.687,
+      "contrastRatio": 0.978
+    },
+    {
+      "file": "Nikon_Z8_raw_14_bit_lossless_compression.NEF",
+      "sha256": "c13a8675294456b9c979e6c1e556951654f35377b2870af2874bfb556f21ce40",
+      "detailRatio": 0.611,
+      "gradientRatio": 0.598,
+      "noiseRatio": 1.136,
+      "dE": 1.905,
+      "dL": 1.139,
+      "da": 0.107,
+      "db": -0.156,
+      "chromaRatio": 0.982,
+      "toneMaxDiff": 1.663,
+      "contrastRatio": 0.979
+    }
+  ]
+}

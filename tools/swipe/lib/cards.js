@@ -7,11 +7,14 @@
 //     { "item_id": "p1", "image": "p1.jpg", "task": "mask", "candidate_id": "m1",
 //       "candidate": { "kind": "polygon", "polygons": [[[x, y], ...]] } },             // 0..1, even-odd, one or more rings
 //     { "item_id": "p1", "image": "p1.jpg", "task": "mask", "candidate_id": "m2",
-//       "candidate": { "kind": "alpha", "file": "p1.m2.png" } } ] }                    // alpha (or grey) PNG, any size, stretched to the image
+//       "candidate": { "kind": "alpha", "file": "p1.m2.png" } },                       // alpha (or grey) PNG, any size, stretched to the image
+//     { "item_id": "p1", "image": "p1.after.jpg", "task": "edit", "candidate_id": "e1",
+//       "candidate": { "kind": "before_after", "before": "p1.before.jpg", "steps": [{ "key": "didLift", "value": 0.4 }], "recipe": {} } } ],
+//     "files": { "p1.after.jpg": "data:image/jpeg;base64,..." } }                       // optional: pictures inside the manifest, so a pack can be one file
 // `candidate.source` is a free label for the producer. It is saved but never shown (blind judging).
 export const CARDS_FORMAT = 'inflight-swipe-cards/1';
 export const TASKS = ['cull', 'crop', 'mask', 'edit', 'colour'];
-export const PACK_TASKS = ['cull', 'crop', 'mask'];
+export const PACK_TASKS = ['cull', 'crop', 'mask', 'edit'];
 // Reasons the person can tick on a cull card before choosing keep, reject or maybe.
 export const CULL_REASONS = [['blurry', 'Blurry'], ['bad_exposure', 'Bad exposure'], ['subject_too_small', 'Subject too small'], ['eyes_closed', 'Eyes closed'], ['bad_composition', 'Bad composition'], ['duplicate', 'Duplicate'], ['other', 'Other']];
 
@@ -31,11 +34,21 @@ export const TASK_CONTROLS = {
     { id: 'close', label: 'Close', key: 'ArrowUp', shown: '↑' }, { id: 'missed', label: 'Missed', key: 'ArrowDown', shown: '↓' },
     { id: 'skip', label: 'Unsure, skip', key: 'u', shown: 'U' },
   ],
+  // An automatic edit, shown as the photo before and after it.
+  edit: [
+    { id: 'good', label: 'Good edit', key: 'ArrowRight', shown: '→' }, { id: 'bad', label: 'Bad edit', key: 'ArrowLeft', shown: '←' },
+    { id: 'too_strong', label: 'Too strong', key: 'ArrowUp', shown: '↑' }, { id: 'too_weak', label: 'Too weak', key: 'ArrowDown', shown: '↓' },
+    { id: 'skip', label: 'Unsure, skip', key: 'u', shown: 'U' },
+  ],
 };
 export const SWIPE_DIRS = ['right', 'left', 'up', 'down'];
 export const swipeVerdicts = (task) => Object.fromEntries(TASK_CONTROLS[task].slice(0, 4).map((c, i) => [SWIPE_DIRS[i], c]));
 
 const num01 = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
+const bareName = (f) => typeof f === 'string' && f !== '' && !f.includes('/') && !f.includes('\\') && f !== '.' && f !== '..';
+const MAX_RECIPE_CHARS = 100000;
+// Pictures carried inside a manifest: bare file name -> base64 data URL of a JPEG, PNG or WebP.
+const DATA_URL = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/;
 
 // Checks one candidate. Returns a cleaned copy, or null when it cannot be drawn.
 export function cleanCandidate(task, c) {
@@ -60,6 +73,21 @@ export function cleanCandidate(task, c) {
     }
     if (c.kind === 'alpha' && typeof c.file === 'string' && c.file && !c.file.includes('/') && !c.file.includes('\\')) return { kind: 'alpha', file: c.file, ...(source ? { source } : {}) };
   }
+  if (task === 'edit') {
+    // The card's `image` is the edited picture; `before` is the same photo as it was. Steps and recipe are saved, never shown.
+    if (c.kind !== 'before_after' || !bareName(c.before)) return null;
+    const steps = Array.isArray(c.steps) ? c.steps : [];
+    if (!steps.every((st) => st && typeof st.key === 'string' && st.key && (st.value === undefined || (typeof st.value === 'number' && Number.isFinite(st.value))))) return null;
+    let recipe;
+    if (c.recipe !== undefined) {
+      if (!c.recipe || typeof c.recipe !== 'object' || Array.isArray(c.recipe)) return null;
+      const text = JSON.stringify(c.recipe);
+      if (text.length > MAX_RECIPE_CHARS) return null;
+      recipe = JSON.parse(text);
+    }
+    return { kind: 'before_after', before: c.before, steps: steps.map((st) => (st.value === undefined ? { key: st.key } : { key: st.key, value: st.value })),
+      ...(recipe ? { recipe } : {}), ...(source ? { source } : {}) };
+  }
   return null;
 }
 
@@ -81,7 +109,25 @@ export function parseCards(text) {
       modelScore: num01(it.model_score) ? it.model_score : null, uncertainty: num01(it.uncertainty) ? it.uncertainty : null,
       round: Number.isInteger(it.round) ? it.round : (Number.isInteger(obj.round) ? obj.round : 0), holdout: it.holdout === true });
   });
-  return { items, round: Number.isInteger(obj.round) ? obj.round : 0, problems, ok: true };
+  // Optional pictures inside the manifest (one-file packs). Bad entries are skipped and counted, like bad items.
+  const files = {};
+  if (obj.files && typeof obj.files === 'object' && !Array.isArray(obj.files)) {
+    for (const [name, url] of Object.entries(obj.files)) {
+      if (bareName(name) && typeof url === 'string' && DATA_URL.test(url)) files[name] = url;
+      else problems.push(`A picture inside the pack (${bareName(name) ? name : 'bad name'}) could not be used.`);
+    }
+  }
+  return { items, round: Number.isInteger(obj.round) ? obj.round : 0, problems, files, ok: true };
+}
+
+// A data URL from `files` as bytes and a type, for turning into a File in the browser.
+export function dataUrlBytes(url) {
+  const m = DATA_URL.exec(url);
+  if (!m) return null;
+  const bin = atob(url.slice(url.indexOf(',') + 1));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, type: `image/${m[1]}` };
 }
 
 // The one record schema. Old records (mode pick/judge/ab) are read as task `colour`/`edit`; new ones carry the fields directly.

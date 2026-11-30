@@ -7,7 +7,7 @@
  * under one lock, and the developed buffer is handed straight to the edit worker, which lets it go after shrinking.
  */
 import type {
-  V3AutoResult, V3Decision, V3EditState, V3Engine, V3Exif, V3ExportProgress, V3ExportRequest, V3Kind, V3Photo,
+  V3AutoResult, V3Decision, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3Kind, V3Photo,
   V3PickRequest, V3PickSummary, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
@@ -17,14 +17,18 @@ import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import {
-  clamp, countsOf, detectKind, editOrder, exportFileName, kindFromName, mergeManual, originalLook, patchKey, patchRecipe,
+  clamp, countsOf, detectKind, editOrder, kindFromName, mergeManual, originalLook, patchKey, patchRecipe,
   photoKey, poolSize, recipeWithStrength, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
-import { downloadBlob, DOWNLOAD_GAP_MS, pause } from './export';
+import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { formatFileName, holdFor } from './formats';
 import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply } from './protocol';
 
 const HEAD_BYTES = 64;
+/** Admitting chosen files: at least this many per slice, then until the slice has taken this long (see addFiles). */
+const ADMIT_MIN_FILES = 16;
+const ADMIT_SLICE_MS = 8;
 const REGROUP_DELAY_MS = 300;
 const RENDER_DELAY_MS = 120;
 const MEASURE_TIMEOUT_MS = 60_000;
@@ -59,6 +63,16 @@ const emptyEdit = (): V3EditState => ({
   status: 'none', progress: 0, auto: null, recipe: null, strength: 1, beforeUrl: null, afterUrl: null, maskUrl: null,
   fromSensor: false, pixels: null, message: null,
 });
+
+/**
+ * A user-timing mark for the large-import benchmark (tests/v3-scale.spec.ts with scripts/v3/scale-fixtures.mjs). Marks are
+ * cheap, stay in this page and are read by nothing else; a browser without user timing simply has none.
+ */
+function mark(name: string, detail?: unknown): void {
+  try {
+    if (typeof performance !== 'undefined' && typeof performance.mark === 'function') performance.mark(name, detail === undefined ? undefined : { detail });
+  } catch { /* user timing is optional */ }
+}
 
 /** An i18n key carried by an error, or the fallback. */
 function keyOf(error: unknown, fallback: string): string {
@@ -112,12 +126,22 @@ export function createV3Engine(): V3Engine {
     if (current) return current;
     const photos = recs.map((rec) => rec.photo);
     const counts = countsOf(photos);
-    current = { photos, counts, importing: counts.arriving > 0, lastPick, canDevelopRaw, canDecodeHeic };
+    current = { photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic };
     return current;
   };
 
+  /** Photos still arriving (not yet measured or found unreadable), for the benchmark's marks. */
+  let arrivingCount = 0;
+  let firstMeasuredMarked = false;
+
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
+    const was = rec.photo.stage;
     rec.photo = { ...rec.photo, ...patch };
+    if (was === 'arriving' && rec.photo.stage !== 'arriving') {
+      arrivingCount = Math.max(0, arrivingCount - 1);
+      if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
+      if (arrivingCount === 0 && admitting() === 0) mark('v3:measured-all', { total: recs.length });
+    }
     changed();
   };
 
@@ -166,6 +190,7 @@ export function createV3Engine(): V3Engine {
       rec.editRestored = true;
     }
     setPhoto(rec, patch);
+    if (patch.decision !== undefined || patch.rating !== undefined) scheduleRegroup();
     editRestoredPick(rec);
   };
 
@@ -333,29 +358,61 @@ export function createV3Engine(): V3Engine {
     pumpMeasure();
   };
 
+  /**
+   * Files chosen but not yet admitted. Admitting one asks the browser for its size and date (a file-system look-up on
+   * the page's own thread: about 0.75 ms each, 1.5 s for 2,000 files), so files are admitted in short slices: the first
+   * photos go to the measure workers at once and the page keeps drawing. Every file is admitted, in the order chosen.
+   */
+  const admitQueue: File[] = [];
+  let admitHead = 0;
+  let admitTimer: ReturnType<typeof setTimeout> | null = null;
+  const admitting = () => admitQueue.length - admitHead;
+
   const addFiles = (files: readonly File[]) => {
     if (disposed) return;
-    for (const file of files) {
-      const key = photoKey(file);
-      if (keys.has(key)) continue; // the same file twice in one session is one photo
-      const id = `p${(nextId += 1)}`;
-      const photo: V3Photo = {
-        id, name: file.name, size: file.size, kind: kindFromName(file.name), stage: 'arriving', exif: {},
-        thumbUrl: null, measures: null, groupId: id, groupRank: 0, groupSize: 1, scene: 0, tier: null,
-        decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null,
-      };
-      const rec: Rec = {
-        id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
-        restoredManual: undefined, editRestored: false, sensorMeasureTried: false,
-        touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
-      };
-      recs.push(rec);
-      byId.set(id, rec);
-      keys.set(key, rec);
-      void restore(rec);
-      intakeChain = intakeChain.then(() => intake(rec)).catch(() => undefined);
+    mark('v3:add', { files: files.length });
+    for (const file of files) admitQueue.push(file);
+    if (!admitTimer) admitSlice();
+  };
+
+  const admitSlice = () => {
+    admitTimer = null;
+    if (disposed) return;
+    const started = performance.now();
+    // A hidden tab draws no frames, so there is nothing to keep smooth, and its timers are slowed to about one a second
+    // (far more after five minutes): 2,000 files in slices would take minutes to admit. Admit the rest at once.
+    const hidden = typeof document !== 'undefined' && document.hidden === true;
+    let admitted = 0;
+    while (admitHead < admitQueue.length && (hidden || admitted < ADMIT_MIN_FILES || performance.now() - started < ADMIT_SLICE_MS)) {
+      admitOne(admitQueue[admitHead]);
+      admitHead += 1;
+      admitted += 1;
     }
+    if (admitHead >= admitQueue.length) { admitQueue.length = 0; admitHead = 0; }
+    else admitTimer = setTimeout(admitSlice, 0);
     changed();
+  };
+
+  const admitOne = (file: File) => {
+    const key = photoKey(file);
+    if (keys.has(key)) return; // the same file twice in one session is one photo
+    const id = `p${(nextId += 1)}`;
+    const photo: V3Photo = {
+      id, name: file.name, size: file.size, kind: kindFromName(file.name), stage: 'arriving', exif: {},
+      thumbUrl: null, measures: null, groupId: id, groupRank: 0, groupSize: 1, scene: 0, tier: null,
+      decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null,
+    };
+    const rec: Rec = {
+      id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
+      restoredManual: undefined, editRestored: false, sensorMeasureTried: false,
+      touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
+    };
+    recs.push(rec);
+    arrivingCount += 1;
+    byId.set(id, rec);
+    keys.set(key, rec);
+    void restore(rec);
+    intakeChain = intakeChain.then(() => intake(rec)).catch(() => undefined);
   };
 
   // ---------------------------------------------------------------- grouping and tiers
@@ -370,7 +427,12 @@ export function createV3Engine(): V3Engine {
     const measured = recs.filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures);
     const inputs: GroupInput[] = measured.map((rec) => {
       const m = rec.photo.measures!;
-      return { id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score };
+      const camera = [rec.photo.exif.make, rec.photo.exif.model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
+      return {
+        id: rec.id, order: rec.order, ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
+        ...(camera ? { camera } : {}), dhash: m.dhash, meanLab: m.meanLab, score: m.score,
+        decision: rec.photo.decision, rating: rec.photo.rating,
+      };
     });
     let places: Map<string, { groupId: string; groupRank: number; groupSize: number; scene: number }>;
     try {
@@ -386,6 +448,24 @@ export function createV3Engine(): V3Engine {
         setPhoto(rec, { ...place, tier });
       }
     }
+    if (arrivingCount === 0 && admitting() === 0) mark('v3:grouped', groupSummary());
+  };
+
+  /** What the benchmark checks once everything is measured: nothing lost, nothing rejected, unreadable files named. */
+  const groupSummary = () => {
+    const tiers = { best: 0, good: 0, review: 0 };
+    const groups = new Set<string>();
+    const scenes = new Set<number>();
+    const unreadable: { name: string; problem: string | null }[] = [];
+    let measured = 0, rejected = 0;
+    for (const rec of recs) {
+      const p = rec.photo;
+      if (p.stage === 'measured') { measured += 1; groups.add(p.groupId); scenes.add(p.scene); }
+      if (p.stage === 'unreadable') unreadable.push({ name: p.name, problem: p.problem });
+      if (p.tier) tiers[p.tier] += 1;
+      if (p.decision === 'reject') rejected += 1;
+    }
+    return { total: recs.length, measured, unreadable, rejected, tiers, groups: groups.size, scenes: scenes.size };
   };
 
   // ---------------------------------------------------------------- decisions and picks
@@ -399,6 +479,8 @@ export function createV3Engine(): V3Engine {
     if (decision === 'reject' && rec.photo.picked) { patch.picked = false; rec.touched.picked = true; unqueue(rec); }
     setPhoto(rec, patch);
     persist(rec);
+    // The person's choice holds its burst's first place, so the suggestion tiers follow it.
+    scheduleRegroup();
   };
 
   const setRating = (id: string, rating: number) => {
@@ -407,6 +489,7 @@ export function createV3Engine(): V3Engine {
     rec.touched.rating = true;
     setPhoto(rec, { rating: clamp(Math.round(rating), 0, 5) });
     persist(rec);
+    scheduleRegroup();
   };
 
   const pick = (request: V3PickRequest): V3PickSummary => {
@@ -735,10 +818,11 @@ export function createV3Engine(): V3Engine {
 
   const exportPhotos = async (request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress> => {
     const ids = [...new Set(request.photoIds)];
-    const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [] };
-    const report = () => { try { onProgress({ ...progress, failed: [...progress.failed] }); } catch { /* the caller's own error */ } };
+    const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
+    const report = () => { try { onProgress({ ...progress, failed: [...progress.failed], files: [...files] }); } catch { /* the caller's own error */ } };
     const used = new Set<string>();
-    const longEdge = request.longEdge && request.longEdge > 0 ? Math.round(request.longEdge) : null;
+    const formats = exportFormatsOf(request);
+    const files: V3ExportedFile[] = [];
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
     report();
@@ -761,11 +845,17 @@ export function createV3Engine(): V3Engine {
           const reply = await runHeavy(async () => {
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);
-            return askEdit({ type: 'export', job: (nextJob += 1), source: opened.source, recipe, format, longEdge, quality }, opened.transfer, EXPORT_TIMEOUT_MS);
+            const hold = holdFor(rec.photo.edit.auto?.subject, rec.photo.exif.focusBox);
+            return askEdit({ type: 'export', job: (nextJob += 1), source: opened.source, recipe, format, quality, formats, hold }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length);
           });
           if (reply.type !== 'exported') throw new Error('msgExportFailed');
-          downloadBlob(reply.file, exportFileName(rec.file.name, format, used));
-          await pause(DOWNLOAD_GAP_MS);
+          for (const out of reply.files) {
+            const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
+            downloadBlob(out.file, name);
+            files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit });
+            report();
+            await pause(DOWNLOAD_GAP_MS);
+          }
         } catch (error) {
           const key = keyOf(error, 'msgExportFailed');
           progress.failed.push({ id, message: key === 'msgEditTimedOut' ? 'msgExportTimedOut' : key === 'msgEditFailed' ? 'msgExportFailed' : key });
@@ -776,7 +866,7 @@ export function createV3Engine(): V3Engine {
     }
     progress.current = null;
     report();
-    return { ...progress, failed: [...progress.failed] };
+    return { ...progress, failed: [...progress.failed], files: [...files] };
   };
 
   // ---------------------------------------------------------------- clear and dispose
@@ -798,6 +888,11 @@ export function createV3Engine(): V3Engine {
     }
     if (editWorker) editWorker.postMessage({ type: 'forget' } satisfies EditJob);
     recs.length = 0;
+    admitQueue.length = 0;
+    admitHead = 0;
+    if (admitTimer) { clearTimeout(admitTimer); admitTimer = null; }
+    arrivingCount = 0;
+    firstMeasuredMarked = false;
     byId.clear();
     keys.clear();
     lastPick = null;
