@@ -1,10 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
 // Owner decision 5 (25 Nov): several taps add or remove parts, and several subjects can be selected, with the optional
-// EfficientSAM-Ti pack. Needs the converted model files served by the build (VITE_EFFICIENTSAM_{ENCODER,DECODER}_URL,
+// pack, now SAM 2.1 hiera-tiny. Needs the model files served by the build (VITE_SAM21_{ENCODER,ENCODER_DATA,DECODER,DECODER_DATA}_URL,
 // see .env.example); without them the pack is not offered and this spec is skipped. Reading a photo takes about half a
 // minute in single-thread WASM, so the timeout is long.
-test.skip(!process.env.KESTREL_TAP_SELECT, 'Set KESTREL_TAP_SELECT=1 and build with the EfficientSAM-Ti URLs to run this.');
+test.skip(!process.env.KESTREL_TAP_SELECT, 'Set KESTREL_TAP_SELECT=1 and build with the SAM 2.1 URLs to run this.');
 test.setTimeout(300_000);
 
 // The Masks panel opens from the desktop tool rail; the phone mask layout (one tool row, #1399) is checked in its own slice.

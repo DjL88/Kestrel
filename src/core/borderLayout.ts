@@ -16,7 +16,7 @@
  * The same plan is used for the preview and the export, so they match. Pure: no DOM. Unit-tested in borderLayout.test.ts.
  */
 
-export type BorderKind = 'none' | 'warmWhite' | 'black' | 'fromPhoto';
+export type BorderKind = 'none' | 'warmWhite' | 'black' | 'fromPhoto' | 'custom';
 
 export interface BorderSpec {
   kind: BorderKind;
@@ -24,6 +24,8 @@ export interface BorderSpec {
   width: number;
   /** A deeper band at the bottom for details. */
   deeperBottom?: boolean;
+  /** 'custom': any colour the person picked, #rrggbb. */
+  colour?: string;
 }
 
 export interface PixelBox { x: number; y: number; width: number; height: number }
@@ -48,7 +50,7 @@ export const MAX_BORDER_PERCENT = 15;
 export const DEEP_BOTTOM_FACTOR = 3;
 export const DEEP_BOTTOM_MIN = 0.06;
 
-export const BORDER_COLOURS: Readonly<Record<Exclude<BorderKind, 'none' | 'fromPhoto'>, string>> = {
+export const BORDER_COLOURS: Readonly<Record<Exclude<BorderKind, 'none' | 'fromPhoto' | 'custom'>, string>> = {
   warmWhite: '#f4efe8',
   black: '#000000',
 };
@@ -58,9 +60,11 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /** A spec read back safely. */
 export function cleanBorder(value: Partial<BorderSpec> | null | undefined): BorderSpec {
-  const kind: BorderKind = value && ['none', 'warmWhite', 'black', 'fromPhoto'].includes(value.kind as string) ? (value.kind as BorderKind) : 'none';
+  const colour = typeof value?.colour === 'string' && /^#[0-9a-f]{6}$/i.test(value.colour) ? value.colour.toLowerCase() : null;
+  let kind: BorderKind = value && ['none', 'warmWhite', 'black', 'fromPhoto', 'custom'].includes(value.kind as string) ? (value.kind as BorderKind) : 'none';
+  if (kind === 'custom' && !colour) kind = 'none';
   const width = value && finite(value.width) ? clamp(value.width, 0, MAX_BORDER_PERCENT) : 0;
-  return { kind, width: kind === 'none' ? 0 : width, deeperBottom: kind !== 'none' && !!value?.deeperBottom };
+  return { kind, width: kind === 'none' ? 0 : width, deeperBottom: kind !== 'none' && !!value?.deeperBottom, ...(kind === 'custom' && colour ? { colour } : {}) };
 }
 
 /** The border's pixel widths on a shape of this size: sides and top, and bottom. */
@@ -130,6 +134,7 @@ export function colourFromPhoto(rgba: Uint8ClampedArray | Uint8Array, width: num
 export function borderFill(spec: BorderSpec, photoColour: string | null): string | null {
   if (spec.kind === 'none' || spec.width <= 0) return null;
   if (spec.kind === 'fromPhoto') return photoColour && /^#[0-9a-f]{6}$/i.test(photoColour) ? photoColour.toLowerCase() : BORDER_COLOURS.warmWhite;
+  if (spec.kind === 'custom') return spec.colour && /^#[0-9a-f]{6}$/i.test(spec.colour) ? spec.colour.toLowerCase() : BORDER_COLOURS.warmWhite;
   return BORDER_COLOURS[spec.kind];
 }
 

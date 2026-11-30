@@ -1,0 +1,17 @@
+BioCLIP 2 (species names for best photos and picks, opt-in desktop download)
+
+Model: imageomics/bioclip-2 (Imageomics Institute), https://huggingface.co/imageomics/bioclip-2
+Weights: released under the MIT License (model card licence tag). Code: https://github.com/Imageomics/bioclip , MIT.
+Paper: Gu et al., "BioCLIP 2: Emergent Properties from Scaling Hierarchical Contrastive Learning", 2025.
+
+InFlight downloads, only after the person agrees, an fp16 ONNX conversion of the image encoder made from the authors'
+open_clip_model.safetensors (revision 2957b322090f9cb17ae72c71981c7218a28d81e0), pinned by SHA-256 in
+src/core/optionalModels.ts (BIOCLIP2). The species vector files in the same pack are BioCLIP 2 text embeddings of species
+names from CC BY 4.0 lists (attribution in NOTICE.md).
+
+MIT License: https://opensource.org/license/mit . The copyright notice and permission notice in the upstream LICENSE
+(https://github.com/Imageomics/bioclip/blob/main/LICENSE) must travel with the weights.
+
+Licence verdict: AMBER. The training data (TreeOfLife-200M) includes some images under non-commercial terms. The owner
+accepted this on 30 Nov 2026 ("They are safe"): opt-in download, species for best photos and picks only, always shown as
+a suggestion for the person to confirm, with a kill switch (src/core/featureSwitches.ts "species-best-picks").

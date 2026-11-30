@@ -1,22 +1,31 @@
 /**
  * Choose's "Group by: Parts of the day | Subjects | None" on V3 photos, over the pure grouping in
  * src/core/shootGroups.ts. This file adapts V3 photos to it, keeps the person's renames, splits and merges, and works out
- * each subject's look (colour, shape, size) from the grid preview with the classical subject finder. Nothing is
- * recognised: subject groups are always labelled approximate. Pure except the small storage helpers (try/catch, a
+ * each subject's look (colour, shape, size) from the grid preview with the classical subject finder. With the subject
+ * labels pack, photos are first grouped by what they show (src/core/subjectKinds.ts: "Birds", "Aircraft", a species when
+ * every sure one agrees); look-alike groups of the rest stay labelled approximate. Pure except the small storage helpers (try/catch, a
  * window that cannot store still works).
  */
 import type { SubjectFound } from '../../core/classicalSubject';
 import { toOklab } from '../../core/colourCheck';
 import {
-  readGroupEdits, shootGrouping, type GroupBy, type GroupEdit, type ShootGroup, type ShootGrouping, type ShootPhoto,
+  isGroupBy, readGroupEdits, shootGrouping, type GroupBy, type GroupEdit, type ShootGroup, type ShootGrouping, type ShootPhoto,
 } from '../../core/shootGroups';
 import type { V3Photo } from '../contract';
+import { isSubjectKind, kindWordKey, speciesShown } from '../../core/subjectKinds';
 import { sortPhotos, type ChooseSort } from './filters';
 
 export type SubjectLook = NonNullable<ShootPhoto['subject']>;
 
 /** A photo's place in the shoot (its import order), for sorting and ties. */
 export type OrderOf = (photo: V3Photo) => number;
+
+/** The camera body and lens a photo's file names: make and model joined (the make left out when the model repeats it). */
+export function cameraOf(photo: Pick<V3Photo, 'exif'>): { camera?: string; lens?: string } {
+  const make = photo.exif.make?.trim() ?? '', model = photo.exif.model?.trim() ?? '', lens = photo.exif.lens?.trim() ?? '';
+  const camera = model && make && !model.toLowerCase().startsWith(make.toLowerCase().split(/\s+/)[0]) ? `${make} ${model}` : (model || make);
+  return { ...(camera ? { camera } : {}), ...(lens ? { lens } : {}) };
+}
 
 /** V3 photos as the grouping sees them. A photo whose subject look is not known has none (never guessed). */
 export function shootPhotos(photos: readonly V3Photo[], looks: ReadonlyMap<string, SubjectLook | null>): ShootPhoto[] {
@@ -27,7 +36,16 @@ export function shootPhotos(photos: readonly V3Photo[], looks: ReadonlyMap<strin
     meanLab: photo.measures?.meanLab ?? null,
     scene: photo.scene,
     subject: looks.get(photo.id) ?? null,
+    ...subjectOf(photo),
+    ...cameraOf(photo),
   }));
+}
+
+/** A photo's kind and sure species from the pipeline (src/core/subjectKinds.ts); nothing when not known. */
+export function subjectOf(photo: Pick<V3Photo, 'found'>): { kind: ShootPhoto['kind']; sureSpecies: string | null } {
+  const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as ShootPhoto['kind'] : null;
+  const species = speciesShown(photo.found?.species ?? null, kind ?? null);
+  return { kind, sureSpecies: species?.sure ? species.name : null };
 }
 
 /** The grouping the person sees: automatic, then their own edits replayed. */
@@ -136,7 +154,7 @@ export function saveGroupEdits(edits: readonly GroupEdit[]): void {
 export function loadGroupBy(): GroupBy {
   try {
     const value = localStorage.getItem(BY_KEY);
-    return value === 'subjects' || value === 'none' || value === 'parts' ? value : 'parts';
+    return isGroupBy(value) ? value : 'parts';
   } catch { return 'parts'; }
 }
 
@@ -157,7 +175,14 @@ export function groupNameFor(photos: readonly V3Photo[], photoId: string, words:
 }
 
 /** The name to show: the person's own, else "Part 2", "Subject 1 (approximate)", "No subject found". */
-export function groupName(group: ShootGroup, words: Readonly<Record<string, string>>): string {
+export function groupName(group: ShootGroup, words: Readonly<Record<string, string>>, pluralSpecies: (name: string) => string = (n) => n): string {
   if (group.name) return group.name;
+  if (group.label) return group.label;
+  if (group.defaultKey === 'groupKind' && group.kindName) {
+    const name = group.kindName;
+    if (name.form === 'species') return pluralSpecies(name.species);
+    const kind = words[kindWordKey(name.kind)] ?? name.kind;
+    return name.form === 'kinds' ? (words.chGroupKinds ?? '{kind} · {count}').replace('{kind}', kind).replace('{count}', String(name.count)) : kind;
+  }
   return (words[group.defaultKey] ?? group.defaultKey).replace('{n}', String(group.index));
 }

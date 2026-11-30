@@ -98,3 +98,9 @@ export const ADJUST_GROUPS: readonly { id: AdjustGroupId; sliders: readonly Slid
 
 /** Every Adjust slider, in group order. */
 export const ADJUST_SLIDERS: readonly SliderSpec[] = ADJUST_GROUPS.flatMap((group) => group.sliders);
+
+/**
+ * Highlights and Whites again, on the Auto tab as "Bright parts", so a too-bright subject can be pulled back without
+ * leaving the tab you judge the photo on. The same specs as Adjust › Light (one slider, two places).
+ */
+export const BRIGHT_SLIDERS: readonly SliderSpec[] = ADJUST_GROUPS[0].sliders.filter((s) => s.field === 'highlights' || s.field === 'whites');

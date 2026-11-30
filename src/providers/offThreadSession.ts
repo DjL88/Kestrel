@@ -40,7 +40,14 @@ export interface OffThreadOptions {
    * can run it, creating the session fails instead of falling back to this thread. Default true.
    */
   onThisThreadFallback?: boolean;
+  /**
+   * The graph's weights when they are kept beside it (an .onnx_data file, as SAM 2.1's export is published), by the name
+   * the graph refers to them by. Already checked against their pinned SHA-256, like the graph itself.
+   */
+  externalData?: readonly ExternalWeights[];
 }
+
+export interface ExternalWeights { path: string; data: Uint8Array }
 
 const copyOf = (data: Float32Array | BigInt64Array) => (data instanceof BigInt64Array ? new BigInt64Array(data) : new Float32Array(data));
 
@@ -52,17 +59,18 @@ export async function createOffThreadSession(id: string, bytes: Uint8Array, opti
   const startWorker = options.startWorker === undefined ? (typeof Worker === 'undefined' ? null : defaultWorker) : options.startWorker;
   if (startWorker) {
     try {
-      return await inWorker(id, bytes, startWorker, options.onLost, options.outputs);
+      return await inWorker(id, bytes, startWorker, options.onLost, options.outputs, options.externalData);
     } catch (problem) {
       if (options.onThisThreadFallback === false) throw problem;
       console.warn(`The ${id} model could not start in the background; running it here instead.`, problem);
     }
   }
   if (options.onThisThreadFallback === false) throw new Error(`The ${id} model can only run in the background, and that is not possible here.`);
-  return onThisThread(id, bytes);
+  return onThisThread(id, bytes, options.externalData);
 }
 
-async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker, onLost?: () => void, wanted?: readonly string[]): Promise<OffThreadSession> {
+async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker, onLost?: () => void, wanted?: readonly string[],
+  externalData?: readonly ExternalWeights[]): Promise<OffThreadSession> {
   const worker = startWorker();
   const pending = new Map<number, { resolve: (outputs: Record<string, ModelTensor>) => void; reject: (error: Error) => void }>();
   let nextId = 1;
@@ -109,7 +117,9 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
   // A copy goes to the worker, so the caller's bytes stay usable.
   const copy = bytes.slice();
   // Two of these workers can run at once (subject outline and photo similarity), so each gets half the spare cores.
-  worker.postMessage({ type: 'init', model: copy.buffer, ort: ortPlanForWorkers(2) }, [copy.buffer]);
+  const external = (externalData ?? []).map(({ path, data }) => ({ path, data: data.slice().buffer as ArrayBuffer }));
+  worker.postMessage({ type: 'init', model: copy.buffer, ort: ortPlanForWorkers(2), ...(external.length ? { externalData: external } : {}) },
+    [copy.buffer, ...external.map((file) => file.data)]);
   let names: { inputNames: string[]; outputNames: string[] };
   try {
     names = await ready;
@@ -144,9 +154,9 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
   };
 }
 
-async function onThisThread(id: string, bytes: Uint8Array): Promise<OffThreadSession> {
+async function onThisThread(id: string, bytes: Uint8Array, externalData?: readonly ExternalWeights[]): Promise<OffThreadSession> {
   const ort = await loadOrt();
-  const session = await createTimedSession(ort, id, bytes, ortOptions());
+  const session = await createTimedSession(ort, id, bytes, externalData?.length ? { ...ortOptions(), externalData: [...externalData] } : ortOptions());
   return {
     inputNames: session.inputNames,
     outputNames: session.outputNames,

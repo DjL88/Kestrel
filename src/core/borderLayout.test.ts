@@ -92,3 +92,9 @@ test('colour from photo: the average colour, softened towards its grey', () => {
   assert.ok(r < 200 && b > 40, 'softened');
   assert.equal(colourFromPhoto(rgba, 5, 5), null);
 });
+
+test('a border can be any colour the person picks; a bad colour is no border', () => {
+  assert.deepEqual(cleanBorder({ kind: 'custom', width: 4, colour: '#1A2B3C' }), { kind: 'custom', width: 4, deeperBottom: false, colour: '#1a2b3c' });
+  assert.equal(borderFill(cleanBorder({ kind: 'custom', width: 4, colour: '#1A2B3C' }), null), '#1a2b3c');
+  assert.deepEqual(cleanBorder({ kind: 'custom', width: 4, colour: 'teal' }), { kind: 'none', width: 0, deeperBottom: false });
+});

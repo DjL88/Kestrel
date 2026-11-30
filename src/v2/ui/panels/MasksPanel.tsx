@@ -1,6 +1,6 @@
 import React from 'react';
 import type { MaskGeometryField, MaskLayer, MaskLayerPart, MaskPlacement, Photo, TapSelectState, WorkspaceActions, WorkspaceStore } from '../contract';
-import { EFFICIENTSAM_TI, optionalModelBytes } from '../../../core/optionalModels';
+import { SAM21_TINY, optionalModelBytes } from '../../../core/optionalModels';
 import { MAX_MASK_PARTS } from '../../../core/maskTypes';
 import { STRINGS } from '../strings';
 import BrandIcon, { type BrandIconName } from '../icons/BrandIcon';
@@ -496,7 +496,7 @@ export default function MasksPanel({
   );
 }
 
-const TAP_MB = (optionalModelBytes(EFFICIENTSAM_TI) / 1_000_000).toFixed(0);
+const TAP_MB = (optionalModelBytes(SAM21_TINY) / 1_000_000).toFixed(0);
 
 /** Tap to select: the optional pack offer, then the session controls. Words carry every state; nothing is colour alone. */
 function TapSelectSection({ photo, state, actions }: { photo: Photo; state: TapSelectState; actions: NonNullable<MasksPanelProps['tapActions']> }) {

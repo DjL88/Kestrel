@@ -1,8 +1,8 @@
 /**
  * "Edit my best": how many (5 to 50, never more than there are measured photos; it starts at the engine's suggestion),
- * then one primary button that picks with variety, starts the edits and opens Edit. The person's choices (keeps, stars,
- * the camera's own ratings) go in first; the line under it says how many. On a computer it is the footer under the grid;
- * on a phone the stepper and the button sit in the thumb row above the tab bar.
+ * then one primary button, "Edit 50 picks", that picks with variety, starts the edits and opens Edit. The person's
+ * choices (keeps, stars, the camera's own ratings) go in first; a short line says how many. On a computer it is one slim
+ * row under the grid (56 px at most); on a phone the stepper and the button sit in the thumb row above the tab bar.
  */
 import { useId, useState } from 'react';
 import type { V3Engine, V3Snapshot } from '../contract';
@@ -49,7 +49,7 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   );
   const primary = (
     <button type="button" className="v3-primary v3-edit-best" disabled={count <= 0} onClick={start} title={T.chTipEditBest} data-testid="v3-edit-best">
-      <span>{say('editBest', { count })}</span><Icon name="right" size={18} />
+      <span>{say('editPicksCount', { count })}</span><Icon name="right" size={18} />
     </button>
   );
 
@@ -63,11 +63,11 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
 
   return (
     <footer className="v3-pickbar" aria-labelledby={`${id}-title`} data-testid="v3-pickbar">
-      <h2 id={`${id}-title`} className="v3-pickbar-title">{T.chEditMyBest}</h2>
+      <h2 id={`${id}-title`} className="v3-pickbar-title" title={T.chTipEditBest}>{T.chEditMyBest}</h2>
       {stepper}
-      <label className="v3-check"><input type="checkbox" checked={spreadBursts} onChange={(e) => setSpreadBursts(e.currentTarget.checked)} /><span>{T.chOnePerBurst}</span></label>
-      <label className="v3-check"><input type="checkbox" checked={spreadScenes} onChange={(e) => setSpreadScenes(e.currentTarget.checked)} /><span>{T.chSpread}</span></label>
-      <p className="v3-muted v3-pickbar-hint">
+      <label className="v3-check" title={T.chTipOnePerBurst}><input type="checkbox" checked={spreadBursts} onChange={(e) => setSpreadBursts(e.currentTarget.checked)} /><span>{T.chOnePerBurst}</span></label>
+      <label className="v3-check" title={T.chTipSpread}><input type="checkbox" checked={spreadScenes} onChange={(e) => setSpreadScenes(e.currentTarget.checked)} /><span>{T.chSpread}</span></label>
+      <p className="v3-muted v3-pickbar-hint" title={measured === 0 ? T.noPhotosToPick : choices.total > 0 ? say('chChoicesFirst', { count: choices.total, here: choices.here, camera: choices.camera }) : T.chChoicesFirstNone}>
         {measured === 0 ? T.noPhotosToPick
           : choices.total > 0 ? say('chChoicesFirst', { count: choices.total, here: choices.here, camera: choices.camera }) : T.chChoicesFirstNone}
       </p>

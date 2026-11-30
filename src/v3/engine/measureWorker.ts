@@ -3,21 +3,22 @@
  * One measure worker of the pool: reads a photo's EXIF, takes its preview (a RAW's embedded JPEG, otherwise the picture
  * itself; for a RAW with none inside, a picture the engine developed from the sensor data), shrinks it to at most 512 px,
  * measures it with classical maths (no model) and returns the measures plus a JPEG tile thumbnail. One job at a time.
- *
- * It also makes, when asked (a 'preview' job), the camera's largest embedded preview of a RAW shrunk to at most 2560 px,
- * which Edit shows before the RAW is developed. That is still the camera's preview, and is labelled so.
+ * Asked for a screen preview instead (`ScreenJob`), it returns a RAW's embedded mid JPEG as it is, or the picture at
+ * most 2,048 px.
  */
 import { parseImageExif } from '../../core/exifParser';
-import { extractMidJpegPreview, extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview, MID_PREVIEW_MAX_EDGE } from '../../core/nefPreview';
+import { extractMidJpegPreview, extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview, MID_PREVIEW_MAX_EDGE, shownJpegSize } from '../../core/nefPreview';
 import { measureDetail, shrinkArea } from '../../core/cullDetail';
 import { measureForCull, scoreCull } from '../../core/cullSignals';
 import type { V3Exif, V3Measures } from '../contract';
 import { parseRgb16, rgb16ToRgba, shrinkRgb16 } from '../../core/master16';
 import { decodeSmall, type Rgba8 } from './decode';
 import { cameraMarks, focusBoxFrom } from './helpers';
-import type { MeasureJob, MeasureReply, PreviewJob, PreviewReply } from './protocol';
+import type { MeasureJob, MeasureReply, ScreenJob, ScreenReply } from './protocol';
 
 const MEASURE_EDGE = 512;
+/** A screen preview made from the picture (not a camera's own copy) is encoded at this JPEG quality. */
+const SCREEN_QUALITY = 0.92;
 /**
  * A JPEG's EXIF (APP1, at most 64 KB) sits at the start of the file. Reading only this much spares the reader the rest of
  * a large file, and the 4 MB scan for edit history that V3 does not use. Nothing found in the head: the whole file.
@@ -64,11 +65,26 @@ async function previewOf(job: MeasureJob): Promise<Blob | null> {
 }
 
 /** The camera's mid-size copy (RAW: embedded 1,620 px JPEG; camera JPEG: its own copy at the end), or null. */
-async function midPreviewOf(job: MeasureJob): Promise<Blob | null> {
+async function midPreviewOf(job: Pick<MeasureJob, 'file' | 'kind' | 'picture'>): Promise<Blob | null> {
   if (job.picture) return null;
   if (job.kind === 'raw') return extractMidRawPreview(job.file).catch(() => null);
   if (job.kind === 'jpeg') return extractMidJpegPreview(job.file).catch(() => null);
   return null;
+}
+
+/**
+ * The screen preview: a RAW's embedded mid JPEG blob itself (never re-encoded; null when it has none, and the thumbnail
+ * stays), a JPEG already within 2,048 px as it is, otherwise the picture decoded to at most 2,048 px at quality 0.92.
+ */
+async function screenPreview(job: ScreenJob): Promise<Blob | null> {
+  if (job.kind === 'raw') return midPreviewOf(job);
+  const source = job.picture ?? job.file;
+  if (!job.picture && job.kind === 'jpeg') {
+    const shown = await shownJpegSize(source).catch(() => null);
+    if (shown && Math.max(shown.width, shown.height) <= MID_PREVIEW_MAX_EDGE) return source;
+  }
+  const { canvas } = await decodeSmall(source, MID_PREVIEW_MAX_EDGE);
+  return canvas.convertToBlob({ type: 'image/jpeg', quality: SCREEN_QUALITY });
 }
 
 function onCanvas(pixels: Rgba8): { canvas: OffscreenCanvas; pixels: Rgba8 } {
@@ -134,27 +150,13 @@ async function measure(job: MeasureJob): Promise<MeasureReply> {
   return { type: 'measured', job: job.job, exif, measures, thumb, width: pixels.width, height: pixels.height };
 }
 
-/** The camera's largest embedded preview, upright, at most `job.edge` px, as a JPEG; null when the RAW has none. */
-async function largePreview(job: PreviewJob): Promise<PreviewReply> {
-  const none: PreviewReply = { type: 'preview', job: job.job, preview: null, width: 0, height: 0 };
-  const embedded = await extractRawPreview(job.file).catch(() => null);
-  if (!embedded) return none;
-  try {
-    const { canvas, pixels } = await decodeSmall(embedded, job.edge);
-    const preview = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.85 });
-    return { type: 'preview', job: job.job, preview, width: pixels.width, height: pixels.height };
-  } catch {
-    return none;
-  }
-}
-
-self.onmessage = async (event: MessageEvent<MeasureJob | PreviewJob>) => {
-  if (event.data.type === 'preview') {
-    const asked = event.data;
-    self.postMessage(await largePreview(asked).catch((): PreviewReply => ({ type: 'preview', job: asked.job, preview: null, width: 0, height: 0 })));
+self.onmessage = async (event: MessageEvent<MeasureJob | ScreenJob>) => {
+  const job = event.data;
+  if (job.type === 'screen') {
+    const preview = await screenPreview(job).catch(() => null);
+    self.postMessage({ type: 'screen', job: job.job, preview } satisfies ScreenReply);
     return;
   }
-  const job = event.data;
   let reply: MeasureReply;
   try {
     reply = await measure(job);
