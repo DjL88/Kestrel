@@ -17,5 +17,6 @@ export const relink = {
   msgRelinked: "Relinked: {count}.",
   msgRelinkNone: "No file there has the same name and size.",
   msgReopenMissing: "{name}: {count} not found where they were. Relink them on Add, or carry on without them.",
+  msgReopenDropped: "{count} photos dropped in earlier could not be remembered. Add them again to see them.",
   msgAddFailed: "Those photos could not be added. Try again, or choose a smaller folder.",
 };

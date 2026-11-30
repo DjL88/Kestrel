@@ -8,7 +8,7 @@
  * exactly as before and older projects (which have no list) still open.
  */
 import { sanitisePersisted, type PersistedPhoto } from './helpers';
-import { sanitiseLocations, type V3FileLocation } from './locations';
+import { sanitiseDropped, sanitiseLocations, type V3ProjectFiles } from './locations';
 
 const DB_NAME = 'inflight-v3';
 const STORE = 'photos';
@@ -131,40 +131,41 @@ export function indexedDbBackend(): KeyValueBackend | null {
 }
 
 export interface LocationStore {
-  /** The project's photo locations; none for a project kept before locations (or on the web). */
-  read(projectId: string): Promise<V3FileLocation[]>;
-  /** Queue the project's whole list (coalesced per project). */
-  write(projectId: string, files: readonly V3FileLocation[]): void;
+  /** The project's photo locations and dropped-in count; none for a project kept before locations (or on the web). */
+  read(projectId: string): Promise<V3ProjectFiles>;
+  /** Queue the project's whole record (coalesced per project). */
+  write(projectId: string, entry: V3ProjectFiles): void;
   flush(): Promise<void>;
   remove(projectId: string): Promise<void>;
 }
 
 export function openLocationStore(backend: KeyValueBackend | null = indexedDbBackend()): LocationStore {
-  const pending = new Map<string, V3FileLocation[]>();
+  const pending = new Map<string, V3ProjectFiles>();
   let timer: ReturnType<typeof setTimeout> | null = null;
   const flush = async () => {
     if (timer) { clearTimeout(timer); timer = null; }
     const batch = [...pending.entries()];
     pending.clear();
     if (!backend) return;
-    for (const [id, files] of batch) {
-      try { await backend.put(id, { files }); } catch { /* storage refused: the project just does not remember where */ }
+    for (const [id, entry] of batch) {
+      try { await backend.put(id, entry); } catch { /* storage refused: the project just does not remember where */ }
     }
   };
   return {
     async read(projectId) {
       const queued = pending.get(projectId);
-      if (queued) return [...queued];
-      if (!backend) return [];
+      if (queued) return { files: [...queued.files], dropped: [...queued.dropped] };
+      if (!backend) return { files: [], dropped: [] };
       try {
-        const value = await backend.get(projectId);
-        return sanitiseLocations(value && typeof value === 'object' ? (value as { files?: unknown }).files : undefined);
+        const value = (await backend.get(projectId)) as { files?: unknown; dropped?: unknown } | null | undefined;
+        const stored = value && typeof value === 'object' ? value : {};
+        return { files: sanitiseLocations(stored.files), dropped: sanitiseDropped(stored.dropped) };
       } catch {
-        return [];
+        return { files: [], dropped: [] };
       }
     },
-    write(projectId, files) {
-      pending.set(projectId, [...files]);
+    write(projectId, entry) {
+      pending.set(projectId, { files: [...entry.files], dropped: [...entry.dropped] });
       if (!timer) timer = setTimeout(() => { void flush(); }, WRITE_DELAY_MS);
     },
     flush,

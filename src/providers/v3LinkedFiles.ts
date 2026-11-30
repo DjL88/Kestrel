@@ -5,23 +5,39 @@
  * page is never given a file's path, so V3 on the web adds files exactly as before.
  */
 import type { V3LinkedFile } from '../v3/contract';
-import { nameOfPath, type V3FileLocation, type V3FileStat } from '../v3/engine/locations';
+import { nameOfPath, sameFileNow, type V3FileLocation, type V3FileStat } from '../v3/engine/locations';
+import { previewOn } from '../core/previewFeatures';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import { pickFolderNatively, pickPhotosNatively, type PickedPhoto } from './linkedOriginals';
 import { discoverPhotoPaths } from './nativeFolderDiscovery';
 import { nativePhotoStats, oneWholeFileReadAtATime } from './nativeImportIo';
 import { PHOTO_EXTENSIONS } from '../core/rawFormats';
 
-/** Linking needs the desktop app on a computer (phone shells hand over copies, not paths). */
-export const canLinkFiles = () => isDesktopApp() && !isMobileShell();
+/**
+ * Linking needs the desktop app on a computer (phone shells hand over copies, not paths). It is a preview, off unless
+ * switched on in Settings → Preview features, until it has been run and measured in the desktop app: each read is a
+ * whole-file read across the bridge. Off, the desktop app adds photos exactly as before.
+ */
+export const canLinkFiles = () => isDesktopApp() && !isMobileShell() && previewOn('v3LinkedProjects');
 
 /** Where a linked photo is, as a project keeps it (a reopened or relinked one keeps its recorded location as it was). */
 export const locationOf = (file: Pick<V3LinkedFile, 'path' | 'name' | 'size' | 'lastModified'>): V3FileLocation =>
   (file as { location?: V3FileLocation }).location ?? { path: file.path, name: nameOfPath(file.path), size: file.size, lastModified: file.lastModified };
 
+/** What is at this path now, as the engine's rules compare it (size and time on disk). */
+async function statNow(path: string): Promise<V3FileStat> {
+  const fs = await import('@tauri-apps/plugin-fs');
+  const info = await fs.stat(path);
+  return { size: info.size, lastModified: info.mtime ? info.mtime.getTime() : 0 };
+}
+
+const NOT_THIS_PHOTO = 'Linked original differs from the photo that was added.';
+
 /**
- * The original at this location, read when needed. It must still have the recorded size, or it is refused (a different
- * photo now at the same path is never shown as this one). The recorded time is kept, so its kept decisions come back.
+ * The original at this location, read when needed. It must still have the recorded size and time on disk (with the
+ * slack cards need, `sameFileNow`) before and after the read, or it is refused. Same-size files are common (uncompressed
+ * RAWs), so size alone is not enough. Name, size and time are what is checked: the bytes themselves are not hashed. The
+ * recorded time is kept on the File, so its kept decisions come back.
  */
 export function linkedFile(location: V3FileLocation): V3LinkedFile & { location: V3FileLocation } {
   const { path, name, size, lastModified } = location;
@@ -29,14 +45,14 @@ export function linkedFile(location: V3FileLocation): V3LinkedFile & { location:
     path, name, size, lastModified, location,
     async read() {
       const fs = await import('@tauri-apps/plugin-fs');
-      const before = await fs.stat(path);
-      if (before.size !== size) throw new Error('Linked original differs from the photo that was added.');
+      if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       // One whole-file read at a time, as V2's import: several at once make a spinning disk seek between files.
       const bytes = await oneWholeFileReadAtATime(() => fs.readFile(path));
-      if (bytes.byteLength !== size) throw new Error('Linked original changed while it was read.');
+      if (bytes.byteLength !== size || !sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
       return new File([bytes], name, { lastModified });
     },
     async head(bytes) {
+      if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       const { openLinkedRange } = await import('./rangeBlob');
       const range = await openLinkedRange(path, size, '', Math.min(size, bytes));
       try {

@@ -77,4 +77,6 @@ export const ga: AreaTranslation<typeof source> = {
   importTimingsDesc: "Cuireann sé cnaipe le hEolas faoin leagan tógála a chóipeálann an fad a thóg gach céim den iompórtáil dheireanach. Níl aon ghrianghraf ná ainm comhaid san áireamh.",
   selectSimilarName: "Roghnaigh limistéar cosúil",
   selectSimilarDesc: "Cuireann sé Roghnaigh limistéar cosúil le Maisc. Roghnaíonn tapáil picteilíní tadhlacha de dhath agus de ghile cosúil. Ní aimsíonn sé an t-ábhar.",
+  v3LinkedProjectsName: "Cuimhníonn tionscadail InFlight V3 ar a ngrianghraif",
+  v3LinkedProjectsDesc: "An aip deisce amháin. Nasctar grianghraif a chuirtear le InFlight V3 leis an áit ina bhfuil siad, ionas go n-athosclaíonn tionscadal iad, agus aimsíonn Athnasc na cinn a bogadh. Léitear gach grianghraf ina iomláine óna fhillteán, rud a d’fhéadfadh a bheith níos moille.",
 };

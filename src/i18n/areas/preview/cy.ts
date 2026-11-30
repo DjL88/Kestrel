@@ -77,4 +77,6 @@ export const cy: AreaTranslation<typeof source> = {
   importTimingsDesc: "Yn ychwanegu botwm at Gwybodaeth am yr adeiliad sy'n copïo pa mor hir y cymerodd pob cam o'r mewnforio diwethaf. Does dim lluniau nac enwau ffeiliau wedi'u cynnwys.",
   selectSimilarName: "Dewis ardal debyg",
   selectSimilarDesc: "Yn ychwanegu Dewis ardal debyg at Masgiau. Mae tap yn dewis picseli cyfagos o liw a disgleirdeb tebyg. Nid yw'n dod o hyd i'r gwrthrych.",
+  v3LinkedProjectsName: "Prosiectau InFlight V3 yn cofio’u lluniau",
+  v3LinkedProjectsDesc: "Ap bwrdd gwaith yn unig. Mae lluniau a ychwanegir yn InFlight V3 yn cael eu cysylltu â’r man lle maen nhw, felly mae prosiect yn eu hailagor, ac mae Ailgysylltu’n dod o hyd i’r rhai a symudodd. Mae pob llun yn cael ei ddarllen yn gyfan o’i ffolder, a all fod yn arafach.",
 };

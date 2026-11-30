@@ -77,4 +77,6 @@ export const nl: AreaTranslation<typeof source> = {
   importTimingsDesc: "Voegt bij Buildinformatie een knop toe die kopieert hoe lang elke stap van de laatste import duurde. Foto's en bestandsnamen worden niet meegenomen.",
   selectSimilarName: "Vergelijkbaar gebied selecteren",
   selectSimilarDesc: "Voegt Vergelijkbaar gebied selecteren toe aan Maskers. Een tik selecteert aangrenzende pixels met vergelijkbare kleur en helderheid. Het onderwerp wordt niet gevonden.",
+  v3LinkedProjectsName: "InFlight V3-projecten onthouden hun foto’s",
+  v3LinkedProjectsDesc: "Alleen in de desktop-app. Foto’s die in InFlight V3 worden toegevoegd, worden gekoppeld aan waar ze staan, zodat een project ze opnieuw opent en Opnieuw koppelen de verplaatste vindt. Elke foto wordt helemaal uit zijn map gelezen, wat trager kan zijn.",
 };

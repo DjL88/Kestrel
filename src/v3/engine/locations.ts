@@ -48,18 +48,54 @@ export function sanitiseLocations(value: unknown): V3FileLocation[] {
   return out;
 }
 
-/** The project's list with these files added: one entry per photo, a photo seen again at a new path moves there. */
+const sameTime = (a: number, b: number) => a > 0 && b > 0 && Math.abs(a - b) <= TIME_SLACK_MS;
+/** The time the file has on disk: a relinked copy's own time, otherwise the time it was added with. */
+const diskTime = (file: V3FileLocation) => file.diskModified ?? file.lastModified;
+const sameDiskTime = (a: number, b: number) => sameTime(a, b) || (!a && !b);
+
+/**
+ * Whether what is at a photo's path now is still that photo: the same size and the same time on disk (with the slack
+ * cards and shares need). Reopening, and every read of a linked original, ask this; a different file is never shown.
+ */
+export const sameFileNow = (file: V3FileLocation, now: V3FileStat | null): boolean =>
+  !!now && now.size === file.size && sameDiskTime(now.lastModified, diskTime(file));
+
+/**
+ * The project's list with these files added: one entry per photo, a photo seen again at a new path moves there. One
+ * original is never given to two photos: a file at a path another photo already has (same time on disk) is refused, so
+ * the first keeps it. A different file now at a gone photo's path (a card reformatted and reshot) is kept beside it;
+ * reopening tells them apart by time.
+ */
 export function rememberLocations(list: readonly V3FileLocation[], added: readonly V3FileLocation[]): V3FileLocation[] {
   const out = [...list];
   for (const file of added) {
     const key = photoKey(file);
-    const at = out.findIndex((known) => known.path === file.path || photoKey(known) === key);
+    const owner = out.find((known) => known.path === file.path && photoKey(known) !== key && sameDiskTime(diskTime(known), diskTime(file)));
+    if (owner) continue;
+    const at = out.findIndex((known) => photoKey(known) === key);
     if (at >= 0) out[at] = file; else out.push(file);
   }
   return out;
 }
 
-const sameTime = (a: number, b: number) => a > 0 && b > 0 && Math.abs(a - b) <= TIME_SLACK_MS;
+/** What a project keeps on the desktop app: where its photos are, and the photos dropped in, which have no path. */
+export interface V3ProjectFiles {
+  files: V3FileLocation[];
+  /** Keys (name, size, time) of photos dropped in: a drop gives no path, so these cannot be reopened and are counted. */
+  dropped: string[];
+}
+
+/** A project's record with these photos added: the linked ones remembered, the dropped ones counted once each. */
+export function rememberAdded(entry: V3ProjectFiles, added: readonly V3FileLocation[], droppedKeys: readonly string[]): V3ProjectFiles {
+  const files = rememberLocations(entry.files, added);
+  const linked = new Set(files.map(photoKey));
+  const dropped = [...new Set([...entry.dropped, ...droppedKeys])].filter((key) => !linked.has(key));
+  return { files, dropped };
+}
+
+/** Stored dropped-in keys read back: anything that is not a string is dropped. */
+export const sanitiseDropped = (value: unknown): string[] =>
+  Array.isArray(value) ? [...new Set(value.filter((key): key is string => typeof key === 'string' && key.length > 0))] : [];
 
 /**
  * Reopening: each recorded path with what is there now (`stats[i]` for `list[i]`). The same size and time is the same
@@ -68,12 +104,7 @@ const sameTime = (a: number, b: number) => a > 0 && b > 0 && Math.abs(a - b) <= 
 export function reopenPlan(list: readonly V3FileLocation[], stats: readonly (V3FileStat | null)[]): { found: V3FileLocation[]; missing: V3FileLocation[] } {
   const found: V3FileLocation[] = [];
   const missing: V3FileLocation[] = [];
-  list.forEach((file, i) => {
-    const now = stats[i];
-    const time = file.diskModified ?? file.lastModified;
-    if (now && now.size === file.size && (sameTime(now.lastModified, time) || (!time && !now.lastModified))) found.push(file);
-    else missing.push(file);
-  });
+  list.forEach((file, i) => (sameFileNow(file, stats[i] ?? null) ? found : missing).push(file));
   return { found, missing };
 }
 
@@ -118,6 +149,26 @@ export function matchRelink(missing: readonly V3FileLocation[], candidates: read
     result.attach.push({ missing: file, file: list[0] });
   });
   return result;
+}
+
+/**
+ * The paths Relink must not offer: those of the photos that are here. A missing photo's own recorded path is not taken
+ * (a disk reconnected, or a card put back, has the very file at the very path).
+ */
+export function pathsInUse(list: readonly V3FileLocation[], missing: readonly V3FileLocation[]): Set<string> {
+  const gone = new Set(missing.map(photoKey));
+  return new Set(list.filter((file) => !gone.has(photoKey(file))).map((file) => file.path));
+}
+
+/**
+ * The questions left once one is answered. A file chosen for one photo is never offered for another (two photos must
+ * never read one original), and a question left with no file ends: that photo stays not found.
+ */
+export function answerRelink(questions: readonly RelinkQuestion[], answered: RelinkQuestion, file: V3FileLocation | null): RelinkQuestion[] {
+  return questions
+    .filter((question) => question !== answered)
+    .map((question) => (file ? { ...question, candidates: question.candidates.filter((candidate) => candidate.path !== file.path) } : question))
+    .filter((question) => question.candidates.length > 0);
 }
 
 /**

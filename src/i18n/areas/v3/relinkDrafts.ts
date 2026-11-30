@@ -13,6 +13,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: mae gan fwy nag un ffeil yr un enw a maint. Dewiswch yr un iawn, neu hepgor.",
     relinkUseThis: "Defnyddio’r ffeil hon", relinkSkip: "Hepgor", msgRelinked: "Wedi ailgysylltu: {count}.", msgRelinkNone: "Does dim ffeil yno gyda’r un enw a maint.",
     msgReopenMissing: "{name}: {count} heb eu canfod lle’r oedden nhw. Ailgysylltwch nhw yn Ychwanegu, neu ewch ymlaen hebddyn nhw.",
+    msgReopenDropped: "Doedd dim modd cofio {count} llun a ollyngwyd i mewn yn gynharach. Ychwanegwch nhw eto i’w gweld.",
     msgAddFailed: "Doedd dim modd ychwanegu’r lluniau hynny. Rhowch gynnig arall arni, neu dewiswch ffolder llai.",
   },
   gd: {
@@ -22,6 +23,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: tha an aon ainm is meud aig barrachd air aon fhaidhle. Tagh am fear ceart, no leum thairis air.",
     relinkUseThis: "Cleachd am faidhle seo", relinkSkip: "Leum thairis", msgRelinked: "Ceangailte a-rithist: {count}.", msgRelinkNone: "Chan eil faidhle an sin leis an aon ainm is meud.",
     msgReopenMissing: "{name}: {count} gun lorg far an robh iad. Ceangail a-rithist iad ann an Cuir ris, no lean ort às an aonais.",
+    msgReopenDropped: "Cha b’ urrainn dhuinn cuimhneachadh air {count} dealbhan a chaidh a leigeil a-steach roimhe. Cuir ris a-rithist iad gus am faicinn.",
     msgAddFailed: "Cha b’ urrainn dhuinn na dealbhan sin a chur ris. Feuch a-rithist, no tagh pasgan nas lugha.",
   },
   ga: {
@@ -31,6 +33,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: tá an t-ainm agus an méid céanna ag níos mó ná comhad amháin. Roghnaigh an ceann ceart, nó scipeáil.",
     relinkUseThis: "Úsáid an comhad seo", relinkSkip: "Scipeáil", msgRelinked: "Athnasctha: {count}.", msgRelinkNone: "Níl comhad ansin leis an ainm agus an méid céanna.",
     msgReopenMissing: "{name}: {count} gan aimsiú san áit a raibh siad. Athnasc iad in Cuir leis, nó lean ar aghaidh gan iad.",
+    msgReopenDropped: "Níorbh fhéidir {count} grianghraf a scaoileadh isteach níos luaithe a mheabhrú. Cuir leis arís iad chun iad a fheiceáil.",
     msgAddFailed: "Níorbh fhéidir na grianghraif sin a chur leis. Bain triail eile as, nó roghnaigh fillteán níos lú.",
   },
   fr: {
@@ -40,6 +43,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name} : plusieurs fichiers ont le même nom et la même taille. Choisissez le bon, ou passez.",
     relinkUseThis: "Utiliser ce fichier", relinkSkip: "Passer", msgRelinked: "Reliées : {count}.", msgRelinkNone: "Aucun fichier là n’a le même nom et la même taille.",
     msgReopenMissing: "{name} : {count} introuvables là où elles étaient. Reliez-les dans Ajouter, ou continuez sans elles.",
+    msgReopenDropped: "{count} photos déposées plus tôt n’ont pas pu être gardées. Ajoutez-les de nouveau pour les voir.",
     msgAddFailed: "Ces photos n’ont pas pu être ajoutées. Réessayez, ou choisissez un dossier plus petit.",
   },
   de: {
@@ -49,6 +53,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: Mehrere Dateien haben denselben Namen und dieselbe Größe. Wählen Sie die richtige oder überspringen Sie.",
     relinkUseThis: "Diese Datei verwenden", relinkSkip: "Überspringen", msgRelinked: "Neu verknüpft: {count}.", msgRelinkNone: "Dort hat keine Datei denselben Namen und dieselbe Größe.",
     msgReopenMissing: "{name}: {count} nicht dort gefunden, wo sie waren. Verknüpfen Sie sie unter Hinzufügen neu oder machen Sie ohne sie weiter.",
+    msgReopenDropped: "{count} zuvor hineingezogene Fotos konnten nicht gemerkt werden. Fügen Sie sie erneut hinzu, um sie zu sehen.",
     msgAddFailed: "Diese Fotos konnten nicht hinzugefügt werden. Versuchen Sie es erneut oder wählen Sie einen kleineren Ordner.",
   },
   es: {
@@ -58,6 +63,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: varios archivos tienen el mismo nombre y tamaño. Elige el correcto u omítelo.",
     relinkUseThis: "Usar este archivo", relinkSkip: "Omitir", msgRelinked: "Vinculadas de nuevo: {count}.", msgRelinkNone: "Allí no hay ningún archivo con el mismo nombre y tamaño.",
     msgReopenMissing: "{name}: {count} no encontradas donde estaban. Vuelve a vincularlas en Añadir o sigue sin ellas.",
+    msgReopenDropped: "No se pudieron recordar {count} fotos que se soltaron antes. Añádelas de nuevo para verlas.",
     msgAddFailed: "No se pudieron añadir esas fotos. Inténtalo de nuevo o elige una carpeta más pequeña.",
   },
   nl: {
@@ -67,6 +73,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: meer dan één bestand heeft dezelfde naam en grootte. Kies het juiste, of sla over.",
     relinkUseThis: "Dit bestand gebruiken", relinkSkip: "Overslaan", msgRelinked: "Opnieuw gekoppeld: {count}.", msgRelinkNone: "Daar heeft geen bestand dezelfde naam en grootte.",
     msgReopenMissing: "{name}: {count} niet gevonden waar ze stonden. Koppel ze opnieuw bij Toevoegen, of ga zonder ze verder.",
+    msgReopenDropped: "{count} eerder neergezette foto’s konden niet worden onthouden. Voeg ze opnieuw toe om ze te zien.",
     msgAddFailed: "Die foto’s konden niet worden toegevoegd. Probeer het opnieuw, of kies een kleinere map.",
   },
   it: {
@@ -76,6 +83,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: più file hanno lo stesso nome e la stessa dimensione. Scegli quello giusto o salta.",
     relinkUseThis: "Usa questo file", relinkSkip: "Salta", msgRelinked: "Ricollegate: {count}.", msgRelinkNone: "Lì nessun file ha lo stesso nome e la stessa dimensione.",
     msgReopenMissing: "{name}: {count} non trovate dov’erano. Ricollegale in Aggiungi o continua senza.",
+    msgReopenDropped: "Non è stato possibile ricordare {count} foto trascinate in precedenza. Aggiungile di nuovo per vederle.",
     msgAddFailed: "Non è stato possibile aggiungere quelle foto. Riprova o scegli una cartella più piccola.",
   },
   pt: {
@@ -85,6 +93,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: há mais de um ficheiro com o mesmo nome e tamanho. Escolha o certo ou ignore.",
     relinkUseThis: "Usar este ficheiro", relinkSkip: "Ignorar", msgRelinked: "Religadas: {count}.", msgRelinkNone: "Nenhum ficheiro aí tem o mesmo nome e tamanho.",
     msgReopenMissing: "{name}: {count} não encontradas onde estavam. Religue-as em Adicionar ou continue sem elas.",
+    msgReopenDropped: "Não foi possível lembrar {count} fotos largadas antes. Adicione-as de novo para as ver.",
     msgAddFailed: "Não foi possível adicionar essas fotos. Tente de novo ou escolha uma pasta mais pequena.",
   },
   da: {
@@ -94,6 +103,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: flere filer har samme navn og størrelse. Vælg den rigtige, eller spring over.",
     relinkUseThis: "Brug denne fil", relinkSkip: "Spring over", msgRelinked: "Genforbundet: {count}.", msgRelinkNone: "Ingen fil der har samme navn og størrelse.",
     msgReopenMissing: "{name}: {count} ikke fundet, hvor de var. Genforbind dem under Tilføj, eller fortsæt uden dem.",
+    msgReopenDropped: "{count} billeder, der blev trukket ind tidligere, kunne ikke huskes. Tilføj dem igen for at se dem.",
     msgAddFailed: "De fotos kunne ikke tilføjes. Prøv igen, eller vælg en mindre mappe.",
   },
   sv: {
@@ -103,6 +113,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: flera filer har samma namn och storlek. Välj rätt fil eller hoppa över.",
     relinkUseThis: "Använd den här filen", relinkSkip: "Hoppa över", msgRelinked: "Omlänkade: {count}.", msgRelinkNone: "Ingen fil där har samma namn och storlek.",
     msgReopenMissing: "{name}: {count} hittades inte där de var. Länka om dem under Lägg till, eller fortsätt utan dem.",
+    msgReopenDropped: "{count} foton som släpptes in tidigare kunde inte kommas ihåg. Lägg till dem igen för att se dem.",
     msgAddFailed: "De bilderna kunde inte läggas till. Försök igen eller välj en mindre mapp.",
   },
   nb: {
@@ -112,6 +123,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: flere filer har samme navn og størrelse. Velg den riktige, eller hopp over.",
     relinkUseThis: "Bruk denne filen", relinkSkip: "Hopp over", msgRelinked: "Koblet til på nytt: {count}.", msgRelinkNone: "Ingen fil der har samme navn og størrelse.",
     msgReopenMissing: "{name}: {count} ikke funnet der de var. Koble dem til på nytt under Legg til, eller fortsett uten dem.",
+    msgReopenDropped: "{count} bilder som ble dratt inn tidligere, kunne ikke huskes. Legg dem til igjen for å se dem.",
     msgAddFailed: "Disse bildene kunne ikke legges til. Prøv igjen, eller velg en mindre mappe.",
   },
   fi: {
@@ -121,6 +133,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: useammalla tiedostolla on sama nimi ja koko. Valitse oikea tai ohita.",
     relinkUseThis: "Käytä tätä tiedostoa", relinkSkip: "Ohita", msgRelinked: "Linkitetty uudelleen: {count}.", msgRelinkNone: "Siellä ei ole tiedostoa, jolla on sama nimi ja koko.",
     msgReopenMissing: "{name}: {count} ei löytynyt entisestä paikasta. Linkitä ne uudelleen kohdassa Lisää tai jatka ilman niitä.",
+    msgReopenDropped: "{count} aiemmin pudotettua kuvaa ei voitu muistaa. Lisää ne uudelleen nähdäksesi ne.",
     msgAddFailed: "Kuvia ei voitu lisätä. Yritä uudelleen tai valitse pienempi kansio.",
   },
   is: {
@@ -130,6 +143,7 @@ export const relinkDrafts: FragmentDrafts<typeof relink> = {
     relinkAskSeveral: "{name}: fleiri en ein skrá hafa sama nafn og stærð. Veldu þá réttu eða slepptu.",
     relinkUseThis: "Nota þessa skrá", relinkSkip: "Sleppa", msgRelinked: "Tengt aftur: {count}.", msgRelinkNone: "Engin skrá þar hefur sama nafn og stærð.",
     msgReopenMissing: "{name}: {count} fundust ekki þar sem þær voru. Tengdu þær aftur undir Bæta við, eða haltu áfram án þeirra.",
+    msgReopenDropped: "Ekki var hægt að muna {count} myndir sem var sleppt inn áður. Bættu þeim við aftur til að sjá þær.",
     msgAddFailed: "Ekki tókst að bæta þessum myndum við. Reyndu aftur eða veldu minni möppu.",
   },
 };

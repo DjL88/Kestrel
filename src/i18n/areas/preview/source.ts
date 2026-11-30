@@ -77,4 +77,6 @@ export const source = {
   importTimingsDesc: "Adds a button to Build information that copies how long each step of the last import took. No photos or file names are included.",
   selectSimilarName: "Select similar area",
   selectSimilarDesc: "Adds Select similar area to Masks. A tap selects touching pixels of similar colour and brightness. It does not find the subject.",
+  v3LinkedProjectsName: "InFlight V3 projects remember their photos",
+  v3LinkedProjectsDesc: "Desktop app only. Photos added in InFlight V3 are linked by where they are, so a project reopens them, and Relink finds the ones that moved. Each photo is read whole from its folder, which can be slower.",
 };

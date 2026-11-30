@@ -77,4 +77,6 @@ export const it: AreaTranslation<typeof source> = {
   importTimingsDesc: "Aggiunge a Informazioni sulla build un pulsante che copia quanto è durato ogni passaggio dell'ultima importazione. Non sono incluse foto né nomi di file.",
   selectSimilarName: "Seleziona area simile",
   selectSimilarDesc: "Aggiunge Seleziona area simile a Maschere. Un tocco seleziona i pixel vicini di colore e luminosità simili. Non trova il soggetto.",
+  v3LinkedProjectsName: "I progetti di InFlight V3 ricordano le loro foto",
+  v3LinkedProjectsDesc: "Solo nell’app desktop. Le foto aggiunte in InFlight V3 sono collegate al punto in cui si trovano, così un progetto le riapre e Ricollega trova quelle spostate. Ogni foto viene letta per intero dalla sua cartella, il che può essere più lento.",
 };

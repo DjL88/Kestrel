@@ -77,4 +77,6 @@ export const is: AreaTranslation<typeof source> = {
   importTimingsDesc: "Bætir hnappi við Upplýsingar um smíð sem afritar hve langan tíma hvert skref síðasta innflutnings tók. Engar myndir eða skráaheiti fylgja.",
   selectSimilarName: "Velja svipað svæði",
   selectSimilarDesc: "Bætir Velja svipað svæði við Grímur. Snerting velur aðliggjandi díla með svipuðum lit og birtu. Það finnur ekki viðfangsefnið.",
+  v3LinkedProjectsName: "InFlight V3-verkefni muna myndirnar sínar",
+  v3LinkedProjectsDesc: "Aðeins í tölvuforritinu. Myndir sem bætt er við í InFlight V3 eru tengdar við staðinn þar sem þær eru. Þá opnar verkefni þær aftur og Tengja aftur finnur þær sem voru færðar. Hver mynd er lesin í heild úr möppunni sinni, sem getur verið hægara.",
 };

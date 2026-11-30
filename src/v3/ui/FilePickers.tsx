@@ -1,6 +1,6 @@
 /**
  * The two hidden file inputs (photos, and a whole folder). Buttons anywhere open them through the handle. Files are
- * only read; nothing is written back. In the desktop app the system's own dialogs open instead, so each photo is linked
+ * only read; nothing is written back. In the desktop app, with the preview switched on, the system's own dialogs open instead, so each photo is linked
  * by its path (`providers/v3LinkedFiles.ts`) and its project can reopen it later; a browser keeps the inputs.
  */
 import { useImperativeHandle, useRef, type Ref } from 'react';

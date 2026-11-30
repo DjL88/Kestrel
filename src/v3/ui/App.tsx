@@ -161,22 +161,33 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (!relink.available) { readd(); return; }
     // Desktop app: the photos are read again from where they were; any not there are listed on Add with Relink.
     void relink.reopen(id).then((opened) => {
-      if (!opened) readd();
-      else if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
-      else { tell('info', T.msgOpenedChoose); setPlace('choose'); }
+      if (opened === 'stale') return; // the person opened another project or started a new one meanwhile
+      if (!opened) { readd(); return; }
+      // Photos dropped in had no path to remember: said, so none goes missing without a word.
+      if (opened.dropped) tell('info', say('msgReopenDropped', { count: opened.dropped }));
+      if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
+      else {
+        // Only from Add: someone who has gone back to Projects meanwhile stays there.
+        setPlace((current) => {
+          if (current !== 'add') return current;
+          tell('info', T.msgOpenedChoose);
+          return 'choose';
+        });
+      }
     }, readd);
   }, [engine, projects, go, tell, relink]);
 
   const newProject = useCallback(() => {
     const now = engine.snapshot();
     const open = projects.state.projects.find((p) => p.id === projects.state.activeId);
+    relink.cancel(); // an unfinished reopen of another project must not land in this new one
     if (now.photos.length > 0) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
     }
     projects.create();
     setPlace('add');
-  }, [engine, projects, tell]);
+  }, [engine, projects, tell, relink]);
 
   const carryOnAfterSignIn = useCallback(() => {
     if (engine.snapshot().photos.length > 0) go('choose'); else setPlace('add');
@@ -314,7 +325,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
-                      onForget={content.photos > 0 ? () => { engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
+                      onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                     />
                   )}
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={(id) => { setEditStart(id ?? null); go('edit'); }} />}

@@ -53,6 +53,7 @@ const KEYS: Record<string, string> = {
   brandKits: 'kestrel.preview.brand-kits.v1',
   editStyle: 'kestrel.preview.edit-style.v1',
   cullWarmup: 'kestrel.preview.cullWarmup.v1',
+  v3LinkedProjects: 'kestrel.preview.v3-linked-projects.v1',
 };
 
 test('the registry keeps every storage key exactly as devices already have it', () => {

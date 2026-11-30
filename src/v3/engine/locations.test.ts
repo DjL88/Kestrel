@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { matchRelink, relinkedLocation, rememberLocations, reopenPlan, sanitiseLocations, type V3FileLocation } from './locations';
+import {
+  answerRelink, matchRelink, pathsInUse, relinkedLocation, rememberAdded, rememberLocations, reopenPlan, sameFileNow, sanitiseLocations, type V3FileLocation,
+} from './locations';
 import { openLocationStore, type KeyValueBackend } from './persistence';
 
 const at = (path: string, size = 100, lastModified = 1_700_000_000_000): V3FileLocation =>
@@ -115,19 +117,91 @@ test('location store round trip: each project keeps its files paths, and a proje
   const backend = memoryBackend();
   const store = openLocationStore(backend);
   const files = [at('/Volumes/Card/DCIM/DSC_0001.NEF'), at('C:\\Users\\me\\Pictures\\IMG_0002.JPG', 200)];
-  store.write('v3-a', files);
+  store.write('v3-a', { files, dropped: [] });
   await store.flush();
-  assert.deepEqual(await openLocationStore(backend).read('v3-a'), files);
-  assert.deepEqual(await store.read('v3-old'), []);
+  assert.deepEqual((await openLocationStore(backend).read('v3-a')).files, files);
+  assert.deepEqual(await store.read('v3-old'), { files: [], dropped: [] });
   backend.data.set('v3-broken', { files: [{ path: 3 }] });
-  assert.deepEqual(await store.read('v3-broken'), []);
+  assert.deepEqual((await store.read('v3-broken')).files, []);
   await store.remove('v3-a');
-  assert.deepEqual(await store.read('v3-a'), []);
+  assert.deepEqual((await store.read('v3-a')).files, []);
 });
 
 test('location store fails soft without storage', async () => {
   const store = openLocationStore(null);
-  store.write('v3-a', [at('/a.NEF')]);
+  store.write('v3-a', { files: [at('/a.NEF')], dropped: [] });
   await store.flush();
-  assert.deepEqual(await store.read('v3-a'), []);
+  assert.deepEqual(await store.read('v3-a'), { files: [], dropped: [] });
+});
+
+test('relink after a disk is reconnected: choosing the same folder finds every photo at its own recorded path', () => {
+  // The external disk was not mounted when the project reopened, so every photo was not found.
+  const a = at('/Volumes/Shoot/DSC_0001.NEF');
+  const b = at('/Volumes/Shoot/DSC_0002.NEF', 200);
+  const list = [a, b];
+  const missing = reopenPlan(list, [null, null]).missing;
+  // The person plugs the disk in and chooses the same folder: the files are back at the very same paths.
+  const result = matchRelink(missing, [a, b], pathsInUse(list, missing));
+  assert.deepEqual(result.attach, [{ missing: a, file: a }, { missing: b, file: b }]);
+  assert.deepEqual(result.notFound, []);
+  // A path that a found photo uses is still never offered for another.
+  const c = at('/Volumes/Shoot/sub/DSC_0001.NEF', 100, 1_700_000_100_000);
+  assert.deepEqual([...pathsInUse([a, c], [a])], [c.path]);
+});
+
+test('answering a relink question takes that file away from the other questions; a question left with none ends', () => {
+  const first = at('/old1/IMG_0001.JPG');
+  const second = at('/old2/IMG_0001.JPG');
+  const one = at('/new/a/IMG_0001.JPG');
+  const two = at('/new/b/IMG_0001.JPG');
+  const asked = matchRelink([first, second], [one, two]).ask;
+  assert.equal(asked.length, 2);
+  const left = answerRelink(asked, asked[0], one);
+  assert.deepEqual(left, [{ missing: second, candidates: [two], reason: 'several' }]);
+  // One file both could be: once it is chosen for one photo, the other question has nothing left and ends.
+  const shared = matchRelink([first, second], [one]).ask;
+  assert.deepEqual(answerRelink(shared, shared[0], one), []);
+  // Skip takes nothing away.
+  assert.deepEqual(answerRelink(shared, shared[0], null), [shared[1]]);
+});
+
+test('remembering never gives one original to two photos, but keeps a new file that replaced a gone one at the same path', () => {
+  const first = relinkedLocation(at('/old1/IMG_0001.JPG', 100, 1000), at('/new/IMG_0001.JPG', 100, 50_000));
+  const second = relinkedLocation(at('/old2/IMG_0001.JPG', 100, 2000), at('/new/IMG_0001.JPG', 100, 50_000));
+  const list = rememberLocations([at('/old1/IMG_0001.JPG', 100, 1000), at('/old2/IMG_0001.JPG', 100, 2000)], [first]);
+  // The same file claimed for a second photo is refused: the first keeps it, the second stays where it was recorded.
+  assert.deepEqual(rememberLocations(list, [second]), list);
+  // A card reformatted and reshot: a different file (other time) now at a path a gone photo used. Both are kept,
+  // and reopening tells them apart by time.
+  const old = at('/Volumes/NIKON/DSC_0001.NEF', 100, 1000);
+  const reshot = at('/Volumes/NIKON/DSC_0001.NEF', 100, 9_000_000);
+  assert.deepEqual(rememberLocations([old], [reshot]), [old, reshot]);
+});
+
+test('a linked original is the same file only with the same size and time (two seconds of slack), its relinked time first', () => {
+  const file = at('/a/A.NEF', 100, 1_000_000);
+  assert.equal(sameFileNow(file, { size: 100, lastModified: 1_001_500 }), true);
+  assert.equal(sameFileNow(file, { size: 100, lastModified: 1_010_000 }), false);
+  assert.equal(sameFileNow(file, { size: 101, lastModified: 1_000_000 }), false);
+  assert.equal(sameFileNow({ ...file, diskModified: 5_000_000 }, { size: 100, lastModified: 5_000_000 }), true);
+  assert.equal(sameFileNow({ ...file, diskModified: 5_000_000 }, { size: 100, lastModified: 1_000_000 }), false);
+  assert.equal(sameFileNow({ ...file, lastModified: 0 }, { size: 100, lastModified: 0 }), true);
+});
+
+test('photos dropped in (no path) are counted per project, and stop counting once added again with a path', () => {
+  const a = at('/a/A.NEF');
+  let entry = rememberAdded({ files: [], dropped: [] }, [], ['B.JPG|5|7', 'B.JPG|5|7', 'C.JPG|6|8']);
+  assert.deepEqual(entry, { files: [], dropped: ['B.JPG|5|7', 'C.JPG|6|8'] });
+  entry = rememberAdded(entry, [a, at('/b/C.JPG', 6, 8)], []);
+  assert.deepEqual(entry, { files: [a, at('/b/C.JPG', 6, 8)], dropped: ['B.JPG|5|7'] });
+});
+
+test('location store keeps the dropped-in count beside the paths', async () => {
+  const backend = memoryBackend();
+  const store = openLocationStore(backend);
+  store.write('v3-a', { files: [at('/a.NEF')], dropped: ['x|1|2'] });
+  await store.flush();
+  assert.deepEqual(await openLocationStore(backend).read('v3-a'), { files: [at('/a.NEF')], dropped: ['x|1|2'] });
+  backend.data.set('v3-junk', { files: [], dropped: [3, 'ok'] });
+  assert.deepEqual(await store.read('v3-junk'), { files: [], dropped: ['ok'] });
 });

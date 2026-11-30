@@ -453,7 +453,7 @@ export interface V3LinkedFile {
   name: string;
   size: number;
   lastModified: number;
-  /** The whole original, read now. Refuses a file whose size is no longer the one recorded. */
+  /** The whole original, read now. Refuses a file whose size or time on disk is no longer the one recorded. */
   read(): Promise<File>;
   /** The first bytes only (format check), without reading the whole original. */
   head(bytes: number): Promise<Uint8Array>;
