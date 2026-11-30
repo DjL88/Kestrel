@@ -64,6 +64,24 @@ test('canvas: detail tiles only past what the review picture holds, middle first
   assert.ok(tileRects({ x: 0, y: 0, width: 8000, height: 6000 }, pixels, TILE, 20).length === 20, 'capped');
 });
 
+test('canvas: detail tiles count device pixels (DPR 1, 2, 3), and "100%" is unchanged', () => {
+  // A Z 8 frame (8256 px wide) with the usual 2560 px review picture, at 20% (scale × ratio = 0.2).
+  const ratio = 0.1, scale = 2;
+  assert.equal(needsDetail(scale, ratio, 2560, 8256), false, 'DPR 1: 0.2 image px per CSS px is within the review picture');
+  assert.equal(needsDetail(scale, ratio, 2560, 8256, 1), false, 'DPR 1 said out loud');
+  assert.equal(needsDetail(scale, ratio, 2560, 8256, 2), true, 'DPR 2: 0.4 image px per device px is past the review picture');
+  assert.equal(needsDetail(scale, ratio, 2560, 8256, 3), true, 'DPR 3: 0.6 image px per device px');
+  assert.equal(needsDetail(1.4, ratio, 2560, 8256, 2), false, 'DPR 2 at 14%: 0.28 is still within it');
+  assert.equal(needsDetail(1, 0.1, 2560, 8256, 3), false, 'DPR 3 at a 10% fit: 0.3 is within 0.31 × 1.05');
+  assert.equal(needsDetail(10, 1, 600, 600, 3), false, 'the review picture is the whole picture, whatever the density');
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.equal(needsDetail(scale, ratio, 2560, 8256, bad), false, `a bad density (${bad}) counts as 1`);
+  }
+  // What "100%" means is the owner's call: it stays one original pixel per CSS pixel.
+  assert.equal(truePercent(10, 0.1), 100);
+  assert.equal(scaleForPercent(1, 0.1), 10);
+});
+
 test('canvas: the navigator box and moving the view from it stay inside the limits', () => {
   assert.deepEqual(navigatorBox(null, pixels), { x: 0, y: 0, w: 1, h: 1 });
   const box = navigatorBox({ x: 3600, y: 2700, width: 800, height: 600 }, pixels);
