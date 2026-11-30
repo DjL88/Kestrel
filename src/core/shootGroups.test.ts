@@ -114,3 +114,30 @@ test('edits for another grouping, or for photos that are gone, are skipped', () 
 test('drafts are British English and never claim recognition', () => {
   assert.match(SHOOT_GROUP_WORDS_EN.groupBySubjectsHint, /nothing is recognised/);
 });
+
+test('subjects: labelled kinds first (a sure species names its group), look-alikes of the rest stay approximate', () => {
+  const lab = [0.5, 0.1, 0.1] as const;
+  const photos: ShootPhoto[] = [
+    { id: 'a', order: 0, kind: 'bird', sureSpecies: 'Atlantic Puffin' },
+    { id: 'b', order: 1, kind: 'bird', sureSpecies: null },
+    { id: 'c', order: 2, kind: 'bird', sureSpecies: 'Atlantic Puffin' },
+    { id: 'd', order: 3, kind: 'aircraft' },
+    { id: 'e', order: 4, subject: { meanLab: lab, aspect: 1.5, coverage: 0.1 } },
+    { id: 'f', order: 5 },
+  ];
+  const grouping = autoGrouping(photos, 'subjects');
+  assert.deepEqual(grouping.groups.map((g) => g.photoIds), [['a', 'b', 'c'], ['d'], ['e'], ['f']]);
+  assert.deepEqual(grouping.groups.map((g) => g.defaultKey), ['groupKind', 'groupKind', 'groupSubject', 'groupNoSubject']);
+  assert.deepEqual(grouping.groups[0].kindName, { form: 'kind', kind: 'bird' }, 'one bird has no sure species: "Birds"');
+  assert.equal(grouping.groups[0].approximate, false);
+  assert.equal(grouping.groups[2].approximate, true, 'look-alike groups stay approximate');
+  const puffins = autoGrouping(photos.filter((p) => p.id !== 'b'), 'subjects');
+  assert.deepEqual(puffins.groups[0].kindName, { form: 'species', kind: 'bird', species: 'Atlantic Puffin' });
+  assert.equal(groupLabel(puffins.groups[0]), 'Atlantic Puffin');
+  // Two sure species: "Birds · 2 kinds" (the caller words it).
+  const two = autoGrouping([...photos, { id: 'g', order: 6, kind: 'bird', sureSpecies: 'Razorbill' }], 'subjects');
+  assert.deepEqual(two.groups[0].kindName, { form: 'kinds', kind: 'bird', count: 2 });
+  // A rename survives.
+  const renamed = shootGrouping(photos, 'subjects', [renameEdit(grouping, grouping.groups[1].id, 'Airshow')!]);
+  assert.equal(renamed.groups[1].name, 'Airshow');
+});

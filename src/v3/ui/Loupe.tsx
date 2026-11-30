@@ -10,7 +10,8 @@ import { cameraStars } from './filters';
 import { Icon } from './Icons';
 import { shutterText } from './format';
 import { T, known, num, say } from './text';
-import { tierWord } from './Tile';
+import { subjectLine, tierWord } from './Tile';
+import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
 
 /** At most three reasons, in the order the measurements gave them. */
 export const MAX_REASONS = 3;
@@ -67,6 +68,14 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>
         <ExifLine photo={photo} />
         {photo.kind === 'raw' && <p className="v3-source-line">{T.chSourceRaw}</p>}
+        {(() => {
+          // What it shows, from the subject labels and species packs: plainly when sure, "May be …" when not.
+          const line = subjectLine(photo);
+          if (!line) return null;
+          const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
+          const species = speciesShown(photo.found?.species ?? null, kind);
+          return <p className="v3-found-line" title={species ? (species.sure ? T.tipSpeciesSure : T.tipSpeciesMayBe) : T.chTipKindGroup} data-testid="v3-found-line">{line}</p>;
+        })()}
       </div>
 
       {problem && <p className="v3-note"><Icon name="warning" /> <span>{problem}</span></p>}

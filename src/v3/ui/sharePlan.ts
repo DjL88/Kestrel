@@ -15,6 +15,7 @@ import { finishOf, hasOverlay, photoShare, shareOutputs, type PhotoShare, type S
 import { planShape, type ShapePlan, type ShareShape } from '../../core/shareShapes';
 import { basePixels, baseRect, cleanBaseFrame, subjectInBase, type FrameBox, type FrameRect, type ShapeOverride } from '../../core/v3Framing';
 import type { V3Photo } from '../contract';
+import { refinedSubject } from '../engine/formats';
 
 export const WHOLE: FrameRect = { x0: 0, y0: 0, x1: 1, y1: 1 };
 
@@ -31,13 +32,15 @@ export interface PhotoBase {
 }
 
 /** The base frame of a photo. Before the photo is developed, `fallback` (a preview's size) stands in for its size. */
-export function photoBase(photo: Pick<V3Photo, 'edit'>, fallback?: { width: number; height: number } | null): PhotoBase {
+export function photoBase(photo: Pick<V3Photo, 'edit'> & Partial<Pick<V3Photo, 'found'>>, fallback?: { width: number; height: number } | null): PhotoBase {
   const picture = photo.edit.pixels && photo.edit.pixels.width > 0 && photo.edit.pixels.height > 0 ? { ...photo.edit.pixels } : null;
   const size = picture ?? (fallback && fallback.width > 0 && fallback.height > 0 ? fallback : { width: 3000, height: 2000 });
   const framing = photo.edit.framing ? cleanBaseFrame(photo.edit.framing) : null;
   const rect = framing ? baseRect(size.width, size.height, framing) : WHOLE;
   const px = framing ? basePixels(size.width, size.height, framing) : { width: size.width, height: size.height };
-  const subject = photo.edit.auto?.subject ? subjectInBase({ box: photo.edit.auto.subject.box, confidence: photo.edit.auto.subject.confidence }, rect) : null;
+  // Framed round the refined subject (the subject outline's extent when it drew one), never a low-confidence guess.
+  const refined = refinedSubject(photo);
+  const subject = refined ? subjectInBase(refined, rect) : null;
   return { picture, rect, width: Math.max(1, Math.round(px.width)), height: Math.max(1, Math.round(px.height)), turned: !!framing && (framing.turns !== 0 || framing.straighten !== 0), subject };
 }
 

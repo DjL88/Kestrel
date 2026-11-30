@@ -14,7 +14,7 @@
 import { fileSuffix, formatById, shapeLabel } from '../../core/exportFormats';
 import { frameFormat, largestFrame, subjectFits, usableBox } from '../../core/formatFraming';
 import type { SubjectFractions } from '../../core/proposeCrop';
-import type { V3Box, V3FormatId, V3FrameFit } from '../contract';
+import type { V3Box, V3FormatId, V3FrameFit, V3Photo } from '../contract';
 
 /** One format the person can tick. `aspect` null = the picture's own shape; `follow` = turns with an upright picture. */
 export interface V3FormatSpec {
@@ -73,6 +73,24 @@ export const toFractions = (box: V3Box): SubjectFractions => ({ x0: box.x, y0: b
 export function holdFor(subject: { box: V3Box; confidence: 'high' | 'medium' | 'low' } | null | undefined, focus: V3Box | null | undefined): V3Hold {
   const ok = (box: V3Box | null | undefined): V3Box | null => (box && usableBox(toFractions(box)) ? { ...box } : null);
   return { subject: subject && subject.confidence !== 'low' ? ok(subject.box) : null, focus: ok(focus) };
+}
+
+type Sure = 'high' | 'medium' | 'low';
+
+/**
+ * The subject Share frames round, refined when it can be: the edit's subject when the subject outline drew it, else the
+ * pipeline's outline extent, else the edit's own subject, else the subject finder's box. A low-confidence guess (and
+ * the AF point alone) is never used here: holdFor then keeps the focus point or the middle, and says so.
+ */
+export function refinedSubject(photo: Pick<V3Photo, 'edit' | 'found'>): { box: V3Box; confidence: Sure } | null {
+  const auto = photo.edit.auto?.subject ?? null;
+  const found = photo.found?.subject ?? null;
+  const sure = <T extends { confidence: Sure } | null>(s: T) => (s && s.confidence !== 'low' ? s : null);
+  if (sure(auto) && auto!.method === 'subject-outline') return { box: auto!.box, confidence: auto!.confidence };
+  if (sure(found) && found!.source === 'outline') return { box: found!.box, confidence: found!.confidence };
+  if (sure(auto)) return { box: auto!.box, confidence: auto!.confidence };
+  if (sure(found) && found!.source === 'detector') return { box: found!.box, confidence: found!.confidence };
+  return null;
 }
 
 /** One file to make: the whole-pixel part of the picture, the size to make it, and how it was framed. */

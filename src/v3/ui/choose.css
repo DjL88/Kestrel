@@ -184,3 +184,13 @@
 .v3-burst.is-phone .v3-star { width: 48px; }
 @media (prefers-reduced-motion: reduce) { .v3-burst-row { scroll-behavior: auto; } }
 @media (forced-colors: active) { .v3-burst-frame.is-current { border-color: CanvasText; } }
+
+/* What the background pipeline found: the Subjects chip row, readiness badges, the "This photo" line, a pack's consent. */
+.v3-subject-chips { gap: 6px; }
+.v3-subject-chips .v3-filter { min-height: 36px; padding: 2px 12px; font-size: 13px; }
+.v3-subject-chips .v3-filter[aria-pressed="true"] { padding: 1px 11px; }
+.v3-choose.is-phone .v3-subject-chips { margin: 0 12px; flex-wrap: nowrap; overflow-x: auto; }
+.v3-badge-word.v3-ready { font-weight: 600; }
+.v3-badge-word.v3-ready:not(.is-ready) { font-style: italic; color: var(--text-secondary); }
+.v3-found-line { margin: 0; font-weight: 600; }
+.v3-pack-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }

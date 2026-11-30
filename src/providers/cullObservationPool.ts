@@ -128,9 +128,9 @@ export async function createCullObservationPool(options: PoolOptions): Promise<C
 async function maskPackBytes(): Promise<{ encoder: ArrayBuffer; decoder: ArrayBuffer } | undefined> {
   if (!cullMaskSharpnessOn()) return undefined;
   try {
-    const { tapSelectStatus } = await import('./tapSelect');
-    if (await tapSelectStatus() !== 'ready') return undefined;
-    const { readOptionalModelFile } = await import('./optionalModels');
+    // The culling workers still run EfficientSAM-Ti's own pack (red, off by default); tap to select moved to SAM 2.1.
+    const { optionalModelStatus, readOptionalModelFile } = await import('./optionalModels');
+    if (await optionalModelStatus(EFFICIENTSAM_TI) !== 'ready') return undefined;
     const [encoder, decoder] = await Promise.all([
       readOptionalModelFile(EFFICIENTSAM_TI, 'encoder'), readOptionalModelFile(EFFICIENTSAM_TI, 'decoder'),
     ]);

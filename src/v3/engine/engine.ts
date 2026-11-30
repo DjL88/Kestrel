@@ -28,19 +28,26 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
 import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
+import { freeMemoryBytes } from '../../providers/nativeResourceSample';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
-import { formatFileName, holdFor } from './formats';
+import { formatFileName, holdFor, refinedSubject } from './formats';
+import { foundFrom, sameFound } from './found';
+import { stubRunners } from './modelStubs';
 import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply } from './protocol';
-import { backgroundMayStart, dragAt, idleDrag, prefetchOrder, type JobClass, type Lane } from './scheduler';
+import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
 import { ScreenPreviewCache } from './screenPreviewCache';
+import { createPhotoPipeline, type PhotoRole, type PipelinePicture } from './pipeline';
+import { openPipelineCache } from './pipelineCache';
+import { createPipelineRunners } from './pipelineRunners';
+import { planPool } from './pipelineScheduler';
 
 const HEAD_BYTES = 64;
 /** Admitting chosen files: at least this many per slice, then until the slice has taken this long (see addFiles). */
@@ -54,6 +61,8 @@ const DEVELOP_TIMEOUT_MS = 240_000;
 const ANALYSE_TIMEOUT_MS = 180_000;
 const RENDER_TIMEOUT_MS = 120_000;
 const EXPORT_TIMEOUT_MS = 600_000;
+/** How long an edit waits for the pipeline's subject outline of its photo before using the classical subject. */
+const OUTLINE_WAIT_MS = 4_000;
 
 interface Rec {
   id: string;
@@ -213,6 +222,7 @@ export function createV3Engine(): V3Engine {
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
     const was = rec.photo.stage;
     rec.photo = { ...rec.photo, ...patch };
+    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch) syncPipeline(rec);
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
@@ -220,6 +230,90 @@ export function createV3Engine(): V3Engine {
     }
     changed();
   };
+
+  // ---------------------------------------------------------------- the background pipeline (pipeline.ts)
+
+  /**
+   * Runs ahead of the person on every measured photo: subject boxes fused with the AF point, labels, species for the
+   * best and picks, a mask, the half-size develop. Every model goes through the licence gate (pipelineRunners.ts);
+   * with every model off it gives the classical answers. Readiness is in each photo's `ready`.
+   */
+  const pipelineCache = openPipelineCache();
+  const poolInput = {
+    cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
+    deviceMemoryGB: typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined,
+  };
+  const pipeline = createPhotoPipeline({
+    plan: planPool(poolInput),
+    runners: stubRunners() ?? createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null }),
+    cache: pipelineCache,
+    onChange: (id) => {
+      const rec = byId.get(id);
+      if (!rec || disposed) return;
+      const found = foundFrom(pipeline.results(id));
+      rec.photo = { ...rec.photo, ready: pipeline.readiness(id), ...(sameFound(found, rec.photo.found) ? {} : { found: found ?? undefined }) };
+      changed();
+      if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
+    },
+  });
+  // The desktop app measures the machine's free memory (src-tauri resource_sample): the budget then follows that, not the
+  // browser's rounded deviceMemory guess (capped at 8 GB). A browser or phone keeps the cautious guess.
+  void freeMemoryBytes().then((bytes) => {
+    if (disposed || bytes === null) return;
+    pipeline.scheduler.replan(planPool({ ...poolInput, freeMemoryMB: bytes / (1024 * 1024) }));
+  }).catch(() => undefined);
+  /** Edits waiting a moment for a photo's subject outline (see waitForOutline). */
+  const outlineWaiters = new Map<string, (() => void)[]>();
+  const outlineSettled = (id: string) => {
+    const state = pipeline.readiness(id).mask;
+    return state !== 'waiting' && state !== 'running';
+  };
+  /**
+   * The edit's subject should be the same outline Masks and Share use, so an edit that starts while the pipeline is
+   * still outlining this photo waits for it, at most OUTLINE_WAIT_MS (the classical subject is used after that).
+   */
+  const waitForOutline = (id: string): Promise<void> => {
+    if (!inPipeline.has(id) || outlineSettled(id)) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, OUTLINE_WAIT_MS);
+      const list = outlineWaiters.get(id) ?? [];
+      list.push(() => { clearTimeout(timer); resolve(); });
+      outlineWaiters.set(id, list);
+    });
+  };
+  const inPipeline = new Set<string>();
+  let pipelineResume: ReturnType<typeof setTimeout> | null = null;
+
+  /** The bounded preview (≤512 px) as a bitmap, for the model stages; null where bitmaps cannot be made. */
+  const previewPicture = async (url: string | null, name: string): Promise<PipelinePicture | null> => {
+    if (!url || typeof createImageBitmap !== 'function' || typeof fetch !== 'function') return null;
+    const bitmap = await createImageBitmap(await (await fetch(url)).blob());
+    return { width: bitmap.width, height: bitmap.height, source: bitmap, name, release: () => closeBitmap(bitmap) };
+  };
+
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : photo.tier === 'best' ? 'best' : 'rest');
+
+  /** The SAM 2.1 outline the pipeline drew for a photo, when it is in (the edit then uses it instead of the classical subject). */
+  const outlineFor = (id: string) => {
+    const mask = pipeline.results(id)?.mask;
+    return mask?.source === 'model' && mask.alpha ? mask.alpha : null;
+  };
+
+  /** Keep the pipeline's view of a photo current: added once measured with a preview, its role following picks and tiers. */
+  function syncPipeline(rec: Rec): void {
+    if (disposed) return;
+    const p = rec.photo;
+    if (p.stage !== 'measured' || !p.thumbUrl) return;
+    if (!inPipeline.has(rec.id)) {
+      inPipeline.add(rec.id);
+      pipeline.add({
+        id: rec.id, key: rec.key, isRaw: rec.kind === 'raw', focusBox: p.exif.focusBox ?? null, role: roleOf(p),
+        picture: () => previewPicture(byId.get(rec.id)?.photo.thumbUrl ?? null, rec.file.name),
+      });
+    } else {
+      pipeline.setRole(rec.id, roleOf(p));
+    }
+  }
 
   const setEdit = (rec: Rec, patch: Partial<V3EditState>) => {
     rec.photo = { ...rec.photo, edit: { ...rec.photo.edit, ...patch } };
@@ -837,11 +931,14 @@ export function createV3Engine(): V3Engine {
     const job = (nextJob += 1);
     const base: EditStep | null = rec.history?.present
       ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual, off: rec.restoredOff, framing: rec.restoredFraming } : null);
+    await waitForOutline(rec.id);
+    if (!live(rec)) return;
     let reply: EditReply;
     try {
       reply = await askEdit(lane, {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: base?.strength ?? 1, ...(lane === 'background' ? { handOver: true } : {}),
+        outline: outlineFor(rec.id),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
@@ -1130,10 +1227,14 @@ export function createV3Engine(): V3Engine {
 
   const setInteracting = (active: boolean) => {
     drag = dragAt(drag, active === true, now());
+    if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
+    if (active === true) pipeline.pause(true);
+    else pipelineResume = setTimeout(() => { pipelineResume = null; pipeline.pause(false); }, DRAG_PAUSE_MS);
   };
 
   const setFocus = (id: string | null, neighbours: readonly string[] = []) => {
     focusId = id && byId.has(id) ? id : null;
+    pipeline.focus(focusId);
     if (!focusId) return;
     const rec = byId.get(focusId)!;
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
@@ -1393,6 +1494,7 @@ export function createV3Engine(): V3Engine {
   /** An export, as a job in the snapshot (kept going when the person leaves the place). */
   const runExportJob = (request: V3ExportRequest, onProgress?: (p: V3ExportProgress) => void, signal?: AbortSignal): { jobId: string; done: Promise<V3ExportProgress> } => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
+    pipeline.exporting(ids);
     const jobId = `j${(nextJobId += 1)}`;
     const stop = new AbortController();
     exportStops.set(jobId, stop);
@@ -1520,7 +1622,7 @@ export function createV3Engine(): V3Engine {
           const reply = await runHeavy(async () => {
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);
-            const whole = holdFor(rec.photo.edit.auto?.subject, rec.photo.exif.focusBox);
+            const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
             const px = rec.photo.edit.pixels;
             // The formats are planned on the framed picture, so what they hold is moved into the frame's coordinates.
             const hold = framing && px
@@ -1555,6 +1657,9 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- clear and dispose
 
   const forgetAll = () => {
+    pipeline.clear();
+    inPipeline.clear();
+    if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
     for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
     // Exports stop after the current file; running jobs end as stopped; receipts of finished ones go with the session.
     for (const stop of exportStops.values()) stop.abort();
@@ -1614,6 +1719,8 @@ export function createV3Engine(): V3Engine {
     notifyScheduled = false;
     listeners.clear();
     store.close();
+    pipeline.dispose();
+    pipelineCache.close();
   };
 
   const api: V3Engine = {

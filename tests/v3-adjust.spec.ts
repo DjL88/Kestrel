@@ -185,8 +185,11 @@ test('Masks: an oval placed with number fields only; add, invert and remove each
   await expect(w).toHaveValue('20');
   await page.waitForTimeout(APART);
 
-  // Show the mask (O) as an outline, with its legend in words.
+  // The mask view is on while Masks is open; O turns it off and on. Shown as an outline, with its legend in words.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await expect(page.getByTestId('v3-mask-overlay')).toBeVisible();
+  await page.keyboard.press('o');
+  await expect(page.getByTestId('v3-mask-overlay')).toHaveCount(0);
   await page.keyboard.press('o');
   await expect(page.getByTestId('v3-mask-overlay')).toBeVisible();
   await page.getByTestId('v3-mask-style').selectOption('outline');
@@ -237,16 +240,17 @@ test('Masks: the brush paints with the mouse on a computer, erase is a switch, e
   await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.55, { steps: 10 });
   await page.mouse.up();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
-  await page.keyboard.press('o');
+  // The mask view is already on while Masks is open.
   await expect(page.getByTestId('v3-mask-overlay')).toBeVisible();
-  const painted = await page.getByTestId('v3-mask-overlay').evaluate((el) => {
+  // The view was on before the stroke, so wait for the committed stroke to be drawn (a slow runner commits after this
+  // line is reached).
+  await expect.poll(() => page.getByTestId('v3-mask-overlay').evaluate((el) => {
     const c = el as HTMLCanvasElement;
     const d = c.getContext('2d')!.getImageData(0, 0, c.width, c.height).data;
     let n = 0;
     for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n += 1;
     return n;
-  });
-  expect(painted).toBeGreaterThan(50);
+  })).toBeGreaterThan(50);
   await shot(page, 'masks-brush', testInfo.project.name);
   await page.getByTestId('v3-brush-erase').click();
   await expect(page.getByTestId('v3-brush-erase')).toHaveAttribute('aria-pressed', 'true');
