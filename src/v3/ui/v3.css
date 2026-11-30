@@ -54,7 +54,7 @@
 .v3-button[aria-pressed="true"]::after { content: "✓" / ""; font-weight: 800; }
 .v3-quiet { background: transparent; border-color: transparent; }
 .v3-quiet:hover:not(:disabled) { border-color: var(--border-default); }
-.v3-button.v3-small { min-height: 36px; padding: 4px 12px; font-size: 13px; }
+.v3-button.v3-small { min-height: var(--v3-target, 44px); padding: 4px 12px; font-size: 13px; }
 .v3-button.v3-tall { min-height: 56px; padding: 12px 22px; font-size: 16px; border-radius: 999px; }
 .v3-primary {
   display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 48px; padding: 12px 24px;
@@ -71,7 +71,7 @@
 .v3-icon-button:hover:not(:disabled) { background: var(--bg-surface-hover); }
 .v3-root button:disabled { opacity: 0.45; cursor: not-allowed; box-shadow: none; }
 .v3-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.v3-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; cursor: pointer; font-size: 14px; }
+.v3-check { display: inline-flex; align-items: center; gap: 8px; min-height: var(--v3-target, 44px); cursor: pointer; font-size: 14px; }
 .v3-check input { width: 20px; height: 20px; accent-color: var(--brand-accent); margin: 0; }
 .v3-card {
   width: 100%; padding: var(--v3-gap); border-radius: var(--radius-lg); border: 1px solid var(--border-subtle);
@@ -127,7 +127,7 @@
 .v3-progress { width: 220px; height: 8px; accent-color: var(--brand-accent); align-self: center; }
 .v3-filters { grid-area: filters; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .v3-filter {
-  display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 4px 16px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--v3-target, 44px); padding: 4px 16px;
   background: transparent; border: 1px solid var(--border-default); border-radius: 999px; font-size: 14px; font-weight: 600;
 }
 .v3-filter:hover { background: var(--bg-surface-hover); }

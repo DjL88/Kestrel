@@ -45,7 +45,7 @@
 }
 .v3-navigator img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
 .v3-navigator-box { position: absolute; padding: 0; border: 2px solid #fff; outline: 1px dashed #000; background: rgba(255, 255, 255, 0.08); cursor: grab; min-width: 6px; min-height: 6px; }
-.v3-navigator-word { position: absolute; left: 6px; top: 3px; font-size: 10px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); pointer-events: none; }
+.v3-navigator-word { position: absolute; left: 6px; top: 3px; font-size: 11px; font-weight: 700; color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8); pointer-events: none; }
 
 .v3-picture-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin: 0; font-size: 0.87em; color: var(--text-secondary); }
 .v3-picture-status output { font-variant-numeric: tabular-nums; }
@@ -97,7 +97,7 @@
 .v3-histogram-line.is-green { stroke: #38b28b; }
 .v3-histogram-line.is-blue { stroke: #4ea8de; }
 .v3-histogram-words { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0 0; font-size: 0.8em; color: var(--text-secondary); }
-.v3-link-button { border: 0; background: transparent; color: var(--brand-accent); font: inherit; font-weight: 600; cursor: pointer; min-height: 32px; padding: 0 4px; }
+.v3-link-button { border: 0; background: transparent; color: var(--brand-accent); font: inherit; font-weight: 600; cursor: pointer; min-height: var(--v3-target, 44px); padding: 0 4px; }
 .v3-link-button:disabled { opacity: 0.5; cursor: default; }
 
 .v3-edit-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border-subtle); }
@@ -140,7 +140,7 @@
 .v3-check-text p { margin: 0; font-size: 0.87em; }
 .v3-check-actions { display: flex; flex-direction: column; gap: 4px; }
 .v3-chip {
-  min-height: 36px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--bg-surface-raised);
+  min-height: var(--v3-target, 44px); padding: 0 12px; border-radius: 999px; border: 1px solid var(--border-default); background: var(--bg-surface-raised);
   color: var(--text-primary); font: inherit; font-size: 0.85em; font-weight: 600; cursor: pointer;
 }
 .v3-chip[aria-pressed="true"], .v3-chip[aria-expanded="true"] { border: 2px solid var(--brand-accent); font-weight: 800; }
