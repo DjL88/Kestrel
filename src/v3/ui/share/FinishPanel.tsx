@@ -2,20 +2,25 @@
  * Share's finishing panel (in the dock wrapper): tabs Overlay | Watermark | Border, one at a time, and "Apply to:
  * Selected shapes | All shapes | All N photos". Every change reaches all the targets as ONE Undo step.
  *
- * - Overlay: V2-style rows built from {fields} (overlayRows.ts): drag or ↑ ↓ to reorder, a style per row, show or hide,
- *   remove, + Add row, + a field, saved presets; the rows block snaps as one to 9 points.
- * - Watermark: the InFlight kite, your own PNG or SVG (read in this window only, never uploaded), or a signature line;
- *   size, opacity, 9-point snap.
- * - Border: none / warm white / black / from the photo, width, deeper bottom. The border shrinks the photo.
+ * - Overlay: OFF until "Text on photo" is turned on (owner: nothing is written on a photo regardless). V2-style rows
+ *   built from {fields} (overlayRows.ts): drag or ↑ ↓ to reorder, show or hide, remove, + Add row, + a field, saved
+ *   presets. Each row has V2's look: one of the bundled fonts, size, weight, text colour, capitals. The block lines up
+ *   left, centre or right, can have a box behind it (colour, opacity, padding, corners), and snaps to 9 points or is
+ *   dragged freely on the photo.
+ * - Watermark: V2's library: the InFlight kite, your own PNGs or SVGs and signatures (kept in this browser only, never
+ *   uploaded); size, opacity, light / dark / auto ink, signature font, 9-point snap or free.
+ * - Border: none / warm white / black / from the photo / any colour, width, deeper bottom. It shrinks the photo.
  */
 import { useId, useRef, useState, type ReactNode } from 'react';
 import { MAX_BORDER_PERCENT, type BorderKind } from '../../../core/borderLayout';
 import {
-  addRow, appendField, applyPreset, moveRow, NINE_POINTS, OVERLAY_FIELD_NAMES, removeRow, rowText, savePreset, updateRow,
-  type NinePoint, type OverlayFacts, type OverlayPreset, type OverlayRowStyle,
+  addRow, appendField, applyPreset, cleanBox, moveRow, NINE_POINTS, OVERLAY_FIELD_NAMES, OVERLAY_FONT_FACES, OVERLAY_FONTS, removeRow, rowLook, rowText,
+  savePreset, updateRow, type NinePoint, type OverlayAlign, type OverlayFacts, type OverlayFontId, type OverlayPreset, type OverlayRow,
+  type OverlayRowStyle, type OverlayWeight,
 } from '../../../core/overlayRows';
-import type { ApplyScope, ShareFinish, WatermarkKind } from '../../../core/shareDoc';
+import type { ApplyScope, MarkTone, ShareFinish, ShareWatermark } from '../../../core/shareDoc';
 import { T, say, type TextKey } from '../text';
+import { MAX_LIBRARY, MAX_LOGO_BYTES, type LibraryMark } from './shareState';
 
 export type FinishTab = 'overlay' | 'watermark' | 'border';
 
@@ -24,20 +29,54 @@ const AT_WORDS: Record<NinePoint, TextKey> = {
   'bottom-left': 'atBottomLeft', bottom: 'atBottom', 'bottom-right': 'atBottomRight',
 };
 const STYLE_WORDS: Record<OverlayRowStyle, TextKey> = { title: 'styleTitle', normal: 'styleNormal', small: 'styleSmall' };
-const MARK_WORDS: Record<WatermarkKind, TextKey> = { none: 'markNone', kite: 'markKite', image: 'markOwn', signature: 'markSignature' };
-const BORDER_WORDS: Record<BorderKind, TextKey> = { none: 'borderNone', warmWhite: 'borderWarmWhite', black: 'borderBlack', fromPhoto: 'borderFromPhoto' };
+const BORDER_WORDS: Record<BorderKind, TextKey> = { none: 'borderNone', warmWhite: 'borderWarmWhite', black: 'borderBlack', fromPhoto: 'borderFromPhoto', custom: 'borderCustom' };
+const WEIGHT_WORDS: Record<OverlayWeight, TextKey> = { 400: 'weightRegular', 500: 'weightMedium', 600: 'weightSemibold', 700: 'weightBold' };
+const ALIGN_WORDS: Record<OverlayAlign, TextKey> = { left: 'alignLeft', centre: 'alignCentre', right: 'alignRight' };
+const INK_WORDS: Record<MarkTone, TextKey> = { light: 'inkLight', dark: 'inkDark', auto: 'inkAuto' };
 
 /** Nine buttons in a 3 × 3 grid; the chosen one is marked with a dot and a tick for screen readers (never colour alone). */
-function NineGrid({ value, onPick, label }: { value: NinePoint; onPick: (at: NinePoint) => void; label: string }) {
+function NineGrid({ value, onPick, label, free = false }: { value: NinePoint; onPick: (at: NinePoint) => void; label: string; free?: boolean }) {
   return (
-    <div className="v3-share-nine" role="radiogroup" aria-label={label}>
-      {NINE_POINTS.map((at) => (
-        <button key={at} type="button" role="radio" aria-checked={value === at} aria-label={T[AT_WORDS[at]]} title={T[AT_WORDS[at]]}
-          onClick={() => onPick(at)} className="v3-share-nine-dot">
-          <span aria-hidden="true">{value === at ? '●' : '·'}</span>
-        </button>
-      ))}
-    </div>
+    <>
+      <div className="v3-share-nine" role="radiogroup" aria-label={label}>
+        {NINE_POINTS.map((at) => (
+          <button key={at} type="button" role="radio" aria-checked={!free && value === at} aria-label={T[AT_WORDS[at]]} title={T[AT_WORDS[at]]}
+            onClick={() => onPick(at)} className="v3-share-nine-dot">
+            <span aria-hidden="true">{!free && value === at ? '●' : '·'}</span>
+          </button>
+        ))}
+      </div>
+      <p className="v3-muted v3-small">{free ? `✎ ${T.placeFree} · ` : ''}{T.placeDragHint}</p>
+    </>
+  );
+}
+
+/** A colour well: the system picker with its value in words beside it (never colour alone). */
+function ColourField({ label, value, onCommit, testId }: { label: string; value: string; onCommit: (hex: string) => void; testId?: string }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const shown = draft ?? value;
+  const done = () => { if (draft !== null && draft !== value) onCommit(draft); setDraft(null); };
+  return (
+    <label className="v3-share-colour" title={label}>
+      <span>{label}</span>
+      <input type="color" value={shown} aria-label={label} data-testid={testId}
+        onChange={(event) => setDraft(event.currentTarget.value)} onBlur={done} onKeyUp={(event) => { if (event.key === 'Enter') done(); }}
+        onPointerUp={done} />
+      <code aria-hidden="true">{shown.toUpperCase()}</code>
+    </label>
+  );
+}
+
+/** The bundled fonts, each shown in its own typeface. */
+function FontSelect({ label, value, onPick, testId }: { label: string; value: OverlayFontId; onPick: (font: OverlayFontId) => void; testId?: string }) {
+  return (
+    <label className="v3-share-field">
+      <span>{T.fontLabel}</span>
+      <select className="v3-share-select" aria-label={label} value={value} data-testid={testId} style={{ fontFamily: OVERLAY_FONT_FACES[value].css }}
+        onChange={(event) => onPick(event.currentTarget.value as OverlayFontId)}>
+        {OVERLAY_FONTS.map((f) => <option key={f} value={f} style={{ fontFamily: OVERLAY_FONT_FACES[f].css }}>{OVERLAY_FONT_FACES[f].label}</option>)}
+      </select>
+    </label>
   );
 }
 
@@ -77,7 +116,7 @@ function Slider({ label, value, min, max, step, show, onCommit }: { label: strin
   );
 }
 
-export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, footer }: {
+export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, footer }: {
   tab: FinishTab;
   onTab: (tab: FinishTab) => void;
   finish: ShareFinish;
@@ -88,6 +127,8 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
   onChange: (change: (finish: ShareFinish) => ShareFinish) => void;
   presets: OverlayPreset[];
   onPresets: (presets: OverlayPreset[]) => void;
+  library: LibraryMark[];
+  onLibrary: (marks: LibraryMark[]) => void;
   footer: ReactNode;
 }) {
   const tabs: { id: FinishTab; key: TextKey }[] = [{ id: 'overlay', key: 'tabOverlay' }, { id: 'watermark', key: 'tabWatermark' }, { id: 'border', key: 'tabBorder' }];
@@ -109,7 +150,7 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
       </fieldset>
       <div id="v3-share-tabpanel" role="tabpanel" aria-labelledby={`v3-share-tab-${tab}`} className="v3-share-tabpanel">
         {tab === 'overlay' && <OverlayTab finish={finish} facts={facts} onChange={onChange} presets={presets} onPresets={onPresets} />}
-        {tab === 'watermark' && <WatermarkTab finish={finish} onChange={onChange} />}
+        {tab === 'watermark' && <WatermarkTab finish={finish} onChange={onChange} library={library} onLibrary={onLibrary} />}
         {tab === 'border' && <BorderTab finish={finish} onChange={onChange} />}
       </div>
       {footer}
@@ -125,8 +166,18 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
   const dragging = useRef<number | null>(null);
   const [presetName, setPresetName] = useState('');
   const [chosen, setChosen] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+  const on = block.on !== false;
+  const box = cleanBox(block.box);
+  const setBox = (patch: Partial<typeof box>) => setBlock((b) => ({ ...b, box: { ...cleanBox(b.box), ...patch } }));
   return (
     <div className="v3-share-rows">
+      <label className="v3-check v3-share-switch">
+        <input type="checkbox" role="switch" checked={on} data-testid="v3-share-text-on" onChange={(event) => { const next = event.currentTarget.checked; setBlock((b) => ({ ...b, on: next })); }} />
+        <span>{T.textOn}</span>
+      </label>
+      {!on && <p className="v3-muted v3-small">{T.textOffHint}</p>}
+      {on && (<>
       <ol className="v3-share-row-list">
         {block.rows.map((row, i) => {
           const n = i + 1;
@@ -141,10 +192,10 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
                 <TextField value={row.text} label={say('rowText', { n })} onCommit={(text) => setBlock((b) => updateRow(b, row.id, { text }))} />
                 <span className="v3-muted v3-small">{shows ? say('rowShows', { text: shows }) : T.rowNothing}</span>
               </div>
-              <select className="v3-share-select" aria-label={say('rowStyle', { n })} value={row.style}
-                onChange={(event) => { const style = event.currentTarget.value as OverlayRowStyle; setBlock((b) => updateRow(b, row.id, { style })); }}>
-                {(['title', 'normal', 'small'] as const).map((s) => <option key={s} value={s}>{T[STYLE_WORDS[s]]}</option>)}
-              </select>
+              <button type="button" className="v3-button v3-small v3-share-look-button" aria-expanded={open === row.id} aria-label={say('rowLook', { n })} title={say('rowLook', { n })}
+                data-testid="v3-share-row-look" onClick={() => setOpen(open === row.id ? null : row.id)}>
+                <span aria-hidden="true" style={{ fontFamily: OVERLAY_FONT_FACES[rowLook(row).font].css, fontWeight: rowLook(row).weight }}>Aa</span>
+              </button>
               <label className="v3-share-eye" title={say('rowShow', { n })}>
                 <input type="checkbox" checked={row.shown} aria-label={say('rowShow', { n })}
                   onChange={(event) => { const shown = event.currentTarget.checked; setBlock((b) => updateRow(b, row.id, { shown })); }} />
@@ -154,6 +205,7 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
                 <button type="button" className="v3-icon-button" aria-label={say('rowDown', { n })} title={say('rowDown', { n })} disabled={i === block.rows.length - 1} onClick={() => setBlock((b) => moveRow(b, i, i + 1))}>↓</button>
                 <button type="button" className="v3-icon-button" aria-label={say('rowRemove', { n })} title={say('rowRemove', { n })} onClick={() => setBlock((b) => removeRow(b, row.id))}>✕</button>
               </span>
+              {open === row.id && <RowLook row={row} n={n} onPatch={(patch) => setBlock((b) => updateRow(b, row.id, patch))} />}
             </li>
           );
         })}
@@ -171,8 +223,24 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
           {OVERLAY_FIELD_NAMES.map((f) => <option key={f} value={f}>{`{${f}}`}</option>)}
         </select>
       </div>
+      <h3 className="v3-small-heading">{T.alignLabel}</h3>
+      <Segmented label={T.alignLabel} value={block.align ?? 'left'} testId="v3-share-align" onPick={(align) => setBlock((b) => ({ ...b, align }))}
+        options={(['left', 'centre', 'right'] as const).map((a) => ({ value: a, text: T[ALIGN_WORDS[a]] }))} />
+      <label className="v3-check">
+        <input type="checkbox" checked={box.on} data-testid="v3-share-box" onChange={(event) => setBox({ on: event.currentTarget.checked })} />
+        <span>{T.boxOn}</span>
+      </label>
+      {box.on && (
+        <div className="v3-share-box-controls">
+          <ColourField label={T.boxColour} value={box.colour} onCommit={(colour) => setBox({ colour })} testId="v3-share-box-colour" />
+          <Slider label={T.boxOpacity} value={Math.round(box.opacity * 100)} min={0} max={100} step={5} show={(v) => say('percent', { value: v })} onCommit={(v) => setBox({ opacity: v / 100 })} />
+          <Slider label={T.boxPadding} value={Math.round(box.padding * 100)} min={0} max={200} step={10} show={(v) => say('percent', { value: v })} onCommit={(v) => setBox({ padding: v / 100 })} />
+          <Slider label={T.boxRadius} value={Math.round(box.radius * 100)} min={0} max={100} step={5} show={(v) => say('percent', { value: v })} onCommit={(v) => setBox({ radius: v / 100 })} />
+        </div>
+      )}
       <h3 className="v3-small-heading">{T.placeOn}</h3>
-      <NineGrid value={block.at} label={T.placeOn} onPick={(at) => setBlock((b) => ({ ...b, at }))} />
+      <NineGrid value={block.at} free={!!block.free} label={T.placeOn} onPick={(at) => setBlock((b) => ({ ...b, at, free: null }))} />
+      </>)}
       <h3 className="v3-small-heading">{T.presetsLabel}</h3>
       {presets.length === 0 ? <p className="v3-muted v3-small">{T.presetNone}</p> : (
         <div className="v3-row">
@@ -194,39 +262,140 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
   );
 }
 
-function WatermarkTab({ finish, onChange }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void }) {
+/** One row's look (V2's row settings): style preset, font, size, weight, colour, capitals. */
+function RowLook({ row, n, onPatch }: { row: OverlayRow; n: number; onPatch: (patch: Partial<Omit<OverlayRow, 'id'>>) => void }) {
+  const look = rowLook(row);
+  return (
+    <div className="v3-share-look" role="group" aria-label={say('rowLook', { n })}>
+      <Segmented label={say('rowStyle', { n })} value={row.style}
+        onPick={(style: OverlayRowStyle) => onPatch({ style, size: undefined, weight: undefined, font: undefined })}
+        options={(['title', 'normal', 'small'] as const).map((st) => ({ value: st, text: T[STYLE_WORDS[st]] }))} />
+      <FontSelect label={say('rowLook', { n })} value={look.font} onPick={(font) => onPatch({ font })} testId="v3-share-row-font" />
+      <Slider label={T.rowSize} value={Math.round(look.size * 1000) / 10} min={1.2} max={12} step={0.2} show={(v) => say('percent', { value: v })}
+        onCommit={(v) => onPatch({ size: v / 100 })} />
+      <Segmented label={T.weightLabel} value={String(look.weight) as `${OverlayWeight}`}
+        onPick={(w) => onPatch({ weight: Number(w) as OverlayWeight })}
+        options={([400, 500, 600, 700] as const).map((w) => ({ value: String(w) as `${OverlayWeight}`, text: T[WEIGHT_WORDS[w]] }))} />
+      <div className="v3-row">
+        <ColourField label={T.textColour} value={look.colour ?? '#ffffff'} onCommit={(colour) => onPatch({ colour })} testId="v3-share-row-colour" />
+        {look.colour && <button type="button" className="v3-button v3-small" onClick={() => onPatch({ colour: undefined })}>{T.textColourAuto}</button>}
+      </div>
+      <label className="v3-check">
+        <input type="checkbox" checked={look.upper} onChange={(event) => onPatch({ upper: event.currentTarget.checked })} />
+        <span>{T.capitals}</span>
+      </label>
+    </div>
+  );
+}
+
+/** A library entry as a button: what it is, drawn small, with its name. */
+function MarkTile({ label, chosen, onPick, onRemove, children, testId }: { label: string; chosen: boolean; onPick: () => void; onRemove?: () => void; children: ReactNode; testId?: string }) {
+  return (
+    <div className={`v3-share-mark-tile${chosen ? ' is-chosen' : ''}`}>
+      <button type="button" role="radio" aria-checked={chosen} onClick={onPick} title={label} data-testid={testId}>
+        <span className="v3-share-mark-art" aria-hidden="true">{children}</span>
+        <span className="v3-share-mark-name">{chosen ? '✓ ' : ''}{label}</span>
+      </button>
+      {onRemove && <button type="button" className="v3-icon-button v3-share-mark-remove" aria-label={say('markRemove', { name: label })} title={say('markRemove', { name: label })} onClick={onRemove}>✕</button>}
+    </div>
+  );
+}
+
+const KITE_PATH = 'M71.8,2.1 C75.8,2.1 79.6,4 82.1,7.2 C102.6,34.8 123.1,62.4 143.6,90 C121,76.2 91.5,62.5 71.8,52.6 C52.1,62.5 22.6,76.2 0,90 C20.5,62.4 41,34.8 61.5,7.2 C63.9,4 67.8,2.1 71.8,2.1Z';
+
+function WatermarkTab({ finish, onChange, library, onLibrary }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void; library: LibraryMark[]; onLibrary: (marks: LibraryMark[]) => void }) {
   const mark = finish.watermark;
   const file = useRef<HTMLInputElement>(null);
-  const [bad, setBad] = useState(false);
-  const set = (patch: Partial<typeof mark>) => onChange((f) => ({ ...f, watermark: { ...f.watermark, ...patch } }));
+  const [problem, setProblem] = useState<TextKey | null>(null);
+  const [signing, setSigning] = useState<{ text: string; font: OverlayFontId } | null>(null);
+  const set = (patch: Partial<ShareWatermark>) => onChange((f) => ({ ...f, watermark: { ...f.watermark, ...patch } }));
+  const use = (m: LibraryMark) => set(m.kind === 'image'
+    ? { kind: 'image', imageData: m.imageData, libraryId: m.id }
+    : { kind: 'signature', text: m.text ?? '', font: m.font ?? 'playfair', libraryId: m.id });
+  const full = library.length >= MAX_LIBRARY;
+  const add = (m: Omit<LibraryMark, 'id'>) => {
+    const entry: LibraryMark = { ...m, id: `mark-${Date.now().toString(36)}-${library.length + 1}` };
+    onLibrary([...library, entry]);
+    use(entry);
+  };
   return (
     <div className="v3-share-mark">
-      <Segmented label={T.tabWatermark} value={mark.kind} onPick={(kind) => { if (kind === 'image' && !mark.imageData) file.current?.click(); else set({ kind }); }}
-        options={(['none', 'kite', 'image', 'signature'] as const).map((k) => ({ value: k, text: T[MARK_WORDS[k]] }))} />
-      <input ref={file} type="file" accept="image/png,image/svg+xml" hidden onChange={(event) => {
+      <h3 className="v3-small-heading">{T.markLibrary}</h3>
+      <div className="v3-share-mark-grid" role="radiogroup" aria-label={T.markLibrary} data-testid="v3-share-mark-library">
+        <MarkTile label={T.markNone} chosen={mark.kind === 'none'} onPick={() => set({ kind: 'none', libraryId: undefined })}><span>—</span></MarkTile>
+        <MarkTile label={T.markKite} chosen={mark.kind === 'kite'} onPick={() => set({ kind: 'kite', libraryId: undefined })} testId="v3-share-mark-kite">
+          <svg viewBox="0 0 144 92" width="36" height="23"><path d={KITE_PATH} fill="currentColor" /></svg>
+        </MarkTile>
+        {library.map((m) => (
+          <MarkTile key={m.id} label={m.name || (m.kind === 'image' ? T.markOwn : T.markSignature)} chosen={mark.libraryId === m.id && mark.kind === m.kind}
+            onPick={() => use(m)} onRemove={() => { onLibrary(library.filter((x) => x.id !== m.id)); if (mark.libraryId === m.id) set({ kind: 'none', libraryId: undefined }); }}>
+            {m.kind === 'image' ? <img src={m.imageData} alt="" /> : <span style={{ fontFamily: OVERLAY_FONT_FACES[m.font ?? 'playfair'].css, fontStyle: 'italic' }}>{m.text}</span>}
+          </MarkTile>
+        ))}
+      </div>
+      <div className="v3-row">
+        <button type="button" className="v3-button v3-small" disabled={full} onClick={() => file.current?.click()} data-testid="v3-share-mark-add-image">+ {T.markAddImage}</button>
+        <button type="button" className="v3-button v3-small" disabled={full} onClick={() => setSigning({ text: '', font: 'playfair' })} data-testid="v3-share-mark-add-signature">+ {T.markAddSignature}</button>
+      </div>
+      <p className="v3-muted v3-small">{full ? T.markFull : T.markLocal}</p>
+      <input ref={file} type="file" accept="image/png,image/svg+xml" hidden data-testid="v3-share-mark-file" onChange={(event) => {
         const picked = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (!picked) return;
-        if (!/^image\/(png|svg\+xml)$/.test(picked.type) || picked.size > 4_000_000) { setBad(true); return; }
-        setBad(false);
+        if (!/^image\/(png|svg\+xml)$/.test(picked.type)) { setProblem('markOwnBad'); return; }
         const reader = new FileReader();
-        reader.onload = () => { if (typeof reader.result === 'string') set({ kind: 'image', imageData: reader.result }); };
+        reader.onload = () => {
+          if (typeof reader.result !== 'string') return;
+          if (reader.result.length > MAX_LOGO_BYTES) { setProblem('msgShareTooLarge'); return; }
+          setProblem(null);
+          add({ kind: 'image', name: picked.name.replace(/\.[a-z]+$/i, '').slice(0, 60), imageData: reader.result });
+        };
         reader.readAsDataURL(picked);
       }} />
-      {mark.kind === 'image' && <button type="button" className="v3-button v3-small" onClick={() => file.current?.click()}>{T.markOwnPick}</button>}
-      {bad && <p role="alert">{T.markOwnBad}</p>}
+      {problem && <p role="alert">{T[problem]}</p>}
+      {signing && (
+        <form className="v3-share-signing" onSubmit={(event) => {
+          event.preventDefault();
+          const text = signing.text.trim();
+          if (!text) return;
+          add({ kind: 'signature', name: text.slice(0, 60), text: text.slice(0, 80), font: signing.font });
+          setSigning(null);
+        }}>
+          <label className="v3-share-field">
+            <span>{T.markSignatureText}</span>
+            <input className="v3-share-input" value={signing.text} autoFocus aria-label={T.markSignatureText} data-testid="v3-share-signature-text"
+              style={{ fontFamily: OVERLAY_FONT_FACES[signing.font].css, fontStyle: 'italic' }}
+              onChange={(event) => setSigning({ ...signing, text: event.currentTarget.value })} />
+          </label>
+          <FontSelect label={T.markFont} value={signing.font} onPick={(font) => setSigning({ ...signing, font })} />
+          <div className="v3-row">
+            <button type="submit" className="v3-button v3-small" disabled={!signing.text.trim()} data-testid="v3-share-signature-save">{T.markSaveSignature}</button>
+            <button type="button" className="v3-button v3-small" onClick={() => setSigning(null)}>{T.cancel}</button>
+          </div>
+        </form>
+      )}
       {mark.kind === 'signature' && (
-        <label className="v3-share-field">
-          <span>{T.markSignatureText}</span>
-          <TextField value={mark.text} label={T.markSignatureText} onCommit={(text) => set({ text })} />
-        </label>
+        <>
+          <label className="v3-share-field">
+            <span>{T.markSignatureText}</span>
+            <TextField value={mark.text} label={T.markSignatureText} onCommit={(text) => set({ text })} />
+          </label>
+          <FontSelect label={T.markFont} value={mark.font ?? 'playfair'} onPick={(font) => set({ font })} />
+        </>
       )}
       {mark.kind !== 'none' && (
         <>
           <Slider label={T.markSize} value={Math.round(mark.size * 100)} min={2} max={30} step={1} show={(v) => say('percent', { value: v })} onCommit={(v) => set({ size: v / 100 })} />
           <Slider label={T.markOpacity} value={Math.round(mark.opacity * 100)} min={10} max={100} step={5} show={(v) => say('percent', { value: v })} onCommit={(v) => set({ opacity: v / 100 })} />
+          {mark.kind !== 'image' && (
+            <>
+              <h3 className="v3-small-heading">{T.markInk}</h3>
+              <Segmented label={T.markInk} value={mark.tone ?? 'light'} onPick={(tone) => set({ tone })}
+                options={(['light', 'dark', 'auto'] as const).map((t) => ({ value: t, text: T[INK_WORDS[t]] }))} />
+            </>
+          )}
           <h3 className="v3-small-heading">{T.placeOn}</h3>
-          <NineGrid value={mark.at} label={T.placeOn} onPick={(at) => set({ at })} />
+          <NineGrid value={mark.at} free={!!mark.free} label={T.placeOn} onPick={(at) => set({ at, free: null })} />
         </>
       )}
     </div>
@@ -239,10 +408,11 @@ function BorderTab({ finish, onChange }: { finish: ShareFinish; onChange: (chang
   return (
     <div className="v3-share-border">
       <Segmented label={T.tabBorder} value={border.kind} testId="v3-share-border-kind"
-        onPick={(kind) => set({ kind, width: kind === 'none' ? 0 : border.width > 0 ? border.width : 4 })}
-        options={(['none', 'warmWhite', 'black', 'fromPhoto'] as const).map((k) => ({ value: k, text: T[BORDER_WORDS[k]] }))} />
+        onPick={(kind) => set({ kind, width: kind === 'none' ? 0 : border.width > 0 ? border.width : 4, ...(kind === 'custom' ? { colour: border.colour ?? '#2f4f4f' } : {}) })}
+        options={(['none', 'warmWhite', 'black', 'fromPhoto', 'custom'] as const).map((k) => ({ value: k, text: T[BORDER_WORDS[k]] }))} />
       {border.kind !== 'none' && (
         <>
+          {border.kind === 'custom' && <ColourField label={T.borderPick} value={border.colour ?? '#2f4f4f'} onCommit={(colour) => set({ colour })} testId="v3-share-border-colour" />}
           <Slider label={T.borderWidth} value={border.width} min={1} max={MAX_BORDER_PERCENT} step={1} show={(v) => say('percent', { value: v })} onCommit={(width) => set({ width })} />
           <label className="v3-check">
             <input type="checkbox" checked={!!border.deeperBottom} onChange={(event) => set({ deeperBottom: event.currentTarget.checked })} />

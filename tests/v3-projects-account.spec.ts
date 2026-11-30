@@ -58,7 +58,7 @@ test('signed out and offline: add, choose, edit, share and Projects all work; no
   await addDrawnPhotos(page, 2, 'offline');
   await expect.poll(() => currentPlace(page)).toBe('choose');
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
-  await page.getByRole('button', { name: /^Edit my best/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit \d+ picks?\b/ }).click({ timeout: 60_000 });
   await expect.poll(() => currentPlace(page)).toBe('edit');
   await placeButton(page, 'Share').click();
   await expect.poll(() => currentPlace(page)).toBe('share');

@@ -174,7 +174,7 @@ test('V3 Edit best: press and hold the photo for before, and zoom with the keys'
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addDrawnPhotos(page, 2);
-  await page.getByRole('button', { name: /^Edit my best/ }).click();
+  await page.getByRole('button', { name: /^Edit \d+ picks?\b/ }).click();
   const label = page.getByTestId('v3-view-label');
   await expect(label).toHaveText('After', { timeout: 90_000 });
   const frame = page.locator('.v3-picture-frame');

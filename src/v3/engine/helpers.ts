@@ -227,6 +227,8 @@ export interface PersistedPhoto {
   off?: V3AutoPart[];
   /** The base frame (absent = the whole picture). */
   framing?: PhotoFraming;
+  /** An original's second versions, by number (absent when it has none); each is kept under `<key>#copy<n>`. */
+  copies?: number[];
 }
 
 /** The hand changes the V3 tools write that are not plain numbers, each with the core check the renderers use. */
@@ -262,9 +264,12 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
   const manual = recipe ? sanitiseManual(v.manual) : null;
   const off = recipe && Array.isArray(v.off) ? switchParts([], v.off.filter((p): p is V3AutoPart => AUTO_PARTS.includes(p as V3AutoPart)), false) : [];
   const framing = recipe ? sanitiseFraming(v.framing) : null;
+  const copies = Array.isArray(v.copies)
+    ? [...new Set(v.copies.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 99))].sort((x, y) => x - y)
+    : [];
   return {
     decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
-    ...(framing && !isWholeFrame(framing) ? { framing } : {}),
+    ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
   };
 }
 

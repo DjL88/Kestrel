@@ -120,6 +120,10 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /** A second version of a photo ("Copy 2"): the original's id. Absent or null for an original. */
+  copyOf?: string | null;
+  /** The copy's number (2, 3, …), shown as "Copy 2". Absent for an original. */
+  copyNumber?: number;
   /**
    * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
    * Absent until the photo is measured and the pipeline has taken it.
@@ -375,7 +379,8 @@ export interface V3Job {
  * and returns the failures named with i18n keys; it must stop soon after `signal` aborts.
  */
 export interface V3TaskRequest {
-  kind: 'video';
+  /** 'export': a Share save. While it runs, the edit queue waits (photos it needs are edited first, at its priority). */
+  kind: 'video' | 'export';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
@@ -494,6 +499,11 @@ export interface V3Engine {
   setHeal(id: string, spots: HealSpot[]): void;
   /** Copy this photo's hand changes, part switches and frame to others: one Undo step on each. Returns how many changed. */
   copyEditTo(id: string, ids: readonly string[]): number;
+  /**
+   * A second version to edit differently: it shares the original file (never copied or written), starts from this
+   * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.
+   */
+  makeCopy(id: string): string | null;
 
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;
@@ -514,8 +524,19 @@ export interface V3Engine {
   /** The photo on screen and its neighbours: it goes to the fast lane, neighbours are prepared next. */
   setFocus(id: string | null, neighbours?: readonly string[]): void;
 
-  /** Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. */
+  /**
+   * Start an export as a job that survives leaving the place; returns the job id. Progress is in the snapshot. Exports
+   * go ahead of the edit queue: while one runs, editing waits, and a photo it needs that is not edited yet is edited
+   * first, at the export's priority.
+   */
   startExport(request: V3ExportRequest): string;
+  /**
+   * For a Share save (a `startTask` of kind 'export'): make sure this photo is edited, ahead of the edit queue, and
+   * resolve with its current state (null when it is not in the session). A photo that cannot be edited resolves as is.
+   */
+  prepareForExport(id: string, signal?: AbortSignal): Promise<V3Photo | null>;
+  /** The export work of `exportPhotos` without a job of its own: for use inside a task, which shows the progress. */
+  exportNow(request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal): Promise<V3ExportProgress>;
   /** Start a place's own long work (a Share video) as a job; returns the job id. Stopped with `stopJob`. */
   startTask(request: V3TaskRequest): string;
   /** Stop a job after the current file (export) or photo (editing your best). */

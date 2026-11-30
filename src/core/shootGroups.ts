@@ -11,6 +11,8 @@
  *    fills; those groups are labelled approximate. Photos with neither go to one "No subject found" group, never guessed
  *    into another.
  *  - NONE is one group of everything.
+ *  - CAMERA and LENS gather photos by the camera body or lens the file names (exactly as written there). Photos whose
+ *    file names none go to one "Camera not known" / "Lens not known" group, never guessed.
  *
  * The person can rename, split and merge any group. Those edits are kept as a short list of operations keyed by photo
  * ids (`GroupEdit[]`), and replayed over the automatic grouping every time it is worked out again (more photos arrive,
@@ -21,7 +23,10 @@
 
 import { kindGroupName, type KindGroupName, type SubjectKind } from './subjectKinds';
 
-export type GroupBy = 'parts' | 'subjects' | 'none';
+export type GroupBy = 'parts' | 'subjects' | 'none' | 'camera' | 'lens';
+
+export const GROUP_BYS: readonly GroupBy[] = ['parts', 'subjects', 'none', 'camera', 'lens'];
+export const isGroupBy = (value: unknown): value is GroupBy => (GROUP_BYS as readonly unknown[]).includes(value);
 
 export interface ShootPhoto {
   id: string;
@@ -39,6 +44,10 @@ export interface ShootPhoto {
   kind?: SubjectKind | null;
   /** The species, only when the species pack is sure of it (a "may be" never names a group). */
   sureSpecies?: string | null;
+  /** The camera body the file names ("NIKON Z 9"), when it does. */
+  camera?: string;
+  /** The lens the file names, when it does. */
+  lens?: string;
 }
 
 export interface ShootGroup {
@@ -46,8 +55,10 @@ export interface ShootGroup {
   id: string;
   /** The person's name for it, or null (the UI then says "Part 1", "Subject 2", "No subject found"). */
   name: string | null;
+  /** A name from the files themselves (the camera or lens they name), shown when the person has not named the group. */
+  label?: string;
   /** i18n key of the default name and its number. */
-  defaultKey: 'groupPart' | 'groupSubject' | 'groupNoSubject' | 'groupAll' | 'groupKind';
+  defaultKey: 'groupPart' | 'groupSubject' | 'groupNoSubject' | 'groupAll' | 'groupKind' | 'groupNoCamera' | 'groupNoLens';
   /** For a 'groupKind' group: what it shows, and how it is named (one species, several, or the kind). */
   kindName?: KindGroupName;
   index: number;
@@ -197,6 +208,22 @@ export function autoGrouping(photos: readonly ShootPhoto[], by: GroupBy): ShootG
     return { by, groups: ids.length ? [make(ids, 'groupAll', 1, false)] : [] };
   }
   if (by === 'parts') return { by, groups: partsOfDay(list).map((ids, i) => make(ids, 'groupPart', i + 1, false)) };
+  if (by === 'camera' || by === 'lens') {
+    const named = new Map<string, string[]>();
+    const unknown: string[] = [];
+    for (const photo of list.slice().sort(byTime)) {
+      const value = (by === 'camera' ? photo.camera : photo.lens)?.replace(/\s+/g, ' ').trim();
+      if (!value) { unknown.push(photo.id); continue; }
+      const ids = named.get(value);
+      if (ids) ids.push(photo.id); else named.set(value, [photo.id]);
+    }
+    // Most photos first, then by name, so the order never jumps between loads.
+    const out = [...named.entries()]
+      .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+      .map(([value, ids], i): ShootGroup => ({ ...make(ids, 'groupAll', i + 1, false), label: value }));
+    if (unknown.length) out.push(make(unknown, by === 'camera' ? 'groupNoCamera' : 'groupNoLens', 1, false));
+    return { by, groups: out };
+  }
   // What the photos show first (labelled kinds, biggest first), then the look-alike groups of the rest.
   const byKind = new Map<SubjectKind, ShootPhoto[]>();
   const unlabelled: ShootPhoto[] = [];
@@ -307,7 +334,7 @@ export function mergeEdit(grouping: ShootGrouping, groupId: string, intoId: stri
 /** Saved edits, read back safely: anything malformed is dropped. */
 export function readGroupEdits(value: unknown): GroupEdit[] {
   if (!Array.isArray(value)) return [];
-  const isBy = (v: unknown): v is GroupBy => v === 'parts' || v === 'subjects' || v === 'none';
+  const isBy = isGroupBy;
   const isId = (v: unknown): v is string => typeof v === 'string' && v.length > 0 && v.length <= 512;
   return value.flatMap((raw): GroupEdit[] => {
     if (!raw || typeof raw !== 'object') return [];
@@ -323,6 +350,7 @@ export function readGroupEdits(value: unknown): GroupEdit[] {
 /** The name to show: the person's, or the default ("Part 2"), filled from British English drafts or the caller's words. */
 export function groupLabel(group: ShootGroup, words: Readonly<Record<string, string>> = SHOOT_GROUP_WORDS_EN): string {
   if (group.name) return group.name;
+  if (group.label) return group.label;
   if (group.defaultKey === 'groupKind' && group.kindName) {
     const name = group.kindName;
     if (name.form === 'species') return name.species;
@@ -344,6 +372,8 @@ export const SHOOT_GROUP_WORDS_EN: Readonly<Record<string, string>> = {
   groupSubject: 'Subject {n} (approximate)',
   groupNoSubject: 'No subject found',
   groupAll: 'All photos',
+  groupNoCamera: 'Camera not known',
+  groupNoLens: 'Lens not known',
   groupRename: 'Rename',
   groupSplit: 'Split here',
   groupMerge: 'Merge with…',

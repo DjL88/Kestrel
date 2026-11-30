@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, LaneQueue, laneFor, prefetchOrder } from './scheduler';
 
-test('a render is never served behind an analyse or an export, whatever the arrival order', () => {
+test('a render is never served behind an analyse or an export, and an export goes before the pick queue\'s analyses', () => {
   const q = new LaneQueue<string>();
   q.push('export-1', 'export', 'a', 0);
   q.push('analyse-b', 'analyse', 'b', 1);
@@ -10,13 +10,13 @@ test('a render is never served behind an analyse or an export, whatever the arri
   q.push('render-a', 'render', 'a', 3);
   q.push('encode-c', 'encode', 'c', 4);
   q.push('tile-a', 'tile', 'a', 5);
-  assert.deepEqual(q.order(), ['render', 'tile', 'proxy', 'encode', 'analyse', 'export']);
+  assert.deepEqual(q.order(), ['render', 'tile', 'proxy', 'encode', 'export', 'analyse']);
   assert.equal(q.next()?.job, 'render-a');
   assert.equal(q.next()?.job, 'tile-a');
   assert.equal(q.next()?.job, 'proxy-a');
   assert.equal(q.next()?.job, 'encode-c');
-  assert.equal(q.next()?.job, 'analyse-b');
   assert.equal(q.next()?.job, 'export-1');
+  assert.equal(q.next()?.job, 'analyse-b');
   assert.equal(q.next(), null);
 });
 

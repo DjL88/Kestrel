@@ -1,27 +1,33 @@
 /**
  * Share › Formats: every shape of one photo as a large preview on one canvas (V2's Formats canvas), each at its true
  * aspect and framed round the subject inside the base frame. The canvas pans (drag the empty space) and zooms (wheel,
- * pinch, − / +, Fit all). Drag inside a shape to reframe it, double-click (or R) resets; arrow keys move a focused
- * shape, + and − zoom it. Each shape is ticked to save and has Clean | With overlay versions. On a phone it is one
+ * pinch, − / +, Fit all). Drag inside a shape to reframe it; pinch, Ctrl+scroll or the shape's − / + zoom INSIDE it
+ * (never past the photo's own pixels); double-click (or R) resets; arrow keys move a focused shape, + and − zoom it.
+ * On the "With overlay" version, drag the text or the mark: it snaps to the nine points, or stays where it is let go. Each shape is ticked to save and has Clean | With overlay versions. On a phone it is one
  * large preview with chips; swipe sideways (or ‹ ›) for the next shape, the only sideways swipe in Share.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import type { OverlayFacts } from '../../../core/overlayRows';
-import { finishOf, type PhotoShare, type ShareVersion } from '../../../core/shareDoc';
-import { dragOverride, ratioLabel, type ShareShape } from '../../../core/shareShapes';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { placeDrop, type NinePoint, type OverlayFacts } from '../../../core/overlayRows';
+import { finishOf, type PhotoShare, type ShareFinish, type ShareVersion } from '../../../core/shareDoc';
+import { dragOverride, PLATFORM_NAMES, presetById, printSizeName, ratioLabel, type ShareShape } from '../../../core/shareShapes';
 import type { ShapeOverride } from '../../../core/v3Framing';
 import { Icon } from '../Icons';
-import { canvasRows, clampViewZoom, type PhotoBase, type ShapeLayout } from '../sharePlan';
+import { canvasRows, clampViewZoom, layoutShape, type PhotoBase, type ShapeLayout } from '../sharePlan';
 import { T, num, say, type TextKey } from '../text';
-import { drawShape, type DrawSource } from './shareDraw';
+import { PlatformLogo } from './PlatformLogo';
+import { drawShape, fontsReady, type Box, type DrawnParts, type DrawSource } from './shareDraw';
 
-const PRESET_WORDS: Record<string, TextKey> = {
-  frame: 'presetFrame', ig45: 'presetIg45', ig11: 'presetIg11', ig191: 'presetIg191', story: 'presetStory', fb43: 'presetFb43',
-  wide169: 'presetWide169', r32: 'presetR32', a4: 'presetA4', a3: 'presetA3',
-};
+const PRESET_WORDS: Record<string, TextKey> = { frame: 'presetFrame', wide169: 'presetWide169', r32: 'presetR32' };
 
+/** A shape's name: "Instagram Portrait 4:5", "Print A2 · 420 × 594 mm", "Print 8 × 10 in", "Custom 5:4". */
 export function shapeName(shape: ShareShape): string {
   if (shape.preset === 'custom') return say('presetCustom', { ratio: ratioLabel(shape.aspect ?? 1) });
+  const preset = presetById(shape.preset);
+  if (preset?.platform && preset.use && preset.aspect) {
+    return say('shapeSocial', { platform: PLATFORM_NAMES[preset.platform], use: T[`use${preset.use}` as TextKey], ratio: ratioLabel(preset.aspect) });
+  }
+  const print = printSizeName(shape.preset);
+  if (print) return say('shapePrint', { size: print });
   return T[PRESET_WORDS[shape.preset] ?? 'presetFrame'];
 }
 
@@ -61,13 +67,20 @@ export interface CanvasProps {
   onVersion: (shapeId: string, version: ShareVersion) => void;
   onRemove: (shapeId: string) => void;
   onAdd: () => void;
+  /** Text or mark dragged on the photo: snapped to a nine point, or placed freely. */
+  onPlace: (shapeId: string, what: 'text' | 'mark', place: { at: NinePoint; free: { x: number; y: number } | null }) => void;
 }
 
-/** One shape's preview, drawn by the same code as the saved file. */
-function ShapePreview({ props, layout, width, height, live }: { props: CanvasProps; layout: ShapeLayout; width: number; height: number; live: ShapeLayout }) {
+/** One shape's preview, drawn by the same code as the saved file. Reports where its text and mark went (CSS pixels). */
+function ShapePreview({ props, width, height, live, finish, onParts }: {
+  props: CanvasProps; width: number; height: number; live: ShapeLayout; finish: ShareFinish; onParts: (parts: DrawnParts | null) => void;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const finish = finishOf(props.share, layout.shape.id);
-  const overlay = props.share.version[layout.shape.id] === 'overlay';
+  const overlay = props.share.version[live.shape.id] === 'overlay';
+  const [fontsTick, setFontsTick] = useState(0);
+  // The bundled fonts load on first use; the preview draws again once they are in, so it matches the file.
+  const fontKey = finish.overlay.rows.map((r) => `${r.font ?? ''}${r.weight ?? ''}${r.style}`).join() + (finish.watermark.font ?? '');
+  useEffect(() => { let on = true; void fontsReady([finish]).then(() => { if (on) setFontsTick((n) => n + 1); }); return () => { on = false; }; }, [fontKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || !props.source) return;
@@ -75,69 +88,173 @@ function ShapePreview({ props, layout, width, height, live }: { props: CanvasPro
     const w = Math.max(1, Math.round(width * ratio)), h = Math.max(1, Math.round(height * ratio));
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
     if (!ctx) return;
     ctx.clearRect(0, 0, w, h);
-    drawShape(ctx, props.source, props.base, live, finish, props.facts, overlay, props.colour, w / live.output.width, props.marks.get(finish.watermark.imageData ?? '') ?? null);
-  }, [props.source, props.base, live, finish, props.facts, overlay, props.colour, props.marks, width, height]);
+    const parts = drawShape(ctx, props.source, props.base, live, finish, props.facts, overlay, props.colour, w / live.output.width, props.marks.get(finish.watermark.imageData ?? '') ?? null);
+    const k = width / w;
+    const css = (b: Box | null) => (b ? { x: b.x * k, y: b.y * k, width: b.width * k, height: b.height * k } : null);
+    onParts({ text: css(parts.text), mark: css(parts.mark), photo: css(parts.photo)! });
+  }, [props.source, props.base, live, finish, props.facts, overlay, props.colour, props.marks, width, height, fontsTick, onParts]);
   if (!props.source) return <div className="v3-share-waiting">{T.sharePreviewWaiting}</div>;
   return <canvas ref={ref} className="v3-share-canvas-img" aria-hidden="true" />;
 }
 
-/** A shape card: tick, name and remove above; the preview (drag to reframe); size, framing words and versions below. */
+const inside = (b: Box | null, x: number, y: number) => !!b && x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
+const MAX_SHAPE_ZOOM = 8;
+
+type Gesture =
+  | { kind: 'frame'; x: number; y: number; start: ShapeOverride; now: ShapeOverride }
+  | { kind: 'pinch'; dist: number; start: ShapeOverride; now: ShapeOverride }
+  | { kind: 'text' | 'mark'; x: number; y: number; box: Box; photo: Box; dx: number; dy: number };
+
+/** A shape card: tick, name and remove above; the preview (drag to reframe, pinch or Ctrl+scroll to zoom, drag text); size, framing words, zoom and versions below. */
 function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layout: ShapeLayout; width: number; height: number }) {
   const { shape } = layout;
   const name = shapeName(shape);
   const ticked = props.share.selected.includes(shape.id);
   const version: ShareVersion = props.share.version[shape.id] === 'overlay' ? 'overlay' : 'clean';
-  const [drag, setDrag] = useState<{ x: number; y: number; start: ShapeOverride; now: ShapeOverride } | null>(null);
-  const override = drag?.now ?? props.share.overrides[shape.id] ?? null;
-  // While dragging, the preview follows the finger at once; the change is one Undo step when it is let go.
+  const finish = useMemo(() => finishOf(props.share, shape.id), [props.share, shape.id]);
+  const saved = props.share.overrides[shape.id] ?? null;
+  const [gesture, setGesture] = useState<Gesture | null>(null);
+  const [wheelZoom, setWheelZoom] = useState<ShapeOverride | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const parts = useRef<DrawnParts | null>(null);
+  const onParts = useCallback((p: DrawnParts | null) => { parts.current = p; }, []);
+  const photoEl = useRef<HTMLDivElement>(null);
+  const here = (): ShapeOverride => dragOverride(layout.plan, 0, 0, saved?.zoom ?? 1);
+  const zoomOf = saved?.zoom ?? 1;
+
+  const override = gesture && (gesture.kind === 'frame' || gesture.kind === 'pinch') ? gesture.now : wheelZoom ?? saved;
+  // While a finger or the wheel moves, the preview follows at once; the change is one Undo step when it is let go.
   const live = useMemo(() => {
-    if (!drag) return layout;
-    const fw = layout.plan.frac.x1 - layout.plan.frac.x0, fh = layout.plan.frac.y1 - layout.plan.frac.y0;
-    const cx = drag.now.cx, cy = drag.now.cy;
-    const dx = cx - (layout.plan.frac.x0 + fw / 2), dy = cy - (layout.plan.frac.y0 + fh / 2);
-    const move = (r: typeof layout.photoFrac) => ({ x0: r.x0 + dx, y0: r.y0 + dy, x1: r.x1 + dx, y1: r.y1 + dy });
-    return { ...layout, plan: { ...layout.plan, frac: move(layout.plan.frac) }, photoFrac: move(layout.photoFrac) };
-  }, [drag, layout]);
+    if (override === saved) return layout;
+    return layoutShape(shape, props.base, override, finish) ?? layout;
+  }, [override, saved, layout, shape, props.base, finish]);
+  // Dragged text or mark: drawn where the finger is, kept inside the photo.
+  const liveFinish = useMemo((): ShareFinish => {
+    if (!gesture || (gesture.kind !== 'text' && gesture.kind !== 'mark')) return finish;
+    const { box, photo, dx, dy } = gesture;
+    const x = (box.x + dx + box.width / 2 - photo.x) / photo.width, y = (box.y + dy + box.height / 2 - photo.y) / photo.height;
+    const free = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+    return gesture.kind === 'text' ? { ...finish, overlay: { ...finish.overlay, free } } : { ...finish, watermark: { ...finish.watermark, free } };
+  }, [gesture, finish]);
+
+  const zoomTo = (zoom: number, commit: boolean) => {
+    const z = Math.min(MAX_SHAPE_ZOOM, Math.max(1, zoom));
+    const next = z <= 1.001 && !saved ? null : { ...here(), zoom: Math.round(z * 1000) / 1000 };
+    if (commit) props.onOverride(shape.id, next);
+    return next;
+  };
+
+  // Ctrl (or ⌘) + scroll zooms inside the shape; a plain scroll is left to the canvas. Committed when the wheel rests.
+  const wheelCommit = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wheelState = useRef<ShapeOverride | null>(null);
+  useEffect(() => {
+    const el = photoEl.current;
+    if (!el) return undefined;
+    const wheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const from = wheelState.current?.zoom ?? saved?.zoom ?? 1;
+      const z = Math.min(MAX_SHAPE_ZOOM, Math.max(1, from * Math.exp(-event.deltaY * 0.002)));
+      const next = { ...(wheelState.current ?? here()), zoom: Math.round(z * 1000) / 1000 };
+      wheelState.current = next;
+      setWheelZoom(next);
+      if (wheelCommit.current) clearTimeout(wheelCommit.current);
+      wheelCommit.current = setTimeout(() => {
+        const done = wheelState.current;
+        wheelState.current = null;
+        setWheelZoom(null);
+        if (done) props.onOverride(shape.id, done.zoom && done.zoom <= 1.001 && !saved ? null : done);
+      }, 350);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  });
+  useEffect(() => () => { if (wheelCommit.current) clearTimeout(wheelCommit.current); }, []);
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
     props.onFocus(shape.id);
-    const start = dragOverride(layout.plan, 0, 0, override?.zoom ?? 1);
-    setDrag({ x: event.clientX, y: event.clientY, start, now: start });
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const start = gesture && (gesture.kind === 'frame' || gesture.kind === 'pinch') ? gesture.start : here();
+      setGesture({ kind: 'pinch', dist: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), start, now: start });
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const px = event.clientX - rect.left, py = event.clientY - rect.top;
+    const p = parts.current;
+    if (version === 'overlay' && p) {
+      // The mark is on top of the text, so it is picked first.
+      if (inside(p.mark, px, py)) { setGesture({ kind: 'mark', x: event.clientX, y: event.clientY, box: p.mark!, photo: p.photo, dx: 0, dy: 0 }); return; }
+      if (inside(p.text, px, py)) { setGesture({ kind: 'text', x: event.clientX, y: event.clientY, box: p.text!, photo: p.photo, dx: 0, dy: 0 }); return; }
+    }
+    const start = here();
+    setGesture({ kind: 'frame', x: event.clientX, y: event.clientY, start, now: start });
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!drag) return;
+    if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (!gesture) return;
     event.stopPropagation();
-    const fw = layout.plan.frac.x1 - layout.plan.frac.x0, fh = layout.plan.frac.y1 - layout.plan.frac.y0;
+    if (gesture.kind === 'pinch') {
+      if (pointers.current.size < 2) return;
+      const [a, b] = [...pointers.current.values()];
+      const z = (gesture.start.zoom ?? 1) * (Math.hypot(a.x - b.x, a.y - b.y) / gesture.dist);
+      setGesture({ ...gesture, now: { ...gesture.start, zoom: Math.min(MAX_SHAPE_ZOOM, Math.max(1, Math.round(z * 1000) / 1000)) } });
+      return;
+    }
+    if (gesture.kind === 'text' || gesture.kind === 'mark') {
+      setGesture({ ...gesture, dx: event.clientX - gesture.x, dy: event.clientY - gesture.y });
+      return;
+    }
+    if (gesture.kind !== 'frame') return;
+    const fw = live.plan.frac.x1 - live.plan.frac.x0, fh = live.plan.frac.y1 - live.plan.frac.y0;
     // Dragging the photo right shows more of its left: the shape's frame moves the other way.
-    const dx = (-(event.clientX - drag.x) / Math.max(1, event.currentTarget.clientWidth)) * fw;
-    const dy = (-(event.clientY - drag.y) / Math.max(1, event.currentTarget.clientHeight)) * fh;
-    const plan = { frac: { x0: drag.start.cx - fw / 2, y0: drag.start.cy - fh / 2, x1: drag.start.cx + fw / 2, y1: drag.start.cy + fh / 2 } };
-    setDrag({ ...drag, now: dragOverride(plan, dx, dy, drag.start.zoom ?? 1) });
+    const dx = (-(event.clientX - gesture.x) / Math.max(1, event.currentTarget.clientWidth)) * fw;
+    const dy = (-(event.clientY - gesture.y) / Math.max(1, event.currentTarget.clientHeight)) * fh;
+    const plan = { frac: { x0: gesture.start.cx - fw / 2, y0: gesture.start.cy - fh / 2, x1: gesture.start.cx + fw / 2, y1: gesture.start.cy + fh / 2 } };
+    setGesture({ ...gesture, now: dragOverride(plan, dx, dy, gesture.start.zoom ?? 1) });
   };
-  const up = () => {
-    if (!drag) return;
-    const moved = Math.abs(drag.now.cx - drag.start.cx) > 1e-4 || Math.abs(drag.now.cy - drag.start.cy) > 1e-4;
-    if (moved) props.onOverride(shape.id, drag.now);
-    setDrag(null);
+  const up = (event: ReactPointerEvent<HTMLDivElement>) => {
+    pointers.current.delete(event.pointerId);
+    if (!gesture) return;
+    if (gesture.kind === 'pinch') {
+      // One finger left after a pinch: the zoom is kept and the finger does nothing more until lifted.
+      if (Math.abs((gesture.now.zoom ?? 1) - (gesture.start.zoom ?? 1)) > 1e-3) props.onOverride(shape.id, gesture.now.zoom && gesture.now.zoom <= 1.001 && !saved ? null : gesture.now);
+      setGesture(null);
+      return;
+    }
+    if (gesture.kind === 'text' || gesture.kind === 'mark') {
+      const { box, photo, dx, dy } = gesture;
+      if (Math.hypot(dx, dy) > 3) {
+        const x = (box.x + dx + box.width / 2 - photo.x) / photo.width, y = (box.y + dy + box.height / 2 - photo.y) / photo.height;
+        props.onPlace(shape.id, gesture.kind, placeDrop(x, y, { w: box.width / 2 / photo.width, h: box.height / 2 / photo.height }, 0.04));
+      }
+      setGesture(null);
+      return;
+    }
+    if (gesture.kind !== 'frame') { setGesture(null); return; }
+    const moved = Math.abs(gesture.now.cx - gesture.start.cx) > 1e-4 || Math.abs(gesture.now.cy - gesture.start.cy) > 1e-4;
+    if (moved) props.onOverride(shape.id, gesture.now);
+    setGesture(null);
   };
   const keys = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const step = event.shiftKey ? 0.1 : 0.02;
     const fw = layout.plan.frac.x1 - layout.plan.frac.x0, fh = layout.plan.frac.y1 - layout.plan.frac.y0;
-    const zoom = override?.zoom ?? 1;
-    const nudge = (dx: number, dy: number) => props.onOverride(shape.id, dragOverride(layout.plan, dx * fw, dy * fh, zoom));
+    const nudge = (dx: number, dy: number) => props.onOverride(shape.id, dragOverride(layout.plan, dx * fw, dy * fh, zoomOf));
     switch (event.key) {
       case 'ArrowLeft': nudge(-step, 0); break;
       case 'ArrowRight': nudge(step, 0); break;
       case 'ArrowUp': nudge(0, -step); break;
       case 'ArrowDown': nudge(0, step); break;
-      case '+': case '=': props.onOverride(shape.id, { ...dragOverride(layout.plan, 0, 0), zoom: Math.min(8, zoom * 1.25) }); break;
-      case '-': case '_': props.onOverride(shape.id, zoom <= 1.01 ? null : { ...dragOverride(layout.plan, 0, 0), zoom: Math.max(1, zoom / 1.25) }); break;
+      case '+': case '=': zoomTo(zoomOf * 1.25, true); break;
+      case '-': case '_': zoomTo(zoomOf / 1.25, true); break;
       case 'r': case 'R': if (event.ctrlKey || event.metaKey || event.altKey) return; props.onOverride(shape.id, null); break;
       default: return;
     }
@@ -146,12 +263,14 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
   };
 
   const focused = props.focus === shape.id;
+  const shownZoom = override?.zoom ?? 1;
   return (
     <div className={`v3-share-card${focused ? ' is-focus' : ''}${ticked ? ' is-ticked' : ''}`} data-testid="v3-share-shape" data-shape={shape.id}
       style={{ width: Math.max(width, CARD_MIN_W) }}>
       <div className="v3-share-card-head">
         <label className="v3-check v3-share-tick">
           <input type="checkbox" checked={ticked} onChange={(event) => props.onTick(shape.id, event.currentTarget.checked)} aria-label={say('shapeSave', { name })} />
+          <PlatformLogo shape={shape} />
           <span className="v3-share-card-name">{name}</span>
         </label>
         {shape.id !== 'frame' && (
@@ -160,25 +279,40 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
         )}
       </div>
       <div
-        className="v3-share-photo"
-        style={{ width, height }}
+        ref={photoEl}
+        className={`v3-share-photo${gesture?.kind === 'text' || gesture?.kind === 'mark' ? ' is-placing' : ''}`}
+        style={{ width, height, touchAction: 'none' }}
         role="group"
         tabIndex={0}
         aria-label={`${name}: ${fitWords(layout)}. ${T.shapeTip}`}
-        title={T.shareDragHint}
+        title={version === 'overlay' ? T.placeDragHint : T.shapeZoomHint}
         data-testid="v3-share-photo"
+        data-zoom={String(Math.round(zoomOf * 100))}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
-        onPointerCancel={() => setDrag(null)}
-        onDoubleClick={() => props.onOverride(shape.id, null)}
+        onPointerCancel={(event) => { pointers.current.delete(event.pointerId); setGesture(null); }}
+        onDoubleClick={() => {
+          // A wheel zoom still settling is dropped: double-click always ends at the automatic framing.
+          if (wheelCommit.current) { clearTimeout(wheelCommit.current); wheelCommit.current = null; }
+          wheelState.current = null;
+          setWheelZoom(null);
+          props.onOverride(shape.id, null);
+        }}
         onFocus={() => props.onFocus(shape.id)}
         onKeyDown={keys}
       >
-        <ShapePreview props={props} layout={layout} width={width} height={height} live={live} />
+        <ShapePreview props={props} width={width} height={height} live={live} finish={liveFinish} onParts={onParts} />
       </div>
       <p className="v3-share-card-size">{sizeWords(layout)}</p>
       <p className="v3-share-card-fit" data-testid="v3-share-fit">{fitWords(layout)}</p>
+      <div className="v3-share-card-zoom">
+        <button type="button" className="v3-icon-button" aria-label={say('shapeZoomOut', { name })} title={say('shapeZoomOut', { name })} disabled={zoomOf <= 1.001}
+          onClick={() => zoomTo(zoomOf / 1.25, true)} data-testid="v3-share-shape-zoom-out">−</button>
+        <span className="v3-share-zoom" aria-live="polite" data-testid="v3-share-shape-zoom">{say('shareZoomLevel', { value: Math.round(shownZoom * 100) })}</span>
+        <button type="button" className="v3-icon-button" aria-label={say('shapeZoomIn', { name })} title={say('shapeZoomIn', { name })} disabled={zoomOf >= MAX_SHAPE_ZOOM}
+          onClick={() => zoomTo(zoomOf * 1.25, true)} data-testid="v3-share-shape-zoom-in">+</button>
+      </div>
       <div className="v3-share-versions" role="radiogroup" aria-label={say('versionLabel', { name })}>
         {(['clean', 'overlay'] as const).map((v) => (
           <button key={v} type="button" role="radio" aria-checked={version === v} className="v3-share-version"
