@@ -89,7 +89,7 @@ test('the web build gives the 16-bit picture at half size too, for fast editing 
   const module = new WebAssembly.Module(readFileSync(WASM));
   assert.ok(WebAssembly.Module.exports(module).some(e => e.name === 'kr_develop16_half'), 'the committed kestrel_raw.wasm predates kr_develop16_half: rebuild it with npm run raw:wasm');
   const raw = await instantiateRawWasm(module);
-  const picture = raw.develop16Half(new Uint8Array(readFileSync(DNG)));
+  const { picture, fullSize } = raw.develop16Half(new Uint8Array(readFileSync(DNG)));
   const view = new DataView(picture.buffer, picture.byteOffset, picture.byteLength);
   // The 96 × 64 mosaic halved to 48 × 32 (its default crop halved, rounded down), then turned as the camera was held.
   const [width, height] = [view.getUint32(0, true), view.getUint32(4, true)];
@@ -97,6 +97,9 @@ test('the web build gives the 16-bit picture at half size too, for fast editing 
   const fullView = new DataView(full.buffer, full.byteOffset, full.byteLength);
   assert.deepEqual([width, height], [Math.floor(fullView.getUint32(0, true) / 2), Math.floor(fullView.getUint32(4, true) / 2)], 'half the width and height');
   assert.ok(height > width, 'turned as the camera was held');
+  // It says the full develop's size (turned too), so the app never has to guess the original's size from a half develop.
+  assert.deepEqual(fullSize, { width: fullView.getUint32(0, true), height: fullView.getUint32(4, true) });
+  assert.deepEqual(fullSize, { width: 64, height: 96 });
   assert.equal(picture.byteLength, 8 + width * height * 6);
   // The same picture: average brightness within 2% of the full develop's.
   const mean = (bytes: Uint8Array) => {
@@ -108,6 +111,22 @@ test('the web build gives the 16-bit picture at half size too, for fast editing 
   };
   assert.ok(Math.abs(mean(picture) - mean(full)) < 0.02, `same brightness: ${mean(picture)} against ${mean(full)}`);
   assert.throws(() => raw.develop16Half(new Uint8Array(4096)), /RAW file/);
+});
+
+test('the half develop keeps the 16-bit layout exactly; the full size comes from separate getters', { skip }, async () => {
+  const module = new WebAssembly.Module(readFileSync(WASM));
+  const names = WebAssembly.Module.exports(module).map((e) => e.name);
+  assert.ok(names.includes('kr_full_width') && names.includes('kr_full_height'), 'the committed kestrel_raw.wasm predates kr_full_width: rebuild it with npm run raw:wasm');
+  const raw = await instantiateRawWasm(module);
+  const { picture } = raw.develop16Half(new Uint8Array(readFileSync(DNG)));
+  // parseRgb16 stays strict: header, then exactly width × height × 3 samples, nothing after.
+  const { parseRgb16 } = await import('../core/master16');
+  const parsed = parseRgb16(picture.slice().buffer);
+  assert.equal(picture.byteLength, 8 + parsed.width * parsed.height * 6);
+  // After a refused file the next develop still says its own size.
+  assert.throws(() => raw.develop16Half(new Uint8Array(4096)), /RAW file/);
+  const again = raw.develop16Half(new Uint8Array(readFileSync(DNG)));
+  assert.deepEqual(again.fullSize, { width: 64, height: 96 });
 });
 
 test('the committed WebAssembly runs the develop the app caches it under (not a stale build)', { skip }, async () => {

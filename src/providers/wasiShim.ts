@@ -83,12 +83,32 @@ interface RawExports {
   kr_develop16(pointer: number, length: number): number;
   /** Binaries built before the half-size develop don't have it. */
   kr_develop16_half?(pointer: number, length: number): number;
+  /** The full develop's size for the last half develop (0 when unknown); binaries before it don't have them. */
+  kr_full_width?(): number;
+  kr_full_height?(): number;
   kr_sensor_mode(pointer: number, length: number, fileLength: number): number;
   kr_result_pointer(): number;
   kr_result_len(): number;
 }
 
 export type WasmSensorMode = 'nikon-he' | 'nikon-he-star' | 'other' | 'need-more';
+
+/** A half-size develop and the size the full develop of the same file has (turned as the camera was held). */
+export interface HalfDevelop {
+  /** The 16-bit picture, in `develop16`'s layout exactly (`parseRgb16` reads it unchanged). */
+  picture: Uint8Array;
+  /** The full develop's width and height; null only from a binary too old to say. */
+  fullSize: { width: number; height: number } | null;
+}
+
+/** Width and height from the head of a 16-bit picture (u32 each, little-endian). */
+function pictureSize(picture: Uint8Array): { width: number; height: number } | null {
+  if (picture.byteLength < 8) return null;
+  const view = new DataView(picture.buffer, picture.byteOffset, 8);
+  const width = view.getUint32(0, true);
+  const height = view.getUint32(4, true);
+  return width > 0 && height > 0 ? { width, height } : null;
+}
 
 /** One instance of InFlight's RAW WebAssembly. After any failure that stopped the module, make a new one. */
 export interface RawWasm {
@@ -98,9 +118,9 @@ export interface RawWasm {
   /**
    * The same picture at half the sensor's width and height (each 2 × 2 sensor block one pixel, then the same develop),
    * several times faster: for editing copies. Same layout; read the size from it, because sensors the half-size
-   * develop doesn't cover (and binaries built before it) give the full size.
+   * develop doesn't cover (and binaries built before it) give the full size. Also says the full develop's size.
    */
-  develop16Half(file: Uint8Array): Uint8Array;
+  develop16Half(file: Uint8Array): HalfDevelop;
   sensorMode(prefix: Uint8Array, fileLength: number): WasmSensorMode;
   /** The module's memory now. WebAssembly memory only ever grows, so this is the high-water mark so far. */
   memoryBytes(): number;
@@ -161,7 +181,17 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
   return {
     develop: (file) => run(file, (pointer, length) => raw.kr_develop(pointer, length)),
     develop16: (file) => run(file, (pointer, length) => raw.kr_develop16(pointer, length)),
-    develop16Half: (file) => run(file, (pointer, length) => (raw.kr_develop16_half ?? raw.kr_develop16)(pointer, length)),
+    develop16Half(file) {
+      // A binary built before the half develop gives the full one, whose own size is the full size.
+      if (!raw.kr_develop16_half) {
+        const picture = run(file, (pointer, length) => raw.kr_develop16(pointer, length));
+        return { picture, fullSize: pictureSize(picture) };
+      }
+      const picture = run(file, (pointer, length) => raw.kr_develop16_half!(pointer, length));
+      const width = raw.kr_full_width?.() ?? 0;
+      const height = raw.kr_full_height?.() ?? 0;
+      return { picture, fullSize: width > 0 && height > 0 ? { width, height } : null };
+    },
     memoryBytes: () => raw.memory.buffer.byteLength,
     sensorMode(prefix, fileLength) {
       const code = withInput(prefix, (pointer) => raw.kr_sensor_mode(pointer, prefix.length, Math.max(fileLength, prefix.length)));
