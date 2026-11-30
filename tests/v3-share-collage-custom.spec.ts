@@ -6,7 +6,7 @@ import { expectThumbReach, toShare } from './v3-share-helpers';
 // InFlight V3 Share › Collage additions (owner-approved wireframes "Desktop · Share › Collage" and "Phone · Collage",
 // 30 Nov 2026): ✎ Custom layout (move and resize frames with snapping, add, remove, save your own layout), Templates,
 // Background (colour, from photos, a blurred photo) and Save as Social JPEG or PDF photobook (300 ppi, 3 mm bleed) with
-// the pixel check. Synthetic 3000 × 2400 pictures, drawn in the page.
+// the pixel check. Synthetic 2000 × 1600 pictures, drawn in the page.
 
 const SHOTS = process.env.V3_SHOTS;
 
@@ -16,7 +16,7 @@ test('Share › Collage: custom layout, templates, backgrounds and a 300 ppi PDF
   if (SHOTS && !phone) await page.setViewportSize({ width: 1440, height: 900 });
   const downloads: Download[] = [];
   page.on('download', (download) => downloads.push(download));
-  const errors = await toShare(page, 3, { width: 3000, height: 2400 });
+  const errors = await toShare(page, 3, { width: 2000, height: 1600 });
 
   await page.getByTestId('v3-share-mode-collage').click();
   await expect(page.getByTestId('v3-share-collage')).toBeVisible();
