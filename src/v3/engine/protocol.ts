@@ -57,6 +57,11 @@ export interface AnalyseJob {
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.
    */
   handOver?: boolean;
+  /**
+   * The developed original's size when the source is a smaller develop (a RAW's half-size develop: the full develop's
+   * size, which the decoder gives with it). Absent: the source is the original's size (read from it).
+   */
+  pixels?: { width: number; height: number };
 }
 
 /** A working copy analysed in the other lane, handed over (transferred): this lane keeps it, nothing is developed again. */

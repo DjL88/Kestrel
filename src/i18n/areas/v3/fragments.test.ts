@@ -13,13 +13,14 @@ import { packs } from './packs';
 import { found } from './found';
 import { canvas } from './canvas';
 import { round2 } from './round2';
+import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { zoomSave } from './zoomSave';
 import { zoomSaveDrafts } from './zoomSaveDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, zoomSave };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, zoomSave };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -31,7 +32,7 @@ test('V3 word fragments never share a key (a later fragment would silently repla
 
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
 
-test('Full detail and save-location words: every language drafts every key with the same {placeholders}, and uses them', () => {
+test('Full detail and job-step words: every language drafts every key with the same {placeholders}, and uses them', () => {
   for (const [code, words] of Object.entries(zoomSaveDrafts)) {
     for (const [key, source] of Object.entries(zoomSave)) {
       const draft = (words as Record<string, string>)[key];
@@ -40,6 +41,6 @@ test('Full detail and save-location words: every language drafts every key with 
     }
   }
   const de = v3TextFor('de') as unknown as Record<string, string>;
-  assert.equal(de.saveShowInFolder, zoomSaveDrafts.de.saveShowInFolder);
-  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).saveShowInFolder, 'Show in folder');
+  assert.equal(de.detailTryAgain, zoomSaveDrafts.de.detailTryAgain);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).detailTryAgain, 'Try again');
 });

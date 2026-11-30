@@ -50,6 +50,22 @@ export interface TapArea { mask: { w: number; h: number; data: Uint8Array; soft?
 export const tapAreaUsable = outlineUsable;
 
 /**
+ * Read the photo once for "Tap an area" ahead of the first tap (the slow step, in the encoder's worker), so taps are
+ * answered from the kept reading. False when the pack is not usable here or the reading failed. Never downloads.
+ */
+export async function readPhotoForTaps(picture: CanvasImageSource & { width: number; height: number }, key: string): Promise<boolean> {
+  if (!(await outlineUsable())) return false;
+  try {
+    const { encodePhoto } = await import('../tapSelect');
+    await encodePhoto(picture as HTMLCanvasElement | ImageBitmap, key);
+    return true;
+  } catch (problem) {
+    console.warn('Tap an area could not read the photo with the subject outline pack.', problem);
+    return false;
+  }
+}
+
+/**
  * The area the taps describe, from SAM 2.1 (the photo is read once per `key`, so later taps are quick), or null when the
  * pack is not usable, nothing was seen, or it failed (the caller then uses the classical similar-area selection).
  */

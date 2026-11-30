@@ -26,7 +26,8 @@ import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../..
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
-import { developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
+import { developRaw16HalfInBrowser, developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
+import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { freeMemoryBytes } from '../../providers/nativeResourceSample';
 import {
@@ -34,7 +35,8 @@ import {
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
 } from './helpers';
 import { openPhotoStore } from './persistence';
-import { downloadBlob, DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
+import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
@@ -92,6 +94,8 @@ interface Rec {
   editRestored: boolean;
   /** A RAW with no preview inside has been developed from its sensor data for measuring (tried once). */
   sensorMeasureTried: boolean;
+  /** The developed original's size once a develop has said it (the half develop gives it too): an edit of a small sensor then skips the half develop. */
+  fullPixels: PixelSize | null;
   touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
   renderTimer: ReturnType<typeof setTimeout> | null;
   renderSeq: number;
@@ -394,7 +398,7 @@ export function createV3Engine(): V3Engine {
     const rec: Rec = {
       id, file: root.file, key: `${root.key}#copy${n}`, order: root.order, kind: root.kind, photo, history: null, strength,
       restoredRecipe: recipe, restoredManual: saved ? saved.manual : currentManual(source), restoredOff: saved ? saved.off : currentOff(source),
-      restoredFraming: framing, editRestored: false, sensorMeasureTried: true,
+      restoredFraming: framing, editRestored: false, sensorMeasureTried: true, fullPixels: root.fullPixels,
       touched: { decision: !saved, rating: !saved, picked: !saved, edit: false }, renderTimer: null, renderSeq: 0,
       exact: null, exactSeq: 0, stepAt: 0, urgent: false, copyOf: root, copyNumber: n, pendingCopies: [],
     };
@@ -559,6 +563,7 @@ export function createV3Engine(): V3Engine {
     try {
       const sensor = await developRaw16InBrowser(rec.file, { timeoutMs: developTimeoutMs(rec.file.size) });
       if (!live(rec)) return;
+      rec.fullPixels = rgb16Size(sensor) ?? rec.fullPixels;
       reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file: rec.file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
     } catch {
       reply = { type: 'failed', job: 0, exif, problem: 'problemNoPreview' };
@@ -692,7 +697,7 @@ export function createV3Engine(): V3Engine {
     };
     const rec: Rec = {
       id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
-      restoredManual: undefined, restoredOff: undefined, restoredFraming: null, editRestored: false, sensorMeasureTried: false,
+      restoredManual: undefined, restoredOff: undefined, restoredFraming: null, editRestored: false, sensorMeasureTried: false, fullPixels: null,
       touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
       exact: null, exactSeq: 0, stepAt: 0, urgent: false, copyOf: null, copyNumber: 0, pendingCopies: [],
     };
@@ -971,8 +976,12 @@ export function createV3Engine(): V3Engine {
     }
   };
 
-  /** The full-size picture for an edit or an export, and whether it came from the sensor. */
-  const openSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null }> => {
+  /**
+   * The picture for an edit or an export, whether it came from the sensor, and the developed original's size when the
+   * picture is a smaller develop (`pixels`; absent: the worker reads it from the picture). A RAW edit opens the half-size
+   * develop (fast; the working copy is 2560 px either way, rawSource.ts); a RAW export always opens the full develop.
+   */
+  const openSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport });
     if (rec.kind === 'raw') {
@@ -980,10 +989,14 @@ export function createV3Engine(): V3Engine {
         try {
           // The limit counts from when the decoder starts this file, longer for a larger file (developTimeoutMs); a develop
           // that runs past it is stopped, so the next file gets a fresh decoder rather than waiting behind it.
-          const buffer = await developRaw16InBrowser(rec.file, { timeoutMs: developTimeoutMs(rec.file.size) }).catch((error: unknown) => {
-            throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error;
-          });
-          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null };
+          const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
+          const opened = await developRawFor(forExport, {
+            full: () => developRaw16InBrowser(rec.file, { timeoutMs: developTimeoutMs(rec.file.size) }).catch(timedOut),
+            half: () => developRaw16HalfInBrowser(rec.file, { timeoutMs: developTimeoutMs(rec.file.size) }).catch(timedOut),
+          }, rec.fullPixels);
+          if (opened.pixels) rec.fullPixels = opened.pixels;
+          const { buffer } = opened;
+          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
         } catch (error) {
           // An export is never made from the camera's embedded preview: it says the RAW could not be developed.
           if (forExport) throw new Error(keyOf(error, '') === 'msgDevelopTimedOut' ? 'msgDevelopTimedOut' : 'msgExportRawFailed');
@@ -1051,6 +1064,7 @@ export function createV3Engine(): V3Engine {
       reply = await askEdit(lane, {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: base?.strength ?? 1, ...(lane === 'background' ? { handOver: true } : {}),
+        ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
         outline: outlineFor(rec.id),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
@@ -1767,14 +1781,16 @@ export function createV3Engine(): V3Engine {
         });
       }
       if (onProgress) { try { onProgress(p); } catch { /* the caller's own error */ } }
-    }, stop.signal, (step, part) => {
+    }, stop.signal, () => stop.abort(), (step, part) => {
       // What the current photo is doing, so the bar never sits at a frozen 0% for a photo that takes minutes.
       const job = jobs.get(jobId);
       if (job && !isFinished(job)) putJob({ ...job, step, part, waitingFor: step === 'waiting' ? heavyWaitingFor() : null });
     }).finally(() => { exportsActive -= 1; void pumpEdits(); }).then((result) => {
       exportStops.delete(jobId);
       const job = jobs.get(jobId);
-      if (job) putJob(endJob({ ...job, failed: job.failed.filter((f) => f.message !== 'msgExportCancelled'), step: null, part: 0, waitingFor: null }, Date.now(), stop.signal.aborted));
+      const files = result.files?.length ?? 0;
+      // The receipt says "saved" only for files really written (or handed to the browser), and where.
+      if (job) putJob(endJob({ ...job, failed: job.failed.filter((f) => f.message !== 'msgExportCancelled'), step: null, part: 0, waitingFor: null, ...(files > 0 ? { saved: { count: files, where: result.savedTo ?? null } } : {}) }, Date.now(), stop.signal.aborted));
       return result;
     });
     return { jobId, done };
@@ -1806,17 +1822,24 @@ export function createV3Engine(): V3Engine {
     void Promise.resolve()
       // Stopped before it began: nothing runs.
       .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
-      .then((result) => (Array.isArray(result?.failed) ? result.failed : []), (error: unknown) => [{
+      .then((result) => {
+        const count = result?.saved?.count;
+        const saved = typeof count === 'number' && Number.isFinite(count) && count > 0
+          ? { count: Math.round(count), where: typeof result?.saved?.where === 'string' ? result.saved.where : null } : null;
+        return { failed: Array.isArray(result?.failed) ? result.failed : [], saved };
+      }, (error: unknown) => ({ failed: [{
         id: jobId, name: name ?? '', message: error instanceof Error && /^(video|msg)/.test(error.message) ? error.message : 'videoErrFailed',
-      }])
-      .then((failed) => {
+      }], saved: null }))
+      .then(({ failed, saved }) => {
         exportStops.delete(jobId);
         if (exporting) { exportsActive -= 1; void pumpEdits(); }
         const job = jobs.get(jobId);
         if (!job || isFinished(job)) return;
         // A stopped job is "stopped", not failed: the cancellation itself is not listed as a failure.
+        // The run may end itself as cancelled too (the desktop Save dialog or folder question cancelled): nothing saved, so it is stopped.
         const kept = failed.filter((f) => f.message !== 'videoErrCancelled' && f.message !== 'msgExportCancelled');
-        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0) }, Date.now(), stop.signal.aborted), ...(kept.length && !stop.signal.aborted ? { status: 'failed' as const } : {}) });
+        const stopped = stop.signal.aborted || kept.length < failed.length;
+        putJob({ ...endJob({ ...job, failed: kept, total: Math.max(job.total, kept.length ? 1 : 0), ...(saved ? { saved } : {}) }, Date.now(), stopped), ...(kept.length && !stopped ? { status: 'failed' as const } : {}) });
       });
     return jobId;
   };
@@ -1856,7 +1879,7 @@ export function createV3Engine(): V3Engine {
   };
 
   const exportPhotosNow = async (
-    request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal,
+    request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal, stopExport?: () => void,
     onStep: (step: V3JobStep | null, part: number) => void = () => undefined,
   ): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
@@ -1868,6 +1891,14 @@ export function createV3Engine(): V3Engine {
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
     report();
+    // Where the caller already chose; else downloads in a browser and, in the desktop app, one folder question.
+    let saving: SavingFiles | null = null;
+    if (ids.length > 0) {
+      try {
+        saving = request.saveTo ?? await startSavingFiles();
+        if (!saving) stopExport?.(); // The folder question was cancelled: the export ends as stopped, with nothing made.
+      } catch { /* The chosen folder cannot be written: each photo is reported as not exported. */ }
+    }
     for (let index = 0; index < ids.length; index += 1) {
       const id = ids[index];
       if (signal?.aborted || disposed) {
@@ -1879,6 +1910,8 @@ export function createV3Engine(): V3Engine {
       report();
       if (!rec) {
         progress.failed.push({ id, message: 'msgPhotoNotFound' });
+      } else if (!saving) {
+        progress.failed.push({ id, message: 'msgExportFailed' });
       } else if (rec.photo.stage === 'unreadable' || rec.kind === 'unsupported') {
         progress.failed.push({ id, message: rec.photo.problem ?? 'problemCouldNotRead' });
       } else {
@@ -1917,7 +1950,7 @@ export function createV3Engine(): V3Engine {
           onStep('saving', 0.95);
           for (const out of reply.files) {
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            downloadBlob(out.file, name);
+            await saving.save(out.file, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -1932,6 +1965,7 @@ export function createV3Engine(): V3Engine {
       report();
     }
     progress.current = null;
+    if (saving) progress.savedTo = saving.where;
     report();
     return { ...progress, failed: [...progress.failed], files: [...files] };
   };
