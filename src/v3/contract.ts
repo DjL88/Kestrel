@@ -187,7 +187,10 @@ export interface V3EditState {
   maskUrl: string | null;
   /** True when the review pictures came from the RAW sensor data (never the embedded JPEG). */
   fromSensor: boolean;
-  /** Width × height of the developed original. */
+  /**
+   * Width × height of the developed original. Null when it is not known: a RAW's review pictures come from its half-size
+   * develop, which doesn't say the full size, so it is known only once a full develop of it has run (an export).
+   */
   pixels: { width: number; height: number } | null;
   message: string | null;
   /** What the picture shown is (see V3RenderState). Absent on states made before this field existed = 'exact'. */
