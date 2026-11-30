@@ -56,6 +56,18 @@ export interface CullMeasures {
    * Burst splitting compares only those bits (`maskedHashDistance`), so plain sky never splits a burst on noise.
    */
   dhashMask?: string;
+  /**
+   * Optional extra: the exposure score this photo would have from its RAW. A dark subject is brightened by up to 1.5 EV
+   * (owners of long lenses often under-expose birds against sky on purpose; the RAW holds it), unless its own shadows are
+   * crushed to black. Used by scoreCull only for a RAW ({ raw: true }); a JPEG is judged as it is.
+   */
+  rawExposure?: number;
+  /**
+   * Optional extra: a failed pan. The frame is streaked one way like a panned shot (soft streaks across most of it), but
+   * the part that is not streaked is not sharp either: the subject is smeared too. Its sharp reading comes from the
+   * streaks' crisp edges, so scoreCull says nothing about sharpness or a focus hit (the score is unchanged).
+   */
+  smeared?: boolean;
 }
 
 // ---------------------------------------------------------------- tuning
@@ -115,6 +127,10 @@ const PANNING_SPREAD = 2 / 3;
 const PANNING_REGION_SHARE = 0.25;
 /** A beside-the-box reading must itself be this sharp (same units as PANNING_SUBJECT_SHARP), or it is not a reason. */
 const BESIDE_MIN_SHARP = 16;
+/** RAW: how far (EV) a dark subject may be brightened and still count as well placed; and the share of the subject's
+ * pixels crushed to black above which it is not recoverable. */
+const RAW_LIFT_EV = 1.5;
+const RAW_CRUSHED_SHARE = 0.02;
 /** Mean squared gradient (8-bit luma) for a block to count as textured when looking for streaks. */
 const STREAK_MIN_GRADIENT = 6;
 /** Noise sigma reported at most when too little of the frame is flat to measure it. */
@@ -417,6 +433,8 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   // part that is not streaked, is itself sharp (a failed pan, the subject smeared too, is not excused).
   const streak = streakedBlocks(luma, w, h, B, bw, bh);
   let panning = false;
+  // A failed pan: streaked like a pan, but what is not streaked is not sharp either (the subject is smeared too).
+  let smeared = false;
   if (streak.share >= PANNING_SHARE && streak.count >= Math.max(8, blocks * PANNING_MIN_BLOCKS)) {
     // The sharpest textured blocks that are not streaks must be ordinary detail (not one-way): the subject itself.
     const others = Array.from({ length: blocks }, (_, i) => i).filter((i) => streak.textured[i] && !streak.flag[i]).sort((a, b) => sharp[b] - sharp[a]);
@@ -430,6 +448,7 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
       && subject >= PANNING_SUBJECT_SHARP
       && streakSharpness <= Math.min(PANNING_STREAK_SOFT, PANNING_STREAK_SHARE * subject)
       && streaksSpread(streak, bw, bh);
+    smeared = !panning && subject < PANNING_SUBJECT_SHARP && streakSharpness <= PANNING_STREAK_SOFT && streaksSpread(streak, bw, bh);
   }
   // In a panned frame the streaks are crisp across their length but are intended blur: they never count as detail.
   const counts = (i: number) => !(panning && streak.flag[i]);
@@ -540,12 +559,12 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   }
   if (regionCount === 0) { region.fill(1); regionCount = blocks; }
 
-  let tone = 0, regionWhite = 0, regionSharp = 0, restSharp = 0, restCount = 0;
+  let tone = 0, regionWhite = 0, regionBlack = 0, regionSharp = 0, restSharp = 0, restCount = 0;
   const regionLab = [0, 0, 0], restLab = [0, 0, 0];
   let regionLabN = 0, restLabN = 0;
   for (let i = 0; i < blocks; i += 1) {
     if (region[i]) {
-      tone += blockLuma[i]; regionWhite += blockWhite[i]; regionSharp += sharp[i];
+      tone += blockLuma[i]; regionWhite += blockWhite[i]; regionBlack += blockClipped[i] - blockWhite[i]; regionSharp += sharp[i];
       regionLab[0] += blockLab[i * 3]; regionLab[1] += blockLab[i * 3 + 1]; regionLab[2] += blockLab[i * 3 + 2];
       regionLabN += blockLabCount[i];
     } else if (counts(i)) {
@@ -556,6 +575,7 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   }
   tone = tone / regionCount / 255;
   regionWhite /= regionCount;
+  regionBlack /= regionCount;
   regionSharp /= regionCount;
 
   const clippedHighlights = white / n;
@@ -566,7 +586,17 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
   if (tone < 0.22) placement = clamp01((tone - 0.03) / 0.19);
   else if (tone > 0.7) placement = clamp01((0.95 - tone) / 0.25);
   else placement = 1;
-  const exposure = clamp01(placement * (1 - Math.min(0.6, regionWhite * 2)) * (1 - Math.min(0.4, clippedHighlights * 1.2)));
+  const highlightFactor = (1 - Math.min(0.6, regionWhite * 2)) * (1 - Math.min(0.4, clippedHighlights * 1.2));
+  const exposure = clamp01(placement * highlightFactor);
+  // From a RAW, a dark subject is recoverable: brightened by up to RAW_LIFT_EV (as far as it needs to reach the
+  // mid-tones), it is placed as it would be. Not when the subject's own shadows are crushed to black: those are gone.
+  let rawExposure = exposure;
+  if (tone < 0.22 && regionBlack <= RAW_CRUSHED_SHARE) {
+    const linear = tone <= 0.04045 ? tone / 12.92 : ((tone + 0.055) / 1.055) ** 2.4;
+    const lifted = Math.min(linear * 2 ** RAW_LIFT_EV, 0.0409); // sRGB 0.22: the mid-tones start
+    const liftedTone = lifted <= 0.0031308 ? lifted * 12.92 : 1.055 * lifted ** (1 / 2.4) - 0.055;
+    rawExposure = Math.max(exposure, clamp01(clamp01((liftedTone - 0.03) / 0.19) * highlightFactor));
+  }
 
   // Separation: how much sharper the region is than the rest, plus how different its colour is.
   let separation = 0;
@@ -591,8 +621,8 @@ export function measureForCull(rgba: Uint8ClampedArray, width: number, height: n
 
   return {
     peakSharpness, focusSharpness, exposure, clippedHighlights, clippedShadows, noise, separation,
-    dhash: hashes.hash, dhashMask: hashes.mask, meanLab, subjectTone: tone, coarseContrast,
-    ...(focusWhere ? { focusWhere } : {}), ...(focusWindow ? { focusWindow } : {}), ...(panning ? { panning } : {}),
+    dhash: hashes.hash, dhashMask: hashes.mask, meanLab, subjectTone: tone, coarseContrast, rawExposure,
+    ...(focusWhere ? { focusWhere } : {}), ...(focusWindow ? { focusWindow } : {}), ...(panning ? { panning } : {}), ...(smeared ? { smeared } : {}),
   };
 }
 
@@ -699,12 +729,17 @@ function allowedNoise(iso?: number): number {
  * a focus box that is soft while something else is sharp costs a lot; exposure, clipping, noise for the ISO and how
  * clearly the subject stands out adjust it. A suggestion only: the person decides.
  */
-export function scoreCull(m: CullMeasures, iso?: number): { score: number; reasons: string[] } {
+export function scoreCull(m: CullMeasures, iso?: number, options: { raw?: boolean } = {}): { score: number; reasons: string[] } {
   const peak = clamp01(finite(m.peakSharpness) ? m.peakSharpness : 0);
   const focus = m.focusSharpness === null || m.focusSharpness === undefined || !finite(m.focusSharpness) ? null : clamp01(m.focusSharpness);
   // Read beside the box: the reading counts, but it is neither a "hit" (the camera's box was not on it) nor a "miss".
   const beside = m.focusWhere === 'beside';
-  const exposure = clamp01(finite(m.exposure) ? m.exposure : 0);
+  const asShot = clamp01(finite(m.exposure) ? m.exposure : 0);
+  // A RAW: a dark subject that its RAW can brighten (rawExposure) costs little or nothing. A JPEG is judged as it is.
+  const exposure = options.raw === true && finite(m.rawExposure) ? Math.max(asShot, clamp01(m.rawExposure)) : asShot;
+  const recovered = exposure > asShot + 0.01;
+  // A failed pan (smeared): its sharp reading is the streaks' edges. The points stand; nothing is said about sharpness.
+  const sharpWords = m.smeared !== true;
   const clipH = clamp01(finite(m.clippedHighlights) ? m.clippedHighlights : 0);
   const clipS = clamp01(finite(m.clippedShadows) ? m.clippedShadows : 0);
   const noise = finite(m.noise) ? Math.max(0, m.noise) : 0;
@@ -729,16 +764,17 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
   // V1's "flat" rule: a frame with nothing sharp and almost no coarse structure either (a lens cap, a white card, a
   // plain sky, a failed preview) is not "soft"; there is simply nothing to judge. Same score, honest words.
   const plain = finite(m.coarseContrast) && m.coarseContrast < PLAIN_COARSE_CONTRAST && peak < PLAIN_PEAK;
-  if (effective >= 0.6) notes.push({ key: beside ? 'reasonSharpBesideFocus' : knownSubject ? 'reasonSharpSubject' : 'reasonSharpSomewhere', weight: sharpPoints });
+  if (effective >= 0.6) { if (sharpWords) notes.push({ key: beside ? 'reasonSharpBesideFocus' : knownSubject ? 'reasonSharpSubject' : 'reasonSharpSomewhere', weight: sharpPoints }); }
   else if (effective < 0.35) notes.push({ key: plain ? 'reasonTooPlain' : 'reasonSoft', weight: -(55 - sharpPoints) });
 
   let focusPoints = 0;
-  if (focusHit) { focusPoints = 5; notes.push({ key: 'reasonFocusHit', weight: 12 }); }
+  if (focusHit) { focusPoints = 5; if (sharpWords) notes.push({ key: 'reasonFocusHit', weight: 12 }); }
   else if (focusMissed) { focusPoints = -8; notes.push({ key: 'reasonFocusMissed', weight: -30 }); }
 
   // Exposure.
   const exposurePoints = 20 * exposure;
-  if (exposure >= 0.75 && clipH < 0.03) notes.push({ key: 'reasonWellExposed', weight: exposurePoints * 0.5 });
+  // Recovered from the RAW: no words either way (the preview is dark, the RAW is not a fault).
+  if (exposure >= 0.75 && clipH < 0.03) { if (!recovered) notes.push({ key: 'reasonWellExposed', weight: exposurePoints * 0.5 }); }
   else if (exposure < 0.5) {
     const tone = finite(m.subjectTone) ? m.subjectTone : null;
     const light = finite(m.meanLab?.[0]) ? m.meanLab[0] : 0.6;
@@ -764,7 +800,7 @@ export function scoreCull(m: CullMeasures, iso?: number): { score: number; reaso
   if (separation >= 0.5 && effective >= 0.45) notes.push({ key: 'reasonStandsOut', weight: separationPoints * 0.6 });
 
   // A panned shot: said, so a streaked background is not read as a fault. No points either way.
-  if (m.panning === true && effective >= 0.45) notes.push({ key: 'reasonPanning', weight: 1 });
+  if (m.panning === true && effective >= 0.45 && sharpWords) notes.push({ key: 'reasonPanning', weight: 1 });
 
   const raw = 5 + sharpPoints + focusPoints + exposurePoints + separationPoints - clipPoints - noisePoints;
   const score = Math.round(Math.max(0, Math.min(100, raw)) * 10) / 10;

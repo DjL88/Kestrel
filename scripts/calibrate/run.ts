@@ -139,7 +139,7 @@ for (const done of results) {
     const small = shrinkRgb16(await developRaw(item.photo.path, engine, ROOT, SCRATCH), MEASURE_EDGE);
     const px = { width: small.width, height: small.height, data: rgb16ToRgba(small) };
     const m = measureForCull(px.data, px.width, px.height, item.info.focusBox);
-    const { score, reasons } = scoreCull(m, item.info.iso);
+    const { score, reasons } = scoreCull(m, item.info.iso, { raw: true });
     item.measures = { ...m, score, reasons };
     item.problem = null;
     item.measuredFrom = 'a develop of the sensor data (no preview inside)';

@@ -328,6 +328,11 @@ test('a failed pan, the subject smeared as well as the background, is not excuse
   const sc = scoreCull(m);
   assert.ok(!sc.reasons.includes('reasonPanning'), sc.reasons.join());
   assert.ok(!sc.reasons.includes('reasonSharpBesideFocus'), sc.reasons.join());
+  // Nor is it called sharp: at 512 px the streaks' crisp edges read sharp, but nothing that is not streaked is.
+  assert.equal(m.smeared, true);
+  assert.ok(!sc.reasons.some((k) => /Sharp|FocusHit/.test(k)), sc.reasons.join());
+  // A real pan (the subject sharp) is not "smeared".
+  assert.notEqual(measure(withMottledSubject(addNoise(streakX(busyBackground(61), 10), 1, 62), 260, 170, 50, 34, 63)).smeared, true);
 });
 
 test('a soft subject beside a plain focus box is no "sharp beside the focus area": the box reading stands, a miss', () => {
@@ -363,6 +368,37 @@ test('an underexposed subject is dark, an overexposed one is bright', () => {
   assert.ok(scoreCull(b).reasons.includes('reasonFrameBright'));
   assert.ok(scoreCull({ ...b, focusSharpness: 0.7 }).reasons.includes('reasonBright'));
   assert.ok(scoreCull(measure(SUBJECT)).score > scoreCull(d).score);
+});
+
+test('a RAW under-exposed on purpose (about 1 to 1.5 EV) costs little or nothing; a JPEG keeps the penalty', () => {
+  // A sharp subject placed well below the mid-tones (as birds against sky at -0.67 EV and more), shadows not crushed.
+  const under = withSubject(softBackground(6, [22, 26, 22], 5), 260, 170, 70, 50, 7, 31, 10);
+  const m = measure(under, SUBJECT_BOX);
+  assert.ok(m.subjectTone! < 0.15, `subject tone ${m.subjectTone}`);
+  assert.ok((m.rawExposure ?? 0) > m.exposure + 0.3, `raw ${m.rawExposure} vs as shot ${m.exposure}`);
+  const jpeg = scoreCull(m), raw = scoreCull(m, undefined, { raw: true });
+  assert.ok(raw.score >= jpeg.score + 6, `raw ${raw.score} vs jpeg ${jpeg.score}`);
+  assert.ok(jpeg.reasons.includes('reasonDark') || jpeg.reasons.includes('reasonFrameDark'), jpeg.reasons.join());
+  assert.ok(!raw.reasons.some((k) => /Dark|WellExposed/.test(k)), `recovered from the RAW: no words either way (${raw.reasons.join()})`);
+  // Within a few points of the same measures with a perfect exposure.
+  const ideal = scoreCull({ ...m, exposure: 1 });
+  assert.ok(raw.score >= ideal.score - 3, `recoverable ${raw.score} vs ideal ${ideal.score}`);
+});
+
+test('a RAW whose subject is crushed to black is not recoverable: the penalty stays', () => {
+  const crushed = withSubject(softBackground(6, [8, 9, 8], 3), 260, 170, 70, 50, 7, 14, 30);
+  const m = measure(crushed, SUBJECT_BOX);
+  assert.equal(m.rawExposure, m.exposure, 'crushed shadows on the subject: nothing to recover');
+  assert.equal(scoreCull(m, undefined, { raw: true }).score, scoreCull(m).score);
+});
+
+test('a failed pan (smeared) gets no sharpness words, not even "the subject is sharp"; the points stand', () => {
+  const m = measure(SUBJECT, SUBJECT_BOX);
+  const said = scoreCull(m), quiet = scoreCull({ ...m, smeared: true });
+  assert.ok(said.reasons.includes('reasonSharpSubject') && said.reasons.includes('reasonFocusHit'));
+  assert.ok(!quiet.reasons.some((k) => /Sharp|FocusHit|Panning/.test(k)), quiet.reasons.join());
+  assert.equal(quiet.score, said.score);
+  assert.deepEqual(scoreCull({ ...m, smeared: false }).reasons, said.reasons);
 });
 
 test('without the subject tone, dark or bright falls back to the frame lightness', () => {

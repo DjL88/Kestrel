@@ -121,7 +121,8 @@ async function measure(job: MeasureJob): Promise<MeasureReply> {
   const { canvas, pixels } = decoded;
   const cull = measureForCull(pixels.data, pixels.width, pixels.height, exif.focusBox ?? null);
   if (detailPixels) cull.subjectDetail = measureDetail(detailPixels.data, detailPixels.width, detailPixels.height, cull.focusWindow ?? null);
-  const { score, reasons } = scoreCull(cull, exif.iso);
+  // A RAW (its preview, or a develop of its sensor data) is scored for what the RAW can recover; a JPEG as it is.
+  const { score, reasons } = scoreCull(cull, exif.iso, { raw: job.kind === 'raw' });
   // Keep every field the measurer gives (subjectTone included) so a later re-score has what it needs.
   const measures: V3Measures = { ...cull, score, reasons };
   const thumb = await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });

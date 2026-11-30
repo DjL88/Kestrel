@@ -33,7 +33,7 @@ export async function cullOne(job: CullJob): Promise<CullDone> {
     }
     const m = measureForCull(px.data, px.width, px.height, done.info.focusBox);
     if (preview.detail) m.subjectDetail = measureDetail(preview.detail.data, preview.detail.width, preview.detail.height, m.focusWindow ?? null);
-    const { score, reasons } = scoreCull(m, done.info.iso);
+    const { score, reasons } = scoreCull(m, done.info.iso, { raw: job.photo.kind === 'raw' });
     done.measures = { ...m, score, reasons };
     mkdirSync(join(job.out, 'photos', job.slug), { recursive: true });
     writeFileSync(join(job.out, 'photos', job.slug, 'thumb.jpg'), encodeJpeg(shrinkRgba(px, job.thumbEdge), 82));
