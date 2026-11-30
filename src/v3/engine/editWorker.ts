@@ -24,7 +24,7 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
-  encodeTiff16, finishStageRgb16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image,
+  encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image,
 } from '../../core/master16';
 import { keepStage, renderWorking, renderWorkingSplit, stageOf, type StageCache } from './stagedRender';
 import { TonePool, tonePoolSize } from './tonePool';
@@ -228,7 +228,7 @@ async function detailOpen(job: DetailOpenJob) {
   post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
   const full = await openFull(job.source);
   post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
-  const key = stageFull(full, job.recipe);
+  const key = await stageFull(full, job.recipe, () => tonePool.denoiseTiles());
   detail = new DetailSession(job.id, full, key);
   post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
 }
@@ -250,7 +250,8 @@ async function exportOne(job: ExportJob) {
   let picture: Rgb16Image | null = await openFull(job.source);
   post({ type: 'progress', job: job.job, step: 'rendering', progress: 0.3 });
   // One frame and edit of the whole picture; every format is cut from it (formatsRender.ts), so all match the review.
-  picture = frameAndEditRgb16(picture, 0, job.recipe, job.framing);
+  // The own denoise's tiles go to the tone helpers too (tonePool.ts `denoiseTiles`): the same pixels, on every spare core.
+  picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, () => tonePool.denoiseTiles());
   const quality = Math.min(1, Math.max(0.5, job.quality));
   const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
     ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));

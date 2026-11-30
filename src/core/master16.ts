@@ -18,7 +18,7 @@ import { effectiveAlpha, lumaFromRgb16 } from './masks';
 import { blendSrgb16 } from './linearRgb16';
 import { hasDenoiseZones, validDenoiseZones } from './denoiseZones';
 import { denoiseLuminance } from './luminanceDenoise';
-import { ownDenoiseRgb16 } from './ownDenoiseImage';
+import { ownDenoiseRgb16, ownDenoiseRgb16Parallel, type ParallelOption } from './ownDenoiseImage';
 import { noiseStrength, ownDenoiseStrength } from './noiseReduction';
 import { denoiseChromaRgb16 } from './chromaDenoise16';
 import { isDenoisePair, denoiseMembers, denoiseEyes, applySubjectDenoise16 } from './subjectDenoise16';
@@ -483,14 +483,41 @@ export function editRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number
  * (src/v3/engine/editWorker.ts). `editStageRgb16` then `finishStageRgb16` is exactly `editRgb16`.
  */
 export function editStageRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: number; y: number; r?: number }): void {
+  stageBeforeOwnDenoise(image, edit, lens);
+  // Camera-aware denoise first, on the original pixels, the same engine and guard as the preview.
+  const own = ownDenoiseStrength(edit);
+  if (own > 0) image.data.set(ownDenoiseRgb16(image, { strength: own, guard: true }).data);
+  stageAfterOwnDenoise(image, edit);
+}
+
+/**
+ * Helper threads for the own denoise's tiles (`ownDenoiseRgb16Parallel`), asked for only when the recipe has one; null
+ * when there are none (no spare cores, or workers cannot be started), and the denoise then runs on this thread.
+ */
+export type DenoiseThreads = () => Promise<ParallelOption | null>;
+
+/** `editStageRgb16` with the own denoise's tiles spread over `threads`: the same samples, value for value. */
+export async function editStageRgb16Threaded(image: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined, threads: DenoiseThreads): Promise<void> {
+  stageBeforeOwnDenoise(image, edit, lens);
+  const own = ownDenoiseStrength(edit);
+  if (own > 0) {
+    const pool = await threads();
+    const options = { strength: own, guard: true };
+    image.data.set((pool ? await ownDenoiseRgb16Parallel(image, { ...options, ...pool }) : ownDenoiseRgb16(image, options)).data);
+  }
+  stageAfterOwnDenoise(image, edit);
+}
+
+function stageBeforeOwnDenoise(image: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined): void {
   const { data } = image;
   const context = { aspect: image.height / image.width, view: { x: 0, y: 0, w: 1, h: 1 }, lensCentre: lens };
   applyLensCorrection(data, image.width, image.height, 3, edit.lens, context);
   applyFringe(data, image.width, image.height, 3, edit, context);
   applyHeal(data, image.width, image.height, 3, 65535, edit.heal, context, Math.max(image.width, image.height));
-  // Camera-aware denoise first, on the original pixels, the same engine and guard as the preview.
-  const own = ownDenoiseStrength(edit);
-  if (own > 0) data.set(ownDenoiseRgb16(image, { strength: own, guard: true }).data);
+}
+
+function stageAfterOwnDenoise(image: Rgb16Image, edit: PhotoEdit): void {
+  const { data } = image;
   const chroma = noiseStrength(edit.denoise);
   if (chroma > 0) denoiseChromaRgb16(data, image.width, image.height, chroma, (edit.denoise ?? 0) > 1 ? 2 : 1);
   const luma = noiseStrength(edit.denoiseLuminance);
@@ -551,6 +578,14 @@ export function finishTileMargin(edit: PhotoEdit, imageEdge: number): number {
 export function frameAndEditRgb16(picture: Rgb16Image, turn: number, edit: PhotoEdit, framing: PhotoFraming | undefined): Rgb16Image {
   const framed = frameRgb16(picture, framing ?? DEFAULT_FRAMING, turn / 90, true);
   editRgb16(framed, edit, lensCentre(picture.width, picture.height, framing ?? DEFAULT_FRAMING, turn / 90));
+  return framed;
+}
+
+/** `frameAndEditRgb16` with the own denoise's tiles spread over `threads` (editStageRgb16Threaded): the same samples. */
+export async function frameAndEditRgb16Threaded(picture: Rgb16Image, turn: number, edit: PhotoEdit, framing: PhotoFraming | undefined, threads: DenoiseThreads): Promise<Rgb16Image> {
+  const framed = frameRgb16(picture, framing ?? DEFAULT_FRAMING, turn / 90, true);
+  await editStageRgb16Threaded(framed, edit, lensCentre(picture.width, picture.height, framing ?? DEFAULT_FRAMING, turn / 90), threads);
+  finishStageRgb16(framed, edit);
   return framed;
 }
 

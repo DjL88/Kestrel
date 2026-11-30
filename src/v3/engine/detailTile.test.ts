@@ -31,11 +31,11 @@ for (const [name, recipe] of [
   ['denoise in the stage', { exposure: 1, warmth: 0, colour: 0, denoiseOwn: 0.8, denoise: 0.6, sharpen: 0.3 }],
   ['a vignette (whole-frame finish)', { exposure: 0.2, warmth: 0, colour: 0, vignette: { amount: -0.5, midpoint: 0.5, roundness: 0, feather: 0.5 } }],
 ] as [string, PhotoEdit][]) {
-  test(`a tile equals the same crop of the full render: ${name}`, () => {
+  test(`a tile equals the same crop of the full render: ${name}`, async () => {
     const p = picture();
     const full = whole(p, recipe);
     const staged: Rgb16Image = { ...p, data: p.data.slice() };
-    const session = new DetailSession('a', staged, stageFull(staged, recipe));
+    const session = new DetailSession('a', staged, await stageFull(staged, recipe));
     const rects = [{ x: 0, y: 0, width: 128, height: 128 }, { x: 128, y: 64, width: 128, height: 128 }, { x: 256, y: 192, width: 44, height: 28 }];
     const tiles = session.tiles(recipe, rects);
     assert.ok(tiles);
@@ -43,10 +43,10 @@ for (const [name, recipe] of [
   });
 }
 
-test('tiles are cached; a changed stage asks for a new develop', () => {
+test('tiles are cached; a changed stage asks for a new develop', async () => {
   const p = picture();
   const recipe: PhotoEdit = { exposure: 0.4, warmth: 0, colour: 0 };
-  const session = new DetailSession('a', p, stageFull(p, recipe));
+  const session = new DetailSession('a', p, await stageFull(p, recipe));
   session.tiles(recipe, [{ x: 0, y: 0, width: 64, height: 64 }]);
   session.tiles(recipe, [{ x: 0, y: 0, width: 64, height: 64 }]);
   assert.equal(session.finishes, 1, 'the second ask came from the cache');
