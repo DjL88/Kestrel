@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { type EffectImage, type EffectMask, LUMA_WEIGHTS, MAX16, hash2, lineBlur, pushPullFill } from './common';
-import { hueChroma } from './colourPop';
+import { colourKeep, hueChroma } from './colourPop';
 import { motionBehind } from './motionBehind';
 import { burstTrail, compositeBurst, estimateTranslation, trailOpacity, MOTION_TRAIL_DEFAULTS } from './motionTrail';
 import { EFFECT_IDS, EFFECT_REASONS, EFFECTS, applyEffect, applyEffectInStrips, applyEffectPreview, effectRecipe, normaliseParams } from './effects';
@@ -64,6 +64,31 @@ test('colour pop by picked colour keeps the red patch and leaves a grey/blue bac
     const chroma = Math.max(...p) - Math.min(...p);
     assert.ok(chroma < MAX16 / 255, `background at ${x},${y} neutral (chroma ${chroma})`);
   }
+});
+
+test('colour pop by picked colour does not keep brick or skin beside a red phone box, but keeps its shaded side', () => {
+  const box: [number, number, number] = [0.78, 0.1, 0.08];
+  const shadedBox: [number, number, number] = [0.39, 0.05, 0.04]; // same paint at half the light
+  const brick: [number, number, number] = [0.6, 0.25, 0.18];
+  const darkBrick: [number, number, number] = [0.42, 0.18, 0.13];
+  const skin: [number, number, number] = [0.85, 0.6, 0.48];
+  const enc = (c: [number, number, number]) => c.map((v) => Math.round(v * MAX16)) as [number, number, number];
+  const target = hueChroma(...enc(box));
+  for (const softEdge of [0, 30]) {
+    assert.ok(colourKeep(...enc(box), target, softEdge) > 0.99, `box kept at softEdge ${softEdge}`);
+    assert.ok(colourKeep(...enc(shadedBox), target, softEdge) > 0.95, `shaded box kept at softEdge ${softEdge}`);
+    for (const [name, c] of [['brick', brick], ['dark brick', darkBrick], ['skin', skin]] as const) {
+      const k = colourKeep(...enc(c), target, softEdge);
+      assert.ok(k < 0.05, `${name} not kept at softEdge ${softEdge} (keep ${k.toFixed(2)})`);
+    }
+  }
+  // End to end: half box, half brick, tap on the box.
+  const w = 40, h = 10;
+  const img = image(w, h, (x) => (x < 20 ? box : brick));
+  const out = ok(applyEffect('colourPop', img, null, { mode: 'colour', pick: { x: 0.25, y: 0.5 } }));
+  assert.deepEqual(px(out, 10, 5), px(img, 10, 5), 'box unchanged');
+  const b = px(out, 30, 5);
+  assert.ok(Math.max(...b) - Math.min(...b) <= 1, `brick turned black and white (${b.join(',')})`);
 });
 
 test('colour pop refuses a grey pick and, in subject mode, a missing or low-confidence mask', () => {

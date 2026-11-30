@@ -2,7 +2,10 @@
  * Colour pop: keep one thing in colour, turn the rest black and white (the red phone box in a grey street).
  *
  * What stays in colour is either the subject mask, or a colour range picked from a tapped pixel: a hue window with a
- * soft falloff, weighted by chroma so greys and near-greys are never "kept" just because their tiny tint matches.
+ * soft falloff, weighted by chroma so greys and near-greys are never "kept" just because their tiny tint matches,
+ * and by saturation (chroma relative to the brightest channel) so a duller colour of nearly the same hue, such as
+ * brick or skin beside a red phone box, is not kept with it. Saturation does not change with brightness, so the
+ * shaded side of the picked object is still kept.
  * Everything else becomes a channel-mixed monochrome with exactly equal R, G and B (no residual tint).
  */
 import {
@@ -16,7 +19,11 @@ import {
 // slow inside per-pixel loops.
 const MAX16 = MAX16Import, clamp = clampImport, clamp16 = clamp16Import, featherMask = featherMaskImport, pctToPx = pctToPxImport, smoothstep = smoothstepImport, softBlurReach = softBlurReachImport, wholeFrame = wholeFrameImport, monoValue = monoValueImport;
 
-export interface ColourTarget { /** radians */ hue: number; /** 0..1 */ chroma: number }
+export interface ColourTarget {
+  /** radians */ hue: number;
+  /** 0..1 */ chroma: number;
+  /** chroma / brightest channel, 0..1: the same on the lit and shaded sides of one surface */ saturation: number;
+}
 
 export interface ColourPopParams {
   /** Keep the subject in colour, or the picked colour wherever it appears. */
@@ -37,12 +44,16 @@ export const COLOUR_POP_DEFAULTS: ColourPopParams = { mode: 'subject', strength:
 /** Pixels with less chroma than this (share of full scale) are never kept: they read as grey. */
 export const CHROMA_FLOOR = 0.035;
 const CHROMA_FULL = 0.09;
+/** Relative saturation difference still counted as the picked colour. */
+const SAT_INNER = 0.12;
 
 /** Opponent hue and chroma of an encoded RGB triple (0..65535). */
 export function hueChroma(r: number, g: number, b: number): ColourTarget {
   const a = (r - 0.5 * (g + b)) / MAX16;
   const bb = (0.8660254 * (g - b)) / MAX16;
-  return { hue: Math.atan2(bb, a), chroma: Math.hypot(a, bb) };
+  const chroma = Math.hypot(a, bb);
+  const top = Math.max(r, g, b) / MAX16;
+  return { hue: Math.atan2(bb, a), chroma, saturation: top > 0 ? Math.min(1, chroma / top) : 0 };
 }
 
 /** Average colour of a 5 × 5 patch around the tapped point, or null if it is too grey to pick. */
@@ -64,11 +75,17 @@ export function colourKeep(r: number, g: number, b: number, target: ColourTarget
   const p = hueChroma(r, g, b);
   let dh = Math.abs(p.hue - target.hue);
   if (dh > Math.PI) dh = 2 * Math.PI - dh;
-  const inner = (14 * Math.PI) / 180;
-  const fall = ((8 + 40 * (softEdge / 100)) * Math.PI) / 180;
+  const soft = clamp(softEdge / 100, 0, 1);
+  const inner = ((6 + 8 * soft) * Math.PI) / 180;
+  const fall = ((8 + 40 * soft) * Math.PI) / 180;
   const hueW = 1 - smoothstep(inner, inner + fall, dh);
   const chromaW = smoothstep(CHROMA_FLOOR, Math.max(CHROMA_FULL, CHROMA_FLOOR + 0.3 * target.chroma), p.chroma);
-  return hueW * chromaW;
+  // Relative saturation difference from the picked colour. Within SAT_INNER it is the same colour (lighting and
+  // paint texture vary this much); past the falloff, which softEdge widens, it is a duller or stronger colour of
+  // similar hue and is not kept.
+  const satDev = target.saturation > 0 ? Math.abs(p.saturation - target.saturation) / target.saturation : 0;
+  const satW = 1 - smoothstep(SAT_INNER, SAT_INNER + 0.06 + 0.14 * soft, satDev);
+  return hueW * chromaW * satW;
 }
 
 /** Feather (pixels) of the subject mask for this softEdge. */
