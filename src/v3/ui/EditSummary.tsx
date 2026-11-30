@@ -7,7 +7,7 @@
  */
 import { useRef, useState } from 'react';
 import type { V3Photo, V3Snapshot } from '../contract';
-import { downloadBlob } from '../engine/export';
+import { saveOneFile } from '../../providers/v3Save';
 import {
   makeJudgePack, readVerdicts, shares, STEP_KINDS, tallyVerdicts, type StepKind, type VerdictCounts, type VerdictTally,
 } from '../engine/judgePack';
@@ -64,8 +64,8 @@ function JudgeOnPhone({ picks }: { picks: readonly V3Photo[] }) {
       const pack = await makeJudgePack(picks);
       const bits: string[] = [];
       if (pack.cards > 0) {
-        downloadBlob(pack.blob, pack.fileName);
-        bits.push(say('judgeSent', { cards: pack.cards, file: pack.fileName }));
+        // Only said to be saved when it was: the desktop Save dialog can be cancelled.
+        if (await saveOneFile(pack.blob, pack.fileName)) bits.push(say('judgeSent', { cards: pack.cards, file: pack.fileName }));
       } else bits.push(T.judgeNone);
       if (pack.changedByHand + pack.notEdited > 0) bits.push(say('judgeLeftOut', { hand: pack.changedByHand, unfinished: pack.notEdited }));
       if (pack.failed > 0) bits.push(say('judgeCouldNotPack', { count: pack.failed }));

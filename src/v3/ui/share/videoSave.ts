@@ -14,7 +14,7 @@ import { outputSizeFor, VIDEO_FPS, type Rect, type VideoFramePlan, type VideoPla
 import { detectVideoEncode } from '../../../providers/videoEncode';
 import { drawFrame, renderVideo, type VideoPicture } from '../../../providers/videoRender';
 import type { V3Engine, V3Photo } from '../../contract';
-import { downloadBlob } from '../../engine/export';
+import { saveOneFile } from '../../../providers/v3Save';
 import { refinedSubject } from '../../engine/formats';
 import { T, say } from '../text';
 import {
@@ -121,8 +121,10 @@ export function startVideoJob(engine: V3Engine, input: VideoJobInput): string {
           onProgress: (p) => report(p.done, p.total), signal,
         });
         if (!result.ok) return fail(reasonWord(result.reason));
-        downloadBlob(new Blob([result.mp4 as BlobPart], { type: result.mimeType }), videoFileName(kind === 'picks' ? 'picks' : photo.name, settings));
-        return { failed: [] };
+        const saved = await saveOneFile(new Blob([result.mp4 as BlobPart], { type: result.mimeType }), videoFileName(kind === 'picks' ? 'picks' : photo.name, settings))
+          .catch(() => null);
+        if (saved === null) return fail('videoErrFailed');
+        return saved ? { failed: [] } : fail('videoErrCancelled');
       } finally {
         for (const bitmap of owned) bitmap.close();
         if (detailId) engine.cancelDetail(detailId);

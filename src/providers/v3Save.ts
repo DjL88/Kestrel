@@ -1,0 +1,71 @@
+/**
+ * Where InFlight V3 saves what it makes (exports, share files, videos, judge packs). Originals are never written.
+ *  - In a browser, and in the phone and tablet shells: an ordinary download through an `<a download>` link, as always.
+ *  - In the desktop app: the system's own Save dialog for one file; for several, one folder question, then each file is
+ *    written into a new run folder inside it ("InFlight Exports/<run>", as V2 does), never replacing an existing file.
+ */
+import { safeExportName } from '../core/exportPlace';
+import { chooseDesktopExportFolder, isDesktopApp, isMobileShell, saveWithDialog } from './desktopShell';
+
+/** How long a download's object URL is kept before it is let go (the browser has copied it by then). */
+const REVOKE_AFTER_MS = 60_000;
+
+const desktopSaves = () => isDesktopApp() && !isMobileShell();
+
+function download(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.rel = 'noopener';
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), REVOKE_AFTER_MS);
+  }
+}
+
+/** Save one file. False when the person cancelled the desktop Save dialog (nothing was written). */
+export async function saveOneFile(blob: Blob, fileName: string): Promise<boolean> {
+  if (!desktopSaves()) {
+    download(blob, fileName);
+    return true;
+  }
+  return saveWithDialog(blob, fileName, false, undefined, { startInExports: true });
+}
+
+export interface SavingFiles {
+  /** Save one file of the run. Rejects in plain words when it could not be written. */
+  save(blob: Blob, fileName: string): Promise<void>;
+}
+
+const downloads: SavingFiles = { save: async (blob, fileName) => { download(blob, fileName); } };
+
+/**
+ * Start a save of several files. On the desktop this asks once where they go; null when the person cancelled that
+ * question (nothing will be written). In a browser each file is a download, with nothing asked.
+ */
+export async function startSavingFiles(): Promise<SavingFiles | null> {
+  if (!desktopSaves()) return downloads;
+  const destination = await chooseDesktopExportFolder();
+  if (!destination) return null;
+  const used = new Set<string>();
+  const signal = new AbortController().signal;
+  return {
+    async save(blob, fileName) {
+      // The callers already keep names apart; a name made safe for the disk could still meet another, so it is
+      // numbered rather than refused. The file itself is always opened create-new, never over an existing one.
+      const safe = safeExportName(fileName);
+      const dot = safe.lastIndexOf('.');
+      const stem = dot > 0 ? safe.slice(0, dot) : safe;
+      const extension = dot > 0 ? safe.slice(dot) : '';
+      let name = safe;
+      for (let n = 2; used.has(name.toLowerCase()); n += 1) name = safeExportName(`${stem}-${n}${extension}`);
+      used.add(name.toLowerCase());
+      await destination.save(new File([blob], name, { type: blob.type }), '', signal);
+    },
+  };
+}

@@ -22,7 +22,8 @@ import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
-import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { saveOneFile, startSavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { say } from '../text';
 import { colourOf, drawShape, loadImage, type DrawSource } from './shareDraw';
@@ -97,10 +98,17 @@ export async function saveShapes(
   const rest = outputs.filter((o) => !isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay));
   const perPhoto = new Map<string, typeof rest>();
   for (const o of rest) perPhoto.set(o.photoId, [...(perPhoto.get(o.photoId) ?? []), o]);
+  // Downloads in a browser; in the desktop app, one folder question for these files (null: cancelled, nothing made).
+  const saving = rest.length > 0 ? await startSavingFiles().catch(() => undefined) : null;
   for (const [id, list] of perPhoto) {
     const photo = byId.get(id);
     if (!photo) continue;
     if (signal.aborted) break;
+    if (!saving) {
+      for (const _ of list) { progress.failed.push({ name: photo.name, reason: saving === null ? 'msgExportCancelled' : 'msgShareCouldNotDraw' }); progress.done += 1; }
+      tell();
+      continue;
+    }
     const got = await fullSource(engine, photo);
     if (signal.aborted) { if (!('reason' in got)) got.source.image.close(); break; }
     if ('reason' in got) {
@@ -124,7 +132,7 @@ export async function saveShapes(
           drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
           const blob = await encode(canvas, options.quality);
           release(canvas);
-          downloadBlob(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+          await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
           progress.saved += 1;
           await pause(DOWNLOAD_GAP_MS);
         } catch (error) {
@@ -150,6 +158,15 @@ export async function saveCarousel(
   const progress: SaveProgress = { done: 0, total: panels.length, saved: 0, inJob: 0, failed: [], jobId: null };
   const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
   const used = new Set<string>();
+  if (!panels.length) return progress;
+  // Downloads in a browser; in the desktop app, one folder question for the panels (null: cancelled, nothing made).
+  const saving = await startSavingFiles().catch(() => undefined);
+  if (!saving) {
+    for (const { photo } of panels) progress.failed.push({ name: photo.name, reason: saving === null ? 'msgExportCancelled' : 'msgShareCouldNotDraw' });
+    progress.done = panels.length;
+    tell();
+    return progress;
+  }
   let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
   try {
     for (let index = 0; index < panels.length; index += 1) {
@@ -177,7 +194,7 @@ export async function saveCarousel(
         let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
         for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
         used.add(name);
-        downloadBlob(blob, name);
+        await saving.save(blob, name);
         progress.saved += 1;
         await pause(DOWNLOAD_GAP_MS);
       } catch {
@@ -244,7 +261,7 @@ export async function saveCollage(
     if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
-    downloadBlob(blob, `inflight-collage-${page}.jpg`);
+    if (!(await saveOneFile(blob, `inflight-collage-${page}.jpg`))) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name: say('collageSave', { page }), reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -325,7 +342,7 @@ export async function saveCollagePdf(
     const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
     // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
     if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
-    downloadBlob(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name);
+    if (!(await saveOneFile(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name))) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
