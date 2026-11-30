@@ -18,7 +18,7 @@
  */
 import {
   createBrushStroke, createMask, createSubjectMask, createTonalMask, MAX_MASKS, SIMILAR_MASK_PREFIX, TONAL_PRESETS,
-  validMasks, type BrushStroke, type LocalEdit, type Mask, type SubjectGrid, type TonalBand,
+  validMasks, type BrushStroke, type LocalEdit, type Mask, type MaskDrawnBy, type SubjectGrid, type TonalBand,
 } from './maskTypes';
 
 /** Layers the V3 Local areas list holds. */
@@ -28,7 +28,7 @@ export const V3_LAYER_KEYS = ['exposure', 'contrast', 'warmth', 'texture', 'deno
 /** Helper masks (a layer's brightness limit) carry this suffix. */
 export const RANGE_HELPER_SUFFIX = '~range';
 
-export type V3LayerKind = 'subject' | 'background' | 'similar' | 'gradient' | 'oval' | 'brush' | 'range';
+export type V3LayerKind = 'subject' | 'background' | 'similar' | 'tapped' | 'gradient' | 'oval' | 'brush' | 'range';
 
 /** Why a layer could not be made. Each is an i18n key in the V3 area once prefixed with `maskRefused`. */
 export type MaskRefusal = 'noSubject' | 'lowConfidence' | 'full' | 'spreads' | 'nothingSelected' | 'invalid';
@@ -46,6 +46,7 @@ export const V3_MASK_WORDS_EN: Readonly<Record<string, string>> = {
   maskKindSubject: 'Subject',
   maskKindBackground: 'Background',
   maskKindSimilar: 'Similar area (approximate)',
+  maskKindTapped: 'Tapped area',
   maskKindGradient: 'Gradient',
   maskKindOval: 'Oval',
   maskKindBrush: 'Brush',
@@ -61,7 +62,10 @@ const helperIdFor = (id: string) => `${id}${RANGE_HELPER_SUFFIX}`;
 
 /** The kind a stored mask is shown as in the V3 list. */
 export function layerKind(mask: Mask): V3LayerKind {
-  if (mask.kind === 'subject') return mask.id.startsWith(SIMILAR_MASK_PREFIX) || mask.approximate ? 'similar' : mask.invert ? 'background' : 'subject';
+  if (mask.kind === 'subject') {
+    if (mask.id.startsWith(SIMILAR_MASK_PREFIX) || mask.approximate) return mask.drawnBy === 'outline-pack' && !mask.approximate ? 'tapped' : 'similar';
+    return mask.invert ? 'background' : 'subject';
+  }
   if (mask.kind === 'linear') return 'gradient';
   if (mask.kind === 'radial') return 'oval';
   if (mask.kind === 'tonal') return 'range';
@@ -78,9 +82,12 @@ export function canAddLayer(masks: readonly Mask[] | undefined): boolean {
   return v3Layers(masks).length < V3_MAX_LAYERS && (masks?.length ?? 0) < MAX_MASKS;
 }
 
-/** A fresh id not used in the list: `${prefix}1`, `${prefix}2`, ... */
+/**
+ * A fresh id not used in the list: `${prefix}1`, `${prefix}2`, ... An id is also taken when a Similar or tapped area
+ * holds it under SIMILAR_MASK_PREFIX (similarLayer adds the prefix), so a second tapped area never collides with the first.
+ */
 export function nextMaskId(masks: readonly Mask[] | undefined, prefix = 'v3-area-'): string {
-  const used = new Set((masks ?? []).map((m) => m.id));
+  const used = new Set((masks ?? []).map((m) => (m.id.startsWith(SIMILAR_MASK_PREFIX) ? m.id.slice(SIMILAR_MASK_PREFIX.length) : m.id)));
   let n = 1;
   while (used.has(`${prefix}${n}`)) n += 1;
   return `${prefix}${n}`;
@@ -90,11 +97,17 @@ export function nextMaskId(masks: readonly Mask[] | undefined, prefix = 'v3-area
 
 export interface SubjectForMask { grid: SubjectGrid; confidence: 'high' | 'medium' | 'low'; method?: string }
 
-/** The subject as a layer. Refused with no subject, or at low confidence (never a guess). */
+/** What drew a subject found by the pipeline: its method 'subject-outline' is the outline pack, anything else built in. */
+export const subjectDrawnBy = (method: string | undefined): MaskDrawnBy => (method === 'subject-outline' ? 'outline-pack' : 'built-in');
+
+/**
+ * The subject as a layer, recording what drew it (the outline pack's SAM 2.1 outline, or the built-in subject).
+ * Refused with no subject, or at low confidence (never a guess).
+ */
 export function subjectLayer(id: string, subject: SubjectForMask | null | undefined, framingKey: string): MaskBuild {
   if (!subject || subject.method === 'none') return { ok: false, reason: 'noSubject' };
   if (subject.confidence === 'low') return { ok: false, reason: 'lowConfidence' };
-  const mask = createSubjectMask(id, subject.grid, framingKey, subject.confidence);
+  const mask: Mask = { ...createSubjectMask(id, subject.grid, framingKey, subject.confidence), drawnBy: subjectDrawnBy(subject.method) };
   return validMasks([mask]) ? { ok: true, mask } : { ok: false, reason: 'invalid' };
 }
 
@@ -107,14 +120,20 @@ export function backgroundLayer(id: string, subject: SubjectForMask | null | und
 /** What `selectSimilar` returns, structurally (so this module does not import the selection code). */
 export interface SimilarResult { mask: { w: number; h: number; data: string }; share: number; refused: null | 'spreads' }
 
-/** A Similar area result as a layer: always approximate, always low confidence. */
-export function similarLayer(id: string, selection: SimilarResult | null | undefined, framingKey: string): MaskBuild {
+/**
+ * A tapped area as a layer. Built in (`selectSimilar`, colour and brightness only): approximate, low confidence. Drawn
+ * by the outline pack (SAM 2.1 points, edge refined on the photo): an object's outline, medium confidence, not labelled
+ * approximate. Either way the layer records what drew it.
+ */
+export function similarLayer(id: string, selection: SimilarResult | null | undefined, framingKey: string, drawnBy: MaskDrawnBy = 'built-in'): MaskBuild {
   if (!selection) return { ok: false, reason: 'nothingSelected' };
   if (selection.refused === 'spreads') return { ok: false, reason: 'spreads' };
   if (!(selection.share > 0)) return { ok: false, reason: 'nothingSelected' };
   const grid: SubjectGrid = { w: selection.mask.w, h: selection.mask.h, data: selection.mask.data };
   const maskId = id.startsWith(SIMILAR_MASK_PREFIX) ? id : `${SIMILAR_MASK_PREFIX}${id}`;
-  const mask: Mask = { ...createSubjectMask(maskId, grid, framingKey, 'low'), approximate: true };
+  const mask: Mask = drawnBy === 'outline-pack'
+    ? { ...createSubjectMask(maskId, grid, framingKey, 'medium'), drawnBy }
+    : { ...createSubjectMask(maskId, grid, framingKey, 'low'), approximate: true, drawnBy };
   return validMasks([mask]) ? { ok: true, mask } : { ok: false, reason: 'invalid' };
 }
 
