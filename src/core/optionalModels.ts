@@ -109,6 +109,33 @@ export const EFFICIENTSAM_TI: OptionalModel = {
   cache: 'kestrel-efficientsam-ti-v1',
 };
 
+/**
+ * SAM 2.1 hiera-tiny (Meta; Apache-2.0 code and weights; owner decision 30 Nov 2026, amber-low): the subject outline
+ * from a box, and tap to select. Replaces EfficientSAM-Ti (red) behind the same tap-to-select interface. The ONNX export
+ * is onnx-community's of the same checkpoint (facebook/sam2.1-hiera-tiny), the int8 encoder (its masks matched the
+ * float32 encoder's at IoU 0.976 to 0.993 on five fixed inputs, 30 Nov 2026). Each half is an .onnx graph plus its
+ * .onnx_data weights; both are pinned. How it was checked is in docs/models.md.
+ */
+export const SAM2_1_TINY: OptionalModel = {
+  id: 'sam21-hiera-tiny-int8',
+  name: 'Subject outline and tap to select',
+  job: 'Outlines the subject from where the camera focused and the subject finder\'s box, and selects a subject by tapping it; more taps add or remove parts.',
+  licence: 'Apache-2.0 (code and weights)',
+  source: 'https://huggingface.co/facebook/sam2.1-hiera-tiny, ONNX export https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX (revision 814a066640debee5a91e70aa401fb8e17e030503, onnx/vision_encoder_int8.onnx and onnx/prompt_encoder_mask_decoder.onnx)',
+  tier: 'phone',
+  fallback: 'the classical subject mask, the manual brush and Select similar area',
+  files: {
+    encoder: pinned('SAM21_ENCODER', 'sam21-hiera-tiny-encoder-int8.onnx', 'd848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f', 440423),
+    'encoder-data': pinned('SAM21_ENCODER_DATA', 'sam21-hiera-tiny-encoder-int8.onnx_data', '4359d45f8aafcbc69f945e714af7fb06b74b24c753b5af86b6a230ecd0e737bc', 52573088),
+    decoder: pinned('SAM21_DECODER', 'sam21-hiera-tiny-decoder.onnx', '874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf', 213114),
+    'decoder-data': pinned('SAM21_DECODER_DATA', 'sam21-hiera-tiny-decoder.onnx_data', 'e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47', 20958208),
+  },
+  cache: 'kestrel-sam21-tiny-v1',
+};
+
+/** The weight file names each SAM 2.1 graph refers to (its external data), whatever the files are published as. */
+export const SAM2_1_EXTERNAL_DATA = { encoder: 'vision_encoder_int8.onnx_data', decoder: 'prompt_encoder_mask_decoder.onnx_data' } as const;
+
 export const NAFNET_W32: OptionalModel = {
   id: 'nafnet-sidd-w32-w16',
   name: 'Learned noise reduction',
@@ -194,7 +221,7 @@ export function packFileUrlFromManifest(model: OptionalModel, role: string, mani
   return baseUrl.replace(/\/+$/, '') + asset.path;
 }
 
-export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, CLIP_TEXT];
+export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, SAM2_1_TINY, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, CLIP_TEXT];
 
 /** Total download for a pack, for an honest size in the offer. */
 export function optionalModelBytes(model: OptionalModel): number {

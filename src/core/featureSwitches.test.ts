@@ -39,7 +39,7 @@ test('with no list at all (offline, first run) amber and green features are as s
   for (const name of ['clip-gate', 'clip-vit-b32-text-int8', 'yolox-tiny', 'rfdetr-nano-fp16', 'dinov2-small-fp16', 'markings-reader']) assert.equal(ownerSwitchOffForModel(name), false, name);
   assert.equal(ownerSwitchOffForPreview('enhanceLoop'), false);
   for (const f of SWITCHABLE_FEATURES) {
-    assert.ok(f.licence.reason && f.licence.reportDate === '2026-11-28', f.id);
+    assert.ok(f.licence.reason && f.licence.reportDate >= '2026-11-28', f.id); // the 28 Nov audit, or a later review (SAM 2.1, 30 Nov)
     assert.equal(f.defaultOn === false, f.licence.verdict === 'red', `${f.id}: only red is off by default for the whole feature`);
   }
   assert.equal(switchableFeature('learned-denoise')?.licence.verdict, 'amber');

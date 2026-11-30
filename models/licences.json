@@ -79,6 +79,36 @@
       "notice": "Apache-2.0 text if kept"
     },
     {
+      "id": "sam21-hiera-tiny-int8",
+      "name": "SAM 2.1 hiera-tiny (subject outline and tap to select)",
+      "ids": [
+        "sam21-hiera-tiny-int8"
+      ],
+      "files": [
+        "sam21-hiera-tiny-encoder-int8.onnx",
+        "sam21-hiera-tiny-encoder-int8.onnx_data",
+        "sam21-hiera-tiny-decoder.onnx",
+        "sam21-hiera-tiny-decoder.onnx_data"
+      ],
+      "feature": "Subject outline and tap to select pack (replaces EfficientSAM-Ti)",
+      "where": "download",
+      "shipDefault": false,
+      "codeLicence": "Apache-2.0 (facebookresearch/sam2)",
+      "weightsLicence": "Apache-2.0 (facebook/sam2.1-hiera-tiny model card); ONNX export by onnx-community of the same checkpoint, int8 encoder",
+      "trainingData": "SA-1B (Meta: research-purpose dataset terms, as recorded for EfficientSAM in the 28 Nov audit) and SA-V (CC BY 4.0 per Meta's dataset page; not re-read in this session)",
+      "verdict": "amber",
+      "reason": "Open Apache-2.0 grant for code and weights; training-data terms (SA-1B) not shown to cover commercial use of a model trained on them. Amber-low; owner decision 30 Nov 2026 to offer it as an opt-in download, off the installer. No pickle: ONNX graphs plus .onnx_data, each pinned by SHA-256.",
+      "sources": [
+        "https://huggingface.co/facebook/sam2.1-hiera-tiny",
+        "https://github.com/facebookresearch/sam2/blob/main/LICENSE",
+        "https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX/tree/814a066640debee5a91e70aa401fb8e17e030503",
+        "https://ai.meta.com/datasets/segment-anything/",
+        "https://ai.meta.com/datasets/segment-anything-video/"
+      ],
+      "reviewed": "2026-11-30",
+      "notice": "Apache-2.0 text and the SAM 2 copyright notice with the download"
+    },
+    {
       "id": "nafnet-sidd-w32-w16",
       "name": "NAFNet-SIDD-w32 (learned noise reduction)",
       "ids": [

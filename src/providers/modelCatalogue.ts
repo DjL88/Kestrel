@@ -4,7 +4,7 @@ import { EMBED_MODEL } from '../core/visualSimilarity';
 import { GATE_MODEL } from '../core/categoryGate';
 import { SPECIES_MODEL, centreSquare } from '../core/speciesModel';
 import { PHOTO_CHECK_PACK, PHOTO_CHECK_REVISION } from '../core/photoCheckPack';
-import { BIOCLIP2, BIREFNET_LITE, CLIP_TEXT, EFFICIENTSAM_TI, NAFNET_W32, RFDETR_NANO, optionalModelConfigured, type OptionalModel } from '../core/optionalModels';
+import { BIOCLIP2, BIREFNET_LITE, CLIP_TEXT, EFFICIENTSAM_TI, NAFNET_W32, RFDETR_NANO, SAM2_1_TINY, optionalModelConfigured, type OptionalModel } from '../core/optionalModels';
 import { NAFNET_TILE } from '../core/nafnet';
 import { SUBJECT_MASK_STAND_IN } from '../core/subjectStandIn';
 import { bundledModelUrl } from './bundledModelAssets';
@@ -170,11 +170,23 @@ export const MODEL_CATALOGUE: readonly CatalogueEntry[] = [
     measure: async (picture) => { const { findSubjectsRfDetr } = await import('./rfDetrDetector'); await findSubjectsRfDetr(picture); },
   },
   {
+    // Retired from tap to select (licence red, off by default); still read by the culling workers' masked-sharpness preview.
     id: EFFICIENTSAM_TI.id, name: 'EfficientSAM-Ti', role: 'tapSelect', version: 'd525f622', licence: EFFICIENTSAM_TI.licence,
     files: packFiles(EFFICIENTSAM_TI), peakMemory: { megabytes: 638, where: LAPTOP },
     place: () => packPlace(EFFICIENTSAM_TI),
     pack: {
       model: EFFICIENTSAM_TI,
+      download: async (onProgress, signal) => (await import('./optionalModels')).downloadOptionalModel(EFFICIENTSAM_TI, onProgress, signal),
+      remove: async () => (await import('./optionalModels')).removeOptionalModel(EFFICIENTSAM_TI),
+    },
+  },
+  {
+    // Peak memory is not shown: it was measured only with native onnxruntime on the laptop (1.6 GB RSS, 30 Nov 2026), not the app's runtime.
+    id: SAM2_1_TINY.id, name: 'SAM 2.1 hiera-tiny', role: 'tapSelect', version: '814a0666', licence: SAM2_1_TINY.licence,
+    files: packFiles(SAM2_1_TINY), peakMemory: null,
+    place: () => packPlace(SAM2_1_TINY),
+    pack: {
+      model: SAM2_1_TINY,
       download: async (onProgress, signal) => (await import('./tapSelect')).downloadTapSelect(onProgress, signal),
       remove: async () => (await import('./tapSelect')).removeTapSelect(),
     },
