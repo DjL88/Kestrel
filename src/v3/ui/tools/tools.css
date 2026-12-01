@@ -75,10 +75,10 @@
 .v3-style-row { display: flex; flex-direction: column; gap: 4px; }
 .v3-style-apply { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px; text-align: start; font: inherit;
   color: var(--text-primary); background: transparent; border: 1px solid var(--border-subtle); border-radius: 10px; cursor: pointer; }
-.v3-style-apply[aria-pressed="true"] { border-width: 2px; border-style: solid; }
+.v3-style-apply[data-applied="true"] { border-width: 2px; border-style: solid; }
 .v3-style-apply:disabled { cursor: default; opacity: 0.6; }
 .v3-style-apply img, .v3-style-thumb { width: 64px; height: 64px; object-fit: cover; border-radius: 6px; background: var(--bg-surface); flex: none; }
 .v3-style-words { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; font-size: 13px; }
 .v3-style-on { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .v3-style-strength, .v3-style-save { display: flex; flex-direction: column; gap: 6px; }
-.v3-style-more summary { cursor: pointer; min-height: 32px; font-size: 13px; }
+.v3-style-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 13px; }

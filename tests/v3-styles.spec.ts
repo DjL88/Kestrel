@@ -30,7 +30,8 @@ test('a style goes on with the keyboard as one Undo step, says "Applied" in word
   const first = styles.first();
   await first.focus();
   await page.keyboard.press('Enter');
-  await expect(first).toHaveAttribute('aria-pressed', 'true');
+  await expect(first).toHaveAttribute('data-applied', 'true');
+  await expect(first).not.toHaveAttribute('aria-pressed', /.*/); // pressing again re-applies; it is not a toggle
   await expect(page.getByTestId('v3-style-applied')).toHaveText(/Applied/);
   await expect(page.getByTestId('v3-style-strength')).toBeVisible();
 
@@ -59,10 +60,17 @@ test('save as my style, rename, export, delete, import it back, and read a commu
   await expect(mine).toHaveCount(1);
   await expect(mine).toContainText('Mine');
 
-  await page.getByRole('button', { name: 'Rename' }).click();
+  // Rename: Escape cancels and focus goes back to the row's Rename button; saving does the same.
+  const renameButton = page.locator('[data-style-rename]');
+  await renameButton.click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-tool-styles')).toBeVisible(); // Esc closed only the rename
+  await expect(renameButton).toBeFocused();
+  await renameButton.click();
   await page.getByRole('textbox', { name: 'Style name' }).first().fill('Calm evening');
   await page.getByRole('button', { name: 'Rename' }).last().click();
   await expect(mine).toContainText('Calm evening');
+  await expect(renameButton).toBeFocused();
 
   const downloadWait = page.waitForEvent('download');
   await page.getByTestId('v3-style-export').click();
@@ -71,9 +79,18 @@ test('save as my style, rename, export, delete, import it back, and read a commu
   expect(file.styles[0].name).toBe('Calm evening');
   expect(JSON.stringify(file)).not.toMatch(/masks|framing|heal|"id"/);
 
-  await page.getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('group').getByRole('button', { name: 'Delete' }).click();
+  // Delete asks first; Escape closes only the question and focus goes back to Delete.
+  const deleteButton = page.locator('[data-style-delete]');
+  await deleteButton.click();
+  await expect(page.getByTestId('v3-style-delete-ask')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-style-delete-ask')).toHaveCount(0);
+  await expect(page.getByTestId('v3-tool-styles')).toBeVisible();
+  await expect(deleteButton).toBeFocused();
+  await deleteButton.click();
+  await page.getByTestId('v3-style-delete-ask').getByRole('button', { name: 'Delete' }).click();
   await expect(mine).toHaveCount(0);
+  await expect(page.getByTestId('v3-style-import')).toBeFocused(); // no styles of yours left: focus goes to Import
 
   await page.getByTestId('v3-style-file').setInputFiles({ name: 'kestrel-styles.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
   await expect(page.getByTestId('v3-style-note')).toHaveText('1 added, 0 updated, 0 skipped.');
@@ -86,6 +103,12 @@ test('save as my style, rename, export, delete, import it back, and read a commu
   await page.getByTestId('v3-style-file').setInputFiles({ name: 'pack.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(pack)) });
   await expect(page.getByTestId('v3-style-note')).toHaveText('Community styles, revision 1: 1 styles.');
   await expect(page.locator('[data-style-id="community:landscape-bright-and-clean"]')).toContainText('Community, 40 people');
+
+  await page.getByTestId('v3-style-file').setInputFiles({ name: 'pack.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...pack, revision: 2 })) });
+  await expect(page.getByTestId('v3-style-note')).toHaveText('Community styles, revision 2: 1 styles. It replaced revision 1.');
+
+  await page.getByTestId('v3-style-file').setInputFiles({ name: 'big.json', mimeType: 'application/json', buffer: Buffer.alloc(1024 * 1024 + 1, 32) });
+  await expect(page.getByTestId('v3-style-note')).toHaveText('That file is too large for a styles file (over 1 MB).');
 
   await page.getByTestId('v3-style-file').setInputFiles({ name: 'bad.json', mimeType: 'application/json', buffer: Buffer.from('{"nope":1}') });
   await expect(page.getByTestId('v3-style-note')).toHaveText('That file is not a Kestrel styles file.');
