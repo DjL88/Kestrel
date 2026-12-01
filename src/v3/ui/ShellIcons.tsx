@@ -4,9 +4,15 @@
  */
 import type { ReactNode } from 'react';
 
-function Svg({ children, size = 20 }: { children: ReactNode; size?: number }) {
+/** Shell icons: 20 px on the rail, bars and sheets; 16 px in menus and dense rows (one size per role, never scaled). */
+export function shellIconSize(size: number | undefined): number {
+  return size !== undefined && size <= 17 ? 16 : size !== undefined && size > 24 ? size : 20;
+}
+
+function Svg({ children, size }: { children: ReactNode; size?: number }) {
+  const px = shellIconSize(size);
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
+    <svg width={px} height={px} className="v3-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8}
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       {children}
     </svg>

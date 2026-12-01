@@ -29,6 +29,7 @@ import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
+import { movePlace } from './placeMotion';
 import { carryOnName, editedWhen, openAction, shortDate } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
@@ -52,6 +53,7 @@ import { useRelink } from './useRelink';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
+import './design.css';
 
 type SheetName = 'settings' | 'jobs' | 'account' | 'pro' | null;
 
@@ -152,12 +154,17 @@ export default function App({ engine }: { engine: V3Engine }) {
   useEffect(() => trackSliderInUse(), []);
   useEffect(() => trackPointerKind(), []);
 
+  // The place now and whether movement is wanted, for the slide between places (placeMotion.ts, design.css).
+  const placeNow = useRef(place);
+  placeNow.current = place;
+  const calmNow = useRef(false);
+  calmNow.current = settings.calmMotion || reducedMotion;
   // Read the engine now, not the last render: "Edit my best" picks and opens Edit in one press.
   const go = useCallback((next: Place) => {
     const now = engine.snapshot();
     const reason = disabledReason(next, { photos: now.photos.length, picks: now.counts.picks });
     if (reason) { tell('info', T[reason]); return; }
-    setPlace(next);
+    movePlace(placeNow.current, next, () => setPlace(next), calmNow.current);
   }, [engine, tell]);
 
   const openReceipts = useCallback((open: boolean) => {
