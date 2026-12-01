@@ -20,7 +20,6 @@ import { CloudSection } from './CloudSection';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
-import { isDesktopApp } from '../../providers/desktopShell';
 import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
   type GestureSwitches, type OverlayColour, type OverlayStyle, type ThemeChoice,
@@ -170,12 +169,6 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           <Switch key={gesture} label={T[GESTURE_WORDS[gesture]]} checked={settings.gestures[gesture]}
             onChange={(on) => updateSettings((now) => ({ ...now, gestures: { ...now.gestures, [gesture]: on } }))} />
         ))}
-      </section>
-
-      <section className="v3-settings-section" aria-labelledby="v3-set-speed">
-        <h3 id="v3-set-speed">{T.speedHeading}</h3>
-        <Switch label={T.fasterSaves} hint={isDesktopApp() ? T.fasterSavesDesktopHint : T.fasterSavesHint} checked={settings.fasterSaves}
-          testId="v3-faster-saves" onChange={(fasterSaves) => updateSettings((now) => ({ ...now, fasterSaves }))} />
       </section>
 
       <PacksSection open={open} />

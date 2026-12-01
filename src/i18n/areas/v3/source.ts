@@ -27,7 +27,6 @@ import { cloudJobs } from './cloudJobs';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
-import { speed } from './speed';
 import { hybrid } from './hybrid';
 import { cloudAnalyse } from './cloudAnalyse';
 import { styles } from './styles';
@@ -386,7 +385,6 @@ export const source = {
   ...editRoute,
   // Desktop app: a project's photos reopened from where they are, and Relink for the ones that moved.
   ...relink,
-  ...speed,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
   // The hybrid pipeline: which stages may use cloud processing, where each stage's work ran, the offline badge.

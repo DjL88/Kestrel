@@ -1582,11 +1582,6 @@ export function createV3Engine(): V3Engine {
 
   /** The remembered "Auto edit all" setting, at start and whenever it changes: for picks with no route of their own yet. */
   const setEditRoute = (auto: boolean) => { autoByDefault = auto !== false; };
-  const setFasterSaves = (on: boolean) => {
-    if (fasterSaves === (on === true)) return;
-    fasterSaves = on === true;
-    if (!disposed) sizeDevelops();
-  };
 
   const editNow = (id: string) => {
     const rec = byId.get(id);
@@ -2048,11 +2043,8 @@ export function createV3Engine(): V3Engine {
    * stopped; the photo on screen and the 100% stage take the first slot that comes free (heavyLock.ts).
    */
   let developPool: DevelopPool | null = null;
-  /** Settings › Faster saves (setFasterSaves): off until the page says otherwise. */
-  let fasterSaves = false;
   function sizeDevelops(): void {
     const pool = developPoolSize({
-      fasterSaves,
       ownExtraBytes: Math.max(0, heavy.taken() - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP,
       route: develop.route() === 'native' ? 'native' : 'wasm', mobile: device.mobile, cores: device.cores, deviceMemoryGB: device.deviceMemoryGB,
       freeMemoryBytes: freeMemoryMB === undefined ? null : freeMemoryMB * 1024 * 1024, budget,
@@ -2772,7 +2764,6 @@ export function createV3Engine(): V3Engine {
     editNow,
     autoEdit,
     setEditRoute,
-    setFasterSaves,
     developPool: () => (developPool ? { size: developPool.size, memoryFrom: developPool.memoryFrom, running: heavy.taken() } : null),
     updateRecipe,
     setStrength,

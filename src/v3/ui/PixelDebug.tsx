@@ -87,7 +87,7 @@ const debugOn = () => typeof location !== 'undefined' && pixelDebugOn(location.s
 /** The develop pool line: how many photos are developed at once, from what, and how many are running now. */
 export function poolWords(pool: V3DevelopPool | null | undefined): string[] {
   if (!pool) return [];
-  const from = { measured: 'measured free memory', device: 'browser memory', unknown: 'memory unknown', setting: 'Faster saves' }[pool.memoryFrom];
+  const from = { measured: 'measured free memory', device: 'browser memory', unknown: 'memory unknown' }[pool.memoryFrom];
   return [`Develops at once ${pool.size} (${from}), running ${pool.running}`];
 }
 
