@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_DOCK, V2_FLOAT, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shellLayoutFor, shownDock,
+  DEFAULT_DOCK, V2_FLOAT, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shellLayoutFor, shownDock, usesSheet,
 } from './dock/dockRules';
 import {
   EMPTY_MESSAGES, MIN_MESSAGE_MS, addMessage, dismissMessage, expireMessages, messageDuration, nextExpiry, setPaused,
@@ -12,7 +12,7 @@ import {
 import { nextSliderValue } from './input/sliderDial';
 import { EMPTY_PALM, PALM_GRACE_MS, brushFromPressure, isPenHover, palmFilter, penErases, pointerKind } from './input/pen';
 import { DEFAULT_SETTINGS, sanitiseSettings } from './settings';
-import { jobsFromSnapshot, jobsMarker, percentOf, receiptSignature } from './jobs';
+import { jobsFromSnapshot, jobsMarker, overallPercent, percentOf, receiptSignature } from './jobs';
 import { newJob } from '../engine/jobs';
 import type { V3Photo, V3Snapshot } from '../contract';
 
@@ -20,7 +20,8 @@ import type { V3Photo, V3Snapshot } from '../contract';
 
 test('layout: phones and upright touch tablets get the phone layout; sideways tablets the desktop one with big targets', () => {
   assert.equal(shellLayoutFor({ width: 390, height: 844, coarse: true }), 'phone');
-  assert.equal(shellLayoutFor({ width: 820, height: 1180, coarse: true }), 'phone', 'iPad Air upright');
+  assert.equal(shellLayoutFor({ width: 820, height: 1180, coarse: true }), 'tablet', 'iPad Air upright: the rail, and Edit keeps the sheet');
+  assert.equal(shellLayoutFor({ width: 744, height: 1133, coarse: true }), 'phone', 'iPad mini upright is narrower than 768 px');
   assert.equal(shellLayoutFor({ width: 1180, height: 820, coarse: true }), 'tablet', 'iPad Air sideways');
   assert.equal(shellLayoutFor({ width: 1440, height: 900, coarse: false }), 'desktop');
   assert.equal(shellLayoutFor({ width: 900, height: 1000, coarse: false }), 'desktop', 'a tall desktop window is not a phone');
@@ -34,6 +35,11 @@ test('docking: Mod+Shift+D walks right, left, float, collapsed and round again; 
   assert.equal(nextDockPlace('collapsed'), 'right');
   assert.equal(shownDock({ ...DEFAULT_DOCK, place: 'float' }, 'phone'), 'sheet');
   assert.equal(shownDock({ ...DEFAULT_DOCK, place: 'float' }, 'tablet'), 'float');
+  assert.equal(shownDock({ ...DEFAULT_DOCK, place: 'right' }, 'tablet', true), 'sheet', 'Edit on a tablet held upright');
+  assert.equal(usesSheet('tablet', { width: 820, height: 1180 }), true, 'iPad Air upright');
+  assert.equal(usesSheet('tablet', { width: 1180, height: 820 }), false, 'iPad Air sideways docks');
+  assert.equal(usesSheet('phone', { width: 844, height: 390 }), true, 'a phone always has the sheet');
+  assert.equal(usesSheet('desktop', { width: 900, height: 1200 }), false, 'a tall computer window docks');
 });
 
 test('docking: remembered per panel and per screen size; anything unreadable is the default', () => {
@@ -196,6 +202,9 @@ test('settings: unknown or missing values are the defaults; known ones are kept'
   assert.deepEqual(back.overlay, { colour: 'magenta', style: 'tint' });
   assert.equal(back.gestures.swipe, false);
   assert.equal(back.gestures.pinch, true);
+  assert.equal(back.look, 'classic');
+  assert.equal(sanitiseSettings({ look: 'tide' }).look, 'tide');
+  assert.equal(sanitiseSettings({ look: 'neon' }).look, 'classic');
 });
 
 test('settings: the Edit my best route is remembered (Auto edit all by default; off = edit by hand)', () => {
@@ -230,6 +239,11 @@ test('jobs: reading photos is a running job with "n of N"; nothing at all means 
   assert.equal(view.running[0].id, 'import');
   assert.equal(view.running[0].status, '1 of 2');
   assert.equal(percentOf(1, 2), 50);
+  // The Jobs bar's line: every counted step of every running job, unknown sizes left out, null when none is known.
+  assert.equal(overallPercent([]), null);
+  assert.equal(overallPercent([{ done: 0, total: 0 }]), null);
+  assert.equal(overallPercent([{ done: 2, total: 8 }, { done: 6, total: 8 }]), 50);
+  assert.equal(overallPercent([{ done: 9, total: 8 }, { done: 0, total: 0 }]), 100);
 });
 
 test('jobs: the import receipt names every file that could not be opened and every photo held for you', () => {

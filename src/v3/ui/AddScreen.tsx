@@ -2,16 +2,23 @@
  * Add: a calm front door in one centred column. The full InFlight logo and the promise first ("Your originals stay where
  * they are"), the shoots (Projects home), then a drop
  * area with Add photos and Add a folder, Carry on (or Forget, after asking) when photos are already open in this window,
- * named with the shoot, its photo count and when it was last edited, with Save XMP for other apps; where else photos can come from (a NAS, Dropbox,
- * OneDrive, Google Drive: read-only, and plain about what is not in this build yet); how it works in four lines (no
+ * named with the shoot, its photo count and when it was last edited, with Save XMP for other apps; where else photos can
+ * come from (a NAS, Dropbox, OneDrive, Google Drive: read-only; Dropbox and OneDrive sign in and open photos where they
+ * are, and each card is plain about what is not in this build yet); how it works in four lines (no
  * tour), what it opens, and the privacy promise. On a phone Add photos sits in the thumb
  * row in the bottom third, and Add a folder is hidden where the browser cannot pick folders, with a line that says so.
  */
-import { useState, type ReactNode } from 'react';
+import { useCallback, useState, type ReactNode } from 'react';
+import { NewProjectForm, ProjectName } from './ProjectName';
 import { ProviderIcon } from '../../components/ProviderIcon';
+import { PHOTO_SOURCE_KINDS, type PhotoSourceKind } from '../../core/cloudPhotoSource';
+import { isSignedIn, photoSourceBlock, signInToPhotoSource } from '../../providers/cloudPhotoSources';
+import type { V3LinkedFile } from '../contract';
+import { CloudBrowser } from './CloudBrowser';
+import type { CloudSourceState } from './addSources';
 import logoOnDark from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-dark.svg';
 import logoOnLight from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-light.svg';
-import { SOURCE_NAME, sourceCards } from './addSources';
+import { SOURCE_NAME, sourceCards, type SourceCard } from './addSources';
 import { chordLabel } from '../../v2/ui/commands/keymap';
 import type { V3Snapshot } from '../contract';
 import { Icon, type IconName } from './Icons';
@@ -34,6 +41,10 @@ export function canPickFolders(): boolean {
   return 'webkitdirectory' in input && !mobileApple && !/Android/.test(navigator.userAgent);
 }
 
+/** A Dropbox or OneDrive card this build can sign in to here. */
+const canSignIn = (card: SourceCard): card is SourceCard & { cloud: NonNullable<SourceCard['cloud']> } =>
+  !!card.cloud && (card.cloud.state === 'signedIn' || card.cloud.state === 'signedOut');
+
 /** What the Carry on card says about the open shoot: its name, photos, and when it was last edited (null: not known). */
 export interface CarryOnInfo { name: string; count: number; edited: number; when: string | null }
 
@@ -47,10 +58,44 @@ export function HomeLogo() {
   );
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onForget, onSaveXmp, carryOn, projects }: {
+/** Where each Dropbox and OneDrive sign-in stands on this device now. */
+function cloudStates(): Record<PhotoSourceKind, CloudSourceState> {
+  const state = (kind: PhotoSourceKind): CloudSourceState => photoSourceBlock(kind) ?? (isSignedIn(kind) ? 'signedIn' : 'signedOut');
+  return Object.fromEntries(PHOTO_SOURCE_KINDS.map((kind) => [kind, state(kind)])) as Record<PhotoSourceKind, CloudSourceState>;
+}
+
+/** Sign in (once), then look through the service's folders. Signing in waits for the service's own window. */
+function useCloudSources() {
+  const [states, setStates] = useState(cloudStates);
+  const [browsing, setBrowsing] = useState<PhotoSourceKind | null>(null);
+  const [status, setStatus] = useState<{ kind: PhotoSourceKind; text: 'srcSigningIn' | 'srcSignInFailed' } | null>(null);
+  const refresh = useCallback(() => setStates(cloudStates()), []);
+  const open = useCallback(async (kind: PhotoSourceKind) => {
+    if (isSignedIn(kind)) { setBrowsing(kind); return; }
+    setStatus({ kind, text: 'srcSigningIn' });
+    try {
+      await signInToPhotoSource(kind);
+      setStatus(null);
+      refresh();
+      setBrowsing(kind);
+    } catch {
+      setStatus({ kind, text: 'srcSignInFailed' });
+    }
+  }, [refresh]);
+  return { states, browsing, status, open, refresh, close: useCallback(() => setBrowsing(null), []) };
+}
+
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onCarryOn, onForget, onSaveXmp, carryOn, projects, project, newProjectName, onNewProject }: {
   snapshot: V3Snapshot;
+  /** The open project (photos open): Add says it adds to it, and its name is renamable on the Carry on card. */
+  project?: { name: string; onRename: (name: string) => void } | null;
+  /** New project…: the default name, and what creating one does (keeps this one, opens the picker for the new one). */
+  newProjectName?: string;
+  onNewProject?: (name: string) => void;
   onAddPhotos: () => void;
   onAddFolder: () => void;
+  /** Photos chosen in Dropbox or OneDrive, linked (read from the service when needed). */
+  onAddLinked?: (files: V3LinkedFile[]) => void;
   onCarryOn?: () => void;
   onForget?: () => void;
   /** Save the open shoot's stars and picks as XMP sidecars (from V2's File › XMP). */
@@ -61,13 +106,21 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
 }) {
   const layout = useShellLayout();
   const [confirming, setConfirming] = useState(false);
+  const [naming, setNaming] = useState(false);
   const count = snapshot.photos.length;
   const folders = canPickFolders();
-  const sources = sourceCards({ canPickFolders: folders });
+  const cloud = useCloudSources();
+  const sources = sourceCards({ canPickFolders: folders, cloud: onAddLinked ? cloud.states : undefined });
   const addPhotos = (
     <button type="button" className="v3-primary v3-big" onClick={onAddPhotos} data-testid="v3-add-photos">
       <Icon name="add" size={22} />
-      <span>{count > 0 ? T.addMore : T.addPhotos}</span>
+      <span>{count > 0 && project ? say('addToProject', { name: project.name }) : count > 0 ? T.addMore : T.addPhotos}</span>
+    </button>
+  );
+  const newProjectButton = onNewProject && (
+    <button type="button" className="v3-button v3-tall" onClick={() => setNaming(true)} title={count > 0 ? T.newProjectTip : T.projectsNewHint} aria-expanded={naming} data-testid="v3-new-project">
+      <Icon name="add" size={20} />
+      <span>{T.newProjectMore}</span>
     </button>
   );
   return (
@@ -89,7 +142,12 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
               <span>{T.addFolder}</span>
             </button>
           )}
+          {newProjectButton}
         </div>
+        {naming && onNewProject && (
+          <NewProjectForm defaultName={newProjectName ?? ''} onCancel={() => setNaming(false)}
+            onCreate={(name) => { setNaming(false); onNewProject(name); }} />
+        )}
         {!folders && <p className="v3-muted">{T.folderUnsupported}</p>}
         <p className="v3-muted">{T.addOrDrop} · {say('openKeyHint', { keys: chordLabel('Mod+KeyO', isMacPlatform()) })}</p>
       </div>
@@ -99,6 +157,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
           {carryOn ? (
             <p className="v3-carry-on-text">
               <strong data-testid="v3-carry-on-name">{say('carryOnNamed', { name: carryOn.name })}</strong>
+              {project && <ProjectName name={project.name} onRename={project.onRename} testId="v3-carry-on-rename" label={T.projectRename} />}
               <span className="v3-muted">
                 {[photoCountWords(carryOn.count), carryOn.edited > 0 ? say('carryOnEditedCount', { count: carryOn.edited }) : '',
                   carryOn.when ? say('projectEdited', { when: carryOn.when }) : ''].filter(Boolean).join(' · ')}
@@ -132,21 +191,38 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
           {sources.map((card) => {
             const name = SOURCE_NAME[card.kind];
             return (
-              <li key={card.kind} className="v3-source" data-testid="v3-source" data-source={card.kind}>
+              <li key={card.kind} className="v3-source" data-testid="v3-source" data-source={card.kind} data-state={card.cloud?.state}>
                 <span className="v3-source-icon" aria-hidden="true"><ProviderIcon kind={card.kind === 'nas' ? 'webdav' : card.kind} className="v3-source-mark" /></span>
                 <span className="v3-source-text">
                   <strong>{name}</strong>
                   <span className="v3-muted">{say(card.how, { name })}</span>
-                  <span className="v3-muted v3-source-not-yet">{say(card.notYet, { name })}</span>
+                  <span className="v3-muted v3-source-not-yet" aria-live="polite">
+                    {cloud.status && card.cloud && cloud.status.kind === card.cloud.kind ? say(cloud.status.text, { name }) : say(card.notYet, { name })}
+                  </span>
                 </span>
-                <button type="button" className="v3-button v3-small" title={say(card.tip, { name })}
-                  aria-label={`${T[card.button]}: ${name}`} onClick={card.action === 'folder' ? onAddFolder : onAddPhotos}>
-                  <Icon name={card.action === 'folder' ? 'folder' : 'add'} /><span>{T[card.button]}</span>
-                </button>
+                <span className="v3-source-buttons">
+                  {canSignIn(card) && (
+                    <button type="button" className="v3-button v3-small" data-testid="v3-source-cloud"
+                      title={say(card.cloud.state === 'signedIn' ? 'srcTipChooseThere' : 'srcTipSignIn', { name })}
+                      aria-label={`${card.cloud.state === 'signedIn' ? T.srcChooseThere : T.srcSignIn}: ${name}`}
+                      disabled={cloud.status?.kind === card.cloud.kind && cloud.status.text === 'srcSigningIn'}
+                      onClick={() => { void cloud.open(card.cloud.kind); }}>
+                      <Icon name={card.cloud.state === 'signedIn' ? 'choose' : 'shield'} /><span>{card.cloud.state === 'signedIn' ? T.srcChooseThere : T.srcSignIn}</span>
+                    </button>
+                  )}
+                  <button type="button" className="v3-button v3-small" title={say(card.tip, { name })}
+                    aria-label={`${T[card.button]}: ${name}`} onClick={card.action === 'folder' ? onAddFolder : onAddPhotos}>
+                    <Icon name={card.action === 'folder' ? 'folder' : 'add'} /><span>{T[card.button]}</span>
+                  </button>
+                </span>
               </li>
             );
           })}
         </ul>
+        {cloud.browsing && onAddLinked && (
+          <CloudBrowser kind={cloud.browsing} name={SOURCE_NAME[cloud.browsing]} open onClose={cloud.close}
+            onAdd={onAddLinked} onSignedOut={cloud.refresh} />
+        )}
       </section>
 
       <section className="v3-how" aria-labelledby="v3-how-title">

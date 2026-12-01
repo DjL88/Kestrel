@@ -22,7 +22,9 @@ const OWN_HELPER = new Set([
   'v2.settingsMore.aiNotImplemented', 'v2.settingsMore.aiPlanned',
 ]);
 const INFLIGHT_OWN = new Set(['providers.inflight', 'inflightHint', 'inflightSummary', 'errors.signIn']);
-const ownHelper = (area, key) => OWN_HELPER.has(`${area}.${key}`) || (area === 'aiReview' && !INFLIGHT_OWN.has(key));
+// V3's Settings › Your own AI and Edit › Auto › Second opinion (src/i18n/areas/v3/ownAi.ts) are all about the person's own AI.
+const ownHelper = (area, key) => OWN_HELPER.has(`${area}.${key}`) || (area === 'aiReview' && !INFLIGHT_OWN.has(key))
+  || (area === 'v3' && key.startsWith('ownAi'));
 
 test('the app’s English words say "models", and "AI" only for the person’s own AI helper', () => {
   const found = [];

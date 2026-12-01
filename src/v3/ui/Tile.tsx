@@ -9,12 +9,13 @@
 import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
 import { cameraStars, isYourChoice } from './filters';
-import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
+import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
+import { shownSubjectName, subjectNameOf } from './subjectNames';
 import { copyNumberOf } from './canvasTools';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 import { readinessBadge } from './editStatus';
-import { hasSpeciesGuess, kindWord, speciesWord, useSpeciesNames } from './subjectWords';
+import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
 import type { SpeciesNameIndex } from '../../core/speciesNames';
 import { speciesNameIndex } from '../../providers/speciesNames';
 
@@ -33,37 +34,61 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
   }
 }
 
-/** What the photo shows, for its label: the species (or "May be …"), else the kind; null when nothing is known. */
-export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
+/**
+ * What the photo shows, for its label: the subject name as a plain name (the person's as typed; a species suggestion in
+ * the reader's language, V2's translated names), else the kind; null when nothing is known. Always just the name
+ * (owner, 1 Dec 2026): how sure it is is said apart from it (subjectUnsure), never written into the name.
+ */
+export function subjectLine(photo: Pick<V3Photo, 'found' | 'subjectName'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
+  const name = shownSubjectName(subjectNameOf(photo), names);
+  if (name) return name.name;
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
-  const species = speciesShown(photo.found?.species ?? null, kind);
-  // The species in the reader's language (V2's translated names), else the scientific name; never a guessed translation.
-  if (species) { const name = speciesWord(species.name, names, photo.found?.species?.scientific); return species.sure ? name : say('foundMayBe', { name }); }
   return kind ? kindWord(kind) : null;
 }
 
-/** Everything a screen reader hears for a tile, in one line. */
-export function tileLabel(photo: V3Photo, selected = false): string {
-  const parts = [photo.name, tierWord(photo).word];
-  const copy = copyNumberOf(photo);
-  if (copy) parts.splice(1, 0, say('copyLabel', { n: copy }));
-  if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
+/** The name shown is a model's suggestion below the sure share (core/subjectKinds.ts SPECIES_SURE_SHARE): mark it "Not sure". A person's name is always sure; unknown stays unknown. */
+export function subjectUnsure(photo: Pick<V3Photo, 'found' | 'subjectName'>): boolean {
+  const name = subjectNameOf(photo);
+  return !!name && !name.sure;
+}
+
+/**
+ * Everything a screen reader hears for a tile, in one line. The words shown on the tile come first, in the order they
+ * are shown (so the name contains what a speech-input user reads off the screen: WCAG 2.5.3, axe
+ * label-content-name-mismatch), then what the tile shows only as shapes or not at all: the burst in words, the stars,
+ * the camera's rating, the subject and "Selected".
+ */
+export function tileLabel(photo: V3Photo, selected = false, compact = false, burstOpen = false): string {
+  const parts: string[] = [photo.name];
+  if (!photo.thumbUrl) parts.push(photo.stage === 'unreadable' ? T.unreadable : T.noPreview);
+  // A folded burst shows "×4" after the tier; a burst opened in place shows this frame's rank ("Best", "2 of 4").
+  const burstShown = photo.groupSize <= 1 ? null : !burstOpen ? say('chBurstCount', { count: photo.groupSize })
+    : photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize });
+  parts.push(burstShown ? `${tierWord(photo).word} ${burstShown}` : tierWord(photo).word);
   if (photo.decision === 'keep') parts.push(T.chKept);
   if (photo.decision === 'reject') parts.push(T.chSetAside);
   if (photo.picked) parts.push(T.chPick);
-  parts.push(photo.rating > 0 ? say('starsOf', { count: photo.rating }) : T.noStars);
+  const copy = copyNumberOf(photo);
+  if (copy) parts.push(say('copyLabel', { n: copy }));
   const camera = cameraStars(photo);
-  if (camera > 0 && photo.rating === 0) parts.push(say('chRatedInCamera', { count: camera }));
-  if (photo.kind === 'raw') parts.push(T.chCameraPreview);
-  const what = subjectLine(photo);
-  if (what) parts.push(what);
+  const cameraShown = isYourChoice(photo) && photo.decision !== 'keep' && camera > 0 && photo.rating === 0;
+  if (cameraShown) parts.push(say('chCameraStars', { count: camera }));
   const ready = readinessBadge(photo);
   if (ready) parts.push(ready.word);
+  if (!compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
+  // Not shown in words on the tile:
+  if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
+  parts.push(photo.rating > 0 ? say('starsOf', { count: photo.rating }) : T.noStars);
+  if (camera > 0 && photo.rating === 0 && !cameraShown) parts.push(say('chRatedInCamera', { count: camera }));
+  if (compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
+  const what = subjectLine(photo);
+  if (what) parts.push(what);
+  if (subjectUnsure(photo)) parts.push(T.foundNotSure);
   if (selected) parts.push(T.chSelectedMark);
   return parts.join(', ');
 }
 
-export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu }: {
+export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu, burstOpen = false, onExpand }: {
   photo: V3Photo;
   top: number;
   left: number;
@@ -80,6 +105,10 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   onOpen: (id: string) => void;
   /** Right-click, or a long press on touch: the photo's menu (Edit first) at that point. */
   onMenu?: (id: string, at: { x: number; y: number }) => void;
+  /** This frame's burst is shown in place: the tile says its rank ("Best" or "2 of 6") instead of "×6". */
+  burstOpen?: boolean;
+  /** Pressing "×6" on a folded burst shows every frame in place. */
+  onExpand?: (id: string) => void;
 }) {
   const tier = tierWord(photo);
   // V2's translated species names: loaded once a species is named, and the label re-renders when they arrive.
@@ -107,7 +136,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
       id={tileDomId(photo.id)}
       role="option"
       aria-selected={selecting ? checked : selected}
-      aria-label={tileLabel(photo, selecting && checked)}
+      aria-label={tileLabel(photo, selecting && checked, compact, burstOpen)}
       data-testid="v3-tile"
       data-tier={photo.tier ?? 'none'}
       data-photo-id={photo.id}
@@ -140,11 +169,27 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             <span className={`v3-tick${checked ? ' is-on' : ''}`} aria-hidden="true">{checked ? <Icon name="tick" size={12} /> : null}</span>
           )}
           <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
-          {photo.groupSize > 1 && (
+          {/* A real space between the tier and the burst word, so the words read apart (and match the tile's name). */}
+          {photo.groupSize > 1 && ' '}
+          {photo.groupSize > 1 && (burstOpen ? (
+            <span className="v3-badge-word v3-burst-count" data-testid="v3-tile-rank">
+              {photo.groupRank === 0 && <Icon name="best" size={13} />}
+              <span>{photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize })}</span>
+            </span>
+          ) : onExpand ? (
+            // A click target for a mouse or a finger, not a nested control (axe nested-interactive): the keyboard and
+            // screen readers have "Show all" in the bar above the grid.
+            <span className="v3-badge-word v3-burst-count v3-burst-expand" data-testid="v3-burst-expand"
+              title={say('bxShowAll', { count: photo.groupSize })}
+              onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
+              onClick={(event) => { event.stopPropagation(); onExpand(photo.id); }}>
+              <span>{say('chBurstCount', { count: photo.groupSize })}</span>
+            </span>
+          ) : (
             <span className="v3-badge-word v3-burst-count" title={say('burstOf', { count: photo.groupSize })}>
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
             </span>
-          )}
+          ))}
           {!compact && <Stars rating={photo.rating} />}
         </span>
         {(photo.decision || photo.picked || yours || ready || (!compact && photo.kind === 'raw')) && (

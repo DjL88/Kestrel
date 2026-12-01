@@ -73,9 +73,11 @@ export function useProjects(snapshot: V3Snapshot) {
     return () => { live = false; };
   }, [coverSource, activeHasCover, update]);
 
-  const create = useCallback(() => {
+  /** A new project, open now: named `name` when given (Add's New project…), else by today's date. */
+  const create = useCallback((name?: string) => {
     const now = Date.now();
-    return update((s) => createProject(s, newProjectId(now), say('projectDefaultName', { date: shortDate(now, language) }), now)).activeId;
+    const title = name?.trim() || say('projectDefaultName', { date: shortDate(now, language) });
+    return update((s) => createProject(s, newProjectId(now), title, now)).activeId;
   }, [update]);
 
   return {
