@@ -47,3 +47,11 @@ test('usage: the wallet bar is measured against one top-up, or the wallet when i
   assert.equal(walletShare(sanitiseUsage({ ...pro, wallet: { runs: 1000 } })!), 0.5);
   assert.equal(walletShare(sanitiseUsage({ ...pro, wallet: { runs: 5000 } })!), 1);
 });
+
+test('usage: Free (50 runs a month once signed up) reads back with its own month and no rollover', () => {
+  const free = sanitiseUsage({ plan: 'free', billing: null, month: { used: 12, included: 50, resetsOn: '2027-01-01' }, rollover: null, wallet: { runs: 0 }, topUp: null, asOf: '' })!;
+  assert.equal(free.plan, 'free');
+  assert.equal(free.month.included, 50);
+  assert.equal(free.rollover, null);
+  assert.equal(monthBar(free).left, 38);
+});

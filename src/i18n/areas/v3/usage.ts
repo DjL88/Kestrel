@@ -7,6 +7,7 @@ export const usage = {
   usageHeading: "Cloud runs",
   usageFree: "Cloud is optional. Everything works on this device.",
   usageMonthTitle: "Pro this month",
+  usageFreeTitle: "Free this month",
   usageMonthUsed: "{used} of {included} runs used · resets {date}",
   usageRollover: "+{runs} from {month}, until {date}",
   usagePaused: "Cloud is paused for you until {date}, or top up. Everything still works on this device.",

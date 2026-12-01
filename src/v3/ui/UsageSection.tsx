@@ -1,5 +1,6 @@
 /**
- * Settings › Account › Cloud runs (owner, 1 Dec 2026): two bars, "Pro this month" and "Top-up wallet", with the numbers in
+ * Settings › Account › Cloud runs (owner, 1 Dec 2026): two bars, "Pro this month" (or "Free this month", 50 runs once signed
+ * up) and "Top-up wallet", with the numbers in
  * words beside each (never colour alone) and the order runs are used in, in small type under them. Signed out or on
  * Free: no bars, one line. Shown only behind the same off-by-default switch as Pro (App.tsx `proOn`).
  *
@@ -26,7 +27,8 @@ export function UsageSection({ signedIn, onTopUp, usage: given }: { signedIn: bo
   const [usage, setUsage] = useState<AccountUsage | null>(() => given ?? null);
   useEffect(() => { if (given === undefined) setUsage(readStub()); }, [given]);
 
-  if (!signedIn || !usage || usage.plan === 'free') {
+  // Signed out, nothing known, or a plan with no cloud runs at all: one calm line, no bars.
+  if (!signedIn || !usage || (usage.plan === 'free' && usage.month.included === 0)) {
     return (
       <section className="v3-settings-section" aria-labelledby="v3-set-usage" data-testid="v3-usage">
         <h3 id="v3-set-usage">{T.usageHeading}</h3>
@@ -42,13 +44,16 @@ export function UsageSection({ signedIn, onTopUp, usage: given }: { signedIn: bo
     ? say('usageRollover', { runs: num(usage.rollover.runs), month: monthName(usage.rollover.fromMonth), date: shortDay(usage.rollover.expiresOn) })
     : null;
   const walletWords = say('usageWalletLeft', { runs: num(usage.wallet.runs) });
+  // Free (50 runs a month once signed up, owner 1 Dec): its own month bar; the wallet only once it holds runs.
+  const free = usage.plan === 'free';
+  const showWallet = !free || usage.wallet.runs > 0;
 
   return (
     <section className="v3-settings-section v3-usage" aria-labelledby="v3-set-usage" data-testid="v3-usage">
       <h3 id="v3-set-usage">{T.usageHeading}</h3>
 
       <div className="v3-usage-row" data-testid="v3-usage-month">
-        <div className="v3-usage-head"><strong>{T.usageMonthTitle}</strong><span>{usedWords}</span></div>
+        <div className="v3-usage-head"><strong>{free ? T.usageFreeTitle : T.usageMonthTitle}</strong><span>{usedWords}</span></div>
         <div className="v3-usage-bar" role="img" aria-label={rolloverWords ? `${usedWords}. ${rolloverWords}` : usedWords}>
           <span className="v3-usage-fill" style={{ width: `${Math.round(bar.usedShare * 1000) / 10}%` }} />
           {bar.rolloverShare > 0 && <span className="v3-usage-rollover" style={{ width: `${Math.round(bar.rolloverShare * 1000) / 10}%` }} />}
@@ -57,6 +62,7 @@ export function UsageSection({ signedIn, onTopUp, usage: given }: { signedIn: bo
         {bar.paused && <p className="v3-usage-paused" role="status" data-testid="v3-usage-paused">{say('usagePaused', { date: resets })}</p>}
       </div>
 
+      {showWallet && (
       <div className="v3-usage-row" data-testid="v3-usage-wallet">
         <div className="v3-usage-head"><strong>{T.usageWalletTitle}</strong><span>{walletWords}</span></div>
         <div className="v3-usage-bar" role="img" aria-label={walletWords}>
@@ -68,8 +74,9 @@ export function UsageSection({ signedIn, onTopUp, usage: given }: { signedIn: bo
           </button>
         )}
       </div>
+      )}
 
-      <p className="v3-usage-order">{T.usageOrder}</p>
+      {showWallet && <p className="v3-usage-order">{T.usageOrder}</p>}
     </section>
   );
 }
