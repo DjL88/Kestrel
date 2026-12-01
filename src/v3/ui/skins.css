@@ -1,0 +1,137 @@
+/* InFlight V3 skins: three optional restyles of the same V3 screens. Only tokens, type, shape, depth and motion change;
+   no layout, wiring or wording changes. Each skin keeps the dark and light themes, the 44/48 px targets, the visible
+   focus ring and every non-colour cue (ticks, outlines, words). Set with data-skin on .v3-root; no attribute = V3 as is. */
+
+/* ============================================================ 1. CLAY: organic, warm, soft edges */
+.v3-root.inflight-v2[data-skin="clay"] {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --radius-xs: 6px; --radius-sm: 8px; --radius-md: 12px; --radius-lg: 18px; --radius-xl: 26px;
+  --motion-fast: 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-base: 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.v3-root.inflight-v2[data-skin="clay"][data-v2-theme="dark"] {
+  --bg-app: #15120f; --bg-canvas: #221d18; --bg-surface: #1c1814; --bg-surface-raised: #26201b;
+  --bg-surface-hover: #2f2822; --bg-surface-active: #3a3129; --bg-input: #120f0c; --bg-scrim: rgba(12, 9, 7, 0.72);
+  --border-subtle: rgba(240, 214, 190, 0.07); --border-default: rgba(240, 214, 190, 0.14); --border-strong: rgba(240, 224, 206, 0.26);
+  --text-primary: #ede3d6; --text-secondary: #bdb1a3; --text-muted: #a39787; --text-on-accent: #1a0e08;
+  --brand-accent: #e07f52; --brand-accent-hover: #ea8f63; --brand-accent-soft: rgba(224, 127, 82, 0.16); --brand-accent-border: rgba(224, 127, 82, 0.45);
+  --semantic-success: #6fbf8e; --semantic-warning: #e2b25a;
+  --shadow-panel: 0 18px 48px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.25);
+  --shadow-popover: 0 14px 34px rgba(0, 0, 0, 0.5);
+}
+.v3-root.inflight-v2[data-skin="clay"][data-v2-theme="light"] {
+  --bg-app: #efe9e1; --bg-canvas: #f8f4ee; --bg-surface: #f6f1ea; --bg-surface-raised: #fffcf7;
+  --bg-surface-hover: #ebe3d8; --bg-surface-active: #e1d6c7; --bg-input: #f3ede4; --bg-scrim: rgba(40, 28, 18, 0.38);
+  --border-subtle: rgba(110, 70, 36, 0.09); --border-default: rgba(110, 70, 36, 0.17); --border-strong: rgba(60, 40, 24, 0.28);
+  --text-primary: #2a2019; --text-secondary: #5c4e42; --text-muted: #685a4d; --text-on-accent: #ffffff;
+  --brand-accent: #a8481e; --brand-accent-hover: #933d18; --brand-accent-soft: rgba(184, 84, 40, 0.12); --brand-accent-border: rgba(168, 72, 30, 0.36);
+  --shadow-panel: 0 16px 40px rgba(80, 50, 24, 0.10), 0 1px 3px rgba(80, 50, 24, 0.08);
+  --shadow-popover: 0 12px 30px rgba(80, 50, 24, 0.14);
+}
+/* Depth by soft shadow and tone instead of hard lines; panels float a little. */
+.v3-root[data-skin="clay"] .v3-card,
+.v3-root[data-skin="clay"] .v3-how-list li { border-color: transparent; box-shadow: var(--shadow-panel); background: var(--bg-surface-raised); }
+.v3-root[data-skin="clay"] .v3-topbar { border-bottom-color: transparent; }
+.v3-root[data-skin="clay"] .v3-rail { border-right-color: transparent; background: var(--bg-app); }
+.v3-root[data-skin="clay"] .v3-grid,
+.v3-root[data-skin="clay"] .v3-choose-dock,
+.v3-root[data-skin="clay"] .v3-canvas-wrap { border-radius: var(--radius-lg); }
+.v3-root[data-skin="clay"] .v3-tile img { border-radius: var(--radius-md); }
+.v3-root[data-skin="clay"] .v3-primary { box-shadow: 0 8px 22px var(--brand-accent-soft), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+.v3-root[data-skin="clay"] .v3-tabbar { border-top-color: transparent; box-shadow: 0 -8px 24px rgba(0, 0, 0, 0.12); }
+.v3-root[data-skin="clay"] .v3-tab[aria-current="page"] { border-top-color: transparent; background: transparent; }
+.v3-root[data-skin="clay"] .v3-tab[aria-current="page"] > svg { padding: 3px 14px; box-sizing: content-box; border-radius: 999px; background: var(--brand-accent-soft); outline: 1.5px solid var(--brand-accent-border); }
+.v3-root[data-skin="clay"] .v3-message { border-radius: var(--radius-lg); border-color: transparent; }
+
+/* ============================================================ 2. TIDE: fluid, airy, frosted layers */
+.v3-root.inflight-v2[data-skin="tide"] {
+  --font-sans: "Outfit", "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --radius-xs: 6px; --radius-sm: 9px; --radius-md: 12px; --radius-lg: 20px; --radius-xl: 28px;
+  --motion-fast: 220ms cubic-bezier(0.34, 1.3, 0.64, 1);
+  --motion-base: 320ms cubic-bezier(0.34, 1.3, 0.64, 1);
+  letter-spacing: 0.005em;
+}
+.v3-root.inflight-v2[data-skin="tide"][data-v2-theme="dark"] {
+  --bg-app: #0b1016; --bg-canvas: #141b24; --bg-surface: rgba(22, 30, 40, 0.72); --bg-surface-raised: rgba(32, 42, 55, 0.78);
+  --bg-surface-hover: rgba(48, 62, 80, 0.7); --bg-surface-active: rgba(60, 78, 100, 0.75); --bg-input: #0d131a; --bg-scrim: rgba(6, 10, 14, 0.6);
+  --border-subtle: rgba(190, 215, 240, 0.08); --border-default: rgba(190, 215, 240, 0.15); --border-strong: rgba(210, 228, 245, 0.28);
+  --text-primary: #e6edf4; --text-secondary: #a9b6c3; --text-muted: #93a1af; --text-on-accent: #1a0d06;
+  --brand-accent: #f08a55; --brand-accent-hover: #f69b6a; --brand-accent-soft: rgba(240, 138, 85, 0.16); --brand-accent-border: rgba(240, 138, 85, 0.45);
+  --shadow-panel: 0 20px 50px rgba(0, 0, 0, 0.45); --shadow-popover: 0 16px 40px rgba(0, 0, 0, 0.5);
+}
+.v3-root.inflight-v2[data-skin="tide"][data-v2-theme="light"] {
+  --bg-app: #eaf0f4; --bg-canvas: #f6f9fb; --bg-surface: rgba(255, 255, 255, 0.66); --bg-surface-raised: rgba(255, 255, 255, 0.86);
+  --bg-surface-hover: rgba(214, 226, 236, 0.75); --bg-surface-active: rgba(196, 212, 226, 0.8); --bg-input: #eef3f7; --bg-scrim: rgba(20, 32, 44, 0.32);
+  --border-subtle: rgba(30, 60, 90, 0.08); --border-default: rgba(30, 60, 90, 0.15); --border-strong: rgba(20, 40, 60, 0.26);
+  --text-primary: #14202c; --text-secondary: #46566a; --text-muted: #526274; --text-on-accent: #ffffff;
+  --brand-accent: #a24414; --brand-accent-hover: #8c3a11; --brand-accent-soft: rgba(196, 88, 36, 0.12); --brand-accent-border: rgba(173, 74, 26, 0.34);
+  --shadow-panel: 0 18px 44px rgba(20, 40, 60, 0.12); --shadow-popover: 0 12px 32px rgba(20, 40, 60, 0.16);
+}
+/* A soft wash of colour behind everything, so frosted bars have something to show through. */
+.v3-root[data-skin="tide"][data-v2-theme="dark"] { background: radial-gradient(120% 80% at 0% 0%, #13202c 0%, transparent 55%), radial-gradient(90% 70% at 100% 100%, #1d1a1c 0%, transparent 60%), var(--bg-app); }
+.v3-root[data-skin="tide"][data-v2-theme="light"] { background: radial-gradient(120% 80% at 0% 0%, #dde9f1 0%, transparent 55%), radial-gradient(90% 70% at 100% 100%, #f3e7df 0%, transparent 60%), var(--bg-app); }
+.v3-root[data-skin="tide"] :is(.v3-topbar, .v3-rail, .v3-tabbar, .v3-thumbrow, .v3-jobs, .v3-sheet, .v3-message, .v3-more-menu, .v3-photo-row) {
+  backdrop-filter: blur(18px) saturate(1.3); -webkit-backdrop-filter: blur(18px) saturate(1.3);
+}
+.v3-root[data-skin="tide"] .v3-topbar { background: var(--bg-surface); border-bottom-color: transparent; }
+.v3-root[data-skin="tide"] .v3-rail { background: var(--bg-surface); border-right-color: transparent; }
+.v3-root[data-skin="tide"] .v3-card { border-color: var(--border-subtle); box-shadow: var(--shadow-panel); }
+.v3-root[data-skin="tide"] .v3-primary { background: linear-gradient(135deg, var(--brand-accent-hover), var(--brand-accent)); box-shadow: 0 10px 28px var(--brand-accent-soft); }
+.v3-root[data-skin="tide"] .v3-primary:hover:not(:disabled) { transform: translateY(-1px); }
+.v3-root[data-skin="tide"] .v3-grid, .v3-root[data-skin="tide"] .v3-choose-dock, .v3-root[data-skin="tide"] .v3-canvas-wrap { border-radius: var(--radius-lg); }
+.v3-root[data-skin="tide"] .v3-tile img { border-radius: var(--radius-md); }
+.v3-root[data-skin="tide"] .v3-tabbar { margin: 0 10px max(10px, env(safe-area-inset-bottom, 0px)); border: 1px solid var(--border-default); border-radius: 26px; background: var(--bg-surface-raised); box-shadow: var(--shadow-panel); padding-bottom: 0; overflow: hidden; }
+.v3-root[data-skin="tide"] .v3-tab { border-top: 0; }
+.v3-root[data-skin="tide"] .v3-tab[aria-current="page"] { background: var(--brand-accent-soft); border-radius: 20px; margin: 4px; min-height: 48px; box-shadow: inset 0 0 0 1.5px var(--brand-accent-border); }
+.v3-root[data-skin="tide"] .v3-thumbrow, .v3-root[data-skin="tide"] .v3-jobs { background: var(--bg-surface); border-top-color: transparent; }
+.v3-root[data-skin="tide"] .v3-message { border-radius: 20px; }
+.v3-root[data-skin="tide"] .v3-sheet { border-radius: 24px 0 0 24px; }
+.v3-root[data-skin="tide"][data-layout="phone"] .v3-sheet { border-radius: 0; }
+
+/* ============================================================ 3. GRAPHITE: clean, neutral, photo-true */
+.v3-root.inflight-v2[data-skin="graphite"] {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", sans-serif;
+  --radius-xs: 4px; --radius-sm: 6px; --radius-md: 9px; --radius-lg: 12px; --radius-xl: 16px;
+  --motion-fast: 120ms cubic-bezier(0.2, 0, 0, 1);
+  --motion-base: 180ms cubic-bezier(0.2, 0, 0, 1);
+  font-feature-settings: "cv11", "ss01", "tnum" 0;
+  letter-spacing: -0.006em;
+}
+/* Pure neutral greys (no tint), so the UI never colours how a photo's colour is judged. */
+.v3-root.inflight-v2[data-skin="graphite"][data-v2-theme="dark"] {
+  --bg-app: #101010; --bg-canvas: #1c1c1c; --bg-surface: #161616; --bg-surface-raised: #1f1f1f;
+  --bg-surface-hover: #292929; --bg-surface-active: #333333; --bg-input: #0c0c0c; --bg-scrim: rgba(0, 0, 0, 0.7);
+  --border-subtle: rgba(255, 255, 255, 0.07); --border-default: rgba(255, 255, 255, 0.13); --border-strong: rgba(255, 255, 255, 0.24);
+  --text-primary: #ececec; --text-secondary: #b0b0b0; --text-muted: #9a9a9a; --text-on-accent: #160b05;
+  --brand-accent: #e8794a; --brand-accent-hover: #ef8a5d; --brand-accent-soft: rgba(232, 121, 74, 0.14); --brand-accent-border: rgba(232, 121, 74, 0.5);
+  --shadow-panel: 0 12px 30px rgba(0, 0, 0, 0.5); --shadow-popover: 0 8px 22px rgba(0, 0, 0, 0.55);
+}
+.v3-root.inflight-v2[data-skin="graphite"][data-v2-theme="light"] {
+  --bg-app: #f2f2f2; --bg-canvas: #fafafa; --bg-surface: #f7f7f7; --bg-surface-raised: #ffffff;
+  --bg-surface-hover: #ebebeb; --bg-surface-active: #e0e0e0; --bg-input: #f0f0f0; --bg-scrim: rgba(0, 0, 0, 0.36);
+  --border-subtle: rgba(0, 0, 0, 0.07); --border-default: rgba(0, 0, 0, 0.13); --border-strong: rgba(0, 0, 0, 0.26);
+  --text-primary: #161616; --text-secondary: #4d4d4d; --text-muted: #5c5c5c; --text-on-accent: #ffffff;
+  --brand-accent: #a6461a; --brand-accent-hover: #8f3c16; --brand-accent-soft: rgba(184, 80, 32, 0.10); --brand-accent-border: rgba(166, 70, 26, 0.4);
+  --shadow-panel: 0 8px 24px rgba(0, 0, 0, 0.08); --shadow-popover: 0 6px 18px rgba(0, 0, 0, 0.12);
+}
+/* Hairlines, flat surfaces, one clear accent. Quieter labels so the photo leads. */
+.v3-root[data-skin="graphite"] .v3-primary { box-shadow: none; font-weight: 600; letter-spacing: -0.01em; }
+.v3-root[data-skin="graphite"] h1, .v3-root[data-skin="graphite"] h2, .v3-root[data-skin="graphite"] .v3-count-heading { font-weight: 650; letter-spacing: -0.02em; }
+.v3-root[data-skin="graphite"] .v3-button, .v3-root[data-skin="graphite"] .v3-shell-button, .v3-root[data-skin="graphite"] .v3-filter { font-weight: 500; }
+.v3-root[data-skin="graphite"] .v3-filter[aria-pressed="true"] { font-weight: 650; }
+.v3-root[data-skin="graphite"] .v3-rail-button { font-weight: 500; }
+.v3-root[data-skin="graphite"] .v3-rail-button[aria-current="page"] { font-weight: 650; }
+.v3-root[data-skin="graphite"] .v3-tab[aria-current="page"] { background: transparent; font-weight: 650; }
+.v3-root[data-skin="graphite"] .v3-card { background: var(--bg-surface); }
+.v3-root[data-skin="graphite"] .v3-tile img { border-radius: var(--radius-sm); }
+
+/* Every look, Classic included: buttons are squared off with rounded corners (owner, 30 Nov 2026), not pills. Round
+   things that are meant to be round (switches, counts, colour swatches, the sheet grip) stay round. */
+.v3-root.v3-shell :is(.v3-button, .v3-button.v3-tall, .v3-primary, .v3-shell-button, .v3-filter, .v3-segment, .v3-more-button, .v3-share-modes button, .v3-choice-option, .v3-account-panel button[type="submit"]) { border-radius: var(--radius-md); }
+.v3-root.v3-shell :is(.v3-icon-button) { border-radius: var(--radius-md); }
+.v3-root.v3-shell :is(.v3-segmented, .v3-share-modes) { border-radius: calc(var(--radius-md) + 3px); }
+.v3-root.v3-shell :is(.v3-share-tabs button, .v3-share-seg button, .v3-share-chip) { border-radius: var(--radius-md); }
+.v3-root.v3-shell .v3-primary.v3-big { border-radius: var(--radius-lg); }
+
+/* Every skin: no movement for people who asked for calm or reduced motion. */
+.v3-root[data-skin][data-calm-motion="true"] * { transition-duration: 0ms !important; transform: none !important; }

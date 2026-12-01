@@ -87,8 +87,9 @@ impl Look {
 /// grey tint and colourfulness by brightness, and the camera's local contrast; 6: luminance noise reduction under the As
 /// shot look, colours outside sRGB compressed instead of cut, and the look's colour mix fitted with every colour counting;
 /// 7: colour noise read at every scale the colour smoothing removes (high-ISO blotches), strong edges restored less and
-/// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push).
-pub const LOOK_VERSION: u32 = 7;
+/// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push); 8: capture sharpening limited smoothly
+/// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px.
+pub const LOOK_VERSION: u32 = 8;
 
 /// The capture blur the half-size develop undoes, as a share of the full-size one (in full-size pixels it would be 0.5).
 /// Taking each 2 x 2 block as one pixel adds its own blur, about 0.3 half-size pixels, on top of the lens's. Chosen with
@@ -1148,6 +1149,19 @@ fn refine_inner(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Captu
 // It works in tiles (256 px plus a 32 px margin), in parallel, from the unchanged luminance, so the strip and whole-
 // frame develops still agree exactly and memory stays small enough for a phone browser.
 
+/// The sharpening change `d` limited smoothly to the headroom the 5 x 5 (or, at strong edges, 3 x 3) neighbourhood
+/// leaves (`up` above, `down` below): d * room / sqrt(room^2 + d^2). Small changes pass almost whole; large ones approach
+/// the neighbourhood's range but never reach or pass it, so there are still no halos. Until look 8 the change was cut
+/// hard at the range: every neighbour the deconvolution overshot landed on the same value, which flattened leaves and
+/// feathers into patches with crisp outlines (the "painted" look; owner, 1 Dec 2026: "it says full detail but it still
+/// doesn't look it"). Chosen with the raw-gate flat-in-texture measure on the CC0 Z 8 and Z5 II samples: the share of
+/// flat pixels inside texture fell from 0.0057 to 0.0034 (Z 8 lossless; 0.0029 with no sharpening at all) with detail
+/// 0.98 of the camera JPEG's; a gentler knee (d * room / (room + d)) went to 0.0025 but detail to 0.85.
+fn soft_limit(d: f32, up: f32, down: f32) -> f32 {
+    let knee = |m: f32, room: f32| if room <= 0.0 { 0.0 } else { m * room / (room * room + m * m).sqrt() };
+    if d > 0.0 { knee(d, up) } else if d < 0.0 { -knee(-d, down) } else { 0.0 }
+}
+
 /// Output tile size for capture sharpening, and the margin each tile reads around it.
 const CAPTURE_TILE: usize = 256;
 const CAPTURE_MARGIN: usize = 32;
@@ -1184,6 +1198,10 @@ const TEXTURE_TO: f32 = 4.0;
 /// The texture push and capture blur measured together on the Nikon Z 8 (see `capture_texture_boost`).
 const NIKON_Z_TEXTURE_BOOST: f32 = 2.0;
 const NIKON_Z_CAPTURE_SIGMA: f32 = 0.9;
+/// The Nikon Z5 II (24 MP, larger pixels than the Z 8's): its lens blur is narrower in pixels. Chosen with the raw-gate
+/// flat-in-texture measure on the CC0 Z5 II HE* sample: at 0.9 px the deconvolution overshot and texture looked painted
+/// (flat share 0.0055); at 0.6 px it is 0.0046, as with no sharpening (0.0047), with detail 1.09 of the camera JPEG's.
+const NIKON_Z5_2_CAPTURE_SIGMA: f32 = 0.6;
 /// Brightness bins for the noise profile.
 const NOISE_BINS: usize = 16;
 
@@ -1197,6 +1215,7 @@ pub fn capture_sigma(make: &str, model: &str) -> f32 {
     // deconvolution undoes a little less blur than the 1.1 px measured: with the texture push (`capture_texture_boost`)
     // the narrower blur restores the finest detail with less overshoot at strong edges.
     if make.contains("canon") && model.contains("eos r") { CANON_R_CAPTURE_SIGMA } // anti-aliasing filter
+    else if nikon_z(&make, &model) && model.contains("z5_2") { NIKON_Z5_2_CAPTURE_SIGMA }
     else if nikon_z(&make, &model) { NIKON_Z_CAPTURE_SIGMA }
     else { DEFAULT_CAPTURE_SIGMA }
 }
@@ -1542,7 +1561,8 @@ impl CaptureSharpening {
                     let (lo, hi) = (lo5[i] + (lo3[i] - lo5[i]) * strong, hi5[i] + (hi3[i] - hi5[i]) * strong);
                     let texture = smoothstep(TEXTURE_FROM, TEXTURE_TO, ratio) * (1.0 - strong);
                     let amount = self.amount * (1.0 + self.texture_boost * texture) * (1.0 - STRONG_EDGE_CUT * strong);
-                    target = v + ((v + (sharp - v) * amount).clamp(lo, hi) - v) * gate;
+                    let d = (sharp - v) * amount;
+                    target = v + soft_limit(d, (hi - v).max(0.0), (v - lo).max(0.0)) * gate;
                 }
                 // Where there is only noise, smooth it a little, as the camera's JPEG does.
                 target += (smooth[i] - v) * self.flat * (1.0 - gate);
@@ -2403,7 +2423,7 @@ mod tests {
 
     #[test]
     fn every_platform_gets_the_same_capture_blur() {
-        assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON Z5_2"), NIKON_Z_CAPTURE_SIGMA);
+        assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON Z5_2"), NIKON_Z5_2_CAPTURE_SIGMA);
         assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON Z 8"), NIKON_Z_CAPTURE_SIGMA);
         assert_eq!(capture_sigma("NIKON CORPORATION", "NIKON D850"), DEFAULT_CAPTURE_SIGMA);
         assert!((capture_sigma("Canon", "Canon EOS R5") - 1.2).abs() < 1e-6);
