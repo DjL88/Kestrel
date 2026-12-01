@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type Page } from '@playwright/test';
 
 // InFlight V3 with the REAL optional model packs (SigLIP 2 labels, RF-DETR Nano boxes, SAM 2.1 outline; BioCLIP 2 when
 // its files exist) running in Chromium's onnxruntime-web, on CC0 / public-domain wildlife and aircraft photos. Opt-in:
@@ -25,7 +26,9 @@ const PACK_FILES: Record<string, Record<string, number>> = {
   },
   speciesBestPicks: { 'bioclip2-image-fp16.onnx': 608152397, 'bioclip2-species.json': 13250338 },
 };
-const present = (role: string) => Object.entries(PACK_FILES[role]).every(([file, bytes]) => existsSync(join(MODELS, file)) && statSync(join(MODELS, file)).size === bytes);
+// BioCLIP 2 may be a local re-export (its own sizes, recorded in bioclip2-local.json and repinned by the config).
+const present = (role: string) => Object.entries(PACK_FILES[role]).every(([file, bytes]) => existsSync(join(MODELS, file))
+  && (statSync(join(MODELS, file)).size === bytes || (role === 'speciesBestPicks' && existsSync(join(MODELS, 'bioclip2-local.json')))));
 const CORE_PACKS = ['subjectLabels', 'subjectBoxes', 'subjectOutline'];
 
 /** What each photo shows, by hand (scripts/v3/subject-photos.mjs). */
@@ -89,7 +92,18 @@ async function waitSettled(page: Page, names: string[]): Promise<Seen[]> {
 interface Mark { stage: string; id: string; photo: string | null; ms: number; answered: boolean }
 const marks = (page: Page): Promise<Mark[]> => page.evaluate(() => performance.getEntriesByName('v3:model').map((m) => (m as PerformanceMark).detail as Mark));
 
-test('real packs: install in Settings, run in onnxruntime-web on CC0 wildlife and aircraft, then offline', async ({ page, context }) => {
+test('real packs: install in Settings, run in onnxruntime-web on CC0 wildlife and aircraft, then offline', async ({ baseURL }) => {
+  // A persistent profile, as the desktop app's web view has: an incognito context keeps stored files in capped memory,
+  // and the 608 MB species pack cannot be read back there.
+  const context = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'kestrel-v3-packs-')), {
+    baseURL, viewport: { width: 1280, height: 800 }, locale: 'en-GB',
+    ...(process.env.KESTREL_CHROME_PATH ? { executablePath: process.env.KESTREL_CHROME_PATH } : {}),
+  });
+  const page = context.pages()[0] ?? await context.newPage();
+  try { await run(page, context); } finally { await context.close(); }
+});
+
+async function run(page: Page, context: import('@playwright/test').BrowserContext) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/v3.html?v3speed=1');
@@ -135,6 +149,12 @@ test('real packs: install in Settings, run in onnxruntime-web on CC0 wildlife an
       expect(onlineMarks.filter((m) => m.stage === 'species' && m.photo === photo.name), `${photo.name} species calls`).toEqual([]);
     }
   }
+  // With the species pack, a clear bird or mammal is named (never on an aircraft, checked above); unsure stays unnamed.
+  if (installMs.speciesBestPicks) {
+    for (const name of ['robin.jpg', 'fox.jpg'].filter((n) => names.includes(n))) {
+      expect.soft(online.find((p) => p.name === name)?.ready?.species, `${name} species stage`).toBe('done');
+    }
+  }
   // Every model actually ran in this browser at least once and answered.
   for (const stage of ['labels', 'boxes', 'mask']) expect(onlineMarks.some((m) => m.stage === stage && m.answered), stage).toBe(true);
   // Aircraft read as aircraft (the three fixed-wing photos), and SAM 2.1's outline is the subject on at least one.
@@ -172,4 +192,4 @@ test('real packs: install in Settings, run in onnxruntime-web on CC0 wildlife an
 
   save({ offline, offlineMarks });
   expect(errors).toEqual([]);
-});
+}

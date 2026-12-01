@@ -16,7 +16,7 @@ import {
 } from '../../core/optionalModels';
 import type { LicenceVerdict } from '../../core/featureSwitches';
 import { decideV3Pack, v3Pack, v3PackById, v3PackPermitted, type V3ModelChoices, type V3ModelRole, type V3PackDecision } from '../../core/v3ModelPacks';
-import { isDesktopApp, isMobileShell } from '../desktopShell';
+import { packDeviceTier } from '../desktopShell';
 import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
@@ -42,17 +42,8 @@ const permitted = (packId: string, registry?: LicenceRegistry): OptionalModel =>
   return model;
 };
 
-/**
- * Desktop-only packs (SAM 2.1, BioCLIP 2) are offered in the desktop app. Development and browser proofs only, never set
- * for a shipped build: VITE_V3_DESKTOP_PACKS_IN_BROWSER=1 also offers them in a desktop browser (not a phone or
- * tablet), so the onnxruntime-web path the desktop app's web view runs can be measured in Chromium; VITE_V3_PACKS_ANY_DEVICE=1
- * offers them on any device. Licence, owner switch, consent and the SHA-256 checks still apply either way.
- */
-const devEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
-const PACKS_ANY_DEVICE = devEnv?.VITE_V3_PACKS_ANY_DEVICE === '1';
-const desktopPacksInBrowser = devEnv?.VITE_V3_DESKTOP_PACKS_IN_BROWSER === '1';
-const phoneLike = () => typeof navigator !== 'undefined' && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && !globalThis.matchMedia?.('(pointer: fine)').matches));
-export const thisDevice = (): ModelTier => (PACKS_ANY_DEVICE || (isDesktopApp() ? !isMobileShell() : desktopPacksInBrowser && !phoneLike()) ? 'desktop' : 'phone');
+/** Desktop or phone tier for the packs (src/providers/desktopShell.ts packDeviceTier: one rule for every pack). */
+export const thisDevice = (): ModelTier => packDeviceTier();
 
 // ---- Consent: one line on first use, remembered on this device ------------------------------------------------------
 

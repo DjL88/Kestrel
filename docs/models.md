@@ -280,7 +280,9 @@ The spec checks that the species model never ran on an aircraft photo (no call, 
 - SAM 2.1 is the slow step: about 14 s per photo, single-threaded in the browser. It runs only on picks and the best, ahead of the editor.
 
 **Not shown, or not run.**
-- **BioCLIP 2:** its own ONNX export and name lists are not published at any address this build can reach (the models bucket returns 404 for every file), so species never ran. An unpublished pack cannot be measured.
+- **BioCLIP 2:** not in this run, because its pinned files were never uploaded (404). It was proved afterwards with a local re-export; see the BioCLIP 2 section below.
+- **SAM 2.1 speed, measured separately:** the encoder alone, in Chromium, cross-origin isolated, on the same 1024 px input, with identical outputs, took 12.8 s on 1 thread, 7.1 s on 2 and 3.5 s on 4. The web plan is one thread. The desktop app is isolated, but `src/core/ortThreads.ts` keeps model workers on one thread because nested workers hang under Tauri's protocol. Running the encoder with threads there needs a test in the installed app, so it is not changed here. WebGPU could not be measured: the container has no GPU. The encoder's 1024 px input is fixed by the graph.
+- **Why the heron stays unknown:** the pipeline reads the ≤512 px preview, where the heron is about 12 × 36 px, so even its crop is too small for SigLIP 2 to be sure, and SAM 2.1's outline is low confidence. Reading the crop from the full-size original would need the photo's file in the labels stage (not done).
 - **Aircraft sub-types** (airliner, light aircraft, jet, helicopter, glider): not added. SigLIP 2's existing "helicopter" label does separate the one helicopter photo. A test set of four aircraft, with no glider (Commons rate-limited the search), cannot honestly support more "May be" sub-labels.
 - **AF-point fusion on aircraft:** not run on real files. Commons renditions carry no AF metadata, and the CC0 Nikon Z 8 NEF (`fetch-raw-samples.mjs --raw-gate`) was not run through this check. Fusion stays covered by its unit tests (`src/core/subjectFusion.test.ts`).
 - **Not run at all:** the desktop app itself (its multi-threaded plan), a phone, and WebGPU.
@@ -314,6 +316,46 @@ What it does on those synthetic cases (PyTorch): σ 25 goes from 20.2–20.9 dB 
 | Conversion | open_clip `ViT-L-14` with those weights. Names embedded once with its text half (template `a photo of {scientific}, {common}`, int8 plus a scale, as `tools/species/make_labels.py` does): 140 UK and 11,064 world names. Image half cast to fp16 in PyTorch (open_clip's LayerNorm computes in fp32), then exported with float32 input and output (opset 17, [1,3,224,224], CLIP mean and std, centre crop). No text model ships |
 
 **Parity (25 Nov 2026).** Against the PyTorch fp32 model on the 4 CC0/public-domain samples and one synthetic image: cosine ≥ 0.999998 and the same top-5 names out of 11,204 on every image. **PASS.** For example, the cat sample's top name is "Domestic cat". Native ONNX Runtime 1.32 on the laptop's CPU: load 11.4 s, 4.4 s per photo, 1.95 GB peak memory. **Not run:** onnxruntime-web WASM, because there wasn't enough free RAM on the laptop for a 0.6 GB model; real wildlife accuracy; and whether it beats BioCLIP. It only checks, and never names a photo on its own.
+
+**Why the pack would not download (30 Nov 2026).** The desktop app fetches packs it does not carry from `VITE_MODEL_PACK_HOST`, which `scripts/build-desktop.mjs` sets to the models bucket's `bundled/` folder: `https://storage.googleapis.com/kestrel-hosting-kestrel-models/bundled/<sha256>/<file>`. The seven pinned BioCLIP 2 files were made on the owner's laptop (25 Nov) and never uploaded, so every address returned 404, and "Species names" could never download. The files are pinned and canonical, so the pins stay.
+
+**Owner action (needs approval; nothing was uploaded from a session).** On the laptop, from the folder that holds the seven pinned files, in PowerShell with `gsutil` signed in:
+
+```powershell
+$pins = @{
+  'bioclip2-image-fp16.onnx'  = '6f4fede093651f33a83ea0a0061833e0e8245fe0e218e558230ee56ac77360de'
+  'bioclip2-species.json'     = 'd06aa6d9c60e7242251d5771af902792d235dcdc6ec9419fa5230bd8617f6d59'
+  'bioclip2-mammals.json'     = 'ad90459b5c891637c568fab7f1f51083817f9b20d33b5fddb44dcdd2a4478455'
+  'bioclip2-reptiles.json'    = '655d97013a12d744ed9528792ad7682a07db6fdc9096e64bbafdc12b42339abf'
+  'bioclip2-amphibians.json'  = 'f98eed06801bf87a76083c1cf347fa3c6128924c586b4ae840e366bf15527601'
+  'bioclip2-odonata.json'     = '29fe86dbc6a9580d9f0c00b04ba81c5a803b4683e42600c16db54e1c03894676'
+  'bioclip2-lepidoptera.json' = 'c16e729c2fbb0ff33f6cfb729c6f5cbf227d3bc856e7d36c20f48574658e7632'
+}
+foreach ($f in $pins.Keys) {
+  if ((Get-FileHash $f -Algorithm SHA256).Hash.ToLower() -ne $pins[$f]) { throw "$f does not match its pin" }
+  gsutil -h "Cache-Control:public, max-age=31536000, immutable" cp -n $f "gs://kestrel-hosting-kestrel-models/bundled/$($pins[$f])/$f"
+}
+```
+
+Then `curl -I https://storage.googleapis.com/kestrel-hosting-kestrel-models/bundled/6f4fede093651f33a83ea0a0061833e0e8245fe0e218e558230ee56ac77360de/bioclip2-image-fp16.onnx` should answer 200. This is the models bucket, not the downloads bucket, and no manifest change is needed: the desktop build already points `VITE_MODEL_PACK_HOST` there, and each file is checked against its pin on arrival and on every read.
+
+**Reproducible re-export (30 Nov 2026, cloud container, CPU).** `tools/model-conversion/bioclip2_pack.py` (torch 2.9.1, open_clip_torch 3.2.0, onnx 1.19.1) exports the image half from the pinned weights the same way. It replaces open_clip's fused attention fast path, which has no ONNX exporter, with the plain path. It then embeds the names with the text half: the rows of the lists the app already has, whose names are clean (CC BY 4.0), get new BioCLIP 2 vectors, so none of BioCLIP v1's red vectors are used.
+- **Weights:** `open_clip_model.safetensors` matched its pin (`b7b2bf6f…dfef`).
+- **Export:** deterministic (the same `8951ea1a…3fc4` twice), 608,368,921 B against the pinned 608,152,397 B, so **not byte-identical**: the original was made with another torch version.
+- **Parity:** against PyTorch fp32, the lowest cosine is **0.999993 (PASS)**.
+- **Name lists:** within 112 B of each pin, but none is identical.
+- **Use:** these files are for local proof only, through `fetch-v3-packs.ts --bioclip2-from`, which repins them for the opt-in spec's dev server. They are never committed or published.
+
+**In the browser (Chromium, onnxruntime-web single-thread, the local re-export, a persistent profile like the desktop app's).**
+- Installing through Settings › Species names took 9.4 s from the local host.
+- The first species call took 17.4 s including load (reading and checking 608 MB, 4.8 s), then 7.5 s per photo.
+- **Robin:** "European robin" (*Erithacus rubecula*), share 0.99.
+- **Fox:** "Red fox" (*Vulpes vulpes*), share 0.98.
+- **Distant heron:** BioCLIP 2 ran on the subject finder's box but was not clear, so it stays unnamed.
+- **Cessna:** species skipped. The model never ran on an aircraft.
+- **The whole opt-in spec with all four packs** (`node scripts/v3/measure-packs.mjs`, persistent profile): **PASS**. Species took 18.6 s first, then a 7.6 s median, and answered 3/3 offline. Chromium's processes together reached 5,285 MB RSS with all four models loaded (910 MB at start); the main-thread heap was 264 MB.
+
+**Fixed on the way.** Chromium will not store one 608 MB in-memory Blob: Cache Storage says "Unexpected internal error" and IndexedDB says "InvalidBlob", even with a 10 GB quota. The app then said "There is not enough room on this device". Windows' WebView2 is Chromium too. Pack files now stream into Cache Storage under a temporary key, and are kept under their real key only after size and SHA-256 pass (`src/providers/modelStore.ts` `putModelStream`). A store without Cache Storage keeps the old Blob path.
 
 ### BiRefNet-lite (fine subject edges, desktop and cloud runner only)
 | | |

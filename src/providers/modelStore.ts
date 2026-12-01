@@ -2,6 +2,12 @@
  * Keeps large downloaded files (models) on this device. Cache Storage is used where the browser offers it. Browsers switch
  * it off on plain http, which is how a phone reaches a development copy over the local network, so a small IndexedDB
  * store is the fallback. Either way a file is kept as a Blob, so it is never copied into memory just to be stored.
+ *
+ * A large file (BioCLIP 2's 608 MB image half) is streamed straight into Cache Storage instead (putModelStream): Chromium,
+ * and so the Windows desktop app's WebView2, refuses to store one in-memory Blob of that size ("Unexpected internal
+ * error" from Cache, "InvalidBlob" from IndexedDB, measured 30 Nov 2026), while a streamed response of the same size is
+ * kept and read back. The stream is written under a temporary key and kept under its real key only once the caller's
+ * check (size and SHA-256) passes, so a damaged download is never left where a reader would find it.
  */
 const DB = 'kestrel-models';
 const STORE = 'files';
@@ -34,6 +40,28 @@ export async function putModel(cacheName: string, key: string, blob: Blob): Prom
     try { await (await caches.open(cacheName)).put(key, new Response(blob, { headers: { 'content-type': 'application/octet-stream' } })); return; } catch { /* Fall back to the other store. */ }
   }
   await withStore('readwrite', (store) => store.put(blob, `${cacheName}|${key}`));
+}
+
+/**
+ * Stream a file into Cache Storage; keep it under `key` only when `accept()` says yes after the last byte. False when
+ * Cache Storage is not offered here (the caller then stores a Blob with putModel). Throws when storing fails or the
+ * file is not accepted; nothing is left behind either way.
+ */
+export async function putModelStream(cacheName: string, key: string, body: ReadableStream<Uint8Array>, accept: () => boolean): Promise<boolean> {
+  if (!hasCaches()) return false;
+  const cache = await caches.open(cacheName);
+  // A different path, not a suffix: keys hold a '#', and Cache Storage ignores everything after it.
+  const partial = `partial/${key}`;
+  try {
+    await cache.put(partial, new Response(body, { headers: { 'content-type': 'application/octet-stream' } }));
+    if (!accept()) throw new Error('The file did not pass its check.');
+    const kept = await cache.match(partial);
+    if (!kept) throw new Error('The file could not be stored.');
+    await cache.put(key, kept);
+    return true;
+  } finally {
+    await cache.delete(partial).catch(() => false);
+  }
 }
 
 export async function getModel(cacheName: string, key: string): Promise<Blob | undefined> {

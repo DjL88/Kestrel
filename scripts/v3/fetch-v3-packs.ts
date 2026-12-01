@@ -6,6 +6,7 @@
  *
  *     node --import tsx scripts/v3/fetch-v3-packs.ts            # every pack it can get
  *     node --import tsx scripts/v3/fetch-v3-packs.ts --check    # only report what is in place
+ *     node --import tsx scripts/v3/fetch-v3-packs.ts --bioclip2-from <work_dir>   # a local BioCLIP 2 re-export
  *
  * Each file comes from the authors' pinned upstream revision where the pinned file is their file byte for byte
  * (SigLIP 2 and SAM 2.1 from onnx-community on Hugging Face), otherwise from the models bucket by checksum
@@ -84,7 +85,29 @@ export async function fetchPack(model: OptionalModel, checkOnly = false): Promis
   return { id: model.id, ready, notes };
 }
 
+/**
+ * A local BioCLIP 2 re-export (tools/model-conversion/bioclip2_pack.py), for development and the opt-in browser check
+ * only, while the pinned files are not published: copies its seven files into public/models/ and records their real
+ * sizes and SHA-256 in public/models/bioclip2-local.json. playwright.v3-packs.config.ts then repins the pack to them for
+ * its dev server (VITE_BIOCLIP2_*_SHA256 and _BYTES), so the app still checks every byte; a release build never reads it.
+ */
+export const BIOCLIP2_LOCAL = join(DEST, 'bioclip2-local.json');
+async function useLocalBioclip2(dir: string): Promise<void> {
+  const { copyFileSync, writeFileSync } = await import('node:fs');
+  const record: Record<string, { file: string; sha256: string; bytes: number }> = {};
+  for (const [role, file] of Object.entries(BIOCLIP2.files)) {
+    const source = join(dir, file.file!);
+    if (!existsSync(source)) throw new Error(`${source} is missing (run tools/model-conversion/bioclip2_pack.py export and names)`);
+    copyFileSync(source, join(DEST, file.file!));
+    record[role] = { file: file.file!, sha256: await sha256Of(source), bytes: statSync(source).size };
+  }
+  writeFileSync(BIOCLIP2_LOCAL, JSON.stringify({ note: 'Local re-export, not the pinned files; development and the opt-in browser check only.', files: record }, null, 2));
+  console.log(`BioCLIP 2 local re-export in place (${BIOCLIP2_LOCAL})`);
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
+  const local = process.argv.indexOf('--bioclip2-from');
+  if (local > 0) { mkdirSync(DEST, { recursive: true }); await useLocalBioclip2(process.argv[local + 1]); process.exit(0); }
   const checkOnly = process.argv.includes('--check');
   for (const model of V3_PACKS) {
     const result = await fetchPack(model, checkOnly);

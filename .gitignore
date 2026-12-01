@@ -76,4 +76,3 @@ public/models/sam21-*.onnx
 public/models/sam21-*.onnx_data
 public/models/bioclip2-*
 public/models/*.part
-bench-v3/

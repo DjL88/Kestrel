@@ -24,6 +24,8 @@ const photos = await fetchSubjectPhotos();
 const specStatus = run('npx', ['playwright', 'test', '-c', 'playwright.v3-packs.config.ts', '--trace', 'off', '--reporter=line']);
 
 const result = JSON.parse(readFileSync(join('test-results', 'v3-models-real.json'), 'utf8'));
+const local = (() => { try { return JSON.parse(readFileSync(join('public', 'models', 'bioclip2-local.json'), 'utf8')); } catch { return null; } })();
+if (local) console.log('\nBioCLIP 2: LOCAL RE-EXPORT (tools/model-conversion/bioclip2_pack.py), not the pinned files.');
 const sha = (file) => { try { return createHash('sha256').update(readFileSync(join('public', 'models', file))).digest('hex').slice(0, 12); } catch { return 'missing'; } };
 const ids = { labels: ['siglip2-base-p16-224-int8', 'siglip2-base-p16-224-vision-int8.onnx'], boxes: ['rfdetr-nano-fp16', 'rfdetr-nano-fp16.onnx'], mask: ['sam21-hiera-tiny', 'sam21-hiera-tiny-encoder-int8.onnx_data'], species: ['bioclip2-image-fp16', 'bioclip2-image-fp16.onnx'] };
 const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
@@ -41,6 +43,6 @@ console.log('| --- | --- | --- | --- | --- | --- | --- |');
 for (const photo of result.online) {
   const src = photos.find((p) => p.file === photo.name);
   const f = photo.found ?? {};
-  console.log(`| [${photo.name}](${src?.page ?? ''}) | ${src?.licence ?? ''} | ${(f.labels ?? []).join(', ') || 'unknown'} | ${f.kind ?? 'unknown'} | ${f.subject ? `${f.subject.source}, ${f.subject.confidence}` : 'none'} | ${photo.ready?.species} | ${photo.ready?.mask} |`);
+  console.log(`| [${photo.name}](${src?.page ?? ''}) | ${src?.licence ?? ''} | ${(f.labels ?? []).join(', ') || 'unknown'} | ${f.kind ?? 'unknown'} | ${f.subject ? `${f.subject.source}, ${f.subject.confidence}` : 'none'} | ${f.species ? `${f.species.common} (${f.species.scientific}), share ${f.species.share.toFixed(2)}` : photo.ready?.species} | ${photo.ready?.mask} |`);
 }
 process.exit(specStatus);
