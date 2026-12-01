@@ -17,7 +17,8 @@ import type { PhotoCheck } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
-  clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, TILE, tileRects, truePercent, visibleRect,
+  clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, TILE, tileGeneration, tileRects, tilesToAsk,
+  truePercent, visibleRect,
   type Size,
 } from './canvasView';
 import { gridLines, type GridMode } from './canvasTools';
@@ -394,23 +395,28 @@ function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onCovered,
   seq: number; retry: number; onCovered: (covered: boolean) => void;
   onCount?: (count: number) => void;
 }) {
-  const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
+  // The tiles drawn so far belong to one generation: this photo, this render and this step. Another photo, a new render
+  // or another step makes them unfit (a coarser step's would be enlarged), so they are read as none at once, in the same
+  // render, and the request below never skips a new tile because an old one sat at the same origin.
+  const generation = tileGeneration(id, seq, step);
+  const [held, setHeld] = useState<{ generation: string; map: Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }> }>(
+    () => ({ generation, map: new Map() }),
+  );
+  const tiles = useMemo(() => (held.generation === generation ? held.map : new Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>()), [held, generation]);
   const edge = TILE * step;
   const rects = useMemo(() => tileRects(visible, pixels, edge), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
-  // Another photo, a new render or another step: the tiles drawn so far no longer fit (a coarser step's would be enlarged).
-  useEffect(() => setTiles(new Map()), [id, seq, step]);
   useEffect(() => {
     let live = true;
-    const wanted = rects.filter((r) => !tiles.has(`${r.x},${r.y}`));
+    const wanted = tilesToAsk(rects, { generation: held.generation, origins: held.map }, generation);
     if (!wanted.length) return undefined;
     const timer = window.setTimeout(() => {
       void engine.detailTiles(id, wanted, step).then((got) => {
         if (!live || !got.length) return;
-        setTiles((now) => {
-          const next = new Map(now);
+        setHeld((now) => {
+          const next = new Map(now.generation === generation ? now.map : undefined);
           for (const tile of got) next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
-          return next;
+          return { generation, map: next };
         });
       });
     }, 160);

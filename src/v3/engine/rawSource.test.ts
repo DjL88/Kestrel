@@ -144,6 +144,20 @@ test('a half develop is kept only when it is big enough for this screen at Fit',
   // 16 MP on the owner's 2880 × 1620 screen: Fit shows 2446 px, the half has 2464: kept.
   const owner = develops(picture(4928, 3264), picture(2464, 1632));
   assert.equal((await developRawFor(false, owner.d, null, { width: 2880, height: 1620 })).develop, 'half');
-  assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, { width: 2880, height: 1620 }), 2446);
+  assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, { width: 2880, height: 1620 }), HALF_MIN_EDGE);
+  // 24 MP on 4K: Fit full screen is 3246 px, the half 3024 (93%): kept, one half develop, never a second full one.
+  const z6 = develops(picture(6048, 4024), picture(3024, 2012));
+  assert.equal((await developRawFor(false, z6.d, null, fourK)).develop, 'half');
+  assert.deepEqual(z6.calls, { full: 0, half: 1 });
+  const z6Known = develops(picture(6048, 4024), picture(3024, 2012));
+  assert.equal((await developRawFor(false, z6Known.d, { width: 6048, height: 4024 }, fourK)).develop, 'half');
+  assert.deepEqual(z6Known.calls, { full: 0, half: 1 });
+  // 45 MP on 5K: capped at 4096, the half 4128 kept.
+  const z8 = develops();
+  assert.equal((await developRawFor(false, z8.d, { width: 8256, height: 5504 }, { width: 5120, height: 2880 })).develop, 'half');
+  // 24 MP on 5K: the half 3024 is under four fifths of 4096 (3276): the full develop, so Fit is not enlarged 35%.
+  const z6On5k = develops(picture(6048, 4024), picture(3024, 2012));
+  assert.equal((await developRawFor(false, z6On5k.d, { width: 6048, height: 4024 }, { width: 5120, height: 2880 })).develop, 'full');
+  assert.deepEqual(z6On5k.calls, { full: 1, half: 0 });
   assert.equal(halfMinEdgeFor({ width: 4928, height: 3264 }, null), HALF_MIN_EDGE, 'unknown screen: as before');
 });

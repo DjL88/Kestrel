@@ -12,8 +12,10 @@
  *   its size, that choice is made before developing, so the half develop is not run only to be thrown away.
  * - Sized to the screen (owner, 1 Dec 2026: "the full preview is still soft"): where the screen at Fit, even full screen,
  *   shows more device pixels than that (a 4K or 5K monitor), the working copy is that long (`workingEdgeFor`, up to
- *   MAX_WORKING_EDGE) and a half develop is kept only when it is at least that long (`halfMinEdgeFor`), so the picture
- *   at Fit is never an enlarged working copy. A 1920 × 1080 screen at 150% (2880 × 1620 device pixels) shows a 3:2
+ *   MAX_WORKING_EDGE), so the picture at Fit is never an enlarged working copy when the develop is long enough. A half
+ *   develop is kept when it is at least four fifths of that (`halfMinEdgeFor`, the same allowance as HALF_MIN_EDGE), so
+ *   a big screen does not make every edit open run the full develop; a 24 MP half on a 4K screen is then about 7% short
+ *   at Fit full screen (still longer than the 2560 px working copy before). A 1920 × 1080 screen at 150% (2880 × 1620 device pixels) shows a 3:2
  *   photo 2430 px long at Fit: 2560 already covers it, so nothing changes there.
  * - Exports always open the full develop. An export is never made from the half develop.
  * - The size said to the person ("Width × height of the developed original") is the full develop's size. The decoder
@@ -66,12 +68,19 @@ export function workingEdgeFor(pixels: PixelSize | null | undefined, screen: Pix
 }
 
 /**
- * The shortest half develop an edit keeps: HALF_MIN_EDGE, or the screen's Fit edge for this picture when that is longer
- * (up to MAX_WORKING_EDGE), so a half develop is used only when it is big enough for this screen.
+ * The shortest half develop an edit keeps: HALF_MIN_EDGE, or four fifths of the screen's Fit edge for this picture
+ * (up to MAX_WORKING_EDGE) when that is longer. The same allowance HALF_MIN_EDGE gives against WORKING_EDGE: a half
+ * develop a little short of the screen (a 24 MP sensor's 3024 px on a 4K screen's 3246) is kept, because developing
+ * again at full size (about four times the pixels) would make every edit open slower for a slightly larger picture at
+ * Fit. Only a half develop well short of the screen (16 MP on 4K, 24 MP on 5K) is developed again at full size.
  */
 export function halfMinEdgeFor(fullPixels: PixelSize | null | undefined, screen: PixelSize | null | undefined): number {
-  return Math.max(HALF_MIN_EDGE, Math.min(MAX_WORKING_EDGE, screenFitEdge(fullPixels, screen)));
+  const fit = Math.min(MAX_WORKING_EDGE, screenFitEdge(fullPixels, screen));
+  return Math.max(HALF_MIN_EDGE, Math.floor(fit * HALF_SHORTFALL));
 }
+
+/** How short of the wanted edge a kept half develop may be: four fifths (HALF_MIN_EDGE against WORKING_EDGE). */
+export const HALF_SHORTFALL = HALF_MIN_EDGE / WORKING_EDGE;
 
 /** Width and height from the head of a 16-bit picture in the decoder's layout (u32 width, u32 height, little-endian). */
 export function rgb16Size(buffer: ArrayBuffer): PixelSize | null {

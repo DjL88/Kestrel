@@ -137,6 +137,23 @@ export function tileRects(visible: PixelRect, pixels: Size, tile = TILE, most = 
   return out;
 }
 
+/**
+ * The generation detail tiles belong to: one photo, one render and one step. Tiles of another generation never fit
+ * (another photo, an older recipe, or a step whose tiles cover another area at another density).
+ */
+export function tileGeneration(id: string, seq: number, step: number): string {
+  return `${id}|${seq}|${step}`;
+}
+
+/**
+ * The tiles still to ask for: those in `rects` not yet held for this generation. Tiles held for another generation
+ * count as none, so a tile on the new grid whose origin matches an old one is still asked for.
+ */
+export function tilesToAsk(rects: readonly PixelRect[], held: { generation: string; origins: { has(key: string): boolean } }, generation: string): PixelRect[] {
+  if (held.generation !== generation) return [...rects];
+  return rects.filter((r) => !held.origins.has(`${r.x},${r.y}`));
+}
+
 /** The navigator's box: the visible part as fractions of the whole picture. */
 export function navigatorBox(visible: PixelRect | null, pixels: Size): { x: number; y: number; w: number; h: number } {
   if (!visible || !ok(pixels.width) || !ok(pixels.height)) return { x: 0, y: 0, w: 1, h: 1 };

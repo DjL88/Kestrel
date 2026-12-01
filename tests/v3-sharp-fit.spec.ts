@@ -88,4 +88,12 @@ test('Between Fit and 100% at 150%: detail tiles at a step that fills every devi
   expect((percent / 100) * 1.5 * step * 2).toBeGreaterThan(0.98);
   await expect(page.getByTestId('v3-screen-word')).toHaveAttribute('data-covered', 'yes', { timeout: 120_000 });
   await expect(page.locator('[data-testid="v3-edit-canvas"] [data-source]')).toHaveAttribute('data-source', 'tiles');
+  // Another step without panning (in one stop, then back): every tile of the new grid is asked for, even those whose
+  // origin matches a tile of the old one, so the view is covered again with nothing moved.
+  for (const key of ['+', '-']) {
+    const before = await tiles.getAttribute('data-step');
+    await page.keyboard.press(key);
+    await expect(tiles).not.toHaveAttribute('data-step', before!, { timeout: 10_000 });
+    await expect(page.getByTestId('v3-screen-word')).toHaveAttribute('data-covered', 'yes', { timeout: 120_000 });
+  }
 });

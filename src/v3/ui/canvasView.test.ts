@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MOST_PERCENT, MOST_TILES, TILE, clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
-  panForNavigator, scaleForPercent, tileRects, truePercent, visibleRect,
+  panForNavigator, scaleForPercent, tileGeneration, tileRects, tilesToAsk, truePercent, visibleRect,
 } from './canvasView';
 
 const frame = { width: 800, height: 600 };
@@ -135,4 +135,24 @@ test('canvas: the navigator box and moving the view from it stay inside the limi
   assert.deepEqual(nudgePan({ x: 0, y: 0 }, 'ArrowLeft', false, frame), { x: 80, y: 0 });
   assert.deepEqual(nudgePan({ x: 0, y: 0 }, 'ArrowDown', true, frame), { x: 0, y: -300 });
   assert.equal(nudgePan({ x: 0, y: 0 }, 'KeyA', false, frame), null);
+});
+
+test('detail tiles: a change of step asks for every new tile, even one at an old tile\'s origin', () => {
+  const big = { width: 8256, height: 5504 };
+  const view = { x: 0, y: 0, width: 4096, height: 2048 };
+  // 33% on a 1.5 screen: step 2, a 1,024 grid; then 50%: step 1, a 512 grid. A quarter of the new origins match old ones.
+  const oldGen = tileGeneration('a', 3, 2), newGen = tileGeneration('a', 3, 1);
+  const old = tileRects(view, big, TILE * 2);
+  const held = { generation: oldGen, origins: new Set(old.map((r) => `${r.x},${r.y}`)) };
+  const next = tileRects(view, big, TILE);
+  assert.ok(next.some((r) => held.origins.has(`${r.x},${r.y}`)), 'the grids share origins');
+  assert.deepEqual(tilesToAsk(next, held, newGen), next, 'every tile of the new step is asked for');
+  // And back from 50% to 33%: every step-2 origin lies on the step-1 grid.
+  const held1 = { generation: newGen, origins: new Set(next.map((r) => `${r.x},${r.y}`)) };
+  assert.deepEqual(tilesToAsk(old, held1, oldGen), old);
+  // A new exact render (seq) at the same step: all asked for again.
+  assert.deepEqual(tilesToAsk(next, held1, tileGeneration('a', 4, 1)), next);
+  // Same generation: only the tiles not yet held.
+  const half = { generation: newGen, origins: new Set(next.slice(0, 3).map((r) => `${r.x},${r.y}`)) };
+  assert.deepEqual(tilesToAsk(next, half, newGen), next.slice(3));
 });
