@@ -3,6 +3,7 @@ import { recordModelLoad, recordModelRun } from '../core/modelStats';
 import { createTimedSession } from './modelTiming';
 import { readModelReady, readModelResult, type ModelInput, type ModelTensor } from '../core/modelSessionProtocol';
 import { loadOrt, ortOptions, ortPlanForWorkers } from './ortRuntime';
+import { ORT_SINGLE_THREAD, type OrtPlan } from '../core/ortThreads';
 
 /**
  * One model session in a worker (src/providers/modelSessionWorker.ts), so inference never holds up the interface: a
@@ -45,7 +46,22 @@ export interface OffThreadOptions {
    * the graph refers to them by. Already checked against their pinned SHA-256, like the graph itself.
    */
   externalData?: readonly ExternalWeights[];
+  /**
+   * How onnxruntime runs in the worker (threads), when this model needs its own plan (the SAM 2.1 encoder's, from the
+   * core budget: ortPlanForHeavyWorker). Default: a share of the spare cores, as every other model worker. A plan with
+   * threads that does not load within THREADED_LOAD_LIMIT_MS is given up and the model loads again on one thread.
+   */
+  plan?: OrtPlan;
+  /** For tests: the threaded load limit (default THREADED_LOAD_LIMIT_MS). */
+  threadedLoadLimitMs?: number;
 }
+
+/**
+ * How long a model worker on several threads may take to load before it is given up for one thread. Loading takes well
+ * under a second on threads (the SAM 2.1 encoder, 0.6 s measured); a host whose workers cannot start their own thread
+ * helpers would otherwise wait for ever at 0% CPU.
+ */
+export const THREADED_LOAD_LIMIT_MS = 15_000;
 
 export interface ExternalWeights { path: string; data: Uint8Array }
 
@@ -59,7 +75,15 @@ export async function createOffThreadSession(id: string, bytes: Uint8Array, opti
   const startWorker = options.startWorker === undefined ? (typeof Worker === 'undefined' ? null : defaultWorker) : options.startWorker;
   if (startWorker) {
     try {
-      return await inWorker(id, bytes, startWorker, options.onLost, options.outputs, options.externalData);
+      const plan = options.plan ?? ortPlanForWorkers(2);
+      if (plan.threads > 1) {
+        try {
+          return await inWorker(id, bytes, startWorker, options.onLost, options.outputs, options.externalData, plan, options.threadedLoadLimitMs ?? THREADED_LOAD_LIMIT_MS);
+        } catch (problem) {
+          console.warn(`The ${id} model could not start on ${plan.threads} threads; starting it on one.`, problem);
+        }
+      }
+      return await inWorker(id, bytes, startWorker, options.onLost, options.outputs, options.externalData, plan.threads > 1 ? ORT_SINGLE_THREAD : plan);
     } catch (problem) {
       if (options.onThisThreadFallback === false) throw problem;
       console.warn(`The ${id} model could not start in the background; running it here instead.`, problem);
@@ -70,7 +94,7 @@ export async function createOffThreadSession(id: string, bytes: Uint8Array, opti
 }
 
 async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker, onLost?: () => void, wanted?: readonly string[],
-  externalData?: readonly ExternalWeights[]): Promise<OffThreadSession> {
+  externalData?: readonly ExternalWeights[], plan: OrtPlan = ortPlanForWorkers(2), loadLimitMs?: number): Promise<OffThreadSession> {
   const worker = startWorker();
   const pending = new Map<number, { resolve: (outputs: Record<string, ModelTensor>) => void; reject: (error: Error) => void }>();
   let nextId = 1;
@@ -116,16 +140,21 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
   });
   // A copy goes to the worker, so the caller's bytes stay usable.
   const copy = bytes.slice();
-  // Two of these workers can run at once (subject outline and photo similarity), so each gets half the spare cores.
+  // By default two of these workers can run at once (subject outline and photo similarity), so each gets half the spare cores.
   const external = (externalData ?? []).map(({ path, data }) => ({ path, data: data.slice().buffer as ArrayBuffer }));
-  worker.postMessage({ type: 'init', model: copy.buffer, ort: ortPlanForWorkers(2), ...(external.length ? { externalData: external } : {}) },
+  worker.postMessage({ type: 'init', model: copy.buffer, ort: plan, ...(external.length ? { externalData: external } : {}) },
     [copy.buffer, ...external.map((file) => file.data)]);
   let names: { inputNames: string[]; outputNames: string[] };
+  let limit: ReturnType<typeof setTimeout> | null = null;
   try {
-    names = await ready;
+    names = await (loadLimitMs ? Promise.race([ready, new Promise<never>((_, reject) => {
+      limit = setTimeout(() => reject(new Error(`The ${id} model did not load in ${Math.round(loadLimitMs / 1000)} s.`)), loadLimitMs);
+    })]) : ready);
   } catch (problem) {
     worker.terminate();
     throw problem;
+  } finally {
+    if (limit) clearTimeout(limit);
   }
   outputNames = wanted ?? names.outputNames;
   return {

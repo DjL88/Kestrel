@@ -37,6 +37,8 @@ export interface Processor {
   readonly concurrency: number;
   readonly developer: 'native' | 'wasm';
   readonly msPerMegapixel: number | null;
+  /** Measured milliseconds per sensor megapixel of the half-size develop (edit previews), when known. */
+  readonly halfMsPerMegapixel?: number | null;
   run(header: ProcessingRequestHeader, original: Uint8Array): Promise<ProcessedFile>;
   /** The half-size develop for edit previews (hybrid pipeline), when this service offers it. */
   developHalf?(original: Uint8Array): Promise<HalfPicture>;
@@ -133,6 +135,7 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: [...PROCESSING_JOB_KINDS], maxInputBytes: options.maxInputBytes, keepsCopies: false,
     concurrency: processor.concurrency, directMaxBytes: directMax, uploads: true,
     msPerMegapixel: processor.msPerMegapixel === null ? null : Math.round(processor.msPerMegapixel),
+    ...(processor.halfMsPerMegapixel ? { stageMsPerMegapixel: { 'develop-half': Math.round(processor.halfMsPerMegapixel) } } : {}),
     stages: [...(processor.developHalf ? ['develop-half' as const] : []), ...(options.analyser ? ['analyse' as const] : [])],
     ...(options.analyser ? { models: options.analyser.presentModels() } : {}),
   });
