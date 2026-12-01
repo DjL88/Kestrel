@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 // InFlight V3 place names from GPS, offline (owner, 1 Dec 2026: "yes please include the placenames"), desktop and phone.
 // The two synthetic GPS photos are drawn shapes with a GPS position written in (tests/fixtures/make_gps_fixtures.py:
@@ -72,7 +72,7 @@ test('Share overlay {Place}: the GPS place is offered, the person\'s words win, 
   await page.getByRole('button', { name: /^Edit 1 pick\b/ }).click({ timeout: 120_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   if (!phone) await expect(page.getByTestId('v3-edit-place')).toHaveText(/^ · Near .+, England$/, { timeout: 30_000 });
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click(); // Share is called Export (#2229)
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
   await expect(page.locator('.v3-share-canvas-img').first()).toBeVisible({ timeout: 180_000 });
 
@@ -103,8 +103,8 @@ test('Share overlay {Place}: the GPS place is offered, the person\'s words win, 
 
 test('Settings › Place names: putting the place in saved files is off until turned on', async ({ page }) => {
   const { errors } = await open(page);
-  // Settings lives in the account menu on every layout (#2221).
-  await openV3Settings(page);
+  // Settings lives in the account menu on every layout (#2221); Place names is on its Appearance tab (#2223).
+  await openV3SettingsTab(page, 'appearance');
   const sw = page.getByTestId('v3-place-in-files');
   await sw.scrollIntoViewIfNeeded();
   await expect(sw).not.toBeChecked();
