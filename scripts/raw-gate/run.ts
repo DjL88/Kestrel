@@ -31,6 +31,9 @@ import { instantiateRawWasm } from '../../src/providers/wasiShim';
 import { compare, crop, ncc, orient, thumbnail, type Comparison, type Picture } from './metrics';
 import { judge, missedTargets, TARGET, type Baseline, type FileMetrics } from './gate';
 import { encodePng, sideBySide } from './png';
+import { encodeJpeg } from '../../src/core/jpegEncode';
+import { rgb16ToRgba } from '../../src/core/master16';
+import { PARITY_JPEG_QUALITY } from './parity';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const DEFAULT_SAMPLES = [
@@ -75,6 +78,9 @@ const mb = () => Math.round(process.memoryUsage().rss / 1e6);
 let wasmModule: WebAssembly.Module | null = null;
 let cargoBinary: string | null = null;
 
+/** SHA-256 of the last develop's 16-bit bytes, and of the JPEG InFlight's own encoder makes from it (parity.ts). */
+let lastDigests: { developSha256: string; jpegSha256: string } | null = null;
+
 async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   let out: Uint8Array;
   if (engine === 'wasm') {
@@ -101,6 +107,12 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   if (out.byteLength !== 8 + width * height * 6) throw new Error(`develop returned ${out.byteLength} bytes for ${width} x ${height}`);
   const samples = new Uint16Array(width * height * 3);
   new Uint8Array(samples.buffer).set(out.subarray(8));
+  // The native and WebAssembly develops must give the same bytes, and so the same saved JPEG (parity.ts compares them).
+  const jpegBytes = encodeJpeg({ width, height, data: rgb16ToRgba({ width, height, data: samples }) }, PARITY_JPEG_QUALITY);
+  lastDigests = {
+    developSha256: createHash('sha256').update(out).digest('hex'),
+    jpegSha256: createHash('sha256').update(jpegBytes).digest('hex'),
+  };
   return { width, height, channels: 3, data: samples, max: 65535 };
 }
 
@@ -189,6 +201,7 @@ async function measure(path: string): Promise<FileReport> {
   };
   const facts = {
     engine,
+    ...(lastDigests ?? {}),
     developed: `${developed.width} x ${developed.height}`,
     camera: `${camera0.picture.width} x ${camera0.picture.height}`,
     cameraJpegBytes: camera0.jpegBytes,

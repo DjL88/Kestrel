@@ -51,6 +51,18 @@ export function linkedFile(location: V3FileLocation): V3LinkedFile & { location:
       if (bytes.byteLength !== size || !sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
       return new File([bytes], name, { lastModified });
     },
+    async openRanges() {
+      if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
+      const { openLinkedRange } = await import('./rangeBlob');
+      const range = await openLinkedRange(path, size);
+      return {
+        blob: range.blob,
+        async done() {
+          await range.close();
+          if (!sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
+        },
+      };
+    },
     async head(bytes) {
       if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       const { openLinkedRange } = await import('./rangeBlob');
