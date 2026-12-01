@@ -102,7 +102,12 @@ fn smoothed(src: &[f32], w: usize, h: usize, sigma: f32) -> Smoothed {
 
 /// The three smoothed copies a picture of this size uses.
 fn pyramid(luma: &[f32], w: usize, h: usize) -> [Smoothed; 3] {
-    let long = w.max(h) as f32;
+    pyramid_at_long(luma, w, h, w.max(h))
+}
+
+/// The pyramid with its band edges set by a frame of this long edge (a region of a larger picture uses the picture's).
+fn pyramid_at_long(luma: &[f32], w: usize, h: usize, long: usize) -> [Smoothed; 3] {
+    let long = long as f32;
     SIGMAS.map(|s| smoothed(luma, w, h, s * long))
 }
 
@@ -179,13 +184,21 @@ fn fit_planes(ours: &[f32], theirs: &[f32], w: usize, h: usize) -> [f32; 3] {
 }
 
 /// Add the boosted bands to a 16-bit display picture in place (all channels alike).
+#[cfg(test)]
 pub fn apply(image: &mut image::ImageBuffer<image::Rgb<u16>, Vec<u16>>, gains: [f32; 3]) {
+    let long = image.width().max(image.height()) as usize;
+    apply_at_long(image, gains, long);
+}
+
+/// `apply` on part of a picture whose long edge is `long`: the bands are the whole picture's, so away from the part's
+/// edges the result is the same as on the whole picture.
+pub fn apply_at_long(image: &mut image::ImageBuffer<image::Rgb<u16>, Vec<u16>>, gains: [f32; 3], long: usize) {
     if gains.iter().all(|&g| g <= 0.0) { return; }
     let (w, h) = (image.width() as usize, image.height() as usize);
     if w < 16 || h < 16 { return; }
     let raw = image.as_raw();
     let lum: Vec<f32> = (0..w * h).into_par_iter().map(|i| luma([0, 1, 2].map(|c| raw[i * 3 + c] as f32 / 65535.0))).collect();
-    let p = pyramid(&lum, w, h);
+    let p = pyramid_at_long(&lum, w, h, long);
     image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
         for x in 0..w {
             let b = bands_at(&lum, &p, w, x, y);
