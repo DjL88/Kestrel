@@ -1,4 +1,5 @@
 import { createOffThreadSession, type ModelInput, type ModelTensor, type OffThreadSession } from './offThreadSession';
+import { ortPlanForHeavyWorker } from './ortRuntime';
 import { SAM21_EXTERNAL_DATA, SAM21_TINY } from '../core/optionalModels';
 import { samMaskSize, type SamBox, type SamMask, type SamPrompt } from '../core/efficientSam';
 import { SAM2_INPUT, readSam2Answer, sam2BoxMask, sam2FromUnitPlanar, sam2PixelValues, sam2PixelValuesFrom, sam2Points, sam2TapMask, type Sam2Answer } from '../core/sam2';
@@ -40,8 +41,11 @@ function load(): Promise<Loaded> {
     // A worker that stops after loading drops both sessions, so the next reading or tap starts fresh ones.
     const onLost = () => { loading = null; encodings.clear(); };
     const [enc, dec] = await Promise.all([
+      // The encoder is the slow step (about 11 s a photo on one thread): it gets threads from the core budget where the
+      // page is cross-origin isolated (the desktop app), and falls back to one thread if they cannot start.
       createOffThreadSession(`${SAM21_TINY.id}.encoder`, encoder, {
         onLost, onThisThreadFallback: false, externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: encoderData }],
+        plan: ortPlanForHeavyWorker(),
       }),
       createOffThreadSession(`${SAM21_TINY.id}.decoder`, decoder, {
         onLost, outputs: ['iou_scores', 'pred_masks', 'object_score_logits'], externalData: [{ path: SAM21_EXTERNAL_DATA.decoder.path, data: decoderData }],
