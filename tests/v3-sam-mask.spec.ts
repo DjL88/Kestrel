@@ -13,12 +13,12 @@ import { expect, test, type Page } from '@playwright/test';
  *   1. Fetch the four pinned SAM 2.1 files (SHA-256 as in optionalModels.ts) into $KESTREL_SAM_MODELS_DIR, named
  *      sam21-hiera-tiny-{encoder-int8,decoder}.onnx{,_data}.
  *   2. Put CC0/PD photos named bird.jpg, mammal.jpg, aircraft.jpg in $KESTREL_SAM_PHOTOS_DIR.
- *   3. Build and serve a preview that offers the pack in a plain browser:
- *        VITE_V3_PACKS_ANY_DEVICE=1 VITE_SAM21_ENCODER_URL=/models/sam21-hiera-tiny-encoder-int8.onnx \
- *        VITE_SAM21_ENCODER_DATA_URL=/models/sam21-hiera-tiny-encoder-int8.onnx_data \
- *        VITE_SAM21_DECODER_URL=/models/sam21-hiera-tiny-decoder.onnx VITE_SAM21_DECODER_DATA_URL=/models/sam21-hiera-tiny-decoder.onnx_data \
+ *      Optionally also the pinned RF-DETR Nano (rfdetr-nano-fp16.onnx) and SigLIP 2 (siglip2-base-p16-224-vision-int8.onnx)
+ *      files: with them the pipeline finds a subject box, so the one-click Subject is SAM 2.1's outline.
+ *   3. Build and serve a preview that offers the packs in a plain browser:
+ *        VITE_V3_PACKS_ANY_DEVICE=1 VITE_OPTIONAL_MODEL_HOST=/models/ \
  *        npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort
- *   4. KESTREL_SAM_PROOF=1 KESTREL_SAM_MODELS_DIR=… KESTREL_SAM_PHOTOS_DIR=… npx playwright test tests/v3-sam-mask.spec.ts --project=desktop
+ *   4. (KESTREL_SAM_WAIT_READY=1 to open Edit only once the photo is "Ready to edit", see below.) KESTREL_SAM_PROOF=1 KESTREL_SAM_MODELS_DIR=… KESTREL_SAM_PHOTOS_DIR=… npx playwright test tests/v3-sam-mask.spec.ts --project=desktop
  * The model files are served to the page by this spec (page.route), as the pack's own download would fetch them; the
  * app checks each file's SHA-256 on arrival and on every read. Every request that is not to the local preview is
  * refused and counted (it must stay 0: no upload, no cloud).
@@ -49,23 +49,36 @@ async function serveModels(page: Page) {
   await page.route('**/*', async (route) => {
     const url = new URL(route.request().url());
     if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') { external.push(url.href); return route.abort(); }
-    const name = url.pathname.match(/^\/models\/(sam21-hiera-tiny-[a-z0-9-]+\.onnx(?:_data)?)$/)?.[1];
-    if (!name) return route.fallback();
+    const name = url.pathname.match(/^\/models\/([a-z0-9.-]+\.onnx(?:_data)?)$/)?.[1];
+    if (!name || !existsSync(join(MODELS, name))) return route.fallback();
     return route.fulfill({ status: 200, body: readFileSync(join(MODELS, name)), contentType: 'application/octet-stream' });
   });
   return external;
 }
 
-async function downloadPack(page: Page) {
+/**
+ * Install, through Settings › Models, the SAM 2.1 pack and every other V3 pack whose files are in the models folder
+ * (SigLIP 2 labels and RF-DETR boxes give the pipeline a subject box, which the one-click Subject's SAM outline needs).
+ */
+const PACK_FILES: Record<string, string> = {
+  subjectOutline: 'sam21-hiera-tiny-encoder-int8.onnx_data',
+  subjectBoxes: 'rfdetr-nano-fp16.onnx',
+  subjectLabels: 'siglip2-base-p16-224-vision-int8.onnx',
+};
+async function downloadPacks(page: Page) {
   await page.getByTestId('v3-settings-button').first().click();
-  const row = page.getByTestId('v3-pack-subjectOutline');
-  await expect(row).toBeVisible();
-  const started = Date.now();
-  await row.getByTestId('v3-pack-download-subjectOutline').click();
-  await expect(row).toContainText('Remove', { timeout: 300_000 });
-  const ms = Date.now() - started;
+  const installed: Record<string, number> = {};
+  for (const [role, file] of Object.entries(PACK_FILES)) {
+    if (!existsSync(join(MODELS, file))) continue;
+    const row = page.getByTestId(`v3-pack-${role}`).first();
+    await expect(row).toBeVisible();
+    const started = Date.now();
+    await row.getByTestId(`v3-pack-download-${role}`).click();
+    await expect(row).toContainText('Remove', { timeout: 300_000 });
+    installed[role] = Date.now() - started;
+  }
   await page.keyboard.press('Escape');
-  return ms;
+  return installed;
 }
 
 /** The grey mask view's pixels (value = mask strength): bounding box, coverage, share inside the hand box, box IoU. */
@@ -108,10 +121,15 @@ for (const sample of CASES) {
     const external = await serveModels(page);
     await page.goto('/v3.html');
     await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 60_000 });
-    const downloadMs = await downloadPack(page);
+    const downloadMs = await downloadPacks(page);
 
     await page.getByTestId('v3-add-input').setInputFiles(join(PHOTOS, sample.file));
     await expect(page.getByTestId('v3-choose')).toBeVisible({ timeout: 60_000 });
+    // Edit waits at most 4 s for the pipeline's SAM 2.1 outline (engine.ts OUTLINE_WAIT_MS) and the browser encoder takes
+    // about 13 s, so the one-click Subject is SAM's only when Edit opens after the photo says "Ready to edit".
+    if (process.env.KESTREL_SAM_WAIT_READY) {
+      await expect(page.locator('[data-testid="v3-ready-badge"][data-ready="ready"]').first()).toBeVisible({ timeout: 300_000 });
+    }
     await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 180_000 });
     await expect(page.getByTestId('v3-view-label')).toHaveText('After', { timeout: 180_000 });
     const sheet = page.getByTestId('v3-edit-sheet');

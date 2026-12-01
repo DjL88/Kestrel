@@ -84,3 +84,39 @@ test('only recent examples count, and a stored style is read defensively', () =>
   assert.deepEqual(parseStyle({ version: 2, samples: [] }), EMPTY_STYLE);
   assert.deepEqual(parseStyle({ version: 1, samples: [{ key: 'masks', kept: 1, outcome: 'kept', at: 1 }, { key: 'exposure', kept: 7, outcome: 'kept', at: 1 }] }).samples, []);
 });
+
+// ---- Per camera and subject kind (V3 edit learning): one model, scoped samples.
+import { learnedLeanings as scopedLeanings, leaningFor as scopedLeaning, parseStyle as parseScoped, recordOutcome as recordScoped, styleCameraKey, EMPTY_STYLE as EMPTY, MIN_EXAMPLES as MIN } from './editStyle';
+
+test('scoped: a camera learns only from its own photos, a kind from its own once there are enough; unscoped is unchanged', () => {
+  const nikon = styleCameraKey('Nikon', 'Z 8');
+  const canon = styleCameraKey('Canon', 'EOS R5');
+  assert.equal(nikon, 'nikon|z 8');
+  let style = EMPTY;
+  const teach = (camera: string, kind: string, finalExposure: number, at: number) => {
+    style = recordScoped(style, { base: { exposure: 0, warmth: 0, colour: 0 }, applied: { exposure: 1, warmth: 0, colour: 0 }, final: { exposure: finalExposure, warmth: 0, colour: 0 }, at, camera, kind });
+  };
+  for (let i = 0; i < 8; i += 1) teach(nikon, 'bird', 1.4, i);        // brightens Nikon birds
+  for (let i = 0; i < 8; i += 1) teach(nikon, 'aircraft', 1.0, 100 + i); // keeps Nikon aircraft as suggested
+  for (let i = 0; i < 8; i += 1) teach(canon, 'bird', 0.6, 200 + i);    // tones Canon birds down
+  const nikonBird = scopedLeaning(style, 'exposure', { camera: nikon, kind: 'bird' })!;
+  assert.ok(nikonBird.multiplier > 1.1);
+  assert.equal(scopedLeaning(style, 'exposure', { camera: nikon, kind: 'aircraft' }), null);
+  assert.ok(scopedLeaning(style, 'exposure', { camera: canon })!.multiplier < 0.9);
+  assert.equal(scopedLeanings(style, { camera: styleCameraKey('Sony', 'A1') }).length, 0);
+  // Samples keep their camera and kind through storage; a malformed camera is dropped.
+  const back = parseScoped(JSON.parse(JSON.stringify(style)));
+  assert.equal(back.samples.filter((s) => s.camera === nikon && s.kind === 'bird').length, 8);
+  assert.equal(parseScoped({ version: 1, samples: [{ key: 'exposure', kept: 1, outcome: 'kept', at: 1, camera: 'DSC_0001.NEF' }] }).samples.length, 0);
+  assert.ok(MIN <= 8);
+});
+
+test('scoped: one camera\'s examples never push another camera\'s out of the recent window', () => {
+  const a = styleCameraKey('Nikon', 'Z 8');
+  const b = styleCameraKey('Nikon', 'Z 9');
+  let style = EMPTY;
+  for (let i = 0; i < 6; i += 1) style = recordScoped(style, { base: { exposure: 0, warmth: 0, colour: 0 }, applied: { exposure: 1, warmth: 0, colour: 0 }, final: { exposure: 1.5, warmth: 0, colour: 0 }, at: i, camera: a });
+  for (let i = 0; i < 60; i += 1) style = recordScoped(style, { base: { exposure: 0, warmth: 0, colour: 0 }, applied: { exposure: 1, warmth: 0, colour: 0 }, final: { exposure: 1, warmth: 0, colour: 0 }, at: 100 + i, camera: b });
+  assert.equal(style.samples.filter((s) => s.camera === a).length, 6);
+  assert.ok(scopedLeaning(style, 'exposure', { camera: a })!.multiplier > 1.1);
+});

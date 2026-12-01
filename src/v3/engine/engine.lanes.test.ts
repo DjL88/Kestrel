@@ -6,7 +6,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { EditJob, EditReply, MeasureJob, MeasureReply, ThreadsJob } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, MeasureJob, MeasureReply, ThreadsJob } from './protocol';
 import type { V3Engine, V3Measures } from '../contract';
 import { coreBudget, toneHelpersFor } from '../../core/v3LaneBudget';
 
@@ -15,6 +15,15 @@ type Sent = { lane: string; job: EditJob | ThreadsJob };
 let measureAlive = 0;
 let measureMost = 0;
 const sent: Sent[] = [];
+/** What each edit worker was told about its host before any job (EditHostMessage), by lane. */
+const hosts: { lane: string; message: EditHostMessage; before: number }[] = [];
+/** The tone helpers each edit lane was told to use (ThreadsJob, not a job), with how many jobs that lane had been sent. */
+const threads: { lane: string; toneHelpers: number; before: number }[] = [];
+/** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
+const evicted = new Set<string>();
+/** While set, the stand-in foreground lane holds render replies here (a render still in flight) until they are let go. */
+let heldRenders: (() => void)[] | null = null;
+const letRendersGo = () => { const held = heldRenders ?? []; heldRenders = null; for (const send of held) send(); };
 
 /** A stand-in edit or measure worker: answers each job at once with the protocol's replies. */
 class FakeWorker {
@@ -36,7 +45,8 @@ class FakeWorker {
     setTimeout(() => this.onmessage?.({ data }), 0);
   }
 
-  postMessage(message: EditJob | ThreadsJob | MeasureJob) {
+  postMessage(message: EditJob | ThreadsJob | MeasureJob | EditHostMessage) {
+    if (message.type === 'host') { hosts.push({ lane: this.lane, message, before: sent.filter((s) => s.lane === this.lane).length }); return; }
     if (this.kind === 'measure') {
       const job = message as MeasureJob;
       const measures: V3Measures = {
@@ -46,9 +56,10 @@ class FakeWorker {
       this.reply({ type: 'measured', job: job.job, exif: job.name === 'b.jpg' ? { cameraRating: 4 } : {}, measures, thumb: new Blob(['t']), width: 64, height: 48 });
       return;
     }
-    const job = message as EditJob | ThreadsJob;
+    if (message.type === 'threads') { threads.push({ lane: this.lane, toneHelpers: message.toneHelpers, before: sent.filter((s) => s.lane === this.lane).length }); return; }
+    const job = message as EditJob;
     sent.push({ lane: this.lane, job });
-    if (job.type === 'forget' || job.type === 'threads') return;
+    if (job.type === 'forget') return;
     this.reply({ type: 'started', job: job.job, waitedMs: 0 });
     const bitmap = { close() { /* stand-in */ } } as unknown as ImageBitmap;
     if (job.type === 'analyse') {
@@ -64,9 +75,10 @@ class FakeWorker {
       this.working.add(job.id);
       this.reply({ type: 'adopted', job: job.job, id: job.id });
     } else if (job.type === 'render') {
-      this.reply(this.working.has(job.id)
+      const send = () => this.reply(this.working.has(job.id) && !evicted.has(job.id)
         ? { type: 'rendered', job: job.job, id: job.id, bitmap, width: 2, height: 1, ms: 1 }
         : { type: 'missing', job: job.job, id: job.id });
+      if (heldRenders) heldRenders.push(send); else send();
     } else if (job.type === 'encode') {
       this.reply({ type: 'encoded', job: job.job, id: job.id, after: new Blob(['e']) });
     } else if (job.type === 'export') {
@@ -130,6 +142,12 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
 
   const [a, b] = engine.snapshot().photos.map((p) => p.id);
 
+  // "Exact" always means the exact picture is on screen: never said while no exact picture has landed.
+  const saidExactTooSoon: string[] = [];
+  const stopWatching = engine.subscribe(() => {
+    for (const p of engine.snapshot().photos) if (p.edit.renderState === 'exact' && !p.edit.exactSeq) saidExactTooSoon.push(p.id);
+  });
+
   await t.test('picks are analysed in the background lane and adopted by the foreground lane: developed once each', async () => {
     const developsBefore = sent.length;
     engine.editPicks();
@@ -139,19 +157,102 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => sent.filter((s) => s.job.type === 'adopt').length === 2);
     assert.ok(sent.filter((s) => s.job.type === 'adopt').every((s) => s.lane === 'foreground'));
     await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
+    // In a browser a worker can start its own helpers, and each edit worker is told so before its first job.
+    assert.deepEqual(hosts.map((h) => [h.lane, h.message.nestedWorkers, h.before]).sort(), [['background', true, 0], ['foreground', true, 0]]);
+  });
+
+  await t.test('a background pick (a JPEG, no bitmap) reads Preview, never Exact', () => {
+    for (const p of engine.snapshot().photos) {
+      assert.equal(p.edit.exactSeq, 0);
+      assert.equal(p.edit.renderState, 'preview');
+      assert.equal(engine.exactBitmap(p.id), null);
+    }
+    assert.deepEqual(saidExactTooSoon, []);
+  });
+
+  await t.test('opening an evicted background pick keeps its JPEG: no develop, no second render', async () => {
+    evicted.add(a);
+    const before = sent.length;
+    const afterUrl = engine.snapshot().photos.find((p) => p.id === a)!.edit.afterUrl;
+    engine.setFocus(a);
+    await settle(() => sent.slice(before).some((s) => s.job.type === 'render'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const jobs = sent.slice(before).map((s) => s.job);
+    assert.deepEqual(jobs.map((j) => j.type), ['render'], 'one render only, and no develop after "missing"');
+    assert.equal((jobs[0] as { ifResident?: boolean }).ifResident, true);
+    const photo = engine.snapshot().photos.find((p) => p.id === a)!;
+    assert.equal(photo.edit.status, 'ready');
+    assert.equal(photo.edit.renderState, 'preview');
+    assert.equal(photo.edit.afterUrl, afterUrl, 'the JPEG stays');
+    assert.equal(photo.edit.message, null);
+    engine.setFocus(null);
+    evicted.delete(a);
+  });
+
+  await t.test('opening a resident background pick renders it exactly once: lossless, then Exact', async () => {
+    const before = sent.length;
+    engine.setFocus(b);
+    await settle(() => (engine.snapshot().photos.find((p) => p.id === b)!.edit.exactSeq ?? 0) >= 1);
+    const photo = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(photo.edit.renderState, 'exact');
+    assert.ok(engine.exactBitmap(b));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const renders = sent.slice(before).filter((s) => s.job.type === 'render');
+    assert.equal(renders.length, 1);
+    assert.equal(renders[0].lane, 'foreground');
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'analyse').length, 0, 'no develop');
+    engine.setFocus(b); // already exact: nothing more to do
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'render').length, 1);
+    const afterUrl = photo.edit.afterUrl;
+    engine.setFocus(null);
+    // No bitmap is kept for a background pick once it leaves the screen: its JPEG shows the same recipe.
+    const left = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(engine.exactBitmap(b), null, 'the upgrade bitmap is let go when focus leaves');
+    assert.equal(left.edit.renderState, 'preview');
+    assert.equal(left.edit.afterUrl, afterUrl, 'the JPEG stays');
+    assert.deepEqual(saidExactTooSoon, []);
+  });
+
+  await t.test('browsing past background picks: no render until focus settles, and a late reply is let go', async () => {
+    const { UPGRADE_SETTLE_MS } = await import('./engine');
+    const rendersFor = (id: string, from: number) => sent.slice(from).filter((s) => s.job.type === 'render' && (s.job as { id: string }).id === id);
+    const before = sent.length;
+    // Passing through a on the way to b: a is never rendered.
+    engine.setFocus(a);
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    heldRenders = [];
+    engine.setFocus(b);
+    await settle(() => rendersFor(b, before).length === 1);
+    assert.equal(rendersFor(a, before).length, 0, 'a photo only passed through gets no render');
+    // b's render is in flight when focus moves on to a: a waits for it, and b's late picture is not kept.
+    engine.setFocus(a);
+    await new Promise((resolve) => setTimeout(resolve, UPGRADE_SETTLE_MS + 60));
+    assert.equal(rendersFor(a, before).length, 0, 'one upgrade at a time');
+    letRendersGo();
+    await settle(() => (engine.snapshot().photos.find((p) => p.id === a)!.edit.renderState === 'exact'));
+    assert.equal(engine.exactBitmap(b), null, 'the reply that landed after focus moved was let go');
+    assert.equal(engine.snapshot().photos.find((p) => p.id === b)!.edit.renderState, 'preview');
+    assert.ok(engine.exactBitmap(a));
+    assert.equal(rendersFor(a, before).length, 1);
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'analyse').length, 0, 'no develop');
+    engine.setFocus(null);
+    assert.equal(engine.exactBitmap(a), null);
+    assert.deepEqual(saidExactTooSoon, []);
   });
 
   await t.test('the lanes follow the core budget: tone helpers sent to each edit lane before its jobs, changes marked', async () => {
     const cores = (globalThis as unknown as { navigator?: Navigator }).navigator?.hardwareConcurrency;
-    const lanesUsed = [...new Set(sent.filter((s) => s.job.type !== 'threads').map((s) => s.lane))];
+    const lanesUsed = [...new Set(sent.map((s) => s.lane))];
     for (const lane of lanesUsed) {
-      const first = sent.find((s) => s.lane === lane)!;
-      assert.equal(first.job.type, 'threads', `${lane}: told its helpers before any job`);
+      const first = threads.find((s) => s.lane === lane);
+      assert.equal(first?.before, 0, `${lane}: told its helpers before any job`);
     }
     // Every number sent is one the budget gives for some mix of work on this machine.
     const possible = new Set([false, true].flatMap((importing) => [false, true].flatMap((editing) => [false, true].flatMap((exporting) =>
-      (['foreground', 'background'] as const).map((lane) => toneHelpersFor(coreBudget({ cores, activity: { importing, editing, exporting } }), lane, exporting))))));
-    for (const s of sent) if (s.job.type === 'threads') assert.ok(possible.has(s.job.toneHelpers), `${s.job.toneHelpers} helpers`);
+      [false, true].flatMap((rendering) => (['foreground', 'background'] as const).map((lane) =>
+        toneHelpersFor(coreBudget({ cores, activity: { importing, editing, exporting } }), lane, exporting, rendering)))))));
+    for (const s of threads) assert.ok(possible.has(s.toneHelpers), `${s.toneHelpers} helpers`);
     type LaneMark = { reserve: number; cores: number; import: number };
     const lastMark = () => ((globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:lanes') as PerformanceMark[])
       .at(-1)?.detail as LaneMark | undefined;
@@ -434,5 +535,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(sent.filter((s) => s.job.type === 'analyse').at(-1)!.lane, 'foreground');
   });
 
+  stopWatching();
+  assert.deepEqual(saidExactTooSoon, [], 'never Exact before an exact picture');
   engine.dispose();
 });

@@ -5,9 +5,13 @@
  * bands, toned apart with the same code and put back: the result is the same, sample for sample, as one pass
  * (tonePool.test.ts). The calling thread tones one band itself while the helpers tone the others. A band whose helper
  * fails or is missing is toned here instead, so a render never fails because of a helper.
+ *
+ * The same helpers also take the own denoise's tiles for the export and the full-size develop (`denoiseTiles`,
+ * ownDenoiseImage.ts `runTileTask`): each tile is self-contained, so the result is the one-thread result value for value.
  */
 import { coreBudget, EDIT_LANES, MAX_TONE_HELPERS, toneHelpersFor } from '../../core/v3LaneBudget';
 import { applyToneRgb16 } from '../../core/master16';
+import { runTileTask, type ParallelOption, type TileRunner, type TileTask } from '../../core/ownDenoiseImage';
 import type { PhotoEdit } from '../../core/photoEdits';
 
 export { EDIT_LANES };
@@ -18,6 +22,12 @@ export const SPLIT_MIN_PIXELS = 400_000;
 export const MAX_HELPERS = MAX_TONE_HELPERS;
 /** A band whose helper has not answered by then is toned on the calling thread, and that helper is let go. */
 export const BAND_TIMEOUT_MS = 8_000;
+/**
+ * How long the own denoise waits for helpers not yet heard from to say they are running. A worker started from inside a
+ * worker can fail without a word in the packaged desktop app (src/core/ortThreads.ts `ortWorkerPlanFor`): then the
+ * denoise runs on one thread after this short wait, and the silent helpers are let go after BAND_TIMEOUT_MS.
+ */
+export const PROBE_WAIT_MS = 3_000;
 
 /**
  * Helpers for the rendering (foreground) edit lane on a machine with `cores` logical cores while the person edits and
@@ -42,13 +52,18 @@ export function toneBands(pixels: number, parts: number): [number, number][] {
 }
 
 export interface ToneHelper {
-  postMessage(message: ToneRequest, transfer: Transferable[]): void;
+  postMessage(message: HelperRequest, transfer: Transferable[]): void;
   addEventListener(type: 'message', listener: (event: MessageEvent<ToneReply>) => void): void;
   addEventListener(type: 'error' | 'messageerror', listener: (event: Event) => void): void;
   terminate(): void;
 }
 
 export interface ToneRequest { job: number; buffer: ArrayBuffer; edit: PhotoEdit }
+/** One own-denoise tile; the reply's buffer is the tile's denoised interior (`runTileTask`). */
+export interface TileRequest { job: number; tile: TileTask }
+/** Answered at once with an empty buffer: the helper is running. */
+export interface ProbeRequest { job: number; probe: true }
+export type HelperRequest = ToneRequest | TileRequest | ProbeRequest;
 export type ToneReply = { job: number; buffer: ArrayBuffer } | { job: number; error: string };
 
 export class TonePool {
@@ -58,7 +73,11 @@ export class TonePool {
   private size: number;
   private wanted: number;
 
-  constructor(size: number, private readonly create: () => ToneHelper, private readonly timeoutMs = BAND_TIMEOUT_MS) {
+  /** Helpers that have answered at least once, so are known to be running. */
+  private heard = new Set<number>();
+
+  constructor(size: number, private readonly create: () => ToneHelper, private readonly timeoutMs = BAND_TIMEOUT_MS,
+    private readonly probeWaitMs = PROBE_WAIT_MS) {
     this.size = this.wanted = TonePool.count(size);
   }
 
@@ -76,6 +95,7 @@ export class TonePool {
     if (this.helpers) {
       while (this.helpers.length > this.wanted) {
         const helper = this.helpers.pop();
+        this.heard.delete(this.helpers.length);
         try { helper?.terminate(); } catch { /* already gone */ }
       }
       for (let at = this.helpers.length; at < this.wanted; at += 1) this.helpers.push(this.make(at));
@@ -101,6 +121,7 @@ export class TonePool {
       const helper = this.create();
       helper.addEventListener('message', (event: MessageEvent<ToneReply>) => {
         const reply = event.data;
+        this.heard.add(at);
         const waiting = this.waiting.get(reply.job);
         if (!waiting) return;
         this.waiting.delete(reply.job);
@@ -132,25 +153,10 @@ export class TonePool {
       : [];
     if (live.length === 0) { applyToneRgb16(data, edit); return; }
     const [own, ...rest] = toneBands(pixels, live.length + 1);
-    // Each helper gets a copy of its band (handed over, not shared) and hands it back toned. A helper that never
-    // answers cannot hold the render, and the lane's queue behind it, for ever: after timeoutMs its band is toned here.
+    // Each helper gets a copy of its band (handed over, not shared) and hands it back toned.
     const sent = rest.map(([start, end], i) => {
-      const { helper, at } = live[i];
       const band = data.slice(start * 3, end * 3);
-      const job = (this.nextJob += 1);
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const back = new Promise<ArrayBuffer | null>((resolve) => {
-        this.waiting.set(job, { at, resolve: (buffer) => { if (timer !== undefined) clearTimeout(timer); resolve(buffer); } });
-      });
-      timer = setTimeout(() => { if (this.waiting.has(job)) this.drop(at); }, this.timeoutMs);
-      try {
-        helper.postMessage({ job, buffer: band.buffer as ArrayBuffer, edit }, [band.buffer as ArrayBuffer]);
-      } catch {
-        clearTimeout(timer);
-        this.waiting.delete(job);
-        return { start, end, back: Promise.resolve(null) };
-      }
-      return { start, end, back };
+      return { start, end, back: this.ask(live[i].helper, live[i].at, (job) => ({ job, buffer: band.buffer as ArrayBuffer, edit }), [band.buffer as ArrayBuffer]) };
     });
     applyToneRgb16(data.subarray(own[0] * 3, own[1] * 3), edit);
     for (const { start, end, back } of sent) {
@@ -159,5 +165,60 @@ export class TonePool {
       if (toned && toned.length === (end - start) * 3) data.set(toned, start * 3);
       else applyToneRgb16(data.subarray(start * 3, end * 3), edit);
     }
+  }
+
+  /**
+   * Send one job to a helper; its reply's buffer, or null when it fails. A helper that never answers cannot hold the
+   * caller, and the lane's queue behind it, for ever: after timeoutMs it is let go and the caller does the work itself.
+   */
+  private ask(helper: ToneHelper, at: number, message: (job: number) => HelperRequest, transfer: Transferable[]): Promise<ArrayBuffer | null> {
+    const job = (this.nextJob += 1);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const back = new Promise<ArrayBuffer | null>((resolve) => {
+      this.waiting.set(job, { at, resolve: (buffer) => { if (timer !== undefined) clearTimeout(timer); resolve(buffer); } });
+    });
+    timer = setTimeout(() => { if (this.waiting.has(job)) this.drop(at); }, this.timeoutMs);
+    try {
+      helper.postMessage(message(job), transfer);
+    } catch {
+      clearTimeout(timer);
+      this.waiting.delete(job);
+      return Promise.resolve(null);
+    }
+    return back;
+  }
+
+  /**
+   * The own denoise's tiles on these helpers (`ownDenoiseRgb16Parallel`), with the calling thread taking tiles too; null
+   * when no helper is running, and the denoise then runs on one thread. Helpers not yet heard from are asked first and
+   * waited for at most probeWaitMs. A tile whose helper fails is done on the calling thread, so the result never changes.
+   */
+  async denoiseTiles(): Promise<ParallelOption | null> {
+    this.applySize();
+    const helpers = this.start();
+    const unheard = helpers.flatMap((helper, at) => (helper && !this.heard.has(at) ? [this.ask(helper, at, (job) => ({ job, probe: true }), [])] : []));
+    if (unheard.length > 0) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([Promise.all(unheard), new Promise((resolve) => { timer = setTimeout(resolve, this.probeWaitMs); })]);
+      clearTimeout(timer);
+    }
+    const idle = helpers.flatMap((helper, at) => (helper && this.heard.has(at) ? [at] : []));
+    if (idle.length === 0) return null;
+    const concurrency = idle.length + 1;
+    const runner: TileRunner = async (task) => {
+      const at = idle.pop();
+      const helper = at === undefined ? null : this.helpers?.[at];
+      if (at === undefined || !helper) {
+        // The calling thread's share. Wait a turn first so the helpers' finished tiles are taken in and they get new ones.
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        return runTileTask(task);
+      }
+      const src = task.src.slice(); // handed over; the original stays here in case the helper fails
+      const buffer = await this.ask(helper, at, (job) => ({ job, tile: { ...task, src } }), [src.buffer as ArrayBuffer]);
+      if (this.helpers?.[at]) idle.push(at);
+      const out = buffer ? new Uint16Array(buffer) : null;
+      return out && out.length === task.crop.w * task.crop.h * 3 ? out : runTileTask(task);
+    };
+    return { runner, concurrency };
   }
 }

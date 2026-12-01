@@ -4,7 +4,7 @@
  * Every switch and the release of Strength is ONE Undo step in the engine; while they move, the GPU draft shows the
  * change at once (`onDraft`), the same recipe the engine then renders exactly.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { setPartOff, type AutoPartId } from '../../core/autoParts';
 import type { PhotoCheck } from '../../core/photoChecks';
 import type { SkyClipReport } from '../../core/clippedSky';
@@ -16,6 +16,8 @@ import { namedStep } from './historyStore';
 import { ChecksList } from './ChecksList';
 import { AdjustSlider } from './SliderGroup';
 import { useV3Settings } from './settings';
+import { resetTuning, subscribeTuning, tuningFor, tuningVersion } from './editLearning';
+import { useEditHistory } from './editHistory';
 import { BRIGHT_SLIDERS, sliderPatch } from './sliders';
 import type { OverlayId } from './overlays';
 import { T, known, percent, say, signedValue, type TextKey } from './text';
@@ -99,6 +101,7 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
         <button type="button" className="v3-button" onClick={() => engine.editNow(photo.id)}>{T.autoEditNow}</button>
       )}
       {auto && <p className="v3-auto-subject">{sure ? say('autoSubjectFound', { level }) : T.autoSubjectLow}</p>}
+      {auto && <TunedLine engine={engine} photo={photo} onCommit={onCommit} />}
 
       {lines.length > 0 && (
         <ul className="v3-auto-lines" aria-label={T.tabAuto}>
@@ -207,5 +210,26 @@ function BrightParts({ engine, photo, onDraft, onCommit }: Pick<AutoTabProps, 'e
         }} />
       ))}
     </section>
+  );
+}
+
+/**
+ * "Tuned to your last 23 edits on Nikon Z 8" with a Reset (one Undo step), when Learn from my edits laid the person's own
+ * correction on top of Auto for this photo (editLearning.ts). Nothing shows when it did not, or once it is reset or undone.
+ */
+function TunedLine({ engine, photo, onCommit }: Pick<AutoTabProps, 'engine' | 'photo' | 'onCommit'>) {
+  useSyncExternalStore(subscribeTuning, tuningVersion, tuningVersion);
+  useEditHistory();
+  const tipId = useId();
+  const tuning = tuningFor(photo);
+  if (!tuning) return null;
+  return (
+    <p className="v3-auto-tuned" data-testid="v3-auto-tuned">
+      <span>{tuning.samples > 0 ? say('learnTuned', { count: tuning.samples, camera: tuning.camera }) : T.learnTunedStep}</span>{' '}
+      {/* "Reset" alone does not say what it resets: the tip is its description too, for keyboard and screen readers, not only a mouse hover. */}
+      <button type="button" className="v3-link-button" title={T.learnTunedResetTip} aria-describedby={tipId} data-testid="v3-auto-tuned-reset"
+        onClick={() => { resetTuning(engine, photo); onCommit?.(); }}>{T.learnTunedReset}</button>
+      <span id={tipId} className="v3-sr-only">{T.learnTunedResetTip}</span>
+    </p>
   );
 }

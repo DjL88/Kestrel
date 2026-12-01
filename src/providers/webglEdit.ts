@@ -202,7 +202,7 @@ function compile(gl: WebGL2RenderingContext, type: number, source: string): WebG
   return shader;
 }
 
-function setup(): Gpu | null {
+function setup(onLost: () => void = () => { gpu = undefined; }): Gpu | null {
   try {
     // A page canvas on the page; in a worker (the live draft worker), an OffscreenCanvas: the same shaders, the same answer.
     const canvas: HTMLCanvasElement | OffscreenCanvas = typeof document !== 'undefined' ? document.createElement('canvas') : new OffscreenCanvas(1, 1);
@@ -231,7 +231,7 @@ function setup(): Gpu | null {
     if (!gl.getProgramParameter(detailProgram, gl.LINK_STATUS)) return null;
     const toneTexture = gl.createTexture()!;
     const framebuffer = gl.createFramebuffer()!;
-    canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); gpu = undefined; });
+    canvas.addEventListener('webglcontextlost', (event) => { event.preventDefault(); onLost(); });
     return { canvas, gl, program, texture, detailProgram, toneTexture, framebuffer, toneSize: [0, 0], maxSize: gl.getParameter(gl.MAX_TEXTURE_SIZE) };
   } catch {
     return null;
@@ -250,15 +250,75 @@ export function prepareGpu(): void {
 export function renderEditOnGpu(target: HTMLCanvasElement, edit: PhotoEdit, imageEdge = Math.max(target.width, target.height)): boolean {
   if (gpu === undefined) gpu = setup();
   if (!gpu || gpu.gl.isContextLost()) return false;
-  const { canvas, gl, program, texture, maxSize } = gpu;
+  const context = issueEdit(gpu, target, edit, imageEdge);
+  return context ? copyBack(gpu, context) : false;
+}
+
+/** A second context for the page's full-quality picture, so a quick draw made meanwhile never touches its pictures. */
+let gpuWhenReady: Gpu | null | undefined;
+
+/**
+ * The same edit as renderEditOnGpu, with the same commands and so the same pixels, but the page is not held while the
+ * graphics card works: the commands are sent, then a fence is checked between tasks, and the picture is read back
+ * only once it is done. Where the graphics card is the processor (SwiftShader or llvmpipe, as on CI runners), that
+ * work took one 1.5 s task on the page, and a click made then waited all of it (30 Nov 2026).
+ * Null when this context cannot be made (then renderEditOnGpu decides); 'cancelled' when `cancelled` turned true.
+ */
+export async function renderEditOnGpuWhenReady(target: HTMLCanvasElement, edit: PhotoEdit, imageEdge = Math.max(target.width, target.height),
+  cancelled: () => boolean = () => false): Promise<boolean | 'cancelled' | null> {
+  if (gpuWhenReady === undefined) gpuWhenReady = setup(() => { gpuWhenReady = undefined; });
+  const g = gpuWhenReady;
+  if (!g || g.gl.isContextLost()) return null;
+  if (busyWhenReady) return null;
+  busyWhenReady = true;
+  try {
+    const context = issueEdit(g, target, edit, imageEdge);
+    if (!context) return false;
+    const { gl } = g;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    if (fence) {
+      const started = performance.now();
+      // Checked between tasks, never waited on. After 30 s the read-back below waits, as it always did.
+      while (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED && !gl.isContextLost() && performance.now() - started < 30_000) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 4));
+        if (cancelled()) { gl.deleteSync(fence); return 'cancelled'; }
+      }
+      gl.deleteSync(fence);
+    }
+    if (gl.isContextLost()) return null;
+    return copyBack(g, context);
+  } catch {
+    return false;
+  } finally {
+    busyWhenReady = false;
+  }
+}
+let busyWhenReady = false;
+
+/** The GPU's picture into the target canvas (the read-back waits for the commands that made it). */
+function copyBack(g: Gpu, context: CanvasRenderingContext2D): boolean {
+  try {
+    context.globalCompositeOperation = 'copy';
+    context.drawImage(g.canvas, 0, 0);
+    context.globalCompositeOperation = 'source-over';
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Upload the target and send the edit's commands. The target's context, or null when the CPU path should run instead. */
+function issueEdit(g: Gpu, target: HTMLCanvasElement, edit: PhotoEdit, imageEdge: number): CanvasRenderingContext2D | null {
+  const { canvas, gl, program, texture, maxSize } = g;
   const params = editParams(edit);
   // Three channel tables would exceed the fragment uniform budget of many GPUs, so channel curves render on the CPU path.
-  if (params.channelLuts) return false;
+  if (params.channelLuts) return null;
   const detail = hasDetail(edit);
   const { width, height } = target;
-  if (!width || !height || width > maxSize || height > maxSize) return false;
+  if (!width || !height || width > maxSize || height > maxSize) return null;
   const context = target.getContext('2d');
-  if (!context) return false;
+  if (!context) return null;
   try {
     // Read and write the picture in the target canvas's own colour space, so a Display P3 screen canvas is not
     // squeezed into sRGB on the way to the GPU and back. Browsers without these settings keep sRGB, as before.
@@ -308,11 +368,11 @@ export function renderEditOnGpu(target: HTMLCanvasElement, edit: PhotoEdit, imag
     }
     if (detail) {
       // Pass 1 renders the tone edit into a texture, and pass 2 adds detail while reading its mipmaps.
-      const { toneTexture, framebuffer, detailProgram } = gpu;
+      const { toneTexture, framebuffer, detailProgram } = g;
       gl.bindTexture(gl.TEXTURE_2D, toneTexture);
-      if (gpu.toneSize[0] !== width || gpu.toneSize[1] !== height) {
+      if (g.toneSize[0] !== width || g.toneSize[1] !== height) {
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-        gpu.toneSize = [width, height];
+        g.toneSize = [width, height];
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -342,11 +402,8 @@ export function renderEditOnGpu(target: HTMLCanvasElement, edit: PhotoEdit, imag
     } else {
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
-    context.globalCompositeOperation = 'copy';
-    context.drawImage(canvas, 0, 0);
-    context.globalCompositeOperation = 'source-over';
-    return true;
+    return context;
   } catch {
-    return false;
+    return null;
   }
 }
