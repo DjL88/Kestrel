@@ -41,6 +41,7 @@ import { FocusCheck } from './FocusCheck';
 import { zoomStep } from './gestures';
 import { Icon } from './Icons';
 import { chooseKeyAction } from './keys';
+import { cullStarted } from './cullPaint';
 import { keyContext } from './keyContext';
 import { LargeView } from './LargeView';
 import { Loupe } from './Loupe';
@@ -241,9 +242,12 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     else gridRef.current?.focus({ preventScroll: true });
   }, [flat, selecting, toggleCheck, phone]);
 
-  const stepPhoto = useCallback((by: 1 | -1) => {
+  /** One photo on or back; the id it moved to (null when there is none). */
+  const stepPhoto = useCallback((by: 1 | -1): string | null => {
     const next = Math.max(0, Math.min(flat.length - 1, (selectedIndex < 0 ? 0 : selectedIndex + by)));
-    if (flat[next]) setSelectedId(flat[next].id);
+    if (!flat[next]) return null;
+    setSelectedId(flat[next].id);
+    return flat[next].id;
   }, [flat, selectedIndex]);
   const closeLarge = useCallback(() => { setLarge(false); focusGrid(); }, [focusGrid]);
   const closeFocus = useCallback(() => { setFocusOpen(false); focusGrid(); }, [focusGrid]);
@@ -368,13 +372,20 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       default: {
         // In the large view, every arrow steps one photo; in the grid, the arrows walk the grid on screen.
         if (large) {
-          if (action.type === 'move') stepPhoto((action.dx || action.dy) > 0 ? 1 : -1);
+          if (action.type === 'move') {
+            const to = stepPhoto((action.dx || action.dy) > 0 ? 1 : -1);
+            if (to && to !== selectedId) cullStarted(to, event.key, event.timeStamp);
+          }
           break;
         }
         const current = layoutRef.current;
         if (!current.layout) break;
         const next = moveInSections(current.layout, selectedIndex, action, current.pageRows);
-        if (next >= 0 && flat[next]) { setSelectedId(flat[next].id); anchor.current = flat[next].id; }
+        if (next >= 0 && flat[next]) {
+          // The benchmark's "next photo painted" clock (cullPaint.ts): from this key to the picture on screen.
+          if (flat[next].id !== selectedId) cullStarted(flat[next].id, event.key, event.timeStamp);
+          setSelectedId(flat[next].id); anchor.current = flat[next].id;
+        }
       }
     }
   };
