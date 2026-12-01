@@ -292,7 +292,7 @@ test('docking (V2 behaviour): the Edit panel docks right, left, floats and colla
   await cycleDock(page);
   await expect(panel).toHaveAttribute('data-dock', 'float');
   const placed = (await panel.boundingBox())!;
-  expect(Math.round(placed.x)).toBe(72 + 12);
+  expect(Math.round(placed.x)).toBe(64 + 12); // the 64 px rail with a mouse (density round 2)
   expect(Math.round(placed.y)).toBe(88);
   // The grip's arrow keys move it (16 px, 64 px with Shift).
   await page.getByTestId('v3-dock-grip').focus();
