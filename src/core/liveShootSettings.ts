@@ -6,7 +6,8 @@ import { FTP_INBOX_PORT, FTP_INBOX_USER, ftpInboxPassword } from './ftpInboxPass
  * inbox on the local network only while a live shoot is running; it is not an account secret and never leaves the device.
  */
 export interface FtpCredentials { user: string; password: string; port: number }
-export type LiveShootSource = 'ftp' | 'folder' | 'usb';
+/** 'wifi': the camera's own Wi-Fi link (PTP/IP, src/core/ptpIp.ts); 'ftp': the camera sends to InFlight's FTP inbox. */
+export type LiveShootSource = 'ftp' | 'folder' | 'usb' | 'wifi';
 export interface LiveShootChoice { source: LiveShootSource; lookId: string | null; room: boolean }
 
 export const FTP_CREDENTIALS_KEY = 'kestrel.liveShoot.ftp.v1';
@@ -51,7 +52,7 @@ export function readLiveShootChoice(storage: Store | null): LiveShootChoice {
   const saved = read(storage, LIVE_SHOOT_CHOICE_KEY) as Partial<LiveShootChoice> | null;
   if (!saved || typeof saved !== 'object') return { ...DEFAULT_LIVE_SHOOT_CHOICE };
   return {
-    source: saved.source === 'folder' || saved.source === 'usb' || saved.source === 'ftp' ? saved.source : DEFAULT_LIVE_SHOOT_CHOICE.source,
+    source: saved.source === 'folder' || saved.source === 'usb' || saved.source === 'ftp' || saved.source === 'wifi' ? saved.source : DEFAULT_LIVE_SHOOT_CHOICE.source,
     lookId: typeof saved.lookId === 'string' && saved.lookId.length <= 200 ? saved.lookId : null,
     room: saved.room === true,
   };

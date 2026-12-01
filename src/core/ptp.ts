@@ -19,6 +19,13 @@ export const PTP_OP = {
   GetPartialObject: 0x101b,
   /** Nikon: return the events queued since the last call (cameras that report events by polling, not interrupt). */
   NikonGetEvent: 0x90c7,
+  /**
+   * Canon EOS: a body reports new photos only once the computer has asked for remote mode and event mode, and then
+   * by being asked for its queued changes (libgphoto2 ptp.h, PTP_OC_CANON_EOS_*). Neither changes a camera setting.
+   */
+  CanonEosSetRemoteMode: 0x9114,
+  CanonEosSetEventMode: 0x9115,
+  CanonEosGetEvent: 0x9116,
 } as const;
 
 export const PTP_RESPONSE = {
@@ -38,6 +45,8 @@ export const PTP_EVENT = {
   CaptureComplete: 0x400d,
   /** Nikon: a shot is waiting in the camera's memory (saving to PC with no card); handle 0xFFFF0001. */
   NikonObjectAddedInSdram: 0xc101,
+  /** Canon EOS: a new photo, in a GetEvent record (its object handle at byte 8 of the record). */
+  CanonEosObjectAddedEx: 0xc181,
 } as const;
 
 /** Object format codes for folders and associations: never downloaded. */
@@ -185,6 +194,24 @@ export function parseNikonEvents(bytes: Uint8Array): PtpEvent[] {
   const count = read.u16();
   const events: PtpEvent[] = [];
   for (let index = 0; index < count && read.remaining >= 6; index++) events.push({ code: read.u16(), params: [read.u32()] });
+  return events;
+}
+
+/**
+ * Canon EOS's GetEvent dataset: records of (uint32 size, uint32 type, then the record's fields), ending with a record of
+ * type 0. Only new photos are taken from it (the object handle at byte 8 of an ObjectAddedEx record); the rest (setting
+ * changes, the list of choices) is passed over by its size.
+ */
+export function parseCanonEosEvents(bytes: Uint8Array): PtpEvent[] {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const events: PtpEvent[] = [];
+  for (let at = 0; at + 8 <= bytes.length;) {
+    const size = view.getUint32(at, true);
+    const type = view.getUint32(at + 4, true);
+    if (type === 0 || size < 8 || at + size > bytes.length) break;
+    if (type === PTP_EVENT.CanonEosObjectAddedEx && size >= 12) events.push({ code: type, params: [view.getUint32(at + 8, true)] });
+    at += size;
+  }
   return events;
 }
 

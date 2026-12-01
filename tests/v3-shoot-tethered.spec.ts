@@ -64,10 +64,11 @@ test('Shoot tethered from a watched folder: frames land in Choose, the newest is
   const card = page.getByTestId('v3-tether');
   await expect(card).toContainText('Shoot tethered');
   await expect(card).toContainText('not verified on a camera yet');
-  // A browser offers only the folder: USB and camera Wi-Fi need the desktop app.
+  // A browser offers only the folder: USB, the camera's Wi-Fi link and camera Wi-Fi (FTP) need the desktop app.
   await expect(page.getByTestId('v3-tether-source-folder')).toBeChecked();
   await expect(page.getByTestId('v3-tether-source-usb')).toHaveCount(0);
   await expect(page.getByTestId('v3-tether-source-ftp')).toHaveCount(0);
+  await expect(page.getByTestId('v3-tether-source-wifi')).toHaveCount(0);
 
   await page.getByTestId('v3-tether-start').click();
   await expect(page.getByTestId('v3-tether-state')).toContainText('Watching the folder');

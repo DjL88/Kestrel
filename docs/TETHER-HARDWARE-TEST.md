@@ -54,6 +54,24 @@ Only if the camera offers FTP upload over its own Wi-Fi.
 2. In InFlight choose **A folder**, **Start shooting**, and choose that same folder.
 3. Take **5 shots**; each should arrive in Choose once it has finished arriving.
 
+## Test D: Wi-Fi link to the camera (PTP/IP)
+
+The camera's own "connect to a computer" over Wi-Fi: no FTP, no maker app, and no driver question on Windows.
+
+1. On the camera, find its Wi-Fi connection to a computer (on Nikon Z bodies it is in the Network menu; the exact name
+   depends on the model and firmware, so note what it is called on yours). Choose either joining your Wi-Fi network,
+   or the camera making its own network (then join that network from this computer first).
+2. Note the camera's address from its network information (for example 192.168.1.1).
+3. In InFlight, **Add** › **Shoot tethered** › **Wi-Fi link to the camera**. Type the address, press **Start shooting**
+   and choose an empty folder.
+4. If the camera asks whether to accept the computer, accept "InFlight". Record whether it asked, and whether it refused
+   with a message about pairing (some Nikon bodies accept only a computer paired once with Nikon's own Wireless
+   Transmitter Utility; if so, record that, and do not install anything you were not planning to).
+5. Take **5 shots** and a **burst of 5**. Each should arrive in Choose; Jobs reads "Shoot tethered · *camera name*".
+6. Walk out of range for 30 seconds: Jobs should say "Connection lost: …". Come back, press **Reconnect**, take
+   **2 more shots**.
+7. Press **Stop shooting** and check the folder as in Test A.
+
 ## Results (copy one table per camera and connection)
 
 | Item | Result |
@@ -62,9 +80,10 @@ Only if the camera offers FTP upload over its own Wi-Fi.
 | InFlight commit (Settings → Build information) | |
 | Computer and system (Windows 11 / macOS 15 …) | |
 | Camera, firmware | Nikon Z5 II, firmware … |
-| Connection | USB / camera Wi-Fi (FTP) / folder |
+| Connection | USB / Wi-Fi link (PTP/IP) / camera Wi-Fi (FTP) / folder |
 | Tether-Check output (Windows) | |
 | Camera found and connected (yes / no, words shown) | |
+| Wi-Fi link: did the camera ask to accept InFlight? Any pairing message? | |
 | Single shots arrived (of 5), seconds from shutter to Choose | |
 | Burst arrived (of 5) | |
 | RAW and JPEG both arrived | |
@@ -85,6 +104,6 @@ Windows gives a plugged-in camera to its own camera driver (WPD / MTP), and InFl
 USB interface for itself. So on Windows, Test A is expected to stop at "The camera is in use by another app or by the
 system's own camera driver" unless a WinUSB driver has been bound to the camera (which also stops Windows' own photo
 import for that camera until it is undone). We are **not** asking you to change drivers. Record what happens: it tells
-us whether to build the Windows USB link on WPD's own PTP pass-through next. Camera Wi-Fi does not have this problem.
+us whether to build the Windows USB link on WPD's own PTP pass-through next. Neither Wi-Fi way (Test B, Test D) has this problem.
 On a Mac, quit Photos and Image Capture first; macOS's camera service can still hold the camera, and that is worth
 recording too.

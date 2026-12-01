@@ -47,3 +47,10 @@ test('the live shoot goes first in the Jobs view and changes nothing when there 
   const job = liveShootJob(liveShootStarted('folder', 'F', null, 0), stop);
   assert.deepEqual(withLiveShoot(view, job, []).running.map((j) => j.id), ['live-shoot']);
 });
+
+test('a Wi-Fi link shoot is named by its camera and says it is connected, like USB', () => {
+  const state = withTetherStatus(liveShootStarted('wifi', 'Wedding', 'D:\Wedding', 0), { camera: 'Nikon Z5_2', fetching: null });
+  const job = liveShootJob(state, stop);
+  assert.equal(job.title, 'Shoot tethered · Nikon Z5_2');
+  assert.match(job.status, /Connected · waiting for the next shot/);
+});
