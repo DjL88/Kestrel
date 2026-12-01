@@ -22,7 +22,7 @@ const app = resolve(opt('app', join(root, 'src-tauri', 'target', 'release', plat
 const raw = resolve(opt('raw', join(root, 'raw-samples', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF')));
 const idleMs = Number(opt('idle', '90')) * 1000;
 const outDir = resolve(join(root, 'bench-v3'));
-const port = 4445;
+const port = 4455; // not 4445: tauri-driver puts its underlying WebDriver there
 const manual = platform() === 'win32';
 for (const [what, path] of [['the app', app], ['the photo', raw]]) if (!existsSync(path)) { console.error(`No ${what} at ${path}`); process.exit(2); }
 
