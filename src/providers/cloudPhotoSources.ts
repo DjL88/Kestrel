@@ -229,3 +229,9 @@ export async function pickFromGoogleDrive(fetchImpl: FetchLike = plainFetch): Pr
   }
   return files;
 }
+
+/** A current access token for a source's read sign-in (Google Drive's drive.file also covers files InFlight creates). */
+export async function sourceAccessToken(kind: OAuthSourceKind): Promise<string> {
+  try { return await accessTokenWith(photoSourceConnectionId(kind), PHOTO_SOURCES[kind], clientId(kind) ?? '', clientSecret(kind)); }
+  catch (error) { throw new SourceError(error instanceof Error && /Could not reach/.test(error.message) ? 'offline' : 'signIn'); }
+}
