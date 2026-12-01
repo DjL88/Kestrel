@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { drawnRows } from '../../../core/overlayRows';
+import { nameWordOptions, useNameRulesVersion } from '../../../v2/ui/utils/nameRules';
 import {
   addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setVersion,
   type ApplyScope, type ShareFinish,
@@ -179,7 +180,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const focusId = share && focus && share.shapes.some((s) => s.id === focus) ? focus : 'frame';
   const finish: ShareFinish | null = share ? finishOf(share, focusId) : null;
   // The video's end rows are the overlay rows of "Your frame" (Formats › Overlay), in words; none when there are none.
-  const videoRows = useMemo(() => (share ? drawnRows(finishOf(share, 'frame').overlay, facts).map((r) => r.text) : []), [share, facts]);
+  const names = useNameRulesVersion();
+  const videoRows = useMemo(() => (share ? drawnRows(finishOf(share, 'frame').overlay, facts, nameWordOptions()).map((r) => r.text) : []), [share, facts, names]);
   const videoPreview = useVideoPreview(video, mode === 'video' ? current : null, picks, reducedMotion, video.overlayEnd ? videoRows.length : 0);
 
   const go = useCallback((delta: number) => {
