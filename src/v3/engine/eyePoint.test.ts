@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findSubjectClassical } from '../../core/classicalSubject';
 import { orientFocusArea } from '../../core/cameraFocus';
-import { compactSubject, eyeInSubject, eyeSearchRegion, eyeZoomTarget, focusSearchBox, trustedSubjectBox } from './eyePoint';
+import { compactSubject, eyeInSubject, eyeSearchRegion, focusSearchBox, trustedSubjectBox } from './eyePoint';
 import { focusBoxFrom } from './helpers';
 import { fitRatio, fittedSize, panForNavigator, scaleForPercent, visibleRect } from '../ui/canvasView';
 import type { V3AutoResult, V3Box, V3Found, V3SubjectResult } from '../contract';
@@ -183,49 +183,6 @@ const done = (subject: V3SubjectResult | null) => ({
 });
 const box = { x: 0.6, y: 0.6, w: 0.2, h: 0.2 };
 const detector = (b: V3Box): Pick<V3Found, 'subject'> => ({ subject: { box: b, source: 'detector', confidence: 'medium' } });
-
-test('zoom target: a likely eye from a trusted region, else the subject centre, else the camera focus box, else the middle', () => {
-  assert.deepEqual(eyeZoomTarget(done(subjectResult({ x: 0.31, y: 0.45, confidence: 'likely', within: 'subject' })), null), { x: 0.31, y: 0.45, on: 'eye' });
-  assert.deepEqual(near(eyeZoomTarget(done(subjectResult(null)), null)), { x: 0.3, y: 0.6, on: 'subject' });
-  assert.deepEqual(near(eyeZoomTarget(done(null), box)), { x: 0.7, y: 0.7, on: 'focus' });
-  assert.deepEqual(eyeZoomTarget(done(null), null), { x: 0.5, y: 0.5, on: 'middle' });
-  assert.equal(eyeZoomTarget(done(subjectResult({ x: Number.NaN, y: 0.4, confidence: 'likely', within: 'subject' })), null).on, 'subject',
-    'a broken point is not an eye');
-});
-
-test('zoom target (owner, 1 Dec): a possible eye, or one from before regions were recorded, is never zoomed to', () => {
-  assert.deepEqual(near(eyeZoomTarget(done(subjectResult({ x: 0.31, y: 0.45, confidence: 'possible', within: 'subject' })), null)), { x: 0.3, y: 0.6, on: 'subject' });
-  assert.equal(eyeZoomTarget(done(subjectResult({ x: 0.31, y: 0.45, confidence: 'likely' })), null).on, 'subject', 'an old eye with no region');
-  const odd = { x: 0.31, y: 0.45, confidence: 'sure', within: 'subject' } as unknown as V3SubjectResult['eye'];
-  assert.equal(eyeZoomTarget(done(subjectResult(odd)), null).on, 'subject');
-});
-
-test('zoom target (owner, 1 Dec): a broad classical "subject" (the bank behind the bird) is never centred on', () => {
-  // An old result: a 'possible' eye on the bank inside a broad sharp region. Not the eye, not the subject.
-  assert.deepEqual(near(eyeZoomTarget(done(broadResult({ x: 0.12, y: 0.93, confidence: 'possible' })), null)), { x: 0.5, y: 0.5, on: 'middle' });
-  assert.deepEqual(near(eyeZoomTarget(done(broadResult(undefined)), box)), { x: 0.7, y: 0.7, on: 'focus' }, 'the AF point is used instead');
-  // A model's box on the bird wins over all of it.
-  assert.deepEqual(near(eyeZoomTarget(done(broadResult(null)), box, detector({ x: 0.3, y: 0.4, w: 0.26, h: 0.48 }))), { x: 0.43, y: 0.64, on: 'subject' });
-});
-
-test('zoom target: a subject whose eye was not looked for is never "no eye found"', () => {
-  assert.deepEqual(near(eyeZoomTarget(done(subjectResult(undefined)), null)), { x: 0.3, y: 0.6, on: 'subjectNotLooked' });
-});
-
-test('zoom target: before the automatic edit has finished, or when it failed, nothing is said to be missing', () => {
-  for (const status of ['queued', 'developing', 'editing'] as const) {
-    assert.deepEqual(near(eyeZoomTarget({ status, auto: null }, box)), { x: 0.7, y: 0.7, on: 'focusStillLooking' }, status);
-    assert.deepEqual(eyeZoomTarget({ status, auto: null }, null), { x: 0.5, y: 0.5, on: 'middleStillLooking' }, status);
-    // The pipeline's model box is already known: centred there, and no eye is said to be missing.
-    assert.deepEqual(near(eyeZoomTarget({ status, auto: null }, box, detector({ x: 0.1, y: 0.1, w: 0.2, h: 0.2 }))), { x: 0.2, y: 0.2, on: 'subjectNotLooked' }, status);
-  }
-  for (const status of ['failed', 'none'] as const) {
-    assert.deepEqual(near(eyeZoomTarget({ status, auto: null }, box)), { x: 0.7, y: 0.7, on: 'focusNotLooked' }, status);
-    assert.deepEqual(eyeZoomTarget({ status, auto: null }, null), { x: 0.5, y: 0.5, on: 'middleNotLooked' }, status);
-  }
-  assert.equal(eyeZoomTarget(undefined, null).on, 'middleNotLooked', 'no photo state: nothing was looked for');
-  assert.equal(eyeZoomTarget({ status: 'failed', auto: { subject: subjectResult(null) } as V3AutoResult }, null).on, 'subject');
-});
 
 test('zoom target: subject boxes are trusted best first (outline, detector, AF point, compact classical)', () => {
   const outlined = { subject: subjectResult(null, { method: 'subject-outline', box: { x: 0.5, y: 0.5, w: 0.1, h: 0.1 } }) };

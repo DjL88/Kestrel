@@ -2219,6 +2219,7 @@ export const gd: AreaTranslation<typeof source> = {
     role: {
       detector: 'Lorgaidh e cuspairean',
       detectorTandem: 'Dàrna lorgair chuspairean',
+      eyes: "Sùilean bheathaichean",
       mask: 'Masg cuspair',
       fineEdges: "Oirean mionaideach a’ chuspair",
       speciesCheck: "Dàrna beachd air a’ ghnè",
