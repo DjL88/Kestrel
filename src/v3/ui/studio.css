@@ -13,6 +13,8 @@
 .v3-slider-group-head { display: flex; align-items: center; gap: 8px; }
 .v3-slider-group-head h3 { margin: 0; flex: 1; }
 .v3-slider-group-head .v3-button { min-height: var(--v3-target, 44px); }
+.v3-wb { padding-bottom: 8px; margin-bottom: 4px; border-bottom: 1px solid var(--v3-line, rgba(127, 127, 127, 0.25)); }
+.v3-wb-source { margin: 0; font-size: 13px; }
 .v3-slider-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .v3-slider-head output { font-family: var(--font-mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; }
 .v3-slider-value {
