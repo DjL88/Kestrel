@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { desktopPackUpstream } from './build-desktop-guard.mjs';
 import { DEFAULT_HOST, completePacks, fetchList, readList } from './fetch-bundled-models.mjs';
+import { PACK_RESOURCE_DIR, readPackNotices, stagePackResources } from './pack-resources.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -23,6 +24,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export function desktopPackEnv(bundledPacks, env = {}) {
   return {
     VITE_BUNDLED_PACKS: bundledPacks.join(','),
+    // They are installer resources read from disk, not part of the app's embedded web files (scripts/pack-resources.mjs).
+    VITE_PACKS_IN_RESOURCES: '1',
     // The packs it does not carry can still be downloaded, from the models bucket by checksum.
     VITE_MODEL_PACK_HOST: env.VITE_MODEL_PACK_HOST || DEFAULT_HOST,
     // V3 packs the bucket does not hold yet download from their pinned upstream revision (checked by SHA-256 as ever).
@@ -82,7 +85,8 @@ export function strayPackFiles(entries, bundledPacks) {
  * The largest pack file this step lets ride into the app's web files. Tauri embeds the built dist/ inside the
  * executable (brotli), so each read of an embedded file is unpacked in memory on top of the program's own copy, and a
  * universal macOS installer holds one copy per architecture. BioCLIP 2's 608 MB encoder would put that installer near
- * GitHub's 2 GiB per-file limit, so such a pack is held back until packs are installer resources read from disk.
+ * GitHub's 2 GiB per-file limit, so such a pack is held back when packs are embedded. Desktop builds now carry packs as
+ * installer resources read from disk (scripts/pack-resources.mjs), so prepareDesktopPacks applies no limit by default.
  */
 export const EMBED_LIMIT_BYTES = 128 * 1024 * 1024;
 
@@ -103,10 +107,11 @@ export function carriedBytes(entries, bundledPacks) {
  * file that is not pending and cannot be fetched stops the build, so an installer never quietly drops a pack the owner
  * asked to ship inside it (1 Dec 2026). A pending file only leaves its pack a download, and the build says so.
  */
-export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1', folder = join(root, 'public', 'models'), fetchFiles = fetchList, listText, embedLimit = EMBED_LIMIT_BYTES } = {}) {
-  const packList = readList(listText ?? readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8'));
-  // Packs fetched here ride into the executable with the web files, so a pack with a file too large to embed is held
-  // back (still a download) rather than stopping the build or bloating the installer.
+export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1', folder = join(root, 'public', 'models'), resourceFolder = PACK_RESOURCE_DIR, fetchFiles = fetchList, listText, embedLimit = null } = {}) {
+  const text = listText ?? readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8');
+  const packList = readList(text);
+  // The carried packs are installer resources here (stagePackResources below), so no limit applies by default; a caller
+  // that embeds packs in the web files passes EMBED_LIMIT_BYTES, and a pack with a larger file is held back (a download).
   const tooLarge = packsTooLargeToEmbed(packList, embedLimit);
   if (tooLarge.size) log.warn(`Too large to embed in the app's executable, so left out of this installer and still a download: ${[...tooLarge].join(', ')} (a file over ${megabytes(embedLimit)} MB). Such packs ship once packs are installer resources.`);
   const packFetch = await fetchPacks(packList.filter((entry) => !tooLarge.has(entry.pack)), folder, fetchFiles);
@@ -123,7 +128,12 @@ export async function prepareDesktopPacks(env = process.env, log = console, { st
     const path = join(folder, file);
     if (existsSync(path)) { rmSync(path, { force: true }); log.log(`Removed ${file}: its pack is not in this installer.`); }
   }
-  log.log(`Optional packs in this installer: ${bundledPacks.length ? bundledPacks.join(', ') : 'none'} (${megabytes(carriedBytes(packList, bundledPacks))} MB of pack files). Any others stay downloads.`);
+  // The carried packs become installer resources (one copy per installer, read from disk); the web build strips them
+  // from the app's embedded files (scripts/pack-resources.mjs).
+  // Each carried pack's licence and notice files go beside it (models/desktop-packs.json "notices").
+  const staged = stagePackResources(packList, bundledPacks, folder, resourceFolder, readPackNotices(text));
+  for (const file of staged.removed) log.log(`Removed ${file} from the installer resources: it is not a pack file this installer carries.`);
+  log.log(`Optional packs in this installer: ${bundledPacks.length ? bundledPacks.join(', ') : 'none'} (${megabytes(carriedBytes(packList, bundledPacks))} MB of pack files, as installer resources). Any others stay downloads.`);
   return desktopPackEnv(bundledPacks, env);
 }
 

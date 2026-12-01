@@ -1,4 +1,5 @@
-RTMPose-m trained on AP-10K (animal eyes for Zoom to eye, opt-in download)
+RTMPose-m trained on AP-10K (animal eyes for Zoom to eye; carried by the desktop installer once its copy is in the
+models bucket, otherwise an opt-in download)
 
 Model: rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206 (OpenMMLab MMPose model zoo),
 config projects/rtmpose/rtmpose/animal_2d_keypoint/rtmpose-m_8xb64-210e_ap10k-256x256.py
@@ -10,11 +11,12 @@ and Benchmarks, https://github.com/AlexTheBad/AP-10K . AP-10K annotations are li
 Attribution 4.0 International licence (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/ .
 Pretrained on AI Challenger and COCO keypoints (COCO annotations CC BY 4.0).
 
-InFlight downloads, only after the person agrees, OpenMMLab's own ONNX SDK export of that checkpoint, byte for byte
+The desktop installer carries (no download, owner 1 Dec 2026) once the models bucket holds it, and otherwise InFlight
+downloads only after the person agrees, OpenMMLab's own ONNX SDK export of that checkpoint, byte for byte
 (end2end.onnx in rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206.zip, mirrored at
 https://huggingface.co/Tau-J/RTMPose, zip sha256 2d75445331cf2f21d6e164430f96ffa765cd874872965ae1736932dda03987f0):
   rtmpose-m-ap10k-256.onnx   sha256 1cfd1c86e0d9e5d5f95178bcd95ee9a4e8386a624cd3c57519f27ff58cac7f28   54,478,120 bytes
 No weights were retrained or changed. InFlight uses only the two eye points it finds, inside the subject's own box.
 
-Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0 (full text installed beside the weights as Apache-2.0.txt)
 Copyright 2018-2023 OpenMMLab. All rights reserved.
