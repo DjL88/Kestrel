@@ -49,16 +49,6 @@ export const places = {
   msgNothingToStep: "No slider in use yet. Click a slider first, then the dial changes it.",
   // Zoom to eye (Edit's E): only where the view went, never a claim that the eye is sharp.
   zoomEye: "Zoom to eye",
-  msgZoomEye: "100%, centred on a likely eye. Focus is not checked.",
-  msgZoomNoEyeSubject: "No eye found: 100%, centred on the subject.",
-  msgZoomNoEyeFocus: "No eye or subject found: 100%, centred on the camera's focus point.",
-  msgZoomNoEyeMiddle: "No eye or subject found: 100%, centred on the middle.",
-  msgZoomPossibleEye: "100%, centred on a possible eye. Check it; focus is not checked.",
-  msgZoomNoEyeLooked: "No eye looked for: 100%, centred on the subject.",
-  msgZoomStillFocus: "Still looking for the subject: 100%, centred on the camera's focus point.",
-  msgZoomStillMiddle: "Still looking for the subject: 100%, centred on the middle.",
-  msgZoomNotLookedFocus: "Subject not looked for: 100%, centred on the camera's focus point.",
-  msgZoomNotLookedMiddle: "Subject not looked for: 100%, centred on the middle.",
 
   // Key sheet
   keySheetTitle: "Keys",

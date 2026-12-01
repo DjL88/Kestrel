@@ -218,11 +218,36 @@ test('every social format has its platform size (V2 export sizes reused); others
 });
 
 test("At each platform's size only ever makes a file smaller, never larger", () => {
-  assert.deepEqual(platformFit('ig45', { width: 3200, height: 4000 }), { width: 1080, height: 1350 });
+  assert.deepEqual(platformFit('ig45', { width: 3200, height: 4000 }), { width: 1080, height: 1350, source: { x: 0, y: 0, width: 3200, height: 4000 } });
   assert.equal(platformFit('ig45', { width: 800, height: 1000 }), null, 'already smaller: saved as it is, never enlarged');
   assert.equal(platformFit('ig45', { width: 1080, height: 1350 }), null);
   assert.equal(platformFit('a4', { width: 5000, height: 7000 }), null, 'prints are always full size');
   assert.equal(platformFit('frame', { width: 6000, height: 4000 }), null);
   const odd = platformFit('ig191', { width: 4000, height: 2094 })!;
   assert.ok(odd.width <= 1080 && odd.height <= 566);
+});
+
+test("At each platform's size is the platform's exact pixels, the rounded ratio trimmed evenly, never stretched (P0.6)", () => {
+  // Before: 1.91:1 shapes scaled whole landed short (1080 × 565, 1200 × 628, 1197 × 627).
+  const z8 = (w: number, h: number) => ({ width: w, height: h });
+  assert.deepEqual(platformFit('ig191', z8(8256, 4323)), { width: 1080, height: 566, source: { x: 3, y: 0, width: 8249, height: 4323 } });
+  assert.deepEqual(platformFit('fb191', z8(8256, 4323)), { width: 1200, height: 630, source: { x: 11, y: 0, width: 8234, height: 4323 } });
+  assert.deepEqual(platformFit('li191', z8(8256, 4323)), { width: 1200, height: 627, source: { x: 0, y: 4, width: 8256, height: 4314 } });
+  // Every platform shape at real sensor sizes: exactly the platform's pixels, from a source of the same ratio (to a
+  // pixel) that lies inside the shape, so nothing is stretched, padded or enlarged.
+  for (const preset of SHARE_PRESETS) {
+    const target = platformPixels(preset.id);
+    if (!target || !preset.aspect) continue;
+    for (const long of [8256, 6048, 4032]) {
+      const ratio = preset.aspect;
+      const output: { width: number; height: number } = ratio >= 1 ? z8(long, Math.round(long / ratio)) : z8(Math.round(long * ratio), long);
+      const fit = platformFit(preset.id, output);
+      if (!fit) continue;
+      assert.deepEqual([fit.width, fit.height], [target.width, target.height], `${preset.id} at ${output.width} × ${output.height}`);
+      const { source } = fit;
+      assert.ok(source.x >= 0 && source.y >= 0 && source.x + source.width <= output.width && source.y + source.height <= output.height, preset.id);
+      assert.ok(Math.abs(source.width - source.height * (target.width / target.height)) <= 1, `${preset.id}: no stretch`);
+      assert.ok(source.width >= target.width && source.height >= target.height, `${preset.id}: never enlarged`);
+    }
+  }
 });

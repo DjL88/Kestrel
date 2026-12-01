@@ -23,6 +23,7 @@ import type { PhotoFraming } from '../core/photoFraming';
 import type { HealSpot } from '../core/heal';
 import type { SubjectName } from '../core/subjectName';
 import type { EditPart } from './engine/editParts';
+import type { CaptureStamp } from '../core/types';
 
 /** A photo's subject name with how sure it is and who gave it (src/core/subjectName.ts). Never "may be …" in the name. */
 export type V3SubjectName = SubjectName;
@@ -65,6 +66,11 @@ export interface V3Exif {
    * because the common one (Nikon's in-camera protect) is a file-system attribute a browser cannot see.
    */
   cameraFlag?: 'protected' | 'rejected';
+  /**
+   * The capture dates exactly as the file wrote them (camera clock, and its time-zone offset when the file has one), for
+   * Share › "Include camera details". Absent when the file has none: an export never claims a date it was not given.
+   */
+  capture?: CaptureStamp;
 }
 
 /** A box as fractions 0..1 of the upright picture. */
@@ -376,6 +382,11 @@ export interface V3ExportRequest {
    * service cannot do is made on this device instead, never dropped.
    */
   cloud?: V3CloudRoute;
+  /**
+   * Share › "Include camera details": the original's camera, lens, exposure and capture dates in each saved JPEG
+   * (src/core/exportExif.ts). Off unless the person turns it on; never location.
+   */
+  cameraDetails?: boolean;
 }
 
 /** Where and how an export may use the processing service (services/processing/). */
@@ -613,6 +624,11 @@ export interface V3LinkedFile {
    * refuses a file whose size or time on disk changed meanwhile. Absent where ranged reading is not offered.
    */
   openRanges?(): Promise<{ blob: { readonly size: number; slice(start?: number, end?: number): unknown; arrayBuffer(): Promise<ArrayBuffer> }; done(): Promise<void> }>;
+  /**
+   * The desktop app's native full-size 16-bit develop of this original, read by the app itself (the RAW never crosses the
+   * bridge), with the same checks as `read`. Absent where there is no native decoder.
+   */
+  developFullNative?(): Promise<ArrayBuffer>;
 }
 
 export interface V3Engine {

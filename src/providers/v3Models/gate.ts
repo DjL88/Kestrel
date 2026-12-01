@@ -11,7 +11,7 @@ import licenceRegistry from '../../../models/licences.json';
 import { ownerSwitchOffForModel } from '../../core/featureSwitches';
 import { entryFor, type LicenceRegistry } from '../../core/modelLicences';
 import {
-  BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, optionalModelBytes, optionalModelFitsDevice,
+  BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, RTMPOSE_AP10K, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, optionalModelBytes, optionalModelFitsDevice,
   type ModelTier, type OptionalModel,
 } from '../../core/optionalModels';
 import type { LicenceVerdict } from '../../core/featureSwitches';
@@ -20,7 +20,7 @@ import { packDeviceTier } from '../desktopShell';
 import { downloadOptionalModel, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
-const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2].map((model) => [model.id, model]));
+const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2, RTMPOSE_AP10K].map((model) => [model.id, model]));
 
 /** The licence verdict models/licences.json gives a pack id, or undefined when it has no entry. */
 export const v3PackVerdict = (packId: string, registry: LicenceRegistry = REGISTRY): LicenceVerdict | undefined =>
@@ -70,7 +70,7 @@ export function v3PackChoices(): V3ModelChoices {
 export function setV3PackChoice(role: V3ModelRole, on: boolean): void {
   try { globalThis.localStorage?.setItem(CHOICE_KEY, JSON.stringify({ ...v3PackChoices(), [role]: on })); } catch { /* storage blocked: the default stands */ }
 }
-const v3PackRoles: readonly V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks'];
+const v3PackRoles: readonly V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks', 'eyePoints'];
 
 // ---- What V3 asks ----------------------------------------------------------------------------------------------------
 

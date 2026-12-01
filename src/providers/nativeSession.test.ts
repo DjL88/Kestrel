@@ -90,7 +90,8 @@ test('native threads: the import lane of the core budget with a photo on screen,
   assert.equal(nativeModelThreads(8), 4);
   assert.equal(nativeModelThreads(32), 4);
   assert.equal(nativeModelThreads(2), 1);
-  assert.equal(nativeModelThreads(undefined), 2);
+  // Unknown core count. Not `undefined`: that takes the default, this machine's cores (2-core Cloud Build gave 1).
+  assert.equal(nativeModelThreads(null), 2);
 });
 
 test('runNative: a reading is kept under a key, later taps refer to it with no bytes, and "not kept" reaches the caller', async () => {

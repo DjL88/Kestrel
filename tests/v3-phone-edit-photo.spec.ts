@@ -15,7 +15,8 @@ test('Phone Edit: the photo is the biggest thing, and the Jobs line is there and
     return (f.width * f.height) / (innerWidth * innerHeight);
   });
   test.info().annotations.push({ type: 'phone edit', description: `photo ${(share * 100).toFixed(1)}% of the screen` });
-  expect(share).toBeGreaterThanOrEqual(0.5);
+  // Owner, 1 Dec: about 68% once Undo, Redo and Share moved up into the top bar (55% before, with a thumb row).
+  expect(share).toBeGreaterThanOrEqual(0.66);
   await page.getByTestId('v3-edit-sheet').getByRole('tab', { name: /^Auto/ }).click({ timeout: 5_000 });
   await expect(page.getByTestId('v3-edit-sheet')).toHaveAttribute('data-sheet', 'half');
   const line = page.getByTestId('v3-jobs-line');

@@ -397,3 +397,32 @@ No wrong name on 15 photos; two unknowns. **Not tested:** the European rabbit (n
 **Rebuilt 26 Nov 2026.** The 25 Nov run's file (`2c7c7240…`) was never uploaded, and its workflow artifact had gone, so no installer could include the pack. The same script was re-run on the Windows laptop (Python 3.12, the workflow's pinned packages, the same pinned sources). The weight-only fp16 file is the same size, 92,215,270 B, with SHA-256 `edcf2b66…c797` (byte-level export details differ between machines). It passed the same gate with the same figures: mean diff ≤ 7e-5, lowest IoU 0.9995, edge band ≤ 0.0045. Uploaded to `kestrel-hosting-kestrel-models/bundled/edcf2b66…/birefnet-lite-w16.onnx`; the cache name moved to `kestrel-birefnet-lite-v2`.
 
 The app uses it only in the desktop app, and only when the person downloads it. When the built-in U²-Netp mask and BiRefNet find the same subject (IoU ≥ 0.6), BiRefNet's soft edges become the subject mask (`refineSubjectGrid`). Otherwise U²-Netp's mask stays. **Not measured:** the speed in the desktop app's own runtime (single-thread WebAssembly, expect several times the 7.6 s above), and edges on real feathers and fur.
+
+## RTMPose-m AP-10K: animal eyes for Zoom to eye (owner decision 1 Dec 2026)
+
+| | |
+| --- | --- |
+| Pack | `rtmpose-m-ap10k` (`src/core/optionalModels.ts` `RTMPOSE_AP10K`), V3 role `eyePoints`, kill switch `eye-points`, licence AMBER (owner accepted 1 Dec 2026, 11:10 UTC) |
+| Model | MMPose RTMPose-m, SimCC head, trained on AP-10K after AI Challenger and COCO pretraining (`rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206`). Apache-2.0 code and weights; AP-10K annotations CC BY 4.0 (attribution in `docs/notices/rtmpose.txt`). Not trained or changed by us |
+| File | `rtmpose-m-ap10k-256.onnx`: 54,478,120 B, SHA-256 `1cfd1c86e0d9e5d5f95178bcd95ee9a4e8386a624cd3c57519f27ff58cac7f28`. This is OpenMMLab's own ONNX SDK export (`end2end.onnx`) byte for byte, from the zip on Hugging Face `Tau-J/RTMPose` (zip SHA-256 `2d75445331cf2f21d6e164430f96ffa765cd874872965ae1736932dda03987f0`). `scripts/v3/fetch-v3-packs.ts` takes it from the zip and checks both pins |
+| Input and output | `input` [1, 3, 256, 256] RGB, ImageNet mean and std; a square crop round the subject box grown 1.25×. `simcc_x` and `simcc_y` [1, 17, 512]. AP-10K points 0 and 1 are the left and right eyes. Decoding and the eye rule are in `src/core/animalPose.ts` |
+| Where it runs | Desktop: native ONNX Runtime (`createModelSession`). Elsewhere: onnxruntime-web WASM in its own worker. It runs only when Zoom to eye is pressed, never on import |
+| Rule | Only kinds it covers (mammals, or kind unknown); never birds. The better eye must score at least 0.7 (the smaller SimCC peak) and lie inside the subject's box or outline. Otherwise: the camera's focus area, then the middle of the crop or picture, with words that say which and why |
+
+**Measured 1 Dec 2026** (onnxruntime 1.29 CPU in Python, cloud container; CC0 Commons photos from `scripts/v3/subject-photos.mjs`, boxes marked by hand). Load 244 ms; 19–29 ms per photo. Fox, red squirrel and roe deer: the better eye scored 1.52, 1.03 and 1.00, and landed on the eye. Inside a bird's box (robin, dipper): 0.17 to 0.42. The in-app proof is `tests/v3-eye-model-real.spec.ts` (opt-in; `playwright.v3-packs.config.ts`).
+
+**Owner action (needs approval; nothing was uploaded from a session).** Upload the file to the models bucket's `bundled/` folder, as for BioCLIP 2. Run this in PowerShell with `gsutil` signed in:
+
+```powershell
+$zip = 'rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206.zip'
+Invoke-WebRequest "https://huggingface.co/Tau-J/RTMPose/resolve/main/rtmposev1/onnx_sdk/$zip" -OutFile $zip
+if ((Get-FileHash $zip -Algorithm SHA256).Hash.ToLower() -ne '2d75445331cf2f21d6e164430f96ffa765cd874872965ae1736932dda03987f0') { throw "$zip does not match its pin" }
+Expand-Archive $zip -DestinationPath rtmpose-zip -Force
+$f = 'rtmpose-m-ap10k-256.onnx'; $sha = '1cfd1c86e0d9e5d5f95178bcd95ee9a4e8386a624cd3c57519f27ff58cac7f28'
+Copy-Item 'rtmpose-zip\20230831\rtmpose_onnx\rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206\end2end.onnx' $f
+if ((Get-Item $f).Length -ne 54478120 -or (Get-FileHash $f -Algorithm SHA256).Hash.ToLower() -ne $sha) { throw "$f does not match its pin" }
+gsutil -h "Cache-Control:public, max-age=31536000, immutable" cp -n $f "gs://kestrel-hosting-kestrel-models/bundled/$sha/$f"
+```
+
+Then `curl -I https://storage.googleapis.com/kestrel-hosting-kestrel-models/bundled/1cfd1c86e0d9e5d5f95178bcd95ee9a4e8386a624cd3c57519f27ff58cac7f28/rtmpose-m-ap10k-256.onnx` should answer 200. Until then the pack is offered but its download fails with a calm message. Zoom to eye still works through the focus area and middle.
+

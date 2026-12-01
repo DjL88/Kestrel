@@ -13,6 +13,11 @@ export interface PhotoStub {
   species?: SpeciesAnswer | 'unknown';
   /** Draw an outline (an oval filling the subject box) as the outline pack would. */
   outline?: boolean;
+  /**
+   * What the animal eyes pack answers for Zoom to eye: an eye (fractions of the picture, with its score), null for
+   * "looked, no confident eye", or 'not-usable' (the pack is not on this device). Absent: not usable.
+   */
+  eye?: { x: number; y: number; score: number } | null | 'not-usable';
 }
 
 export interface ModelStubs {
