@@ -9,6 +9,7 @@
  */
 import { encodeJpeg, jpegQualityPercent } from '../../core/jpegEncode';
 import { rgb16ToRgba, type Rgb16Image } from '../../core/master16';
+import { tagSrgbJpegBytes } from '../../core/iccEmbed';
 import { instantiateRawWasm, wasmSimdSupported, type RawWasm } from '../../providers/wasiShim';
 
 const assets: Record<string, string> = (() => {
@@ -52,5 +53,7 @@ export async function encodeSavedJpeg(picture: Rgb16Image, quality: number): Pro
     bytes = null;
   }
   bytes ??= encodeJpeg({ width: picture.width, height: picture.height, data: rgb16ToRgba(picture) }, percent);
-  return new Blob([bytes as BlobPart], { type: 'image/jpeg' });
+  // The encoders write no colour tag; the pixels are sRGB, so the file says so (P0.6), whichever encoder made it, as
+  // the processing service's render.ts does: device and cloud files stay byte for byte the same.
+  return new Blob([tagSrgbJpegBytes(bytes) as BlobPart], { type: 'image/jpeg' });
 }

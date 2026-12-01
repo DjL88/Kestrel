@@ -17,12 +17,13 @@ import { fileURLToPath } from 'node:url';
 /** The quality of the JPEG made from each develop for the comparison (the V3 default save quality). */
 export const PARITY_JPEG_QUALITY = 92;
 
-export interface ParityRow { file: string; developSha256?: string; jpegSha256?: string }
+/** `jpegColourTag`: the saved JPEG's colour tag (src/core/iccEmbed.ts readColourTag); every engine's must be 'icc'. */
+export interface ParityRow { file: string; developSha256?: string; jpegSha256?: string; jpegColourTag?: string }
 
-interface Report { engine?: string; files?: { metrics: { file: string }; facts: { developSha256?: string; jpegSha256?: string } }[] }
+interface Report { engine?: string; files?: { metrics: { file: string }; facts: { developSha256?: string; jpegSha256?: string; jpegColourTag?: string } }[] }
 
 export function rowsOf(report: Report): ParityRow[] {
-  return (report.files ?? []).map((f) => ({ file: f.metrics.file, developSha256: f.facts.developSha256, jpegSha256: f.facts.jpegSha256 }));
+  return (report.files ?? []).map((f) => ({ file: f.metrics.file, developSha256: f.facts.developSha256, jpegSha256: f.facts.jpegSha256, jpegColourTag: f.facts.jpegColourTag }));
 }
 
 /** Plain lines for each difference; empty when every file is the same in both. */
@@ -35,6 +36,9 @@ export function compareParity(a: ParityRow[], b: ParityRow[]): string[] {
     if (!row.developSha256 || !other.developSha256) problems.push(`${row.file}: no develop digest recorded`);
     else if (row.developSha256 !== other.developSha256) problems.push(`${row.file}: the 16-bit develop differs (WebAssembly ${row.developSha256.slice(0, 12)}, native ${other.developSha256.slice(0, 12)})`);
     if (row.jpegSha256 !== other.jpegSha256) problems.push(`${row.file}: the saved JPEG differs`);
+    if (row.jpegColourTag !== 'icc' || other.jpegColourTag !== 'icc') {
+      problems.push(`${row.file}: the saved JPEG must say sRGB (ICC) in both engines (WebAssembly ${row.jpegColourTag ?? 'not recorded'}, native ${other.jpegColourTag ?? 'not recorded'})`);
+    }
     byFile.delete(row.file);
   }
   for (const file of byFile.keys()) problems.push(`${file}: missing from the WebAssembly report`);

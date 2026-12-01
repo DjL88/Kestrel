@@ -81,29 +81,20 @@ jobs:
       - name: SFTP client unit tests
         if: matrix.os == 'ubuntu-24.04'
         run: cargo test --manifest-path crates/kestrel-sftp/Cargo.toml
-      # The bundled models are not in git (models/bundled-models.json); npm run build fetches them by checksum from the
-      # public models bucket. Cached by the list, so they download once per change, not on every run.
+      # The species lists the unit tests read are not in git (models/test-only-models.json; models/bundled-models.json is
+      # empty since 1 Dec 2026). npm run models:fetch gets them by checksum from the models bucket, cached by the lists.
       - uses: actions/cache@v4
         with:
           path: |
-            public/models/clip-vit-b32-vision-uint8.onnx
-            public/models/dinov2-small-fp16.onnx
             public/models/species-world.json
             public/models/species-mammals.json
             public/models/species-reptiles.json
             public/models/species-amphibians.json
             public/models/species-odonata.json
             public/models/species-lepidoptera.json
-          key: bundled-models-${{ hashFiles('models/bundled-models.json') }}
-      # Native installers must ship functional offline species recognition.
-      # The public release model is checked against its pinned SHA-256 + size
-      # by the fetch script; a missing/corrupt asset fails the build.
-      - uses: actions/cache@v4
-        with:
-          path: public/models/bioclip-image-int8.onnx
-          key: species-bioclip-int8-ea4095eb31a27964
-      - name: Verify and package offline species recognition
-        run: npm run model:species
+          key: bundled-models-${{ hashFiles('models/bundled-models.json', 'models/test-only-models.json') }}
+      # No BioCLIP v1 species model (bioclip-image-int8.onnx) here since 1 Dec 2026: it is RED, the build stripped it
+      # anyway (scripts/red-model-files.mjs), and InFlight V3 never runs it (V3 species names come from BioCLIP 2).
       # The same optional model packs as a local `npm run desktop:build` (scripts/desktop-packs.mjs): the ones this installer
       # carries (models/desktop-packs.json, fetched and checked by SHA-256), and where it downloads the others. Without
       # this a CI installer offered no V3 packs.
@@ -116,15 +107,9 @@ jobs:
         run: node scripts/desktop-packs.mjs --github-env
       - name: Build the desktop app (unsigned, debug)
         if: ${{ !inputs.release }}
-        env:
-          VITE_SPECIES_MODEL_URL: /models/bioclip-image-int8.onnx
-          VITE_SPECIES_MODEL_BUNDLED: 'true'
         run: npx tauri build --debug --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - name: Build the desktop app (unsigned, optimised release)
         if: ${{ inputs.release }}
-        env:
-          VITE_SPECIES_MODEL_URL: /models/bioclip-image-int8.onnx
-          VITE_SPECIES_MODEL_BUNDLED: 'true'
         run: npx tauri build --config '{"bundle":{"createUpdaterArtifacts":false}}'
       - uses: actions/upload-artifact@v4
         with:

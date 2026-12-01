@@ -5,6 +5,7 @@
  * logged.
  */
 import { encodeJpeg, jpegQualityPercent } from '../../../src/core/jpegEncode';
+import { tagSrgbJpegBytes } from '../../../src/core/iccEmbed';
 import { decodeProcessingRequest, type ProcessingRequestHeader, type ProcessingResultFacts } from '../../../src/core/processingWire';
 import { encodeTiff16, frameAndEditRgb16, master16Blocker, rgb16ToRgba, type Rgb16Image } from '../../../src/core/master16';
 import { downscaleRgb16InLight } from '../../../src/core/rgb16Output';
@@ -47,9 +48,10 @@ export async function processOriginal(header: ProcessingRequestHeader, original:
     return { bytes: new Uint8Array(await encodeTiff16(picture).arrayBuffer()), contentType: 'image/tiff', facts };
   }
   // The app's own encoder (crates/kestrel-raw/src/jpeg_encode.rs, natively or as WebAssembly; src/core/jpegEncode.ts
-  // when neither is there): the same bytes every way, so a cloud save is byte for byte the file the device would save.
+  // when neither is there): the same bytes every way, so a cloud save is byte for byte the file the device would save,
+  // sRGB tag included (the encoders write none; jpegSave.ts tags the device's file the same way).
   const quality = jpegQualityPercent(header.output.quality);
-  const bytes = (await developer.encodeJpeg?.(picture, quality)) ?? encodeJpeg({ data: rgb16ToRgba(picture), width, height }, quality);
+  const bytes = tagSrgbJpegBytes((await developer.encodeJpeg?.(picture, quality)) ?? encodeJpeg({ data: rgb16ToRgba(picture), width, height }, quality));
   picture = null;
   return { bytes, contentType: 'image/jpeg', facts };
 }

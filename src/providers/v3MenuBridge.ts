@@ -31,6 +31,8 @@ const V3_MENU: Record<string, readonly V3CommandId[]> = {
   // In Edit, the picks grid (G there); elsewhere Choose.
   'view-grid': ['view.picks', 'place.choose'],
   'help-shortcuts': ['help.keys'],
+  // Help › Build information… opens Settings at About (Credits, Licences and the build), as V2 opens its build details.
+  'help-build': ['app.about'],
   'settings-open': SETTINGS,
   appearance: SETTINGS,
   'macro-pad': SETTINGS,

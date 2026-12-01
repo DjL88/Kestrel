@@ -32,6 +32,7 @@ import { compare, crop, ncc, orient, thumbnail, type Comparison, type Picture } 
 import { judge, missedTargets, TARGET, type Baseline, type FileMetrics } from './gate';
 import { encodePng, sideBySide } from './png';
 import { encodeJpeg } from '../../src/core/jpegEncode';
+import { readColourTag, tagSrgbJpegBytes } from '../../src/core/iccEmbed';
 import { rgb16ToRgba } from '../../src/core/master16';
 import { PARITY_JPEG_QUALITY } from './parity';
 
@@ -72,6 +73,7 @@ const cropCount = Number(arg('crops') ?? 8);
 
 mkdirSync(OUT, { recursive: true });
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
 const mb = () => Math.round(process.memoryUsage().rss / 1e6);
 
 let wasmModule: WebAssembly.Module | null = null;
@@ -79,7 +81,7 @@ let cargoBinary: string | null = null;
 let jpegBinary: string | null = null;
 
 /** SHA-256 of the last develop's 16-bit bytes, and of the JPEG InFlight's own encoder makes from it (parity.ts). */
-let lastDigests: { developSha256: string; jpegSha256: string } | null = null;
+let lastDigests: { developSha256: string; jpegSha256: string; jpegColourTag: string } | null = null;
 
 async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   let out: Uint8Array;
@@ -119,9 +121,15 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   // (parity.ts compares the engines); each engine's JPEG must also be the JavaScript encoder's, byte for byte.
   const jsJpeg = encodeJpeg({ width, height, data: rgb16ToRgba({ width, height, data: samples }) }, PARITY_JPEG_QUALITY);
   if (!Buffer.from(engineJpeg).equals(Buffer.from(jsJpeg))) throw new Error(`the ${engine} JPEG encoder differs from src/core/jpegEncode.ts`);
+  // The saved file is the encoder's JPEG with the sRGB tag the app adds on every path (jpegSave.ts, render.ts): its digest
+  // and its colour tag are what parity compares, so every engine proves the file it saves says sRGB.
+  const saved = tagSrgbJpegBytes(engineJpeg);
+  const tag = readColourTag(saved).kind;
+  if (tag !== 'icc') throw new Error(`the ${engine} saved JPEG carries no ICC colour tag (${tag})`);
   lastDigests = {
     developSha256: createHash('sha256').update(out).digest('hex'),
-    jpegSha256: createHash('sha256').update(engineJpeg).digest('hex'),
+    jpegSha256: createHash('sha256').update(saved).digest('hex'),
+    jpegColourTag: tag,
   };
   return { width, height, channels: 3, data: samples, max: 65535 };
 }
@@ -207,6 +215,7 @@ async function measure(path: string): Promise<FileReport> {
     detailRatio: r3(result.detail.ratio), gradientRatio: r3(result.detail.gradientRatio), noiseRatio: r3(result.noise.ratio),
     dE: r3(result.colour.dE), dL: r3(result.colour.dL), da: r3(result.colour.da), db: r3(result.colour.db),
     chromaRatio: r3(result.colour.chromaRatio), toneMaxDiff: r3(result.tone.maxDiff), contrastRatio: r3(result.tone.contrastRatio),
+    flatInTexture: r4(result.detail.flatKestrel), cameraFlatInTexture: r4(result.detail.flatCamera),
   };
   const facts = {
     engine,
@@ -234,7 +243,7 @@ for (const path of files) {
     const report = await measure(path);
     reports.push(report);
     const m = report.metrics;
-    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}`);
+    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}  flat-in-texture ${m.flatInTexture} (camera ${m.cameraFlatInTexture})`);
     console.log(`  ${JSON.stringify(report.facts)}`);
   } catch (error) {
     failures.push(`${label}: ${(error as Error).message}`);
@@ -245,8 +254,8 @@ for (const path of files) {
 const metrics = reports.map(r => r.metrics);
 const lines: string[] = ['# RAW quality gate: Kestrel develop against the camera\'s embedded JPEG', ''];
 lines.push(`Engine: ${engine}. Targets: detail ratio ≥ ${TARGET.detailRatio}, edge ratio ≥ ${TARGET.gradientRatio}, noise ratio ≤ ${TARGET.noiseRatio}, colour difference (OKLab ΔE ×100) ≤ ${TARGET.dE}, |ΔL| ≤ ${TARGET.dL}, tone curve gap ≤ ${TARGET.toneMaxDiff}.`, '');
-lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast |', '|---|---|---|---|---|---|---|---|---|---|---|');
-for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} |`);
+lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast | Flat in texture (camera) |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
+for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} | ${m.flatInTexture} (${m.cameraFlatInTexture}) |`);
 lines.push('');
 
 let exitCode = 0;
