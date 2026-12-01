@@ -6,7 +6,7 @@
  * - Apply edits to selected…: the shown photo's edits copied to the selection, only the parts the person ticks
  *   (engine.copyEditTo, reused from Copy to similar).
  * Each batch is ONE Undo step (its receipt in Jobs has Undo) and leaves a receipt in Jobs saying what changed. Undoing
- * an edit batch steps back only the photos still as the batch left them, so a later change of the person's is never
+ * a batch steps back only the photos still as the batch left them (same name, same edits), so a later change of the person's is never
  * thrown away. Pure apart from the small registry of undo steps here.
  */
 import type { V3Engine, V3Photo } from '../contract';
@@ -76,7 +76,14 @@ export function setSubjectForPhotos(engine: BulkEngine, ids: readonly string[], 
   const count = engine.setSubjectNames(batch.apply);
   if (count === 0) return { count: 0, jobId: null };
   const title = name ? say('bulkSubjectJob', { name }) : T.bulkSubjectJobCleared;
-  const jobId = receipt(engine, title, batch.apply.length, [say('bulkReceipt', { count: batch.apply.length })], () => engine.setSubjectNames(batch.undo));
+  // Undo puts back only the photos whose own name is still the batch's: a name the person typed since is kept.
+  const undo = () => {
+    const now = new Map(engine.snapshot().photos.map((photo) => [photo.id, photo] as const));
+    const still = batch.undo.filter((change) => cleanSubjectName(personNameOf(now.get(change.id))) === name);
+    if (still.length) engine.setSubjectNames(still);
+    return still.length;
+  };
+  const jobId = receipt(engine, title, batch.apply.length, [say('bulkReceipt', { count: batch.apply.length })], undo);
   return { count: batch.apply.length, jobId };
 }
 

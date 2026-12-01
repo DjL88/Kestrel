@@ -1,6 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AUTO_PART_GROUP, cleanParts, DEFAULT_EDIT_PARTS, EDIT_PARTS, FIELD_PART, mergeManual, mergeOff, partOfField } from './editParts';
+import { AUTO_PART_GROUP, cleanParts, DEFAULT_EDIT_PARTS, EDIT_PARTS, FIELD_PART, mergeManual, mergeOff, partOfField, recipeWithManual } from './editParts';
+
+test('a photo with no Auto edit: a hand change that goes returns to its base value, never missing', () => {
+  // B was hand-edited Exposure +0.5; the source A changed only Warmth; Light/Colour/Detail copied.
+  const targetManual = { exposure: 0.5, sharpen: 0.3 };
+  const merged = mergeManual(targetManual, { warmth: 0.4 }, DEFAULT_EDIT_PARTS);
+  const recipe = recipeWithManual({ exposure: 0.5, warmth: 0, colour: 0, sharpen: 0.3 }, targetManual, merged);
+  assert.deepEqual(recipe, { exposure: 0, warmth: 0.4, colour: 0 });
+  assert.ok(Number.isFinite(2 ** (recipe.exposure * 0.4)), 'the render gain is a number');
+  // Warmth and colour changed by hand and absent from the source go back to 0 too.
+  const own = { warmth: -0.2, colour: 0.3 };
+  assert.deepEqual(recipeWithManual({ exposure: 0, warmth: -0.2, colour: 0.3 }, own, mergeManual(own, {}, ['colour'])), { exposure: 0, warmth: 0, colour: 0 });
+  // Parts not chosen stay as they were.
+  assert.deepEqual(recipeWithManual({ exposure: 0.5, warmth: 0, colour: 0 }, { exposure: 0.5 }, mergeManual({ exposure: 0.5 }, {}, ['detail'])), { exposure: 0.5, warmth: 0, colour: 0 });
+});
 
 test('the look is copied by default; the frame, local areas and spot fixes only when ticked', () => {
   assert.deepEqual([...DEFAULT_EDIT_PARTS], ['light', 'colour', 'detail']);

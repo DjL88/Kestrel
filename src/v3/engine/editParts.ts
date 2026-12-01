@@ -6,7 +6,7 @@
  * Every recipe field is in exactly one part (the Record type makes a new field a compile error until it is placed),
  * and Auto's own part switches follow the part they change. Pure: the engine's `copyEditTo` uses it.
  */
-import type { PhotoEdit } from '../../core/photoEdits';
+import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { V3AutoPart } from '../contract';
 
 export type EditPart = 'light' | 'colour' | 'detail' | 'masks' | 'heal' | 'crop';
@@ -58,4 +58,21 @@ export function mergeOff(target: readonly V3AutoPart[] | undefined, source: read
   const keep = (target ?? []).filter((part) => !chosen.has(AUTO_PART_GROUP[part]));
   const take = (source ?? []).filter((part) => chosen.has(AUTO_PART_GROUP[part]));
   return [...new Set([...keep, ...take])];
+}
+
+/**
+ * A photo with no Auto edit: its recipe after its hand changes go from `before` to `after`. A hand change that goes
+ * returns to the base value (exposure, warmth and colour back to 0, which the renderer needs); an optional field is
+ * taken off. A required field is never left missing.
+ */
+export function recipeWithManual(recipe: PhotoEdit, before: Partial<PhotoEdit> | undefined, after: Partial<PhotoEdit>): PhotoEdit {
+  const next: Record<string, unknown> = { ...recipe };
+  const base = DEFAULT_EDIT as unknown as Record<string, unknown>;
+  for (const key of Object.keys(before ?? {})) {
+    if (key in after) continue;
+    if (key in base) next[key] = structuredClone(base[key]);
+    else delete next[key];
+  }
+  for (const [key, value] of Object.entries(after)) if (value !== undefined) next[key] = structuredClone(value);
+  return next as unknown as PhotoEdit;
 }

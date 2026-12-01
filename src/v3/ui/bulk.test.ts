@@ -60,6 +60,18 @@ test('Set subject…: one name on every selected photo, marked as theirs, one re
   assert.equal(tasks.length, 1);
 });
 
+test('Set subject… Undo keeps a name the person typed after the batch', () => {
+  resetBulk();
+  const { engine, names } = fakeEngine(['plane-1', 'plane-2']);
+  const result = setSubjectForPhotos(engine, ['plane-1', 'plane-2'], 'Spitfire');
+  assert.equal(result.count, 2);
+  // The person overtypes plane-1 in the field after the batch.
+  names.set('plane-1', 'Hurricane');
+  assert.equal(undoBatch(result.jobId!), 1, 'only plane-2 is still as the batch left it');
+  assert.equal(names.get('plane-1'), 'Hurricane', 'the later correction is kept');
+  assert.equal(names.get('plane-2'), null);
+});
+
 test('Apply edits to selected…: the chosen parts, one receipt, and Undo keeps a later change of the person', async () => {
   resetBulk();
   const { engine, recipes, tasks } = fakeEngine(['src', 'x', 'y']);

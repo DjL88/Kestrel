@@ -49,7 +49,7 @@ import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
-import { cleanParts, mergeManual as mergeManualParts, mergeOff as mergeOffParts, type EditPart } from './editParts';
+import { cleanParts, mergeManual as mergeManualParts, mergeOff as mergeOffParts, recipeWithManual, type EditPart } from './editParts';
 import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName } from '../../core/subjectName';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
@@ -1875,10 +1875,8 @@ export function createV3Engine(): V3Engine {
         // Only the chosen parts: the photo keeps its own changes in the rest, and its own frame unless 'crop' was chosen.
         const manual = mergeManualParts(present.manual, from.manual, only);
         const off = mergeOffParts(present.off, from.off, only);
-        const patch: Record<string, unknown> = {};
-        for (const key of Object.keys(present.manual ?? {})) if (!(key in manual)) patch[key] = undefined;
-        Object.assign(patch, manual);
-        const recipe = auto ? recipeWithParts(auto.recipe, present.strength, manual, off) : patchRecipe(present.recipe, patch as Partial<PhotoEdit>);
+        // No Auto edit: a hand change that goes returns to its base value (exposure 0, not missing; editParts.ts).
+        const recipe = auto ? recipeWithParts(auto.recipe, present.strength, manual, off) : recipeWithManual(present.recipe, present.manual, manual);
         const framing = only.includes('crop') ? (from.framing ? structuredClone(from.framing) : null) : present.framing ?? null;
         applyStep(rec, { recipe, strength: present.strength, manual: Object.keys(manual).length ? manual : undefined, off: off.length ? off : undefined, framing });
         count += 1;
