@@ -13,19 +13,18 @@
  */
 import type { V3LinkedFile } from '../v3/contract';
 import { copyFolderFor, driveCopyFolder, freeCopyName, readCopyTo, shouldCopy, sourceKindOfPath, type BackupDrive, type CopyRecord, type CopyToSettings, type TemplateValues } from '../core/copyTemplate';
-import { DropboxContentHash, type CopyDestination, type CopyHash, type CopySource } from '../core/copyDestination';
+import { DropboxContentHash, type CopyDestination, type CopyFile, type CopyHash, type CopySource } from '../core/copyDestination';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import { linkedFile } from './v3LinkedFiles';
 
 export const canCopyOriginals = () => isDesktopApp() && !isMobileShell();
 
 /**
- * Can the backup copy go to a drive here? Not in the desktop app yet: the writer uploads through Tauri's HTTP plugin, so
- * every ~8 MiB piece crosses the web view bridge, the large data the desktop memory budget rules out for now (lead and
- * integrations lane, 1 Dec). The fix is a native upload in Rust that streams from the verified local copy, like
- * copy_verified. Copy to itself runs only in the desktop app, so drive backups are off everywhere until then.
+ * Can the backup copy go to a drive here? In the desktop app, where Copy to runs: the verified local copy is uploaded by
+ * the app itself (src-tauri/src/drive_upload.rs, integrations lane), given only its path, so no photo bytes cross into the
+ * web view (the desktop memory budget, 1 Dec). Elsewhere a path means nothing, so no.
  */
-export const canBackUpToDrive = () => !isDesktopApp();
+export const canBackUpToDrive = () => canCopyOriginals();
 
 const deviceStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
 
@@ -133,11 +132,15 @@ export type DriveOutcome = { ok: true; path: string; alreadyThere: boolean } | {
 
 const PIECE = 8 * 1024 * 1024;
 
-/** Does a file already on the drive hold these very bytes? Compared by the hash the drive gave; unknown counts as no. */
-export async function sameOnDrive(existing: CopyHash | null, source: CopySource, sha256: string): Promise<boolean> {
+/**
+ * Does a file already on the drive hold these very bytes? Compared by the hash the drive gave; unknown counts as no.
+ * Dropbox's own hash is worked out from the bytes, so only when they are readable here (`source`); a copy sent by path
+ * (the desktop app) is never read into the web view for it, and a Dropbox clash then gets the next free name instead.
+ */
+export async function sameOnDrive(existing: CopyHash | null, source: CopySource | null, sha256: string): Promise<boolean> {
   if (!existing) return false;
   if (existing.kind === 'sha256') return existing.value.toLowerCase() === sha256.toLowerCase();
-  if (existing.kind === 'dropbox') {
+  if (existing.kind === 'dropbox' && source) {
     const hash = new DropboxContentHash();
     for (let start = 0; start < source.size; start += PIECE) hash.update(await source.slice(start, Math.min(source.size, start + PIECE)));
     return hash.digest() === existing.value.toLowerCase();
@@ -153,14 +156,9 @@ export async function sameOnDrive(existing: CopyHash | null, source: CopySource,
 export async function backupToDrive(kind: BackupDrive, copy: { path: string; size: number; sha256: string }, folder: string, name: string, signal?: AbortSignal,
   deps: { write?: typeof import('./driveWriter').writeNew; source?: CopySource } = {}): Promise<DriveOutcome> {
   const write = deps.write ?? (await import('./driveWriter')).writeNew;
-  let close: (() => Promise<void>) | null = null;
-  let source = deps.source ?? null;
-  if (!source) {
-    const { openLinkedRange } = await import('./rangeBlob');
-    const range = await openLinkedRange(copy.path, copy.size);
-    close = range.close;
-    source = { size: copy.size, slice: async (start, end) => new Uint8Array(await range.blob.slice(start, end).arrayBuffer()) };
-  }
+  // The verified local copy, by its path: the desktop app reads and uploads it itself (it must hash to copy.sha256 first).
+  // A readable source (tests) is used as it is.
+  const source: CopySource | CopyFile = deps.source ?? { path: copy.path, size: copy.size };
   const dest: CopyDestination = { kind, label: kind, root: kind === 'googledrive' ? 'root' : '', template: '' };
   const tried = new Set<string>();
   try {
@@ -169,14 +167,14 @@ export async function backupToDrive(kind: BackupDrive, copy: { path: string; siz
       const result = await write(dest, `${folder}/${candidate}`, source, { sha256: copy.sha256, signal });
       if ('verified' in result) return { ok: true, path: result.path, alreadyThere: false };
       if (result.refused === 'exists') {
-        if (await sameOnDrive(result.existing, source, copy.sha256)) return { ok: true, path: result.path, alreadyThere: true };
+        if (await sameOnDrive(result.existing, 'slice' in source ? source : null, copy.sha256)) return { ok: true, path: result.path, alreadyThere: true };
         tried.add(candidate);
         continue;
       }
       return { ok: false, code: result.refused, ...(result.reason ? { reason: result.reason } : {}) };
     }
     return { ok: false, code: 'failed', reason: 'Too many files with this name in the drive folder.' };
-  } finally {
-    await close?.().catch(() => undefined);
+  } catch (error) {
+    return { ok: false, code: 'failed', reason: error instanceof Error ? error.message : String(error) };
   }
 }

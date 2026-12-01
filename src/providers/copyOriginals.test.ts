@@ -47,3 +47,18 @@ test('Dropbox\'s own content hash is worked out from the copy to tell the same f
   assert.equal(await sameOnDrive(null, source, 'x'), false);
   assert.equal(await sameOnDrive({ kind: 'sha1', value: 'abc' }, source, 'x'), false);
 });
+
+test('in the desktop app the drive is handed the verified copy by its path, never its bytes', async () => {
+  const sent: unknown[] = [];
+  const write = (async (_dest: CopyDestination, path: string, src: unknown): Promise<CopyResult> => { sent.push(src); return { path, verified: true, hash: { kind: 'sha256', value: 'ab12' } }; }) as unknown as typeof import('./driveWriter').writeNew;
+  const outcome = await backupToDrive('googledrive', copy, 'F', 'DSC_0001.NEF', undefined, { write });
+  assert.equal(outcome.ok, true);
+  assert.deepEqual(sent, [{ path: copy.path, size: copy.size }]);
+});
+
+test('a Dropbox clash on a copy sent by path gets the next free name (its bytes are not read here to compare)', async () => {
+  assert.equal(await sameOnDrive({ kind: 'dropbox', value: 'abc' }, null, 'x'), false);
+  const d = drive({ 'F/DSC_0001.NEF': { refused: 'exists', path: 'F/DSC_0001.NEF', existing: { kind: 'dropbox', value: 'abc' } } });
+  const outcome = await backupToDrive('dropbox', copy, 'F', 'DSC_0001.NEF', undefined, { write: d.write });
+  assert.deepEqual(outcome, { ok: true, path: 'F/DSC_0001 (2).NEF', alreadyThere: false });
+});
