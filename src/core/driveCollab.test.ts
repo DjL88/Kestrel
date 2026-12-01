@@ -228,3 +228,18 @@ test('people in the room are named by the drive, and only the drive decides whos
   assert.equal(acceptsLiveChange('pick', 'recipe.exposure'), false);
   assert.equal(acceptsLiveChange(null, 'stars'), false);
 });
+
+test('the same person on another device finds their own projects and is told plainly where the originals are', async () => {
+  const { googleOwnProjectsQuery, graphOwnProjectsUrl, openHere, openHereWords } = await import('./driveCollab');
+  const url = new URL(googleOwnProjectsQuery('tok'));
+  assert.equal(url.searchParams.get('q'), "name = 'inflight-project.json' and trashed = false");
+  assert.equal(url.searchParams.get('pageToken'), 'tok');
+  assert.match(graphOwnProjectsUrl(), /\/me\/drive\/root:\/InFlight:\/children/);
+  const photos = [{ key: KEY_A, name: 'a', width: 10, height: 10 }, { key: KEY_B, name: 'b', width: 10, height: 10 }];
+  assert.deepEqual(openHere(photos, new Set([KEY_A, KEY_B])), { kind: 'originals' });
+  assert.deepEqual(openHere(photos, new Set()), { kind: 'previews-only', missing: 2 });
+  const some = openHere(photos, new Set([KEY_A]));
+  assert.deepEqual(some, { kind: 'some-originals', here: 1, missing: 1 });
+  assert.match(openHereWords(some), /1 photo found on this device\. 1 photo is on another device/);
+  assert.match(openHereWords({ kind: 'previews-only', missing: 2 }), /export from the device that has the originals/);
+});

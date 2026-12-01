@@ -544,3 +544,41 @@ export function presenceLabel(peer: RelayPeer, people: readonly DrivePerson[]): 
 
 /** Whether a live change from this person should be applied here. */
 export const acceptsLiveChange = (access: DriveAccess | null, field: string) => { const a = FIELD_ACTION(field); return !!a && driveAccessCan(access, a); };
+
+// ---- The same person on another device ---------------------------------------------------------------------------
+
+/**
+ * Finding your own shared-folder projects from a second device signed in to the same Google account: `drive.file`
+ * covers files this app created for that account, so a query for the manifests lists exactly InFlight's projects.
+ */
+export function googleOwnProjectsQuery(pageToken?: string): string {
+  const q = new URLSearchParams({
+    q: `name = '${MANIFEST_FILE}' and trashed = false`,
+    fields: 'nextPageToken,files(id,parents,modifiedTime)',
+    pageSize: '100', spaces: 'drive', supportsAllDrives: 'true', includeItemsFromAllDrives: 'true',
+  });
+  if (pageToken) q.set('pageToken', pageToken);
+  return `https://www.googleapis.com/drive/v3/files?${q}`;
+}
+
+/** OneDrive: the projects live under InFlight's own folder in the person's drive. */
+export const graphOwnProjectsUrl = (folder = 'InFlight') =>
+  `https://graph.microsoft.com/v1.0/me/drive/root:/${encodeURIComponent(folder)}:/children?$select=id,name,folder,lastModifiedDateTime&$top=200`;
+
+/**
+ * What this device can do with a project from the drive. Originals never travel: with none of them here, it opens on
+ * previews and says so; with some reachable (the same drive or NAS folder), it offers to relink, never silently.
+ */
+export type OpenHere = { kind: 'originals'; } | { kind: 'some-originals'; here: number; missing: number } | { kind: 'previews-only'; missing: number };
+export function openHere(photos: readonly ManifestPhoto[], reachable: ReadonlySet<string>): OpenHere {
+  const here = photos.filter((p) => reachable.has(p.key)).length;
+  const missing = photos.length - here;
+  return missing === 0 ? { kind: 'originals' } : here === 0 ? { kind: 'previews-only', missing } : { kind: 'some-originals', here, missing };
+}
+
+export function openHereWords(state: OpenHere): string {
+  if (state.kind === 'originals') return 'All the originals are on this device.';
+  const n = (count: number) => `${count} photo${count === 1 ? '' : 's'}`;
+  if (state.kind === 'previews-only') return `The originals are on another device. You can pick, star and edit here on previews; export from the device that has the originals. (${n(state.missing)})`;
+  return `${n(state.here)} found on this device. ${n(state.missing)} ${state.missing === 1 ? 'is' : 'are'} on another device and show as previews. Find them with Relink if they're reachable from here.`;
+}
