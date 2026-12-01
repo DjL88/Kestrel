@@ -529,6 +529,24 @@ test('?v2 a format is capped at the photo\'s own pixels, with a small warning', 
   await expect(warning).toHaveAttribute('title', /never enlarges/);
 });
 
+/**
+ * The frame's box once it has stopped changing. Its size follows the stage, which a ResizeObserver reports a frame or more
+ * after any layout change round it; on a slow CI runner a reading could land before that update and the next after it
+ * (a 3:2 frame 25 px narrower: the stage 17 px shorter). Two equal readings a little apart mean the layout has settled.
+ */
+async function settledBox(locator: import('@playwright/test').Locator) {
+  let previous = '';
+  let box: { x: number; y: number; width: number; height: number } | null = null;
+  await expect.poll(async () => {
+    box = await locator.boundingBox();
+    const now = JSON.stringify(box);
+    const settled = box !== null && now === previous;
+    previous = now;
+    return settled;
+  }, { message: 'the frame settles', intervals: [150], timeout: 30_000 }).toBe(true);
+  return box!;
+}
+
 test('?v2 crop: corners keep the format\'s shape, double-click shows the whole picture, a plain drag moves the format', async ({ page }) => {
   await page.goto('/?v2&stub=1&autostart=1');
   const root = page.locator('.inflight-v2');
@@ -536,7 +554,7 @@ test('?v2 crop: corners keep the format\'s shape, double-click shows the whole p
   // The crop zoom as the photographer sees it: the Formats panel's Frame zoom value (kept open so the layout stays put).
   await root.getByRole('button', { name: 'Formats', exact: true }).first().click();
   const zoomOf = async () => Number(await root.getByRole('slider', { name: /Frame zoom/ }).first().inputValue());
-  const before = (await frame.boundingBox())!;
+  const before = await settledBox(frame);
   expect(await zoomOf()).toBeCloseTo(1, 1);
   // Crop handles live on the picture while in crop mode (double-click or Crop / reposition); the format frame stays put.
   await expect(root.getByTestId('crop-ghost')).toHaveCount(0);
@@ -550,7 +568,7 @@ test('?v2 crop: corners keep the format\'s shape, double-click shows the whole p
   await page.mouse.move(c.x - 90, c.y - 60, { steps: 6 });
   await page.mouse.up();
   expect(await zoomOf()).toBeGreaterThan(1.05);
-  const after = (await frame.boundingBox())!;
+  const after = await settledBox(frame);
   expect(Math.abs(after.width - before.width)).toBeLessThan(1);
   expect(Math.abs(after.height - before.height)).toBeLessThan(1);
   // Pushing it back in returns toward fit, never below it.
@@ -564,12 +582,12 @@ test('?v2 crop: corners keep the format\'s shape, double-click shows the whole p
   await page.keyboard.press('Escape');
   await expect(root.getByTestId('crop-ghost')).toHaveCount(0);
   // Outside that mode, a plain drag moves the format on the canvas.
-  const start = (await frame.boundingBox())!;
+  const start = await settledBox(frame);
   await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
   await page.mouse.down();
   await page.mouse.move(start.x + start.width / 2 + 80, start.y + start.height / 2 + 40, { steps: 6 });
   await page.mouse.up();
-  const moved = (await frame.boundingBox())!;
+  const moved = await settledBox(frame);
   expect(moved.x - start.x).toBeGreaterThan(60);
   expect(moved.y - start.y).toBeGreaterThan(25);
   expect(Math.abs(moved.width - start.width)).toBeLessThan(1);

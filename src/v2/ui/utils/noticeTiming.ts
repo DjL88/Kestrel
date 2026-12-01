@@ -20,3 +20,13 @@ export function noticeDurationMs(text: string): number {
   const words = text.trim().split(/\s+/).filter(Boolean).length;
   return Math.min(MAX_NOTICE_MS, MIN_NOTICE_MS + Math.max(0, words - 10) * 300);
 }
+
+/**
+ * The notice after a clear. A clear for one notice (its reading time running out, `only`) leaves a newer notice alone:
+ * the old timer can fire in the same moment a new notice is set, before the page has drawn it and cancelled that timer,
+ * and it used to wipe the new one unseen ("Auto-pilot finished" lost after "Bursts are grouped" timed out). A clear
+ * with no notice named (the person's Dismiss) clears whatever is shown.
+ */
+export function noticeAfterClear(current: string | null, only?: string | null): string | null {
+  return only == null || current === only ? null : current;
+}
