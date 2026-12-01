@@ -132,9 +132,8 @@ impl NativeSession {
         let graph = safe_name(graph)?;
         let started = Instant::now();
         let threads = clamp_threads(threads);
-        let environment = ort::init().with_telemetry(false)
-            .with_execution_providers([ort::ep::CPU::default().build()])
-            .build().map_err(|e| anyhow!("{e}"))?;
+        // ONNX Runtime allows one environment per process: every session here shares it (crate::shared_environment).
+        let environment = crate::shared_environment()?;
         let session = Session::builder(&environment).map_err(|e| anyhow!("{e}"))?
             .with_auto_device(AutoDevicePolicy::PreferCPU).map_err(|e| anyhow!("{e}"))?
             .with_execution_providers([ort::ep::CPU::default().build()]).map_err(|e| anyhow!("{e}"))?
