@@ -103,7 +103,7 @@ test.describe('hybrid pipeline', () => {
     expect(errors).toEqual([]);
   });
 
-  test('edit previews of picks go to the service when that stage is on, with the same answer as here', async ({ page }, testInfo) => {
+  test('edit previews: switched on is only eligible; nothing is sent until the batch is confirmed, naming photos and address', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'phone', 'covered on desktop');
     test.setTimeout(360_000);
     service = await startService();
@@ -111,13 +111,30 @@ test.describe('hybrid pipeline', () => {
     page.on('pageerror', (error) => errors.push(error.message));
     const halves: number[] = [];
     page.on('response', (response) => { if (response.url().endsWith('/v1/stages/develop-half')) halves.push(response.status()); });
+    let sentBeforeConfirm = -1;
     await cloudOn(page, service.endpoint, { 'develop-half': Date.now() });
-    await importAndEdit(page, 4);
-    await toShare(page, 4);
-    await expect.poll(() => halves.length, { timeout: 120_000 }).toBeGreaterThan(0);
+    await page.goto('/v3.html');
+    await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('v3-add-input').setInputFiles(Array.from({ length: 12 }, (_, i) => ({ name: `HYB_${String(i + 1).padStart(3, '0')}.dng`, mimeType: 'image/x-adobe-dng', buffer: DNG })));
+    await expect(page.getByTestId('v3-tile')).toHaveCount(12, { timeout: 120_000 });
+    // Edit previews start with "Edit N picks"; the batch is asked for then, and nothing is sent before Send.
+    await page.getByRole('button', { name: /^Edit (\d+ picks?|my best \d+)\b/ }).click({ timeout: 180_000 });
+    const card = page.getByTestId('v3-stage-consent-develop-half');
+    await expect(card).toBeVisible({ timeout: 120_000 });
+    await expect(card.getByTestId('v3-stage-consent-text')).toContainText(/^Send \d+ original RAW files? \(.+\) to the InFlight processing service at 127\.0\.0\.1:\d+ to make their edit previews\?/);
+    await expect(card).toContainText('it keeps no copies. InFlight cannot check that for itself.');
+    sentBeforeConfirm = halves.length;
+    expect(sentBeforeConfirm, 'nothing sent before the person confirms').toBe(0);
+    expect(service.seen.halves).toBe(0);
+    await card.getByTestId('v3-stage-consent-send').click();
+    await expect(card).toBeHidden();
+    await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+    await expect(page.getByRole('radio', { name: /^All \d+ ready$/ })).toBeVisible({ timeout: 240_000 });
+    // Photos already developed here before Send stay done; any still waiting went to the service, every answer a 200.
     expect(halves.every((status) => status === 200)).toBe(true);
     const jobs = await openJobs(page);
-    await expect(jobs.getByTestId('v3-hybrid-places')).toContainText(/Edit previews: [1-4] in the cloud, [0-3] on this device/);
+    await expect(jobs.getByTestId('v3-hybrid-places')).toContainText(/Edit previews: \d+ in the cloud, \d+ on this device/);
+    testInfo.annotations.push({ type: 'develop-half', description: `${halves.length} of 12 edit previews made on the service after Send` });
     expect(errors).toEqual([]);
   });
 

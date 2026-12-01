@@ -19,6 +19,7 @@ import {
 import { failureReason, sharedConnectivity, type Connectivity } from './connectivity';
 import { plainReason, safeAddress, UPLOADS_PATH, KEPT_COPY_HEADER } from './processingRunner';
 import { parseUploadTicket } from '../core/processingWire';
+import { stageConsents, type StageConsents } from './stageConsent';
 import { cloudStageSwitches, readMeasuredUplink, readProcessingSettings, readProcessingToken } from './processingSettings';
 
 // ---------------------------------------------------------------- the ledger: where each stage's items ran
@@ -191,8 +192,8 @@ export interface HalfDevelopHost {
   megapixelsOf(id: string): number | null;
   /** The photo on screen. */
   onScreen(id: string): boolean;
-  /** Picks waiting for their half-size develop (the batch the service could work on at once). */
-  waiting(): number;
+  /** Picks waiting for their half-size develop: the batch a consent is asked for, and the service could work on at once. */
+  batch(): { id: string; bytes: number }[];
 }
 
 type HalfRunner = (id: string, signal: AbortSignal) => Promise<unknown>;
@@ -217,35 +218,45 @@ export function createAboutCache(endpoint: () => string | null, ask: (endpoint: 
 }
 
 /**
- * The pipeline's half-size develop, routed: on the service when Settings › Cloud processing › Edit previews is on and
- * the router says it is faster, else (and on any failure) the device develop it always was. The answer is the same
- * shape either way, so the pipeline cannot tell where it ran.
+ * The pipeline's half-size develop, routed. Settings › Cloud processing › Edit previews only makes the stage eligible:
+ * a photo goes to the service only once the person has confirmed a batch naming it at this address (stageConsent.ts),
+ * and the router says it is quicker. When the cloud would be quicker but nothing is confirmed yet, the batch is asked
+ * for and this photo runs here now (a background stage never waits for, or sends without, a confirmation). Any failure
+ * also runs here. The answer is the same shape either way, so the pipeline cannot tell where it ran.
  */
 export function withHybridHalfDevelop(device: HalfRunner | undefined, host: HalfDevelopHost, about: AboutCache, deps: {
   connectivity?: () => Connectivity; ledger?: HybridLedger; settings?: typeof readProcessingSettings; token?: () => string | null;
+  consents?: StageConsents; fetch?: typeof fetch;
 } = {}): HalfRunner | undefined {
   if (!device) return undefined;
   const settingsOf = deps.settings ?? readProcessingSettings;
   const connectivityOf = deps.connectivity ?? (() => sharedConnectivity(() => settingsOf().endpoint));
+  const consents = deps.consents ?? stageConsents;
   return async (id, signal) => {
     const file = host.fileOf(id);
     const settings = settingsOf();
     if (!file || !settings.cloudEnabled || !settings.endpoint) return device(id, signal);
+    const endpoint = settings.endpoint;
     const connectivity = connectivityOf();
     // Not even the service's description is asked for while there is no connection.
     const link = connectivity.snapshot();
     if (link.online && link.service !== 'unreachable') about.refresh();
+    const item = { id, bytes: file.size, megapixels: host.megapixelsOf(id), isRaw: true, onScreen: host.onScreen(id) };
+    const context = (consent: boolean): RouteContext => {
+      const switches = cloudStageSwitches(settingsOf());
+      return {
+        settings: settingsOf(), stages: switches, consent: consent && settingsOf().endpoint === endpoint, connection: connectivity.snapshot(),
+        service: about.get(), uplinkBytesPerSecond: readMeasuredUplink(), batch: Math.max(1, host.batch().length),
+      };
+    };
+    // Would the cloud be chosen if the person had confirmed? Then ask for the batch; this photo still runs here now.
+    if (!consents.covers('develop-half', id, endpoint) && routeStage('develop-half', item, context(true)).place === 'cloud') {
+      consents.ask('develop-half', endpoint, host.batch());
+    }
     const outcome = await runHybrid({
-      stage: 'develop-half', signal, ledger: deps.ledger, connectivity,
-      item: { id, bytes: file.size, megapixels: host.megapixelsOf(id), isRaw: true, onScreen: host.onScreen(id) },
-      context: () => {
-        const switches = cloudStageSwitches(settingsOf());
-        return {
-          settings: settingsOf(), stages: switches, consent: switches['develop-half'], connection: connectivity.snapshot(),
-          service: about.get(), uplinkBytesPerSecond: readMeasuredUplink(), batch: Math.max(1, host.waiting()),
-        };
-      },
-      cloud: (s) => developHalfOnService(settings.endpoint!, about.get()!, file, { token: (deps.token ?? readProcessingToken)(), signal: s }),
+      stage: 'develop-half', signal, ledger: deps.ledger, connectivity, item,
+      context: () => context(consents.covers('develop-half', id, endpoint)),
+      cloud: (s) => developHalfOnService(endpoint, about.get()!, file, { token: (deps.token ?? readProcessingToken)(), signal: s, fetch: deps.fetch }),
       device: () => device(id, signal),
     });
     return outcome.value;

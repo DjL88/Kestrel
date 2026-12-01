@@ -282,7 +282,7 @@ export function createV3Engine(): V3Engine {
       fileOf: (id) => byId.get(id)?.file ?? null,
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
-      waiting: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').length,
+      batch: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
     }, serviceAbout),
   });
   const pipeline = createPhotoPipeline({
