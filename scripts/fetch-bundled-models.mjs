@@ -41,6 +41,8 @@ export function readList(text) {
     if (typeof entry.file !== 'string' || !/^[A-Za-z0-9._-]+$/.test(entry.file)) throw new Error(`bad file name: ${entry.file}`);
     if (!/^[0-9a-f]{64}$/.test(entry.sha256 ?? '')) throw new Error(`bad SHA-256 for ${entry.file}`);
     if (!Number.isInteger(entry.bytes) || entry.bytes <= 0) throw new Error(`bad size for ${entry.file}`);
+    // "pending": the bucket copy is not uploaded yet, so a build may go without it (models/desktop-packs.json note).
+    if (entry.pending !== undefined && typeof entry.pending !== 'boolean') throw new Error(`bad "pending" for ${entry.file}: true or left out`);
   }
   return parsed.files;
 }

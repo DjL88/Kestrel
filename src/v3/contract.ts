@@ -128,6 +128,11 @@ export interface V3Photo {
   /** Scene index (scenes split on a pause or a clear change of colour). */
   scene: number;
   tier: V3Tier | null;
+  /**
+   * True when the subject models found nothing in this photo but found a subject in another photo of its scene (the bird
+   * flew off the branch): never Best, its tile says "No subject found". Kept, never set aside. Absent otherwise.
+   */
+  noSubject?: boolean;
   decision: V3Decision;
   /** Star rating 0..5 set by the person. */
   rating: number;

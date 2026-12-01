@@ -1,5 +1,5 @@
 {
-  "note": "Kestrel develop vs the camera's embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples, look 8 (smooth sharpening limit; flat-in-texture measured; noise ratio floored at 8-bit rounding, 1 Dec 2026). Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.",
+  "note": "Kestrel develop vs the camera's embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples, look 9 (DX frames lens-corrected for their own size; flat-in-texture measured; noise ratio floored at 8-bit rounding). Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.",
   "engine": "wasm",
   "files": [
     {
@@ -69,17 +69,17 @@
     {
       "file": "Nikon_Z5II_high_efficiency_dx.NEF",
       "sha256": "196971ea960cfa6f5c0a19cebe515ac118e079c57ceeef850ab3a4995dc7d20f",
-      "detailRatio": 1.073,
-      "gradientRatio": 0.794,
-      "noiseRatio": 1.176,
-      "dE": 2.697,
-      "dL": 0.651,
-      "da": -0.112,
-      "db": 0.348,
-      "chromaRatio": 0.976,
-      "toneMaxDiff": 3.523,
-      "contrastRatio": 0.973,
-      "flatInTexture": 0.0063,
+      "detailRatio": 1.116,
+      "gradientRatio": 0.818,
+      "noiseRatio": 1.184,
+      "dE": 1.215,
+      "dL": 0.261,
+      "da": -0.083,
+      "db": 0.369,
+      "chromaRatio": 0.967,
+      "toneMaxDiff": 0.877,
+      "contrastRatio": 0.996,
+      "flatInTexture": 0.006,
       "cameraFlatInTexture": 0.0025
     }
   ]

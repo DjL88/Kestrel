@@ -1,14 +1,18 @@
 /**
  * A picture the person can handle directly, the same on Choose (large view) and Edit:
- * - swipe for the next or previous photo (touch and pen; mouse users have the buttons and arrow keys). Edit reads up and
- *   down (`swipeAxis='y'`, the owner's map); Choose keeps sideways until it moves over. Never while zoomed;
+ * - swipe for the next or previous photo (touch and pen; mouse users have the buttons and arrow keys). Edit and Choose's
+ *   large view read up and down (`swipeAxis='y'`, the owner's map). Never while zoomed. The photo follows the finger;
+ *   let go far enough, or with a quick flick, and it carries on to the next photo, which springs into place; a short
+ *   or slow swipe springs back (owner, 1 Dec). With calm motion or reduced motion each is a jump;
  * - pinch, or Ctrl + wheel (a laptop trackpad pinch), to zoom; Edit's canvas also zooms with the plain wheel. A pinch
  *   holds the photo in the fingers: it zooms about their midpoint 1:1, gives with resistance past fit, the largest zoom
  *   and the edges, and on release settles back (on fit or 100% when near them), eased, or a jump with calm motion;
  * - drag to move round a zoomed photo (and with Space held, as in V2);
  * - double-tap (double-click with a mouse) to zoom in and back to fit (Edit: 100% of the pixels; Choose: 200%);
- * - press and hold to see the before picture, where the screen offers one (release to go back).
- * Each touch gesture follows its switch in Settings › Gestures (swipe, pinch, double-tap, hold); the buttons, keys,
+ * - press and hold to see the before picture, where the screen offers one (release to go back);
+ * - a two-finger tap (both fingers down together, still, and lifted quickly) for full screen, where the screen offers it
+ *   (owner, 1 Dec: in place of the three-finger tap V2 planned, which iOS and Android keep for themselves).
+ * Each touch gesture follows its switch in Settings › Gestures (swipe, pinch, double-tap, hold, two-finger tap); the buttons, keys,
  * the wheel and a mouse double-click always work.
  * Nothing is drawn over the picture: zoom level, Before/After and hints are shown by the caller beside it.
  * The maths is in `gestures.ts` (and `canvasView.ts` for Edit); this file only turns pointer events into it.
@@ -16,8 +20,9 @@
 import { capturePointer } from './input/capture';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
-  DOUBLE_TAP_MS, HOLD_MS, SETTLE_MS, ZOOM_DOUBLE_TAP, ZOOM_MAX, ZOOM_MIN, clampPan, clampPanTo, clampZoom, classifySwipeOn, easeOutCubic,
-  panLimits, rubberPan, rubberScale, settleZoom, wheelScale, withinSlop, zoomAbout, zoomAboutFree, zoomStep, type Pan, type SwipeAxis,
+  DOUBLE_TAP_MS, HOLD_MS, SETTLE_MS, ZOOM_DOUBLE_TAP, ZOOM_MAX, ZOOM_MIN, clampPan, clampPanTo, clampZoom, dragFollow, easeOutCubic,
+  panLimits, releaseVelocity, rubberPan, rubberScale, settleZoom, springStep, swipeRelease, wheelScale, withinSlop, zoomAbout, zoomAboutFree,
+  zoomStep, type Pan, type SwipeAxis,
 } from './gestures';
 import { Icon } from './Icons';
 import { useV3Settings } from './settings';
@@ -56,15 +61,21 @@ interface Track {
   lastMid: Pan | null;
   /** The zoom this gesture last set (React's render can lag behind it when the page is busy). */
   view: Zoom | null;
+  /** The drag along the swipe's axis, for the release speed; and where the photo was when this touch caught it. */
+  samples: { t: number; at: number }[];
+  slideBase: number;
+  /** A two-finger tap in the making: when the second finger landed, and where each finger started. */
+  twoTap: { t: number; ok: boolean; from: Map<number, { x: number; y: number }> } | null;
   panStart: Pan;
   lastTap: { t: number; x: number; y: number } | null;
 }
 
+const BOTH_WAYS = { next: true, previous: true } as const;
 const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.hypot(a.x - b.x, a.y - b.y);
 
 export function PictureFrame({
   zoom, onZoom, onSwipe, onHold, className = '', busy, aspect, children, swipeAxis = 'x', maxScale = ZOOM_MAX, content = null,
-  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes, screen, over,
+  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes, screen, over, canSwipe = BOTH_WAYS, onTwoFingerTap,
 }: {
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
@@ -84,6 +95,10 @@ export function PictureFrame({
   over?: ReactNode;
   /** 'y': swipe up for the next photo, down for the previous (Edit). 'x': sideways. */
   swipeAxis?: SwipeAxis;
+  /** Whether there is a photo each way: toward an end the photo gives with resistance and springs back. */
+  canSwipe?: { next: boolean; previous: boolean };
+  /** A two-finger tap on the photo (Edit: full screen on and off). */
+  onTwoFingerTap?: () => void;
   /** The largest scale (fit = 1). Edit passes its own: up to 400% of the original's pixels. */
   maxScale?: number;
   /** The picture's fitted size in px when it may be smaller than the frame (Edit never enlarges a small picture to fit). */
@@ -102,15 +117,60 @@ export function PictureFrame({
   const frame = useRef<HTMLDivElement | null>(null);
   const track = useRef<Track>({
     pointers: new Map(), start: null, multi: false, moved: false, holding: false, holdTimer: 0, pinch: null,
-    loose: false, pinched: false, lastMid: null, view: null, panStart: { x: 0, y: 0 }, lastTap: null,
+    loose: false, pinched: false, lastMid: null, view: null, samples: [], slideBase: 0, twoTap: null, panStart: { x: 0, y: 0 }, lastTap: null,
   });
   // How far the picture follows a finger before it lets go (a hint that a swipe is coming), px.
   const [slide, setSlide] = useState(0);
   const { gestures, calmMotion } = useV3Settings();
   const reducedMotion = useReducedMotion();
   const calm = calmMotion || reducedMotion;
-  const latest = useRef({ zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm });
-  latest.current = { zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm };
+  const latest = useRef({ zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm, canSwipe, onTwoFingerTap });
+  latest.current = { zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm, canSwipe, onTwoFingerTap };
+
+  // The swipe's slide: where the photo is along the axis, moved by the finger, a spring home, or carrying on.
+  const slideNow = useRef(0);
+  const sliding = useRef<number | null>(null);
+  const moveSlide = (value: number) => { slideNow.current = value; setSlide(value); };
+  const stopSlide = () => { if (sliding.current !== null) cancelAnimationFrame(sliding.current); sliding.current = null; };
+  /** Springs the photo home from where it is (velocity px/s); a jump with calm motion. */
+  const springHome = (velocity: number, from = slideNow.current) => {
+    stopSlide();
+    if (latest.current.calm || typeof requestAnimationFrame !== 'function' || (Math.abs(from) < 0.5 && Math.abs(velocity) < 8)) { moveSlide(0); return; }
+    let x = from, v = velocity, last = performance.now();
+    const step = (now: number) => {
+      // Real time, in steps of at most 16 ms (a slow frame does not slow the spring down, nor make it unstable).
+      let left = Math.min(120, Math.max(1, now - last)), done = false;
+      last = now;
+      while (left > 0 && !done) {
+        const dt = Math.min(16, left);
+        left -= dt;
+        const next = springStep(x, v, dt / 1000);
+        x = next.x; v = next.v; done = next.done;
+      }
+      moveSlide(x);
+      sliding.current = done ? null : requestAnimationFrame(step);
+    };
+    sliding.current = requestAnimationFrame(step);
+  };
+  /** Carries the photo on off the frame at the finger's speed, shows the next one, and springs it in from the other side. */
+  const carryOn = (direction: 'next' | 'previous', velocity: number, extent: number) => {
+    stopSlide();
+    const go = () => latest.current.onSwipe?.(direction);
+    if (latest.current.calm || typeof requestAnimationFrame !== 'function') { moveSlide(0); go(); return; }
+    const sign = direction === 'next' ? -1 : 1;
+    const from = slideNow.current, to = sign * extent;
+    const ms = Math.min(220, Math.max(90, Math.abs(to - from) / Math.max(1.2, Math.abs(velocity) / 1000)));
+    const t0 = performance.now();
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / ms);
+      if (k < 1) { moveSlide(from + (to - from) * k); sliding.current = requestAnimationFrame(step); return; }
+      // The next photo comes in from the other side, a third of the way, and springs into place.
+      go();
+      moveSlide(-sign * extent * 0.3);
+      springHome(sign * 600);
+    };
+    sliding.current = requestAnimationFrame(step);
+  };
 
   const size = () => {
     const rect = frame.current?.getBoundingClientRect();
@@ -185,7 +245,7 @@ export function PictureFrame({
     return () => element.removeEventListener('wheel', wheel);
   }, [apply]);
 
-  useEffect(() => () => { window.clearTimeout(track.current.holdTimer); stopSettle(); }, []);
+  useEffect(() => () => { window.clearTimeout(track.current.holdTimer); stopSettle(); stopSlide(); }, []);
 
   const ignored = (event: ReactPointerEvent<HTMLDivElement>) => Boolean(ignorePointerTypes?.includes(event.pointerType));
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -193,24 +253,33 @@ export function PictureFrame({
     if (ignored(event)) return;
     const t = track.current;
     capturePointer(event.currentTarget, event.pointerId);
-    // A finger catches a settling picture where it is.
+    // A finger catches a settling or sliding picture where it is.
     stopSettle();
+    stopSlide();
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (t.pointers.size === 1) {
       t.start = { x: event.clientX, y: event.clientY, t: event.timeStamp, type: event.pointerType };
       t.multi = false;
       t.moved = false;
       t.panStart = latest.current.zoom.pan;
+      t.samples = [{ t: event.timeStamp, at: 0 }];
+      t.twoTap = null;
+      t.slideBase = slideNow.current;
       window.clearTimeout(t.holdTimer);
       if (latest.current.onHold && !latest.current.panHeld && latest.current.gestures.hold) {
         t.holdTimer = window.setTimeout(() => {
           if (t.pointers.size === 1 && !t.moved && !t.multi) { t.holding = true; latest.current.onHold?.(true); }
         }, HOLD_MS);
       }
+    } else if (t.pointers.size > 2 && t.twoTap) {
+      t.twoTap.ok = false;
     } else if (t.pointers.size === 2) {
       t.multi = true;
       endHold();
-      setSlide(0);
+      springHome(0);
+      // Both fingers down together (within 250 ms) may be a two-finger tap.
+      t.twoTap = t.start && event.timeStamp - t.start.t < 250 && !t.moved
+        ? { t: event.timeStamp, ok: true, from: new Map(t.pointers) } : null;
       const [a, b] = [...t.pointers.values()];
       const current = t.view ?? latest.current.zoom;
       t.pinch = { distance: distance(a, b), scale: current.scale, mid: fromCentre((a.x + b.x) / 2, (a.y + b.y) / 2), pan: current.pan };
@@ -222,6 +291,8 @@ export function PictureFrame({
     const t = track.current;
     if (!t.pointers.has(event.pointerId)) return;
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const from = t.twoTap?.from.get(event.pointerId);
+    if (t.twoTap && from && !withinSlop(event.clientX - from.x, event.clientY - from.y)) t.twoTap.ok = false;
     if (t.pointers.size >= 2 && t.pinch) {
       if (!latest.current.gestures.pinch) return; // Pinch is off: two fingers do nothing (the zoom buttons still work).
       // The photo is in the fingers: the scale is theirs (1:1) about their midpoint, and the picture moves with that
@@ -263,9 +334,14 @@ export function PictureFrame({
     } else if (current.scale > ZOOM_MIN) {
       if (t.moved) apply(current.scale, { x: t.panStart.x + dx, y: t.panStart.y + dy });
     } else if (latest.current.onSwipe && latest.current.gestures.swipe && t.start.type !== 'mouse' && t.moved) {
+      // The photo follows the finger along the axis (1:1 toward a photo, with resistance toward an end).
       const along = latest.current.swipeAxis === 'y' ? dy : dx;
       const across = latest.current.swipeAxis === 'y' ? dx : dy;
-      if (Math.abs(along) > Math.abs(across)) setSlide(Math.max(-48, Math.min(48, along * 0.35)));
+      t.samples.push({ t: event.timeStamp, at: along });
+      if (t.samples.length > 16) t.samples.splice(1, 1); // keep the touch-down point
+      const box = size();
+      const extent = latest.current.swipeAxis === 'y' ? box.height : box.width;
+      moveSlide(Math.abs(along) > Math.abs(across) ? dragFollow(t.slideBase + along, latest.current.canSwipe, extent) : t.slideBase);
     }
   };
 
@@ -285,18 +361,36 @@ export function PictureFrame({
     const start = t.start;
     const wasHolding = t.holding;
     endHold();
-    setSlide(0);
     t.pinch = null;
     settleLoose();
-    if (cancelled || !start || t.multi || wasHolding) return;
+    const twoTap = t.twoTap;
+    t.twoTap = null;
+    if (!cancelled && twoTap?.ok && event.timeStamp - twoTap.t < 350 && latest.current.gestures.twoFingerTap && latest.current.onTwoFingerTap) {
+      // A two-finger tap: whatever the two fingers nudged settles back first (above), then full screen.
+      springHome(0);
+      latest.current.onTwoFingerTap();
+      return;
+    }
+    if (cancelled || !start || t.multi || wasHolding) { springHome(0); return; }
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     const ms = event.timeStamp - start.t;
     const { zoom: current, onSwipe } = latest.current;
-    if (start.type !== 'mouse' && current.scale <= ZOOM_MIN && onSwipe && latest.current.gestures.swipe) {
-      const swipe = classifySwipeOn(latest.current.swipeAxis, dx, dy, ms);
-      if (swipe) { onSwipe(swipe); t.lastTap = null; return; }
+    if (start.type !== 'mouse' && current.scale <= ZOOM_MIN && onSwipe && latest.current.gestures.swipe && t.moved) {
+      // Far enough, or a quick flick: on to that photo. Shorter or slower: back home on a spring.
+      const along = latest.current.swipeAxis === 'y' ? dy : dx;
+      const across = latest.current.swipeAxis === 'y' ? dx : dy;
+      t.samples.push({ t: event.timeStamp, at: along });
+      const velocity = releaseVelocity(t.samples);
+      const box = size();
+      const extent = latest.current.swipeAxis === 'y' ? box.height : box.width;
+      const swipe = swipeRelease(along, across, velocity, extent, latest.current.canSwipe);
+      t.lastTap = null;
+      if (swipe) carryOn(swipe, velocity * 1000, extent);
+      else springHome(velocity * 1000);
+      return;
     }
+    if (slideNow.current !== 0) springHome(0);
     // A double-tap (touch and pen) zooms in about the finger, or back to fit. Mice use double-click below.
     if (start.type !== 'mouse' && latest.current.gestures.doubleTap && withinSlop(dx, dy) && ms < 300) {
       const last = t.lastTap;
