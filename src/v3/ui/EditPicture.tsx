@@ -188,7 +188,7 @@ export function EditPicture({
             {grid !== 'off' && <CompositionGrid mode={grid} scale={zoom.scale} />}
           </div>
         </PictureFrame>
-        <PixelDebug source={source} size={sourcePx} upscale={upscale} status={edit.status} timing={edit.timing} />
+        <PixelDebug source={source} size={sourcePx} upscale={upscale} status={edit.status} timing={edit.timing} pool={engine.developPool?.()} />
         {/* V2's frame label, just above the photo's top edge in the canvas's margin; never over the picture (it is left
             out when the photo meets the top, and while zoomed). */}
         {frameLabel && (
