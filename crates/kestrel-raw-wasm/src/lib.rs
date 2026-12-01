@@ -110,6 +110,38 @@ pub unsafe extern "C" fn kr_encode_jpeg16(pointer: *const u8, len: usize, qualit
     }
 }
 
+/// The recovery develop (`kestrel_raw::develop_rgb16_recovery`): the default develop with the band it rounds to pure
+/// white refilled from a develop `ev_milli` / 1000 EV darker. `half` 1 for the half-size develop (its full size is kept
+/// for `kr_full_width` / `kr_full_height`, as `kr_develop16_half`), 0 for full size. Returns 0 with the picture
+/// (`kr_develop16` layout) as the result, or 1 with a plain-English message as the result.
+///
+/// # Safety
+/// `pointer` must point to `len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_develop16_recovery(pointer: *const u8, len: usize, ev_milli: i32, half: u32) -> u32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    keep(Vec::new());
+    keep_full_size((0, 0));
+    match kestrel_raw::develop_rgb16_recovery(bytes, ev_milli as f32 / 1000.0, half == 1) {
+        Ok((picture, full)) => { let out = kestrel_raw::rgb16_bytes(&picture); drop(picture); keep(out); keep_full_size(full); 0 }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
+}
+
+/// How far a recovery develop would lower this RAW's exposure, in thousandths of an EV (0 to -3000; 0 = nothing
+/// recorded above white), or `i32::MIN` when the file could not be read.
+///
+/// # Safety
+/// `pointer` must point to `len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_recovery_offset(pointer: *const u8, len: usize) -> i32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    match kestrel_raw::recovery_offset_of(bytes) {
+        Ok(ev) => (ev * 1000.0).round() as i32,
+        Err(_) => i32::MIN,
+    }
+}
+
 /// The full develop's width for the last `kr_develop16_half`; 0 when it failed or none has run.
 #[no_mangle]
 pub extern "C" fn kr_full_width() -> u32 {

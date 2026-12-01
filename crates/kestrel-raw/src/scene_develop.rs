@@ -494,6 +494,83 @@ fn strip_plan(raw: &RawImage) -> Option<StripPlan> {
     Some(StripPlan { active, crop, cfa: config.cfa.clone() })
 }
 
+// ---- Highlight headroom, for the recovery develop -----------------------------------------------------------------
+
+/// The display value the recovery develop puts the frame's recorded highlights at: just under white, inside the
+/// shoulder of `Look::for_camera_look` (0.9), so their texture is kept rather than rounded to 65535.
+pub const RECOVERY_TARGET: f32 = 0.97;
+/// The furthest a recovery develop lowers the exposure, in EV.
+pub const RECOVERY_MAX_EV: f32 = 3.0;
+/// The share of the picture (brightest first) allowed to sit above the target: the 99.9th percentile, so a few specular
+/// glints don't darken everything.
+const RECOVERY_PERCENTILE: f64 = 0.999;
+
+/// How far to lower the baseline exposure (EV, 0 to -RECOVERY_MAX_EV, in steps of 1/8 EV) so this frame's recorded
+/// highlights land at `RECOVERY_TARGET` instead of pure white under `look` (normally `Look::for_camera_look`).
+///
+/// The level read is each 2 x 2 sensor block's brightest white-balanced channel after highlight reconstruction (as the
+/// develop would see it), at the 99.9th percentile of the frame, from a histogram in 1/64 EV steps: integer counts, so
+/// the answer is the same on every platform and thread count. 0 when nothing recorded goes past white, or for sensors
+/// the strip path doesn't read (X-Trans, four-colour, monochrome).
+pub fn recovery_offset(raw: &RawImage, look: &Look) -> f32 {
+    let Some(plan) = strip_plan(raw) else { return 0.0 };
+    let RawImageData::Integer(samples) = &raw.data else { return 0.0 };
+    let block = [plan.cfa.color_at(0, 0), plan.cfa.color_at(0, 1), plan.cfa.color_at(1, 0), plan.cfa.color_at(1, 1)];
+    let mut counts = [0usize; 3];
+    for c in block { if c > 2 { return 0.0 } counts[c] += 1; }
+    if counts != [1, 2, 1] { return 0.0; }
+    let (left, top) = (plan.active.p.x + plan.crop.p.x, plan.active.p.y + plan.crop.p.y);
+    let (bw, bh) = (plan.crop.d.w / 2, plan.crop.d.h / 2);
+    if bw == 0 || bh == 0 { return 0.0; }
+    let black = raw.blacklevel.as_bayer_array();
+    let white = raw.whitelevel.as_bayer_array();
+    let wb = wb_normalised(raw);
+    let site = |x: usize, y: usize| -> f32 {
+        let i = ((y & 1) << 1) | (x & 1);
+        let v = samples[y * raw.width + x] as f32 - black[i];
+        if v.is_sign_negative() { 0.0 } else { v / (white[i] - black[i]) }
+    };
+    // Histogram of log2(peak) from -8 to +4 EV in 1/64 EV bins.
+    const BINS: usize = 12 * 64;
+    let rows: Vec<Vec<u32>> = (0..bh).into_par_iter().map(|by| {
+        let mut hist = vec![0u32; BINS];
+        let y = top + by * 2;
+        for bx in 0..bw {
+            let x = left + bx * 2;
+            let mut sum = [0f32; 3];
+            for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                sum[plan.cfa.color_at(y + dy, x + dx)] += site(x + dx, y + dy);
+            }
+            let c = reconstruct_highlights([sum[0] * wb[0], sum[1] * 0.5 * wb[1], sum[2] * wb[2]], wb);
+            let peak = c[0].max(c[1]).max(c[2]);
+            if peak > 0.0 {
+                let bin = ((peak.log2() + 8.0) * 64.0).floor();
+                hist[(bin.max(0.0) as usize).min(BINS - 1)] += 1;
+            }
+        }
+        hist
+    }).collect();
+    let mut hist = vec![0u64; BINS];
+    for row in rows { for (h, v) in hist.iter_mut().zip(row) { *h += v as u64; } }
+    let total: u64 = hist.iter().sum();
+    if total == 0 { return 0.0; }
+    let want = (total as f64 * RECOVERY_PERCENTILE).ceil() as u64;
+    let mut run = 0u64;
+    let mut level_log2 = 4.0f32;
+    for (i, h) in hist.iter().enumerate() {
+        run += h;
+        if run >= want { level_log2 = (i as f32 + 1.0) / 64.0 - 8.0; break; }
+    }
+    // The develop multiplies by 2^baseline_ev; the shoulder (from look.shoulder_start) reaches RECOVERY_TARGET at this
+    // display value, i.e. this linear level.
+    let k = look.shoulder_start;
+    let x = if RECOVERY_TARGET <= k { RECOVERY_TARGET } else { k - (1.0 - k) * (1.0 - (RECOVERY_TARGET - k) / (1.0 - k)).ln() };
+    let target_linear = srgb_to_linear(x);
+    let ev = target_linear.log2() - (level_log2 + look.baseline_ev);
+    // Only ever darker, at most RECOVERY_MAX_EV, in 1/8 EV steps (so the recorded value is stable and readable).
+    (ev.clamp(-RECOVERY_MAX_EV, 0.0) * 8.0).round() / 8.0
+}
+
 fn develop_in_strips(raw: &RawImage, look: &Look, plan: &StripPlan) -> ImageBuffer<Rgb<u16>, Vec<u16>> {
     let RawImageData::Integer(samples) = &raw.data else { unreachable!("checked in strip_plan") };
     let (width, height) = (plan.crop.d.w, plan.crop.d.h);
