@@ -79,11 +79,13 @@ Measured on this repository's cloud container (4 vCPU, 15 GB), 30 Nov 2026, synt
 | WebAssembly, one thread (what the browser does) | 24.7 s | — |
 | Native `inflight-develop16`, 4 threads | 4.0 s | identical (0 of 73,156,608 differ) |
 
-End-to-end timings from the real V3 UI are in the PR description. The CC0 Nikon Z 8 NEFs
-(`node scripts/fetch-raw-samples.mjs --raw-gate`) could not be fetched in that container (raw.pixls.us is not on its
-network allowlist), so native/WebAssembly equality on Nikon HE and lossless files is **not yet measured**; the unit
-test `the native develop gives the same 16-bit samples...` runs on the synthetic fixture, and should be re-run with
-`KESTREL_RAW_SAMPLES` on real files before the native path is relied on for them.
+End-to-end timings from the real V3 UI are in the PR description.
+
+On the CC0 Nikon Z 8 NEFs (`node scripts/fetch-raw-samples.mjs --raw-gate`), measured 1 Dec 2026, the native develop
+equals the WebAssembly byte for byte: 0 of 136,323,072 samples differ on the 14-bit lossless file (default threads and
+`RAYON_NUM_THREADS=2`) and on the High Efficiency ★ file. The raw-gate CI job now checks this on every develop change
+(`scripts/raw-gate/parity.ts`). Saved JPEGs come from InFlight's own encoder (`src/core/jpegEncode.ts`, the same bytes
+as jpeg-js 0.4.4) here and in the app, not the browser's, so a cloud save is the same file the device saves.
 
 ## Run it on this computer
 
