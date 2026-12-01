@@ -31,6 +31,7 @@ import { hybrid } from './hybrid';
 import { cloudAnalyse } from './cloudAnalyse';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { projectAdd } from './projectAdd';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -397,4 +398,6 @@ export const source = {
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
+  ...projectAdd,
 };

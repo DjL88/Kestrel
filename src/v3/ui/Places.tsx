@@ -9,6 +9,7 @@
  * marked by an outline, a bar and bold words as well as colour.
  */
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { ProjectName } from './ProjectName';
 import type { ShellLayout } from './dock/dockRules';
 import { disabledReason, type Place, type PlaceContent } from './placeKeys';
 import { Kite, ShellIcon, type ShellIconName } from './ShellIcons';
@@ -136,10 +137,12 @@ export function SavedLine({ state, onRetry }: { state: SaveState | null; onRetry
   return <span className="v3-saved" role="status"><ShellIcon name="saved" size={16} />{state === 'saving' ? T.savedSaving : T.savedAll}</span>;
 }
 
-export function TopBar({ layout, place, counts, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, onKeys, onSettings }: {
+export function TopBar({ layout, place, counts, project, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, onKeys, onSettings }: {
   layout: ShellLayout;
   place: Place;
   counts: string | null;
+  /** The open project's name, renamable here (desktop header). */
+  project?: { name: string; onRename: (name: string) => void } | null;
   onBack: (() => void) | null;
   backLabel: string;
   saveState: SaveState | null;
@@ -172,6 +175,7 @@ export function TopBar({ layout, place, counts, onBack, backLabel, saveState, on
     <header className="v3-topbar">
       <div className="v3-topbar-title">
         <h2>{placeName(place)}</h2>
+        {project && <ProjectName name={project.name} onRename={project.onRename} testId="v3-header-project" />}
         {counts && <span className="v3-muted">{counts}</span>}
       </div>
       <div className="v3-topbar-slot" ref={titleSlot} />
