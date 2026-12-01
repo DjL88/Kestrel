@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -87,7 +88,7 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
 
   // 1. Cloud processing on for saves only: Subject models stays off until it is switched on, and nothing is analysed there.
-  await page.getByTestId('v3-settings-button').click();
+  await openV3Settings(page);
   await page.getByTestId('v3-cloud-address').fill(endpoint);
   await page.getByTestId('v3-cloud-token').fill(TOKEN);
   await page.getByTestId('v3-cloud-switch').check();
@@ -101,7 +102,7 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
 
   // 2. Subject models switched on: that only makes the stage ELIGIBLE. The next photos raise one request in the Jobs bar
   //    (#2035's rule: a recorded per-batch confirmation before anything is sent); nothing goes until Send.
-  await page.getByTestId('v3-settings-button').click();
+  await openV3Settings(page);
   await expect(page.getByTestId('v3-cloud-stages')).toContainText('never the RAW');
   await page.getByTestId('v3-cloud-stage-analyse').check();
   await page.keyboard.press('Escape');
@@ -152,7 +153,7 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
 
   // 5. Switched off again: the next photo sends nothing and asks nothing.
   state.fail = false;
-  await page.getByTestId('v3-settings-button').click();
+  await openV3Settings(page);
   await page.getByTestId('v3-cloud-stage-analyse').uncheck();
   await page.keyboard.press('Escape');
   const before = sent.length;
