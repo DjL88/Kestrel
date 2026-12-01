@@ -7,8 +7,9 @@ import { checkGroupLabels, checkValidatorLabels, compareSpecies, groupFileNames,
 import type { SquareCrop } from '../core/subjectCrop';
 import { friendlyToolError } from '../core/toolErrors';
 import { packDeviceTier } from './desktopShell';
-import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type OptionalModelStatus } from './optionalModels';
+import { downloadOptionalModel, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type OptionalModelStatus } from './optionalModels';
 import { createOffThreadSession, type OffThreadSession } from './offThreadSession';
+import { createModelSession } from './nativeSession';
 
 /**
  * BioCLIP 2 species validator on the desktop (about 0.62 GB with its names; never offered on a phone or in a browser tab). It looks at
@@ -39,14 +40,20 @@ export async function releaseValidator(): Promise<void> {
 function load(): Promise<Loaded> {
   loading ??= (async () => {
     // Every extra group of names in the pack (mammals, reptiles, ...) is read and checked the same way.
+    // An extra name list not downloaded yet (optional: not published when the pack was installed) is left out, so the
+    // species names still work with the model and the main list; one that fails its check still stops the load.
+    const missing = new Set(await missingOptionalFiles(BIOCLIP2));
+    const groupNames = groupFileNames(BIOCLIP2.files).filter((name) => !missing.has(name));
     const [model, labelBytes, ...groupBytes] = await Promise.all([
       readOptionalModelFile(BIOCLIP2, 'model'), readOptionalModelFile(BIOCLIP2, 'labels'),
-      ...groupFileNames(BIOCLIP2.files).map((name) => readOptionalModelFile(BIOCLIP2, name)),
+      ...groupNames.map((name) => readOptionalModelFile(BIOCLIP2, name)),
     ]);
     const text = new TextDecoder();
     const labels = checkValidatorLabels(JSON.parse(text.decode(labelBytes)));
     const groups = groupBytes.map((bytes) => checkGroupLabels(JSON.parse(text.decode(bytes))));
-    const session = await createOffThreadSession(BIOCLIP2.id, model, { onLost: () => { loading = null; }, outputs: ['embedding'] });
+    // Native in the desktop app (src/providers/nativeSession.ts), else (or if that cannot open) its own worker.
+    const session = await createModelSession(BIOCLIP2.id, { model: BIOCLIP2, graph: 'model' }, async () => model,
+      () => createOffThreadSession(BIOCLIP2.id, model, { onLost: () => { loading = null; }, outputs: ['embedding'] }), { outputs: ['embedding'] });
     return { session, labels, groups };
   })().catch((error) => {
     loading = null;

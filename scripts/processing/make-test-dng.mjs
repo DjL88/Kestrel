@@ -41,16 +41,19 @@ export function makeTestDng({ width = 6048, height = 4032, seed = 1 } = {}) {
   let s = seed >>> 0 || 1;
   const rand = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
   const data = new Uint16Array(out.buffer, out.byteOffset + stripOffset, width * height);
+  // Seed 1 is the original scene; other seeds move the subjects and change the light, so copies read as different photos.
+  const k = (seed - 1) % 7;
+  const birdX = 0.35 + 0.05 * k, birdY = 0.55 - 0.03 * k, planeY = 0.3 + 0.04 * k, light = 1 - 0.08 * k;
   for (let y = 0; y < height; y += 1) {
     const v = y / height;
     for (let x = 0; x < width; x += 1) {
       const u = x / width;
       // RGGB: which colour this photosite sees.
       const c = (y & 1) === 0 ? ((x & 1) === 0 ? 0 : 1) : ((x & 1) === 0 ? 1 : 2);
-      let r = 0.25 + 0.35 * (1 - v), g = 0.35 + 0.3 * (1 - v), b = 0.55 + 0.35 * (1 - v);
-      const dx = u - 0.35, dy = v - 0.55;
+      let r = (0.25 + 0.35 * (1 - v)) * light, g = (0.35 + 0.3 * (1 - v)) * light, b = (0.55 + 0.35 * (1 - v)) * light;
+      const dx = u - birdX, dy = v - birdY;
       if (dx * dx / 0.012 + dy * dy / 0.004 < 1) { r = 0.06; g = 0.05; b = 0.04; }
-      const ax = u - 0.72, ay = v - 0.3;
+      const ax = u - 0.72, ay = v - planeY;
       if (Math.abs(ay) < 0.015 && Math.abs(ax) < 0.12) { r = 0.92; g = 0.9; b = 0.88; }
       if (v > 0.85) { const stripe = ((x >> 1) & 1) ? 0.15 : 0; r = 0.3 + stripe; g = 0.4 + stripe; b = 0.2 + stripe; }
       const level = (c === 0 ? r * 0.55 : c === 1 ? g : b * 0.7) + (rand() - 0.5) * 0.02;

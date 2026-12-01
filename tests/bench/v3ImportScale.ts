@@ -47,6 +47,38 @@ export interface ReloadResult {
   wrongFile: number;
   /** Same files added again → every photo back, measured. */
   allMeasuredAgainMs: number | null;
+  /** Of those, how many came back with their kept measures instead of being measured again (measureCache.ts). */
+  keptMeasures: number | null;
+  /** Reopened once more, now that every photo was measured: same files added again → all measured, and how many were kept. */
+  reopenAllMeasuredMs: number | null;
+  reopenKeptMeasures: number | null;
+}
+
+/** The engine's own count of photos whose measures came back from an earlier session (the last `v3:measured-all` mark). */
+async function keptFromMarks(page: Page): Promise<number | null> {
+  return page.evaluate(() => {
+    const marks = performance.getEntriesByName('v3:measured-all') as PerformanceMark[];
+    const detail = marks.at(-1)?.detail as { kept?: unknown } | undefined;
+    return typeof detail?.kept === 'number' ? detail.kept : null;
+  });
+}
+
+/** Reload, add the same files again, and time until every one is measured. */
+async function reopenAndMeasure(page: Page, paths: string[], timeoutMs: number): Promise<{ ms: number | null; kept: number | null }> {
+  await page.reload();
+  await openV3(page);
+  const started = Date.now();
+  await page.getByTestId('v3-add-input').setInputFiles(paths);
+  while (Date.now() - started < timeoutMs) {
+    const c = await counts(page);
+    if (c.total === paths.length && c.measured === paths.length) {
+      const ms = Date.now() - started;
+      await page.waitForTimeout(300);
+      return { ms, kept: await keptFromMarks(page) };
+    }
+    await page.waitForTimeout(250);
+  }
+  return { ms: null, kept: await keptFromMarks(page) };
 }
 
 /** N files: hard links of the NEF and of 24 drawn JPEGs, made once under `dir`. */
@@ -241,6 +273,7 @@ async function reloadAndCheck(page: Page, paths: string[], timeoutMs: number): P
     if (c.total === paths.length && c.measured === paths.length) { allMeasuredAgainMs = Date.now() - again; break; }
     await page.waitForTimeout(500);
   }
+  const keptMeasures = await keptFromMarks(page);
   await page.waitForTimeout(1_000);
   const after = await snapshot(page);
   const editValues = [...expected.values()].map((e) => e.exposure).filter((v): v is number => v !== null);
@@ -257,7 +290,11 @@ async function reloadAndCheck(page: Page, paths: string[], timeoutMs: number): P
   }
   const decided = [...expected.values()].filter((e) => e.decision).length;
   const rated = [...expected.values()].filter((e) => e.rating).length;
+  // Every photo is measured now and its measures kept: a reopened shoot should be back at once.
+  await page.waitForTimeout(1_500); // the measures are written after 500 ms (measureCache.ts)
+  const reopen = await reopenAndMeasure(page, paths, timeoutMs);
   return {
-    reloadedAt, decided, decisionsKept, rated, ratingsKept, editsAsked, editsKept, wrongFile, allMeasuredAgainMs,
+    reloadedAt, decided, decisionsKept, rated, ratingsKept, editsAsked, editsKept, wrongFile, allMeasuredAgainMs, keptMeasures,
+    reopenAllMeasuredMs: reopen.ms, reopenKeptMeasures: reopen.kept,
   };
 }
