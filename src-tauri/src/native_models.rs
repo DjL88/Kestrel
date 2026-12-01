@@ -264,7 +264,13 @@ mod tests {
             .invoke_handler(tauri::generate_handler![native_model_open, native_model_put, native_model_run, native_model_close])
             .build(mock_context(noop_assets())).unwrap();
         let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default()).build().unwrap();
-        let _ = std::fs::remove_dir_all(cache_dir(app.handle()).unwrap());
+        // Only this graph's own folder: the SAM test keeps its files in the same cache at the same time, and clearing the
+        // whole cache under it failed (ignored), so an earlier run's RF-DETR stayed and "first use" was not first.
+        let own = graph_dir(&cache_dir(app.handle()).unwrap(), RFDETR).unwrap();
+        match std::fs::remove_dir_all(&own) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => panic!("could not clear {}: {e}", own.display()),
+            _ => {}
+        }
         let open = serde_json::json!({ "graph": { "name": "rfdetr-nano-fp16.onnx", "sha256": RFDETR }, "files": [], "threads": 2 });
 
         // First use: the file is asked for. A wrong file under the pinned digest is refused; the right one is kept.
