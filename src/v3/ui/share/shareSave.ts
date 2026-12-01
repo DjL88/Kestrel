@@ -43,7 +43,10 @@ function canvasLimit(): number {
   return maxCanvasPixels({ userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints });
 }
 
-/** The full-size exact picture of a photo's base frame, or the reason it cannot be had. */
+/**
+ * The full-size exact picture of a photo's base frame, or the reason it cannot be had. While the caller holds the
+ * picture the engine counts the photo as looked at closely: the caller calls `engine.cancelDetail(id)` when done.
+ */
 export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ source: DrawSource & { image: ImageBitmap }; base: PhotoBase } | { reason: string }> {
   const base = photoBase(photo);
   if (base.turned) return { reason: 'msgShareTurned' };
@@ -52,7 +55,8 @@ export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ so
   if (rect.width * rect.height > canvasLimit()) return { reason: 'msgShareTooLarge' };
   const tiles = await engine.detailTiles(photo.id, [rect]);
   const tile = tiles[0];
-  if (!tile) return { reason: 'msgShareNeedsEdit' };
+  // Nothing came: stop looking closely now, or editing your best would keep waiting for this photo (engine.detailTiles).
+  if (!tile) { engine.cancelDetail(photo.id); return { reason: 'msgShareNeedsEdit' }; }
   return { source: { image: tile.bitmap, width: tile.bitmap.width, height: tile.bitmap.height, rect: base.rect }, base };
 }
 
@@ -181,7 +185,7 @@ export function startShareSave(
         const rest = list.filter((o) => !isEngineFile(o.shape, share, o.overlay));
         if (!rest.length || signal.aborted) continue;
         const got = await fullSource(engine, photo);
-        if (signal.aborted) { if (!('reason' in got)) got.source.image.close(); break; }
+        if (signal.aborted) { if (!('reason' in got)) { got.source.image.close(); engine.cancelDetail(id); } break; }
         if ('reason' in got) { fail(photo.name, got.reason, rest.length); continue; }
         const { source, base } = got;
         const facts = photoFacts(photo);

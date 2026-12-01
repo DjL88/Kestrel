@@ -277,7 +277,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     );
   }
 
-  const detail = snapshot.detailProgress && snapshot.detailProgress.id === current.id ? snapshot.detailProgress.progress : null;
+  const detail = snapshot.detailProgress && snapshot.detailProgress.id === current.id ? snapshot.detailProgress : null;
   const panel = (
     <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={onCommit}
       checks={checks} overlay={overlay} onOverlay={(next) => setOverlay((now) => toggleOverlay(now, next))} sky={sky}

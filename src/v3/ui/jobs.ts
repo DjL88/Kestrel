@@ -20,7 +20,7 @@ export interface ShellJob {
   state: JobState;
   done: number;
   total: number;
-  /** Plain words for where it is: "24 of 32", "waiting". */
+  /** Plain words for where it is: "24 of 32", "waiting", "3 of 20 · developing DSC_1.NEF". */
   status: string;
   /** The engine's job id when the engine runs it (Stop and Pause need one); absent for work read from the photos. */
   engineId?: string;
@@ -157,6 +157,23 @@ function engineSummary(job: V3Job): string {
   return say('jobOf', { done: job.done, total: job.total });
 }
 
+/** What a running job is doing, in words: "3 of 20", then the step and photo, or what it waits for. */
+export function runningStatus(raw: Pick<V3Job, 'status' | 'done' | 'total' | 'step' | 'waitingFor' | 'currentName'>): { state: JobState; status: string } {
+  if (raw.status === 'paused') return { state: 'paused', status: T.jobPausedWord };
+  const base = say('jobOf', { done: raw.done, total: raw.total });
+  if (raw.step === 'waiting') {
+    const why = raw.waitingFor === 'detail' ? T.jobWaitingDetail : raw.waitingFor === 'export' ? T.jobWaitingExport
+      : raw.waitingFor === 'edit' ? T.jobWaitingEdit : T.jobWaiting;
+    return { state: 'waiting', status: `${base} · ${why}` };
+  }
+  const name = raw.currentName;
+  if (name && raw.step) {
+    const key = raw.step === 'developing' ? 'jobStepDeveloping' : raw.step === 'editing' ? 'jobStepEditing' : 'jobStepSaving';
+    return { state: 'running', status: `${base} · ${say(key, { name })}` };
+  }
+  return { state: 'running', status: base };
+}
+
 /** The engine's own jobs (snapshot.jobs, package P1): import receipts, editing your best and exports. */
 export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts: Receipt[]; kinds: Set<V3JobKind> } {
   const list: readonly V3Job[] = Array.isArray(snapshot.jobs) ? snapshot.jobs : [];
@@ -170,9 +187,11 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const done = Number.isFinite(raw.done) ? raw.done : 0;
     const total = Number.isFinite(raw.total) ? raw.total : 0;
     if (raw.status === 'running' || raw.status === 'paused') {
-      const state: JobState = raw.status === 'paused' ? 'paused' : 'running';
+      const { state, status } = runningStatus({ ...raw, done, total });
+      // The bar moves inside one large photo too (part of the current item), never a frozen 0%.
+      const part = Number.isFinite(raw.part) && raw.part! > 0 && done < total ? Math.min(0.99, raw.part!) : 0;
       jobs.push({
-        id: raw.id, title, state, done, total, status: state === 'paused' ? T.jobPausedWord : say('jobOf', { done, total }),
+        id: raw.id, title, state, done: done + part, total, status,
         engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style', canPause: raw.kind === 'edit-best',
       });
       continue;

@@ -8,7 +8,8 @@
  */
 import type { EditTabSlotProps } from '../editTabSlots';
 import { useSnapshot } from '../useEngine';
-import { T, say } from '../text';
+import { T } from '../text';
+import { detailWords } from '../editStatus';
 import { ToolFrame } from './toolKit';
 
 export function showSubjectAt100(): void {
@@ -18,7 +19,9 @@ export function showSubjectAt100(): void {
 export function DetailTool({ engine, id, photo, onBack }: EditTabSlotProps & { onBack: () => void }) {
   const snapshot = useSnapshot(engine);
   const ready = photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot';
-  const progress = snapshot.detailProgress && snapshot.detailProgress.id === id ? snapshot.detailProgress.progress : null;
+  const progress = snapshot.detailProgress && snapshot.detailProgress.id === id ? snapshot.detailProgress : null;
+  // Words, not a percentage that sits at 0 for minutes: what it waits for, how long it has run, or that it failed.
+  const said = detailWords(progress, typeof performance !== 'undefined' ? performance.now() : Date.now());
   return (
     <ToolFrame title={T.toolDetail} tip={T.toolDetailTip} onBack={onBack} testId="v3-tool-detail">
       <div className="v3-tool-row">
@@ -26,7 +29,7 @@ export function DetailTool({ engine, id, photo, onBack }: EditTabSlotProps & { o
       </div>
       <p className="v3-muted v3-tool-hint">{ready ? T.detailWhat : T.detailNotReady}</p>
       {ready && <p className="v3-muted v3-tool-hint">{T.detailFirst}</p>}
-      {progress !== null && <p className="v3-tool-note" role="status" data-testid="v3-detail-busy">{say('detailBusy', { percent: Math.round(progress * 100) })}</p>}
+      {said && <p className="v3-tool-note" role="status" data-testid="v3-detail-busy">{said.word}</p>}
     </ToolFrame>
   );
 }
