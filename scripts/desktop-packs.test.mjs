@@ -99,20 +99,29 @@ test('the build removes files of packs it does not carry from public/models and 
   assert.deepEqual(strayPackFiles(reviewList.files, ['keep']), ['held.onnx', 'held-list.json']);
   assert.equal(carriedBytes(reviewList.files, ['keep']), 100);
   const folder = mkdtempSync(join(tmpdir(), 'desktop-packs-'));
+  const resourceFolder = mkdtempSync(join(tmpdir(), 'desktop-pack-resources-'));
   try {
     // A list left over from an earlier build, before its pack was held back.
     writeFileSync(join(folder, 'held-list.json'), 'old');
-    writeFileSync(join(folder, 'keep.onnx'), 'model');
+    writeFileSync(join(folder, 'keep.onnx'), 'm'.repeat(100));
+    // And the same left in the installer resources by an earlier build.
+    writeFileSync(join(resourceFolder, 'held-list.json'), 'old');
+    writeFileSync(join(resourceFolder, 'README.md'), 'keep me');
     const fetchFiles = async (entries) => ({ present: new Set(entries.filter((e) => e.file === 'keep.onnx').map((e) => e.file)), problems: [] });
     const lines = [];
     const log = { log: (m) => lines.push(m), warn: (m) => lines.push(m) };
-    const env = await prepareDesktopPacks({}, log, { strict: true, folder, fetchFiles, listText: JSON.stringify(reviewList) });
+    const env = await prepareDesktopPacks({}, log, { strict: true, folder, resourceFolder, fetchFiles, listText: JSON.stringify(reviewList) });
     assert.equal(env.VITE_BUNDLED_PACKS, 'keep');
+    assert.equal(env.VITE_PACKS_IN_RESOURCES, '1');
     assert.equal(existsSync(join(folder, 'held-list.json')), false);
     assert.equal(existsSync(join(folder, 'keep.onnx')), true);
-    assert.ok(lines.some((m) => m.includes('keep (0.0 MB of pack files)')), lines.join('\n'));
+    // The carried pack is staged as an installer resource; nothing of the held-back pack is.
+    const { readdirSync } = await import('node:fs');
+    assert.deepEqual(readdirSync(resourceFolder).sort(), ['README.md', 'keep.onnx']);
+    assert.ok(lines.some((m) => m.includes('keep (0.0 MB of pack files, as installer resources)')), lines.join('\n'));
   } finally {
     rmSync(folder, { recursive: true, force: true });
+    rmSync(resourceFolder, { recursive: true, force: true });
   }
 });
 

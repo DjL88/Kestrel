@@ -1,8 +1,10 @@
 import { ownerSwitchOffForModel } from '../core/featureSwitches';
 import { Sha256Stream } from '../core/sha256';
-import { BUNDLED_PACK_IDS, optionalModelBytes, optionalModelConfigured, type OptionalModel, type OptionalModelFile } from '../core/optionalModels';
+import { BUNDLED_PACK_IDS, PACKS_IN_RESOURCES, optionalModelBytes, optionalModelConfigured, type OptionalModel, type OptionalModelFile } from '../core/optionalModels';
 import { getModel, hasModel, putModel, putModelStream, removeModel } from './modelStore';
 import { modelSource } from './modelUpdater';
+import { isDesktopApp, isMobileShell } from './desktopShell';
+import { readPackResource } from './packResources';
 import { packUrlResolver, type PackUrlResolver } from './packManifest';
 
 /**
@@ -33,10 +35,17 @@ export interface PackDeps {
   resolveUrl?: PackUrlResolver;
   /** Packs this installer carries in its own files, read from `/models/<file>` and checked like a download. */
   bundled?: ReadonlySet<string>;
+  /**
+   * Where a carried pack's file is read from instead of `/models/<file>`: the desktop installer's resources folder
+   * (src/providers/packResources.ts). Checked by size and SHA-256 all the same.
+   */
+  readBundled?: (file: string) => Promise<Uint8Array>;
 }
 // Only a build with the models bucket and its pinned key reads addresses from the manifest; others offer no pack.
 const manifestUrls = modelSource.baseUrl && Object.keys(modelSource.keys).length ? packUrlResolver({ ...modelSource, fetch: (...args) => fetch(...args) }) : undefined;
-const defaults = (): PackDeps => ({ store: deviceStore, fetch: (...args) => fetch(...args), bundled: BUNDLED_PACK_IDS, ...(manifestUrls ? { resolveUrl: manifestUrls } : {}) });
+// The desktop installer carries its packs as resources beside the app, not inside the app's embedded web files.
+const resourceReader = (): Pick<PackDeps, 'readBundled'> => (PACKS_IN_RESOURCES && isDesktopApp() && !isMobileShell() ? { readBundled: (file) => readPackResource(file) } : {});
+const defaults = (): PackDeps => ({ store: deviceStore, fetch: (...args) => fetch(...args), bundled: BUNDLED_PACK_IDS, ...resourceReader(), ...(manifestUrls ? { resolveUrl: manifestUrls } : {}) });
 /** The pack ships inside this installer: every file has a published name to be served under. */
 export const isBundledPack = (model: OptionalModel, deps: Pick<PackDeps, 'bundled'> = defaults()) =>
   Boolean(deps.bundled?.has(model.id)) && Object.values(model.files).every((file) => Boolean(file.file));
@@ -157,14 +166,27 @@ export async function removeOptionalModel(model: OptionalModel, deps: PackDeps =
   }
 }
 
+/** One file of a pack this installer carries: from its resources folder on desktop, else from the app's own `/models/`. */
+async function readBundledFile(model: OptionalModel, name: string, deps: PackDeps): Promise<Uint8Array> {
+  const missing = () => new Error(`${model.name} is missing from this copy of InFlight. Reinstall InFlight to restore it.`);
+  if (deps.readBundled) {
+    try {
+      return await deps.readBundled(name);
+    } catch {
+      throw missing();
+    }
+  }
+  const response = await deps.fetch(`/models/${name}`);
+  if (!response.ok) throw missing();
+  return new Uint8Array(await response.arrayBuffer());
+}
+
 /** The checked bytes of one file of a downloaded pack. Throws when it is missing or does not match, never returns a bad file. */
 export async function readOptionalModelFile(model: OptionalModel, name: string, deps: PackDeps = defaults()): Promise<Uint8Array> {
   const file = model.files[name];
   if (!file || !offered(model, deps)) throw new Error(`${model.name} is not offered in this copy of InFlight.`);
   if (isBundledPack(model, deps)) {
-    const response = await deps.fetch(`/models/${file.file}`);
-    if (!response.ok) throw new Error(`${model.name} is missing from this copy of InFlight. Reinstall InFlight to restore it.`);
-    const bytes = new Uint8Array(await response.arrayBuffer());
+    const bytes = await readBundledFile(model, file.file!, deps);
     const check = digest([bytes]);
     if (check.bytes !== file.bytes || check.sha256 !== file.sha256) {
       throw new Error(`${model.name} in this copy of InFlight failed its integrity check, so it was not used. Reinstall InFlight to restore it.`);

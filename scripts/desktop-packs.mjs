@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { desktopPackUpstream } from './build-desktop-guard.mjs';
 import { DEFAULT_HOST, completePacks, fetchList, readList } from './fetch-bundled-models.mjs';
+import { PACK_RESOURCE_DIR, stagePackResources } from './pack-resources.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -23,6 +24,8 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export function desktopPackEnv(bundledPacks, env = {}) {
   return {
     VITE_BUNDLED_PACKS: bundledPacks.join(','),
+    // They are installer resources read from disk, not part of the app's embedded web files (scripts/pack-resources.mjs).
+    VITE_PACKS_IN_RESOURCES: '1',
     // The packs it does not carry can still be downloaded, from the models bucket by checksum.
     VITE_MODEL_PACK_HOST: env.VITE_MODEL_PACK_HOST || DEFAULT_HOST,
     // V3 packs the bucket does not hold yet download from their pinned upstream revision (checked by SHA-256 as ever).
@@ -89,7 +92,7 @@ export function carriedBytes(entries, bundledPacks) {
  * file that is not pending and cannot be fetched stops the build, so an installer never quietly drops a pack the owner
  * asked to ship inside it (1 Dec 2026). A pending file only leaves its pack a download, and the build says so.
  */
-export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1', folder = join(root, 'public', 'models'), fetchFiles = fetchList, listText } = {}) {
+export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1', folder = join(root, 'public', 'models'), resourceFolder = PACK_RESOURCE_DIR, fetchFiles = fetchList, listText } = {}) {
   const packList = readList(listText ?? readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8'));
   const packFetch = await fetchPacks(packList, folder, fetchFiles);
   const bundledPacks = completePacks(packList, packFetch.present);
@@ -104,7 +107,11 @@ export async function prepareDesktopPacks(env = process.env, log = console, { st
     const path = join(folder, file);
     if (existsSync(path)) { rmSync(path, { force: true }); log.log(`Removed ${file}: its pack is not in this installer.`); }
   }
-  log.log(`Optional packs in this installer: ${bundledPacks.length ? bundledPacks.join(', ') : 'none'} (${megabytes(carriedBytes(packList, bundledPacks))} MB of pack files). Any others stay downloads.`);
+  // The carried packs become installer resources (one copy per installer, read from disk); the web build strips them
+  // from the app's embedded files (scripts/pack-resources.mjs).
+  const staged = stagePackResources(packList, bundledPacks, folder, resourceFolder);
+  for (const file of staged.removed) log.log(`Removed ${file} from the installer resources: it is not a pack file this installer carries.`);
+  log.log(`Optional packs in this installer: ${bundledPacks.length ? bundledPacks.join(', ') : 'none'} (${megabytes(carriedBytes(packList, bundledPacks))} MB of pack files, as installer resources). Any others stay downloads.`);
   return desktopPackEnv(bundledPacks, env);
 }
 
