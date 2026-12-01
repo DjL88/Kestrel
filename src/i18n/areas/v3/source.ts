@@ -17,6 +17,7 @@ import { account } from './account';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { shareKeep } from './shareKeep';
 import { packs } from './packs';
 import { found } from './found';
 import { canvas } from './canvas';
@@ -24,6 +25,7 @@ import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
+import { cloudSources } from './cloudSources';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -371,6 +373,8 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  // Share: Save as Files or ZIP, each platform's size, Save again (V2's saving choices, 1 Dec 2026).
+  ...shareKeep,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
   ...packs,
   // What the background pipeline found: subject kinds, species, readiness, Masks taps, Settings › Models.
@@ -408,4 +412,6 @@ export const source = {
   ...projectAdd,
   // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
   ...subjects,
+  // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
+  ...cloudSources,
 };

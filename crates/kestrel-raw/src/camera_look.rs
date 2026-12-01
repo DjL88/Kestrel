@@ -89,16 +89,69 @@ impl CameraLook {
 
     /// Apply the look to a developed picture in place (16-bit display-encoded sRGB).
     pub fn apply(&self, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>) {
-        self.apply_pixels(image);
-        crate::local_contrast::apply(image, self.local);
+        let frame = (image.width() as usize, image.height() as usize);
+        self.apply_region(image, (0, 0), frame);
     }
 
-    /// Everything but the local contrast: each pixel on its own.
-    fn apply_pixels(&self, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>) {
+    /// Apply the look to part of a picture: `image` is the region whose top-left sits at `at` in a `frame`-sized picture.
+    /// The shading is centred on the whole frame and the local contrast works at the frame's long edge, so away from the
+    /// region's edges (where the local contrast's blur reaches outside it) the result is the same pixels as `apply` on
+    /// the whole frame, cut to the region. Region origins on a multiple of 64 keep its down-sampled blur in step.
+    pub fn apply_region(&self, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, at: (usize, usize), frame: (usize, usize)) {
+        self.apply_pixels(image, at, frame);
+        crate::local_contrast::apply_at_long(image, self.local, frame.0.max(frame.1));
+    }
+
+    /// The look as bytes, for the page to keep and hand back to `from_bytes` (a region develop uses the look fitted on
+    /// the half-size develop, so zooming in never changes the colours).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(4 + 3 * (4 + self.curves[0].len() * 4) + 4 * (9 + 2 + BY_BRIGHTNESS_BINS * 4 + 3 + 2));
+        out.extend_from_slice(b"KCL1");
+        let mut f = |v: f32| out.extend_from_slice(&v.to_le_bytes());
+        for curve in &self.curves { f(curve.len() as f32); for &v in curve { f(v); } }
+        for row in self.matrix { for v in row { f(v); } }
+        for v in self.gain { f(v); }
+        for t in self.by_brightness.tint { for v in t { f(v); } }
+        for v in self.by_brightness.saturation { f(v); }
+        for v in self.local { f(v); }
+        f(self.before);
+        f(self.after);
+        out
+    }
+
+    /// A look from `to_bytes`; None when the bytes are not one.
+    pub fn from_bytes(bytes: &[u8]) -> Option<CameraLook> {
+        let body = bytes.strip_prefix(b"KCL1")?;
+        if body.len() % 4 != 0 { return None; }
+        let mut values = body.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+        let mut next = || values.next();
+        let mut curve = || -> Option<Vec<f32>> {
+            let n = next()?;
+            if !(1.0..=65536.0).contains(&n) { return None; }
+            (0..n as usize).map(|_| next()).collect()
+        };
+        let curves = [curve()?, curve()?, curve()?];
+        let mut next = || values.next();
+        let mut matrix = [[0f32; 3]; 3];
+        for row in &mut matrix { for v in row.iter_mut() { *v = next()?; } }
+        let gain = [next()?, next()?];
+        let mut tint = [[0f32; 3]; BY_BRIGHTNESS_BINS];
+        for t in &mut tint { for v in t.iter_mut() { *v = next()?; } }
+        let mut saturation = [0f32; BY_BRIGHTNESS_BINS];
+        for v in &mut saturation { *v = next()?; }
+        let local = [next()?, next()?, next()?];
+        let (before, after) = (next()?, next()?);
+        if next().is_some() { return None; }
+        Some(CameraLook { curves, matrix, gain, by_brightness: ByBrightness { tint, saturation }, local, before, after })
+    }
+
+    /// Everything but the local contrast: each pixel on its own (the shading centred on the whole `frame`).
+    fn apply_pixels(&self, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, at: (usize, usize), frame: (usize, usize)) {
         let m = self.matrix;
         let identity = is_identity(&m);
         let curves = &self.curves;
-        let (w, h) = (image.width() as usize, image.height() as usize);
+        let w = image.width() as usize;
+        let (fw, fh) = frame;
         if w == 0 {
             return;
         }
@@ -106,12 +159,12 @@ impl CameraLook {
         // Display-space factor by squared radius, tabulated (r^2 runs 0..1 inside the frame).
         const STEPS: usize = 4096;
         let factors: Vec<f32> = (0..=STEPS).map(|i| Self::display_factor(gain_factor(self.gain, i as f32 / STEPS as f32))).collect();
-        let half_diagonal2 = (w * w + h * h) as f32 / 4.0;
+        let half_diagonal2 = (fw * fw + fh * fh) as f32 / 4.0;
         image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
-            let dy = y as f32 + 0.5 - h as f32 / 2.0;
+            let dy = (at.1 + y) as f32 + 0.5 - fh as f32 / 2.0;
             for (x, px) in row.chunks_exact_mut(3).enumerate() {
                 let c = if shaded {
-                    let dx = x as f32 + 0.5 - w as f32 / 2.0;
+                    let dx = (at.0 + x) as f32 + 0.5 - fw as f32 / 2.0;
                     let f = factors[(((dx * dx + dy * dy) / half_diagonal2).min(1.0) * STEPS as f32 + 0.5) as usize];
                     let f = Self::protect_highlights(f, px[0].max(px[1]).max(px[2]) as f32 / 65535.0);
                     [0, 1, 2].map(|i| curves[i][((px[i] as f32 * f).min(65535.0) + 0.5) as usize])
@@ -271,7 +324,7 @@ fn fit_local_contrast(look: &CameraLook, developed: &ImageBuffer<Rgb<u16>, Vec<u
         let i = y as usize * mw + x as usize;
         Rgb([0, 1, 2].map(|c| channels[c][i].round().clamp(0.0, 65535.0) as u16))
     });
-    look.apply_pixels(&mut small);
+    { let frame = (small.width() as usize, small.height() as usize); look.apply_pixels(&mut small, (0, 0), frame); }
     let ours: Vec<f32> = small.as_raw().par_chunks(3).map(|p| crate::local_contrast::luma([p[0], p[1], p[2]].map(|v| v as f32 / 65535.0))).collect();
     let theirs = crate::local_contrast::area_average(|x, y| {
         let (sx, sy) = match turn { 0 => (x, y), 1 => (y, rh - 1 - x), 2 => (rw - 1 - x, rh - 1 - y), _ => (rw - 1 - y, x) };

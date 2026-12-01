@@ -1,4 +1,4 @@
-import { authorizeUrl, challengeFor, CLOUD_DRIVES, exchangeBody, explainSignInError, isConfigured, makeVerifier, parseCallbackQuery, parseTokens, refreshBody, type CloudDriveKind, type Tokens } from '../core/cloudDrive';
+import { authorizeUrl, challengeFor, CLOUD_DRIVES, exchangeBody, explainSignInError, isConfigured, makeVerifier, parseCallbackQuery, parseTokens, refreshBody, type CloudDriveConfig, type CloudDriveKind, type Tokens } from '../core/cloudDrive';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import { createOAuthTokenStore } from './oauthTokenStore';
 
@@ -51,10 +51,10 @@ function waitForAnswer(popup: Window | null, state: string, timeoutMs = 180_000)
   });
 }
 
-async function tokenRequest(kind: CloudDriveKind, body: URLSearchParams, now: number, previousRefresh?: string): Promise<Tokens> {
+async function tokenRequest(config: CloudDriveConfig, body: URLSearchParams, now: number, previousRefresh?: string): Promise<Tokens> {
   let response: Response;
-  try { response = await (await httpFetch())(CLOUD_DRIVES[kind].tokenUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }); }
-  catch { throw new Error(`Could not reach ${CLOUD_DRIVES[kind].name}. Check your connection.`); }
+  try { response = await (await httpFetch())(config.tokenUrl, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body }); }
+  catch { throw new Error(`Could not reach ${config.name}. Check your connection.`); }
   const json = await response.json().catch(() => null) as { error?: string } | null;
   if (!response.ok) throw new Error(explainSignInError(json?.error));
   return parseTokens(json, now, previousRefresh);
@@ -64,11 +64,17 @@ async function tokenRequest(kind: CloudDriveKind, body: URLSearchParams, now: nu
 export async function signInToCloudDrive(kind: CloudDriveKind, now = Date.now()): Promise<Tokens> {
   const reason = cloudDriveUnavailableReason(kind);
   if (reason) throw new Error(reason);
-  const clientId = clientIdFor(kind)!;
+  return signInWith(CLOUD_DRIVES[kind], clientIdFor(kind)!, secretFor(kind), now);
+}
+
+/**
+ * The same sign-in for another registration of a provider (V3's read-only photo sources, cloudPhotoSource.ts): the
+ * desktop app's loopback listener or the web pop-up, PKCE, and the code swapped for tokens here. Must be called from a click.
+ */
+export async function signInWith(config: CloudDriveConfig, clientId: string, clientSecret: string | undefined, now = Date.now()): Promise<Tokens> {
   const verifier = makeVerifier(crypto.getRandomValues(new Uint8Array(32)));
   const state = makeVerifier(crypto.getRandomValues(new Uint8Array(32)));
   const challenge = await challengeFor(verifier);
-  const config = CLOUD_DRIVES[kind];
   let redirectUri: string;
   let answer: Answer;
   if (isDesktopApp()) {
@@ -91,7 +97,7 @@ export async function signInToCloudDrive(kind: CloudDriveKind, now = Date.now())
     answer = await waitForAnswer(popup, state);
   }
   if (answer.error || !answer.code) throw new Error(explainSignInError(answer.error));
-  return tokenRequest(kind, exchangeBody(config, { clientId, clientSecret: secretFor(kind), code: answer.code, verifier, redirectUri }), now);
+  return tokenRequest(config, exchangeBody(config, { clientId, clientSecret, code: answer.code, verifier, redirectUri }), now);
 }
 
 const tokenStore = createOAuthTokenStore({
@@ -107,12 +113,20 @@ export function hasTokens(connectionId: string): boolean { return tokenStore.has
 
 /** A current access token for one connection, refreshed quietly when it is about to expire. */
 export async function accessTokenFor(connectionId: string, kind: CloudDriveKind, now = Date.now()): Promise<string> {
+  return accessTokenWith(connectionId, CLOUD_DRIVES[kind], clientIdFor(kind) ?? '', secretFor(kind), now);
+}
+
+/** As accessTokenFor, for another registration of a provider (signInWith). */
+export async function accessTokenWith(connectionId: string, config: CloudDriveConfig, clientId: string, clientSecret: string | undefined, now = Date.now()): Promise<string> {
   try {
     return await tokenStore.access(connectionId, now, tokens =>
-      tokenRequest(kind, refreshBody({ clientId: clientIdFor(kind) ?? '', clientSecret: secretFor(kind), refreshToken: tokens.refreshToken! }), now, tokens.refreshToken));
+      tokenRequest(config, refreshBody({ clientId, clientSecret, refreshToken: tokens.refreshToken! }), now, tokens.refreshToken));
   } catch (error) {
     // A network failure keeps the sign-in; only a refused refresh asks the person to sign in again.
     if (error instanceof Error && /Could not reach/.test(error.message)) throw error;
-    throw new Error(`Sign in to ${CLOUD_DRIVES[kind].name} again.`);
+    throw new Error(`Sign in to ${config.name} again.`);
   }
 }
+
+/** The build setting a provider registration's client id is read from (VITE_… values are public by design). */
+export const buildSetting = (name: string) => env?.[name];

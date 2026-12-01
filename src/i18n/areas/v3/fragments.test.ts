@@ -19,6 +19,7 @@ import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
+import { cloudSources } from './cloudSources';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { hybrid } from './hybrid';
@@ -30,10 +31,12 @@ import { projectAdd } from './projectAdd';
 import { zoomSaveDrafts } from './zoomSaveDrafts';
 import { subjects } from './subjects';
 import { subjectsDrafts } from './subjectsDrafts';
+import { shareKeep } from './shareKeep';
+import { shareKeepDrafts } from './shareKeepDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -68,4 +71,16 @@ test('Subject names, several photos at once and About: every language drafts eve
   }
   assert.equal((v3TextFor('fr') as unknown as Record<string, string>).subjectNotSure, subjectsDrafts.fr.subjectNotSure);
   assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).licencesHeading, 'Licenses');
+});
+
+test('Share saving words (ZIP, platform size, Save again): every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(shareKeepDrafts)) {
+    for (const [key, source] of Object.entries(shareKeep)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).saveAgain, shareKeepDrafts.fr.saveAgain);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).saveAsZip, 'ZIP');
 });

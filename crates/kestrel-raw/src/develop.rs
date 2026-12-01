@@ -254,12 +254,61 @@ pub fn develop_corrected(raw: &rawler::RawImage, lens: &crate::lens_correction::
 /// doesn't handle (callers fall back). Also returns the look used.
 pub fn develop_as_shot(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, half: bool)
     -> Result<Option<(ImageBuffer<Rgb<u16>, Vec<u16>>, Option<crate::camera_look::CameraLook>)>, String> {
+    Ok(develop_as_shot_settled(bytes, raw, lens, half)?.map(|(display, settled)| (display, settled.camera_look)))
+}
+
+/// What the As shot develop settled for the whole frame: which of Kestrel's looks it developed with, and the camera's
+/// look fitted on top (if any). A region develop (`develop_rgb16_region`) is given these, measured once on the half-size
+/// develop, so the detail view's colours are the editor picture's.
+#[derive(Clone, Debug)]
+pub struct FrameSettings {
+    /// Developed with `Look::for_camera_look` (true) or `Look::default` (false).
+    pub for_camera_look: bool,
+    pub camera_look: Option<crate::camera_look::CameraLook>,
+    /// The full-size picture's noise as refine reads it (`scene_develop::RefineNoise`); None: each region reads its own.
+    pub noise: Option<crate::scene_develop::RefineNoise>,
+}
+
+impl FrameSettings {
+    fn look(&self) -> crate::scene_develop::Look {
+        if self.for_camera_look { crate::scene_develop::Look::for_camera_look() } else { crate::scene_develop::Look::default() }
+    }
+
+    /// As bytes for the page to keep with the photo and hand back (`from_bytes`).
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = b"KFS2".to_vec();
+        out.push(self.for_camera_look as u8);
+        let noise = self.noise.as_ref().map(|n| n.to_bytes()).unwrap_or_default();
+        out.extend_from_slice(&(noise.len() as u32).to_le_bytes());
+        out.extend(noise);
+        if let Some(look) = &self.camera_look { out.push(1); out.extend(look.to_bytes()); } else { out.push(0); }
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<FrameSettings> {
+        let body = bytes.strip_prefix(b"KFS2")?;
+        let (&base, rest) = body.split_first()?;
+        if rest.len() < 4 { return None; }
+        let n = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
+        let rest = &rest[4..];
+        if rest.len() < n { return None; }
+        let noise = if n == 0 { None } else { Some(crate::scene_develop::RefineNoise::from_bytes(&rest[..n])?) };
+        let rest = &rest[n..];
+        let (&has, rest) = rest.split_first()?;
+        let camera_look = match has { 0 if rest.is_empty() => None, 1 => Some(crate::camera_look::CameraLook::from_bytes(rest)?), _ => return None };
+        Some(FrameSettings { for_camera_look: base == 1, camera_look, noise })
+    }
+}
+
+/// `develop_as_shot`, also saying what it settled for the whole frame.
+fn develop_as_shot_settled(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, half: bool)
+    -> Result<Option<(ImageBuffer<Rgb<u16>, Vec<u16>>, FrameSettings)>, String> {
     let preview = crate::camera_look::embedded_preview(bytes);
     if let Some(preview) = &preview {
         let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::for_camera_look(), half)? else { return Ok(None) };
         if let Some(look) = crate::camera_look::fit(&display, preview) {
             look.apply(&mut display);
-            return Ok(Some((display, Some(look))));
+            return Ok(Some((display, FrameSettings { for_camera_look: true, camera_look: Some(look), noise: None })));
         }
     }
     let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::default(), half)? else { return Ok(None) };
@@ -267,7 +316,212 @@ pub fn develop_as_shot(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::lens_
     if let Some(look) = &look {
         look.apply(&mut display);
     }
-    Ok(Some((display, look)))
+    Ok(Some((display, FrameSettings { for_camera_look: false, camera_look: look, noise: None })))
+}
+
+/// Patches of the full-size picture the frame's noise is read on: a grid of this many across and down, this size each.
+const NOISE_PATCHES: (usize, usize) = (4, 3);
+const NOISE_PATCH: usize = 640;
+
+/// The full-size picture's noise as refine reads it (`scene_develop::RefineNoise`), read on a grid of full-size patches
+/// spread over the frame (about a tenth of a 45 MP frame) instead of the whole develop. Every region of the photo is then
+/// refined with the same noise, so they agree with each other wherever they meet.
+fn frame_noise(raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, look: &crate::scene_develop::Look) -> Option<crate::scene_develop::RefineNoise> {
+    let ((ox, oy), (aw, ah), frame) = crate::scene_develop::picture_frame(raw);
+    let (nx, ny) = NOISE_PATCHES;
+    let size = NOISE_PATCH.min(frame.0 / nx).min(frame.1 / ny) & !1;
+    let reach = geometry_reach(lens, frame, (ox, oy), (aw, ah));
+    if size < 64 {
+        // A small frame: read the noise on all of it, as the full develop does.
+        let mut whole = crate::scene_develop::develop_region_unrefined(raw, look, (0, 0, frame.0, frame.1)).ok()??;
+        corrected_region(lens, &mut whole, (0, 0), frame, (ox, oy), (aw, ah));
+        return Some(crate::scene_develop::refine_noise_of(&whole, raw, look));
+    }
+    let mut mosaic = ImageBuffer::<Rgb<u16>, Vec<u16>>::new((size * nx) as u32, (size * ny) as u32);
+    for j in 0..ny { for i in 0..nx {
+        // Patch centres evenly spread, kept off the very edge.
+        let cx = frame.0 * (2 * i + 1) / (2 * nx);
+        let cy = frame.1 * (2 * j + 1) / (2 * ny);
+        let patch = ((cx - size / 2) & !1, (cy - size / 2) & !1, size, size);
+        let developed = widened(patch, reach, 2, frame);
+        let mut picture = crate::scene_develop::develop_region_unrefined(raw, look, developed).ok()??;
+        corrected_region(lens, &mut picture, (developed.0, developed.1), frame, (ox, oy), (aw, ah));
+        let piece = cut(&picture, (patch.0 - developed.0, patch.1 - developed.1, size, size));
+        image::imageops::replace(&mut mosaic, &piece, (i * size) as i64, (j * size) as i64);
+    } }
+    let mut noise = crate::scene_develop::refine_noise_of(&mosaic, raw, look);
+    // Capture sharpening reads its noise on fixed tiles, each on its own: develop exactly those, and its noise is the
+    // whole picture's to the last digit.
+    let tiles: Option<Vec<_>> = crate::scene_develop::capture_noise_tiles(frame.0, frame.1).into_iter().map(|tile| {
+        let developed = widened(tile, reach + 8, 2, frame);
+        let mut picture = crate::scene_develop::develop_region_unrefined(raw, look, developed).ok()??;
+        corrected_region(lens, &mut picture, (developed.0, developed.1), frame, (ox, oy), (aw, ah));
+        Some((tile, cut(&picture, (tile.0 - developed.0, tile.1 - developed.1, tile.2, tile.3))))
+    }).collect();
+    noise.capture = crate::scene_develop::capture_noise_from_tiles(raw, look, frame, &tiles?);
+    Some(noise)
+}
+
+/// The lens geometry on a region at `at` of a `frame`-sized picture (as `correct_geometry` on the whole one).
+fn corrected_region(lens: &crate::lens_correction::LensCorrection, picture: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, at: (usize, usize), frame: (usize, usize), origin: (usize, usize), active: (usize, usize)) {
+    if let Some(p) = &lens.profile { crate::lens_correction::apply_profile_region(p, picture, at, frame); }
+    if let Some(lf) = &lens.lensfun { crate::lens_correction::apply_lensfun_region(lf, picture, at, frame); }
+    if let Some(w) = &lens.warp { crate::lens_correction::apply_warp_region(w, picture, at, frame, (origin.0 as f64, origin.1 as f64), 1.0, (active.0 as f64, active.1 as f64)); }
+}
+
+/// How far the lens geometry moves any pixel of a `frame`-sized picture, plus room for its resampling.
+fn geometry_reach(lens: &crate::lens_correction::LensCorrection, frame: (usize, usize), origin: (usize, usize), active: (usize, usize)) -> usize {
+    8 + lens.profile.as_ref().map_or(0, |p| crate::lens_correction::profile_reach(p, frame))
+        + lens.lensfun.as_ref().map_or(0, |lf| crate::lens_correction::lensfun_reach(lf, frame))
+        + lens.warp.as_ref().map_or(0, |w| crate::lens_correction::warp_reach(w, frame, (origin.0 as f64, origin.1 as f64), 1.0, (active.0 as f64, active.1 as f64)))
+}
+
+/// The half-size develop (`develop_rgb16_half_sized`) and the frame settings it measured, for `develop_rgb16_region`.
+/// The settings are None for sensors Kestrel's develop doesn't handle (no region develop for those).
+pub fn develop_rgb16_half_settled(bytes: &[u8]) -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32), Option<FrameSettings>), String> {
+    let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
+    let lens = correct_sensor(bytes, &mut raw);
+    let (rgb16, settings) = match develop_as_shot_settled(bytes, &raw, &lens, true)? {
+        Some((display, settings)) => (display, Some(settings)),
+        None => return develop_rgb16_sized(bytes, true).map(|(picture, full)| (picture, full, None)),
+    };
+    let orientation = raw.orientation.to_u16();
+    let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
+    let (w, h) = rgb16.dimensions();
+    let full = if (w as usize, h as usize) == (frame_w / 2, frame_h / 2) && (w as usize) < frame_w { (frame_w as u32, frame_h as u32) } else { (w, h) };
+    let full = if (5..=8).contains(&orientation) { (full.1, full.0) } else { full };
+    drop(raw);
+    Ok((apply_orientation(rgb16, orientation), full, settings))
+}
+
+/// A rectangle `(x, y, w, h)` of the upright picture as the same rectangle of the picture before orientation (`w` x `h`
+/// before orientation), and back. EXIF orientations 1 to 8, as `apply_orientation` turns the picture.
+fn rect_before_orientation(rect: (usize, usize, usize, usize), orientation: u16, w: usize, h: usize) -> (usize, usize, usize, usize) {
+    let (x, y, rw, rh) = rect;
+    match orientation {
+        2 => (w - x - rw, y, rw, rh),
+        3 => (w - x - rw, h - y - rh, rw, rh),
+        4 => (x, h - y - rh, rw, rh),
+        5 => (y, x, rh, rw),
+        6 => (y, h - x - rw, rh, rw),
+        7 => (w - y - rh, h - x - rw, rh, rw),
+        8 => (w - y - rh, x, rh, rw),
+        _ => rect,
+    }
+}
+
+fn rect_after_orientation(rect: (usize, usize, usize, usize), orientation: u16, w: usize, h: usize) -> (usize, usize, usize, usize) {
+    let (x, y, rw, rh) = rect;
+    match orientation {
+        2 => (w - x - rw, y, rw, rh),
+        3 => (w - x - rw, h - y - rh, rw, rh),
+        4 => (x, h - y - rh, rw, rh),
+        5 => (y, x, rh, rw),
+        6 => (h - y - rh, x, rh, rw),
+        7 => (h - y - rh, w - x - rw, rh, rw),
+        8 => (y, w - x - rw, rh, rw),
+        _ => rect,
+    }
+}
+
+/// A region widened by `by` on every side and kept inside a `frame`; with `align`, its top-left is moved down to a
+/// multiple of it (so half-resolution and down-sampled planes line up with the whole frame's).
+fn widened(r: (usize, usize, usize, usize), by: usize, align: usize, frame: (usize, usize)) -> (usize, usize, usize, usize) {
+    let x0 = r.0.saturating_sub(by) / align * align;
+    let y0 = r.1.saturating_sub(by) / align * align;
+    let x1 = (r.0 + r.2 + by).min(frame.0);
+    let y1 = (r.1 + r.3 + by).min(frame.1);
+    (x0, y0, x1 - x0, y1 - y0)
+}
+
+/// A part of `image` (its own coordinates).
+fn cut(image: &ImageBuffer<Rgb<u16>, Vec<u16>>, r: (usize, usize, usize, usize)) -> ImageBuffer<Rgb<u16>, Vec<u16>> {
+    image::imageops::crop_imm(image, r.0 as u32, r.1 as u32, r.2 as u32, r.3 as u32).to_image()
+}
+
+/// Margin for capture sharpening and colour noise reduction (its widest guided filter reaches 16 px, then sharpening's
+/// own bands): pixels this far inside a refined region match the whole frame's but for the noise read (`refine_full_size`).
+const REFINE_MARGIN: usize = 64;
+/// Region origins are moved down to a multiple of this, so the local contrast's down-sampled blur (blocks of up to 16 px
+/// on a 45 MP frame) and the colour noise reduction's half-resolution planes line up with the whole frame's.
+const REGION_ALIGN: usize = 64;
+
+/// One region of the full-size As shot develop, for the detail view (see `RegionDevelop`), from the file's bytes.
+pub fn develop_rgb16_region(bytes: &[u8], rect: (u32, u32, u32, u32), settings: &FrameSettings)
+    -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32, u32, u32)), String> {
+    RegionDevelop::open(bytes, settings.clone())?.region(rect)
+}
+
+/// The detail view's develop of one photo: the file decoded once, then any number of regions of its full-size As shot
+/// develop, each developing only that region and the room its steps need around it (a viewport of a 45 MP frame takes a
+/// fraction of the full develop, and panning develops only what comes into view).
+///
+/// `settings` come from `develop_rgb16_half_settled`; opening reads the frame's noise on patches (`frame_noise`) when
+/// they have none yet, and `settings()` gives them back with it to keep. A region is the same pixels as `develop_rgb16`
+/// cut to it but for two things, both measured in `region_matches_the_full_develop`: the camera's look is the one fitted
+/// on the half-size develop (so zooming in keeps the editor picture's colours), and the noise refine reads is read on
+/// patches of the frame (every region of the photo gets the same).
+pub struct RegionDevelop {
+    raw: rawler::RawImage,
+    lens: crate::lens_correction::LensCorrection,
+    settings: FrameSettings,
+}
+
+impl RegionDevelop {
+    /// Decode the file and settle what every region needs. Errors where the region develop doesn't apply (the caller
+    /// develops the whole picture).
+    pub fn open(bytes: &[u8], mut settings: FrameSettings) -> Result<RegionDevelop, String> {
+        let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
+        let lens = correct_sensor(bytes, &mut raw);
+        if settings.noise.is_none() {
+            settings.noise = Some(frame_noise(&raw, &lens, &settings.look()).ok_or("This sensor's detail view develops the whole picture.")?);
+        }
+        Ok(RegionDevelop { raw, lens, settings })
+    }
+
+    /// The settings with the frame's noise, to keep with the photo and hand back next time.
+    pub fn settings(&self) -> &FrameSettings { &self.settings }
+
+    /// The upright full-size picture's width and height.
+    pub fn size(&self) -> (u32, u32) {
+        let (_, _, (fw, fh)) = crate::scene_develop::picture_frame(&self.raw);
+        let o = self.raw.orientation.to_u16();
+        if (5..=8).contains(&o) { (fh as u32, fw as u32) } else { (fw as u32, fh as u32) }
+    }
+
+    /// `rect` (x, y, w, h) of the upright full-size picture: the picture and the rectangle it covers (clipped to it).
+    pub fn region(&self, rect: (u32, u32, u32, u32)) -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32, u32, u32)), String> {
+        let raw = &self.raw;
+        let lens = &self.lens;
+        let settings = &self.settings;
+        let orientation = raw.orientation.to_u16();
+        let ((ox, oy), (aw, ah), frame) = crate::scene_develop::picture_frame(raw);
+        let (fw, fh) = frame;
+        let (uw, uh) = if (5..=8).contains(&orientation) { (fh, fw) } else { (fw, fh) };
+        let (x, y) = ((rect.0 as usize).min(uw), (rect.1 as usize).min(uh));
+        let upright = (x, y, (rect.2 as usize).min(uw - x), (rect.3 as usize).min(uh - y));
+        if upright.2 == 0 || upright.3 == 0 { return Err("The detail region is outside the picture.".into()); }
+        let wanted = rect_before_orientation(upright, orientation, fw, fh);
+        let look = settings.look();
+        // What each step needs around the region: the local contrast's widest blur, then refine, then the lens geometry.
+        let long = fw.max(fh);
+        let local_margin = if settings.camera_look.is_some() { (long as f32 / 256.0 * 3.0).ceil() as usize + 32 } else { 0 };
+        let looked = widened(wanted, local_margin, REGION_ALIGN, frame);
+        let refined = widened(looked, REFINE_MARGIN, REGION_ALIGN, frame);
+        let developed = widened(refined, geometry_reach(lens, frame, (ox, oy), (aw, ah)), 2, frame);
+        let Some(mut picture) = crate::scene_develop::develop_region_unrefined(raw, &look, developed)? else {
+            return Err("This sensor's detail view develops the whole picture.".into());
+        };
+        corrected_region(lens, &mut picture, (developed.0, developed.1), frame, (ox, oy), (aw, ah));
+        let inside = |outer: (usize, usize, usize, usize), inner: (usize, usize, usize, usize)| (inner.0 - outer.0, inner.1 - outer.1, inner.2, inner.3);
+        let mut picture = cut(&picture, inside(developed, refined));
+        crate::scene_develop::refine_full_size(&mut picture, raw, &look, settings.noise.as_ref());
+        let mut picture = cut(&picture, inside(refined, looked));
+        if let Some(camera_look) = &settings.camera_look { camera_look.apply_region(&mut picture, (looked.0, looked.1), frame); }
+        let picture = cut(&picture, inside(looked, wanted));
+        let got = rect_after_orientation(wanted, orientation, fw, fh);
+        Ok((apply_orientation(picture, orientation), (got.0 as u32, got.1 as u32, got.2 as u32, got.3 as u32)))
+    }
 }
 
 /// Apply the file's distortion correction to the developed picture (before orientation). `half`: the half-size develop.
@@ -470,5 +724,83 @@ mod tests {
         let error = develop(&[0u8; 4096]).unwrap_err();
         assert!(error.contains("RAW file"), "{error}");
         assert!(develop(&[]).is_err());
+    }
+}
+
+#[cfg(test)]
+mod region_tests {
+    use super::*;
+
+    #[test]
+    fn a_rectangle_of_the_upright_picture_is_the_same_rectangle_before_orientation() {
+        let (w, h) = (7usize, 5usize);
+        let before = ImageBuffer::from_fn(w as u32, h as u32, |x, y| Rgb([(y * 7 + x) as u16, 0, 0]));
+        for orientation in 1u16..=8 {
+            let upright = apply_orientation(before.clone(), orientation);
+            let (uw, uh) = (upright.width() as usize, upright.height() as usize);
+            for rect in [(0, 0, 2, 3), (1, 2, 3, 2), (uw - 2, uh - 1, 2, 1)] {
+                let b = rect_before_orientation(rect, orientation, w, h);
+                assert_eq!(rect_after_orientation(b, orientation, w, h), rect, "round trip, orientation {orientation}");
+                let turned = apply_orientation(cut(&before, b), orientation);
+                assert_eq!(turned, cut(&upright, rect), "orientation {orientation}, rect {rect:?}");
+            }
+        }
+    }
+
+    fn differences(a: &ImageBuffer<Rgb<u16>, Vec<u16>>, b: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> (f32, f32, f32) {
+        let mut d: Vec<f32> = a.as_raw().iter().zip(b.as_raw()).map(|(x, y)| (*x as f32 - *y as f32).abs() / 257.0).collect();
+        let mean = d.iter().sum::<f32>() / d.len() as f32;
+        d.sort_by(|x, y| x.partial_cmp(y).unwrap());
+        (mean, d[d.len() * 999 / 1000], *d.last().unwrap())
+    }
+
+    /// Real CC0 frames (`node scripts/fetch-raw-samples.mjs --raw-gate`, or KESTREL_RAW_SAMPLES): a region develop against
+    /// the same rectangle of the full develop. Skipped when no samples are here.
+    ///
+    /// Given the whole frame's own settings (the look fitted on the full develop, the noise read on the whole picture),
+    /// a region is the full develop's pixels exactly. With the settings the app uses (from the half-size develop: its
+    /// look, and noise read on patches), the differences are printed and held within bounds measured on these frames.
+    #[test]
+    fn region_matches_the_full_develop() {
+        let folder = std::env::var_os("KESTREL_RAW_SAMPLES").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../raw-samples"));
+        let Ok(entries) = std::fs::read_dir(&folder) else { return };
+        let mut files: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("nef"))).collect();
+        files.sort();
+        for path in files {
+            let bytes = std::fs::read(&path).unwrap();
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            let full = develop_rgb16(&bytes).unwrap();
+            let (_, full_size, half_settings) = develop_rgb16_half_settled(&bytes).unwrap();
+            assert_eq!(full_size, full.dimensions(), "the half develop says the full size");
+            let half_settings = FrameSettings::from_bytes(&half_settings.expect("a Bayer sensor has settings").to_bytes()).expect("settings round trip");
+            // The whole frame's own settings, as the full develop settles and reads them.
+            let (mut raw, _d) = crate::nikon_he::decode_sensor(&bytes).unwrap();
+            let lens = correct_sensor(&bytes, &mut raw);
+            let (_, mut own) = develop_as_shot_settled(&bytes, &raw, &lens, false).unwrap().unwrap();
+            let (mut whole, _) = crate::scene_develop::develop_unrefined(&raw, &own.look(), false, false).unwrap().unwrap();
+            correct_geometry(&lens, &raw, &mut whole, false);
+            own.noise = Some(crate::scene_develop::refine_noise_of(&whole, &raw, &own.look()));
+            drop(whole);
+            let (w, h) = full.dimensions();
+            for rect in [(w / 2 - 700, h / 2 - 450, 1400, 900), (0, 0, 900, 600), (w - 1000, h - 700, 1000, 700), (1001, 777, 333, 257)] {
+                let reference = image::imageops::crop_imm(&full, rect.0, rect.1, rect.2, rect.3).to_image();
+                let (exact, got) = develop_rgb16_region(&bytes, rect, &own).unwrap();
+                assert_eq!(got, rect);
+                let (mean, _, max) = differences(&exact, &reference);
+                // Exact but for a rare last-bit rounding (1 in 65,535: parallel sums in a different order).
+                assert!(max <= 1.0 / 257.0 + 1e-6 && mean < 1e-4, "{name} {rect:?}: with the frame's own settings a region is the full develop (mean {mean}, max {max} levels)");
+                let started = std::time::Instant::now();
+                let (region, _) = develop_rgb16_region(&bytes, rect, &half_settings).unwrap();
+                let took = started.elapsed();
+                let (mean, p999, max) = differences(&region, &reference);
+                eprintln!("[region] {name} {rect:?}: exact with own settings; with the app's: mean {mean:.3} p99.9 {p999:.2} max {max:.1} (8-bit levels), {took:?}");
+                // Measured on the CC0 Z 8 frames: means 0.5 to 3 levels in 255 (most in corners, from the shading fitted on
+                // the half-size develop), the 99.9th percentile 4 to 7.5.
+                assert!(mean < 4.0, "{name} {rect:?}: mean difference {mean:.3} levels");
+                assert!(p999 < 10.0, "{name} {rect:?}: 99.9th percentile {p999:.2} levels");
+            }
+        }
     }
 }

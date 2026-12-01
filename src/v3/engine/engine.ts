@@ -28,7 +28,8 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
 import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
 import { rangedMeasureInputs } from './rangedMeasure';
-import { RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
+import { closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
+import { regionFor, regionSafe } from './regionDetail';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
@@ -147,6 +148,10 @@ interface Rec {
   sensorMeasureTried: boolean;
   /** The developed original's size once a develop has said it (the half develop gives it too): an edit of a small sensor then skips the half develop. */
   fullPixels: PixelSize | null;
+  /** The half develop's frame settings, for the 100% view's region develop (regionDetail.ts); absent until a half develop. */
+  frameSettings?: ArrayBuffer | null;
+  /** The region develop failed for this photo once: its 100% view develops the whole picture from then on. */
+  regionRefused?: boolean;
   /** A hash of the file's first bytes (measureCache.ts), so kept measures are only ever given back to this very file. */
   fingerprint?: string | null;
   touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean; name?: boolean };
@@ -262,6 +267,9 @@ export function createV3Engine(): V3Engine {
 
   // ---------------------------------------------------------------- jobs (jobs.ts)
 
+  /** Edit states a photo ends in: it counts as done for "Editing your best". */
+  const SETTLED_EDIT = new Set<V3Photo['edit']['status']>(['ready', 'left-as-shot', 'failed']);
+
   const jobs = new Map<string, V3Job>();
   /** What each derived job follows: an import's photos, or the photos "editing your best" was asked to edit. */
   const jobPhotos = new Map<string, { ids: string[]; admitted: boolean }>();
@@ -285,7 +293,10 @@ export function createV3Engine(): V3Engine {
         next = importReceipt({ ...job, total: follow.admitted ? follow.ids.length : job.total }, photos, at);
         if (!follow.admitted) next = { ...next, status: 'running', endedAt: null };
       } else {
-        next = editReceipt({ ...job, total: follow.ids.length }, photos, at);
+        // A photo taken out of the picks before it was edited is no longer part of the job (it would never finish).
+        const kept = photos.filter((p) => p.picked || SETTLED_EDIT.has(p.edit.status));
+        if (kept.length !== photos.length) follow.ids = kept.map((p) => p.id);
+        next = editReceipt({ ...job, total: follow.ids.length }, kept, at);
         if (next.status === 'running' && editPaused) next = { ...next, status: 'paused' };
         // Said, not hidden: editing your best waits while the person looks closely at a photo, or behind an export.
         if (next.status === 'running') {
@@ -1395,6 +1406,7 @@ export function createV3Engine(): V3Engine {
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
+          if (opened.settings) rec.frameSettings = opened.settings;
           const { buffer } = opened;
           return { source: { buffer }, transfer: [buffer], fromSensor: true, message: portable ? 'msgDevelopedPortable' : null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
         } catch (error) {
@@ -1732,6 +1744,19 @@ export function createV3Engine(): V3Engine {
 
   const preparing = (rec: Rec) => rec.photo.edit.status === 'developing' || rec.photo.edit.status === 'editing';
 
+  /**
+   * End a running "Editing your best" job with only the photos it finished (its receipt counts those); a job that
+   * finished none is let go without a receipt. Its waiting photos are the next job's.
+   */
+  const endEditJobAsItStands = (job: V3Job) => {
+    const follow = jobPhotos.get(job.id);
+    const settled = (follow?.ids ?? []).map((pid) => byId.get(pid)?.photo).filter((p): p is V3Photo => !!p && SETTLED_EDIT.has(p.edit.status));
+    if (editJobId === job.id) editJobId = null;
+    if (!settled.length) { jobs.delete(job.id); jobPhotos.delete(job.id); changed(); return; }
+    jobPhotos.set(job.id, { ids: settled.map((p) => p.id), admitted: true });
+    putJob(editReceipt({ ...job, total: settled.length }, settled, Date.now()));
+  };
+
   const editPicks = (options?: { auto?: boolean }) => {
     const auto = options?.auto !== false;
     autoByDefault = auto;
@@ -1763,18 +1788,16 @@ export function createV3Engine(): V3Engine {
     const order = (id: string) => byId.get(id)?.order ?? 0;
     const ids = editOrder(picks.map((rec) => rec.photo), order);
     if (ids.length) {
-      // One "Editing your best" job: a new call while one runs adds to it.
+      // Each call is its own "Editing your best" job, counting exactly what it asked for (owner, 1 Dec: one photo chosen
+      // said "1 of 2", and new work piled into a job that had finished). One still running ends here with what it really
+      // edited; its photos still waiting move to the new job.
       const running = editJobId ? jobs.get(editJobId) : undefined;
-      if (running && !isFinished(running)) {
-        const follow = jobPhotos.get(running.id)!;
-        for (const id of ids) if (!follow.ids.includes(id)) follow.ids.push(id);
-      } else {
-        const jobId = `j${(nextJobId += 1)}`;
-        editJobId = jobId;
-        editPaused = false;
-        jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
-        jobPhotos.set(jobId, { ids: [...ids], admitted: true });
-      }
+      if (running && !isFinished(running)) endEditJobAsItStands(running);
+      const jobId = `j${(nextJobId += 1)}`;
+      editJobId = jobId;
+      editPaused = false;
+      jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
+      jobPhotos.set(jobId, { ids: [...ids], admitted: true });
     }
     for (const id of ids) queueEdit(byId.get(id) as Rec, false);
   };
@@ -2342,6 +2365,43 @@ export function createV3Engine(): V3Engine {
     progress: V3DetailProgress;
   }
   let detail: DetailState | null = null;
+  /** The photo open on the 100% view's region decoder (regionDetail.ts), and its upright full size. */
+  let regionOpen: { id: string; size: PixelSize } | null = null;
+
+  /**
+   * The 100% view's picture as one region of the full-size develop (owner, 1 Dec: develop just the viewport and the
+   * subject, with 30% either side): the tiles asked for and the subject's box, padded, then room for the edit. The photo is
+   * opened on the region decoder once (the file decoded, the frame's noise read), so a pan develops only its own region.
+   */
+  const openRegionSource = async (rec: Rec, rects: readonly V3PixelRect[]) => {
+    const settings = rec.frameSettings;
+    if (!settings) throw new Error('msgDetailFailed');
+    const file = await bytesOf(rec);
+    const limit = { timeoutMs: developTimeoutMs(file.size) };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      if (!regionOpen || regionOpen.id !== rec.id) {
+        const started = now();
+        const opened = await openRegionDevelop(rec.id, file, settings, limit);
+        rec.frameSettings = opened.settings;
+        regionOpen = { id: rec.id, size: opened.size };
+        mark('v3:region-open', { id: rec.id, ms: Math.round(now() - started) });
+      }
+      const size = regionOpen.size;
+      const area = regionFor(rects, refinedSubject(rec.photo)?.box ?? null, size);
+      if (!area) throw new Error('msgDetailFailed');
+      const started = now();
+      try {
+        const got = await developRegionInBrowser(rec.id, area, limit);
+        mark('v3:region', { id: rec.id, ms: Math.round(now() - started), ...area, share: Math.round((1000 * area.width * area.height) / (size.width * size.height)) / 1000 });
+        return { source: { buffer: got.picture } as EditSource, transfer: [got.picture] as Transferable[], region: { x: got.x, y: got.y, fullWidth: size.width, fullHeight: size.height } };
+      } catch (error) {
+        // The decoder was replaced (out of room, or stopped): open the photo again, once.
+        regionOpen = null;
+        if (attempt === 1) throw error;
+      }
+    }
+    throw new Error('msgDetailFailed');
+  };
   /** The photo being looked at closely (DetailTiles on screen, or Share drawing from the full develop). */
   let detailActive: string | null = null;
   let detailSeq = 0;
@@ -2396,7 +2456,7 @@ export function createV3Engine(): V3Engine {
 
   const failedKey = (key: string | null) => (key === 'msgDevelopTimedOut' || key === 'msgEditTimedOut' ? 'msgDetailTimedOut' : 'msgDetailFailed');
 
-  const openDetail = (rec: Rec, recipe: PhotoEdit, restage = false): DetailState => {
+  const openDetail = (rec: Rec, recipe: PhotoEdit, restage = false, regionRects?: readonly V3PixelRect[]): DetailState => {
     // Another photo's full detail goes first (one full-size picture at a time). A restage keeps the worker's kept develop.
     if (detail && !restage) dropDetail();
     else detail = null;
@@ -2425,11 +2485,19 @@ export function createV3Engine(): V3Engine {
         if (!reply) {
           if (detail !== session) throw new Error('superseded');
           set({ step: 'developing', progress: 0.1, startedAt: now() });
-          const opened = await openSource(rec, true);
+          // Only the region on screen when the edit allows (regionDetail.ts); else, or if that fails, the whole picture.
+          const regional = regionRects ? await openRegionSource(rec, regionRects).catch((error: unknown) => {
+            rec.regionRefused = true;
+            mark('v3:region-refused', { id: rec.id, why: keyOf(error, 'region develop failed') });
+            return null;
+          }) : null;
+          const opened = regional ?? await openSource(rec, true);
           if (detail !== session) throw new Error('superseded');
           set({ step: 'staging', progress: 0.4, startedAt: now() });
-          reply = await askEdit('foreground', { type: 'detail-open', job: (nextJob += 1), id: rec.id, source: opened.source, recipe, keepSource: roomyDevice() },
-            opened.transfer, STAGE_TIMEOUT_MS, (progress) => set({ progress: Math.max(0.4, progress) }));
+          reply = await askEdit('foreground', {
+            type: 'detail-open', job: (nextJob += 1), id: rec.id, source: opened.source, recipe, keepSource: regional ? false : roomyDevice(),
+            ...(regional ? { region: regional.region } : {}),
+          }, opened.transfer, STAGE_TIMEOUT_MS, (progress) => set({ progress: Math.max(0.4, progress) }));
         }
         if (reply.type === 'detail-ready') { mark('v3:detail-ready', { id: rec.id, ms: Math.round(reply.ms) }); ok = true; }
         else failure = 'msgDetailFailed';
@@ -2472,11 +2540,13 @@ export function createV3Engine(): V3Engine {
     // Looked at closely: editing your best waits (said in the Jobs bar) until the person zooms out.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
+    // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen.
+    const regional = rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let d = detail && detail.id === id ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
       if (d?.state === 'failed') return [];
-      if (!d) d = openDetail(rec, recipe, restage);
+      if (!d) d = openDetail(rec, recipe, restage, regional ? rects : undefined);
       const ok = await d.ready;
       if (!ok || seq !== detailSeq) return [];
       const started = now();
@@ -2490,6 +2560,12 @@ export function createV3Engine(): V3Engine {
         mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length });
         if (seq !== detailSeq) { for (const tile of reply.tiles) closeBitmap(tile.bitmap); return []; }
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
+      }
+      if (reply.type === 'outside') {
+        // Panned past the developed region: develop the region around these tiles (the photo stays open on the decoder).
+        if (detail === d) dropDetail();
+        restage = false;
+        continue;
       }
       if (reply.type !== 'missing') return [];
       // The stage no longer matches this recipe (a Noise or Heal change): stage again from the kept develop (no new
@@ -2894,6 +2970,7 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- clear and dispose
 
   const forgetAll = () => {
+    if (regionOpen) { regionOpen = null; void closeRegionDevelop(); }
     pipeline.clear();
     inPipeline.clear();
     if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
@@ -2950,6 +3027,7 @@ export function createV3Engine(): V3Engine {
     if (disposed) return;
     stopPrewarmListening();
     void store.flush();
+    if (regionOpen) { regionOpen = null; void closeRegionDevelop(); }
     void measureCache.flush();
     for (const slot of slots) slot.worker.terminate();
     slots.length = 0;

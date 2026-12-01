@@ -5,7 +5,19 @@ device: InFlight's own RAW decoder (`crates/kestrel-raw`, as the `src/assets/was
 the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `encodeTiff16`). No learned model in a
 Job. Optionally, the V3 subject models on a small preview ("Cloud analyse" below), from pinned, SHA-256-checked files.
 
-**Not deployed.** Nothing in this folder creates cloud resources. See "Deploying" below for what the owner would approve.
+**Deployed 1 Dec 2026 (owner approved):** Cloud Run service `inflight-processing` in `kestrel-hosting`, europe-west2,
+`https://inflight-processing-yfzmbwvixq-nw.a.run.app`. 4 vCPU / 8 GiB, scales to zero (min 0), **max 1 instance** with
+session affinity, so a two-step upload and its job always reach the same instance's memory without a bucket or an
+always-on instance (option 3a below without min-instances; if the instance stops between the two, the app makes that
+photo on the device). Token: Secret Manager `inflight-processing-token`, read by the service as
+`INFLIGHT_PROCESSING_TOKEN`; the person pastes it in Settings › Cloud processing. Image built by a one-off
+`gcloud builds submit` from a minimal context (no cloudbuild file in the repository, so nothing builds by accident).
+**End-to-end HTTP/2** (`--use-http2`, `INFLIGHT_PROCESSING_HTTP2=1`, cleartext h2 in `createProcessingServer`): Cloud
+Run's 32 MiB HTTP/1 limit also applies to the two-step upload's PUT, so a 45-60 MB RAW only arrives over HTTP/2.
+First measured job (1 Dec 2026, synthetic 24 MP DNG of 48.8 MB, from the owner's Windows laptop over home broadband):
+two-step, **38 s total, of which 24 s sending**; full-size JPEG from the sensor, `x-inflight-kept-copy: false`; the
+service reports 496 ms per megapixel for one photo (4 at once).
+Nothing in this folder creates cloud resources. "Deploying" below lists the decisions as they were put to the owner.
 
 ## How the app uses it
 
