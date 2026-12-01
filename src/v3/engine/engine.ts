@@ -2100,7 +2100,7 @@ export function createV3Engine(): V3Engine {
   const stopJob = (jobId: string) => {
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
-    if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share') { exportStops.get(jobId)?.abort(); return; }
+    if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style') { exportStops.get(jobId)?.abort(); return; }
     if (job.kind === 'edit-best') {
       // Stop after the photo being edited: the rest leave the queue (their decisions and picks are untouched).
       const follow = jobPhotos.get(jobId);

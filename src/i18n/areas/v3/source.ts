@@ -29,6 +29,7 @@ import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { cloudAnalyse } from './cloudAnalyse';
 import { styles } from './styles';
+import { styleLearn } from './styleLearn';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -391,4 +392,6 @@ export const source = {
   ...styles,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
+  // Settings › Learn my style from my library.
+  ...styleLearn,
 };

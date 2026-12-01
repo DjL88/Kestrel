@@ -426,7 +426,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 
 /**
@@ -475,8 +475,9 @@ export interface V3TaskRequest {
   /**
    * 'export': a Share carousel save; 'share': a Share Formats save, whose job and receipt count files ("3 files from 1
    * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
+   * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
    */
-  kind: 'video' | 'export' | 'share';
+  kind: 'video' | 'export' | 'share' | 'learn-style';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;

@@ -163,6 +163,12 @@ const EDITORS: &[(&str, &str)] = &[
     ("kestrel", "inflight"),
 ];
 
+/// The editing application a Software field names, as a fixed key ("lightroom", "capture-one", ...), if any.
+pub fn editor_of(software: &str) -> Option<&'static str> {
+    let s = software.to_lowercase();
+    EDITORS.iter().find(|(needle, _)| s.contains(needle)).map(|(_, app)| *app)
+}
+
 /// Whether a Software field reads as camera firmware: "Ver.02.00", "Firmware Version 1.8.1", "1.20", "V1.0".
 pub fn is_camera_firmware(software: &str) -> bool {
     let s = software.trim().to_lowercase();
@@ -186,9 +192,8 @@ pub struct RefFacts {
 /// A JPEG stored on its side (width and height swapped) still counts as the same size.
 pub fn camera_original(r: &RefFacts, raw_preview: Option<(u32, u32)>) -> Result<(), Rejection> {
     if let Some(sw) = &r.software {
-        let s = sw.to_lowercase();
-        if let Some((_, app)) = EDITORS.iter().find(|(needle, _)| s.contains(needle)) {
-            return Err(Rejection::EditedExport((*app).into()));
+        if let Some(app) = editor_of(sw) {
+            return Err(Rejection::EditedExport(app.into()));
         }
         if !is_camera_firmware(sw) {
             return Err(Rejection::SoftwareNotCamera);
