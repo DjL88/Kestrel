@@ -137,6 +137,7 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);
   await expect(build.getByTestId('v3-build-time')).toHaveText(/^(\d{4}-\d\d-\d\dT[\d:.]+Z|Unavailable)$/);
   await expect(build.getByTestId('v3-build-kind')).toHaveText(/^(Release \(optimised\)|Test build, not a release|Debug build \(slow, not for everyday use\))$/);
+});
 
 test('a slider change and Photo > Undo in one slow frame: the slider shows the undone value (frames held ~200 ms)', async ({ page }) => {
   // The engine tells the screen at most once per animation frame. A slow frame (a busy computer) used to fold the slider's
