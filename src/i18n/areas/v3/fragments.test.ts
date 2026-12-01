@@ -49,6 +49,8 @@ import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
 import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
+import { settingsTabs } from './settingsTabs';
+import { settingsTabsDrafts } from './settingsTabsDrafts';
 import { chooseParity } from './chooseParity';
 import { chooseParityDrafts } from './chooseParityDrafts';
 import { reopenWords } from './reopenWords';
@@ -62,7 +64,7 @@ import { commandSearch } from './commandSearch';
 import { commandSearchDrafts } from './commandSearchDrafts';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords, settingsTabs };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -225,4 +227,16 @@ test('Command search words: every language drafts every key with the same {place
 
 test('Reopen in a browser without file handles: every language drafts the line with its {count}', () => {
   for (const [code, words] of Object.entries(reopenWordsDrafts)) assert.equal(holes(words.msgReopenNotKept), holes(reopenWords.msgReopenNotKept), code);
+});
+
+test('Settings tabs and Shortcuts words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(settingsTabsDrafts)) {
+    for (const [key, source] of Object.entries(settingsTabs)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).settingsTabShortcuts, settingsTabsDrafts.fr.settingsTabShortcuts);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).settingsTabOwn, 'Bring your own');
 });

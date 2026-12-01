@@ -26,7 +26,6 @@ import { useShellInput } from './input/useShellInput';
 import { JobsBar, JobsList } from './JobsBar';
 import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
-import { KeySheet } from './KeySheet';
 import { CommandSearch } from './CommandSearch';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
@@ -36,7 +35,8 @@ import { carryOnName, editedWhen, openAction, shortDate } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
 import { RelinkCard } from './RelinkCard';
-import { SettingsSheet } from './SettingsSheet';
+import { SECTION_TAB, SettingsSheet, type SettingsTab } from './SettingsSheet';
+import { keyboardSeen, subscribeKeyboardSeen, trackKeyboard } from './input/keyboardSeen';
 import { EditLearningSection, useEditLearningSharing } from './EditLearningSection';
 import { startEditLearning } from './editLearning';
 import { useEditHistory } from './editHistory';
@@ -60,7 +60,7 @@ import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
 
-type SheetName = 'keys' | 'search' | 'settings' | 'jobs' | 'account' | 'pro' | null;
+type SheetName = 'search' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
 /** The shell layout for this window, following resizes and the pointer (touch tablets get big targets). */
 function useLayout(): ShellLayout {
@@ -101,6 +101,10 @@ export default function App({ engine }: { engine: V3Engine }) {
   // Settings opened at About (the desktop menu's Help › Build information…): which part is unfolded; cleared on any other open.
   const [aboutPart, setAboutPart] = useState<'credits' | 'licences' | null>(null);
   const setSheet = useCallback((next: SheetName) => { setAboutPart(null); setSheetState(next); }, []);
+  // Settings' open tab (null: Account on a computer, the list of tabs on a phone).
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const keyboard = useSyncExternalStore(subscribeKeyboardSeen, keyboardSeen, () => false);
+  useEffect(() => trackKeyboard(), []);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState(false);
@@ -273,15 +277,18 @@ export default function App({ engine }: { engine: V3Engine }) {
   }, [account, tell]);
 
   // The account menu at the rail's foot (and the phone's ⋯): Settings, Keyboard shortcuts, Language, About, Sign in.
+  // Settings opens on a tab: the menu's Language opens Appearance, About opens Account, Keyboard shortcuts opens Shortcuts.
+  const openSettings = useCallback((tab: SettingsTab | null = null) => { setSheet('settings'); setSettingsTab(tab); }, [setSheet]);
   const openSettingsAt = useCallback((id: string) => {
-    setSheet('settings');
+    openSettings(SECTION_TAB[id] ?? null);
     setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
-  }, [setSheet]);
+  }, [openSettings]);
   const menu: AccountMenuActions = {
     signedInName: account.profile ? (nameOf ?? '') : null,
     isMac,
-    onSettings: () => setSheet('settings'),
-    onKeys: () => setSheet('keys'),
+    keyboard: layout === 'desktop' || layout === 'wide' || keyboard,
+    onSettings: () => openSettings(),
+    onKeys: () => openSettings('shortcuts'),
     onLanguage: () => openSettingsAt('v3-set-language'),
     onAbout: () => openSettingsAt('v3-set-about'),
     onSignIn: () => setSheet('account'),
@@ -304,15 +311,15 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (target) { go(target); return; }
     switch (id) {
       case 'jobs.toggle': openReceipts(layout === 'phone' ? sheet !== 'jobs' : !receiptsOpen); break;
-      case 'help.keys': setSheet('keys'); break;
+      case 'help.keys': openSettings('shortcuts'); break;
       case 'app.search': setSheet('search'); break;
-      case 'app.settings': setSheet('settings'); break;
-      case 'app.about': setSheet('settings'); setAboutPart('licences'); break;
+      case 'app.settings': openSettings(); break;
+      case 'app.about': openSettings('account'); setAboutPart('licences'); break;
       case 'file.open': pickers.current?.openFiles(); break;
       case 'file.openFolder': pickers.current?.openFolder(); break;
       // The desktop menu's Settings › Your own AI… and Macro pad and shortcuts…: Settings, at that part.
-      case 'app.ownAi': setSheet('settings'); scrollToSoon('v3-set-own-ai'); break;
-      case 'app.controls': setSheet('settings'); scrollToSoon('v3-set-controls'); break;
+      case 'app.ownAi': openSettingsAt('v3-set-own-ai'); break;
+      case 'app.controls': openSettingsAt('v3-set-controls'); break;
       // Settings › Cloud drives and storage…: where they are added, Add's sources (Dropbox, OneDrive, a NAS).
       case 'app.storage': setSheet(null); setPlace('add'); scrollToSoon('v3-sources-title'); break;
       case 'panel.dockCycle': docks.cycle(); break;
@@ -324,7 +331,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       case 'slider.reset': if (!resetSliderInUse()) tell('info', T.msgNothingToStep); break;
       default: break;
     }
-  }, [go, openReceipts, layout, sheet, receiptsOpen, docks, tell]);
+  }, [go, openReceipts, layout, sheet, receiptsOpen, docks, tell, openSettings, openSettingsAt]);
 
   const run = useShellInput({ isMac, controls: settings.controls, commands, runShell, onGamepad: setGamepadName });
 
@@ -392,6 +399,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         data-calm-motion={settings.calmMotion || reducedMotion ? 'true' : undefined}
         data-calm-readouts={settings.calmReadouts ? 'true' : undefined}
         data-input={pointer ?? undefined}
+        data-key-hints={settings.keyHints ? 'on' : undefined}
         style={style}
       >
         <a className="v3-skip" href="#v3-main">{T.skipToMain}</a>
@@ -464,17 +472,14 @@ export default function App({ engine }: { engine: V3Engine }) {
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
           {phone && !phoneEditTop && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
-          <CloudOfferCard snapshot={snapshot} onSettings={() => {
-            setSheet('settings');
-            setTimeout(() => document.getElementById('v3-set-cloud')?.scrollIntoView({ block: 'start' }), 50);
-          }} />
+          <CloudOfferCard snapshot={snapshot} onSettings={() => openSettingsAt('v3-set-cloud')} />
           <JobsBar view={jobs} messages={messages.state} engine={engine} open={receiptsOpen} compact={phone} marker={marker}
             onToggle={() => runShell('jobs.toggle')} />
           {phone && <TabBar props={navProps} />}
         </div>
-        <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
         <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
+          layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} online={online} onSignIn={() => setSheet('account')} onSignOut={signOut}
@@ -484,7 +489,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         {proOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => setSheet(null)} onSignIn={() => setSheet('account')} />}
         <Sheet open={sheet === 'jobs'} title={T.jobsLabel} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
           <JobsList view={jobs} messages={messages.state} engine={engine} />
-          <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>
+          <p><button type="button" className="v3-shell-button" onClick={() => openSettings()}>{T.settingsButton}</button></p>
         </Sheet>
         <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>

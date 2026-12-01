@@ -50,6 +50,7 @@ import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 import { reopenWords } from './reopenWords';
 import { accountMenu } from './accountMenu';
+import { settingsTabs } from './settingsTabs';
 import { whiteBalance } from './whiteBalance';
 import { commandSearch } from './commandSearch';
 import { styleAreas } from './styleAreas';
@@ -450,6 +451,7 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
+  ...settingsTabs,
   // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
   ...shareSplit,
   ...whiteBalance,

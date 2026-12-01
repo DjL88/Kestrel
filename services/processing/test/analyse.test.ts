@@ -154,8 +154,14 @@ test('refusals in plain words: not a request, a full-size photo, no box, too lar
   assert.equal(noBox.status, 400);
   const wrongSize = await post(body({ tasks: ['labels'], image: { format: 'jpeg', width: 100, height: 48 } }));
   assert.equal(wrongSize.status, 400);
-  const huge = await post(new Uint8Array(5_000_000));
-  assert.equal(huge.status, 413);
+  // Promise 5 MB without sending it: the service answers 413 and then drops the connection unread. Sending the whole body
+  // with fetch races that drop, and on Windows the reset discards the 413 the client had already been sent.
+  const huge = await new Promise<number>((resolve, reject) => {
+    const req = httpRequest(`${base}/v1/analyse`, { method: 'POST', headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/octet-stream', 'content-length': '5000000' } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); });
+    req.on('error', reject);
+    req.write(new Uint8Array(10));
+  });
+  assert.equal(huge, 413);
 });
 
 test('photos at once are bounded: with one slot and no queue, a second preview is told the service is busy', async () => {

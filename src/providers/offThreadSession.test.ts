@@ -216,3 +216,45 @@ test('a worker given threads that loads is kept on its threads', async () => {
   assert.deepEqual(threads, [3]);
   session.release();
 });
+
+test('a silent single-thread startup is terminated rather than hanging forever', async () => {
+  const worker = new FakeWorker();
+  worker.postMessage = () => undefined;
+  await assert.rejects(createOffThreadSession('silent-load', new Uint8Array([1]), {
+    startWorker: () => worker as unknown as Worker, plan: ORT_SINGLE_THREAD,
+    onThisThreadFallback: false, workerLoadLimitMs: 5,
+  }), /did not load/);
+  assert.equal(worker.terminated, true);
+});
+
+test('a silent model run terminates the worker, rejects every pending run and tells the provider once', async () => {
+  const worker = new FakeWorker();
+  let lost = 0;
+  const session = await createOffThreadSession('silent-run', new Uint8Array([1]), {
+    startWorker: () => worker as unknown as Worker, plan: ORT_SINGLE_THREAD,
+    workerRunLimitMs: 5, onLost: () => { lost += 1; },
+  });
+  worker.postMessage = () => undefined;
+  const feeds = { input: { data: new Float32Array([1]), dims: [1] } };
+  const first = session.run(feeds);
+  const second = session.run(feeds);
+  await Promise.all([assert.rejects(first, /did not answer/), assert.rejects(second, /did not answer/)]);
+  assert.equal(worker.terminated, true);
+  assert.equal(lost, 1);
+  await assert.rejects(session.run(feeds), /did not answer/);
+});
+
+test('a failed postMessage does not leave a pending run or an abandoned worker', async () => {
+  const worker = new FakeWorker();
+  let lost = 0;
+  const session = await createOffThreadSession('failed-post', new Uint8Array([1]), {
+    startWorker: () => worker as unknown as Worker, plan: ORT_SINGLE_THREAD,
+    onLost: () => { lost += 1; },
+  });
+  worker.postMessage = () => { throw new Error('transfer failed'); };
+  const feeds = { input: { data: new Float32Array([1]), dims: [1] } };
+  await assert.rejects(session.run(feeds), /transfer failed/);
+  assert.equal(worker.terminated, true);
+  assert.equal(lost, 1);
+  await assert.rejects(session.run(feeds), /transfer failed/);
+});
