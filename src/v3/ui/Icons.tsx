@@ -2,7 +2,7 @@
  * Small line icons for V3. Every icon sits beside a word (never colour or an icon alone), so they are hidden from
  * screen readers.
  */
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 /**
  * One size per role, so icons look the same everywhere and never change with the window (owner, 1 Dec): 14 px inside
@@ -29,11 +29,34 @@ export type IconName =
   | 'best' | 'good' | 'review' | 'waiting' | 'keep' | 'reject' | 'burst' | 'pick' | 'star' | 'starFilled'
   | 'add' | 'folder' | 'tick' | 'warning' | 'left' | 'right' | 'undo' | 'redo' | 'reset' | 'export' | 'mask' | 'eye' | 'sensor'
   | 'zoomIn' | 'zoomOut' | 'fit' | 'drop' | 'choose' | 'edit' | 'shield' | 'restart' | 'shapes'
-  | 'compare' | 'copy' | 'eyeOff' | 'more' | 'formats' | 'selectPhotos' | 'minus' | 'grid' | 'focusMode' | 'expand' | 'collapse' | 'unsure';
+  | 'compare' | 'copy' | 'eyeOff' | 'more' | 'formats' | 'selectPhotos' | 'minus' | 'grid' | 'focusMode' | 'expand' | 'collapse' | 'unsure'
+  | 'modeSolo' | 'modeCopilot' | 'modeAutopilot';
+
+/**
+ * V2's Solo, Co-pilot and Auto-pilot drawings (public/v2-icons/mode-*.svg, the Flight mode picker), drawn inline so they
+ * never wait on a file: one aircraft, empty for editing by hand, half filled for Auto on one photo while you decide,
+ * filled for Auto editing every pick. Always beside their words; the fill is a shape cue, never colour.
+ */
+const PLANE = 'M12.0,6.4 C12.6,6.4 13.1,6.7 13.4,7.2 C16.3,11.0 19.2,14.9 22.1,18.8 C18.9,16.8 14.8,14.9 12.0,13.5 C9.2,14.9 5.1,16.8 1.9,18.8 C4.8,14.9 7.7,11.0 10.6,7.2 C10.9,6.7 11.4,6.4 12.0,6.4 Z';
+function ModeIcon({ fill, size = 16 }: { fill: 'none' | 'half' | 'full'; size?: number }) {
+  const left = `v3-mode-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" focusable="false" data-icon={`mode-${fill}`}>
+      {fill === 'half' && <>
+        <defs><clipPath id={left}><rect x="0" y="0" width="12" height="24" /></clipPath></defs>
+        <path d={PLANE} fill="currentColor" clipPath={`url(#${left})`} />
+      </>}
+      <path d={PLANE} fill={fill === 'full' ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth={1.6} strokeLinejoin="round" />
+    </svg>
+  );
+}
 
 export function Icon({ name, size }: { name: IconName; size?: number }) {
   switch (name) {
     // An outlined question mark: a suggestion that is not certain (never colour alone; always beside the words).
+    case 'modeSolo': return <ModeIcon fill="none" size={size} />;
+    case 'modeCopilot': return <ModeIcon fill="half" size={size} />;
+    case 'modeAutopilot': return <ModeIcon fill="full" size={size} />;
     case 'unsure': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7" /><path d="M12 17h.01" /></Svg>;
     case 'best': return <Svg size={size}><circle cx="12" cy="9" r="6" /><path d="M8.5 14 7 22l5-3 5 3-1.5-8" /></Svg>;
     case 'good': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></Svg>;

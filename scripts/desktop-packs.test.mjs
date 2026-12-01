@@ -52,6 +52,7 @@ test('release CI stops on a missing pack file; the PR desktop build does not', (
 // about 67 MB of lists the app never read from it, and the size in the build log left them out.
 const sha = (n) => String(n).repeat(64).slice(0, 64);
 const reviewList = {
+  notices: { keep: ['docs/notices/rfdetr.txt', 'docs/notices/licences/Apache-2.0.txt'], held: ['docs/notices/bioclip2.txt'] },
   files: [
     { pack: 'keep', file: 'keep.onnx', sha256: sha(1), bytes: 100 },
     { pack: 'held', file: 'held.onnx', sha256: sha(2), bytes: 1000, pending: true },
@@ -99,20 +100,29 @@ test('the build removes files of packs it does not carry from public/models and 
   assert.deepEqual(strayPackFiles(reviewList.files, ['keep']), ['held.onnx', 'held-list.json']);
   assert.equal(carriedBytes(reviewList.files, ['keep']), 100);
   const folder = mkdtempSync(join(tmpdir(), 'desktop-packs-'));
+  const resourceFolder = mkdtempSync(join(tmpdir(), 'desktop-pack-resources-'));
   try {
     // A list left over from an earlier build, before its pack was held back.
     writeFileSync(join(folder, 'held-list.json'), 'old');
-    writeFileSync(join(folder, 'keep.onnx'), 'model');
+    writeFileSync(join(folder, 'keep.onnx'), 'm'.repeat(100));
+    // And the same left in the installer resources by an earlier build.
+    writeFileSync(join(resourceFolder, 'held-list.json'), 'old');
+    writeFileSync(join(resourceFolder, 'README.md'), 'keep me');
     const fetchFiles = async (entries) => ({ present: new Set(entries.filter((e) => e.file === 'keep.onnx').map((e) => e.file)), problems: [] });
     const lines = [];
     const log = { log: (m) => lines.push(m), warn: (m) => lines.push(m) };
-    const env = await prepareDesktopPacks({}, log, { strict: true, folder, fetchFiles, listText: JSON.stringify(reviewList) });
+    const env = await prepareDesktopPacks({}, log, { strict: true, folder, resourceFolder, fetchFiles, listText: JSON.stringify(reviewList) });
     assert.equal(env.VITE_BUNDLED_PACKS, 'keep');
+    assert.equal(env.VITE_PACKS_IN_RESOURCES, '1');
     assert.equal(existsSync(join(folder, 'held-list.json')), false);
     assert.equal(existsSync(join(folder, 'keep.onnx')), true);
-    assert.ok(lines.some((m) => m.includes('keep (0.0 MB of pack files)')), lines.join('\n'));
+    // The carried pack is staged as an installer resource with its licence and notices; nothing of the held-back pack is.
+    const { readdirSync } = await import('node:fs');
+    assert.deepEqual(readdirSync(resourceFolder).sort(), ['Apache-2.0.txt', 'README.md', 'THIRD-PARTY-MODELS.md', 'keep.onnx', 'rfdetr.txt']);
+    assert.ok(lines.some((m) => m.includes('keep (0.0 MB of pack files, as installer resources)')), lines.join('\n'));
   } finally {
     rmSync(folder, { recursive: true, force: true });
+    rmSync(resourceFolder, { recursive: true, force: true });
   }
 });
 
@@ -127,21 +137,33 @@ test('in the real list, no file of a pack held back by a pending file is fetched
   }
 });
 
-test('a pack with a file too large to embed in the executable is held back, not fetched and not required', async () => {
-  const { prepareDesktopPacks, packsTooLargeToEmbed, EMBED_LIMIT_BYTES } = await import('./desktop-packs.mjs');
+test('the embed limit holds back BioCLIP 2 only when packs are embedded; as installer resources every pack ships', async () => {
+  const { packsTooLargeToEmbed, EMBED_LIMIT_BYTES, prepareDesktopPacks } = await import('./desktop-packs.mjs');
   const { readList } = await import('./fetch-bundled-models.mjs');
   const list = readList(readFileSync(new URL('../models/desktop-packs.json', import.meta.url), 'utf8'));
   // BioCLIP 2's 608 MB encoder would be unpacked in memory on each read and doubled in a universal Mac installer.
   assert.deepEqual([...packsTooLargeToEmbed(list)], ['bioclip2-image-fp16']);
-  assert.equal(packsTooLargeToEmbed(list, null).size, 0, 'no limit when packs are not embedded');
-  const asked = [];
-  const fetchFiles = async (entries) => { asked.push(...entries.map((e) => e.file)); return { present: new Set(entries.map((e) => e.file)), problems: [] }; };
-  const lines = [];
-  const log = { log: (m) => lines.push(m), warn: (m) => lines.push(m) };
-  const env = await prepareDesktopPacks({}, log, { strict: true, folder: 'unused-folder', fetchFiles });
-  assert.ok(!asked.some((file) => file.startsWith('bioclip2-')), asked.join(', '));
-  assert.ok(!env.VITE_BUNDLED_PACKS.split(',').includes('bioclip2-image-fp16'));
-  assert.ok(env.VITE_BUNDLED_PACKS.split(',').includes('siglip2-base-p16-224-int8'), 'smaller packs still ship');
   assert.ok(list.filter((e) => !e.file.startsWith('bioclip2-')).every((e) => e.bytes <= EMBED_LIMIT_BYTES));
-  assert.ok(lines.some((m) => m.includes('Too large to embed') && m.includes('bioclip2-image-fp16')), lines.join('\n'));
+  assert.equal(packsTooLargeToEmbed(list, null).size, 0, 'no limit when packs are installer resources');
+  const { mkdtempSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const folder = mkdtempSync(join(tmpdir(), 'desktop-packs-embed-'));
+  const resourceFolder = mkdtempSync(join(tmpdir(), 'desktop-pack-resources-embed-'));
+  try {
+    const list2 = { notices: { ...reviewList.notices, big: ['docs/notices/sam2.txt'] }, files: [{ ...reviewList.files[0] }, { pack: 'big', file: 'big.onnx', sha256: sha(4), bytes: 200 }] };
+    for (const entry of list2.files) writeFileSync(join(folder, entry.file), Buffer.alloc(entry.bytes));
+    const asked = [];
+    const fetchFiles = async (entries) => { asked.push(...entries.map((e) => e.file)); return { present: new Set(entries.map((e) => e.file)), problems: [] }; };
+    const log = { log: () => undefined, warn: () => undefined };
+    const resources = await prepareDesktopPacks({}, log, { strict: true, folder, resourceFolder, fetchFiles, listText: JSON.stringify(list2) });
+    assert.equal(resources.VITE_BUNDLED_PACKS, 'keep,big', 'by default (installer resources) the large pack ships');
+    asked.length = 0;
+    const embedded = await prepareDesktopPacks({}, log, { strict: true, folder, resourceFolder, fetchFiles, listText: JSON.stringify(list2), embedLimit: 150 });
+    assert.equal(embedded.VITE_BUNDLED_PACKS, 'keep', 'with a limit, the large pack is held back and the build goes ahead');
+    assert.deepEqual(asked, ['keep.onnx'], 'and its file is not fetched');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(resourceFolder, { recursive: true, force: true });
+  }
 });

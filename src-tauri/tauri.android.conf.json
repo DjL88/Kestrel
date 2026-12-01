@@ -5,5 +5,8 @@
     "security": {
       "headers": null
     }
+  },
+  "bundle": {
+    "resources": []
   }
 }

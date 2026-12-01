@@ -10,7 +10,7 @@ export class ErrorBoundary extends Component<{ children: ReactNode }, { failed: 
   }
 
   componentDidCatch(error: unknown) {
-    console.error('InFlight V3: a screen failed', error);
+    console.error('InFlight: a screen failed', error);
   }
 
   render() {
