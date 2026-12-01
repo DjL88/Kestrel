@@ -26,7 +26,7 @@ export const GROUP_HEADER = 34;
 /** Owner, 30 Nov: 4 to 6 columns at 1440 px, so each photo is big enough to judge. */
 export const CHOOSE_MAX_COLUMNS = 6;
 
-export function ChooseGrid({ sections, flat, selectedId, checked, selecting, compact, showHeaders, onSelect, onOpen, onMenu, focusRef, onLayout, onTopIndex }: {
+export function ChooseGrid({ sections, flat, selectedId, checked, selecting, compact, showHeaders, onSelect, onOpen, onMenu, focusRef, onLayout, onTopIndex, openBurst = null, onExpand }: {
   sections: readonly GridSection[];
   /** Every shown photo in screen order (the sections joined). */
   flat: readonly V3Photo[];
@@ -38,6 +38,10 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
   onSelect: (id: string, how: { range: boolean; toggle: boolean }) => void;
   onOpen: (id: string) => void;
   onMenu: (id: string, at: { x: number; y: number }) => void;
+  /** The burst shown in place (every frame in the grid, each tile says its rank). */
+  openBurst?: string | null;
+  /** The ×N badge on a folded burst's tile shows every frame in place. */
+  onExpand?: (id: string) => void;
   focusRef: RefObject<HTMLDivElement | null>;
   onLayout: (layout: SectionLayout, viewportHeight: number) => void;
   /** The first photo in view changed (the group bar follows it when nothing is selected). */
@@ -100,7 +104,7 @@ export function ChooseGrid({ sections, flat, selectedId, checked, selecting, com
         <Tile key={photo.id} photo={photo} top={header + row * geometry.rowHeight} left={col * (geometry.tileWidth + geometry.gap)}
           width={geometry.tileWidth} height={geometry.rowHeight - geometry.gap} selected={photo.id === selectedId}
           checked={checked.has(photo.id)} selecting={selecting} compact={compact}
-          onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} />,
+          onSelect={onSelect} onOpen={onOpen} onMenu={onMenu} burstOpen={photo.groupSize > 1 && photo.groupId === openBurst} onExpand={onExpand} />,
       );
     }
     groups.push(

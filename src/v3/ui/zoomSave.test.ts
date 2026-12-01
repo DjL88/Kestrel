@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { V3Job, V3Snapshot } from '../contract';
 import { needsDetail } from './canvasView';
-import { detailWords, screenWords } from './editStatus';
+import { detailWords, screenWords, timesWord } from './editStatus';
 import { contractJobs, runningStatus } from './jobs';
 import { T } from './text';
 
@@ -28,6 +28,29 @@ test('zoomed past the review picture, the screen says it is enlarged until every
   assert.equal(screenWords({ zoomedPast: false, covered: false, reviewEdge: 2560 }), null);
   assert.match(screenWords({ zoomedPast: true, covered: false, reviewEdge: 2560 })!, /2,?560 px/);
   assert.equal(screenWords({ zoomedPast: true, covered: true, reviewEdge: 2560 }), T.screenFullDetail);
+});
+
+test('owner, 1 Dec (Z5 II NEFs): 100% says where the pixels came from and how much this screen enlarges them', () => {
+  // A RAW shown from the camera's embedded preview, zoomed past it: said as the camera's preview, enlarged, never "full detail".
+  const preview = screenWords({ zoomedPast: true, covered: false, reviewEdge: 6048, source: 'preview', shownTimes: 1.5 })!;
+  assert.match(preview, /^On screen: the camera's 6,?048 px preview, enlarged ×1\.5$/);
+  assert.doesNotMatch(preview, /full detail|sensor/i);
+  // The review picture of a developed RAW, enlarged.
+  assert.match(screenWords({ zoomedPast: true, covered: false, reviewEdge: 2560, source: 'sensor', shownTimes: 3.54 })!,
+    /^On screen: the 2,?560 px review picture, enlarged ×3\.5$/);
+  // Full detail of a RAW is from the sensor; at 100% on a 100% screen, nothing more is claimed.
+  assert.equal(screenWords({ zoomedPast: true, covered: true, reviewEdge: 2560, source: 'sensor', pixelTimes: 1 }), T.screenSensorDetail);
+  assert.equal(screenWords({ zoomedPast: true, covered: true, reviewEdge: 2560, source: 'preview', pixelTimes: 1 }), T.screenSensorDetail,
+    'full detail for a RAW is always developed from the sensor, even when the review picture was the preview');
+  // 100% on a 150% Windows screen, and on a 2x Mac screen: each pixel takes more than one screen pixel, and it says so.
+  assert.equal(screenWords({ zoomedPast: true, covered: true, reviewEdge: 2560, source: 'sensor', pixelTimes: 1.5 }),
+    'On screen: sensor detail, each pixel shown ×1.5 by this screen');
+  assert.equal(screenWords({ zoomedPast: true, covered: true, reviewEdge: 2560, source: 'file', pixelTimes: 2 }),
+    'On screen: full detail, each pixel shown ×2 by this screen');
+  assert.equal(screenWords({ zoomedPast: true, covered: true, reviewEdge: 2560, source: 'file', pixelTimes: 1.02 }), T.screenFullDetail, 'rounding is not enlargement');
+  assert.equal(timesWord(2), '2');
+  assert.equal(timesWord(1.25), '1.3');
+  assert.match(screenWords({ zoomedPast: true, covered: false, reviewEdge: 2560, shownTimes: Number.NaN })!, /×\?$/, 'unknown stays unknown');
 });
 
 test('detail is needed sooner on a high-density screen (the owner: 59% of an 8,256 px frame on a 150% screen)', () => {
