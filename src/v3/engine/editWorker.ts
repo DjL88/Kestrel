@@ -32,7 +32,7 @@ import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
-import { eyeInSubject } from './eyePoint';
+import { eyeInSubject, type EyeSearchHints } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { encodeJpeg, jpegQualityPercent } from '../../core/jpegEncode';
 import { decodeFullToRgb16, encodeRgba } from './decode';
@@ -124,10 +124,13 @@ async function maskOverlay(rgba: Uint8ClampedArray, width: number, height: numbe
   return encodeRgba(out, width, height, 'image/jpeg', 0.85);
 }
 
-/** The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye). */
-function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number): V3SubjectResult | null {
+/**
+ * The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye), looked for only in a
+ * region known to be the animal: the outline, the detector's box, round the AF point, or a compact classical subject.
+ */
+function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number, hints: EyeSearchHints): V3SubjectResult | null {
   if (!found) return null;
-  const eye = eyeInSubject(rgba, width, height, found);
+  const eye = eyeInSubject(rgba, width, height, found, hints);
   return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage, eye };
 }
 
@@ -168,7 +171,7 @@ async function analyse(job: AnalyseJob) {
   const result = autoDevelop({ rgba, width: small.width, height: small.height, iso: job.iso, subject: found });
   const auto: V3AutoResult = {
     recipe: result.recipe, steps: result.steps, verdict: result.verdict, reason: result.reason,
-    subject: subjectSummary(found, rgba, small.width, small.height), denoise: result.denoise,
+    subject: subjectSummary(found, rgba, small.width, small.height, { detectorBox: job.detectorBox ?? null, focusBox: job.focusBox }), denoise: result.denoise,
   };
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 
@@ -357,7 +360,7 @@ async function outline(job: Extract<EditJob, { type: 'outline' }>) {
   }
   const found: AutoSubject = { grid: outlined.grid, weights: outlined.weights, box: outlined.box, confidence: outlined.confidence, coverage: outlined.coverage, method: 'subject-outline' };
   const mask = await maskOverlay(rgba, small.width, small.height, outlined.weights);
-  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height), mask });
+  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height, { detectorBox: job.detectorBox ?? null, focusBox: job.focusBox }), mask });
 }
 
 const queue = new LaneQueue<Queueable>();

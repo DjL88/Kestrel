@@ -11,6 +11,8 @@ import { entryFits, fingerprintOf, MEASURE_VERSION, sanitiseMeasureEntry, type M
 const MEASURING = ['src/v3/engine/measureWorker.ts', 'src/core/cullDetail.ts', 'src/core/cullSignals.ts', 'src/v3/engine/decode.ts'];
 const PINNED: Record<number, string> = {
   1: '4e5ef7d255de6fb9f0627637c0851666f08bd1d31cbb381983f7b166c330a340',
+  // 2: #2151 measures a linked RAW from ranged reads (the worker takes prefetched previews).
+  2: 'aabc76daaf9c2cea27e568f399ab52585648e72753a6e8d43137f365460894ef',
 };
 
 test('kept measures are invalidated when the measuring code changes (bump MEASURE_VERSION and update the hash here)', () => {
