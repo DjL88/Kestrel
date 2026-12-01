@@ -13,6 +13,11 @@
  * - Light tasks (a small model on the ≤512 px preview) run wide. A model keeps one session (one worker), so two tasks
  *   for the same model never run at once (`modelKey`), but different models run side by side.
  * - RAW develops are capped: about 1 GB each, and at most `developSlots` at once.
+ * - A model task the cloud will run (`lane: 'cloud'`, opt-in cloud processing) waits on the network, not on this
+ *   device: it takes none of the device's workers, memory or its model's one session, only one of the `cloudSlots`
+ *   (the service's photos at once across its instances). So a shoot of hundreds is analysed as wide as the service
+ *   can go, not one photo per model at a time. If the cloud fails, the runner keeps the device model to one photo at
+ *   a time itself (pipelineRunners.ts).
  * - The photo on screen jumps the queue, then exports, then picks, then the best, then the rest (`URGENCY_ORDER`).
  * - Cancelling a photo drops its waiting tasks and aborts its running ones (their promise rejects with an AbortError).
  *
@@ -93,7 +98,12 @@ export interface PipelineTask {
   modelMB?: number;
   /** The model it runs, when it runs one: one session per model, so one task per model at a time. */
   modelKey?: string | null;
+  /** `cloud`: sent to the processing service; counted against `cloudSlots` only (see the file comment). */
+  lane?: 'device' | 'cloud';
 }
+
+/** The most cloud tasks at once, whatever the service says (each holds its photo's preview while it waits). */
+export const MAX_CLOUD_SLOTS = 32;
 
 interface Waiting<T> {
   task: PipelineTask;
@@ -126,6 +136,7 @@ export class PipelineScheduler<T = unknown> {
   /** Loaded model sessions (modelKey → MB), counted against the budget until released. */
   private readonly resident = new Map<string, number>();
   private seq = 0;
+  private cloudSlots = 4;
   private paused = false;
   private closed = false;
 
@@ -142,6 +153,15 @@ export class PipelineScheduler<T = unknown> {
     if (urgency === 'rest') this.urgencies.delete(photo); else this.urgencies.set(photo, urgency);
     this.pump();
   }
+
+  /** Cloud tasks at once: the service's photos at once across its instances (1 to MAX_CLOUD_SLOTS). */
+  setCloudSlots(slots: number): void {
+    const next = Math.max(1, Math.min(MAX_CLOUD_SLOTS, Math.floor(Number.isFinite(slots) ? slots : 1)));
+    if (next === this.cloudSlots) return;
+    this.cloudSlots = next;
+    this.pump();
+  }
+  get cloudSlotCount(): number { return this.cloudSlots; }
 
   /** Hold new starts (a slider is held, or the page is hidden); running tasks finish. */
   pause(paused: boolean): void { this.paused = paused; this.pump(); }
@@ -183,7 +203,7 @@ export class PipelineScheduler<T = unknown> {
   /** Tasks waiting, in the order they would start if every slot were free. */
   queued(): PipelineTask[] { return [...this.waiting].sort((a, b) => this.compare(a, b)).map((w) => w.task); }
   /** Memory held now: the running tasks' working memory plus every loaded model session. */
-  usedMemoryMB(): number { let sum = this.residentMB(); for (const r of this.runningTasks) sum += r.task.memoryMB; return sum; }
+  usedMemoryMB(): number { let sum = this.residentMB(); for (const r of this.deviceRunning()) sum += r.task.memoryMB; return sum; }
   /** Memory the loaded model sessions hold, running or idle. */
   residentMB(): number { let sum = 0; for (const mb of this.resident.values()) sum += mb; return sum; }
   /** Models counted as loaded now. */
@@ -203,9 +223,12 @@ export class PipelineScheduler<T = unknown> {
       || a.seq - b.seq;
   }
 
+  private deviceRunning(): Running[] { return [...this.runningTasks].filter((r) => r.task.lane !== 'cloud'); }
+
   /** Whether a task may start beside the ones running now. */
   private fits(task: PipelineTask): boolean {
-    const running = [...this.runningTasks];
+    if (task.lane === 'cloud') return [...this.runningTasks].filter((r) => r.task.lane === 'cloud').length < this.cloudSlots;
+    const running = this.deviceRunning();
     if (running.length >= this.plan.workers) return false;
     if (task.resource === 'develop' && running.filter((r) => r.task.resource === 'develop').length >= this.plan.developSlots) return false;
     if (task.modelKey && running.some((r) => r.task.modelKey === task.modelKey)) return false;
@@ -217,13 +240,16 @@ export class PipelineScheduler<T = unknown> {
   private pump(): void {
     if (this.paused || this.closed) return;
     const order = [...this.waiting].sort((a, b) => this.compare(a, b));
+    // Cloud tasks first, in the same order: they hold nothing this device's tasks need, so neither side waits for the other.
+    for (const next of order) if (next.task.lane === 'cloud' && this.fits(next.task)) this.start(next);
     for (const next of order) {
-      if (this.runningTasks.size >= this.plan.workers) break;
+      if (next.task.lane === 'cloud') continue;
+      if (this.deviceRunning().length >= this.plan.workers) break;
       // The photo on screen is never held back by a less urgent task that happens to fit first: once a screen task waits
       // for memory or a develop slot, nothing less urgent may take them. (Waiting for its model's session is different:
       // other models may still run.)
       if (!this.fits(next.task)) {
-        const modelBusy = !!next.task.modelKey && [...this.runningTasks].some((r) => r.task.modelKey === next.task.modelKey);
+        const modelBusy = !!next.task.modelKey && this.deviceRunning().some((r) => r.task.modelKey === next.task.modelKey);
         if (this.urgencyOf(next.task.photo) === 'screen' && !modelBusy) break;
         continue;
       }
@@ -234,7 +260,7 @@ export class PipelineScheduler<T = unknown> {
   private start(item: Waiting<T>): void {
     this.waiting = this.waiting.filter((w) => w !== item);
     const running: Running = { task: item.task, controller: new AbortController() };
-    if (item.task.modelKey && item.task.modelMB) this.resident.set(item.task.modelKey, item.task.modelMB);
+    if (item.task.lane !== 'cloud' && item.task.modelKey && item.task.modelMB) this.resident.set(item.task.modelKey, item.task.modelMB);
     this.runningTasks.add(running);
     let settled = false;
     const finish = () => {

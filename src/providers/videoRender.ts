@@ -18,6 +18,11 @@ export interface RenderVideoOptions {
   labels?: { a: string; b: string };
   /** Localised overlay rows, shown when the plan's overlay opacity rises at the end. */
   overlayRows?: string[];
+  /**
+   * Drawn last on every frame at the video's own size (a watermark, the same one the photos carry), so the preview and
+   * the saved file show it alike. Never draws pictures: those come from the plan only.
+   */
+  decorate?: (ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void;
   onProgress?: (p: { done: number; total: number }) => void;
   signal?: AbortSignal;
   bitrate?: number;
@@ -80,7 +85,7 @@ function drawOverlay(ctx: Ctx, rows: string[], opacity: number, w: number, h: nu
 }
 
 /** Draw one planned frame. Exported for tests and for a still preview in the UI. */
-export function drawFrame(ctx: Ctx, frame: VideoFramePlan, pictures: CanvasImageSource[], w: number, h: number, opts: Pick<RenderVideoOptions, 'labels' | 'overlayRows'> = {}) {
+export function drawFrame(ctx: Ctx, frame: VideoFramePlan, pictures: CanvasImageSource[], w: number, h: number, opts: Pick<RenderVideoOptions, 'labels' | 'overlayRows' | 'decorate'> = {}) {
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.globalAlpha = 1;
@@ -108,6 +113,7 @@ export function drawFrame(ctx: Ctx, frame: VideoFramePlan, pictures: CanvasImage
     else drawLabel(ctx, frame.mix >= 0.5 ? opts.labels.b : opts.labels.a, 'left', w, h);
   }
   drawOverlay(ctx, opts.overlayRows ?? [], frame.overlayOpacity, w, h);
+  if (opts.decorate) { ctx.save(); opts.decorate(ctx, w, h); ctx.restore(); }
 }
 
 /**

@@ -51,7 +51,7 @@ const p = (id: string, extra: Partial<FP> = {}): FP => ({
 
 test('filters: six chips (Picked beside Best of bursts) and a ⋯ menu; "Your choice" is keeps, stars and the camera’s rating or protect mark', () => {
   assert.deepEqual(CHOOSE_CHIPS, ['best', 'good', 'review', 'yours', 'picks', 'all']);
-  assert.deepEqual(MORE_FILTERS, ['kept', 'setAside']);
+  assert.deepEqual(MORE_FILTERS, ['kept', 'setAside', 'undecided']);
   const photos = [
     p('kept', { decision: 'keep' }),
     p('starred', { rating: 2 }),
@@ -201,7 +201,9 @@ function sources(dir: string): string[] {
 test('never auto-reject: only the person’s buttons and keys call setDecision, and the engine never sets aside by itself', () => {
   const root = join(here, '..');
   const callers = sources(root).filter((file) => /\.setDecision\(/.test(readFileSync(file, 'utf8'))).map((file) => relative(root, file).replace(/\\/g, '/')).sort();
-  assert.deepEqual(callers, ['ui/BurstCompare.tsx', 'ui/BurstStrip.tsx', 'ui/ChooseScreen.tsx', 'ui/Decide.tsx', 'ui/choiceUndo.ts', 'ui/useSidecars.ts'], 'a new caller of setDecision needs a person behind it');
+  // choiceUndo.ts puts back what the person chose (Undo, Redo); cullHistory.ts only passes a person's own decision on;
+  // useSidecars.ts brings in a pick the person made in another app.
+  assert.deepEqual(callers, ['ui/BurstCompare.tsx', 'ui/BurstStrip.tsx', 'ui/ChooseScreen.tsx', 'ui/Decide.tsx', 'ui/choiceUndo.ts', 'ui/cullHistory.ts', 'ui/useSidecars.ts'], 'a new caller of setDecision needs a person behind it');
   // XMP sidecars the person added bring in their own pick from another app, only where nothing is decided: never a reject.
   for (const line of readFileSync(join(here, 'useSidecars.ts'), 'utf8').split('\n').filter((l) => l.includes('.setDecision('))) {
     assert.match(line, /setDecision\([^,]+, 'keep'\)/, `a sidecar only ever brings in a pick: ${line.trim()}`);

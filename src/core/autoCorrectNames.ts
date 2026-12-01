@@ -7,9 +7,11 @@
  * The raw camera value is the catalogue's own label (src/core/exifParser.ts formatCameraLabel): EXIF Make and Model,
  * with the make left off when the model already names it ("NIKON Z 8", "Canon EOS R5", "SONY ILCE-7RM5").
  *
- * A rule is a Replace → With pair that can be turned off. Built-in rules come with InFlight; "Yours" are added by the
- * person (one-click Rename on a name seen in their photos). Yours win over built-in. A code no rule knows is left as it
- * is: a name is never guessed.
+ * A rule is a Replace → With pair that can be turned off. Built-in rules come with InFlight (the bundled seed);
+ * "Shared" ones are whole names from the shared list InFlight downloads (src/core/nameLibrary.ts: read-only, nothing
+ * about the person's cameras is ever sent); "Yours" are added by the person (Settings › Auto Correct) and stay on their
+ * device. Yours win over shared, shared over built-in, and no download ever replaces yours. A code no rule knows is
+ * left as it is: a name is never guessed.
  */
 export type NameKind = 'camera' | 'lens';
 
@@ -28,7 +30,7 @@ export interface NameRule {
   replace: string;
   with: string;
   on: boolean;
-  source: 'builtin' | 'yours';
+  source: 'builtin' | 'shared' | 'yours';
   /** For a model or pattern rule: the friendly maker it belongs to. */
   make?: string;
 }
@@ -56,8 +58,10 @@ const MAKES: [string, string][] = [
 
 /** Models whose code reads differently from the camera's own name, by friendly maker. */
 const MODELS: Record<string, [string, string][]> = {
-  Nikon: [['Z 8', 'Z8'], ['Z 9', 'Z9'], ['Z5_2', 'Z5 II'], ['Z 5', 'Z5'], ['Z 6', 'Z6'], ['Z 6_2', 'Z6 II'], ['Z 6_3', 'Z6 III'], ['Z6_3', 'Z6 III'],
+  Nikon: [['Z 8', 'Z8'], ['Z 9', 'Z9'], ['Z5_2', 'Z5 II'], ['Z 5_2', 'Z5 II'], ['Z 5', 'Z5'], ['Z 6', 'Z6'], ['Z 6_2', 'Z6 II'], ['Z 6_3', 'Z6 III'], ['Z6_3', 'Z6 III'],
     ['Z 7', 'Z7'], ['Z 7_2', 'Z7 II'], ['Z f', 'Zf'], ['Z fc', 'Zfc'], ['Z 50', 'Z50'], ['Z50_2', 'Z50 II'], ['Z 30', 'Z30']],
+  // Canon's Mark II and III bodies write "m2" and "m3" (EOS R5m2 → EOS R5 Mark II).
+  Canon: [['EOS R5m2', 'EOS R5 Mark II'], ['EOS R6m2', 'EOS R6 Mark II'], ['EOS R6m3', 'EOS R6 Mark III']],
   Olympus: [['E-M1MarkIII', 'OM-D E-M1 Mark III'], ['E-M1MarkII', 'OM-D E-M1 Mark II'], ['E-M1X', 'OM-D E-M1X'], ['E-M5MarkIII', 'OM-D E-M5 Mark III'], ['E-M10MarkIV', 'OM-D E-M10 Mark IV']],
 };
 
@@ -83,8 +87,8 @@ export const BUILTIN_RULES: readonly NameRule[] = Object.freeze([
 
 function whole(rules: readonly NameRule[], kind: NameKind, raw: string): string | null {
   const key = norm(raw);
-  // Yours first, then built-in.
-  for (const source of ['yours', 'builtin'] as const) {
+  // Yours first, then the shared list, then built-in.
+  for (const source of ['yours', 'shared', 'builtin'] as const) {
     const hit = rules.find((rule) => rule.on && rule.kind === kind && rule.scope === 'whole' && rule.source === source && norm(rule.replace) === key);
     if (hit) return hit.with;
   }
@@ -173,13 +177,21 @@ export function renameRule(kind: NameKind, raw: string, to: string): NameRule {
   return { id: `yours:${kind}:${norm(raw)}`, kind, scope: 'whole', replace: raw.replace(/\s+/g, ' ').trim(), with: to.trim(), on: true, source: 'yours' };
 }
 
+/** A whole name from the shared list (downloaded, read-only) as a rule. */
+export function sharedRule(kind: NameKind, raw: string, to: string): NameRule {
+  return { id: `shared:${kind}:${norm(raw)}`, kind, scope: 'whole', replace: raw.replace(/\s+/g, ' ').trim(), with: to.trim(), on: true, source: 'shared' };
+}
+
 /**
- * The rules in use: built-in ones (with the person's on/off choices), then the person's own. Saved settings carry only
- * the person's rules and the ids of built-in rules they turned off, so new built-in rules arrive with updates.
+ * The rules in use: built-in ones (with the person's on/off choices), the shared list's names, then the person's own.
+ * Saved settings carry only the person's rules and the ids of built-in rules they turned off, so new built-in rules
+ * arrive with updates. The shared list is kept apart (src/providers/sharedNameList.ts), so a download never touches them.
  */
-export function rulesInUse(saved: { yours?: readonly NameRule[]; builtinOff?: readonly string[] } | null | undefined): NameRule[] {
+export function rulesInUse(saved: { yours?: readonly NameRule[]; builtinOff?: readonly string[] } | null | undefined,
+  shared: readonly { kind: NameKind; file: string; shown: string }[] = []): NameRule[] {
   const off = new Set(saved?.builtinOff ?? []);
   const yours = (saved?.yours ?? []).filter((rule) => rule && typeof rule.replace === 'string' && typeof rule.with === 'string' && rule.with.trim())
     .map((rule) => ({ ...rule, scope: 'whole' as const, source: 'yours' as const }));
-  return [...BUILTIN_RULES.map((rule) => (off.has(rule.id) ? { ...rule, on: false } : rule)), ...yours];
+  const fromList = shared.filter((name) => name.file.trim() && name.shown.trim()).map((name) => sharedRule(name.kind, name.file, name.shown));
+  return [...BUILTIN_RULES.map((rule) => (off.has(rule.id) ? { ...rule, on: false } : rule)), ...fromList, ...yours];
 }

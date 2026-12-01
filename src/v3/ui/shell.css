@@ -159,6 +159,8 @@
 .v3-thumbrow .v3-primary-slot > .v3-primary { flex: 1; min-height: 48px; padding: 8px 14px; font-size: 15px; white-space: nowrap; }
 .v3-thumbrow .v3-shell-button { min-height: 48px; padding: 6px 10px; }
 .v3-thumbrow { padding: 6px 12px; min-height: 60px; }
+/* Choose's Undo and Redo beside the Edit-picks bar do not fit one phone row: they wrap above it, never off screen. */
+.v3-thumbrow { flex-wrap: wrap; row-gap: 4px; }
 .v3-tabbar {
   flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--bg-surface);
   border-top: 1px solid var(--border-default); padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -274,6 +276,32 @@
 .v3-swatch { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong); }
 .v3-switch-row { display: flex; align-items: center; gap: 12px; min-height: var(--v3-target); cursor: pointer; }
 .v3-switch-row input { width: 40px; height: 22px; accent-color: var(--brand-accent); margin: 0; flex: none; }
+/* Settings › Auto Correct: two columns on a computer, two-line rows on a phone. */
+.v3-ac-status, .v3-ac-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.v3-ac-kinds { display: inline-flex; gap: 6px; }
+.v3-ac-kinds [aria-pressed='true'] { font-weight: 800; border-color: var(--brand-accent); }
+.v3-ac-only { display: inline-flex; align-items: center; gap: 8px; min-height: var(--v3-target); font-size: 0.93em; }
+.v3-ac-search { flex: 1 1 160px; min-width: 0; }
+.v3-ac-search input { width: 100%; }
+.v3-ac-add-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.v3-ac-head, .v3-ac-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+.v3-ac-head { font-size: 0.86em; color: var(--text-secondary); font-weight: 700; }
+.v3-ac-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 360px; overflow-y: auto; }
+.v3-ac-row { min-height: var(--v3-target); border-bottom: 1px solid var(--border-subtle); }
+.v3-ac-file { color: var(--text-secondary); font-family: ui-monospace, monospace; font-size: 0.86em; overflow-wrap: anywhere; }
+.v3-ac-shown { overflow-wrap: anywhere; }
+.v3-ac-mine { color: var(--text-secondary); font-size: 0.86em; }
+.v3-ac-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
+.v3-ac-edit { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 6px; }
+.v3-ac-edit input { flex: 1 1 140px; min-width: 0; }
+@media (max-width: 599px) {
+  .v3-ac-head { display: none; }
+  .v3-ac-row { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 0; }
+  .v3-ac-file { grid-column: 1; grid-row: 1; }
+  .v3-ac-shown { grid-column: 1; grid-row: 2; }
+  .v3-ac-actions { grid-column: 2; grid-row: 1 / 3; }
+  .v3-ac-edit { grid-column: 1 / 3; grid-row: 2; }
+}
 .v3-pack-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .v3-pack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: var(--v3-target); }
 .v3-pack-row > strong { flex: 0 0 100%; }

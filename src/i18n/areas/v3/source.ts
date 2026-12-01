@@ -28,17 +28,23 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { shareSplit } from './shareSplit';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { graphics } from './graphics';
+import { autoCorrect } from './autoCorrect';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { placeNames } from './placeNames';
+import { finishTools } from './finishTools';
+import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
@@ -406,6 +412,10 @@ export const source = {
   ...hybrid,
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
+  // Settings › Graphics processor (Auto / Off) for the edit picture.
+  ...graphics,
+  // Settings › Auto Correct: tidy camera and lens names.
+  ...autoCorrect,
   ...cloudAnalyse,
   ...ownAi,
   ...eyeModel,
@@ -414,10 +424,16 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Place names from GPS, worked out on this device: This photo, Edit, Share's {Place}, Group by Place, Settings.
+  ...placeNames,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Edit › More › Colour grading and Effects: V2's controls back (1 Dec 2026).
+  ...finishTools,
+  // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
+  ...chooseParity,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
   ...projectAdd,
   // Share › Include camera details in saved JPEGs (P0.6).
@@ -430,4 +446,6 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
+  // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
+  ...shareSplit,
 };

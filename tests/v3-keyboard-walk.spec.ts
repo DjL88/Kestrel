@@ -75,7 +75,7 @@ test('Keyboard only: Choose → Edit → Share, every Tab stop is on screen with
   await expect.poll(() => slider.inputValue()).not.toBe(before);
 
   // To Share: the "Share this photo" button is reached by Tab, and Enter opens Share.
-  await tabTo(page, /Share this photo/, problems, 'Edit → Share');
+  await tabTo(page, /Export this photo/, problems, 'Edit → Share');
   await page.keyboard.press('Enter');
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-place', 'share');
   await tabTo(page, /^button.*\b(Save|Export)\b/, problems, 'Share', 80);

@@ -109,10 +109,14 @@ test('the GPU shader mirrors the CPU shoulder (same uniforms, same formula)', ()
   assert.ok(shader.indexOf('if (useShoulder)') < shader.indexOf('if (highlights != 0.0'));
 });
 
-/** Own-denoise hashes taken from main at c726cc985 with the same synthetic picture; the second strength is below 1/80. */
+/**
+ * Own-denoise hashes taken with main's own denoise (before the half-stop lift, noiseReduction.ts denoiseLiftEv) on the
+ * same synthetic picture. Each Exposure lift is on a half stop (0.5 and 1 EV), where
+ * the half-stop rounding changes nothing, so these still prove the render is as before.
+ */
 const OWN_DENOISE_GOLDEN: [PhotoEdit, string, string][] = [
-  [{ exposure: 1.3, warmth: 0, colour: 0, denoiseOwn: 0.05 }, '7a9a7bfd3ca97236', 'acb50340fdc60a7f'],
-  [{ exposure: 2.05, warmth: 0, colour: 0, denoiseOwn: 0.6, shadows: 0.3 }, 'f3b1cdc79c58cdc4', '3b8f9a82204cbd11'],
+  [{ exposure: 1.25, warmth: 0, colour: 0, denoiseOwn: 0.05 }, '9ef185155befcbf7', 'f3300be7fe661eb9'],
+  [{ exposure: 2.5, warmth: 0, colour: 0, denoiseOwn: 0.6, shadows: 0.3 }, '60a37e1c0dab1f49', '1d16873afd9d0e85'],
 ];
 
 test('own denoise renders as before this change, on the canvas path and in the 16-bit export (V2 recipes unchanged)', async () => {
