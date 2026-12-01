@@ -51,3 +51,22 @@ test('a video saved says where; a video that reported no file does not say "Vide
   assert.equal(b.summary, T.savedNothing);
   assert.equal(b.failed, true);
 });
+
+test('a Formats save (kind share) counts only the files really saved, says where, and lists each format', () => {
+  const formats = (extra: Partial<V3Job>) => endJob({ ...newJob('s1', 'share', 'Share · 3 files from 1 photo', 3, 0), done: 3, ...extra }, 1, false);
+  const [web] = contractJobs(snap([formats({ saved: { count: 3, where: null }, notes: ['Your frame: 1 file', 'Instagram 4:5: 1 file', 'Square 1:1: 1 file'] })])).receipts;
+  assert.equal(web.title, 'Share · 3 files from 1 photo');
+  assert.equal(web.summary, say('receiptShare', { saved: 3, total: 3 }));
+  assert.ok(web.notes.includes(T.savedToDownloads));
+  assert.ok(web.notes.includes('Instagram 4:5: 1 file'));
+  assert.equal(web.failed, false);
+  // One drawn file failed: two were saved, and the receipt says two, in the folder they were written to.
+  const [desk] = contractJobs(snap([formats({ saved: { count: 2, where: '/Out/InFlight Exports/run' }, failed: [{ id: 'a', name: 'A.NEF', message: 'msgShareTooLarge' }] })])).receipts;
+  assert.equal(desk.summary, say('receiptShare', { saved: 2, total: 3 }));
+  assert.ok(desk.notes.includes(say('savedIn', { place: '/Out/InFlight Exports/run' })));
+  assert.equal(desk.reveal, '/Out/InFlight Exports/run');
+  // Done with nothing written is never "3 of 3 files saved".
+  const [none] = contractJobs(snap([formats({ failed: [{ id: 'a', name: 'A.NEF', message: 'msgExportFailed' }] })])).receipts;
+  assert.equal(none.summary, T.savedNothing);
+  assert.equal(none.failed, true);
+});

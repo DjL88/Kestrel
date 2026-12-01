@@ -1173,25 +1173,76 @@ fn local_rms(a: &[f32], b: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 }
 
 /// The least and greatest value of each pixel's (2r + 1) x (2r + 1) neighbourhood, edges clamped. Separable.
+///
+/// Van Herk / Gil-Werman: about three comparisons per pixel per pass whatever the radius, instead of 2r + 1, and the
+/// vertical pass works on whole rows so it vectorises. Min and max are exact, so the result is identical, value for
+/// value, to scanning every neighbour (`local_min_max_scan` in the tests). It was the single largest cost of the
+/// full-size develop in the browser (about 17 % of a 45 MP Z 8 develop, measured 30 Nov 2026).
 fn local_min_max(l: &[f32], w: usize, h: usize, r: usize) -> (Vec<f32>, Vec<f32>) {
+    if w == 0 || h == 0 { return (Vec::new(), Vec::new()); }
+    let k = 2 * r + 1;
+    // Horizontal: each row padded by r on both sides (+inf for the min, -inf for the max), block prefix g and suffix
+    // h of length k; the window [x, x + 2r] of the padded row is min(h[x], g[x + 2r]).
     let (mut lo, mut hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
+    let n = w + 2 * r;
+    let (mut gl, mut hl, mut gh, mut hh) = (vec![0f32; n], vec![0f32; n], vec![0f32; n], vec![0f32; n]);
+    let at = |row: &[f32], i: usize, pad: f32| if i < r || i >= r + w { pad } else { row[i - r] };
     for y in 0..h {
         let row = &l[y * w..(y + 1) * w];
+        for i in 0..n {
+            let (vl, vh) = (at(row, i, f32::MAX), at(row, i, f32::MIN));
+            if i % k == 0 { gl[i] = vl; gh[i] = vh; } else { gl[i] = gl[i - 1].min(vl); gh[i] = gh[i - 1].max(vh); }
+        }
+        for i in (0..n).rev() {
+            let (vl, vh) = (at(row, i, f32::MAX), at(row, i, f32::MIN));
+            if i % k == k - 1 || i == n - 1 { hl[i] = vl; hh[i] = vh; } else { hl[i] = hl[i + 1].min(vl); hh[i] = hh[i + 1].max(vh); }
+        }
         for x in 0..w {
-            let part = &row[x.saturating_sub(r)..=(x + r).min(w - 1)];
-            lo[y * w + x] = part.iter().copied().fold(f32::MAX, f32::min);
-            hi[y * w + x] = part.iter().copied().fold(f32::MIN, f32::max);
+            lo[y * w + x] = hl[x].min(gl[x + 2 * r]);
+            hi[y * w + x] = hh[x].max(gh[x + 2 * r]);
+        }
+    }
+    // Vertical: the same on whole rows (padded rows of +inf / -inf are never stored: a missing row is skipped).
+    let m = h + 2 * r;
+    let (mut gl, mut hl, mut gh, mut hh) = (vec![0f32; m * w], vec![0f32; m * w], vec![0f32; m * w], vec![0f32; m * w]);
+    let real = |i: usize| i >= r && i < r + h;
+    for i in 0..m {
+        let (dst_l, dst_h) = (i * w, i * w);
+        if i % k == 0 {
+            if real(i) { gl[dst_l..dst_l + w].copy_from_slice(&lo[(i - r) * w..(i - r + 1) * w]); gh[dst_h..dst_h + w].copy_from_slice(&hi[(i - r) * w..(i - r + 1) * w]); }
+            else { gl[dst_l..dst_l + w].fill(f32::MAX); gh[dst_h..dst_h + w].fill(f32::MIN); }
+        } else {
+            let (prev_l, cur_l) = gl.split_at_mut(dst_l);
+            let (prev_h, cur_h) = gh.split_at_mut(dst_h);
+            let (pl, ph) = (&prev_l[dst_l - w..], &prev_h[dst_h - w..]);
+            if real(i) {
+                let (sl, sh) = (&lo[(i - r) * w..(i - r + 1) * w], &hi[(i - r) * w..(i - r + 1) * w]);
+                for ((d, p), s) in cur_l[..w].iter_mut().zip(pl).zip(sl) { *d = p.min(*s); }
+                for ((d, p), s) in cur_h[..w].iter_mut().zip(ph).zip(sh) { *d = p.max(*s); }
+            } else { cur_l[..w].copy_from_slice(pl); cur_h[..w].copy_from_slice(ph); }
+        }
+    }
+    for i in (0..m).rev() {
+        let d = i * w;
+        if i % k == k - 1 || i == m - 1 {
+            if real(i) { hl[d..d + w].copy_from_slice(&lo[(i - r) * w..(i - r + 1) * w]); hh[d..d + w].copy_from_slice(&hi[(i - r) * w..(i - r + 1) * w]); }
+            else { hl[d..d + w].fill(f32::MAX); hh[d..d + w].fill(f32::MIN); }
+        } else {
+            let (cur_l, next_l) = hl.split_at_mut(d + w);
+            let (cur_h, next_h) = hh.split_at_mut(d + w);
+            let (nl, nh) = (&next_l[..w], &next_h[..w]);
+            if real(i) {
+                let (sl, sh) = (&lo[(i - r) * w..(i - r + 1) * w], &hi[(i - r) * w..(i - r + 1) * w]);
+                for ((d, p), s) in cur_l[d..].iter_mut().zip(nl).zip(sl) { *d = p.min(*s); }
+                for ((d, p), s) in cur_h[d..].iter_mut().zip(nh).zip(sh) { *d = p.max(*s); }
+            } else { cur_l[d..].copy_from_slice(nl); cur_h[d..].copy_from_slice(nh); }
         }
     }
     let (mut out_lo, mut out_hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
     for y in 0..h {
-        let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
-        out_lo[y * w..(y + 1) * w].copy_from_slice(&lo[a * w..(a + 1) * w]);
-        out_hi[y * w..(y + 1) * w].copy_from_slice(&hi[a * w..(a + 1) * w]);
-        for yy in a + 1..=b {
-            for (d, s) in out_lo[y * w..(y + 1) * w].iter_mut().zip(&lo[yy * w..(yy + 1) * w]) { *d = d.min(*s); }
-            for (d, s) in out_hi[y * w..(y + 1) * w].iter_mut().zip(&hi[yy * w..(yy + 1) * w]) { *d = d.max(*s); }
-        }
+        let (a, b) = (y * w, (y + 2 * r) * w);
+        for ((o, x), z) in out_lo[y * w..(y + 1) * w].iter_mut().zip(&hl[a..a + w]).zip(&gl[b..b + w]) { *o = x.min(*z); }
+        for ((o, x), z) in out_hi[y * w..(y + 1) * w].iter_mut().zip(&hh[a..a + w]).zip(&gh[b..b + w]) { *o = x.max(*z); }
     }
     (out_lo, out_hi)
 }
@@ -1421,6 +1472,32 @@ pub fn develop_display(raw: &RawImage) -> Result<Option<DynamicImage>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The previous implementation: scan every neighbour. `local_min_max` must match it exactly.
+    fn local_min_max_scan(l: &[f32], w: usize, h: usize, r: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut lo, mut hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
+        for y in 0..h {
+            for x in 0..w {
+                let (mut a, mut b) = (f32::MAX, f32::MIN);
+                for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
+                    for xx in x.saturating_sub(r)..=(x + r).min(w - 1) { a = a.min(l[yy * w + xx]); b = b.max(l[yy * w + xx]); }
+                }
+                lo[y * w + x] = a; hi[y * w + x] = b;
+            }
+        }
+        (lo, hi)
+    }
+
+    #[test]
+    fn local_min_max_matches_a_full_scan_at_every_size_and_radius() {
+        let mut seed = 12345u32;
+        for &(w, h) in &[(1, 1), (1, 7), (7, 1), (2, 3), (5, 5), (9, 4), (17, 13), (64, 33), (3, 40)] {
+            let l: Vec<f32> = (0..w * h).map(|_| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 8) as f32 / 16_777_216.0 }).collect();
+            for r in 0..=6 {
+                assert_eq!(local_min_max(&l, w, h, r), local_min_max_scan(&l, w, h, r), "{w} x {h}, radius {r}");
+            }
+        }
+    }
 
     /// Capture sharpening as on a Nikon Z body, with the 1.1 px blur the test scenes are made with.
     const TEST_CAPTURE: Capture = Capture { sigma: 1.1, texture_boost: NIKON_Z_TEXTURE_BOOST, colour_step: 2 };

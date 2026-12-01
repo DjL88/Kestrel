@@ -22,6 +22,10 @@ import { canvas } from './canvas';
 import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
+import { learning } from './learning';
+import { editRoute } from './editRoute';
+import { relink } from './relink';
+import { styles } from './styles';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -165,35 +169,6 @@ export const source = {
   summaryWorking: "Editing {done} of {total}…",
   summaryFailed: "Could not be edited: {count}. You can try each one again.",
 
-  // Edit best: judging the automatic edits on a phone with InFlight Swipe
-  judgeTitle: "Judge the edits on your phone",
-  judgeSend: "Send to Swipe to judge",
-  judgeSent: "Saved {cards} edits to judge as {file}. In Swipe, choose Judge edits and pick that one file. Nothing was uploaded.",
-  judgeNone: "No finished automatic edits to send yet.",
-  judgeLeftOut: "Left out: {hand} changed by hand, {unfinished} not edited or left as shot.",
-  judgeCouldNotPack: "Could not be packed: {count}.",
-  judgeLoad: "Load Swipe results",
-  judgeNotSwipe: "That file is not a Swipe export, so nothing was read.",
-  judgeBadLine: "Line {line} of that Swipe export could not be read, so none of it was used.",
-  judgeBadRecord: "The edit answer on line {line} of that Swipe export could not be read, so none of it was used.",
-  judgeNoAnswers: "That export has no answers about these automatic edits yet.",
-  judgeResults: "Your verdicts on {count} edits",
-  judgeOtherCards: "Answers about other kinds of card, left out: {count}.",
-  judgeShareNote: "Shares leave out skipped cards. A photo with several steps counts under each of them.",
-  judgeColumnStep: "Step",
-  judgeColumnEdits: "Edits",
-  judgeColumnGood: "Good",
-  judgeColumnBad: "Bad",
-  judgeColumnTooStrong: "Too strong",
-  judgeColumnTooWeak: "Too weak",
-  judgeColumnSkipped: "Skipped",
-  judgeKindAll: "All edits",
-  judgeKindLift: "Lift (brightness, shadows, highlights)",
-  judgeKindContrast: "Contrast",
-  judgeKindCast: "Cast fix (warmth)",
-  judgeKindSubject: "Subject lift",
-  judgeKindDenoise: "Denoise",
-  judgeKindOther: "Other (vibrance, or nothing done)",
 
   // Edit best: the list of picks
   picksList: "Your picks",
@@ -353,7 +328,7 @@ export const source = {
   fitWhole: "Whole picture",
   fitSubject: "Cropped round the subject",
   fitTight: "Cropped round the subject, with little room: worth a look",
-  fitKeptWhole: "Whole picture kept: the subject is larger than this shape can show, so it was not cut",
+  fitKeptWhole: "Whole picture kept: the subject is larger than this format can show, so it was not cut",
   fitFocus: "No subject found: placed on the camera's focus point",
   fitCentred: "No subject found: the middle of the picture",
 
@@ -396,4 +371,14 @@ export const source = {
   ...saving,
   // Share round 2: V2's overlays, watermark library, borders, platform shapes, prints, carousel editor, export first.
   ...shareFinish,
+  // Edit learning: Tuned to your edits on the Auto tab, and Settings › Learning from your edits.
+  ...learning,
+
+  // Edit my best with or without the batch Auto, Edit's Auto button, and Share saves counted in files (30 Nov 2026).
+  ...editRoute,
+  // Desktop app: a project's photos reopened from where they are, and Relink for the ones that moved.
+  ...relink,
+
+  // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
+  ...styles,
 };

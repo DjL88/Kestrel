@@ -12,7 +12,7 @@
  */
 import type { PhotoEdit } from '../../core/photoEdits';
 import {
-  editStageKey, editStageRgb16, finishStageRgb16, finishTileMargin, finishTileSafe, type Rgb16Image,
+  editStageKey, editStageRgb16Threaded, finishStageRgb16, finishTileMargin, finishTileSafe, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
 import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 import type { V3PixelRect } from '../contract';
@@ -60,9 +60,9 @@ export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRe
   return cropRgb16(piece, { x: rect.x - outer.x, y: rect.y - outer.y, width: rect.width, height: rect.height });
 }
 
-/** Stage a full-size picture in place for detail tiles; returns its stage key. */
-export function stageFull(picture: Rgb16Image, recipe: PhotoEdit): string {
-  editStageRgb16(picture, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0));
+/** Stage a full-size picture in place for detail tiles, the own denoise on `threads` when there are any; returns its stage key. */
+export async function stageFull(picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads = async () => null): Promise<string> {
+  await editStageRgb16Threaded(picture, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0), threads);
   return editStageKey(recipe);
 }
 
