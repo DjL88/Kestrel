@@ -47,6 +47,14 @@ export interface OffThreadOptions {
    */
   externalData?: readonly ExternalWeights[];
   /**
+   * The caller gives up `bytes` (and `externalData`): they are moved to the worker rather than copied, so a large model
+   * (BioCLIP 2's 608 MB encoder, SAM 2.1's weights) is not held twice on this thread while it loads. The caller's arrays
+   * are empty afterwards. If the worker then cannot load it and the model may run here, `reread` reads it again (still
+   * checked against its pinned SHA-256); without `reread` that fallback is refused instead. Default false: copied.
+   */
+  handOver?: boolean;
+  reread?: () => Promise<{ bytes: Uint8Array; externalData?: readonly ExternalWeights[] }>;
+  /**
    * How onnxruntime runs in the worker (threads), when this model needs its own plan (the SAM 2.1 encoder's, from the
    * core budget: ortPlanForHeavyWorker). Default: a share of the spare cores, as every other model worker. A plan with
    * threads that does not load within THREADED_LOAD_LIMIT_MS is given up and the model loads again on one thread.
@@ -67,34 +75,54 @@ export interface ExternalWeights { path: string; data: Uint8Array }
 
 const copyOf = (data: Float32Array | BigInt64Array) => (data instanceof BigInt64Array ? new BigInt64Array(data) : new Float32Array(data));
 
+/** The array's own buffer when it fills it (nothing copied); a copy only for a view into a larger buffer. */
+const movable = (data: Uint8Array): ArrayBuffer =>
+  (data.byteOffset === 0 && data.byteLength === data.buffer.byteLength ? data.buffer : data.slice().buffer) as ArrayBuffer;
+
 const defaultWorker = () => new Worker(new URL('./modelSessionWorker.ts', import.meta.url), { type: 'module' });
 
 export async function createOffThreadSession(id: string, bytes: Uint8Array, options: OffThreadOptions = {}): Promise<OffThreadSession> {
   // The owner can switch a model off (src/core/featureSwitches.ts): it is then never started, and callers fall back as for any failed load.
   assertModelAllowed(id);
   const startWorker = options.startWorker === undefined ? (typeof Worker === 'undefined' ? null : defaultWorker) : options.startWorker;
+  const handOver = options.handOver === true;
+  let weights: { bytes: Uint8Array; externalData?: readonly ExternalWeights[] } = { bytes, externalData: options.externalData };
+  // Bytes handed over to a worker are gone from this thread, so the next attempt reads them again (still checked against
+  // their pinned SHA-256); without `reread` it is refused and the worker's error stands.
+  const again = async (problem: unknown) => {
+    if (!handOver) return weights;
+    if (!options.reread) throw problem;
+    return options.reread();
+  };
   if (startWorker) {
     try {
       const plan = options.plan ?? ortPlanForWorkers(2);
       if (plan.threads > 1) {
         try {
-          return await inWorker(id, bytes, startWorker, options.onLost, options.outputs, options.externalData, plan, options.threadedLoadLimitMs ?? THREADED_LOAD_LIMIT_MS);
+          return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan, options.threadedLoadLimitMs ?? THREADED_LOAD_LIMIT_MS);
         } catch (problem) {
           console.warn(`The ${id} model could not start on ${plan.threads} threads; starting it on one.`, problem);
+          weights = await again(problem);
         }
       }
-      return await inWorker(id, bytes, startWorker, options.onLost, options.outputs, options.externalData, plan.threads > 1 ? ORT_SINGLE_THREAD : plan);
+      return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan.threads > 1 ? ORT_SINGLE_THREAD : plan);
     } catch (problem) {
       if (options.onThisThreadFallback === false) throw problem;
+      // Bytes already handed to the worker are gone from this thread: read them again, or give up.
+      if (handOver) {
+        weights = await again(problem);
+        console.warn(`The ${id} model could not start in the background; reading it again to run it here instead.`, problem);
+        return onThisThread(id, weights.bytes, weights.externalData);
+      }
       console.warn(`The ${id} model could not start in the background; running it here instead.`, problem);
     }
   }
   if (options.onThisThreadFallback === false) throw new Error(`The ${id} model can only run in the background, and that is not possible here.`);
-  return onThisThread(id, bytes, options.externalData);
+  return onThisThread(id, weights.bytes, weights.externalData);
 }
 
 async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker, onLost?: () => void, wanted?: readonly string[],
-  externalData?: readonly ExternalWeights[], plan: OrtPlan = ortPlanForWorkers(2), loadLimitMs?: number): Promise<OffThreadSession> {
+  externalData?: readonly ExternalWeights[], handOver = false, plan: OrtPlan = ortPlanForWorkers(2), loadLimitMs?: number): Promise<OffThreadSession> {
   const worker = startWorker();
   const pending = new Map<number, { resolve: (outputs: Record<string, ModelTensor>) => void; reject: (error: Error) => void }>();
   let nextId = 1;
@@ -138,12 +166,13 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
       lose(error);
     };
   });
-  // A copy goes to the worker, so the caller's bytes stay usable.
-  const copy = bytes.slice();
+  // A copy goes to the worker, so the caller's bytes stay usable; a caller that hands its bytes over has them moved
+  // instead, so a large model is not held twice on this thread.
+  const model = handOver ? movable(bytes) : bytes.slice().buffer as ArrayBuffer;
   // By default two of these workers can run at once (subject outline and photo similarity), so each gets half the spare cores.
-  const external = (externalData ?? []).map(({ path, data }) => ({ path, data: data.slice().buffer as ArrayBuffer }));
-  worker.postMessage({ type: 'init', model: copy.buffer, ort: plan, ...(external.length ? { externalData: external } : {}) },
-    [copy.buffer, ...external.map((file) => file.data)]);
+  const external = (externalData ?? []).map(({ path, data }) => ({ path, data: handOver ? movable(data) : data.slice().buffer as ArrayBuffer }));
+  worker.postMessage({ type: 'init', model, ort: plan, ...(external.length ? { externalData: external } : {}) },
+    [model, ...external.map((file) => file.data)]);
   let names: { inputNames: string[]; outputNames: string[] };
   let limit: ReturnType<typeof setTimeout> | null = null;
   try {

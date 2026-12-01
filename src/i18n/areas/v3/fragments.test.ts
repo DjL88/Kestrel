@@ -7,6 +7,8 @@ import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
 import { account } from './account';
+import { accountScreen } from './accountScreen';
+import { accountScreenDrafts } from './accountScreenDrafts';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { packs } from './packs';
@@ -44,7 +46,7 @@ import { offlineDrafts } from './offlineDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, finishTools };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -79,6 +81,18 @@ test('Subject names, several photos at once and About: every language drafts eve
   }
   assert.equal((v3TextFor('fr') as unknown as Record<string, string>).subjectNotSure, subjectsDrafts.fr.subjectNotSure);
   assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).licencesHeading, 'Licenses');
+});
+
+test('Signed-in Account words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(accountScreenDrafts)) {
+    for (const [key, source] of Object.entries(accountScreen)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).accountPlanBasic, accountScreenDrafts.fr.accountPlanBasic);
+  assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).accountEmailVerified, 'Email verified');
 });
 
 test('Share saving words (ZIP, platform size, Save again): every language drafts every key with the same {placeholders}', () => {
