@@ -142,6 +142,7 @@ export const ga: AreaTranslation<typeof source> = {
   msgEditing: "An t-ábhar á aimsiú agus á chur in eagar…",
   msgLeftAsShot: "Fágtha mar a tógadh é, mar nár éirigh leis na seiceálacha.",
   msgEditingPreviewNotRaw: "Ní ó shonraí RAW an bhraiteora an pictiúr seo, mar sin taispeántar an eagarthóireacht ar réamhamharc.",
+  msgDevelopedPortable: "Forbartha i ndíchódóir iniompartha na haipe",
   msgRawDevelopFailed: "Níorbh fhéidir an comhad RAW a fhorbairt.",
   msgDevelopTimedOut: "Thóg sé rófhada an comhad RAW a fhorbairt.",
   msgEditFailed: "Níorbh fhéidir an eagarthóireacht a dhéanamh.",

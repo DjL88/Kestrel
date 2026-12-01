@@ -79,13 +79,14 @@ test('photo key is name, size and last-modified', () => {
   assert.notEqual(photoKey({ name: 'a.nef', size: 10, lastModified: 5 }), photoKey({ name: 'a.nef', size: 10, lastModified: 6 }));
 });
 
-test('pool size is cores minus one, between 2 and 6', () => {
-  assert.equal(poolSize(1), 2);
+test('pool size is the core budget\'s import lane while importing alone: the screen reserve kept, at most 8', () => {
+  assert.equal(poolSize(1), 1);
   assert.equal(poolSize(4), 3);
   assert.equal(poolSize(8), 6);
-  assert.equal(poolSize(32), 6);
-  assert.equal(poolSize(undefined), 2);
-  assert.equal(poolSize(Number.NaN), 2);
+  assert.equal(poolSize(16), 8);
+  assert.equal(poolSize(32), 8);
+  assert.equal(poolSize(undefined), 3);
+  assert.equal(poolSize(Number.NaN), 3);
 });
 
 test('fitLongEdge keeps the shape and never enlarges', () => {

@@ -142,6 +142,7 @@ export const nl: AreaTranslation<typeof source> = {
   msgEditing: "Onderwerp zoeken en bewerken…",
   msgLeftAsShot: "Gelaten zoals genomen, omdat de controles niet slaagden.",
   msgEditingPreviewNotRaw: "Dit beeld komt niet uit de RAW-sensorgegevens, dus de bewerking wordt op een voorbeeld getoond.",
+  msgDevelopedPortable: "Ontwikkeld met de draagbare decoder van de app",
   msgRawDevelopFailed: "Het RAW-bestand kon niet worden ontwikkeld.",
   msgDevelopTimedOut: "Het ontwikkelen van het RAW-bestand duurde te lang.",
   msgEditFailed: "De bewerking kon niet worden gedaan.",

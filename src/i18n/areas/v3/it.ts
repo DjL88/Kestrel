@@ -142,6 +142,7 @@ export const it: AreaTranslation<typeof source> = {
   msgEditing: "Ricerca del soggetto e ritocco…",
   msgLeftAsShot: "Lasciata come scattata, perché i controlli non sono riusciti.",
   msgEditingPreviewNotRaw: "Questa immagine non viene dai dati RAW del sensore, quindi il ritocco è mostrato su un'anteprima.",
+  msgDevelopedPortable: "Sviluppato con il decodificatore portatile dell'app",
   msgRawDevelopFailed: "Non è stato possibile sviluppare il file RAW.",
   msgDevelopTimedOut: "Lo sviluppo del file RAW ha richiesto troppo tempo.",
   msgEditFailed: "Non è stato possibile fare la modifica.",
