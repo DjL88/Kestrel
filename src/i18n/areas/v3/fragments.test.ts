@@ -7,6 +7,8 @@ import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
 import { account } from './account';
+import { accountScreen } from './accountScreen';
+import { accountScreenDrafts } from './accountScreenDrafts';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { packs } from './packs';
@@ -35,10 +37,10 @@ import { subjects } from './subjects';
 import { subjectsDrafts } from './subjectsDrafts';
 import { shareKeep } from './shareKeep';
 import { shareKeepDrafts } from './shareKeepDrafts';
-import { offline } from './offline';
-import { offlineDrafts } from './offlineDrafts';
 import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
+import { offline } from './offline';
+import { offlineDrafts } from './offlineDrafts';
 import { settingsTabs } from './settingsTabs';
 import { settingsTabsDrafts } from './settingsTabsDrafts';
 import { photoBar } from './photoBar';
@@ -46,7 +48,7 @@ import { photoBarDrafts } from './photoBarDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, settingsTabs, photoBar };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, settingsTabs, photoBar };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -83,6 +85,18 @@ test('Subject names, several photos at once and About: every language drafts eve
   assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).licencesHeading, 'Licenses');
 });
 
+test('Signed-in Account words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(accountScreenDrafts)) {
+    for (const [key, source] of Object.entries(accountScreen)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).accountPlanBasic, accountScreenDrafts.fr.accountPlanBasic);
+  assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).accountEmailVerified, 'Email verified');
+});
+
 test('Share saving words (ZIP, platform size, Save again): every language drafts every key with the same {placeholders}', () => {
   for (const [code, words] of Object.entries(shareKeepDrafts)) {
     for (const [key, source] of Object.entries(shareKeep)) {
@@ -93,6 +107,18 @@ test('Share saving words (ZIP, platform size, Save again): every language drafts
   }
   assert.equal((v3TextFor('fr') as unknown as Record<string, string>).saveAgain, shareKeepDrafts.fr.saveAgain);
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).saveAsZip, 'ZIP');
+});
+
+test('Account menu words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(accountMenuDrafts)) {
+    for (const [key, source] of Object.entries(accountMenu)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('de') as unknown as Record<string, string>).menuShortcuts, accountMenuDrafts.de.menuShortcuts);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).accountMenuName, 'Account and settings');
 });
 
 test('Offline words: every language drafts every key with the same {placeholders}; each says what still works', () => {
@@ -108,18 +134,6 @@ test('Offline words: every language drafts every key with the same {placeholders
   for (const text of Object.values(offline)) assert.doesNotMatch(text, /error|failed|\bV[23]\b/i);
   assert.match(offline.offlineOwnAi, /still work/);
   assert.match(offline.offlineSource, /this device work/);
-});
-
-test('Account menu words: every language drafts every key with the same {placeholders}', () => {
-  for (const [code, words] of Object.entries(accountMenuDrafts)) {
-    for (const [key, source] of Object.entries(accountMenu)) {
-      const draft = (words as Record<string, string>)[key];
-      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
-      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
-    }
-  }
-  assert.equal((v3TextFor('de') as unknown as Record<string, string>).menuShortcuts, accountMenuDrafts.de.menuShortcuts);
-  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).accountMenuName, 'Account and settings');
 });
 
 test('Settings tabs and Shortcuts words: every language drafts every key with the same {placeholders}', () => {

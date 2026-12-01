@@ -1,5 +1,29 @@
 {
-  "note": "Optional model packs the desktop installer carries, so they work with no download (owner, 1 Dec 2026: \"I want all the models to be in the app package where possible. Not an additional download.\"). scripts/build-desktop.mjs and CI (scripts/desktop-packs.mjs) fetch each file into public/models/ from <host>/<sha256>/<file>, checked against this size and SHA-256 (the same pins as src/core/optionalModels.ts). A release build stops when a listed file cannot be fetched, except a file marked \"pending\": true, whose bucket copy is not uploaded yet; a pack with a pending file missing is left out of that installer, stays a download, and the build says so; its other files are then not fetched, and any left in public/models from an earlier build are removed, so the installer never carries files of a pack it does not offer. Take \"pending\" off once the bucket holds the file. RED packs (EfficientSAM-Ti tap to select, BiRefNet_lite fine edges) are out of the default installer under the model licence policy of 28 Nov 2026, and NAFNet learned denoise is out by owner decision of 29 Nov 2026 (36% of fine contrast kept against 94% for the conventional path); they are not listed here. The BioCLIP 1 species lists (species-*.json) are RED and never listed; the bioclip2-*.json lists belong to the BioCLIP 2 entry in models/licences.json.",
+  "note": "Optional model packs the desktop installer carries, so they work with no download (owner, 1 Dec 2026: \"I want all the models to be in the app package where possible. Not an additional download.\"). scripts/build-desktop.mjs and CI (scripts/desktop-packs.mjs) fetch each file into public/models/ from <host>/<sha256>/<file>, checked against this size and SHA-256 (the same pins as src/core/optionalModels.ts), then stage the carried packs into src-tauri/model-packs/, which the installer carries as resources (models/<file> beside the app, read from disk; scripts/pack-resources.mjs), and strip them from the app's embedded web files. A release build stops when a listed file cannot be fetched, except a file marked \"pending\": true, whose bucket copy is not uploaded yet; a pack with a pending file missing is left out of that installer, stays a download, and the build says so; its other files are then not fetched, and any left in public/models from an earlier build are removed, so the installer never carries files of a pack it does not offer. Take \"pending\" off once the bucket holds the file. RED packs (EfficientSAM-Ti tap to select, BiRefNet_lite fine edges) are out of the default installer under the model licence policy of 28 Nov 2026, and NAFNet learned denoise is out by owner decision of 29 Nov 2026 (36% of fine contrast kept against 94% for the conventional path); they are not listed here. The BioCLIP 1 species lists (species-*.json) are RED and never listed; the bioclip2-*.json lists belong to the BioCLIP 2 entry in models/licences.json.",
+  "noticesNote": "Licence and notice texts installed beside the packs (scripts/pack-resources.mjs stages them into the installer resources by file name, so they sit in the same models folder as the weights). Each carried pack lists its own; docs/notices/THIRD-PARTY-MODELS.md always goes with them. A pack missing from this map stops the build.",
+  "notices": {
+    "rfdetr-nano-fp16": [
+      "docs/notices/rfdetr.txt",
+      "docs/notices/licences/Apache-2.0.txt"
+    ],
+    "siglip2-base-p16-224-int8": [
+      "docs/notices/siglip2.txt",
+      "docs/notices/licences/Apache-2.0.txt"
+    ],
+    "sam21-hiera-tiny": [
+      "docs/notices/sam2.txt",
+      "docs/notices/licences/Apache-2.0.txt"
+    ],
+    "bioclip2-image-fp16": [
+      "docs/notices/bioclip2.txt",
+      "docs/notices/licences/MIT-bioclip.txt",
+      "NOTICE.md"
+    ],
+    "rtmpose-m-ap10k": [
+      "docs/notices/rtmpose.txt",
+      "docs/notices/licences/Apache-2.0.txt"
+    ]
+  },
   "files": [
     {
       "pack": "rfdetr-nano-fp16",

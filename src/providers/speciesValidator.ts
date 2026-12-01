@@ -51,9 +51,13 @@ function load(): Promise<Loaded> {
     const text = new TextDecoder();
     const labels = checkValidatorLabels(JSON.parse(text.decode(labelBytes)));
     const groups = groupBytes.map((bytes) => checkGroupLabels(JSON.parse(text.decode(bytes))));
-    // Native in the desktop app (src/providers/nativeSession.ts), else (or if that cannot open) its own worker.
+    // Native in the desktop app (src/providers/nativeSession.ts), else (or if that cannot open) its own worker. The 608 MB
+    // encoder is handed to that worker, not copied, so this thread never holds it twice.
     const session = await createModelSession(BIOCLIP2.id, { model: BIOCLIP2, graph: 'model' }, async () => model,
-      () => createOffThreadSession(BIOCLIP2.id, model, { onLost: () => { loading = null; }, outputs: ['embedding'] }), { outputs: ['embedding'] });
+      () => createOffThreadSession(BIOCLIP2.id, model, {
+        onLost: () => { loading = null; }, outputs: ['embedding'],
+        handOver: true, reread: async () => ({ bytes: await readOptionalModelFile(BIOCLIP2, 'model') }),
+      }), { outputs: ['embedding'] });
     return { session, labels, groups };
   })().catch((error) => {
     loading = null;
