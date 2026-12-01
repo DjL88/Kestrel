@@ -91,7 +91,8 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
           </button>
         </ViewMenu>
       )}
-      {phone && (
+      {/* Phone: always here. Computer and tablet: here only while full screen is on (the top bar is hidden behind it then). */}
+      {(phone || fullScreen) && (
         <ToolButton icon={fullScreen ? 'collapse' : 'expand'} words={[T.fullScreen, T.fullScreenExit]} word={fullScreen ? T.fullScreenExit : T.fullScreen}
           tip={fullScreen ? T.fullScreenExitTip : T.fullScreenTip} label={fullScreen ? T.fullScreenExitTip : T.fullScreen} keys="F" pressed={fullScreen}
           onClick={props.onFullScreen} testId="v3-full-screen" />

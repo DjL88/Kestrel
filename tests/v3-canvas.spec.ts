@@ -193,3 +193,22 @@ test('Bright parts on the Auto tab: Highlights and Whites, each one Undo step', 
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
   await expect(page.getByTestId('v3-tab-changed-adjust')).toHaveAttribute('data-on', 'true');
 });
+
+test('right-click on the photo: a menu at the pointer with its keys; Esc closes it; Zoom to 100% works from it', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'right-click is a mouse action; a long press keeps its own meaning (hold for Before)');
+  await openEdit(page, 2);
+  const canvas = page.getByTestId('v3-edit-canvas');
+  await canvas.click({ button: 'right' });
+  const menu = page.getByTestId('v3-photo-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveCount(8);
+  await expect(page.getByTestId('v3-ctx-zoom100')).toBeFocused();
+  await expect(page.getByTestId('v3-ctx-copyEdit')).toContainText(/Ctrl\+Shift\+C|Cmd\+Shift\+C/);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId('v3-edit')).toBeVisible(); // Esc closed only the menu
+  await canvas.click({ button: 'right' });
+  await page.getByTestId('v3-ctx-zoom100').click();
+  await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');
+  await expect(menu).toHaveCount(0);
+});

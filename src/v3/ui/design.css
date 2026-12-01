@@ -123,3 +123,21 @@ html[data-v3-going="back"]::view-transition-new(v3-stage) { animation-name: v3-s
    squeezes them, and text size changes the words, not the drawings. */
 .v3-root svg.v3-icon { flex: none; min-width: max-content; }
 
+
+/* ------------------------------------------------------------------------------------------- right-click menus */
+.v3-context-menu {
+  position: fixed; z-index: 80; min-width: 220px; max-width: 320px; display: flex; flex-direction: column; padding: 4px;
+  border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-surface-raised); color: var(--text-primary);
+  box-shadow: var(--shadow-popover); font-size: 13px; animation: v3-lift-in var(--v3-quick) var(--v3-ease-out);
+}
+.v3-context-menu [role="menuitem"] {
+  width: 100%; display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 10px; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.v3-context-menu [role="menuitem"]:is(:hover, :focus-visible):not(:disabled) { background: var(--bg-surface-hover); outline: none; }
+.v3-context-menu [role="menuitem"]:focus-visible { box-shadow: inset 0 0 0 2px var(--brand-accent); }
+.v3-context-menu [role="menuitem"]:disabled { opacity: 0.45; cursor: not-allowed; }
+.v3-context-menu-label { flex: 1; min-width: 0; }
+.v3-context-menu-keys { color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.v3-context-menu-gap { width: 16px; flex: none; }
+.v3-context-menu-line { height: 1px; margin: 4px 6px; background: var(--border-subtle); }

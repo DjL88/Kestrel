@@ -8,4 +8,8 @@ export const photoBar = {
   viewMenuTip: "More ways to see the photo: what is drawn on it, the picks strip, Focus",
   viewMenuLabel: "View options",
   photoShows: "Show",
+  ctxPhotoMenu: "Photo actions",
+  ctxZoom100: "Zoom to 100%",
+  ctxCopyEdit: "Copy edit",
+  ctxPasteEdit: "Paste edit",
 };

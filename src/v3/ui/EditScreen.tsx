@@ -19,6 +19,7 @@ import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
 import { cropMiddle, eyeModelAsk, eyeZoomAim, type EyeZoomPlace, type EyeZoomWhy } from '../engine/eyeZoomChain';
 import { modelEye } from './eyeModel';
 import { CanvasToolbar, FullScreenButton, SteadyLabel, useFullScreen } from './CanvasToolbar';
+import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu';
 import { nextGrid, photoTitle, type GridMode } from './canvasTools';
 import { DockLayout } from './dock/DockLayout';
 import { EditMenu } from './EditMenu';
@@ -335,6 +336,20 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     </>
   );
 
+  // Right-click on the photo (owner's vision board, 1 Dec): the photo's actions at the pointer, each with its key.
+  const [menuAt, openMenu, closeMenu] = useContextMenu();
+  const macKeys = isMacPlatform();
+  const photoMenu: ContextMenuItem[] = [
+    { id: 'before', label: before ? T.after : T.before, icon: 'eye', keys: '\\', onPick: () => setBefore(!before) },
+    { id: 'zoom100', label: T.ctxZoom100, icon: 'zoomIn', keys: '1', onPick: () => zoomPercent(1) },
+    { id: 'zoomEye', label: T.zoomEye, icon: 'eye', keys: 'E', onPick: zoomEye },
+    { id: 'fullScreen', label: fullScreen ? T.fullScreenExit : T.fullScreen, icon: fullScreen ? 'collapse' : 'expand', keys: 'F', onPick: toggleFullScreen },
+    { id: 'copyEdit', label: T.ctxCopyEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyC', macKeys), lineBefore: true, onPick: copyEdit },
+    { id: 'pasteEdit', label: T.ctxPasteEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyV', macKeys), onPick: pasteEdit },
+    { id: 'makeCopy', label: T.copyMake, icon: 'add', keys: chordLabel('Mod+Quote', macKeys), disabled: current.stage !== 'measured', onPick: makeCopy },
+    { id: 'export', label: T.shareThisPhoto, icon: 'export', lineBefore: true, onPick: onExport },
+  ];
+
   return (
     <EditVersionsContext.Provider value={versions}>
     <div className={`v3-edit-place${filmstrip && !(sheetMode && sheet !== 'peek') && !focusMode ? ' has-filmstrip' : ''}${focusMode ? ' is-focus' : ''}`}
@@ -356,7 +371,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <EditMenu onMakeCopy={makeCopy} canCopy={current.stage === 'measured'} />
         </div>
       </PlaceTitle>
-      {!phone && <PlaceTools><FullScreenButton on={fullScreen} onToggle={toggleFullScreen} /></PlaceTools>}
+      {!phone && !fullScreen && <PlaceTools><FullScreenButton on={fullScreen} onToggle={toggleFullScreen} /></PlaceTools>}
       <PlacePrimary>
         <button type="button" className="v3-primary" onClick={onExport} data-testid="v3-share-photo"><Icon name="export" /><span>{T.shareThisPhoto}</span></button>
       </PlacePrimary>
@@ -364,7 +379,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       <DockLayout panelId="edit" title={T.placeEdit} panel={panel} className="v3-edit-dock" sheet={sheetMode}>
         <div className="v3-edit-stage">
           {filmstrip && !(sheetMode && sheet !== 'peek') && !focusMode && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
-          <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}>
+          <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}
+            onContextMenu={(event) => { if ((event.target as HTMLElement).closest('.v3-canvas-wrap, .v3-frame')) openMenu(event); }}>
             <EditPicture engine={engine} photo={current} before={before} onBefore={setBefore}
               compare={compare} onCompare={(value) => setCompare(value < 0 ? null : value)}
               zoom={zoom} onZoom={setZoom} onSwipe={(direction) => go(direction === 'next' ? 1 : -1)}
@@ -391,6 +407,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         </div>
       </DockLayout>
 
+      {menuAt && <ContextMenu at={menuAt} items={photoMenu} label={T.ctxPhotoMenu} onClose={closeMenu} testId="v3-photo-menu" />}
       {grid && (
         <PicksGrid picks={picks} currentId={current.id} onChoose={setCurrentId} onClose={() => setGrid(false)}>
           <EditSummary snapshot={snapshot} picks={picks} />
