@@ -31,6 +31,10 @@ export function useAccount() {
     void import('../../providers/firebaseAuth').then((auth) => {
       if (!stopped) stop = auth.onSignedInChange(reread);
     }).catch(() => undefined);
+    // The private preview: the Google sign-in that opened it signs the account in too (providers/previewGateSignIn).
+    void import('../../providers/previewGateSignIn').then((gate) => gate.startPreviewGateSignIn()).then((result) => {
+      if (!stopped && result.kind === 'signed-in') reread();
+    }).catch(() => undefined);
     return () => { stopped = true; stop?.(); };
   }, [reread]);
 

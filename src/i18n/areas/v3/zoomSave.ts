@@ -14,8 +14,15 @@ export const zoomSave = {
   detailFailed: "Full detail could not be made. Showing the review picture.",
   detailTimedOut: "Full detail took too long. Showing the review picture.",
   detailTryAgain: "Try again",
-  screenEnlarged: "On screen: the {edge} px review picture, enlarged",
+  screenEnlarged: "On screen: the {edge} px review picture, enlarged ×{times}",
   screenFullDetail: "On screen: full detail",
+  // Owner, 1 Dec (Z5 II NEFs): "it says full detail but it still doesn't look it". Say what is on screen: the camera's
+  // preview or the sensor, and how many screen pixels each picture pixel takes (100% on a 150% screen is ×1.5).
+  screenPreviewEnlarged: "On screen: the camera's {edge} px preview, enlarged ×{times}",
+  screenSensorDetail: "On screen: sensor detail",
+  screenSensorDetailScaled: "On screen: sensor detail, each pixel shown ×{times} by this screen",
+  screenFullDetailScaled: "On screen: full detail, each pixel shown ×{times} by this screen",
+  sourcePreviewForNow: "Camera preview until the RAW is developed",
   msgDetailFailed: "Full detail could not be made.",
   msgDetailTimedOut: "Full detail took too long to make.",
 
