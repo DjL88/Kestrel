@@ -4,7 +4,7 @@ import { FEATURES } from './features';
 import { PREVIEW_FEATURES, previewKey, previewOn, previewsVersion, setPreview, subscribePreviews } from './previewFeatures';
 import { source } from '../i18n/areas/preview/source';
 import { hdrPreviewOn, HDR_PREVIEW_KEY } from '../v2/engineClient/hdrMergeOps';
-import { WORKFLOW_PREVIEW_KEYS, v2PageUrl, v3PageUrl, workflowPreviewOn } from '../v2/engineClient/workflowPreview';
+import { WORKFLOW_PREVIEW_KEYS, workflowPreviewOn } from '../v2/engineClient/workflowPreview';
 import { CULL_MASK_SHARPNESS_KEY, cullMaskSharpnessOn } from './maskSharpness';
 import { ORT_WEBGPU_PREVIEW_KEY } from './ortThreads';
 import { CLOUD_RECIPE_PREVIEW_KEY, cloudRecipePreviewOn } from '../providers/cloudRecipeService';
@@ -53,7 +53,6 @@ const KEYS: Record<string, string> = {
   brandKits: 'kestrel.preview.brand-kits.v1',
   editStyle: 'kestrel.preview.edit-style.v1',
   cullWarmup: 'kestrel.preview.cullWarmup.v1',
-  v3Desktop: 'kestrel.preview.v3-desktop.v1',
   v3LinkedProjects: 'kestrel.preview.v3-linked-projects.v1',
 };
 
@@ -138,12 +137,3 @@ test('the existing readers answer from the same keys through the registry', () =
   assert.equal(cloudRecipePreviewOn(memory({ [KEYS.cloudRecipe]: '1' })), true);
 });
 
-test('Open InFlight V3 goes to V3 beside this page, and Back goes to V2 beside it', () => {
-  // The desktop app and a plain web server serve both pages at the root; the private preview serves them under /V2Proto
-  // (services/v2proto/server.mjs: /V2Proto/ is V2 and /V2Proto/v3 is V3).
-  assert.equal(v3PageUrl('/'), '/v3.html');
-  assert.equal(v3PageUrl('/index.html'), '/v3.html');
-  assert.equal(v2PageUrl('/v3.html'), '/');
-  assert.equal(v3PageUrl('/V2Proto/'), '/V2Proto/v3');
-  assert.equal(v2PageUrl('/V2Proto/v3'), '/V2Proto/');
-});

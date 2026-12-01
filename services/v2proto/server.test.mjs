@@ -20,7 +20,7 @@ const freePort = () => new Promise((resolve, reject) => {
 test('anonymous visitors see login, never the private V2 app or assets', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'v2proto-'));
   await mkdir(join(directory, 'assets'));
-  await writeFile(join(directory, 'v2-proto.html'), 'PRIVATE BUILD CONTENT');
+  await writeFile(join(directory, 'v3.html'), 'PRIVATE BUILD CONTENT');
   await writeFile(join(directory, 'assets', 'app.js'), 'PRIVATE SCRIPT CONTENT');
   const port = await freePort();
   const child = spawn(process.execPath, ['services/v2proto/server.mjs'], {
@@ -94,7 +94,7 @@ test('anonymous visitors see login, never the private V2 app or assets', async (
 test('the Swipe phone tool is served at /V2Proto/swipe/ only to a signed-in owner, with no caching of sign-in pages, no indexing, and a scoped service worker', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'v2proto-swipe-'));
   await mkdir(join(directory, 'swipe', 'lib'), { recursive: true });
-  await writeFile(join(directory, 'v2-proto.html'), 'APP');
+  await writeFile(join(directory, 'v3.html'), 'APP');
   await writeFile(join(directory, 'swipe', 'index.html'), '<title>InFlight Swipe</title> PRIVATE SWIPE PAGE');
   await writeFile(join(directory, 'swipe', 'sw.js'), '// worker');
   await writeFile(join(directory, 'swipe', 'manifest.webmanifest'), '{}');
@@ -173,10 +173,10 @@ const returnTarget = page => {
   return JSON.parse(match[1]);
 };
 
-test('InFlight V3 is served at /V2Proto/v3 behind the same sign-in', async () => {
+test('InFlight V3 is served at /V2Proto/ and the older /V2Proto/v3 links behind the same sign-in, and V2 is not', async () => {
   const gateway = await startGateway({ 'v2-proto.html': 'PRIVATE V2 PAGE', 'v3.html': 'PRIVATE V3 PAGE' });
   try {
-    for (const path of ['/V2Proto/v3', '/V2Proto/v3/', '/V2Proto/v3.html']) {
+    for (const path of ['/V2Proto/', '/V2Proto/v3', '/V2Proto/v3/', '/V2Proto/v3.html']) {
       const anonymous = await fetch(gateway.base + path);
       assert.equal(anonymous.status, 200, path);
       const page = await anonymous.text();
@@ -188,10 +188,8 @@ test('InFlight V3 is served at /V2Proto/v3 behind the same sign-in', async () =>
       assert.equal(signedIn.status, 200, path);
       assert.equal(await signedIn.text(), 'PRIVATE V3 PAGE', path);
     }
-    const v2 = await fetch(gateway.base + '/V2Proto/', { headers: { Cookie: gateway.cookie } });
-    assert.equal(await v2.text(), 'PRIVATE V2 PAGE', 'V2 is unchanged at /V2Proto/');
-    const v2Bare = await fetch(gateway.base + '/V2Proto', { headers: { Cookie: gateway.cookie } });
-    assert.equal(await v2Bare.text(), 'PRIVATE V2 PAGE');
+    const bare = await fetch(gateway.base + '/V2Proto', { headers: { Cookie: gateway.cookie } });
+    assert.equal(await bare.text(), 'PRIVATE V3 PAGE', 'InFlight is V3 only: V2 is not served at /V2Proto');
   } finally { await gateway.stop(); }
 });
 

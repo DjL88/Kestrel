@@ -1,11 +1,17 @@
 import { defineConfig } from '@playwright/test';
 
+/** V2's browser specs: they open V2 at /, which only a V2 test build serves (KESTREL_V2_ROOT=1, src/core/appEntry.ts). */
+export const V2_SPECS = /(^|[\\/])(v2-(?!dev-)[^\\/]*|perf-[^\\/]*)\.spec\.ts$/;
+
 export default defineConfig({
   testDir: './tests',
   // These specs import source modules by URL (`/src/...`), which only the Vite dev server serves, not the built preview
   // used here. They run against the dev server instead: `npm run test:e2e:dev` (playwright.dev.config.ts).
   testIgnore: [
     /(verified-asset-.*|v2-dev-.*)\.spec\.ts/,
+    // InFlight is V3 only, so this build opens V3 at /. V2's specs open V2 there: they run against a V2 test build with
+    // their own config (npm run test:e2e:v2, playwright.v2.config.ts), not here and not in CI.
+    V2_SPECS,
     // The real model packs are not in git; that spec has its own config (playwright.v3-packs.config.ts).
     /v3-models-real\.spec\.ts/,
     // The golden-path scorecard (npm run golden-path) runs its own checks; they stay out of the required CI job.

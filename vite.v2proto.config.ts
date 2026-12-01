@@ -45,10 +45,10 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'out/v2proto',
       emptyOutDir: true,
-      // V2 at /V2Proto/ (v2-proto.html) and V3 at /V2Proto/v3 (v3.html), behind the same owner-only gateway.
+      // InFlight V3 (v3.html) at /V2Proto/ and /V2Proto/v3, behind the owner-only gateway. InFlight is V3 only, so V2's
+      // page (v2-proto.html) is no longer built (src/core/appEntry.ts).
       rollupOptions: {
         input: {
-          index: path.resolve(import.meta.dirname, 'v2-proto.html'),
           v3: path.resolve(import.meta.dirname, 'v3.html'),
         },
       },
