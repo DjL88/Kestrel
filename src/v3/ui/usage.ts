@@ -5,7 +5,7 @@
  * assumes either. The "Top-up wallet" holds runs bought at 2,000 per £5 that never expire. Runs are used in this order:
  * this month's, then rollover, then the wallet; the server keeps that order, the app only says it.
  *
- * Shape agreed with the Cloud Run session: GET /v1/me/usage (signed in; 401 when not). Free returns its taster as
+ * Shape agreed with the Cloud Run session: GET /v1/me/runs (signed in; 401 when not). Free returns its taster as
  * month.included (0 today) with no rollover. 503 CREDITS_NOT_CONFIGURED (billing off) is treated like offline: no bars.
  */
 

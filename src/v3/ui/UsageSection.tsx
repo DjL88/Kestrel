@@ -3,7 +3,7 @@
  * words beside each (never colour alone) and the order runs are used in, in small type under them. Signed out or on
  * Free: no bars, one line. Shown only behind the same off-by-default switch as Pro (App.tsx `proOn`).
  *
- * Until the control plane's GET /v1/account/usage is wired (the Cloud Run session), the numbers come from a stand-in
+ * Until the control plane's GET /v1/me/runs is wired (the Cloud Run session), the numbers come from a stand-in
  * kept on this device for trying the screen (`inflight.v3.usageStub`); with neither, the section says nothing it does
  * not know.
  */
