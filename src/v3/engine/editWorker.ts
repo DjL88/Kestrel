@@ -36,6 +36,7 @@ import { eyeInSubject, type EyeSearchHints } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { encodeSavedJpeg } from './jpegSave';
 import { decodeFullToRgb16, encodeRgba } from './decode';
+import { isPng16RgbHead, PNG_HEAD_BYTES, readPng16 } from '../../core/png16';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
@@ -107,6 +108,11 @@ const keep = (id: string, picture: Rgb16Image) => {
 
 async function openFull(source: EditSource): Promise<Rgb16Image> {
   if ('buffer' in source) return parseRgb16(source.buffer, true);
+  // A 16-bit RGB PNG (a panorama or focus stack made here) is read value by value, so its precision is kept for edits
+  // and exports; any other picture, or one that does not read, is decoded as before.
+  if (isPng16RgbHead(new Uint8Array(await source.picture.slice(0, PNG_HEAD_BYTES).arrayBuffer()))) {
+    try { return await readPng16(new Uint8Array(await source.picture.arrayBuffer())); } catch { /* decoded below */ }
+  }
   try {
     return await decodeFullToRgb16(source.picture);
   } catch {

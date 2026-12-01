@@ -29,6 +29,8 @@ import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/sho
 import { BurstCompare } from './BurstCompare';
 import { ChoiceUndo } from './choiceUndo';
 import { BulkActions } from './BulkActions';
+import { CombineActions } from './CombineActions';
+import { useV3Settings } from './settings';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
@@ -148,6 +150,8 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const [openBurst, setOpenBurst] = useState<string | null>(null);
   const [compare, setCompare] = useState<BurstView | null>(null);
   const [groupBy, setGroupByState] = useState<GroupBy>(loadGroupBy);
+  // Combine… (panorama, focus stack) is a preview: offered only with Settings › Combine photos on.
+  const { combinePhotos } = useV3Settings();
   // Kept by each photo's lasting key (file name, size, capture time), turned into this session's photo ids here.
   const [storedEdits, setStoredEdits] = useState<GroupEdit[]>(loadGroupEdits);
   const edits = useMemo(() => editsFromKeys(storedEdits, snapshot.photos), [storedEdits, snapshot.photos]);
@@ -680,6 +684,7 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, null); })}><span>{T.chUndecided}</span></button>
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
           <BulkActions engine={engine} ids={[...checked]} shown={selected} byId={byId} />
+          {combinePhotos && <CombineActions engine={engine} ids={[...checked]} photos={snapshot.photos} />}
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>
         </div>
       )}

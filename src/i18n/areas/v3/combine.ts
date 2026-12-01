@@ -1,0 +1,53 @@
+/**
+ * Combining photos into one new photo in Choose: a panorama or a focus stack (src/core/combinePhotos.ts, reusing V2's
+ * stitcher and stacker). British English; drafts for every full language are in `combineDrafts.ts`. Every line that
+ * ends a run says what happened to the originals (untouched), and a refusal says why nothing was made. Never a claim of
+ * quality the photos do not have: nothing is generated, filled in or made smaller.
+ * {count}, {min}, {max} and {n} are numbers; {name} is a file name; {names} is a list of file names; {percent} is 1 to 100.
+ */
+export const combine = {
+  combineButton: "Combine…",
+  tipCombine: "Make one new photo from the selected photos: a panorama or a focus stack. Your original photos are untouched.",
+  combineHeading: "Combine {count} photos into one new photo",
+  combinePanorama: "Panorama",
+  combinePanoramaHint: "Joins photos that overlap side by side into one wider photo, cropped to real pixels only.",
+  combineStack: "Focus stack",
+  combineStackHint: "Blends the sharpest parts of photos taken at different focus distances.",
+  combineNote: "Made from the photos as shot, without their edits. Nothing is generated, and your original photos are untouched.",
+  combineStart: "Make it",
+  combineTooFew: "Select at least {min} photos for this.",
+  combineTooMany: "Select up to {max} photos for this.",
+  combineStarted: "{name} is being made. It runs in Jobs, where you can stop it.",
+  combineJob: "Combine photos",
+  combineJobPanorama: "Panorama · {name}",
+  combineJobStack: "Focus stack · {name}",
+  combineAdded: "1 new photo added. Your original photos are untouched.",
+  combineNotAdded: "Nothing was added. Your original photos are untouched.",
+  combineStopped: "Stopped. Nothing was added, and your original photos are untouched.",
+  combineDonePanorama: "Added {name}, stitched from {count} photos. Your original photos are untouched.",
+  combineDoneStack: "Added {name}, stacked from {count} photos. Your original photos are untouched.",
+  combineFrom: "Made from: {names}.",
+  combineCropNote: "Cropped to the {percent}% of the stitched area that real pixels cover. Nothing was filled in.",
+  combineFromRaw: "RAW photos were developed at full size from their sensor data, not from the camera’s small preview.",
+  combineMainThread: "It could not run in the background here, so the app may have paused while it worked.",
+  combineKeepNote: "The new photo stays while this project is open. To keep it, save it from Export.",
+  combineUndone: "Undone: the new photo was taken out. Your original photos are untouched.",
+  combineUndoLater: "The new photo is still being read. Try Undo again in a moment.",
+  combineCannotRead: "{name} cannot be read at full size here. No smaller picture is used instead.",
+  combineRawNeedsDecoder: "{name} is a RAW photo that cannot be developed at full size here. The camera’s small preview is never used instead.",
+  combineSizeMismatch: "These photos are different sizes, so they cannot be lined up.",
+  combineTooFlat: "Photo {n} has too little detail to line up, so nothing was made rather than guessing.",
+  combinePanoUnrelated: "Photo {n} does not overlap the photo before it enough to line them up. Select photos in the order you took them, each overlapping the next by about a third.",
+  combineStackUnrelated: "Photo {n} does not look like the same scene as the photo before it. Select frames from one focus bracket.",
+  combineAmbiguous: "It is not clear where photo {n} lines up with the photo before it: the pattern repeats, or it moved too much. Nothing was made rather than guessing.",
+  combineVertical: "These photos run up and down rather than side to side. Vertical panoramas are not supported yet.",
+  combineTooLarge: "This would be too large to make safely on this device, and it is never made smaller without asking. Select fewer photos.",
+  combineNoCoverage: "The photos do not leave a rectangle covered by real pixels, so nothing was made rather than filling gaps.",
+  combineExposureDiffers: "The photos were taken at quite different brightness. They were evened out, but check the sky for bands.",
+  combineSeamsVisible: "Some seams may show: something moved between photos, or the camera moved rather than turned.",
+  combineEquallySharp: "These photos look equally sharp everywhere, so the result may look much like the originals.",
+  combineFrameUnused: "Photo {n} added almost nothing.",
+  combineOneDominates: "One photo supplied almost all of the detail. Check that the photos were taken at different focus distances.",
+  combineSettingsSwitch: "Offer panorama and focus stack in Choose (preview)",
+  combineSettingsNote: "Still being proven. Select photos in Choose, then Combine…. The new photo stays while the project is open; save it from Export to keep it.",
+};

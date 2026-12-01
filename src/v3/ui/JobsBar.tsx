@@ -6,7 +6,7 @@
  * line above the tab bar, and the list opens as a sheet.
  */
 import { useState, useSyncExternalStore } from 'react';
-import { batchUndone, bulkVersion, canUndoBatch, subscribeBulk, undoBatch } from './bulk';
+import { batchUndone, bulkVersion, canUndoBatch, subscribeBulk, undoBatch, undoneWordsOf } from './bulk';
 import type { V3Engine } from '../contract';
 import type { MessageState } from './messageQueue';
 import { RecentMessages } from './Messages';
@@ -98,15 +98,23 @@ export function JobsList({ view, messages, engine }: { view: JobsView; messages:
 function BatchUndo({ id }: { id: string }) {
   useSyncExternalStore(subscribeBulk, bulkVersion, bulkVersion);
   const [back, setBack] = useState<number | null>(null);
+  const [later, setLater] = useState(false);
   if (batchUndone(id)) {
-    return <p className="v3-muted" role="status" data-testid="v3-receipt-undone">{back !== null ? say('bulkUndone', { count: back }) : T.bulkUndoneMark}</p>;
+    const own = undoneWordsOf(id);
+    return <p className="v3-muted" role="status" data-testid="v3-receipt-undone">{own ?? (back !== null ? say('bulkUndone', { count: back }) : T.bulkUndoneMark)}</p>;
   }
   if (!canUndoBatch(id)) return null;
+  const undo = () => {
+    const count = undoBatch(id);
+    setLater(count === null);
+    if (count !== null) setBack(count);
+  };
   return (
     <p>
-      <button type="button" className="v3-shell-button" data-testid="v3-receipt-undo" title={T.tipBulkUndo} onClick={() => setBack(undoBatch(id))}>
+      <button type="button" className="v3-shell-button" data-testid="v3-receipt-undo" title={T.tipBulkUndo} onClick={undo}>
         <ShellIcon name="undo" size={14} /> <span>{T.bulkUndo}</span>
       </button>
+      {later && <span className="v3-muted" role="status"> {T.combineUndoLater}</span>}
     </p>
   );
 }
