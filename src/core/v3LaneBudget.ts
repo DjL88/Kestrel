@@ -264,7 +264,16 @@ export interface DevelopPoolFacts {
   deviceMemoryGB?: number;
   /** The core budget now (`coreBudget`): its foreground lane is the edit and export work these develops are part of. */
   budget: CoreBudget;
+  /**
+   * Settings › Faster saves (off by default): the person says this machine has the memory for more than one develop at
+   * once, which a browser cannot tell (Chromium reports at most 8 GB). Only changes a browser's estimate: measured free
+   * memory (the desktop app) always decides on its own.
+   */
+  fasterSaves?: boolean;
 }
+
+/** With Faster saves on and no measured free memory: at most this many develops at once (about 3.5 GB more each). */
+export const FASTER_SAVES_MAX = 3;
 
 export interface DevelopPool {
   /** Full-size develops side by side: the smaller of what the memory holds and what the cores allow. */
@@ -274,7 +283,7 @@ export interface DevelopPool {
   /** Develops the cores allow: the foreground lane for WebAssembly (one core each); the memory budget's own cap natively. */
   coreCap: number;
   /** Where the memory figure came from: measured free memory, the browser's device memory, or unknown (then 1). */
-  memoryFrom: 'measured' | 'device' | 'unknown';
+  memoryFrom: 'measured' | 'device' | 'unknown' | 'setting';
 }
 
 /**
@@ -302,6 +311,13 @@ export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
     : device
       ? 1 + Math.floor(Math.max(0, PAGE_PEAK_SHARE * (facts.deviceMemoryGB as number) * GB - PAGE_PEAK_ONE_DEVELOP) / PAGE_PEAK_PER_EXTRA_DEVELOP)
       : 1;
+  // Faster saves: the person has said the memory is there. A browser then allows up to FASTER_SAVES_MAX at once (each about
+  // 3.5 GB more, as the setting says), still within the cores and the browser's own cap; a phone keeps one.
+  if (facts.fasterSaves === true && !measured && platform === 'browser') {
+    const memoryCap = Math.min(FASTER_SAVES_MAX, laneBudget({ platform, cores: facts.cores, freeMemoryBytes: Number.MAX_SAFE_INTEGER }).developSlots);
+    const coreCap = Math.max(1, facts.budget.foreground);
+    return { size: Math.max(1, Math.min(memoryCap, coreCap)), memoryCap, coreCap, memoryFrom: 'setting' };
+  }
   const memoryCap = Math.max(1, Math.min(laneBudget({ platform, cores: facts.cores, freeMemoryBytes: free }).developSlots, peakCap));
   const coreCap = facts.route === 'native' ? memoryCap : Math.max(1, facts.budget.foreground);
   return { size: Math.max(1, Math.min(memoryCap, coreCap)), memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown' };

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  developCostFor, developPoolSize, LANE_COSTS, laneBudget, PAGE_PEAK_ONE_DEVELOP, PAGE_PEAK_PER_EXTRA_DEVELOP, PAGE_PEAK_SHARE,
+  developCostFor, developPoolSize, FASTER_SAVES_MAX, LANE_COSTS, laneBudget, PAGE_PEAK_ONE_DEVELOP, PAGE_PEAK_PER_EXTRA_DEVELOP, PAGE_PEAK_SHARE,
   coreBudget, LOW_MEMORY_IMPORT, MAX_MEASURE_WORKERS, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, UNKNOWN_CORES, type CoreActivity,
 } from './v3LaneBudget';
 
@@ -295,4 +295,23 @@ test('more than one develop only while the page\'s measured peak fits in half of
   for (const gb of [0.25, 0.5, 1, 2, 4, 8]) {
     assert.equal(developPoolSize({ route: 'wasm', cores: 16, deviceMemoryGB: gb, budget: coreBudget({ cores: 16, activity: { importing: false, editing: false, exporting: true } }) }).size, 1);
   }
+});
+
+test('Faster saves lets a browser use more develops at once; measured memory and phones are unchanged', () => {
+  const exportAlone = (cores: number) => coreBudget({ cores, activity: { importing: false, editing: false, exporting: true } });
+  // Off (the default): Chromium's 8 GB keeps one.
+  assert.equal(developPoolSize({ route: 'wasm', cores: 10, deviceMemoryGB: 8, budget: exportAlone(10) }).size, 1);
+  // On: up to FASTER_SAVES_MAX, within the cores and the browser's cap (half the cores).
+  const on = developPoolSize({ route: 'wasm', cores: 10, deviceMemoryGB: 8, budget: exportAlone(10), fasterSaves: true });
+  assert.deepEqual([on.size, on.memoryFrom], [FASTER_SAVES_MAX, 'setting']);
+  assert.equal(developPoolSize({ route: 'wasm', cores: 4, deviceMemoryGB: 8, budget: exportAlone(4), fasterSaves: true }).size, 2);
+  // Safari reports no memory at all: the setting still applies.
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, budget: exportAlone(8), fasterSaves: true }).size, 3);
+  // Importing beside it on 4 cores: the foreground lane is one core, so still one.
+  const busy = coreBudget({ cores: 4, activity: { importing: true, editing: true, exporting: true } });
+  assert.equal(developPoolSize({ route: 'wasm', cores: 4, deviceMemoryGB: 8, budget: busy, fasterSaves: true }).size, 1);
+  // Measured free memory decides on its own (the desktop app), and a phone keeps one.
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 6 * GB, budget: exportAlone(8), fasterSaves: true }).size, 1);
+  assert.equal(developPoolSize({ route: 'native', cores: 16, freeMemoryBytes: 32 * GB, budget: exportAlone(16), fasterSaves: true }).size, 2);
+  assert.equal(developPoolSize({ route: 'wasm', mobile: true, cores: 8, deviceMemoryGB: 8, budget: exportAlone(8), fasterSaves: true }).size, 1);
 });

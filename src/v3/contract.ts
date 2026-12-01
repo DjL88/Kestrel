@@ -622,6 +622,13 @@ export interface V3Engine {
    * of its own yet is prepared when it is first opened. Never changes a pick that has one.
    */
   setEditRoute(auto: boolean): void;
+  /**
+   * Settings › Faster saves (off by default): with it on, a browser may develop up to three photos at once for saves and
+   * background edits (each about 3.5 GB more memory). The desktop app sizes this from its measured free memory instead.
+   */
+  setFasterSaves(on: boolean): void;
+  /** How many photos are developed at once now, and why (the pixel/queue readout, ?debug=pixels). Null until first sized. */
+  developPool(): V3DevelopPool | null;
   /** Auto for this one photo (Edit's Auto button): full Strength, every part on, hand changes kept. One Undo step; never starts the batch. */
   autoEdit(id: string): void;
   /** Develop and auto-edit one photo now (moves it to the front of the queue). */
@@ -715,4 +722,14 @@ export interface V3Engine {
 
   /** Stop all background work (page leaving). */
   dispose(): void;
+}
+
+/** The develop pool now (src/core/v3LaneBudget.ts `developPoolSize`), for the pixel/queue readout. */
+export interface V3DevelopPool {
+  /** Photos developed at once. */
+  size: number;
+  /** Where the memory figure came from: measured free memory, the browser's report, unknown, or Settings › Faster saves. */
+  memoryFrom: 'measured' | 'device' | 'unknown' | 'setting';
+  /** Develops running now. */
+  running: number;
 }
