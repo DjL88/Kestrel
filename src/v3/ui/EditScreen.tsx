@@ -368,6 +368,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
               compare={compare} onCompare={(value) => setCompare(value < 0 ? null : value)}
               zoom={zoom} onZoom={setZoom} onSwipe={(direction) => go(direction === 'next' ? 1 : -1)}
               canSwipe={{ next: index < picks.length - 1, previous: index > 0 }}
+              // Two fingers tapped together: full screen on and off (Focus, where the browser refuses full screen).
+              onTwoFingerTap={() => (focusMode ? setFocusMode(false) : toggleFullScreen())}
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
               panHeld={panHeld} pen={pen} onGeometry={(g) => { geometry.current = g; setFitRatioNow(g.ratio); }} detailProgress={detail} touchFirst={phone}
               onProxy={setProxy} grid={lines} edited={edited}
