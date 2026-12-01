@@ -48,7 +48,7 @@ export const placeNamesDrafts: FragmentDrafts<typeof placeNames> = {
     placeNamesHeading: "Ainmean-àite",
     placeNamesNote: "Seallaidh dealbh le suidheachadh GPS am baile faisg air an deach a thogail, air obrachadh a-mach air an uidheam seo. Cha tèid càil a luchdadh suas. Ainmean-àite o GeoNames (CC BY 4.0).",
     placeInFilesSwitch: "Cuir an t-àite anns na faidhlichean a thèid a shàbhaladh",
-    placeInFilesNote: "Dheth mura cuir thu air e. Bidh am baile, an roinn agus an dùthaich an uairsin anns na JPEGan a thèid a shàbhaladh, agus chì duine sam bith dhan cuir thu iad an t-àite mu thimcheall far an deach an togail. Cha tèid an suidheachadh GPS fhèin a sgrìobhadh idir. Thèid TIFFan 16-bit a shàbhaladh às aonais.",
+    placeInFilesNote: "Dheth mura cuir thu air e. Bidh am baile, an roinn agus an dùthaich an uairsin anns na JPEGan a thèid a shàbhaladh. Chì duine sam bith dhan cuir thu iad an t-àite mu thimcheall far an deach an togail. Cha tèid an suidheachadh GPS fhèin a sgrìobhadh idir. Thèid TIFFan 16-bit a shàbhaladh às aonais.",
   },
   ga: {
     placeLabel: "Áit",
