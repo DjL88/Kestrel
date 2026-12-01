@@ -241,6 +241,17 @@ export const sameBudget = (a: CoreBudget | null, b: CoreBudget | null): boolean 
 /** Share of the browser's reported device memory a page may plan to use (deviceMemory is a floor, capped at 8 GB). */
 export const DEVICE_MEMORY_SHARE = 0.6;
 
+/**
+ * The whole page's peak memory on a real batch, measured (1 Dec 2026): V3 in Chromium saving 8 copies of the CC0 Nikon Z 8
+ * lossless NEF (45.7 MP), the summed resident memory of every browser process. One develop at a time: 4.87 GB; two side
+ * by side: 8.41 GB. So each develop beside the first costs about 3.54 GB of real memory (the decoder's 1.66 GB heap, the
+ * file and the 16-bit picture in transit, and the edit worker's export copies), about twice the decoder's own peak.
+ */
+export const PAGE_PEAK_ONE_DEVELOP = 4_870_000_000;
+export const PAGE_PEAK_PER_EXTRA_DEVELOP = 3_540_000_000;
+/** More than one develop only while the page's measured peak stays within this share of the memory. */
+export const PAGE_PEAK_SHARE = 0.5;
+
 export interface DevelopPoolFacts {
   /** Where develops run: the desktop app's native decoder (every core per develop) or WebAssembly (one core each). */
   route: 'native' | 'wasm';
@@ -281,7 +292,17 @@ export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
   // While the import lane works, its pipeline may develop one half-size picture of its own on the decoder's background
   // worker (src/providers/rawDevelopPool.ts): that memory is set aside first.
   const free = planned === null ? null : Math.max(0, planned - (facts.budget.import > 0 ? LANE_COSTS.wasmHalf : 0));
-  const memoryCap = laneBudget({ platform, cores: facts.cores, freeMemoryBytes: free }).developSlots;
+  // The page's measured peak decides how many develops the memory really holds (PAGE_PEAK_*), at most half of it:
+  // - a browser that only reports deviceMemory (a floor; Chromium says at most 8, so an 8 GB laptop and a 16 GB one look
+  //   the same) must fit the whole page's peak in half of what it reports: 8 GB keeps one develop;
+  // - measured free memory (the desktop app's resource sample) is what is left beside the page already running, so each
+  //   develop beside the first must fit in half of it.
+  const peakCap = measured
+    ? 1 + Math.floor((PAGE_PEAK_SHARE * Math.max(0, free ?? 0)) / PAGE_PEAK_PER_EXTRA_DEVELOP)
+    : device
+      ? 1 + Math.floor(Math.max(0, PAGE_PEAK_SHARE * (facts.deviceMemoryGB as number) * GB - PAGE_PEAK_ONE_DEVELOP) / PAGE_PEAK_PER_EXTRA_DEVELOP)
+      : 1;
+  const memoryCap = Math.max(1, Math.min(laneBudget({ platform, cores: facts.cores, freeMemoryBytes: free }).developSlots, peakCap));
   const coreCap = facts.route === 'native' ? memoryCap : Math.max(1, facts.budget.foreground);
   return { size: Math.max(1, Math.min(memoryCap, coreCap)), memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown' };
 }
