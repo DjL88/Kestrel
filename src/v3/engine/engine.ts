@@ -2310,9 +2310,10 @@ export function createV3Engine(): V3Engine {
         try {
           current = id;
           startAhead([id, ...deviceQueue]);
-          const made = ahead.get(id) ?? make(rec, id);
+          if (!ahead.has(id)) ahead.set(id, make(rec, id));
+          // Taken off the map only once it has settled, so the start-ahead hook never starts this file a second time.
+          const reply = await ahead.get(id)!;
           ahead.delete(id);
-          const reply = await made;
           for (const out of reply.files) {
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
             await saving.save(out.file, name);
