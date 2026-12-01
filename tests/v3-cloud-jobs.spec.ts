@@ -1,5 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -82,6 +82,7 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
 
   // Off by default, with no address: the switch cannot even be turned on yet.
   await openSettings(page);
+  await openV3SettingsTab(page, 'account');
   const section = page.getByTestId('v3-cloud-settings');
   // The address comes first; until there is one, the switch says what it needs.
   const address = page.getByTestId('v3-cloud-address');

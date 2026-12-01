@@ -39,12 +39,42 @@ export async function nativePhotoStats(paths: readonly string[]): Promise<Array<
  * whole-file reads at once make its head seek between files and every read slower. So whole files are read by one
  * reader in turn, while the lanes of an import still decode and encode previews on several cores at once.
  */
-let wholeFileQueue: Promise<unknown> = Promise.resolve();
-export function oneWholeFileReadAtATime<T>(read: () => Promise<T>): Promise<T> {
-  const turn = wholeFileQueue.then(read, read);
-  wholeFileQueue = turn.catch(() => undefined);
-  return turn;
+export const WHOLE_FILE_READ_LIMIT_MS = 60_000;
+
+/**
+ * A missing native reply must not poison the entire queue. If the actual read is still in flight after its deadline,
+ * fail the queued reads promptly rather than starting more potentially enormous reads beside it. The next request after
+ * the original operation settles can read normally again. A timeout cannot cancel the native OS read.
+ */
+export function createWholeFileReadQueue(readLimitMs = WHOLE_FILE_READ_LIMIT_MS) {
+  let tail: Promise<unknown> = Promise.resolve();
+  let quarantined = false;
+  return function readInTurn<T>(read: () => Promise<T>): Promise<T> {
+    const turn = tail.then(async () => {
+      if (quarantined) throw new Error('Original read timed out; waiting for the drive to respond.');
+      let timedOut = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const work = Promise.resolve().then(read);
+      const settled = () => { if (timedOut) quarantined = false; };
+      void work.then(settled, settled);
+      try {
+        return await Promise.race([work, new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            timedOut = true;
+            quarantined = true;
+            reject(new Error('Original read timed out.'));
+          }, readLimitMs);
+        })]);
+      } finally {
+        if (timer !== undefined) clearTimeout(timer);
+      }
+    });
+    tail = turn.catch(() => undefined);
+    return turn;
+  };
 }
+
+export const oneWholeFileReadAtATime = createWholeFileReadQueue();
 
 /** Clock readings (ms) around one whole-file read: when it was asked for, when its turn came, and when it finished. */
 export interface WholeFileReadTiming { askedAt: number; turnAt: number; doneAt: number }
@@ -74,7 +104,9 @@ type FingerprintAnswer = { sha256: string; size: number } | null;
  */
 export async function fingerprintInTurn(ask: () => Promise<FingerprintAnswer>, size: number | undefined,
   onTimed?: (timing: WholeFileReadTiming) => void, clock: () => number = clockNow): Promise<string | null> {
-  const { value: answer, timing } = await timedWholeFileRead(ask, clock);
+  const result = await timedWholeFileRead(ask, clock).catch(() => null);
+  if (!result) return null;
+  const { value: answer, timing } = result;
   if (!answer || typeof answer.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(answer.sha256) || (size !== undefined && answer.size !== size)) return null;
   try { onTimed?.(timing); } catch { /* timing never changes the answer */ }
   return answer.sha256;

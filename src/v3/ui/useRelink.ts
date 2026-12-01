@@ -3,8 +3,9 @@
  * for the ones that are not where they were. On the desktop app a location is the photo's path; in a browser that can
  * keep file handles (Chrome, Edge) it is the handle the person chose (`providers/v3WebFiles.ts`), and the browser may
  * ask once to allow reading them again; a Dropbox or OneDrive photo is its link there. The rules are the engine's
- * (`engine/locations.ts`). Where none of this is offered (Firefox, Safari, phones) nothing is kept, and reopening asks
- * for the photos again, as before.
+ * (`engine/locations.ts`). In a browser that keeps no file handles (Firefox, Safari), photos in a drive this build can
+ * read are still kept as their links, so the project reopens them; photos added from the device there have no location
+ * and are counted, and a project with none of the first kind asks for its photos again, as before.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { V3Engine, V3LinkedFile } from '../contract';
@@ -13,8 +14,8 @@ import { answerRelink, matchRelink, pathsInUse, relinkedLocation, rememberAdded,
 import { openLocationStore } from '../engine/persistence';
 import { canLinkFiles, filesForRelink, linkedFile, locationOf, statPaths } from '../../providers/v3LinkedFiles';
 import { canRememberDrops, canRememberWebFiles, statWebLinks, webAccess, webFilesForRelink, webLinkedFile } from '../../providers/v3WebFiles';
-import { cloudLinkedFileFor, statCloudLinks } from '../../providers/cloudPhotoSources';
-import { isCloudLink } from '../../core/cloudPhotoSource';
+import { cloudLinkedFileFor, photoSourceBlock, statCloudLinks } from '../../providers/cloudPhotoSources';
+import { isCloudLink, PHOTO_SOURCE_KINDS } from '../../core/cloudPhotoSource';
 import { isWebLink } from '../../core/webFileLinks';
 import { isDesktopApp } from '../../providers/desktopShell';
 import { T, say } from './text';
@@ -159,7 +160,7 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     setView({ ...now, busy: true });
     try {
       const wanted = new Set(now.missing.map((file) => file.name));
-      const found = canLinkFiles() ? await filesForRelink(wanted, T.relinkChooseFolder) : await webFilesForRelink(wanted);
+      const found = canLinkFiles() ? await filesForRelink(wanted, T.relinkChooseFolder) : canRememberWebFiles() ? await webFilesForRelink(wanted) : 'cancelled';
       if (found === 'cancelled') return;
       const { files: list } = await store.read(now.projectId);
       if (generation.current !== mine) return;
@@ -199,16 +200,25 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   }, [attach, tell]);
 
   const hide = useCallback(() => setView(null), []);
-  const forget = useCallback((projectId: string) => {
+  /**
+   * The project is off the list: an unfinished reopen of it stops and its Relink list goes. Its photo locations are
+   * kept while it is in Recently deleted (`keepLocations`), so Restore reopens it as before, and go with it for good.
+   */
+  const forget = useCallback((projectId: string, keepLocations = false) => {
     if (reopening.current === projectId) { generation.current += 1; reopening.current = null; }
     if (latest.current?.projectId === projectId) setView(null);
-    void store.remove(projectId);
+    if (!keepLocations) void store.remove(projectId);
   }, [store]);
 
   /**
    * Whether this app keeps where photos are at all: the desktop app on a computer (paths), or a browser that keeps file
    * handles from its pickers or from drops.
    */
-  const available = useMemo(() => canLinkFiles() || canRememberWebFiles() || (!isDesktopApp() && canRememberDrops()), []);
-  return { available, view, remember, reopen, cancel, relink, allow, answer, hide, forget };
+  const available = useMemo(() => canLinkFiles() || canRememberWebFiles() || (!isDesktopApp() && canRememberDrops())
+    // Photos in Dropbox or OneDrive are kept as their links wherever this build can read them, a browser with no file
+    // handles included, so a project of them reopens there too.
+    || PHOTO_SOURCE_KINDS.some((kind) => photoSourceBlock(kind) === null), []);
+  /** Find moved photos needs a folder to look in: the desktop app, or a browser that can choose one. */
+  const canFind = useMemo(() => canLinkFiles() || canRememberWebFiles(), []);
+  return { available, canFind, view, remember, reopen, cancel, relink, allow, answer, hide, forget };
 }

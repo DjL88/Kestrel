@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 /**
  * V3 Settings › Your own AI: off by default; set up a model "on this computer" (a stand-in for Ollama); Test connection
@@ -15,6 +16,7 @@ async function openSettings(page: Page) {
     await page.getByTestId('v3-settings-button').click();
   }
   await expect(page.getByTestId('v3-settings')).toBeVisible();
+  await openV3SettingsTab(page, 'own');
 }
 
 test('Your own AI: off by default, set up, tested without a photo, preview switch separate, key never in plain storage', async ({ page }) => {

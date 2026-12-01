@@ -17,7 +17,7 @@ import type { TextKey } from '../text';
 
 export type V3CommandId =
   | 'place.add' | 'place.choose' | 'place.edit' | 'place.share'
-  | 'jobs.toggle' | 'help.keys' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
+  | 'jobs.toggle' | 'help.keys' | 'app.search' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
   | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
@@ -60,6 +60,8 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'place.share', group: 'places', label: 'cmdPlaceShare', owner: 'shell', chords: ['KeyS', 'Mod+KeyE'], worksInFields: false, allowRepeat: false },
   { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
   { id: 'help.keys', group: 'places', label: 'cmdKeys', owner: 'shell', chords: ['?'], worksInFields: false, allowRepeat: false },
+  // Search every command by name or key (CommandSearch.tsx). Works from a text field too: no field uses Ctrl/Cmd+K.
+  { id: 'app.search', group: 'places', label: 'cmdSearch', owner: 'shell', chords: ['Mod+KeyK'], worksInFields: true, allowRepeat: false },
   { id: 'app.settings', group: 'places', label: 'cmdSettings', owner: 'shell', chords: ['Mod+Comma'], worksInFields: true, allowRepeat: false },
   // No key: the desktop menu's Help › Build information… (src/providers/v3MenuBridge.ts) and a pad button can ask for it.
   { id: 'app.about', group: 'places', label: 'cmdAbout', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
@@ -147,9 +149,27 @@ export function commandById(id: V3CommandId): V3Command {
   return found;
 }
 
-export function chordsFor(id: V3CommandId, isMac: boolean): string[] {
+/** A command's usual keys on this platform (the first is the one shown). */
+export function defaultChordsFor(id: V3CommandId, isMac: boolean): string[] {
   const command = commandById(id);
   return [...command.chords, ...PLATFORM_ALTERNATES.filter((alt) => alt.id === id && alt.mac === isMac).map((alt) => alt.chord)];
+}
+
+/**
+ * The person's own keys (Settings › Shortcuts, input/ownKeys.ts): a command listed here answers to these keys instead of
+ * its usual ones. An empty list means no key. Kept with the other settings (settings.ts sets it as they load or change).
+ */
+export type KeyOverrides = Partial<Record<V3CommandId, readonly string[]>>;
+let ownKeys: KeyOverrides = {};
+export function setKeyOverrides(next: KeyOverrides): void { ownKeys = next; }
+
+/** A command with no row of its own that keeps another's key: in Edit, the picks grid answers to Go to Choose's key. */
+export const FOLLOWS_KEY: Partial<Record<V3CommandId, V3CommandId>> = { 'view.picks': 'place.choose' };
+
+export function chordsFor(id: V3CommandId, isMac: boolean, own: KeyOverrides = ownKeys): string[] {
+  const leader = FOLLOWS_KEY[id];
+  const mine = own[id] ?? (leader ? own[leader] : undefined);
+  return mine ? [...mine] : defaultChordsFor(id, isMac);
 }
 
 export interface ResolveInput {

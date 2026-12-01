@@ -18,3 +18,14 @@ export async function openV3Keys(page: Page) {
   await openMenu(page);
   await page.getByTestId('v3-more-menu-list').getByTestId('v3-keys-button').click();
 }
+
+/**
+ * Settings is a page of tabs (Account, Appearance, Shortcuts, Peripherals, Bring your own). On a phone the tabs are a
+ * list you tap into, with ‹ back; elsewhere they run down the left. This opens Settings if needed, then the tab.
+ */
+export async function openV3SettingsTab(page: Page, tab: 'account' | 'appearance' | 'shortcuts' | 'peripherals' | 'own' | 'autoCorrect') {
+  if (!(await page.getByTestId('v3-settings').isVisible())) await openV3Settings(page);
+  const back = page.getByTestId('v3-sheet-back');
+  if (await back.isVisible()) await back.click();
+  await page.getByTestId(`v3-settings-tab-${tab}`).click();
+}

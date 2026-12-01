@@ -184,6 +184,9 @@ export interface PipelineOptions {
   plan: PoolPlan;
   runners: PipelineRunners;
   cache?: PipelineCache;
+  /** Bound bridge/cache checks and preview reads before inference; tests may shorten these waits. */
+  preflightTimeoutMs?: number;
+  pictureTimeoutMs?: number;
   /** A photo's readiness changed. */
   onChange?: (id: string) => void;
 }
@@ -191,6 +194,24 @@ export interface PipelineOptions {
 export const NOT_STARTED: V3Readiness = {
   subject: 'waiting', labels: 'waiting', species: 'waiting', mask: 'waiting', develop: 'waiting', edit: 'waiting', readyToEdit: false,
 };
+
+const PREFLIGHT_TIMEOUT_MS = 15_000;
+const PICTURE_TIMEOUT_MS = 60_000;
+
+/** A bridge or cache may never settle. Use the safe answer without losing a late-created bitmap. */
+function settleWithin<T>(work: () => Promise<T>, ms: number, fallback: T, late?: (value: T) => void): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let finished = false;
+    const finish = (value: T) => {
+      if (finished) { try { late?.(value); } catch { /* release must not reject */ } return; }
+      finished = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(fallback), ms);
+    void Promise.resolve().then(work).then(finish, () => { if (!finished) finish(fallback); });
+  });
+}
 
 const LIGHT_MB = 64;
 const EDIT_MB = 300;
@@ -239,6 +260,8 @@ export interface PhotoPipeline {
 export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
   const { runners } = options;
   const cache = options.cache ?? memoryCache();
+  const preflightMs = options.preflightTimeoutMs ?? PREFLIGHT_TIMEOUT_MS;
+  const pictureMs = options.pictureTimeoutMs ?? PICTURE_TIMEOUT_MS;
   const scheduler = new PipelineScheduler<unknown>(options.plan, (task, signal) => (task as WorkTask).work(signal));
   const entries = new Map<string, Entry>();
   let focused: string | null = null;
@@ -264,7 +287,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
   const cacheKey = (entry: Entry, stage: Stage, model: string) => `${entry.photo.key}|${stage}|${model}`;
 
   const pictureOf = (entry: Entry) => {
-    entry.picture ??= entry.photo.picture().catch(() => null);
+    entry.picture ??= settleWithin(() => entry.photo.picture(), pictureMs, null, (picture) => picture?.release?.());
     return entry.picture;
   };
   const maybeReleasePicture = (entry: Entry) => {
@@ -300,20 +323,20 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     // Usable first (licence gate, owner kill switch, the person's "Use" switch, installed), and only then the cache: a
     // cached answer is never shown for a model the person or the owner has switched off since it was made.
     const usable = runners.usable?.[runnerKey];
-    if (usable && !(await usable().catch(() => false))) { if (entry.generation === gen) done(classical(), false); return; }
+    if (usable && !(await settleWithin(usable, preflightMs, false))) { if (entry.generation === gen) done(classical(), false); return; }
     if (entry.generation !== gen) return;
     const key = cacheKey(entry, stage, model.id);
-    const cached = await cache.get(key).catch(() => undefined);
+    const cached = await settleWithin<unknown>(() => cache.get(key), preflightMs, undefined);
     if (entry.generation !== gen) return;
     if (cached !== undefined && cached !== null) {
       // Same model, same answer wherever it ran; the place is kept beside it (absent: this device).
-      const where = await cache.get(`${key}|ranIn`).catch(() => undefined);
+      const where = await settleWithin<unknown>(() => cache.get(`${key}|ranIn`), preflightMs, undefined);
       if (entry.generation !== gen) return;
       done(cached as T, true, where === 'cloud' ? 'cloud' : 'device');
       return;
     }
     // Routed to the cloud: its own lane, as wide as the service takes, holding none of this device's model session.
-    const lanes = await (runners.cloudLanes?.[runnerKey]?.() ?? Promise.resolve(0)).catch(() => 0);
+    const lanes = await settleWithin(() => runners.cloudLanes?.[runnerKey]?.() ?? Promise.resolve(0), preflightMs, 0);
     if (entry.generation !== gen) return;
     const viaCloud = lanes > 0;
     if (viaCloud) scheduler.setCloudSlots(lanes);
@@ -482,7 +505,13 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         notify(existing);
         return;
       }
-      if (existing) scheduler.cancel(photo.id);
+      if (existing) {
+        existing.generation = -1;
+        const held = existing.picture;
+        existing.picture = null;
+        void held?.then((picture) => picture?.release?.()).catch(() => undefined);
+        scheduler.cancel(photo.id);
+      }
       const entry = fresh(photo);
       entries.set(photo.id, entry);
       reprioritise(entry);

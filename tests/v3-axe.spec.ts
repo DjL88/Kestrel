@@ -1,5 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 import { addEditPhotos } from './v3-edit-helpers';
 
 // Accessibility scan of every V3 place with axe-core (WCAG 2.2 A and AA rules), on the computer and the phone: Add,
@@ -81,10 +82,13 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
   await openSettingsOrKeys(page, 'Settings');
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   await scan(page, 'Settings', seen);
-  await page.keyboard.press('Escape');
-  await openSettingsOrKeys(page, 'Keyboard shortcuts');
-  await expect(page.getByTestId('v3-key-sheet')).toBeVisible();
-  await scan(page, 'Keys', seen);
+  // Every tab of Settings this device shows (Shortcuts appears with a keyboard: the Escape above was one).
+  for (const tab of ['appearance', 'shortcuts', 'peripherals', 'own'] as const) {
+    if (!(await page.getByTestId(`v3-settings-tab-${tab}`).count()) && !(await page.getByTestId('v3-sheet-back').count())) continue;
+    await openV3SettingsTab(page, tab);
+    await expect(page.getByTestId(`v3-settings-panel-${tab}`)).toBeVisible();
+    await scan(page, `Settings › ${tab}`, seen);
+  }
   await page.keyboard.press('Escape');
 
   // One line per rule and place, so the report reads as a list of things to fix.
