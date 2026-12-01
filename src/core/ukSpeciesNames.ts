@@ -7,6 +7,8 @@
  * "Bewick's swan"). Pure.
  */
 export const UK_SPECIES_NAMES: Readonly<Record<string, string>> = {
+  // In the UK list since the BioCLIP 2 pack was made (25 Nov), so the pack still names it from the world list.
+  'Cinclus cinclus': 'White-throated dipper',
   'Zootoca vivipara': 'Common lizard',
   'Ardea alba': 'Great white egret',
   'Branta bernicla': 'Brent goose',

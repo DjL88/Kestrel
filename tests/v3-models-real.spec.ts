@@ -204,8 +204,12 @@ async function run(page: Page, context: import('@playwright/test').BrowserContex
   await context.setOffline(true);
   await page.route('**/models/**', (route) => route.abort());
   const before = (await marks(page)).length;
-  const offlineNames = names.map((name) => `offline-${name}`);
-  await addAndPickAll(page, names.map((name, i) => ({ name: offlineNames[i], path: join(PHOTOS, name) })));
+  // Three photos (a bird, a mammal, a jet): the dev server cannot serve a worker script it has not served before once
+  // the browser is offline (a built app precaches them), so a long offline batch that needs fresh workers stalls on that,
+  // not on the models.
+  const offlineSet = ['robin.jpg', 'fox.jpg', 'f15j.jpg'].filter((name) => names.includes(name));
+  const offlineNames = offlineSet.map((name) => `offline-${name}`);
+  await addAndPickAll(page, offlineSet.map((name, i) => ({ name: offlineNames[i], path: join(PHOTOS, name) })));
   const offline = await waitSettled(page, offlineNames);
   const offlineMarks = (await marks(page)).slice(before);
   save({ offline, offlineMarks });
