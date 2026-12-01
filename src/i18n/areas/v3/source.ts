@@ -49,6 +49,7 @@ import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 import { reopenWords } from './reopenWords';
+import { clientPicksWords } from './clientPicksWords';
 import { accountMenu } from './accountMenu';
 import { settingsTabs } from './settingsTabs';
 import { whiteBalance } from './whiteBalance';
@@ -459,4 +460,6 @@ export const source = {
   ...styleAreas,
   // Reopening in a browser that keeps no file handles: photos from the device said plainly.
   ...reopenWords,
+  // Export › Send to a client for picks (Pro).
+  ...clientPicksWords,
 };

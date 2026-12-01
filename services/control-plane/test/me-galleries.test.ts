@@ -62,11 +62,14 @@ test('Pro sends previews with no shared project; the client opens and picks; the
 test('Free cannot send (403) but can always list; off until the owner switches it on; not set up is 503', async () => {
   const ctx = await harness({ requireAdminSwitch: true });
   try {
+    assert.deepEqual((await ctx.h.call('GET', '/v1/me/galleries/status', { token: ctx.token })).body, { available: false, pro: false });
     const off = await ctx.post('/v1/me/galleries', { name: 'x', photoIds: [photo(3)] });
     assert.equal(off.status, 503);
     assert.equal(off.body.error.code, 'CLIENT_PICKS_OFF');
     assert.equal((await ctx.post('/v1/admin/switches/set', { key: 'client-picks', on: true }, ctx.h.adminToken)).status, 200);
     assert.equal((await ctx.post('/v1/me/galleries', { name: 'x', photoIds: [photo(3)] })).status, 200);
+    assert.deepEqual((await ctx.h.call('GET', '/v1/me/galleries/status', { token: ctx.token })).body, { available: true, pro: true });
+    assert.deepEqual((await ctx.h.call('GET', '/v1/me/galleries/status', { token: ctx.free })).body, { available: true, pro: false });
     const free = await ctx.post('/v1/me/galleries', { name: 'x', photoIds: [photo(3)] }, ctx.free);
     assert.equal(free.status, 403);
     assert.equal(free.body.error.code, 'CLIENT_PICKS_NOT_PRO');
