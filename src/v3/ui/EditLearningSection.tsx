@@ -8,7 +8,7 @@ import { version as appVersion } from '../../../package.json';
 import { saveOneFile } from '../../providers/v3Save';
 import { clearHistory, exportHistoryJson, historyKeys, loadHistory, setLearningSwitches, useEditHistory } from './editHistory';
 import { resetEditStyle } from '../../v2/engineClient/editStyleStore';
-import { setSharing, sharingAvailable, startSharing } from './editLearningShare';
+import { setSharing, sharingSwitchedOn, startSharing } from './editLearningShare';
 import { T, say } from './text';
 
 /**
@@ -26,7 +26,9 @@ export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: 
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => { void loadHistory(); }, []);
+  // Offered only once the service says sharing is switched on (owner-approved storage and switch); still off per person.
+  const [offered, setOffered] = useState(false);
+  useEffect(() => { void loadHistory(); let live = true; void sharingSwitchedOn().then((on) => { if (live) setOffered(on); }); return () => { live = false; }; }, []);
   // Keyboard: the confirmation takes focus (on Cancel, the safe choice) and Escape closes it; focus then goes back to the
   // Delete button, or to the count once the history is gone and Delete is unavailable. Never lost to the top of the page.
   const deleteButton = useRef<HTMLButtonElement>(null);
@@ -80,7 +82,7 @@ export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: 
         </div>
       )}
 
-      {sharingAvailable() && (
+      {(offered || switches.shareEdits) && (
         <>
           <label className="v3-switch-row">
             <input type="checkbox" role="switch" checked={switches.shareEdits} disabled={busy} data-testid="v3-learn-share"

@@ -8,6 +8,7 @@ import { Suspense, lazy, useRef, useState, type MutableRefObject } from 'react';
 import { Icon } from './Icons';
 import { Sheet } from './Sheet';
 import { T, say } from './text';
+import { PreviewGateSignOut } from '../../components/PreviewGateSignOut';
 
 const SignInPanel = lazy(() => import('../../v2/ui/screens/LaunchSignInPanel'));
 
@@ -66,7 +67,7 @@ export function AccountSection({ greetingName, onSignIn, onSignOut, proOn, onPla
       <p className="v3-muted">{T.accountOptional}</p>
       <div className="v3-row">
         {signedIn
-          ? <button type="button" className="v3-shell-button" onClick={onSignOut}>{T.accountSignOut}</button>
+          ? <><button type="button" className="v3-shell-button" onClick={onSignOut}>{T.accountSignOut}</button><PreviewGateSignOut className="v3-shell-button" /></>
           : <button type="button" className="v3-shell-button" onClick={onSignIn} data-testid="v3-account-sign-in" title={T.accountSheetIntro}>{T.accountSignIn}</button>}
         {proOn && <button type="button" className="v3-shell-button" onClick={onPlans} data-testid="v3-pro-plans">{T.proPlans}</button>}
       </div>

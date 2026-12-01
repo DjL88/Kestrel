@@ -24,4 +24,7 @@ export const packs = {
   packDownloading: "Downloading… {value}%",
   packRemove: "Remove",
   packFailed: "The download did not finish. Nothing was changed.",
+  /** Species names installed while some of its extra name lists (mammals, reptiles …) were not published yet. */
+  packExtrasLater: "Some species lists are not available yet, so those animals are not named. Check again later.",
+  packCheckAgain: "Check again",
 };
