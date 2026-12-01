@@ -882,6 +882,8 @@ fn profile_typical(profile: &[f32; PROFILE_BINS]) -> f32 {
 
 /// Denoise chroma and sharpen luminance in place on 16-bit display RGB.
 fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
+    let mut kx = *look; if std::env::var_os("KX_NO_SHARP").is_some() { kx.sharpen = 0.0; }
+    let look = &kx;
     if w < 8 || h < 8 || (look.chroma_denoise <= 0.0 && look.sharpen <= 0.0 && look.flat_smoothing <= 0.0 && look.luma_denoise <= 0.0) {
         return;
     }
@@ -994,6 +996,14 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
 // It works in tiles (256 px plus a 32 px margin), in parallel, from the unchanged luminance, so the strip and whole-
 // frame develops still agree exactly and memory stays small enough for a phone browser.
 
+/// The sharpening change `d` limited smoothly to the headroom the neighbourhood leaves (`up` above, `down` below):
+/// small changes pass almost whole, large ones approach the neighbourhood's range but never reach or pass it.
+fn soft_limit(d: f32, up: f32, down: f32) -> f32 {
+    let p: f32 = std::env::var("KX_P").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0);
+    let knee = |m: f32, room: f32| if room <= 0.0 { 0.0 } else { m * room / (room.powf(p) + m.powf(p)).powf(1.0 / p) };
+    if d > 0.0 { knee(d, up) } else if d < 0.0 { -knee(-d, down) } else { 0.0 }
+}
+
 /// Output tile size for capture sharpening, and the margin each tile reads around it.
 const CAPTURE_TILE: usize = 256;
 const CAPTURE_MARGIN: usize = 32;
@@ -1036,6 +1046,7 @@ const NOISE_BINS: usize = 16;
 /// The capture blur's Gaussian sigma in pixels at full size, by camera. Current mirrorless sensors with or without a
 /// weak anti-aliasing filter sit around 1.0 to 1.2 px after demosaicing; older DSLRs with stronger filters a little more.
 pub fn capture_sigma(make: &str, model: &str) -> f32 {
+    if let Some(v) = std::env::var("KX_SIGMA").ok().and_then(|v| v.parse().ok()) { return v; }
     let make = make.to_ascii_lowercase();
     let model = model.to_ascii_lowercase();
     // Chosen against the camera's own JPEG with examples/camera_match_report.rs on CC0 samples (Nikon Z 8, Canon EOS R5)
@@ -1357,7 +1368,8 @@ impl CaptureSharpening {
             let obs: Vec<f32> = l.iter().map(|&v| self.to_linear[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize]+ RL_OFFSET).collect();
             let mut est = obs.clone();
             let (mut blurred, mut ratio, mut back) = (Vec::new(), vec![0f32; obs.len()], Vec::new());
-            for _ in 0..RL_ITERATIONS {
+            let iters: usize = std::env::var("KX_ITERS").ok().and_then(|v| v.parse().ok()).unwrap_or(RL_ITERATIONS);
+            for _ in 0..iters {
                 blur_plane(&est, rw, rh, &self.kernel, &mut tmp, &mut blurred);
                 for i in 0..obs.len() { ratio[i] = obs[i] / blurred[i].max(1e-6); }
                 blur_plane(&ratio, rw, rh, &self.kernel, &mut tmp, &mut back);
@@ -1384,7 +1396,9 @@ impl CaptureSharpening {
                     let (lo, hi) = (lo5[i] + (lo3[i] - lo5[i]) * strong, hi5[i] + (hi3[i] - hi5[i]) * strong);
                     let texture = smoothstep(TEXTURE_FROM, TEXTURE_TO, ratio) * (1.0 - strong);
                     let amount = self.amount * (1.0 + self.texture_boost * texture) * (1.0 - STRONG_EDGE_CUT * strong);
-                    target = v + ((v + (sharp - v) * amount).clamp(lo, hi) - v) * gate;
+                    let d = (sharp - v) * amount;
+                    let limited = if std::env::var_os("KX_HARD").is_some() { (v + d).clamp(lo, hi) - v } else { soft_limit(d, (hi - v).max(0.0), (v - lo).max(0.0)) };
+                    target = v + limited * gate;
                 }
                 // Where there is only noise, smooth it a little, as the camera's JPEG does.
                 target += (smooth[i] - v) * self.flat * (1.0 - gate);

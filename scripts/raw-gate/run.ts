@@ -207,6 +207,7 @@ for (const path of files) {
     const report = await measure(path);
     reports.push(report);
     const m = report.metrics;
+    console.log(`  flat-in-texture kestrel ${report.result.detail.flatKestrel.toFixed(4)} camera ${report.result.detail.flatCamera.toFixed(4)} ratio ${report.result.detail.flatRatio.toFixed(2)}`);
     console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}`);
     console.log(`  ${JSON.stringify(report.facts)}`);
   } catch (error) {
