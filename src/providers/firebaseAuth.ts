@@ -405,7 +405,7 @@ export function onSignedInChange(listener: () => void): () => void {
   return () => { stopped = true; stop?.(); };
 }
 
-export const firebaseAuth: AuthProvider & { setKeepSignedIn(keep: boolean): Promise<void> } = {
+export const firebaseAuth: AuthProvider & { setKeepSignedIn(keep: boolean): Promise<void>; signInWithGoogleIdToken(idToken: string): Promise<Session>; signInWithGoogleAs(email: string): Promise<Session> } = {
   setKeepSignedIn,
   signInWithEmail: (email, password) => withAuth(async ({ auth, instance }) => {
     const { user } = await auth.signInWithEmailAndPassword(instance, email.trim(), password);
@@ -443,6 +443,29 @@ export const firebaseAuth: AuthProvider & { setKeepSignedIn(keep: boolean): Prom
       }
     } catch (error) {
       if (error instanceof LinkingError) throw error;
+      throw new Error(friendlyAuthError(error), { cause: error });
+    }
+  },
+  /**
+   * Preview single sign-on (services/v2proto): sign in with the Google ID token the preview's gate already verified, so the
+   * owner signs in once. Firebase accepts it only when the gate's OAuth client is allowed for the project's Google provider.
+   */
+  signInWithGoogleIdToken: (idToken: string) => withAuth(async ({ auth, instance }) => {
+    const { user } = await auth.signInWithCredential(instance, auth.GoogleAuthProvider.credential(idToken));
+    await afterSignIn(auth, user);
+    return toSession(user, 'google');
+  }),
+  /** Google's pop-up with the given account already chosen ("Continue as …"); the person can still pick another. */
+  async signInWithGoogleAs(email: string) {
+    if (!isSignInConfigured() || signInPlatform() !== 'web') throw new Error('Sign-in is not set up in this build.');
+    try {
+      const { auth, instance } = await firebase();
+      const chosen = new auth.GoogleAuthProvider();
+      chosen.setCustomParameters({ login_hint: email });
+      const result = await auth.signInWithPopup(instance, chosen);
+      await afterSignIn(auth, result.user);
+      return toSession(result.user, 'google');
+    } catch (error) {
       throw new Error(friendlyAuthError(error), { cause: error });
     }
   },

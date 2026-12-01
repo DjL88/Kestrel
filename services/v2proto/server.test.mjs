@@ -234,3 +234,82 @@ test('sign-in returns only to plain paths under /V2Proto (no open redirect)', as
     assert.ok([403, 404].includes(traversal.status), String(traversal.status));
   } finally { await gateway.stop(); }
 });
+
+// Single sign-on hand-off (owner, 1 Dec 2026). A loopback key server stands in for Google's, so a real RS256 token passes
+// the gate's own verification; the gate then hands that credential to the app exactly once.
+test('the gate hands its verified Google credential to the app once, same-site and signed-in only, then forgets it', async () => {
+  const { generateKeyPairSync, sign: rsaSign } = await import('node:crypto');
+  const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'test-kid', alg: 'RS256', use: 'sig' };
+  const { createServer: createHttpServer } = await import('node:http');
+  const keys = createHttpServer((_, res) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ keys: [jwk] })); });
+  const keysPort = await freePort();
+  await new Promise(r => keys.listen(keysPort, '127.0.0.1', r));
+  const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
+  const idToken = (claims) => {
+    const now = Math.floor(Date.now() / 1000);
+    const head = b64({ alg: 'RS256', kid: 'test-kid', typ: 'JWT' }) + '.' + b64({ iss: 'https://accounts.google.com', aud: 'test-client-id',
+      sub: '123', email: 'owner@example.test', email_verified: true, iat: now, exp: now + 600, ...claims });
+    return head + '.' + rsaSign('RSA-SHA256', Buffer.from(head), privateKey).toString('base64url');
+  };
+  const directory = await mkdtemp(join(tmpdir(), 'v2proto-sso-'));
+  await writeFile(join(directory, 'v2-proto.html'), 'APP');
+  const port = await freePort();
+  const origin = 'https://preview.example.test';
+  const child = spawn(process.execPath, ['services/v2proto/server.mjs'], {
+    env: { ...process.env, PORT: String(port), V2PROTO_STATIC_ROOT: directory, V2PROTO_OWNER_EMAILS: 'owner@example.test',
+      V2PROTO_GOOGLE_CLIENT_ID: 'test-client-id', V2PROTO_COOKIE_SECRET: 'a'.repeat(64), V2PROTO_ALLOWED_ORIGINS: origin,
+      V2PROTO_TEST_GOOGLE_CERTS_URL: 'http://127.0.0.1:' + keysPort + '/certs' },
+    stdio: 'ignore',
+  });
+  const base = 'http://127.0.0.1:' + port;
+  const handOff = (headers) => fetch(base + '/V2Proto/session/google-credential', { method: 'POST', headers });
+  try {
+    for (let i = 0; i < 40; i++) { try { await fetch(base + '/V2Proto/'); break; } catch { await new Promise(r => setTimeout(r, 50)); } }
+    const credential = idToken({});
+    const signIn = await fetch(base + '/V2Proto/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ credential }) });
+    assert.equal(signIn.status, 200);
+    const cookie = (signIn.headers.get('set-cookie') || '').split(';')[0];
+    assert.match(cookie, /^__session=/);
+    assert.ok(!cookie.includes(credential.split('.')[1]), 'the credential is never put in the cookie');
+
+    // Without the gate's cookie, or from another site, nothing is handed over (and the hand-off is not used up).
+    assert.equal((await handOff({ Origin: origin })).status, 401);
+    const forged = await handOff({ Origin: origin, Cookie: '__session=e30.forged' });
+    assert.equal(forged.status, 401);
+    const otherSite = await handOff({ Origin: 'https://attacker.example', Cookie: cookie });
+    assert.equal(otherSite.status, 403);
+    assert.doesNotMatch(await otherSite.text(), /eyJ/);
+    assert.equal((await handOff({ Cookie: cookie })).status, 403, 'no Origin header: refused');
+    const asGet = await fetch(base + '/V2Proto/session/google-credential', { headers: { Origin: origin, Cookie: cookie } });
+    assert.equal(asGet.status, 405, 'only POST, so a link or prefetch cannot read it');
+
+    const first = await handOff({ Origin: origin, Cookie: cookie });
+    assert.equal(first.status, 200);
+    assert.match(first.headers.get('cache-control') || '', /no-store/);
+    assert.deepEqual(await first.json(), { email: 'owner@example.test', credential });
+    const second = await handOff({ Origin: origin, Cookie: cookie });
+    assert.deepEqual(await second.json(), { email: 'owner@example.test', credential: null }, 'returned once only');
+
+    // A fresh sign-in stashes a fresh credential; signing out of the gate forgets it before it is taken.
+    const again = await fetch(base + '/V2Proto/session', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ credential: idToken({ iat: Math.floor(Date.now() / 1000) - 1 }) }) });
+    const cookie2 = (again.headers.get('set-cookie') || '').split(';')[0];
+    assert.notEqual(cookie2, cookie);
+    assert.equal((await fetch(base + '/V2Proto/signout', { headers: { Cookie: cookie2 }, redirect: 'manual' })).status, 302);
+    const afterSignOut = await handOff({ Origin: origin, Cookie: cookie2 });
+    assert.equal((await afterSignOut.json()).credential, null, 'forgotten on sign-out');
+
+    // A session from before the hand-off existed (no stash) gets the email only, for "Continue as".
+    const data = Buffer.from(JSON.stringify({ email: 'owner@example.test', expires: Date.now() + 60000, nonce: 'never-stashed' })).toString('base64url');
+    const old = '__session=' + data + '.' + createHmac('sha256', 'a'.repeat(64)).update(data).digest('base64url');
+    assert.deepEqual(await (await handOff({ Origin: origin, Cookie: old })).json(), { email: 'owner@example.test', credential: null });
+
+    // The hand-off endpoint is never a page, and never a place sign-in returns to.
+    assert.equal((await rawGet(port, '/V2Proto/session/google-credential')).status, 405);
+    assert.equal(returnTarget((await rawGet(port, '/V2Proto/session/google-credential/x')).body), '/V2Proto/');
+  } finally {
+    child.kill();
+    keys.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
