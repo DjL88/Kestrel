@@ -131,7 +131,11 @@ test('tabs: a change shows a dot (and "Changed" for screen readers) without any 
 
 test('the photo you are on is kept when you go to Share or Choose and back', async ({ page }, testInfo) => {
   await openEdit(page, 3);
-  await page.getByTestId('v3-edit-next').click();
+  // A phone's top bar has no arrows (the up/down swipe and the ▦ Picks grid move between picks).
+  if (testInfo.project.name === 'phone') {
+    await page.getByTestId('v3-picks-open').click();
+    await page.getByTestId('v3-picks-grid').locator('.v3-pick').nth(1).click();
+  } else await page.getByTestId('v3-edit-next').click();
   await expect(page.getByTestId('v3-edit-position')).toContainText('2 of 3');
   const name = (await page.getByTestId('v3-edit-position').textContent())!;
   const placeButton = (label: RegExp) => page.locator('.v3-rail, .v3-tabbar').getByRole('button', { name: label }).first();
