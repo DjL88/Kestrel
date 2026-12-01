@@ -16,7 +16,7 @@ export interface OffThreadSession {
   readonly inputNames: readonly string[];
   readonly outputNames: readonly string[];
   /** Where it runs, for tests and diagnostics. */
-  readonly where: 'worker' | 'main';
+  readonly where: 'worker' | 'main' | 'native';
   run(feeds: Record<string, ModelInput>): Promise<Record<string, ModelTensor>>;
   /** Let the model go (its worker is ended, so all of its memory comes back). Runs after this are refused. */
   release(): void;

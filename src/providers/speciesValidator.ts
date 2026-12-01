@@ -9,6 +9,7 @@ import { friendlyToolError } from '../core/toolErrors';
 import { packDeviceTier } from './desktopShell';
 import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type OptionalModelStatus } from './optionalModels';
 import { createOffThreadSession, type OffThreadSession } from './offThreadSession';
+import { createModelSession } from './nativeSession';
 
 /**
  * BioCLIP 2 species validator on the desktop (about 0.62 GB with its names; never offered on a phone or in a browser tab). It looks at
@@ -46,7 +47,9 @@ function load(): Promise<Loaded> {
     const text = new TextDecoder();
     const labels = checkValidatorLabels(JSON.parse(text.decode(labelBytes)));
     const groups = groupBytes.map((bytes) => checkGroupLabels(JSON.parse(text.decode(bytes))));
-    const session = await createOffThreadSession(BIOCLIP2.id, model, { onLost: () => { loading = null; }, outputs: ['embedding'] });
+    // Native in the desktop app (src/providers/nativeSession.ts), else (or if that cannot open) its own worker.
+    const session = await createModelSession(BIOCLIP2.id, { model: BIOCLIP2, graph: 'model' }, async () => model,
+      () => createOffThreadSession(BIOCLIP2.id, model, { onLost: () => { loading = null; }, outputs: ['embedding'] }), { outputs: ['embedding'] });
     return { session, labels, groups };
   })().catch((error) => {
     loading = null;
