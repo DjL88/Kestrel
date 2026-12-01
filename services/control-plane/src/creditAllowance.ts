@@ -8,7 +8,7 @@
  * `refund` gives back exactly what that key took (work that failed, was stopped, or ended up done on the device).
  * Nothing calls `spend` from the app: the per-job ticket for the processing service (#2122 step 4) will, on the server.
  */
-import { creditWallet, monthStartMs, previousMonthStartMs, splitSpend, includedFor, MILLICREDITS_PER_CREDIT, type CreditPlan, type CreditRules, type CreditSpend, type CreditWallet, type MonthRecord } from '../../../src/core/credits.ts';
+import { creditWallet, monthStartMs, previousMonthStartMs, rolloverOf, splitSpend, includedFor, MILLICREDITS_PER_CREDIT, type CreditBilling, type CreditPlan, type CreditRules, type CreditSpend, type CreditWallet, type MonthRecord } from '../../../src/core/credits.ts';
 import type { CloudBalance } from './cloudBalance.ts';
 import type { FirestoreLike } from './firestoreStore.ts';
 import { docId } from './firestoreStore.ts';
@@ -133,31 +133,32 @@ export class FirestoreCreditMonths implements CreditMonths {
 
 export interface CreditDeps { months: CreditMonths; balance?: CloudBalance; rules: CreditRules }
 
-/** The account's wallet now: opens this month (with the plan's allowance) if it is not open yet. */
-export async function readWallet(deps: CreditDeps, accountId: string, plan: CreditPlan, verified: boolean, nowMs: number): Promise<CreditWallet> {
+/** The account's wallet now: opens this month (with the plan's allowance) if it is not open yet. `billing` sets the rollover. */
+export async function readWallet(deps: CreditDeps, accountId: string, plan: CreditPlan, verified: boolean, nowMs: number, billing: CreditBilling = 'monthly'): Promise<CreditWallet> {
   const start = monthStartMs(nowMs);
   const thisMonth = await deps.months.open(accountId, start, includedFor(plan, verified, deps.rules));
   const lastMonth = await deps.months.month(accountId, previousMonthStartMs(nowMs));
   const topUpMillicredits = deps.balance ? await deps.balance.millicredits(accountId) : 0;
-  return creditWallet({ plan, verified, thisMonth, lastMonth, topUpMillicredits, nowMs }, deps.rules);
+  return creditWallet({ plan, billing, verified, thisMonth, lastMonth, topUpMillicredits, nowMs }, deps.rules);
 }
 
 export type SpendResult = { ok: true; spend: CreditSpend } | { ok: false; reason: 'not-enough' | 'key-refunded' };
 
 /**
- * Charge `credits` under `key`: last month's (grace) first, then this month's, then top-up. All or nothing: when the
+ * Charge `credits` (runs) under `key`: this month's first, then last month's rollover, then the top-up wallet. All or nothing: when the
  * wallet cannot cover it nothing is taken and the work does not run in the cloud. A retry with the same key is free; a
  * key that was refunded is never charged again (the caller starts new work with a new key).
  */
-export async function spendCredits(deps: CreditDeps, accountId: string, plan: CreditPlan, verified: boolean, credits: number, key: string, nowMs: number): Promise<SpendResult> {
+export async function spendCredits(deps: CreditDeps, accountId: string, plan: CreditPlan, verified: boolean, credits: number, key: string, nowMs: number, billing: CreditBilling = 'monthly'): Promise<SpendResult> {
   const already = await deps.months.spent(accountId, key);
   if (already?.refunded) return { ok: false, reason: 'key-refunded' };
   if (already) return { ok: true, spend: { fromGrace: already.fromGrace, fromMonthly: already.fromMonthly, fromTopUp: already.fromTopUp, short: 0 } };
-  const wallet = await readWallet(deps, accountId, plan, verified, nowMs);
+  const wallet = await readWallet(deps, accountId, plan, verified, nowMs, billing);
   const spend = splitSpend(wallet, credits);
   if (spend.short > 0 || (spend.fromTopUp > 0 && !deps.balance)) return { ok: false, reason: 'not-enough' };
   const lastMonth = await deps.months.month(accountId, previousMonthStartMs(nowMs));
-  const graceCap = spend.fromGrace > 0 && lastMonth ? Math.max(0, lastMonth.included - lastMonth.monthlyUsed) : Number.MAX_SAFE_INTEGER;
+  // The rollover is capped per billing (wallet.billing: Free and monthly Pro 200, annual Pro 500 by default).
+  const graceCap = spend.fromGrace > 0 ? rolloverOf(lastMonth, deps.rules.rollover[wallet.billing].cap) : Number.MAX_SAFE_INTEGER;
   // The month first (it refuses if another spend got there first), then the money; the month is given back if the money refuses.
   if (!(await deps.months.take(accountId, monthStartMs(nowMs), spend.fromGrace, spend.fromMonthly, graceCap, key, spend.fromTopUp))) return { ok: false, reason: 'not-enough' };
   if (spend.fromTopUp > 0 && !(await deps.balance!.debit(accountId, spend.fromTopUp * MILLICREDITS_PER_CREDIT, `credits:${key}`))) {

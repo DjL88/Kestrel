@@ -16,7 +16,7 @@ import type { AppContext } from './appContext.ts';
 import { RateLimiter } from './appShared.ts';
 import type { AutoEditContext } from './learningSignal.ts';
 import { readWallet } from './creditAllowance.ts';
-import { readCreditRules } from '../../../src/core/credits.ts';
+import { readCreditRules, usageAnswer } from '../../../src/core/credits.ts';
 
 /** Slider values with absent ones left out (Firestore refuses undefined). */
 const definedOnly = (values: Record<string, number | undefined>): Record<string, number> =>
@@ -439,8 +439,24 @@ export function meRoutes(ctx: AppContext): Route[] {
       // active account is a verified one. Basic's free credits are never given to anything less.
       const account = await store.getAccount(claims.sub);
       const verified = account?.status === 'active';
-      const wallet = await readWallet({ months: credits.months, balance: options.cloudBalance, rules }, claims.sub, plan, verified, now());
+      const billing = plan === 'basic' ? 'monthly' : (await options.subscriptionBilling?.(claims.sub)) ?? 'monthly';
+      const wallet = await readWallet({ months: credits.months, balance: options.cloudBalance, rules }, claims.sub, plan, verified, now(), billing);
       return { status: 200, body: { plan, wallet, rules, checkedAtMs: now() } };
+    },
+  },
+  {
+    method: 'GET', path: '/v1/me/runs', summary: 'Cloud runs for Settings › Account: this month (used of included, reset day), the rollover (runs, expiry day), the top-up wallet (never expires) and the top-up offer', auth: 'user',
+    handler: async (req) => {
+      const claims = await bearer(req);
+      const credits = options.credits;
+      if (!credits) throw new ApiError(503, 'CREDITS_NOT_CONFIGURED', 'Cloud credits are not set up on this server yet.');
+      const rules = readCreditRules(credits.rules);
+      const plan = await accountCloudPlan(claims.sub);
+      const account = await store.getAccount(claims.sub);
+      const verified = account?.status === 'active';
+      const billing = plan === 'basic' ? 'monthly' : (await options.subscriptionBilling?.(claims.sub)) ?? 'monthly';
+      const wallet = await readWallet({ months: credits.months, balance: options.cloudBalance, rules }, claims.sub, plan, verified, now(), billing);
+      return { status: 200, body: usageAnswer(wallet, rules, now()) };
     },
   },
   // ---- The gallery owner's side: actions taken on my galleries after a report, with the reasons (EU DSA Art. 17).

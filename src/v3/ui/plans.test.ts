@@ -50,15 +50,16 @@ test('a kept answer is used for 30 days at most, and a broken one is ignored', (
 });
 
 test('a cloud save\'s credits: JPEG by size, 16-bit TIFF at the TIFF rate, unknown size as the larger', () => {
-  const known: KnownCredits = { answer: { plan: 'basic', rules: DEFAULT_CREDIT_RULES, wallet: { plan: 'basic', monthlyIncluded: 50, monthlyLeft: 50, graceLeft: 0, graceEndsAtMs: null, topUpLeft: 0, total: 50, resetsAtMs: 0, needsVerifiedSignIn: false } }, checkedAtMs: NOW };
+  const known: KnownCredits = { answer: { plan: 'basic', rules: DEFAULT_CREDIT_RULES, wallet: { plan: 'basic', billing: 'monthly', monthlyIncluded: 50, monthlyLeft: 50, graceLeft: 0, graceEndsAtMs: null, topUpLeft: 0, total: 50, resetsAtMs: 0, needsVerifiedSignIn: false } }, checkedAtMs: NOW };
   const files = [
     { id: 'a', name: 'a.nef', size: 50e6, isRaw: true, pixels: { width: 8256, height: 5504 } },
     { id: 'b', name: 'b.nef', size: 25e6, isRaw: true, pixels: { width: 6000, height: 4000 } },
     { id: 'c', name: 'c.nef', size: 25e6, isRaw: true },
   ];
-  assert.equal(saveJobCredits(files, 'jpeg', known)?.credits, 10 + 5 + 10);
+  const r = DEFAULT_CREDIT_RULES.rates;
+  assert.equal(saveJobCredits(files, 'jpeg', known)?.credits, r.saveUpTo50mp + r.saveUpTo24mp + r.saveUpTo50mp);
   const tiff = saveJobCredits(files, 'tiff16', known);
-  assert.equal(tiff?.credits, 120);
+  assert.equal(tiff?.credits, 3 * r.tiff16);
   assert.equal(tiff?.canRun, false);
   assert.equal(saveJobCredits(files, 'jpeg', null), null);
 });

@@ -84,6 +84,8 @@ export interface AppOptions {
   /** Manage or cancel Pro: the account's subscription and Paddle's own pages to cancel it or change the card. */
   /** Pro Plus (£9.99): true while this account's Pro Plus subscription is in force, so cloud gets 5,000 photos a month. */
   hasPlusSubscription?: (accountId: string) => Promise<boolean>;
+  /** How the account's Pro is billed ('annual' sets the larger cloud-run rollover). Absent: 'monthly'. */
+  subscriptionBilling?: (accountId: string) => Promise<'monthly' | 'annual'>;
   managePaddleSubscription?: (accountId: string) => Promise<import('./commerce/proSettlement.ts').SubscriptionManagement | null>;
   /** A full refund or chargeback of a Paddle Pro order removes Pro (commerce/paddleRefunds.ts). Absent: adjustments are acknowledged only. */
   revokePaddle?: (eventId: string, adjustmentId: string) => Promise<import('./commerce/paddleRefunds.ts').RefundOutcome>;

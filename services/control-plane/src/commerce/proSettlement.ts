@@ -236,7 +236,19 @@ export function paddleProBilling(d: Dependencies) {
       && r.status !== 'canceled' && (r.paidThroughMs ?? 0) + SUBSCRIPTION_GRACE_DAYS * DAY_MS > at);
   }
 
-  return { settle, syncSubscription, manage, hasPlus };
+  /**
+   * How the account's Pro is billed, for the cloud runs' rollover (src/core/credits.ts): 'annual' while a yearly
+   * subscription (Pro or Pro Plus) is in force, else 'monthly'. Both get the same runs each month.
+   */
+  async function billingOf(accountId: string): Promise<'monthly' | 'annual'> {
+    if (!d.subscriptions?.forAccount) return 'monthly';
+    const at = now();
+    const annual = (await d.subscriptions.forAccount(accountId)).some((r) => r.accountId === accountId && (r.plan === 'annual' || r.plan === 'plusAnnual')
+      && r.status !== 'canceled' && (r.paidThroughMs ?? 0) + SUBSCRIPTION_GRACE_DAYS * DAY_MS > at);
+    return annual ? 'annual' : 'monthly';
+  }
+
+  return { settle, syncSubscription, manage, hasPlus, billingOf };
 }
 
 export interface SubscriptionManagement {
