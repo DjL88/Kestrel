@@ -18,6 +18,7 @@
  * more than a few waiting are told the service is busy.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttp2Server } from 'node:http2';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { PROCESSING_JOB_KINDS, PROCESSING_PROTOCOL, type ProcessingServiceAbout } from '../../../src/core/processingTarget';
 import { decodeUploadedJob, MAX_REQUEST_HEADER_BYTES, RESULT_HEADER, type ProcessingRequestHeader, type UploadedJobAnswer, type UploadTicket } from '../../../src/core/processingWire';
@@ -25,6 +26,7 @@ import { ProcessingRefusal, WasmDeveloper, type Developer, type HalfPicture } fr
 import { STAGE_HEADER, halfAnswerHeaders } from './stages';
 import { processOriginal, readRequest, type ProcessedFile } from './render';
 import { AddressSigner, MemoryBlobStore, newId, RESULT_TTL_MS, UPLOAD_TTL_MS } from './uploads';
+import { resultObject, TooLargeUpload, uploadObject, type BucketStore } from './bucketStore';
 import type { Analyser } from './analyse';
 import { handleAnalyse } from './analyseRoute';
 
@@ -78,8 +80,22 @@ export interface ProcessingServerOptions {
   blobBudgetBytes?: number;
   /** The address the app reaches this service at, for signed addresses. Default: from the request's Host (local runs). */
   publicUrl?: string | null;
+  /**
+   * A private Cloud Storage bucket for two-step uploads (bucketStore.ts). With it, originals and results travel by the
+   * bucket's own signed URLs, never through this service's request bodies (Cloud Run: 32 MiB), and any instance can run
+   * a job. Without it: in this process's memory (uploads.ts), for a service on one computer.
+   */
+  bucket?: BucketStore | null;
+  /** With a bucket: how long after a job answers its result is deleted (default: the download address's life plus a minute). */
+  bucketResultMs?: number;
   /** The subject models for GET/POST /v1/analyse (analyse.ts). Absent: the service does not analyse. */
   analyser?: Analyser | null;
+  /**
+   * How many instances the platform may run of this service (Cloud Run's max instances), reported in GET /v1/about so
+   * the app may send `concurrency` x `instances` photos at once. Only meaningful with a bucket (any instance can then
+   * run any job); without one it is reported as 1.
+   */
+  instances?: number;
   now?: () => number;
 }
 
@@ -131,6 +147,9 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
   const maxActive = processor.concurrency + (options.maxWaiting ?? processor.concurrency * 2);
   const store = new MemoryBlobStore(options.blobBudgetBytes ?? options.maxInputBytes * 3 * processor.concurrency, now);
   const signer = new AddressSigner();
+  // Several instances help a two-step upload only when its job can run on any of them, which needs the bucket. A single
+  // POST (an analyse preview, a small original) reaches any instance either way.
+  const instances = options.bucket ? Math.max(1, Math.min(100, Math.floor(options.instances ?? 1))) : 1;
   const about = (): ProcessingServiceAbout => ({
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: [...PROCESSING_JOB_KINDS], maxInputBytes: options.maxInputBytes, keepsCopies: false,
     concurrency: processor.concurrency, directMaxBytes: directMax, uploads: true,
@@ -138,9 +157,32 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     ...(processor.halfMsPerMegapixel ? { stageMsPerMegapixel: { 'develop-half': Math.round(processor.halfMsPerMegapixel) } } : {}),
     stages: [...(processor.developHalf ? ['develop-half' as const] : []), ...(options.analyser ? ['analyse' as const] : [])],
     ...(options.analyser ? { models: options.analyser.presentModels() } : {}),
+    ...(instances > 1 ? { instances } : {}),
   });
   let active = 0;
   const resultTypes = new Map<string, string>();
+  const bucket = options.bucket ?? null;
+  /** The original of a two-step upload, taken from wherever it waits; it is gone from there whatever happens next. */
+  const takeUpload = async (upload: string): Promise<Uint8Array | null> => {
+    if (!/^[\w-]{8,64}$/.test(upload)) return null;
+    if (!bucket) {
+      const bytes = store.take(`u_${upload}`);
+      store.remove(`u_${upload}`);
+      return bytes;
+    }
+    try {
+      return await bucket.read(uploadObject(upload), options.maxInputBytes);
+    } catch (error) {
+      if (error instanceof TooLargeUpload) throw new ProcessingRefusal('TOO_LARGE', 'The file is larger than this service accepts.', 413);
+      throw new ProcessingRefusal('STORAGE', 'The service could not fetch the photo. Try again later.', 503);
+    } finally {
+      await bucket.delete(uploadObject(upload)).catch(() => undefined);
+    }
+  };
+  const refusal = (res: ServerResponse, error: unknown) => {
+    if (error instanceof ProcessingRefusal) refuse(res, error.status, error.code, error.message, { [KEPT_COPY_HEADER]: 'false' });
+    else refuse(res, 500, 'FAILED', 'The service could not process this photo.', { [KEPT_COPY_HEADER]: 'false' });
+  };
   const sweeper = setInterval(() => {
     store.sweep(now());
     for (const key of resultTypes.keys()) if (!store.limitOf(key)) resultTypes.delete(key);
@@ -238,8 +280,16 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
       if (bytes > options.maxInputBytes) { refuse(res, 413, 'TOO_LARGE', 'The file is larger than this service accepts.'); return; }
       const id = newId();
       const expiresAt = now() + UPLOAD_TTL_MS;
-      if (!store.reserve(`u_${id}`, bytes, expiresAt)) { refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { 'retry-after': '30' }); return; }
-      const ticket: UploadTicket = { id, ...signer.address(baseOf(req), 'PUT', `u_${id}`, expiresAt), method: 'PUT' };
+      let ticket: UploadTicket;
+      if (bucket) {
+        // The bucket's own signed address: the RAW goes there, not through this service.
+        let url: string;
+        try { url = await bucket.signPut(uploadObject(id), expiresAt); } catch { refuse(res, 503, 'STORAGE', 'The service could not prepare the upload. Try again later.', { 'retry-after': '30' }); return; }
+        ticket = { id, url, method: 'PUT', expiresAt };
+      } else {
+        if (!store.reserve(`u_${id}`, bytes, expiresAt)) { refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { 'retry-after': '30' }); return; }
+        ticket = { id, ...signer.address(baseOf(req), 'PUT', `u_${id}`, expiresAt), method: 'PUT' };
+      }
       sendJson(res, 201, ticket);
       return;
     }
@@ -255,9 +305,7 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
           const text = await readBody(req, 1024).catch(() => null);
           let upload = '';
           try { upload = String((JSON.parse(new TextDecoder().decode(text ?? new Uint8Array())) as { upload?: unknown }).upload ?? ''); } catch { /* below */ }
-          const key = `u_${upload}`;
-          original = /^[\w-]{8,64}$/.test(upload) ? store.take(key) : null;
-          store.remove(key);
+          try { original = await takeUpload(upload); } catch (error) { refusal(res, error); return; }
           if (!original) { refuse(res, 404, 'NO_UPLOAD', 'The upload was not found. It may have expired.', { [KEPT_COPY_HEADER]: 'false' }); return; }
         } else {
           const declared = Number(req.headers['content-length']);
@@ -282,14 +330,31 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
         try { job = decodeUploadedJob(new TextDecoder().decode(text ?? new Uint8Array())); } catch (error) {
           refuse(res, 400, 'BAD_REQUEST', error instanceof Error ? error.message : 'Not an InFlight job.'); return;
         }
-        const key = `u_${job.upload}`;
-        const original = store.take(key);
-        store.remove(key); // the job owns the upload now; it is gone from the store whatever happens next
+        let original: Uint8Array | null;
+        try { original = await takeUpload(job.upload); } catch (error) { refusal(res, error); return; }
         if (!original) { refuse(res, 404, 'NO_UPLOAD', 'The upload was not found. It may have expired.', { [KEPT_COPY_HEADER]: 'false' }); return; }
         const done = await runOne(res, job.header, original);
         if (!done) return;
         const id = newId();
         const expiresAt = now() + RESULT_TTL_MS;
+        if (bucket) {
+          let url: string;
+          try {
+            await bucket.write(resultObject(id), done.bytes, done.contentType);
+            url = await bucket.signGet(resultObject(id), expiresAt);
+          } catch {
+            await bucket.delete(resultObject(id)).catch(() => undefined);
+            refuse(res, 503, 'STORAGE', 'The service could not store the result. Try again later.', { 'retry-after': '30', [KEPT_COPY_HEADER]: 'false' });
+            return;
+          }
+          const answer: UploadedJobAnswer = { facts: done.facts, result: { url, method: 'GET', expiresAt, bytes: done.bytes.byteLength, contentType: done.contentType } };
+          // The service deletes the result once its download address has expired. A timer is best effort (Cloud Run may
+          // pause or stop an idle instance first), so the bucket's one-day lifecycle rule is the backstop, and the answer
+          // never claims the result is gone.
+          setTimeout(() => { void bucket.delete(resultObject(id)).catch(() => undefined); }, options.bucketResultMs ?? RESULT_TTL_MS + 60_000).unref();
+          sendJson(res, 200, answer, { [KEPT_COPY_HEADER]: 'until-expiry' });
+          return;
+        }
         if (!store.reserve(`r_${id}`, done.bytes.byteLength, expiresAt) || !store.put(`r_${id}`, done.bytes)) {
           store.remove(`r_${id}`);
           refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { 'retry-after': '30', [KEPT_COPY_HEADER]: 'false' });
@@ -342,8 +407,31 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
   return Object.assign(handler, { close: () => clearInterval(sweeper) });
 }
 
-export function createProcessingServer(options: ProcessingServerOptions): Server {
+/** HTTP/2 forbids connection-specific headers; the handler's `connection: close` hints are dropped there. */
+const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade']);
+function withoutHopByHop(res: ServerResponse): ServerResponse {
+  const writeHead = res.writeHead.bind(res) as (status: number, headers?: Record<string, unknown>) => ServerResponse;
+  (res as unknown as { writeHead: typeof writeHead }).writeHead = (status, headers) => {
+    const clean = headers ? Object.fromEntries(Object.entries(headers).filter(([key]) => !HOP_BY_HOP.has(key.toLowerCase()))) : headers;
+    return writeHead(status, clean);
+  };
+  return res;
+}
+
+/**
+ * `http2: true` serves cleartext HTTP/2 (h2c, prior knowledge), as Cloud Run sends with `--use-http2`. That is the
+ * only way past Cloud Run's 32 MiB HTTP/1 request limit, so the two-step upload of a 45-60 MB RAW reaches this service.
+ */
+export function createProcessingServer(options: ProcessingServerOptions & { http2?: boolean }): Server {
   const handler = createProcessingHandler(options);
+  if (options.http2) {
+    const server = createHttp2Server((req, res) => {
+      void handler(req as unknown as IncomingMessage, withoutHopByHop(res as unknown as ServerResponse));
+    });
+    server.setTimeout(15 * 60_000);
+    server.on('close', () => handler.close());
+    return server as unknown as Server;
+  }
   const server = createServer((req, res) => { void handler(req, res); });
   server.requestTimeout = 15 * 60_000;
   server.on('close', () => handler.close());

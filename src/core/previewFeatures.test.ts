@@ -136,4 +136,3 @@ test('the existing readers answer from the same keys through the registry', () =
   assert.equal(workflowPreviewOn('editStyle', null), false);
   assert.equal(cloudRecipePreviewOn(memory({ [KEYS.cloudRecipe]: '1' })), true);
 });
-

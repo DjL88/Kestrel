@@ -14,6 +14,8 @@ import { autoDraft, autoLines, handChanges, offParts, usedParts, type AutoLine }
 import { autoBase, sliderAt } from './adjustLogic';
 import { namedStep } from './historyStore';
 import { ChecksList } from './ChecksList';
+import { Icon } from './Icons';
+import { SecondOpinion } from './SecondOpinion';
 import { AdjustSlider } from './SliderGroup';
 import { useV3Settings } from './settings';
 import { resetTuning, subscribeTuning, tuningFor, tuningVersion } from './editLearning';
@@ -87,7 +89,7 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
         <h3 className="v3-auto-verdict" data-testid="v3-auto-verdict">{heading}</h3>
         <button type="button" className="v3-button v3-auto-this" data-testid="v3-auto-this" onClick={autoThis}
           disabled={working || atFull} title={atFull ? T.autoThisDone : T.autoThisTip} aria-describedby={`${hintId}-auto`}>
-          {T.autoThis}
+          <Icon name="modeCopilot" /><span>{T.autoThis}</span>
         </button>
         <span id={`${hintId}-auto`} hidden>{atFull ? T.autoThisDone : T.autoThisTip}</span>
         {lines.length > 0 && (
@@ -135,6 +137,9 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
 
       <ChecksList checks={checks} overlay={overlay} onOverlay={onOverlay} sky={sky} recipe={edit.recipe}
         onFix={(patch) => { if (edit.recipe) onDraft({ ...edit.recipe, ...patch }); engine.updateRecipe(photo.id, patch); onCommit?.(); }} />
+
+      {/* Only once Settings › Your own AI is set up; asks only on a press, after its own agreement. */}
+      {auto && ready && <SecondOpinion key={photo.id} engine={engine} photo={photo} onCommit={onCommit} />}
     </div>
   );
 }

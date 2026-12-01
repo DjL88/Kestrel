@@ -8,8 +8,9 @@
  * above the tab bar, with the tabs in its own header (never a second tool bar) and three heights: peek (one line),
  * half (the photo keeps at least 45% of the screen) and full. The sheet moves only from its grip or header.
  */
-import { useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_SUBJECT_MASK } from '../../core/autoParts';
+import { capturePointer } from './input/capture';
+import { useCallback, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { AUTO_MASK_IDS } from '../../core/autoParts';
 import type { V3Photo } from '../contract';
 import { AutoTab, type AutoTabProps } from './AutoTab';
 import { handChanges, offParts } from './autoLines';
@@ -23,7 +24,9 @@ export type SheetHeight = 'peek' | 'half' | 'full';
 export const SHEET_HEIGHTS: readonly SheetHeight[] = ['peek', 'half', 'full'];
 
 const TAB_WORDS: Record<EditTab, TextKey> = { auto: 'tabAuto', adjust: 'tabAdjust', masks: 'tabMasks', frame: 'tabFrame', more: 'tabMore' };
-const AUTO_MASKS = new Set([AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK, AUTO_SUBJECT_MASK]);
+const AUTO_MASKS = new Set(AUTO_MASK_IDS);
+/** Recipe fields set from More's tools (Tone curve, Colour mixer, Colour grading, Effects, Spot heal), not Adjust. */
+const MORE_FIELDS = new Set(['curve', 'mixer', 'heal', 'grade', 'dehaze', 'vignette', 'grain']);
 
 /** Which tabs hold changes on this photo (shown as a dot and the word "Changed"). */
 export function changedTabs(photo: V3Photo): Set<EditTab> {
@@ -35,8 +38,8 @@ export function changedTabs(photo: V3Photo): Set<EditTab> {
   if (auto && (off.length > 0 || Math.abs(strength - 1) > 0.004)) out.add('auto');
   if (auto) {
     const hand = handChanges(edit.recipe, auto.recipe, strength, off) as Record<string, unknown>;
-    if (Object.keys(hand).some((key) => key !== 'masks' && key !== 'heal' && key !== 'framing' && key !== 'curve' && key !== 'mixer')) out.add('adjust');
-    if (Object.keys(hand).some((key) => key === 'curve' || key === 'mixer' || key === 'heal')) out.add('more');
+    if (Object.keys(hand).some((key) => key !== 'masks' && key !== 'framing' && !MORE_FIELDS.has(key))) out.add('adjust');
+    if (Object.keys(hand).some((key) => MORE_FIELDS.has(key))) out.add('more');
   }
   if ((edit.recipe?.masks ?? []).some((mask) => !AUTO_MASKS.has(mask.id))) out.add('masks');
   if (edit.framing) out.add('frame');
@@ -57,10 +60,28 @@ export interface PhotoPanelProps extends Omit<AutoTabProps, 'photo'> {
   onSheet?: (height: SheetHeight) => void;
 }
 
+/**
+ * The sheet tells the shell how tall it is (--v3-esheet-h), so messages sit just above it and never over its tabs
+ * (seen on a phone and an upright tablet: "photos read" hid Auto, Adjust and Masks until it went).
+ */
+function useSheetHeight() {
+  const stop = useRef<(() => void) | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    stop.current?.();
+    stop.current = null;
+    const shell = el?.closest<HTMLElement>('.v3-shell');
+    if (!el || !shell || typeof ResizeObserver !== 'function') return;
+    const seen = new ResizeObserver(() => shell.style.setProperty('--v3-esheet-h', `${Math.ceil(el.getBoundingClientRect().height)}px`));
+    seen.observe(el);
+    stop.current = () => { seen.disconnect(); shell.style.removeProperty('--v3-esheet-h'); };
+  }, []);
+}
+
 export function PhotoPanel(props: PhotoPanelProps) {
   const { photo, tab, onTab, sheet } = props;
   const changed = changedTabs(photo);
   const tabsRef = useRef<HTMLDivElement>(null);
+  const sheetBox = useSheetHeight();
   const onTabKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = EDIT_TABS.indexOf(tab);
     const next = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? EDIT_TABS.length - 1 : null;
@@ -103,7 +124,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
     const strength = Math.round((Number.isFinite(photo.edit.strength) ? photo.edit.strength : 1) * 100);
     const count = (photo.edit.autoParts ?? []).filter((part) => part.on).length;
     return (
-      <div className="v3-photo-panel is-sheet" data-sheet={sheet} data-testid="v3-edit-sheet">
+      <div className="v3-photo-panel is-sheet" data-sheet={sheet} data-testid="v3-edit-sheet" ref={sheetBox}>
         <div className="v3-esheet-head">{tabs}<SheetGrip height={sheet} onHeight={(height) => props.onSheet?.(height)} /></div>
         {sheet === 'peek'
           ? <p className="v3-esheet-peek" data-testid="v3-sheet-peek">{auto ? say('sheetPeek', { tab: T[TAB_WORDS[tab]], count, strength }) : T.autoNotYet}</p>
@@ -126,12 +147,14 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
   const at = SHEET_HEIGHTS.indexOf(height);
   const step = (delta: number) => onHeight(SHEET_HEIGHTS[Math.max(0, Math.min(SHEET_HEIGHTS.length - 1, at + delta))]);
   return (
-    <button type="button" className="v3-esheet-grip" aria-label={T.sheetGrip} aria-valuetext={height} data-testid="v3-sheet-grip"
+    <>
+    <span id="v3-sheet-grip-height" className="v3-sr-only">{height}</span>
+    <button type="button" className="v3-esheet-grip" aria-label={T.sheetGrip} aria-describedby="v3-sheet-grip-height" data-testid="v3-sheet-grip"
       onClick={() => { if (!start.current) onHeight(SHEET_HEIGHTS[(at + 1) % SHEET_HEIGHTS.length]); }}
       onKeyDown={(event) => {
         if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); }
       }}
-      onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => { start.current = { y: event.clientY, at }; event.currentTarget.setPointerCapture?.(event.pointerId); }}
+      onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => { start.current = { y: event.clientY, at }; capturePointer(event.currentTarget, event.pointerId); }}
       onPointerUp={(event) => {
         const from = start.current;
         if (!from) return;
@@ -144,6 +167,7 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
       onPointerCancel={() => { start.current = null; }}>
       <span className="v3-esheet-grip-bar" aria-hidden="true" />
     </button>
+    </>
   );
 }
 

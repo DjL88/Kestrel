@@ -22,6 +22,12 @@ export interface OptionalModelFile {
    * exactly this name (and refuses another), and Settings shows it before anything is downloaded.
    */
   file?: string;
+  /**
+   * True for an extra that the pack works without (BioCLIP 2's extra name lists): a download that finds it missing (404)
+   * keeps the rest and tries it again next time, and the pack is ready without it. Never faked: a list that is not
+   * there is simply not offered, and Settings says so.
+   */
+  optional?: boolean;
 }
 
 export interface OptionalModel {
@@ -70,6 +76,13 @@ export const PACK_CHECKSUM_HOST = env?.VITE_MODEL_PACK_HOST?.trim() ?? '';
  * files it fetched and checked; they are then ready with no download, and each file is checked again when read.
  */
 export const BUNDLED_PACK_IDS: ReadonlySet<string> = new Set((env?.VITE_BUNDLED_PACKS ?? '').split(',').map((id) => id.trim()).filter(Boolean));
+
+/**
+ * The desktop installer carries those packs as installer resources (`<install folder>/models/<file>`, read through the
+ * file system), not inside the app's embedded web files. Set by the desktop build only (scripts/desktop-packs.mjs), so
+ * web and phone builds keep reading `/models/<file>`.
+ */
+export const PACKS_IN_RESOURCES = env?.VITE_PACKS_IN_RESOURCES === '1';
 
 function pinned(prefix: string, file: string, sha256: string, bytes: number): OptionalModelFile {
   const digest = env?.[`VITE_${prefix}_SHA256`] ?? sha256;
@@ -133,37 +146,17 @@ export const BIOCLIP2: OptionalModel = {
     model: pinned('BIOCLIP2_MODEL', 'bioclip2-image-fp16.onnx', '6f4fede093651f33a83ea0a0061833e0e8245fe0e218e558230ee56ac77360de', 608152397),
     labels: pinned('BIOCLIP2_LABELS', 'bioclip2-species.json', 'd06aa6d9c60e7242251d5771af902792d235dcdc6ec9419fa5230bd8617f6d59', 13250338),
     // 6,791 extant mammals, Mammal Diversity Database v2.5 (CC BY 4.0), BioCLIP 2 vectors by the species-names session.
-    mammals: pinned('BIOCLIP2_MAMMALS', 'bioclip2-mammals.json', 'ad90459b5c891637c568fab7f1f51083817f9b20d33b5fddb44dcdd2a4478455', 8139587),
+    mammals: { ...pinned('BIOCLIP2_MAMMALS', 'bioclip2-mammals.json', 'ad90459b5c891637c568fab7f1f51083817f9b20d33b5fddb44dcdd2a4478455', 8139587), optional: true },
     // 12,650 reptiles, The Reptile Database 2026-06 (CC BY 4.0), BioCLIP 2 vectors by the species-names session.
-    reptiles: pinned('BIOCLIP2_REPTILES', 'bioclip2-reptiles.json', '655d97013a12d744ed9528792ad7682a07db6fdc9096e64bbafdc12b42339abf', 14988825),
+    reptiles: { ...pinned('BIOCLIP2_REPTILES', 'bioclip2-reptiles.json', '655d97013a12d744ed9528792ad7682a07db6fdc9096e64bbafdc12b42339abf', 14988825), optional: true },
     // 9,807 amphibians, GBIF Backbone class Amphibia (CC BY 4.0), BioCLIP 2 vectors by the species-names session.
-    amphibians: pinned('BIOCLIP2_AMPHIBIANS', 'bioclip2-amphibians.json', 'f98eed06801bf87a76083c1cf347fa3c6128924c586b4ae840e366bf15527601', 11648131),
+    amphibians: { ...pinned('BIOCLIP2_AMPHIBIANS', 'bioclip2-amphibians.json', 'f98eed06801bf87a76083c1cf347fa3c6128924c586b4ae840e366bf15527601', 11648131), optional: true },
     // 6,506 dragonflies and damselflies, World Odonata List Nov 2026 (CC BY 4.0).
-    odonata: pinned('BIOCLIP2_ODONATA', 'bioclip2-odonata.json', '29fe86dbc6a9580d9f0c00b04ba81c5a803b4683e42600c16db54e1c03894676', 7698570),
+    odonata: { ...pinned('BIOCLIP2_ODONATA', 'bioclip2-odonata.json', '29fe86dbc6a9580d9f0c00b04ba81c5a803b4683e42600c16db54e1c03894676', 7698570), optional: true },
     // 9,862 butterflies and moths of Europe, Fauna Europaea Lepidoptera (CC BY 4.0). Europe only.
-    lepidoptera: pinned('BIOCLIP2_LEPIDOPTERA', 'bioclip2-lepidoptera.json', 'c16e729c2fbb0ff33f6cfb729c6f5cbf227d3bc856e7d36c20f48574658e7632', 11651891),
+    lepidoptera: { ...pinned('BIOCLIP2_LEPIDOPTERA', 'bioclip2-lepidoptera.json', 'c16e729c2fbb0ff33f6cfb729c6f5cbf227d3bc856e7d36c20f48574658e7632', 11651891), optional: true },
   },
   cache: 'kestrel-bioclip2-v1',
-};
-
-/**
- * The text half of the CLIP ViT-B/32 model whose picture half is already in the app (the category gate). With it, a
- * description typed in the search box ("dipper on a rock") is compared with each photo's picture vector, which the scene
- * tag pass keeps. It is the exact file the committed scene, subject and vehicle vectors were made with (their
- * `textModelSha256`). Its size is not pinned yet: the file was not reachable from the session that added the pack, so
- * the pack stays out of sight until the size is set here (or with `VITE_CLIPTEXT_MODEL_BYTES`). Signing the file with
- * scripts/release/sign-data-manifest.ts reports its true size.
- */
-export const CLIP_TEXT: OptionalModel = {
-  id: 'clip-vit-b32-text-int8',
-  name: 'Search by description',
-  job: 'Find photos by describing them in words, such as "dipper on a rock", by what is in the picture rather than only names and tags.',
-  licence: 'MIT (OpenAI CLIP; ONNX conversion by Xenova)',
-  source: 'https://huggingface.co/Xenova/clip-vit-base-patch32 (onnx/text_model_int8.onnx)',
-  tier: 'phone',
-  fallback: 'search by names, species, vehicles and tags',
-  files: { model: pinned('CLIPTEXT_MODEL', 'clip-vit-b32-text-int8.onnx', '18845f2ccc35223bb7fec403383a131154b11ac0918df25cf51986df5efd3a21', 0) },
-  cache: 'kestrel-clip-text-v1',
 };
 
 export const BIREFNET_LITE: OptionalModel = {
@@ -223,6 +216,26 @@ export const SAM21_TINY: OptionalModel = {
 };
 
 /**
+ * RTMPose-m trained on AP-10K (owner decision 1 Dec 2026: licence accepted): finds the eyes, nose and 14 more body points
+ * of a mammal inside its subject box, for Zoom to eye. It does not cover birds (AP-10K is 54 mammal species), so a bird
+ * goes straight to the camera's focus area. The file is OpenMMLab's own ONNX SDK export of the published checkpoint
+ * (rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206), byte for byte, mirrored on Hugging Face by an
+ * RTMPose author. Input `input` [1, 3, 256, 256] RGB normalised with ImageNet mean and std; outputs `simcc_x` and
+ * `simcc_y` [1, 17, 512] (src/core/animalPose.ts).
+ */
+export const RTMPOSE_AP10K: OptionalModel = {
+  id: 'rtmpose-m-ap10k',
+  name: 'Animal eyes',
+  job: 'Finds a mammal\'s eye inside its subject box, so Zoom to eye lands on it. Birds are not covered: they use the camera\'s focus area.',
+  licence: 'Apache-2.0 (MMPose code and weights); AP-10K annotations CC BY 4.0',
+  source: 'https://huggingface.co/Tau-J/RTMPose/resolve/main/rtmposev1/onnx_sdk/rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206.zip (zip SHA-256 2d75445331cf2f21d6e164430f96ffa765cd874872965ae1736932dda03987f0, end2end.onnx), OpenMMLab\'s ONNX export of https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206.pth',
+  tier: 'phone',
+  fallback: 'the camera\'s focus area, then the middle of the picture or crop',
+  files: { model: pinned('RTMPOSE_AP10K_MODEL', 'rtmpose-m-ap10k-256.onnx', '1cfd1c86e0d9e5d5f95178bcd95ee9a4e8386a624cd3c57519f27ff58cac7f28', 54478120) },
+  cache: 'kestrel-rtmpose-ap10k-v1',
+};
+
+/**
  * The name each SAM 2.1 graph uses for its external-data file (read from the graph). Pass the data file's bytes under
  * this path (onnxruntime `externalData: [{ path, data }]`), whatever name it was published under.
  */
@@ -247,7 +260,7 @@ export function packFileUrlFromManifest(model: OptionalModel, role: string, mani
   return baseUrl.replace(/\/+$/, '') + asset.path;
 }
 
-export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, CLIP_TEXT, SIGLIP2_BASE, SAM21_TINY];
+export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, SIGLIP2_BASE, SAM21_TINY, RTMPOSE_AP10K];
 
 /** Total download for a pack, for an honest size in the offer. */
 export function optionalModelBytes(model: OptionalModel): number {

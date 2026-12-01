@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { DEFAULT_EDIT, type PhotoEdit } from './photoEdits';
 import { createSubjectMask, type Mask, type SubjectGrid } from './maskTypes';
 import {
-  AUTO_PARTS, AUTO_PART_REASON_KEYS, AUTO_PART_WORDS_EN, cleanOffParts, partsOnCount, recipeWithParts, recipeWithoutParts,
+  AUTO_MASK_IDS, AUTO_PARTS, AUTO_PART_REASON_KEYS, AUTO_PART_WORDS_EN, cleanOffParts, partsOnCount, recipeWithParts, recipeWithoutParts,
   setPartOff, splitAutoParts,
 } from './autoParts';
 
@@ -11,10 +11,11 @@ const grid: SubjectGrid = { w: 8, h: 8, data: Buffer.from(new Uint8Array(64).fil
 const back: Mask = { ...createSubjectMask('auto-denoise-background', grid, 'k', 'high'), invert: true, edit: { denoiseLuminance: 0.8 } };
 const front: Mask = { ...createSubjectMask('auto-denoise', grid, 'k', 'high'), edit: { denoiseLuminance: 0.2 } };
 const subject: Mask = { ...createSubjectMask('auto-subject', grid, 'k', 'high'), edit: { exposure: 0.3 } };
+const separation: Mask = { ...createSubjectMask('auto-separation', grid, 'k', 'high'), invert: true, edit: { exposure: -0.3 } };
 
 const auto: PhotoEdit = {
   ...DEFAULT_EDIT, exposure: 1.2, shadows: 0.6, highlights: -0.4, rolloff: 0.5, warmth: -0.2, tint: 0.1,
-  blacks: -0.1, whites: 0.1, contrast: 0.2, vibrance: 0.15, denoiseOwn: 0.6, denoise: 0.55, masks: [back, front, subject],
+  blacks: -0.1, whites: 0.1, contrast: 0.2, vibrance: 0.15, denoiseOwn: 0.6, denoise: 0.55, masks: [back, front, subject, separation],
 };
 
 test('every part has a reason key and a British English draft', () => {
@@ -22,7 +23,7 @@ test('every part has a reason key and a British English draft', () => {
   for (const words of Object.values(AUTO_PART_WORDS_EN)) assert.doesNotMatch(words, /\beyes?\b/i);
 });
 
-test('splits a full recipe into the eight parts, in order', () => {
+test('splits a full recipe into the nine parts, in order', () => {
   const split = splitAutoParts(auto);
   assert.deepEqual(split.parts.map((p) => p.id), [...AUTO_PARTS]);
   assert.deepEqual(split.parts[0].fields, { exposure: 1.2, shadows: 0.6 });
@@ -63,7 +64,7 @@ test('recipeWithParts: a switched-off part stays off at every strength', () => {
     const recipe = recipeWithParts(auto, strength, ['lift', 'background']);
     assert.equal(recipe.exposure, 0, `exposure at ${strength}`);
     assert.equal(recipe.shadows, undefined);
-    assert.deepEqual(recipe.masks?.map((m) => m.id), ['auto-subject']);
+    assert.deepEqual(recipe.masks?.map((m) => m.id), ['auto-subject', 'auto-separation']);
     assert.ok((recipe.highlights ?? 0) < 0, 'other parts remain');
   }
 });
@@ -86,7 +87,17 @@ test('switch list is clean and ordered', () => {
   assert.deepEqual(cleanOffParts(['subject', 'nonsense', 'lift', 'lift']), ['lift', 'subject']);
   assert.deepEqual(setPartOff(['lift'], 'cast', false), ['lift', 'cast']);
   assert.deepEqual(setPartOff(['lift', 'cast'], 'lift', true), ['cast']);
-  assert.equal(partsOnCount(auto, ['lift', 'noise']), 6);
+  assert.equal(partsOnCount(auto, ['lift', 'noise']), 7);
+});
+
+test('"Subject stands out" is its own part: switched off alone, its mask goes and the rest stay', () => {
+  const split = splitAutoParts(auto);
+  assert.deepEqual(split.parts.find((p) => p.id === 'separation')!.masks.map((m) => m.id), ['auto-separation']);
+  const recipe = recipeWithParts(auto, 1, ['separation']);
+  assert.deepEqual(recipe.masks?.map((m) => m.id), ['auto-denoise-background', 'auto-denoise', 'auto-subject']);
+  assert.equal(recipe.exposure, 1.2, 'the lift is untouched');
+  assert.equal(recipeWithParts(auto, 0.5, []).masks?.find((m) => m.id === 'auto-separation')?.edit.exposure, -0.15, 'it scales with Strength');
+  assert.deepEqual([...AUTO_MASK_IDS].sort(), ['auto-denoise', 'auto-denoise-background', 'auto-separation', 'auto-subject']);
 });
 
 test('Auto is never mutated', () => {

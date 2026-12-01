@@ -1,3 +1,4 @@
+import { legacyOriginalKey, originalSourceKey } from '../../core/originalSourceKey';
 /**
  * InFlight V2's projects, brought into V3 once (InFlight is V3 only since 1 Dec 2026). V2's catalogue stays exactly where
  * it was (IndexedDB `kestrel-cull-v1`, read only here, never written or deleted), so nothing is lost if this is stopped
@@ -43,6 +44,7 @@ export interface PhotoFrame {
   framing?: PhotoFraming;
   isDemo: boolean;
   sourcePath?: string;
+  originalMismatch?: true;
   removedAt?: number;
   virtualCopy?: unknown;
 }
@@ -143,22 +145,21 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 
 /** V2's catalogue, opened read only; null when this device never had one (nothing is created to find out). */
 function openV2Catalogue(): Promise<IDBDatabase | null> {
-  return new Promise((resolve) => {
-    try {
-      if (typeof indexedDB === 'undefined') { resolve(null); return; }
-      const req = indexedDB.open(V2_DB_NAME);
-      // A database that did not exist would be created here: abort, so V2's name is never claimed on a new device.
-      req.onupgradeneeded = () => { try { req.transaction?.abort(); } catch { /* the open fails below */ } };
-      req.onsuccess = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains(V2_STORE_CATALOGUE)) { db.close(); resolve(null); return; }
-        resolve(db);
-      };
-      req.onerror = () => resolve(null);
-      req.onblocked = () => resolve(null);
-    } catch {
-      resolve(null);
-    }
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(V2_DB_NAME);
+    let missing = false;
+    let blocked = false;
+    req.onupgradeneeded = () => { missing = true; req.transaction?.abort(); };
+    req.onsuccess = () => {
+      const db = req.result;
+      if (blocked || !db.objectStoreNames.contains(V2_STORE_CATALOGUE)) { db.close(); resolve(null); return; }
+      resolve(db);
+    };
+    req.onerror = () => {
+      if (missing && req.error?.name === 'AbortError') resolve(null);
+      else reject(req.error);
+    };
+    req.onblocked = () => { blocked = true; reject(new Error('The previous catalogue is busy.')); };
   });
 }
 
@@ -181,13 +182,13 @@ export async function readV2Catalogue(): Promise<V2Catalogue | null> {
       states,
       async keptCopy(stableKey) {
         if (!hasFiles || !stableKey) return null;
-        try { return fileFact(await request(db.transaction(V2_STORE_FILES, 'readonly').objectStore(V2_STORE_FILES).get(stableKey))); } catch { return null; }
+        return fileFact(await request(db.transaction(V2_STORE_FILES, 'readonly').objectStore(V2_STORE_FILES).get(stableKey)));
       },
       close: () => db.close(),
     };
-  } catch {
+  } catch (error) {
     db.close();
-    return null;
+    throw error;
   }
 }
 
@@ -217,7 +218,8 @@ export async function bringV2ProjectsAcross(deps: CarryDeps): Promise<CarryResul
   } catch {
     return NOTHING;
   }
-  const catalogue = await deps.catalogue();
+  const catalogue = await deps.catalogue().catch(() => undefined);
+  if (catalogue === undefined) return NOTHING;
   if (!catalogue) {
     try { deps.storage.setItem(V2_CARRIED_KEY, '1'); } catch { /* tried again next time */ }
     return NOTHING;
@@ -237,7 +239,14 @@ export async function bringV2ProjectsAcross(deps: CarryDeps): Promise<CarryResul
       for (const [i, frame] of frames.entries()) {
         const path = paths[i];
         const stat = path ? byPath.get(path) : null;
-        facts.set(frame, stat ? { name: nameOfPath(path!), size: stat.size, lastModified: stat.lastModified, path: path! } : await catalogue.keptCopy(frame.stableKey));
+        const parts = frame.stableKey.split('::');
+        const size = Number(parts.at(-2));
+        const lastModified = Number(parts.at(-1));
+        const record = path && size > 0 && lastModified > 0 ? { name: nameOfPath(path), size, lastModified } : null;
+        const known = record && (frame.stableKey === legacyOriginalKey(record) ||
+          frame.stableKey === originalSourceKey({ ...record, path: path! })) ? record : null;
+        const same = known && !frame.originalMismatch && stat?.size === known.size && stat.lastModified === known.lastModified;
+        facts.set(frame, same ? { ...known, path: path! } : await catalogue.keptCopy(frame.stableKey) ?? known);
       }
       const project = carryV2Project(state, (frame) => facts.get(frame) ?? null);
       if (project) carried.push(project);
@@ -254,6 +263,14 @@ export async function bringV2ProjectsAcross(deps: CarryDeps): Promise<CarryResul
     }
     await deps.photos.flush();
     await deps.locations.flush();
+    // The normal stores fail soft. Read back before publishing the project list or marking the migration complete.
+    for (const project of carried) {
+      for (const [key] of project.photos) if (!await deps.photos.read(key)) return NOTHING;
+      if (project.files.length) {
+        const saved = await deps.locations.read(project.record.id);
+        if (saved.files.length !== project.files.length) return NOTHING;
+      }
+    }
     const next = withCarriedProjects(readProjects(deps.storage), carried);
     if (!writeProjects(next, deps.storage)) return NOTHING;
     deps.storage.setItem(V2_CARRIED_KEY, '1');

@@ -8,7 +8,9 @@ import { borderFill, colourFromPhoto } from '../../../core/borderLayout';
 import { drawnRows, ninePointCentre, OVERLAY_FONT_FACES, rowLook, type NinePoint, type OverlayAlign, type OverlayFacts, type OverlayFontId, type OverlayRowsBlock } from '../../../core/overlayRows';
 import type { ShareFinish, ShareWatermark } from '../../../core/shareDoc';
 import type { FrameRect } from '../../../core/v3Framing';
+import { pieceBox } from '../../../core/gridSplit';
 import { sourceCut, type PhotoBase, type ShapeLayout } from '../sharePlan';
+import { nameWordOptions } from '../../../v2/ui/utils/nameRules';
 
 /** The InFlight kite (src/v3/ui/ShellIcons.tsx), 144 × 92 units. */
 const KITE = 'M71.8,2.1 C75.8,2.1 79.6,4 82.1,7.2 C102.6,34.8 123.1,62.4 143.6,90 C121,76.2 91.5,62.5 71.8,52.6 C52.1,62.5 22.6,76.2 0,90 C20.5,62.4 41,34.8 61.5,7.2 C63.9,4 67.8,2.1 71.8,2.1Z';
@@ -89,7 +91,7 @@ const sideOf = (at: NinePoint): OverlayAlign => (at.endsWith('left') || at === '
  * behind them, at a nine point or where the person dragged them. Returns where the block was drawn.
  */
 export function drawRows(ctx: CanvasRenderingContext2D, block: OverlayRowsBlock, facts: OverlayFacts, box: Box, unit: number, ground: string | null): Box | null {
-  const rows = drawnRows(block, facts);
+  const rows = drawnRows(block, facts, nameWordOptions());
   if (!rows.length) return null;
   const { ink, shadow } = inkFor(ground);
   const pad = block.box?.on ? Math.max(...rows.map((r) => rowLook(r.row).size)) * unit * block.box.padding : 0;
@@ -149,7 +151,8 @@ function markInk(ctx: CanvasRenderingContext2D, tone: ShareWatermark['tone'], ar
   }
 }
 
-export function drawMark(ctx: CanvasRenderingContext2D, mark: ShareWatermark, box: Box, unit: number, own: HTMLImageElement | null): Box | null {
+/** Where a mark goes on a picture's `box` (null: nothing to draw), without drawing it. */
+export function markArea(mark: ShareWatermark, box: Box, unit: number, own: HTMLImageElement | null): Box | null {
   if (mark.kind === 'none') return null;
   const long = Math.max(box.width, box.height);
   const markWidth = long * mark.size;
@@ -158,8 +161,68 @@ export function drawMark(ctx: CanvasRenderingContext2D, mark: ShareWatermark, bo
   else if (mark.kind === 'image') { if (!own || !own.naturalWidth) return null; markHeight = markWidth * (own.naturalHeight / own.naturalWidth); }
   else { if (!mark.text.trim()) return null; markHeight = markWidth * 0.3; }
   const { x, y } = placeBlock(box, markWidth, markHeight, mark.at, mark.free, unit * (0.035 / MARGIN));
-  const area = { x, y, width: markWidth, height: markHeight };
-  const ink = mark.kind === 'image' ? '' : markInk(ctx, mark.tone ?? 'light', area);
+  return { x, y, width: markWidth, height: markHeight };
+}
+
+/**
+ * Light or dark ink for an 'auto' mark, read once from the picture behind the mark (`area` in the image's pixels), so
+ * every piece of a split picture uses the same ink and a mark across a join meets exactly.
+ */
+export function inkUnder(image: CanvasImageSource, area: Box): string {
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 32; canvas.height = 32;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    if (!ctx || !(area.width > 0 && area.height > 0)) return '#ffffff';
+    ctx.drawImage(image, area.x, area.y, area.width, area.height, 0, 0, 32, 32);
+    const data = ctx.getImageData(0, 0, 32, 32).data;
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+    return sum / (data.length / 4) / 255 > 0.6 ? '#1d1a17' : '#ffffff';
+  } catch {
+    return '#ffffff';
+  }
+}
+
+/** The ink a mark is drawn in when it is not 'auto' (null: read it from the picture). */
+export const setInk = (mark: ShareWatermark): string | null => (mark.tone === 'dark' ? '#1d1a17' : mark.tone === 'auto' ? null : '#ffffff');
+
+/**
+ * The ink of a mark placed on a whole split picture (`whole`, base-frame pixels): as set, or read once from `image`
+ * under the mark (`toImage` maps base-frame pixels to the image's), so every piece uses the same ink.
+ */
+export function splitInk(mark: ShareWatermark, own: HTMLImageElement | null, whole: Box, image: CanvasImageSource, toImage: (r: Box) => Box): string {
+  const fixed = setInk(mark);
+  if (fixed) return fixed;
+  const area = markArea(mark, whole, Math.min(whole.width, whole.height), own);
+  return area ? inkUnder(image, toImage(area)) : '#ffffff';
+}
+
+/**
+ * Draw the share of a whole split picture's mark that falls on one piece of it. `whole` and `piece` are in base-frame
+ * pixels; `scale` is the piece canvas's pixels per base-frame pixel. The canvas clips the rest, so pieces meet exactly.
+ */
+export function drawMarkOnPiece(ctx: CanvasRenderingContext2D, mark: ShareWatermark, own: HTMLImageElement | null, whole: Box, piece: Box, scale: number, ink: string) {
+  const box = pieceBox(whole, piece, scale);
+  drawMark(ctx, mark, box, Math.min(box.width, box.height), own, ink);
+}
+
+/**
+ * A collage page's watermark: on the whole page, as the Formats shapes place it on a photo. The preview draws it on a
+ * clear layer over the page, so 'auto' ink (read from the picture behind) is light ink in both the preview and the
+ * file: what is shown is what is saved.
+ */
+export function drawCollageMark(ctx: CanvasRenderingContext2D, mark: { mark: ShareWatermark; own: HTMLImageElement | null }, width: number, height: number): Box | null {
+  const fixed = mark.mark.tone === 'auto' ? { ...mark.mark, tone: 'light' as const } : mark.mark;
+  return drawMark(ctx, fixed, { x: 0, y: 0, width, height }, Math.min(width, height), mark.own);
+}
+
+/** `ink`: the ink to use (a split picture reads it once for all its pieces); left out, it is read under the mark. */
+export function drawMark(ctx: CanvasRenderingContext2D, mark: ShareWatermark, box: Box, unit: number, own: HTMLImageElement | null, ink?: string): Box | null {
+  const area = markArea(mark, box, unit, own);
+  if (!area) return null;
+  const { x, y, width: markWidth, height: markHeight } = area;
+  ink = mark.kind === 'image' ? '' : ink ?? markInk(ctx, mark.tone ?? 'light', area);
   ctx.save();
   ctx.globalAlpha = mark.opacity;
   if (mark.kind === 'kite') {

@@ -257,3 +257,30 @@ test('the pipeline says where an answer was made, caches it with the answer, and
   assert.deepEqual(q.results('a')!.ranIn, { labels: 'cloud', subject: 'device' });
   assert.deepEqual(q.results('a')!.labels, [{ label: 'bird', score: 0.12 }]);
 });
+
+test('cloud lanes: the runners say how wide the cloud may go (the service across its instances), 0 when it is not routed', async () => {
+  const on = setup({ service: { ...service, concurrency: 4, instances: 10 } });
+  const runners = runnersWith(on.cloud);
+  assert.equal(await runners.cloudLanes!.labels!(), 40);
+  assert.equal(await runnersWith(setup({ switch: false }).cloud).cloudLanes!.labels!(), 0, 'Subject models off: no cloud lane');
+  assert.equal(await runnersWith(setup({ online: false }).cloud).cloudLanes!.labels!(), 0, 'offline: no cloud lane');
+  assert.equal(await runnersWith(on.cloud, false).cloudLanes!.labels!(), 0, 'the person\'s Models switch off: no cloud lane');
+  assert.equal(createPipelineRunners({ fileOf: () => null, gate: allow, halfDevelop: null }).cloudLanes, undefined, 'no cloud at all: none');
+});
+
+test('cloud lanes: many photos falling back from the cloud at once still run this device\'s model one at a time', async () => {
+  let inFlight = 0;
+  let most = 0;
+  PACK_PROVIDERS.labels = async () => ({
+    labelsUsable: async () => true,
+    labelPicture: async () => { inFlight += 1; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 10)); inFlight -= 1; return [{ label: 'bird', score: 0.2 }]; },
+  });
+  const { cloud, consents } = setup({ reply: async () => new Response('busy', { status: 503 }) });
+  consents.ask('analyse', 'http://127.0.0.1:8787', Array.from({ length: 6 }, (_, i) => ({ id: `f${i}`, bytes: 1 })));
+  consents.confirm('analyse', 2);
+  const runners = runnersWith(cloud);
+  const answers = await Promise.all(Array.from({ length: 6 }, (_, i) => runners.labels!({ ...picture, source: {} as CanvasImageSource, photoId: `f${i}` }, signal)));
+  assert.equal(answers.filter((a) => Array.isArray(a)).length, 6, 'every photo answered on this device');
+  assert.equal(most, 1, 'never two at once on this device\'s one session');
+  PACK_PROVIDERS.labels = async () => deviceLabels;
+});

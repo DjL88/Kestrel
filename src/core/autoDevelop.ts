@@ -25,7 +25,9 @@ import type { SubjectFound } from './classicalSubject';
  *  3. a frame that is already well exposed is left alone ("looks good"), rather than nudged;
  *  4. colour is nudged only by a little vibrance on a muted frame; saturation (`colour`) is never touched;
  *  5. a trustworthy (high or medium) subject can get a small subject-only lift or detail through a subject mask;
- *  6. the finished recipe is rendered and checked; an unsafe one falls back to a gentler one, then to the photo as shot.
+ *  6. the finished recipe is rendered and checked; an unsafe one falls back to a gentler one, then to the photo as shot;
+ *  7. "Subject stands out" (owner, 1 Dec 2026): on a trusted subject in a frame that needed more than a finishing edit,
+ *     the background is made a little darker (about -0.12 EV), kept only when its own render check passes.
  *
  * Everything works on a small analysis copy (at most 640 px long edge), so it is fast in a worker and every check runs
  * at a size the checks accept. The recipe is resolution-independent and exports at 16 bits (`master16Blocker`).
@@ -51,6 +53,13 @@ const MIN_EDGE = 16;
 /** Denoise and the region pair follow the V2 naming in `denoiseRegions.ts`: `<id>-background` then `<id>`. */
 const DENOISE_ID = 'auto-denoise';
 const SUBJECT_ID = 'auto-subject';
+/** The background made gently darker so a trusted subject stands out (autoParts.ts AUTO_SEPARATION_MASK). */
+const SEPARATION_ID = 'auto-separation';
+/** About -0.12 EV on the background: a separation, never a vignette or a cut-out look. */
+const SEPARATION_EXPOSURE = -0.3;
+/** A subject smaller than this is too uncertain to separate; one larger than this leaves too little background to matter. */
+const SEPARATION_MIN_COVERAGE = 0.02;
+const SEPARATION_MAX_COVERAGE = 0.6;
 /** Where a decisive lift aims (perceptual 0..1). Mid-grey is about 0.46; a low-key subject stays a little under it. */
 const LIFT_TARGET = 0.44;
 const LOW_KEY_LIFT_TARGET = 0.4;
@@ -260,6 +269,52 @@ function whiteShare(data: Uint8ClampedArray): number {
   return white / Math.max(1, data.length / 4);
 }
 
+/**
+ * Bright detail Auto must keep (owner, 1 Dec 2026: "my dipper Auto edit has highlights blown"). A lift with its highlight
+ * shoulder leaves a white chest just under pure white, so the pure-white counts above never saw it wash out. Protected:
+ * the subject's bright pixels when a subject is trusted; otherwise bright pixels with texture (a white chest, a gull's
+ * head), not smooth bright areas such as sky, which the shoulder may roll off so a dark frame can still be lifted.
+ * Already near-white pixels are not counted: they were lost before Auto.
+ */
+const BRIGHT_DETAIL = 170;
+const NEAR_WHITE_MIN = 250;
+const DETAIL_TEXTURE = 3;
+/** At most this share of the protected detail may become near-white; fewer than MIN_PROTECTED pixels: nothing to judge. */
+const DETAIL_WASH_TOLERANCE = 0.03;
+const MIN_PROTECTED = 24;
+
+const minOf = (d: Uint8ClampedArray, i: number) => Math.min(d[i], d[i + 1], d[i + 2]);
+const maxOf = (d: Uint8ClampedArray, i: number) => Math.max(d[i], d[i + 1], d[i + 2]);
+
+export function brightDetail(data: Uint8ClampedArray, width: number, height: number, weights: Float32Array | null): Uint8Array {
+  const count = width * height;
+  const out = new Uint8Array(count);
+  const luma = new Float32Array(count);
+  for (let p = 0; p < count; p += 1) { const i = p * 4; luma[p] = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]; }
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const p = y * width + x, i = p * 4;
+    if (maxOf(data, i) < BRIGHT_DETAIL || minOf(data, i) >= NEAR_WHITE_MIN) continue;
+    if (weights) { if (weights[p] >= 0.5) out[p] = 1; continue; }
+    // Texture: the spread of a 3 × 3 neighbourhood (edges of the frame are skipped).
+    if (x === 0 || y === 0 || x === width - 1 || y === height - 1) continue;
+    let lo = 255, hi = 0;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) { const v = luma[p + dy * width + dx]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (hi - lo >= DETAIL_TEXTURE * 2) out[p] = 1;
+  }
+  return out;
+}
+
+/** Share of the protected detail the edit turns near-white (null when there is too little detail to judge). */
+export function detailWashed(before: Uint8ClampedArray, after: Uint8ClampedArray, protect: Uint8Array): number | null {
+  let n = 0, washed = 0;
+  for (let p = 0; p < protect.length; p += 1) {
+    if (!protect[p]) continue;
+    n += 1;
+    if (minOf(after, p * 4) >= NEAR_WHITE_MIN && minOf(before, p * 4) < NEAR_WHITE_MIN) washed += 1;
+  }
+  return n >= MIN_PROTECTED ? washed / n : null;
+}
+
 // ------------------------------------------------------------------ the edit
 
 /** Global tone proposal from Natural Auto, made decisive for dark subjects and quiet for well-exposed frames. */
@@ -363,9 +418,30 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
   const key = framingKey(undefined);
   const shot = renderRecipePreview(pixels, w, h, DEFAULT_EDIT);
   const shotWhite = whiteShare(shot);
+  const protect = brightDetail(pixels, w, h, weights);
   let lastReason = '';
 
   interface Built { outcome: 'full' | 'gentler'; result: AutoDevelopResult }
+
+  /**
+   * The separation mask on a recipe that already passed: the trusted subject inverted (the background), a little
+   * darker. Kept only when the subject is a sensible share of the frame, there is room for one more mask, and the
+   * render check (no new clipping, no halo band, subject unharmed) passes against `passed` rendered as `passedRender`.
+   */
+  const separate = (passed: PhotoEdit, passedRender: Uint8ClampedArray): Pick<PhotoEdit, 'masks'> | null => {
+    // A well-exposed frame gets only its minimal finishing edit (principle 3): no separation either.
+    if (!found || wellExposed || found.coverage < SEPARATION_MIN_COVERAGE || found.coverage > SEPARATION_MAX_COVERAGE) return null;
+    const masks = passed.masks ?? [];
+    if (masks.length >= MAX_MASKS) return null;
+    const background: Mask = { ...createSubjectMask(SEPARATION_ID, found.grid, key, found.confidence), invert: true, edit: { exposure: SEPARATION_EXPOSURE } };
+    const next = [...masks, background];
+    if (!validMasks(next)) return null;
+    const withIt: PhotoEdit = { ...passed, masks: next };
+    const rendered = renderRecipePreview(pixels, w, h, withIt);
+    if (whiteShare(rendered) - whiteShare(passedRender) > 0) return null;
+    const review = superviseAutoRender({ data: passedRender, width: w, height: h }, { data: rendered, width: w, height: h }, weights ? [weights] : [], { haloBand: true });
+    return review.safe ? { masks: next } : null;
+  };
 
   /** One step of the lift ladder: denoise for its lift, the subject mask, the staged plan, then the final render check. */
   const build = (levelled: PhotoEdit): Built | null => {
@@ -440,9 +516,15 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
       if (!tidy) { lastReason = 'invalid'; continue; }
       const after = renderRecipePreview(pixels, w, h, tidy);
       if (whiteShare(after) - shotWhite > CLIP_TOLERANCE) { lastReason = 'The edit would clip highlights'; continue; }
+      if ((detailWashed(shot, after, protect) ?? 0) > DETAIL_WASH_TOLERANCE) { lastReason = 'The edit would wash out bright detail (highlights)'; continue; }
       const review = superviseAutoRender({ data: baseRender, width: w, height: h }, { data: after, width: w, height: h }, weights ? [weights] : [], { haloBand: true });
       if (!review.safe) { lastReason = review.reason; continue; }
       if (sameRecipe(DEFAULT_EDIT, tidy)) { lastReason ||= LOOKS_GOOD; return null; }
+      // 6. Subject stands out (owner, 1 Dec 2026): on a trusted subject, the background is made gently darker. It is a
+      // separate check against the edit that has just passed, so a separation that fails is simply left out and never
+      // costs the lift or the colour anything.
+      const separated = separate(tidy, after);
+      if (separated) Object.assign(tidy, separated);
       // Denoise joins once the tone has passed: with the final lift from ISO 800, and from ISO 1600 in any case.
       const dn = denoiseFor(iso, num(tidy.exposure) > 0);
       if (dn) Object.assign(tidy, dn);

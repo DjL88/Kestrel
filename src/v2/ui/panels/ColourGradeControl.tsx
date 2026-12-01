@@ -1,4 +1,5 @@
 import React from 'react';
+import { gradeHueFamily } from '../../../core/colourGrade';
 import type { ColourGradeRecipe, EditRecipe } from '../contract';
 import { STRINGS } from '../strings';
 import BrandIcon from '../icons/BrandIcon';
@@ -9,12 +10,9 @@ const RANGES = ['shadows', 'midtones', 'highlights'] as const;
 type Range = typeof RANGES[number];
 const STARTING_STRENGTH = 25;
 const NEUTRAL: ColourGradeRecipe = { shadows: { hue: 0, amount: 0 }, midtones: { hue: 0, amount: 0 }, highlights: { hue: 0, amount: 0 }, balance: 0 };
-/** Nearest named colour family, so the hue is always given in words as well as by the swatch. */
-const HUE_NAMES = [[0, 'red'], [30, 'orange'], [60, 'yellow'], [120, 'green'], [180, 'aqua'], [240, 'blue'], [270, 'purple'], [300, 'magenta'], [360, 'red']] as const;
+/** Nearest named colour family, so the hue is always given in words as well as by the swatch (shared with V3). */
 export function hueName(hue: number): keyof typeof T.hueNames {
-  let best: (typeof HUE_NAMES)[number] = HUE_NAMES[0];
-  for (const entry of HUE_NAMES) if (Math.abs(entry[0] - hue) < Math.abs(best[0] - hue)) best = entry;
-  return best[1];
+  return gradeHueFamily(hue);
 }
 const HUE_TRACK = 'linear-gradient(to right, hsl(0 70% 55%), hsl(60 70% 55%), hsl(120 70% 55%), hsl(180 70% 55%), hsl(240 70% 55%), hsl(300 70% 55%), hsl(360 70% 55%))';
 

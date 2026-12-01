@@ -7,6 +7,7 @@
  * most 2,048 px.
  */
 import { parseImageExif } from '../../core/exifParser';
+import { validPosition } from '../../core/placeName';
 import { extractMidJpegPreview, extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview, MID_PREVIEW_MAX_EDGE, shownJpegSize } from '../../core/nefPreview';
 import { measureDetail, shrinkArea } from '../../core/cullDetail';
 import { measureForCull, scoreCull } from '../../core/cullSignals';
@@ -47,9 +48,13 @@ async function readExif(file: Blob, name: string, kind: MeasureJob['kind']): Pro
     if (meta.focalLengthMm) exif.focalLength = meta.focalLengthMm;
     const takenAt = meta.capturedAtUtcMs ?? meta.capturedAtMs;
     if (typeof takenAt === 'number' && Number.isFinite(takenAt)) exif.takenAt = takenAt;
+    // The dates as the camera wrote them, for an export with camera details (never rebuilt from takenAt).
+    if (meta.captureStamp) exif.capture = { ...meta.captureStamp };
     exif.focusBox = focusBoxFrom(meta.cameraFocus?.uprightArea);
     // The camera's own star rating or reject mark (XMP first, then TIFF Rating), when the file carries one. Read only.
     Object.assign(exif, cameraMarks(meta));
+    // The GPS position, for the place name (worked out on this device; never written into a saved file).
+    if (meta.gps && validPosition(meta.gps.latitude, meta.gps.longitude)) exif.gps = { latitude: meta.gps.latitude, longitude: meta.gps.longitude };
     return exif;
   } catch {
     return {};
@@ -58,6 +63,7 @@ async function readExif(file: Blob, name: string, kind: MeasureJob['kind']): Pro
 
 async function previewOf(job: MeasureJob): Promise<Blob | null> {
   if (job.picture) return job.picture;
+  if (job.prefetched) return job.prefetched.preview;
   if (job.kind !== 'raw') return job.file;
   return (await extractThumbRawPreview(job.file).catch(() => null))
     ?? (await extractRawPreview(job.file).catch(() => null))
@@ -65,8 +71,9 @@ async function previewOf(job: MeasureJob): Promise<Blob | null> {
 }
 
 /** The camera's mid-size copy (RAW: embedded 1,620 px JPEG; camera JPEG: its own copy at the end), or null. */
-async function midPreviewOf(job: Pick<MeasureJob, 'file' | 'kind' | 'picture'>): Promise<Blob | null> {
+async function midPreviewOf(job: Pick<MeasureJob, 'file' | 'kind' | 'picture' | 'prefetched'>): Promise<Blob | null> {
   if (job.picture) return null;
+  if (job.prefetched) return job.prefetched.mid;
   if (job.kind === 'raw') return extractMidRawPreview(job.file).catch(() => null);
   if (job.kind === 'jpeg') return extractMidJpegPreview(job.file).catch(() => null);
   return null;

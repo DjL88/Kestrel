@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 
 /**
  * V3 on Windows laptops at their display scaling (ROADMAP P0.1): a 1920 × 1080 screen at 100%, 125%, 150% and 156%
@@ -110,10 +111,12 @@ for (const size of SIZES) {
       // Share, Jobs and Settings.
       await page.locator('[data-place="share"]').first().click();
       problems.push(...await layoutProblems(page, 'Share'));
-      await page.getByTestId('v3-jobs-button').first().click();
+      // No Jobs tab (owner, 30 Nov 2026): the Jobs bar's list button, or the rail's Jobs button where the bar steps aside.
+      const railJobs = page.getByTestId('v3-jobs-button');
+      await (await railJobs.isVisible() ? railJobs : page.getByTestId('v3-jobs-toggle')).click();
       problems.push(...await layoutProblems(page, 'Jobs'));
       await page.keyboard.press('Escape');
-      await page.getByTestId('v3-settings-button').first().click();
+      await openV3Settings(page);
       await expect(page.getByTestId('v3-settings')).toBeVisible();
       problems.push(...await layoutProblems(page, 'Settings'));
       await page.keyboard.press('Escape');

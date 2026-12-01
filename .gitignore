@@ -69,6 +69,9 @@ public/models/efficientsam-ti-encoder-fp16.onnx
 public/models/efficientsam-ti-decoder-fp16.onnx
 public/models/nafnet-sidd-w32-w16.onnx
 public/models/birefnet-lite-w16.onnx
+# The same packs staged as installer resources (scripts/pack-resources.mjs); only the folder's README is in git
+/src-tauri/model-packs/*
+!/src-tauri/model-packs/README.md
 
 # golden-path scorecard output (npm run golden-path)
 /golden-path-out/
@@ -78,6 +81,7 @@ public/models/siglip2-*.onnx
 public/models/sam21-*.onnx
 public/models/sam21-*.onnx_data
 public/models/bioclip2-*
+public/models/rtmpose-*.onnx
 public/models/*.part
 # V3 benchmark output (npm run bench:v3): results and hard links or copies of the RAW photo it times; never committed
 bench-v3/

@@ -21,6 +21,13 @@ import type { PhotoEdit } from '../core/photoEdits';
 import type { Mask, SubjectGrid } from '../core/maskTypes';
 import type { PhotoFraming } from '../core/photoFraming';
 import type { HealSpot } from '../core/heal';
+import type { PlaceName } from '../core/placeName';
+import type { SubjectName } from '../core/subjectName';
+import type { EditPart } from './engine/editParts';
+import type { CaptureStamp } from '../core/types';
+
+/** A photo's subject name with how sure it is and who gave it (src/core/subjectName.ts). Never "may be …" in the name. */
+export type V3SubjectName = SubjectName;
 
 // ---------------------------------------------------------------- formats and photos
 
@@ -60,7 +67,23 @@ export interface V3Exif {
    * because the common one (Nikon's in-camera protect) is a file-system attribute a browser cannot see.
    */
   cameraFlag?: 'protected' | 'rejected';
+  /**
+   * The GPS position the file records (decimal degrees), when it has a valid one. Kept on this device only: it is used to
+   * name the place (V3Photo.place) and is never written into a saved file.
+   */
+  gps?: { latitude: number; longitude: number };
+  /**
+   * The capture dates exactly as the file wrote them (camera clock, and its time-zone offset when the file has one), for
+   * Share › "Include camera details". Absent when the file has none: an export never claims a date it was not given.
+   */
+  capture?: CaptureStamp;
 }
+
+/**
+ * Where a photo was taken NEAR, in words, from its GPS position and V2's offline place table (src/core/placeName.ts).
+ * Worked out once when the photo is measured and kept with its measures.
+ */
+export type V3Place = PlaceName;
 
 /** A box as fractions 0..1 of the upright picture. */
 export interface V3Box { x: number; y: number; w: number; h: number }
@@ -117,6 +140,11 @@ export interface V3Photo {
   /** Scene index (scenes split on a pause or a clear change of colour). */
   scene: number;
   tier: V3Tier | null;
+  /**
+   * True when the subject models found nothing in this photo but found a subject in another photo of its scene (the bird
+   * flew off the branch): never Best, its tile says "No subject found". Kept, never set aside. Absent otherwise.
+   */
+  noSubject?: boolean;
   decision: V3Decision;
   /** Star rating 0..5 set by the person. */
   rating: number;
@@ -126,10 +154,20 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /**
+   * The place names for its GPS position: absent while not worked out (or the file has no GPS, see exif.gps), an empty
+   * object when no named place is close enough, else the nearest town, region and country. Never a guess.
+   */
+  place?: V3Place | null;
   /** A second version of a photo ("Copy 2"): the original's id. Absent or null for an original. */
   copyOf?: string | null;
   /** The copy's number (2, 3, …), shown as "Copy 2". Absent for an original. */
   copyNumber?: number;
+  /**
+   * False while the choices kept from an earlier session (decision, stars, pick, edit) are still being read back; true
+   * once they are back or there were none. Absent where an engine has nothing to read back.
+   */
+  restored?: boolean;
   /**
    * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
    * Absent until the photo is measured and the pipeline has taken it.
@@ -140,6 +178,11 @@ export interface V3Photo {
    * camera's AF point gives). Never a guess: unknown stays null.
    */
   found?: V3Found;
+  /**
+   * What the subject is called: the person's own name when they gave one (always sure, never overwritten by a model),
+   * else the species pack's suggestion with `sure` false below the sure share. Absent or null: not known.
+   */
+  subjectName?: V3SubjectName | null;
 }
 
 /**
@@ -157,7 +200,11 @@ export interface V3Found {
    * The refined subject box: the extent of the subject outline when the outline pack drew it ('outline'), else the
    * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
    */
-  subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+  subject: {
+    box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low';
+    /** 'rough-box': drawn by SAM 2.1 from the classical subject's rough box (no finder box: an aircraft the detector has no class for). Never above medium. */
+    prompt?: 'rough-box';
+  } | null;
   /**
    * Where the models that answered ran: 'device', 'cloud' (opt-in cloud analysis, src/providers/cloudAnalyse.ts), or
    * 'both'. Absent when no model answered.
@@ -211,12 +258,14 @@ export interface V3SubjectResult {
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
   /**
-   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye:
-   * 'likely' when distinct, 'possible' when a rival or weak contrast leaves doubt (said as "check it"). Only where to
-   * look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not looked
-   * for (a subject too unsure for local edits, damaged input, or a result from before eyes were looked for).
+   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye.
+   * Only a distinct ('likely') eye is kept, and only one found inside a region known to be the animal (`within`: the SAM
+   * 2.1 outline, a model detector's box, the area round the AF point, or a compact classical subject; eyePoint.ts). Only
+   * where to look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not
+   * looked for (no such region, damaged input, or a result from before eyes were looked for). 'possible' and a missing
+   * `within` come only from results saved before 1 Dec 2026 and are not used.
    */
-  eye?: (V3Point & { confidence: 'likely' | 'possible' }) | null;
+  eye?: (V3Point & { confidence: 'likely' | 'possible'; within?: 'outline' | 'detector' | 'focus' | 'subject' }) | null;
 }
 
 export interface V3AutoResult {
@@ -236,9 +285,10 @@ export interface V3AutoResult {
  * The eight named parts of the automatic edit, each switchable on its own (see `setAutoPart`):
  * lift (exposure, shadows), highlights (highlights, rolloff), cast (warmth, tint), points (blacks, whites),
  * finish (contrast, vibrance), noise (the whole-photo own denoise), background (the background-denoise mask pair),
- * subject (the subject-lift mask, only at high confidence).
+ * subject (the subject-lift mask, only at high confidence), separation (the background gently darker on a trusted
+ * subject, so the subject stands out; kept only when Auto's render check passes).
  */
-export type V3AutoPart = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject';
+export type V3AutoPart = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject' | 'separation';
 
 /**
  * What the picture on screen is: 'preview' while only a fast draft exists (or a change has not been rendered yet),
@@ -360,6 +410,11 @@ export interface V3ExportRequest {
    * service cannot do is made on this device instead, never dropped.
    */
   cloud?: V3CloudRoute;
+  /**
+   * Share › "Include camera details": the original's camera, lens, exposure and capture dates in each saved JPEG
+   * (src/core/exportExif.ts). Off unless the person turns it on; never location.
+   */
+  cameraDetails?: boolean;
 }
 
 /** Where and how an export may use the processing service (services/processing/). */
@@ -426,7 +481,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style' | 'batch';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 export type V3JobStep = 'waiting' | 'developing' | 'editing' | 'saving';
 /** What a job or the 100% detail waits for: the photo being looked at closely, an export, a photo being edited. */
@@ -488,8 +543,9 @@ export interface V3TaskRequest {
    * 'export': a Share carousel save; 'share': a Share Formats save, whose job and receipt count files ("3 files from 1
    * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
    * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
+   * 'batch': a change to several photos at once (Set subject…, Apply edits to selected…): its receipt says what changed.
    */
-  kind: 'video' | 'export' | 'share' | 'learn-style';
+  kind: 'video' | 'export' | 'share' | 'learn-style' | 'batch';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
@@ -567,6 +623,8 @@ export interface V3Snapshot {
   canDecodeHeic: boolean | null;
   /** Jobs, newest first (import receipts, editing your best, exports). */
   jobs: V3Job[];
+  /** Pre-warm: the likely picks being got ready before the person chooses (absent when none are, or it is off). */
+  prewarm?: { done: number; total: number };
   /**
    * Full-size detail for 100% on a photo: being made (progress 0..1 where it is known), or failed (with the reason), or
    * null when none is being made. `step` says what is happening in words the UI can say honestly: waiting (for what),
@@ -589,6 +647,16 @@ export interface V3LinkedFile {
   read(): Promise<File>;
   /** The first bytes only (format check), without reading the whole original. */
   head(bytes: number): Promise<Uint8Array>;
+  /**
+   * The original for reading by byte ranges (size, slice, arrayBuffer), without reading all of it; `done` releases it and
+   * refuses a file whose size or time on disk changed meanwhile. Absent where ranged reading is not offered.
+   */
+  openRanges?(): Promise<{ blob: { readonly size: number; slice(start?: number, end?: number): unknown; arrayBuffer(): Promise<ArrayBuffer> }; done(): Promise<void> }>;
+  /**
+   * The desktop app's native full-size 16-bit develop of this original, read by the app itself (the RAW never crosses the
+   * bridge), with the same checks as `read`. Absent where there is no native decoder.
+   */
+  developFullNative?(): Promise<ArrayBuffer>;
 }
 
 export interface V3Engine {
@@ -654,8 +722,17 @@ export interface V3Engine {
   setMasks(id: string, masks: Mask[]): void;
   /** Spot heal spots, replaced as a whole. */
   setHeal(id: string, spots: HealSpot[]): void;
-  /** Copy this photo's hand changes, part switches and frame to others: one Undo step on each. Returns how many changed. */
-  copyEditTo(id: string, ids: readonly string[]): number;
+  /**
+   * Copy this photo's hand changes and part switches to others: one Undo step on each. Returns how many changed. With
+   * `parts`, only those parts (engine/editParts.ts) are copied and each photo keeps its own changes in the rest; 'crop'
+   * copies the frame too. Without, every hand change and switch is copied and each photo keeps its own frame.
+   */
+  copyEditTo(id: string, ids: readonly string[], parts?: readonly EditPart[]): number;
+  /**
+   * Name the subject of these photos as the person's own (sure, never overwritten by a model run), or null to drop the
+   * person's name so the species pack's suggestion shows again. Kept with each photo. Returns how many photos changed.
+   */
+  setSubjectNames(changes: readonly { id: string; name: string | null }[]): number;
   /**
    * A second version to edit differently: it shares the original file (never copied or written), starts from this
    * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.
@@ -670,13 +747,22 @@ export interface V3Engine {
    * no mid preview inside, an unreadable file): the thumbnail stays.
    */
   screenPreview(id: string, neighbours?: readonly string[]): Promise<string | null>;
+  /**
+   * The camera's as-shot white balance of a RAW (kelvin and Duv), for Edit's Temperature in kelvin: an estimate from the
+   * file's own white-balance coefficients and colour matrix (crates/kestrel-raw `as_shot_white_of`), read once per file
+   * without developing. Null for a JPEG, HEIC or PNG, a RAW that gives none, or a build without the RAW decoder: the
+   * editor then keeps relative Warmth. A version shares its original's answer.
+   */
+  asShotWhite(id: string): Promise<{ kelvin: number; duv: number } | null>;
   /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
   focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
   /**
    * Exact 100% tiles of the full-size develop for these rectangles (full-size pixels). The first call develops the
    * whole picture once (slow, progress in `snapshot().detailProgress`); later tiles are fast. Superseded calls resolve empty.
+   * `step` > 1 (a power of two, canvasView.ts `detailStep`) makes each tile at 1/step of the original's pixels per side,
+   * for a zoom between Fit and 100%: the rect stays in full-size pixels and the bitmap is that much smaller.
    */
-  detailTiles(id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]>;
+  detailTiles(id: string, rects: readonly V3PixelRect[], step?: number): Promise<V3DetailTile[]>;
   /**
    * The person stopped looking at 100% (zoomed out, held Before, changed photo): requests still waiting resolve empty
    * and the one-at-a-time lock is let go. Where the device says it has room (8 GB or more), the full-size stage of the

@@ -110,7 +110,7 @@ test('bringing V2 across: desktop paths checked on disk now, browser copies by t
   let closed = false;
   const catalogue: V2Catalogue = {
     states: [
-      shoot([frame('a', { decision: 'keep', rating: 3, sourcePath: 'D:\\Shoot\\a.NEF' }), frame('gone', { decision: 'keep', sourcePath: 'D:\\Shoot\\gone.NEF' })]),
+      shoot([frame('a', { stableKey: 'local-file://a.NEF::10::1000', decision: 'keep', rating: 3, sourcePath: 'D:\\Shoot\\a.NEF' }), frame('gone', { decision: 'keep', sourcePath: 'D:\\Shoot\\gone.NEF' })]),
       shoot([frame('b', { decision: 'keep', rating: 5 })], { id: 'p2', title: 'Web shoot' }),
     ],
     keptCopy: async (key) => (key === 'k-b' ? { name: 'b.NEF', size: 20, lastModified: 2000 } : null),
@@ -163,4 +163,37 @@ test('a failed write is tried again next start, and a project already across is 
   storage.map.delete(V2_CARRIED_KEY);
   assert.equal((await bringV2ProjectsAcross({ catalogue: async () => catalogue, stat: null, photos: photos.store, locations: locations.store, storage })).projects, 0);
   assert.equal(readProjects(storage).projects.length, 1);
+});
+
+test('an old path now holding another photo preserves the original rating without linking the replacement', async () => {
+  const photos = memoryPhotos();
+  const locations = memoryLocations();
+  const storage = memoryStorage();
+  const catalogue: V2Catalogue = {
+    states: [shoot([frame('a', { sourcePath: '/photos/a.NEF', stableKey: 'local-file://a.NEF::10::1000', rating: 4 })])],
+    keptCopy: async () => null,
+    close() {},
+  };
+  await bringV2ProjectsAcross({ catalogue: async () => catalogue, stat: async () => [{ size: 20, lastModified: 2000 }], photos: photos.store, locations: locations.store, storage });
+  assert.equal(photos.map.get('a.NEF|10|1000')?.rating, 4);
+  assert.equal(photos.map.has('a.NEF|20|2000'), false);
+  assert.equal(locations.map.get('v2-p1'), undefined);
+});
+
+test('a dropped photo write leaves the migration pending for next launch', async () => {
+  const photos = memoryPhotos();
+  const locations = memoryLocations();
+  const storage = memoryStorage();
+  const catalogue: V2Catalogue = {
+    states: [shoot([frame('a', { rating: 4 })])],
+    keptCopy: async () => ({ name: 'a.NEF', size: 10, lastModified: 1000 }),
+    close() {},
+  };
+  const args = { catalogue: async () => catalogue, stat: null, locations: locations.store, storage };
+  await bringV2ProjectsAcross({ ...args, photos: { ...photos.store, write() {} } });
+  assert.equal(storage.getItem(V2_CARRIED_KEY), null);
+  assert.equal(readProjects(storage).projects.length, 0);
+  await bringV2ProjectsAcross({ ...args, photos: photos.store });
+  assert.equal(photos.map.get('a.NEF|10|1000')?.rating, 4);
+  assert.equal(storage.getItem(V2_CARRIED_KEY), '1');
 });

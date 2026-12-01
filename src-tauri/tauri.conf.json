@@ -46,6 +46,9 @@
       "icons/icon.ico"
     ],
     "createUpdaterArtifacts": false,
+    "resources": {
+      "model-packs/*": "models/"
+    },
     "fileAssociations": [
       {
         "ext": [

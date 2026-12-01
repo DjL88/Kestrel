@@ -1,11 +1,12 @@
 //! The desktop app's native menu bar, and the command the page uses to grey out items that cannot act right now.
 //!
-//! Every custom id here is read by `src/v2/ui/commands/menuMap.ts` (what a choice does) and
-//! `src/v2/ui/commands/menuState.ts` (when it is available). The page sends only the ids whose state changed, so a
-//! render that changes nothing costs nothing here.
+//! Every custom id here is turned into the app's own commands by `src/providers/v3MenuBridge.ts` (a test there reads
+//! this file, so an item cannot be added that does nothing), and greyed out while the screen cannot act on it. The page
+//! sends only the ids whose state changed, so a render that changes nothing costs nothing here.
 //!
 //! Items are greyed out, never hidden, so the menus keep the same shape on every screen (calm and predictable, and the
-//! macOS convention). The standard Undo, Redo, Cut, Copy and Paste items act on text fields and are left to the system.
+//! macOS convention). Undo and Redo are the app's own (photo changes, or the typing in a text field); Cut, Copy and
+//! Paste are the system's and act on text fields.
 
 use tauri::menu::{AboutMetadata, Menu, MenuItem, MenuItemKind, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Runtime};
@@ -28,7 +29,7 @@ pub fn about_comments(revision: Option<&str>) -> String {
         None => "Build information unavailable".to_string(),
     };
     format!(
-        "Offline-first photo culling and editing. Your originals are never changed.\n{build}\nLicence and third-party notices: Help → Terms and licence, and Settings → Privacy → Build information."
+        "Offline-first photo culling and editing. Your originals are never changed.\n{build}\nLicence and third-party notices: Help → Terms and licence, and Help → Build information… (Settings → About: Credits and Licences)."
     )
 }
 
@@ -59,19 +60,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 
     let file = Submenu::with_items(app, "File", true, &[
         &item(app, "add", "Add photos…", Some("CmdOrCtrl+O"))?,
+        &item(app, "add-folder", "Add a folder…", Some("CmdOrCtrl+Shift+O"))?,
         &sep()?,
         &item(app, "export", "Export…", Some("CmdOrCtrl+E"))?,
-        &item(app, "export-again", "Export again with last settings", None)?,
-        &item(app, "open-export", "Export everything in open formats…", None)?,
         &sep()?,
-        &item(app, "xmp-save", "Save ratings to XMP…", None)?,
-        &item(app, "xmp-read", "Read ratings from XMP…", None)?,
-        &item(app, "lightroom-read", "Bring in a Lightroom catalogue…", None)?,
-        &sep()?,
-        &item(app, "backup-now", "Back up now", None)?,
-        &item(app, "backup-file", "Save backup file…", None)?,
-        &sep()?,
-        &item(app, "removed-photos", "Removed photos…", None)?,
         &item(app, "back-to-projects", "Back to projects", None)?,
         &sep()?,
         &PredefinedMenuItem::close_window(app, None)?,
@@ -81,64 +73,73 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         file.append(&PredefinedMenuItem::quit(app, Some("Exit"))?)?;
     }
 
+    // Undo and Redo are the app's own: they undo photo changes, or the typing when a text field has the focus (the page
+    // decides, src/v3/ui/input/useShellInput.ts). Cut, Copy and Paste stay the system's, for text.
     let edit = Submenu::with_items(app, "Edit", true, &[
-        &PredefinedMenuItem::undo(app, None)?,
-        &PredefinedMenuItem::redo(app, None)?,
+        &item(app, "photo-undo", "Undo", Some("CmdOrCtrl+Z"))?,
+        &item(app, "photo-redo", "Redo", Some("CmdOrCtrl+Shift+Z"))?,
         &sep()?,
         &PredefinedMenuItem::cut(app, None)?,
         &PredefinedMenuItem::copy(app, None)?,
         &PredefinedMenuItem::paste(app, None)?,
         &sep()?,
-        &item(app, "photos-select-all", "Select All Photos", Some("CmdOrCtrl+A"))?,
-        &item(app, "photos-deselect-all", "Deselect Photos", Some("CmdOrCtrl+Shift+A"))?,
+        &item(app, "photos-select-all", "Select All", Some("CmdOrCtrl+A"))?,
+        &item(app, "photos-deselect-all", "Select None", Some("CmdOrCtrl+Shift+A"))?,
         &sep()?,
-        &item(app, "edit-copy-adjustments", "Copy edits", None)?,
-        &item(app, "edit-paste-adjustments", "Paste edits", None)?,
-        &item(app, "reset-photo", "Reset photo edits", None)?,
+        &item(app, "edit-copy-adjustments", "Copy Edit", Some("CmdOrCtrl+Shift+C"))?,
+        &item(app, "edit-paste-adjustments", "Paste Edit", Some("CmdOrCtrl+Shift+V"))?,
+        &item(app, "reset-photo", "Reset to Original", None)?,
     ])?;
 
     let rate = Submenu::with_id_and_items(app, "photo-rate", "Rate", true, &[
-        &item(app, "photo-rate-0", "No rating", None)?,
+        &item(app, "photo-rate-0", "No stars", None)?,
         &item(app, "photo-rate-1", "1 star", None)?,
         &item(app, "photo-rate-2", "2 stars", None)?,
         &item(app, "photo-rate-3", "3 stars", None)?,
         &item(app, "photo-rate-4", "4 stars", None)?,
         &item(app, "photo-rate-5", "5 stars", None)?,
     ])?;
+    // Single keys (P, X, U, 0 to 5, G, Z) belong to the page and are listed in Help › Keyboard shortcuts: as menu
+    // shortcuts they would take those letters from every text field.
     let photo = Submenu::with_items(app, "Photo", true, &[
         &item(app, "photo-keep", "Keep", None)?,
         &item(app, "photo-reject", "Set aside", None)?,
-        &item(app, "photo-unreview", "Back to review", None)?,
+        &item(app, "photo-unreview", "Undecided", None)?,
         &sep()?,
         &rate,
         &sep()?,
-        &item(app, "photo-compare", "Compare original and edit", None)?,
-        &sep()?,
-        &item(app, "photo-undo", "Undo last photo change", None)?,
-        &item(app, "photo-redo", "Redo photo change", None)?,
+        &item(app, "photo-compare", "Compare before and after", None)?,
     ])?;
 
     let view = Submenu::with_items(app, "View", true, &[
-        &item(app, "view-grid", "All photos (grid)", None)?,
+        &item(app, "view-grid", "Grid", None)?,
         &item(app, "view-loupe", "Single photo", None)?,
-        &sep()?,
         &item(app, "filmstrip", "Show or hide filmstrip", None)?,
+        &sep()?,
+        &item(app, "view-zoom-in", "Zoom in", None)?,
+        &item(app, "view-zoom-out", "Zoom out", None)?,
+        &item(app, "view-zoom", "Fit or 100%", None)?,
     ])?;
     view.append(&sep()?)?;
     if mac {
         view.append(&PredefinedMenuItem::fullscreen(app, None)?)?;
     } else {
-        // The system full-screen item does nothing on Windows and Linux; F11 is handled by the page.
-        view.append(&item(app, "view-fullscreen", "Full screen (F11)", None)?)?;
+        // The system full-screen item does nothing on Windows and Linux; the page shows the photo full screen.
+        view.append(&item(app, "view-fullscreen", "Full screen", None)?)?;
     }
 
     let settings = Submenu::with_items(app, "Settings", true, &[
         &item(app, "appearance", "Appearance and layout…", None)?,
-        &item(app, "settings-ai", "Bring your own AI…", None)?,
-        &item(app, "settings-storage", "Bring your own Storage…", None)?,
+        &item(app, "settings-ai", "Your own AI…", None)?,
+        &item(app, "settings-storage", "Cloud drives and storage…", None)?,
         // Cmd+M is Minimize on macOS (Window menu), so the Mac gets no accelerator here; Cmd+, opens Settings.
         &item(app, "macro-pad", "Macro pad and shortcuts…", if mac { None } else { Some("Ctrl+M") })?,
     ])?;
+    if !mac {
+        // Windows and Linux have no app menu, so Settings… (Ctrl+,) heads this one, as Cmd+, does on a Mac.
+        settings.prepend(&sep()?)?;
+        settings.prepend(&item(app, "settings-open", "Settings…", Some("Ctrl+Comma"))?)?;
+    }
 
     let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?])?;
     if mac {

@@ -4,6 +4,7 @@ import path from 'path';
 import {defineConfig, type Plugin} from 'vite';
 import {offlineBuild} from './offline-build.ts';
 import { excludeRedModels } from './scripts/red-model-files.mjs';
+import { excludeResourcePacks } from './scripts/pack-resources.mjs';
 import { buildInfoDefines, buildInfoPlugin, readGit, resolveProvenance } from './scripts/build-provenance.mjs';
 import { appEntryScript, withEntryScript } from './src/core/appEntry.ts';
 
@@ -25,7 +26,9 @@ export default defineConfig(({ command }) => {
     transformIndexHtml: { order: 'pre', handler: (html, context) => (context.filename.endsWith('index.html') ? withEntryScript(html, entry) : html) },
   };
   return {
-    plugins: [react(), tailwindcss(), offlineBuild(), buildInfoPlugin(provenance), excludeRedModels(), v2AtRoot],
+    plugins: [react(), tailwindcss(), offlineBuild(), buildInfoPlugin(provenance), excludeRedModels(),
+      // Desktop installers carry the model packs as resources beside the app, not in its embedded web files.
+      excludeResourcePacks(), v2AtRoot],
     define: buildInfoDefines(provenance),
     // Build the on-device runtime up front. Found only when first used, a dev server can re-bundle it mid-session and the
     // page then fails with "Failed to fetch dynamically imported module".

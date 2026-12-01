@@ -72,6 +72,13 @@ test('?v2 is calmer by default, and Calm View switches its parts together while 
 
 test('?v2 a message stays long enough to read, even in Calm View, and can be dismissed', async ({ page }) => {
   const root = await openEditor(page);
+  // No build carries V2's look-alike model since 1 Dec 2026 (#2179), so once the person pauses after the import, V2 says
+  // once that bursts are grouped by capture time only. That newer message rightly takes the one message place; let it
+  // arrive and dismiss it first, so it cannot replace the message under test part-way through.
+  const fallback = root.getByRole('status').filter({ hasText: 'Bursts are grouped by capture time only' });
+  await expect(fallback).toBeVisible({ timeout: 30_000 });
+  await fallback.getByRole('button', { name: 'Dismiss message' }).click();
+  await expect(fallback).toHaveCount(0);
   await openV2Settings(page);
   await page.getByRole('dialog', { name: 'Settings' }).getByRole('switch', { name: 'Calm View' }).click();
   await page.keyboard.press('Escape');

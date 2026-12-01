@@ -9,6 +9,7 @@
  *
  * Request body:  "IFA1" | header length (u32, big-endian) | header (UTF-8 JSON) | the preview's bytes (JPEG or RGBA)
  */
+import { ukSpeciesName } from './ukSpeciesNames';
 import type { Suggestion } from './speciesMatch';
 import type { UnitBox } from './subjectFusion';
 import { isLivingKind, kindOfLabels } from './subjectKinds';
@@ -176,8 +177,10 @@ export function speciesAnswerFrom(ranked: readonly Pick<Suggestion, 'label' | 'p
   const [top, next] = ranked;
   if (!top || !(top.probability >= SPECIES_MIN_SHARE)) return 'unknown';
   if (next && top.probability < next.probability * SPECIES_MIN_LEAD) return 'unknown';
-  const common = top.label.common?.trim();
   const scientific = top.label.scientific?.trim();
+  const listed = top.label.common?.trim();
+  // The name used in Britain where the list's own differs ("Common lizard", not "Viviparous Lizard"): core/ukSpeciesNames.ts.
+  const common = scientific && listed ? ukSpeciesName(scientific, listed) : listed;
   return common && scientific ? { common, scientific, share: top.probability } : 'unknown';
 }
 
@@ -201,8 +204,8 @@ export const DEFAULT_DEVICE_MS: Readonly<Record<AnalyseTask, number>> = { labels
 export const DEFAULT_SERVICE_MS: Readonly<Record<AnalyseTask, number>> = { labels: 250, boxes: 600, outline: 3800, species: 1500 };
 /** The round trip before any byte of the answer, when nothing has been measured. */
 export const DEFAULT_ROUND_TRIP_MS = 150;
-/** The cloud must be at least this much faster (its time at most this share of the device's) to be worth sending. */
-export const ANALYSE_CLOUD_MARGIN = 0.8;
+/** The same 25% rule as cloud saves (processingTarget.ts CLOUD_MARGIN): the cloud's time at most this share of the device's. */
+export const ANALYSE_CLOUD_MARGIN = 0.75;
 
 export interface AnalyseEstimateInput {
   task: AnalyseTask;

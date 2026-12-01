@@ -7,6 +7,10 @@
  *   INFLIGHT_PROCESSING_DIRECT_MB      largest original taken in one POST, default all of MAX_MB; set 32 on Cloud Run
  *   INFLIGHT_PROCESSING_ORIGINS        comma-separated web origins allowed to call from a browser
  *   INFLIGHT_PROCESSING_PUBLIC_URL     the address the app uses for this service (for signed upload addresses)
+ *   INFLIGHT_PROCESSING_BUCKET         private Cloud Storage bucket for two-step uploads (bucketStore.ts); required on
+ *                                      Cloud Run, where the RAW must not go through a request body; unset: in memory
+ *   INFLIGHT_PROCESSING_INSTANCES      the platform's max instances, so /v1/about says how many photos the app may send at
+ *                                      once in all (concurrency x instances); counted only with INFLIGHT_PROCESSING_BUCKET
  *   INFLIGHT_PROCESSING_WORKERS        photos at once; default min(CPUs, memory / INFLIGHT_PROCESSING_JOB_MB)
  *   INFLIGHT_PROCESSING_JOB_MB         memory one job may need at its peak, default 1500
  *   INFLIGHT_DEVELOP16                 path to the native inflight-develop16 program; default: next to this service in
@@ -24,6 +28,7 @@ import { accessSync, constants, readFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { createProcessingServer, type Processor } from './server';
+import { GcsBucketStore, openGcsBucket } from './bucketStore';
 import { ProcessingPool, poolSize } from './pool';
 import { Analyser } from './analyse';
 import { analyseCatalogue, fetchCatalogue } from './analyseModels';
@@ -99,14 +104,26 @@ async function main() {
     ...(wasmReady ? { developHalf: (original: Uint8Array) => pool.developHalf(original) } : {}),
   };
   const analyser = await startAnalyser();
+  const bucketName = process.env.INFLIGHT_PROCESSING_BUCKET?.trim();
+  let bucket: GcsBucketStore | null = null;
+  if (bucketName) {
+    try { bucket = new GcsBucketStore(await openGcsBucket(bucketName)); } catch {
+      console.error('INFLIGHT_PROCESSING_BUCKET is set but @google-cloud/storage could not be loaded.');
+      process.exit(2);
+    }
+  }
   const server = createProcessingServer({
-    analyser,
+    analyser, bucket,
+    // Cloud Run's max instances (set beside --max-instances when deploying); counted only with the bucket.
+    instances: Math.floor(mb('INFLIGHT_PROCESSING_INSTANCES', 1)),
     processor, token, maxInputBytes, directMaxBytes,
     allowedOrigins: (process.env.INFLIGHT_PROCESSING_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     publicUrl: process.env.INFLIGHT_PROCESSING_PUBLIC_URL?.trim() || null,
+    // Cloud Run with --use-http2 (no 32 MiB request limit): cleartext HTTP/2 only.
+    http2: process.env.INFLIGHT_PROCESSING_HTTP2 === '1',
   });
   server.listen(port, host, () => console.log(
-    `InFlight processing service listening on ${host}:${port}${token ? ' (token required)' : ''}: ${workers} at once, ${native ? `native develop (${threads} threads each)` : 'WebAssembly develop'}${wasmReady ? ', edit previews' : ''}${analyser ? `; analyse ${analyser.slots} at once` : ''}`,
+    `InFlight processing service listening on ${host}:${port}${token ? ' (token required)' : ''}: ${workers} at once, ${native ? `native develop (${threads} threads each)` : 'WebAssembly develop'}${wasmReady ? ', edit previews' : ''}${analyser ? `; analyse ${analyser.slots} at once` : ''}; uploads ${bucket ? 'through the bucket' : 'in memory'}`,
   ));
   const stop = () => server.close(() => { void pool.close().then(() => process.exit(0)); });
   process.on('SIGTERM', stop);

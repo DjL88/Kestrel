@@ -61,6 +61,14 @@ export function cloudSummary(cloud: V3CloudTally): string {
 
 export const percentOf = (done: number, total: number) => (total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0);
 
+/** All running work as one figure for the progress line along the Jobs bar: every counted step of every running job.
+ * Null when nothing is running or no running job knows its size yet (the line then shows a still, part-filled stripe). */
+export function overallPercent(running: readonly Pick<ShellJob, 'done' | 'total'>[]): number | null {
+  let done = 0, total = 0;
+  for (const job of running) if (job.total > 0) { done += Math.min(job.done, job.total); total += job.total; }
+  return total > 0 ? percentOf(done, total) : null;
+}
+
 const SETTLED = new Set(['ready', 'left-as-shot', 'failed']);
 
 function importJob(snapshot: V3Snapshot): { job: ShellJob | null; receipt: Receipt | null } {
@@ -122,7 +130,7 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
 
 const KIND_TITLE: Record<V3JobKind, () => string> = {
   import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo, share: () => T.jobShare,
-  'learn-style': () => T.styleJobName,
+  'learn-style': () => T.styleJobName, batch: () => T.chSelectionLabel,
 };
 
 /** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
@@ -154,6 +162,8 @@ function engineSummary(job: V3Job): string {
   }
   // Learning reads files and saves nothing: its receipt says how far it got; the summary is in Settings.
   if (job.kind === 'learn-style') return job.status === 'stopped' ? say('styleStoppedAt', { done: job.done, total: job.total }) : T.styleJobDone;
+  // Several photos changed at once (Set subject…, Apply edits to selected…): how many; its notes say what.
+  if (job.kind === 'batch') return say('bulkReceipt', { count: job.total });
   return say('jobOf', { done: job.done, total: job.total });
 }
 
@@ -192,7 +202,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
       const part = Number.isFinite(raw.part) && raw.part! > 0 && done < total ? Math.min(0.99, raw.part!) : 0;
       jobs.push({
         id: raw.id, title, state, done: done + part, total, status,
-        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style', canPause: raw.kind === 'edit-best',
+        engineId: raw.id, canStop: raw.kind === 'import' || raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style', canPause: raw.kind === 'import' || raw.kind === 'edit-best',
       });
       continue;
     }
@@ -233,13 +243,20 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
   return { jobs, receipts, kinds };
 }
 
+/** Pre-warm: "Getting your best ready · 3 of 6" while the likely picks are got ready before the person chooses. */
+function prewarmJob(snapshot: V3Snapshot): ShellJob | null {
+  const p = snapshot.prewarm;
+  if (!p || p.total <= 0 || p.done >= p.total) return null;
+  return { id: 'prewarm', title: T.jobPrewarm, state: 'running', done: p.done, total: p.total, status: say('jobOf', { done: p.done, total: p.total }) };
+}
+
 export function jobsFromSnapshot(snapshot: V3Snapshot): JobsView {
   const engine = contractJobs(snapshot);
   // The engine's own import and "editing your best" jobs replace the ones worked out from the photos, never both.
   const reading = engine.kinds.has('import') ? { job: null, receipt: null } : importJob(snapshot);
   const editing = engine.kinds.has('edit-best') ? { job: null, receipt: null } : editJob(snapshot.photos);
   return {
-    running: [reading.job, editing.job, ...engine.jobs].filter((job): job is ShellJob => job !== null),
+    running: [reading.job, editing.job, prewarmJob(snapshot), ...engine.jobs].filter((job): job is ShellJob => job !== null),
     // Engine jobs arrive newest first; then editing, then reading.
     receipts: [...engine.receipts, editing.receipt, reading.receipt].filter((receipt): receipt is Receipt => receipt !== null),
   };

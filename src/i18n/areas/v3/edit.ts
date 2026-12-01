@@ -21,7 +21,7 @@ export const edit = {
   filmstripHide: "Hide filmstrip",
   statusNeedsLook: "Needs a look",
   statusShowing: "Showing",
-  shareThisPhoto: "Share this photo",
+  shareThisPhoto: "Export this photo",
 
   // The canvas
   canvasLabel: "Photo",
@@ -49,14 +49,14 @@ export const edit = {
   // Marks on the photo
   showOnPhoto: "Show on photo",
   marksOff: "Hide marks",
-  shareShapes: "Show Share formats",
-  shareShapesTip: "Dashed outlines of the Share formats.",
+  shareShapes: "Show export formats",
+  shareShapesTip: "Dashed outlines of the export formats.",
   overlayNone: "Nothing",
   overlaySubject: "Subject outline",
   overlayThirds: "Thirds",
   legendSubject: "Dashed outline: the subject (approximate)",
   legendThirds: "Lines: thirds",
-  legendShapes: "Dashed: Share formats, round the subject",
+  legendShapes: "Dashed: export formats, round the subject",
   legendSky: "Hatched: no detail left",
 
   // Histogram
@@ -65,6 +65,11 @@ export const edit = {
   histogramHide: "Hide histogram",
   histogramHighlights: "Highlights: {share} clipped",
   histogramShadows: "Shadows: {share} clipped",
+  histogramKey: "Key to the histogram",
+  histogramLuma: "Brightness",
+  histogramRed: "Red",
+  histogramGreen: "Green",
+  histogramBlue: "Blue",
   shareValue: "{value}%",
   shareTiny: "less than {value}%",
 

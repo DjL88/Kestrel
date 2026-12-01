@@ -14,26 +14,34 @@
  *    photo", one line per format). (Before, its receipt said "1 of 1" for one photo however many formats were saved.)
  *    Files too large for this browser's canvas are refused with a reason (msgShareTooLarge), never shrunk; a collage
  *    with a photo that would be enlarged is not saved (msgShareEnlarged).
+ *
+ * Two choices the person makes on the panel (V2's, simpler): "Save as: Files | ZIP" puts every file of the save in one
+ * ZIP (in parts of at most 500 MB, shareZip.ts), and "At each platform's size" saves a social format at the size its
+ * platform shows (core shareShapes `platformFit`), only ever smaller; off, every file is full size as above.
  */
 import { collagePage, type CollageDocument } from '../../../core/collage';
 import type { CollageBackground } from '../../../core/collageBackground';
 import { writePhotobookPdf, type PhotobookFrame } from '../../../core/pdfPhotobook';
 import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../collageEdit';
 import { maxCanvasPixels } from '../../../core/exportLimits';
+import { tagSrgb } from '../../../core/iccEmbed';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
 import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
-import { shareFileName, type ShareShape } from '../../../core/shareShapes';
+import { platformFit, shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
-import { captionBlock, type CarouselPanel } from './CarouselView';
+import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselView';
+import { sharePlace } from '../placeWords';
+import { withPlaceXmp } from '../../engine/placeXmp';
 import { T, say } from '../text';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
-import { colourOf, drawRows, drawShape, fontsReady, loadImage, type DrawSource } from './shareDraw';
+import { zipName, zipSaving, type ZipSaving } from '../shareZip';
+import { colourOf, drawCollageMark, drawMarkOnPiece, drawRows, drawShape, fontsReady, loadImage, splitInk, type DrawSource } from './shareDraw';
 
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
 export interface SaveProgress { done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
@@ -63,7 +71,8 @@ export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ so
 async function encode(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', Math.min(1, Math.max(0.5, quality / 100))));
   if (!blob || !blob.size) throw new Error('msgShareCouldNotDraw');
-  return blob;
+  // Canvas pixels are sRGB but the browser writes no colour tag: embed the sRGB profile (P0.6).
+  return tagSrgb(blob, 'jpeg');
 }
 
 function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -77,9 +86,36 @@ function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRend
 
 const release = (canvas: HTMLCanvasElement) => { canvas.width = 0; canvas.height = 0; };
 
+/**
+ * A drawn file at its platform's size: the full-size canvas scaled DOWN into a new one (high-quality smoothing). The
+ * same canvas when there is nothing to do (not a social format, or already that small): never enlarged.
+ */
+function atPlatformSize(canvas: HTMLCanvasElement, shape: ShareShape): HTMLCanvasElement {
+  const fit = platformFit(shape.preset, { width: canvas.width, height: canvas.height });
+  if (!fit) return canvas;
+  const [small, ctx] = canvasOf(fit.width, fit.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  // `source` trims a pixel or three when the shape's rounded ratio differs from the platform's exact pixels (1.91 vs 1080 × 566).
+  ctx.drawImage(canvas, fit.source.x, fit.source.y, fit.source.width, fit.source.height, 0, 0, fit.width, fit.height);
+  release(canvas);
+  return small;
+}
+
+/**
+ * Close a ZIP save: write what is left, count as saved only the files inside ZIPs that were written, and name any
+ * ZIP that could not be written.
+ */
+async function closeZip(zipped: ZipSaving | null, made: unknown[], failed: Failed[]): Promise<void> {
+  if (!zipped) return;
+  const got = await zipped.close();
+  if (got.written < made.length) made.length = got.written;
+  for (const name of got.failedParts) failed.push({ id: '', name, message: 'msgExportFailed' });
+}
+
 /** How many files a save makes. */
 export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCopy: boolean): number {
-  return photoOutputs(doc, photos, overlayCopy).length;
+  return photoOutputs(doc, photos, overlayCopy, sharePlace).length;
 }
 
 type Failed = { id: string; name: string; message: string };
@@ -108,10 +144,10 @@ async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExp
  */
 export function startShareSave(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc,
-  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null },
+  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; zip?: boolean; platformSize?: boolean; cameraDetails?: boolean },
   onEnd?: (summary: string) => void,
 ): string {
-  const outputs = photoOutputs(doc, photos, options.overlayCopy);
+  const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
   const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
   return engine.startTask({
@@ -129,17 +165,24 @@ export function startShareSave(
       let where: string | null = null;
       /** With cloud processing confirmed for this save: where its clean files were made. */
       let cloud: V3CloudTally | undefined;
-      const finish = () => {
+      let zipped: ZipSaving | null = null;
+      const finish = async () => {
+        await closeZip(zipped, made, failed);
         const tally = tallyOutputs(made, shapeName);
         onEnd?.(tally.files === 0 ? T.savedNothing : say(signal.aborted ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) }));
-        return { failed, notes: formatLines(tally), ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
+        // The receipt says whether camera details went in, and into how many files (full-size JPEGs only; never location).
+        const detailed = options.cameraDetails === true && options.file === 'jpeg'
+          ? made.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay)).length : 0;
+        const detailsLine = tally.files === 0 ? [] : [detailed > 0 ? say('receiptCameraDetailsIn', { count: detailed }) : T.receiptCameraDetailsOut];
+        return { failed, notes: [...formatLines(tally), ...detailsLine], ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
       };
       const place = await savingFor();
       if (!('saving' in place)) {
         for (const o of outputs) failed.push({ id: o.photoId, name: photos.find((p) => p.id === o.photoId)?.name ?? o.photoId, message: place.message });
         return finish();
       }
-      const { saving } = place;
+      zipped = options.zip ? zipSaving(place.saving, zipName('share')) : null;
+      const saving = zipped ?? place.saving;
       where = saving.where;
       // Cloud confirmed: every clean "Your frame" file goes in ONE engine export, so the service works on several at once
       // while this device does the rest (and anything the service cannot do). Other shapes are drawn here, below.
@@ -149,7 +192,7 @@ export function startShareSave(
         const engineIds = order.filter((id) => engineOutputs.some((o) => o.photoId === id));
         const names = new Map(photos.map((p) => [p.id, p.name]));
         const got = await engine.exportNow({
-          photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cloud: options.cloud,
+          photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true, cloud: options.cloud,
         }, (p) => report(done + engineFilesSettled(engineOutputs, p).done, outputs.length), signal);
         const settled = engineFilesSettled(engineOutputs, got);
         for (const out of engineOutputs) if (settled.saved.has(out.photoId)) made.push(out);
@@ -178,7 +221,7 @@ export function startShareSave(
           const runOutputs = outputs.filter((o) => run.includes(o.photoId));
           const before = done;
           const got = await engine.exportNow(
-            { photoIds: run, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving },
+            { photoIds: run, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true },
             (p) => { done = before + engineFilesSettled(runOutputs, p).done; step(); }, signal,
           );
           const settled = engineFilesSettled(runOutputs, got);
@@ -200,7 +243,7 @@ export function startShareSave(
         // Route 1: the engine's own export for a clean Your frame, counted in this job (not a second job of its own).
         const engineFiles = batched.has(id) ? [] : list.filter((o) => isEngineFile(o.shape, share, o.overlay));
         if (engineFiles.length) {
-          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving }, () => undefined, signal);
+          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true }, () => undefined, signal);
           // Only files really saved or really failed are done: a file a Stop kept the engine from making is neither.
           const settled = engineFilesSettled(engineFiles, got);
           for (const out of engineFiles) if (settled.saved.has(out.photoId)) made.push(out);
@@ -215,7 +258,7 @@ export function startShareSave(
         if (signal.aborted) { if (!('reason' in got)) { got.source.image.close(); engine.cancelDetail(id); } break; }
         if ('reason' in got) { fail(photo.name, got.reason, rest.length); continue; }
         const { source, base } = got;
-        const facts = photoFacts(photo);
+        const facts = photoFacts(photo, sharePlace(photo, share.place));
         const colour = colourOf(source.image, source.width, source.height);
         try {
           await fontsReady(rest.map((o) => finishOf(share, o.shape.id)));
@@ -228,9 +271,10 @@ export function startShareSave(
               const own = out.overlay && finish.watermark.kind === 'image' && finish.watermark.imageData ? await loadImage(finish.watermark.imageData) : null;
               const [canvas, ctx] = canvasOf(layout.output.width, layout.output.height);
               drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
-              const blob = await encode(canvas, options.quality);
-              release(canvas);
-              await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              const file = options.platformSize ? atPlatformSize(canvas, out.shape) : canvas;
+              const blob = await encode(file, options.quality);
+              release(file);
+              await saving.save(await withPlaceXmp(blob, photo), shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
               made.push(out);
               await pause(DOWNLOAD_GAP_MS);
             } catch (error) {
@@ -250,7 +294,7 @@ export function startShareSave(
 }
 
 /** Save a carousel as ONE Jobs item, ahead of the edit queue: one wide photo cut into panels, or several photos each framed in the panel's shape. */
-export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number): string {
+export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number, zip = false): string {
   return engine.startTask({
     kind: 'export',
     name: `${T.shareModeCarousel} · ${say('carouselPanels', { count: panels.length })}`,
@@ -264,12 +308,14 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
         for (const { photo } of panels) failed.push({ id: photo.id, name: photo.name, message: place.message });
         return { failed };
       }
-      const { saving } = place;
+      const zipped = zip ? zipSaving(place.saving, zipName('carousel')) : null;
+      const saving = zipped ?? place.saving;
+      const made: number[] = [];
       let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
       try {
         for (let index = 0; index < panels.length; index += 1) {
           if (signal.aborted) break;
-          const { cut, text, caption } = panels[index];
+          const { cut, text, caption, whole, mark, fileTag } = panels[index];
           if (!held || held.id !== panels[index].photo.id) {
             if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
             const fresh = (await engine.prepareForExport(panels[index].photo.id, signal)) ?? panels[index].photo;
@@ -290,17 +336,26 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             if (text.trim()) {
               const block = captionBlock(text, caption);
               await fontsReady([{ overlay: block, watermark: { kind: 'none', text: '', size: 0.06, opacity: 1, at: 'centre' }, border: { kind: 'none', width: 0 } }]);
-              drawRows(ctx, block, photoFacts(photo), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
+              drawRows(ctx, block, photoFacts(photo, sharePlace(photo)), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
+            }
+            // The watermark is placed on the whole picture (the strip or the grid) and each panel draws its share, so a
+            // mark across a join meets exactly; the same code draws the preview (CarouselView PanelCanvas).
+            const w = whole(got.base);
+            if (mark && w) {
+              if (mark.mark.kind === 'signature') await fontsReady([{ overlay: { ...captionBlock('', caption), on: false }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]);
+              const ink = splitInk(mark.mark, mark.own, w, got.source.image, (a) => ({ x: a.x * sx, y: a.y * sy, width: a.width * sx, height: a.height * sy }));
+              drawMarkOnPiece(ctx, mark.mark, mark.own, w, r, 1, ink);
             }
             const blob = await encode(canvas, quality);
             release(canvas);
             const dot = photo.name.lastIndexOf('.');
             const stem = (dot > 0 ? photo.name.slice(0, dot) : photo.name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_');
-            let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
-            for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
+            let name = `${stem}-inflight-${fileTag}.jpg`;
+            for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-${fileTag}-${n}.jpg`;
             used.add(name);
-            await saving.save(blob, name);
+            await saving.save(await withPlaceXmp(blob, photo), name);
             count += 1;
+            made.push(index);
             await pause(DOWNLOAD_GAP_MS);
           } catch (error) {
             failed.push({ id: photo.id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -310,6 +365,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       } finally {
         if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
       }
+      if (zipped) { await closeZip(zipped, made, failed); count = made.length; }
       return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
     },
   });
@@ -338,6 +394,8 @@ function blurredCover(image: CanvasImageSource, sw: number, sh: number, width: n
 export async function saveCollage(
   engine: V3Engine, doc: CollageDocument, page: SharePage, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
   background?: CollageBackground,
+  /** The Formats watermark, drawn on the page ("Add my watermark"), as the preview shows it. */
+  mark: CarouselMark | null = null,
 ): Promise<SaveProgress> {
   const progress: SaveProgress = { done: 0, total: 1, saved: 0, inJob: 0, failed: [], jobId: null };
   const blur = background?.kind === 'blurred-photo' ? background : null;
@@ -365,6 +423,11 @@ export async function saveCollage(
     let enlarged = 0;
     const canvas = await renderCollagePage({ ...doc, format }, collagePage(doc), load, false, { output, onWindow: (drawn) => { if (drawn.low) enlarged += 1; } });
     if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
+    if (mark) {
+      await fontsReady([{ overlay: { on: false, at: 'centre', rows: [] }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]);
+      const ctx = canvas.getContext('2d');
+      if (ctx) drawCollageMark(ctx, mark, canvas.width, canvas.height);
+    }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
     if (!(await saveOneFile(blob, `inflight-collage-${page}.jpg`)).saved) throw new Error('msgExportCancelled');

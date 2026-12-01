@@ -1,3 +1,4 @@
+import { tagSrgb } from './iccEmbed';
 import { collageCaptionGeometry, COLLAGE_FORMATS, type CollageDocument, type CollagePage } from './collage';
 import { coverCrop } from './composition';
 import { planCollagePrint, printSlotResolution, printResolutionMessage } from './collagePrint';
@@ -90,5 +91,5 @@ export async function encodeCollagePage(canvas:HTMLCanvasElement,format:'jpeg'|'
  const mime='image/'+format;
  const blob=await new Promise<Blob|null>(resolve=>canvas.toBlob(resolve,mime,.96));
  if(!blob||blob.type!==mime||!blob.size)throw new Error('Page encoding failed.');
- return blob;
+ return tagSrgb(blob,format);
 }

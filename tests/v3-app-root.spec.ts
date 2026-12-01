@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mockDesktopBridge } from './desktopBridgeMock';
 import { openEdit } from './v3-edit-helpers';
+import { openV3Settings } from './v3-menu-helpers';
 
 /**
  * InFlight is V3 only (src/core/appEntry.ts): the app's root opens V3, in a browser and in the desktop app (the Tauri
@@ -65,7 +66,7 @@ test('in the desktop app the root opens V3 with the native menu wired to V3', as
   await expect.poll(() => page.evaluate(() => {
     const call = ((window as any).__invokes as [string, any][]).find(([cmd]) => cmd === 'menu_set_enabled');
     return call ? Object.fromEntries(call[1].items) : null;
-  })).toMatchObject({ 'photo-keep': true, export: true, 'xmp-save': false, filmstrip: false });
+  })).toMatchObject({ add: true, export: true, 'help-shortcuts': true });
   await expect.poll(() => sendMenu(page, 'xmp-save')).toBe(1);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await sendMenu(page, 'help-shortcuts');
@@ -108,7 +109,7 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
   computerOnly();
   await page.goto('/');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('v3-settings-button').first().click();
+  await openV3Settings(page);
   const build = page.getByTestId('v3-build-information');
   await expect(build.getByRole('heading', { name: 'Build information' })).toBeVisible();
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);

@@ -1,13 +1,14 @@
 /**
- * InFlight V3 on the desktop app: reopening a project reads its photos from where they were; the ones not there are
- * listed with Relink, which looks in a folder the person chooses and asks before attaching anything it is not sure of.
+ * InFlight V3: reopening a project reads its photos from where they were (a path on the desktop app, or the files a
+ * browser kept); the ones not there are listed with Find moved photos, which looks in a folder the person chooses and
+ * asks before attaching anything it is not sure of. A browser that must be allowed again first is said plainly.
  * British English source; drafts for every full language are in `relinkDrafts.ts`.
  */
 export const relink = {
   relinkHeading: "Not found",
-  relinkLead: "These photos are not where they were. Your choices for them are kept. Relink looks in a folder you choose for files with the same name and size.",
+  relinkLead: "These photos are not where they were. Your choices for them are kept. Find moved photos looks in a folder you choose for files with the same name and size.",
   relinkNotFound: "Not found",
-  relinkButton: "Relink…",
+  relinkButton: "Find moved photos…",
   relinkChooseFolder: "Choose a folder to look in",
   relinkHide: "Hide",
   relinkAskTime: "{name}: a file with the same name and size is here, but its date is different. Is it this photo?",
@@ -16,7 +17,12 @@ export const relink = {
   relinkSkip: "Skip",
   msgRelinked: "Relinked: {count}.",
   msgRelinkNone: "No file there has the same name and size.",
-  msgReopenMissing: "{name}: {count} not found where they were. Relink them on Add, or carry on without them.",
+  msgReopenMissing: "{name}: {count} not found where they were. Find them on Add, or carry on without them.",
   msgReopenDropped: "{count} photos dropped in earlier could not be remembered. Add them again to see them.",
   msgAddFailed: "Those photos could not be added. Try again, or choose a smaller folder.",
+  accessHeading: "Allow reading these photos again",
+  accessLead: "Your browser asks once before InFlight reads this project's photos again. They stay where they are. Nothing is uploaded.",
+  accessAllow: "Allow",
+  msgReopenAllow: "{name}: your browser needs your permission to read its photos again. Press Allow on Add.",
+  msgAccessRefused: "The browser did not allow it. Choose the folder again with Find moved photos.",
 };

@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  COVER_MAX, EMPTY_PROJECTS, PROJECTS_KEY, carryOnTarget, createProject, editedWhen, openAction, orderedProjects, readProjects, recordSession,
-  removeProject, renameProject, sanitiseProjects, setActive, setCover, toV2Project, writeProjects,
+  COVER_MAX, EMPTY_PROJECTS, PROJECTS_KEY, carryOnTarget, createProject, daysLeft, editedWhen, openAction, orderedProjects, purgeExpired,
+  purgeProject, readProjects, recordSession, removeProject, renameProject, restoreProject, sanitiseProjects, setActive, setCover, setSort,
+  toV2Project, writeProjects,
 } from './projects';
 import { ACCOUNT_HINT_KEY, accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import type { FlagSet } from '../../core/featureFlags';
@@ -45,13 +46,72 @@ test('Carry on is the most recently edited shoot (the same order as core sortPro
   assert.equal(carryOnTarget(EMPTY_PROJECTS), null);
 });
 
-test('rename trims and ignores blanks; remove takes it off the list and clears the active shoot', () => {
+test('rename trims and ignores blanks; remove takes it off the list into Recently deleted and clears the active shoot', () => {
   let s = createProject(EMPTY_PROJECTS, 'a', 'A', 1);
   s = renameProject(s, 'a', '  Kestrels at dusk ', 5);
   assert.equal(s.projects[0].title, 'Kestrels at dusk');
   assert.equal(renameProject(s, 'a', '   ', 6), s);
-  s = removeProject(s, 'a');
-  assert.deepEqual(s, EMPTY_PROJECTS);
+  s = removeProject(s, 'a', 100);
+  assert.deepEqual(s.projects, []);
+  assert.equal(s.activeId, null);
+  assert.deepEqual(s.deleted?.map((p) => [p.id, p.title, p.deletedAt]), [['a', 'Kestrels at dusk', 100]]);
+  assert.equal(removeProject(s, 'missing', 200), s);
+});
+
+test('Recently deleted (V2): restore puts it back as it was, Delete now and 30 days remove it for good', () => {
+  const day = 24 * 3600_000;
+  let s = recordSession(createProject(EMPTY_PROJECTS, 'a', 'A', 1), { photoCount: 9, picks: 2, edited: 1 }, 2);
+  s = createProject(s, 'b', 'B', 3);
+  s = removeProject(removeProject(s, 'a', 10 * day), 'b', 20 * day);
+  assert.deepEqual(s.deleted?.map((p) => p.id), ['b', 'a'], 'newest first');
+  assert.equal(daysLeft(s.deleted![1], 10 * day), 30);
+  assert.equal(daysLeft(s.deleted![1], 39.5 * day), 1);
+  // Restore: back on the list with its counts, not opened, gone from Recently deleted.
+  const back = restoreProject(s, 'a');
+  assert.deepEqual(back.projects.map((p) => [p.id, p.photoCount, p.picks, 'deletedAt' in p]), [['a', 9, 2, false]]);
+  assert.equal(back.activeId, null);
+  assert.deepEqual(back.deleted?.map((p) => p.id), ['b']);
+  assert.equal(restoreProject(s, 'nope'), s);
+  // Delete now: only that one; the last one gone leaves no empty list behind.
+  assert.deepEqual(purgeProject(s, 'b').deleted?.map((p) => p.id), ['a']);
+  assert.equal('deleted' in purgeProject(purgeProject(s, 'b'), 'a'), false);
+  // 30 days: 'a' (deleted on day 10) goes on day 40, 'b' stays.
+  assert.deepEqual(purgeExpired(s, 39 * day).gone, []);
+  assert.equal(purgeExpired(s, 39 * day).state, s);
+  const later = purgeExpired(s, 40 * day);
+  assert.deepEqual(later.gone, ['a']);
+  assert.deepEqual(later.state.deleted?.map((p) => p.id), ['b']);
+  // Kept across a reload, and a record cannot be both listed and deleted.
+  const store = memory();
+  writeProjects(s, store);
+  assert.deepEqual(readProjects(store), s);
+  const odd = sanitiseProjects({ projects: [{ id: 'x', title: 'X', createdAt: 1, lastUpdatedAt: 1 }], activeId: null,
+    deleted: [{ id: 'x', title: 'X again', createdAt: 1, lastUpdatedAt: 1, deletedAt: 5 }, { id: 'y', title: 'Y', createdAt: 1, lastUpdatedAt: 1 }] });
+  assert.equal('deleted' in odd, false, 'a duplicate id and a record without deletedAt are dropped');
+});
+
+test('sort (V2 hub orders): last edited by default, by name with numbers as numbers, or newest shoot first', () => {
+  let s = createProject(EMPTY_PROJECTS, 'a', 'Shoot 10', 1);
+  s = createProject(s, 'b', 'shoot 9', 2);
+  s = createProject(s, 'c', 'Avocets', 3);
+  s = recordSession(setActive(s, 'a'), { photoCount: 1, picks: 0, edited: 0 }, 50);
+  assert.deepEqual(orderedProjects(s).map((p) => p.id), ['a', 'c', 'b']);
+  const byName = setSort(s, 'name');
+  assert.equal(byName.sort, 'name');
+  assert.deepEqual(orderedProjects(byName, 'en-GB').map((p) => p.title), ['Avocets', 'shoot 9', 'Shoot 10']);
+  assert.deepEqual(orderedProjects(setSort(s, 'created')).map((p) => p.id), ['c', 'b', 'a']);
+  // Carry on is still the most recently edited, whatever the order.
+  assert.equal(carryOnTarget(byName)?.id, 'a');
+  // The default is not stored, an unknown order is ignored, and the order survives a reload.
+  assert.equal('sort' in setSort(byName, 'edited'), false);
+  assert.equal(setSort(s, 'edited'), s);
+  assert.equal(setSort(s, 'size' as never), s);
+  assert.equal(sanitiseProjects({ ...byName }).sort, 'name');
+  assert.equal('sort' in sanitiseProjects({ ...s, sort: 'bogus' }), false);
+  // Creating a shoot keeps the order and Recently deleted.
+  const kept = createProject(removeProject(byName, 'c', 9), 'd', 'D', 10);
+  assert.equal(kept.sort, 'name');
+  assert.deepEqual(kept.deleted?.map((p) => p.id), ['c']);
 });
 
 test('covers: only small image data URLs are kept', () => {

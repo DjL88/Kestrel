@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -58,7 +59,7 @@ async function importAndEdit(page: Page, n: number, beforeAdd?: () => Promise<vo
 }
 
 async function toShare(page: Page, n: number) {
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect(page.getByRole('radio', { name: `All ${n} ready` })).toBeVisible({ timeout: 240_000 });
 }
 
@@ -134,7 +135,7 @@ test.describe('hybrid pipeline', () => {
     expect(service.seen.halves).toBe(0);
     await card.getByTestId('v3-stage-consent-send').click();
     await expect(card).toBeHidden();
-    await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+    await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
     await expect(page.getByRole('radio', { name: /^All \d+ ready$/ })).toBeVisible({ timeout: 240_000 });
     // Photos already developed here before Send stay done; any still waiting went to the service, every answer a 200.
     expect(halves.every((status) => status === 200)).toBe(true);
@@ -144,11 +145,45 @@ test.describe('hybrid pipeline', () => {
     expect(errors).toEqual([]);
   });
 
+  test('standing "always": the card offers it, Settings lists it with its address, and Revoke asks again', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name === 'phone', 'covered on desktop');
+    test.setTimeout(360_000);
+    service = await startService();
+    const host = new URL(service.endpoint).host;
+    await cloudOn(page, service.endpoint, { 'develop-half': Date.now() });
+    await page.goto('/v3.html');
+    await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId('v3-add-input').setInputFiles(Array.from({ length: 6 }, (_, i) => ({ name: `ALW_${i + 1}.dng`, mimeType: 'image/x-adobe-dng', buffer: DNG })));
+    await expect(page.getByTestId('v3-tile')).toHaveCount(6, { timeout: 120_000 });
+    await page.getByTestId('v3-tile').first().click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.press('p');
+    await page.getByRole('button', { name: /^Edit 6 picks\b/ }).click({ timeout: 180_000 });
+    const card = page.getByTestId('v3-stage-consent-develop-half');
+    await expect(card).toBeVisible({ timeout: 120_000 });
+    await expect(card.getByTestId('v3-stage-consent-send')).toHaveText('Send this batch');
+    await expect(card.getByTestId('v3-stage-consent-always')).toHaveText(`Always for Edit previews at ${host}`);
+    await card.getByTestId('v3-stage-consent-always').click();
+    await expect(card).toBeHidden();
+    // Settings shows it in plain words, with a Revoke.
+    await openV3Settings(page);
+    const list = page.getByTestId('v3-cloud-always-list');
+    await expect(list).toContainText(`Edit previews at ${host}, since`);
+    // Kept on this device with its words.
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('inflight.processing.standing.v1') ?? '[]'));
+    expect(stored).toHaveLength(1);
+    expect(stored[0].stage).toBe('develop-half');
+    expect(stored[0].text).toContain('until you revoke it in Settings › Cloud processing');
+    await list.getByTestId('v3-cloud-revoke-develop-half').click();
+    await expect(list).toContainText('Nothing: each batch asks first.');
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('inflight.processing.standing.v1') ?? '[]'))).toEqual([]);
+  });
+
   test('Settings: every extra stage is off by default and needs cloud processing on', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'phone', 'covered on desktop');
     await page.goto('/v3.html');
     await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('v3-settings-button').click();
+    await openV3Settings(page);
     const stages = page.getByTestId('v3-cloud-stages');
     await expect(page.getByTestId('v3-cloud-stage-develop-half')).toBeDisabled();
     await expect(page.getByTestId('v3-cloud-stage-develop-half')).not.toBeChecked();

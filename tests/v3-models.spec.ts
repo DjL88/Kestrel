@@ -62,7 +62,7 @@ async function addPhotos(page: Page, names: string[]) {
 const tile = (page: Page, name: string) => page.locator(`[data-testid="v3-tile"][aria-label^="${name},"]`);
 const places = (page: Page) => page.getByRole('navigation', { name: 'Places' });
 
-test('Choose: Subjects groups and chips come from the subject labels, a species is "may be" when unsure', async ({ page }) => {
+test('Choose: Subjects groups and chips come from the subject labels, an unsure species is marked "not sure"', async ({ page }) => {
   const errors = await open(page);
   await addPhotos(page, ['puffin-1.jpg', 'puffin-2.jpg', 'gannet-1.jpg', 'shag-1.jpg', 'plane-1.jpg', 'mystery-1.jpg']);
 
@@ -80,9 +80,12 @@ test('Choose: Subjects groups and chips come from the subject labels, a species 
   await page.getByTestId('v3-selection-bar').getByRole('button', { name: /pick/i }).click();
   await page.keyboard.press('Escape');
 
-  // A species is said plainly only when sure; "May be …" when not. The labels are in each tile's name.
+  // A species is always just its name (owner, 1 Dec 2026); when it is not sure, a separate "Not sure" says so, never
+  // written into the name. The labels are in each tile's name.
   await expect(tile(page, 'puffin-1.jpg')).toHaveAttribute('aria-label', /Atlantic Puffin/, { timeout: 30_000 });
-  await expect(tile(page, 'shag-1.jpg')).toHaveAttribute('aria-label', /May be European Shag/);
+  await expect(tile(page, 'puffin-1.jpg')).not.toHaveAttribute('aria-label', /Not sure/);
+  await expect(tile(page, 'shag-1.jpg')).toHaveAttribute('aria-label', /European Shag, Not sure/);
+  await expect(tile(page, 'shag-1.jpg')).not.toHaveAttribute('aria-label', /May be/);
 
   // Group by Subjects: plain names from the labels, the rest by look (approximate) or "No subject found".
   await page.locator('[data-group-by="subjects"]').click();
@@ -96,7 +99,11 @@ test('Choose: Subjects groups and chips come from the subject labels, a species 
   await expect(page.getByTestId('v3-tile')).toHaveCount(1);
   await expect(chips.locator('[data-kind="aircraft"]')).toHaveAttribute('aria-pressed', 'true');
   await chips.locator('[data-kind="aircraft"]').click();
-  await expect(page.getByTestId('v3-tile')).toHaveCount(6);
+  // Everything again. The grid is windowed: on a phone, with Search in the filter row and Undo above Edit picks, the
+  // last group ("No subject found") sits below the fold, so the grid is scrolled to its end to find that photo too.
+  await expect(tile(page, 'puffin-1.jpg')).toHaveCount(1);
+  await page.getByTestId('v3-grid').evaluate((grid) => { grid.scrollTop = grid.scrollHeight; });
+  await expect(tile(page, 'mystery-1.jpg')).toHaveCount(1);
 
   await page.locator('[data-group-by="parts"]').click();
   expect(errors).toEqual([]);
@@ -162,7 +169,7 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
     // One-click Subject from the pipeline's outline: says the outline pack drew it. Undo and Redo take it out and back.
     await page.getByTestId('v3-mask-add-subject').click();
     await expect(page.getByTestId('v3-mask-row')).toHaveCount(3);
-    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack \(SAM 2\.1\)/);
+    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack on this device/);
     await page.waitForTimeout(800);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     await page.keyboard.press('Control+z');

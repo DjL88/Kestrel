@@ -12,14 +12,36 @@
  */
 import type { PhotoEdit } from '../../core/photoEdits';
 import {
-  editStageKey, editStageRgb16Threaded, finishStageRgb16, finishTileMargin, finishTileSafe, type DenoiseThreads, type Rgb16Image,
+  editStageKey, editStageRgb16Threaded, finishStageRgb16, finishTileMargin, finishTileSafe, type DenoiseThreads, type Rgb16Image, type StagePlace,
 } from '../../core/master16';
 import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 import type { V3PixelRect } from '../contract';
 
 export const TILE_EDGE = 512;
-/** Tiles kept (about 1.5 MB each at 16 bits): 24 is about 37 MB. */
-export const KEEP_TILES = 24;
+/** Tiles kept (at most about 1.5 MB each at 16 bits): 48 is at most about 75 MB. */
+export const KEEP_TILES = 48;
+
+/** Part of a picture shrunk by `step` (each new pixel the mean of the step × step block it covers, clipped at the edges). */
+export function shrinkRegion(image: Rgb16Image, rect: V3PixelRect, step: number): Rgb16Image {
+  if (step <= 1) return cropRgb16(image, rect);
+  const width = Math.ceil(rect.width / step), height = Math.ceil(rect.height / step);
+  const data = new Uint16Array(width * height * 3);
+  const right = Math.min(image.width, rect.x + rect.width), bottom = Math.min(image.height, rect.y + rect.height);
+  for (let oy = 0; oy < height; oy += 1) {
+    const y0 = rect.y + oy * step, y1 = Math.min(bottom, y0 + step);
+    for (let ox = 0; ox < width; ox += 1) {
+      const x0 = rect.x + ox * step, x1 = Math.min(right, x0 + step);
+      let r = 0, g = 0, b = 0;
+      for (let y = y0; y < y1; y += 1) {
+        for (let i = (y * image.width + x0) * 3, x = x0; x < x1; x += 1, i += 3) { r += image.data[i]; g += image.data[i + 1]; b += image.data[i + 2]; }
+      }
+      const n = Math.max(1, (y1 - y0) * (x1 - x0));
+      const o = (oy * width + ox) * 3;
+      data[o] = Math.round(r / n); data[o + 1] = Math.round(g / n); data[o + 2] = Math.round(b / n);
+    }
+  }
+  return { width, height, data };
+}
 
 /** The grid tiles (TILE_EDGE squares, clipped at the picture's edges) that cover `view`. */
 export function tilesFor(width: number, height: number, view: V3PixelRect, edge = TILE_EDGE): V3PixelRect[] {
@@ -51,8 +73,8 @@ export function cropRgb16(image: Rgb16Image, rect: V3PixelRect): Rgb16Image {
 }
 
 /** One tile of a staged picture, finished alone with enough context to equal the whole render (finishTileSafe only). */
-export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect): Rgb16Image {
-  const edge = Math.max(stage.width, stage.height);
+export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect, imageEdge = Math.max(stage.width, stage.height)): Rgb16Image {
+  const edge = imageEdge;
   const margin = finishTileMargin(recipe, edge);
   const outer = clipRect(stage.width, stage.height, { x: rect.x - margin, y: rect.y - margin, width: rect.width + 2 * margin, height: rect.height + 2 * margin })!;
   const piece = cropRgb16(stage, outer);
@@ -60,10 +82,43 @@ export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRe
   return cropRgb16(piece, { x: rect.x - outer.x, y: rect.y - outer.y, width: rect.width, height: rect.height });
 }
 
+/**
+ * One tile at detail step `step` (> 1): the stage around it shrunk by `step` (area mean, as the working copy is shrunk)
+ * and finished at that size with the whole shrunk picture's long edge, so its sharpening, texture and clarity reach the
+ * same share of the picture as on the review picture and the export. `rect` is in original pixels, on the step's grid.
+ */
+export function finishTileAt(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect, step: number): Rgb16Image {
+  if (step <= 1) return finishTile(stage, recipe, rect);
+  const edge = Math.max(Math.ceil(stage.width / step), Math.ceil(stage.height / step));
+  const margin = finishTileMargin(recipe, edge) * step;
+  const outer = clipRect(stage.width, stage.height, { x: rect.x - margin, y: rect.y - margin, width: rect.width + 2 * margin, height: rect.height + 2 * margin })!;
+  // The outer box starts on the step's grid, so the shrunk piece's pixels are the shrunk picture's own.
+  const ox = Math.floor(outer.x / step) * step, oy = Math.floor(outer.y / step) * step;
+  const aligned = { x: ox, y: oy, width: outer.x + outer.width - ox, height: outer.y + outer.height - oy };
+  const piece = shrinkRegion(stage, aligned, step);
+  finishStageRgb16(piece, recipe, edge);
+  const inner = { x: (rect.x - ox) / step, y: (rect.y - oy) / step, width: Math.ceil(rect.width / step), height: Math.ceil(rect.height / step) };
+  return cropRgb16(piece, { x: inner.x, y: inner.y, width: Math.min(inner.width, piece.width - inner.x), height: Math.min(inner.height, piece.height - inner.y) });
+}
+
 /** Stage a full-size picture in place for detail tiles, the own denoise on `threads` when there are any; returns its stage key. */
-export async function stageFull(picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads = async () => null): Promise<string> {
-  await editStageRgb16Threaded(picture, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0), threads);
+export async function stageFull(picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads = async () => null, region?: DetailRegion): Promise<string> {
+  const lens = region ? lensCentre(region.fullWidth, region.fullHeight, DEFAULT_FRAMING, 0) : lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0);
+  await editStageRgb16Threaded(picture, recipe, lens, threads, region ? placeOf(region, picture) : undefined);
   return editStageKey(recipe);
+}
+
+/**
+ * Where a detail session's picture sits when it is a region of the full-size develop (regionDetail.ts), not all of it:
+ * its top-left on the full picture, and the full picture's size.
+ */
+export interface DetailRegion { x: number; y: number; fullWidth: number; fullHeight: number }
+
+function placeOf(region: DetailRegion, picture: Rgb16Image): StagePlace {
+  return {
+    view: { x: region.x / region.fullWidth, y: region.y / region.fullHeight, w: picture.width / region.fullWidth, h: picture.height / region.fullHeight },
+    aspect: region.fullHeight / region.fullWidth,
+  };
 }
 
 const recipeKey = (recipe: PhotoEdit) => JSON.stringify(recipe);
@@ -78,25 +133,60 @@ export class DetailSession {
   /** Finishes run (tile or whole), for tests and the speed marks. */
   finishes = 0;
 
-  constructor(readonly id: string, private readonly stage: Rgb16Image, readonly stageKey: string) {}
+  /**
+   * `region`: the stage is that region of the full-size develop (regionDetail.ts); tiles are asked for and returned in the
+   * full picture's pixels, and only tile-safe recipes are finished (the region path is used for no others).
+   */
+  constructor(readonly id: string, private readonly stage: Rgb16Image, readonly stageKey: string, readonly region: DetailRegion | null = null) {}
 
-  get width(): number { return this.stage.width; }
-  get height(): number { return this.stage.height; }
+  get width(): number { return this.region?.fullWidth ?? this.stage.width; }
+  get height(): number { return this.region?.fullHeight ?? this.stage.height; }
 
-  tiles(recipe: PhotoEdit, rects: readonly V3PixelRect[]): { rect: V3PixelRect; picture: Rgb16Image }[] | null {
+  /** The full picture's rectangle this session's stage holds. */
+  get holds(): V3PixelRect { return { x: this.region?.x ?? 0, y: this.region?.y ?? 0, width: this.stage.width, height: this.stage.height }; }
+
+  /**
+   * Tiles for `rects` (original pixels), or null when the stage no longer matches the recipe (develop again), or 'outside'
+   * when a region session doesn't hold one of them (develop the region around them, or the whole picture).
+   * `step` > 1 (canvasView.ts detailStep) makes each at 1/step of the original's pixels per side, for a view between Fit
+   * and 100%; 1 is full size. A region session (the 100% view's region develop) serves full-size tiles only.
+   */
+  tiles(
+    recipe: PhotoEdit, rects: readonly V3PixelRect[], step = 1, covers: (rects: readonly V3PixelRect[]) => boolean = () => true,
+  ): { rect: V3PixelRect; picture: Rgb16Image }[] | null | 'outside' {
     if (editStageKey(recipe) !== this.stageKey) return null;
+    const at = Number.isInteger(step) && step > 1 ? step : 1;
+    if (this.region && (at > 1 || !finishTileSafe(recipe) || !covers(rects))) return 'outside';
     const key = recipeKey(recipe);
+    const ox = this.region?.x ?? 0, oy = this.region?.y ?? 0;
     const out: { rect: V3PixelRect; picture: Rgb16Image }[] = [];
     for (const asked of rects) {
-      const rect = clipRect(this.stage.width, this.stage.height, asked);
-      if (!rect) continue;
-      const cacheKey = `${key}|${rect.x},${rect.y},${rect.width},${rect.height}`;
+      const clipped = clipRect(this.width, this.height, asked);
+      if (!clipped) continue;
+      // On the step's grid, so each tile pixel is one pixel of the picture shrunk by the step.
+      const x = Math.floor(clipped.x / at) * at, y = Math.floor(clipped.y / at) * at;
+      const rect = { x, y, width: clipped.x + clipped.width - x, height: clipped.y + clipped.height - y };
+      const cacheKey = `${key}|${at}|${rect.x},${rect.y},${rect.width},${rect.height}`;
       let picture = this.cache.get(cacheKey);
       if (picture) {
         this.cache.delete(cacheKey);
-      } else if (finishTileSafe(recipe)) {
-        picture = finishTile(this.stage, recipe, rect);
+      } else if (this.region) {
+        picture = finishTile(this.stage, recipe, { ...rect, x: rect.x - ox, y: rect.y - oy }, Math.max(this.width, this.height));
         this.finishes += 1;
+      } else if (finishTileSafe(recipe)) {
+        picture = finishTileAt(this.stage, recipe, rect, at);
+        this.finishes += 1;
+      } else if (at > 1) {
+        // A recipe that needs the whole frame: finished once on the whole stage shrunk by the step, then cut.
+        const wholeKey = `${key}|${at}`;
+        if (!this.whole || this.whole.key !== wholeKey) {
+          const small = shrinkRegion(this.stage, { x: 0, y: 0, width: this.stage.width, height: this.stage.height }, at);
+          finishStageRgb16(small, recipe);
+          this.whole = { key: wholeKey, picture: small };
+          this.finishes += 1;
+        }
+        const inner = { x: rect.x / at, y: rect.y / at, width: Math.ceil(rect.width / at), height: Math.ceil(rect.height / at) };
+        picture = cropRgb16(this.whole.picture, { ...inner, width: Math.min(inner.width, this.whole.picture.width - inner.x), height: Math.min(inner.height, this.whole.picture.height - inner.y) });
       } else {
         if (!this.whole || this.whole.key !== key) {
           const copy: Rgb16Image = { width: this.stage.width, height: this.stage.height, data: this.stage.data.slice() };

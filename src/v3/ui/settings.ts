@@ -5,8 +5,14 @@
  */
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_CONTROLS, sanitiseControls, type ControlsProfile } from './input/controls';
+import { setKeyOverrides, type KeyOverrides } from './input/commands';
+import { sanitiseKeyOverrides } from './input/ownKeys';
+import type { GraphicsChoice } from '../../providers/gpu/gpuFlag';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
+/** The look (skin): only colour, type, shape, depth and motion change (skins.css); 'classic' is V3 as designed. */
+export type LookChoice = 'classic' | 'clay' | 'tide' | 'graphite';
+export const LOOKS: readonly LookChoice[] = ['classic', 'clay', 'tide', 'graphite'];
 export type OverlayColour = 'copper' | 'blue' | 'yellow' | 'magenta' | 'white';
 export type OverlayStyle = 'tint' | 'outline' | 'grey';
 
@@ -20,10 +26,11 @@ export const OVERLAY_HEX: Record<OverlayColour, string> = {
   copper: '#e8743c', blue: '#4ea8de', yellow: '#f2d14b', magenta: '#d65db1', white: '#ffffff',
 };
 
-export interface GestureSwitches { swipe: boolean; pinch: boolean; doubleTap: boolean; hold: boolean }
+export interface GestureSwitches { swipe: boolean; pinch: boolean; doubleTap: boolean; hold: boolean; twoFingerTap: boolean }
 
 export interface V3Settings {
   theme: ThemeChoice;
+  look: LookChoice;
   textScale: TextScale;
   calmMotion: boolean;
   calmReadouts: boolean;
@@ -33,18 +40,28 @@ export interface V3Settings {
   controls: ControlsProfile;
   /** Edit my best: Auto edits every pick in the background (on), or edit by hand with Auto per photo (off). Remembered. */
   autoEditAll: boolean;
+  /** Settings › Shortcuts: your own keys (input/ownKeys.ts); empty means the usual keys. */
+  keys: KeyOverrides;
+  /** Settings › Shortcuts: show each button's key beside its name ("Picks G"). Off by default, so buttons stay short. */
+  keyHints: boolean;
+  /** Settings › Graphics processor: Auto (the graphics processor may draw the edit picture once its self-test passes) or Off. */
+  graphics: GraphicsChoice;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
   theme: 'auto',
+  look: 'classic',
   textScale: 1,
   calmMotion: false,
   calmReadouts: false,
   leftHanded: false,
   overlay: { colour: 'copper', style: 'tint' },
-  gestures: { swipe: true, pinch: true, doubleTap: true, hold: true },
+  gestures: { swipe: true, pinch: true, doubleTap: true, hold: true, twoFingerTap: true },
   controls: DEFAULT_CONTROLS,
   autoEditAll: true,
+  keys: {},
+  keyHints: false,
+  graphics: 'auto',
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -58,6 +75,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
   const d = DEFAULT_SETTINGS;
   return {
     theme: oneOf<ThemeChoice>(['auto', 'dark', 'light'], value.theme, d.theme),
+    look: oneOf<LookChoice>(LOOKS, value.look, d.look),
     textScale: oneOf<TextScale>(TEXT_SCALES, value.textScale, d.textScale),
     calmMotion: bool(value.calmMotion, d.calmMotion),
     calmReadouts: bool(value.calmReadouts, d.calmReadouts),
@@ -66,9 +84,13 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     gestures: {
       swipe: bool(gestures.swipe, d.gestures.swipe), pinch: bool(gestures.pinch, d.gestures.pinch),
       doubleTap: bool(gestures.doubleTap, d.gestures.doubleTap), hold: bool(gestures.hold, d.gestures.hold),
+      twoFingerTap: bool(gestures.twoFingerTap, d.gestures.twoFingerTap),
     },
     controls: value.controls === undefined ? d.controls : sanitiseControls(value.controls),
     autoEditAll: bool(value.autoEditAll, d.autoEditAll),
+    keys: sanitiseKeyOverrides(value.keys),
+    keyHints: bool(value.keyHints, d.keyHints),
+    graphics: oneOf<GraphicsChoice>(['auto', 'off'], value.graphics, d.graphics),
   };
 }
 
@@ -104,13 +126,14 @@ let current: V3Settings | null = null;
 const listeners = new Set<() => void>();
 
 export function getSettings(): V3Settings {
-  if (!current) current = read();
+  if (!current) { current = read(); setKeyOverrides(current.keys); }
   return current;
 }
 
 /** Changes settings now (every place follows) and saves them when storage allows. */
 export function updateSettings(change: (now: V3Settings) => V3Settings): void {
   current = sanitiseSettings(change(getSettings()));
+  setKeyOverrides(current.keys);
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(current)); } catch { /* kept for this window only */ }
   for (const listener of listeners) listener();
 }

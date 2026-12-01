@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MOST_PERCENT, TILE, clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
-  panForNavigator, scaleForPercent, tileRects, truePercent, visibleRect,
+  MOST_PERCENT, MOST_TILES, TILE, clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
+  panForNavigator, scaleForPercent, tileGeneration, tileRects, tilesToAsk, truePercent, visibleRect,
 } from './canvasView';
 
 const frame = { width: 800, height: 600 };
@@ -88,6 +88,40 @@ test('canvas: detail tiles count device pixels (DPR 1, 2, 3), and "100%" is unch
   assert.equal(scaleForPercent(1, 0.1), 10);
 });
 
+test('canvas: any enlargement of the review picture on device pixels asks for detail (the owner\'s 2880 × 1620 screen at 150%)', () => {
+  // A 45 MP frame (8256 px) at Fit in Edit on a 1,920 × 1,080 CSS window at DPR 1.5 (measured: "Zoom 17%"): the review
+  // picture (2560 px) is drawn at 0.84 device px per pixel there, so no detail.
+  const ratio = 0.17;
+  assert.equal(needsDetail(1, ratio, 2560, 8256, 1.5), false, 'Fit: shown smaller than it is');
+  // One step in (33%): 0.5 device px per original px, the review picture holds 0.31: enlarged 1.6 times, so detail.
+  assert.equal(needsDetail(0.33 / ratio, ratio, 2560, 8256, 1.5), true, '33% at DPR 1.5');
+  // Just past what the review picture holds (2% enlargement) is enlargement; 1.05 used to let it through.
+  assert.equal(needsDetail((2560 / 8256) * 1.02 / (ratio * 1.5), ratio, 2560, 8256, 1.5), true, '2% enlarged needs detail');
+  assert.equal(needsDetail((2560 / 8256) * 0.999 / (ratio * 1.5), ratio, 2560, 8256, 1.5), false, 'not enlarged: the review picture');
+});
+
+test('canvas: the detail step keeps at least one tile pixel per device pixel, a power of two', () => {
+  assert.equal(detailStep(1.5), 1, '100% at DPR 1.5: full size');
+  assert.equal(detailStep(1), 1, '1:1 on device pixels: full size');
+  assert.equal(detailStep(0.99), 1, 'a hair under 1:1 still needs full size (step 2 would be enlarged 1.98 times)');
+  assert.equal(detailStep(0.75), 1, '50% at DPR 1.5');
+  assert.equal(detailStep(0.5), 2, '33% at DPR 1.5 (0.5 device px per original px): every other pixel');
+  assert.equal(detailStep(0.375), 2, '25% at DPR 1.5');
+  assert.equal(detailStep(0.25), 4);
+  assert.equal(detailStep(0.2), 4, 'never coarser than the screen: 0.2 × 8 = 1.6 > 1');
+  for (const m of [0.07, 0.13, 0.3, 0.49, 0.51, 0.74, 0.9]) {
+    const s = detailStep(m);
+    assert.ok(m * s <= 1 + 1e-9, `step ${s} at ${m}: at most one device px per tile px (never enlarged)`);
+    assert.ok(m * s * 2 > 1, `step ${s} at ${m}: the coarsest such step`);
+  }
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(detailStep(bad), 1, `bad input ${bad}: full size`);
+  // Between Fit and 100% the tile count stays near 100%'s: a 2250 × 1350 device-px frame at 33% (0.5) with step 2.
+  const visible = { x: 0, y: 0, width: 2250 / 0.5, height: 1350 / 0.5 };
+  const big = { width: 8256, height: 5504 };
+  assert.ok(tileRects(visible, big, TILE * detailStep(0.5), Number.POSITIVE_INFINITY).length <= 24, 'about as many tiles as 100%');
+  assert.ok(tileRects(visible, big, TILE, Number.POSITIVE_INFINITY).length > MOST_TILES, 'full-size tiles there would be more than are asked for');
+});
+
 test('canvas: the navigator box and moving the view from it stay inside the limits', () => {
   assert.deepEqual(navigatorBox(null, pixels), { x: 0, y: 0, w: 1, h: 1 });
   const box = navigatorBox({ x: 3600, y: 2700, width: 800, height: 600 }, pixels);
@@ -101,4 +135,50 @@ test('canvas: the navigator box and moving the view from it stay inside the limi
   assert.deepEqual(nudgePan({ x: 0, y: 0 }, 'ArrowLeft', false, frame), { x: 80, y: 0 });
   assert.deepEqual(nudgePan({ x: 0, y: 0 }, 'ArrowDown', true, frame), { x: 0, y: -300 });
   assert.equal(nudgePan({ x: 0, y: 0 }, 'KeyA', false, frame), null);
+});
+
+test('detail tiles: a change of step asks for every new tile, even one at an old tile\'s origin', () => {
+  const big = { width: 8256, height: 5504 };
+  const view = { x: 0, y: 0, width: 4096, height: 2048 };
+  // 33% on a 1.5 screen: step 2, a 1,024 grid; then 50%: step 1, a 512 grid. A quarter of the new origins match old ones.
+  const oldGen = tileGeneration('a', 3, 2), newGen = tileGeneration('a', 3, 1);
+  const old = tileRects(view, big, TILE * 2);
+  const held = { generation: oldGen, origins: new Set(old.map((r) => `${r.x},${r.y}`)) };
+  const next = tileRects(view, big, TILE);
+  assert.ok(next.some((r) => held.origins.has(`${r.x},${r.y}`)), 'the grids share origins');
+  assert.deepEqual(tilesToAsk(next, held, newGen), next, 'every tile of the new step is asked for');
+  // And back from 50% to 33%: every step-2 origin lies on the step-1 grid.
+  const held1 = { generation: newGen, origins: new Set(next.map((r) => `${r.x},${r.y}`)) };
+  assert.deepEqual(tilesToAsk(old, held1, oldGen), old);
+  // A new exact render (seq) at the same step: all asked for again.
+  assert.deepEqual(tilesToAsk(next, held1, tileGeneration('a', 4, 1)), next);
+  // Same generation: only the tiles not yet held.
+  const half = { generation: newGen, origins: new Set(next.slice(0, 3).map((r) => `${r.x},${r.y}`)) };
+  assert.deepEqual(tilesToAsk(next, half, newGen), next.slice(3));
+});
+
+// Owner, 1 Dec 2026: 100% "says full detail but it still doesn't look it". Tiles drawn inside the scaled zoom layer land
+// on fractional device pixels and are blended; drawn in screen space they land on whole device pixels.
+test('detail tiles in screen space: at 100% each tile is its own size on whole device pixels, and neighbours meet', async () => {
+  const { tileScreenRects, scaleForPercent, fitRatio } = await import('./canvasView');
+  const pixels = { width: 6048, height: 4032 }, frame = { width: 1101.3, height: 733.7 };
+  for (const dpr of [1, 1.25, 1.5, 2]) {
+    const ratio = fitRatio(frame, pixels);
+    const scale = scaleForPercent(1, ratio * dpr);
+    const pan = { x: 123.37, y: -45.81 };
+    const rects = [{ x: 2048, y: 1536, width: 512, height: 512 }, { x: 2560, y: 1536, width: 512, height: 512 }, { x: 5632, y: 3584, width: 416, height: 448 }];
+    const [a, b, c] = tileScreenRects(rects, pixels, frame, { scale, pan }, ratio, dpr);
+    for (const r of [a, b, c]) assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y), `whole device pixels at dpr ${dpr}`);
+    assert.deepEqual([a.width, a.height, b.width, c.width, c.height], [512, 512, 512, 416, 448], `copied pixel for pixel at dpr ${dpr}`);
+    assert.equal(b.x, a.x + a.width, 'neighbours meet without a gap or overlap');
+  }
+});
+
+test('percentages in device pixels: 100% on a 1.5x screen is two thirds of a CSS pixel per original pixel', async () => {
+  const { scaleForPercent, truePercent, fitRatio } = await import('./canvasView');
+  const ratio = fitRatio({ width: 1200, height: 800 }, { width: 6048, height: 4032 });
+  const scale = scaleForPercent(1, ratio * 1.5);
+  assert.ok(Math.abs(scale * ratio - 1 / 1.5) < 1e-9);
+  assert.equal(truePercent(scale, ratio * 1.5), 100);
+  assert.equal(truePercent(scale, ratio), 67, 'the same view was "67%" in CSS pixels');
 });

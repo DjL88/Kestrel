@@ -5,7 +5,32 @@ device: InFlight's own RAW decoder (`crates/kestrel-raw`, as the `src/assets/was
 the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `encodeTiff16`). No learned model in a
 Job. Optionally, the V3 subject models on a small preview ("Cloud analyse" below), from pinned, SHA-256-checked files.
 
-**Not deployed.** Nothing in this folder creates cloud resources. See "Deploying" below for what the owner would approve.
+**Deployed 1 Dec 2026 (owner approved):** Cloud Run service `inflight-processing` in `kestrel-hosting`, europe-west2,
+`https://inflight-processing-yfzmbwvixq-nw.a.run.app`.
+
+| | Live (revision 00005, 1 Dec 2026 afternoon) |
+|---|---|
+| Machine | **2 vCPU / 8 GiB**, request concurrency **2**, timeout 15 min, startup CPU boost. Measured: the analyser's own JavaScript (preview decode, resizing, the outline grid) runs on one thread per instance, so a 4-vCPU instance sat at about 25% CPU; twice as many 2-vCPU instances did the same shoot twice as fast for half the price |
+| Scale | **min 0** (no idle cost), **max 20** instances, set both on the revision and on the service (`gcloud run services update --max 20`: a service-level cap of 5 from the first deploy had silently limited every run to 5 instances); `INFLIGHT_PROCESSING_INSTANCES=20`, so `GET /v1/about` says `instances: 20` and the app sends up to `concurrency × instances` photos at once (`serviceLanes`, at most 32) |
+| Uploads | the private bucket `kestrel-hosting-inflight-processing` (`INFLIGHT_PROCESSING_BUCKET`): V4 signed URLs, public access prevented, uniform access, no versioning, **no soft delete**, every object deleted after **1 day** whatever happens, CORS for the app's origins only. The service deletes an upload as soon as it reads it and a result about 11 minutes after answering. Any instance can run any job, so session affinity is no longer needed for uploads |
+| Identity | its own account `inflight-processing@kestrel-hosting.iam.gserviceaccount.com`: `roles/storage.objectUser` on that bucket only, `roles/iam.serviceAccountTokenCreator` on itself (to sign URLs without a key file), `secretAccessor` on `inflight-processing-token` only. The default compute account no longer reads the token |
+| Token | Secret Manager `inflight-processing-token`, read as `INFLIGHT_PROCESSING_TOKEN`; the person pastes it in Settings › Cloud processing. The service is reachable by anyone at the IAM level (`allUsers` invoker: a browser cannot carry a Google identity), and every POST is refused without the token, before a byte of the photo is read |
+| Transport | end-to-end HTTP/2 (`--use-http2`, `INFLIGHT_PROCESSING_HTTP2=1`) |
+| Image | `europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit>`, built by `gcloud builds submit --machine-type e2-highcpu-8` from a minimal context (`git archive` of the paths the Dockerfile copies; about 2.5 min). No cloudbuild file in the repository, so nothing builds by accident |
+| Price (Cloud Billing catalogue, europe-west2, request-based, GBP, 1 Dec 2026) | CPU £0.0000256 per vCPU-second, memory £0.0000027 per GiB-second: **about £0.26 per busy instance-hour** (2 vCPU / 8 GiB), so at most about £5.20 an hour with all 20 busy. One always-warm instance (min 1, idle rate £0.0000027 per vCPU- and GiB-second) would cost about £70 a month, so min stays 0 |
+
+Measured at shoot scale (`scripts/processing/cloud-bench.ts`, CC0 Commons photos as the app's ≤512 px previews, sent as
+the app sends them, from the owner's Windows laptop over home broadband; numbers are in the PR and on #890).
+
+To redeploy (PowerShell; `env.yaml` holds the variables above except the token):
+
+```powershell
+gcloud builds submit --project kestrel-hosting --region europe-west2 --machine-type e2-highcpu-8 --tag europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit> <minimal context>
+gcloud run deploy inflight-processing --project kestrel-hosting --region europe-west2 --image europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit> --service-account inflight-processing@kestrel-hosting.iam.gserviceaccount.com --cpu 2 --memory 8Gi --concurrency 2 --min-instances 0 --max-instances 20 --timeout 900 --use-http2 --cpu-boost --env-vars-file env.yaml --set-secrets INFLIGHT_PROCESSING_TOKEN=inflight-processing-token:latest
+gcloud run services update inflight-processing --project kestrel-hosting --region europe-west2 --max 20
+```
+
+Nothing in this folder creates cloud resources. "Deploying" below lists the decisions as they were put to the owner.
 
 ## How the app uses it
 
@@ -16,7 +41,7 @@ Job. Optionally, the V3 subject models on a small preview ("Cloud analyse" below
   on the device exactly as before and nothing is contacted. With it on, the app asks the service what it can do
   (`GET /v1/about`), plans the save with `planProcessingJob` (only the photos being saved, RAW only), and checks the
   **break-even** (`breakEven` in `src/core/processingTarget.ts`): the cloud is offered only when it is estimated at least
-  20% faster than this device, sending and receiving included. Otherwise the save runs here and the person is told why.
+  25% faster than this device (the owner's 25% rule), sending and receiving included. Otherwise the save runs here and the person is told why.
   When it is faster, the person sees the consent words, the size/time/cost estimate and the break-even, and chooses
   **Send and save** or **Save on this device**. Nothing leaves the device before Send.
 - The engine (`exportPhotosNow` in `src/v3/engine/engine.ts`) then sends the confirmed RAWs to the service, as many at
@@ -79,11 +104,13 @@ Measured on this repository's cloud container (4 vCPU, 15 GB), 30 Nov 2026, synt
 | WebAssembly, one thread (what the browser does) | 24.7 s | — |
 | Native `inflight-develop16`, 4 threads | 4.0 s | identical (0 of 73,156,608 differ) |
 
-End-to-end timings from the real V3 UI are in the PR description. The CC0 Nikon Z 8 NEFs
-(`node scripts/fetch-raw-samples.mjs --raw-gate`) could not be fetched in that container (raw.pixls.us is not on its
-network allowlist), so native/WebAssembly equality on Nikon HE and lossless files is **not yet measured**; the unit
-test `the native develop gives the same 16-bit samples...` runs on the synthetic fixture, and should be re-run with
-`KESTREL_RAW_SAMPLES` on real files before the native path is relied on for them.
+End-to-end timings from the real V3 UI are in the PR description.
+
+On the CC0 Nikon Z 8 NEFs (`node scripts/fetch-raw-samples.mjs --raw-gate`), measured 1 Dec 2026, the native develop
+equals the WebAssembly byte for byte: 0 of 136,323,072 samples differ on the 14-bit lossless file (default threads and
+`RAYON_NUM_THREADS=2`) and on the High Efficiency ★ file. The raw-gate CI job now checks this on every develop change
+(`scripts/raw-gate/parity.ts`). Saved JPEGs come from InFlight's own encoder (`src/core/jpegEncode.ts`, the same bytes
+as jpeg-js 0.4.4) here and in the app, not the browser's, so a cloud save is the same file the device saves.
 
 ## Run it on this computer
 
@@ -196,7 +223,7 @@ stand-in models, in CI) and the opt-in real-model comparison `tests/v3-cloud-ana
 - The control plane's sign-in, credits and consent ledger are left out on purpose: subscriptions come later. The runner's
   `authorise()` hook is where a control-plane session token goes when they are added.
 
-## Deploying: what the owner must approve (none of it has been done)
+## Deploying: the decisions as they were put to the owner (all taken and deployed 1 Dec 2026; see "Deployed" above)
 
 Nothing in this repository creates a cloud resource, and no step below has been run. Each needs the owner's explicit
 go-ahead, in this order:
@@ -205,15 +232,16 @@ go-ahead, in this order:
    to zero. Approve: the project to use, a monthly budget with an alert, and a maximum instance count (suggest 3).
 2. **Machine size.** Approve CPU and memory per instance. Suggested: 4 vCPU, 8 GiB, concurrency 4 (the pool takes
    `min(CPUs, memory / 1.5 GB)` = 4 photos at once), request timeout 15 minutes, CPU always allocated during requests.
-3. **Large files.** Cloud Run limits an HTTP/1 request and answer to 32 MiB. The service already does the two-step
-   upload, but with `MemoryBlobStore` an upload and its job must reach the **same instance**. Approve one of:
-   (a) session affinity plus min-instances 1 (simple; uploads stay in that instance's memory; a restart loses only
-   in-flight uploads, which the app then makes on the device); or (b) a private Cloud Storage bucket used only as
-   a per-job transit area: each object deleted by the service when its job ends, the bucket's shortest lifecycle delete
-   rule (1 day) as a backstop, no listing permission for anyone, and a `BlobStore` that returns V4 signed URLs (not
-   built: needs the bucket, a service account with `storage.objects.create/get/delete` on it only, and
-   `iam.serviceAccounts.signBlob`). Under (b) the consent words' "at the latest after 15 minutes" must change to the
-   bucket's backstop before it ships. Never a library: no listing, browsing or reuse (owner decision).
+3. **Large files: a private transit bucket (built, not created).** Cloud Run limits an HTTP/1 request and answer to
+   32 MiB. With `MemoryBlobStore` the two-step upload's PUT goes to the service itself, so a RAW over 32 MiB is still
+   refused there, and session affinity would not change that. `bucketStore.ts` (set `INFLIGHT_PROCESSING_BUCKET`) hands
+   out the bucket's own V4 signed URLs instead, signed as in #919: the RAW goes straight to the bucket and the result
+   comes back from it, and any instance can run any job. The service deletes each upload as soon as it has read it and
+   each result about 11 minutes after answering (best effort: Cloud Run may pause or stop an idle instance first); the
+   bucket's one-day lifecycle rule is the backstop; nobody can list it. The receipt never says a bucket result was
+   deleted. **Before this ships, change the consent words' "at the latest after 15 minutes" to the one-day backstop**,
+   or approve a design that guarantees 15 minutes. Never a library: no listing, browsing or reuse (owner decision).
+   Terraform for the bucket, its service account and the service: `infra/gcp/inflight-processing.tf` (below).
 4. **Secret.** Create `INFLIGHT_PROCESSING_TOKEN` in Secret Manager (or, later, the control plane's session check in
    place of a shared token). Never in the image or the app.
 5. **Origins and address.** Set `INFLIGHT_PROCESSING_ORIGINS` to the web app's origins (the /V2Proto preview first) and
@@ -225,6 +253,46 @@ go-ahead, in this order:
    stays off until each person switches it on, and every save still asks.
 8. **Privacy wording.** Approve the consent text (`cloudConsentText`) and the receipt wording as they stand, since
    photos would then leave the person's device for the first time.
+
+### Terraform: what to run, in order (none of it has been run)
+
+`infra/gcp/inflight-processing.tf`. Everything is behind `inflight_processing_enabled = false`, so `terraform plan` with
+the defaults shows no change.
+
+1. **APIs** (the apply enables them): `run.googleapis.com`, `artifactregistry.googleapis.com`,
+   `cloudbuild.googleapis.com`, `iamcredentials.googleapis.com` (signing URLs as itself), `secretmanager.googleapis.com`,
+   `storage.googleapis.com`.
+2. **Budget alert first.** `billing_account_id` and `monthly_budget` (`infra/gcp/main.tf` alerts at 50%, 90% and 100%;
+   Google does not stop spending).
+3. **First apply**, `-var inflight_processing_enabled=true`. It creates: the private bucket `<project>-inflight-processing`
+   (public access prevention, no versioning, no soft delete, deletes everything after one day, CORS for the app's
+   origins); the `inflight-processing` service account with `roles/storage.objectUser` on that bucket only and
+   `roles/iam.serviceAccountTokenCreator` on itself (V4 signing without a key file); the empty secret
+   `inflight-processing-token`, readable by that account only. No service yet.
+4. **Token:** `openssl rand -base64 32 | gcloud secrets versions add inflight-processing-token --data-file=-`.
+5. **Image:** build from a `main` commit and push to `europe-west2-docker.pkg.dev/<project>/kestrel/inflight-processing:<sha>`.
+6. **Second apply**, `-var inflight_processing_image=<that image>`: the Cloud Run service, 4 vCPU, 16 GiB, 4 photos at once
+   (`INFLIGHT_PROCESSING_JOB_MB=3800`: the native develop of a 45 MP Z 8 RAW peaked at 2.54 GB on its own, so the
+   service's 1,500 MB default would put too many 45 MP photos on one instance), at most 3 instances, scale to zero,
+   15-minute timeout.
+7. **Who may call it:** `-var 'inflight_processing_invokers=["user:<owner's Google account>"]'`. It is never public in this
+   plan (a validation refuses `allUsers`). Cloud Run's sign-in uses the `Authorization` header, which the service's own
+   token also uses, so a test caller sends the Google identity token in `X-Serverless-Authorization` and the service
+   token in `Authorization` (UNVERIFIED). The app cannot do that, so opening it to the app's users needs the control
+   plane's session check in front of it, which is not built.
+
+**Expected cost per 1,000 RAWs (45 MP).** An estimate only, from europe-west2 list prices as known on 30 Nov 2026 (about
+$0.0000336 per vCPU-second, $0.0000035 per GiB-second, internet egress about $0.12 per GB); check Google's pricing
+calculator before approving. Compute assumes about 20 instance-seconds a photo on 4 vCPU and 16 GiB, a cautious guess:
+nothing has been deployed, so Cloud Run's real time per photo is unmeasured.
+
+| Job | Compute | Egress (results to the app) | Total |
+|---|---|---|---|
+| Export, 2,048 px JPEG (~1 MB) | about $3.80 | about $0.12 | **about $4** |
+| Export, full-size JPEG (~15 MB) | about $3.80 | about $1.80 | **about $6** |
+| Develop, full-size 16-bit TIFF (~272 MB) | about $3.80 | about $33 | **about $37** |
+
+Uploads into Google Cloud are free; objects are held for minutes (a day at most); bucket operations cost a few cents.
 
 ### Also for cloud analyse (none of it done)
 

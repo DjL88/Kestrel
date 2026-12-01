@@ -144,7 +144,7 @@ test('Edit: Strength draws a Preview at once, then the status reads Exact', asyn
   await expect(page.getByTestId('v3-strength').locator('output')).toHaveText('99%');
 });
 
-test('phone: the sheet holds the tabs in its header, the photo keeps its share, one bottom bar, Share in thumb reach', async ({ page }, testInfo) => {
+test('phone: the sheet holds the tabs in its header, the photo keeps its share, one bottom bar, Undo, Redo and Share in the top bar', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'phone layout');
   await openEdit(page, 2, { rest: true });
   const sheet = page.getByTestId('v3-edit-sheet');
@@ -156,8 +156,17 @@ test('phone: the sheet holds the tabs in its header, the photo keeps its share, 
   const view = page.viewportSize()!;
   const frameAt = async () => (await page.getByTestId('v3-edit-canvas').boundingBox())!.height / view.height;
   const atPeek = await frameAt();
-  const share = (await page.getByTestId('v3-share-photo').boundingBox())!;
-  expect(share.y).toBeGreaterThan(view.height * 0.66);
+  // Owner, 1 Dec: Undo, Redo and Share sit in the top bar (no thumb row in Edit), each a 44 px target, so the photo
+  // has the room; the photo's area is about two thirds of the screen at rest.
+  await expect(page.getByTestId('v3-thumbrow')).toHaveCount(0);
+  const top = page.locator('.v3-topbar');
+  for (const control of [top.getByRole('button', { name: /^Undo$/ }), top.getByRole('button', { name: /^Redo$/ }), top.getByTestId('v3-share-photo')]) {
+    const box = (await control.boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual((await top.boundingBox())!.height + 1);
+    expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+  }
+  await expect(top.getByTestId('v3-share-photo')).toHaveAccessibleName('Export this photo');
+  expect(atPeek).toBeGreaterThanOrEqual(0.66);
   // Half: the photo's area keeps at least 45% of the screen's height (spec section 3).
   await page.getByTestId('v3-sheet-grip').click();
   await expect(sheet).toHaveAttribute('data-sheet', 'half');

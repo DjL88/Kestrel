@@ -265,3 +265,202 @@ test('a small subject\'s species crop comes from the larger picture when there i
   assert.equal(speciesSource({ width: 512, height: 384 }, { x: 0.41, y: 0.54, w: 0.02, h: 0.07 }), false);
   assert.equal(SMALL_SPECIES_PX, 64);
 });
+
+test('an aircraft with no finder box (a helicopter) is outlined from a rough box; a bird with none is not, and no class is invented', async () => {
+  const { foundFrom } = await import('./found');
+  const run = async (label: string) => {
+    const asked: unknown[] = [];
+    const runners = stubRunners();
+    runners.boxes = async () => [];
+    runners.labels = async () => [{ label, score: 0.2 }];
+    runners.mask = async (_picture, box) => { asked.push(box); return { width: 4, height: 4, data: [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0], confidence: 'high' as const }; };
+    const p = createPhotoPipeline({ plan, runners });
+    p.add(photo('a', { role: 'pick', focusBox: null }));
+    await settle();
+    return { asked, results: p.results('a')!, readiness: p.readiness('a') };
+  };
+  const heli = await run('helicopter');
+  assert.deepEqual(heli.asked, [null], 'the masking engine is asked with no box: it prompts from the classical subject');
+  assert.equal(heli.results.subject?.box ?? null, null, 'no finder box is made up');
+  assert.equal(heli.results.mask?.prompt, 'rough');
+  assert.deepEqual(heli.results.mask?.box, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+  const found = foundFrom(heli.results)!;
+  assert.equal(found.subject?.source, 'outline');
+  assert.equal(found.subject?.prompt, 'rough-box');
+  assert.equal(found.subject?.confidence, 'medium', 'a rough-box outline is never high');
+  assert.equal(found.kind, 'helicopter');
+  assert.equal(found.species, null);
+
+  const bird = await run('bird');
+  assert.deepEqual(bird.asked, [], 'only aircraft get a rough-box outline');
+  assert.equal(bird.readiness.mask, 'classical');
+});
+
+test('pre-warm: a likely pick is half-developed and analysed but never edited; picking it hands the develop to Edit', async () => {
+  const log: string[] = [];
+  const p = createPhotoPipeline({ plan, runners: stubRunners(log) });
+  p.add(photo('a', { role: 'likely' }));
+  await settle();
+  const r = p.readiness('a');
+  assert.equal(r.develop, 'done');
+  assert.equal(r.mask, 'done');
+  assert.equal(r.edit, 'skipped', 'not edited before the person chooses');
+  assert.ok(!log.includes('edit'));
+  p.setRole('a', 'pick');
+  await settle();
+  assert.equal(p.readiness('a').edit, 'done', 'once picked, its edit runs on the develop already made');
+  assert.equal(log.filter((s) => s === 'develop').length, 1, 'developed once, not again');
+});
+
+test('pre-warm: a likely pick that stops being likely lets its develop go', async () => {
+  const p = createPhotoPipeline({ plan, runners: stubRunners() });
+  p.add(photo('a', { role: 'likely' }));
+  await settle();
+  assert.equal(p.readiness('a').develop, 'done');
+  p.setRole('a', 'rest');
+  await settle();
+  assert.equal(p.takeDevelop('a'), null, 'nothing held for a photo no longer wanted');
+  assert.equal(p.readiness('a').develop, 'skipped');
+});
+
+test('a pick set aside while its develop runs: the develop is stopped and nothing is held or edited', async () => {
+  const log: string[] = [];
+  let aborted = false;
+  let release: (() => void) | null = null;
+  const runners = {
+    ...stubRunners(log),
+    develop: (_id: string, signal: AbortSignal) => new Promise<{ half: boolean }>((resolve, reject) => {
+      log.push('develop');
+      release = () => resolve({ half: true });
+      signal.addEventListener('abort', () => { aborted = true; reject(signal.reason); });
+    }),
+  } as PipelineRunners;
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a', { role: 'pick' }));
+  await settle();
+  assert.equal(p.readiness('a').develop, 'running');
+  p.setRole('a', 'rest');
+  await settle();
+  assert.equal(aborted, true, 'the running develop is told to stop');
+  (release as (() => void) | null)?.();
+  await settle();
+  assert.equal(p.takeDevelop('a'), null, 'nothing held for a photo set aside');
+  assert.equal(log.filter((s) => s === 'develop').length, 1, 'not started again');
+  assert.ok(!log.includes('edit'), 'never edited');
+});
+
+test('a likely pick set aside before its develop starts never develops', async () => {
+  const log: string[] = [];
+  // One develop slot, taken by another photo's develop until it is let finish: 'a' waits behind it.
+  let finishBusy: (() => void) | null = null;
+  const runners = {
+    ...stubRunners(log),
+    develop: (id: string) => {
+      log.push(`develop:${id}`);
+      return id === 'busy' ? new Promise<{ half: boolean }>((resolve) => { finishBusy = () => resolve({ half: true }); }) : Promise.resolve({ half: true });
+    },
+  } as PipelineRunners;
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('busy', { role: 'pick' }));
+  p.add(photo('a', { role: 'likely' }));
+  await settle();
+  assert.ok(!log.includes('develop:a'), 'waiting behind the busy develop');
+  p.setRole('a', 'rest');
+  (finishBusy as (() => void) | null)?.();
+  await settle();
+  assert.ok(!log.includes('develop:a'), 'its waiting develop was dropped, not run once the slot came free');
+  assert.equal(p.readiness('a').develop, 'skipped');
+});
+
+test('cloud lanes: a shoot routed to the cloud is analysed as wide as the service takes, not one photo per model', async () => {
+  let inFlight = 0;
+  let most = 0;
+  const gates: (() => void)[] = [];
+  const held = () => new Promise<void>((resolve) => { inFlight += 1; most = Math.max(most, inFlight); gates.push(() => { inFlight -= 1; resolve(); }); });
+  const runners: PipelineRunners = {
+    ...stubRunners(),
+    boxes: async () => { await held(); return []; },
+    cloudLanes: { boxes: async () => 6 },
+  };
+  const p = createPhotoPipeline({ plan: { workers: 2, developSlots: 1, memoryBudgetMB: 600 }, runners });
+  for (let i = 0; i < 10; i += 1) p.add(photo(`p${i}`));
+  await settle();
+  assert.equal(most, 6, 'six boxes requests at once (the service\'s lanes), though this device has two workers and one RF-DETR session');
+  while (gates.length) { gates.shift()!(); await settle(); }
+  for (let i = 0; i < 10; i += 1) assert.equal(p.readiness(`p${i}`).subject, 'done');
+  p.dispose();
+});
+
+test('cloud lanes: with the cloud not routed (0 lanes) the model stays one photo at a time on this device', async () => {
+  let inFlight = 0;
+  let most = 0;
+  const runners: PipelineRunners = {
+    ...stubRunners(),
+    boxes: async () => { inFlight += 1; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 5)); inFlight -= 1; return []; },
+    cloudLanes: { boxes: async () => 0 },
+  };
+  const p = createPhotoPipeline({ plan, runners });
+  for (let i = 0; i < 5; i += 1) p.add(photo(`q${i}`));
+  for (let i = 0; i < 20 && most < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(most, 1);
+});
+
+/** Wait for a real asynchronous stage transition without relying on a fixed number of event-loop ticks. */
+async function waitForPipeline(predicate: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !predicate(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(predicate(), 'pipeline did not settle');
+}
+
+test('a hung model status, cache or cloud-lane check cannot strand the pick before its edit', async () => {
+  const runners = stubRunners();
+  const never = <T>(): Promise<T> => new Promise(() => {});
+  runners.usable = { boxes: () => never<boolean>() };
+  runners.cloudLanes = { labels: () => never<number>() };
+  const p = createPhotoPipeline({
+    plan, runners, preflightTimeoutMs: 5,
+    cache: { get: () => never<unknown>(), put: () => {} },
+  });
+  try {
+    p.add(photo('blocked', { role: 'pick' }));
+    await waitForPipeline(() => p.readiness('blocked').edit === 'done');
+    assert.equal(p.readiness('blocked').subject, 'classical');
+    assert.equal(p.readiness('blocked').labels, 'done');
+    assert.equal(p.readiness('blocked').readyToEdit, true);
+  } finally { p.dispose(); }
+});
+
+test('a hung preview falls back and a late bitmap is released exactly once', async () => {
+  const runners = stubRunners();
+  let finish!: (value: typeof picture & { release: () => void }) => void;
+  let released = 0;
+  const pending = new Promise<typeof picture & { release: () => void }>((resolve) => { finish = resolve; });
+  const p = createPhotoPipeline({ plan, runners, pictureTimeoutMs: 5 });
+  try {
+    p.add(photo('blocked-preview', { role: 'pick', picture: () => pending }));
+    await waitForPipeline(() => p.readiness('blocked-preview').edit === 'done');
+    assert.equal(p.readiness('blocked-preview').subject, 'classical');
+    assert.equal(p.readiness('blocked-preview').mask, 'classical');
+    finish({ ...picture, release: () => { released += 1; } });
+    await waitForPipeline(() => released === 1);
+    await settle();
+    assert.equal(released, 1);
+  } finally { p.dispose(); }
+});
+
+test('replacing the same id invalidates an outstanding answer for its old file', async () => {
+  const runners = stubRunners();
+  let oldAnswer!: (value: Awaited<ReturnType<NonNullable<PipelineRunners['boxes']>>>) => void;
+  const pending = new Promise<Awaited<ReturnType<NonNullable<PipelineRunners['boxes']>>>>((resolve) => { oldAnswer = resolve; });
+  let reads = 0;
+  runners.boxes = async () => ++reads === 1 ? pending : [];
+  const p = createPhotoPipeline({ plan, runners });
+  try {
+    p.add(photo('replaced'));
+    await waitForPipeline(() => reads === 1);
+    p.add(photo('replaced', { key: 'new-file' }));
+    oldAnswer([{ label: 'bird', score: 0.99, box: { x: 0.35, y: 0.35, w: 0.2, h: 0.2 } }]);
+    await waitForPipeline(() => p.readiness('replaced').labels === 'done');
+    assert.equal(p.results('replaced')?.subject?.source, 'focus-point');
+    assert.equal(reads, 2);
+  } finally { p.dispose(); }
+});

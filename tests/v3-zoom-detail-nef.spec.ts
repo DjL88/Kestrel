@@ -49,7 +49,8 @@ test('Z 8 NEF: 100% full detail says what it is doing, moves, and completes', as
   // It moved: at least one "… s" count was seen rising, or it was quick enough to need none.
   const seconds = said.map((s) => /(\d+) s\b/.exec(s.word)?.[1]).filter(Boolean).map(Number);
   if (total > 5) expect(Math.max(...seconds, 0)).toBeGreaterThan(0);
-  await expect(screen).toHaveText('On screen: full detail');
+  // A RAW's full detail is from the sensor, and a high-density screen's enlargement is said (owner, 1 Dec).
+  await expect(screen).toHaveText(/^On screen: sensor detail(, each pixel shown ×[\d.]+ by this screen)?$/);
 
   // Zoom out and in again: the full develop is kept where the device has room (Chromium reports 8 GB here or not).
   const memory = await page.evaluate(() => (navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? null);

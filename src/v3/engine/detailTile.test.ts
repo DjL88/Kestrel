@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { frameAndEditRgb16, type Rgb16Image } from '../../core/master16';
+import { finishStageRgb16, frameAndEditRgb16, type Rgb16Image } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
-import { cropRgb16, DetailSession, KEEP_TILES, stageFull, tilesFor } from './detailTile';
+import { cropRgb16, DetailSession, KEEP_TILES, shrinkRegion, stageFull, tilesFor } from './detailTile';
 
 /** A noisy, textured 16-bit picture (synthetic). */
 function picture(width = 300, height = 220): Rgb16Image {
@@ -38,7 +38,7 @@ for (const [name, recipe] of [
     const session = new DetailSession('a', staged, await stageFull(staged, recipe));
     const rects = [{ x: 0, y: 0, width: 128, height: 128 }, { x: 128, y: 64, width: 128, height: 128 }, { x: 256, y: 192, width: 44, height: 28 }];
     const tiles = session.tiles(recipe, rects);
-    assert.ok(tiles);
+    assert.ok(tiles && tiles !== 'outside');
     for (const tile of tiles) assert.deepEqual(tile.picture.data, cropRgb16(full, tile.rect).data, `tile at ${tile.rect.x},${tile.rect.y}`);
   });
 }
@@ -53,3 +53,102 @@ test('tiles are cached; a changed stage asks for a new develop', async () => {
   for (let i = 0; i < KEEP_TILES + 4; i += 1) session.tiles(recipe, [{ x: i, y: 0, width: 8, height: 8 }]);
   assert.equal(session.tiles({ ...recipe, denoiseOwn: 1 }, [{ x: 0, y: 0, width: 8, height: 8 }]), null);
 });
+
+// ---- Detail between Fit and 100%: tiles at a step (canvasView.ts detailStep) ----------------------------------------
+
+test('shrinkRegion averages each step × step block, clipping the last ones at the picture edge', () => {
+  const p: Rgb16Image = { width: 5, height: 3, data: new Uint16Array(5 * 3 * 3) };
+  for (let i = 0; i < 15; i += 1) p.data.fill(i * 100, i * 3, i * 3 + 3);
+  const s = shrinkRegion(p, { x: 0, y: 0, width: 5, height: 3 }, 2);
+  assert.equal(s.width, 3);
+  assert.equal(s.height, 2);
+  assert.equal(s.data[0], Math.round((0 + 100 + 500 + 600) / 4), 'a whole 2 × 2 block');
+  assert.equal(s.data[2 * 3], Math.round((400 + 900) / 2), 'the last column is one pixel wide');
+  assert.equal(s.data[(1 * 3 + 2) * 3], 1400, 'the corner block is one pixel');
+  assert.deepEqual(shrinkRegion(p, { x: 1, y: 1, width: 2, height: 1 }, 1), cropRgb16(p, { x: 1, y: 1, width: 2, height: 1 }), 'step 1 is a plain crop');
+});
+
+for (const [name, recipe] of [
+  ['tone with sharpen, texture and clarity', { exposure: 0.3, warmth: 0, colour: 0, sharpen: 0.7, texture: 0.4, clarity: 0.5 }],
+  ['denoise in the stage', { exposure: 1, warmth: 0, colour: 0, denoiseOwn: 0.8, denoise: 0.6, sharpen: 0.3 }],
+  ['a vignette (whole-frame finish)', { exposure: 0.2, warmth: 0, colour: 0, vignette: { amount: -0.5, midpoint: 0.5, roundness: 0, feather: 0.5 } }],
+] as [string, PhotoEdit][]) {
+  for (const step of [2, 4]) {
+    test(`a tile at step ${step} is the same crop of the stage shrunk by ${step} and finished at that size: ${name}`, async () => {
+      const p = picture(600, 440);
+      const staged: Rgb16Image = { ...p, data: p.data.slice() };
+      const session = new DetailSession('a', staged, await stageFull(staged, recipe));
+      // The reference: the whole stage shrunk by the step (as the working copy is shrunk), then finished whole.
+      const small = shrinkRegion(staged, { x: 0, y: 0, width: staged.width, height: staged.height }, step);
+      finishStageRgb16(small, recipe);
+      const edge = 128 * step;
+      const rects = [{ x: 0, y: 0 }, { x: edge, y: edge }, { x: 2 * edge, y: 0 }]
+        .map(({ x, y }) => ({ x, y, width: Math.min(edge, 600 - x), height: Math.min(edge, 440 - y) }))
+        .filter((r) => r.width > 0 && r.height > 0);
+      const tiles = session.tiles(recipe, rects, step);
+      assert.ok(tiles && tiles !== 'outside');
+      assert.equal(tiles.length, rects.length);
+      tiles.forEach((tile, i) => {
+        assert.deepEqual(tile.rect, rects[i], 'the rect stays in full-size pixels');
+        const want = cropRgb16(small, {
+          x: tile.rect.x / step, y: tile.rect.y / step,
+          width: Math.min(Math.ceil(tile.rect.width / step), small.width - tile.rect.x / step),
+          height: Math.min(Math.ceil(tile.rect.height / step), small.height - tile.rect.y / step),
+        });
+        assert.equal(tile.picture.width, want.width);
+        assert.equal(tile.picture.height, want.height);
+        let worst = 0;
+        for (let j = 0; j < want.data.length; j += 1) worst = Math.max(worst, Math.abs(want.data[j] - tile.picture.data[j]));
+        assert.equal(worst, 0, `tile at ${tile.rect.x},${tile.rect.y} differs by ${worst}`);
+      });
+    });
+  }
+}
+
+test('a tile asked for off the step grid is moved onto it; steps are cached apart', async () => {
+  const recipe: PhotoEdit = { exposure: 0.3, warmth: 0, colour: 0, sharpen: 0.4 };
+  const p = picture(600, 440);
+  const staged: Rgb16Image = { ...p, data: p.data.slice() };
+  const session = new DetailSession('a', staged, await stageFull(staged, recipe));
+  const asked = session.tiles(recipe, [{ x: 129, y: 3, width: 127, height: 125 }], 2);
+  assert.ok(asked && asked !== 'outside');
+  const [moved] = asked;
+  assert.deepEqual(moved.rect, { x: 128, y: 2, width: 128, height: 126 });
+  const before = session.finishes;
+  session.tiles(recipe, [{ x: 128, y: 2, width: 128, height: 126 }], 2);
+  assert.equal(session.finishes, before, 'the same tile at the same step comes from the cache');
+  const again = session.tiles(recipe, [{ x: 128, y: 2, width: 128, height: 126 }], 1);
+  assert.ok(again && again !== 'outside');
+  const [full] = again;
+  assert.equal(session.finishes, before + 1, 'another step is made, not served from the step-2 cache');
+  assert.equal(full.picture.width, 128);
+});
+for (const [name, recipe] of [
+  ['tone and detail', { exposure: 0.4, warmth: 0.2, colour: 0.1, contrast: 0.2, sharpen: 0.6, texture: 0.3, clarity: 0.4 }],
+  ['a lens edit (geometry in the whole frame\'s coordinates)', { exposure: 0.1, warmth: 0, colour: 0, lens: { distortion: 0.3, vignetting: 0.4 } }],
+] as [string, PhotoEdit][]) {
+  test(`a region session's tiles equal the whole render's: ${name}`, async () => {
+    const p = picture(420, 300);
+    const full = whole(p, recipe);
+    // The region develop gives only this part of the full-size picture (with room around the tiles asked for).
+    const region = { x: 90, y: 60, width: 260, height: 200 };
+    const part = cropRgb16(p, region);
+    const at = { x: region.x, y: region.y, fullWidth: p.width, fullHeight: p.height };
+    const session = new DetailSession('a', part, await stageFull(part, recipe, undefined, at), at);
+    assert.deepEqual([session.width, session.height], [420, 300], 'the session speaks in the full picture\'s pixels');
+    assert.deepEqual(session.holds, region);
+    const rects = [{ x: 150, y: 110, width: 64, height: 48 }, { x: 214, y: 110, width: 40, height: 48 }];
+    const tiles = session.tiles(recipe, rects);
+    assert.ok(tiles && tiles !== 'outside');
+    for (const tile of tiles) {
+      const want = cropRgb16(full, tile.rect).data;
+      let worst = 0;
+      for (let i = 0; i < want.length; i += 1) worst = Math.max(worst, Math.abs(tile.picture.data[i] - want[i]));
+      assert.ok(worst <= 1, `tile at ${tile.rect.x},${tile.rect.y}: largest difference ${worst} (16-bit)`);
+    }
+    // A tile it doesn't hold with context: develop the region around it.
+    assert.equal(session.tiles(recipe, [{ x: 0, y: 0, width: 32, height: 32 }], 1, () => false), 'outside');
+    // Step tiles (between Fit and 100%) are shrunk from the whole picture, never from a region: develop the whole.
+    assert.equal(session.tiles(recipe, rects, 2), 'outside');
+  });
+}

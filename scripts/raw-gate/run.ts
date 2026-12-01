@@ -1,7 +1,7 @@
 /**
  * RAW quality gate: does Kestrel's develop, with no edits, match or beat the camera's own JPEG of the same shot?
  *
- *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 samples (CI), against baseline.json
+ *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 and Z5 II samples (CI), against baseline.json
  *   npm run raw-gate -- --files D:/DCIM/a.NEF D:/DCIM/b.NEF --out <folder outside the repo>       your own photos
  *
  * Options:
@@ -31,9 +31,16 @@ import { instantiateRawWasm } from '../../src/providers/wasiShim';
 import { compare, crop, ncc, orient, thumbnail, type Comparison, type Picture } from './metrics';
 import { judge, missedTargets, TARGET, type Baseline, type FileMetrics } from './gate';
 import { encodePng, sideBySide } from './png';
+import { encodeJpeg } from '../../src/core/jpegEncode';
+import { readColourTag, tagSrgbJpegBytes } from '../../src/core/iccEmbed';
+import { rgb16ToRgba } from '../../src/core/master16';
+import { PARITY_JPEG_QUALITY } from './parity';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const DEFAULT_SAMPLES = ['Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF'];
+const DEFAULT_SAMPLES = [
+  'Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF',
+  'Nikon_Z5II_high_efficiency_star.NEF', 'Nikon_Z5II_high_efficiency_dx.NEF',
+];
 const DEFAULT_BASELINE = join(ROOT, 'scripts/raw-gate/baseline.json');
 
 const argv = process.argv.slice(2);
@@ -66,23 +73,42 @@ const cropCount = Number(arg('crops') ?? 8);
 
 mkdirSync(OUT, { recursive: true });
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
 const mb = () => Math.round(process.memoryUsage().rss / 1e6);
 
 let wasmModule: WebAssembly.Module | null = null;
 let cargoBinary: string | null = null;
+let jpegBinary: string | null = null;
+
+/** SHA-256 of the last develop's 16-bit bytes, and of the JPEG InFlight's own encoder makes from it (parity.ts). */
+let lastDigests: { developSha256: string; jpegSha256: string; jpegColourTag: string; recoveryEv?: number; recoverySha256?: string } | null = null;
+let nativeDevelop16: string | null = null;
 
 async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   let out: Uint8Array;
+  /** The JPEG this engine's own encoder made (WebAssembly kr_encode_jpeg16, or native inflight-jpeg). */
+  let engineJpeg: Uint8Array;
+  /** This engine's recovery offset and the digest of its recovery develop. */
+  let recovery: { ev: number; sha256: string };
   if (engine === 'wasm') {
     wasmModule ??= new WebAssembly.Module(readFileSync(join(ROOT, 'src/assets/wasm/kestrel_raw.wasm')));
     // A fresh instance per file, so the memory of the last develop is let go.
     const raw = await instantiateRawWasm(wasmModule);
     out = raw.develop16(bytes);
+    engineJpeg = raw.encodeJpeg16(out, PARITY_JPEG_QUALITY) ?? fail('this WebAssembly has no JPEG encoder (kr_encode_jpeg16): rebuild it');
+    // The recovery develop at this engine's own offset (parity.ts compares both with the native ones).
+    const ev = raw.recoveryOffset(bytes) ?? fail('this WebAssembly has no recovery develop: rebuild it');
+    const recovered = (await instantiateRawWasm(wasmModule)).develop16Recovery(bytes, ev, false) ?? fail('this WebAssembly has no recovery develop: rebuild it');
+    recovery = { ev, sha256: createHash('sha256').update(recovered.picture).digest('hex') };
   } else {
     const crate = join(ROOT, 'crates/kestrel-raw');
     if (!cargoBinary) {
-      const built = spawnSync('cargo', ['build', '--release', '--example', 'develop_full16'], { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' });
-      if (built.status !== 0) throw new Error('cargo build --release --example develop_full16 failed');
+      const built = spawnSync('cargo', ['build', '--release', '--example', 'develop_full16', '--bin', 'inflight-jpeg', '--bin', 'inflight-develop16'], { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' });
+      if (built.status !== 0) throw new Error('cargo build --release --example develop_full16 --bin inflight-jpeg failed');
+      const jpegExe = process.platform === 'win32' ? 'inflight-jpeg.exe' : 'inflight-jpeg';
+      jpegBinary = [join(crate, 'target/release', jpegExe), join(ROOT, 'target/release', jpegExe)].find(existsSync) ?? fail('inflight-jpeg binary not found after the build');
+      const developExe = process.platform === 'win32' ? 'inflight-develop16.exe' : 'inflight-develop16';
+      nativeDevelop16 = [join(crate, 'target/release', developExe), join(ROOT, 'target/release', developExe)].find(existsSync) ?? fail('inflight-develop16 binary not found after the build');
       const exe = process.platform === 'win32' ? 'develop_full16.exe' : 'develop_full16';
       cargoBinary = [join(crate, 'target/release/examples', exe), join(ROOT, 'target/release/examples', exe)].find(existsSync) ?? fail('develop_full16 binary not found after the build');
     }
@@ -91,12 +117,37 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
     if (run.status !== 0) throw new Error(`develop_full16 failed: ${String(run.stderr).slice(0, 400)}`);
     out = readFileSync(scratch);
     rmSync(scratch);
+    const encoded = spawnSync(jpegBinary!, [String(PARITY_JPEG_QUALITY)], { input: out, maxBuffer: 1 << 30 });
+    if (encoded.status !== 0) throw new Error(`inflight-jpeg failed: ${String(encoded.stderr).slice(0, 400)}`);
+    engineJpeg = new Uint8Array(encoded.stdout);
+    const offset = spawnSync(nativeDevelop16!, ['--recovery-offset'], { input: bytes, maxBuffer: 1 << 20 });
+    if (offset.status !== 0) throw new Error(`inflight-develop16 --recovery-offset failed: ${String(offset.stderr).slice(0, 400)}`);
+    const ev = Number(String(offset.stdout).trim());
+    const recovered = spawnSync(nativeDevelop16!, ['--recovery-ev', String(ev)], { input: bytes, maxBuffer: 1 << 30 });
+    if (recovered.status !== 0) throw new Error(`inflight-develop16 --recovery-ev failed: ${String(recovered.stderr).slice(0, 400)}`);
+    recovery = { ev, sha256: createHash('sha256').update(recovered.stdout).digest('hex') };
   }
   const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
   const width = view.getUint32(0, true), height = view.getUint32(4, true);
   if (out.byteLength !== 8 + width * height * 6) throw new Error(`develop returned ${out.byteLength} bytes for ${width} x ${height}`);
   const samples = new Uint16Array(width * height * 3);
   new Uint8Array(samples.buffer).set(out.subarray(8));
+  // The native and WebAssembly develops must give the same bytes, and their own JPEG encoders the same saved JPEG
+  // (parity.ts compares the engines); each engine's JPEG must also be the JavaScript encoder's, byte for byte.
+  const jsJpeg = encodeJpeg({ width, height, data: rgb16ToRgba({ width, height, data: samples }) }, PARITY_JPEG_QUALITY);
+  if (!Buffer.from(engineJpeg).equals(Buffer.from(jsJpeg))) throw new Error(`the ${engine} JPEG encoder differs from src/core/jpegEncode.ts`);
+  // The saved file is the encoder's JPEG with the sRGB tag the app adds on every path (jpegSave.ts, render.ts): its digest
+  // and its colour tag are what parity compares, so every engine proves the file it saves says sRGB.
+  const saved = tagSrgbJpegBytes(engineJpeg);
+  const tag = readColourTag(saved).kind;
+  if (tag !== 'icc') throw new Error(`the ${engine} saved JPEG carries no ICC colour tag (${tag})`);
+  lastDigests = {
+    developSha256: createHash('sha256').update(out).digest('hex'),
+    jpegSha256: createHash('sha256').update(saved).digest('hex'),
+    jpegColourTag: tag,
+    recoveryEv: recovery.ev,
+    recoverySha256: recovery.sha256,
+  };
   return { width, height, channels: 3, data: samples, max: 65535 };
 }
 
@@ -181,9 +232,11 @@ async function measure(path: string): Promise<FileReport> {
     detailRatio: r3(result.detail.ratio), gradientRatio: r3(result.detail.gradientRatio), noiseRatio: r3(result.noise.ratio),
     dE: r3(result.colour.dE), dL: r3(result.colour.dL), da: r3(result.colour.da), db: r3(result.colour.db),
     chromaRatio: r3(result.colour.chromaRatio), toneMaxDiff: r3(result.tone.maxDiff), contrastRatio: r3(result.tone.contrastRatio),
+    flatInTexture: r4(result.detail.flatKestrel), cameraFlatInTexture: r4(result.detail.flatCamera),
   };
   const facts = {
     engine,
+    ...(lastDigests ?? {}),
     developed: `${developed.width} x ${developed.height}`,
     camera: `${camera0.picture.width} x ${camera0.picture.height}`,
     cameraJpegBytes: camera0.jpegBytes,
@@ -207,7 +260,7 @@ for (const path of files) {
     const report = await measure(path);
     reports.push(report);
     const m = report.metrics;
-    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}`);
+    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}  flat-in-texture ${m.flatInTexture} (camera ${m.cameraFlatInTexture})`);
     console.log(`  ${JSON.stringify(report.facts)}`);
   } catch (error) {
     failures.push(`${label}: ${(error as Error).message}`);
@@ -218,8 +271,8 @@ for (const path of files) {
 const metrics = reports.map(r => r.metrics);
 const lines: string[] = ['# RAW quality gate: Kestrel develop against the camera\'s embedded JPEG', ''];
 lines.push(`Engine: ${engine}. Targets: detail ratio ≥ ${TARGET.detailRatio}, edge ratio ≥ ${TARGET.gradientRatio}, noise ratio ≤ ${TARGET.noiseRatio}, colour difference (OKLab ΔE ×100) ≤ ${TARGET.dE}, |ΔL| ≤ ${TARGET.dL}, tone curve gap ≤ ${TARGET.toneMaxDiff}.`, '');
-lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast |', '|---|---|---|---|---|---|---|---|---|---|---|');
-for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} |`);
+lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast | Flat in texture (camera) |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
+for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} | ${m.flatInTexture} (${m.cameraFlatInTexture}) |`);
 lines.push('');
 
 let exitCode = 0;
@@ -227,7 +280,7 @@ if (!ownPhotos) {
   const baselinePath = resolve(arg('baseline') ?? DEFAULT_BASELINE);
   if (flag('write-baseline')) {
     if (failures.length) fail(`Not writing a baseline while a sample failed:\n${failures.join('\n')}`);
-    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
+    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
     writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
     console.log(`baseline written: ${baselinePath}`);
   } else {

@@ -186,3 +186,59 @@ test('a loaded model keeps its memory counted after its task ends, until it is r
   q.release('sam21');
   assert.equal(q.residentMB(), 0);
 });
+
+test('cancelling some stages of a photo stops only those; its other tasks carry on', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 2 }), s.run);
+  const labels = q.enqueue(light('a', 'labels'));
+  const developing = q.enqueue(develop('a'));
+  await tick();
+  q.cancel('a', ['develop', 'edit']);
+  await assert.rejects(developing, { name: 'AbortError' });
+  await s.finish('a:labels');
+  assert.equal(await labels, 'a:labels');
+});
+
+test('cloud lane: model tasks the cloud runs go as wide as the service, hold no model session, and never block this device', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 2, memoryBudgetMB: 300 }), s.run);
+  q.setCloudSlots(3);
+  const cloud = (photo: string, stage: PipelineTask['stage'] = 'boxes'): PipelineTask => ({ ...light(photo, stage, null, 64), lane: 'cloud' });
+  // Five photos of one model in the cloud, then two device tasks of that same model.
+  for (const p of ['c1', 'c2', 'c3', 'c4', 'c5']) void q.enqueue(cloud(p)).catch(() => undefined);
+  void q.enqueue(light('d1', 'boxes', 'rf', 200)).catch(() => undefined);
+  void q.enqueue(light('d2', 'boxes', 'rf', 200)).catch(() => undefined);
+  await tick();
+  // Three in the cloud at once (its slots), and the device still runs its own one-at-a-time task beside them.
+  assert.deepEqual(s.started.filter((n) => n.startsWith('c')), ['c1:boxes', 'c2:boxes', 'c3:boxes']);
+  assert.deepEqual(s.started.filter((n) => n.startsWith('d')), ['d1:boxes'], 'one session per model on the device, cloud or not');
+  assert.equal(q.usedMemoryMB(), 200 + 0, 'cloud tasks are not counted against this device\'s memory');
+  await s.finish('c1:boxes');
+  assert.ok(s.started.includes('c4:boxes'), 'a finished cloud task frees a cloud slot');
+  assert.ok(!s.started.includes('d2:boxes'), 'but not a device one');
+  await s.finish('d1:boxes');
+  assert.ok(s.started.includes('d2:boxes'));
+  // The service says it can take more: wider at once; never beyond MAX_CLOUD_SLOTS whatever it says.
+  q.setCloudSlots(10);
+  await tick();
+  assert.ok(s.started.includes('c5:boxes'));
+  q.setCloudSlots(10_000);
+  assert.equal(q.cloudSlotCount, 32);
+  q.setCloudSlots(0);
+  assert.equal(q.cloudSlotCount, 1);
+  q.cancelAll();
+});
+
+test('cloud lane: a full device (the photo on screen waiting for memory) never holds back the cloud', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 1, memoryBudgetMB: 300 }), s.run);
+  void q.enqueue(light('busy', 'labels', 'siglip', 250)).catch(() => undefined);
+  await tick();
+  q.setUrgency('screen', 'screen');
+  void q.enqueue(light('screen', 'boxes', 'rf', 250)).catch(() => undefined);
+  void q.enqueue({ ...light('far', 'boxes', null, 64), lane: 'cloud' }).catch(() => undefined);
+  await tick();
+  assert.ok(s.started.includes('far:boxes'));
+  assert.ok(!s.started.includes('screen:boxes'));
+  q.cancelAll();
+});

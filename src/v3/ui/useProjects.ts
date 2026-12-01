@@ -7,8 +7,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { language } from '../../i18n/messages';
 import type { V3Snapshot } from '../contract';
 import {
-  COVER_EDGE, createProject, newProjectId, readProjects, recordSession, removeProject, renameProject, setActive, setCover, shortDate,
-  writeProjects, type V3ProjectsState,
+  COVER_EDGE, createProject, newProjectId, purgeExpired, purgeProject, readProjects, recordSession, removeProject, renameProject, restoreProject,
+  setActive, setCover, setSort, shortDate, writeProjects, type V3ProjectSort, type V3ProjectsState,
 } from './projects';
 import { say } from './text';
 
@@ -73,9 +73,11 @@ export function useProjects(snapshot: V3Snapshot) {
     return () => { live = false; };
   }, [coverSource, activeHasCover, update]);
 
-  const create = useCallback(() => {
+  /** A new project, open now: named `name` when given (Add's New project…), else by today's date. */
+  const create = useCallback((name?: string) => {
     const now = Date.now();
-    return update((s) => createProject(s, newProjectId(now), say('projectDefaultName', { date: shortDate(now, language) }), now)).activeId;
+    const title = name?.trim() || say('projectDefaultName', { date: shortDate(now, language) });
+    return update((s) => createProject(s, newProjectId(now), title, now)).activeId;
   }, [update]);
 
   return {
@@ -85,6 +87,16 @@ export function useProjects(snapshot: V3Snapshot) {
     ensureActive: useCallback(() => latest.current.activeId ?? create(), [create]),
     activate: useCallback((id: string | null) => update((s) => setActive(s, id)), [update]),
     rename: useCallback((id: string, title: string) => update((s) => renameProject(s, id, title, Date.now())), [update]),
-    remove: useCallback((id: string) => update((s) => removeProject(s, id)), [update]),
+    /** To Recently deleted (restorable for 30 days). */
+    remove: useCallback((id: string) => update((s) => removeProject(s, id, Date.now())), [update]),
+    restore: useCallback((id: string) => update((s) => restoreProject(s, id)), [update]),
+    purge: useCallback((id: string) => update((s) => purgeProject(s, id)), [update]),
+    /** Recently deleted shoots past 30 days, gone; returns their ids. */
+    purgeExpired: useCallback(() => {
+      let gone: string[] = [];
+      update((s) => { const result = purgeExpired(s, Date.now()); gone = result.gone; return result.state; });
+      return gone;
+    }, [update]),
+    sort: useCallback((order: V3ProjectSort) => update((s) => setSort(s, order)), [update]),
   };
 }

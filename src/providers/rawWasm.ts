@@ -23,7 +23,13 @@ const wasmUrl = assets['../assets/wasm/kestrel_raw.wasm'] ?? null;
  */
 export const webRawAvailable = () => wasmUrl !== null && typeof Worker !== 'undefined' && typeof WebAssembly !== 'undefined';
 
-type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer } | { type: 'developed16'; id: number; picture: ArrayBuffer; fullSize?: { width: number; height: number } | null } | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'error'; id: number; message: string };
+type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer }
+  | { type: 'developed16'; id: number; picture: ArrayBuffer; fullSize?: { width: number; height: number } | null; settings?: ArrayBuffer | null }
+  | { type: 'region-opened'; id: number; settings: ArrayBuffer; size: { width: number; height: number } }
+  | { type: 'region'; id: number; picture: ArrayBuffer; x: number; y: number }
+  | { type: 'region-closed'; id: number }
+  | { type: 'as-shot'; id: number; white: { kelvin: number; duv: number } | null }
+  | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'error'; id: number; message: string };
 
 /**
  * The decoder workers (rawDevelopPool.ts). One by default, as before: a 45-megapixel frame needs about 1.6 GB while it
@@ -97,7 +103,7 @@ export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptio
   const bytes = await file.arrayBuffer();
   const reply = await ask({ type: 'develop16half', bytes }, [bytes], options);
   if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
-  return { picture: reply.picture, fullSize: reply.fullSize ?? null };
+  return { picture: reply.picture, fullSize: reply.fullSize ?? null, settings: reply.settings ?? null };
 }
 
 /**
@@ -115,6 +121,72 @@ export interface HalfDevelopInBrowser {
   picture: ArrayBuffer;
   /** Width and height of the full develop of this file, turned as the camera was held (null only from an old decoder). */
   fullSize: { width: number; height: number } | null;
+  /** The frame settings for the 100% view's region develop (`openRegionDevelop`); null when the region develop doesn't apply. */
+  settings: ArrayBuffer | null;
+}
+
+/**
+ * The 100% view's decoder: its own worker, so a photo opened for regions stays open between pans and never waits
+ * behind imports or exports (src/v3/engine/regionDetail.ts).
+ */
+const detailPool = new RawDevelopPool(
+  () => new Worker(new URL('./rawWasmWorker.ts', import.meta.url), { type: 'module' }) as unknown as DecoderWorker,
+  {
+    died: () => new Error('The RAW decoder ran out of room for this part of the photo.'),
+    timedOut: () => new RawDevelopTimedOut(),
+  },
+);
+
+async function askDetail(message: Record<string, unknown>, transfer: Transferable[], options: RawAskOptions = {}): Promise<Reply> {
+  if (!wasmUrl) throw new Error('This build cannot develop RAW files in the browser.');
+  if (!wasmSimdSupported()) throw new Error(WASM_SIMD_MESSAGE);
+  return await detailPool.ask({ ...message, url: new URL(wasmUrl, location.href).href }, transfer, options) as unknown as Reply;
+}
+
+/**
+ * Open a RAW for the 100% view's region develop: decoded once and kept on the detail decoder under `key` (one photo at a
+ * time). `settings` come from the half develop (`HalfDevelopInBrowser.settings`); the reply gives them back with the
+ * frame's noise to keep for next time, and the upright full size. Rejects in plain words where it doesn't apply.
+ */
+export async function openRegionDevelop(key: string, file: Blob, settings: ArrayBuffer, options: RawAskOptions = {}): Promise<{ settings: ArrayBuffer; size: { width: number; height: number } }> {
+  const bytes = await file.arrayBuffer();
+  const copy = settings.slice(0);
+  const reply = await askDetail({ type: 'region-open', key, bytes, settings: copy }, [bytes, copy], options);
+  if (reply.type !== 'region-opened') throw new Error('This RAW file could not be opened for the detail view.');
+  return { settings: reply.settings, size: reply.size };
+}
+
+/**
+ * One region of the open photo's full-size develop (`openRegionDevelop` with the same key): the picture (`parseRgb16`
+ * layout) and where its top-left sits on the upright full-size picture. Rejects when that photo is no longer open.
+ */
+export async function developRegionInBrowser(key: string, rect: { x: number; y: number; width: number; height: number }, options: RawAskOptions = {}): Promise<{ picture: ArrayBuffer; x: number; y: number }> {
+  const reply = await askDetail({ type: 'region', key, ...rect }, [], options);
+  if (reply.type !== 'region') throw new Error('This part of the photo could not be developed.');
+  return { picture: reply.picture, x: reply.x, y: reply.y };
+}
+
+/** Let the 100% view's open photo go (its sensor data is the largest thing the detail decoder keeps). */
+export async function closeRegionDevelop(): Promise<void> {
+  if (!wasmUrl) return;
+  await askDetail({ type: 'region-close' }, []).catch(() => undefined);
+}
+
+/**
+ * The camera's as-shot white balance of a RAW file, in kelvin and Duv (crates/kestrel-raw `as_shot_white_of`): an
+ * estimate from the file's own white-balance coefficients and colour matrix, read from the metadata without developing
+ * (a Nikon High Efficiency NEF is decoded, which takes longer). Null when the file gives none, the build has no decoder
+ * or the read failed: the editor then keeps the relative Temperature control. Runs on the background worker.
+ */
+export async function asShotWhiteInBrowser(file: Blob): Promise<{ kelvin: number; duv: number } | null> {
+  if (!webRawAvailable()) return null;
+  try {
+    const bytes = await file.arrayBuffer();
+    const reply = await ask({ type: 'as-shot', bytes }, [bytes], { background: true, timeoutMs: 60_000 });
+    return reply.type === 'as-shot' ? reply.white : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Inspect the file header and propagate unavailable or failed inspections. */

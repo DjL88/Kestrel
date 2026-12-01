@@ -89,7 +89,7 @@ Firestore collections: `accounts`, `account_emails` (keeps email hashes unique),
 
 Admin routes accept only bearer tokens in a header. There are no cookies, so a browser holds no ambient credential that a CSRF attack could use. CORS is granted only to the app's own origins (`KCP_ALLOWED_ORIGINS`).
 
-## Auto-edit learning: what the owner must approve (nothing is deployed)
+## Auto-edit learning: what the owner approved (1 Dec 2026) and how to switch it on
 
 The code is complete and tested (in memory and on the Firestore emulator), but **no Firestore data is written in
 production until the owner approves each item below**. Without `KCP_LEARNING_ENABLED=1` the service answers
@@ -123,6 +123,56 @@ production until the owner approves each item below**. Without `KCP_LEARNING_ENA
 8. **Privacy notice.** `site/privacy.html` has the words (marked "Coming later" until switched on): what stays on the
    device, what is sent only with consent, 24-month retention, and that turning sharing off deletes everything shared.
    Take "Coming later" off in the same change that switches it on.
+
+### Go-live (owner approved 1 Dec 2026): copy-paste in Cloud Shell
+
+Run it in this order. Steps 1–3 change Firestore settings only (no data). Step 4 deploys `main` once the go-live PR is merged. Step 5 turns the service on through Terraform's reviewed plan. Step 6 is the admin switch. Nothing is shared until a signed-in person turns on "Help improve automatic edits".
+
+```bash
+PROJECT=kestrel-hosting
+gcloud config set project "$PROJECT"
+
+# 1. The two indexes the fine-tune export uses (they build in the background; a few minutes on an empty collection).
+gcloud firestore indexes composite create --database='(default)' --collection-group=learning_signals --query-scope=COLLECTION \
+  --field-config=field-path=capability,order=ascending --field-config=field-path=cameraKey,order=ascending --field-config=field-path=receivedDay,order=ascending
+gcloud firestore indexes composite create --database='(default)' --collection-group=learning_signals --query-scope=COLLECTION \
+  --field-config=field-path=capability,order=ascending --field-config=field-path=context.subjectKind,order=ascending --field-config=field-path=receivedDay,order=ascending
+
+# 2. No indexes on the slider maps (nothing queries them; saves writes).
+gcloud firestore indexes fields update proposal --database='(default)' --collection-group=learning_signals --disable-indexes
+gcloud firestore indexes fields update final --database='(default)' --collection-group=learning_signals --disable-indexes
+
+# 3. Records delete themselves 24 months after they were received (expireAt).
+gcloud firestore fields ttls update expireAt --database='(default)' --collection-group=learning_signals --enable-ttl
+
+# 4. Deploy the control plane at the main commit that has the go-live PR (it adds /v1/learning/status), as usual:
+#    SHA=<that main commit>
+#    bash infra/gcp/deploy-control-plane.sh plan   ~/Kestrel "$SHA" LIVE_CONFIG_DIR TF_DATA_DIR
+#    bash infra/gcp/deploy-control-plane.sh apply  ~/Kestrel "$SHA" LIVE_CONFIG_DIR TF_DATA_DIR   # type the SHA
+#    bash infra/gcp/deploy-control-plane.sh verify ~/Kestrel "$SHA" LIVE_CONFIG_DIR TF_DATA_DIR
+
+# 5. Turn the service on (KCP_LEARNING_ENABLED=1) through Terraform, so the next apply keeps it:
+bash infra/gcp/switch-features.sh plan  ~/Kestrel LIVE_CONFIG_DIR TF_DATA_DIR '{"learning_signal_enabled":true}'
+bash infra/gcp/switch-features.sh apply ~/Kestrel LIVE_CONFIG_DIR TF_DATA_DIR   # type APPLY
+```
+
+6. **Admin switch:** `/admin` → Switches → **Share corrections to improve InFlight** → On.
+
+**Verify (read-only):**
+
+```bash
+gcloud firestore indexes composite list --database='(default)' --format='table(name.basename(),fields.fieldPath.list(),state)' | grep -i -E 'cameraKey|subjectKind'   # both READY
+gcloud firestore fields ttls list --database='(default)' --format='table(name,ttlConfig.state)' | grep expireAt                                                   # ACTIVE
+gcloud run services describe kestrel-control-plane --region europe-west2 --format='value(spec.template.spec.containers[0].env)' | tr ';' '\n' | grep KCP_LEARNING_ENABLED   # value=1
+URL=$(gcloud run services describe kestrel-control-plane --region europe-west2 --format='value(status.url)')
+curl -s "$URL/v1/learning/status"   # {"available":true} once steps 4-6 are done
+```
+
+**Undo:**
+- Switch Off in `/admin` (sharing stops at once; opting out and deleting keep working).
+- Or `switch-features.sh` with `{"learning_signal_enabled":false}`.
+
+Indexes and TTL can stay. They cost nothing when unused.
 
 Fine-tuning itself is a person's job: export, run `npx tsx tools/learning/proposeAutoDefaults.ts <export> --out proposal.json`,
 read the proposal, and change Auto's defaults in a reviewed PR. Nothing applies a proposal automatically.

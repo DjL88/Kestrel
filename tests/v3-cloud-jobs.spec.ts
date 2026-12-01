@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -9,7 +10,7 @@ import { WasmDeveloper } from '../services/processing/src/develop';
 // no other network): Settings off by default; switched on with an address and token; a save asks first, with the
 // consent words and the estimate; RAW photos go to the service (here in two steps through signed addresses, as a
 // 25-60 MB RAW would on Cloud Run) while the JPEG stays here; a photo the service fails is made on this device instead;
-// the Jobs receipt says where they ran. Synthetic files only (tests/fixtures/synthetic-z8.dng, a drawn JPEG).
+// the Jobs receipt says where they ran, and the device-made and cloud-made files are identical. Synthetic files only (tests/fixtures/synthetic-z8.dng, a drawn JPEG).
 
 const APP = 'http://127.0.0.1:4173';
 const TOKEN = 'e2e-token-not-a-secret';
@@ -50,7 +51,7 @@ async function drawnJpeg(page: Page) {
 }
 
 async function openSettings(page: Page) {
-  await page.getByTestId('v3-settings-button').click();
+  await openV3Settings(page);
   await expect(page.getByTestId('v3-settings')).toBeVisible();
 }
 
@@ -63,7 +64,7 @@ async function toShareWithRaws(page: Page) {
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
   await page.getByRole('button', { name: /^Edit 3 picks\b/ }).click({ timeout: 120_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect(page.getByRole('radio', { name: 'All 3 ready' })).toBeVisible({ timeout: 180_000 });
 }
 
@@ -81,6 +82,7 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
 
   // Off by default, with no address: the switch cannot even be turned on yet.
   await openSettings(page);
+  await openV3SettingsTab(page, 'account');
   const section = page.getByTestId('v3-cloud-settings');
   // The address comes first; until there is one, the switch says what it needs.
   const address = page.getByTestId('v3-cloud-address');
@@ -137,6 +139,13 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
   expect(sent.filter((s) => s === 'POST /v1/uploads')).toHaveLength(2);
   expect(sent.filter((s) => s === 'PUT /v1/blobs/…')).toHaveLength(2);
   expect(seen.jobs).toBe(2);
+  // One behaviour on every platform: BIRD_0001 was made on this device (the service failed it) and BIRD_0002 in the
+  // cloud, from the same RAW with the same edit. With one develop and one JPEG encoder (src/core/jpegEncode.ts) they are
+  // the same file, byte for byte.
+  const bird = async (name: string) => readFileSync(await downloads.find((d) => d.suggestedFilename() === name)!.path());
+  const [deviceMade, cloudMade] = await Promise.all([bird('BIRD_0001-inflight.jpg'), bird('BIRD_0002-inflight.jpg')]);
+  expect(deviceMade.length).toBeGreaterThan(1000);
+  expect(deviceMade.equals(cloudMade), 'the device-made and cloud-made JPEGs are identical').toBe(true);
 
   // The receipt says where they ran, and names the one made here after the cloud could not.
   await expect(page.getByTestId('v3-jobs-bar')).toContainText('3 files from 3 photos', { timeout: 30_000 });

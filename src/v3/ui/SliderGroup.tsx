@@ -33,7 +33,7 @@ export interface SliderActions {
   onEnd: () => void;
 }
 
-export function SliderGroup({ title, sliders, recipe, base, disabled, calm, actions, onBackToAuto, testId }: {
+export function SliderGroup({ title, sliders, recipe, base, disabled, calm, actions, onBackToAuto, testId, changed: changedAlso }: {
   title: string;
   sliders: readonly SliderSpec[];
   recipe: PhotoEdit | null;
@@ -43,8 +43,10 @@ export function SliderGroup({ title, sliders, recipe, base, disabled, calm, acti
   actions: SliderActions;
   onBackToAuto: () => void;
   testId?: string;
+  /** The group's own "Changed" when it holds more than these sliders (Colour's temperature in kelvin). */
+  changed?: boolean;
 }) {
-  const changed = groupChanged(recipe, base, sliders);
+  const changed = changedAlso ?? groupChanged(recipe, base, sliders);
   return (
     <section className="v3-slider-group" aria-label={title} data-testid={testId} data-changed={changed ? 'yes' : 'no'}>
       <div className="v3-slider-group-head">

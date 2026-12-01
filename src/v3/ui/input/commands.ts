@@ -17,12 +17,19 @@ import type { TextKey } from '../text';
 
 export type V3CommandId =
   | 'place.add' | 'place.choose' | 'place.edit' | 'place.share'
-  | 'jobs.toggle' | 'help.keys' | 'app.settings' | 'file.open' | 'panel.dockCycle' | 'nav.back'
+  | 'jobs.toggle' | 'help.keys' | 'app.search' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
   | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
+  | 'photo.nextToReview' | 'photo.prevToReview'
   | 'view.before' | 'view.zoom' | 'view.zoomIn' | 'view.zoomOut' | 'view.zoomEye' | 'view.picks'
-  | 'slider.up' | 'slider.down' | 'slider.upMore' | 'slider.downMore' | 'slider.reset';
+  | 'slider.up' | 'slider.down' | 'slider.upMore' | 'slider.downMore' | 'slider.reset'
+  // The desktop menu bar's own items (src/providers/v3MenuBridge.ts): no key of their own, so typing never changes.
+  | 'file.openFolder' | 'app.ownAi' | 'app.storage' | 'app.controls'
+  | 'photo.rate0' | 'photo.rate1' | 'photo.rate2' | 'photo.rate3' | 'photo.rate4' | 'photo.rate5'
+  | 'photos.selectAll' | 'photos.selectNone'
+  | 'edit.copyEdit' | 'edit.pasteEdit' | 'edit.reset'
+  | 'view.compare' | 'view.loupe' | 'view.filmstrip' | 'view.fullScreen';
 
 export type CommandGroup = 'places' | 'photo' | 'panels';
 
@@ -53,7 +60,11 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'place.share', group: 'places', label: 'cmdPlaceShare', owner: 'shell', chords: ['KeyS', 'Mod+KeyE'], worksInFields: false, allowRepeat: false },
   { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
   { id: 'help.keys', group: 'places', label: 'cmdKeys', owner: 'shell', chords: ['?'], worksInFields: false, allowRepeat: false },
+  // Search every command by name or key (CommandSearch.tsx). Works from a text field too: no field uses Ctrl/Cmd+K.
+  { id: 'app.search', group: 'places', label: 'cmdSearch', owner: 'shell', chords: ['Mod+KeyK'], worksInFields: true, allowRepeat: false },
   { id: 'app.settings', group: 'places', label: 'cmdSettings', owner: 'shell', chords: ['Mod+Comma'], worksInFields: true, allowRepeat: false },
+  // No key: the desktop menu's Help › Build information… (src/providers/v3MenuBridge.ts) and a pad button can ask for it.
+  { id: 'app.about', group: 'places', label: 'cmdAbout', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
   { id: 'file.open', group: 'places', label: 'cmdOpen', owner: 'shell', chords: ['Mod+KeyO'], worksInFields: true, allowRepeat: false },
   { id: 'nav.back', group: 'places', label: 'cmdBack', owner: 'place', chords: ['Escape'], worksInFields: false, allowRepeat: false,
     fallback: { key: 'Escape', code: 'Escape' } },
@@ -75,6 +86,9 @@ export const V3_COMMANDS: readonly V3Command[] = [
     fallback: { key: 'x', code: 'KeyX' } },
   { id: 'photo.undecided', group: 'photo', label: 'cmdUndecided', owner: 'place', chords: ['KeyU'], worksInFields: false, allowRepeat: false,
     fallback: { key: 'u', code: 'KeyU' } },
+  // Choose: the next (or previous) photo with no decision yet, as V2's N and Shift+N.
+  { id: 'photo.nextToReview', group: 'photo', label: 'cmdNextToReview', owner: 'place', chords: ['KeyN'], worksInFields: false, allowRepeat: true },
+  { id: 'photo.prevToReview', group: 'photo', label: 'cmdPrevToReview', owner: 'place', chords: ['Shift+KeyN'], worksInFields: false, allowRepeat: true },
   { id: 'view.before', group: 'photo', label: 'cmdBefore', owner: 'place', chords: ['Backslash'], worksInFields: false, allowRepeat: false, hold: true,
     fallback: { key: '\\', code: 'Backslash' } },
   { id: 'view.zoom', group: 'photo', label: 'cmdZoom', owner: 'place', chords: ['KeyZ'], worksInFields: false, allowRepeat: false,
@@ -93,7 +107,36 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'slider.upMore', group: 'panels', label: 'cmdSliderUpMore', owner: 'shell', chords: [], worksInFields: true, allowRepeat: true },
   { id: 'slider.downMore', group: 'panels', label: 'cmdSliderDownMore', owner: 'shell', chords: [], worksInFields: true, allowRepeat: true },
   { id: 'slider.reset', group: 'panels', label: 'cmdSliderReset', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+
+  // The desktop menu bar's items (src-tauri/src/app_menu.rs through src/providers/v3MenuBridge.ts). No chords: the menu
+  // shows the standard ones itself (Ctrl/Cmd+A, Ctrl/Cmd+Shift+C …) and the places already answer those keys, so no
+  // key changes meaning. The place on screen runs each one it can; the menu greys out the rest.
+  { id: 'file.openFolder', group: 'places', label: 'addFolder', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'app.ownAi', group: 'places', label: 'ownAiHeading', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'app.storage', group: 'places', label: 'srcHeading', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'app.controls', group: 'places', label: 'controlsHeading', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'photo.rate0', group: 'photo', label: 'cmdRate0', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate1', group: 'photo', label: 'cmdRate1', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate2', group: 'photo', label: 'cmdRate2', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate3', group: 'photo', label: 'cmdRate3', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate4', group: 'photo', label: 'cmdRate4', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate5', group: 'photo', label: 'cmdRate5', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photos.selectAll', group: 'photo', label: 'cmdSelectAll', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photos.selectNone', group: 'photo', label: 'selectNone', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'edit.copyEdit', group: 'photo', label: 'cmdCopyEdit', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'edit.pasteEdit', group: 'photo', label: 'cmdPasteEdit', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'edit.reset', group: 'photo', label: 'resetOriginal', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.compare', group: 'photo', label: 'compare', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.loupe', group: 'photo', label: 'cmLarge', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.filmstrip', group: 'photo', label: 'filmstrip', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.fullScreen', group: 'photo', label: 'fullScreen', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
 ];
+
+/** The six Rate commands (no stars to five), for a place to register in one go: `rate(stars)` on each press. */
+export const RATE_COMMANDS = ['photo.rate0', 'photo.rate1', 'photo.rate2', 'photo.rate3', 'photo.rate4', 'photo.rate5'] as const satisfies readonly V3CommandId[];
+export function rateCommands(rate: (stars: number) => void): Partial<Record<V3CommandId, (phase: 'press' | 'release') => void>> {
+  return Object.fromEntries(RATE_COMMANDS.map((id, stars) => [id, (phase: 'press' | 'release') => { if (phase === 'press') rate(stars); }]));
+}
 
 /** Each platform's own second key: Ctrl+Y redoes on Windows and Linux. */
 const PLATFORM_ALTERNATES: readonly { id: V3CommandId; chord: string; mac: boolean }[] = [
@@ -106,9 +149,27 @@ export function commandById(id: V3CommandId): V3Command {
   return found;
 }
 
-export function chordsFor(id: V3CommandId, isMac: boolean): string[] {
+/** A command's usual keys on this platform (the first is the one shown). */
+export function defaultChordsFor(id: V3CommandId, isMac: boolean): string[] {
   const command = commandById(id);
   return [...command.chords, ...PLATFORM_ALTERNATES.filter((alt) => alt.id === id && alt.mac === isMac).map((alt) => alt.chord)];
+}
+
+/**
+ * The person's own keys (Settings › Shortcuts, input/ownKeys.ts): a command listed here answers to these keys instead of
+ * its usual ones. An empty list means no key. Kept with the other settings (settings.ts sets it as they load or change).
+ */
+export type KeyOverrides = Partial<Record<V3CommandId, readonly string[]>>;
+let ownKeys: KeyOverrides = {};
+export function setKeyOverrides(next: KeyOverrides): void { ownKeys = next; }
+
+/** A command with no row of its own that keeps another's key: in Edit, the picks grid answers to Go to Choose's key. */
+export const FOLLOWS_KEY: Partial<Record<V3CommandId, V3CommandId>> = { 'view.picks': 'place.choose' };
+
+export function chordsFor(id: V3CommandId, isMac: boolean, own: KeyOverrides = ownKeys): string[] {
+  const leader = FOLLOWS_KEY[id];
+  const mine = own[id] ?? (leader ? own[leader] : undefined);
+  return mine ? [...mine] : defaultChordsFor(id, isMac);
 }
 
 export interface ResolveInput {
@@ -148,6 +209,8 @@ export const FROM_V2: Partial<Record<V2CommandId, V3CommandId>> = {
   'photo.unflag': 'photo.undecided',
   'photo.next': 'photo.next',
   'photo.prev': 'photo.prev',
+  'photo.nextToReview': 'photo.nextToReview',
+  'photo.prevToReview': 'photo.prevToReview',
   'view.grid': 'view.picks',
   'view.compare': 'view.before',
   'view.zoomIn': 'view.zoomIn',

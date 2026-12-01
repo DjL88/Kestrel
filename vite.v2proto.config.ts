@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv } from 'vite';
 import { buildInfoDefines, buildInfoPlugin, readGit, resolveProvenance } from './scripts/build-provenance.mjs';
+import { excludeRedModels } from './scripts/red-model-files.mjs';
 import { parseControlPlaneUrl, parsePinnedKeys } from './src/core/licenceOnline.ts';
 
 const onlineSettings = [
@@ -37,7 +38,9 @@ export default defineConfig(({ mode }) => {
   const provenance = resolveProvenance({ env: process.env, git: readGit(import.meta.dirname), target: 'v2proto' });
   return {
     base: '/V2Proto/',
-    plugins: [react(), tailwindcss(), buildInfoPlugin(provenance)],
+    // The image build runs models:fetch, which also puts the test-only RED species lists in public/models; strip them
+    // (and any other RED file) from the image as the main build does.
+    plugins: [react(), tailwindcss(), buildInfoPlugin(provenance), excludeRedModels('out/v2proto')],
     define: buildInfoDefines(provenance),
     // Workers are ES modules (all started with { type: 'module' }), as in vite.config.ts. V3's measure and edit workers
     // share core modules with the page, which the default single-file (iife) worker format cannot code-split.

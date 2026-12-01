@@ -19,11 +19,18 @@
 import type { V3Readiness, V3StageState } from '../contract';
 import { livingSubjectFrom } from '../../core/analyseWire';
 import { fuseSubject, type BoxCandidate, type FusedSubject, type UnitBox } from '../../core/subjectFusion';
+import { kindOfLabels } from '../../core/subjectKinds';
 import {
   DEVELOP_MB, PipelineScheduler, type PipelineStage, type PipelineTask, type PoolPlan, type Urgency,
 } from './pipelineScheduler';
 
-export type PhotoRole = 'pick' | 'best' | 'rest';
+/**
+ * - `pick`: the person's pick (everything, including the automatic edit);
+ * - `likely`: pre-warm (src/core/prewarmPlan.ts): what "Edit N picks" would choose, before the person has chosen. Its
+ *   half-size develop and analyses run at the lowest priority, so Edit opens on them; it is never edited automatically;
+ * - `best`: the measured best of a burst (analyses); `rest`: the light stages only.
+ */
+export type PhotoRole = 'pick' | 'likely' | 'best' | 'rest';
 
 /** A picture for the model stages: the photo's bounded preview (long edge ≤512 px), upright. */
 export interface PipelinePicture {
@@ -67,8 +74,13 @@ export interface MaskAlpha {
 }
 
 export interface PipelineMask {
-  /** The prompt box (the fused subject). */
+  /** The prompt box (the fused subject), or for a rough-box outline the extent of what SAM 2.1 drew. */
   box: UnitBox;
+  /**
+   * 'rough': no subject finder box (RF-DETR has no helicopter class and misses many gliders), so the outline was drawn
+   * from the classical subject's rough box, for a photo the labels say is an aircraft. Never a made-up class.
+   */
+  prompt?: 'rough';
   /** 'model' when a mask model drew the outline; 'classical' when only the box is known (the edit worker refines it). */
   source: 'model' | 'classical';
   alpha: MaskAlpha | null;
@@ -109,8 +121,14 @@ export interface PipelineRunners {
   boxes?: (picture: PipelinePicture, signal: AbortSignal) => Promise<Placed<BoxCandidate[]>>;
   species?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { labels: Label[] | null; subject: FusedSubject | null }) => Promise<Placed<SpeciesAnswer | 'unknown'>>;
   /** The outline for the fused subject (its box, and the whole fusion so an AF-point-only box is not taken for the subject's extent). */
-  mask?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<Placed<MaskAlpha>>;
+  mask?: (picture: PipelinePicture, box: UnitBox | null, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<Placed<MaskAlpha>>;
   /** A half-size develop of a RAW (kept in memory for the edit; never cached on disk). */
+  /**
+   * How many photos of this model the processing service may take at once right now (0: none go to the cloud). Above 0,
+   * the model's tasks run in the scheduler's cloud lane, as wide as this, instead of one at a time behind this device's
+   * one session (pipelineScheduler.ts). Absent: every model task is a device task.
+   */
+  cloudLanes?: Partial<Record<'labels' | 'boxes' | 'species' | 'mask', () => Promise<number>>>;
   /** Every model stage of a photo has settled (its picture is let go next): e.g. counted once per photo in Jobs. */
   modelsDone?: (picture: PipelinePicture) => void;
   develop?: (photoId: string, signal: AbortSignal) => Promise<unknown | null>;
@@ -130,6 +148,28 @@ export function livingSubject(results: Pick<PipelineResults, 'labels' | 'subject
   return livingSubjectFrom(results.labels, results.subject?.label ?? null);
 }
 
+/** Kinds the detector (COCO) often has no box for, outlined from a rough box instead: aircraft and helicopters. */
+const ROUGH_OUTLINE_KINDS: ReadonlySet<string> = new Set(['aircraft', 'helicopter']);
+
+/** With no finder box, should the outline still be drawn from the classical subject's rough box? Only for aircraft. */
+export function roughOutlineWanted(results: Pick<PipelineResults, 'labels' | 'subject'>): boolean {
+  if (results.subject?.box) return false;
+  const kind = kindOfLabels(results.labels);
+  return !!kind && ROUGH_OUTLINE_KINDS.has(kind);
+}
+
+/** The box round an outline's cells at or above half strength (fractions of the frame); null when it has none. */
+export function maskExtent(alpha: Pick<MaskAlpha, 'width' | 'height' | 'data'>): UnitBox | null {
+  const { width, height, data } = alpha;
+  if (!(width > 0 && height > 0) || data.length !== width * height) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (data[y * width + x] < 128) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : { x: x0 / width, y: y0 / height, w: (x1 + 1 - x0) / width, h: (y1 + 1 - y0) / height };
+}
+
 export interface PipelineCache {
   get(key: string): Promise<unknown>;
   put(key: string, value: unknown): void;
@@ -144,6 +184,9 @@ export interface PipelineOptions {
   plan: PoolPlan;
   runners: PipelineRunners;
   cache?: PipelineCache;
+  /** Bound bridge/cache checks and preview reads before inference; tests may shorten these waits. */
+  preflightTimeoutMs?: number;
+  pictureTimeoutMs?: number;
   /** A photo's readiness changed. */
   onChange?: (id: string) => void;
 }
@@ -151,6 +194,24 @@ export interface PipelineOptions {
 export const NOT_STARTED: V3Readiness = {
   subject: 'waiting', labels: 'waiting', species: 'waiting', mask: 'waiting', develop: 'waiting', edit: 'waiting', readyToEdit: false,
 };
+
+const PREFLIGHT_TIMEOUT_MS = 15_000;
+const PICTURE_TIMEOUT_MS = 60_000;
+
+/** A bridge or cache may never settle. Use the safe answer without losing a late-created bitmap. */
+function settleWithin<T>(work: () => Promise<T>, ms: number, fallback: T, late?: (value: T) => void): Promise<T> {
+  return new Promise<T>((resolve) => {
+    let finished = false;
+    const finish = (value: T) => {
+      if (finished) { try { late?.(value); } catch { /* release must not reject */ } return; }
+      finished = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(fallback), ms);
+    void Promise.resolve().then(work).then(finish, () => { if (!finished) finish(fallback); });
+  });
+}
 
 const LIGHT_MB = 64;
 const EDIT_MB = 300;
@@ -199,6 +260,8 @@ export interface PhotoPipeline {
 export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
   const { runners } = options;
   const cache = options.cache ?? memoryCache();
+  const preflightMs = options.preflightTimeoutMs ?? PREFLIGHT_TIMEOUT_MS;
+  const pictureMs = options.pictureTimeoutMs ?? PICTURE_TIMEOUT_MS;
   const scheduler = new PipelineScheduler<unknown>(options.plan, (task, signal) => (task as WorkTask).work(signal));
   const entries = new Map<string, Entry>();
   let focused: string | null = null;
@@ -209,6 +272,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     const id = entry.photo.id;
     if (id === focused) return 'screen';
     if (exportIds.has(id)) return 'export';
+    // Pre-warm waits behind everything the person asked for: the lowest urgency.
     return entry.photo.role === 'pick' ? 'pick' : entry.photo.role === 'best' ? 'best' : 'rest';
   };
   const reprioritise = (entry: Entry) => scheduler.setUrgency(entry.photo.id, urgencyFor(entry));
@@ -223,7 +287,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
   const cacheKey = (entry: Entry, stage: Stage, model: string) => `${entry.photo.key}|${stage}|${model}`;
 
   const pictureOf = (entry: Entry) => {
-    entry.picture ??= entry.photo.picture().catch(() => null);
+    entry.picture ??= settleWithin(() => entry.photo.picture(), pictureMs, null, (picture) => picture?.release?.());
     return entry.picture;
   };
   const maybeReleasePicture = (entry: Entry) => {
@@ -234,10 +298,10 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     void held.then((picture) => { if (picture) { try { runners.modelsDone?.(picture); } catch { /* the runner's own error */ } } picture?.release?.(); });
   };
 
-  const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>, modelMB?: number) => {
+  const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>, modelMB?: number, lane: 'device' | 'cloud' = 'device') => {
     const task: WorkTask = {
       photo: entry.photo.id, stage: SCHEDULER_STAGE[stage], resource: stage === 'develop' ? 'develop' : 'light', memoryMB, modelKey, work,
-      ...(modelMB ? { modelMB } : {}),
+      ...(modelMB ? { modelMB } : {}), ...(lane === 'cloud' ? { lane } : {}),
     };
     return scheduler.enqueue(task);
   };
@@ -259,29 +323,34 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     // Usable first (licence gate, owner kill switch, the person's "Use" switch, installed), and only then the cache: a
     // cached answer is never shown for a model the person or the owner has switched off since it was made.
     const usable = runners.usable?.[runnerKey];
-    if (usable && !(await usable().catch(() => false))) { if (entry.generation === gen) done(classical(), false); return; }
+    if (usable && !(await settleWithin(usable, preflightMs, false))) { if (entry.generation === gen) done(classical(), false); return; }
     if (entry.generation !== gen) return;
     const key = cacheKey(entry, stage, model.id);
-    const cached = await cache.get(key).catch(() => undefined);
+    const cached = await settleWithin<unknown>(() => cache.get(key), preflightMs, undefined);
     if (entry.generation !== gen) return;
     if (cached !== undefined && cached !== null) {
       // Same model, same answer wherever it ran; the place is kept beside it (absent: this device).
-      const where = await cache.get(`${key}|ranIn`).catch(() => undefined);
+      const where = await settleWithin<unknown>(() => cache.get(`${key}|ranIn`), preflightMs, undefined);
       if (entry.generation !== gen) return;
       done(cached as T, true, where === 'cloud' ? 'cloud' : 'device');
       return;
     }
+    // Routed to the cloud: its own lane, as wide as the service takes, holding none of this device's model session.
+    const lanes = await settleWithin(() => runners.cloudLanes?.[runnerKey]?.() ?? Promise.resolve(0), preflightMs, 0);
+    if (entry.generation !== gen) return;
+    const viaCloud = lanes > 0;
+    if (viaCloud) scheduler.setCloudSlots(lanes);
     set(entry, stage, 'running');
     try {
       // The model's session is counted while it stays loaded (modelMB); the task itself holds only a light working set.
-      const answer = await enqueue(entry, stage, LIGHT_MB, model.id, async (signal) => {
+      const answer = await enqueue(entry, stage, LIGHT_MB, viaCloud ? null : model.id, async (signal) => {
         const picture = await pictureOf(entry);
         if (!picture) return null;
         signal.throwIfAborted?.();
         // The runner learns which photo this is (the cloud's per-batch consent names photos); the picture itself is shared.
         picture.photoId ??= entry.photo.id;
         return run(picture, signal);
-      }, model.memoryMB) as Placed<T> | undefined;
+      }, viaCloud ? undefined : model.memoryMB, viaCloud ? 'cloud' : 'device') as Placed<T> | undefined;
       const where: RanIn = answer instanceof RanInCloud ? 'cloud' : 'device';
       const value = answer instanceof RanInCloud ? answer.value as T | null : answer;
       if (value === null || value === undefined) { done(classical(), false); return; }
@@ -300,8 +369,8 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     const role = entry.photo.role;
     switch (stage) {
       case 'subject': case 'labels': return true;
-      case 'species': case 'mask': return role === 'pick' || role === 'best';
-      case 'develop': return role === 'pick' && entry.photo.isRaw && !!runners.develop;
+      case 'species': case 'mask': return role === 'pick' || role === 'likely' || role === 'best';
+      case 'develop': return (role === 'pick' || role === 'likely') && entry.photo.isRaw && !!runners.develop;
       case 'edit': return role === 'pick' && !!runners.edit;
     }
   };
@@ -313,7 +382,8 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       case 'labels': return settled(entry.state.subject);
       // Species also waits for the labels: it runs only on a living subject (livingSubject), never on an aircraft.
       case 'species': return settled(entry.state.subject) && settled(entry.state.labels);
-      case 'mask': return settled(entry.state.subject);
+      // The labels too: with no finder box they say whether an aircraft is there to outline from a rough box.
+      case 'mask': return settled(entry.state.subject) && settled(entry.state.labels);
       case 'edit': return settled(entry.state.mask) && settled(entry.state.develop);
     }
   };
@@ -340,8 +410,17 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       }
       case 'mask': {
         const box = entry.results.subject?.box ?? null;
-        if (!box) { entry.results.mask = null; set(entry, 'mask', 'classical'); return Promise.resolve(); }
         const hints = { subject: entry.results.subject, focusBox: entry.photo.focusBox };
+        if (!box) {
+          // No finder box and no AF point: an aircraft the detector has no class for (a helicopter, a glider) is still
+          // outlined, from the classical subject's rough box; anything else keeps the classical answer.
+          if (!roughOutlineWanted(entry.results)) { entry.results.mask = null; set(entry, 'mask', 'classical'); return Promise.resolve(); }
+          const rough = runners.mask ? (picture: PipelinePicture, signal: AbortSignal) => runners.mask!(picture, null, signal, hints) : null;
+          return modelStage<MaskAlpha | null>(entry, 'mask', 'mask', rough, () => null, (alpha, fromModel) => {
+            const drawn = fromModel && alpha ? maskExtent(alpha) : null;
+            entry.results.mask = drawn ? { box: drawn, source: 'model', alpha, prompt: 'rough' } : null;
+          });
+        }
         const run = runners.mask ? (picture: PipelinePicture, signal: AbortSignal) => runners.mask!(picture, box, signal, hints) : null;
         return modelStage<MaskAlpha | null>(entry, 'mask', 'mask', run, () => null, (alpha, fromModel) => {
           entry.results.mask = { box, source: fromModel && alpha ? 'model' : 'classical', alpha: fromModel ? alpha : null };
@@ -351,7 +430,10 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         set(entry, 'develop', 'running');
         return enqueue(entry, 'develop', DEVELOP_MB, null, (signal) => runners.develop!(entry.photo.id, signal)).then((developed) => {
           if (entry.generation !== gen) return;
-          entry.developed = developed ?? null;
+          // A pre-warm that is no longer wanted by the time it lands is let go at once.
+          const wanted = entry.photo.role === 'pick' || entry.photo.role === 'likely';
+          entry.developed = wanted ? developed ?? null : null;
+          if (!wanted) { set(entry, 'develop', 'waiting'); entry.started.delete('develop'); return; }
           set(entry, 'develop', developed ? 'done' : 'skipped');
         }, (error) => {
           if (entry.generation !== gen) return;
@@ -423,7 +505,13 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         notify(existing);
         return;
       }
-      if (existing) scheduler.cancel(photo.id);
+      if (existing) {
+        existing.generation = -1;
+        const held = existing.picture;
+        existing.picture = null;
+        void held?.then((picture) => picture?.release?.()).catch(() => undefined);
+        scheduler.cancel(photo.id);
+      }
       const entry = fresh(photo);
       entries.set(photo.id, entry);
       reprioritise(entry);
@@ -433,7 +521,15 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     setRole(id, role) {
       const entry = entries.get(id);
       if (!entry || entry.photo.role === role) return;
+      const was = entry.photo.role;
       entry.photo = { ...entry.photo, role };
+      // No longer a pick or likely (set aside, or no longer suggested): a develop made for it is let go (its memory is for
+      // the photos still wanted), one waiting or running is stopped, and none is started; a pick's edit likewise.
+      const wanted = (r: PhotoRole) => r === 'pick' || r === 'likely';
+      if (wanted(was) && !wanted(role)) {
+        scheduler.cancel(id, was === 'pick' ? ['develop', 'edit'] : ['develop']);
+        if (entry.developed) { entry.developed = null; set(entry, 'develop', 'waiting'); entry.started.delete('develop'); }
+      }
       reprioritise(entry);
       drive(entry);
       notify(entry);

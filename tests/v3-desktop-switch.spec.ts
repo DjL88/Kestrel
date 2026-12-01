@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { mockDesktopBridge } from './desktopBridgeMock';
 import { openEdit } from './v3-edit-helpers';
 
@@ -54,12 +55,14 @@ test('Open InFlight V3: off by default, on opens V3 with the native menu, Back t
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   expect(await page.evaluate(() => localStorage.getItem('kestrel.preview.v3-desktop.v1'))).toBe('1');
 
-  // The native menu reaches V3: V3 greys out V2-only items, and Help > Keyboard shortcuts opens V3's key sheet.
+  // The native menu reaches V3: V3 greys out what the screen cannot do (no photos yet: no Keep, no filmstrip), and
+  // Help > Keyboard shortcuts opens V3's key sheet. Only changed items are sent, so the menu's state is every call in turn.
   await expect.poll(() => page.evaluate(() => {
-    const call = ((window as any).__invokes as [string, any][]).find(([cmd]) => cmd === 'menu_set_enabled');
-    return call ? Object.fromEntries(call[1].items) : null;
-  })).toMatchObject({ 'photo-keep': true, export: true, 'xmp-save': false, filmstrip: false });
-  await expect.poll(() => sendMenu(page, 'xmp-save')).toBe(1);
+    const calls = ((window as any).__invokes as [string, any][]).filter(([cmd]) => cmd === 'menu_set_enabled');
+    return calls.length ? Object.fromEntries(calls.flatMap(([, args]) => args.items)) : null;
+  })).toMatchObject({ 'photo-keep': false, export: true, filmstrip: false });
+  // A greyed-out item does nothing if it arrives anyway.
+  await expect.poll(() => sendMenu(page, 'filmstrip')).toBe(1);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
   await sendMenu(page, 'help-shortcuts');
   await expect(page.locator('dialog[open]')).toHaveCount(1);
@@ -131,12 +134,25 @@ test('with Open InFlight V3 on, the desktop app starts in V3 after a restart; a 
 test('V3 Settings shows Build information: commit, build time and kind of build', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('v3-settings-button').first().click();
+  await openV3SettingsTab(page, 'account'); // Build information is at the foot of Settings › Account
   const build = page.getByTestId('v3-build-information');
   await expect(build.getByRole('heading', { name: 'Build information' })).toBeVisible();
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);
   await expect(build.getByTestId('v3-build-time')).toHaveText(/^(\d{4}-\d\d-\d\dT[\d:.]+Z|Unavailable)$/);
   await expect(build.getByTestId('v3-build-kind')).toHaveText(/^(Release \(optimised\)|Test build, not a release|Debug build \(slow, not for everyday use\))$/);
+});
+
+test('V3 Settings › Graphics processor stays hidden unless the gpu-finish flag is on (it is not wired yet)', async ({ page }) => {
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await openV3Settings(page);
+  await expect(page.getByTestId('v3-build-information')).toBeVisible();
+  await expect(page.getByTestId('v3-graphics')).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('kestrel.flag.gpu-finish', '1'));
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await openV3Settings(page);
+  await expect(page.getByTestId('v3-graphics').getByRole('heading', { name: 'Graphics processor' })).toBeVisible();
 });
 
 test('a slider change and Photo > Undo in one slow frame: the slider shows the undone value (frames held ~200 ms)', async ({ page }) => {

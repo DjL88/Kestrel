@@ -68,7 +68,7 @@ async function saveFromShare(page: Page, photo: 'nef' | 'jpeg') {
   await expect(page.getByTestId('v3-tile')).toHaveCount(1, { timeout: 120_000 });
   await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 240_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
   await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 300_000 });
   await page.getByTestId('v3-share-save').click();
@@ -76,11 +76,13 @@ async function saveFromShare(page: Page, photo: 'nef' | 'jpeg') {
 
 /** The newest receipt, once its job has finished. */
 async function receipt(page: Page) {
-  await page.getByTestId('v3-jobs-button').click();
+  // No Jobs tab (owner, 30 Nov 2026): the Jobs line on a phone, the Jobs bar's list button on a computer.
+  const line = page.getByTestId('v3-jobs-line');
+  await (await line.isVisible() ? line : page.getByTestId('v3-jobs-toggle')).click();
   const done = page.getByTestId('v3-jobs-done').first();
   if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click();
   // The Share save's own receipt (the import has one too).
-  const card = done.getByTestId('v3-receipt').filter({ has: page.locator('.v3-receipt-title', { hasText: /^Share/ }) }).first();
+  const card = done.getByTestId('v3-receipt').filter({ has: page.locator('.v3-receipt-title', { hasText: /^Export/ }) }).first();
   await expect(card).toBeVisible({ timeout: 300_000 });
   return card;
 }
