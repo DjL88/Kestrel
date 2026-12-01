@@ -25,6 +25,14 @@ export interface FileMetrics {
   toneMaxDiff: number;
   /** Spread of lightness, Kestrel divided by camera. */
   contrastRatio: number;
+  /**
+   * Posterisation (metrics.ts `flatInTexture`): the share of textured pixels on the detail crops that are flat, Kestrel's
+   * own. Sharpening cut hard at the neighbourhood's range made it 0.0057 to 0.0088 on the CC0 Z 8 and Z5 II samples (the
+   * "painted" look) against 0.0029 to 0.0047 with no sharpening. Absent in baselines from before it was measured.
+   */
+  flatInTexture?: number;
+  /** The camera JPEG's flat-in-texture share on the same crops, for reference. */
+  cameraFlatInTexture?: number;
 }
 
 export interface Baseline {
@@ -43,7 +51,11 @@ export const TOLERANCE = {
   toneMaxDiff: 1.5,
   chromaRatio: 0.05,
   contrastRatio: 0.05,
+  /** Flat-in-texture may rise to this many times the baseline (plus FLAT_FLOOR) before the gate fails. */
+  flatInTexture: 1.4,
 } as const;
+/** Added to the flat-in-texture ceiling, so a baseline near zero does not fail on a few pixels. */
+export const FLAT_FLOOR = 0.0005;
 
 /** Where the develop has to get to: at least as crisp as the camera, the same colour and tone, no noisier. */
 export const TARGET = { detailRatio: 1.0, gradientRatio: 1.0, noiseRatio: 1.0, dE: 2.0, dL: 1.0, toneMaxDiff: 2.0 } as const;
@@ -82,6 +94,10 @@ export function judge(current: FileMetrics[], baseline: Baseline): Verdict {
     if (now.toneMaxDiff > base.toneMaxDiff + TOLERANCE.toneMaxDiff) worse('tone curve gap (L x100) grew to', now.toneMaxDiff, base.toneMaxDiff, f2);
     if (Math.abs(now.chromaRatio - 1) > Math.abs(base.chromaRatio - 1) + TOLERANCE.chromaRatio) worse('chroma ratio moved to', now.chromaRatio, base.chromaRatio, f3);
     if (Math.abs(now.contrastRatio - 1) > Math.abs(base.contrastRatio - 1) + TOLERANCE.contrastRatio) worse('contrast ratio moved to', now.contrastRatio, base.contrastRatio, f3);
+    // Posterisation: the "painted" look the detail ratio scores as more detail, not less.
+    if (base.flatInTexture !== undefined && now.flatInTexture !== undefined && now.flatInTexture > base.flatInTexture * TOLERANCE.flatInTexture + FLAT_FLOOR) {
+      worse('flat-in-texture share (posterised texture) rose to', now.flatInTexture, base.flatInTexture, (v) => v.toFixed(4));
+    }
   }
   for (const now of current) targetsMissed.push(...missedTargets(now));
   return { regressions, improvements, targetsMissed };
