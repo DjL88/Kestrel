@@ -26,7 +26,9 @@ import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../..
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
-import { developRaw16HalfInBrowser, developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
+import { RawDevelopTimedOut } from '../../providers/rawWasm';
+import { createDevelopService } from './developService';
+import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
@@ -170,7 +172,11 @@ export function createV3Engine(): V3Engine {
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const store = openPhotoStore();
-  const canDevelopRaw = webRawAvailable();
+  // Native (every core) in the desktop app, WebAssembly in the browser (developService.ts).
+  const develop = createDevelopService();
+  const canDevelopRaw = develop.canDevelop();
+  // Informational only: what could run side by side here. One develop still runs at a time under the lock.
+  mark('v3:lane-budget', { route: develop.route(), ...laneBudget({ platform: develop.route() === 'native' ? 'desktop' : 'browser', cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : null }) });
   /** Unknown (null) until a HEIC has been decoded or has failed to decode. */
   let canDecodeHeic: boolean | null = null;
   let lastPick: V3PickSummary | null = null;
@@ -620,7 +626,7 @@ export function createV3Engine(): V3Engine {
     let reply: MeasureReply;
     try {
       const file = await bytesOf(rec);
-      const sensor = await developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS });
+      const sensor = await develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS });
       if (!live(rec)) return;
       rec.fullPixels = rgb16Size(sensor) ?? rec.fullPixels;
       reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
@@ -1062,7 +1068,7 @@ export function createV3Engine(): V3Engine {
    */
   const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
-    mark('v3:develop', { id: rec.id, count: developCount, forExport });
+    mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
     const file = await bytesOf(rec);
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
@@ -1070,9 +1076,10 @@ export function createV3Engine(): V3Engine {
           // The limit counts from when the decoder starts this file; a develop that runs past it is stopped, so the
           // next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
-          const opened = await developRawFor(forExport, {
-            full: () => developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
-            half: () => developRaw16HalfInBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+          // Desktop has no native half-size 16-bit develop yet: the native full develop (every core) is used for edits too.
+          const opened = await developRawFor(forExport || develop.route() === 'native', {
+            full: () => develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            half: () => develop.developHalf(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;

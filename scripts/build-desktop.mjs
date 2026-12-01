@@ -5,10 +5,10 @@
  * The existing fetch script fails closed on missing bytes or SHA-256 mismatch.
  */
 import { spawnSync } from 'node:child_process';
-import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, desktopPackUpstream, missingDriveSettings, releaseModelSource } from './build-desktop-guard.mjs';
+import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, missingDriveSettings, releaseModelSource } from './build-desktop-guard.mjs';
 import { loadEnv } from 'vite';
 import { readFileSync } from 'node:fs';
-import { DEFAULT_HOST, completePacks, fetchList, readList } from './fetch-bundled-models.mjs';
+import { prepareDesktopPacks } from './desktop-packs.mjs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,13 +23,8 @@ if (buildEnv.VITE_SUBJECT_MASK_STAND_IN) throw new Error('VITE_SUBJECT_MASK_STAN
 const noDrives = missingDriveSettings(buildEnv);
 if (noDrives.length) console.warn('Note: cloud drive sign-in will be off for: ' + noDrives.join(', ') + ' (add them to .env.local; see docs/CLOUD-CONNECTORS.md).');
 // No species model is fetched or bundled: BioCLIP is RED under the model licence policy of 28 Nov 2026 (models/licences.json).
-// The optional packs this installer carries (models/desktop-packs.json): each file fetched and checked like the bundled
-// models. A pack whose files cannot all be had is left out of this installer and stays a download in Settings.
-const packList = readList(readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8'));
-const packFetch = await fetchList(packList, join(root, 'public', 'models'));
-const bundledPacks = completePacks(packList, packFetch.present);
-for (const problem of packFetch.problems) console.warn('Note: ' + problem);
-console.log(`Optional packs in this installer: ${bundledPacks.length ? bundledPacks.join(', ') : 'none'}. Any others stay downloads.`);
+// The optional packs this installer carries and where it downloads the rest: the same step CI runs (scripts/desktop-packs.mjs).
+const packSettings = await prepareDesktopPacks(buildEnv);
 const result = spawnSync(npx, ['tauri', 'build', ...process.argv.slice(2)], {
   cwd: root,
   stdio: 'inherit',
@@ -37,11 +32,8 @@ const result = spawnSync(npx, ['tauri', 'build', ...process.argv.slice(2)], {
   env: { ...process.env,
     // Model packs and model updates come from the models bucket, checked against the pinned manifest key.
     ...releaseModelSource(buildEnv),
-    // V3 packs the bucket does not hold yet download from their pinned upstream revision (checked by SHA-256 as ever).
-    ...desktopPackUpstream(buildEnv),
-    VITE_BUNDLED_PACKS: bundledPacks.join(','),
-    // The packs it does not carry can still be downloaded, from the models bucket by checksum.
-    VITE_MODEL_PACK_HOST: process.env.VITE_MODEL_PACK_HOST || DEFAULT_HOST,
+    // The packs it carries, the checksum host for the rest, and pinned upstream addresses (scripts/desktop-packs.mjs).
+    ...packSettings,
     // Belt and braces with the Tauri CLI's own TAURI_ENV_PLATFORM: a desktop build must never ship the caching web
     // worker (see offline-build.ts).
     KESTREL_DESKTOP_BUILD: '1',
