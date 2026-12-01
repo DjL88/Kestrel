@@ -76,6 +76,14 @@ async function personOn(role: 'subjectBoxes' | 'speciesBestPicks'): Promise<bool
   try { return (await import('../../providers/v3Models/gate')).v3PackChoices()[role] !== false; } catch { return true; }
 }
 
+/** Below this many preview pixels on its short side, a subject's species is read from a larger picture when there is one. */
+export const SMALL_SPECIES_PX = 64;
+
+/** Should the species crop come from a larger picture (the subject is small here and a larger one may exist)? */
+export function speciesSource(picture: Pick<PipelinePicture, 'width' | 'height' | 'larger'>, box: UnitBox): boolean {
+  return typeof picture.larger === 'function' && Math.min(box.w * picture.width, box.h * picture.height) < SMALL_SPECIES_PX;
+}
+
 export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   const gate = options.gate ?? ((id: string) => gateModel(id));
   const allowed = (stage: ModelStage): PipelineModel | null => PIPELINE_MODELS[stage].find((m) => gate(m.id).ok) ?? null;
@@ -103,11 +111,20 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   if (species) {
     models.species = { id: species.id, memoryMB: species.memoryMB };
     usable.species = memo(async () => gate(species.id).ok && (await personOn('speciesBestPicks')) && (await (await import('../../providers/speciesValidator')).validatorStatus()) === 'ready');
-    runners.species = async (picture, box): Promise<SpeciesAnswer | 'unknown' | null> => {
+    runners.species = async (picture, box, signal): Promise<SpeciesAnswer | 'unknown' | null> => {
       if (!gate(species.id).ok) return null;
       const validator = await import('../../providers/speciesValidator');
-      const ranked = await validator.rankWithValidator(picture.source as Drawable, squareAround(box, picture.width, picture.height));
-      return ranked ? speciesAnswerFrom(ranked) : null;
+      // A small subject (a heron far off) is read from a larger picture of the photo when one is cheap to get, so the
+      // species model sees more than a few dozen pixels. Not sure is still "unknown".
+      const source = speciesSource(picture, box) ? await picture.larger!().catch(() => null) : null;
+      signal?.throwIfAborted?.();
+      const from = source ?? picture;
+      try {
+        const ranked = await validator.rankWithValidator(from.source as Drawable & { width: number; height: number }, squareAround(box, from.width, from.height));
+        return ranked ? speciesAnswerFrom(ranked) : null;
+      } finally {
+        source?.release?.();
+      }
     };
   }
 

@@ -297,10 +297,20 @@ export function createV3Engine(): V3Engine {
   let pipelineResume: ReturnType<typeof setTimeout> | null = null;
 
   /** The bounded preview (≤512 px) as a bitmap, for the model stages; null where bitmaps cannot be made. */
-  const previewPicture = async (url: string | null, name: string): Promise<PipelinePicture | null> => {
+  const previewPicture = async (url: string | null, name: string, rec?: Rec): Promise<PipelinePicture | null> => {
     if (!url || typeof createImageBitmap !== 'function' || typeof fetch !== 'function') return null;
     const bitmap = await createImageBitmap(await (await fetch(url)).blob());
-    return { width: bitmap.width, height: bitmap.height, source: bitmap, name, release: () => closeBitmap(bitmap) };
+    const picture: PipelinePicture = { width: bitmap.width, height: bitmap.height, source: bitmap, name, release: () => closeBitmap(bitmap) };
+    // The screen preview, for a small subject's species crop: queued behind the screen's own requests (wantScreen, not
+    // screenPreview, which would drop them), made from the JPEG itself or a RAW's mid preview, never a RAW develop.
+    if (rec) picture.larger = async () => {
+      if (!screenable(rec)) return null;
+      const promise = wantScreen(rec);
+      pumpScreen();
+      const big = await promise;
+      return big && big !== url ? previewPicture(big, name) : null;
+    };
+    return picture;
   };
 
   const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : photo.tier === 'best' ? 'best' : 'rest');
@@ -320,7 +330,7 @@ export function createV3Engine(): V3Engine {
       inPipeline.add(rec.id);
       pipeline.add({
         id: rec.id, key: rec.key, isRaw: rec.kind === 'raw', focusBox: p.exif.focusBox ?? null, role: roleOf(p),
-        picture: () => previewPicture(byId.get(rec.id)?.photo.thumbUrl ?? null, rec.file.name),
+        picture: () => previewPicture(byId.get(rec.id)?.photo.thumbUrl ?? null, rec.file.name, rec),
       });
     } else {
       pipeline.setRole(rec.id, roleOf(p));
