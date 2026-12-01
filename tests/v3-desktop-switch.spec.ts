@@ -143,13 +143,13 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
 test('V3 Settings › Graphics processor stays hidden unless the gpu-finish flag is on (it is not wired yet)', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('v3-settings-button').first().click();
+  await openV3Settings(page);
   await expect(page.getByTestId('v3-build-information')).toBeVisible();
   await expect(page.getByTestId('v3-graphics')).toHaveCount(0);
   await page.evaluate(() => localStorage.setItem('kestrel.flag.gpu-finish', '1'));
   await page.reload();
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('v3-settings-button').first().click();
+  await openV3Settings(page);
   await expect(page.getByTestId('v3-graphics').getByRole('heading', { name: 'Graphics processor' })).toBeVisible();
 });
 
