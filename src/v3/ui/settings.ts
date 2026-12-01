@@ -5,6 +5,8 @@
  */
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_CONTROLS, sanitiseControls, type ControlsProfile } from './input/controls';
+import { setKeyOverrides, type KeyOverrides } from './input/commands';
+import { sanitiseKeyOverrides } from './input/ownKeys';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 /** The look (skin): only colour, type, shape, depth and motion change (skins.css); 'classic' is V3 as designed. */
@@ -37,6 +39,10 @@ export interface V3Settings {
   controls: ControlsProfile;
   /** Edit my best: Auto edits every pick in the background (on), or edit by hand with Auto per photo (off). Remembered. */
   autoEditAll: boolean;
+  /** Settings › Shortcuts: your own keys (input/ownKeys.ts); empty means the usual keys. */
+  keys: KeyOverrides;
+  /** Settings › Shortcuts: show each button's key beside its name ("Picks G"). Off by default, so buttons stay short. */
+  keyHints: boolean;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
@@ -50,6 +56,8 @@ export const DEFAULT_SETTINGS: V3Settings = {
   gestures: { swipe: true, pinch: true, doubleTap: true, hold: true, twoFingerTap: true },
   controls: DEFAULT_CONTROLS,
   autoEditAll: true,
+  keys: {},
+  keyHints: false,
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -76,6 +84,8 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     },
     controls: value.controls === undefined ? d.controls : sanitiseControls(value.controls),
     autoEditAll: bool(value.autoEditAll, d.autoEditAll),
+    keys: sanitiseKeyOverrides(value.keys),
+    keyHints: bool(value.keyHints, d.keyHints),
   };
 }
 
@@ -94,13 +104,14 @@ let current: V3Settings | null = null;
 const listeners = new Set<() => void>();
 
 export function getSettings(): V3Settings {
-  if (!current) current = read();
+  if (!current) { current = read(); setKeyOverrides(current.keys); }
   return current;
 }
 
 /** Changes settings now (every place follows) and saves them when storage allows. */
 export function updateSettings(change: (now: V3Settings) => V3Settings): void {
   current = sanitiseSettings(change(getSettings()));
+  setKeyOverrides(current.keys);
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(current)); } catch { /* kept for this window only */ }
   for (const listener of listeners) listener();
 }

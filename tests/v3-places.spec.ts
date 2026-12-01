@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 
 // InFlight V3 "Places" shell (package P3): the rail and the phone tab bar, place keys, the thumb row, Jobs and receipts,
 // messages that wait, the key sheet, Settings and Controls, docking panels, tablets and pencils. Synthetic pictures are
@@ -83,7 +83,6 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
       await placeButton(page, name).click();
       await expect.poll(() => currentPlace(page)).toBe(name.toLowerCase());
       await page.getByTestId('v3-more-menu').click();
-      await expect(page.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toBeVisible();
       await page.getByRole('menuitem', { name: 'Settings' }).click();
       await expect(page.getByTestId('v3-settings')).toBeVisible();
       await page.keyboard.press('Escape');
@@ -133,42 +132,60 @@ test('phone: exactly one bottom bar, the primary button in thumb reach, Back and
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/phone-choose-shell.png` });
 });
 
-test('the key sheet traps focus, closes on Esc and gives focus back', async ({ page }) => {
+test('Settings › Shortcuts: from the menu and ?, traps focus, Esc gives focus back; a taken key asks before swapping', async ({ page }) => {
   await open(page);
-  // Phone: Keys is in the top bar's ⋯ menu, and focus comes back to that button.
+  // A key pressed outside a field means a real keyboard (a phone only offers Shortcuts then).
+  await page.keyboard.press('Shift');
   const menu = page.getByTestId('v3-more-menu');
-  const viaMenu = (await menu.count()) > 0;
-  if (viaMenu) await menu.click();
-  const opener = viaMenu ? page.getByRole('menuitem', { name: 'Keyboard shortcuts' }) : page.getByRole('button', { name: 'Keys' }).first();
+  await menu.click();
+  const opener = page.getByRole('menuitem', { name: 'Keyboard shortcuts' });
   await opener.focus();
   await opener.press('Enter');
-  const sheet = page.getByTestId('v3-key-sheet');
-  await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole('heading', { name: 'Keys' })).toBeVisible();
-  await expect(sheet.getByText('Go to Add')).toBeVisible();
+  const settings = page.getByTestId('v3-settings');
+  const shortcuts = page.getByTestId('v3-shortcuts');
+  await expect(shortcuts).toBeVisible();
+  await expect(shortcuts.getByText('Go to Add')).toBeVisible();
   for (let i = 0; i < 12; i += 1) {
     await page.keyboard.press(i % 3 === 2 ? 'Shift+Tab' : 'Tab');
-    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="v3-key-sheet"]')))).toBe(true);
+    expect(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-testid="v3-settings"]')))).toBe(true);
   }
-  // Place keys do nothing while a sheet is open.
+  // Place keys do nothing while Settings is open.
   await page.keyboard.press('g');
   expect(await currentPlace(page)).toBe('add');
   await page.keyboard.press('Escape');
-  await expect(sheet).toBeHidden();
-  await expect(viaMenu ? menu : opener).toBeFocused();
-  // ? opens it from the keyboard too.
+  await expect(settings).toBeHidden();
+  await expect(menu).toBeFocused();
+  // ? opens Shortcuts from the keyboard too.
   await page.keyboard.press('?');
-  await expect(sheet).toBeVisible();
+  await expect(shortcuts).toBeVisible();
   // A quick Esc then ? (CI's phone run): the browser hides the dialog and gives focus back at once, but its close event
-  // comes a task later. A ? in that gap must still open the sheet, and the late close event must not shut it again.
+  // comes a task later. A ? in that gap must still open Settings, and the late close event must not shut it again.
   await page.evaluate(() => {
-    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="v3-key-sheet"]')!;
+    const dialog = document.querySelector<HTMLDialogElement>('[data-testid="v3-settings"]')!;
     dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
     document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '?', code: 'Slash', bubbles: true, cancelable: true }));
   });
-  await expect(sheet).toBeVisible();
+  await expect(shortcuts).toBeVisible();
   await page.waitForTimeout(300);
-  await expect(sheet).toBeVisible();
+  await expect(shortcuts).toBeVisible();
+
+  // Keys on buttons are off by default.
+  await expect(page.getByTestId('v3-key-hints')).not.toBeChecked();
+  // Keep takes X: X is Set aside's, so it asks first, then swaps (Set aside gets P).
+  await shortcuts.getByRole('button', { name: 'Change the key for Keep' }).click();
+  await page.keyboard.press('x');
+  await expect(shortcuts.getByText('X already does Set aside. Swap them?')).toBeVisible();
+  await page.getByTestId('v3-shortcut-swap').click();
+  await expect(page.getByTestId('v3-shortcut-photo.keep')).toContainText('X');
+  await expect(page.getByTestId('v3-shortcut-photo.keep')).toContainText('Changed');
+  await expect(page.getByTestId('v3-shortcut-photo.setAside')).toContainText('P');
+  // Search narrows the list; Reset all puts every key back.
+  await page.getByTestId('v3-shortcuts-search').fill('set aside');
+  await expect(page.getByTestId('v3-shortcut-photo.keep')).toHaveCount(0);
+  await page.getByTestId('v3-shortcuts-search').fill('');
+  await page.getByTestId('v3-shortcuts-reset').click();
+  await expect(page.getByTestId('v3-shortcut-photo.keep')).not.toContainText('Changed');
+  await expect(page.getByTestId('v3-shortcut-photo.keep')).toContainText('P');
 });
 
 test('messages wait: information stays at least 6 s, an error stays until it is dismissed', async ({ page }) => {
@@ -242,6 +259,7 @@ test('reduced motion and calm motion: nothing in the shell has a transition or a
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
+  await openV3SettingsTab(page, 'appearance');
   await page.getByTestId('v3-calm-motion').check();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-calm-motion', 'true');
   await page.keyboard.press('Escape');
@@ -386,7 +404,7 @@ test('Controls: a dial turns the slider in use (one Undo step per turn) and its 
   await page.keyboard.press('Control+z');
   await expect.poll(value).toBeCloseTo(auto, 2);
 
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'peripherals');
   const controls = page.getByTestId('v3-controls');
   await controls.getByRole('button', { name: 'Learn: Button 1' }).click();
   await expect(controls.getByText('Press the button on your device now')).toBeVisible();
@@ -410,13 +428,15 @@ test('pencil: a pen press is recognised, the shell switches to 48 px targets, an
   const settings = page.getByTestId('v3-more-menu');
   expect((await settings.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await page.keyboard.press('Control+Comma'); // a mouse click would make the mouse the last input
+  await page.getByTestId('v3-settings-tab-account').focus();
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('ArrowDown'); // Account → Appearance → Shortcuts → Peripherals
   await expect(page.getByTestId('v3-controls')).toContainText('Last input: pencil or stylus');
 });
 
 test('Settings: left-handed puts the places on the right; theme and text size apply at once', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'the rail is the computer layout');
   await open(page);
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'appearance');
   await page.getByTestId('v3-left-handed').check();
   await page.getByRole('radio', { name: 'Dark' }).check();
   await page.getByRole('radio', { name: '200%' }).check();

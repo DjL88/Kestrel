@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 // Settings › Look (owner, 30 Nov 2026): Classic (V3 as designed), Clay, Tide and Graphite. Only colour, type, shape, depth
 // and motion change. Checked here: the choice applies at once and survives a reload; every skin keeps readable text
@@ -14,6 +15,7 @@ async function openSettings(page: Page) {
   const more = page.getByTestId('v3-more-menu');
   if (await more.isVisible()) await more.click();
   await page.getByTestId('v3-settings-button').click();
+  await openV3SettingsTab(page, 'appearance');
 }
 
 async function open(page: Page) {

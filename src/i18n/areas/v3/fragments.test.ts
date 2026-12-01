@@ -39,10 +39,12 @@ import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
 import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
+import { settingsTabs } from './settingsTabs';
+import { settingsTabsDrafts } from './settingsTabsDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, settingsTabs };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -116,4 +118,16 @@ test('Account menu words: every language drafts every key with the same {placeho
   }
   assert.equal((v3TextFor('de') as unknown as Record<string, string>).menuShortcuts, accountMenuDrafts.de.menuShortcuts);
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).accountMenuName, 'Account and settings');
+});
+
+test('Settings tabs and Shortcuts words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(settingsTabsDrafts)) {
+    for (const [key, source] of Object.entries(settingsTabs)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).settingsTabShortcuts, settingsTabsDrafts.fr.settingsTabShortcuts);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).settingsTabOwn, 'Bring your own');
 });

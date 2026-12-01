@@ -108,9 +108,27 @@ export function commandById(id: V3CommandId): V3Command {
   return found;
 }
 
-export function chordsFor(id: V3CommandId, isMac: boolean): string[] {
+/** A command's usual keys on this platform (the first is the one shown). */
+export function defaultChordsFor(id: V3CommandId, isMac: boolean): string[] {
   const command = commandById(id);
   return [...command.chords, ...PLATFORM_ALTERNATES.filter((alt) => alt.id === id && alt.mac === isMac).map((alt) => alt.chord)];
+}
+
+/**
+ * The person's own keys (Settings › Shortcuts, input/ownKeys.ts): a command listed here answers to these keys instead of
+ * its usual ones. An empty list means no key. Kept with the other settings (settings.ts sets it as they load or change).
+ */
+export type KeyOverrides = Partial<Record<V3CommandId, readonly string[]>>;
+let ownKeys: KeyOverrides = {};
+export function setKeyOverrides(next: KeyOverrides): void { ownKeys = next; }
+
+/** A command with no row of its own that keeps another's key: in Edit, the picks grid answers to Go to Choose's key. */
+export const FOLLOWS_KEY: Partial<Record<V3CommandId, V3CommandId>> = { 'view.picks': 'place.choose' };
+
+export function chordsFor(id: V3CommandId, isMac: boolean, own: KeyOverrides = ownKeys): string[] {
+  const leader = FOLLOWS_KEY[id];
+  const mine = own[id] ?? (leader ? own[leader] : undefined);
+  return mine ? [...mine] : defaultChordsFor(id, isMac);
 }
 
 export interface ResolveInput {

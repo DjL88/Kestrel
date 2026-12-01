@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 // InFlight V3 Projects home and the optional account, brought across from V2 (owner wireframe: "maintain this flow from
 // V2 into the new version. Sign in / Sign up, Pro TBC"). The signed-out path must work end to end and offline; sign-in
@@ -111,6 +112,7 @@ test('signed out and offline: add, choose, edit, share and Projects all work; no
 test('sign in or create an account is reachable from Settings › Account and the first-run line, and closes', async ({ page, context }) => {
   const errors = await open(page);
   await openSettings(page);
+  await openV3SettingsTab(page, 'account');
   const account = page.getByTestId('v3-account-section');
   await expect(account).toContainText('Not signed in.');
   await expect(account).toContainText('Optional. Everything works without one.');
@@ -147,6 +149,7 @@ test('Pro screens are not reachable while the Pro flag is off (the default)', as
   page.on('request', (request) => { if (/paddle|checkout|pricing/i.test(request.url())) paymentRequests.push(request.url()); });
   const errors = await open(page);
   await openSettings(page);
+  await openV3SettingsTab(page, 'account');
   await expect(page.getByTestId('v3-account-section')).toBeVisible();
   await expect(page.getByTestId('v3-pro-plans')).toHaveCount(0);
   await expect(page.getByTestId('v3-pro-sheet')).toHaveCount(0);
