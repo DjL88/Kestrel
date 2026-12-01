@@ -37,9 +37,24 @@ export function addSpeciesNameTable(table: SpeciesNameTable) {
   if (loadedLanguage) rebuild();
 }
 
-interface IndexFile { attribution: string; source: string; species: ([string, string] | [string])[]; families?: [string, string][] }
-interface LanguageFile { names: Record<string, string> }
-interface FamiliesFile { names: Record<string, Record<string, string>> }
+export interface IndexFile { attribution: string; source: string; species: ([string, string] | [string])[]; families?: [string, string][] }
+export interface LanguageFile { names: Record<string, string> }
+export interface FamiliesFile { names: Record<string, Record<string, string>> }
+
+/**
+ * One language's table from the three files (pure; V2 and V3 both read names through it). Throws when the files are not
+ * in the expected format.
+ */
+export function speciesNameTable(language: string, all: IndexFile, local: LanguageFile, familyNames: FamiliesFile): SpeciesNameTable {
+  const families = familyNames.names?.[language.split('-')[0]] ?? {};
+  if (!Array.isArray(all.species) || typeof local.names !== 'object') throw new Error('species names are not in the expected format');
+  return { source: all.source, attribution: all.attribution, language, names: [
+    // A species with no English name is stored once, as its scientific name.
+    ...all.species.map(([scientific, english]): [string, string, string | null] => [scientific, english ?? scientific, local.names[scientific] ?? null]),
+    // A photo named only by family ("Owls") shows the family's local name, else the scientific family.
+    ...(all.families ?? []).map(([scientific, english]): [string, string, string | null] => [scientific, english, families[scientific] ?? null]),
+  ] };
+}
 
 export function loadSpeciesNames(language: string): Promise<SpeciesNameIndex | undefined> {
   if (language === 'en' || language.startsWith('en-')) return Promise.resolve(undefined);
@@ -58,15 +73,8 @@ export function loadSpeciesNames(language: string): Promise<SpeciesNameIndex | u
         // Family names (Wikidata, CC0, plus drafts for common families), about 45 KB for every language together.
         read<FamiliesFile>('families.json').catch((): FamiliesFile => ({ names: {} })),
       ]);
-      const families = familyNames.names?.[code] ?? {};
-      if (!Array.isArray(all.species) || typeof local.names !== 'object') throw new Error('species names are not in the expected format');
+      loaded = speciesNameTable(language, all, local, familyNames);
       loadedLanguage = language;
-      loaded = { source: all.source, attribution: all.attribution, language, names: [
-        // A species with no English name is stored once, as its scientific name.
-        ...all.species.map(([scientific, english]): [string, string, string | null] => [scientific, english ?? scientific, local.names[scientific] ?? null]),
-        // A photo named only by family ("Owls") shows the family's local name, else the scientific family.
-        ...(all.families ?? []).map(([scientific, english]): [string, string, string | null] => [scientific, english, families[scientific] ?? null]),
-      ] };
       rebuild();
     } catch (error) {
       // Without the files the stored names are shown as they are; nothing else changes.
