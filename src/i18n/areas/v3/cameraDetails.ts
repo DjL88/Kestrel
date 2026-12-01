@@ -6,4 +6,6 @@
 export const cameraDetails = {
   shareCameraDetails: "Include camera details",
   shareCameraDetailsNote: "Camera, lens, settings and when it was taken, as the original says. Never where. JPEG only.",
+  receiptCameraDetailsIn: "Camera details included in full-size JPEGs: {count}. Never where it was taken.",
+  receiptCameraDetailsOut: "Camera details not included.",
 };

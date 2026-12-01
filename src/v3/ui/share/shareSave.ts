@@ -134,7 +134,11 @@ export function startShareSave(
       const finish = () => {
         const tally = tallyOutputs(made, shapeName);
         onEnd?.(tally.files === 0 ? T.savedNothing : say(signal.aborted ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) }));
-        return { failed, notes: formatLines(tally), ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
+        // The receipt says whether camera details went in, and into how many files (full-size JPEGs only; never location).
+        const detailed = options.cameraDetails === true && options.file === 'jpeg'
+          ? made.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay)).length : 0;
+        const detailsLine = tally.files === 0 ? [] : [detailed > 0 ? say('receiptCameraDetailsIn', { count: detailed }) : T.receiptCameraDetailsOut];
+        return { failed, notes: [...formatLines(tally), ...detailsLine], ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
       };
       const place = await savingFor();
       if (!('saving' in place)) {

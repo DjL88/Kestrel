@@ -122,3 +122,21 @@ test('photos whose files are all Your frame go to the engine as one run, in orde
   assert.deepEqual(result.failed, []);
   assert.equal(result.saved?.count, 3);
 });
+
+test('camera details: asked for only when on, and the receipt says whether they went in', async (t) => {
+  desktopApp(t, '/Out');
+  const on = engineStub();
+  startShareSave(on.engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false, cameraDetails: true });
+  const withDetails = await on.result() as { notes?: string[] };
+  assert.equal(on.requests[0].cameraDetails, true);
+  assert.ok(withDetails.notes?.includes('Camera details included in full-size JPEGs: 1. Never where it was taken.'), String(withDetails.notes));
+  const off = engineStub();
+  startShareSave(off.engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false });
+  const without = await off.result() as { notes?: string[] };
+  assert.equal(off.requests[0].cameraDetails, false);
+  assert.ok(without.notes?.includes('Camera details not included.'), String(without.notes));
+  // A 16-bit TIFF never carries them (JPEG only), so the receipt never claims it does.
+  const tiff = engineStub();
+  startShareSave(tiff.engine, [photo], doc, { file: 'tiff16', quality: 92, overlayCopy: false, cameraDetails: true });
+  assert.ok(((await tiff.result()) as { notes?: string[] }).notes?.includes('Camera details not included.'));
+});
