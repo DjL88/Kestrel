@@ -567,6 +567,8 @@ export interface V3Snapshot {
   canDecodeHeic: boolean | null;
   /** Jobs, newest first (import receipts, editing your best, exports). */
   jobs: V3Job[];
+  /** Pre-warm: the likely picks being got ready before the person chooses (absent when none are, or it is off). */
+  prewarm?: { done: number; total: number };
   /**
    * Full-size detail for 100% on a photo: being made (progress 0..1 where it is known), or failed (with the reason), or
    * null when none is being made. `step` says what is happening in words the UI can say honestly: waiting (for what),
@@ -589,6 +591,11 @@ export interface V3LinkedFile {
   read(): Promise<File>;
   /** The first bytes only (format check), without reading the whole original. */
   head(bytes: number): Promise<Uint8Array>;
+  /**
+   * The original for reading by byte ranges (size, slice, arrayBuffer), without reading all of it; `done` releases it and
+   * refuses a file whose size or time on disk changed meanwhile. Absent where ranged reading is not offered.
+   */
+  openRanges?(): Promise<{ blob: { readonly size: number; slice(start?: number, end?: number): unknown; arrayBuffer(): Promise<ArrayBuffer> }; done(): Promise<void> }>;
 }
 
 export interface V3Engine {

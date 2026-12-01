@@ -25,13 +25,17 @@ import type { PhotoFraming } from '../../core/photoFraming';
 import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../../core/cullGrouping';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
-import { extractRawPreview } from '../../core/nefPreview';
+import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
+import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
+import { rangedMeasureInputs } from './rangedMeasure';
 import { closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { regionFor, regionSafe } from './regionDetail';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { takeDevelopedAhead } from './developAhead';
+import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
+import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
@@ -45,6 +49,7 @@ import {
   autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
 import { openPhotoStore } from './persistence';
+import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
@@ -142,6 +147,8 @@ interface Rec {
   frameSettings?: ArrayBuffer | null;
   /** The region develop failed for this photo once: its 100% view develops the whole picture from then on. */
   regionRefused?: boolean;
+  /** A hash of the file's first bytes (measureCache.ts), so kept measures are only ever given back to this very file. */
+  fingerprint?: string | null;
   touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
   renderTimer: ReturnType<typeof setTimeout> | null;
   renderSeq: number;
@@ -198,6 +205,7 @@ export function createV3Engine(): V3Engine {
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const store = openPhotoStore();
+  const measureCache = openMeasureCache();
   // Native (every core) in the desktop app, WebAssembly in the browser (developService.ts).
   const develop = createDevelopService();
   const canDevelopRaw = develop.canDevelop();
@@ -245,6 +253,7 @@ export function createV3Engine(): V3Engine {
     current = {
       photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
       jobs: refreshJobs(), detailProgress: detailNow(),
+      ...(prewarmProgress() ? { prewarm: prewarmProgress()! } : {}),
     };
     return current;
   };
@@ -299,6 +308,8 @@ export function createV3Engine(): V3Engine {
 
   /** Photos still arriving (not yet measured or found unreadable), for the benchmark's marks. */
   let arrivingCount = 0;
+  /** Photos whose measures came back from an earlier session (measureCache.ts) instead of being measured again. */
+  let keptMeasures = 0;
   let firstMeasuredMarked = false;
 
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
@@ -308,7 +319,7 @@ export function createV3Engine(): V3Engine {
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
-      if (arrivingCount === 0 && admitting() === 0) mark('v3:measured-all', { total: recs.length });
+      if (arrivingCount === 0 && admitting() === 0) mark('v3:measured-all', { total: recs.length, kept: keptMeasures });
     }
     changed();
   };
@@ -456,7 +467,44 @@ export function createV3Engine(): V3Engine {
     return picture;
   };
 
-  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : photo.tier === 'best' ? 'best' : 'rest');
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
+
+  // ---------------------------------------------------------------- pre-warm (src/core/prewarmPlan.ts)
+
+  /** The likely picks being got ready before the person chooses, in order (empty once they have picked, or when off). */
+  let likely = new Set<string>();
+  let likelyOrder: string[] = [];
+  const refreshLikely = () => {
+    if (disposed) return;
+    const picked = recs.filter((rec) => rec.photo.picked).length;
+    const { limit } = prewarmLimit({
+      enabled: readPrewarmEnabled(), picked, memoryBudgetMB: poolPlan().memoryBudgetMB, phone: isPhoneOrTablet(), battery: batteryNow(),
+    });
+    let next: string[] = [];
+    if (limit > 0 && arrivingCount === 0 && admitting() === 0) {
+      const { ids } = choosePicks(pickItems(), { count: suggestedCount(), spreadBursts: true, spreadScenes: true });
+      next = prewarmOrder(ids, recs.map((rec) => ({ id: rec.id, tier: rec.photo.tier, score: rec.photo.measures?.score ?? 0 })), limit);
+    }
+    if (next.length === likelyOrder.length && next.every((id, i) => id === likelyOrder[i])) return;
+    const touched = new Set([...likely, ...next]);
+    likely = new Set(next);
+    likelyOrder = next;
+    for (const id of touched) { const rec = byId.get(id); if (rec) syncPipeline(rec); }
+    changed();
+  };
+  const stopPrewarmListening = onPrewarmChange(() => refreshLikely());
+
+  /** How far pre-warm is: a likely pick is ready once its develop (RAW) and subject analyses have settled. */
+  const prewarmProgress = (): { done: number; total: number } | null => {
+    if (!likelyOrder.length) return null;
+    const settledState = (state: string) => state !== 'waiting' && state !== 'running';
+    let done = 0;
+    for (const id of likelyOrder) {
+      const r = pipeline.readiness(id);
+      if (settledState(r.develop) && settledState(r.subject) && settledState(r.mask)) done += 1;
+    }
+    return { done, total: likelyOrder.length };
+  };
 
   /** The SAM 2.1 outline the pipeline drew for a photo, when it is in (the edit then uses it instead of the classical subject). */
   const outlineFor = (id: string) => {
@@ -697,9 +745,16 @@ export function createV3Engine(): V3Engine {
     pumpMeasure();
   };
 
-  const applyMeasure = (rec: Rec, reply: MeasureReply) => {
+  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false) => {
     if (reply.type === 'measured') {
       if (rec.kind === 'heic') canDecodeHeic = true;
+      // Kept for the next session (only the original's own record; copies share it). A failure is never kept: tried again.
+      if (!fromCache && !rec.copyOf && rec.fingerprint && rec.kind !== 'unsupported') {
+        measureCache.write(rec.key, {
+          version: MEASURE_VERSION, fingerprint: rec.fingerprint, kind: rec.kind, exif: reply.exif, measures: reply.measures,
+          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(),
+        });
+      }
       setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
     } else {
       if (rec.kind === 'heic' && reply.problem === 'problemHeicNotSupported' && canDecodeHeic === null) canDecodeHeic = false;
@@ -745,9 +800,16 @@ export function createV3Engine(): V3Engine {
     const job = (nextJob += 1);
     slot.job = job;
     let picture: Blob | undefined;
+    let prefetched: MeasureJob['prefetched'];
     let file: File;
     try {
-      file = await bytesOf(rec);
+      // A linked RAW (desktop app): only its EXIF head and the camera's embedded previews, read by ranges, never the
+      // whole original across the bridge (rangedMeasure.ts). Anything else, or if ranged reading fails: the whole file.
+      const ranged = isLinked(rec.file) && rec.kind === 'raw' && rec.file.openRanges
+        ? await rangedMeasureInputs(rec.file.openRanges.bind(rec.file) as never, rec.file.name, rec.file.lastModified,
+          { mid: extractMidRawPreview, chain: [extractThumbRawPreview, extractRawPreview, extractSmallRawPreview] }, EXIF_HEAD_BYTES).catch(() => null)
+        : null;
+      if (ranged) { file = ranged.head; prefetched = ranged.prefetched; } else file = await bytesOf(rec);
     } catch {
       // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
       slot.job = null;
@@ -769,7 +831,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
     const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
     running.set(job, { rec, slot, timer });
-    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
+    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}), ...(prefetched ? { prefetched } : {}) };
     slot.worker.postMessage(message);
   };
 
@@ -812,18 +874,32 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     let head: Uint8Array | null = null;
     try {
-      head = isLinked(rec.file) ? await rec.file.head(HEAD_BYTES) : new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+      // The format check needs HEAD_BYTES; the first FINGERPRINT_BYTES also tell this file from any other (measureCache.ts).
+      head = isLinked(rec.file) ? await rec.file.head(FINGERPRINT_BYTES) : new Uint8Array(await rec.file.slice(0, FINGERPRINT_BYTES).arrayBuffer());
     } catch {
       head = null;
     }
     if (!live(rec)) return;
-    const kind = detectKind(rec.file.name, head);
+    const kind = detectKind(rec.file.name, head ? head.subarray(0, HEAD_BYTES) : null);
     rec.kind = kind;
     if (head === null) { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); return; }
     if (kind === 'unsupported') { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemUnsupportedFormat' }); scheduleRegroup(); return; }
     if (kind !== rec.photo.kind) setPhoto(rec, { kind });
-    measureQueue.push(rec);
-    pumpMeasure();
+    const fingerprint = fingerprintOf(head, rec.file.size);
+    rec.fingerprint = fingerprint;
+    // Measured in an earlier session, this very file and the same way: shown at once, not measured again. Looked up off
+    // the intake chain, so a new import (nothing kept) is never held up by it.
+    void measureCache.read(rec.key).then((kept) => {
+      if (!live(rec) || rec.photo.stage !== 'arriving') return;
+      if (entryFits(kept, { fingerprint, kind })) {
+        if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
+        keptMeasures += 1;
+        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
+        return;
+      }
+      measureQueue.push(rec);
+      pumpMeasure();
+    }, () => { if (live(rec) && rec.photo.stage === 'arriving') { measureQueue.push(rec); pumpMeasure(); } });
   };
 
   /**
@@ -960,6 +1036,8 @@ export function createV3Engine(): V3Engine {
       }
     }
     if (arrivingCount === 0 && admitting() === 0) mark('v3:grouped', groupSummary());
+    // With the tiers in, the likely picks can be got ready (pre-warm).
+    refreshLikely();
   };
 
   /** What the benchmark checks once everything is measured: nothing lost, nothing rejected, unreadable files named. */
@@ -1017,9 +1095,7 @@ export function createV3Engine(): V3Engine {
     scheduleRegroup();
   };
 
-  const pick = (request: V3PickRequest): V3PickSummary => {
-    const pairs = capturePairs(); // [cull-real-photos] the camera JPEG of a RAW + JPEG pair is never picked as well
-    const items: PickItem[] = recs
+  const pickItems = (pairs = capturePairs()): PickItem[] => recs
       .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id) && !rec.copyOf)
       .map((rec) => ({
         // "Your choice": the person's own stars, else the camera's rating from the file, put a photo in first. It never
@@ -1028,6 +1104,10 @@ export function createV3Engine(): V3Engine {
         groupId: rec.photo.groupId, groupRank: rec.photo.groupRank, scene: rec.photo.scene,
         ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
       }));
+
+  const pick = (request: V3PickRequest): V3PickSummary => {
+    const pairs = capturePairs(); // [cull-real-photos] the camera JPEG of a RAW + JPEG pair is never picked as well
+    const items: PickItem[] = pickItems(pairs);
     const count = Number.isFinite(request.count) ? Math.max(0, Math.round(request.count)) : 0;
     const { ids, summary } = choosePicks(items, { count, spreadBursts: request.spreadBursts !== false, spreadScenes: request.spreadScenes !== false });
     const chosen = new Set(ids);
@@ -1042,6 +1122,7 @@ export function createV3Engine(): V3Engine {
       }
     }
     lastPick = { ...summary };
+    refreshLikely(); // the person has chosen: pre-warm stops, and what it made goes to the picks
     changed();
     return lastPick;
   };
@@ -1055,6 +1136,7 @@ export function createV3Engine(): V3Engine {
     if (!picked) unqueue(rec);
     else editRestoredPick(rec);
     persist(rec);
+    refreshLikely();
   };
 
   const suggestedCount = () => suggestedPickCount(recs.filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).length);
@@ -2783,14 +2865,17 @@ export function createV3Engine(): V3Engine {
 
   const clear = () => {
     void store.flush();
+    void measureCache.flush();
     forgetAll();
     changed();
   };
 
   const dispose = () => {
     if (disposed) return;
+    stopPrewarmListening();
     void store.flush();
     if (regionOpen) { regionOpen = null; void closeRegionDevelop(); }
+    void measureCache.flush();
     for (const slot of slots) slot.worker.terminate();
     slots.length = 0;
     forgetAll();
@@ -2804,6 +2889,7 @@ export function createV3Engine(): V3Engine {
     notifyScheduled = false;
     listeners.clear();
     store.close();
+    measureCache.close();
     pipeline.dispose();
     pipelineCache.close();
   };

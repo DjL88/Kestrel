@@ -1,5 +1,6 @@
 /**
- * Settings › Cloud processing: off by default. The service's address first, then the switch (it says what it needs
+ * Settings › Cloud processing: off by default. In a plain browser it first says, in plain words, that the installed app
+ * is faster on this computer (with a link to it), and that cloud processing can help a browser with big batches. The service's address first, then the switch (it says what it needs
  * while it cannot be switched on), and, when the service needs one, an access token (kept for this window only).
  * The address is checked when the person leaves the field, never while they type; if an address that no longer works
  * switches cloud off, the section says so. "Check service" asks it what it can do. Every save still asks before
@@ -13,6 +14,9 @@ import {
 } from '../../providers/processingSettings';
 import { OfflineBadge } from './HybridStatus';
 import { T, say } from './text';
+import { currentRuntime } from '../../core/runtimeStoragePolicy';
+import { publicSiteUrl } from '../../core/publicSite';
+import type { AppRuntime } from '../../core/cloudOffer';
 
 /** The stages besides saves that may use the service, each off until switched on here (hybrid pipeline). */
 const STAGE_ROWS: { stage: OptionalCloudStage; label: keyof typeof T; note: keyof typeof T }[] = [
@@ -20,7 +24,10 @@ const STAGE_ROWS: { stage: OptionalCloudStage; label: keyof typeof T; note: keyo
   { stage: 'analyse', label: 'cloudStageModels', note: 'cloudStageModelsNote' },
 ];
 
-export function CloudSection() {
+/** Where the installed apps are offered (the public site's install page). */
+export const DESKTOP_APP_URL = publicSiteUrl('/install');
+
+export function CloudSection({ runtime = currentRuntime() }: { runtime?: AppRuntime } = {}) {
   const [settings, setSettings] = useState(() => readProcessingSettings());
   const [address, setAddress] = useState(settings.endpoint ?? '');
   const [token, setToken] = useState(() => readProcessingToken() ?? '');
@@ -49,6 +56,12 @@ export function CloudSection() {
   return (
     <section className="v3-settings-section" aria-labelledby="v3-set-cloud" data-testid="v3-cloud-settings">
       <h3 id="v3-set-cloud">{T.cloudHeading}</h3>
+      {runtime === 'browser' && (
+        <p className="v3-muted" data-testid="v3-cloud-web-note">
+          {T.cloudWebNote}{' '}
+          <a href={DESKTOP_APP_URL} target="_blank" rel="noopener noreferrer" data-testid="v3-cloud-get-app">{T.cloudWebGetApp}</a>
+        </p>
+      )}
       <label className="v3-field">
         <span>{T.cloudAddress}</span>
         <input type="url" inputMode="url" spellCheck={false} autoComplete="off" placeholder="https://" value={address} data-testid="v3-cloud-address"
