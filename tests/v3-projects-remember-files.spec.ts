@@ -1,0 +1,187 @@
+import { expect, test, type Page } from '@playwright/test';
+import { TIME_SLACK_MS } from '../src/v3/engine/locations';
+
+// A project reopens with its photos where they were, without asking for the folder again (owner, 1 Dec 2026: "Opening
+// the project should remember the file locations from before, not open the folder again"). In a browser that keeps
+// file handles (Chrome, Edge) the photos chosen are kept as handles; after a restart the browser may ask once to allow
+// reading them again, which InFlight says plainly; photos that moved are found with Find moved photos.
+//
+// Playwright cannot drive the browser's own file and folder pickers, so this spec stands in for them with real handles
+// from the page's private file system (OPFS): the photos are drawn in the page and written there. Every reopen below
+// must happen without any picker being opened.
+
+/** The pickers stand-in, and (when asked) a browser that must be allowed again, set before the app loads. */
+async function standIns(page: Page) {
+  await page.addInitScript(() => {
+    const w = window as unknown as Record<string, unknown>;
+    w.__pickerCalls = 0;
+    const folderName = () => sessionStorage.getItem('test-folder') ?? 'Kingfishers';
+    const dir = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(folderName());
+    w.showDirectoryPicker = async () => { (w.__pickerCalls as number)++; return dir(); };
+    w.showOpenFilePicker = async () => {
+      (w.__pickerCalls as number)++;
+      const out: FileSystemFileHandle[] = [];
+      for await (const entry of (await dir()).values()) if (entry.kind === 'file') out.push(entry as FileSystemFileHandle);
+      return out.sort((a, b) => a.name.localeCompare(b.name));
+    };
+    // 'prompt': as after a browser restart. The first ask is dismissed (the person closed the browser's question); the
+    // next is allowed. Asking needs a recent press, as in a real browser.
+    if (sessionStorage.getItem('test-permission') === 'prompt') {
+      const proto = FileSystemHandle.prototype as unknown as Record<string, unknown>;
+      proto.queryPermission = async () => (sessionStorage.getItem('test-permission') === 'granted' ? 'granted' : 'prompt');
+      proto.requestPermission = async () => {
+        if (!navigator.userActivation.isActive) throw new DOMException('A press is needed', 'SecurityError');
+        const asked = Number(sessionStorage.getItem('test-asked') ?? '0') + 1;
+        sessionStorage.setItem('test-asked', String(asked));
+        if (asked === 1) return 'prompt';
+        sessionStorage.setItem('test-permission', 'granted');
+        return 'granted';
+      };
+    }
+  });
+}
+
+/** Photos drawn in the page and written to a folder of the page's private file system. */
+async function writePhotos(page: Page, folder: string, names: string[]) {
+  await page.evaluate(async ({ folder, names }) => {
+    const root = await navigator.storage.getDirectory();
+    const dir = await root.getDirectoryHandle(folder, { create: true });
+    for (const [i, name] of names.entries()) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 600; canvas.height = 400;
+      const g = canvas.getContext('2d')!;
+      g.fillStyle = ['#2b4a6f', '#1f3b2a', '#5a3a2a'][i % 3]; g.fillRect(0, 0, 600, 400);
+      g.fillStyle = '#c86a2a'; g.beginPath(); g.arc(150 + i * 120, 200, 60, 0, Math.PI * 2); g.fill();
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/jpeg', 0.9));
+      const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(blob);
+      await writable.close();
+    }
+  }, { folder, names });
+}
+
+async function open(page: Page, errors: string[]) {
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+}
+
+const places = (page: Page) => page.getByRole('navigation', { name: 'Places' });
+/** The photos open now, as the Places bar counts them (Choose stacks bursts, so its tiles are fewer). */
+const photos = (page: Page, count: number) => expect(places(page).getByText(`${count} photos`, { exact: true })).toBeVisible({ timeout: 60_000 });
+/** The photo places the open project keeps (IndexedDB `inflight-v3-files`), as folder/name. */
+const keptPaths = (page: Page) => page.evaluate(() => new Promise<string[]>((resolve) => {
+  const req = indexedDB.open('inflight-v3-files', 1);
+  req.onupgradeneeded = () => { req.result.createObjectStore('projects'); };
+  req.onerror = () => resolve([]);
+  req.onsuccess = () => {
+    let all: IDBRequest<unknown[]>;
+    try { all = req.result.transaction('projects', 'readonly').objectStore('projects').getAll(); } catch { resolve([]); return; }
+    all.onsuccess = () => {
+      resolve((all.result as { files: { path: string }[] }[]).flatMap((p) => p.files.map((f) => decodeURIComponent(f.path.split('/').slice(1).join('/')))));
+      req.result.close();
+    };
+    all.onerror = () => resolve([]);
+  };
+}));
+const currentPlace = (page: Page) => page.locator('.v3-shell').getAttribute('data-place');
+const pickerCalls = (page: Page) => page.evaluate(() => (window as unknown as { __pickerCalls: number }).__pickerCalls);
+const projectCard = (page: Page) => page.getByTestId('v3-project').first().locator('.v3-project-open');
+
+test('a project reopens its photos from where they were: no folder asked for again, Allow once, Find moved photos', async ({ page }, testInfo) => {
+  const phone = testInfo.project.name === 'phone';
+  const errors: string[] = [];
+  let choosers = 0;
+  page.on('filechooser', () => { choosers += 1; });
+  await standIns(page);
+  await open(page, errors);
+  await page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    for await (const name of root.keys()) await root.removeEntry(name, { recursive: true });
+  });
+  await writePhotos(page, 'Kingfishers', ['k-1.jpg', 'k-2.jpg', 'k-3.jpg']);
+
+  // Add: a computer adds the folder, a phone-sized window adds the photos (both are the browser's own pickers).
+  if (phone) await page.getByTestId('v3-add-photos').click();
+  else await page.getByRole('button', { name: 'Add a folder' }).click();
+  await photos(page, 3);
+  expect(await pickerCalls(page)).toBe(1);
+  // Where they are is kept in this browser (each photo by its folder and name under the handle chosen).
+  await expect.poll(() => keptPaths(page)).toHaveLength(3);
+
+  // 1. Reopened after the window was closed: the photos come straight back, no picker, no folder asked for.
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  await photos(page, 3);
+  await expect.poll(() => currentPlace(page)).toBe('choose');
+  expect(await pickerCalls(page)).toBe(0);
+
+  // 2. After a browser restart it must be allowed again. The press on the project asks; dismissed, Add says so plainly
+  // and offers Allow; allowed, the photos come back. Still no folder asked for.
+  await page.evaluate(() => sessionStorage.setItem('test-permission', 'prompt'));
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  const access = page.getByTestId('v3-relink-access');
+  await expect(access).toBeVisible();
+  await expect(access).toContainText('Allow reading these photos again');
+  await expect(access).toContainText('Nothing is uploaded.');
+  await expect(places(page).getByText(/^\d+ photos?$/)).toHaveCount(0); // nothing read before Allow
+  await access.getByTestId('v3-relink-allow').click();
+  await photos(page, 3);
+  await expect(access).toHaveCount(0);
+  expect(await pickerCalls(page)).toBe(0);
+
+  // 3. A photo moved to another folder: the others open, it is listed by name and folder (never an internal id), and
+  // Find moved photos looks in the folder chosen. Its date differs, so it is asked before it is used.
+  await page.evaluate(async (timeSlack) => {
+    sessionStorage.removeItem('test-permission');
+    const root = await navigator.storage.getDirectory();
+    const from = await root.getDirectoryHandle('Kingfishers');
+    const original = await (await from.getFileHandle('k-2.jpg')).getFile();
+    const bytes = await original.arrayBuffer();
+    // The copied file must land outside the app's timestamp tolerance to exercise the confirmation.
+    const wait = original.lastModified + timeSlack + 100 - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+    const to = await root.getDirectoryHandle('Moved', { create: true });
+    const writable = await (await to.getFileHandle('k-2.jpg', { create: true })).createWritable();
+    await writable.write(bytes);
+    await writable.close();
+    await from.removeEntry('k-2.jpg');
+    sessionStorage.setItem('test-folder', 'Moved');
+  }, TIME_SLACK_MS);
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  // The two found open at once; Add stays open with the one not found, said in words.
+  const card = page.getByTestId('v3-relink');
+  await expect(card).toContainText('Not found (1)', { timeout: 60_000 });
+  await photos(page, 2);
+  await expect(card).toContainText('k-2.jpg');
+  // Its folder is named where one was chosen (a computer added the folder; a phone-sized window, single photos).
+  if (!phone) await expect(card).toContainText('Kingfishers/k-2.jpg');
+  await expect(card).not.toContainText('webfs:');
+  await card.getByRole('button', { name: 'Find moved photos…' }).click();
+  const question = card.getByTestId('v3-relink-question');
+  await expect(question).toContainText('k-2.jpg: a file with the same name and size is here, but its date is different.');
+  await expect(question).toContainText('Moved/k-2.jpg');
+  await question.getByRole('button', { name: 'Use this file' }).click();
+  await photos(page, 3);
+  await expect(card).toHaveCount(0);
+  await places(page).getByRole('button', { name: /^Choose/ }).click();
+  await photos(page, 3);
+  expect(await pickerCalls(page)).toBe(1); // only Find moved photos' folder
+  await expect.poll(() => keptPaths(page)).toContain('Moved/k-2.jpg');
+
+  // 4. And it stays found: the next reopen needs nothing at all.
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await projectCard(page).click();
+  await photos(page, 3);
+  await expect(page.getByTestId('v3-relink')).toHaveCount(0);
+  expect(await pickerCalls(page)).toBe(0);
+
+  expect(choosers).toBe(0);
+  expect(errors).toEqual([]);
+});

@@ -104,8 +104,9 @@ const FILES_DB = 'inflight-v3-files';
 const FILES_STORE = 'projects';
 
 /**
- * IndexedDB `inflight-v3-files` (or another small V3 database, such as Share's `inflight-v3-share`), or null where the
- * page has no IndexedDB. Each call fails soft.
+ * IndexedDB `inflight-v3-files` (or another small V3 database with one store of the same shape, such as Share's
+ * `inflight-v3-share` or the browser's kept file handles in `inflight-v3-handles`), or null where the page has no
+ * IndexedDB. Each call fails soft.
  */
 export function indexedDbBackend(dbName = FILES_DB, storeName = FILES_STORE): KeyValueBackend | null {
   if (typeof indexedDB === 'undefined') return null;

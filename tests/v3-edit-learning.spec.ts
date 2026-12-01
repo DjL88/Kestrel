@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 // Edit learning (owner, 30 Nov 2026): a record of Auto vs final with the camera, kept on the device; Auto tuned to the
 // person's own consistent corrections (the shared style model), said on the Auto tab with a Reset; Settings shows, saves and deletes the history.
@@ -84,6 +85,7 @@ async function openSettings(page: Page) {
   if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
   await expect(page.getByTestId('v3-settings')).toBeVisible();
+  await openV3SettingsTab(page, 'account');
 }
 
 test('Edit learning: Auto tuned to the person\'s own edits on this camera, said on the Auto tab, Reset takes it off; Settings keeps, saves and deletes the history', async ({ page }) => {

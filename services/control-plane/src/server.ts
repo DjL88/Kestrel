@@ -146,7 +146,7 @@ const app = createApp({ config, store, commerce, payments: commerce, paddleEnvir
   priceMatrix: commerce ? { get: () => commerce.getPriceMatrix(), save: (matrix) => commerce.savePriceMatrix(matrix) } : undefined,
   localPrices,
   paddlePrices: paddle ? { priceIds: paddlePriceIds, get: (id) => paddle.getPrice(id), update: (id, body) => paddle.updatePrice(id, body) } : undefined,
-  ecbRates: () => fetchEcbRatesPerGbp(), cloud: optional.cloud, safeCopy: optional.safeCopy, collab: optional.collab, presence: optional.presence, gallery: optional.gallery, cloudPhotos: optional.cloudPhotos, learning: optional.learning, learningWithdrawal: optional.learningWithdrawal, spend: optional.spend, notices: optional.notices, push: optional.push, contacts: optional.contacts, news: optional.news, mailer: optional.mailer, contactNotify: optional.contactNotify, cloudBalance: optional.cloudBalance, credits: optional.credits, safety: optional.safety, compliance: optional.compliance, v2protoPublish: optional.v2protoPublish, vertexLearning: optional.vertexLearning, requireAdminSwitch: true });
+  ecbRates: () => fetchEcbRatesPerGbp(), cloud: optional.cloud, safeCopy: optional.safeCopy, collab: optional.collab, presence: optional.presence, gallery: optional.gallery, cloudPhotos: optional.cloudPhotos, learning: optional.learning, learningWithdrawal: optional.learningWithdrawal, styleLibrary: optional.styleLibrary, spend: optional.spend, notices: optional.notices, push: optional.push, contacts: optional.contacts, news: optional.news, mailer: optional.mailer, contactNotify: optional.contactNotify, cloudBalance: optional.cloudBalance, credits: optional.credits, safety: optional.safety, compliance: optional.compliance, v2protoPublish: optional.v2protoPublish, vertexLearning: optional.vertexLearning, requireAdminSwitch: true });
 
 if (process.argv.includes('--print-openapi')) {
   process.stdout.write(`${JSON.stringify(openApi(app.routes), null, 2)}\n`);
@@ -158,6 +158,9 @@ if (config.devMode && process.env.KCP_DEV_ADMIN_EMAIL && process.env.KCP_DEV_ADM
 }
 
 const server = createServer((req, res) => { void app.handle(req, res); });
+server.on('upgrade', app.upgrade);
+const relaySweep = setInterval(() => { void app.relay.sweep(); }, 30_000);
+relaySweep.unref();
 server.requestTimeout = 30_000;
 server.headersTimeout = 10_000;
 server.listen(config.port, () => {

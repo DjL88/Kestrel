@@ -159,6 +159,8 @@
 .v3-thumbrow .v3-primary-slot > .v3-primary { flex: 1; min-height: 48px; padding: 8px 14px; font-size: 15px; white-space: nowrap; }
 .v3-thumbrow .v3-shell-button { min-height: 48px; padding: 6px 10px; }
 .v3-thumbrow { padding: 6px 12px; min-height: 60px; }
+/* Choose's Undo and Redo beside the Edit-picks bar do not fit one phone row: they wrap above it, never off screen. */
+.v3-thumbrow { flex-wrap: wrap; row-gap: 4px; }
 .v3-tabbar {
   flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--bg-surface);
   border-top: 1px solid var(--border-default); padding-bottom: env(safe-area-inset-bottom, 0px);
@@ -274,6 +276,32 @@
 .v3-swatch { width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--border-strong); }
 .v3-switch-row { display: flex; align-items: center; gap: 12px; min-height: var(--v3-target); cursor: pointer; }
 .v3-switch-row input { width: 40px; height: 22px; accent-color: var(--brand-accent); margin: 0; flex: none; }
+/* Settings › Auto Correct: two columns on a computer, two-line rows on a phone. */
+.v3-ac-status, .v3-ac-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.v3-ac-kinds { display: inline-flex; gap: 6px; }
+.v3-ac-kinds [aria-pressed='true'] { font-weight: 800; border-color: var(--brand-accent); }
+.v3-ac-only { display: inline-flex; align-items: center; gap: 8px; min-height: var(--v3-target); font-size: 0.93em; }
+.v3-ac-search { flex: 1 1 160px; min-width: 0; }
+.v3-ac-search input { width: 100%; }
+.v3-ac-add-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; }
+.v3-ac-head, .v3-ac-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; }
+.v3-ac-head { font-size: 0.86em; color: var(--text-secondary); font-weight: 700; }
+.v3-ac-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 360px; overflow-y: auto; }
+.v3-ac-row { min-height: var(--v3-target); border-bottom: 1px solid var(--border-subtle); }
+.v3-ac-file { color: var(--text-secondary); font-family: ui-monospace, monospace; font-size: 0.86em; overflow-wrap: anywhere; }
+.v3-ac-shown { overflow-wrap: anywhere; }
+.v3-ac-mine { color: var(--text-secondary); font-size: 0.86em; }
+.v3-ac-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
+.v3-ac-edit { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 6px; }
+.v3-ac-edit input { flex: 1 1 140px; min-width: 0; }
+@media (max-width: 599px) {
+  .v3-ac-head { display: none; }
+  .v3-ac-row { grid-template-columns: minmax(0, 1fr) auto; padding: 4px 0; }
+  .v3-ac-file { grid-column: 1; grid-row: 1; }
+  .v3-ac-shown { grid-column: 1; grid-row: 2; }
+  .v3-ac-actions { grid-column: 2; grid-row: 1 / 3; }
+  .v3-ac-edit { grid-column: 1 / 3; grid-row: 2; }
+}
 .v3-pack-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .v3-pack-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: var(--v3-target); }
 .v3-pack-row > strong { flex: 0 0 100%; }
@@ -365,6 +393,13 @@
   border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
 .v3-project-menu .v3-button { justify-content: flex-start; width: 100%; }
 .v3-project-rename, .v3-project-confirm { padding: 0 12px 12px; }
+/* Sort (V2's hub orders) and Recently deleted, folded away by default. */
+.v3-projects-sort { display: inline-flex; align-items: center; gap: 8px; }
+.v3-projects-sort .v3-input { flex: none; width: auto; }
+.v3-projects-deleted { margin-top: 12px; }
+.v3-projects-deleted > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text-secondary, inherit); }
+.v3-projects-deleted-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0;
+  border-top: 1px solid var(--border-default); }
 .v3-input { min-height: 44px; flex: 1; min-width: 0; padding: 8px 12px; font: inherit; color: var(--text-primary); border-radius: var(--radius-md);
   border: 1px solid var(--border-default); background: var(--bg-input, var(--bg-surface-raised)); }
 .v3-account-panel { display: flex; flex-direction: column; gap: 12px; }
@@ -481,7 +516,9 @@
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-rail-button > svg { padding: 4px 12px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar { min-height: 40px; height: 40px; padding: 0 10px; gap: 8px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar .v3-primary { font-size: 13px; padding: 3px 14px; }
-.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row { min-height: 28px; padding: 0 10px; font-size: 11px; }
+/* One fixed height on a computer: a receipt or a busy sign coming and going must never nudge the photo and the buttons
+   under it (vision board: "buttons that never move"). Taller content is centred and spills, never grows the bar. */
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row { min-height: 28px; height: 28px; flex-wrap: nowrap; padding: 0 10px; font-size: 11px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row > .v3-shell-button { min-height: 24px; padding: 1px 10px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-button { font-size: 12px; padding: 4px 12px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-primary { font-size: 13px; padding: 5px 16px; }
@@ -592,3 +629,119 @@
 .v3-second-opinion p, .v3-second-opinion ul { margin: 0; }
 .v3-second-opinion ul { padding-left: 18px; }
 .v3-second-opinion-result { display: grid; gap: 6px; }
+
+/* ---------------------------------------------------------------- Settings: a full page with vertical tabs
+   Computer and tablet (either way up): the whole window, the tabs down the left in the rail's style, the open tab's
+   settings in a readable column. Phone: the tabs are a list you tap into, and the open tab has ‹ back in its head.
+   Changing tab slides the new one in by a few pixels; Calm motion (and reduced motion) turns that off. */
+.v3-sheet.is-page { inset: 0; width: 100vw; border-left: 0; box-shadow: none; background: var(--bg-app, var(--bg-surface)); }
+.v3-shell[data-layout="phone"] .v3-sheet.is-page { width: 100vw; }
+.v3-sheet.is-page .v3-sheet-head { gap: 4px; padding: 4px 8px 4px 16px; min-height: 48px; }
+.v3-sheet.is-page .v3-sheet-head h2 { flex: 1; min-width: 0; font-size: 1.05em; letter-spacing: -0.01em; }
+.v3-sheet.is-page .v3-sheet-back { margin-left: -8px; }
+.v3-sheet.is-page .v3-sheet-body { padding: 0; gap: 0; overflow: hidden; display: block; }
+.v3-settings-page { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100%; }
+.v3-settings-tabs {
+  display: flex; flex-direction: column; gap: 2px; padding: 12px 8px; overflow-y: auto;
+  border-right: 1px solid var(--border-subtle); background: var(--bg-surface);
+}
+.v3-settings-tab {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--radius-md);
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: 0.93em; font-weight: 600; text-align: start; cursor: pointer;
+  transition: background-color var(--motion-fast, 120ms), color var(--motion-fast, 120ms);
+}
+.v3-settings-tab:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+/* The open tab: a filled pill, bold text and a bar at its edge, so it never relies on colour alone. */
+.v3-settings-tab[aria-selected="true"] {
+  background: var(--brand-accent-soft); color: var(--text-primary); font-weight: 800; box-shadow: inset 3px 0 0 var(--brand-accent);
+}
+.v3-settings-tab[aria-selected="true"] > svg { color: var(--brand-accent); }
+.v3-settings-tab:focus-visible { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+.v3-settings-panel { overflow-y: auto; height: 100%; scroll-padding-top: 12px; }
+.v3-settings-panel:focus { outline: none; }
+.v3-settings-panel-inner { display: flex; flex-direction: column; gap: 14px; max-width: 680px; padding: 18px 28px 48px; }
+.v3-settings-panel-title { margin: 0; font-size: 1.35em; font-weight: 800; letter-spacing: -0.02em; }
+.v3-settings-panel .v3-settings-section:last-child { border-bottom: 0; }
+@keyframes v3-settings-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.v3-settings-panel-inner { animation: v3-settings-in 160ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+/* Tablet: bigger targets; held upright the tab column narrows so the settings keep a readable width. */
+.v3-shell[data-layout="tablet"] .v3-settings-tab, .v3-shell[data-input="touch"] .v3-settings-tab { min-height: 48px; }
+@media (orientation: portrait) {
+  .v3-shell[data-layout="tablet"] .v3-settings-page { grid-template-columns: 188px minmax(0, 1fr); }
+  .v3-shell[data-layout="tablet"] .v3-settings-panel-inner { padding: 16px 20px 40px; }
+}
+/* Phone: the list of tabs, then one tab at a time. */
+.v3-shell[data-layout="phone"] .v3-settings-page { display: block; }
+.v3-shell[data-layout="phone"] .v3-settings-panel-inner { padding: 12px 16px 40px; max-width: none; }
+.v3-settings-list { height: 100%; overflow-y: auto; }
+.v3-settings-list ul { list-style: none; margin: 0; padding: 8px 0; }
+.v3-settings-list-item {
+  display: flex; align-items: center; gap: 14px; width: 100%; min-height: 56px; padding: 8px 16px; border: 0;
+  border-bottom: 1px solid var(--border-subtle); background: transparent; color: var(--text-primary); font: inherit; text-align: start; cursor: pointer;
+}
+.v3-settings-list-item:active { background: var(--bg-surface-hover); }
+.v3-settings-list-item > svg:last-child { margin-left: auto; color: var(--text-secondary); flex: none; }
+.v3-settings-list-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-weight: 600; }
+.v3-settings-list-text .v3-muted { font-size: 0.85em; font-weight: 400; }
+
+/* Settings › Shortcuts: a switch, a search and Reset all, then one row per command. */
+.v3-shortcuts-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.v3-search {
+  flex: 1 1 220px; display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 10px;
+  border: 1px solid var(--border-default); border-radius: 999px; background: var(--bg-input); color: var(--text-secondary);
+}
+.v3-search:focus-within { border-color: var(--brand-accent); box-shadow: 0 0 0 1px var(--brand-accent); }
+.v3-search input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; padding: 6px 0; outline: none; }
+.v3-shortcut-list { list-style: none; margin: 0; padding: 0; }
+.v3-shortcut-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px; min-height: 40px; padding: 2px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.v3-shortcut-name { font-size: 0.93em; display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+/* "Changed" is a word in a pill, not a colour. */
+.v3-shortcut-changed { font-size: 0.78em; font-weight: 700; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border-default); color: var(--text-secondary); }
+.v3-shortcut-keys { display: flex; gap: 4px; justify-content: flex-end; flex-wrap: wrap; }
+.v3-shortcut-actions { display: flex; align-items: center; gap: 2px; justify-content: flex-end; }
+.v3-shortcut-actions .v3-shell-button { min-height: 32px; padding: 4px 12px; }
+.v3-shortcut-actions .v3-shell-icon-button.is-small { width: 32px; height: 32px; }
+.v3-shortcut-ask {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 4px 0 8px; padding: 8px 12px;
+  border: 1px solid var(--border-default); border-left: 3px solid var(--brand-accent); border-radius: var(--radius-md); background: var(--bg-surface-raised);
+}
+.v3-shortcut-ask p { margin: 0; flex: 1 1 220px; font-size: 0.93em; }
+.v3-shortcut-ask-buttons { display: flex; gap: 6px; }
+.v3-shell-button.is-primary { background: var(--brand-accent); color: var(--text-on-accent); border-color: var(--brand-accent); }
+.v3-shell[data-layout="phone"] .v3-shortcut-row { grid-template-columns: minmax(0, 1fr) auto; }
+.v3-shell[data-layout="phone"] .v3-shortcut-actions { grid-column: 2; }
+.v3-shell[data-layout="phone"] .v3-shortcut-keys { justify-content: flex-start; }
+:is(.v3-shell[data-layout="tablet"], .v3-shell[data-input="touch"], .v3-shell[data-layout="phone"]) .v3-shortcut-actions .v3-shell-button { min-height: 44px; }
+:is(.v3-shell[data-layout="tablet"], .v3-shell[data-input="touch"], .v3-shell[data-layout="phone"]) .v3-shortcut-actions .v3-shell-icon-button.is-small { width: 44px; height: 44px; }
+
+/* Keys on buttons ("Picks G") only when Settings › Shortcuts › Show keys on buttons is on. Every key works either way. */
+.v3-shell:not([data-key-hints="on"]) :is(button, [role="menuitem"], [role="tab"], label, a) kbd { display: none; }
+/* Quiet row buttons: no outline until pointed at or focused, so a long list reads as keys, not as a wall of buttons. */
+.v3-shortcut-actions .v3-shell-button:not([aria-pressed="true"]) { border-color: transparent; background: transparent; color: var(--text-secondary); font-weight: 600; }
+.v3-shortcut-actions .v3-shell-button:not([aria-pressed="true"]):is(:hover, :focus-visible) { border-color: var(--border-default); color: var(--text-primary); background: var(--bg-surface-hover); }
+.v3-shortcut-row:hover .v3-shortcut-actions .v3-shell-button { color: var(--text-primary); }
+/* A tab's first section named like the tab (Appearance, Account): the page title already says it, so the heading is
+   kept for screen readers only. */
+.v3-settings-page :is(#v3-set-appearance, #v3-set-account) {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+/* Settings › Account › Cloud runs: two bars with their numbers in words beside them. The rollover is its own segment,
+   hatched and named in words under the bar, so nothing depends on colour. */
+.v3-usage-row { display: flex; flex-direction: column; gap: 6px; }
+.v3-usage-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 0.93em; }
+.v3-usage-head > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.v3-usage-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--bg-input); border: 1px solid var(--border-default); }
+.v3-usage-fill { display: block; height: 100%; background: var(--brand-accent); }
+.v3-usage-fill.is-wallet { background: var(--text-secondary); }
+.v3-usage-rollover, .v3-usage-key.is-rollover {
+  display: block; height: 100%; margin-left: auto;
+  background: repeating-linear-gradient(135deg, var(--text-secondary) 0 2px, transparent 2px 5px);
+}
+.v3-usage-key.is-rollover { display: inline-block; width: 18px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 3px; border: 1px solid var(--border-default); }
+.v3-usage-note, .v3-usage-order { margin: 0; font-size: 0.85em; color: var(--text-secondary); }
+.v3-usage-paused { margin: 0; font-size: 0.9em; font-weight: 700; }
+.v3-usage-topup { align-self: flex-start; }

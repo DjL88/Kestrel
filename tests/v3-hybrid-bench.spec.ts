@@ -74,7 +74,7 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
   const picks = Number(/(\d+)/.exec(await edit.innerText())?.[1] ?? N);
   const tMeasured = Date.now();
   await edit.click();
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   const ready = page.getByRole('radio', { name: `All ${picks} ready` });
   const consent = page.getByTestId('v3-stage-consent-send');
   let consented = false;

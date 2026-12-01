@@ -11,7 +11,8 @@ test('V3 opens, offers Add photos, and shows a tile for an added JPEG', async ({
   await page.goto('/v3.html');
 
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await expect(page).toHaveTitle(/InFlight V3/);
+  // InFlight is V3 only, so the page is simply InFlight.
+  await expect(page).toHaveTitle(/^InFlight — /);
   const add = page.getByRole('button', { name: /add photos/i }).or(page.getByLabel(/add photos/i)).first();
   await expect(add).toBeVisible();
 

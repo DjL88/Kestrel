@@ -86,6 +86,8 @@ export interface ShellApi {
   say: (kind: MessageKind, text: string) => void;
   primarySlot: HTMLElement | null;
   titleSlot: HTMLElement | null;
+  /** The top bar's place for a place's own icon buttons, left of Undo and Redo (Edit's Full screen). */
+  toolSlot?: HTMLElement | null;
 }
 
 const fallback: ShellApi = {
@@ -121,6 +123,12 @@ export function PlacePrimary({ children }: { children: ReactNode }) {
 }
 
 /** Words for the top bar beside the place's name. Nothing is shown when there is no shell. */
+/** Icon buttons for the top bar, left of Undo and Redo (computer and tablet). Nothing is shown when there is no slot. */
+export function PlaceTools({ children }: { children: ReactNode }) {
+  const { toolSlot } = useShell();
+  return toolSlot ? createPortal(children, toolSlot) : null;
+}
+
 export function PlaceTitle({ children }: { children: ReactNode }) {
   const { titleSlot } = useShell();
   return titleSlot ? createPortal(children, titleSlot) : null;

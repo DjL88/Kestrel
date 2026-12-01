@@ -4,6 +4,7 @@
  * (or, with no address in this build, the built-in method does the job). Run with playwright.v3-bundled.config.ts.
  */
 import { expect, test } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,7 +19,7 @@ test('built-in packs need no download; a pack this copy does not carry is not sh
   page.on('request', (request) => { if (/\.onnx(_data)?$|bioclip2-.*\.json$/.test(new URL(request.url()).pathname)) modelRequests.push(request.url()); });
   await page.goto('/v3.html?v3speed=1');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 60_000 });
-  await page.getByTestId('v3-settings-button').first().click();
+  await openV3SettingsTab(page, 'own'); // Settings › Bring your own › Models
   await expect(page.getByTestId('v3-packs')).toBeVisible();
 
   for (const { role } of CARRIED) {

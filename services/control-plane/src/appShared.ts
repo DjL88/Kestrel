@@ -17,6 +17,7 @@ import {
   LEARNING_ACTIONS, LEARNING_CAPABILITIES, LEARNING_SOURCES, type LearningSink,
 } from './learningSignal.ts';
 import { type CollabStore } from './collaboration.ts';
+import type { StyleLibraryStore } from './styleLibrary.ts';
 import { CLOUD_VARIANTS, type CloudPhotoStore } from './cloudPhotos.ts';
 import { type AllowancePolicy, type UsageMeter } from './usageMeter.ts';
 import { FEEDBACK_ITEM_ID } from '../../../src/core/clientFeedback.ts';
@@ -122,6 +123,8 @@ export interface AppOptions {
   learning?: LearningSink;
   /** Always-available authenticated withdrawal/deletion sink when new research intake is disabled. */
   learningWithdrawal?: Pick<LearningSink, 'setConsent' | 'deleteBySubject'>;
+  /** The Styles Library (styleLibrary.ts). Absent until the owner approves it: the routes then answer 503 or "not available". */
+  styleLibrary?: StyleLibraryStore;
   /** Vertex learning batches (owner decisions 7 and 9). Absent until the job is deployed: the switch cannot go on. */
   vertexLearning?: { ledger: VertexLearningLedger; config: VertexLearningConfig; startJob?: () => Promise<void> };
   /** Managed safe copy (opt-in backup). Absent in production until a bucket exists and is approved: routes answer 503. */
@@ -238,6 +241,7 @@ export const SWITCHES = [
   { key: 'push', label: 'Phone and browser alerts', note: 'Tells people about comments and client feedback on shared projects, where they turned alerts on. Names and counts only, never comment text or photos.' },
   { key: 'product-news', label: 'News to everyone', note: 'Lets you send InFlight news from Messages: as an alert where people allow it, or by email if they asked for email news.' },
   { key: 'collaboration', label: 'Shared projects', note: 'Cloud subscribers can share a project, invite people by email and hand photos over to edit. Off stops new sharing; members can still see past versions.' },
+  { key: 'client-picks', label: 'Send photos to a client for picks', note: 'Pro: a link with previews of chosen photos, no account needed; the client\'s favourites come back. Previews use the person\'s storage and expire. Off stops new links.' },
   { key: 'vertex-learning', label: 'Model training', note: 'Trains InFlight\'s shared models from measurements and decisions people agreed to share, never photos. Runs in batches and refuses any batch that would pass £20 this month.' },
   { key: 'pro-cloud-storage', planned: true, label: 'Pro cloud storage (not built yet)', note: 'Would keep a project\'s originals in InFlight\'s UK cloud to open anywhere. Cannot be switched on until it is built and you approve the cost.' },
 ] as const;

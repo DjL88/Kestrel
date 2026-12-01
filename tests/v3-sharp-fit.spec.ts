@@ -34,7 +34,12 @@ async function drawn(page: Page) {
 
 async function fullScreenFit(page: Page) {
   await page.getByTestId('v3-full-screen').click();
-  await page.getByTestId('v3-zoom-fit').click().catch(() => {});
+  // Fit is in the zoom level's menu under the photo (vision board, #2233), when the bar shows in full screen.
+  const level = page.getByTestId('v3-zoom-percent');
+  if (await level.isVisible()) {
+    await level.click();
+    await page.getByTestId('v3-zoom-fit').click({ timeout: 5_000 }).catch(() => {});
+  }
   await page.waitForTimeout(500);
 }
 
