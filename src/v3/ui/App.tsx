@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
-import type { V3Engine, V3Snapshot } from '../contract';
+import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { AddScreen } from './AddScreen';
@@ -31,6 +31,7 @@ import { ProjectsHome } from './ProjectsHome';
 import { carryOnName, editedWhen, openAction } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
+import { RelinkCard } from './RelinkCard';
 import { SettingsSheet } from './SettingsSheet';
 import { useV3Settings } from './settings';
 import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
@@ -42,6 +43,7 @@ import { T, num, say } from './text';
 import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
+import { useRelink } from './useRelink';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 
@@ -68,6 +70,9 @@ function saveStateOf(snapshot: V3Snapshot): SaveState | null {
 export default function App({ engine }: { engine: V3Engine }) {
   const snapshot = useSnapshot(engine);
   const settings = useV3Settings();
+  // The remembered "Auto edit all" reaches the engine at start (and on each change), so a pick first opened after a
+  // reload is prepared the way the person chose; a pick that already has its own route keeps it.
+  useEffect(() => { engine.setEditRoute(settings.autoEditAll); }, [engine, settings.autoEditAll]);
   const systemTheme = useTheme();
   const reducedMotion = useReducedMotion();
   const layout = useLayout();
@@ -97,6 +102,10 @@ export default function App({ engine }: { engine: V3Engine }) {
   const tell = messages.say;
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
+  // Desktop app: where each project's photos are, reopening from there, and Relink. Not used in a browser.
+  const relink = useRelink({ engine, tell });
+  const { available: canLink, remember } = relink;
+  const { ensureActive } = projects;
   const account = useAccount();
   const online = useOnline();
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
@@ -140,15 +149,18 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
   }, [engine, jobs, layout]);
 
-  const addFiles = useCallback((files: readonly File[]) => {
+  const addFiles = useCallback((files: readonly (File | V3LinkedFile)[]) => {
     if (files.length === 0) return;
     engine.addFiles(files);
+    const projectId = canLink ? ensureActive() : null;
+    if (projectId) remember(projectId, files);
     setPlace((current) => {
       if (current !== 'add') return current;
       tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
       return 'choose';
     });
-  }, [engine, tell]);
+  }, [engine, tell, canLink, ensureActive, remember]);
+  const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
   useDropAnywhere(addFiles, setDragging);
 
@@ -159,21 +171,39 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (now.photos.length > 0) engine.clear();
     projects.activate(id);
     const record = projects.state.projects.find((p) => p.id === id);
-    tell('info', say('msgReaddShoot', { name: record?.title ?? '' }));
+    const name = record?.title ?? '';
     setPlace('add');
-    pickers.current?.openFiles();
-  }, [engine, projects, go, tell]);
+    const readd = () => { tell('info', say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
+    if (!relink.available) { readd(); return; }
+    // Desktop app: the photos are read again from where they were; any not there are listed on Add with Relink.
+    void relink.reopen(id).then((opened) => {
+      if (opened === 'stale') return; // the person opened another project or started a new one meanwhile
+      if (!opened) { readd(); return; }
+      // Photos dropped in had no path to remember: said, so none goes missing without a word.
+      if (opened.dropped) tell('info', say('msgReopenDropped', { count: opened.dropped }));
+      if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
+      else {
+        // Only from Add: someone who has gone back to Projects meanwhile stays there.
+        setPlace((current) => {
+          if (current !== 'add') return current;
+          tell('info', T.msgOpenedChoose);
+          return 'choose';
+        });
+      }
+    }, readd);
+  }, [engine, projects, go, tell, relink]);
 
   const newProject = useCallback(() => {
     const now = engine.snapshot();
     const open = projects.state.projects.find((p) => p.id === projects.state.activeId);
+    relink.cancel(); // an unfinished reopen of another project must not land in this new one
     if (now.photos.length > 0) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
     }
     projects.create();
     setPlace('add');
-  }, [engine, projects, tell]);
+  }, [engine, projects, tell, relink]);
 
   const carryOnAfterSignIn = useCallback(() => {
     if (engine.snapshot().photos.length > 0) go('choose'); else setPlace('add');
@@ -288,13 +318,16 @@ export default function App({ engine }: { engine: V3Engine }) {
           />
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
+                  {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
+                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAnswer={relink.answer} onHide={relink.hide} />
+                  )}
                   {place === 'add' && (
                     <AddScreen
                       snapshot={snapshot}
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
-                      onForget={content.photos > 0 ? () => { engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
+                      onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
                       projects={<ProjectsHome
                       state={projects.state}
@@ -304,7 +337,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onNew={newProject}
                       onOpen={openProject}
                       onRename={projects.rename}
-                      onRemove={projects.remove}
+                      onRemove={(id) => { projects.remove(id); relink.forget(id); }}
                       onSignIn={() => setSheet('account')}
                       onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
                     />}
@@ -334,7 +367,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           <JobsList view={jobs} messages={messages.state} engine={engine} />
           <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>
         </Sheet>
-        <FilePickers ref={pickers} onFiles={addFiles} />
+        <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
         {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}
       </div>

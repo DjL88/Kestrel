@@ -11,6 +11,11 @@ import type { V3Engine, V3Measures } from '../contract';
 
 type Sent = { lane: string; job: EditJob };
 const sent: Sent[] = [];
+/** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
+const evicted = new Set<string>();
+/** While set, the stand-in foreground lane holds render replies here (a render still in flight) until they are let go. */
+let heldRenders: (() => void)[] | null = null;
+const letRendersGo = () => { const held = heldRenders ?? []; heldRenders = null; for (const send of held) send(); };
 
 /** A stand-in edit or measure worker: answers each job at once with the protocol's replies. */
 class FakeWorker {
@@ -49,7 +54,7 @@ class FakeWorker {
     if (job.type === 'analyse') {
       const auto = { exposure: 1, warmth: 0.4, colour: 0, shadows: 0.3, denoiseOwn: 0.5 };
       const common = {
-        type: 'analysed' as const, job: job.job, id: job.id, recipe: job.recipe ?? auto, before: new Blob(['b']), after: new Blob(['a']), mask: null,
+        type: 'analysed' as const, job: job.job, id: job.id, recipe: job.recipe ?? (job.strength === 0 ? { exposure: 0, warmth: 0, colour: 0 } : auto), before: new Blob(['b']), after: new Blob(['a']), mask: null,
         pixels: { width: 6000, height: 4000 },
         auto: { recipe: auto, steps: [], verdict: 'improved' as const, reason: null, subject: null, denoise: { global: 0.5, background: 0, subject: 0 } },
       };
@@ -59,9 +64,10 @@ class FakeWorker {
       this.working.add(job.id);
       this.reply({ type: 'adopted', job: job.job, id: job.id });
     } else if (job.type === 'render') {
-      this.reply(this.working.has(job.id)
+      const send = () => this.reply(this.working.has(job.id) && !evicted.has(job.id)
         ? { type: 'rendered', job: job.job, id: job.id, bitmap, width: 2, height: 1, ms: 1 }
         : { type: 'missing', job: job.job, id: job.id });
+      if (heldRenders) heldRenders.push(send); else send();
     } else if (job.type === 'encode') {
       this.reply({ type: 'encoded', job: job.job, id: job.id, after: new Blob(['e']) });
     } else if (job.type === 'export') {
@@ -123,6 +129,12 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
 
   const [a, b] = engine.snapshot().photos.map((p) => p.id);
 
+  // "Exact" always means the exact picture is on screen: never said while no exact picture has landed.
+  const saidExactTooSoon: string[] = [];
+  const stopWatching = engine.subscribe(() => {
+    for (const p of engine.snapshot().photos) if (p.edit.renderState === 'exact' && !p.edit.exactSeq) saidExactTooSoon.push(p.id);
+  });
+
   await t.test('picks are analysed in the background lane and adopted by the foreground lane: developed once each', async () => {
     const developsBefore = sent.length;
     engine.editPicks();
@@ -134,6 +146,86 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
   });
 
+  await t.test('a background pick (a JPEG, no bitmap) reads Preview, never Exact', () => {
+    for (const p of engine.snapshot().photos) {
+      assert.equal(p.edit.exactSeq, 0);
+      assert.equal(p.edit.renderState, 'preview');
+      assert.equal(engine.exactBitmap(p.id), null);
+    }
+    assert.deepEqual(saidExactTooSoon, []);
+  });
+
+  await t.test('opening an evicted background pick keeps its JPEG: no develop, no second render', async () => {
+    evicted.add(a);
+    const before = sent.length;
+    const afterUrl = engine.snapshot().photos.find((p) => p.id === a)!.edit.afterUrl;
+    engine.setFocus(a);
+    await settle(() => sent.slice(before).some((s) => s.job.type === 'render'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    const jobs = sent.slice(before).map((s) => s.job);
+    assert.deepEqual(jobs.map((j) => j.type), ['render'], 'one render only, and no develop after "missing"');
+    assert.equal((jobs[0] as { ifResident?: boolean }).ifResident, true);
+    const photo = engine.snapshot().photos.find((p) => p.id === a)!;
+    assert.equal(photo.edit.status, 'ready');
+    assert.equal(photo.edit.renderState, 'preview');
+    assert.equal(photo.edit.afterUrl, afterUrl, 'the JPEG stays');
+    assert.equal(photo.edit.message, null);
+    engine.setFocus(null);
+    evicted.delete(a);
+  });
+
+  await t.test('opening a resident background pick renders it exactly once: lossless, then Exact', async () => {
+    const before = sent.length;
+    engine.setFocus(b);
+    await settle(() => (engine.snapshot().photos.find((p) => p.id === b)!.edit.exactSeq ?? 0) >= 1);
+    const photo = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(photo.edit.renderState, 'exact');
+    assert.ok(engine.exactBitmap(b));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const renders = sent.slice(before).filter((s) => s.job.type === 'render');
+    assert.equal(renders.length, 1);
+    assert.equal(renders[0].lane, 'foreground');
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'analyse').length, 0, 'no develop');
+    engine.setFocus(b); // already exact: nothing more to do
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'render').length, 1);
+    const afterUrl = photo.edit.afterUrl;
+    engine.setFocus(null);
+    // No bitmap is kept for a background pick once it leaves the screen: its JPEG shows the same recipe.
+    const left = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(engine.exactBitmap(b), null, 'the upgrade bitmap is let go when focus leaves');
+    assert.equal(left.edit.renderState, 'preview');
+    assert.equal(left.edit.afterUrl, afterUrl, 'the JPEG stays');
+    assert.deepEqual(saidExactTooSoon, []);
+  });
+
+  await t.test('browsing past background picks: no render until focus settles, and a late reply is let go', async () => {
+    const { UPGRADE_SETTLE_MS } = await import('./engine');
+    const rendersFor = (id: string, from: number) => sent.slice(from).filter((s) => s.job.type === 'render' && (s.job as { id: string }).id === id);
+    const before = sent.length;
+    // Passing through a on the way to b: a is never rendered.
+    engine.setFocus(a);
+    await new Promise((resolve) => setTimeout(resolve, 45));
+    heldRenders = [];
+    engine.setFocus(b);
+    await settle(() => rendersFor(b, before).length === 1);
+    assert.equal(rendersFor(a, before).length, 0, 'a photo only passed through gets no render');
+    // b's render is in flight when focus moves on to a: a waits for it, and b's late picture is not kept.
+    engine.setFocus(a);
+    await new Promise((resolve) => setTimeout(resolve, UPGRADE_SETTLE_MS + 60));
+    assert.equal(rendersFor(a, before).length, 0, 'one upgrade at a time');
+    letRendersGo();
+    await settle(() => (engine.snapshot().photos.find((p) => p.id === a)!.edit.renderState === 'exact'));
+    assert.equal(engine.exactBitmap(b), null, 'the reply that landed after focus moved was let go');
+    assert.equal(engine.snapshot().photos.find((p) => p.id === b)!.edit.renderState, 'preview');
+    assert.ok(engine.exactBitmap(a));
+    assert.equal(rendersFor(a, before).length, 1);
+    assert.equal(sent.slice(before).filter((s) => s.job.type === 'analyse').length, 0, 'no develop');
+    engine.setFocus(null);
+    assert.equal(engine.exactBitmap(a), null);
+    assert.deepEqual(saidExactTooSoon, []);
+  });
+
   await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {
     const analysesBefore = sent.filter((s) => s.job.type === 'analyse').length;
     engine.updateRecipe(a, { contrast: 0.3 });
@@ -143,7 +235,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     const renders = sent.filter((s) => s.job.type === 'render');
     assert.ok(renders.length >= 1 && renders.every((s) => s.lane === 'foreground'));
     assert.equal(sent.filter((s) => s.job.type === 'analyse').length, analysesBefore, 'no second develop');
-    const develops = (globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:develop').length;
+    const develops = (globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:develop', 'mark').length;
     assert.equal(develops, 2, 'two photos, two develops in all');
   });
 
@@ -308,5 +400,72 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => engine.snapshot().photos.find((p) => p.id === d)!.edit.status === 'ready');
   });
 
+  await t.test('a Share save is ONE job counting files: the engine export inside it adds no job, and its receipt lists formats', async () => {
+    const jobsBefore = engine.snapshot().jobs.length;
+    let exported = 0;
+    const id = engine.startTask({
+      kind: 'share', name: 'Share · 3 files from 1 photo', total: 3,
+      run: async (report, signal) => {
+        const result = await engine.exportNow({ photoIds: [a], format: 'jpeg', longEdge: null, quality: 0.9, formats: ['full'] }, () => undefined, signal);
+        exported = result.files?.length ?? 0;
+        report(3, 3);
+        // One drawn file could not be made: the save is still done (two files were saved), and the failure is named.
+        return { failed: [{ id: a, name: 'a.jpg', message: 'msgShareTooLarge' }], notes: ['Your frame: 1 file', 'Instagram 4:5: 1 file'], saved: { count: 2, where: null } };
+      },
+    });
+    await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done', 8000);
+    assert.equal(exported, 1);
+    assert.equal(engine.snapshot().jobs.length, jobsBefore + 1, 'the export inside the save is not a second job');
+    const job = engine.snapshot().jobs.find((j) => j.id === id)!;
+    assert.equal(job.kind, 'share');
+    assert.deepEqual(job.notes, ['Your frame: 1 file', 'Instagram 4:5: 1 file']);
+    assert.equal(job.failed[0].message, 'msgShareTooLarge');
+    // The receipt's files come from what the run really saved (#2071), with the per-format lines (#2064).
+    assert.deepEqual(job.saved, { count: 2, where: null });
+  });
+
+  await t.test('Edit by hand: no batch; the photo on screen opens as shot; Auto is one Undo step for that photo only', async () => {
+    const measuredBefore = engine.snapshot().counts.measured;
+    engine.addFiles([jpeg('e.jpg'), jpeg('f.jpg')]);
+    await settle(() => engine.snapshot().counts.measured === measuredBefore + 2);
+    const byName = (name: string) => engine.snapshot().photos.find((p) => p.name === name)!;
+    const c = byName('e.jpg').id, d = byName('f.jpg').id;
+    engine.setPicked(c, true);
+    engine.setPicked(d, true);
+    const batches = engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length;
+    const analysesBefore = sent.filter((s) => s.job.type === 'analyse').length;
+    engine.editPicks({ auto: false });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    assert.equal(engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length, batches, 'no "Editing your best" job');
+    assert.equal(byName('e.jpg').edit.status, 'none');
+    assert.equal(sent.filter((s) => s.job.type === 'analyse').length, analysesBefore, 'nothing analysed until it is on screen');
+
+    engine.setFocus(c, [d]);
+    await settle(() => byName('e.jpg').edit.status === 'ready');
+    const analyse = sent.filter((s) => s.job.type === 'analyse').at(-1)!;
+    assert.equal(analyse.lane, 'foreground');
+    assert.equal((analyse.job as { strength: number }).strength, 0, 'opened as shot');
+    assert.equal(byName('e.jpg').edit.strength, 0);
+    assert.equal(byName('f.jpg').edit.status, 'none', 'the next pick is not edited behind it');
+
+    engine.autoEdit(c);
+    let photo = byName('e.jpg');
+    assert.equal(photo.edit.strength, 1);
+    assert.equal(photo.edit.recipe!.exposure, 1, 'the automatic edit, at full strength');
+    assert.equal(engine.snapshot().jobs.filter((j) => j.kind === 'edit-best').length, batches, 'Auto never starts the batch');
+    assert.equal(byName('f.jpg').edit.status, 'none');
+    engine.undo(c);
+    photo = byName('e.jpg');
+    assert.equal(photo.edit.strength, 0, 'one Undo step takes it back');
+
+    // Auto on a pick not prepared yet: analysed now, in the foreground, opening with Auto applied.
+    engine.autoEdit(d);
+    await settle(() => byName('f.jpg').edit.status === 'ready');
+    assert.equal(byName('f.jpg').edit.strength, 1);
+    assert.equal(sent.filter((s) => s.job.type === 'analyse').at(-1)!.lane, 'foreground');
+  });
+
+  stopWatching();
+  assert.deepEqual(saidExactTooSoon, [], 'never Exact before an exact picture');
   engine.dispose();
 });

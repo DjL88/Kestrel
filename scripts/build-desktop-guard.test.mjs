@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, RELEASE_ONLINE_SETTINGS, RELEASE_MODEL_SOURCE, releaseModelSource } from './build-desktop-guard.mjs';
+import { assertReleaseBuildArgs, assertChildSucceeded, assertReleaseOnlineSettings, assertSiteOriginAllowed, RELEASE_ONLINE_SETTINGS, RELEASE_MODEL_SOURCE, releaseModelSource, DESKTOP_PACK_UPSTREAM, desktopPackUpstream } from './build-desktop-guard.mjs';
 
 test('normal release arguments are accepted', () => {
   assert.doesNotThrow(() => assertReleaseBuildArgs([]));
@@ -47,4 +47,20 @@ test('a release build refuses a site address other than the public origin, and s
   assert.doesNotThrow(() => assertSiteOriginAllowed({ VITE_KESTREL_SITE_URL: 'https://inflight.studio/' }, 'https://inflight.studio'));
   assert.throws(() => assertSiteOriginAllowed({ VITE_KESTREL_SITE_URL: 'https://kestrel-hosting-kestrel.web.app' }, 'https://inflight.studio'), /VITE_KESTREL_SITE_URL=https:\/\/inflight\.studio/);
   assert.throws(() => assertSiteOriginAllowed({ VITE_KESTREL_SITE_URL: 'nonsense' }, 'https://inflight.studio'), /Not allowed/);
+});
+
+test('V3 pack upstream addresses are pinned revisions whose SHA-256 matches src/core/optionalModels.ts', () => {
+  const pins = readFileSync(new URL('../src/core/optionalModels.ts', import.meta.url), 'utf8');
+  for (const [name, { url, sha256 }] of Object.entries(DESKTOP_PACK_UPSTREAM)) {
+    assert.match(url, /^https:\/\/huggingface\.co\/[\w.-]+\/[\w.-]+\/resolve\/[0-9a-f]{40}\//, `${name} must name an exact revision`);
+    const prefix = name.replace(/^VITE_/, '').replace(/_URL$/, '');
+    const pinned = new RegExp(`pinned\\('${prefix}', '[^']+', '([0-9a-f]{64})'`).exec(pins);
+    assert.ok(pinned, `${name}: no pinned('${prefix}', ...) in src/core/optionalModels.ts`);
+    assert.equal(sha256, pinned[1], `${name}: SHA-256 differs from the pin`);
+  }
+});
+test('desktopPackUpstream keeps a configured address and fills the rest', () => {
+  const out = desktopPackUpstream({ VITE_SIGLIP2_MODEL_URL: 'https://example.test/x.onnx', VITE_SAM21_DECODER_URL: ' ' });
+  assert.equal(out.VITE_SIGLIP2_MODEL_URL, 'https://example.test/x.onnx');
+  assert.equal(out.VITE_SAM21_DECODER_URL, DESKTOP_PACK_UPSTREAM.VITE_SAM21_DECODER_URL.url);
 });

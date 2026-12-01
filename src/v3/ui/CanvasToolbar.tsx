@@ -58,6 +58,8 @@ export interface CanvasToolbarProps {
   marks?: ReactNode;
   /** Phone: the short set (zoom toggle, Grid, Full screen). */
   phone?: boolean;
+  /** Edit's Zoom to eye (E): also offered in the zoom menu, so it is reachable where the row has no room for its button. */
+  onZoomEye?: () => void;
 }
 
 export function CanvasToolbar(props: CanvasToolbarProps) {
@@ -70,7 +72,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       {!phone && (
         <div className="v3-canvas-zoom" role="group" aria-label={say('zoomLevel', { value: percent })}>
           <ToolButton icon="minus" word={T.zoomOutShort} tip={T.zoomOutTip} label={T.zoomOut} keys="-" disabled={fitted} onClick={() => props.onStep(-1)} testId="v3-zoom-out" />
-          <ZoomMenu percent={percent} fitted={fitted} onFit={props.onFit} onPercent={props.onPercent} />
+          <ZoomMenu percent={percent} fitted={fitted} onFit={props.onFit} onPercent={props.onPercent} onZoomEye={props.onZoomEye} />
           <ToolButton icon="plus" word={T.zoomInShort} tip={T.zoomInTip} label={T.zoomIn} keys="+" onClick={() => props.onStep(1)} testId="v3-zoom-in" />
           <ToolButton icon="fit" word={T.zoomFitShort} tip={T.zoomFitTip} label={T.zoomFit} keys="0" pressed={fitted} onClick={props.onFit} testId="v3-zoom-fit" />
         </div>
@@ -92,7 +94,9 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
 }
 
 /** V2's "%" button: the zoom in true percent, and a small menu of Fit, 100% and 200%. */
-function ZoomMenu({ percent, fitted, onFit, onPercent }: { percent: number; fitted: boolean; onFit: () => void; onPercent: (fraction: number) => void }) {
+function ZoomMenu({ percent, fitted, onFit, onPercent, onZoomEye }: {
+  percent: number; fitted: boolean; onFit: () => void; onPercent: (fraction: number) => void; onZoomEye?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -135,6 +139,11 @@ function ZoomMenu({ percent, fitted, onFit, onPercent }: { percent: number; fitt
               <span>{T[item.word]}</span>{item.current && <span aria-hidden="true">✓</span>}
             </button>
           ))}
+          {onZoomEye && (
+            <button type="button" role="menuitem" aria-keyshortcuts="E" data-testid="v3-zoom-eye-item" onClick={() => { onZoomEye(); close(true); }}>
+              <span>{T.zoomEye}</span><kbd aria-hidden="true">E</kbd>
+            </button>
+          )}
         </div>
       )}
     </span>

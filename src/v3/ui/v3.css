@@ -417,13 +417,3 @@
 }
 
 /* Edit best: judging the automatic edits on a phone with Swipe (inside the summary, never over the picture) */
-.v3-judge { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
-.v3-judge h3 { font-size: 15px; margin-bottom: 6px; }
-.v3-judge-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.v3-judge-status:empty { display: none; }
-.v3-judge-status, .v3-judge-note { margin-top: 6px; font-size: 14px; color: var(--text-secondary); }
-.v3-judge-results { margin-top: 8px; overflow-x: auto; }
-.v3-judge-results table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
-.v3-judge-results caption { text-align: left; font-weight: 650; margin-bottom: 4px; }
-.v3-judge-results th, .v3-judge-results td { padding: 4px 10px 4px 0; text-align: right; border-bottom: 1px solid var(--border-subtle); }
-.v3-judge-results th[scope="row"], .v3-judge-results thead th:first-child { text-align: left; font-weight: 500; }
