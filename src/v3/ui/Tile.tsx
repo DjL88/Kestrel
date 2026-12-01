@@ -14,7 +14,9 @@ import { copyNumberOf } from './canvasTools';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 import { readinessBadge } from './editStatus';
-import { kindWord } from './subjectWords';
+import { hasSpeciesGuess, kindWord, speciesWord, useSpeciesNames } from './subjectWords';
+import type { SpeciesNameIndex } from '../../core/speciesNames';
+import { speciesNameIndex } from '../../providers/speciesNames';
 
 export const tileDomId = (id: string) => `v3-tile-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
@@ -32,10 +34,11 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
 }
 
 /** What the photo shows, for its label: the species (or "May be …"), else the kind; null when nothing is known. */
-export function subjectLine(photo: Pick<V3Photo, 'found'>): string | null {
+export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
   const species = speciesShown(photo.found?.species ?? null, kind);
-  if (species) return species.sure ? species.name : say('foundMayBe', { name: species.name });
+  // The species in the reader's language (V2's translated names), else the scientific name; never a guessed translation.
+  if (species) { const name = speciesWord(species.name, names, photo.found?.species?.scientific); return species.sure ? name : say('foundMayBe', { name }); }
   return kind ? kindWord(kind) : null;
 }
 
@@ -60,7 +63,7 @@ export function tileLabel(photo: V3Photo, selected = false): string {
   return parts.join(', ');
 }
 
-export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu }: {
+export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu, burstOpen = false, onExpand }: {
   photo: V3Photo;
   top: number;
   left: number;
@@ -77,8 +80,14 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   onOpen: (id: string) => void;
   /** Right-click, or a long press on touch: the photo's menu (Edit first) at that point. */
   onMenu?: (id: string, at: { x: number; y: number }) => void;
+  /** This frame's burst is shown in place: the tile says its rank ("Best" or "2 of 6") instead of "×6". */
+  burstOpen?: boolean;
+  /** Pressing "×6" on a folded burst shows every frame in place. */
+  onExpand?: (id: string) => void;
 }) {
   const tier = tierWord(photo);
+  // V2's translated species names: loaded once a species is named, and the label re-renders when they arrive.
+  useSpeciesNames(hasSpeciesGuess(photo));
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
   const camera = cameraStars(photo);
   const yours = isYourChoice(photo);
@@ -135,11 +144,24 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             <span className={`v3-tick${checked ? ' is-on' : ''}`} aria-hidden="true">{checked ? <Icon name="tick" size={12} /> : null}</span>
           )}
           <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
-          {photo.groupSize > 1 && (
-            <span className="v3-badge-word v3-burst" title={say('burstOf', { count: photo.groupSize })}>
+          {photo.groupSize > 1 && (burstOpen ? (
+            <span className="v3-badge-word v3-burst-count" data-testid="v3-tile-rank">
+              {photo.groupRank === 0 && <Icon name="best" size={13} />}
+              <span>{photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize })}</span>
+            </span>
+          ) : onExpand ? (
+            // A button for a mouse or a finger; the keyboard has "Show all" in the bar above the grid.
+            <button type="button" tabIndex={-1} className="v3-badge-word v3-burst-count v3-burst-expand" data-testid="v3-burst-expand"
+              title={say('bxShowAll', { count: photo.groupSize })} aria-label={say('bxShowAll', { count: photo.groupSize })}
+              onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
+              onClick={(event) => { event.stopPropagation(); onExpand(photo.id); }}>
+              <span>{say('chBurstCount', { count: photo.groupSize })}</span>
+            </button>
+          ) : (
+            <span className="v3-badge-word v3-burst-count" title={say('burstOf', { count: photo.groupSize })}>
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
             </span>
-          )}
+          ))}
           {!compact && <Stars rating={photo.rating} />}
         </span>
         {(photo.decision || photo.picked || yours || ready || (!compact && photo.kind === 'raw')) && (

@@ -21,6 +21,11 @@
 }
 .v3-slider-value:hover, .v3-slider-value:focus-visible { border-color: var(--border-default); }
 .v3-slider-type { width: 84px; min-height: 32px; font: inherit; text-align: right; }
+/* Touch and pen (phones, tablets): the value you tap to type is a full-size target, as every other control there
+   (owner's mobile and tablet wireframes: 44-48 px). The mouse keeps the compact 32 px row. */
+.v3-shell:is([data-layout="phone"], [data-layout="tablet"], [data-input="touch"], [data-input="pen"]) :is(.v3-slider-value, .v3-slider-type) {
+  min-height: var(--v3-target, 44px);
+}
 .v3-slider[data-changed="yes"] > .v3-slider-head label::after { content: " ·"; color: var(--brand-accent); }
 .v3-slider-ends { display: flex; justify-content: space-between; font-size: max(11px, 0.8em); color: var(--text-secondary); }
 .v3-slider.is-wide input[type="range"] { height: 44px; }

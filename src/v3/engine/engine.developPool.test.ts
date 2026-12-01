@@ -81,9 +81,9 @@ class FakeWorker {
 }
 
 const g = globalThis as unknown as Record<string, unknown>;
-// A 4-core machine whose browser says 8 GB (Chromium's cap): two develops fit (v3LaneBudget.test.ts).
+// A 4-core machine whose browser says 32 GB (not Chromium, which stops at 8): two develops fit (v3LaneBudget.test.ts).
 Object.defineProperty(globalThis.navigator, 'hardwareConcurrency', { value: 4, configurable: true });
-Object.defineProperty(globalThis.navigator, 'deviceMemory', { value: 8, configurable: true });
+Object.defineProperty(globalThis.navigator, 'deviceMemory', { value: 32, configurable: true });
 g.Worker = FakeWorker;
 g.document = { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {}, style: {} }), hidden: true };
 const realSetTimeout = setTimeout;
@@ -105,7 +105,7 @@ const afterDownloadGap = () => new Promise((resolve) => setTimeout(resolve, 600)
 
 const jpeg = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(80).fill(name.charCodeAt(0))])], name, { type: 'image/jpeg', lastModified: 1 });
 
-test('two export files develop side by side on 4 cores and 8 GB; files are saved in the order asked for', async () => {
+test('two export files develop side by side on 4 cores and 32 GB; files are saved in the order asked for', async () => {
   const { createV3Engine } = await import('./engine');
   const engine = createV3Engine();
   const names = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'];
