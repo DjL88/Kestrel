@@ -221,3 +221,15 @@ test('"Keep on this device": those photos are never asked about again and never 
   assert.deepEqual(h.sent, []);
   assert.deepEqual(h.consents.pending(), []);
 });
+
+test('the about cache: ready() waits for the first answer, but never past its limit', async () => {
+  let answer: (v: ProcessingServiceAbout) => void = () => undefined;
+  const slow = createAboutCache(() => 'http://127.0.0.1:8787', () => new Promise((resolve) => { answer = resolve; }));
+  const waiting = slow.ready(1_000);
+  setTimeout(() => answer(service), 10);
+  assert.equal(await waiting, service);
+  const never = createAboutCache(() => 'http://127.0.0.1:8787', () => new Promise(() => undefined));
+  const started = Date.now();
+  assert.equal(await never.ready(50), null);
+  assert.ok(Date.now() - started < 1_000);
+});
