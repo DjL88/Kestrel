@@ -9,9 +9,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { photoSourcesVersion, subscribePhotoSources } from '../../providers/cloudPhotoSources';
 import { nasPlace } from '../../providers/nasSource';
 import {
-  flushSync, lastSynced, pullSync, queueSync, setSyncOn, stopSyncAndDelete, syncOn, syncPossible, type SyncStanding,
+  flushSync, lastSynced, pullPhotos, pullSync, queueSync, setSyncOn, stopSyncAndDelete, syncOn, syncPossible, type SyncStanding,
 } from '../../providers/accountSyncClient';
 import { openLocationStore } from '../engine/persistence';
+import { openPhotoSyncStore } from './accountSyncPhotoStore';
 import { deviceName, locationsFromSync, setupDrives, toSyncProject } from './accountSyncRules';
 import { DRIVES } from './addSources';
 import { useDriveStates } from './DrivesSection';
@@ -20,6 +21,10 @@ import type { useProjects } from './useProjects';
 const SEND_AFTER_MS = 4_000;
 const DEVICE_KEY = 'inflight.v3.deviceName';
 const thisDevice = () => { let chosen: string | null = null; try { chosen = localStorage.getItem(DEVICE_KEY); } catch { /* default name */ } return deviceName(typeof navigator === 'undefined' ? '' : navigator.userAgent, chosen); };
+
+const FETCHED_KEY = 'inflight.v3.sync.fetched';
+const readFetched = (): Record<string, number> => { try { const v = JSON.parse(localStorage.getItem(FETCHED_KEY) ?? '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
+const writeFetched = (value: Record<string, number>) => { try { localStorage.setItem(FETCHED_KEY, JSON.stringify(value)); } catch { /* fetched again next time */ } };
 
 export interface AccountSyncView {
   /** Hidden: signed out, no server, or not offered there. Otherwise where the account stands. */
@@ -37,6 +42,7 @@ export function useAccountSync({ signedIn, online, projects }: { signedIn: boole
   const states = useDriveStates();
   const drivesVersion = useSyncExternalStore(subscribePhotoSources, photoSourcesVersion, photoSourcesVersion);
   const store = useMemo(() => openLocationStore(), []);
+  const photoSync = useMemo(() => openPhotoSyncStore(), []);
   const latest = useRef(projects);
   latest.current = projects;
   const sentAt = useRef(new Map<string, number>());
@@ -50,7 +56,9 @@ export function useAccountSync({ signedIn, online, projects }: { signedIn: boole
       if (!record) return null;
       return toSyncProject(record, (await store.read(id)).files, thisDevice(), Date.now());
     },
-  }), [connected.join(','), store]);
+    // Each photo's stars, pick, subject and plain slider changes, only those that changed since last sent.
+    photos: async (id: string) => photoSync.collect(id, (await store.read(id)).files, Date.now()),
+  }), [connected.join(','), store, photoSync]);
 
   const send = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -70,15 +78,32 @@ export function useAccountSync({ signedIn, online, projects }: { signedIn: boole
     const arrived = latest.current.join(pulled.projects);
     for (const project of arrived) store.write(project.id, { files: locationsFromSync(project), dropped: [] });
     for (const project of pulled.projects) sentAt.current.set(project.id, project.lastUpdatedAt);
-  }, [signedIn, store]);
+    // Other devices' photo choices, for every project but the open one (the engine holds that one in memory; its
+    // choices arrive the next time it is opened). Only what changed since the last fetch.
+    const fetched = readFetched();
+    for (const project of pulled.projects) {
+      if (project.id === latest.current.state.activeId) continue;
+      const since = fetched[project.id] ?? 0;
+      const photos = await pullPhotos(project.id, since);
+      if (!photos) continue;
+      if (photos.length) await photoSync.apply(project.id, (await store.read(project.id)).files, photos);
+      fetched[project.id] = Math.max(since, ...photos.map((photo) => Math.max(0, ...Object.values(photo.at).map((t) => t ?? 0))));
+    }
+    writeFetched(fetched);
+  }, [signedIn, store, photoSync]);
 
   // Where the account stands, and what is kept: on sign-in, back online, and back to the front.
   useEffect(() => { void pull(); }, [pull, online]);
   useEffect(() => {
-    const front = () => { if (document.visibilityState === 'visible') void pull(); };
+    const front = () => {
+      if (document.visibilityState === 'visible') { void pull(); return; }
+      // Going to the background: the open shoot's photo choices go too (a star changed does not touch the project itself).
+      const active = latest.current.state.activeId;
+      if (active && syncOn() && signedIn) { queueSync({ projects: [active] }); void flushSync(build).then((r) => { if (r === 'sent') setLast(lastSynced()); }); }
+    };
     document.addEventListener('visibilitychange', front);
     return () => document.removeEventListener('visibilitychange', front);
-  }, [pull]);
+  }, [pull, build, signedIn]);
 
   // Projects that changed since they were last sent wait in the outbox.
   useEffect(() => {
@@ -107,7 +132,7 @@ export function useAccountSync({ signedIn, online, projects }: { signedIn: boole
     },
     stopAndDelete: async () => {
       const result = await stopSyncAndDelete();
-      if (result === 'ok') { setOnState(false); setLast(null); sentAt.current.clear(); }
+      if (result === 'ok') { setOnState(false); setLast(null); sentAt.current.clear(); try { localStorage.removeItem(FETCHED_KEY); } catch { /* nothing kept */ } }
       return result;
     },
   };
