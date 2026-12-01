@@ -6,7 +6,7 @@
  * The data attributes (`pixelAttrs`) are always on the picture: cheap, and the browser tests read them. The overlay is
  * only drawn with `?debug=pixels` in the address; it is off by default, and nothing in it leaves the device.
  */
-import type { V3EditState } from '../contract';
+import type { V3DevelopPool, V3EditState } from '../contract';
 
 /**
  * Which picture is on top: the 512 px thumbnail, the camera's mid preview (or the picture at 2,048 px) shown while
@@ -84,12 +84,21 @@ export function timingWords(timing: EditTiming | undefined): string[] {
 const debugOn = () => typeof location !== 'undefined' && pixelDebugOn(location.search);
 
 /** The small overlay, only with ?debug=pixels. An engineer's readout, so plain English rather than translated words. */
-export function PixelDebug({ source, size, upscale, status, timing }: {
+/** The develop pool line: how many photos are developed at once, from what, and how many are running now. */
+export function poolWords(pool: V3DevelopPool | null | undefined): string[] {
+  if (!pool) return [];
+  const from = { measured: 'measured free memory', device: 'browser memory', unknown: 'memory unknown' }[pool.memoryFrom];
+  return [`Develops at once ${pool.size} (${from}), running ${pool.running}`];
+}
+
+export function PixelDebug({ source, size, upscale, status, timing, pool }: {
   source: PixelSource;
   size: PixelSize | null;
   upscale: number | null;
   status?: string;
   timing?: EditTiming;
+  /** The develop pool now (engine.developPool()). */
+  pool?: V3DevelopPool | null;
 }) {
   if (!debugOn()) return null;
   const lines = [
@@ -98,6 +107,7 @@ export function PixelDebug({ source, size, upscale, status, timing }: {
     `Upscale ${upscale === null ? 'unknown' : `${upscale.toFixed(2)}×`}`,
     ...(status ? [`Status ${status}`] : []),
     ...timingWords(timing),
+    ...poolWords(pool),
   ];
   return (
     <div data-testid="v3-pixel-debug" aria-hidden="true" style={{

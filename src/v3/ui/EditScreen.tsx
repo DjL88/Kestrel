@@ -17,7 +17,6 @@ import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
 import { eyeZoomTarget, type EyeZoomOn } from '../engine/eyePoint';
-import BrandIcon from '../../v2/ui/icons/BrandIcon';
 import { CanvasToolbar, SteadyLabel, useFullScreen } from './CanvasToolbar';
 import { nextGrid, photoTitle, type GridMode } from './canvasTools';
 import { DockLayout } from './dock/DockLayout';
@@ -80,8 +79,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const [compare, setCompare] = useState<number | null>(null);
   const [overlay, setOverlay] = useState<OverlayId | null>(null);
   const [shapes, setShapes] = useState(false);
-  // The histogram starts open only on a big computer screen; on smaller screens it starts folded so the photo gets the
-  // room (H or its button opens it, and the choice is remembered).
+  // The histogram starts open on a computer, whatever its height (owner, 1 Dec 2026: "just show it"); on a phone or a
+  // tablet it starts folded so the photo keeps its room. H or its button hides or shows it, and the choice is remembered.
   const [histogramOpen, setHistogramOpen] = useState(() => remembered(HISTOGRAM_KEY, roomyScreen(layout)));
   const [filmstrip, setFilmstrip] = useState(() => remembered(FILMSTRIP_KEY, false));
   const [grid, setGrid] = useState(false);
@@ -303,17 +302,17 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       </label>
       <button type="button" className="v3-canvas-tool is-icon" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip}
         aria-label={T.shareShapes} data-testid="v3-shapes">
-        <BrandIcon name="ratio-4x5" size={15} />
+        <Icon name="formats" size={15} />
       </button>
       {/* Always here (disabled when nothing is drawn), so its coming and going never moves another button. */}
       <button type="button" className="v3-canvas-tool is-icon" aria-keyshortcuts="M" title={T.marksOffTip} aria-label={T.marksOff}
         disabled={!marksOn} onClick={() => { setOverlay(null); setShapes(false); }} data-testid="v3-marks-off">
-        <BrandIcon name="eye-off" size={15} />
+        <Icon name="eyeOff" size={15} />
       </button>
       <button type="button" className="v3-canvas-tool is-icon v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
         aria-label={filmstrip ? T.filmstripHide : T.filmstripShow} title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
         onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
-        <BrandIcon name="select-photos" size={15} />
+        <Icon name="selectPhotos" size={15} />
       </button>
     </>
   );
@@ -392,8 +391,7 @@ const EYE_WORDS = {
   focusNotLooked: 'msgZoomNotLookedFocus', middleNotLooked: 'msgZoomNotLookedMiddle',
 } as const satisfies Record<EyeZoomOn, string>;
 
-/** A computer screen with room for the histogram open at rest (at least 900 px tall); phones and tablets start folded. */
+/** The histogram is open at rest on a computer (any height); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {
-  if (layout === 'phone' || layout === 'tablet') return false;
-  return typeof window === 'undefined' || window.innerHeight >= 900;
+  return layout !== 'phone' && layout !== 'tablet';
 }
