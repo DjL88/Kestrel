@@ -421,3 +421,12 @@
 .v3-hybrid-places ul { margin: 4px 0 12px; padding-left: 18px; }
 .v3-stage-consent { margin: 8px 12px; padding: 10px 12px; border: 1px solid currentColor; border-radius: 8px; display: grid; gap: 6px; }
 .v3-stage-consent p { margin: 0; }
+
+/* A phone held sideways (500 px tall or less, the tablet layout): the photo gets the height. The Jobs bar's summary
+   line steps aside, since the rail's Jobs button (with its count) opens the same list, which still opens here; and the
+   panel is as narrow as the owner's wireframe draws it. */
+@media (max-height: 500px) {
+  .v3-shell[data-layout="tablet"] .v3-jobs-row { display: none; }
+  .v3-shell[data-layout="tablet"] .v3-dock { --v3-dock-width: 260px; }
+  .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
+}
