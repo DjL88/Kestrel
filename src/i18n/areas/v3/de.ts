@@ -142,6 +142,7 @@ export const de: AreaTranslation<typeof source> = {
   msgEditing: "Motiv wird gesucht und bearbeitet…",
   msgLeftAsShot: "Wie aufgenommen gelassen, weil die Prüfungen nicht bestanden wurden.",
   msgEditingPreviewNotRaw: "Dieses Bild stammt nicht aus den RAW-Sensordaten, deshalb wird die Bearbeitung auf einer Vorschau gezeigt.",
+  msgDevelopedPortable: "Mit dem portablen Decoder der App entwickelt",
   msgRawDevelopFailed: "Die RAW-Datei konnte nicht entwickelt werden.",
   msgDevelopTimedOut: "Das Entwickeln der RAW-Datei hat zu lange gedauert.",
   msgEditFailed: "Die Bearbeitung war nicht möglich.",

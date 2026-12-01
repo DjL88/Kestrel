@@ -1071,13 +1071,17 @@ export function createV3Engine(): V3Engine {
           // next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
           // Desktop has no native half-size 16-bit develop yet: the native full develop (every core) is used for edits too.
+          // Desktop: when the native develop fails, the same file is developed once with WebAssembly (developService.ts),
+          // and the photo says so. Still the sensor's own data, so still fromSensor.
+          let portable = false;
+          const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
           const opened = await developRawFor(forExport || develop.route() === 'native', {
-            full: () => develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
-            half: () => develop.developHalf(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            full: () => develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS, onFallback }).catch(timedOut),
+            half: () => develop.developHalf(file, { timeoutMs: DEVELOP_TIMEOUT_MS, onFallback }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
-          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
+          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: portable ? 'msgDevelopedPortable' : null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
         } catch (error) {
           // An export is never made from the camera's embedded preview: it says the RAW could not be developed.
           if (forExport) throw new Error(keyOf(error, '') === 'msgDevelopTimedOut' ? 'msgDevelopTimedOut' : 'msgExportRawFailed');

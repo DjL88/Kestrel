@@ -280,7 +280,11 @@ function stageKeyOf(recipe: PhotoEdit | null): string {
 
 export function sourceWords(photo: V3Photo): string {
   const { edit } = photo;
-  if (edit.fromSensor && edit.pixels) return say('sourceSensor', { width: edit.pixels.width, height: edit.pixels.height });
+  if (edit.fromSensor && edit.pixels) {
+    const sensor = say('sourceSensor', { width: edit.pixels.width, height: edit.pixels.height });
+    // Desktop: the native develop failed and the app's WebAssembly decoder made this picture (developService.ts). Said, not hidden.
+    return edit.message === 'msgDevelopedPortable' ? `${sensor} · ${T.msgDevelopedPortable}` : sensor;
+  }
   if (photo.kind === 'raw') return T.sourcePreview;
   if (edit.pixels) return say('sourceFile', { width: edit.pixels.width, height: edit.pixels.height });
   return '';

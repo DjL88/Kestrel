@@ -142,6 +142,7 @@ export const gd: AreaTranslation<typeof source> = {
   msgEditing: "A’ lorg a’ chuspair is ga dheasachadh…",
   msgLeftAsShot: "Air fhàgail mar a chaidh a thogail, oir cha do shoirbhich na sgrùdaidhean.",
   msgEditingPreviewNotRaw: "Chan eil an dealbh seo à dàta RAW an sensor, mar sin tha an deasachadh ga shealltainn air ro-shealladh.",
+  msgDevelopedPortable: "Air a leasachadh ann an dì-chòdaichear so-ghiùlain an aplacaid",
   msgRawDevelopFailed: "Cha b’ urrainn dhuinn am faidhle RAW a leasachadh.",
   msgDevelopTimedOut: "Thug e ro fhada am faidhle RAW a leasachadh.",
   msgEditFailed: "Cha b' urrainn dhuinn an deasachadh a dhèanamh.",
