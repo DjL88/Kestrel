@@ -17,6 +17,8 @@ import type { FtpInbox } from '../../providers/ftpInbox';
 import { liveShootSources, startLiveShoot, type LiveShootHandle } from '../../providers/v3LiveShoot';
 import { cleanCameraAddress, lastCameraAddress } from '../../providers/wifiTether';
 import type { V3LinkedFile } from '../contract';
+import type { CameraControls } from '../../core/ptpControl';
+import { CameraPanel } from './CameraControls';
 import { Icon } from './Icons';
 import type { Receipt, ShellJob } from './jobs';
 import { liveShootConnection, liveShootJob, liveShootReceipt } from './liveShootJob';
@@ -37,6 +39,8 @@ export interface LiveShoot {
   /** `address`: the camera's address on the network, for the Wi-Fi link. */
   start(source: LiveShootSource, address?: string): Promise<'started' | 'cancelled' | 'noCamera' | { error: string }>;
   reconnect(): Promise<'noCamera' | boolean>;
+  /** Remote control of the camera on USB or the Wi-Fi link, while it is connected; null otherwise. */
+  controls(): CameraControls | null;
   stop(): void;
 }
 
@@ -91,12 +95,13 @@ export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[])
   }, [stop]);
 
   const reconnect = useCallback(async () => (handle.current?.reconnect ? handle.current.reconnect() : false), []);
+  const controls = useCallback(() => handle.current?.controls() ?? null, []);
 
   // Leaving InFlight (or this window) ends the shoot: the inbox and the camera link are switched off.
   useEffect(() => () => { handle.current?.stop(); handle.current = null; }, []);
 
   const job = useMemo(() => (state ? liveShootJob(state, stop) : null), [state, stop]);
-  return { state, ftp, names, ended, job, canReconnect: (state?.source === 'usb' || state?.source === 'wifi') && state.connection === 'lost', start, reconnect, stop };
+  return { state, ftp, names, ended, job, canReconnect: (state?.source === 'usb' || state?.source === 'wifi') && state.connection === 'lost', start, reconnect, controls, stop };
 }
 
 function FtpDetails({ credentials, inbox, onNewPassword }: { credentials: FtpCredentials; inbox: FtpInbox | null; onNewPassword?: () => void }) {
@@ -169,6 +174,7 @@ export function LiveShootCard({ live, onShowChoose }: { live: LiveShoot; onShowC
   const running = live.state;
 
   if (!on && !running) return null;
+  const camera = running && (running.source === 'usb' || running.source === 'wifi') ? live.controls() : null;
 
   const begin = async () => {
     if (source === 'wifi' && !cleanCameraAddress(address)) { setProblem(T.tetherAddressInvalid); return; }
@@ -209,6 +215,7 @@ export function LiveShootCard({ live, onShowChoose }: { live: LiveShoot; onShowC
           </p>
           <p className="v3-muted">{say('tetherSavingTo', { folder: running.folderPath ?? running.folder })}</p>
           {running.source === 'ftp' && <FtpDetails credentials={credentials} inbox={live.ftp} />}
+          {camera && running.connection !== 'lost' && <CameraPanel key={running.camera ?? 'camera'} controls={camera} />}
           <div className="v3-row">
             {live.canReconnect && (
               <button type="button" className="v3-button" disabled={busy} onClick={() => { void reconnect(); }} data-testid="v3-tether-reconnect">

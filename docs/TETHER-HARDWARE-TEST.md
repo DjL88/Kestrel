@@ -72,6 +72,22 @@ The camera's own "connect to a computer" over Wi-Fi: no FTP, no maker app, and n
    **2 more shots**.
 7. Press **Stop shooting** and check the folder as in Test A.
 
+## Test E: remote control (USB or Wi-Fi link)
+
+With Test A or Test D running, the card on Add shows **Camera**.
+
+1. Note the camera's own aperture, shutter speed, ISO, focus mode and drive mode. Compare with what InFlight shows:
+   each should read the same (f/5.6, 1/500 s, ISO 800 …). A value InFlight does not know is shown as the camera's
+   own number ("Camera mode 32785"); record those, so they can be named properly.
+2. Change the **aperture** and the **ISO** from InFlight. The camera should change to match, and InFlight lists each
+   change under "Changed from InFlight". In a mode where the camera decides a setting (aperture in shutter-priority,
+   say), InFlight should show it as "Set on the camera just now", not offer it.
+3. Press **Undo last camera change** twice: the camera goes back to the ISO and then the aperture it had.
+4. Press **Take a picture**: the camera fires once and the frame arrives in Choose.
+5. Press **Live view** (Nikon): the camera's live picture shows in InFlight. Press **Stop live view**: the camera's own
+   screen comes back.
+6. Check that nothing else changed on the camera and that no photo was deleted from the card.
+
 ## Results (copy one table per camera and connection)
 
 | Item | Result |
@@ -92,6 +108,7 @@ The camera's own "connect to a computer" over Wi-Fi: no FTP, no maker app, and n
 | Disconnect said "Connection lost", Reconnect worked | |
 | After reconnect, shots arrived (of 2) | |
 | Files in the folder complete, none duplicated, card untouched | |
+| Remote control: settings read right, changes and Undo worked, shutter fired, live view (Test E) | |
 | Anything odd | |
 | **PASS / FAIL** | |
 

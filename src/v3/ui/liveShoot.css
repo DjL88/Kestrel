@@ -10,3 +10,12 @@
 .v3-tether-state { overflow-wrap: anywhere; }
 .v3-tether-address { display: flex; flex-direction: column; gap: 4px; }
 .v3-tether-address input { max-width: 16rem; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-default); background: var(--bg-surface, transparent); color: inherit; }
+/* Shoot tethered › Camera (CameraControls.tsx). */
+.v3-camera { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid var(--border-subtle, var(--border-default)); padding-top: 10px; }
+.v3-camera-live { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.v3-camera-live-picture { max-width: 100%; max-height: 50vh; border-radius: 6px; background: #000; }
+.v3-camera-settings { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0; align-items: center; }
+.v3-camera-setting { display: contents; }
+.v3-camera-settings dd { margin: 0; }
+.v3-camera-settings select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-default); background: var(--bg-surface, transparent); color: inherit; min-height: 36px; }
+.v3-camera-history ul { margin: 0; padding-left: 1.2em; }

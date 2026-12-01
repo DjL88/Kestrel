@@ -1,4 +1,5 @@
 import { newPtpIpGuid, ptpIpTransport, type ByteStream } from '../core/ptpIp';
+import { cameraControls, type CameraControls } from '../core/ptpControl';
 import { runTether, type TetherStatus } from '../core/ptpTether';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import { PHOTO_EXTENSION_SET } from './hotFolderWatch';
@@ -91,6 +92,7 @@ export async function startWifiTether(address: string, onStatus: (status: Tether
   rememberAddress(host);
 
   const controller = new AbortController();
+  let controls: CameraControls | null = null;
   const ended = runTether(transport, {
     async save(name, bytes) {
       await invoke('tether_save_frame', bytes, { headers: { 'x-folder': encodeURIComponent(shootFolder), 'x-name': encodeURIComponent(name) } });
@@ -99,6 +101,7 @@ export async function startWifiTether(address: string, onStatus: (status: Tether
     signal: controller.signal,
     wanted: (name) => PHOTO_EXTENSION_SET.has(name.split('.').at(-1)?.toLowerCase() ?? ''),
     onStatus,
+    onConnected: (info) => { controls = cameraControls(transport, info); },
   }).then(
     () => undefined,
     async (error: unknown) => {
@@ -106,5 +109,5 @@ export async function startWifiTether(address: string, onStatus: (status: Tether
       return controller.signal.aborted ? undefined : (error instanceof Error ? error.message : typeof error === 'string' ? error : 'The camera stopped answering on Wi-Fi.');
     },
   );
-  return { folder: shootFolder, camera: transport.camera || 'Camera', ended, stop: () => controller.abort() };
+  return { folder: shootFolder, camera: transport.camera || 'Camera', ended, stop: () => controller.abort(), controls: () => (controller.signal.aborted ? null : controls) };
 }

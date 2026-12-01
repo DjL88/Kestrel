@@ -17,6 +17,7 @@ import { isDesktopApp, isMobileShell } from './desktopShell';
 import { canReceiveFromCamera, startFtpInbox, stopFtpInbox, type FtpInbox } from './ftpInbox';
 import { canWatchFolder, chooseHotFolder, desktopHotFolder, watchHotFolder, type HotFolderSource } from './hotFolderWatch';
 import type { PickedPhoto } from './linkedOriginals';
+import type { CameraControls } from '../core/ptpControl';
 import { canTetherUsb, startUsbTether, type UsbTether } from './usbTether';
 import { canTetherWifi, startWifiTether } from './wifiTether';
 import { canLinkFiles, linkedFile } from './v3LinkedFiles';
@@ -40,6 +41,8 @@ export interface LiveShootHandle {
   ftp: FtpInbox | null;
   /** USB or Wi-Fi link: open the camera again into the same shoot folder after it went away (cable knocked, out of range). */
   reconnect: (() => Promise<'noCamera' | boolean>) | null;
+  /** USB or Wi-Fi link: remote control of the connected camera, while connected; null otherwise. */
+  controls(): CameraControls | null;
   stop(): void;
 }
 
@@ -85,7 +88,7 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
     if (!folder) return null;
     report(liveShootStarted('folder', folder.name, null, now()));
     watchFolder(folder);
-    return { source, ftp: null, reconnect: null, stop: () => watch.abort() };
+    return { source, ftp: null, reconnect: null, controls: () => null, stop: () => watch.abort() };
   }
 
   if (source === 'ftp') {
@@ -94,7 +97,7 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
     const folder = desktopHotFolder(inbox.folder);
     report(liveShootStarted('ftp', folder.name, inbox.folder, now()));
     watchFolder(folder);
-    return { source, ftp: inbox, reconnect: null, stop: () => { watch.abort(); void stopFtpInbox(); } };
+    return { source, ftp: inbox, reconnect: null, controls: () => null, stop: () => { watch.abort(); void stopFtpInbox(); } };
   }
 
   // USB or the camera's Wi-Fi link (PTP/IP): the tether saves each frame into the shoot folder; the folder watch imports it.
@@ -132,6 +135,7 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
       if (state) report(withTetherStatus(state, { camera: again.camera, fetching: null }));
       return true;
     },
+    controls: () => (watch.signal.aborted ? null : (tether as UsbTether | null)?.controls() ?? null),
     stop: () => { watch.abort(); tether?.stop(); tether = null; },
   };
 }

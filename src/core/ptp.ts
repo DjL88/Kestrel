@@ -140,6 +140,8 @@ export interface PtpDeviceInfo {
   vendorExtension: string;
   operations: ReadonlySet<number>;
   events: ReadonlySet<number>;
+  /** The device properties (settings) the camera says it has. */
+  properties: ReadonlySet<number>;
   manufacturer: string;
   model: string;
   version: string;
@@ -155,10 +157,10 @@ export function parseDeviceInfo(bytes: Uint8Array): PtpDeviceInfo {
   read.u16(); // functional mode
   const operations = new Set(read.u16Array());
   const events = new Set(read.u16Array());
-  read.u16Array(); // device properties
+  const properties = new Set(read.u16Array());
   read.u16Array(); // capture formats
   read.u16Array(); // image formats
-  return { vendorExtensionId, vendorExtension, operations, events, manufacturer: read.string(), model: read.string(), version: read.string(), serial: read.string() };
+  return { vendorExtensionId, vendorExtension, operations, events, properties, manufacturer: read.string(), model: read.string(), version: read.string(), serial: read.string() };
 }
 
 export interface PtpObjectInfo {
