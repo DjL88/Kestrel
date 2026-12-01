@@ -31,9 +31,9 @@ async function standInFolder(page: Page) {
   });
 }
 
-/** Settings › Bring your own, where the Shoot tethered preview switch is (Settings is a page of tabs since #2223). */
+/** Settings › Peripherals, where the Shoot tethered preview switch is (a tethered camera is a device; Settings is a page of tabs since #2223). */
 async function openSettings(page: Page) {
-  await openV3SettingsTab(page, 'own');
+  await openV3SettingsTab(page, 'peripherals');
 }
 
 const shoot = (page: Page, name: string, colour: string, at: number) =>
@@ -51,8 +51,6 @@ test('Shoot tethered from a watched folder: frames land in Choose, the newest is
   await expect(page.getByTestId('v3-add-photos')).toBeVisible();
   await expect(page.getByTestId('v3-tether')).toHaveCount(0);
   await openSettings(page);
-  // Settings › Peripherals: a tethered camera is a device (computer and tablet).
-  await page.getByTestId('v3-settings-tab-peripherals').click();
   const setting = page.getByTestId('v3-tether-setting');
   await expect(setting).not.toBeChecked();
   await setting.check();
