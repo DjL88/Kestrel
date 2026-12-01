@@ -430,6 +430,16 @@ export function measuredTopIds(items: readonly { id: string; groupId: string; sc
   return new Set([...top.values()].map((item) => item.id));
 }
 
+/**
+ * How long a WebAssembly RAW develop may run before it is stopped: 240 s up to 40 MB, then longer for larger files, at
+ * most 10 min. A 60 MB lossless 45 MP NEF took 100 to 240 s on the lead's laptop, so a fixed 240 s left a busy machine
+ * on the camera's embedded preview (owner, 30 Nov). The limit counts from when the decoder starts the file.
+ */
+export function developTimeoutMs(bytes: number): number {
+  const base = 240_000;
+  if (!Number.isFinite(bytes) || bytes <= 40 * 1024 * 1024) return base;
+  return Math.min(600_000, Math.round(base * (bytes / (40 * 1024 * 1024))));
+}
 
 // ------------------------------------------------------------------ a subject outline that arrived after the edit
 

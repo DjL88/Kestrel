@@ -16,6 +16,7 @@ import { tools } from './tools';
 import { account } from './account';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
+import { zoomSave } from './zoomSave';
 import { packs } from './packs';
 import { found } from './found';
 import { canvas } from './canvas';
@@ -187,6 +188,7 @@ export const source = {
   msgEditing: "Finding the subject and editing…",
   msgLeftAsShot: "Left as shot, because the checks did not pass.",
   msgEditingPreviewNotRaw: "This picture is not from the RAW sensor data, so the edit is shown on a preview.",
+  msgDevelopedPortable: "Developed in the app's portable decoder",
   msgRawDevelopFailed: "The RAW file could not be developed.",
   msgDevelopTimedOut: "Developing the RAW file took too long.",
   msgEditFailed: "The edit could not be made.",
@@ -364,6 +366,7 @@ export const source = {
   ...bursts,
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
+  ...zoomSave,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
   ...packs,
   // What the background pipeline found: subject kinds, species, readiness, Masks taps, Settings › Models.

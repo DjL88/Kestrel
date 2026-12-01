@@ -87,8 +87,16 @@ export interface EncodeJob { type: 'encode'; job: number; id: string }
 /** The GPU draft's proxy of a photo's denoised stage (proxy.ts). */
 export interface ProxyJob { type: 'proxy'; job: number; id: string; recipe: PhotoEdit; edge: number }
 
-/** Start a 100% detail session: the full-size picture (handed over) is staged once for this recipe (detailTile.ts). */
-export interface DetailOpenJob { type: 'detail-open'; job: number; id: string; source: EditSource; recipe: PhotoEdit }
+/**
+ * Start a 100% detail session: the full-size picture (handed over) is staged once for this recipe (detailTile.ts).
+ * Without `source`, the worker stages again from the unstaged full-size picture it kept for this photo (a Noise or
+ * Heal change), with no new develop; it answers 'missing' when it kept none.
+ */
+export interface DetailOpenJob {
+  type: 'detail-open'; job: number; id: string; source?: EditSource; recipe: PhotoEdit;
+  /** Keep the unstaged full-size picture too, so a Noise or Heal change restages with no develop (roomy devices only). */
+  keepSource?: boolean;
+}
 
 /** Exact 100% tiles of the open detail session. */
 export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[] }
@@ -119,7 +127,14 @@ export interface OutlineJob { type: 'outline'; job: number; id: string; outline:
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
 
 /** Let go of working copies (one photo or all), or the detail session. Runs at once, never queued. */
-export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
+/** Let go: everything of a photo (or all), only its detail session, or (`sourceOnly`) only the kept unstaged copy. */
+export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean; sourceOnly?: boolean }
+
+/**
+ * Not a job: the tone helpers this edit lane may use from its next render on, from the core budget
+ * (src/core/v3LaneBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
+ */
+export interface ThreadsJob { type: 'threads'; toneHelpers: number }
 
 /**
  * Not a job: the tone helpers this edit lane may use from its next render on, from the core budget

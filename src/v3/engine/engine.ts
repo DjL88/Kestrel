@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3CloudTally, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
@@ -38,7 +38,7 @@ import { readProcessingSettings } from '../../providers/processingSettings';
 import { nativeMachine } from '../../providers/nativeResourceSample';
 import { canNestWorkers } from '../../providers/desktopShell';
 import {
-  autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
+  autoPartsIn, boxInFrame, developTimeoutMs, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
   autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
@@ -74,7 +74,8 @@ export const RENDER_DELAY_MS = 30;
 /** How long a background pick must stay on screen before its JPEG is upgraded: photos passed through get no render. */
 export const UPGRADE_SETTLE_MS = 400;
 const MEASURE_TIMEOUT_MS = 60_000;
-const DEVELOP_TIMEOUT_MS = 240_000;
+/** Staging the full-size picture for 100% detail (editStageRgb16: lens, heal, own denoise) after its develop. */
+const STAGE_TIMEOUT_MS = 240_000;
 const ANALYSE_TIMEOUT_MS = 180_000;
 const RENDER_TIMEOUT_MS = 120_000;
 const EXPORT_TIMEOUT_MS = 600_000;
@@ -230,7 +231,7 @@ export function createV3Engine(): V3Engine {
     const counts = countsOf(photos);
     current = {
       photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
-      jobs: refreshJobs(), detailProgress,
+      jobs: refreshJobs(), detailProgress: detailNow(),
     };
     return current;
   };
@@ -262,6 +263,13 @@ export function createV3Engine(): V3Engine {
       } else {
         next = editReceipt({ ...job, total: follow.ids.length }, photos, at);
         if (next.status === 'running' && editPaused) next = { ...next, status: 'paused' };
+        // Said, not hidden: editing your best waits while the person looks closely at a photo, or behind an export.
+        if (next.status === 'running') {
+          const doing = next.currentId ? byId.get(next.currentId)?.photo.edit.status : undefined;
+          const waitingFor: V3WaitingFor | null = next.currentId ? null : detailActive !== null ? 'detail' : exportsActive > 0 ? 'export' : null;
+          const step: V3JobStep | null = waitingFor ? 'waiting' : doing === 'developing' ? 'developing' : doing === 'editing' ? 'editing' : null;
+          next = { ...next, step, waitingFor };
+        }
       }
       jobs.set(id, next);
       if (isFinished(next) && editJobId === id) editJobId = null;
@@ -274,9 +282,7 @@ export function createV3Engine(): V3Engine {
     return kept;
   };
 
-  // ---------------------------------------------------------------- 100% detail (detailTile.ts)
-
-  let detailProgress: V3Snapshot['detailProgress'] = null;
+  // ---------------------------------------------------------------- 100% detail (detailTile.ts): see openDetail
 
   /** Photos still arriving (not yet measured or found unreadable), for the benchmark's marks. */
   let arrivingCount = 0;
@@ -663,7 +669,7 @@ export function createV3Engine(): V3Engine {
     let reply: MeasureReply;
     try {
       const file = await bytesOf(rec);
-      const sensor = await develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS });
+      const sensor = await develop.developFull(file, { timeoutMs: developTimeoutMs(file.size) });
       if (!live(rec)) return;
       rec.fullPixels = rgb16Size(sensor) ?? rec.fullPixels;
       reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
@@ -1034,7 +1040,8 @@ export function createV3Engine(): V3Engine {
     state.waiting.clear();
     for (const wait of waiting) wait.reject(new Error(key));
     // Its working copies are gone: photos already reviewed are developed again on their next change.
-    if (lane === 'foreground') { releaseDetail(); }
+    // A detail stage already made lived in that worker: gone. One being made says why it stopped (openDetail).
+    if (lane === 'foreground' && detail?.state === 'ready') dropDetail();
   };
 
   const ensureLane = (lane: Lane): Worker => {
@@ -1130,17 +1137,21 @@ export function createV3Engine(): V3Engine {
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
-          // The limit counts from when the decoder starts this file; a develop that runs past it is stopped, so the
-          // next file gets a fresh decoder rather than waiting behind it.
+          // The limit counts from when the decoder starts this file, longer for a larger file (developTimeoutMs); a develop
+          // that runs past it is stopped, so the next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
           // Desktop has no native half-size 16-bit develop yet: the native full develop (every core) is used for edits too.
+          // Desktop: when the native develop fails, the same file is developed once with WebAssembly (developService.ts),
+          // and the photo says so. Still the sensor's own data, so still fromSensor.
+          let portable = false;
+          const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
           const opened = await developRawFor(forExport || develop.route() === 'native', {
-            full: () => develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
-            half: () => develop.developHalf(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
+            half: () => develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
-          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
+          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: portable ? 'msgDevelopedPortable' : null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
         } catch (error) {
           // An export is never made from the camera's embedded preview: it says the RAW could not be developed.
           if (forExport) throw new Error(keyOf(error, '') === 'msgDevelopTimedOut' ? 'msgDevelopTimedOut' : 'msgExportRawFailed');
@@ -1188,6 +1199,8 @@ export function createV3Engine(): V3Engine {
     const wasRaw = rec.kind === 'raw';
     setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
     let opened;
+    // A kept full-detail stage keeps no unstaged copy beside this develop (at most two full-size pictures at once).
+    trimDetailForRoom();
     const developAt = now();
     try {
       opened = await openSource(rec, false);
@@ -1368,6 +1381,8 @@ export function createV3Engine(): V3Engine {
     if (!gate.ok) return Math.max(50, gate.waitMs);
     if (editPaused) return 250;
     if (exportsActive > 0) return 100;
+    // A photo looked at closely: its full detail goes first, and the Jobs bar says editing your best waits for it.
+    if (detailActive !== null) return 250;
     // The photo on screen goes first (#2064): the batch waits while its new picture is on its way, bounded by
     // FOCUS_YIELD_MAX_MS from when this photo first asked, so a render that never lands cannot stop the batch.
     const focus = focusId && focusId !== rec.id ? byId.get(focusId)?.photo.edit ?? null : null;
@@ -1804,6 +1819,8 @@ export function createV3Engine(): V3Engine {
     focusId = onScreen;
     pipeline.focus(focusId);
     syncLanes();
+    // One full-size picture at a time: another photo's kept full detail goes when the photo on screen changes.
+    if (detail && detail.id !== focusId && detailActive !== detail.id) dropDetail();
     if (!focusId) return;
     const rec = byId.get(focusId)!;
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
@@ -2049,46 +2066,143 @@ export function createV3Engine(): V3Engine {
     }
   };
 
-  /** The open detail session: which photo, its lock, and its full-size stage in the foreground lane. */
-  let detail: { id: string; release: () => void; ready: Promise<boolean> } | null = null;
+  /**
+   * The full-size detail of one photo (100%), in the foreground lane: waiting for the one-at-a-time lock, being made
+   * (develop, then stage), ready, or failed (said under the photo, and tried again when the person zooms in again or
+   * presses Try again). The lock (#2063) is held while it is made and while the person looks closely, and let go when
+   * they leave (an export waiting meanwhile says so in Jobs); editing your best waits while they look (startWait). A ready stage is kept after the person
+   * zooms out where the device says it has room (roomyDevice), so zooming in again is instant; it is let go for another
+   * photo, for an export when nobody is looking at it, and on a device that does not say it has room.
+   */
+  interface DetailState {
+    id: string;
+    state: 'waiting' | 'making' | 'ready' | 'failed';
+    ready: Promise<boolean>;
+    /** Set once the lock is granted, until the stage is made (or fails). */
+    release: (() => void) | null;
+    progress: V3DetailProgress;
+  }
+  let detail: DetailState | null = null;
+  /** The photo being looked at closely (DetailTiles on screen, or Share drawing from the full develop). */
+  let detailActive: string | null = null;
   let detailSeq = 0;
 
-  function releaseDetail() {
-    if (!detail) return;
-    const { release } = detail;
+  /** The full-size slot held while a photo is looked at closely (openDetail), or null. */
+  let detailSlot: (() => void) | null = null;
+
+  /** What full detail or a job waits for: the photo looked at closely, an export, or a photo being edited. */
+  const heavyWaitingFor = (): V3WaitingFor | null => {
+    if (detailSlot) return 'detail';
+    if (exportsActive > 0) return 'export';
+    return recs.some((r) => r.photo.edit.status === 'developing' || r.photo.edit.status === 'editing') ? 'edit' : null;
+  };
+
+  /** What the snapshot says about full detail: only for the photo being looked at, and never once it is ready. */
+  function detailNow(): V3DetailProgress | null {
+    const d = detail;
+    if (!d || detailActive !== d.id || d.state === 'ready') return null;
+    return d.progress.step === 'waiting' ? { ...d.progress, waitingFor: heavyWaitingFor() } : { ...d.progress };
+  }
+
+  /**
+   * Keeping a full-size stage after zoom-out (about 270 MB for 45 MP, more with the unstaged copy) only where the
+   * browser says the device has 8 GB or more. Safari, Firefox and iOS do not say (no navigator.deviceMemory): unknown is
+   * treated as not roomy, so the stage goes on zoom-out there, as before. Chrome reports at most 8.
+   */
+  const roomyDevice = () => {
+    const memory = typeof navigator === 'undefined' ? undefined : (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+    return typeof memory === 'number' && memory >= 8;
+  };
+
+  /** Let the full detail go (another photo, an export that needs the room, a failure, or clearing). */
+  function releaseSlot() {
+    const release = detailSlot;
+    detailSlot = null;
+    release?.();
+  }
+
+  function dropDetail() {
+    releaseSlot();
+    const d = detail;
+    if (!d) return;
     detail = null;
-    detailProgress = null;
-    release();
+    lanes.foreground.worker?.postMessage({ type: 'forget', detailOnly: true, id: d.id } satisfies EditJob);
     changed();
   }
 
-  const openDetail = (rec: Rec, recipe: PhotoEdit): Promise<boolean> => {
-    releaseDetail();
+  /** Other full-size work is about to start: the kept unstaged copy goes, so at most two full-size pictures exist. */
+  const trimDetailForRoom = () => {
+    if (detail?.state === 'ready') lanes.foreground.worker?.postMessage({ type: 'forget', detailOnly: true, sourceOnly: true, id: detail.id } satisfies EditJob);
+  };
+
+  const failedKey = (key: string | null) => (key === 'msgDevelopTimedOut' || key === 'msgEditTimedOut' ? 'msgDetailTimedOut' : 'msgDetailFailed');
+
+  const openDetail = (rec: Rec, recipe: PhotoEdit, restage = false): DetailState => {
+    // Another photo's full detail goes first (one full-size picture at a time). A restage keeps the worker's kept develop.
+    if (detail && !restage) dropDetail();
+    else detail = null;
     let resolveReady!: (ok: boolean) => void;
     const ready = new Promise<boolean>((resolve) => { resolveReady = resolve; });
-    const session = { id: rec.id, release: () => undefined as void, ready };
+    const session: DetailState = { id: rec.id, state: 'waiting', ready, release: null, progress: { id: rec.id, progress: 0, step: 'waiting', startedAt: now() } };
     detail = session;
-    detailProgress = { id: rec.id, progress: 0 };
     changed();
+    const set = (patch: Partial<V3DetailProgress>) => { session.progress = { ...session.progress, ...patch }; if (detail === session) changed(); };
     void (async () => {
-      // The full-size stage is a full-size picture: the one-at-a-time lock is held until the person leaves 100%.
       const release = await holdHeavy();
-      if (detail !== session) { release(); resolveReady(false); return; }
       session.release = release;
+      let ok = false;
+      let failure: string | null = null;
       try {
-        const opened = await openSource(rec, true);
-        if (detail !== session) { resolveReady(false); return; }
-        const reply = await askEdit('foreground', { type: 'detail-open', job: (nextJob += 1), id: rec.id, source: opened.source, recipe }, opened.transfer, DEVELOP_TIMEOUT_MS,
-          (progress) => { if (detail === session) { detailProgress = { id: rec.id, progress }; changed(); } });
-        if (reply.type === 'detail-ready') mark('v3:detail-ready', { id: rec.id, ms: Math.round(reply.ms) });
-        if (detail === session) { detailProgress = null; changed(); }
-        resolveReady(reply.type === 'detail-ready' && detail === session);
+        if (detail !== session) throw new Error('superseded');
+        session.state = 'making';
+        let reply: EditReply | null = null;
+        if (restage) {
+          // A Noise or Heal change: stage again from the full develop the worker kept, with no new develop.
+          set({ step: 'staging', progress: 0.4, startedAt: now() });
+          reply = await askEdit('foreground', { type: 'detail-open', job: (nextJob += 1), id: rec.id, recipe }, [], STAGE_TIMEOUT_MS,
+            (progress) => set({ progress: Math.max(0.4, progress) }));
+          if (reply.type === 'missing') reply = null;
+        }
+        if (!reply) {
+          if (detail !== session) throw new Error('superseded');
+          set({ step: 'developing', progress: 0.1, startedAt: now() });
+          const opened = await openSource(rec, true);
+          if (detail !== session) throw new Error('superseded');
+          set({ step: 'staging', progress: 0.4, startedAt: now() });
+          reply = await askEdit('foreground', { type: 'detail-open', job: (nextJob += 1), id: rec.id, source: opened.source, recipe, keepSource: roomyDevice() },
+            opened.transfer, STAGE_TIMEOUT_MS, (progress) => set({ progress: Math.max(0.4, progress) }));
+        }
+        if (reply.type === 'detail-ready') { mark('v3:detail-ready', { id: rec.id, ms: Math.round(reply.ms) }); ok = true; }
+        else failure = 'msgDetailFailed';
       } catch (error) {
-        if (detail === session) { setEdit(rec, { message: keyOf(error, 'msgEditFailed') }); releaseDetail(); }
-        resolveReady(false);
+        failure = keyOf(error, 'msgDetailFailed');
+      } finally {
+        session.release = null;
       }
+      // The slot (#2063's lock) is kept while the person is looking at this photo closely, and let go when they leave
+      // (cancelDetail), as the lock's own rule says; a stage kept after zoom-out holds no slot.
+      if (ok && detail === session && detailActive === session.id) { releaseSlot(); detailSlot = release; } else release();
+      if (detail !== session) {
+        // Let go meanwhile (another photo): the stage it finished must not stay in the worker.
+        if (ok && detail?.id !== session.id) lanes.foreground.worker?.postMessage({ type: 'forget', detailOnly: true, id: session.id } satisfies EditJob);
+        resolveReady(false);
+        return;
+      }
+      if (ok) {
+        session.state = 'ready';
+        // Zoomed out while it was being made, on a device with little room: not kept.
+        if (detailActive !== session.id && !roomyDevice()) dropDetail();
+        changed();
+        resolveReady(true);
+        return;
+      }
+      session.state = 'failed';
+      session.progress = { id: rec.id, progress: 0, step: 'failed', message: failedKey(failure) };
+      mark('v3:detail-failed', { id: rec.id, reason: failure });
+      changed();
+      resolveReady(false);
     })();
-    return ready;
+    return session;
   };
 
   const detailTiles = async (id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]> => {
@@ -2096,9 +2210,15 @@ export function createV3Engine(): V3Engine {
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
     const seq = (detailSeq += 1);
+    // Looked at closely: editing your best waits (said in the Jobs bar) until the person zooms out.
+    if (detailActive !== id) { detailActive = id; changed(); }
+    let restage = false;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      if (!detail || detail.id !== id) void openDetail(rec, recipe);
-      const ok = await detail!.ready;
+      let d = detail && detail.id === id ? detail : null;
+      // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
+      if (d?.state === 'failed') return [];
+      if (!d) d = openDetail(rec, recipe, restage);
+      const ok = await d.ready;
       if (!ok || seq !== detailSeq) return [];
       const started = now();
       let reply: EditReply;
@@ -2113,17 +2233,30 @@ export function createV3Engine(): V3Engine {
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }
       if (reply.type !== 'missing') return [];
-      // The stage no longer matches this recipe (a noise or heal change): develop the full picture again, once.
-      releaseDetail();
+      // The stage no longer matches this recipe (a Noise or Heal change): stage again from the kept develop (no new
+      // develop), or develop again when the worker kept none. Once.
+      if (detail === d) detail = null;
+      restage = true;
     }
     return [];
   };
 
+  /**
+   * The person stopped looking closely (zoomed out, Before, another photo, or a Share save finished): waiting requests
+   * resolve empty and editing your best carries on. A ready stage is kept where there is room; a failed one is let go,
+   * so zooming in again tries again, and so is one still waiting for the lock. One being made finishes (a develop cannot
+   * be paused) and is then kept or let go as a ready one is.
+   */
   const cancelDetail = (id?: string) => {
-    if (id !== undefined && detail?.id !== id) return;
+    if (id !== undefined && detailActive !== id && detail?.id !== id) return;
     detailSeq += 1;
-    lanes.foreground.worker?.postMessage({ type: 'forget', detailOnly: true, ...(id ? { id } : {}) } satisfies EditJob);
-    releaseDetail();
+    detailActive = null;
+    releaseSlot();
+    const d = detail;
+    if (id === undefined) dropDetail();
+    // Still only waiting for the lock: not wanted now (it is asked for again on the next zoom).
+    else if (d && (d.state === 'waiting' || d.state === 'failed' || (d.state === 'ready' && !roomyDevice()))) dropDetail();
+    changed();
   };
 
   const exactBitmap = (id: string): ImageBitmap | null => byId.get(id)?.exact ?? null;
@@ -2153,13 +2286,17 @@ export function createV3Engine(): V3Engine {
         });
       }
       if (onProgress) { try { onProgress(p); } catch { /* the caller's own error */ } }
-    }, stop.signal, () => stop.abort()).finally(() => { exportsActive -= 1; void pumpEdits(); }).then((result) => {
+    }, stop.signal, () => stop.abort(), (step, part) => {
+      // What the current photo is doing, so the bar never sits at a frozen 0% for a photo that takes minutes.
+      const job = jobs.get(jobId);
+      if (job && !isFinished(job)) putJob({ ...job, step, part, waitingFor: step === 'waiting' ? heavyWaitingFor() : null });
+    }).finally(() => { exportsActive -= 1; void pumpEdits(); }).then((result) => {
       exportStops.delete(jobId);
       syncLanes();
       const job = jobs.get(jobId);
       const files = result.files?.length ?? 0;
       // The receipt says "saved" only for files really written (or handed to the browser), and where.
-      if (job) putJob(endJob({ ...job, failed: job.failed.filter((f) => f.message !== 'msgExportCancelled'), ...(files > 0 ? { saved: { count: files, where: result.savedTo ?? null } } : {}) }, Date.now(), stop.signal.aborted));
+      if (job) putJob(endJob({ ...job, failed: job.failed.filter((f) => f.message !== 'msgExportCancelled'), step: null, part: 0, waitingFor: null, ...(files > 0 ? { saved: { count: files, where: result.savedTo ?? null } } : {}) }, Date.now(), stop.signal.aborted));
       return result;
     });
     return { jobId, done };
@@ -2257,6 +2394,7 @@ export function createV3Engine(): V3Engine {
 
   const exportPhotosNow = async (
     request: V3ExportRequest, onProgress: (p: V3ExportProgress) => void, signal?: AbortSignal, stopExport?: () => void,
+    onStep: (step: V3JobStep | null, part: number) => void = () => undefined,
   ): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
     const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
@@ -2284,20 +2422,29 @@ export function createV3Engine(): V3Engine {
      * One device file, made (edited first if it has no edit yet, then developed and exported under the full-size lock)
      * but not saved. Device files are started ahead of the one being saved, up to the develop pool's size (the lock's
      * slots), so their develops run side by side on their own decoder workers; each is still made on its own, so it is
-     * the same file, byte for byte. Files are saved, named and reported in the order the device takes them.
+     * the same file, byte for byte. Files are saved, named and reported in the order the device takes them; only the
+     * file being saved reports its steps.
      */
     const make = async (rec: Rec, id: string): Promise<Extract<EditReply, { type: 'exported' }>> => {
+      const onStepHere = (step: Parameters<typeof onStep>[0], at: number) => { if (current === id) onStep(step, at); };
       // A photo not edited yet is edited first, ahead of the edit queue, so the file has its edit.
       await developForExport(rec, signal);
       if (signal?.aborted) throw new Error('msgExportCancelled');
       const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
       // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
       const framing = currentFraming(rec);
+      onStepHere('waiting', 0);
       const queuedAt = now();
       const reply = await runHeavy(HEAVY.exportFile, async () => {
         measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
         if (signal?.aborted) throw new Error('msgExportCancelled');
+        // Room for this full-size picture: full detail kept for a photo nobody is looking at closely goes, and a
+        // stage being looked at keeps no unstaged copy beside it.
+        if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
+        trimDetailForRoom();
+        onStepHere('developing', 0.05);
         const opened = await openSource(rec, true);
+        onStepHere('editing', 0.3);
         const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
         const px = rec.photo.edit.pixels;
         // The formats are planned on the framed picture, so what they hold is moved into the frame's coordinates.
@@ -2307,7 +2454,10 @@ export function createV3Engine(): V3Engine {
         return askEdit('background', {
           type: 'export', job: (nextJob += 1), source: opened.source, recipe, ...(framing && !isWholeFrame(framing) ? { framing } : {}),
           format, quality, formats, hold,
-        }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length);
+        }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length, (p) => {
+          // The worker's own steps: decoding 0.1, framing and editing 0.3, encoding 0.4 to 1.
+          onStepHere(p >= 0.4 ? 'saving' : 'editing', 0.3 + 0.6 * clamp(p, 0, 1));
+        });
       });
       if (reply.type !== 'exported') throw new Error('msgExportFailed');
       return reply;
@@ -2349,6 +2499,7 @@ export function createV3Engine(): V3Engine {
           // Taken off the map only once it has settled, so the start-ahead hook never starts this file a second time.
           const reply = await ahead.get(id)!;
           ahead.delete(id);
+          onStep('saving', 0.95);
           for (const out of reply.files) {
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
             await saving.save(out.file, name);
@@ -2363,6 +2514,7 @@ export function createV3Engine(): V3Engine {
         }
       }
       progress.done += 1;
+      onStep(null, 0);
       report();
     };
 
@@ -2491,7 +2643,8 @@ export function createV3Engine(): V3Engine {
     editJobId = null;
     editPaused = false;
     focusId = null;
-    releaseDetail();
+    detailActive = null;
+    dropDetail();
     for (const run of running.values()) clearTimeout(run.timer);
     running.clear();
     measureQueue.length = 0;

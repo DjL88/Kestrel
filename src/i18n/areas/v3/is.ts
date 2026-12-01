@@ -142,6 +142,7 @@ export const is: AreaTranslation<typeof source> = {
   msgEditing: "Finn myndefnið og vinn myndina…",
   msgLeftAsShot: "Látin óbreytt, því prófanirnar stóðust ekki.",
   msgEditingPreviewNotRaw: "Þessi mynd er ekki úr RAW-gögnum skynjarans, svo vinnslan er sýnd á forskoðun.",
+  msgDevelopedPortable: "Framkallað með færanlegum afkóðara forritsins",
   msgRawDevelopFailed: "Ekki var hægt að framkalla RAW-skrána.",
   msgDevelopTimedOut: "Það tók of langan tíma að framkalla RAW-skrána.",
   msgEditFailed: "Ekki tókst að gera breytinguna.",

@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  developTimeoutMs,
   countsOf, detectKind, measuredTopIds, editOrder, exportFileName, fitLongEdge, focusBoxFrom, kindFromHead, kindFromName, patchKey,
   mergeManual, patchRecipe, photoKey, poolSize, recipeWithParts, recipeWithStrength, sanitisePersisted, UndoHistory, type EditStep,
 } from './helpers';
@@ -307,6 +308,14 @@ test('measured Best: the best-measured frame of each group, whatever the person 
     { id: 'd', groupId: 'g2', score: 0.5, order: 3 },
   ]);
   assert.deepEqual([...tops].sort(), ['a', 'c']);
+});
+
+test('a RAW develop is allowed longer for a larger file, from 240 s up to at most 10 min', () => {
+  assert.equal(developTimeoutMs(24 * 1024 * 1024), 240_000);
+  assert.equal(developTimeoutMs(40 * 1024 * 1024), 240_000);
+  assert.equal(developTimeoutMs(60 * 1024 * 1024), 360_000);
+  assert.equal(developTimeoutMs(500 * 1024 * 1024), 600_000);
+  assert.equal(developTimeoutMs(Number.NaN), 240_000);
 });
 
 test('a pick\'s route (by hand or with Auto) is kept with it and read back; anything else is dropped', () => {

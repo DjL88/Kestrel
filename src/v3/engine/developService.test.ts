@@ -73,3 +73,60 @@ test('with no decoder a develop refuses plainly', async () => {
   assert.equal(develop.canDevelop(), false);
   await assert.rejects(develop.developFull(raw), /cannot develop RAW/);
 });
+
+test('desktop: a failed native develop is developed once with WebAssembly, and the caller is told', async () => {
+  const { deps, calls } = fakes(true, true, Promise.reject(new Error('unsupported camera')));
+  const told: unknown[] = [];
+  const buffer = await createDevelopService(deps).developFull(raw, { timeoutMs: 1000, onFallback: (error) => told.push(error) });
+  assert.equal(buffer.byteLength, 32, 'the WebAssembly picture, the same output contract');
+  assert.deepEqual(calls, ['native', 'wasm:1000'], 'one fallback, with the same time limit; our own option is not passed on');
+  assert.equal(told.length, 1);
+  assert.match(String(told[0]), /unsupported camera/);
+});
+
+test('desktop: a native develop past its limit falls back too', async () => {
+  const { deps, calls } = fakes(true, true, new Promise<ArrayBuffer>(() => { /* never answers */ }));
+  let told = 0;
+  const buffer = await createDevelopService(deps).developFull(raw, { timeoutMs: 5, onFallback: () => { told += 1; } });
+  assert.equal(buffer.byteLength, 32);
+  assert.deepEqual(calls, ['native', 'wasm:5']);
+  assert.equal(told, 1);
+});
+
+test('desktop half: a failed native develop falls back to WebAssembly\'s quick half develop', async () => {
+  const { deps, calls } = fakes(true, true, Promise.reject(new Error('IPC error')));
+  let told = 0;
+  const half = await createDevelopService(deps).developHalf(raw, { timeoutMs: 1000, onFallback: () => { told += 1; } });
+  assert.deepEqual(calls, ['native', 'wasm-half:1000']);
+  assert.deepEqual(half.fullSize, { width: 40, height: 30 });
+  assert.equal(told, 1);
+});
+
+test('when both decoders fail the develop fails, after exactly one fallback (never a loop)', async () => {
+  const { deps, calls } = fakes(true, true, Promise.reject(new Error('native failed')));
+  deps.developWasm = async () => { calls.push('wasm'); throw new Error('wasm failed too'); };
+  let told = 0;
+  await assert.rejects(createDevelopService(deps).developFull(raw, { onFallback: () => { told += 1; } }), /wasm failed too/);
+  assert.deepEqual(calls, ['native', 'wasm']);
+  assert.equal(told, 1);
+});
+
+test('no WebAssembly decoder here: the native error stands and nobody is told of a fallback', async () => {
+  const { deps, calls } = fakes(true, false, Promise.reject(new Error('native failed')));
+  let told = 0;
+  await assert.rejects(createDevelopService(deps).developFull(raw, { onFallback: () => { told += 1; } }), /native failed/);
+  assert.deepEqual(calls, ['native']);
+  assert.equal(told, 0);
+});
+
+test('a working native develop never touches WebAssembly or the fallback, and the browser path is unchanged', async () => {
+  const desktop = fakes(true, true);
+  let told = 0;
+  await createDevelopService(desktop.deps).developFull(raw, { onFallback: () => { told += 1; } });
+  assert.deepEqual(desktop.calls, ['native']);
+  const browser = fakes(false, true);
+  await createDevelopService(browser.deps).developFull(raw, { timeoutMs: 7, onFallback: () => { told += 1; } });
+  await createDevelopService(browser.deps).developHalf(raw, { timeoutMs: 7, onFallback: () => { told += 1; } });
+  assert.deepEqual(browser.calls, ['wasm:7', 'wasm-half:7']);
+  assert.equal(told, 0);
+});
