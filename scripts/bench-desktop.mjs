@@ -3,16 +3,31 @@
  * The InFlight V3 speed benchmark in the REAL desktop app (Tauri), not a browser: import scale, the screen kept usable,
  * memory, quit and reopen (projects relink their files by path), and a save of 8 with the native develop.
  *
- *   npm run desktop:build                      (an optimised build of this checkout; or pass --app <path to the binary>)
- *   npm run bench:desktop -- --import 500,2000 --save 8
+ * Run it (Windows laptop, or Linux; macOS has no WebDriver for its web view, so this does not run on the Mac):
+ *   1. Once: cargo install tauri-driver --locked
+ *      Windows: also msedgedriver matching the installed WebView2 (https://developer.microsoft.com/microsoft-edge/tools/webdriver/), on PATH.
+ *      Linux: sudo apt-get install webkit2gtk-driver xdotool (and Xvfb for a machine without a screen: Xvfb :99 &, DISPLAY=:99).
+ *   2. Once: node scripts/fetch-raw-samples.mjs --raw-gate   (the CC0 Z 8 NEF)
+ *            npm run bench:v3 -- --import 40               (draws the 24 JPEGs the import mixes in)
+ *   3. npm run desktop:build                               (an optimised build of this checkout; or pass --app <binary>)
+ *   4. npm run bench:desktop -- --import 500,2000 --save 8
+ *   Options: --import <sizes> (default 500,2000), --save <n> (default 8; 0 skips), --no-reopen, --app <path>,
+ *            --raw <file>, --dump <file with {n}> (every photo's measures, to compare two builds), --manual-dialogs.
  *
- * How it drives the app: `tauri-driver` (cargo install tauri-driver --locked) starts the app under WebDriver
- * (WebKitWebDriver on Linux, msedgedriver on Windows; macOS has no WebDriver for its web view, so this does not run
- * there). Adding a folder and choosing where to save open the system's own dialogs, which WebDriver cannot reach:
- *   - Linux (X11 or Xvfb, with xdotool): the dialog is answered as a person would (Ctrl+L, the folder, Enter).
- *   - Windows: the script says which folder to choose and waits for you (--manual-dialogs is then the default).
- * The photos are the CC0 Nikon Z 8 NEF (node scripts/fetch-raw-samples.mjs --raw-gate) and drawn JPEGs, hard-linked
- * under bench-v3/desktop (gitignored). Nothing is uploaded, nothing is committed, originals are only read.
+ * What it measures, in the app itself:
+ *   - import N files (half NEF hard links, half drawn JPEGs) through "Choose folder": first tile, all tiles, all measured;
+ *   - while importing, a person using the screen (arrow keys, a click on a tile now and then): input delay of every event;
+ *   - memory: resident memory of the app and its web view processes, sampled each second (peak);
+ *   - quit and reopen: 12 decisions and 4 ratings are made, the app is closed and started again, Carry on: every photo
+ *     relinked by its path (#2072), each decision back on its own file, none on another;
+ *   - Edit N NEFs and save them all at full size into a folder (the native develop and its pool on desktop).
+ *
+ * How it drives the app: `tauri-driver` starts the app under WebDriver. Adding a folder and choosing where to save open
+ * the system's own dialogs, which WebDriver cannot reach:
+ *   - Linux (X11 or Xvfb, with xdotool): the dialog is answered as a person would (a click in it, Ctrl+L, the folder, Enter).
+ *   - Windows: the script prints which folder to choose and waits while you do (--manual-dialogs is then the default).
+ * Photos are hard-linked under bench-v3/desktop (gitignored). Nothing is uploaded, nothing is committed, originals are
+ * only read.
  *
  * Every number is wall-clock from the action to the state in the app (read through V3's `?v3speed=1` engine handle,
  * which only reads). Reported, never enforced.
@@ -126,6 +141,8 @@ function scaleFolder(n) {
 // ---------------------------------------------------------------- measuring
 const COUNTS = `const a = window.__inflightV3; const p = a ? a.engine.snapshot().photos : [];
   return { total: p.length, thumbs: p.filter((x) => x.thumbUrl).length, measured: p.filter((x) => x.stage === 'measured' || x.stage === 'unreadable').length };`;
+/** Each photo's measures, by name: what a change to reading must leave exactly as it was. */
+const MEASURES = `return window.__inflightV3.engine.snapshot().photos.map((p) => ({ name: p.name, stage: p.stage, kind: p.kind, problem: p.problem, measures: p.measures, exif: p.exif, groupId: p.groupId, groupSize: p.groupSize, tier: p.tier })).sort((a, b) => a.name.localeCompare(b.name));`;
 const PROBE = `const probe = { delays: [], longTasks: [] }; window.__scaleProbe = probe;
   for (const type of ['keydown', 'pointerdown', 'click']) window.addEventListener(type, (e) => probe.delays.push(performance.now() - e.timeStamp), { capture: true });
   try { new PerformanceObserver((l) => { for (const e of l.getEntries()) probe.longTasks.push(e.duration); }).observe({ type: 'longtask', buffered: false }); } catch {}`;
@@ -187,6 +204,9 @@ async function importScale(n) {
   }
   await stopPerson();
   clearInterval(sampler);
+  // --dump <file>: every photo's measures, to compare with another build or the browser (same files, same answers?).
+  const dump = opt('dump', '');
+  if (dump) writeFileSync(dump.replace('{n}', String(n)), JSON.stringify(await run(MEASURES), null, 1));
   const probe = await run('return window.__scaleProbe');
   const heap = await run('return performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null').catch(() => null);
   return {
