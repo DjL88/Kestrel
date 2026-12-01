@@ -31,6 +31,7 @@ import { hybrid } from './hybrid';
 import { cloudAnalyse } from './cloudAnalyse';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { chooseParity } from './chooseParity';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -397,4 +398,6 @@ export const source = {
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
+  ...chooseParity,
 };
