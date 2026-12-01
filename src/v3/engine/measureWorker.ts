@@ -47,6 +47,8 @@ async function readExif(file: Blob, name: string, kind: MeasureJob['kind']): Pro
     if (meta.focalLengthMm) exif.focalLength = meta.focalLengthMm;
     const takenAt = meta.capturedAtUtcMs ?? meta.capturedAtMs;
     if (typeof takenAt === 'number' && Number.isFinite(takenAt)) exif.takenAt = takenAt;
+    // The dates as the camera wrote them, for an export with camera details (never rebuilt from takenAt).
+    if (meta.captureStamp) exif.capture = { ...meta.captureStamp };
     exif.focusBox = focusBoxFrom(meta.cameraFocus?.uprightArea);
     // The camera's own star rating or reject mark (XMP first, then TIFF Rating), when the file carries one. Read only.
     Object.assign(exif, cameraMarks(meta));

@@ -14,7 +14,7 @@ if (existsSync('public/models/bioclip2-local.json')) {
 }
 
 /**
- * The real V3 model packs in Chromium (tests/v3-models-real.spec.ts): opt-in, never part of CI, because the weights are
+ * The real V3 model packs in Chromium (tests/v3-models-real.spec.ts, and the animal eyes pack: tests/v3-eye-model-real.spec.ts): opt-in, never part of CI, because the weights are
  * not in git. Fetch them first (`node --import tsx scripts/v3/fetch-v3-packs.ts`), then
  * `npx playwright test -c playwright.v3-packs.config.ts`, or run `node scripts/v3/measure-packs.mjs`, which does both.
  * The dev server offers the packs from public/models/ (VITE_OPTIONAL_MODEL_HOST) and lets this desktop browser take the
@@ -23,7 +23,7 @@ if (existsSync('public/models/bioclip2-local.json')) {
 export default defineConfig({
   ...base,
   testIgnore: undefined,
-  testMatch: /v3-models-real\.spec\.ts/,
+  testMatch: /v3-(models|eye-model)-real\.spec\.ts/,
   timeout: 20 * 60_000,
   workers: 1,
   projects: [{ name: 'desktop', use: { viewport: { width: 1280, height: 800 } } }],

@@ -18,6 +18,7 @@
  * more than a few waiting are told the service is busy.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { createServer as createHttp2Server } from 'node:http2';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { PROCESSING_JOB_KINDS, PROCESSING_PROTOCOL, type ProcessingServiceAbout } from '../../../src/core/processingTarget';
 import { decodeUploadedJob, MAX_REQUEST_HEADER_BYTES, RESULT_HEADER, type ProcessingRequestHeader, type UploadedJobAnswer, type UploadTicket } from '../../../src/core/processingWire';
@@ -342,8 +343,31 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
   return Object.assign(handler, { close: () => clearInterval(sweeper) });
 }
 
-export function createProcessingServer(options: ProcessingServerOptions): Server {
+/** HTTP/2 forbids connection-specific headers; the handler's `connection: close` hints are dropped there. */
+const HOP_BY_HOP = new Set(['connection', 'keep-alive', 'transfer-encoding', 'upgrade']);
+function withoutHopByHop(res: ServerResponse): ServerResponse {
+  const writeHead = res.writeHead.bind(res) as (status: number, headers?: Record<string, unknown>) => ServerResponse;
+  (res as unknown as { writeHead: typeof writeHead }).writeHead = (status, headers) => {
+    const clean = headers ? Object.fromEntries(Object.entries(headers).filter(([key]) => !HOP_BY_HOP.has(key.toLowerCase()))) : headers;
+    return writeHead(status, clean);
+  };
+  return res;
+}
+
+/**
+ * `http2: true` serves cleartext HTTP/2 (h2c, prior knowledge), as Cloud Run sends with `--use-http2`. That is the
+ * only way past Cloud Run's 32 MiB HTTP/1 request limit, so the two-step upload of a 45-60 MB RAW reaches this service.
+ */
+export function createProcessingServer(options: ProcessingServerOptions & { http2?: boolean }): Server {
   const handler = createProcessingHandler(options);
+  if (options.http2) {
+    const server = createHttp2Server((req, res) => {
+      void handler(req as unknown as IncomingMessage, withoutHopByHop(res as unknown as ServerResponse));
+    });
+    server.setTimeout(15 * 60_000);
+    server.on('close', () => handler.close());
+    return server as unknown as Server;
+  }
   const server = createServer((req, res) => { void handler(req, res); });
   server.requestTimeout = 15 * 60_000;
   server.on('close', () => handler.close());

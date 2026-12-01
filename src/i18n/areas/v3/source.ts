@@ -17,6 +17,7 @@ import { account } from './account';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { shareKeep } from './shareKeep';
 import { packs } from './packs';
 import { found } from './found';
 import { canvas } from './canvas';
@@ -33,9 +34,12 @@ import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
+import { eyeModel } from './eyeModel';
+import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
+import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
@@ -373,6 +377,8 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  // Share: Save as Files or ZIP, each platform's size, Save again (V2's saving choices, 1 Dec 2026).
+  ...shareKeep,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
   ...packs,
   // What the background pipeline found: subject kinds, species, readiness, Masks taps, Settings › Models.
@@ -399,6 +405,9 @@ export const source = {
   ...prewarm,
   ...cloudAnalyse,
   ...ownAi,
+  ...eyeModel,
+  // Offline, said calmly: what needs a connection and what still works here (owner, 1 Dec 2026).
+  ...offline,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
@@ -408,6 +417,8 @@ export const source = {
   ...styleLearn,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
   ...projectAdd,
+  // Share › Include camera details in saved JPEGs (P0.6).
+  ...cameraDetails,
   // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
   ...subjects,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).

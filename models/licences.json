@@ -141,20 +141,20 @@
         "bioclip2-*.json"
       ],
       "feature": "Species names for best photos and picks (V3); species second opinion (V2)",
-      "where": "download",
+      "where": "installer",
       "shipDefault": true,
       "codeLicence": "MIT",
       "weightsLicence": "MIT tag",
       "trainingData": "TreeOfLife-200M (iNaturalist/GBIF, observation.org, EOL, BIOSCAN; licensing prose not readable) plus 26M LAION-2B replay samples",
       "verdict": "amber",
-      "reason": "MIT weights; TreeOfLife-200M training data includes some non-commercial images, so it cannot be shown fully clean. Owner decision 30 Nov 2026 (\"They are safe\"): ship as an opt-in desktop download, default on for best photos and picks only, always shown as a suggestion, never a fact (no confirm step yet), skipped unless the labels say a living subject, kill switch species-best-picks. Was RED under the strict reading of 28 Nov 2026.",
+      "reason": "MIT weights; TreeOfLife-200M training data includes some non-commercial images, so it cannot be shown fully clean. Owner decision 30 Nov 2026 (\"They are safe\"): ship as an opt-in desktop download, default on for best photos and picks only, always shown as a suggestion, never a fact (no confirm step yet), skipped unless the labels say a living subject, kill switch species-best-picks. Was RED under the strict reading of 28 Nov 2026. Owner 1 Dec 2026 (\"I want all the models to be in the app package where possible. Not an additional download.\"): carried by the desktop installer (models/desktop-packs.json, with its bioclip2-*.json lists), so no download and no consent line; the same suggestion-only rules and kill switch apply. The 608 MB image encoder and the six lists are in the models bucket (encoder uploaded 1 Dec 2026), so the pack ships in the desktop installer; a release build that cannot fetch them stops rather than leaving the pack out. Never on phones or the web (desktop-only pack).",
       "sources": [
         "https://huggingface.co/imageomics/bioclip-2",
         "https://github.com/Imageomics/bioclip/blob/main/LICENSE",
         "https://huggingface.co/datasets/imageomics/TreeOfLife-200M",
         "owner decision 30 Nov 2026"
       ],
-      "reviewed": "2026-11-30",
+      "reviewed": "2026-12-01",
       "notice": "MIT text and copyright notice; docs/notices/bioclip2.txt",
       "noticeFile": "docs/notices/bioclip2.txt"
     },
@@ -329,13 +329,13 @@
         "src/assets/siglip2/vectors.json"
       ],
       "feature": "Subject labels for V3 (what kind of subject: bird, aircraft, landscape...), to steer edits, masks and framing",
-      "where": "download",
+      "where": "installer",
       "shipDefault": true,
       "codeLicence": "Apache-2.0",
       "weightsLicence": "Apache-2.0 (google/siglip2-base-patch16-224 model card; onnx-community export of the same checkpoint)",
       "trainingData": "WebLI (Google; terms not published)",
       "verdict": "amber",
-      "reason": "Explicit Apache-2.0 for code and weights; training data terms not published. AMBER-low. Owner decision 30 Nov 2026: opt-in download, default on after a one-line consent, kill switch subject-labels. Only the image encoder ships; the 24 label vectors (src/assets/siglip2/vectors.json) are the text encoder's outputs, made once in Node.",
+      "reason": "Explicit Apache-2.0 for code and weights; training data terms not published. AMBER-low. Owner decision 30 Nov 2026: opt-in download, default on after a one-line consent, kill switch subject-labels. Only the image encoder ships; the 24 label vectors (src/assets/siglip2/vectors.json) are the text encoder's outputs, made once in Node. Owner 1 Dec 2026 (\"I want all the models to be in the app package where possible. Not an additional download.\"): carried by the desktop installer (models/desktop-packs.json), so no download and no consent line there; still a download on the web and on phones, where it is not bundled yet. Kill switch unchanged.",
       "sources": [
         "https://huggingface.co/google/siglip2-base-patch16-224",
         "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX",
@@ -357,13 +357,13 @@
         "sam21-hiera-tiny-*"
       ],
       "feature": "One-tap and box-prompted subject outline for V3 masks and framing (desktop) (also V2 tap to select, replacing EfficientSAM-Ti)",
-      "where": "download",
+      "where": "installer",
       "shipDefault": true,
       "codeLicence": "Apache-2.0",
       "weightsLicence": "Apache-2.0 (facebookresearch/sam2 LICENSE covers code and checkpoints; onnx-community export of the same checkpoint)",
       "trainingData": "SA-1B and SA-V (Meta; research-oriented dataset terms)",
       "verdict": "amber",
-      "reason": "Explicit Apache-2.0 for code and checkpoints; dataset terms are research-oriented. AMBER-low. Owner decision 30 Nov 2026: opt-in desktop download, default on for masks, kill switch subject-outline. Replaces the RED EfficientSAM-Ti and BiRefNet_lite packs (BiRefNet stays RED and out of every build); edges are refined classically (guided filter).",
+      "reason": "Explicit Apache-2.0 for code and checkpoints; dataset terms are research-oriented. AMBER-low. Owner decision 30 Nov 2026: opt-in desktop download, default on for masks, kill switch subject-outline. Replaces the RED EfficientSAM-Ti and BiRefNet_lite packs (BiRefNet stays RED and out of every build); edges are refined classically (guided filter). Owner 1 Dec 2026 (\"I want all the models to be in the app package where possible. Not an additional download.\"): carried by the desktop installer (models/desktop-packs.json, all four files), so no download and no consent line. Desktop-only pack: never on phones or the web.",
       "sources": [
         "https://huggingface.co/facebook/sam2.1-hiera-tiny",
         "https://github.com/facebookresearch/sam2/blob/main/LICENSE",
@@ -374,6 +374,34 @@
       "reviewed": "2026-11-30",
       "notice": "Apache-2.0 text; docs/notices/sam2.txt",
       "noticeFile": "docs/notices/sam2.txt"
+    },
+    {
+      "id": "rtmpose-m-ap10k",
+      "name": "RTMPose-m AP-10K (animal eyes for Zoom to eye)",
+      "ids": [
+        "rtmpose-m-ap10k"
+      ],
+      "files": [
+        "rtmpose-m-ap10k-256.onnx"
+      ],
+      "feature": "Zoom to eye: a mammal's eye inside its subject box (V3). Birds are not covered and use the camera's focus area.",
+      "where": "download",
+      "shipDefault": true,
+      "codeLicence": "Apache-2.0 (open-mmlab/mmpose)",
+      "weightsLicence": "Apache-2.0 (MMPose model zoo checkpoints; OpenMMLab's ONNX SDK export of the same checkpoint)",
+      "trainingData": "AP-10K (annotations CC BY 4.0; images gathered from the web), pretrained on AI Challenger and COCO keypoints (COCO annotations CC BY 4.0, images under Flickr terms; AI Challenger research terms)",
+      "verdict": "amber",
+      "reason": "Apache-2.0 code and checkpoints; AP-10K annotations CC BY 4.0 (attribution in docs/notices/rtmpose.txt); the pretraining sets' image terms are research-oriented. Owner decision 1 Dec 2026 (11:10 UTC): licence accepted, opt-in download, default on, kill switch eye-points; never trained by us.",
+      "sources": [
+        "https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose",
+        "https://github.com/open-mmlab/mmpose/blob/main/LICENSE",
+        "https://github.com/AlexTheBad/AP-10K",
+        "https://huggingface.co/Tau-J/RTMPose",
+        "owner decision 1 Dec 2026"
+      ],
+      "reviewed": "2026-12-01",
+      "notice": "Apache-2.0 text and the AP-10K CC BY 4.0 attribution; docs/notices/rtmpose.txt",
+      "noticeFile": "docs/notices/rtmpose.txt"
     },
     {
       "id": "smolvlm2",

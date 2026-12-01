@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test';
 import { openEdit } from './v3-edit-helpers';
 
-// Phone Edit: the photo comes first (owner's wireframe "Phone · Edit (resting)"). The Jobs line steps aside in Edit: the
-// tab bar's Jobs opens the same list and, while a job runs, says how far it is ("42%"). The photo went from 55% to about
-// 61% of a 390 × 844 screen. A message over the sheet never blocks a tap on its tabs. Drawn photos.
+// Phone Edit: the photo comes first (owner's wireframe "Phone · Edit (resting)"), and Jobs stays one tap away. Jobs is
+// the line along the bottom on every phone place (owner, 30 Nov: no Jobs tab; #2077), so it stays in Edit too: #2156
+// had hidden it there while the tab bar still had a Jobs tab, and once #2077 removed that tab Jobs could not be reached
+// from phone Edit. A message lies above the sheet and never blocks a tap on its tabs. Drawn photos.
 
-test('Phone Edit: the photo is at least 58% of the screen, and Jobs still opens from the tab bar', async ({ page }, testInfo) => {
+test('Phone Edit: the photo is the biggest thing, and the Jobs line is there and opens Jobs', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== 'phone', 'the phone layout');
   await openEdit(page, 2, { rest: true });
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-layout', 'phone');
@@ -14,11 +15,12 @@ test('Phone Edit: the photo is at least 58% of the screen, and Jobs still opens 
     return (f.width * f.height) / (innerWidth * innerHeight);
   });
   test.info().annotations.push({ type: 'phone edit', description: `photo ${(share * 100).toFixed(1)}% of the screen` });
-  expect(share).toBeGreaterThanOrEqual(0.58);
-  await expect(page.getByTestId('v3-jobs-line')).toBeHidden();
-  // A message ("2 photos read") lies over the sheet, under the photo; a tap on the tabs still reaches them at once.
+  // Owner, 1 Dec: about 68% once Undo, Redo and Share moved up into the top bar (55% before, with a thumb row).
+  expect(share).toBeGreaterThanOrEqual(0.66);
   await page.getByTestId('v3-edit-sheet').getByRole('tab', { name: /^Auto/ }).click({ timeout: 5_000 });
   await expect(page.getByTestId('v3-edit-sheet')).toHaveAttribute('data-sheet', 'half');
-  await page.getByTestId('v3-tabbar').getByRole('button', { name: /^Jobs/ }).click();
+  const line = page.getByTestId('v3-jobs-line');
+  await expect(line).toBeVisible();
+  await line.click();
   await expect(page.getByTestId('v3-jobs-list')).toBeVisible();
 });
