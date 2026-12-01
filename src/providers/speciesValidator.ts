@@ -46,7 +46,11 @@ function load(): Promise<Loaded> {
     const text = new TextDecoder();
     const labels = checkValidatorLabels(JSON.parse(text.decode(labelBytes)));
     const groups = groupBytes.map((bytes) => checkGroupLabels(JSON.parse(text.decode(bytes))));
-    const session = await createOffThreadSession(BIOCLIP2.id, model, { onLost: () => { loading = null; }, outputs: ['embedding'] });
+    // The 608 MB encoder is handed to the worker, not copied, so this thread never holds it twice.
+    const session = await createOffThreadSession(BIOCLIP2.id, model, {
+      onLost: () => { loading = null; }, outputs: ['embedding'],
+      handOver: true, reread: async () => ({ bytes: await readOptionalModelFile(BIOCLIP2, 'model') }),
+    });
     return { session, labels, groups };
   })().catch((error) => {
     loading = null;

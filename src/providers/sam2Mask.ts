@@ -41,7 +41,8 @@ function load(): Promise<Loaded> {
     const onLost = () => { loading = null; encodings.clear(); };
     const [enc, dec] = await Promise.all([
       createOffThreadSession(`${SAM21_TINY.id}.encoder`, encoder, {
-        onLost, onThisThreadFallback: false, externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: encoderData }],
+        // Only ever in a worker, so its graph and weights are handed over rather than copied (never held twice here).
+        onLost, onThisThreadFallback: false, handOver: true, externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: encoderData }],
       }),
       createOffThreadSession(`${SAM21_TINY.id}.decoder`, decoder, {
         onLost, outputs: ['iou_scores', 'pred_masks', 'object_score_logits'], externalData: [{ path: SAM21_EXTERNAL_DATA.decoder.path, data: decoderData }],
