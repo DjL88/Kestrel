@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "desktop",
-  "description": "Desktop only: show a saved file in Finder or Explorer, and the (currently switched off) updater.",
+  "description": "Desktop only: show a saved file in Finder or Explorer, read the model packs the installer carries ($RESOURCE/models, read-only), and the (currently switched off) updater.",
   "windows": [
     "main"
   ],
@@ -23,6 +23,9 @@
       { "url": "https://customer-portal.paddle.com/*" },
       { "url": "https://sandbox-customer-portal.paddle.com/*" },
       { "url": "https://inflight.studio/apple-signin?*" }
+    ] },
+    { "identifier": "fs:allow-read-file", "allow": [
+      { "path": "$RESOURCE/models/*" }
     ] },
     "updater:default",
     "process:allow-restart"

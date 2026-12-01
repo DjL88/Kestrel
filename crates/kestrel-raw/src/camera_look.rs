@@ -303,10 +303,28 @@ pub fn match_camera(bytes: &[u8], developed: &mut ImageBuffer<Rgb<u16>, Vec<u16>
 /// Learn the look that takes `developed` to `reference` (the camera's JPEG). The reference may be stored either way
 /// round; each orientation that fits the shape is tried and the closest kept. None when they are not the same picture.
 pub fn fit(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) -> Option<CameraLook> {
-    let best = candidates(developed, reference)?.into_iter().filter(|c| c.accepted).min_by(|a, b| a.look.after.total_cmp(&b.look.after))?;
+    fit_turned(developed, reference).map(|(look, _)| look)
+}
+
+/// How much closer the chosen turn of the camera's JPEG must fit than every other turn tried before `fit_turned` says
+/// the JPEG is turned that way (the same margin as the app's older preview match, `src/core/orientMatch.ts`).
+const CLEAR_TURN_MARGIN: f32 = 0.8;
+
+/// `fit`, also saying how the camera's JPEG is turned against `developed` when that is clear: 0 (the same way round),
+/// 1 (our picture turned a quarter anticlockwise), 2 (a half turn) or 3 (a quarter clockwise). The turn is None when
+/// another turn fits nearly as well (a nearly symmetrical scene), so nobody turns a photo on a guess. Only turns that
+/// fit the JPEG's shape are tried, so a landscape develop of a portrait JPEG is only ever tried at 1 or 3.
+pub fn fit_turned(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImage) -> Option<(CameraLook, Option<u8>)> {
+    let all = candidates(developed, reference)?;
+    let best_index = all.iter().enumerate().filter(|(_, c)| c.accepted).min_by(|a, b| a.1.look.after.total_cmp(&b.1.look.after))?.0;
+    let best_after = all[best_index].look.after;
+    // A turn whose shapes don't line up with ours at all, or that left no usable samples, is no rival.
+    let rival = |c: &Candidate| c.reason != REASON_NOT_SAME && c.look.after.is_finite();
+    let clear = all.iter().enumerate().all(|(i, c)| i == best_index || !rival(c) || best_after < c.look.after * CLEAR_TURN_MARGIN);
+    let best = all.into_iter().nth(best_index)?;
     let mut look = best.look;
     look.local = fit_local_contrast(&look, developed, reference, best.turn);
-    Some(look)
+    Some((look, clear.then_some(best.turn)))
 }
 
 /// The camera's local contrast over ours once the rest of the look is applied (`local_contrast::fit`), with the
@@ -358,6 +376,9 @@ pub fn diagnose(developed: &ImageBuffer<Rgb<u16>, Vec<u16>>, reference: &RgbImag
         .or_else(|| all.iter().min_by(|a, b| a.look.after.total_cmp(&b.look.after)))?;
     Some(FitReport { before: best.look.before, after: best.look.after, accepted: best.accepted, reason: best.reason, similarity: best.similarity, corner_gain: best.look.corner_gain(), mid_gain: gain_factor(best.look.gain, 0.49) })
 }
+
+/// Why a turn of the camera's JPEG was refused when its shapes don't line up with ours.
+const REASON_NOT_SAME: &str = "not the same picture (shapes don't line up)";
 
 struct Candidate { look: CameraLook, accepted: bool, reason: &'static str, similarity: [f32; 2], turn: u8 }
 
@@ -613,7 +634,7 @@ fn fit_grids(ours: &[[f32; 3]], theirs: &[[f32; 3]], gw: usize, gh: usize) -> Op
     // Two separate questions. "Is this the same picture?" stays strict (the shapes must line up). "Did the fit help?"
     // only asks that it brought the two closer and ended within the bound: a modest but real improvement is kept (the
     // owner's robin went from 10.4 to 8.2 levels and was refused under the old rule that the fit explain a quarter).
-    let reason = if !same { "not the same picture (shapes don't line up)" }
+    let reason = if !same { REASON_NOT_SAME }
         else if !after.is_finite() { "no usable samples" }
         else if after > MAX_FITTED_ERROR { "still too different after the fit" }
         else if after >= before { "the fit did not bring it closer" }
@@ -1603,6 +1624,9 @@ mod tests {
         let head = String::from_utf8_lossy(&jpeg[..400]).to_string();
         assert!(head.contains(AS_SHOT_LOOK_PREFIX), "the develop says it used the camera's look");
         let developed = image::load_from_memory(&jpeg).unwrap().to_rgb8();
+        assert_eq!(developed.dimensions(), (1200, 800), "a landscape whose JPEG is the same way round is not turned");
+        let (_, _, settings) = crate::develop_rgb16_half_settled(&bytes).unwrap();
+        assert_eq!(settings.unwrap().preview_turn, Some(0), "the JPEG is clearly not turned");
         // Kestrel's own look, without the match, for comparison.
         let (raw, _) = crate::nikon_he::decode_sensor(&bytes).unwrap();
         let own = crate::scene_develop::develop_display_rgb16(&raw, &crate::scene_develop::Look::default()).unwrap().unwrap();

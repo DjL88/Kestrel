@@ -116,3 +116,56 @@ test('the SigLIP 2 label vectors load through the door', async () => {
   await assert.rejects(gate.readSiglip2LabelVectors(), gate.V3PackRefused);
   setOwnerSwitches(null);
 });
+
+test('bundled first (owner, 1 Dec 2026): a pack the installer carries is used at once, with no consent, no download and nothing to remove', async () => {
+  setOwnerSwitches(null);
+  memory.clear();
+  const calls: string[] = [];
+  const store = memoryStore();
+  const { RFDETR_NANO, BIOCLIP2 } = await import('../core/optionalModels');
+  // No address and no manifest: only the installer's own copy. A download would have nowhere to go.
+  const deps: PackDeps = { store, fetch: refusingFetch(calls), bundled: new Set([SIGLIP2_BASE.id, RFDETR_NANO.id, SAM21_TINY.id, BIOCLIP2.id]) };
+  for (const role of ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks'] as const) {
+    const state = await gate.v3PackState(role, { deps, device: 'desktop', bestOrPick: true });
+    assert.equal(state.decision.use, 'model', `${role} runs its bundled pack`);
+    assert.equal(state.bundled, true, `${role} is said to be built in`);
+  }
+  assert.equal(gate.v3PackConsented(SIGLIP2_BASE.id), false, 'no consent was asked for or recorded');
+  assert.deepEqual(calls, [], 'deciding touches no network');
+  // Reading goes to the installer's own file, and the pinned SHA-256 is still checked (this stand-in does not match).
+  await assert.rejects(gate.readV3PackFile(SIGLIP2_BASE.id, 'model', deps), /integrity check/);
+  assert.deepEqual(calls, ['/models/siglip2-base-p16-224-vision-int8.onnx']);
+  assert.equal(store.map.size, 0, 'nothing was downloaded or kept');
+  await gate.removeV3Pack(SIGLIP2_BASE.id, deps);
+  const after = await gate.v3PackState('subjectLabels', { deps, device: 'desktop' });
+  assert.equal(after.decision.use, 'model', 'a built-in pack cannot be removed; the person turns it off instead');
+  // Turned off by the person, or by the owner's switch, the built-in pack is not used.
+  const off = await gate.v3PackState('subjectLabels', { deps, device: 'desktop', choices: { subjectLabels: false } });
+  assert.equal(off.decision.use === 'fallback' && off.decision.why, 'person-off');
+  setOwnerSwitches(parseSwitchDoc({ 'subject-labels': { device: false } }));
+  const killed = await gate.v3PackState('subjectLabels', { deps, device: 'desktop' });
+  assert.equal(killed.decision.use === 'fallback' && killed.decision.why, 'owner-off');
+  assert.equal(killed.bundled, false, 'a switched-off pack is not reported as built in');
+  setOwnerSwitches(null);
+  // A pack this copy does not carry stays a download, and is said to be one.
+  const notCarried = await gate.v3PackState('subjectLabels', { deps: withManifest(store, []), device: 'desktop' });
+  assert.equal(notCarried.bundled, false);
+  assert.equal(notCarried.decision.use === 'fallback' && notCarried.decision.why, 'needs-consent');
+});
+
+test('the desktop installer list carries every V3 pack, every file, with the app\'s own pins', async () => {
+  const { readFileSync } = await import('node:fs');
+  const { OPTIONAL_MODELS } = await import('../core/optionalModels');
+  const { V3_MODEL_PACKS } = await import('../core/v3ModelPacks');
+  const list = JSON.parse(readFileSync(new URL('../../models/desktop-packs.json', import.meta.url), 'utf8')) as { files: { pack: string; file: string; sha256: string; bytes: number; pending?: boolean }[] };
+  for (const pack of V3_MODEL_PACKS) {
+    const model = OPTIONAL_MODELS.find((m) => m.id === pack.packId);
+    assert.ok(model, pack.packId);
+    for (const file of Object.values(model.files)) {
+      const entry = list.files.find((e) => e.file === file.file);
+      assert.ok(entry, `${file.file} (${pack.packId}) is in models/desktop-packs.json`);
+      assert.deepEqual([entry.pack, entry.sha256, entry.bytes], [pack.packId, file.sha256, file.bytes], `${file.file} pin`);
+    }
+  }
+  assert.ok(!list.files.some((e) => /^species-|birefnet|efficientsam|nafnet/.test(e.file)), 'no RED or excluded file');
+});
