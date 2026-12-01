@@ -174,6 +174,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const saved = saves && raw.saved && raw.saved.count > 0 ? raw.saved : null;
     const savedNothing = saves && !saved && raw.status !== 'stopped';
     const where = saved ? (saved.where ? say('savedIn', { place: saved.where }) : T.savedToDownloads) : null;
+    const cloud = raw.cloud;
     receipts.push({
       id: raw.id, title: engineReceiptTitle(raw), summary: savedNothing && (raw.kind !== 'video' || failed.length === 0) ? T.savedNothing : engineSummary(raw),
       notes: [
@@ -182,10 +183,14 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
         ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
         // A Share save lists what it saved, one line per format.
         ...(Array.isArray(raw.notes) ? raw.notes.filter((line) => typeof line === 'string') : []),
+        // Where its photos ran: never more than the counts show.
+        ...(cloud ? [say('jobCloudSummary', { cloud: cloud.returned, device: cloud.onDevice + cloud.fellBack.length })] : []),
       ],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
+        // Made on this device after the service could not: named with the service's own reason, never dropped.
+        ...(cloud?.fellBack ?? []).map((item) => ({ photoId: item.id, name: item.name, reason: say('jobCloudFellBack', { reason: item.reason }) })),
       ],
       failed: raw.status === 'failed' || failed.length > 0 || savedNothing,
       ...(saved?.where ? { reveal: saved.where } : {}),

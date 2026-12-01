@@ -1,33 +1,73 @@
 /**
- * The InFlight processing service: a small, stateless HTTP endpoint.
+ * The InFlight processing service: a small HTTP endpoint that keeps nothing longer than a job needs.
  *
- *   GET  /v1/about    what it can do (no photo, no person)
- *   GET  /healthz     "ok"
- *   POST /v1/process  one original + recipe in (src/core/processingWire.ts), one new file out
+ *   GET  /v1/about          what it can do (no photo, no person): kinds, limits, concurrency, speed
+ *   GET  /healthz           "ok"
+ *   POST /v1/process        one original + recipe in (src/core/processingWire.ts), one new file out   (small originals)
+ *   POST /v1/uploads        { bytes } -> a signed, short-lived PUT address for one original           (two steps, large)
+ *   PUT  /v1/blobs/<key>    the original, to that signed address
+ *   POST /v1/jobs           the recipe naming the upload -> facts + a signed GET address for the result
+ *   GET  /v1/blobs/<key>    the result, once; the service forgets it as it answers
  *
- * Rules it keeps: one photo at a time, in memory only, never written to disk, never logged (not the bytes, the size,
- * the recipe or any error text about the photo); every answer after reading a request says `x-inflight-kept-copy: false`,
- * which is true because nothing is kept; a token, when configured, is checked before a single byte of the photo is read.
+ * Rules it keeps: photos are held in memory only, never written to disk, never logged (not the bytes, the size, the
+ * recipe or any error text about the photo); an upload is dropped as soon as its job starts, a result as soon as it is
+ * fetched, and both when they expire; a token, when configured, is checked before a single byte of a photo is read
+ * (signed addresses carry their own signature instead); as many photos run at once as the pool allows (pool.ts), and
+ * more than a few waiting are told the service is busy.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { timingSafeEqual, createHash } from 'node:crypto';
 import { PROCESSING_JOB_KINDS, PROCESSING_PROTOCOL, type ProcessingServiceAbout } from '../../../src/core/processingTarget';
-import { MAX_REQUEST_HEADER_BYTES, RESULT_HEADER } from '../../../src/core/processingWire';
-import { processRequest, ProcessingRefusal, RawDecoder } from './render';
+import { decodeUploadedJob, MAX_REQUEST_HEADER_BYTES, RESULT_HEADER, type ProcessingRequestHeader, type UploadedJobAnswer, type UploadTicket } from '../../../src/core/processingWire';
+import { ProcessingRefusal, WasmDeveloper, type Developer } from './develop';
+import { processOriginal, readRequest, type ProcessedFile } from './render';
+import { AddressSigner, MemoryBlobStore, newId, RESULT_TTL_MS, UPLOAD_TTL_MS } from './uploads';
 
 export const KEPT_COPY_HEADER = 'x-inflight-kept-copy';
+/** Cloud Run's HTTP/1 request limit, less room for headers: the default largest one-request original. */
+export const CLOUD_RUN_DIRECT_BYTES = 32 * 1024 * 1024 - 64 * 1024;
+
+/** Whatever processes one photo: the worker pool in production, one in-process developer in tests. */
+export interface Processor {
+  readonly concurrency: number;
+  readonly developer: 'native' | 'wasm';
+  readonly msPerMegapixel: number | null;
+  run(header: ProcessingRequestHeader, original: Uint8Array): Promise<ProcessedFile>;
+}
+
+/** One developer in this thread, one photo at a time (tests, and the smallest machines). */
+export function inProcessProcessor(developer: Developer): Processor {
+  let chain: Promise<unknown> = Promise.resolve();
+  return {
+    concurrency: 1, developer: developer.kind, msPerMegapixel: null,
+    run(header, original) {
+      const turn = chain.then(() => processOriginal(header, original, developer));
+      chain = turn.catch(() => undefined);
+      return turn;
+    },
+  };
+}
 
 export interface ProcessingServerOptions {
-  /** The compiled RAW decoder (src/assets/wasm/kestrel_raw.wasm). */
-  wasm: WebAssembly.Module;
+  /** How photos are processed. Default: the RAW WebAssembly in this thread (`wasm` must then be given). */
+  processor?: Processor;
+  /** The compiled RAW decoder (src/assets/wasm/kestrel_raw.wasm), for the default processor. */
+  wasm?: WebAssembly.Module;
   /** When set, every POST needs `authorization: Bearer <token>`. From the environment, never from code. */
   token?: string | null;
   /** The largest original accepted, in bytes. */
   maxInputBytes: number;
+  /** The largest original taken in one POST; larger ones use the two-step upload. Default: all of `maxInputBytes`. */
+  directMaxBytes?: number;
   /** Web origins allowed to call from a browser (CORS). Empty: none. */
   allowedOrigins?: readonly string[];
-  /** Requests allowed to wait while one is processed; more are told the service is busy. */
+  /** Photos allowed to wait beyond those being processed; more are told the service is busy. Default: 2 per worker. */
   maxWaiting?: number;
+  /** Memory for uploads and results waiting to be fetched. Default: 3 originals' worth per worker. */
+  blobBudgetBytes?: number;
+  /** The address the app reaches this service at, for signed addresses. Default: from the request's Host (local runs). */
+  publicUrl?: string | null;
+  now?: () => number;
 }
 
 function digest(value: string) { return createHash('sha256').update(value).digest(); }
@@ -56,21 +96,40 @@ function readBody(req: IncomingMessage, limit: number): Promise<Uint8Array | nul
       if (total > limit) { over = true; parts.length = 0; resolve(null); return; }
       parts.push(chunk);
     });
-    req.on('end', () => { if (!over) resolve(new Uint8Array(Buffer.concat(parts, total))); });
+    req.on('end', () => {
+      if (over) return;
+      // One contiguous buffer of exactly the body, so it can be handed to a worker without a copy.
+      const out = new Uint8Array(new ArrayBuffer(total));
+      let at = 0;
+      for (const part of parts) { out.set(part, at); at += part.byteLength; }
+      resolve(out);
+    });
     req.on('error', reject);
   });
 }
 
 export function createProcessingHandler(options: ProcessingServerOptions) {
-  const decoder = new RawDecoder(options.wasm);
+  const processor = options.processor ?? (options.wasm ? inProcessProcessor(new WasmDeveloper(options.wasm)) : null);
+  if (!processor) throw new Error('The processing service needs a processor or the RAW WebAssembly.');
+  const now = options.now ?? Date.now;
   const expected = options.token ? digest(options.token) : null;
   const origins = new Set(options.allowedOrigins ?? []);
-  const maxWaiting = options.maxWaiting ?? 2;
-  const about: ProcessingServiceAbout = {
+  const directMax = Math.min(options.maxInputBytes, options.directMaxBytes ?? options.maxInputBytes);
+  const maxActive = processor.concurrency + (options.maxWaiting ?? processor.concurrency * 2);
+  const store = new MemoryBlobStore(options.blobBudgetBytes ?? options.maxInputBytes * 3 * processor.concurrency, now);
+  const signer = new AddressSigner();
+  const about = (): ProcessingServiceAbout => ({
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: [...PROCESSING_JOB_KINDS], maxInputBytes: options.maxInputBytes, keepsCopies: false,
-  };
-  let chain: Promise<unknown> = Promise.resolve();
-  let waiting = 0;
+    concurrency: processor.concurrency, directMaxBytes: directMax, uploads: true,
+    msPerMegapixel: processor.msPerMegapixel === null ? null : Math.round(processor.msPerMegapixel),
+  });
+  let active = 0;
+  const resultTypes = new Map<string, string>();
+  const sweeper = setInterval(() => {
+    store.sweep(now());
+    for (const key of resultTypes.keys()) if (!store.limitOf(key)) resultTypes.delete(key);
+  }, 30_000);
+  sweeper.unref?.();
 
   const authorised = (req: IncomingMessage) => {
     if (!expected) return true;
@@ -78,8 +137,18 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     const match = /^Bearer (.+)$/.exec(header);
     return match ? timingSafeEqual(digest(match[1]), expected) : false;
   };
+  const baseOf = (req: IncomingMessage) => (options.publicUrl ?? `http://${req.headers.host ?? '127.0.0.1'}`).replace(/\/+$/, '');
 
-  return async (req: IncomingMessage, res: ServerResponse) => {
+  /** Runs one photo through the pool, answering a refusal in plain words. Returns the file, or null once refused. */
+  const runOne = async (res: ServerResponse, header: ProcessingRequestHeader, original: Uint8Array): Promise<ProcessedFile | null> => {
+    try { return await processor.run(header, original); } catch (error) {
+      if (error instanceof ProcessingRefusal) refuse(res, error.status, error.code, error.message, { [KEPT_COPY_HEADER]: 'false' });
+      else refuse(res, 500, 'FAILED', 'The service could not process this photo.', { [KEPT_COPY_HEADER]: 'false' });
+      return null;
+    }
+  };
+
+  const handler = async (req: IncomingMessage, res: ServerResponse) => {
     const base: Record<string, string> = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
     const origin = req.headers.origin;
     if (origin && origins.has(origin)) {
@@ -89,61 +158,142 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
       });
     }
     for (const [key, value] of Object.entries(base)) res.setHeader(key, value);
-    const path = (req.url ?? '/').split('?')[0];
+    const url = new URL(req.url ?? '/', 'http://service.invalid');
+    const path = url.pathname;
+    const close = { connection: 'close' };
 
     if (req.method === 'OPTIONS') {
       if (!origin || !origins.has(origin)) { res.writeHead(403); res.end(); return; }
       res.writeHead(204, {
-        'access-control-allow-methods': 'GET, POST', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600',
+        'access-control-allow-methods': 'GET, POST, PUT', 'access-control-allow-headers': 'authorization, content-type', 'access-control-max-age': '600',
       });
       res.end();
       return;
     }
     if (req.method === 'GET' && path === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); res.end('ok'); return; }
-    if (req.method === 'GET' && path === '/v1/about') { sendJson(res, 200, about); return; }
-    if (path !== '/v1/process') { refuse(res, 404, 'NOT_FOUND', 'Nothing here.'); return; }
-    if (req.method !== 'POST') { refuse(res, 405, 'METHOD', 'Use POST.', { allow: 'POST' }); return; }
+    if (req.method === 'GET' && path === '/v1/about') { sendJson(res, 200, about()); return; }
 
-    const close = { connection: 'close' };
-    if (!authorised(req)) { refuse(res, 401, 'UNAUTHORISED', 'This app is not allowed to use this service.', close); dropAfter(req, res); return; }
-    const limit = options.maxInputBytes + MAX_REQUEST_HEADER_BYTES + 8;
-    const declared = Number(req.headers['content-length']);
-    if (Number.isFinite(declared) && declared > limit) { refuse(res, 413, 'TOO_LARGE', 'The file is larger than this service accepts.', close); dropAfter(req, res); return; }
-    if (waiting >= maxWaiting) { refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { ...close, 'retry-after': '30' }); dropAfter(req, res); return; }
-
-    waiting += 1;
-    const turn = chain.then(async () => {
-      try {
-        let body: Uint8Array | null = await readBody(req, limit);
-        if (!body) { refuse(res, 413, 'TOO_LARGE', 'The file is larger than this service accepts.', { ...close, [KEPT_COPY_HEADER]: 'false' }); return; }
-        try {
-          const done = await processRequest(body, decoder);
-          body = null; // the upload goes as soon as the answer exists
-          res.writeHead(200, {
-            'content-type': done.contentType, 'content-length': done.bytes.byteLength,
-            [RESULT_HEADER]: JSON.stringify(done.facts), [KEPT_COPY_HEADER]: 'false',
-          });
-          res.end(done.bytes);
-        } catch (error) {
-          body = null;
-          if (error instanceof ProcessingRefusal) refuse(res, error.status, error.code, error.message, { [KEPT_COPY_HEADER]: 'false' });
-          else refuse(res, 500, 'FAILED', 'The service could not process this photo.', { [KEPT_COPY_HEADER]: 'false' });
-        }
-      } catch {
-        if (!res.headersSent) refuse(res, 400, 'UPLOAD', 'The upload did not arrive in full.', close);
-        else res.destroy();
-      } finally {
-        waiting -= 1;
+    // ------------------------------------------------ signed addresses: the original in, the result out
+    if (path.startsWith('/v1/blobs/')) {
+      const key = signer.check(req.method ?? '', path, url.searchParams, now());
+      if (!key) { refuse(res, 403, 'ADDRESS', 'This address is not valid or has expired.', close); dropAfter(req, res); return; }
+      if (req.method === 'PUT' && key.startsWith('u_')) {
+        const limit = store.limitOf(key);
+        const declared = Number(req.headers['content-length']);
+        if (!limit || (Number.isFinite(declared) && !store.accepts(key, declared))) { refuse(res, 409, 'UPLOAD', 'This upload is not expected.', close); dropAfter(req, res); return; }
+        let body: Uint8Array | null;
+        try { body = await readBody(req, limit); } catch { if (!res.headersSent) refuse(res, 400, 'UPLOAD', 'The upload did not arrive in full.', close); return; }
+        if (!body || !body.byteLength || !store.put(key, body)) { store.remove(key); refuse(res, 413, 'TOO_LARGE', 'The upload is larger than was asked for.', close); return; }
+        res.writeHead(201, { 'content-length': 0 });
+        res.end();
+        return;
       }
-    });
-    chain = turn.catch(() => undefined);
-    await turn;
+      if (req.method === 'GET' && key.startsWith('r_')) {
+        const bytes = store.take(key);
+        const type = resultTypes.get(key) ?? 'application/octet-stream';
+        store.remove(key);
+        resultTypes.delete(key);
+        if (!bytes) { refuse(res, 410, 'GONE', 'This result has already been fetched or has expired.', { [KEPT_COPY_HEADER]: 'false' }); return; }
+        res.writeHead(200, { 'content-type': type, 'content-length': bytes.byteLength, [KEPT_COPY_HEADER]: 'false' });
+        res.end(bytes);
+        return;
+      }
+      refuse(res, 405, 'METHOD', 'Not with this address.');
+      return;
+    }
+
+    const route = path === '/v1/process' ? 'process' : path === '/v1/uploads' ? 'uploads' : path === '/v1/jobs' ? 'jobs' : null;
+    if (!route) { refuse(res, 404, 'NOT_FOUND', 'Nothing here.'); return; }
+    if (req.method !== 'POST') { refuse(res, 405, 'METHOD', 'Use POST.', { allow: 'POST' }); return; }
+    if (!authorised(req)) { refuse(res, 401, 'UNAUTHORISED', 'This app is not allowed to use this service.', close); dropAfter(req, res); return; }
+
+    if (route === 'uploads') {
+      const body = await readBody(req, 1024).catch(() => null);
+      let bytes = NaN;
+      try { bytes = Number((JSON.parse(new TextDecoder().decode(body ?? new Uint8Array())) as { bytes?: unknown }).bytes); } catch { /* below */ }
+      if (!Number.isSafeInteger(bytes) || bytes <= 0) { refuse(res, 400, 'BAD_REQUEST', 'Say how large the original is.'); return; }
+      if (bytes > options.maxInputBytes) { refuse(res, 413, 'TOO_LARGE', 'The file is larger than this service accepts.'); return; }
+      const id = newId();
+      const expiresAt = now() + UPLOAD_TTL_MS;
+      if (!store.reserve(`u_${id}`, bytes, expiresAt)) { refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { 'retry-after': '30' }); return; }
+      const ticket: UploadTicket = { id, ...signer.address(baseOf(req), 'PUT', `u_${id}`, expiresAt), method: 'PUT' };
+      sendJson(res, 201, ticket);
+      return;
+    }
+
+    if (active >= maxActive) { refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { ...close, 'retry-after': '30' }); dropAfter(req, res); return; }
+    active += 1;
+    try {
+      if (route === 'jobs') {
+        const text = await readBody(req, MAX_REQUEST_HEADER_BYTES + 1024);
+        let job: ReturnType<typeof decodeUploadedJob>;
+        try { job = decodeUploadedJob(new TextDecoder().decode(text ?? new Uint8Array())); } catch (error) {
+          refuse(res, 400, 'BAD_REQUEST', error instanceof Error ? error.message : 'Not an InFlight job.'); return;
+        }
+        const key = `u_${job.upload}`;
+        const original = store.take(key);
+        store.remove(key); // the job owns the upload now; it is gone from the store whatever happens next
+        if (!original) { refuse(res, 404, 'NO_UPLOAD', 'The upload was not found. It may have expired.', { [KEPT_COPY_HEADER]: 'false' }); return; }
+        const done = await runOne(res, job.header, original);
+        if (!done) return;
+        const id = newId();
+        const expiresAt = now() + RESULT_TTL_MS;
+        if (!store.reserve(`r_${id}`, done.bytes.byteLength, expiresAt) || !store.put(`r_${id}`, done.bytes)) {
+          store.remove(`r_${id}`);
+          refuse(res, 503, 'BUSY', 'The service is busy. Try again later.', { 'retry-after': '30', [KEPT_COPY_HEADER]: 'false' });
+          return;
+        }
+        resultTypes.set(`r_${id}`, done.contentType);
+        const answer: UploadedJobAnswer = {
+          facts: done.facts,
+          result: { ...signer.address(baseOf(req), 'GET', `r_${id}`, expiresAt), method: 'GET', bytes: done.bytes.byteLength, contentType: done.contentType },
+        };
+        // Not "false" yet: the result is held until it is fetched (or expires). The GET answer says "false".
+        sendJson(res, 200, answer, { [KEPT_COPY_HEADER]: 'until-fetched' });
+        return;
+      }
+
+      const limit = directMax + MAX_REQUEST_HEADER_BYTES + 8;
+      const declared = Number(req.headers['content-length']);
+      if (Number.isFinite(declared) && declared > limit) {
+        refuse(res, 413, 'TOO_LARGE', directMax < options.maxInputBytes ? 'Send this file with a two-step upload.' : 'The file is larger than this service accepts.', close);
+        dropAfter(req, res);
+        return;
+      }
+      let body: Uint8Array | null;
+      try { body = await readBody(req, limit); } catch { if (!res.headersSent) refuse(res, 400, 'UPLOAD', 'The upload did not arrive in full.', close); return; }
+      if (!body) { refuse(res, 413, 'TOO_LARGE', 'The file is larger than this service accepts.', { ...close, [KEPT_COPY_HEADER]: 'false' }); return; }
+      let request: ReturnType<typeof readRequest>;
+      try { request = readRequest(body); } catch (error) {
+        const refusal = error as ProcessingRefusal;
+        refuse(res, refusal.status ?? 400, refusal.code ?? 'BAD_REQUEST', refusal.message, { [KEPT_COPY_HEADER]: 'false' });
+        return;
+      }
+      if (request.original.byteLength > directMax) {
+        refuse(res, 413, 'TOO_LARGE', 'Send this file with a two-step upload.', { [KEPT_COPY_HEADER]: 'false' });
+        return;
+      }
+      // A copy of just the original, so the worker gets it without the header (and the request body can go).
+      const original = request.original.slice();
+      body = null;
+      const done = await runOne(res, request.header, original);
+      if (!done) return;
+      res.writeHead(200, {
+        'content-type': done.contentType, 'content-length': done.bytes.byteLength,
+        [RESULT_HEADER]: JSON.stringify(done.facts), [KEPT_COPY_HEADER]: 'false',
+      });
+      res.end(done.bytes);
+    } finally {
+      active -= 1;
+    }
   };
+  return Object.assign(handler, { close: () => clearInterval(sweeper) });
 }
 
 export function createProcessingServer(options: ProcessingServerOptions): Server {
   const handler = createProcessingHandler(options);
   const server = createServer((req, res) => { void handler(req, res); });
   server.requestTimeout = 15 * 60_000;
+  server.on('close', () => handler.close());
   return server;
 }
