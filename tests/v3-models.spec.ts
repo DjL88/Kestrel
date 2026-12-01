@@ -62,7 +62,7 @@ async function addPhotos(page: Page, names: string[]) {
 const tile = (page: Page, name: string) => page.locator(`[data-testid="v3-tile"][aria-label^="${name},"]`);
 const places = (page: Page) => page.getByRole('navigation', { name: 'Places' });
 
-test('Choose: Subjects groups and chips come from the subject labels, a species is "may be" when unsure', async ({ page }) => {
+test('Choose: Subjects groups and chips come from the subject labels, an unsure species is marked "not sure"', async ({ page }) => {
   const errors = await open(page);
   await addPhotos(page, ['puffin-1.jpg', 'puffin-2.jpg', 'gannet-1.jpg', 'shag-1.jpg', 'plane-1.jpg', 'mystery-1.jpg']);
 
@@ -165,7 +165,7 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
     // One-click Subject from the pipeline's outline: says the outline pack drew it. Undo and Redo take it out and back.
     await page.getByTestId('v3-mask-add-subject').click();
     await expect(page.getByTestId('v3-mask-row')).toHaveCount(3);
-    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack \(SAM 2\.1\)/);
+    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack on this device/);
     await page.waitForTimeout(800);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     await page.keyboard.press('Control+z');

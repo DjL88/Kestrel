@@ -2,7 +2,7 @@
  * A row of photo buttons that scrolls sideways (a phone's Edit) hides buttons off its edge with no sign they are there
  * (owner's wireframe review: Zoom to eye and Full screen were unreachable). While the row overflows, a "More ›" button
  * sits at its end, always on screen: pressed, it scrolls the row to the buttons out of view; at the end it reads
- * "‹ Back" and scrolls back. Words and a chevron, never a fade alone; no smooth scroll under reduced motion.
+ * "‹ Back" and scrolls back. Words and a chevron, never a fade alone; no smooth scroll under reduced or calm motion.
  */
 import { useEffect, useState, type RefObject } from 'react';
 import { useReducedMotion } from './useMedia';
@@ -31,7 +31,9 @@ export function ToolRowMore({ row }: { row: RefObject<HTMLElement | null> }) {
   const go = () => {
     const el = row.current;
     if (!el) return;
-    el.scrollTo({ left: state.atEnd ? 0 : el.scrollWidth, behavior: still ? 'auto' : 'smooth' });
+    // Calm motion (Settings) as well as the system's reduce motion: the shell marks both with data-calm-motion.
+    const calm = still || el.closest('[data-calm-motion="true"]') !== null;
+    el.scrollTo({ left: state.atEnd ? 0 : el.scrollWidth, behavior: calm ? 'auto' : 'smooth' });
   };
   return (
     <button type="button" className="v3-button v3-row-more" onClick={go} data-testid="v3-tools-more" data-at-end={state.atEnd ? 'yes' : 'no'}

@@ -70,6 +70,7 @@ export const choose = {
   chCameraStars: "★{count} in camera",
   chCameraPreview: "Camera preview",
   chSelectedMark: "Selected",
+  chNoSubject: "No subject found",
 
   // This photo
   chPanelTitle: "This photo",

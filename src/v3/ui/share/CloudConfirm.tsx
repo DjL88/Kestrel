@@ -11,9 +11,11 @@ import { readMeasuredUplink, readProcessingSettings, readProcessingToken, record
 import type { V3CloudRoute, V3ExportFormat, V3Photo } from '../../contract';
 import { confirmCloudJob, decideCloudSave, routeFor, type CloudSaveDecision } from '../cloudSave';
 import { Sheet } from '../Sheet';
-import { T } from '../text';
+import { T, say } from '../text';
 import { sharedConnectivity } from '../../../providers/connectivity';
 import { hybridLedger } from '../../../providers/hybridPipeline';
+import { stageConsents } from '../../../providers/stageConsent';
+import { endpointHost } from '../../../core/processingTarget';
 
 type Asking = Extract<CloudSaveDecision, { use: 'ask' }> & { service: ProcessingServiceAbout; endpoint: string; start: (route?: V3CloudRoute) => void };
 
@@ -49,21 +51,39 @@ export function useCloudSave(tell: (tone: 'info' | 'error' | 'done', text: strin
         start();
         return;
       }
-      setAsking({ ...decision, service: service!, endpoint: settings.endpoint!, start });
+      const ask: Asking = { ...decision, service: service!, endpoint: settings.endpoint!, start };
+      // A standing "always" for saves at this address: no sheet, the save goes as if Send had been pressed.
+      if (stageConsents.standing('export', settings.endpoint!)) { go(ask, true); tell('info', T.cloudAlwaysSaving); return; }
+      setAsking(ask);
     });
   }, [tell]);
+
+  const go = (ask: Asking, standing: boolean) => {
+    const consent = confirmCloudJob(ask.plan, Date.now());
+    const route = routeFor(ask.plan, consent, ask.service, ask.endpoint, {
+      token: readProcessingToken(),
+      // Switching cloud off, or revoking the standing "always" in Settings, stops anything more being sent at once.
+      stillOn: () => readProcessingSettings().cloudEnabled && (!standing || !!stageConsents.standing('export', ask.endpoint)),
+      onSent: (bytes, ms) => recordUplink(bytes, ms),
+    });
+    ask.start(route);
+  };
 
   /** Closed without choosing (Esc or ✕): nothing starts, and the person is told so. */
   const close = () => { setAsking(null); tell('info', T.cloudNothingSent); };
   const send = () => {
     if (!asking) return;
-    const consent = confirmCloudJob(asking.plan, Date.now());
-    const route = routeFor(asking.plan, consent, asking.service, asking.endpoint, {
-      token: readProcessingToken(), stillOn: () => readProcessingSettings().cloudEnabled, onSent: (bytes, ms) => recordUplink(bytes, ms),
-    });
-    const { start } = asking;
+    const ask = asking;
     setAsking(null);
-    start(route);
+    go(ask, false);
+  };
+  /** "Always for saves at <host>": recorded with its time and words (Settings shows it, with Revoke), then this save goes. */
+  const always = () => {
+    if (!asking) return;
+    const ask = asking;
+    stageConsents.confirmAlways('export', ask.endpoint, Date.now());
+    setAsking(null);
+    go(ask, true);
   };
   const here = () => { const start = asking?.start; setAsking(null); start?.(); };
 
@@ -96,6 +116,7 @@ export function useCloudSave(tell: (tone: 'info' | 'error' | 'done', text: strin
           )}
           <div className="v3-row-buttons">
             <button type="button" className="v3-shell-button v3-primary" onClick={send} data-testid="v3-cloud-send">{T.cloudSend}</button>
+            <button type="button" className="v3-shell-button" onClick={always} data-testid="v3-cloud-always">{say('stageConsentAlways', { stage: T.stageExport, host: endpointHost(asking.endpoint) })}</button>
             <button type="button" className="v3-shell-button" onClick={here} data-testid="v3-cloud-here">{T.cloudHere}</button>
           </div>
         </div>

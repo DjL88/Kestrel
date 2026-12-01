@@ -113,6 +113,9 @@ test('summary line: photos · best · held for you · best light; unknown light 
   // A photo the person kept or starred is never "held".
   assert.deepEqual(shootLine([photo('k', { tier: 'review', decision: 'keep' }), photo('s', { groupId: 's', tier: 'review', rating: 2 })]),
     [{ key: 'ssTotal', count: 2 }, { key: 'ssBest', count: 0 }]);
+  // A best photo the person set aside is still counted: its tile says Best (and Set aside), as the chip counts it.
+  assert.deepEqual(shootLine([photo('a', { tier: 'best', decision: 'reject' }), photo('b', { groupId: 'b' })]),
+    [{ key: 'ssTotal', count: 2 }, { key: 'ssBest', count: 1 }]);
   // Nothing measured yet: no line at all.
   assert.deepEqual(shootLine([photo('a', { stage: 'arriving', measures: null })]), []);
 });

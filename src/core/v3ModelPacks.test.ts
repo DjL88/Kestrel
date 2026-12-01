@@ -9,21 +9,21 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { SWITCHABLE_FEATURES, defaultOn } from './featureSwitches.ts';
 import { entryFor, type LicenceRegistry } from './modelLicences.ts';
-import { BIOCLIP2, BIREFNET_LITE, OPTIONAL_MODELS, RFDETR_NANO, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, packAssetId } from './optionalModels.ts';
+import { BIOCLIP2, BIREFNET_LITE, OPTIONAL_MODELS, RFDETR_NANO, RTMPOSE_AP10K, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, packAssetId } from './optionalModels.ts';
 import { V3_MODEL_PACKS, V3_NEVER, decideV3Pack, v3LicenceAllows, v3Pack, v3PackPermitted, type V3ModelRole, type V3PackFacts } from './v3ModelPacks.ts';
 import { packs } from '../i18n/areas/v3/packs.ts';
 
 const root = join(import.meta.dirname, '..', '..');
 const registry = JSON.parse(readFileSync(join(root, 'models', 'licences.json'), 'utf8')) as LicenceRegistry;
-const ROLES: V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks'];
+const ROLES: V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks', 'eyePoints'];
 
 const facts = (patch: Partial<V3PackFacts> = {}): V3PackFacts => ({
   verdict: 'amber', ownerOff: false, choice: undefined, fitsDevice: true, offered: true, ready: true, consented: true, bestOrPick: true, ...patch,
 });
 
-test('V3 has exactly one pack per role: SigLIP 2, RF-DETR Nano, SAM 2.1 and BioCLIP 2, all real optional packs', () => {
+test('V3 has exactly one pack per role: SigLIP 2, RF-DETR Nano, SAM 2.1, BioCLIP 2 and RTMPose AP-10K, all real optional packs', () => {
   assert.deepEqual(V3_MODEL_PACKS.map((pack) => pack.role), ROLES);
-  assert.deepEqual(V3_MODEL_PACKS.map((pack) => pack.packId), [SIGLIP2_BASE.id, RFDETR_NANO.id, SAM21_TINY.id, BIOCLIP2.id]);
+  assert.deepEqual(V3_MODEL_PACKS.map((pack) => pack.packId), [SIGLIP2_BASE.id, RFDETR_NANO.id, SAM21_TINY.id, BIOCLIP2.id, RTMPOSE_AP10K.id]);
   for (const pack of V3_MODEL_PACKS) assert.ok(OPTIONAL_MODELS.some((model) => model.id === pack.packId), pack.packId);
 });
 
@@ -67,9 +67,15 @@ test('licence gate: every V3 pack has a non-RED entry recorded as the owner deci
     for (const file of Object.values(OPTIONAL_MODELS.find((m) => m.id === pack.packId)!.files)) {
       assert.equal(entryFor(registry, { name: file.file!, kind: 'file' })?.id, entry.id, `${file.file} matches ${entry.id}`);
     }
-    if (pack.packId !== RFDETR_NANO.id) {
+    if (pack.packId === RTMPOSE_AP10K.id) {
+      // The animal eyes pack came later (owner decision 1 Dec 2026, 11:10 UTC: licence accepted).
+      assert.ok(entry.sources.includes('owner decision 1 Dec 2026'), `${pack.packId} records the owner decision`);
+      assert.equal(entry.reviewed, '2026-12-01');
+      assert.ok(entry.noticeFile, `${pack.packId} has a notice file`);
+    } else if (pack.packId !== RFDETR_NANO.id) {
       assert.ok(entry.sources.includes('owner decision 30 Nov 2026'), `${pack.packId} records the owner decision`);
-      assert.equal(entry.reviewed, '2026-11-30');
+      // Reviewed on 30 Nov, or again later (BioCLIP 2 on 1 Dec 2026, when it moved into the desktop installer).
+      assert.ok(entry.reviewed >= '2026-11-30', `${pack.packId} reviewed ${entry.reviewed}`);
       assert.ok(entry.noticeFile, `${pack.packId} has a notice file`);
     }
   }
@@ -123,7 +129,7 @@ test('V3 works with every model off: each role falls back to classical code, for
     // Licence wins over everything, even a ready, consented pack the person turned on.
     assert.equal(decideV3Pack(role, facts({ verdict: 'red', choice: true })).use, 'fallback');
   }
-  assert.deepEqual(V3_MODEL_PACKS.map((pack) => pack.fallback), ['finderClassesOrUnknown', 'builtInFinder', 'classicalMask', 'personNames']);
+  assert.deepEqual(V3_MODEL_PACKS.map((pack) => pack.fallback), ['finderClassesOrUnknown', 'builtInFinder', 'classicalMask', 'personNames', 'focusThenMiddle']);
 });
 
 test('every pack has its plain name and one-line consent in the V3 words, with the size placeholder', () => {

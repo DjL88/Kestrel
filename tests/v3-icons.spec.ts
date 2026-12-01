@@ -92,7 +92,8 @@ test('V3 has one icon set: every button shows words or a drawn icon, never an em
 
   await page.locator('[data-place="share"]').first().click();
   problems.push(...await emptyButtons(page, 'Share'));
-  await page.getByTestId('v3-jobs-button').first().click();
+  // No Jobs tab (owner, 30 Nov 2026): the Jobs bar's list button opens the Jobs list on a computer.
+  await page.getByTestId('v3-jobs-toggle').click();
   problems.push(...await emptyButtons(page, 'Jobs'));
   await page.keyboard.press('Escape');
 
