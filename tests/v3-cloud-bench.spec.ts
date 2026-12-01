@@ -38,7 +38,7 @@ async function prepare(page: Page, n: number, cloud: boolean, folder: string) {
   await page.getByTestId('v3-add-input').setInputFiles(paths);
   await expect(page.getByTestId('v3-tile')).toHaveCount(n, { timeout: 300_000 });
   await page.getByRole('button', { name: new RegExp(`^Edit ${n} picks?\\b`) }).click({ timeout: 900_000 });
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect(page.getByRole('radio', { name: `All ${n} ready` })).toBeVisible({ timeout: 1_800_000 });
   await page.getByRole('radio', { name: FORMAT === 'tiff16' ? /TIFF/ : /JPEG/ }).first().click();
   if (SETTLE_MS) await page.waitForTimeout(SETTLE_MS);

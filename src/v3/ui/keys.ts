@@ -37,17 +37,20 @@ export type ChooseAction =
   | { type: 'zoom'; direction: 1 | -1 }
   | { type: 'focusCheck' }
   | { type: 'openEdit' }
-  | { type: 'selectAll' };
+  | { type: 'selectAll' }
+  | { type: 'search' };
 
 /**
  * Choose's keys (spec P4): P or F keep (V3 and V2 habits), X set aside, U undecided, 1-5 and 0 stars by the physical
  * key, arrows/Home/End/PageUp/PageDown move, Space the large view, Z focus at 100%, B a burst, Enter opens a pick in
- * Edit, Ctrl/Cmd+A selects every photo the filter shows, Escape closes. The engine's word for "set aside" is 'reject'.
+ * Edit, Ctrl/Cmd+A selects every photo the filter shows, Ctrl/Cmd+F goes to Search, Escape closes. Undo and Redo
+ * (Ctrl/Cmd+Z) and N / Shift+N (next or previous photo to review) are shell commands Choose registers (input/commands.ts). The engine's word for "set aside" is 'reject'.
  */
 export function chooseKeyAction(event: KeyInput, context: KeyContext): ChooseAction | null {
   if (context.inField) return null;
   const mod = Boolean(event.ctrlKey || event.metaKey);
   if (mod && !event.altKey && !event.shiftKey && (event.code === 'KeyA' || event.key.toLowerCase() === 'a')) return { type: 'selectAll' };
+  if (mod && !event.altKey && !event.shiftKey && (event.code === 'KeyF' || event.key.toLowerCase() === 'f')) return { type: 'search' };
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   const key = event.key;
   if (key === 'Escape') return { type: 'closeLarge' };

@@ -7,17 +7,23 @@
  * from the file: it never changes the measured tier, and a camera reject mark is information only.
  */
 import type { V3EditStatus, V3Photo } from '../contract';
+import { nextToReview } from '../../core/savedViews';
+import { searchByWords } from '../../core/wordSearch';
 
 export type CameraFilter = 'camera1' | 'camera2' | 'camera3' | 'camera4' | 'camera5' | 'cameraRejected';
-export type ChooseFilter = 'best' | 'good' | 'review' | 'yours' | 'all' | 'kept' | 'setAside' | 'picks' | CameraFilter;
+/** At least N stars: your own, else the camera's (the same rule as the Stars sort). */
+export type StarFilter = 'stars1' | 'stars2' | 'stars3' | 'stars4' | 'stars5';
+export type ChooseFilter = 'best' | 'good' | 'review' | 'yours' | 'all' | 'kept' | 'setAside' | 'undecided' | 'picks' | StarFilter | CameraFilter;
 
 /** The chips always on screen, in order. */
 export const CHOOSE_CHIPS: readonly ChooseFilter[] = ['best', 'good', 'review', 'yours', 'picks', 'all'];
 /** The filters in the ⋯ menu. */
-export const MORE_FILTERS: readonly ChooseFilter[] = ['kept', 'setAside'];
+export const MORE_FILTERS: readonly ChooseFilter[] = ['kept', 'setAside', 'undecided'];
+/** At least N stars, yours or else the camera's. In the ⋯ menu. */
+export const STAR_FILTERS: readonly StarFilter[] = ['stars1', 'stars2', 'stars3', 'stars4', 'stars5'];
 /** The camera's own marks, read from the file (information only: they never set a decision). In the ⋯ menu. */
 export const CAMERA_FILTERS: readonly CameraFilter[] = ['camera1', 'camera2', 'camera3', 'camera4', 'camera5', 'cameraRejected'];
-export const CHOOSE_FILTERS: readonly ChooseFilter[] = [...CHOOSE_CHIPS, ...MORE_FILTERS, ...CAMERA_FILTERS];
+export const CHOOSE_FILTERS: readonly ChooseFilter[] = [...CHOOSE_CHIPS, ...MORE_FILTERS, ...STAR_FILTERS, ...CAMERA_FILTERS];
 /** The stars a camera filter asks for (that many or more), or 0 for the reject mark. */
 export const cameraFilterStars = (filter: CameraFilter): number => (filter === 'cameraRejected' ? 0 : Number(filter.slice(6)));
 
@@ -33,6 +39,10 @@ export function cameraStars(photo: { exif?: Pick<V3Photo['exif'], 'cameraRating'
   const value = photo.exif?.cameraRating;
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 5 ? value : 0;
 }
+
+/** The stars a photo counts as having: your own when you gave some, else the camera's (0 when neither). */
+export const photoStars = (photo: Pick<V3Photo, 'rating'> & { exif?: Pick<V3Photo['exif'], 'cameraRating'> }): number =>
+  (photo.rating > 0 ? photo.rating : cameraStars(photo));
 
 /**
  * "Your choice": kept, starred here, or rated (one star or more) or protected in the camera. The same rule as the
@@ -52,6 +62,9 @@ export function matchesFilter(photo: FilterPhoto, filter: ChooseFilter): boolean
     case 'yours': return isYourChoice(photo);
     case 'kept': return photo.decision === 'keep';
     case 'setAside': return photo.decision === 'reject';
+    case 'undecided': return photo.decision === null;
+    case 'stars1': case 'stars2': case 'stars3': case 'stars4': case 'stars5':
+      return photoStars(photo) >= Number(filter.slice(5));
     case 'picks': return photo.picked;
     case 'cameraRejected': return photo.exif?.cameraFlag === 'rejected';
     case 'camera1': case 'camera2': case 'camera3': case 'camera4': case 'camera5':
@@ -104,7 +117,7 @@ export function sortPhotos<P extends SortPhoto>(photos: readonly P[], sort: Choo
   const list = photos.slice();
   const byOrder = (a: P, b: P) => order(a) - order(b);
   const time = (p: P) => (typeof p.exif?.takenAt === 'number' && Number.isFinite(p.exif.takenAt) ? p.exif.takenAt : Infinity);
-  const stars = (p: P) => (p.rating > 0 ? p.rating : cameraStars(p));
+  const stars = photoStars;
   switch (sort) {
     case 'time': return list.sort((a, b) => (time(a) - time(b)) || byOrder(a, b));
     case 'rating': return list.sort((a, b) => (stars(b) - stars(a)) || byOrder(a, b));
@@ -140,4 +153,35 @@ export function choiceSummary(photos: readonly ChoicePhoto[]): { total: number; 
     if (photo.decision === 'keep' || photo.rating > 0) here += 1; else camera += 1;
   }
   return { total, here, camera };
+}
+
+type SearchPhoto = Pick<V3Photo, 'id' | 'name'> & { exif?: Pick<V3Photo['exif'], 'make' | 'model' | 'lens'> };
+
+/** What a search found: the photo ids, and whether they hold only some of the words (said, never a silent guess). */
+export interface ChooseSearch { ids: ReadonlySet<string>; partial: boolean; partialTerms: readonly string[] }
+
+/**
+ * Search by file name, camera and lens with V2's word search (`src/core/wordSearch.ts`): "z 8 600" finds the Z 8 frames
+ * taken with the 600 mm. A blank query is no search (null). When no photo holds every word, the photos holding the most
+ * of them are found and `partial` says so.
+ */
+export function searchPhotos(photos: readonly SearchPhoto[], query: string): ChooseSearch | null {
+  if (!query.trim()) return null;
+  const items = photos.map((photo) => ({
+    id: photo.id,
+    text: [photo.name, photo.exif?.make, photo.exif?.model, photo.exif?.lens].filter(Boolean).join(' '),
+  }));
+  const outcome = searchByWords(items, query);
+  if (!outcome.terms.length) return null;
+  const partial = outcome.complete.length === 0 && outcome.partial.length > 0;
+  return { ids: new Set(partial ? outcome.partial : outcome.complete), partial, partialTerms: partial ? outcome.partialTerms : [] };
+}
+
+/**
+ * The next (or previous) photo still to decide, in the order shown: V2's "Next photo to review" (`nextToReview` in
+ * `src/core/savedViews.ts`). Never wraps round: null at the end, so the person is told rather than sent back to the start.
+ */
+export function nextUndecided<P extends Pick<V3Photo, 'id' | 'decision'>>(shown: readonly P[], currentId: string | null, delta: 1 | -1): P | null {
+  const found = nextToReview(shown.map((photo) => ({ id: photo.id, decision: photo.decision ?? 'unreviewed' })), currentId, delta);
+  return found ? shown.find((photo) => photo.id === found.id) ?? null : null;
 }

@@ -142,6 +142,19 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
   await expect(build.getByTestId('v3-build-kind')).toHaveText(/^(Release \(optimised\)|Test build, not a release|Debug build \(slow, not for everyday use\))$/);
 });
 
+test('V3 Settings › Graphics processor stays hidden unless the gpu-finish flag is on (it is not wired yet)', async ({ page }) => {
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await openV3Settings(page);
+  await expect(page.getByTestId('v3-build-information')).toBeVisible();
+  await expect(page.getByTestId('v3-graphics')).toHaveCount(0);
+  await page.evaluate(() => localStorage.setItem('kestrel.flag.gpu-finish', '1'));
+  await page.reload();
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await openV3Settings(page);
+  await expect(page.getByTestId('v3-graphics').getByRole('heading', { name: 'Graphics processor' })).toBeVisible();
+});
+
 test('a slider change and Photo > Undo in one slow frame: the slider shows the undone value (frames held ~200 ms)', async ({ page }) => {
   // The engine tells the screen at most once per animation frame. A slow frame (a busy computer) used to fold the slider's
   // step and the Undo into one notice, so the slider's value never changed and it kept showing the undone 5.

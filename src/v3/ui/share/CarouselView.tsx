@@ -10,7 +10,9 @@
  * saved file: panel text is drawn by the same code (shareDraw.ts drawRows).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
-import { CAROUSEL_ASPECT, MAX_PANELS, MIN_PANELS, cleanPanels, movePhoto, planCarousel, stripOffset, type CarouselShape } from '../../../core/carouselSplit';
+import { CAROUSEL_ASPECT, MAX_PANELS, MIN_PANELS, cleanPanels, movePhoto, planCarousel, stripOffset, type CarouselShape, type PixelRect } from '../../../core/carouselSplit';
+import { COMMON_GRIDS, MAX_GRID, MIN_GRID, cleanRowsCols, gridOffset, planGrid, postNumber, type GridPlan } from '../../../core/gridSplit';
+import type { ShareWatermark } from '../../../core/shareDoc';
 import { NINE_POINTS, OVERLAY_FONT_FACES, OVERLAY_FONTS, type NinePoint, type OverlayFontId, type OverlayRowsBlock } from '../../../core/overlayRows';
 import { dragOverride, planShape } from '../../../core/shareShapes';
 import type { ShapeOverride } from '../../../core/v3Framing';
@@ -18,9 +20,10 @@ import type { V3Photo } from '../../contract';
 import { Icon } from '../Icons';
 import { photoBase, photoFacts, sourceCut, WHOLE, type PhotoBase } from '../sharePlan';
 import { T, num, say } from '../text';
-import { drawRows, fontsReady, loadImage } from './shareDraw';
+import { drawMarkOnPiece, drawRows, fontsReady, loadImage, splitInk } from './shareDraw';
 
-export type CarouselHow = 'wide' | 'several';
+/** One wide photo in a row of panels, one photo cut into a grid of tiles, or several photos in order. */
+export type CarouselHow = 'wide' | 'grid' | 'several';
 
 /** The one look every panel's text shares. */
 export interface CarouselCaption { font: OverlayFontId; size: number; colour: string; at: NinePoint; box: boolean }
@@ -35,13 +38,44 @@ export interface CarouselSettings {
   caption?: CarouselCaption;
   /** The panel being edited. */
   active?: number;
+  /** Grid: rows and columns of tiles (1–4 each, at least two tiles). */
+  rows?: number;
+  cols?: number;
+  /** Draw the Formats watermark: once across a split picture (wide, grid), or on every panel (several). */
+  mark?: boolean;
+}
+
+/** The watermark a carousel draws, and its own logo picture when it is one. */
+export interface CarouselMark { mark: ShareWatermark; own: HTMLImageElement | null }
+
+export const gridOf = (settings: CarouselSettings) => cleanRowsCols(settings.rows ?? 3, settings.cols ?? 3);
+
+export function planGridFor(settings: CarouselSettings, base: { width: number; height: number; subject: PhotoBase['subject'] }): GridPlan | null {
+  const { rows, cols } = gridOf(settings);
+  return planGrid({ width: base.width, height: base.height, rows, cols, tileAspect: CAROUSEL_ASPECT[settings.shape], subject: base.subject, offset: settings.offset });
+}
+
+/** A watermark worth drawing (null when Formats has none, or its text is empty). */
+export function usableMark(mark: ShareWatermark | null | undefined, own: HTMLImageElement | null): CarouselMark | null {
+  if (!mark || mark.kind === 'none') return null;
+  if (mark.kind === 'image' && !own) return null;
+  if (mark.kind === 'signature' && !mark.text.trim()) return null;
+  return { mark, own };
 }
 const baseCache = new WeakMap<V3Photo, PhotoBase>();
 const baseOf = (photo: V3Photo): PhotoBase => { let base = baseCache.get(photo); if (!base) { base = photoBase(photo); baseCache.set(photo, base); } return base; };
 export const DEFAULT_CAROUSEL: CarouselSettings = { how: 'wide', panels: 3, shape: '45', keepOff: true, offset: null, order: [] };
 
 /** A panel: which photo, its rectangle in whole pixels of that photo's base frame, and its text. */
-export interface CarouselPanel { photo: V3Photo; cut: (base: PhotoBase) => { x: number; y: number; width: number; height: number } | null; text: string; caption: CarouselCaption }
+export interface CarouselPanel {
+  photo: V3Photo; cut: (base: PhotoBase) => PixelRect | null; text: string; caption: CarouselCaption;
+  /** The whole picture this panel is a piece of (the strip or the grid; the panel itself for several photos). */
+  whole: (base: PhotoBase) => PixelRect | null;
+  /** The watermark to draw, when "Add my watermark" is on. */
+  mark: CarouselMark | null;
+  /** The saved file's name part: "carousel-2", or "grid-post-1" (the posting order). */
+  fileTag: string;
+}
 
 /** A panel's text as an overlay block, drawn by the same code as the Formats overlay (preview = export). */
 export function captionBlock(text: string, caption: CarouselCaption): OverlayRowsBlock {
@@ -75,21 +109,44 @@ function shapeCut(settings: CarouselSettings, photoId: string) {
   };
 }
 
-/** The panels a carousel saves, in order. */
-export function carouselPanels(settings: CarouselSettings, current: V3Photo | null, picks: readonly V3Photo[]): CarouselPanel[] {
+function wideWhole(settings: CarouselSettings) {
+  return (base: PhotoBase) => planCarousel({ width: base.width, height: base.height, panels: settings.panels, panelAspect: CAROUSEL_ASPECT[settings.shape], subject: base.subject, keepOffJoins: settings.keepOff, offset: settings.offset })?.strip ?? null;
+}
+
+/** How many panels or tiles these settings make (several: the photos chosen). */
+export function panelCount(settings: CarouselSettings, picks: readonly V3Photo[]): number {
+  if (settings.how === 'wide') return cleanPanels(settings.panels);
+  if (settings.how === 'grid') { const { rows, cols } = gridOf(settings); return rows * cols; }
+  return settingsOrder(settings, picks).length;
+}
+
+/** The panels a carousel saves, in order (a grid's tiles in reading order, each named with its posting number). */
+export function carouselPanels(settings: CarouselSettings, current: V3Photo | null, picks: readonly V3Photo[], mark: CarouselMark | null = null): CarouselPanel[] {
   const caption = settings.caption ?? DEFAULT_CAPTION;
   const text = (i: number) => settings.texts?.[i] ?? '';
+  const drawn = settings.mark ? mark : null;
   if (settings.how === 'wide') {
     if (!current) return [];
-    return Array.from({ length: cleanPanels(settings.panels) }, (_, i) => ({ photo: current, cut: wideCut(settings, i), text: text(i), caption }));
+    return Array.from({ length: cleanPanels(settings.panels) }, (_, i) => ({ photo: current, cut: wideCut(settings, i), whole: wideWhole(settings), text: text(i), caption, mark: drawn, fileTag: `carousel-${i + 1}` }));
+  }
+  if (settings.how === 'grid') {
+    if (!current) return [];
+    const count = panelCount(settings, picks);
+    return Array.from({ length: count }, (_, i) => ({
+      photo: current, cut: (base: PhotoBase) => planGridFor(settings, base)?.tiles[i] ?? null, whole: (base: PhotoBase) => planGridFor(settings, base)?.area ?? null,
+      text: text(i), caption, mark: drawn, fileTag: `grid-post-${postNumber(i, count)}`,
+    }));
   }
   const byId = new Map(picks.map((p) => [p.id, p]));
-  return settingsOrder(settings, picks).map((id) => byId.get(id)).filter((p): p is V3Photo => !!p).map((photo, i) => ({ photo, cut: shapeCut(settings, photo.id), text: text(i), caption }));
+  return settingsOrder(settings, picks).map((id) => byId.get(id)).filter((p): p is V3Photo => !!p).map((photo, i) => {
+    const cut = shapeCut(settings, photo.id);
+    return { photo, cut, whole: cut, text: text(i), caption, mark: drawn, fileTag: `carousel-${i + 1}` };
+  });
 }
 
 /** Move panel `from` to `to`: its photo (several) and its text go together. */
 export function movePanel(settings: CarouselSettings, picks: readonly V3Photo[], from: number, to: number): CarouselSettings {
-  const count = settings.how === 'wide' ? cleanPanels(settings.panels) : settingsOrder(settings, picks).length;
+  const count = panelCount(settings, picks);
   if (from < 0 || from >= count || to < 0 || to >= count || from === to) return settings;
   const texts = Array.from({ length: count }, (_, i) => settings.texts?.[i] ?? '');
   const [moved] = texts.splice(from, 1);
@@ -102,8 +159,9 @@ export function movePanel(settings: CarouselSettings, picks: readonly V3Photo[],
 const settingsOrder = (settings: CarouselSettings, picks: readonly V3Photo[]) =>
   (settings.order.length ? settings.order : picks.slice(0, settings.panels).map((p) => p.id)).filter((id) => picks.some((p) => p.id === id));
 
-function PanelCanvas({ photo, base, cut, width, label, text = '', caption = DEFAULT_CAPTION }: {
-  photo: V3Photo; base: PhotoBase; cut: { x: number; y: number; width: number; height: number } | null; width: number; label: string; text?: string; caption?: CarouselCaption;
+function PanelCanvas({ photo, base, cut, width, label, text = '', caption = DEFAULT_CAPTION, whole = null, mark = null }: {
+  photo: V3Photo; base: PhotoBase; cut: PixelRect | null; width: number; label: string; text?: string; caption?: CarouselCaption;
+  whole?: PixelRect | null; mark?: CarouselMark | null;
 }) {
   const image = useImage(photo);
   const ref = useRef<HTMLCanvasElement>(null);
@@ -122,16 +180,24 @@ function PanelCanvas({ photo, base, cut, width, label, text = '', caption = DEFA
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(image, s.x, s.y, s.width, s.height, 0, 0, canvas.width, canvas.height);
     if (text.trim()) drawRows(ctx, captionBlock(text, caption), photoFacts(photo), { x: 0, y: 0, width: canvas.width, height: canvas.height }, Math.min(canvas.width, canvas.height), null);
-  }, [image, key, base, width, height, text, caption, fonts, photo]); // eslint-disable-line react-hooks/exhaustive-deps
+    // The watermark, as the saved file draws it (shareSave.ts startCarouselSave): placed on the whole picture.
+    if (mark && whole) {
+      const ink = splitInk(mark.mark, mark.own, whole, image, (r) => sourceCut(image.naturalWidth, image.naturalHeight, WHOLE, base.rect,
+        { x0: r.x / base.width, y0: r.y / base.height, x1: (r.x + r.width) / base.width, y1: (r.y + r.height) / base.height }));
+      drawMarkOnPiece(ctx, mark.mark, mark.own, whole, cut, canvas.width / cut.width, ink);
+    }
+  }, [image, key, base, width, height, text, caption, fonts, photo, mark, whole?.x, whole?.y, whole?.width, whole?.height]); // eslint-disable-line react-hooks/exhaustive-deps
   return image ? <canvas ref={ref} style={{ width, height }} className="v3-share-panel-img" role="img" aria-label={label} />
     : <div className="v3-share-waiting" style={{ width, height }}>{T.sharePreviewWaiting}</div>;
 }
 
-export function CarouselView({ settings, onSettings, current, picks, phone }: {
+export function CarouselView({ settings, onSettings, current, picks, phone, mark = null }: {
   settings: CarouselSettings; onSettings: (s: CarouselSettings) => void; current: V3Photo | null; picks: readonly V3Photo[]; phone: boolean;
+  /** The Formats watermark (drawn when "Add my watermark" is on). */
+  mark?: CarouselMark | null;
 }) {
   const [at, setAt] = useState(0);
-  const panels = carouselPanels(settings, current, picks);
+  const panels = carouselPanels(settings, current, picks, mark);
   const count = panels.length;
   const active = Math.min(Math.max(0, settings.active ?? 0), Math.max(0, count - 1));
   useEffect(() => { if (at >= count) setAt(Math.max(0, count - 1)); }, [at, count]);
@@ -140,9 +206,14 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
   const bases = new Map(panels.map((p) => [p.photo.id, baseOf(p.photo)]));
   const wideBase = settings.how === 'wide' && current ? bases.get(current.id) ?? baseOf(current) : null;
   const wide = wideBase ? planCarousel({ width: wideBase.width, height: wideBase.height, panels: settings.panels, panelAspect: CAROUSEL_ASPECT[settings.shape], subject: wideBase.subject, keepOffJoins: settings.keepOff, offset: settings.offset }) : null;
+  const gridBase = settings.how === 'grid' && current ? baseOf(current) : null;
+  const grid = gridBase ? planGridFor(settings, gridBase) : null;
   const swipe = useRef<number | null>(null);
   const stripWidth = phone ? 340 : 720;
-  const panelWidth = Math.floor(stripWidth / Math.max(1, count));
+  // A grid is shown as its rows (no gaps: the tiles meet as they will on a profile), at most 420 px tall on a desktop.
+  const gridCols = grid ? grid.cols : 1;
+  const gridTile = grid ? Math.floor(Math.min(stripWidth / grid.cols, ((phone ? 340 : 420) / grid.rows) * (grid.tileSize.width / grid.tileSize.height))) : 0;
+  const panelWidth = grid ? gridTile : Math.floor(stripWidth / Math.max(1, count));
   const firstCut = panels[0] ? panels[0].cut(bases.get(panels[0].photo.id)!) : null;
   const preview = panels[at];
   // A drag on the strip: a wide photo's strip slides as one; a photo's panel is reframed on its own. Live while
@@ -162,7 +233,8 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
   const down = (i: number) => (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { x: event.clientX, y: event.clientY, panel: i, startOffset: settings.offset ?? (wide && wideBase ? stripOffset(wide, wideBase.width) : 0), start: startFor(i), moved: false };
+    const startOffset = settings.offset ?? (wide && wideBase ? stripOffset(wide, wideBase.width) : grid && gridBase ? gridOffset(grid, gridBase.width, gridBase.height) : 0);
+    drag.current = { x: event.clientX, y: event.clientY, panel: i, startOffset, start: startFor(i), moved: false };
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
@@ -175,6 +247,14 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
       if (free <= 0) return;
       const dxBase = dx * (wide.strip.width / Math.max(1, panelWidth * count));
       setLive({ ...settings, offset: Math.max(-1, Math.min(1, d.startOffset - (2 * dxBase) / free)) });
+      return;
+    }
+    if (settings.how === 'grid') {
+      // The whole grid slides as one along the direction the photo has room in, so the tiles stay seamless.
+      if (!grid || !gridBase || grid.free === 'none') return;
+      const free = grid.free === 'x' ? gridBase.width - grid.area.width : gridBase.height - grid.area.height;
+      const moved = (grid.free === 'x' ? dx : dy) * (grid.tileSize.width / Math.max(1, panelWidth));
+      setLive({ ...settings, offset: Math.max(-1, Math.min(1, d.startOffset - (2 * moved) / free)) });
       return;
     }
     const panel = panels[d.panel];
@@ -197,17 +277,28 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
     setLive(null);
   };
 
+  // A grid tile says its posting number too (the profile shows the newest post first).
+  const labelOf = (i: number) => (settings.how === 'grid' ? say('gridTileOf', { index: i + 1, total: count, post: postNumber(i, count) }) : say('carouselPanelOf', { index: i + 1, total: count }));
+  const slider = (value: number) => (
+    <label className="v3-share-slider">
+      <span>{settings.how === 'grid' ? T.gridSlide : T.carouselSlide}</span>
+      <input type="range" min={-1} max={1} step={0.01} value={settings.offset ?? value} data-testid="v3-share-strip-slide"
+        onChange={(event) => onSettings({ ...settings, offset: Number(event.currentTarget.value) })} />
+    </label>
+  );
+
   return (
     <div className="v3-share-carousel" data-testid="v3-share-carousel">
-      <p className="v3-muted v3-small">{settings.how === 'wide' ? T.carouselDragStrip : T.carouselEditHint}</p>
-      <div className="v3-share-strip" aria-label={T.shareModeCarousel} role="group" style={{ position: 'relative' }}>
+      <p className="v3-muted v3-small">{settings.how === 'several' ? T.carouselEditHint : T.carouselDragStrip}</p>
+      <div className={`v3-share-strip${grid ? ' is-grid' : ''}`} aria-label={settings.how === 'grid' ? T.carouselGrid : T.shareModeCarousel} role="group" data-testid={grid ? 'v3-share-grid' : undefined}
+        style={{ position: 'relative', ...(grid ? { display: 'grid', gridTemplateColumns: `repeat(${gridCols}, ${panelWidth}px)`, gap: 2 } : {}) }}>
         {shownPanels.map((panel, i) => {
           const base = bases.get(panel.photo.id)!;
           return (
             <div key={`${panel.photo.id}-${i}`} className={`v3-share-strip-panel${i === active ? ' is-chosen' : ''}`} data-testid="v3-share-strip-panel"
               onPointerDown={down(i)} onPointerMove={move} onPointerUp={up} onPointerCancel={() => { drag.current = null; setLive(null); }}>
-              <PanelCanvas photo={panel.photo} base={base} cut={panel.cut(base)} width={panelWidth} label={say('carouselPanelOf', { index: i + 1, total: count })} text={panel.text} caption={panel.caption} />
-              <span className="v3-share-panel-number" aria-hidden="true">{i + 1}</span>
+              <PanelCanvas photo={panel.photo} base={base} cut={panel.cut(base)} width={panelWidth} label={labelOf(i)} text={panel.text} caption={panel.caption} whole={panel.whole(base)} mark={panel.mark} />
+              <span className="v3-share-panel-number" aria-hidden="true">{settings.how === 'grid' ? postNumber(i, count) : i + 1}</span>
             </div>
           );
         })}
@@ -222,29 +313,27 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
             : <li><Icon name="tick" size={14} /> {T.carouselJoinsOk}</li>}
         </ul>
       )}
-      {firstCut && <p className="v3-muted v3-small">{say('carouselEach', { width: num(firstCut.width), height: num(firstCut.height) })}</p>}
+      {grid && <p className="v3-small" data-testid="v3-share-grid-order">{T.gridPostOrder}</p>}
+      {/* What the save makes, before saving: every file at its own full-size pixels (never enlarged). */}
+      {firstCut && count > 0 && <p className="v3-muted v3-small" data-testid="v3-share-will-save">{say('willSaveJpegs', { count, width: num(firstCut.width), height: num(firstCut.height) })}</p>}
       {preview && (
         <section className="v3-share-swipe" aria-label={T.carouselPreview}>
           <h3 className="v3-small-heading">{T.carouselPreview}</h3>
-          <div className="v3-share-swipe-stage" tabIndex={0} role="group" aria-roledescription="carousel" aria-label={say('carouselPanelOf', { index: at + 1, total: count })}
+          <div className="v3-share-swipe-stage" tabIndex={0} role="group" aria-roledescription="carousel" aria-label={labelOf(at)}
             onKeyDown={(event) => { if (event.key === 'ArrowLeft') { event.preventDefault(); setAt((a) => Math.max(0, a - 1)); } if (event.key === 'ArrowRight') { event.preventDefault(); setAt((a) => Math.min(count - 1, a + 1)); } }}
             onPointerDown={(event) => { swipe.current = event.clientX; }}
             onPointerUp={(event) => { const from = swipe.current; swipe.current = null; if (from === null) return; const dx = event.clientX - from; if (Math.abs(dx) > 50) setAt((a) => Math.max(0, Math.min(count - 1, a + (dx < 0 ? 1 : -1)))); }}>
             <button type="button" className="v3-icon-button" aria-label={T.carouselPrevPanel} disabled={at === 0} onClick={() => setAt(at - 1)}><Icon name="left" /></button>
-            <PanelCanvas photo={preview.photo} base={bases.get(preview.photo.id)!} cut={preview.cut(bases.get(preview.photo.id)!)} width={phone ? 240 : 300} label={say('carouselPanelOf', { index: at + 1, total: count })} text={preview.text} caption={preview.caption} />
+            <PanelCanvas photo={preview.photo} base={bases.get(preview.photo.id)!} cut={preview.cut(bases.get(preview.photo.id)!)} width={phone ? 240 : 300} label={labelOf(at)} text={preview.text} caption={preview.caption}
+              whole={preview.whole(bases.get(preview.photo.id)!)} mark={preview.mark} />
             <button type="button" className="v3-icon-button" aria-label={T.carouselNextPanel} disabled={at >= count - 1} onClick={() => setAt(at + 1)}><Icon name="right" /></button>
           </div>
-          <p className="v3-muted v3-small" aria-live="polite">{say('carouselPanelOf', { index: at + 1, total: count })}</p>
+          <p className="v3-muted v3-small" aria-live="polite">{labelOf(at)}</p>
         </section>
       )}
       {settings.how === 'several' && count < 2 && <p role="status">{T.carouselNeedTwo}</p>}
-      {wide && current && settings.how === 'wide' && wideBase && wide.strip.width < wideBase.width && (
-        <label className="v3-share-slider">
-          <span>{T.carouselSlide}</span>
-          <input type="range" min={-1} max={1} step={0.01} value={settings.offset ?? stripOffset(wide, wideBase.width)}
-            onChange={(event) => onSettings({ ...settings, offset: Number(event.currentTarget.value) })} />
-        </label>
-      )}
+      {wide && current && settings.how === 'wide' && wideBase && wide.strip.width < wideBase.width && slider(stripOffset(wide, wideBase.width))}
+      {grid && gridBase && grid.free !== 'none' && slider(gridOffset(grid, gridBase.width, gridBase.height))}
     </div>
   );
 }
@@ -252,7 +341,7 @@ export function CarouselView({ settings, onSettings, current, picks, phone }: {
 /** The chosen panel's own controls: its text, its place in the order, its zoom and framing (several photos). */
 function PanelEditor({ settings, onSettings, picks }: { settings: CarouselSettings; onSettings: (s: CarouselSettings) => void; picks: readonly V3Photo[] }) {
   const [draft, setDraft] = useState<string | null>(null);
-  const count = settings.how === 'wide' ? cleanPanels(settings.panels) : settingsOrder(settings, picks).length;
+  const count = panelCount(settings, picks);
   if (count === 0) return null;
   const i = Math.min(Math.max(0, settings.active ?? 0), count - 1);
   const n = i + 1;
@@ -345,18 +434,50 @@ const AT_WORDS = {
 } as const;
 
 /** The Carousel's panel in the dock: how, panel count and shape, joins, and the photos in order. */
-export function CarouselPanelControls({ settings, onSettings, picks, footer }: { settings: CarouselSettings; onSettings: (s: CarouselSettings) => void; picks: readonly V3Photo[]; footer: ReactNode }) {
+export function CarouselPanelControls({ settings, onSettings, picks, footer, mark = null }: {
+  settings: CarouselSettings; onSettings: (s: CarouselSettings) => void; picks: readonly V3Photo[]; footer: ReactNode;
+  /** The Formats watermark; without one, "Add my watermark" says where to choose it. */
+  mark?: CarouselMark | null;
+}) {
   const order = settingsOrder(settings, picks);
   const set = (patch: Partial<CarouselSettings>) => onSettings({ ...settings, ...patch });
+  const { rows, cols } = gridOf(settings);
+  const setGrid = (r: number, c: number) => { const next = cleanRowsCols(r, c); set({ rows: next.rows, cols: next.cols, offset: null, active: 0 }); };
+  const howWords = { wide: T.carouselOneWide, grid: T.carouselGrid, several: T.carouselSeveral } as const;
   return (
     <div className="v3-share-carousel-panel">
       <div className="v3-share-seg v3-share-seg-stack" role="radiogroup" aria-label={T.carouselHow}>
-        {(['wide', 'several'] as const).map((how) => (
-          <button key={how} type="button" role="radio" aria-checked={settings.how === how} onClick={() => set({ how, offset: null })}>
-            {how === 'wide' ? T.carouselOneWide : T.carouselSeveral}
+        {(['wide', 'grid', 'several'] as const).map((how) => (
+          <button key={how} type="button" role="radio" aria-checked={settings.how === how} title={how === 'grid' ? T.carouselGridTip : howWords[how]}
+            onClick={() => set({ how, offset: null, active: 0 })} data-testid={`v3-share-how-${how}`}>
+            {howWords[how]}
           </button>
         ))}
       </div>
+      {settings.how === 'grid' && (
+        <>
+          <div className="v3-share-seg" role="radiogroup" aria-label={T.carouselGrid}>
+            {COMMON_GRIDS.map((g) => (
+              <button key={`${g.rows}x${g.cols}`} type="button" role="radio" aria-checked={rows === g.rows && cols === g.cols} title={say('gridSizeTip', { rows: g.rows, cols: g.cols })}
+                onClick={() => setGrid(g.rows, g.cols)} data-testid={`v3-share-grid-${g.rows}x${g.cols}`}>
+                {say('gridSize', { rows: g.rows, cols: g.cols })}
+              </button>
+            ))}
+          </div>
+          <div className="v3-row v3-share-count">
+            <span>{T.gridRows}</span>
+            <button type="button" className="v3-button v3-small" aria-label={T.gridFewerRows} title={T.gridFewerRows} disabled={rows <= MIN_GRID || (rows - 1) * cols < 2} onClick={() => setGrid(rows - 1, cols)}>−</button>
+            <span aria-live="polite" data-testid="v3-share-grid-rows">{rows}</span>
+            <button type="button" className="v3-button v3-small" aria-label={T.gridMoreRows} title={T.gridMoreRows} disabled={rows >= MAX_GRID} onClick={() => setGrid(rows + 1, cols)}>+</button>
+          </div>
+          <div className="v3-row v3-share-count">
+            <span>{T.gridCols}</span>
+            <button type="button" className="v3-button v3-small" aria-label={T.gridFewerCols} title={T.gridFewerCols} disabled={cols <= MIN_GRID || rows * (cols - 1) < 2} onClick={() => setGrid(rows, cols - 1)}>−</button>
+            <span aria-live="polite" data-testid="v3-share-grid-cols">{cols}</span>
+            <button type="button" className="v3-button v3-small" aria-label={T.gridMoreCols} title={T.gridMoreCols} disabled={cols >= MAX_GRID} onClick={() => setGrid(rows, cols + 1)}>+</button>
+          </div>
+        </>
+      )}
       {settings.how === 'wide' && (
         <div className="v3-row v3-share-count">
           <button type="button" className="v3-button v3-small" aria-label={T.carouselFewer} disabled={settings.panels <= MIN_PANELS} onClick={() => set({ panels: cleanPanels(settings.panels - 1), offset: null })}>−</button>
@@ -378,6 +499,11 @@ export function CarouselPanelControls({ settings, onSettings, picks, footer }: {
           <span>{T.carouselKeepOff}</span>
         </label>
       )}
+      <label className="v3-check" title={mark ? (settings.how === 'several' ? T.carouselMarkSeveralTip : T.carouselMarkTip) : T.shareMarkNone}>
+        <input type="checkbox" checked={!!settings.mark && !!mark} disabled={!mark} onChange={(event) => set({ mark: event.currentTarget.checked })} data-testid="v3-share-carousel-mark" />
+        <span>{T.shareMarkOn}</span>
+      </label>
+      {!mark && <p className="v3-muted v3-small">{T.shareMarkNone}</p>}
       <PanelEditor key={settings.active ?? 0} settings={settings} onSettings={onSettings} picks={picks} />
       <CaptionLook settings={settings} onSettings={onSettings} />
       {settings.how === 'several' && (

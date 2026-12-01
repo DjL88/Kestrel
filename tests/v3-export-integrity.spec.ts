@@ -106,7 +106,7 @@ const tab = async (page: Page, name: string) => {
 };
 
 async function toShare(page: Page) {
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => place(page)).toBe('share');
   await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 600_000 });
 }
@@ -341,7 +341,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await stop.click({ timeout: 30_000, force: true });
   const done = page.getByTestId('v3-jobs-done').first();
   if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click();
-  const card = done.getByTestId('v3-receipt').filter({ has: page.locator('.v3-receipt-title', { hasText: /^Share/ }) }).first();
+  const card = done.getByTestId('v3-receipt').filter({ has: page.locator('.v3-receipt-title', { hasText: /^Export/ }) }).first();
   await expect(card).toContainText(/stopped/i, { timeout: 300_000 });
   await page.waitForTimeout(5_000);
   log(`stopped save: receipt "${(await card.textContent())?.replace(/\s+/g, ' ').slice(0, 140)}", files after stop ${downloads}`);

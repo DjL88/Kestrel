@@ -1,6 +1,6 @@
 /**
  * Settings: appearance (theme, text size, calm motion, calm readouts, left-handed), how an area is shown on the photo,
- * which gestures are on, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
+ * Auto Correct for camera and lens names (AutoCorrectSection.tsx), which gestures are on, whether the graphics processor may draw the edit picture (only behind the 'gpu-finish' flag until it is wired), the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
  * pencil), and Learn my style from my library (StyleLearnSection.tsx), then About (Credits and Licences, AboutSection.tsx)
  * and Build information. Every change applies at once and is kept in this browser only.
  */
@@ -20,6 +20,7 @@ import { AboutSection, type AboutPart } from './AboutSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
 import { AiSection } from './AiSection';
+import { AutoCorrectSection } from './AutoCorrectSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
@@ -28,6 +29,7 @@ import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
   type GestureSwitches, type LookChoice, type OverlayColour, type OverlayStyle, type ThemeChoice,
 } from './settings';
+import { gpuFinishFlagOn, type GraphicsChoice } from '../../providers/gpu/gpuFlag';
 import { T, say } from './text';
 
 function Choice<V extends string | number>({ legend, name, value, options, onChange }: {
@@ -180,6 +182,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           onChange={(style) => updateSettings((now) => ({ ...now, overlay: { ...now.overlay, style } }))} />
       </section>
 
+      <AutoCorrectSection />
+
       <section className="v3-settings-section" aria-labelledby="v3-set-gestures">
         <h3 id="v3-set-gestures">{T.gesturesHeading}</h3>
         {(Object.keys(GESTURE_WORDS) as (keyof GestureSwitches)[]).map((gesture) => (
@@ -193,6 +197,18 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
           onChange={(on) => setPrewarm(savePrewarmEnabled(on))} />
       </section>
+
+      {/* Only behind the 'gpu-finish' flag (off by default): until the engine wiring lands, the choice reaches nothing
+          the edit picture uses, so showing it to everyone would promise behaviour that does not exist yet. */}
+      {gpuFinishFlagOn() && (
+        <section className="v3-settings-section" aria-labelledby="v3-set-graphics" data-testid="v3-graphics">
+          <h3 id="v3-set-graphics">{T.graphicsHeading}</h3>
+          <Choice<GraphicsChoice> legend={T.graphicsWhen} name="v3-graphics" value={settings.graphics}
+            options={[{ value: 'auto', label: T.graphicsAuto }, { value: 'off', label: T.graphicsOff }]}
+            onChange={(graphics) => updateSettings((now) => ({ ...now, graphics }))} />
+          <p className="v3-muted">{T.graphicsNote}</p>
+        </section>
+      )}
 
       <PacksSection open={open} />
 
