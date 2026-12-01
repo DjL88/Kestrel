@@ -64,7 +64,13 @@ test('the menu bar\'s Photo, Edit and View items act on the photos on screen, wh
   await expect(page.getByTestId('v3-own-ai')).toBeInViewport({ timeout: 5_000 });
   const settingsWords = await page.getByTestId('v3-settings').innerText();
   expect(settingsWords).not.toMatch(noVersionNames);
-  expect(settingsWords).toContain('Use a game controller');
+  // Settings is a page of tabs: Macro pad and shortcuts… opens Peripherals, where the game controller switch lives.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-settings')).toBeHidden();
+  await menu(page, ['app.controls']);
+  await expect(page.getByTestId('v3-controls')).toBeInViewport({ timeout: 5_000 });
+  expect(await page.getByTestId('v3-settings').innerText()).toContain('Use a game controller');
+  await page.keyboard.press('Escape');
   await menu(page, ['app.storage']);
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   await expect(page.getByTestId('v3-drives')).toBeInViewport({ timeout: 5_000 });

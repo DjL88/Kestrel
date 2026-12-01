@@ -48,7 +48,7 @@ export function HomeLogo() {
   );
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onConnectDrive, onCarryOn, onForget, carryOn, projects, carryOnSlot, insightsSlot, projectCount = 0, project, newProjectName, onNewProject }: {
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onConnectDrive, onCarryOn, onForget, onSaveXmp, shoot, carryOn, projects, carryOnSlot, insightsSlot, projectCount = 0, project, newProjectName, onNewProject }: {
   snapshot: V3Snapshot;
   /** The open project (photos open): Add says it adds to it, and its name is renamable on the Carry on card. */
   project?: { name: string; onRename: (name: string) => void } | null;
@@ -63,6 +63,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   onConnectDrive?: () => void;
   onCarryOn?: () => void;
   onForget?: () => void;
+  /** Save the open shoot's stars and picks as XMP sidecars (from V2's File › XMP). */
+  onSaveXmp?: () => void;
   carryOn?: CarryOnInfo | null;
   /** How many shoots this device knows: none shows "Add photos to start your first shoot." */
   projectCount?: number;
@@ -70,6 +72,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   projects?: ReactNode;
   /** The open shoot's Carry on card (CarryOnCard.tsx), on the right above Projects; today's card when not given. */
   carryOnSlot?: ReactNode;
+  shoot?: ReactNode;
   /** Short lists under the Add card on the left ("Your subjects", "Places"); nothing when not given. */
   insightsSlot?: ReactNode;
 }) {
@@ -163,6 +166,11 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
           ) : (
             <div className="v3-row">
               <button type="button" className="v3-button" onClick={onCarryOn} title={T.carryOnTip}><span>{T.carryOn}</span><Icon name="right" /></button>
+              {onSaveXmp && (
+                <button type="button" className="v3-button v3-quiet" onClick={onSaveXmp} title={T.xmpSaveHint} data-testid="v3-save-xmp">
+                  <Icon name="export" /><span>{T.xmpSave}</span>
+                </button>
+              )}
               {onForget && <button type="button" className="v3-button v3-quiet" onClick={() => setConfirming(true)} title={T.forgetTip}><Icon name="restart" /><span>{T.forget}</span></button>}
             </div>
           )}
@@ -199,7 +207,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
             <Icon name="add" /> <span>{connected.length > 0 ? T.addWayConnectAnother : T.addWayConnect}</span>
           </button>
         )}
-        {insightsSlot}
+        {shoot}
+          {insightsSlot}
         <details className="v3-add-opens" data-testid="v3-add-opens">
           <summary>{T.acceptedHeading}</summary>
           <ul className="v3-plain-list">

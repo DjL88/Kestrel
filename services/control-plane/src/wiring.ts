@@ -9,6 +9,7 @@ import { GcsCloudRunner, GcsComplianceStorage, GcsSafeCopyStorage, CloudRunJobTr
 import { ComplianceDocuments } from './complianceDocs.ts';
 import { FirestoreCloudLedger } from './cloudLedgerFirestore.ts';
 import { FirestoreLearningSink } from './learningSignalFirestore.ts';
+import { FirestoreStyleLibrary } from './styleLibraryFirestore.ts';
 import { FirestoreSafeCopyCatalog } from './safeCopyFirestore.ts';
 import { CollabStore } from './collaboration.ts';
 import { AccountSyncStore } from './accountSync.ts';
@@ -47,7 +48,7 @@ export interface WiringDeps {
   githubFetch?: typeof fetch;
   cloudBuildFetch?: typeof fetch;
 }
-export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
+export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
 
 function whole(env: NodeJS.ProcessEnv, name: string, dflt: number, max: number): number {
   const raw = env[name];
@@ -212,6 +213,8 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
   // dependency is attached to the collection routes.
   out.learningWithdrawal = new FirestoreLearningSink(db);
   if (env.KCP_LEARNING_ENABLED === '1') { out.learning = out.learningWithdrawal as FirestoreLearningSink; out.enabled.push('learning-signal'); }
+  // The Styles Library (styleLibrary.ts): shared styles, listed only after review. Off until the owner approves it.
+  if (env.KCP_STYLE_LIBRARY_ENABLED === '1') { out.styleLibrary = new FirestoreStyleLibrary(db); out.enabled.push('style-library'); }
   return out;
 }
 

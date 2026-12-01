@@ -1,0 +1,35 @@
+/**
+ * Export › Send to a client for picks (Pro). British English source; drafts for every full language in
+ * clientPicksWordsDrafts.ts.
+ */
+export const clientPicksWords = {
+  clientButton: "Send to a client for picks…",
+  clientTip: "Send previews of these photos to a client by link. They choose their favourites; you see them here.",
+  clientNotPro: "Sending photos to a client for picks is part of Pro.",
+  clientTitle: "Send to a client for picks",
+  clientDefaultName: "Photos for you",
+  clientJobName: "Previews for a client",
+  clientCount: "{count} photos",
+  clientLeft: "The first 200 go; {count} more stay here.",
+  clientName: "Name the client sees",
+  clientDays: "The link works for",
+  clientDaysN: "{count} days",
+  clientApproval: "Let the client approve all",
+  clientFavourites: "The client can mark favourites. They need no account or app.",
+  clientConsent: "Previews of {count} photos go to InFlight's UK storage. They are up to 2,048 px, with no camera details or location. They are deleted after {days} days or when you close the link. Your originals never leave this device.",
+  clientSend: "Send previews of {count} photos",
+  clientProgress: "Making and sending previews: {done} of {total}",
+  clientSent: "Sent. Copy the link for your client.",
+  clientSomeFailed: "{count} could not be sent and are not in the link.",
+  clientLinkLabel: "Link for your client",
+  clientCopy: "Copy link",
+  clientCopied: "Copied",
+  clientClose: "Close this link",
+  clientLinksHeading: "Links you have sent",
+  clientLinkRow: "{name}: {count} photos, until {date}",
+  clientErrSignIn: "Sign in again to send photos to a client.",
+  clientErrOff: "Sending photos to a client is switched off for now.",
+  clientErrStorage: "Your cloud storage is full. Close an old link or top up, then try again.",
+  clientErrOffline: "You're offline. Nothing was sent.",
+  clientErrFailed: "The previews could not be sent. Nothing was published; try again.",
+};

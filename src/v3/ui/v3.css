@@ -4,6 +4,10 @@
    for. Everything is scoped to .v3-root so nothing here reaches V2. No colour-only cues: every state also has a word,
    an icon, an outline or a weight. Motion only where the person did not ask for less. */
 
+/* The page under V3 (index.html and v3.html): no margin and the night surface before V3 draws. In this file, not a
+   style="…" attribute in the page, which the desktop app's content security policy would refuse. */
+html, body { margin: 0; background: #0e1116; }
+
 .v3-root {
   --v3-top: 60px;
   --v3-gap: 16px;

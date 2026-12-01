@@ -21,10 +21,13 @@ import { NoticeStore } from './notices.ts';
 import { PushService } from './push.ts';
 import { AccountSyncStore } from './accountSync.ts';
 import { FirestoreSafeCopyCatalog } from './safeCopyFirestore.ts';
+import { styleLibrarySubjectFor } from './styleLibrary.ts';
+import { FirestoreStyleLibrary } from './styleLibraryFirestore.ts';
 
 export async function buildAccountErasure(db: FirestoreLike, store: FirestoreStore, env: NodeJS.ProcessEnv = process.env, open: (name: string) => Promise<GcsBucketLike> = openGcsBucket) {
   const bucket = env.KCP_GALLERY_BUCKET ? new GcsSafeCopyStorage(await open(env.KCP_GALLERY_BUCKET)) : undefined;
   const learning = new FirestoreLearningSink(db);
+  const styles = new FirestoreStyleLibrary(db);
   return accountErasure({
     db, store,
     collab: new CollabStore(db),
@@ -35,7 +38,8 @@ export async function buildAccountErasure(db: FirestoreLike, store: FirestoreSto
     notices: new NoticeStore(db),
     balance: new FirestoreCloudBalance(db),
     safeCopy: new FirestoreSafeCopyCatalog(db),
-    learning: { forget: (accountId) => learning.deleteBySubject(learningSubjectFor(accountId)) },
+    // Styles shared to the Library are kept under their own pseudonym and go with the account too (counted with learning).
+    learning: { forget: async (accountId) => (await learning.deleteBySubject(learningSubjectFor(accountId))) + (await styles.removeAll(styleLibrarySubjectFor(accountId))) },
     sync: new AccountSyncStore(db),
     now: () => Date.now(),
   });

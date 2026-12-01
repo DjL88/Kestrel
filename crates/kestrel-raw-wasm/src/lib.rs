@@ -302,3 +302,24 @@ pub unsafe extern "C" fn kr_encode_jpeg16(pointer: *const u8, len: usize, qualit
         Err(message) => { keep(message.into_bytes()); 1 }
     }
 }
+
+/// The camera's as-shot white of the RAW file at `pointer..pointer+len` (`kestrel_raw::as_shot_white_of`, read from the
+/// metadata without developing), for Edit's Kelvin control. Returns 0 with eight bytes as the result (kelvin then Duv,
+/// little-endian f32), or 1 with an empty result when the file gives none (the app keeps relative Temperature).
+///
+/// # Safety
+/// `pointer` must point to `len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_as_shot_white(pointer: *const u8, len: usize) -> u32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    match kestrel_raw::as_shot_white_of(bytes) {
+        Some((kelvin, duv)) => {
+            let mut out = Vec::with_capacity(8);
+            out.extend_from_slice(&kelvin.to_le_bytes());
+            out.extend_from_slice(&duv.to_le_bytes());
+            keep(out);
+            0
+        }
+        None => { keep(Vec::new()); 1 }
+    }
+}

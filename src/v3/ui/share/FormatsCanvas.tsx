@@ -7,6 +7,7 @@
  * large preview with chips; swipe sideways (or ‹ ›) for the next shape, the only sideways swipe in Share.
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { nudgePlace, safeAreaFor, shownLines, snapPlace, type FracBox, type GuideKind, type SnapGuide } from '../../../core/overlayPlace';
 import { placeDrop, type NinePoint, type OverlayFacts } from '../../../core/overlayRows';
 import { finishOf, type PhotoShare, type ShareFinish, type ShareVersion } from '../../../core/shareDoc';
 import { dragOverride, PLATFORM_NAMES, platformFit, platformPixels, presetById, printSizeName, ratioLabel, type ShareShape } from '../../../core/shareShapes';
@@ -83,6 +84,55 @@ export interface CanvasProps {
   onAdd: () => void;
   /** Text or mark dragged on the photo: snapped to a nine point, or placed freely. */
   onPlace: (shapeId: string, what: 'text' | 'mark', place: { at: NinePoint; free: { x: number; y: number } | null }) => void;
+  /** Snap while dragging (Share › Snap). Alt held while dragging places freely either way. */
+  snap?: boolean;
+  /** Ctrl/Cmd+C and Ctrl/Cmd+V on a shape: copy its text and watermark, paste them onto it. */
+  onCopy?: (shapeId: string) => void;
+  onPaste?: (shapeId: string) => void;
+  /** The words typed over the text on the photo (one line per row). */
+  onOvertype?: (shapeId: string, typed: string) => void;
+  /** "Type on photo" in the panel: open the typing box on this shape (n changes each press). */
+  typing?: { shapeId: string; n: number } | null;
+  /** Which part was picked or dragged (for the panel's Line up buttons). */
+  onPart?: (shapeId: string, part: 'text' | 'mark' | null) => void;
+  /** Where the text and mark were drawn on a shape, after each drawing (for Line up). */
+  onWhere?: (shapeId: string, where: { text: PartWhere | null; mark: PartWhere | null }) => void;
+}
+
+/** Where a part is drawn now, as fractions of the photo: its centre and half size (for Line up and nudges). */
+export interface PartWhere { centre: { x: number; y: number }; half: { w: number; h: number } }
+
+const GUIDE_WORDS: Record<GuideKind, TextKey> = { centre: 'guideCentre', third: 'guideThird', safe: 'guideSafe', peer: 'guidePeer' };
+/** Each kind of guide has its own line pattern, so they differ without colour: solid, long dash, dots, dash-dot. */
+const GUIDE_DASH: Record<GuideKind, string | undefined> = { centre: undefined, third: '8 4', safe: '2 3', peer: '8 3 2 3' };
+
+const fracOf = (b: Box | null, photo: Box): FracBox | null => (b ? {
+  left: (b.x - photo.x) / photo.width, top: (b.y - photo.y) / photo.height,
+  right: (b.x + b.width - photo.x) / photo.width, bottom: (b.y + b.height - photo.y) / photo.height,
+} : null);
+const whereOf = (b: Box | null, photo: Box): PartWhere | null => (b ? {
+  centre: { x: (b.x + b.width / 2 - photo.x) / photo.width, y: (b.y + b.height / 2 - photo.y) / photo.height },
+  half: { w: b.width / 2 / photo.width, h: b.height / 2 / photo.height },
+} : null);
+
+/** The guide lines while a part is dragged: drawn on the photo only during the drag, gone when it is let go. */
+function Guides({ guides, photo }: { guides: readonly SnapGuide[]; photo: Box }) {
+  if (!guides.length) return null;
+  return (
+    <svg className="v3-share-guides" aria-hidden="true" data-testid="v3-share-guides" data-kinds={guides.map((g) => g.kind).join(' ')}>
+      {guides.map((g, i) => {
+        const x = photo.x + g.at * photo.width, y = photo.y + g.at * photo.height;
+        const line = g.axis === 'x' ? { x1: x, x2: x, y1: photo.y, y2: photo.y + photo.height } : { x1: photo.x, x2: photo.x + photo.width, y1: y, y2: y };
+        return (
+          <g key={i}>
+            {/* A dark under-stroke and a light stroke over it: seen on any photo. */}
+            <line {...line} stroke="rgba(0,0,0,0.6)" strokeWidth={3} strokeDasharray={GUIDE_DASH[g.kind]} />
+            <line {...line} stroke="#ffffff" strokeWidth={1} strokeDasharray={GUIDE_DASH[g.kind]} />
+          </g>
+        );
+      })}
+    </svg>
+  );
 }
 
 /** One shape's preview, drawn by the same code as the saved file. Reports where its text and mark went (CSS pixels). */
@@ -120,7 +170,7 @@ const MAX_SHAPE_ZOOM = 8;
 type Gesture =
   | { kind: 'frame'; x: number; y: number; start: ShapeOverride; now: ShapeOverride }
   | { kind: 'pinch'; dist: number; start: ShapeOverride; now: ShapeOverride }
-  | { kind: 'text' | 'mark'; x: number; y: number; box: Box; photo: Box; dx: number; dy: number };
+  | { kind: 'text' | 'mark'; x: number; y: number; box: Box; photo: Box; dx: number; dy: number; peer: FracBox | null; snapped: { x: number; y: number } | null; guides: SnapGuide[]; free: boolean };
 
 /** A shape card: tick, name and remove above; the preview (drag to reframe, pinch or Ctrl+scroll to zoom, drag text); size, framing words, zoom and versions below. */
 function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layout: ShapeLayout; width: number; height: number }) {
@@ -134,10 +184,53 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
   const [wheelZoom, setWheelZoom] = useState<ShapeOverride | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const parts = useRef<DrawnParts | null>(null);
-  const onParts = useCallback((p: DrawnParts | null) => { parts.current = p; }, []);
+  const report = useRef(props.onWhere);
+  report.current = props.onWhere;
+  const onParts = useCallback((p: DrawnParts | null) => {
+    parts.current = p;
+    if (p) report.current?.(shape.id, { text: whereOf(p.text, p.photo), mark: whereOf(p.mark, p.photo) });
+  }, [shape.id]);
   const photoEl = useRef<HTMLDivElement>(null);
   const here = (): ShapeOverride => dragOverride(layout.plan, 0, 0, saved?.zoom ?? 1);
   const zoomOf = saved?.zoom ?? 1;
+  const safe = useMemo(() => safeAreaFor(shape), [shape]);
+  /** The part picked for the arrow keys (T or W, or a click on it). */
+  const [part, setPart] = useState<'text' | 'mark' | null>(null);
+  /** The box typed over the text on the photo, while it is open: where it sits (CSS pixels) and its words. */
+  const [editing, setEditing] = useState<{ box: Box; text: string; size: number } | null>(null);
+  const [said, setSaid] = useState('');
+  const pick = (next: 'text' | 'mark' | null) => {
+    setPart(next);
+    props.onPart?.(shape.id, next);
+    setSaid(next ? say('partPicked', { part: next === 'text' ? T.partText : T.partMark }) : '');
+  };
+  // The panel's "Type on photo": open the typing box once this shape has drawn.
+  const openTyping = () => {
+    const p = parts.current;
+    if (!p) return;
+    const lines = shownLines(finish.overlay, props.facts);
+    const box = p.text ?? { x: p.photo.x + p.photo.width * safe.left, y: p.photo.y + p.photo.height * (1 - safe.bottom) - Math.max(28, p.photo.height * 0.12), width: p.photo.width * 0.6, height: Math.max(28, p.photo.height * 0.12) };
+    const size = Math.max(11, Math.min(28, (box.height / Math.max(1, lines.length)) * 0.62));
+    typingOpen.current = true;
+    setEditing({ box, text: lines.join('\n'), size });
+  };
+  const typingN = props.typing && props.typing.shapeId === shape.id ? props.typing.n : 0;
+  useEffect(() => {
+    if (!typingN) return undefined;
+    // Wait a frame so the "With overlay" version has drawn where the text is.
+    const id = requestAnimationFrame(() => openTyping());
+    return () => cancelAnimationFrame(id);
+  }, [typingN]); // eslint-disable-line react-hooks/exhaustive-deps
+  const typingOpen = useRef(false);
+  useEffect(() => { typingOpen.current = !!editing; }, [editing]);
+  const finishTyping = (keep: boolean, text: string) => {
+    // Once only: Enter or Esc closes the box, and the blur that follows its removal is not a second change.
+    if (!typingOpen.current) return;
+    typingOpen.current = false;
+    setEditing(null);
+    if (keep) props.onOvertype?.(shape.id, text);
+    photoEl.current?.focus();
+  };
 
   const override = gesture && (gesture.kind === 'frame' || gesture.kind === 'pinch') ? gesture.now : wheelZoom ?? saved;
   // While a finger or the wheel moves, the preview follows at once; the change is one Undo step when it is let go.
@@ -150,7 +243,7 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
     if (!gesture || (gesture.kind !== 'text' && gesture.kind !== 'mark')) return finish;
     const { box, photo, dx, dy } = gesture;
     const x = (box.x + dx + box.width / 2 - photo.x) / photo.width, y = (box.y + dy + box.height / 2 - photo.y) / photo.height;
-    const free = { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
+    const free = gesture.snapped ?? { x: Math.min(1, Math.max(0, x)), y: Math.min(1, Math.max(0, y)) };
     return gesture.kind === 'text' ? { ...finish, overlay: { ...finish.overlay, free } } : { ...finish, watermark: { ...finish.watermark, free } };
   }, [gesture, finish]);
 
@@ -191,6 +284,8 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0 && event.pointerType === 'mouse') return;
+    // The typing box keeps its own clicks (placing the caret, selecting words).
+    if ((event.target as HTMLElement).closest('textarea')) return;
     event.stopPropagation();
     event.currentTarget.setPointerCapture(event.pointerId);
     pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -206,8 +301,13 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
     const p = parts.current;
     if (version === 'overlay' && p) {
       // The mark is on top of the text, so it is picked first.
-      if (inside(p.mark, px, py)) { setGesture({ kind: 'mark', x: event.clientX, y: event.clientY, box: p.mark!, photo: p.photo, dx: 0, dy: 0 }); return; }
-      if (inside(p.text, px, py)) { setGesture({ kind: 'text', x: event.clientX, y: event.clientY, box: p.text!, photo: p.photo, dx: 0, dy: 0 }); return; }
+      const which = inside(p.mark, px, py) ? 'mark' : inside(p.text, px, py) ? 'text' : null;
+      if (which) {
+        const box = which === 'mark' ? p.mark! : p.text!;
+        setGesture({ kind: which, x: event.clientX, y: event.clientY, box, photo: p.photo, dx: 0, dy: 0, peer: fracOf(which === 'mark' ? p.text : p.mark, p.photo), snapped: null, guides: [], free: false });
+        return;
+      }
+      if (part) pick(null);
     }
     const start = here();
     setGesture({ kind: 'frame', x: event.clientX, y: event.clientY, start, now: start });
@@ -224,7 +324,14 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
       return;
     }
     if (gesture.kind === 'text' || gesture.kind === 'mark') {
-      setGesture({ ...gesture, dx: event.clientX - gesture.x, dy: event.clientY - gesture.y });
+      const dx = event.clientX - gesture.x, dy = event.clientY - gesture.y;
+      const { box, photo } = gesture;
+      const free = event.altKey || props.snap === false;
+      const snap = snapPlace({
+        x: (box.x + dx + box.width / 2 - photo.x) / photo.width, y: (box.y + dy + box.height / 2 - photo.y) / photo.height,
+        half: { w: box.width / 2 / photo.width, h: box.height / 2 / photo.height }, peer: gesture.peer, safe, enabled: !free,
+      });
+      setGesture({ ...gesture, dx, dy, snapped: { x: snap.x, y: snap.y }, guides: snap.guides, free });
       return;
     }
     if (gesture.kind !== 'frame') return;
@@ -247,8 +354,19 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
     if (gesture.kind === 'text' || gesture.kind === 'mark') {
       const { box, photo, dx, dy } = gesture;
       if (Math.hypot(dx, dy) > 3) {
-        const x = (box.x + dx + box.width / 2 - photo.x) / photo.width, y = (box.y + dy + box.height / 2 - photo.y) / photo.height;
-        props.onPlace(shape.id, gesture.kind, placeDrop(x, y, { w: box.width / 2 / photo.width, h: box.height / 2 / photo.height }, 0.04));
+        const raw = { x: (box.x + dx + box.width / 2 - photo.x) / photo.width, y: (box.y + dy + box.height / 2 - photo.y) / photo.height };
+        const at = gesture.snapped ?? raw;
+        // Snapped: a drop on a nine point is kept as that point; free (Snap off or Alt): exactly where it was let go.
+        props.onPlace(shape.id, gesture.kind, placeDrop(at.x, at.y, { w: box.width / 2 / photo.width, h: box.height / 2 / photo.height }, 0.04, gesture.free ? -1 : 0.02));
+        pick(gesture.kind);
+        // Said in words too, so a snap is never shown by a line alone.
+        if (gesture.guides.length) setSaid(say('snappedTo', { lines: [...new Set(gesture.guides.map((g) => T[GUIDE_WORDS[g.kind]]))].join(', ') }));
+      } else if (gesture.kind === 'text') {
+        // A click (no drag) on the text: type over it, there on the photo.
+        setPart('text');
+        openTyping();
+      } else {
+        pick('mark');
       }
       setGesture(null);
       return;
@@ -259,6 +377,30 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
     setGesture(null);
   };
   const keys = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('textarea')) return;
+    const mod = event.ctrlKey || event.metaKey;
+    const done = () => { event.preventDefault(); event.stopPropagation(); };
+    if (mod && !event.altKey && (event.key === 'c' || event.key === 'C')) { props.onCopy?.(shape.id); done(); return; }
+    if (mod && !event.altKey && (event.key === 'v' || event.key === 'V')) { props.onPaste?.(shape.id); done(); return; }
+    if (version === 'overlay' && !mod && !event.altKey) {
+      const p = parts.current;
+      if ((event.key === 't' || event.key === 'T') && p?.text) { pick('text'); done(); return; }
+      if ((event.key === 'w' || event.key === 'W') && p?.mark) { pick('mark'); done(); return; }
+      if (event.key === 'Escape' && part) { pick(null); done(); return; }
+      if (event.key === 'Enter' && (part === 'text' || !part)) { setPart('text'); openTyping(); done(); return; }
+      const box = part && p ? (part === 'text' ? p.text : p.mark) : null;
+      const where = box && p ? whereOf(box, p.photo) : null;
+      const arrows: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      if (part && where && arrows[event.key]) {
+        // A picked part moves by 1% of the photo (Shift: 5%), and stays where it is put.
+        const k = event.shiftKey ? 0.05 : 0.01;
+        const [ax, ay] = arrows[event.key];
+        const now = part === 'text' ? { at: finish.overlay.at, free: finish.overlay.free ?? null } : { at: finish.watermark.at, free: finish.watermark.free ?? null };
+        props.onPlace(shape.id, part, nudgePlace(now, where.centre, where.half, ax * k, ay * k));
+        done();
+        return;
+      }
+    }
     const step = event.shiftKey ? 0.1 : 0.02;
     const fw = layout.plan.frac.x1 - layout.plan.frac.x0, fh = layout.plan.frac.y1 - layout.plan.frac.y0;
     const nudge = (dx: number, dy: number) => props.onOverride(shape.id, dragOverride(layout.plan, dx * fw, dy * fh, zoomOf));
@@ -299,14 +441,21 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
         role="group"
         tabIndex={0}
         aria-label={`${name}: ${fitWords(layout)}. ${T.shapeTip}`}
-        title={version === 'overlay' ? T.placeDragHint : T.shapeZoomHint}
+        title={version === 'overlay' ? T.overlayKeysTip : T.shapeZoomHint}
+        aria-keyshortcuts={version === 'overlay' ? 'T W Enter Escape Control+C Control+V' : 'Control+C Control+V'}
+        data-part={part ?? ''}
         data-testid="v3-share-photo"
         data-zoom={String(Math.round(zoomOf * 100))}
         onPointerDown={down}
         onPointerMove={move}
         onPointerUp={up}
         onPointerCancel={(event) => { pointers.current.delete(event.pointerId); setGesture(null); }}
-        onDoubleClick={() => {
+        onDoubleClick={(event) => {
+          // A double-click in the typing box or on the text or mark is not a reset.
+          if ((event.target as HTMLElement).closest('textarea') || editing) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          const p = parts.current;
+          if (version === 'overlay' && p && (inside(p.text, event.clientX - rect.left, event.clientY - rect.top) || inside(p.mark, event.clientX - rect.left, event.clientY - rect.top))) return;
           // A wheel zoom still settling is dropped: double-click always ends at the automatic framing.
           if (wheelCommit.current) { clearTimeout(wheelCommit.current); wheelCommit.current = null; }
           wheelState.current = null;
@@ -317,7 +466,33 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
         onKeyDown={keys}
       >
         <ShapePreview props={props} width={width} height={height} live={live} finish={liveFinish} onParts={onParts} />
+        {(gesture?.kind === 'text' || gesture?.kind === 'mark') && <Guides guides={gesture.guides} photo={gesture.photo} />}
+        {version === 'overlay' && part && !gesture && !editing && (() => {
+          // The picked part: a dashed outline round it (a line pattern, not a colour), never a fill over the photo.
+          const b = part === 'text' ? parts.current?.text : parts.current?.mark;
+          return b ? <span className="v3-share-picked" aria-hidden="true" data-testid="v3-share-picked" style={{ left: b.x - 3, top: b.y - 3, width: b.width + 6, height: b.height + 6 }} /> : null;
+        })()}
+        {editing && (
+          <textarea
+            className="v3-share-overtype"
+            data-testid="v3-share-overtype"
+            aria-label={say('typeBox', { name })}
+            title={T.typeOnPhotoTip}
+            autoFocus
+            defaultValue={editing.text}
+            rows={Math.max(1, editing.text.split('\n').length)}
+            style={{ left: editing.box.x, top: editing.box.y, minWidth: Math.max(160, editing.box.width + 24), minHeight: editing.box.height + 8, fontSize: editing.size }}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === 'Escape') { event.preventDefault(); finishTyping(false, ''); }
+              if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); finishTyping(true, event.currentTarget.value); }
+            }}
+            onInput={(event) => { event.currentTarget.rows = Math.max(1, event.currentTarget.value.split('\n').length); }}
+            onBlur={(event) => finishTyping(true, event.currentTarget.value)}
+          />
+        )}
       </div>
+      <p className="v3-share-card-said v3-small" aria-live="polite" data-testid="v3-share-said">{editing ? T.typedNote : said}</p>
       <p className="v3-share-card-size">{sizeWords(layout, props.platformSize)}</p>
       <p className="v3-share-card-fit" data-testid="v3-share-fit">{fitWords(layout)}</p>
       <div className="v3-share-card-zoom">
@@ -339,7 +514,7 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
 
 const ROW_HEIGHT = 230;
 /** A card's words and buttons under or over its photo (name, tick, size, fit, versions), in screen pixels. */
-const CARD_CHROME = 150;
+const CARD_CHROME = 168;
 /** The narrowest a card is, so its name and buttons fit beside a small photo. */
 const CARD_MIN_W = 170;
 const CARD_GAP = 24;

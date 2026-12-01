@@ -24,6 +24,7 @@ export interface AutoLine {
 export const AUTO_TITLE_KEYS: Readonly<Record<AutoPartId, string>> = {
   lift: 'autoTitleLift', highlights: 'autoTitleHighlights', cast: 'autoTitleCast', points: 'autoTitlePoints',
   finish: 'autoTitleFinish', noise: 'autoTitleNoise', background: 'autoTitleBackground', subject: 'autoTitleSubject',
+  separation: 'autoTitleSeparation',
 };
 
 /** The field whose value a part's line shows, first that Auto set. */
@@ -36,6 +37,7 @@ const MAIN_FIELDS: Readonly<Record<AutoPartId, readonly (keyof PhotoEdit)[]>> = 
   noise: ['denoiseOwn', 'denoise', 'denoiseLuminance'],
   background: [],
   subject: [],
+  separation: [],
 };
 
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);

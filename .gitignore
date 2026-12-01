@@ -1,6 +1,8 @@
 node_modules
 build/
 dist/
+# V2 test build for playwright.v2.config.ts (V2 is not in the app).
+out/v2-root/
 coverage/
 .DS_Store
 *.log

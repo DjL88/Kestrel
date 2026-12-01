@@ -5,18 +5,33 @@
  * colour alone. Apply is one engine call, so one Undo step; Strength is one more. Your own styles are kept on this
  * device; Export and Import move them as a small JSON file of names and numbers. A community styles pack (owner-approved,
  * tools/styles) can be imported the same way and is used fully offline.
+ *
+ * Styles with areas (owner, 1 Dec 2026): a style may also adjust the subject, the background or the sky (styleAreas.ts),
+ * found again on each photo and placed in the same one engine call. A step that cannot be placed on this photo (no
+ * subject, or one found only roughly) is skipped and said in words. The Library (StylesLibrary.tsx) lists reviewed
+ * shared styles, kept on the device for offline use, and shares one of yours only after you agree.
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
-import { applyPhotoEdit } from '../../../core/photoEdits';
+import { framingKey } from '../../../core/maskTypes';
+import { applyPhotoEdit, type PhotoEdit } from '../../../core/photoEdits';
+import { DEFAULT_FRAMING } from '../../../core/photoFraming';
 import {
-  BUILT_IN_STYLES, applyStyle, autoBaseline, deltaFromEdit, exportMyStyles, genresForPhoto, importMyStyles, orderStyles,
+  areaStepsFromRecipe, areasStillApplied, isStyleAreaMask, planStyleAreas, type AreaPlan,
+} from '../../../core/styleAreas';
+import {
+  AREA_STYLES, BUILT_IN_STYLES, applyStyle, autoBaseline, deltaFromEdit, exportMyStyles, genresForPhoto, importMyStyles, orderStyles,
   parseMyStyles, parseStylesPack, previewRecipe, removeMyStyle, renameMyStyle, saveMyStyle, serialiseMyStyles, stillApplied,
-  styledPatch, type AppliedStyle, type Style, type StyleGenre, type StylesPack,
+  styledPatch, type AppliedStyle, type Style, type StylesPack,
 } from '../../../core/styles';
 import { CommitSlider } from '../CommitSlider';
 import type { EditTabSlotProps } from '../editTabSlots';
-import { T, percent, say, type TextKey } from '../text';
+import { cachedLibrary } from '../styleLibraryClient';
+import { T, percent, say } from '../text';
+import { StylesLibrary } from './StylesLibrary';
+import { AREA_WORDS, SKIP_WORDS, areasLine, genreWord, sourceWord, styleName } from './styleWords';
 import { ToolFrame } from './toolKit';
+
+export { genreWord };
 
 const MINE_KEY = 'kestrel.v3.styles.mine';
 const PACK_KEY = 'kestrel.v3.styles.pack';
@@ -30,15 +45,6 @@ const newId = () => `mine-${typeof crypto !== 'undefined' && 'randomUUID' in cry
 
 /** The style on each photo, kept while the app is open, so Strength recomputes from the same base. */
 const appliedByPhoto = new Map<string, AppliedStyle>();
-
-export const genreWord = (genre: StyleGenre): string =>
-  T[`genre${genre.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join('')}` as TextKey];
-
-function sourceWord(style: Style): string {
-  if (style.source === 'mine') return T.stylesMine;
-  if (style.source === 'community') return say('stylesCommunity', { people: style.people ?? 0 });
-  return T.stylesBuiltIn;
-}
 
 /** Small previews of each style on this photo's thumbnail (style sliders only; approximate by design). */
 function usePreviews(thumbUrl: string | null | undefined, recipe: EditTabSlotProps['recipe'], styles: readonly Style[]): Map<string, string> {
@@ -79,7 +85,9 @@ function usePreviews(thumbUrl: string | null | undefined, recipe: EditTabSlotPro
 export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotProps & { onBack: () => void }) {
   const [mine, setMine] = useState<Style[]>(() => parseMyStyles(read(MINE_KEY)));
   const [pack, setPack] = useState<StylesPack | null>(() => { const t = read(PACK_KEY); return t ? parseStylesPack(t) : null; });
+  const [library, setLibrary] = useState<Style[]>(() => cachedLibrary()?.styles ?? []);
   const [applied, setApplied] = useState<AppliedStyle | null>(() => appliedByPhoto.get(id) ?? null);
+  const [skipped, setSkipped] = useState<AreaPlan['skipped']>([]);
   const [name, setName] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
@@ -104,32 +112,50 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
   const cancelRename = (id: string) => { setRenaming(null); setFocusTo(`[data-style-rename="${id}"]`); };
   const cancelDelete = (id: string) => { setDeleting(null); setFocusTo(`[data-style-delete="${id}"]`); };
 
-  useEffect(() => { setApplied(appliedByPhoto.get(id) ?? null); setNote(null); }, [id]);
+  useEffect(() => { setApplied(appliedByPhoto.get(id) ?? null); setNote(null); setSkipped([]); }, [id]);
 
   const ready = Boolean(recipe) && (photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot');
   const genres = useMemo(() => genresForPhoto(photo.found?.kind ?? null, photo.found?.labels ?? []), [photo.found]);
-  const all = useMemo(() => [...mine, ...(pack?.styles ?? []), ...BUILT_IN_STYLES], [mine, pack]);
+  const all = useMemo(() => [...mine, ...(pack?.styles ?? []), ...BUILT_IN_STYLES, ...AREA_STYLES], [mine, pack]);
   const { forPhoto, others } = useMemo(() => orderStyles(all, genres), [all, genres]);
   const previews = usePreviews(photo.thumbUrl, recipe, all);
 
-  const current = applied ? all.find((s) => s.id === applied.styleId) ?? null : null;
-  const isOn = Boolean(current && applied && recipe && stillApplied(applied, current, recipe));
+  const current = applied ? [...all, ...library].find((s) => s.id === applied.styleId) ?? null : null;
+  const isOn = Boolean(current && applied && recipe && stillApplied(applied, current, recipe)
+    && areasStillApplied(recipe.masks, current.areas ?? [], applied.strength));
 
   const keepMine = (list: Style[]) => { setMine(list); write(MINE_KEY, serialiseMyStyles(list)); };
+
+  /** Where the photo's subject is, as the Masks tab finds it (the automatic subject), for the style's areas. */
+  const subject = photo.edit.auto?.subject ?? null;
+  const areaContext = () => ({
+    subject: subject ? { grid: subject.grid, confidence: subject.confidence, method: subject.method } : null,
+    framingKey: framingKey(photo.edit.framing ?? DEFAULT_FRAMING),
+  });
 
   const put = (style: Style, strength: number) => {
     if (!ready) return;
     const next = applyStyle(recipe, style, strength, applied);
-    engine.updateRecipe(id, next.patch); // one call: one Undo step
+    const patch: Partial<PhotoEdit> = { ...next.patch };
+    // The style's areas go in the same call; earlier style areas come off with a style that has none.
+    const hadAreas = Boolean(recipe?.masks?.some(isStyleAreaMask));
+    let plan: AreaPlan | null = null;
+    if (style.areas?.length || hadAreas) {
+      plan = planStyleAreas(recipe?.masks, style.areas ?? [], next.applied.strength, areaContext());
+      patch.masks = plan.masks.length ? plan.masks : undefined;
+    }
+    engine.updateRecipe(id, patch); // one call: one Undo step
     appliedByPhoto.set(id, next.applied);
     setApplied(next.applied);
+    setSkipped(next.applied.strength > 0 ? plan?.skipped ?? [] : []);
   };
 
   const save = () => {
     const auto = photo.edit.auto?.recipe ?? null;
     const delta = deltaFromEdit(recipe, autoBaseline(auto, photo.edit.strength));
-    if (!delta) { setNote(T.stylesSaveNothing); return; }
-    const list = saveMyStyle(mine, name, delta, genres.slice(0, 1), newId());
+    const areas = areaStepsFromRecipe(recipe?.masks);
+    if (!delta && !areas.length) { setNote(T.stylesSaveNothing); return; }
+    const list = saveMyStyle(mine, name, delta ?? {}, genres.slice(0, 1), newId(), undefined, areas);
     if (!list) { setNote(T.stylesSaveFull); return; }
     keepMine(list);
     setNote(say('stylesSaved', { name: name.trim() }));
@@ -175,8 +201,9 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
           onClick={() => put(style, on && applied ? applied.strength : 1)}>
           {previews.get(style.id) ? <img src={previews.get(style.id)} alt="" width={PREVIEW_PX} height={PREVIEW_PX} /> : <span className="v3-style-thumb" aria-hidden="true" />}
           <span className="v3-style-words">
-            <b>{style.name}</b>
+            <b>{styleName(style)}</b>
             <span className="v3-muted">{sourceWord(style)}{style.genres[0] ? ` · ${genreWord(style.genres[0])}` : ''}</span>
+            {style.areas?.length ? <span className="v3-muted" data-testid="v3-style-areas">{areasLine(style)}</span> : null}
           </span>
           {on && <span className="v3-style-on" data-testid="v3-style-applied"><span aria-hidden="true">✓ </span>{T.stylesApplied}</span>}
         </button>
@@ -204,14 +231,20 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
 
   return (
     <ToolFrame title={T.toolStyles} tip={T.toolStylesTip} onBack={onBack} testId="v3-tool-styles">
-      <p className="v3-tool-hint">{T.stylesRule}</p>
+      <p className="v3-tool-hint">{T.stylesRuleAreas}</p>
       {!ready && <p className="v3-muted" role="status">{T.stylesNotReady}</p>}
 
       {isOn && current && applied && (
         <section className="v3-style-strength" aria-label={T.stylesStrength} data-testid="v3-style-strength">
-          <CommitSlider label={`${T.stylesStrength}: ${current.name}`} min={0} max={100} step={5} value={Math.round(applied.strength * 100)}
+          <CommitSlider label={`${T.stylesStrength}: ${styleName(current)}`} min={0} max={100} step={5} value={Math.round(applied.strength * 100)}
             format={percent} disabled={!ready} onCommit={(value) => put(current, value / 100)} />
           <button type="button" className="v3-button v3-small" onClick={() => put(current, 0)} data-testid="v3-style-remove">{T.stylesRemove}</button>
+          {current.areas?.some((s) => s.area === 'sky') && <p className="v3-muted v3-tool-hint">{T.styleAreaSkyNote}</p>}
+          {skipped.map((s) => (
+            <p key={s.area} className="v3-tool-note" role="status" data-testid="v3-style-area-skipped">
+              {say('styleAreaSkipped', { area: T[AREA_WORDS[s.area]], reason: T[SKIP_WORDS[s.reason]] })}
+            </p>
+          ))}
         </section>
       )}
 
@@ -228,6 +261,9 @@ export function StylesTool({ engine, id, photo, recipe, onBack }: EditTabSlotPro
         ) : <ul className="v3-style-list" data-testid="v3-styles-all">{others.map(row)}</ul>
       )}
       <p className="v3-muted v3-tool-hint">{T.stylesPreviewNote}</p>
+
+      <StylesLibrary styles={library} onStyles={setLibrary} mine={mine} ready={ready}
+        appliedId={isOn ? current?.id ?? null : null} onApply={(style) => put(style, 1)} />
 
       {deleting && (
         <div className="v3-tool-confirm" role="group" aria-label={say('stylesDeleteAsk', { name: deleting.name })}

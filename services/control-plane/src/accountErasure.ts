@@ -189,6 +189,7 @@ export function accountErasure(d: ErasureDependencies) {
       devices: devices.map((a) => ({ licenceId: a.licenceId, platform: a.platform, appVersion: a.appVersion, deviceHash: a.deviceHash, lastSeen: iso(a.lastSeenMs) })),
       sharedProjects: projects.map((p) => ({ projectId: p.projectId, name: p.name, role: p.role })),
       cloudPhotos,
+      clientLinks: d.gallery ? (await d.gallery.list(`own:${accountId}`)).map((g) => ({ name: g.name, photos: g.photos, expiresAt: iso(g.expiresAtMs) })) : [],
       comments,
       purchases,
       alertDevices: d.push ? (await d.push.devices(accountId)).map((x) => ({ platform: x.platform, registeredAt: iso(x.createdAtMs), lastSeen: iso(x.lastSeenAtMs) })) : [],
@@ -220,6 +221,8 @@ export function accountErasure(d: ErasureDependencies) {
       const result = await d.collab.eraseAccount(accountId, account?.emailHash);
       counts.projectsDeleted = result.deleted.length; counts.projectsLeft = result.left.length;
     }
+    // The account's own client-picks links: closed and their previews deleted.
+    if (d.gallery) for (const g of await d.gallery.list(`own:${accountId}`)) { await d.gallery.revoke(g.galleryId); counts.galleries += 1; }
     if (d.push) counts.alertDevices = await d.push.forget(accountId);
     if (d.notices) counts.notices = await d.notices.forget(accountId);
     if (d.contacts) await d.contacts.forget(accountId);

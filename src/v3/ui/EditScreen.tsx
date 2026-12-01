@@ -18,7 +18,8 @@ import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
 import { cropMiddle, eyeModelAsk, eyeZoomAim, type EyeZoomPlace, type EyeZoomWhy } from '../engine/eyeZoomChain';
 import { modelEye } from './eyeModel';
-import { CanvasToolbar, SteadyLabel, useFullScreen } from './CanvasToolbar';
+import { CanvasToolbar, FullScreenButton, SteadyLabel, useFullScreen } from './CanvasToolbar';
+import { ContextMenu, useContextMenu, type ContextMenuItem } from './ContextMenu';
 import { nextGrid, photoTitle, type GridMode } from './canvasTools';
 import { DockLayout } from './dock/DockLayout';
 import { EditMenu } from './EditMenu';
@@ -37,7 +38,8 @@ import { EditSummary } from './EditSummary';
 import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
-import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { PlacePrimary, PlaceTools, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { placeLine } from './placeWords';
 import { useMedia } from './useMedia';
 import { PORTRAIT_TABLET_MAX_WIDTH } from './dock/dockRules';
 import { T, say } from './text';
@@ -341,8 +343,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const versions = { photos: snapshot.photos, currentId: current.id, open: setCurrentId, makeCopy };
   const marks = phone ? null : (
     <>
-      <label className="v3-select" title={T.showOnPhoto}>
-        <span className="v3-sr-only">{T.showOnPhoto}</span>
+      <label className="v3-view-select" title={T.showOnPhoto}>
+        <span>{T.photoShows}</span>
         <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
           <option value="">{overlay ? T.overlayNone : T.showOnPhoto}</option>
           {checks.filter((check) => check.evidence).map((check) => (
@@ -352,22 +354,36 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <option value="thirds">{T.overlayThirds}</option>
         </select>
       </label>
-      <button type="button" className="v3-canvas-tool is-icon" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip}
-        aria-label={T.shareShapes} data-testid="v3-shapes">
-        <Icon name="formats" size={15} />
+      <button type="button" className="v3-view-item" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip}
+        data-testid="v3-shapes">
+        <Icon name="formats" /><span>{T.shareShapes}</span>
       </button>
       {/* Always here (disabled when nothing is drawn), so its coming and going never moves another button. */}
-      <button type="button" className="v3-canvas-tool is-icon" aria-keyshortcuts="M" title={T.marksOffTip} aria-label={T.marksOff}
+      <button type="button" className="v3-view-item" aria-keyshortcuts="M" title={T.marksOffTip}
         disabled={!marksOn} onClick={() => { setOverlay(null); setShapes(false); }} data-testid="v3-marks-off">
-        <Icon name="eyeOff" size={15} />
+        <Icon name="eyeOff" /><span>{T.marksOff}</span>
       </button>
-      <button type="button" className="v3-canvas-tool is-icon v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
-        aria-label={filmstrip ? T.filmstripHide : T.filmstripShow} title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
+      <button type="button" className="v3-view-item v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
+        title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
         onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
-        <Icon name="selectPhotos" size={15} />
+        <Icon name="selectPhotos" /><span>{filmstrip ? T.filmstripHide : T.filmstripShow}</span>
       </button>
     </>
   );
+
+  // Right-click on the photo (owner's vision board, 1 Dec): the photo's actions at the pointer, each with its key.
+  const [menuAt, openMenu, closeMenu] = useContextMenu();
+  const macKeys = isMacPlatform();
+  const photoMenu: ContextMenuItem[] = [
+    { id: 'before', label: before ? T.after : T.before, icon: 'eye', keys: '\\', onPick: () => setBefore(!before) },
+    { id: 'zoom100', label: T.ctxZoom100, icon: 'zoomIn', keys: '1', onPick: () => zoomPercent(1) },
+    { id: 'zoomEye', label: T.zoomEye, icon: 'eye', keys: 'E', onPick: zoomEye },
+    { id: 'fullScreen', label: fullScreen ? T.fullScreenExit : T.fullScreen, icon: fullScreen ? 'collapse' : 'expand', keys: 'F', onPick: toggleFullScreen },
+    { id: 'copyEdit', label: T.ctxCopyEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyC', macKeys), lineBefore: true, onPick: copyEdit },
+    { id: 'pasteEdit', label: T.ctxPasteEdit, icon: 'copy', keys: chordLabel('Mod+Shift+KeyV', macKeys), onPick: pasteEdit },
+    { id: 'makeCopy', label: T.copyMake, icon: 'add', keys: chordLabel('Mod+Quote', macKeys), disabled: current.stage !== 'measured', onPick: makeCopy },
+    { id: 'export', label: T.shareThisPhoto, icon: 'export', lineBefore: true, onPick: onExport },
+  ];
 
   return (
     <EditVersionsContext.Provider value={versions}>
@@ -379,7 +395,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
             <Icon name="left" />
           </button>
           <span className="v3-edit-position" data-testid="v3-edit-position">
-            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {photoTitle(current, (n) => say('copyLabel', { n }))}</span>
+            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {photoTitle(current, (n) => say('copyLabel', { n }))}{placeLine(current) && <span data-testid="v3-edit-place"> · {placeLine(current)}</span>}</span>
           </span>
           <button type="button" className="v3-shell-icon-button" onClick={() => go(1)} disabled={index >= picks.length - 1} aria-label={T.editNext} aria-keyshortcuts="ArrowRight" data-testid="v3-edit-next">
             <Icon name="right" />
@@ -390,6 +406,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <EditMenu onMakeCopy={makeCopy} canCopy={current.stage === 'measured'} />
         </div>
       </PlaceTitle>
+      {!phone && !fullScreen && <PlaceTools><FullScreenButton on={fullScreen} onToggle={toggleFullScreen} /></PlaceTools>}
       <PlacePrimary>
         <button type="button" className="v3-primary" onClick={onExport} data-testid="v3-share-photo"><Icon name="export" /><span>{T.shareThisPhoto}</span></button>
       </PlacePrimary>
@@ -397,7 +414,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       <DockLayout panelId="edit" title={T.placeEdit} panel={panel} className="v3-edit-dock" sheet={sheetMode}>
         <div className="v3-edit-stage">
           {filmstrip && !(sheetMode && sheet !== 'peek') && !focusMode && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
-          <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}>
+          <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}
+            onContextMenu={(event) => { if ((event.target as HTMLElement).closest('.v3-canvas-wrap, .v3-frame')) openMenu(event); }}>
             <EditPicture engine={engine} photo={current} before={before} onBefore={setBefore}
               compare={compare} onCompare={(value) => setCompare(value < 0 ? null : value)}
               zoom={zoom} onZoom={setZoom} onSwipe={(direction) => go(direction === 'next' ? 1 : -1)}
@@ -418,17 +436,13 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                     onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
                     fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
-                  {/* Zoom to eye (E): 100% on a likely eye, model-free; it says what it centred on, never that it is sharp. A narrow row
-                      on a computer or tablet has no room for it (edit.css): there it is in the zoom menu. */}
-                  <button type="button" className="v3-canvas-tool" aria-label={T.zoomEye} aria-keyshortcuts="E" title={`${T.zoomEye} (E)`} onClick={zoomEye} data-testid="v3-zoom-eye">
-                    <Icon name="eye" size={15} /><SteadyLabel words={[T.zoomEye]} shown={T.zoomEye} />
-                  </button>
                 </>
               )} />
           </div>
         </div>
       </DockLayout>
 
+      {menuAt && <ContextMenu at={menuAt} items={photoMenu} label={T.ctxPhotoMenu} onClose={closeMenu} testId="v3-photo-menu" />}
       {grid && (
         <PicksGrid picks={picks} currentId={current.id} onChoose={setCurrentId} onClose={() => setGrid(false)}>
           <EditSummary snapshot={snapshot} picks={picks} />

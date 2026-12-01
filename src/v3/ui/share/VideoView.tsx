@@ -10,7 +10,7 @@
  * Reduced motion: nothing plays by itself, and the plan itself uses still crops joined by gentle crossfades.
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import type { Rect, VideoPlanResult, VideoSource } from '../../../core/videoMotion';
+import { shapeRatio, type Rect, type VideoPlanResult, type VideoSource } from '../../../core/videoMotion';
 import type { V3Photo } from '../../contract';
 import { Icon } from '../Icons';
 import { photoBase } from '../sharePlan';
@@ -21,6 +21,8 @@ import {
 } from '../videoPlan';
 import { loadImage } from './shareDraw';
 import { drawPreview, slideshowPicks, wholeSubject } from './videoSave';
+import { fontsReady } from './shareDraw';
+import type { CarouselMark } from './CarouselView';
 
 export type VideoSupport = { state: 'checking' } | { state: 'ok' } | { state: 'no'; reason: string };
 
@@ -44,6 +46,12 @@ export interface VideoPreview {
   map: (source: number, crop: Rect) => Rect;
   /** Zoom styles: the photo's base frame inside the preview picture (shares), and the plan picture's size. */
   base: { rect: { x0: number; y0: number; x1: number; y1: number }; width: number; height: number } | null;
+  /**
+   * The plan was made on the very picture sizes the saved video uses: always for two pictures and the slideshow (the
+   * same review pictures), and for a zoom once the photo's full pixel size is known (the save uses the full-size develop).
+   * Until then the size is not said, rather than said wrong.
+   */
+  exact: boolean;
 }
 
 const identity = (_: number, crop: Rect) => crop;
@@ -55,7 +63,7 @@ export function useVideoPreview(settings: VideoSettings, photo: V3Photo | null, 
   const urls = !photo ? [] : kind === 'one' ? [photo.edit.afterUrl ?? photo.thumbUrl] : kind === 'two' ? [photo.edit.beforeUrl, photo.edit.afterUrl] : shown.map((p) => p.edit.afterUrl);
   const loaded = useImages(urls);
   return useMemo((): VideoPreview => {
-    const empty: VideoPreview = { plan: null, images: [], map: identity, base: null };
+    const empty: VideoPreview = { plan: null, images: [], map: identity, base: null, exact: false };
     if (!photo || loaded.length !== urls.length || loaded.some((img) => !img)) return empty;
     const images = loaded as HTMLImageElement[];
     const natural = (img: HTMLImageElement) => ({ width: img.naturalWidth, height: img.naturalHeight });
@@ -64,13 +72,13 @@ export function useVideoPreview(settings: VideoSettings, photo: V3Photo | null, 
       const base = photoBase(photo, img);
       const size = { width: base.width, height: base.height };
       const plan = planFor(settings, [{ ...size, subject: subjectPx(base.subject, size) }], { reducedMotion, overlayRows: rows });
-      return { plan, images, base: { rect: base.rect, ...size }, map: (_, crop) => cropInImage(crop, size, base.rect, img) };
+      return { plan, images, base: { rect: base.rect, ...size }, map: (_, crop) => cropInImage(crop, size, base.rect, img), exact: !!base.picture };
     }
     const sources: VideoSource[] = kind === 'two'
       ? images.map((img) => ({ ...natural(img), subject: subjectPx(wholeSubject(photo), natural(images[1])) }))
       : images.map((img, i) => ({ ...natural(img), subject: subjectPx(wholeSubject(shown[i]), natural(img)) }));
     const plan = planFor(settings, sources, { reducedMotion, overlayRows: rows, rawSide: rawSideOf(photo) });
-    return { plan, images, base: null, map: identity };
+    return { plan, images, base: null, map: identity, exact: true };
   }, [photo, loaded, settings, reducedMotion, rows, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
@@ -175,17 +183,28 @@ function StartFrame({ settings, onSettings, preview }: { settings: VideoSettings
 
 const SECONDS = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-export function VideoView({ settings, onSettings, preview, rows, phone, reducedMotion }: {
+export function VideoView({ settings, onSettings, preview, rows, phone, reducedMotion, mark = null }: {
   settings: VideoSettings; onSettings: (s: VideoSettings) => void; preview: VideoPreview; rows: string[]; phone: boolean; reducedMotion: boolean;
+  /** The Formats watermark (drawn when "Add my watermark" is on). */
+  mark?: CarouselMark | null;
 }) {
+  const drawnMark = settings.mark ? mark : null;
+  const [markFonts, setMarkFonts] = useState(0);
+  useEffect(() => {
+    let on = true;
+    if (drawnMark) void fontsReady([{ overlay: { on: false, at: 'centre', rows: [] }, watermark: drawnMark.mark, border: { kind: 'none', width: 0 } }]).then(() => { if (on) setMarkFonts((n) => n + 1); });
+    return () => { on = false; };
+  }, [drawnMark]);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [at, setAt] = useState(0);
   const [playing, setPlaying] = useState(false);
   const plan = preview.plan && preview.plan.ok ? preview.plan : null;
   const frames = plan?.frameCount ?? 0;
-  const ratio = plan ? plan.output.width / plan.output.height : settings.shape === '9:16' ? 9 / 16 : settings.shape === '4:5' ? 0.8 : 1;
+  const ratio = plan ? plan.output.width / plan.output.height : shapeRatio(settings.shape);
   const maxH = phone ? Math.min(356, typeof window === 'undefined' ? 356 : Math.round(window.innerHeight * 0.42)) : 400;
-  const height = maxH, width = Math.round(height * ratio);
+  // A landscape (16:9) video is limited by the width there is: a phone keeps its 16 px sides, nothing scrolls sideways.
+  const maxW = phone ? Math.max(200, (typeof window === 'undefined' ? 390 : window.innerWidth) - 32) : 640;
+  const height = Math.min(maxH, Math.round(maxW / ratio)), width = Math.round(height * ratio);
   const endRows = settings.overlayEnd ? rows : [];
 
   // A new plan starts from its first frame (and stops playing).
@@ -199,8 +218,8 @@ export function VideoView({ settings, onSettings, preview, rows, phone, reducedM
     if (el.width !== w) el.width = w;
     if (el.height !== h) el.height = h;
     const ctx = el.getContext('2d');
-    if (ctx) drawPreview(ctx, plan, at, preview.images, preview.map, endRows, w, h);
-  }, [plan, at, preview, width, height, endRows]);
+    if (ctx) drawPreview(ctx, plan, at, preview.images, preview.map, endRows, w, h, drawnMark);
+  }, [plan, at, preview, width, height, endRows, drawnMark, markFonts]);
 
   useEffect(() => {
     if (!playing || !plan) return undefined;
@@ -255,8 +274,9 @@ export function VideoView({ settings, onSettings, preview, rows, phone, reducedM
 }
 
 /** The Video panel (desktop dock) or sheet (phone). */
-export function VideoPanelControls({ settings, onSettings, preview, photo, phone, support }: {
+export function VideoPanelControls({ settings, onSettings, preview, photo, phone, support, mark = null }: {
   settings: VideoSettings; onSettings: (s: VideoSettings) => void; preview: VideoPreview; photo: V3Photo; phone: boolean; support: VideoSupport;
+  mark?: CarouselMark | null;
 }) {
   const plan = preview.plan && preview.plan.ok ? preview.plan : null;
   const raw = settings.style === 'rawVsEdit' ? rawSideOf(photo) : null;
@@ -307,6 +327,14 @@ export function VideoPanelControls({ settings, onSettings, preview, photo, phone
           {plan.notices.map((notice) => <li key={notice}><Icon name="warning" size={14} /> {T[NOTICE_WORDS[notice]]}</li>)}
         </ul>
       )}
+      <label className="v3-check" title={mark ? T.videoMarkTip : T.shareMarkNone}>
+        <input type="checkbox" checked={!!settings.mark && !!mark} disabled={!mark} onChange={(event) => onSettings(changeVideo(settings, { mark: event.currentTarget.checked }))} data-testid="v3-video-mark" />
+        <span>{T.shareMarkOn}</span>
+      </label>
+      {!mark && <p className="v3-muted v3-small">{T.shareMarkNone}</p>}
+      {settings.shape === '16:9' && <p className="v3-muted v3-small">{T.videoShapeLandscape}</p>}
+      {/* What the save makes, before saving: the plan's own size, length and frame count (the very plan the job uses). */}
+      {plan && preview.exact && <p className="v3-small" data-testid="v3-video-will-save">{say('willSaveVideo', { width: plan.output.width, height: plan.output.height, seconds: plan.durationSeconds, frames: plan.frameCount })}</p>}
       <p className="v3-muted v3-small">{phone ? T.videoSilentPhone : T.videoSilent}</p>
       {support.state === 'checking' && <p className="v3-muted v3-small" role="status">{T.videoChecking}</p>}
       {support.state === 'no' && <p className="v3-small" role="status" data-testid="v3-video-unsupported"><Icon name="warning" size={14} /> {T.videoNoEncoder}</p>}
@@ -316,7 +344,7 @@ export function VideoPanelControls({ settings, onSettings, preview, photo, phone
 
 /** The ▶ video card on the Formats canvas ("Also show on the Formats canvas"): opens the Video tab. */
 export function VideoCard({ settings, onOpen, compact }: { settings: VideoSettings; onOpen: () => void; compact: boolean }) {
-  const ratio = settings.shape === '9:16' ? 9 / 16 : settings.shape === '4:5' ? 0.8 : 1;
+  const ratio = shapeRatio(settings.shape);
   const words = say('videoCard', { shape: settings.shape, seconds: settings.seconds });
   if (compact) {
     return <button type="button" className="v3-share-chip" title={T.videoCardTip} onClick={onOpen} data-testid="v3-share-video-card">▶ {words}</button>;

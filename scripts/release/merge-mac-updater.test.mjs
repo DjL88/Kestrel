@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { macUpdateFiles, withMacEntries } from './merge-mac-updater.mjs';
 
 const REPO = 'DjL88/Kestrel';
@@ -43,7 +44,8 @@ test('the command reads what the workflow downloads and writes the merged latest
   writeFileSync(join(dir, 'latest.json'), JSON.stringify({ version: '26.12.0', platforms: { ...others, 'darwin-aarch64': { signature: 'sig-arm', url: 'y' } } }));
   writeFileSync(join(dir, 'release.json'), JSON.stringify({ assets: NAMES.map((name) => ({ name })) }));
   for (const [name, sig] of Object.entries(SIGS)) writeFileSync(join(dir, `${name}.sig`), sig);
-  const script = new URL('./merge-mac-updater.mjs', import.meta.url).pathname;
+  // fileURLToPath, not URL.pathname: on Windows .pathname is '/C:/…', which node reads as 'C:\C:\…'.
+  const script = fileURLToPath(new URL('./merge-mac-updater.mjs', import.meta.url));
   const out = join(dir, 'merged', 'latest.json');
   execFileSync(process.execPath, [script, '--manifest', join(dir, 'latest.json'), '--release', join(dir, 'release.json'), '--sigs', dir, '--repo', REPO, '--tag', TAG, '--out', out]);
   const merged = JSON.parse(readFileSync(out, 'utf8'));

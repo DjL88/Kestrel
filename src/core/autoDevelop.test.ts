@@ -63,6 +63,25 @@ test('without a trusted subject the dark frame is still lifted, whole-frame only
   }
 });
 
+test('Subject stands out: on a trusted subject the background is made a little darker, checked, and never without a subject', () => {
+  const scene = darkBackgroundBird(50);
+  const result = run(scene, subjectOf(scene, 'high'), 400);
+  const separation = result.recipe.masks?.find((m) => m.id === 'auto-separation');
+  assert.ok(separation, 'a trusted subject gets the separation');
+  assert.equal(separation.kind, 'subject');
+  assert.equal(separation.invert, true, 'it is the background');
+  assert.deepEqual(separation.edit, { exposure: -0.3 }, 'gentle: about -0.12 EV, nothing else');
+  // The edit with it adds no clipping over the edit without it.
+  const without = { ...result.recipe, masks: result.recipe.masks!.filter((m) => m.id !== 'auto-separation') };
+  const withIt = renderRecipePreview(scene.pixels, scene.width, scene.height, result.recipe);
+  const withoutIt = renderRecipePreview(scene.pixels, scene.width, scene.height, without);
+  assert.ok(whiteShare(withIt) <= whiteShare(withoutIt));
+  assertExportable(result);
+  for (const subject of [null, subjectOf(scene, 'low')]) {
+    assert.equal(run(scene, subject, 400).recipe.masks?.some((m) => m.id === 'auto-separation') ?? false, false);
+  }
+});
+
 test('a low-confidence subject at high ISO gets global denoise but no background mask', () => {
   const scene = darkBackgroundBird(50);
   const result = run(scene, subjectOf(scene, 'low'), 6400);

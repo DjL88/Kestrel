@@ -148,7 +148,7 @@ export function createContext(options: AppOptions) {
   // ---- Admin on/off switches. Managed Gemini is on unless switched off (the existing `ai_disabled` setting, so the
   // existing admin control and this one are the same switch). The new features are off in production until an admin
   // switches them on. The older kill settings (cloud_disabled, safe_copy_disabled) still win.
-  const switchConfigured = (key: SwitchKey) => isPlanned(key) ? false : key === 'managed-ai' ? provider !== null : key === 'cloud-processing' ? !!options.cloud : key === 'safe-copy' ? !!options.safeCopy : key === 'collaboration' ? !!options.collab : key === 'email' ? !!options.mailer : key === 'contact-email' ? !!options.mailer && !!options.contactNotify : key === 'push' ? !!options.push : key === 'product-news' ? !!options.news && !!options.push : key === 'pro-checkout' ? !!options.proCheckout : key === 'cloud-top-ups' ? !!options.topUpCheckout : key === 'vertex-learning' ? !!options.vertexLearning : key === 'account-sync' ? !!options.accountSync : !!options.learning;
+  const switchConfigured = (key: SwitchKey) => isPlanned(key) ? false : key === 'managed-ai' ? provider !== null : key === 'cloud-processing' ? !!options.cloud : key === 'safe-copy' ? !!options.safeCopy : key === 'collaboration' ? !!options.collab : key === 'email' ? !!options.mailer : key === 'contact-email' ? !!options.mailer && !!options.contactNotify : key === 'push' ? !!options.push : key === 'product-news' ? !!options.news && !!options.push : key === 'pro-checkout' ? !!options.proCheckout : key === 'cloud-top-ups' ? !!options.topUpCheckout : key === 'vertex-learning' ? !!options.vertexLearning : key === 'client-picks' ? !!options.gallery : key === 'account-sync' ? !!options.accountSync : !!options.learning;
   async function switchOn(key: SwitchKey): Promise<boolean> {
     if (isPlanned(key)) return false;
     if (key === 'managed-ai') return (await store.getSetting('ai_disabled')) !== '1';
@@ -341,9 +341,11 @@ export function createContext(options: AppOptions) {
    * and its live client-gallery previews. Pro's 2.5 GB covers both (site/terms.html).
    */
   async function accountStoredBytes(accountId: string): Promise<number> {
-    if (!options.collab || (!options.cloudPhotos && !options.gallery)) return 0;
-    const collabStore = options.collab, photos = options.cloudPhotos?.store, galleries = options.gallery;
-    let total = 0;
+    const galleries = options.gallery;
+    // The account's own client-picks links (routesMeGalleries.ts) count towards its storage, with or without shared projects.
+    let total = galleries ? await galleries.storedBytes(`own:${accountId}`, now()) : 0;
+    if (!options.collab || (!options.cloudPhotos && !options.gallery)) return total;
+    const collabStore = options.collab, photos = options.cloudPhotos?.store;
     for (const p of await collabStore.myProjects(accountId)) {
       if (p.role !== 'owner') continue;
       if ((await collabStore.payerOf(p.projectId).catch(() => null)) !== accountId) continue;

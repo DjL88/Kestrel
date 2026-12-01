@@ -5,7 +5,7 @@
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { recipeAtStrength } from '../../core/autoDevelop';
 import {
-  AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_PARTS as CORE_AUTO_PARTS, AUTO_SUBJECT_MASK, cleanOffParts, isAutoPartId,
+  AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_PARTS as CORE_AUTO_PARTS, AUTO_SEPARATION_MASK, AUTO_SUBJECT_MASK, cleanOffParts, isAutoPartId,
   recipeWithoutParts, setPartOff, splitAutoParts,
 } from '../../core/autoParts';
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
@@ -324,6 +324,7 @@ const PART_MASKS: Readonly<Record<V3AutoPart, readonly string[]>> = {
   lift: [], highlights: [], cast: [], points: [], finish: [], noise: [],
   background: [AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK],
   subject: [AUTO_SUBJECT_MASK],
+  separation: [AUTO_SEPARATION_MASK],
 };
 
 /** The parts this automatic recipe actually uses, in the fixed order. */
@@ -448,8 +449,8 @@ export function developTimeoutMs(bytes: number): number {
 
 // ------------------------------------------------------------------ a subject outline that arrived after the edit
 
-/** Auto's own masks that follow the automatic subject (the subject lift and the background-denoise pair). */
-export const AUTO_SUBJECT_MASK_IDS: readonly string[] = [AUTO_SUBJECT_MASK, AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK];
+/** Auto's own masks that follow the automatic subject (the subject lift, the background-denoise pair and the separation). */
+export const AUTO_SUBJECT_MASK_IDS: readonly string[] = [AUTO_SUBJECT_MASK, AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK, AUTO_SEPARATION_MASK];
 
 const followsSubject = (mask: Mask): mask is Extract<Mask, { kind: 'subject' }> => mask.kind === 'subject' && AUTO_SUBJECT_MASK_IDS.includes(mask.id);
 /** Painted on by hand (brush strokes refine it): never replaced. */

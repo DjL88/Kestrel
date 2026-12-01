@@ -13,9 +13,12 @@ import { createContext } from './appContext.ts';
 import { adminRoutes } from './routesAdmin.ts';
 import { collabRoutes } from './routesCollab.ts';
 import { meRoutes } from './routesMe.ts';
+import { meGalleryRoutes } from './routesMeGalleries.ts';
 import { syncRoutes } from './routesSync.ts';
 import { generalRoutes } from './routesGeneral.ts';
 import { pricingRoutes } from './routesPricing.ts';
+import { styleLibraryRoutes } from './routesStyleLibrary.ts';
+import { RelayHub, relayUpgrade } from './collabRelay.ts';
 export { DEVICE_RELEASES_PER_YEAR, MAX_IMAGE_BYTES, MAX_IMAGE_EDGE, SWAP_IDLE_DAYS, Schemas } from './appShared.ts';
 export type { AppOptions } from './appShared.ts';
 import type { AppOptions } from './appShared.ts';
@@ -23,7 +26,7 @@ import type { AppOptions } from './appShared.ts';
 export function createApp(options: AppOptions) {
   const ctx = createContext(options);
   const { config, store, now, audit, bearer, issueSession, createAccount, switchOn, collab, compliance, admin } = ctx;
-  const routes: Route[] = [...generalRoutes(ctx), ...meRoutes(ctx), ...syncRoutes(ctx), ...collabRoutes(ctx), ...adminRoutes(ctx), ...pricingRoutes(ctx)];
+  const routes: Route[] = [...generalRoutes(ctx), ...meRoutes(ctx), ...syncRoutes(ctx), ...meGalleryRoutes(ctx), ...collabRoutes(ctx), ...adminRoutes(ctx), ...pricingRoutes(ctx), ...styleLibraryRoutes(ctx)];
 
   const bodyLimit = (path: string) => /^\/v1\/collab\/projects\/[^/]+\/photos\/[^/]+\/revisions$/.test(path) ? MAX_RECIPE_BYTES + 4096 : path === '/v1/admin/compliance/documents' ? Math.ceil(COMPLIANCE_MAX_BYTES / 3) * 4 + 4096 : path.startsWith('/v1/ai/') ? 800 * 1024 : 64 * 1024;
 
@@ -73,7 +76,27 @@ export function createApp(options: AppOptions) {
     return sent.sent ? 'sent' : 'skipped';
   }
 
-  return { handle, routes, store, createAccount, issueSession, config, sendLicenceKey };
+  /**
+   * Live cursors and changes for projects shared on the person's own drive. Forwards only and stores nothing; needs
+   * sign-in and the `collaboration` switch (off in production). The server attaches `upgrade` and calls `sweep`.
+   */
+  const relay = new RelayHub({
+    authenticate: async (token) => {
+      try {
+        const claims = await ctx.bearer({ headers: { authorization: `Bearer ${token}` } } as unknown as Parameters<typeof ctx.bearer>[0]);
+        const account = await store.getAccount(claims.sub);
+        return account ? { accountId: account.accountId, emailHash: account.emailHash } : null;
+      } catch { return null; }
+    },
+    enabled: () => switchOn('collaboration'),
+    now,
+  });
+  const upgrade = relayUpgrade(relay, {
+    allowedOrigins: config.allowedOrigins,
+    clientIp: (req) => (config.trustCloudRunForwardedFor ? cloudRunClientIp(req.headers) : null) ?? req.socket.remoteAddress ?? 'unknown',
+  });
+
+  return { handle, upgrade, relay, routes, store, createAccount, issueSession, config, sendLicenceKey };
 }
 
 export type App = ReturnType<typeof createApp>;
