@@ -3388,6 +3388,7 @@ dependencies = [
 name = "kestrel"
 version = "26.12.0"
 dependencies = [
+ "base64 0.22.1",
  "image",
  "kestrel-raw",
  "kestrel-sftp",

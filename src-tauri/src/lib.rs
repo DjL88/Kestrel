@@ -27,6 +27,7 @@ mod preview_cache;
 mod import_io;
 // Desktop, phones and tablets: the develop pool's memory figure (V3).
 mod resource_sample;
+mod sent_file;
 #[cfg(desktop)]
 mod sftp;
 #[cfg(desktop)]
@@ -509,8 +510,7 @@ async fn preview_cache_clear(app: tauri::AppHandle) -> Result<preview_cache::Usa
 /// byte for byte, on every core.
 #[tauri::command]
 async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
-    let bytes = bytes.to_vec();
+    let bytes = sent_file::bytes(request.body())?;
     let picture = tauri::async_runtime::spawn_blocking(move || kestrel_raw::develop_rgb16(&bytes).map(|image| kestrel_raw::rgb16_bytes(&image)))
         .await
         .map_err(|_| "This RAW file could not be read.".to_string())??;
@@ -524,8 +524,7 @@ async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ip
 /// Desktop, phones and tablets (V3's develop service).
 #[tauri::command]
 async fn develop_raw_rgb16_half(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
-    let bytes = bytes.to_vec();
+    let bytes = sent_file::bytes(request.body())?;
     let answer = tauri::async_runtime::spawn_blocking(move || {
         kestrel_raw::develop_rgb16_half_sized(&bytes).map(|(image, (full_width, full_height))| {
             let picture = kestrel_raw::rgb16_bytes(&image);
