@@ -389,3 +389,12 @@
   }
   .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row :is(.v3-canvas-toolbar, .v3-zoom) { flex-wrap: nowrap; flex: none; }
 }
+
+/* The histogram's key: each line's dash drawn small beside its name (never colour alone). */
+.v3-histogram-key { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; padding: 0; font-size: max(11px, 0.8em); color: var(--text-secondary); }
+.v3-histogram-key li { display: inline-flex; align-items: center; gap: 4px; }
+.v3-histogram-key svg { flex: none; }
+.v3-histogram-key .v3-histogram-line { stroke-width: 2; }
+/* "More ›" at the end of a photo-button row that scrolls sideways (ToolRowMore.tsx): always on screen, in words. */
+.v3-photo-row .v3-row-more { flex: none; min-height: var(--v3-target, 44px); padding: 0 10px; gap: 4px; font-weight: 600; border-style: dashed; }
+.v3-edit-place .v3-photo-row .v3-picture-tools:has(+ .v3-row-more) { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }

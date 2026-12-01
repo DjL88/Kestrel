@@ -681,6 +681,24 @@ export function stageConsentText(stage: 'develop-half' | 'analyse', files: numbe
   ].join(' ');
 }
 
+/** The stages a person can give a standing "always" for. */
+export type ConsentStage = 'develop-half' | 'analyse' | 'export';
+
+/**
+ * The words of a standing "always" for one stage at one address: what it sends, where, and how to take it back. It
+ * never claims more than the stage sends (originals for edit previews and saves, a small preview for subject models).
+ */
+export function standingConsentText(stage: ConsentStage, host: string): string {
+  const what = stage === 'develop-half' ? 'the original RAW files of your picks, to make their edit previews'
+    : stage === 'export' ? 'the original RAW files of your saves, to make the saved files'
+    : 'a small preview of each photo (never the RAW), for subject models';
+  return [
+    `Always send ${what}, to the InFlight processing service at ${host}, whenever that is estimated quicker, without asking each time.`,
+    'Your originals are never changed. The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+    'This lasts until you revoke it in Settings › Cloud processing. A different service address asks again.',
+  ].join(' ');
+}
+
 /** The host part of a service address, for consent words ("127.0.0.1:8787", "processing.example"). */
 export function endpointHost(endpoint: string): string {
   try { return new URL(endpoint).host; } catch { return endpoint; }

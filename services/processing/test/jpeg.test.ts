@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { NativeDeveloper, WasmDeveloper } from '../src/develop';
 import { encodeJpeg } from '../../../src/core/jpegEncode';
 import { rgb16ToRgba, type Rgb16Image } from '../../../src/core/master16';
+import { readColourTag } from '../../../src/core/iccEmbed';
+import { encodeSavedJpeg } from '../../../src/v3/engine/jpegSave';
 
 const WASM = new URL('../../../src/assets/wasm/kestrel_raw.wasm', import.meta.url);
 const NATIVE_DIR = fileURLToPath(new URL('../../../crates/kestrel-raw/target/release/', import.meta.url));
@@ -66,7 +68,26 @@ test('a smaller cloud file is made as the device makes it (in light, then sharpe
     const edited = frameAndEditRgb16(copy(), 0, recipe, undefined);
     const size = fitLongEdge(edited.width, edited.height, 200);
     const out = outputPicture(edited, { format: 'long2048', rect: { x: 0, y: 0, width: edited.width, height: edited.height }, width: size.width, height: size.height, fit: 'whole', sharpen });
-    const device = encodeJpeg({ width: out.width, height: out.height, data: rgb16ToRgba(out) }, 92);
+    // The device's saved file, exactly as the edit worker makes it (jpegSave.ts: encoder, then the sRGB tag).
+    const device = new Uint8Array(await (await encodeSavedJpeg(out, 0.92)).arrayBuffer());
     assert.ok(Buffer.from(cloud.bytes).equals(Buffer.from(device)), `sharpen ${sharpen}`);
+    assert.equal(readColourTag(cloud.bytes).kind, 'icc', 'the cloud file says sRGB');
+  }
+});
+
+test('every saved JPEG says sRGB: the device file and the cloud file, from every encoder, carry the ICC tag', async () => {
+  const device = new Uint8Array(await (await encodeSavedJpeg(pic, 0.92)).arrayBuffer());
+  assert.equal(readColourTag(device).kind, 'icc');
+  const { processOriginal } = await import('../src/render');
+  const { DEFAULT_EDIT } = await import('../../../src/core/photoEdits');
+  const developers = [
+    { kind: 'wasm' as const, develop16: async () => ({ ...pic, data: pic.data.slice() }) },
+    ...(existsSync(WASM) ? [Object.assign(new WasmDeveloper(new WebAssembly.Module(readFileSync(WASM))), { develop16: async () => ({ ...pic, data: pic.data.slice() }) })] : []),
+    ...(existsSync(`${NATIVE_DIR}inflight-jpeg`) ? [Object.assign(new NativeDeveloper(`${NATIVE_DIR}inflight-develop16`, 2), { develop16: async () => ({ ...pic, data: pic.data.slice() }) })] : []),
+  ];
+  for (const developer of developers) {
+    const cloud = await processOriginal({ kind: 'export', recipe: DEFAULT_EDIT, output: { format: 'jpeg', quality: 0.92 } }, new Uint8Array(1), developer);
+    assert.equal(readColourTag(cloud.bytes).kind, 'icc', developer.kind);
+    assert.ok(Buffer.from(cloud.bytes).equals(Buffer.from(device)), `${developer.kind}: the cloud file is the device's file`);
   }
 });
