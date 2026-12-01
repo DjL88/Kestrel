@@ -13,6 +13,8 @@ const PINNED: Record<number, string> = {
   1: '4e5ef7d255de6fb9f0627637c0851666f08bd1d31cbb381983f7b166c330a340',
   // 2: #2151 measures a linked RAW from ranged reads (the worker takes prefetched previews).
   2: 'aabc76daaf9c2cea27e568f399ab52585648e72753a6e8d43137f365460894ef',
+  // 3: the measure reads the file's GPS position, for its place name (V3 place names, 1 Dec 2026).
+  3: '5522c30ca12dead3d1e7447cc90aa6c37c516095379c1743a64757f7d4408a2c',
 };
 
 test('kept measures are invalidated when the measuring code changes (bump MEASURE_VERSION and update the hash here)', () => {
@@ -60,4 +62,15 @@ test('a stored entry is read back strictly: anything malformed is measured again
   assert.equal(sanitiseMeasureEntry({ ...entry(), measures: { ...measures, score: 'high' } }), null);
   assert.equal(sanitiseMeasureEntry({ ...entry(), version: '1' }), null);
   assert.equal(sanitiseMeasureEntry(null), null);
+});
+
+test('a kept place is read back strictly: a malformed one is dropped (worked out again), never trusted', () => {
+  const place = { near: 'Rhayader', region: 'Wales', country: 'GB' };
+  assert.deepEqual(sanitiseMeasureEntry(entry({ place }))?.place, place);
+  assert.deepEqual(sanitiseMeasureEntry(entry({ place: {} }))?.place, {}, 'nothing named nearby is kept too');
+  assert.equal(sanitiseMeasureEntry(entry())?.place, undefined, 'not worked out yet');
+  assert.equal(sanitiseMeasureEntry({ ...entry(), place: { near: 42 } })?.place, undefined);
+  assert.equal(sanitiseMeasureEntry({ ...entry(), place: { country: 'Wales' } })?.place, undefined);
+  assert.equal(sanitiseMeasureEntry({ ...entry(), place: 'Rhayader' })?.place, undefined);
+  assert.ok(sanitiseMeasureEntry({ ...entry(), place: 'Rhayader' }), 'the measures themselves are still good');
 });

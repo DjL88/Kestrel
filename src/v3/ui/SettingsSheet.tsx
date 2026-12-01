@@ -18,6 +18,7 @@ import { BuildInfoSection } from './BuildInfoSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
+import { readPlaceInFiles, savePlaceInFiles } from '../../providers/placeInFiles';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
@@ -85,6 +86,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   const settings = useV3Settings();
   const [learning, setLearning] = useState<PadSlot | null>(null);
   const [prewarm, setPrewarm] = useState(() => readPrewarmEnabled());
+  const [placeInFiles, setPlaceInFiles] = useState(() => readPlaceInFiles());
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
 
   // Learn: the next key pressed (from the device) is that slot's key. Esc cancels. Nothing else sees that key.
@@ -177,6 +179,13 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <h3 id="v3-set-prewarm">{T.prewarmHeading}</h3>
         <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
           onChange={(on) => setPrewarm(savePrewarmEnabled(on))} />
+      </section>
+
+      <section className="v3-settings-section" aria-labelledby="v3-set-place-names">
+        <h3 id="v3-set-place-names">{T.placeNamesHeading}</h3>
+        <p className="v3-muted">{T.placeNamesNote}</p>
+        <Switch label={T.placeInFilesSwitch} hint={T.placeInFilesNote} checked={placeInFiles} testId="v3-place-in-files"
+          onChange={(on) => setPlaceInFiles(savePlaceInFiles(on))} />
       </section>
 
       <PacksSection open={open} />

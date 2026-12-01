@@ -7,6 +7,7 @@
  * most 2,048 px.
  */
 import { parseImageExif } from '../../core/exifParser';
+import { validPosition } from '../../core/placeName';
 import { extractMidJpegPreview, extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview, MID_PREVIEW_MAX_EDGE, shownJpegSize } from '../../core/nefPreview';
 import { measureDetail, shrinkArea } from '../../core/cullDetail';
 import { measureForCull, scoreCull } from '../../core/cullSignals';
@@ -50,6 +51,8 @@ async function readExif(file: Blob, name: string, kind: MeasureJob['kind']): Pro
     exif.focusBox = focusBoxFrom(meta.cameraFocus?.uprightArea);
     // The camera's own star rating or reject mark (XMP first, then TIFF Rating), when the file carries one. Read only.
     Object.assign(exif, cameraMarks(meta));
+    // The GPS position, for the place name (worked out on this device; never written into a saved file).
+    if (meta.gps && validPosition(meta.gps.latitude, meta.gps.longitude)) exif.gps = { latitude: meta.gps.latitude, longitude: meta.gps.longitude };
     return exif;
   } catch {
     return {};

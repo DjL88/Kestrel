@@ -1,7 +1,8 @@
 /**
  * "This photo", beside the grid (a docking panel on a computer): a larger preview, the verdict in bold ("Best · top of
  * 6 in its burst"), at most three plain reasons, the camera settings, the person's decisions, "Your choice" (their keeps
- * and stars, and the camera's own rating or protect mark, which never change the measured tier), the burst and the
+ * and stars, and the camera's own rating or protect mark, which never change the measured tier), where it was taken near
+ * (from its GPS position, on this device), the burst and the
  * focus check at 100%. The app suggests; only the buttons decide.
  */
 import type { V3Engine, V3Photo } from '../contract';
@@ -12,6 +13,7 @@ import { shutterText } from './format';
 import { T, known, num, say } from './text';
 import { subjectLine, tierWord } from './Tile';
 import { hasSpeciesGuess, useSpeciesNames } from './subjectWords';
+import { placeStatus } from './placeWords';
 import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
 
 /** At most three reasons, in the order the measurements gave them. */
@@ -71,6 +73,7 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>
         <ExifLine photo={photo} />
         {photo.kind === 'raw' && <p className="v3-source-line">{T.chSourceRaw}</p>}
+        <p className="v3-source-line v3-place-line" title={T.placeTip} data-testid="v3-place-line">{T.placeLabel}: {placeStatus(photo)}</p>
         {(() => {
           // What it shows, from the subject labels and species packs: always just the name. Below the sure share a
           // separate "Not sure" marker (icon and words, never colour alone) says it is a suggestion.

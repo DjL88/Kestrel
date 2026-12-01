@@ -13,7 +13,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { drawnRows } from '../../../core/overlayRows';
 import {
-  addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setVersion,
+  addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setSharePlace, setVersion,
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
 import { PLATFORM_NAMES, SHARE_PRESETS, SOCIAL_PLATFORMS, parseRatio, planShape, printSizeName, ratioLabel, type SharePreset, type SharePresetId } from '../../../core/shareShapes';
@@ -26,6 +26,7 @@ import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout }
 import { Sheet } from '../Sheet';
 import { collagePage } from '../../../core/collage';
 import { layoutPhoto, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
+import { placeLine, sharePlace } from '../placeWords';
 import { T, known, percent, say, type TextKey } from '../text';
 import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, type CarouselSettings } from './CarouselView';
 import { CollagePanelControls, CollageView, pageName, startCollage, type CollageState } from './CollageView';
@@ -154,7 +155,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
   const base = useMemo(() => (current ? photoBase(current, image ? { width: image.naturalWidth, height: image.naturalHeight } : null) : null), [current, image]);
   const share = useMemo(() => (current ? photoShare(doc, current.id) : null), [doc, current]);
   const layouts = useMemo(() => (share && base ? layoutPhoto(share, base) : []), [share, base]);
-  const facts = useMemo(() => (current ? photoFacts(current) : {}), [current]);
+  const facts = useMemo(() => (current ? photoFacts(current, sharePlace(current, share?.place)) : {}), [current, share]);
   const colour = useMemo(() => (image ? colourOf(image, image.naturalWidth, image.naturalHeight) : null), [image]);
   const marks = useMarks(share ? Object.values(share.finish).map((f) => f.watermark.imageData ?? '').filter(Boolean) : []);
   const focusId = share && focus && share.shapes.some((s) => s.id === focus) ? focus : 'frame';
@@ -311,6 +312,10 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
       presets={prefs.presets} onPresets={(presets) => setPrefs({ presets })}
       library={prefs.marks} onLibrary={(marks) => setPrefs({ marks })}
       footer={footer}
+      place={{
+        own: share.place ?? '', auto: placeLine(current),
+        onChange: (text) => change((d) => setSharePlace(d, current.id, text)),
+      }}
     />
   );
 

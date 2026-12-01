@@ -3,7 +3,8 @@
  * same 2,000 files were measured again from scratch, 72 s). IndexedDB `inflight-v3-measures`, one entry per file, keyed
  * exactly like the decisions in persistence.ts (name + size + last-modified; the same key for a linked desktop file).
  * An entry holds the EXIF the measure read, the measures, the small grid tile (at most 512 px, the same JPEG the grid
- * shows) and the measured picture's size. Never the original or a full-size picture.
+ * shows), the measured picture's size and, for a photo with GPS, its place names (worked out once, src/core/placeName.ts).
+ * Never the original or a full-size picture.
  *
  * Never attached to a different file: an entry is used only when
  *   - its key matches (name, size, last-modified), AND
@@ -15,7 +16,8 @@
  * A separate database, so the decisions are stored exactly as before. Every call fails soft: without storage the files
  * are simply measured again.
  */
-import type { V3Exif, V3Kind, V3Measures } from '../contract';
+import type { V3Exif, V3Kind, V3Measures, V3Place } from '../contract';
+import { readPlaceName } from '../../core/placeName';
 
 const DB_NAME = 'inflight-v3-measures';
 const STORE = 'measures';
@@ -25,7 +27,7 @@ const WRITE_DELAY_MS = 500;
  * Bump when anything that decides a measure, the EXIF read for it or the tile changes (measureWorker.ts and what it
  * imports). The test pins a hash of those files to this number.
  */
-export const MEASURE_VERSION = 2;
+export const MEASURE_VERSION = 3;
 /** How much of the file's start is hashed (and read for the format check). */
 export const FINGERPRINT_BYTES = 16 * 1024;
 /** The most entries kept; beyond it the oldest measured go first (about 40 KB each: about 800 MB at most). */
@@ -43,6 +45,11 @@ export interface MeasureEntry {
   height: number;
   /** The developed original's size, when it was developed from its sensor data to be measured. */
   fullPixels?: { width: number; height: number } | null;
+  /**
+   * The place names for the file's GPS position (src/core/placeName.ts), once worked out. Absent: not worked out yet (or
+   * no GPS); the engine works them out and writes the entry again.
+   */
+  place?: V3Place;
   /** When it was measured (ms): the oldest go first when trimming. */
   usedAt: number;
 }
@@ -71,7 +78,9 @@ export function sanitiseMeasureEntry(value: unknown): MeasureEntry | null {
   if (typeof Blob === 'undefined' || !(v.thumb instanceof Blob) || v.thumb.size === 0) return null;
   if (!finite(v.width) || !finite(v.height) || !v.exif || typeof v.exif !== 'object') return null;
   const full = v.fullPixels as Record<string, unknown> | null | undefined;
+  const place = readPlaceName(v.place);
   return {
+    ...(place ? { place } : {}),
     version: v.version, fingerprint: v.fingerprint, kind: v.kind as V3Kind, exif: v.exif as V3Exif, measures: m as unknown as V3Measures,
     thumb: v.thumb, width: v.width, height: v.height,
     fullPixels: full && finite(full.width) && finite(full.height) ? { width: full.width, height: full.height } : null,

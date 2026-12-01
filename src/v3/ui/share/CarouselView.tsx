@@ -17,6 +17,7 @@ import type { ShapeOverride } from '../../../core/v3Framing';
 import type { V3Photo } from '../../contract';
 import { Icon } from '../Icons';
 import { photoBase, photoFacts, sourceCut, WHOLE, type PhotoBase } from '../sharePlan';
+import { sharePlace } from '../placeWords';
 import { T, num, say } from '../text';
 import { drawRows, fontsReady, loadImage } from './shareDraw';
 
@@ -121,7 +122,7 @@ function PanelCanvas({ photo, base, cut, width, label, text = '', caption = DEFA
     const s = sourceCut(image.naturalWidth, image.naturalHeight, WHOLE, base.rect, frac);
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(image, s.x, s.y, s.width, s.height, 0, 0, canvas.width, canvas.height);
-    if (text.trim()) drawRows(ctx, captionBlock(text, caption), photoFacts(photo), { x: 0, y: 0, width: canvas.width, height: canvas.height }, Math.min(canvas.width, canvas.height), null);
+    if (text.trim()) drawRows(ctx, captionBlock(text, caption), photoFacts(photo, sharePlace(photo)), { x: 0, y: 0, width: canvas.width, height: canvas.height }, Math.min(canvas.width, canvas.height), null);
   }, [image, key, base, width, height, text, caption, fonts, photo]); // eslint-disable-line react-hooks/exhaustive-deps
   return image ? <canvas ref={ref} style={{ width, height }} className="v3-share-panel-img" role="img" aria-label={label} />
     : <div className="v3-share-waiting" style={{ width, height }}>{T.sharePreviewWaiting}</div>;

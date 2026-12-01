@@ -29,6 +29,8 @@ import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } fr
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
+import { sharePlace } from '../placeWords';
+import { withPlaceXmp } from '../../engine/placeXmp';
 import { captionBlock, type CarouselPanel } from './CarouselView';
 import { T, say } from '../text';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
@@ -79,7 +81,7 @@ const release = (canvas: HTMLCanvasElement) => { canvas.width = 0; canvas.height
 
 /** How many files a save makes. */
 export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCopy: boolean): number {
-  return photoOutputs(doc, photos, overlayCopy).length;
+  return photoOutputs(doc, photos, overlayCopy, sharePlace).length;
 }
 
 type Failed = { id: string; name: string; message: string };
@@ -111,7 +113,7 @@ export function startShareSave(
   options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null },
   onEnd?: (summary: string) => void,
 ): string {
-  const outputs = photoOutputs(doc, photos, options.overlayCopy);
+  const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
   const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
   return engine.startTask({
@@ -215,7 +217,7 @@ export function startShareSave(
         if (signal.aborted) { if (!('reason' in got)) { got.source.image.close(); engine.cancelDetail(id); } break; }
         if ('reason' in got) { fail(photo.name, got.reason, rest.length); continue; }
         const { source, base } = got;
-        const facts = photoFacts(photo);
+        const facts = photoFacts(photo, sharePlace(photo, share.place));
         const colour = colourOf(source.image, source.width, source.height);
         try {
           await fontsReady(rest.map((o) => finishOf(share, o.shape.id)));
@@ -230,7 +232,7 @@ export function startShareSave(
               drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
               const blob = await encode(canvas, options.quality);
               release(canvas);
-              await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              await saving.save(await withPlaceXmp(blob, photo), shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
               made.push(out);
               await pause(DOWNLOAD_GAP_MS);
             } catch (error) {
@@ -290,7 +292,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             if (text.trim()) {
               const block = captionBlock(text, caption);
               await fontsReady([{ overlay: block, watermark: { kind: 'none', text: '', size: 0.06, opacity: 1, at: 'centre' }, border: { kind: 'none', width: 0 } }]);
-              drawRows(ctx, block, photoFacts(photo), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
+              drawRows(ctx, block, photoFacts(photo, sharePlace(photo)), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
             }
             const blob = await encode(canvas, quality);
             release(canvas);
@@ -299,7 +301,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
             for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
             used.add(name);
-            await saving.save(blob, name);
+            await saving.save(await withPlaceXmp(blob, photo), name);
             count += 1;
             await pause(DOWNLOAD_GAP_MS);
           } catch (error) {
