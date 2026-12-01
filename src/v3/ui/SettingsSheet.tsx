@@ -87,7 +87,7 @@ const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinc
 };
 
 export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, sync, learning: learningSection, engine, about = null,
-  layout, tab, onTab, keyboard, autoCorrect = null, usage = null }: {
+  layout, tab, onTab, keyboard, autoCorrect = null, usage = null, files = null }: {
   /** Open Settings at About with this part unfolded (the desktop menu's Help › Build information…). */
   about?: AboutPart | null;
   open: boolean;
@@ -103,6 +103,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   usage?: ReactNode;
   /** Settings › Auto Correct (AutoCorrectSection.tsx); the tab shows only when it is given. */
   autoCorrect?: ReactNode;
+  /** Settings › Files: where originals and finished edits go (the tethering lane's CopyToSection); the tab shows only when given. */
+  files?: ReactNode;
   onClose: () => void;
   isMac: boolean;
   gamepadName: string | null;
@@ -121,7 +123,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
   const tabList = useRef<HTMLDivElement>(null);
   const phone = layout === 'phone';
-  const shown = settingsTabsFor({ layout, keyboard, autoCorrect: autoCorrect !== null, asked: tab });
+  const shown = settingsTabsFor({ layout, keyboard, autoCorrect: autoCorrect !== null, files: files !== null, asked: tab });
   const current: SettingsTab | null = tab && shown.includes(tab) ? tab : phone ? null : 'account';
 
   // Opened at About (Help › Build information… on the desktop app): bring it into view, calmly.
@@ -258,6 +260,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         </>
       );
       case 'autoCorrect': return autoCorrect;
+      case 'files': return files;
       case 'shortcuts': return <ShortcutsSection isMac={isMac} onDone={onLearnt} />;
       case 'peripherals': return (
         <>
