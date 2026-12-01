@@ -29,7 +29,7 @@ test('switches are admin only and list what is configured', async () => {
     assert.deepEqual(Object.keys(by).sort(), ['account-sync', 'client-picks', 'cloud-processing', 'cloud-top-ups', 'collaboration', 'contact-email', 'email', 'learning-signal', 'managed-ai', 'pro-checkout', 'pro-cloud-storage', 'product-news', 'push', 'safe-copy', 'vertex-learning']);
     assert.equal(by['product-news'].on, false, 'product news starts off'); assert.equal(by['product-news'].configured, false, 'needs push set up');
     assert.equal(by['managed-ai'].on, true, 'the existing Gemini helper keeps working until you switch it off');
-    assert.equal(by['account-sync', 'client-picks'].on, false, 'sending photos to a client starts off');
+    assert.equal(by['client-picks'].on, false, 'sending photos to a client starts off');
     assert.equal(by['account-sync'].on, false, 'drives and projects on other devices start off');
     for (const k of ['cloud-processing', 'safe-copy', 'learning-signal']) { assert.equal(by[k].on, false, `${k} starts off`); assert.equal(by[k].configured, true); }
   } finally { await h.close(); }
