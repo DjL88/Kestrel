@@ -30,6 +30,7 @@ import { RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWas
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
+import { takeDevelopedAhead } from './developAhead';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
@@ -81,6 +82,11 @@ const RENDER_TIMEOUT_MS = 120_000;
 const EXPORT_TIMEOUT_MS = 600_000;
 /** How long an edit waits for the pipeline's subject outline of its photo before using the classical subject. */
 const OUTLINE_WAIT_MS = 4_000;
+/**
+ * How long an edit waits for the pipeline to start its half develop of the photo before developing it itself
+ * (developAhead.ts). The decoder runs one file at a time, so a develop about to start is worth a short wait.
+ */
+const DEVELOP_AHEAD_START_WAIT_MS = 1_500;
 
 /** A picked File, or (desktop app) an original linked by its path and read only when needed. */
 type Source = File | V3LinkedFile;
@@ -355,6 +361,7 @@ export function createV3Engine(): V3Engine {
       rec.photo = { ...rec.photo, ready: pipeline.readiness(id), ...(sameFound(found, rec.photo.found) ? {} : { found: found ?? undefined }) };
       changed();
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
+      for (const wake of [...(developWaiters.get(id) ?? [])]) wake();
       if (!rec.outlineAsked && outlineFor(id)) void lateOutline(rec);
       syncLanes();
     },
@@ -369,6 +376,23 @@ export function createV3Engine(): V3Engine {
     pipeline.scheduler.replan(poolPlan());
     syncLanes();
   }).catch(() => undefined);
+  /** Edits waiting for the pipeline's half develop of a photo (developedAhead): woken at each change to that photo. */
+  const developWaiters = new Map<string, Set<() => void>>();
+  /**
+   * The pipeline's half develop of this RAW pick, made in the background, taken by the edit instead of developing the
+   * same file again (developAhead.ts): waited for while it runs, or briefly while it is about to start.
+   */
+  const developedAhead = (id: string, fileBytes: number) => takeDevelopedAhead(id, {
+    has: (photo) => inPipeline.has(photo),
+    state: (photo) => pipeline.readiness(photo).develop,
+    take: (photo) => pipeline.takeDevelop(photo),
+    onChange: (photo, wake) => {
+      const set = developWaiters.get(photo) ?? new Set<() => void>();
+      set.add(wake);
+      developWaiters.set(photo, set);
+      return () => { set.delete(wake); if (!set.size) developWaiters.delete(photo); };
+    },
+  }, { startWaitMs: DEVELOP_AHEAD_START_WAIT_MS, maxWaitMs: developTimeoutMs(fileBytes) });
   /** Edits waiting a moment for a photo's subject outline (see waitForOutline). */
   const outlineWaiters = new Map<string, (() => void)[]>();
   const outlineSettled = (id: string) => {
@@ -1149,7 +1173,8 @@ export function createV3Engine(): V3Engine {
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
           const opened = await developRawFor(forExport || develop.route() === 'native', {
             full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
-            half: () => develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
+            // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
+            half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
