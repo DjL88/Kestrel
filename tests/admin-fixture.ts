@@ -71,6 +71,9 @@ export const ADMIN_DATA: Record<string, unknown> = {
  * answers; a path mapped to `undefined` answers 500, as a store that cannot be read would.
  */
 export async function signInAdmin(page: Page, origin: string, extra: Record<string, unknown> = {}) {
+  // The synthetic data is dated round T (27 Nov 2026); the page's own "this month" and "ago" must read the same day, or
+  // the payments drop out as last month's once the real date passes the month's end (as on 1 Dec 2026).
+  await page.clock.setFixedTime(T);
   const posts: Array<{ path: string; body: unknown }> = [];
   await page.route('**/v1/**', async route => {
     const req = route.request();
