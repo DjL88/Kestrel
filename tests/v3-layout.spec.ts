@@ -94,7 +94,7 @@ test.describe('photo size', () => {
     const facts = await rowIsWhole(page);
     expect(facts.row.h, 'one line of words and buttons').toBeLessThanOrEqual(44);
     const panel = (await page.getByTestId('v3-dock-panel').boundingBox())!;
-    expect(panel.width).toBeGreaterThanOrEqual(300);
+    expect(panel.width, 'the docked panel is 280 px at 1280 wide (density round 2, owner 1 Dec)').toBeGreaterThanOrEqual(278);
   });
 
   test('desktop 1440×900, panel docked: the photo area is at least 60% of the window', async ({ page }, testInfo) => {
@@ -111,8 +111,8 @@ test.describe('photo size', () => {
     const top = (await page.locator('.v3-topbar').boundingBox())!;
     expect(top.height).toBeLessThanOrEqual(45);
     const panel = (await page.getByTestId('v3-dock-panel').boundingBox())!;
-    expect(panel.width).toBeGreaterThanOrEqual(340);
-    expect(panel.width).toBeLessThanOrEqual(360);
+    expect(panel.width, 'and 320 px at 1440 wide').toBeGreaterThanOrEqual(316);
+    expect(panel.width).toBeLessThanOrEqual(324);
   });
 
 });
