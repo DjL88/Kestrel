@@ -62,8 +62,11 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function profileEnv(name) {
   const dir = join(outDir, 'desktop', 'profiles', `${name}-${Date.now()}`);
   mkdirSync(dir, { recursive: true });
+  // Windows apps find their folders through the system (Known Folders), which may ignore APPDATA/LOCALAPPDATA; WebView2,
+  // which holds V3's stored decisions, honours WEBVIEW2_USER_DATA_FOLDER. Run-tagged file names (RUN below) keep a run
+  // apart from every other even where the profile is shared.
   return platform() === 'win32'
-    ? { APPDATA: join(dir, 'Roaming'), LOCALAPPDATA: join(dir, 'Local') }
+    ? { APPDATA: join(dir, 'Roaming'), LOCALAPPDATA: join(dir, 'Local'), WEBVIEW2_USER_DATA_FOLDER: join(dir, 'WebView2') }
     : { XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config'), XDG_CACHE_HOME: join(dir, 'cache') };
 }
 let driver = null;
@@ -131,15 +134,18 @@ async function answerFolderDialog(folder, why) {
 }
 
 // ---------------------------------------------------------------- files
+/** This run's tag in every file name: a decision stored by another run (same name, size and date) can never match. */
+const RUN = new Date().toISOString().replace(/\D/g, '').slice(2, 12);
+
 function scaleFolder(n) {
-  const dir = join(outDir, 'desktop', `import-${n}`);
+  const dir = join(outDir, 'desktop', `import-${n}-${RUN}`);
   const drawn = join(root, 'bench-v3', 'scale', 'drawn');
   if (!existsSync(join(drawn, 'D_0.jpg'))) throw new Error('Drawn JPEGs missing: run npm run bench:v3 -- --import 40 once first (it draws them).');
   mkdirSync(dir, { recursive: true });
   const link = (from, to) => { if (!existsSync(to)) { try { linkSync(from, to); } catch { copyFileSync(from, to); } } };
   for (let i = 0; i < n; i += 1) {
     const isRaw = i % 2 === 0;
-    link(isRaw ? raw : join(drawn, `D_${i % 24}.jpg`), join(dir, `SCALE_${String(i + 1).padStart(5, '0')}.${isRaw ? 'NEF' : 'jpg'}`));
+    link(isRaw ? raw : join(drawn, `D_${i % 24}.jpg`), join(dir, `SCALE_${RUN}_${String(i + 1).padStart(5, '0')}.${isRaw ? 'NEF' : 'jpg'}`));
   }
   return dir;
 }
@@ -258,12 +264,12 @@ async function quitAndReopen(n) {
 
 /** Edit the best N, then save them all at full size into a folder (native develop on desktop). */
 async function saveBatch(count) {
-  const folder = join(outDir, 'desktop', `save-${count}`);
+  const folder = join(outDir, 'desktop', `save-${count}-${RUN}`);
   rmSync(folder, { recursive: true, force: true });
   mkdirSync(folder, { recursive: true });
-  const raws = join(outDir, 'desktop', `raws-${count}`);
+  const raws = join(outDir, 'desktop', `raws-${count}-${RUN}`);
   mkdirSync(raws, { recursive: true });
-  for (let i = 0; i < count; i += 1) { const to = join(raws, `BATCH_${i + 1}.NEF`); if (!existsSync(to)) { try { linkSync(raw, to); } catch { copyFileSync(raw, to); } } }
+  for (let i = 0; i < count; i += 1) { const to = join(raws, `BATCH_${RUN}_${i + 1}.NEF`); if (!existsSync(to)) { try { linkSync(raw, to); } catch { copyFileSync(raw, to); } } }
   await openApp();
   await clickFolderButton();
   await answerFolderDialog(raws, `add the ${count} NEFs`);
