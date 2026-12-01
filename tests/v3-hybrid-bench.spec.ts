@@ -44,6 +44,8 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
   page.on('download', (d) => downloads.push(d));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  const consoleLines: string[] = [];
+  page.on('console', (m) => { consoleLines.push(`${m.type()}: ${m.text().slice(0, 300)}`); if (consoleLines.length > 200) consoleLines.shift(); });
   await page.addInitScript(({ address, on }) => {
     if (sessionStorage.getItem('bench-set')) return;
     localStorage.setItem('inflight.processing.v1', JSON.stringify({ cloudEnabled: on, endpoint: address }));
@@ -56,7 +58,8 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
     await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'onLine', { get: () => false, configurable: true }));
     await page.route(`${ENDPOINT}/**`, (route) => route.abort('internetdisconnected'));
   }
-  await page.goto('/v3.html');
+  // ?v3speed=1 exposes the engine (for the stall dump below); ?debug=pixels shows the pixel/queue readout.
+  await page.goto('/v3.html?v3speed=1&debug=pixels');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 60_000 });
   const t0 = Date.now();
   await page.getByTestId('v3-add-input').setInputFiles(copies);
@@ -90,13 +93,35 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
   let killedAt: number | null = null;
   const third = Math.max(1, Math.floor(picks / 3));
   let last = -1;
+  let lastPrint = 0;
+  let lastChange = Date.now();
+  let dumped = false;
   for (;;) {
     if (mode === 'killed' && service && killedAt === null && downloads.length >= third) { killedAt = downloads.length; service.kill('SIGKILL'); console.log(`[${mode}] service SIGKILLed after ${killedAt} files`); }
     if (downloads.length >= picks) break;
     if (Date.now() - tSave > 3_600_000) throw new Error(`[${mode}] save stuck at ${downloads.length}/${picks}: ${await words(page, 'v3-jobs-bar')}`);
-    if (downloads.length !== last || (Date.now() - tSave) % 60_000 < 1_000) {
-      last = downloads.length;
+    const changed = downloads.length !== last;
+    if (changed) { last = downloads.length; lastChange = Date.now(); }
+    if (changed || Date.now() - lastPrint >= 60_000) {
+      lastPrint = Date.now();
       console.log(`[${mode}] save ${Math.round((Date.now() - tSave) / 1000)} s: ${downloads.length}/${picks} | ${(await words(page, 'v3-jobs-bar')).slice(0, 160)} | requests ${sent.length}`);
+    }
+    if (!dumped && Date.now() - lastChange > 150_000) {
+      dumped = true;
+      const state = await page.evaluate(() => {
+        const v3 = (globalThis as unknown as { __inflightV3?: { engine: { snapshot(): unknown } } }).__inflightV3;
+        const snap = v3?.engine.snapshot() as { jobs?: unknown[]; photos?: { id: string; name: string; stage: string; picked?: boolean; edit: { status: string } }[] } | undefined;
+        const pixel = [...document.querySelectorAll('[class*="pixel"], [data-testid*="pixel"]')].map((n) => (n as HTMLElement).innerText).join(' | ').replace(/\s+/g, ' ');
+        return {
+          jobs: snap?.jobs ?? null,
+          photos: (snap?.photos ?? []).map((p) => `${p.name}:${p.stage}/${p.edit.status}${p.picked ? '/pick' : ''}`),
+          pixel: pixel.slice(0, 600),
+          memory: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null,
+          marks: performance.getEntriesByType('mark').slice(-25).map((m) => `${m.name}@${Math.round(m.startTime)}`),
+        };
+      }).catch((e) => ({ error: String(e) }));
+      console.log(`[${mode}] STALL DUMP ${JSON.stringify(state).slice(0, 6000)}`);
+      console.log(`[${mode}] CONSOLE ${JSON.stringify(consoleLines.slice(-60)).slice(0, 8000)}`);
     }
     await page.waitForTimeout(1_000);
   }
