@@ -19,7 +19,7 @@ export const DEFAULT_EDIT_PARTS: readonly EditPart[] = ['light', 'colour', 'deta
 /** The part each recipe field belongs to. */
 export const FIELD_PART: Readonly<Record<keyof PhotoEdit, EditPart>> = {
   exposure: 'light', brightness: 'light', contrast: 'light', highlights: 'light', shadows: 'light', whites: 'light', blacks: 'light',
-  rolloff: 'light', curve: 'light', dehaze: 'light', vignette: 'light',
+  rolloff: 'light', curve: 'light', dehaze: 'light', vignette: 'light', recoveryEv: 'light',
   warmth: 'colour', tint: 'colour', colour: 'colour', vibrance: 'colour', mixer: 'colour', grade: 'colour', channelCurves: 'colour',
   calibration: 'colour', whiteBalance: 'colour',
   texture: 'detail', clarity: 'detail', sharpen: 'detail', captureSharpen: 'detail', deblur: 'detail', denoise: 'detail',
@@ -32,6 +32,9 @@ export const FIELD_PART: Readonly<Record<keyof PhotoEdit, EditPart>> = {
 export const AUTO_PART_GROUP: Readonly<Record<V3AutoPart, EditPart>> = {
   lift: 'light', highlights: 'light', points: 'light', finish: 'light', cast: 'colour', noise: 'detail', background: 'detail', subject: 'masks', separation: 'masks',
 };
+
+/** Fields measured on one photo's own file, kept by each photo however the parts are copied. */
+const PER_PHOTO = new Set<string>(['recoveryEv']);
 
 /** A field the table does not know is treated as part of the look's light, so it is never silently dropped or forced. */
 export const partOfField = (field: string): EditPart => (FIELD_PART as Record<string, EditPart>)[field] ?? 'light';
@@ -47,8 +50,9 @@ export function cleanParts(parts: readonly string[] | null | undefined): EditPar
 export function mergeManual(target: Partial<PhotoEdit> | undefined, source: Partial<PhotoEdit> | undefined, parts: readonly EditPart[]): Partial<PhotoEdit> {
   const chosen = new Set(parts);
   const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(target ?? {})) if (!chosen.has(partOfField(key))) out[key] = value;
-  for (const [key, value] of Object.entries(source ?? {})) if (chosen.has(partOfField(key)) && value !== undefined) out[key] = structuredClone(value);
+  for (const [key, value] of Object.entries(target ?? {})) if (!chosen.has(partOfField(key)) || PER_PHOTO.has(key)) out[key] = value;
+  // The highlight recovery's offset is measured on each photo's own sensor data (highlightRecovery.ts): never copied.
+  for (const [key, value] of Object.entries(source ?? {})) if (chosen.has(partOfField(key)) && value !== undefined && !PER_PHOTO.has(key)) out[key] = structuredClone(value);
   return out as Partial<PhotoEdit>;
 }
 

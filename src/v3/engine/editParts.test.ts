@@ -52,3 +52,9 @@ test("Auto's switches follow their part", () => {
   assert.deepEqual(mergeOff(undefined, ['subject'], ['masks']), ['subject']);
   assert.deepEqual(mergeOff(['subject'], ['subject'], ['light']), ['subject']);
 });
+
+test('the highlight recovery offset is measured per photo: never copied from the source, the target keeps its own', () => {
+  const merged = mergeManual({ recoveryEv: -1.25, exposure: 0.2 }, { recoveryEv: -2, exposure: 0.5 }, ['light']);
+  assert.deepEqual(merged, { recoveryEv: -1.25, exposure: 0.5 });
+  assert.deepEqual(mergeManual(undefined, { recoveryEv: -2 }, ['light']), {});
+});

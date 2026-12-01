@@ -48,16 +48,16 @@ export async function nativeFileArgument(file: Blob, android = isAndroidShell())
  */
 export const ANDROID_NATIVE_FILE_LIMIT = 160 * 1024 * 1024;
 
-type Invoke = <T>(command: string, argument: Uint8Array | { base64: string }) => Promise<T>;
+type Invoke = <T>(command: string, argument: Uint8Array | { base64: string }, options?: { headers: Record<string, string> }) => Promise<T>;
 
 /**
  * Send a RAW to a native develop command and return its answer. Rejects (so V3's develop service falls back to
  * WebAssembly) on Android when the file is over `ANDROID_NATIVE_FILE_LIMIT`, without reading it. Testable: rawDevelop.test.ts.
  */
 export async function invokeNativeDevelop(
-  command: 'develop_raw_rgb16' | 'develop_raw_rgb16_half',
+  command: 'develop_raw_rgb16' | 'develop_raw_rgb16_half' | 'develop_raw_rgb16_recovery',
   file: Blob,
-  options: { android?: boolean; invoke?: Invoke } = {},
+  options: { android?: boolean; invoke?: Invoke; headers?: Record<string, string> } = {},
 ): Promise<ArrayBuffer> {
   const android = options.android ?? isAndroidShell();
   if (android && file.size > ANDROID_NATIVE_FILE_LIMIT) {
@@ -66,7 +66,7 @@ export async function invokeNativeDevelop(
   const invoke: Invoke = options.invoke ?? (await import('@tauri-apps/api/core')).invoke;
   const argument = await nativeFileArgument(file, android);
   try {
-    return await invoke<ArrayBuffer>(command, argument);
+    return await (options.headers ? invoke<ArrayBuffer>(command, argument, { headers: options.headers }) : invoke<ArrayBuffer>(command, argument));
   } catch (error) {
     throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
   }
@@ -225,6 +225,44 @@ export async function developRawRgb16Half(file: Blob): Promise<{ picture: ArrayB
   const { picture, fullSize } = splitSizedRgb16(sized);
   parseRgb16(picture, true);
   return { picture, fullSize };
+}
+
+/** The recovery's exposure offset as the native commands take it: thousandths of an EV, -3000 to -1. */
+export const recoveryMilli = (ev: number) => Math.max(-3000, Math.min(-1, Math.round(ev * 1000)));
+
+/**
+ * The recovery develop (src/core/highlightRecovery.ts) by the apps' native decoder, on every core
+ * (`develop_raw_rgb16_recovery`): the same kestrel_raw code and rounding as the WebAssembly `develop16Recovery`, so the
+ * same picture. `half`: the editing copy with the full develop's size, as `developRawRgb16Half` gives it; else the
+ * full-size picture, as `developRawRgb16Native`. Rejects in plain words (V3's develop service then uses WebAssembly).
+ */
+export async function developRawRgb16Recovery(file: Blob, ev: number, half: boolean): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
+  const { parseRgb16 } = await import('../core/master16');
+  await assertReadableCompression(file);
+  const reply = await invokeNativeDevelop('develop_raw_rgb16_recovery', file, { headers: { 'x-kestrel-recovery-ev': String(recoveryMilli(ev)), 'x-kestrel-half': half ? '1' : '0' } });
+  const out = half ? splitSizedRgb16(reply) : { picture: reply, fullSize: null };
+  parseRgb16(out.picture, true);
+  return out;
+}
+
+/**
+ * The full-size recovery develop of a linked desktop original the app reads itself (`develop_raw_rgb16_recovery_at`),
+ * read back in pieces like `developRawRgb16At`: the RAW never crosses the bridge, and the picture comes back in pieces.
+ */
+export async function developRawRgb16RecoveryAt(path: string, size: number, ranges: Blob, ev: number): Promise<ArrayBuffer> {
+  const { parseRgb16 } = await import('../core/master16');
+  await assertReadableCompression(ranges);
+  const { invoke } = await import('@tauri-apps/api/core');
+  let picture: ArrayBuffer;
+  try {
+    const [ticket, length] = await invoke<[number, number]>('develop_raw_rgb16_recovery_at', { path, size, evMilli: recoveryMilli(ev) });
+    picture = await readHeldPicture(ticket, length, (offset, piece) => invoke<ArrayBuffer>('developed_take', { ticket, offset, length: piece }),
+      () => invoke('developed_drop', { ticket }));
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'This RAW file could not be developed.');
+  }
+  parseRgb16(picture, true);
+  return picture;
 }
 
 /** `develop_raw_rgb16_half`'s reply: the full develop's width and height (u32 LE each), then the picture. */

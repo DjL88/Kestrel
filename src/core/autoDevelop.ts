@@ -607,7 +607,8 @@ export function recipeAtStrength(auto: PhotoEdit, strength: number): PhotoEdit {
   const record = out as unknown as Record<string, unknown>;
   const neutral = DEFAULT_EDIT as unknown as Record<string, unknown>;
   for (const [k, v] of Object.entries(auto)) {
-    if (typeof v !== 'number') continue;
+    // A develop input (highlightRecovery.ts), on or off: blending it would develop the photo again at every strength.
+    if (typeof v !== 'number' || k === 'recoveryEv') continue;
     const from = typeof neutral[k] === 'number' ? (neutral[k] as number) : 0;
     record[k] = hundredth(from + (v - from) * s);
   }

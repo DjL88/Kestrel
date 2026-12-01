@@ -64,6 +64,12 @@ export interface PhotoEdit {
   denoiseOwn?: number;
   /** TrueDetail AI denoise: a learned denoiser's stored result, blended into the subject and eye regions. Absent = off. */
   trueDetailAi?: TrueDetailAi;
+  /**
+   * A RAW develop input, not a tone control: bring the highlights back from the sensor (src/core/highlightRecovery.ts).
+   * The band the default develop rounds to pure white is refilled from a develop this many EV darker (below 0, at most
+   * -3). Absent = the default develop. Never blended by Strength: it is on or off.
+   */
+  recoveryEv?: number;
   /** Export-time enlargement: 2 or 4 times the picture's own size, by the deterministic resampler (no model, nothing uploaded). Absent = off. */
   upscale?: 2 | 4;
   /** Tone curve points on display-encoded values, applied to each channel after contrast. Absent = straight line. */

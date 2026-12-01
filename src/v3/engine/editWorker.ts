@@ -46,6 +46,7 @@ import type {
   AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
 import { workingEdgeFor } from './rawSource';
+import { pureWhiteShare } from '../../core/highlightRecovery';
 
 const ANALYSIS_EDGE = 1024;
 /** Working copies kept (each about 26 MB at 2560 x 1707): the photos the person is most likely reviewing. */
@@ -190,6 +191,8 @@ async function analyse(job: AnalyseJob) {
   const auto: V3AutoResult = {
     recipe: result.recipe, steps: result.steps, verdict: result.verdict, reason: result.reason,
     subject: subjectSummary(found, rgba, small.width, small.height, { detectorBox: job.detectorBox ?? null, focusBox: job.focusBox }), denoise: result.denoise,
+    // What the develop rounded to pure white: the engine's cue to offer the highlights back (highlightRecovery.ts).
+    whiteShare: pureWhiteShare(work),
   };
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 

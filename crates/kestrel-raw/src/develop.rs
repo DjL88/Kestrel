@@ -132,6 +132,44 @@ fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<(ImageBuffer<Rgb<u16>
     Ok((crate::stage_timing::time("orientation", || apply_orientation(rgb16, orientation)), full))
 }
 
+/// The half-size recovery develop from the default half develop already made (`default`, upright, as
+/// `develop_rgb16_half_settled` gave it) and the frame settings from the same call (`settings`, `FrameSettings::to_bytes`):
+/// its camera look is the one the darker pass needs, so only the darker develop runs: one develop, not two. The same
+/// picture as `develop_rgb16_recovery(bytes, ev, true)`, bit for bit (test:
+/// `recovery_from_the_kept_default_is_the_recovery_develop`). Anything that does not fit (no camera look on the
+/// camera-look develop, another size) is developed in full by `develop_rgb16_recovery`.
+pub fn develop_rgb16_recovery_from(bytes: &[u8], ev: f32, mut default: ImageBuffer<Rgb<u16>, Vec<u16>>, settings: &[u8])
+    -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32)), String> {
+    let settled = FrameSettings::from_bytes(settings).filter(|s| s.for_camera_look);
+    let look = settled.as_ref().and_then(|settings| settings.camera_look.as_ref());
+    let Some(look) = look.filter(|_| ev < 0.0 && ev.is_finite()) else {
+        return develop_rgb16_recovery(bytes, ev, true);
+    };
+    let ev = ev.max(-crate::scene_develop::RECOVERY_MAX_EV);
+    let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
+    let lens = correct_sensor(bytes, &mut raw);
+    let base = crate::scene_develop::Look::for_camera_look();
+    let darker = crate::scene_develop::Look { baseline_ev: base.baseline_ev + ev, ..base };
+    let Some(mut dark) = develop_corrected(&raw, &lens, &darker, true)? else { return develop_rgb16_recovery(bytes, ev, true) };
+    look.apply(&mut dark);
+    let orientation = settled.as_ref().map_or_else(|| raw.orientation.to_u16(), |settings| settings.orientation(&raw));
+    let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
+    let (w, h) = dark.dimensions();
+    if (w as usize, h as usize) != (frame_w / 2, frame_h / 2) || (w as usize) >= frame_w {
+        return develop_rgb16_recovery(bytes, ev, true);
+    }
+    let full = if (5..=8).contains(&orientation) { (frame_h as u32, frame_w as u32) } else { (frame_w as u32, frame_h as u32) };
+    drop(raw);
+    // Every step of the fill is per pixel or reads the whole picture's histogram, so filling the upright pictures gives
+    // the same result as filling before turning them.
+    let dark = apply_orientation(dark, orientation);
+    if dark.dimensions() != default.dimensions() {
+        return develop_rgb16_recovery(bytes, ev, true);
+    }
+    crate::highlight_fill::fill_highlights(&mut default, &dark);
+    Ok((default, full))
+}
+
 /// The recovery develop: the default As shot develop with the band it rounds to pure white refilled from a second
 /// develop of the same RAW at a lower baseline exposure (`ev`, 0 to -3 EV, from `scene_develop::recovery_offset`), so
 /// highlights the sensor recorded keep their texture (`highlight_fill`). Below that band the result is exactly the
@@ -146,13 +184,33 @@ pub fn develop_rgb16_recovery(bytes: &[u8], ev: f32, half: bool) -> Result<(Imag
     let lens = correct_sensor(bytes, &mut raw);
     let base = crate::scene_develop::Look::for_camera_look();
     let darker = crate::scene_develop::Look { baseline_ev: base.baseline_ev + ev, ..base };
-    let look = crate::camera_look::embedded_preview(bytes).and_then(|preview| {
-        let fitted_on = develop_corrected(&raw, &lens, &base, true).ok().flatten()?;
-        crate::camera_look::fit(&fitted_on, &preview)
-    });
-    // Without a camera look to apply (no embedded JPEG, or not the same picture), Kestrel's own look, lowered alike.
+    // The default develop first. At half size its camera look is the one fitted on the half-size camera-look develop,
+    // which is exactly the look the darker pass needs: reused, so the half-size recovery is two develops, not three.
+    // At full size the look is still fitted on the half-size develop, so the export and the editing copy match.
+    //
+    // The darker develop does not need the look until it is applied, so on native builds it runs beside the default one
+    // (rayon; one thread in WebAssembly, where this is the same work in sequence). It is made for the camera look, the
+    // usual case; a file without one is developed again with Kestrel's own look, lowered alike, as before.
     let own = crate::scene_develop::Look { baseline_ev: crate::scene_develop::Look::default().baseline_ev + ev, ..Default::default() };
-    let Some(mut rgb16) = develop_corrected(&raw, &lens, if look.is_some() { &darker } else { &own }, half)? else {
+    // At full size, the look's half-size fit runs beside them too.
+    let fit_half = || if half { None } else {
+        crate::camera_look::embedded_preview(bytes).and_then(|preview| {
+            let fitted_on = develop_corrected(&raw, &lens, &base, true).ok().flatten()?;
+            crate::camera_look::fit(&fitted_on, &preview)
+        })
+    };
+    let (default, (darker_dev, fitted)) = rayon::join(
+        || develop_as_shot_settled(bytes, &raw, &lens, half),
+        || rayon::join(|| develop_corrected(&raw, &lens, &darker, half), fit_half),
+    );
+    let default = default?;
+    let look = match (&default, half) {
+        (Some((_, settled)), true) if settled.for_camera_look => settled.camera_look.clone(),
+        (_, true) => None,
+        (_, false) => fitted,
+    };
+    let darker_dev = if look.is_some() { darker_dev? } else { develop_corrected(&raw, &lens, &own, half)? };
+    let Some(mut rgb16) = darker_dev else {
         return develop_rgb16_sized(bytes, half);
     };
     if let Some(look) = &look {
@@ -160,7 +218,7 @@ pub fn develop_rgb16_recovery(bytes: &[u8], ev: f32, half: bool) -> Result<(Imag
     }
     // The default develop, with only its near-white band refilled from the darker one (highlight_fill.rs): midtones
     // and colours stay exactly the default's.
-    let (rgb16, orientation) = match develop_as_shot_settled(bytes, &raw, &lens, half)? {
+    let (rgb16, orientation) = match default {
         Some((mut default, settings)) => { crate::highlight_fill::fill_highlights(&mut default, &rgb16); (default, settings.orientation(&raw)) }
         None => (rgb16, raw.orientation.to_u16()),
     };
@@ -189,6 +247,15 @@ pub fn rgb16_bytes(image: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> Vec<u8> {
         out.extend_from_slice(&sample.to_le_bytes());
     }
     out
+}
+
+/// A picture in the `rgb16_bytes` layout back as an image, or None when the bytes are not that layout.
+pub fn rgb16_from_bytes(layout: &[u8]) -> Option<ImageBuffer<Rgb<u16>, Vec<u16>>> {
+    let header = layout.get(..8)?;
+    let (w, h) = (u32::from_le_bytes(header[0..4].try_into().ok()?), u32::from_le_bytes(header[4..8].try_into().ok()?));
+    let samples = &layout[8..];
+    if samples.len() != (w as usize).checked_mul(h as usize)?.checked_mul(6)? { return None; }
+    ImageBuffer::from_raw(w, h, samples.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect())
 }
 
 pub fn develop_jpeg(bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -830,6 +897,28 @@ mod tests {
             checked += 1;
         }
         eprintln!("{checked} real files: the half develop's full size matches the full develop");
+    }
+
+    /// Real files: the half-size recovery made from the kept default develop and its frame settings (one develop) is
+    /// the recovery develop (two), bit for bit. A file without a usable camera look still gets the full recovery develop.
+    #[test]
+    fn recovery_from_the_kept_default_is_the_recovery_develop() {
+        let folder = std::env::var_os("KESTREL_RAW_SAMPLES").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../raw-samples"));
+        let Ok(entries) = std::fs::read_dir(&folder) else { eprintln!("skipped: no RAW samples"); return };
+        let mut checked = 0;
+        for path in entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.is_file()) {
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let Ok((default, _, settings)) = super::develop_rgb16_half_settled(&bytes) else { continue };
+            let ev = crate::recovery_offset_of(&bytes).unwrap().min(-0.5);
+            let (expected, expected_size) = super::develop_rgb16_recovery(&bytes, ev, true).unwrap();
+            let kept = settings.map(|s| s.to_bytes()).unwrap_or_default();
+            let (got, got_size) = super::develop_rgb16_recovery_from(&bytes, ev, default, &kept).unwrap();
+            assert_eq!(got_size, expected_size, "{}", path.display());
+            assert!(got.as_raw() == expected.as_raw(), "{}: the recovery from the kept default differs", path.display());
+            checked += 1;
+        }
+        eprintln!("{checked} real files: recovery from the kept default = recovery develop");
     }
 
     #[test]

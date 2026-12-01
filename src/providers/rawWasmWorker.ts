@@ -4,6 +4,9 @@
  *   in  { type: 'develop', id, url, bytes }           out { type: 'developed', id, jpeg } or { type: 'error', id, message }
  *   in  { type: 'develop16', id, url, bytes }         out { type: 'developed16', id, picture } or { type: 'error', id, message }
  *   in  { type: 'develop16half', id, url, bytes }     out { type: 'developed16', id, picture, fullSize } or { type: 'error', id, message }
+ *   in  { type: 'develop16recovery', id, url, bytes, ev, half }  out { type: 'developed16', id, picture, fullSize } or { type: 'error', id, message }
+ *   in  { type: 'develop16recoveryfrom', id, url, bytes, ev, picture, settings }  out { type: 'developed16', id, picture, fullSize } or { type: 'error', id, message }
+ *   in  { type: 'recoveryOffset', id, url, bytes }    out { type: 'offset', id, ev }       or { type: 'error', id, message }
  *   in  { type: 'mode', id, url, prefix, fileLength } out { type: 'mode', id, mode }      or { type: 'error', id, message }
  *   in  { type: 'as-shot', id, url, bytes }           out { type: 'as-shot', id, white } (white null when the file gives none)
  *   in  { type: 'region-open', id, url, key, bytes, settings }  out { type: 'region-opened', id, settings, size }
@@ -72,6 +75,23 @@ scope.onmessage = async (event: MessageEvent) => {
       scope.postMessage({ type: 'region-closed', id: message.id });
     } else if (message.type === 'as-shot') {
       scope.postMessage({ type: 'as-shot', id: message.id, white: raw.asShotWhite(new Uint8Array(message.bytes as ArrayBuffer)) });
+    } else if (message.type === 'develop16recovery') {
+      // The recovery develop (src/core/highlightRecovery.ts): half size for editing copies, full size for exports and 100%.
+      const developed = raw.develop16Recovery(new Uint8Array(message.bytes as ArrayBuffer), Number(message.ev), message.half === true);
+      if (!developed) throw new Error('This build of the RAW decoder cannot bring highlights back.');
+      if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) instance = null;
+      scope.postMessage({ type: 'developed16', id: message.id, picture: developed.picture.buffer, fullSize: developed.fullSize }, [developed.picture.buffer]);
+    } else if (message.type === 'develop16recoveryfrom') {
+      // The half-size recovery from the default half develop the page kept and its look: one develop instead of two.
+      const developed = raw.develop16RecoveryFrom(new Uint8Array(message.bytes as ArrayBuffer), Number(message.ev),
+        new Uint8Array(message.picture as ArrayBuffer), new Uint8Array(message.settings as ArrayBuffer));
+      if (!developed) throw new Error('This build of the RAW decoder cannot bring highlights back.');
+      if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) instance = null;
+      scope.postMessage({ type: 'developed16', id: message.id, picture: developed.picture.buffer, fullSize: developed.fullSize }, [developed.picture.buffer]);
+    } else if (message.type === 'recoveryOffset') {
+      const ev = raw.recoveryOffset(new Uint8Array(message.bytes as ArrayBuffer));
+      if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) instance = null;
+      scope.postMessage({ type: 'offset', id: message.id, ev });
     } else if (message.type === 'mode') {
       scope.postMessage({ type: 'mode', id: message.id, mode: raw.sensorMode(new Uint8Array(message.prefix as ArrayBuffer), message.fileLength) });
     }

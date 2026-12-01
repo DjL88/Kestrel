@@ -13,6 +13,7 @@
  * (they read the whole frame), no denoise zones, and a finish that is already tile-safe (master16 `finishTileSafe`).
  * Anything else keeps the whole-picture detail develop, so the picture is never different from what it should be.
  */
+import { recoveryEvOf } from '../../core/highlightRecovery';
 import { finishTileSafe } from '../../core/master16';
 import { hasDenoiseZones } from '../../core/denoiseZones';
 import { ownDenoiseStrength } from '../../core/noiseReduction';
@@ -27,6 +28,9 @@ export const REGION_MARGIN_MIN = 256;
 
 /** The edit gives the same pixels on part of the picture as on the whole, so a region develop can carry it. */
 export function regionSafe(recipe: PhotoEdit): boolean {
+  // The region develop is the default develop: with the highlights brought back (highlightRecovery.ts) the 100% view
+  // develops the whole picture with them instead, so it matches the editing copy and the export.
+  if (recoveryEvOf(recipe) !== undefined) return false;
   if (ownDenoiseStrength(recipe) > 0) return false;
   if (recipe.heal && recipe.heal.length > 0) return false;
   if (hasDenoiseZones(recipe.denoiseZones)) return false;

@@ -94,6 +94,9 @@
 .v3-screen-word { max-width: 34ch; overflow: hidden; text-overflow: ellipsis; }
 .v3-screen-word[data-covered="no"]::before { content: "◌ "; }
 .v3-screen-word[data-covered="yes"]::before { content: "● "; }
+/* Highlights being brought back: a word, the seconds, and a thin estimated bar; no animation (reduced motion holds anyway). */
+.v3-bright-word { display: inline-flex; align-items: center; gap: 0.4em; }
+.v3-bright-progress { inline-size: 6em; block-size: 0.5em; }
 .v3-render-word[data-render="preview"]::before { content: "◔ "; }
 .v3-render-word[data-render="refining"]::before { content: "◑ "; }
 .v3-render-word[data-render="exact"]::before { content: "● "; }

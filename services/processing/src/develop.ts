@@ -21,7 +21,11 @@ export class ProcessingRefusal extends Error {
 
 export interface Developer {
   readonly kind: 'native' | 'wasm';
-  develop16(file: Uint8Array): Promise<Rgb16Image>;
+  /**
+   * The full-size develop; with `recoveryEv` below 0, the recovery develop (src/core/highlightRecovery.ts), the same
+   * picture the device develops for that recipe.
+   */
+  develop16(file: Uint8Array, recoveryEv?: number): Promise<Rgb16Image>;
   /**
    * InFlight's JPEG of a 16-bit picture at quality 1..100 (crates/kestrel-raw/src/jpeg_encode.rs: natively
    * `inflight-jpeg`, else the WebAssembly). Null when neither is there; then render.ts uses src/core/jpegEncode.ts,
@@ -42,11 +46,17 @@ export class WasmDeveloper implements Developer {
   private instance: RawWasm | null = null;
   constructor(private readonly module: WebAssembly.Module) {}
 
-  async develop16(file: Uint8Array): Promise<Rgb16Image> {
+  async develop16(file: Uint8Array, recoveryEv?: number): Promise<Rgb16Image> {
     const raw = this.instance ??= await instantiateRawWasm(this.module);
     let bytes: Uint8Array;
     try {
-      bytes = raw.develop16(file);
+      if (recoveryEv !== undefined && recoveryEv < 0) {
+        const recovered = raw.develop16Recovery(file, recoveryEv, false);
+        if (!recovered) throw new Error('This RAW file could not be developed with its highlights brought back.');
+        bytes = recovered.picture;
+      } else {
+        bytes = raw.develop16(file);
+      }
     } catch (error) {
       this.instance = null; // never reuse a module that may be in a broken state
       const said = error instanceof Error && /^This (RAW file|device)/.test(error.message) ? error.message.replace('This device ran out of room', 'The service ran out of room').replace(' InFlight keeps using the preview stored in the file.', '') : 'This RAW file could not be read.';
@@ -125,9 +135,11 @@ export class NativeDeveloper implements Developer {
     });
   }
 
-  develop16(file: Uint8Array): Promise<Rgb16Image> {
+  develop16(file: Uint8Array, recoveryEv?: number): Promise<Rgb16Image> {
+    // Thousandths of an EV, as the WebAssembly develop rounds it, so both give the same picture.
+    const args = recoveryEv !== undefined && recoveryEv < 0 ? ['--recovery-ev', String(Math.max(-3000, Math.round(recoveryEv * 1000)) / 1000)] : [];
     return new Promise((resolve, reject) => {
-      const child = spawn(this.program, [], { stdio: ['pipe', 'pipe', 'pipe'], env: this.env() });
+      const child = spawn(this.program, args, { stdio: ['pipe', 'pipe', 'pipe'], env: this.env() });
       const parts: Buffer[] = [];
       let total = 0;
       let said = '';

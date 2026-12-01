@@ -29,7 +29,7 @@ type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer }
   | { type: 'region'; id: number; picture: ArrayBuffer; x: number; y: number }
   | { type: 'region-closed'; id: number }
   | { type: 'as-shot'; id: number; white: { kelvin: number; duv: number } | null }
-  | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'error'; id: number; message: string };
+  | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'offset'; id: number; ev: number | null } | { type: 'error'; id: number; message: string };
 
 /**
  * The decoder workers (rawDevelopPool.ts). One by default, as before: a 45-megapixel frame needs about 1.6 GB while it
@@ -114,6 +114,42 @@ export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptio
 export async function developRawHalfInBrowser(file: Blob, options: { signal?: AbortSignal } = {}): Promise<HalfDevelopInBrowser> {
   void options;
   return developRaw16HalfInBrowser(file, { background: true });
+}
+
+/**
+ * The recovery develop (src/core/highlightRecovery.ts): the default develop with its pure-white band refilled from a
+ * develop `ev` darker (below 0). `half` for editing copies (same size rules as `developRaw16HalfInBrowser`), else the
+ * full size for exports and the 100% view. Same queue and time limit as the other develops.
+ */
+export async function developRaw16RecoveryInBrowser(file: Blob, ev: number, half: boolean, options: RawAskOptions = {}): Promise<HalfDevelopInBrowser> {
+  const bytes = await file.arrayBuffer();
+  const reply = await ask({ type: 'develop16recovery', bytes, ev, half }, [bytes], options);
+  if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
+  // No region-develop settings: the detail view's region develop is the default develop.
+  return { picture: reply.picture, fullSize: reply.fullSize ?? null, settings: null };
+}
+
+/**
+ * The half-size recovery from a default half develop already made (`picture`, as `developRaw16HalfInBrowser` gave it)
+ * and its frame `settings` (`HalfDevelopInBrowser.settings`, which carry its camera look): only the darker develop runs, so about half the time, and the same picture bit for bit
+ * (crates/kestrel-raw, `develop_rgb16_recovery_from`). Both buffers are handed over (transferred).
+ */
+export async function developRaw16RecoveryFromInBrowser(file: Blob, ev: number, picture: ArrayBuffer, settings: ArrayBuffer, options: RawAskOptions = {}): Promise<HalfDevelopInBrowser> {
+  const bytes = await file.arrayBuffer();
+  const reply = await ask({ type: 'develop16recoveryfrom', bytes, ev, picture, settings }, [bytes, picture, settings], options);
+  if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
+  return { picture: reply.picture, fullSize: reply.fullSize ?? null, settings: null };
+}
+
+/**
+ * How far the recovery develop would lower this RAW's exposure, in EV (0 to -3; 0 = nothing recorded above white), or
+ * null when this decoder cannot say. Reads the sensor data once, on the background worker.
+ */
+export async function recoveryOffsetInBrowser(file: Blob, options: RawAskOptions = {}): Promise<number | null> {
+  const bytes = await file.arrayBuffer();
+  const reply = await ask({ type: 'recoveryOffset', bytes }, [bytes], { background: true, ...options });
+  if (reply.type !== 'offset') throw new Error('This RAW file could not be read.');
+  return reply.ev;
 }
 
 /** A half-size develop for the page: the picture (`parseRgb16` layout) and the full develop's size. */

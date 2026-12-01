@@ -89,6 +89,8 @@ interface RawExports {
   kr_sensor_mode(pointer: number, length: number, fileLength: number): number;
   /** The recovery develop and its exposure offset; binaries built before them don't have them. */
   kr_develop16_recovery?(pointer: number, length: number, evMilli: number, half: number): number;
+  kr_take_look?(): number;
+  kr_develop16_recovery_from?(pointer: number, length: number, evMilli: number, picture: number, pictureLength: number, look: number, lookLength: number): number;
   kr_recovery_offset?(pointer: number, length: number): number;
   /** InFlight's JPEG encoder (kestrel_raw::jpeg_encode); binaries built before it don't have it. */
   kr_encode_jpeg16?(pointer: number, length: number, quality: number): number;
@@ -176,6 +178,12 @@ export interface RawWasm {
    * from a binary built before it.
    */
   develop16Recovery(file: Uint8Array, ev: number, half: boolean): HalfDevelop | null;
+  /**
+   * The half-size recovery from a kept default half develop (`picture`, `develop16Half`'s layout) and its `settings`: one
+   * develop instead of two, the same picture as `develop16Recovery(file, ev, true)` bit for bit. Null from a binary
+   * before it.
+   */
+  develop16RecoveryFrom(file: Uint8Array, ev: number, picture: Uint8Array, settings: Uint8Array): HalfDevelop | null;
   /**
    * InFlight's JPEG of a 16-bit picture (`develop16`'s layout) at quality 1..100: the same bytes as
    * src/core/jpegEncode.ts and the native `inflight-jpeg`. Null from a binary built before the encoder.
@@ -281,6 +289,16 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
       const settingsLength = settled ? raw.kr_settings_len?.() ?? 0 : 0;
       const settings = settingsLength > 0 ? new Uint8Array(raw.memory.buffer, raw.kr_settings_pointer!(), settingsLength).slice() : null;
       return { picture, fullSize: width > 0 && height > 0 ? { width, height } : null, settings };
+    },
+    develop16RecoveryFrom(file, ev, picture, settings) {
+      if (!raw.kr_develop16_recovery_from) return null;
+      const milli = Math.max(-3000, Math.min(0, Math.round(ev * 1000)));
+      const developed = withInput(picture, (picturePointer) => withInput(settings, (settingsPointer) =>
+        run(file, (pointer, length) => raw.kr_develop16_recovery_from!(pointer, length, milli, picturePointer, picture.length, settingsPointer, settings.length))));
+      const width = raw.kr_full_width?.() ?? 0;
+      const height = raw.kr_full_height?.() ?? 0;
+      // No region-develop settings: the detail view's region develop is the default develop, not this one.
+      return { picture: developed, fullSize: width > 0 && height > 0 ? { width, height } : pictureSize(developed), settings: null };
     },
     canRegion: () => typeof raw.kr_region_open === 'function' && typeof raw.kr_region === 'function',
     regionOpen(file, settings) {

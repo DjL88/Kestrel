@@ -13,6 +13,7 @@ import { SCREEN_SHARPEN, sharpenForScreen } from '../../../src/core/outputSharpe
 import { PROCESSING_PROTOCOL } from '../../../src/core/processingTarget';
 import { fitLongEdge } from '../../../src/v3/engine/helpers';
 import { ProcessingRefusal, type Developer } from './develop';
+import { recoveryEvOf } from '../../../src/core/highlightRecovery';
 
 export { ProcessingRefusal, RawDecoder } from './develop';
 
@@ -29,7 +30,8 @@ export async function processOriginal(header: ProcessingRequestHeader, original:
   const blocker = master16Blocker(header.recipe, header.framing);
   if (blocker) throw new ProcessingRefusal('EDIT_NOT_SUPPORTED', blocker);
 
-  let picture: Rgb16Image | null = await developer.develop16(original);
+  // Highlights brought back when the recipe asks (src/core/highlightRecovery.ts): the device's own develop for it.
+  let picture: Rgb16Image | null = await developer.develop16(original, recoveryEvOf(header.recipe));
   try {
     picture = frameAndEditRgb16(picture, 0, header.recipe, header.framing);
   } catch {

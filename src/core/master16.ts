@@ -89,6 +89,8 @@ const EXPORT_EDIT_KEYS = new Set([
   'exposure', 'warmth', 'tint', 'rolloff', 'colour', 'brightness', 'contrast', 'highlights',
   'shadows', 'whites', 'blacks', 'vibrance', 'texture', 'clarity',
   'sharpen', 'denoise', 'denoiseLuminance', 'denoiseOwn', 'denoiseZones', 'masks', 'curve', 'mixer', 'whiteBalance', 'grade', 'channelCurves', 'calibration', 'vignette', 'grain', 'dehaze', 'lateralCa', 'defringe', 'lens', 'captureSharpen', 'deblur', 'heal',
+  // A RAW develop input (highlightRecovery.ts): already in the developed picture, so nothing to do here but check it.
+  'recoveryEv',
 ]);
 
 /** Stop rather than quietly export a future or malformed edit that this
@@ -117,6 +119,7 @@ export function master16Blocker(edit: PhotoEdit | undefined, framing: PhotoFrami
     if (edit.vignette !== undefined && !validVignette(edit.vignette)) return 'The saved vignette is invalid, so no 16-bit TIFF was made.';
     if (edit.dehaze !== undefined && !validDehaze(edit.dehaze)) return 'The saved dehaze is invalid, so no 16-bit TIFF was made.';
     if (edit.captureSharpen !== undefined && !validCaptureSharpen(edit.captureSharpen)) return 'The saved capture sharpening is invalid, so no 16-bit TIFF was made.';
+    if (edit.recoveryEv !== undefined && !(edit.recoveryEv >= -3 && edit.recoveryEv <= 0)) return 'The saved highlight recovery is invalid, so no 16-bit TIFF was made.';
     if (edit.deblur !== undefined && !(edit.deblur >= 0 && edit.deblur <= 1)) return 'The saved deblur is invalid, so no 16-bit TIFF was made.';
     if (edit.lens !== undefined && !validLens(edit.lens)) return 'The saved lens correction is invalid, so no 16-bit TIFF was made.';
     if (edit.lateralCa !== undefined && !validLateralCa(edit.lateralCa)) return 'The saved colour edge correction is invalid, so no 16-bit TIFF was made.';

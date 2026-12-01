@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { padded, regionCovers, regionFor, regionMargin, regionSafe } from './regionDetail';
-import type { PhotoEdit } from '../../core/photoEdits';
+import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 
 const Z8 = { width: 8256, height: 5504 };
 
@@ -46,4 +46,9 @@ test('only edits that are the same on part of the picture use the region develop
   assert.equal(regionSafe({ denoiseOwn: 1 } as PhotoEdit), false, 'own denoise reads the whole frame');
   assert.equal(regionSafe({ heal: [{ x: 0.5, y: 0.5, r: 0.01 }] } as unknown as PhotoEdit), false, 'heal copies from anywhere');
   assert.equal(regionSafe({ vignette: 0.3 } as unknown as PhotoEdit), false, 'not tile-safe');
+});
+
+test('the region develop is the default develop: never used with the highlights brought back', () => {
+  assert.equal(regionSafe({ ...DEFAULT_EDIT, recoveryEv: -1.5 }), false);
+  assert.equal(regionSafe({ ...DEFAULT_EDIT }), true);
 });

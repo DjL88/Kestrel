@@ -26,7 +26,8 @@ export const AUTO_PARTS: readonly AutoPartId[] = ['lift', 'highlights', 'cast', 
 /** The global recipe fields each part owns. `background`, `subject` and `separation` own masks, not fields. */
 export const AUTO_PART_FIELDS: Readonly<Record<AutoPartId, readonly (keyof PhotoEdit)[]>> = {
   lift: ['exposure', 'shadows'],
-  highlights: ['highlights', 'rolloff'],
+  // recoveryEv: the develop that brings blown highlights back (highlightRecovery.ts) belongs with Auto's highlights.
+  highlights: ['highlights', 'rolloff', 'recoveryEv'],
   cast: ['warmth', 'tint'],
   points: ['blacks', 'whites'],
   finish: ['contrast', 'vibrance'],

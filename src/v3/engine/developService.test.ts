@@ -16,6 +16,16 @@ function fakes(native: boolean, web: boolean, nativeResult?: Promise<ArrayBuffer
     developNativeHalf: async () => { calls.push('native-half'); return nativeHalfResult ? nativeHalfResult : { picture: new ArrayBuffer(12), fullSize: { width: 6000, height: 4000 } }; },
     developWasm: async (_file, options) => { calls.push(`wasm:${options.timeoutMs ?? '-'}`); return new ArrayBuffer(32); },
     developWasmHalf: async (_file, options) => { calls.push(`wasm-half:${options.timeoutMs ?? '-'}`); return { picture: new ArrayBuffer(8), fullSize: { width: 40, height: 30 } }; },
+    developWasmRecovery: async (_file, ev, half, options) => {
+      calls.push(`wasm-recovery:${ev}:${half ? 'half' : 'full'}:${options.timeoutMs ?? '-'}:${'recoveryEv' in options ? 'leaked' : 'clean'}`);
+      return { picture: new ArrayBuffer(half ? 4 : 64), fullSize: { width: 40, height: 30 } };
+    },
+    developWasmRecoveryFrom: async (_file, ev, seed, options) => {
+      calls.push(`wasm-recovery-from:${ev}:${seed.picture.byteLength}:${seed.settings.byteLength}:${'recoverySeed' in options ? 'leaked' : 'clean'}`);
+      return { picture: new ArrayBuffer(6), fullSize: { width: 40, height: 30 } };
+    },
+    developNativeRecovery: async (_file, ev, half) => { calls.push(`native-recovery:${ev}:${half ? 'half' : 'full'}`); return { picture: new ArrayBuffer(half ? 2 : 128), fullSize: half ? { width: 40, height: 30 } : null }; },
+    recoveryOffset: async () => { calls.push('offset'); return -1.5; },
   };
   return { deps, calls };
 }
@@ -201,4 +211,69 @@ test('a develop from disk where there is no native decoder reads the original an
   const buffer = await develop.developFullFrom(async () => { throw new Error('never called'); }, async () => raw, { timeoutMs: 7 });
   assert.equal(buffer.byteLength, 32);
   assert.deepEqual(calls, ['wasm:7']);
+});
+
+test('the recovery develop: native on desktop (half for edits, full for exports), WebAssembly in the browser; absent or 0 is the usual route', async () => {
+  for (const native of [true, false]) {
+    const { deps, calls } = fakes(native, true);
+    const develop = createDevelopService(deps);
+    const half = await develop.developHalf(raw, { recoveryEv: -1.25, timeoutMs: 50 });
+    assert.equal(half.picture.byteLength, native ? 2 : 4);
+    assert.deepEqual(half.fullSize, { width: 40, height: 30 });
+    assert.equal((await develop.developFull(raw, { recoveryEv: -1.25 })).byteLength, native ? 128 : 64);
+    assert.equal(await develop.recoveryOffset(raw), -1.5);
+    await develop.developFull(raw, { recoveryEv: 0 });
+    await develop.developFull(raw, {});
+    assert.deepEqual(calls, native
+      ? ['native-recovery:-1.25:half', 'native-recovery:-1.25:full', 'offset', 'native', 'native']
+      : ['wasm-recovery:-1.25:half:50:clean', 'wasm-recovery:-1.25:full:-:clean', 'offset', 'wasm:-', 'wasm:-']);
+  }
+});
+
+test('desktop: a failed native recovery develop falls back once to WebAssembly, and says so', async () => {
+  const { deps, calls } = fakes(true, true);
+  deps.developNativeRecovery = async () => { calls.push('native-recovery'); throw new Error('bridge'); };
+  const told: unknown[] = [];
+  const develop = createDevelopService(deps);
+  assert.equal((await develop.developHalf(raw, { recoveryEv: -1, onFallback: (e) => told.push(e) })).picture.byteLength, 4);
+  assert.deepEqual(calls, ['native-recovery', 'wasm-recovery:-1:half:-:clean']);
+  assert.equal(told.length, 1);
+});
+
+test('no WebAssembly decoder: the native recovery develop still runs, its failure stands, and no offset is offered', async () => {
+  const { deps, calls } = fakes(true, false);
+  const develop = createDevelopService(deps);
+  assert.equal((await develop.developFull(raw, { recoveryEv: -1 })).byteLength, 128);
+  deps.developNativeRecovery = async () => { throw new Error('bridge'); };
+  await assert.rejects(develop.developFull(raw, { recoveryEv: -1 }), /bridge/);
+  assert.equal(await develop.recoveryOffset(raw), null);
+  assert.deepEqual(calls, ['native-recovery:-1:full']);
+  const none = createDevelopService(fakes(false, false).deps);
+  await assert.rejects(none.developFull(raw, { recoveryEv: -1 }), /cannot bring highlights back/);
+});
+
+test('a kept default half develop and its frame settings: the browser half recovery is made from them; the native route, full size and no seed are unchanged', async () => {
+  const seed = { picture: new ArrayBuffer(10), settings: new ArrayBuffer(3) };
+  const web = fakes(false, true);
+  const develop = createDevelopService(web.deps);
+  assert.equal((await develop.developHalf(raw, { recoveryEv: -2, recoverySeed: seed })).picture.byteLength, 6);
+  await develop.developFull(raw, { recoveryEv: -2, recoverySeed: seed });
+  await develop.developHalf(raw, { recoveryEv: -2 });
+  assert.deepEqual(web.calls, ['wasm-recovery-from:-2:10:3:clean', 'wasm-recovery:-2:full:-:clean', 'wasm-recovery:-2:half:-:clean']);
+  const desktop = fakes(true, true);
+  await createDevelopService(desktop.deps).developHalf(raw, { recoveryEv: -2, recoverySeed: seed });
+  assert.deepEqual(desktop.calls, ['native-recovery:-2:half']);
+});
+
+test('a recovery export from disk: the app develops the linked original with the highlights back; WebAssembly recovery is the fallback', async () => {
+  const { deps, calls } = fakes(true, true);
+  const develop = createDevelopService(deps);
+  let reads = 0;
+  const original = async () => { reads += 1; return raw; };
+  const told: unknown[] = [];
+  const fellBack = await develop.developFullFrom(async () => { throw new Error('native failed'); }, original, { recoveryEv: -1.5, onFallback: (e) => told.push(e) });
+  assert.equal(fellBack.byteLength, 64, 'the WebAssembly recovery develop, not the default one');
+  assert.deepEqual(calls, ['wasm-recovery:-1.5:full:-:clean']);
+  assert.equal(reads, 1);
+  assert.equal(told.length, 1);
 });
