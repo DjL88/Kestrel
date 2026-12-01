@@ -18,7 +18,7 @@
  */
 import { cleanBorder, type BorderSpec } from './borderLayout';
 import { DEFAULT_ROWS_BLOCK, NINE_POINTS, OVERLAY_FONTS, readRowsBlock, type NinePoint, type OverlayFontId, type OverlayRowsBlock } from './overlayRows';
-import { DEFAULT_SHAPES, newShapeId, presetById, type ShareShape, type SharePresetId } from './shareShapes';
+import { DEFAULT_SHAPES, MAX_RATIO, MIN_RATIO, newShapeId, presetById, type ShareShape, type SharePresetId } from './shareShapes';
 import type { ShapeOverride } from './v3Framing';
 
 export type WatermarkKind = 'none' | 'kite' | 'image' | 'signature';
@@ -255,6 +255,50 @@ export function shareOutputs(doc: ShareDoc, photoIds: readonly string[], both: b
     }
   }
   return out;
+}
+
+/**
+ * A photo's Share set-up read back from storage (kept between sessions, V3 `shareKeep.ts`): every part is checked and
+ * anything broken is dropped, never trusted. Your frame is always there. Null when the value is not a set-up at all.
+ */
+export function cleanPhotoShare(value: unknown): PhotoShare | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Partial<Record<keyof PhotoShare, unknown>>;
+  if (!Array.isArray(v.shapes)) return null;
+  const shapes: ShareShape[] = [];
+  for (const raw of v.shapes.slice(0, 80)) {
+    const s = raw as Partial<ShareShape> | null;
+    if (!s || typeof s.id !== 'string' || !s.id || s.id.length > 40 || shapes.some((x) => x.id === s.id)) continue;
+    if (s.preset === 'custom') {
+      if (finite(s.aspect) && s.aspect >= MIN_RATIO && s.aspect <= MAX_RATIO) shapes.push({ id: s.id, preset: 'custom', aspect: s.aspect });
+    } else if (typeof s.preset === 'string' && presetById(s.preset as SharePresetId)) {
+      shapes.push({ id: s.id, preset: s.preset as SharePresetId });
+    }
+  }
+  if (!shapes.some((s) => s.id === 'frame')) shapes.unshift({ id: 'frame', preset: 'frame' });
+  const ids = shapes.map((s) => s.id);
+  const record = (x: unknown): Record<string, unknown> => (x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : {});
+  const selected = Array.isArray(v.selected) ? ids.filter((id) => (v.selected as unknown[]).includes(id)) : [...ids];
+  const overrides: Record<string, ShapeOverride> = {};
+  for (const [id, raw] of Object.entries(record(v.overrides))) {
+    const o = raw as Partial<ShapeOverride> | null;
+    if (ids.includes(id) && o && finite(o.cx) && finite(o.cy)) overrides[id] = { cx: clamp(o.cx, 0, 1), cy: clamp(o.cy, 0, 1), ...(finite(o.zoom) ? { zoom: clamp(o.zoom, 1, 8) } : {}) };
+  }
+  const finish: Record<string, ShareFinish> = {};
+  for (const [id, raw] of Object.entries(record(v.finish))) if (ids.includes(id) && raw && typeof raw === 'object') finish[id] = cleanFinish(raw as Partial<ShareFinish>);
+  const version: Record<string, ShareVersion> = {};
+  for (const [id, raw] of Object.entries(record(v.version))) if (ids.includes(id) && (raw === 'clean' || raw === 'overlay')) version[id] = raw;
+  return { shapes, selected, overrides, finish, version };
+}
+
+/**
+ * Bring kept set-ups (by photo id) into a document. A photo already set up in this window keeps what it has; the
+ * same document comes back when nothing was added, so a caller can tell nothing changed.
+ */
+export function seedPhotos(doc: ShareDoc, kept: Readonly<Record<string, PhotoShare>>): ShareDoc {
+  const fresh = Object.entries(kept).filter(([id]) => !doc.photos[id]);
+  if (!fresh.length) return doc;
+  return { template: doc.template, photos: { ...doc.photos, ...Object.fromEntries(fresh.map(([id, p]) => [id, copyPhoto(p)])) } };
 }
 
 /** A small, bounded Undo history of whole documents: each change is one step, however many photos it reached. */
