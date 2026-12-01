@@ -139,7 +139,7 @@ test('the photo you are on is kept when you go to Share or Choose and back', asy
   await expect(page.getByTestId('v3-edit-position')).toContainText('2 of 3');
   const name = (await page.getByTestId('v3-edit-position').textContent())!;
   const placeButton = (label: RegExp) => page.locator('.v3-rail, .v3-tabbar').getByRole('button', { name: label }).first();
-  await placeButton(/^Share/).click();
+  await placeButton(/^Export/).click();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-place', 'share');
   await placeButton(/^Edit/).click();
   await expect(page.getByTestId('v3-edit-position')).toContainText('2 of 3');
