@@ -56,8 +56,20 @@ export function MessageStack({ state, onDismiss, onPause }: {
   // One message at a time besides errors: the newest says what just happened, the rest are in Recent messages. A stack
   // of three covered working controls (Choose's stepper, Share's version buttons, the phone sheet).
   const others = state.showing.filter((m) => m.kind !== 'error').slice(-1);
+  // The shell knows how tall the messages are (--v3-messages-h), so a panel under them keeps room at its foot and a
+  // control reached by Tab scrolls clear of them instead of sitting hidden under a message (WCAG 2.4.11).
+  const box = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = box.current;
+    const shell = el?.closest<HTMLElement>('.v3-shell');
+    if (!el || !shell || typeof ResizeObserver !== 'function') return undefined;
+    const seen = new ResizeObserver(() => shell.style.setProperty('--v3-messages-h', `${Math.ceil(el.getBoundingClientRect().height)}px`));
+    seen.observe(el);
+    return () => { seen.disconnect(); shell.style.removeProperty('--v3-messages-h'); };
+  }, []);
   return (
     <section
+      ref={box}
       className="v3-messages"
       aria-label={T.messagesLabel}
       onPointerEnter={() => { hover.current = true; update(); }}

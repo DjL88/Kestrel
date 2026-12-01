@@ -72,12 +72,20 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
         <ExifLine photo={photo} />
         {photo.kind === 'raw' && <p className="v3-source-line">{T.chSourceRaw}</p>}
         {(() => {
-          // What it shows, from the subject labels and species packs: plainly when sure, "May be …" when not.
+          // What it shows, from the subject labels and species packs: always just the name. Below the sure share a
+          // separate "Not sure" marker (icon and words, never colour alone) says it is a suggestion.
           const line = subjectLine(photo);
           if (!line) return null;
           const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
           const species = speciesShown(photo.found?.species ?? null, kind);
-          return <p className="v3-found-line" title={species ? (species.sure ? T.tipSpeciesSure : T.tipSpeciesMayBe) : T.chTipKindGroup} data-testid="v3-found-line">{line}</p>;
+          return (
+            <p className="v3-found-line" title={species ? (species.sure ? T.tipSpeciesSure : T.tipSpeciesMayBe) : T.chTipKindGroup} data-testid="v3-found-line">
+              <span data-testid="v3-found-name">{line}</span>
+              {species && !species.sure && (
+                <span className="v3-found-unsure" data-testid="v3-found-unsure" title={T.tipSpeciesMayBe}><Icon name="unsure" size={16} /> {T.foundNotSure}</span>
+              )}
+            </p>
+          );
         })()}
       </div>
 
