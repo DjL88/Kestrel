@@ -20,7 +20,6 @@ import {
   clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
   type Size,
 } from './canvasView';
-import BrandIcon from '../../v2/ui/icons/BrandIcon';
 import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
 import { detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
@@ -259,7 +258,7 @@ export function EditPicture({
         </button>
         <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
-          <BrandIcon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
+          <Icon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
         </button>
         {tools}
       </div>
