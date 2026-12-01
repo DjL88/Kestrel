@@ -81,25 +81,34 @@ let cargoBinary: string | null = null;
 let jpegBinary: string | null = null;
 
 /** SHA-256 of the last develop's 16-bit bytes, and of the JPEG InFlight's own encoder makes from it (parity.ts). */
-let lastDigests: { developSha256: string; jpegSha256: string; jpegColourTag: string } | null = null;
+let lastDigests: { developSha256: string; jpegSha256: string; jpegColourTag: string; recoveryEv?: number; recoverySha256?: string } | null = null;
+let nativeDevelop16: string | null = null;
 
 async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   let out: Uint8Array;
   /** The JPEG this engine's own encoder made (WebAssembly kr_encode_jpeg16, or native inflight-jpeg). */
   let engineJpeg: Uint8Array;
+  /** This engine's recovery offset and the digest of its recovery develop. */
+  let recovery: { ev: number; sha256: string };
   if (engine === 'wasm') {
     wasmModule ??= new WebAssembly.Module(readFileSync(join(ROOT, 'src/assets/wasm/kestrel_raw.wasm')));
     // A fresh instance per file, so the memory of the last develop is let go.
     const raw = await instantiateRawWasm(wasmModule);
     out = raw.develop16(bytes);
     engineJpeg = raw.encodeJpeg16(out, PARITY_JPEG_QUALITY) ?? fail('this WebAssembly has no JPEG encoder (kr_encode_jpeg16): rebuild it');
+    // The recovery develop at this engine's own offset (parity.ts compares both with the native ones).
+    const ev = raw.recoveryOffset(bytes) ?? fail('this WebAssembly has no recovery develop: rebuild it');
+    const recovered = (await instantiateRawWasm(wasmModule)).develop16Recovery(bytes, ev, false) ?? fail('this WebAssembly has no recovery develop: rebuild it');
+    recovery = { ev, sha256: createHash('sha256').update(recovered.picture).digest('hex') };
   } else {
     const crate = join(ROOT, 'crates/kestrel-raw');
     if (!cargoBinary) {
-      const built = spawnSync('cargo', ['build', '--release', '--example', 'develop_full16', '--bin', 'inflight-jpeg'], { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' });
+      const built = spawnSync('cargo', ['build', '--release', '--example', 'develop_full16', '--bin', 'inflight-jpeg', '--bin', 'inflight-develop16'], { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' });
       if (built.status !== 0) throw new Error('cargo build --release --example develop_full16 --bin inflight-jpeg failed');
       const jpegExe = process.platform === 'win32' ? 'inflight-jpeg.exe' : 'inflight-jpeg';
       jpegBinary = [join(crate, 'target/release', jpegExe), join(ROOT, 'target/release', jpegExe)].find(existsSync) ?? fail('inflight-jpeg binary not found after the build');
+      const developExe = process.platform === 'win32' ? 'inflight-develop16.exe' : 'inflight-develop16';
+      nativeDevelop16 = [join(crate, 'target/release', developExe), join(ROOT, 'target/release', developExe)].find(existsSync) ?? fail('inflight-develop16 binary not found after the build');
       const exe = process.platform === 'win32' ? 'develop_full16.exe' : 'develop_full16';
       cargoBinary = [join(crate, 'target/release/examples', exe), join(ROOT, 'target/release/examples', exe)].find(existsSync) ?? fail('develop_full16 binary not found after the build');
     }
@@ -111,6 +120,12 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
     const encoded = spawnSync(jpegBinary!, [String(PARITY_JPEG_QUALITY)], { input: out, maxBuffer: 1 << 30 });
     if (encoded.status !== 0) throw new Error(`inflight-jpeg failed: ${String(encoded.stderr).slice(0, 400)}`);
     engineJpeg = new Uint8Array(encoded.stdout);
+    const offset = spawnSync(nativeDevelop16!, ['--recovery-offset'], { input: bytes, maxBuffer: 1 << 20 });
+    if (offset.status !== 0) throw new Error(`inflight-develop16 --recovery-offset failed: ${String(offset.stderr).slice(0, 400)}`);
+    const ev = Number(String(offset.stdout).trim());
+    const recovered = spawnSync(nativeDevelop16!, ['--recovery-ev', String(ev)], { input: bytes, maxBuffer: 1 << 30 });
+    if (recovered.status !== 0) throw new Error(`inflight-develop16 --recovery-ev failed: ${String(recovered.stderr).slice(0, 400)}`);
+    recovery = { ev, sha256: createHash('sha256').update(recovered.stdout).digest('hex') };
   }
   const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
   const width = view.getUint32(0, true), height = view.getUint32(4, true);
@@ -130,6 +145,8 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
     developSha256: createHash('sha256').update(out).digest('hex'),
     jpegSha256: createHash('sha256').update(saved).digest('hex'),
     jpegColourTag: tag,
+    recoveryEv: recovery.ev,
+    recoverySha256: recovery.sha256,
   };
   return { width, height, channels: 3, data: samples, max: 65535 };
 }

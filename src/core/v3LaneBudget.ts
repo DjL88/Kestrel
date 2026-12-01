@@ -286,6 +286,11 @@ export interface DevelopPool {
   coreCap: number;
   /** Where the memory figure came from: measured free memory, the browser's device memory, or unknown (then 1). */
   memoryFrom: 'measured' | 'device' | 'unknown';
+  /**
+   * Measured free memory holds one more full-size picture than `size` develops: an export's edit and encode (one core,
+   * in the edit worker) may then run beside the next photo's develop instead of holding its slot until the file is made.
+   */
+  editBeside: boolean;
 }
 
 /**
@@ -319,5 +324,6 @@ export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
       : 1;
   const memoryCap = Math.max(1, Math.min(laneBudget({ platform, cores: facts.cores, freeMemoryBytes: free }).developSlots, peakCap));
   const coreCap = facts.route === 'native' ? memoryCap : Math.max(1, facts.budget.foreground);
-  return { size: Math.max(1, Math.min(memoryCap, coreCap)), memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown' };
+  const size = Math.max(1, Math.min(memoryCap, coreCap));
+  return { size, memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown', editBeside: measured && peakCap > size };
 }

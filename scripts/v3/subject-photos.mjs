@@ -30,6 +30,9 @@ export const SUBJECT_PHOTOS = [
   { file: 'nuthatch.jpg', commons: 'Sitta europaea891.jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Sitta europaea' },
   { file: 'osprey.jpg', commons: 'Pandion haliaetus Liminka Finland 2020-05-22.jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Pandion haliaetus' },
   { file: 'puffin.jpg', commons: 'Puffin and Green (Unsplash).jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Fratercula arctica' },
+  // Mammals for Zoom to eye's eye model (RTMPose AP-10K), 1 Dec 2026.
+  { file: 'squirrel.jpg', commons: 'Eichhörnchen (April 2025) 1.jpg', licence: 'CC0', kind: 'mammal', living: true, species: 'Sciurus vulgaris' },
+  { file: 'roedeer.jpg', commons: 'Capreolus capreolus011.jpg', licence: 'CC0', kind: 'mammal', living: true, species: 'Capreolus capreolus' },
   { file: 'lizard.jpg', commons: 'Zootoca vivipara IMG 9280 01.jpg', licence: 'CC0', kind: 'reptile', living: true, species: 'Zootoca vivipara' },
 ];
 

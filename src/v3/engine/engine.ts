@@ -32,7 +32,7 @@ import { closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevel
 import { regionFor, regionSafe } from './regionDetail';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
-import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
+import { developRawFor, rgb16Size, type HalfDeveloped, type PixelSize } from './rawSource';
 import { takeDevelopedAhead } from './developAhead';
 import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
@@ -52,6 +52,7 @@ import { openPhotoStore } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { withCameraDetails } from './cameraDetails';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
@@ -60,7 +61,7 @@ import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
-import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
+import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
@@ -338,7 +339,7 @@ export function createV3Engine(): V3Engine {
       const name = subjectNameOf(rec);
       if (!sameSubjectName(name, rec.photo.subjectName)) rec.photo = { ...rec.photo, subjectName: name };
     }
-    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch) syncPipeline(rec);
+    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch || 'decision' in patch) syncPipeline(rec);
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
@@ -371,16 +372,28 @@ export function createV3Engine(): V3Engine {
   // Opt-in hybrid pipeline: the half-size develop of picks may run on the processing service when Settings › Cloud
   // processing › Edit previews is on and it is estimated faster; on any failure it runs here (providers/hybridPipeline.ts).
   const serviceAbout = createAboutCache(() => readProcessingSettings().endpoint, (at) => fetchServiceAbout(at));
-  // Desktop (native develop): the pipeline gets no develop of its own, so it never spends a core and the memory of a
-  // WebAssembly half develop that no edit would use (pipelineDevelops); its develop stage is then skipped, not waited on.
+  // Desktop (native develop): the pipeline never runs a WebAssembly half develop that no edit would use (pipelineDevelops).
+  // Its develop stage runs only for pre-warm: the likely picks get the native half develop the edit opens anyway, at the
+  // lowest urgency, and the edit takes it (developedAhead); every other photo's develop stage is skipped at once.
+  const nativePrewarmDevelop = async (id: string): Promise<HalfDeveloped | null> => {
+    const rec = byId.get(id);
+    if (!rec || !likely.has(id) || rec.kind !== 'raw' || !canDevelopRaw) return null;
+    const file = await bytesOf(rec);
+    mark('v3:prewarm-develop', { id, route: 'native' });
+    return develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size) });
+  };
+  /** Each pipeline develop leaves a 'v3:pipeline-develop' mark when it starts ({ id }), for the set-aside spec. */
+  const markedDevelop = <F extends ((id: string, signal: AbortSignal) => Promise<unknown>) | undefined>(run: F): F => (run
+    ? ((id: string, signal: AbortSignal) => { mark('v3:pipeline-develop', { id }); return run(id, signal); }) as F
+    : run);
   const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
     ...runners,
-    develop: !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
+    develop: develop.route() === 'native' ? nativePrewarmDevelop : !pipelineDevelops(develop.route()) ? undefined : markedDevelop(withHybridHalfDevelop(runners.develop, {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
       batch: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
-    }, serviceAbout),
+    }, serviceAbout)),
   });
   const pipeline = createPhotoPipeline({
     plan: poolPlan(),
@@ -498,7 +511,10 @@ export function createV3Engine(): V3Engine {
     return picture;
   };
 
-  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
+  // A photo set aside is never a pick or likely: its develop and pre-warm are let go at once (pipeline setRole), not
+  // after the next regroup.
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.decision === 'reject' ? 'rest'
+    : photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
 
   // ---------------------------------------------------------------- pre-warm (src/core/prewarmPlan.ts)
 
@@ -1267,6 +1283,8 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- edit worker
 
   interface Waiting {
+    /** The kind of job, so a lane holding only quick hand-overs ('adopt') counts as free for an export (exportLane). */
+    cls: JobClass;
     resolve: (reply: EditReply) => void; reject: (error: Error) => void; onStarted: (waitedMs?: number) => void; onProgress?: (progress: number) => void;
   }
   interface LaneState { worker: Worker | null; waiting: Map<number, Waiting> }
@@ -1338,6 +1356,7 @@ export function createV3Engine(): V3Engine {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const done = () => { if (timer) { clearTimeout(timer); timer = null; } };
       state.waiting.set(job.job, {
+        cls,
         resolve: (value) => { done(); resolve(value); },
         reject: (error) => { done(); reject(error); },
         onStarted: (waitedMs) => {
@@ -1354,6 +1373,11 @@ export function createV3Engine(): V3Engine {
       worker.postMessage(job, transfer);
     });
   };
+
+  /** The lane for one export file: the idle one when the background lane is busy with the pick queue (exportLaneFor). */
+  const exportLane = (): Lane => exportLaneFor(
+    [...lanes.foreground.waiting.values()].map((wait) => wait.cls), [...lanes.background.waiting.values()].map((wait) => wait.cls),
+  );
 
   // ---------------------------------------------------------------- the one-at-a-time lock for full-size pictures
 
@@ -1388,7 +1412,12 @@ export function createV3Engine(): V3Engine {
   const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
-    const file = await bytesOf(rec);
+    // A RAW export on desktop: the app develops the linked original from disk itself, so the RAW is neither read into this
+    // page nor sent back across the bridge (about a second and 60 MB for a Z 8 photo). Same develop, same picture.
+    const linked = isLinked(rec.file) ? rec.file : null;
+    const atDisk = forExport && rec.kind === 'raw' && canDevelopRaw && develop.route() === 'native' && linked?.developFullNative ? linked : null;
+    // (An empty stand-in then: an export only takes the full develop, and never falls back to the embedded preview.)
+    const file = atDisk ? new File([], rec.file.name) : await bytesOf(rec);
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
@@ -1402,7 +1431,9 @@ export function createV3Engine(): V3Engine {
           let portable = false;
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
           const opened = await developRawFor(forExport, {
-            full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
+            full: () => (atDisk
+              ? develop.developFullFrom(() => atDisk.developFullNative!(), () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback })
+              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
           }, rec.fullPixels);
@@ -1447,12 +1478,16 @@ export function createV3Engine(): V3Engine {
     }
   };
 
+  /** Set aside by the person, and nobody needs its edit now: not on screen, asked for now, or wanted by a save. */
+  const setAside = (rec: Rec) => rec.photo.decision === 'reject' && rec.id !== focusId && !rec.urgent && !rec.exportWanted;
+
   /** Which lane analyses this photo: the foreground for the photo on screen or one asked for now, else the background. */
   const analyseLane = (rec: Rec): Lane => (rec.urgent || rec.id === focusId ? 'foreground' : 'background');
 
   const editOne = async (rec: Rec) => {
     if (!live(rec)) return;
     const lane = analyseLane(rec);
+    const askedNow = rec.urgent;
     rec.urgent = false;
     const wasRaw = rec.kind === 'raw';
     setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
@@ -1467,11 +1502,22 @@ export function createV3Engine(): V3Engine {
       return;
     }
     if (!live(rec)) return;
+    // Set aside while it was developing: the edit is let go here (no analyse of a photo the person has put aside), unless
+    // it is on screen or a save needs it. Its develop could not be stopped once started; it is not kept.
+    if (setAside(rec) && !askedNow) {
+      mark('v3:edit-let-go', { id: rec.id, why: 'set-aside' });
+      const shown = rec.photo.edit.auto?.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready';
+      setEdit(rec, { status: rec.photo.edit.afterUrl ? shown : 'none', progress: 0 });
+      return;
+    }
     setEdit(rec, { status: 'editing', progress: 0.2, timing: { ...rec.photo.edit.timing, developMs: now() - developAt } });
     const job = (nextJob += 1);
     const base: EditStep | null = rec.history?.present
       ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual, off: rec.restoredOff, framing: rec.restoredFraming } : null);
+    const outlineAt = now();
     await waitForOutline(rec.id);
+    // Held with the full-size slot: reported so a slow phone's walkthrough shows whether it ever matters.
+    measureSince('v3:outline-wait', outlineAt, { id: rec.id, lane });
     if (!live(rec)) return;
     // The hand route opens a photo as shot (Strength 0): Auto is measured, ready behind the Auto button, never applied unasked.
     // A pick with no route of its own yet takes the remembered setting now, and keeps it.
@@ -2771,7 +2817,11 @@ export function createV3Engine(): V3Engine {
       const framing = currentFraming(rec);
       onStepHere('waiting', 0);
       const queuedAt = now();
-      const reply = await runHeavy(HEAVY.exportFile, async () => {
+      // Where the memory holds one more full-size picture (developPool.editBeside), the slot is held for the develop only:
+      // this file's edit and encode (one core, in the edit worker) run beside the next photo's develop. Elsewhere the slot
+      // is held until the file is made, as before. Either way the file is made on its own, from the same picture.
+      const editBeside = developPool?.editBeside === true;
+      const openIt = async () => {
         measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
         if (signal?.aborted) throw new Error('msgExportCancelled');
         // Room for this full-size picture: full detail kept for a photo nobody is looking at closely goes, and a
@@ -2779,7 +2829,10 @@ export function createV3Engine(): V3Engine {
         if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
         trimDetailForRoom();
         onStepHere('developing', 0.05);
-        const opened = await openSource(rec, true);
+        return openSource(rec, true);
+      };
+      const editIt = (opened: Awaited<ReturnType<typeof openSource>>) => {
+        if (signal?.aborted) throw new Error('msgExportCancelled');
         onStepHere('editing', 0.3);
         const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
         const px = rec.photo.edit.pixels;
@@ -2787,14 +2840,17 @@ export function createV3Engine(): V3Engine {
         const hold = framing && px
           ? { subject: boxInFrame(whole.subject, framing, px.width, px.height), focus: boxInFrame(whole.focus, framing, px.width, px.height) }
           : framing ? { subject: null, focus: null } : whole;
-        return askEdit('background', {
+        return askEdit(exportLane(), {
           type: 'export', job: (nextJob += 1), source: opened.source, recipe, ...(framing && !isWholeFrame(framing) ? { framing } : {}),
           format, quality, formats, hold,
         }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length, (p) => {
           // The worker's own steps: decoding 0.1, framing and editing 0.3, encoding 0.4 to 1.
           onStepHere(p >= 0.4 ? 'saving' : 'editing', 0.3 + 0.6 * clamp(p, 0, 1));
         });
-      });
+      };
+      const reply = editBeside
+        ? await editIt(await runHeavy(HEAVY.exportFile, openIt))
+        : await runHeavy(HEAVY.exportFile, async () => editIt(await openIt()));
       if (reply.type !== 'exported') throw new Error('msgExportFailed');
       return reply;
     };
@@ -2802,7 +2858,8 @@ export function createV3Engine(): V3Engine {
     const ahead = new Map<string, Promise<Extract<EditReply, { type: 'exported' }>>>();
     /** Start the next device files (the one about to be saved, then the queue) up to the pool's size. */
     const startAhead = (next: readonly string[]) => {
-      for (const id of next.slice(0, Math.max(1, heavy.slots()))) {
+      // One more when an edit runs beside the develops (editBeside): it waits for the slot while the last file is edited.
+      for (const id of next.slice(0, Math.max(1, heavy.slots()) + (developPool?.editBeside ? 1 : 0))) {
         if (ahead.has(id) || stopped()) continue;
         const rec = byId.get(id);
         if (!exportable(rec)) continue;
@@ -2842,7 +2899,7 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            await saving.save(out.file, name);
+            await saving.save(request.cameraDetails ? await withCameraDetails(out.file, rec.photo.exif) : out.file, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -2916,7 +2973,8 @@ export function createV3Engine(): V3Engine {
         if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
-        await saving!.save(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), name);
+        const made = new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' });
+        await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name);
         files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
         tally!.returned += 1;
         progress.done += 1;

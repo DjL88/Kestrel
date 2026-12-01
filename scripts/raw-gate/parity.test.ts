@@ -13,6 +13,10 @@ test('parity passes only when every file has the same develop and the same saved
   assert.match(compareParity([row('a.NEF', 'd1', 'j1')], [row('a.NEF', 'd1', 'j1'), row('c.NEF', 'd', 'j')])[0], /c\.NEF: missing from the WebAssembly report/);
   assert.match(compareParity([], [])[0], /no files/);
   assert.match(compareParity([{ file: 'a.NEF' }], [{ file: 'a.NEF' }])[0], /no develop digest/);
+  const rec = (ev: number, sha: string) => ({ ...row('a.NEF', 'd1', 'j1'), recoveryEv: ev, recoverySha256: sha });
+  assert.deepEqual(compareParity([rec(-1.875, 'r')], [rec(-1.875, 'r')]), []);
+  assert.match(compareParity([rec(-1.875, 'r')], [rec(-1.75, 'r')])[0], /recovery offset differs/);
+  assert.match(compareParity([rec(-1.875, 'r')], [rec(-1.875, 'x')])[0], /recovery develop differs/);
 });
 
 test('parity fails a saved JPEG without the sRGB tag in either engine, or with none recorded', () => {

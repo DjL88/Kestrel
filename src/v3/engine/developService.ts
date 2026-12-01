@@ -48,6 +48,11 @@ export interface DevelopService {
   canDevelop(): boolean;
   /** The full-size 16-bit picture. With `timeoutMs`, a develop running that long rejects with `RawDevelopTimedOut`. */
   developFull(file: Blob, options?: DevelopOptions): Promise<ArrayBuffer>;
+  /**
+   * `developFull` where the desktop app reads the original itself (`native`, a linked original's `developFullNative`): the
+   * RAW is not sent across the bridge. The fallback reads it (`original`) for WebAssembly, as `developFull` does.
+   */
+  developFullFrom(native: () => Promise<ArrayBuffer>, original: () => Promise<Blob>, options?: DevelopOptions): Promise<ArrayBuffer>;
   /** The half-size picture and the full develop's size (natively in the apps, WebAssembly in the browser). */
   developHalf(file: Blob, options?: DevelopOptions): Promise<HalfDeveloped>;
 }
@@ -106,6 +111,10 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     if (via === 'wasm') return deps.developWasm(file, wasmOptions(options));
     throw new Error('This build cannot develop RAW files here.');
   };
+  const developFullFrom = async (native: () => Promise<ArrayBuffer>, original: () => Promise<Blob>, options: DevelopOptions = {}): Promise<ArrayBuffer> => {
+    if (route() !== 'native') return developFull(await original(), options);
+    return nativeThen(() => withLimit(native(), options.timeoutMs), options, async () => deps.developWasm(await original(), wasmOptions(options)));
+  };
   const developHalf = async (file: Blob, options: DevelopOptions = {}): Promise<HalfDeveloped> => {
     const via = route();
     if (via === 'wasm') return deps.developWasmHalf(file, wasmOptions(options));
@@ -119,6 +128,7 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     route,
     canDevelop: () => route() !== 'none',
     developFull,
+    developFullFrom,
     developHalf,
   };
 }
