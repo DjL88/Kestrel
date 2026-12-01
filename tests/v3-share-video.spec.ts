@@ -126,7 +126,7 @@ test('Share › Video: styles, boxes, shape, length and movement; ▶ card on Fo
       if (await done.count() && !(await done.evaluate((el: HTMLDetailsElement) => el.open))) await done.locator(':scope > summary').click();
     };
     if (phone) {
-      await page.getByTestId('v3-jobs-button').click();
+      await page.getByTestId('v3-jobs-line').click();
       const sheet = page.getByTestId('v3-jobs-sheet');
       await openDone(sheet);
       await expect(sheet.getByTestId('v3-receipt').first()).toContainText('Video · SYNTH_1.jpg');

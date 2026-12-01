@@ -1,4 +1,6 @@
 import { createOffThreadSession, type ModelInput, type ModelTensor, type OffThreadSession } from './offThreadSession';
+import { createModelSession } from './nativeSession';
+import { ortPlanForHeavyWorker } from './ortRuntime';
 import { SAM21_EXTERNAL_DATA, SAM21_TINY } from '../core/optionalModels';
 import { samMaskSize, type SamBox, type SamMask, type SamPrompt } from '../core/efficientSam';
 import { SAM2_INPUT, readSam2Answer, sam2BoxMask, sam2FromUnitPlanar, sam2PixelValues, sam2PixelValuesFrom, sam2Points, sam2TapMask, type Sam2Answer } from '../core/sam2';
@@ -33,16 +35,20 @@ export async function removeSam2(): Promise<void> {
 
 function load(): Promise<Loaded> {
   loading ??= (async () => {
-    const [encoder, encoderData, decoder, decoderData] = await Promise.all([
-      readOptionalModelFile(SAM21_TINY, 'encoder'), readOptionalModelFile(SAM21_TINY, 'encoderdata'),
-      readOptionalModelFile(SAM21_TINY, 'decoder'), readOptionalModelFile(SAM21_TINY, 'decoderdata'),
-    ]);
+    const read = (role: string) => readOptionalModelFile(SAM21_TINY, role);
+    const [decoder, decoderData] = await Promise.all([read('decoder'), read('decoderdata')]);
     // A worker that stops after loading drops both sessions, so the next reading or tap starts fresh ones.
     const onLost = () => { loading = null; encodings.clear(); };
     const [enc, dec] = await Promise.all([
-      createOffThreadSession(`${SAM21_TINY.id}.encoder`, encoder, {
-        onLost, onThisThreadFallback: false, externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: encoderData }],
-      }),
+      // The encoder (the slow step, about 11 s a photo on one WebAssembly thread) runs natively in the desktop app, about
+      // ten times faster (src/providers/nativeSession.ts); elsewhere, or if that cannot open, in its own worker on threads
+      // from the core budget where the page is cross-origin isolated (one thread if they cannot start).
+      // The decoder stays in its worker: each tap would otherwise send the 16 MB reading across, and it takes 0.3 s.
+      createModelSession(`${SAM21_TINY.id}.encoder`, { model: SAM21_TINY, graph: 'encoder', external: [{ role: 'encoderdata', path: SAM21_EXTERNAL_DATA.encoder.path }] }, read,
+        async () => createOffThreadSession(`${SAM21_TINY.id}.encoder`, await read('encoder'), {
+          onLost, onThisThreadFallback: false, externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: await read('encoderdata') }],
+          plan: ortPlanForHeavyWorker(),
+        })),
       createOffThreadSession(`${SAM21_TINY.id}.decoder`, decoder, {
         onLost, outputs: ['iou_scores', 'pred_masks', 'object_score_logits'], externalData: [{ path: SAM21_EXTERNAL_DATA.decoder.path, data: decoderData }],
       }),

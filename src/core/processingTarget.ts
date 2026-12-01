@@ -458,6 +458,14 @@ export function receiptText(receipt: ProcessingReceipt): string {
  */
 export type PipelineStage = 'measure' | 'cull' | 'develop-half' | 'develop-full' | 'analyse' | 'export';
 export const PIPELINE_STAGES: readonly PipelineStage[] = ['measure', 'cull', 'develop-half', 'develop-full', 'analyse', 'export'];
+/**
+ * Stages that always run on this device, whatever a service lists: import and culling measure a ≤512 px preview with
+ * classical maths in tens of milliseconds, less than sending it would take. No switch in Settings can send them, so the
+ * router answers `stage-off` for them before it looks at the connection or the service.
+ */
+export const DEVICE_ONLY_STAGES: ReadonlySet<PipelineStage> = new Set<PipelineStage>(['measure', 'cull']);
+/** The stages that may run on the processing service (V3's cloud contract): every stage but `DEVICE_ONLY_STAGES`. */
+export const CLOUD_CAPABLE_STAGES: readonly PipelineStage[] = PIPELINE_STAGES.filter((stage) => !DEVICE_ONLY_STAGES.has(stage));
 
 /** What the connectivity provider (src/providers/connectivity.ts) knows right now. */
 export interface ConnectionState {
@@ -554,7 +562,7 @@ export function serviceOffers(service: ProcessingServiceAbout | null, stage: Pip
 
 /**
  * Where one item of one stage runs. Pure. The cloud is chosen only when every one of these holds, in this order:
- * cloud processing on with an address; this stage switched on; a network and a service not known to be unreachable; a
+ * cloud processing on with an address; this stage may use the cloud at all (never `measure` or `cull`) and is switched on; a network and a service not known to be unreachable; a
  * consent that covers the item; the service offers the stage (and, for `analyse`, the model); the item can go (RAW stages
  * take RAW files within the service's size limit); and it is estimated clearly faster, sending and receiving included
  * (`breakEven`'s margin, the same rule as cloud saves). The photo on screen also needs a service that answered recently,
@@ -564,7 +572,7 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const here = (reason: RouteReason, deviceMs: number | null = null, cloudMs: number | null = null): StageRoute => ({ place: 'device', reason, deviceMs, cloudMs, timeoutMs: null });
   const { settings, service, connection } = context;
   if (!settings.cloudEnabled || !settings.endpoint) return here('off');
-  if (context.stages[stage] !== true) return here('stage-off');
+  if (DEVICE_ONLY_STAGES.has(stage) || context.stages[stage] !== true) return here('stage-off');
   // The connection first: a photo that could not have gone anyway says so, rather than "not confirmed".
   if (!connection.online) return here('offline');
   if (connection.service === 'unreachable') return here('unreachable');
@@ -665,6 +673,24 @@ export function stageConsentText(stage: 'develop-half' | 'analyse', files: numbe
     'Only these photos are sent, and only when that is estimated quicker; file names and your other photos stay on this device.',
     'Your originals are never changed.',
     'The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+  ].join(' ');
+}
+
+/** The stages a person can give a standing "always" for. */
+export type ConsentStage = 'develop-half' | 'analyse' | 'export';
+
+/**
+ * The words of a standing "always" for one stage at one address: what it sends, where, and how to take it back. It
+ * never claims more than the stage sends (originals for edit previews and saves, a small preview for subject models).
+ */
+export function standingConsentText(stage: ConsentStage, host: string): string {
+  const what = stage === 'develop-half' ? 'the original RAW files of your picks, to make their edit previews'
+    : stage === 'export' ? 'the original RAW files of your saves, to make the saved files'
+    : 'a small preview of each photo (never the RAW), for subject models';
+  return [
+    `Always send ${what}, to the InFlight processing service at ${host}, whenever that is estimated quicker, without asking each time.`,
+    'Your originals are never changed. The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+    'This lasts until you revoke it in Settings › Cloud processing. A different service address asks again.',
   ].join(' ');
 }
 

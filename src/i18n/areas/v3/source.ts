@@ -28,10 +28,12 @@ import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
+import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { subjects } from './subjects';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -390,6 +392,8 @@ export const source = {
   ...cloudJobs,
   // The hybrid pipeline: which stages may use cloud processing, where each stage's work ran, the offline badge.
   ...hybrid,
+  // Pre-warm: getting the likely picks ready before Edit.
+  ...prewarm,
   ...cloudAnalyse,
   ...ownAi,
 
@@ -399,4 +403,6 @@ export const source = {
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
+  ...subjects,
 };

@@ -3,6 +3,7 @@
 //! pinned SHA-256 digests (see scripts/models/manifest.json). One image in, plain text out. The text is only ever
 //! read by the app as an observation to be validated; it is never run, fetched or trusted as an edit.
 pub mod pack;
+pub mod session;
 use anyhow::{anyhow, bail, Context, Result};
 use image::{imageops::FilterType, RgbImage};
 use ort::environment::Environment;
@@ -40,6 +41,20 @@ pub struct Description {
 }
 
 fn ort_err<E: std::fmt::Display>(e: E) -> anyhow::Error { anyhow!("{e}") }
+
+static ENVIRONMENT: std::sync::Mutex<Option<Environment>> = std::sync::Mutex::new(None);
+
+/// The one ONNX Runtime environment of this process (ONNX Runtime allows only one), shared by every model here: the
+/// vision-language model and V3's native pack sessions (session.rs). Telemetry off, CPU only. Made on first use.
+pub fn shared_environment() -> Result<Environment> {
+    let mut held = ENVIRONMENT.lock().map_err(|_| anyhow!("the model runtime is unavailable"))?;
+    if let Some(environment) = held.as_ref() { return Ok(environment.clone()) }
+    let environment = ort::init().with_telemetry(false)
+        .with_execution_providers([ort::ep::CPU::default().build()])
+        .build().map_err(ort_err)?;
+    *held = Some(environment.clone());
+    Ok(environment)
+}
 
 fn tensor_f32(shape: Vec<usize>, data: Vec<f32>) -> Result<DynValue> {
     Ok(Tensor::from_array((shape, data)).map_err(ort_err)?.into_dyn())
@@ -87,11 +102,9 @@ impl VisionModel {
     /// `dir` holds `tokenizer.json` and `onnx/{vision_encoder,embed_tokens,decoder_model_merged}_int8.onnx`.
     pub fn load(dir: &Path, threads: usize) -> Result<Self> {
         let started = Instant::now();
-        // Telemetry is switched off explicitly: this model runs with the network off, and nothing is sent anywhere.
-        let environment = ort::init().with_telemetry(false)
-            // CPU only: the accelerator back ends cannot take the empty first-step cache, and results should not depend on the machine.
-            .with_execution_providers([ort::ep::CPU::default().build()])
-            .build().map_err(ort_err)?;
+        // Telemetry is switched off explicitly: this model runs with the network off, and nothing is sent anywhere. CPU only:
+        // the accelerator back ends cannot take the empty first-step cache, and results should not depend on the machine.
+        let environment = shared_environment()?;
         let session = |name: &str| -> Result<Session> {
             Session::builder(&environment).map_err(ort_err)?
                 .with_auto_device(AutoDevicePolicy::PreferCPU).map_err(ort_err)?
