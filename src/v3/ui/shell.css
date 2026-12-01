@@ -549,7 +549,7 @@
   border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface);
 }
 .v3-source-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--text-primary); }
-.v3-source-mark { width: 22px; height: 22px; }
+svg.v3-source-mark, .v3-source-icon .v3-source-mark { width: 22px; height: 22px; }
 .v3-source-text { display: flex; flex-direction: column; gap: 1px; font-size: 13px; min-width: 0; }
 .v3-source-text strong { font-size: 14px; }
 
@@ -742,3 +742,7 @@
 .v3-usage-topup { align-self: flex-start; }
 /* Settings › Drives › NAS: the form opens under its row, full width. */
 .v3-nas-form { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+
+/* Jobs: new results are a small dot beside "Jobs" (the warning sign when one failed); the word is its name. */
+.v3-jobs-new { display: inline-flex; align-items: center; margin-left: 2px; }
+.v3-jobs-new-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
