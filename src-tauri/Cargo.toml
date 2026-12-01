@@ -30,6 +30,8 @@ tauri-plugin-persisted-scope = "2"
 tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# Android sends a file to a native command as base64 text (src-tauri/src/sent_file.rs): its web view cannot send raw bytes.
+base64 = "0.22"
 
 # InFlight's own RAW develop (crates/kestrel-raw) on every platform the app installs on: desktop, and phones and tablets
 # (Android, iOS), where V3 develops natively on every core instead of in the web view's WebAssembly (one core).

@@ -35,3 +35,15 @@ test('the native half develop\'s answer: the full develop\'s size, then the pict
   assert.equal(splitHalfAnswer(answer.buffer).fullSize, null);
   assert.throws(() => splitHalfAnswer(new ArrayBuffer(4)));
 });
+
+test('Android sends a native develop the file as base64; elsewhere as bytes', async () => {
+  const { nativeFileArgument, fileBase64 } = await import('./rawDevelop');
+  const bytes = new Uint8Array(0x8000 * 3 * 2 + 7).map((_, index) => (index * 31 + 7) & 0xff);
+  const file = new Blob([bytes]);
+  const expected = Buffer.from(bytes).toString('base64');
+  assert.equal(await fileBase64(file), expected);
+  assert.deepEqual(await nativeFileArgument(file, true), { base64: expected });
+  const sent = await nativeFileArgument(file, false);
+  assert.ok(sent instanceof Uint8Array);
+  assert.deepEqual(Array.from(sent as Uint8Array), Array.from(bytes));
+});
