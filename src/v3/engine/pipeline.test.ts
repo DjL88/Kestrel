@@ -464,3 +464,12 @@ test('replacing the same id invalidates an outstanding answer for its old file',
     assert.equal(reads, 2);
   } finally { p.dispose(); }
 });
+
+test('a pick that came back prepared from an earlier session is not developed or edited ahead, and is still ready to edit', async () => {
+  const log: string[] = [];
+  const p = createPhotoPipeline({ plan, runners: stubRunners(log) });
+  p.add(photo('a', { role: 'pick', prepared: () => true }));
+  await settle();
+  assert.deepEqual(p.readiness('a'), { subject: 'done', labels: 'done', species: 'done', mask: 'done', develop: 'skipped', edit: 'skipped', readyToEdit: true });
+  assert.ok(!log.includes('develop') && !log.includes('edit'), 'nothing heavy runs again on reopening');
+});
