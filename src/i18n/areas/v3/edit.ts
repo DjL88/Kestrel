@@ -65,6 +65,11 @@ export const edit = {
   histogramHide: "Hide histogram",
   histogramHighlights: "Highlights: {share} clipped",
   histogramShadows: "Shadows: {share} clipped",
+  histogramKey: "Key to the histogram",
+  histogramLuma: "Brightness",
+  histogramRed: "Red",
+  histogramGreen: "Green",
+  histogramBlue: "Blue",
   shareValue: "{value}%",
   shareTiny: "less than {value}%",
 

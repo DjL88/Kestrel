@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SRGB_ICC_PROFILE, iccDescription, readColourTag, tagSrgb } from './iccEmbed';
+import { SRGB_ICC_PROFILE, iccDescription, readColourTag, tagSrgb, tagSrgbJpegBytes } from './iccEmbed';
+import { encodeJpeg } from './jpegEncode';
 import { encodePng16, provePng } from './png16';
 import { encodeTiff16 } from './master16';
 
@@ -82,4 +83,19 @@ test('the 16-bit TIFF still carries the same sRGB profile', async () => {
 test('a file that is not a JPEG or PNG is refused in plain words', async () => {
   await assert.rejects(tagSrgb(new Blob([Uint8Array.of(1, 2, 3, 4)]), 'jpeg'), /JPEG is invalid/);
   await assert.rejects(tagSrgb(new Blob([Uint8Array.of(1, 2, 3, 4)]), 'png'), /PNG is invalid/);
+});
+
+test("InFlight's own JPEG encoder writes no tag; tagSrgbJpegBytes adds sRGB and leaves the coded pixels byte for byte", () => {
+  const data = new Uint8ClampedArray(32 * 16 * 4);
+  for (let i = 0; i < data.length; i += 4) { data[i] = (i / 4) % 256; data[i + 1] = 90; data[i + 2] = 200; data[i + 3] = 255; }
+  const plain = encodeJpeg({ width: 32, height: 16, data }, 90);
+  assert.equal(readColourTag(plain).kind, 'none', 'the encoder itself writes no colour tag');
+  const tagged = tagSrgbJpegBytes(plain);
+  const tag = readColourTag(tagged);
+  assert.equal(tag.kind, 'icc');
+  assert.match(tag.kind === 'icc' ? tag.description ?? '' : '', /sRGB/);
+  assert.equal(tagged.length, plain.length + SRGB_ICC_PROFILE.length + 18);
+  // Everything after the inserted segment is the encoder's own bytes.
+  assert.deepEqual(tagged.subarray(tagged.length - (plain.length - 20)), plain.subarray(20));
+  assert.equal(tagSrgbJpegBytes(tagged), tagged, 'a tagged JPEG comes back as it is');
 });

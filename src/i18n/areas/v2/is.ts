@@ -2218,6 +2218,7 @@ export const is: AreaTranslation<typeof source> = {
     role: {
       detector: 'Finnur myndefni',
       detectorTandem: 'Annar myndefnisleitari',
+      eyes: "Dýraaugu",
       mask: 'Gríma myndefnis',
       fineEdges: "Fínar útlínur myndefnis",
       speciesCheck: "Annað álit á tegund",

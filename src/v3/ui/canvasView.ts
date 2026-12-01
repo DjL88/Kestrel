@@ -88,8 +88,9 @@ export function visibleRect(frame: Size, pixels: Size, scale: number, pan: Pan):
  * Does the screen show more detail than the review picture holds? Then exact tiles are needed. `shownWidth` is the
  * review picture's width in pixels (the after picture, about 2560 px long edge); `pixelsWidth` is the original's.
  * `dpr` is the screen's device pixels per CSS pixel (2 on a Retina Mac, 3 on many phones): the review picture runs out
- * of detail on device pixels, so a dense screen needs tiles sooner. It only decides when tiles are asked for; what
- * "100%" means (`truePercent`, `scaleForPercent`) stays one original pixel per CSS pixel.
+ * of detail on device pixels, so a dense screen needs tiles sooner. It only decides when tiles are asked for. What
+ * "100%" means is set by the ratio the caller gives `truePercent`, `scaleForPercent` and `maxScale`: Edit passes the
+ * percent ratio (fit ratio times dpr), so 100% is one original pixel per device pixel (EditPicture `CanvasGeometry`).
  * Only when zoomed in: at fit the review picture is shown, even on a large dense screen, so just looking at a photo
  * never holds the engine's heavy lock for a full-size develop.
  */
@@ -116,6 +117,25 @@ export function tileRects(visible: PixelRect, pixels: Size, tile = TILE, most = 
     if (width > 0 && height > 0) out.push({ x, y, width, height });
   }
   return out;
+}
+
+/**
+ * Where tiles (original pixels) land on a screen-space canvas of the frame, in device pixels, on whole device pixels:
+ * the same mapping as `visibleRect` (a screen point p from the frame's centre is the fitted-picture point (p - pan) / scale),
+ * times `dpr`. Each tile's edges are rounded, so neighbours meet without gaps, and at 100% (scale x ratio x dpr = 1) a
+ * tile is exactly its own size: copied pixel for pixel, never resampled.
+ */
+export function tileScreenRects(rects: readonly PixelRect[], pixels: Size, frame: Size, zoom: { scale: number; pan: Pan }, ratio: number, dpr: number): PixelRect[] {
+  const k = (ok(zoom.scale) ? zoom.scale : 1) * (ok(ratio) ? ratio : 1) * (ok(dpr) ? dpr : 1);
+  const cx = (frame.width / 2 + zoom.pan.x) * dpr, cy = (frame.height / 2 + zoom.pan.y) * dpr;
+  const at = (v: number, size: number, centre: number) => centre + (v - size / 2) * k;
+  // At 100% the edges are whole numbers apart, so one rounding of the origin keeps every tile exactly its own size.
+  const ox = Math.round(at(0, pixels.width, cx)), oy = Math.round(at(0, pixels.height, cy));
+  return rects.map((r) => {
+    const x0 = ox + Math.round(r.x * k), y0 = oy + Math.round(r.y * k);
+    const x1 = ox + Math.round((r.x + r.width) * k), y1 = oy + Math.round((r.y + r.height) * k);
+    return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 };
+  });
 }
 
 /** The navigator's box: the visible part as fractions of the whole picture. */

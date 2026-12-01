@@ -1,7 +1,8 @@
 /**
  * Settings: appearance (theme, text size, calm motion, calm readouts, left-handed), how an area is shown on the photo,
  * which gestures are on, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
- * pencil), and Learn my style from my library (StyleLearnSection.tsx). Every change applies at once and is kept in this browser only.
+ * pencil), and Learn my style from my library (StyleLearnSection.tsx), then About (Credits and Licences, AboutSection.tsx)
+ * and Build information. Every change applies at once and is kept in this browser only.
  */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { chordLabel, eventChord } from '../../v2/ui/commands/keymap';
@@ -15,15 +16,17 @@ import { commandById, type V3CommandId } from './input/commands';
 import { lastPointerKind, subscribePointerKind } from './input/pen';
 import { slotName } from './KeySheet';
 import { BuildInfoSection } from './BuildInfoSection';
+import { AboutSection, type AboutPart } from './AboutSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
+import { AiSection } from './AiSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
 import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
-  type GestureSwitches, type OverlayColour, type OverlayStyle, type ThemeChoice,
+  type GestureSwitches, type LookChoice, type OverlayColour, type OverlayStyle, type ThemeChoice,
 } from './settings';
 import { T, say } from './text';
 
@@ -65,11 +68,13 @@ const COLOUR_WORDS: Record<OverlayColour, 'colourCopper' | 'colourBlue' | 'colou
 };
 const STYLE_WORDS: Record<OverlayStyle, 'overlayTint' | 'overlayOutline' | 'overlayGrey'> = { tint: 'overlayTint', outline: 'overlayOutline', grey: 'overlayGrey' };
 const DIAL_WORDS: Record<DialMode, 'dialSlider' | 'dialPhotos' | 'dialZoom'> = { slider: 'dialSlider', photos: 'dialPhotos', zoom: 'dialZoom' };
-const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinch' | 'gestureDoubleTap' | 'gestureHold'> = {
-  swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold',
+const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinch' | 'gestureDoubleTap' | 'gestureHold' | 'gestureTwoFingerTap'> = {
+  swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold', twoFingerTap: 'gestureTwoFingerTap',
 };
 
-export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine }: {
+export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine, about = null }: {
+  /** Open Settings at About with this part unfolded (the desktop menu's Help › Build information…). */
+  about?: AboutPart | null;
   open: boolean;
   /** The engine, so "Learn my style from my library" runs as a Jobs item (optional: without it, it runs here). */
   engine?: V3Engine | null;
@@ -86,6 +91,13 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   const [learning, setLearning] = useState<PadSlot | null>(null);
   const [prewarm, setPrewarm] = useState(() => readPrewarmEnabled());
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
+
+  // Opened at About (Help › Build information… on the desktop app): bring it into view, calmly.
+  useEffect(() => {
+    if (!open || !about) return undefined;
+    const timer = window.setTimeout(() => document.getElementById('v3-set-about')?.scrollIntoView({ block: 'start' }), 0);
+    return () => window.clearTimeout(timer);
+  }, [open, about]);
 
   // Learn: the next key pressed (from the device) is that slot's key. Esc cancels. Nothing else sees that key.
   useEffect(() => {
@@ -144,6 +156,9 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <Choice<ThemeChoice> legend={T.theme} name="v3-theme" value={settings.theme}
           options={[{ value: 'auto', label: T.themeSystem }, { value: 'dark', label: T.themeDark }, { value: 'light', label: T.themeLight }]}
           onChange={(theme) => updateSettings((now) => ({ ...now, theme }))} />
+        <Choice<LookChoice> legend={T.look} name="v3-look" value={settings.look}
+          options={[{ value: 'classic', label: T.lookClassic }, { value: 'clay', label: T.lookClay }, { value: 'tide', label: T.lookTide }, { value: 'graphite', label: T.lookGraphite }]}
+          onChange={(look) => updateSettings((now) => ({ ...now, look }))} />
         <Choice legend={T.textSize} name="v3-text" value={settings.textScale}
           options={TEXT_SCALES.map((scale) => ({ value: scale, label: say('jobPercent', { value: Math.round(scale * 100) }) }))}
           onChange={(textScale) => updateSettings((now) => ({ ...now, textScale }))} />
@@ -185,6 +200,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
 
       <CloudSection />
 
+      <AiSection />
+
       <StyleLearnSection engine={engine} />
 
       <section className="v3-settings-section" aria-labelledby="v3-set-language">
@@ -223,6 +240,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <p className="v3-muted">{T.penHint}</p>
         {pointer && <p className="v3-muted">{say('penSeen', { kind: pointer === 'pen' ? T.inputPen : pointer === 'touch' ? T.inputTouch : T.inputMouse })}</p>}
       </section>
+
+      <AboutSection open={about} />
 
       <BuildInfoSection />
     </Sheet>

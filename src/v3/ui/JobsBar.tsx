@@ -5,14 +5,31 @@
  * that needs a person: never a silent failure. Work keeps going whichever place is on screen. On a phone the bar is one
  * line above the tab bar, and the list opens as a sheet.
  */
+import { useState, useSyncExternalStore } from 'react';
+import { batchUndone, bulkVersion, canUndoBatch, subscribeBulk, undoBatch } from './bulk';
 import type { V3Engine } from '../contract';
 import type { MessageState } from './messageQueue';
 import { RecentMessages } from './Messages';
-import { percentOf, type JobsView, type Receipt, type ShellJob } from './jobs';
+import { overallPercent, percentOf, type JobsView, type Receipt, type ShellJob } from './jobs';
 import { ShellIcon } from './ShellIcons';
 import { canShowSaved, showSaved } from '../../providers/v3Save';
 import { HybridPlaces, StageConsentCard } from './HybridStatus';
 import { T, say } from './text';
+
+/** V2's edge line: a slim accent line along the top of the Jobs bar for all running work, with a progressbar role and a
+ * label in words for screen readers. Shown only while something runs; a still, part-filled stripe when the size is not
+ * known yet (no motion, so calm and reduced motion need nothing extra). */
+function JobsEdge({ view }: { view: JobsView }) {
+  if (view.running.length === 0) return null;
+  const value = overallPercent(view.running);
+  const label = view.running.map((job) => job.title).join(' · ');
+  return (
+    <div className="v3-jobs-edge" role="progressbar" aria-label={label} data-testid="v3-jobs-edge"
+      aria-valuemin={value === null ? undefined : 0} aria-valuemax={value === null ? undefined : 100} aria-valuenow={value ?? undefined}>
+      <div className={value === null ? 'v3-jobs-edge-fill is-unknown' : 'v3-jobs-edge-fill'} style={value === null ? undefined : { width: `${Math.max(2, value)}%` }} />
+    </div>
+  );
+}
 
 const statusWord = (job: ShellJob) => (job.state === 'waiting' ? T.jobWaiting : job.state === 'paused' ? T.jobPausedWord : say('jobPercent', { value: percentOf(job.done, job.total) }));
 
@@ -70,6 +87,23 @@ export function JobsList({ view, messages, engine }: { view: JobsView; messages:
   );
 }
 
+/** A batch's Undo (Set subject…, Apply edits to selected…): the whole change in one step, then "Undone". */
+function BatchUndo({ id }: { id: string }) {
+  useSyncExternalStore(subscribeBulk, bulkVersion, bulkVersion);
+  const [back, setBack] = useState<number | null>(null);
+  if (batchUndone(id)) {
+    return <p className="v3-muted" role="status" data-testid="v3-receipt-undone">{back !== null ? say('bulkUndone', { count: back }) : T.bulkUndoneMark}</p>;
+  }
+  if (!canUndoBatch(id)) return null;
+  return (
+    <p>
+      <button type="button" className="v3-shell-button" data-testid="v3-receipt-undo" title={T.tipBulkUndo} onClick={() => setBack(undoBatch(id))}>
+        <ShellIcon name="undo" size={14} /> <span>{T.bulkUndo}</span>
+      </button>
+    </p>
+  );
+}
+
 function DoneCard({ receipt }: { receipt: Receipt }) {
   return (
     <li className="v3-receipt" data-testid="v3-receipt">
@@ -79,6 +113,7 @@ function DoneCard({ receipt }: { receipt: Receipt }) {
       </p>
       <p>{receipt.summary}</p>
       {receipt.notes.map((note) => <p key={note}>{note}</p>)}
+      <BatchUndo id={receipt.id} />
       {receipt.reveal && canShowSaved() && (
         <p>
           <button type="button" className="v3-shell-button" data-testid="v3-receipt-show" title={T.savedTipShowFolder} onClick={() => { void showSaved(receipt.reveal!); }}>
@@ -113,9 +148,10 @@ export function JobsBar({ view, messages, engine, open, onToggle, compact, marke
   const latest = view.receipts[0];
   if (compact) {
     const job = view.running[0];
-    if (!job && !marker) return null;
+    // Always shown (owner, 30 Nov 2026: no Jobs tab, the jobs live along the bottom), so the Jobs list is one tap away.
     return (
       <button type="button" className="v3-jobs-line" onClick={onToggle} data-testid="v3-jobs-line" aria-haspopup="dialog" title={T.jobsTipOpen}>
+        <JobsEdge view={view} />
         <ShellIcon name="jobs" size={18} />
         {job ? (
           <>
@@ -123,14 +159,17 @@ export function JobsBar({ view, messages, engine, open, onToggle, compact, marke
             <progress max={100} value={percentOf(job.done, job.total)} aria-label={job.title} />
             <span className="v3-jobs-status">{statusWord(job)}</span>
           </>
-        ) : (
+        ) : marker ? (
           <span className="v3-jobs-name">{latest?.title} · {marker === 'failed' ? T.markerFailed : T.markerDone}</span>
+        ) : (
+          <span className="v3-jobs-name">{T.jobsLabel} <span className="v3-muted">· {T.jobsNone}</span></span>
         )}
       </button>
     );
   }
   return (
     <footer className="v3-jobs" aria-label={T.jobsLabel} data-testid="v3-jobs-bar">
+      <JobsEdge view={view} />
       <StageConsentCard />
       <div className="v3-jobs-panel" id="v3-jobs-panel" hidden={!open}>
         {open && <JobsList view={view} messages={messages} engine={engine} />}

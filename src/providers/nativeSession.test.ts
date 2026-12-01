@@ -90,5 +90,28 @@ test('native threads: the import lane of the core budget with a photo on screen,
   assert.equal(nativeModelThreads(8), 4);
   assert.equal(nativeModelThreads(32), 4);
   assert.equal(nativeModelThreads(2), 1);
-  assert.equal(nativeModelThreads(undefined), 2);
+  // Unknown core count. Not `undefined`: that takes the default, this machine's cores (2-core Cloud Build gave 1).
+  assert.equal(nativeModelThreads(null), 2);
+});
+
+test('runNative: a reading is kept under a key, later taps refer to it with no bytes, and "not kept" reaches the caller', async () => {
+  const sent: Uint8Array[] = [];
+  let kept = true;
+  const invoke = async <T>(command: string, args?: unknown): Promise<T> => {
+    if (command === 'native_model_open') return { id: 5, inputs: [], outputs: [], loadMs: 1, threads: 4 } as T;
+    if (command === 'native_model_run') {
+      sent.push(args as Uint8Array);
+      if (!kept) throw 'not kept: sam21-reading-1';
+      return answer([{ name: 'pred_masks', dims: [1], data: [1] }]) as T;
+    }
+    return undefined as T;
+  };
+  const session = await createNativeSession('sam21-hiera-tiny.decoder', { model: MODEL, graph: 'encoder' }, async () => new Uint8Array(3), { invoke });
+  await session.runNative({ pixel_values: { data: new Float32Array(4), dims: [1, 4] } }, { keep: { key: 'sam21-reading-1', outputs: ['image_embeddings.0'] } });
+  assert.deepEqual(headerOf(sent[0]).keep, { key: 'sam21-reading-1', outputs: ['image_embeddings.0'] });
+  await session.runNative({ 'image_embeddings.0': { kept: 'sam21-reading-1', output: 'image_embeddings.0' }, input_points: { data: new Float32Array([1, 2]), dims: [1, 1, 1, 2] } });
+  const tap = sent[1];
+  assert.equal(tap.byteLength - 4 - new DataView(tap.buffer, tap.byteOffset).getUint32(0, true), 8, 'only the points cross');
+  kept = false;
+  await assert.rejects(session.runNative({ 'image_embeddings.0': { kept: 'sam21-reading-1', output: 'image_embeddings.0' } }), /not kept/);
 });

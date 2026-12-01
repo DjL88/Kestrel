@@ -61,6 +61,14 @@ export function cloudSummary(cloud: V3CloudTally): string {
 
 export const percentOf = (done: number, total: number) => (total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0);
 
+/** All running work as one figure for the progress line along the Jobs bar: every counted step of every running job.
+ * Null when nothing is running or no running job knows its size yet (the line then shows a still, part-filled stripe). */
+export function overallPercent(running: readonly Pick<ShellJob, 'done' | 'total'>[]): number | null {
+  let done = 0, total = 0;
+  for (const job of running) if (job.total > 0) { done += Math.min(job.done, job.total); total += job.total; }
+  return total > 0 ? percentOf(done, total) : null;
+}
+
 const SETTLED = new Set(['ready', 'left-as-shot', 'failed']);
 
 function importJob(snapshot: V3Snapshot): { job: ShellJob | null; receipt: Receipt | null } {
@@ -122,7 +130,7 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
 
 const KIND_TITLE: Record<V3JobKind, () => string> = {
   import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo, share: () => T.jobShare,
-  'learn-style': () => T.styleJobName,
+  'learn-style': () => T.styleJobName, batch: () => T.chSelectionLabel,
 };
 
 /** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
@@ -154,6 +162,8 @@ function engineSummary(job: V3Job): string {
   }
   // Learning reads files and saves nothing: its receipt says how far it got; the summary is in Settings.
   if (job.kind === 'learn-style') return job.status === 'stopped' ? say('styleStoppedAt', { done: job.done, total: job.total }) : T.styleJobDone;
+  // Several photos changed at once (Set subject…, Apply edits to selected…): how many; its notes say what.
+  if (job.kind === 'batch') return say('bulkReceipt', { count: job.total });
   return say('jobOf', { done: job.done, total: job.total });
 }
 

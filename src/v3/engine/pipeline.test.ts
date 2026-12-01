@@ -266,6 +266,36 @@ test('a small subject\'s species crop comes from the larger picture when there i
   assert.equal(SMALL_SPECIES_PX, 64);
 });
 
+test('an aircraft with no finder box (a helicopter) is outlined from a rough box; a bird with none is not, and no class is invented', async () => {
+  const { foundFrom } = await import('./found');
+  const run = async (label: string) => {
+    const asked: unknown[] = [];
+    const runners = stubRunners();
+    runners.boxes = async () => [];
+    runners.labels = async () => [{ label, score: 0.2 }];
+    runners.mask = async (_picture, box) => { asked.push(box); return { width: 4, height: 4, data: [0, 0, 0, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 0, 0, 0], confidence: 'high' as const }; };
+    const p = createPhotoPipeline({ plan, runners });
+    p.add(photo('a', { role: 'pick', focusBox: null }));
+    await settle();
+    return { asked, results: p.results('a')!, readiness: p.readiness('a') };
+  };
+  const heli = await run('helicopter');
+  assert.deepEqual(heli.asked, [null], 'the masking engine is asked with no box: it prompts from the classical subject');
+  assert.equal(heli.results.subject?.box ?? null, null, 'no finder box is made up');
+  assert.equal(heli.results.mask?.prompt, 'rough');
+  assert.deepEqual(heli.results.mask?.box, { x: 0.25, y: 0.25, w: 0.5, h: 0.5 });
+  const found = foundFrom(heli.results)!;
+  assert.equal(found.subject?.source, 'outline');
+  assert.equal(found.subject?.prompt, 'rough-box');
+  assert.equal(found.subject?.confidence, 'medium', 'a rough-box outline is never high');
+  assert.equal(found.kind, 'helicopter');
+  assert.equal(found.species, null);
+
+  const bird = await run('bird');
+  assert.deepEqual(bird.asked, [], 'only aircraft get a rough-box outline');
+  assert.equal(bird.readiness.mask, 'classical');
+});
+
 test('pre-warm: a likely pick is half-developed and analysed but never edited; picking it hands the develop to Edit', async () => {
   const log: string[] = [];
   const p = createPhotoPipeline({ plan, runners: stubRunners(log) });
@@ -290,5 +320,54 @@ test('pre-warm: a likely pick that stops being likely lets its develop go', asyn
   p.setRole('a', 'rest');
   await settle();
   assert.equal(p.takeDevelop('a'), null, 'nothing held for a photo no longer wanted');
+  assert.equal(p.readiness('a').develop, 'skipped');
+});
+
+test('a pick set aside while its develop runs: the develop is stopped and nothing is held or edited', async () => {
+  const log: string[] = [];
+  let aborted = false;
+  let release: (() => void) | null = null;
+  const runners = {
+    ...stubRunners(log),
+    develop: (_id: string, signal: AbortSignal) => new Promise<{ half: boolean }>((resolve, reject) => {
+      log.push('develop');
+      release = () => resolve({ half: true });
+      signal.addEventListener('abort', () => { aborted = true; reject(signal.reason); });
+    }),
+  } as PipelineRunners;
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a', { role: 'pick' }));
+  await settle();
+  assert.equal(p.readiness('a').develop, 'running');
+  p.setRole('a', 'rest');
+  await settle();
+  assert.equal(aborted, true, 'the running develop is told to stop');
+  (release as (() => void) | null)?.();
+  await settle();
+  assert.equal(p.takeDevelop('a'), null, 'nothing held for a photo set aside');
+  assert.equal(log.filter((s) => s === 'develop').length, 1, 'not started again');
+  assert.ok(!log.includes('edit'), 'never edited');
+});
+
+test('a likely pick set aside before its develop starts never develops', async () => {
+  const log: string[] = [];
+  // One develop slot, taken by another photo's develop until it is let finish: 'a' waits behind it.
+  let finishBusy: (() => void) | null = null;
+  const runners = {
+    ...stubRunners(log),
+    develop: (id: string) => {
+      log.push(`develop:${id}`);
+      return id === 'busy' ? new Promise<{ half: boolean }>((resolve) => { finishBusy = () => resolve({ half: true }); }) : Promise.resolve({ half: true });
+    },
+  } as PipelineRunners;
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('busy', { role: 'pick' }));
+  p.add(photo('a', { role: 'likely' }));
+  await settle();
+  assert.ok(!log.includes('develop:a'), 'waiting behind the busy develop');
+  p.setRole('a', 'rest');
+  (finishBusy as (() => void) | null)?.();
+  await settle();
+  assert.ok(!log.includes('develop:a'), 'its waiting develop was dropped, not run once the slot came free');
   assert.equal(p.readiness('a').develop, 'skipped');
 });
