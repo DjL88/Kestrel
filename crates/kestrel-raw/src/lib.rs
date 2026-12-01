@@ -4,6 +4,7 @@
 pub mod camera_look;
 pub mod camera_profile;
 mod local_contrast;
+pub mod jpeg_encode;
 pub mod lens_correction;
 pub mod lensfun;
 pub mod nikon_he;
