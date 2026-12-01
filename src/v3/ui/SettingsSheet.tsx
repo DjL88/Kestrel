@@ -121,7 +121,7 @@ export function settingsTabsFor({ layout, keyboard, autoCorrect, asked }: {
 const tabWords = (which: SettingsTab) => TABS.find((one) => one.tab === which) ?? TABS[0];
 
 export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine, about = null,
-  layout, tab, onTab, keyboard, autoCorrect = null }: {
+  layout, tab, onTab, keyboard, autoCorrect = null, usage = null }: {
   /** Open Settings at About with this part unfolded (the desktop menu's Help › Build information…). */
   about?: AboutPart | null;
   open: boolean;
@@ -131,6 +131,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   account?: ReactNode;
   /** Settings › Learning from your edits (EditLearningSection.tsx). */
   learning?: ReactNode;
+  /** Settings › Account › Cloud runs (UsageSection.tsx), only while Pro is switched on. */
+  usage?: ReactNode;
   /** Settings › Auto Correct (AutoCorrectSection.tsx); the tab shows only when it is given. */
   autoCorrect?: ReactNode;
   onClose: () => void;
@@ -220,6 +222,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       case 'account': return (
         <>
           {account}
+          {usage}
           {learningSection}
           <CloudSection />
           <StyleLearnSection engine={engine} />
