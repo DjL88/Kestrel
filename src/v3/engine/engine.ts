@@ -289,7 +289,12 @@ export function createV3Engine(): V3Engine {
   const pipeline = createPhotoPipeline({
     plan: planPool(poolInput),
     // Opt-in cloud analysis goes through the one router (routeStage('analyse'), runHybrid): see cloudAnalyse.ts.
-    runners: stubRunners() ?? routedRunners(createPipelineRunners({ fileOf: (id) => byId.get(id)?.file ?? null, cloud: createCloudAnalyser() })),
+    runners: stubRunners() ?? routedRunners(createPipelineRunners({
+      fileOf: (id) => byId.get(id)?.file ?? null,
+      // Every added photo whose subject models have not run yet (still measuring included): one consent request names
+      // them all (about 45 KB a preview), so one import asks once.
+      cloud: createCloudAnalyser({ batch: () => recs.filter((rec) => { const s = pipeline.readiness(rec.id).labels; return s === 'waiting' || s === 'running'; }).map((rec) => ({ id: rec.id, bytes: 45_000 })) }),
+    })),
     cache: pipelineCache,
     onChange: (id) => {
       const rec = byId.get(id);

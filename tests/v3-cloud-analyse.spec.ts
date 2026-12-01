@@ -99,7 +99,8 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
   await page.waitForTimeout(3000);
   expect(sent.filter((s) => s.path === '/v1/analyse' && s.method === 'POST'), 'nothing analysed in the cloud before it is switched on').toEqual([]);
 
-  // 2. Subject models switched on: the words say only a small preview goes, never the RAW.
+  // 2. Subject models switched on: that only makes the stage ELIGIBLE. The next photos raise one request in the Jobs bar
+  //    (#2035's rule: a recorded per-batch confirmation before anything is sent); nothing goes until Send.
   await page.getByTestId('v3-settings-button').click();
   await expect(page.getByTestId('v3-cloud-stages')).toContainText('never the RAW');
   await page.getByTestId('v3-cloud-stage-analyse').check();
@@ -107,6 +108,12 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
 
   const second = await drawnJpeg(page, '#303030');
   await page.getByTestId('v3-add-input').setInputFiles([{ name: 'plane-2.jpg', mimeType: 'image/jpeg', buffer: second }]);
+  const card = page.getByTestId('v3-stage-consent-analyse');
+  await expect(card).toBeVisible({ timeout: 60_000 });
+  await expect(card.getByTestId('v3-stage-consent-text')).toContainText(endpoint.replace('http://', ''));
+  expect(sent.filter((s) => s.path === '/v1/analyse' && s.method === 'POST'), 'nothing sent before Send').toEqual([]);
+  await card.getByTestId('v3-stage-consent-send').click();
+  await expect(card).toHaveCount(0);
   await expect.poll(async () => (await snapshot(page)).find((p) => p.name === 'plane-2.jpg')?.found?.analysedIn, { timeout: 120_000 }).toBe('cloud');
   const found = (await snapshot(page)).find((p) => p.name === 'plane-2.jpg')!.found!;
   expect(found.labels[0]).toBe('aircraft');
@@ -117,11 +124,23 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
   expect(Math.max(...posts.map((p) => p.bytes))).toBeLessThan(second.byteLength);
   expect(state.previews.length).toBeGreaterThan(0);
 
-  // 3. The service fails: the photo is analysed on this device instead (no label model here, so the classical answer),
+  // 3. Keep on this device: that batch is analysed here and nothing of it is sent.
+  const keptBefore = sent.filter((s) => s.method === 'POST').length;
+  await page.getByTestId('v3-add-input').setInputFiles([{ name: 'plane-kept.jpg', mimeType: 'image/jpeg', buffer: await drawnJpeg(page, '#383838') }]);
+  await expect(card).toBeVisible({ timeout: 60_000 });
+  await card.getByTestId('v3-stage-consent-here').click();
+  await expect.poll(async () => (await snapshot(page)).some((p) => p.name === 'plane-kept.jpg'), { timeout: 60_000 }).toBe(true);
+  await page.waitForTimeout(2000);
+  expect(sent.filter((s) => s.method === 'POST').length, 'Keep on this device sends nothing').toBe(keptBefore);
+  expect((await snapshot(page)).find((p) => p.name === 'plane-kept.jpg')?.found?.analysedIn).not.toBe('cloud');
+
+  // 4. The service fails (after Send): the photo is analysed on this device instead (no label model here, so the classical answer),
   //    and it says so; nothing claims the cloud.
   state.fail = true;
   const third = await drawnJpeg(page, '#404040');
   await page.getByTestId('v3-add-input').setInputFiles([{ name: 'plane-3.jpg', mimeType: 'image/jpeg', buffer: third }]);
+  await expect(card).toBeVisible({ timeout: 60_000 });
+  await card.getByTestId('v3-stage-consent-send').click();
   await expect.poll(async () => {
     const photo = (await snapshot(page)).find((p) => p.name === 'plane-3.jpg');
     return photo ? (photo.found?.analysedIn ?? 'none') : 'missing';
@@ -131,14 +150,15 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
   expect(fellBack.found?.analysedIn).not.toBe('cloud');
   expect(fellBack.found?.labels ?? []).not.toContain('aircraft');
 
-  // 4. Switched off again: the next photo sends nothing.
+  // 5. Switched off again: the next photo sends nothing and asks nothing.
   state.fail = false;
   await page.getByTestId('v3-settings-button').click();
   await page.getByTestId('v3-cloud-stage-analyse').uncheck();
   await page.keyboard.press('Escape');
   const before = sent.length;
   await page.getByTestId('v3-add-input').setInputFiles([{ name: 'plane-4.jpg', mimeType: 'image/jpeg', buffer: await drawnJpeg(page, '#505050') }]);
-  await expect(page.getByTestId('v3-tile')).toHaveCount(4, { timeout: 60_000 });
+  await expect(page.getByTestId('v3-tile')).toHaveCount(5, { timeout: 60_000 });
+  await expect(card).toHaveCount(0);
   await page.waitForTimeout(3000);
   expect(sent.slice(before).filter((s) => s.method === 'POST')).toEqual([]);
 });

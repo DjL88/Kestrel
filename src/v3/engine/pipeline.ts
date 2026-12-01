@@ -32,6 +32,8 @@ export interface PipelinePicture {
   source: CanvasImageSource;
   /** The original's file name (model stubs in the browser specs answer by it; no runner reads it). */
   name?: string;
+  /** The photo's id in the pipeline, set by the pipeline when it hands the picture to a runner (per-photo consent, counting). */
+  photoId?: string;
   /** Let the picture go once every model stage has read it. */
   release?(): void;
 }
@@ -270,6 +272,8 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         const picture = await pictureOf(entry);
         if (!picture) return null;
         signal.throwIfAborted?.();
+        // The runner learns which photo this is (the cloud's per-batch consent names photos); the picture itself is shared.
+        picture.photoId ??= entry.photo.id;
         return run(picture, signal);
       }, model.memoryMB) as Placed<T> | undefined;
       const where: RanIn = answer instanceof RanInCloud ? 'cloud' : 'device';

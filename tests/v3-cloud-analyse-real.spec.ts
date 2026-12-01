@@ -124,10 +124,17 @@ test('real models: device (onnxruntime-web) against the cloud route (onnxruntime
     await cloud.page.getByTestId('v3-cloud-switch').check();
     await cloud.page.getByTestId('v3-cloud-stage-analyse').check();
     await cloud.page.keyboard.press('Escape');
+    // Subject models only makes the stage eligible: the batch is confirmed in the Jobs bar's card before anything is sent.
+    const card = cloud.page.getByTestId('v3-stage-consent-analyse');
+    // The person answers every request that appears (one per import is expected); counted, so a second card shows up.
+    let cards = 0;
+    let answering = true;
+    void (async () => { while (answering) { try { await card.getByTestId('v3-stage-consent-send').click({ timeout: 1_000 }); cards += 1; } catch { /* none showing */ } } })();
     const result = await addPickAndWait(cloud.page);
+    answering = false;
     const cloudMarks = await marks(cloud.page);
     await cloud.context.close();
-    return { ...result, cloudMarks };
+    return { ...result, cloudMarks, cards };
   };
   const lite = await cloudPass({ subjectOutline: false });
   const inCloud = await cloudPass({});
@@ -150,7 +157,7 @@ test('real models: device (onnxruntime-web) against the cloud route (onnxruntime
   });
   mkdirSync(join(ROOT, 'test-results'), { recursive: true });
   writeFileSync(OUT, JSON.stringify({
-    batch: BATCH, photos: photos(), deviceBatchMs: onDevice.batchMs, cloudLiteBatchMs: lite.batchMs, cloudBatchMs: inCloud.batchMs, deviceMarks, cloudLiteMarks: lite.cloudMarks, cloudMarks,
+    batch: BATCH, photos: photos(), deviceBatchMs: onDevice.batchMs, cloudLiteBatchMs: lite.batchMs, cloudBatchMs: inCloud.batchMs, deviceMarks, cloudLiteMarks: lite.cloudMarks, cloudMarks, consentCards: [lite.cards, inCloud.cards],
     liteSame: lite.seen.filter((p) => { const d = onDevice.seen.find((q) => q.name === p.name); return (d?.found?.labels?.[0] ?? null) === (p.found?.labels?.[0] ?? null); }).length,
     previewBytes: sent, serviceAbout: await analyser!.about(), testRssMB: rssMB(), compare,
   }, null, 2));

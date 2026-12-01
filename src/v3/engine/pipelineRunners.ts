@@ -135,7 +135,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     };
     if (!(await cloudMay(task, modelId))) return here();
     const t0 = performance.now();
-    const out = await cloud!.run(task, modelId, { width: picture.width, height: picture.height, source: picture.source }, await extra(), read, here, signal);
+    const out = await cloud!.run(task, modelId, { width: picture.width, height: picture.height, source: picture.source, ...(picture.photoId ? { photoId: picture.photoId } : {}) }, await extra(), read, here, signal);
     if (out.place !== 'cloud') return out.value;
     markStage(task, 'cloud', performance.now() - t0, out.value !== null);
     return out.value === null ? null : new RanInCloud(out.value);

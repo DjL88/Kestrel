@@ -15,9 +15,10 @@ import { sharedConnectivity, type Connectivity } from './connectivity';
 import { createAboutCache, createLedger, hybridLedger, runHybrid, StageError, type AboutCache, type HybridLedger } from './hybridPipeline';
 import { fetchServiceAbout } from './processingRunner';
 import { cloudStageSwitches, readMeasuredUplink, readProcessingSettings, readProcessingToken } from './processingSettings';
+import { stageConsents, type StageConsents } from './stageConsent';
 
 /** A picture to send: its size and its pixels (encoded once per picture, shared by every stage). */
-export interface SendablePicture { width: number; height: number; source: CanvasImageSource }
+export interface SendablePicture { width: number; height: number; source: CanvasImageSource; /** The photo, for its per-batch consent. */ photoId?: string }
 
 const jpegs = new WeakMap<object, Promise<Uint8Array>>();
 export const PREVIEW_QUALITY = 0.92;
@@ -51,6 +52,12 @@ export interface CloudAnalyseDeps {
   uplink?: () => number | null;
   encode?: (picture: SendablePicture) => Promise<Uint8Array>;
   ledger?: HybridLedger;
+  /** The per-batch consents (default: this window's one store, src/providers/stageConsent.ts). */
+  consents?: Pick<StageConsents, 'covers' | 'ask' | 'declined' | 'pending' | 'subscribe'>;
+  /** The photos the pipeline is about to analyse (id, preview bytes), so the person is asked once for the whole batch. */
+  batch?: () => { id: string; bytes: number }[];
+  /** How long a photo waits for the person's answer before it runs here (default ANSWER_WAIT_MS). */
+  answerWaitMs?: number;
 }
 
 export interface CloudPlaced<T> { value: T | null; place: 'cloud' | 'device' }
@@ -76,6 +83,12 @@ export interface CloudAnalyser {
 
 /** Bytes a preview is expected to take as JPEG (for the estimate, before it is encoded). */
 const expectedBytes = (width: number, height: number) => Math.max(1, Math.round(width * height * 0.25));
+/**
+ * The longest a photo waits for the person's answer to the batch request (the Jobs bar's card) before it runs on this
+ * device. "Keep on this device" ends the wait at once; so does a confirmation. Nothing is sent without one.
+ */
+export const ANSWER_WAIT_MS = 15_000;
+
 /** The longest the first routed photo waits for the service's description. */
 export const ABOUT_WAIT_MS = 3_000;
 const isAbort = (error: unknown) => ['AbortError', 'TimeoutError'].includes((error as { name?: string } | null)?.name ?? '');
@@ -100,13 +113,25 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
   /** Until measured, this route's per-model defaults (src/core/analyseWire.ts) for a 512 px preview. */
   const PREVIEW_MP = (512 * 341) / 1e6;
 
-  const context = (task: AnalyseTask, modelId: string): RouteContext => {
+  const consents = deps.consents ?? stageConsents;
+  /** Wait until the request naming this photo is answered (confirmed, declined, withdrawn), the wait runs out, or a stop. */
+  const answerFor = (endpoint: string, id: string, signal: AbortSignal) => new Promise<void>((resolve) => {
+    const answered = () => consents.covers('analyse', id, endpoint) || consents.declined('analyse', id, endpoint)
+      || !consents.pending().some((r) => r.stage === 'analyse' && r.endpoint === endpoint && r.ids.includes(id));
+    if (answered() || signal.aborted) { resolve(); return; }
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const done = () => { unsubscribe(); if (timer) clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };
+    const unsubscribe = consents.subscribe(() => { if (answered()) done(); });
+    timer = setTimeout(done, deps.answerWaitMs ?? ANSWER_WAIT_MS);
+    signal.addEventListener('abort', done, { once: true });
+  });
+  const context = (task: AnalyseTask, modelId: string, consent: boolean): RouteContext => {
     const switches = switchesOf();
     const connection = connectivityOf().snapshot();
     // Not even the service's description is asked for while cloud is off or there is no connection.
     if (switches.analyse && connection.online && connection.service !== 'unreachable') about.refresh();
     return {
-      settings: settingsOf(), stages: switches, consent: switches.analyse === true, connection,
+      settings: settingsOf(), stages: switches, consent: switches.analyse === true && consent, connection,
       service: about.get(), uplinkBytesPerSecond: (deps.uplink ?? readMeasuredUplink)(),
       deviceMsPerMegapixel: deviceRate.get(task) ?? DEFAULT_DEVICE_MS[task] / PREVIEW_MP, model: modelId,
       serviceMsPerMegapixel: serviceRate.get(task) ?? DEFAULT_SERVICE_MS[task] / PREVIEW_MP,
@@ -140,12 +165,25 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
     },
     async mayUse(task, modelId) {
       await aboutReady();
-      return routeStage('analyse', itemOf('probe', 512, 512), context(task, modelId)).place === 'cloud';
+      // Eligible (consent assumed): the stage runs, and `run` asks for consent before anything is sent.
+      return routeStage('analyse', itemOf('probe', 512, 512), context(task, modelId, true)).place === 'cloud';
     },
     async run(task, modelId, picture, extra, read, device, signal) {
       await aboutReady();
+      // Settings only makes the stage eligible. A photo is sent only when a confirmed batch covers it at this address
+      // (src/providers/stageConsent.ts). When it would be routed to the cloud but is not covered, it is added to the
+      // pending request (the Jobs bar's card) and runs on this device now; nothing of it is sent.
+      const endpoint = settingsOf().endpoint;
+      const id = picture.photoId ?? null;
+      const covered = () => !!endpoint && !!id && consents.covers('analyse', id, endpoint);
+      const item = itemOf(id ?? task, picture.width, picture.height);
+      if (endpoint && id && !covered() && routeStage('analyse', item, context(task, modelId, true)).place === 'cloud') {
+        const others = (deps.batch?.() ?? []).filter((b) => b.id !== id);
+        consents.ask('analyse', endpoint, [{ id, bytes: item.bytes }, ...others]);
+        await answerFor(endpoint, id, signal);
+      }
       const outcome = await runHybrid({
-        stage: 'analyse', item: itemOf(task, picture.width, picture.height), context: () => context(task, modelId), connectivity: connectivityOf(),
+        stage: 'analyse', item, context: () => context(task, modelId, covered()), connectivity: connectivityOf(),
         // A throwaway ledger per model call: the photo is counted once, in photoDone.
         ledger: createLedger(), signal,
         cloud: async (limit) => {

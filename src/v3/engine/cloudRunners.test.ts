@@ -12,13 +12,14 @@ import { createPipelineRunners, PACK_PROVIDERS, type LabelsProvider } from './pi
 import { foundFrom } from './found';
 import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { createLedger } from '../../providers/hybridPipeline';
+import { createStageConsents } from '../../providers/stageConsent';
 import type { AnalyseAnswer, AnalyseTask } from '../../core/analyseWire';
 import type { ProcessingServiceAbout, PipelineStage } from '../../core/processingTarget';
 import type { PoolPlan } from './pipelineScheduler';
 
 const plan: PoolPlan = { workers: 4, developSlots: 1, memoryBudgetMB: 6000 };
 const settle = async () => { for (let i = 0; i < 30; i += 1) await new Promise((resolve) => setTimeout(resolve, 0)); };
-const picture = { width: 512, height: 341, source: {} as CanvasImageSource };
+const picture = { width: 512, height: 341, source: {} as CanvasImageSource, photoId: 'p1' };
 const signal = new AbortController().signal;
 const allow = (id: string) => ({ ok: true as const, id, verdict: 'amber' as const });
 const LABELS = 'siglip2-base-p16-224-int8';
@@ -42,12 +43,16 @@ const service: ProcessingServiceAbout = {
 };
 const allStages = (analyse: boolean): Record<PipelineStage, boolean> => ({ measure: false, cull: false, 'develop-half': false, 'develop-full': true, export: true, analyse });
 
-interface World { switch: boolean; online: boolean; service: ProcessingServiceAbout | null; reply: () => Promise<Response>; posts: number; failures: string[] }
+interface World { waitMs?: number; consented: boolean; switch: boolean; online: boolean; service: ProcessingServiceAbout | null; reply: () => Promise<Response>; posts: number; failures: string[] }
 
 function setup(world: Partial<World> = {}) {
-  const w: World = { switch: true, online: true, service, reply: async () => Response.json(answer('labels', { labels: [{ label: 'aircraft', score: 0.11 }] })), posts: 0, failures: [], ...world };
+  const w: World = { consented: true, switch: true, online: true, service, reply: async () => Response.json(answer('labels', { labels: [{ label: 'aircraft', score: 0.11 }] })), posts: 0, failures: [], ...world };
   const ledger = createLedger();
+  const consents = createStageConsents();
+  const endpoint = 'http://127.0.0.1:8787';
+  if (w.consented) { consents.ask('analyse', endpoint, [{ id: 'p1', bytes: 1 }, { id: 'p2', bytes: 1 }]); consents.confirm('analyse', 1); }
   const cloud = createCloudAnalyser({
+    consents, answerWaitMs: w.waitMs ?? 20, batch: () => [{ id: 'p9', bytes: 45_000 }],
     settings: () => ({ cloudEnabled: true, endpoint: 'http://127.0.0.1:8787' }),
     switches: () => allStages(w.switch),
     token: () => 'tok',
@@ -64,11 +69,60 @@ function setup(world: Partial<World> = {}) {
     encode: async () => new Uint8Array(20_000),
     ledger,
   });
-  return { w, ledger, cloud };
+  return { w, ledger, cloud, consents };
 }
 
 const runnersWith = (cloud: ReturnType<typeof setup>['cloud'], personOn = true) =>
   createPipelineRunners({ fileOf: () => null, gate: allow, halfDevelop: null, cloud, personOn: async () => personOn });
+
+test('switched on but this photo not in a confirmed batch: nothing is sent, the person is asked, it runs here and counts as here', async () => {
+  // This device has no labels model, so the only alternative to the cloud is no model at all: still nothing is sent.
+  PACK_PROVIDERS.labels = async () => ({ labelsUsable: async () => false, labelPicture: async () => null });
+  const { w, cloud, consents, ledger } = setup({ consented: false });
+  const runners = runnersWith(cloud);
+  assert.equal(await runners.usable!.labels!(), true, 'eligible, so the stage runs and asks');
+  const out = await runners.labels!(picture, signal);
+  assert.equal(out, null, 'no answer from here: the classical answer stands');
+  assert.equal(w.posts, 0, 'no preview sent without a confirmed batch');
+  assert.deepEqual(consents.pending().map((r) => [r.stage, r.ids]), [['analyse', ['p1', 'p9']]], 'one request names the whole batch');
+  assert.match(consents.pending()[0].text, /never the RAW|preview/i);
+  runners.modelsDone!(picture);
+  assert.deepEqual([ledger.tally('analyse').cloud, ledger.tally('analyse').device], [0, 1]);
+  // Confirmed: the next model of a photo in that batch is sent.
+  consents.confirm('analyse', 2);
+  const next = await runners.labels!({ ...picture, source: {} as CanvasImageSource }, signal);
+  assert.ok(next instanceof RanInCloud);
+  assert.equal(w.posts, 1);
+  PACK_PROVIDERS.labels = async () => deviceLabels;
+});
+
+test('a confirmed batch covers only its own photos: another photo is asked about, not sent', async () => {
+  const { w, cloud, consents } = setup();
+  await runnersWith(cloud).labels!({ ...picture, source: {} as CanvasImageSource, photoId: 'p3' }, signal);
+  assert.equal(w.posts, 0);
+  assert.deepEqual(consents.pending()[0]?.ids, ['p3', 'p9']);
+});
+
+test('a photo waits for the answer: Send during the wait sends it; Keep on this device runs it here at once', async () => {
+  deviceCalls = 0;
+  const yes = setup({ consented: false, waitMs: 5_000 });
+  const pending = runnersWith(yes.cloud).labels!(picture, signal);
+  await settle();
+  assert.equal(yes.w.posts, 0, 'nothing sent while the person has not answered');
+  yes.consents.confirm('analyse', 3);
+  assert.ok((await pending) instanceof RanInCloud);
+  assert.equal(yes.w.posts, 1);
+  assert.equal(deviceCalls, 0);
+
+  const no = setup({ consented: false, waitMs: 5_000 });
+  const started = Date.now();
+  const here = runnersWith(no.cloud).labels!(picture, signal);
+  await settle();
+  no.consents.decline('analyse');
+  assert.deepEqual(await here, [{ label: 'bird', score: 0.12 }]);
+  assert.equal(no.w.posts, 0);
+  assert.ok(Date.now() - started < 2_000, 'declining does not wait out the timer');
+});
 
 test('Subject models switched off in Settings: the device runs it, nothing is sent', async () => {
   deviceCalls = 0;
@@ -128,11 +182,11 @@ test('Jobs counts photos, not model calls: in the cloud only when every model of
   let call = 0;
   const { cloud, ledger } = setup({ reply: async () => { call += 1; return call === 1 ? Response.json(answer('labels', { labels: [{ label: 'aircraft', score: 0.11 }] })) : new Response('{}', { status: 503 }); } });
   const runners = runnersWith(cloud);
-  const one = { ...picture, source: {} as CanvasImageSource };
+  const one = { ...picture, source: {} as CanvasImageSource, photoId: 'p1' };
   await runners.labels!(one, signal); // cloud
   await runners.labels!(one, signal); // fell back: the same photo's second model
   runners.modelsDone!(one);
-  const two = { ...picture, source: {} as CanvasImageSource };
+  const two = { ...picture, source: {} as CanvasImageSource, photoId: 'p2' };
   runners.modelsDone!(two); // nothing routed for this photo: not counted
   assert.deepEqual(ledger.tally('analyse'), { stage: 'analyse', cloud: 0, device: 1, fellBack: 1, lastFallback: 'error' });
 });
