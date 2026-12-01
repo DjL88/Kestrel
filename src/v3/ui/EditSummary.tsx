@@ -29,7 +29,7 @@ export function EditSummary({ snapshot, picks }: { snapshot: V3Snapshot; picks: 
             {summary.personFirst > 0 && <> {say('summaryPersonFirst', { count: summary.personFirst })}</>}
           </span></li>
         )}
-        {!autoEditAll && <li><Icon name="tick" /><span>{T.summaryByHand}</span></li>}
+        {!autoEditAll && <li><Icon name="modeSolo" /><span>{T.summaryByHand}</span></li>}
         {edited + left > 0 && <li><Icon name="tick" /><span>{left > 0 ? say('summaryEdited', { edited, left }) : say('summaryEditedAll', { edited })}</span></li>}
         {working && <li><Icon name="waiting" /><span>{say('summaryWorking', { done: settled.length, total: picks.length })}</span></li>}
         {failed > 0 && <li><Icon name="warning" /><span>{say('summaryFailed', { count: failed })}</span></li>}

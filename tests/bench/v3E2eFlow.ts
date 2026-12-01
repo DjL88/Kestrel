@@ -179,7 +179,7 @@ export async function batchExportAndTime(page: Page, n: number, timeoutMs: numbe
   const start = Date.now();
   await clickEdit(page, n);
   await expect(page.getByTestId('v3-edit')).toBeVisible({ timeout: 60_000 });
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place'), { timeout: 30_000 }).toBe('share');
   const all = page.getByRole('radio', { name: `All ${n} ready` });
   const allReadyMs = await until(async () => (await all.count()) > 0, start, timeoutMs);
