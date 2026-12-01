@@ -52,6 +52,7 @@ import { openPhotoStore } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { withCameraDetails } from './cameraDetails';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
@@ -2842,7 +2843,7 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            await saving.save(out.file, name);
+            await saving.save(request.cameraDetails ? await withCameraDetails(out.file, rec.photo.exif) : out.file, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -2916,7 +2917,8 @@ export function createV3Engine(): V3Engine {
         if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
-        await saving!.save(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), name);
+        const made = new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' });
+        await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name);
         files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
         tally!.returned += 1;
         progress.done += 1;
