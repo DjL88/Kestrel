@@ -17,6 +17,7 @@ import { slotName } from './KeySheet';
 import { BuildInfoSection } from './BuildInfoSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
+import { AiSection } from './AiSection';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
@@ -176,6 +177,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       {learningSection}
 
       <CloudSection />
+
+      <AiSection />
 
       <StyleLearnSection engine={engine} />
 

@@ -29,6 +29,7 @@ import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { cloudAnalyse } from './cloudAnalyse';
+import { ownAi } from './ownAi';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 
@@ -390,6 +391,7 @@ export const source = {
   // The hybrid pipeline: which stages may use cloud processing, where each stage's work ran, the offline badge.
   ...hybrid,
   ...cloudAnalyse,
+  ...ownAi,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
