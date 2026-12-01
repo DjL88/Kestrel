@@ -10,6 +10,7 @@ import type { ShareFinish, ShareWatermark } from '../../../core/shareDoc';
 import type { FrameRect } from '../../../core/v3Framing';
 import { pieceBox } from '../../../core/gridSplit';
 import { sourceCut, type PhotoBase, type ShapeLayout } from '../sharePlan';
+import { nameWordOptions } from '../../../v2/ui/utils/nameRules';
 
 /** The InFlight kite (src/v3/ui/ShellIcons.tsx), 144 × 92 units. */
 const KITE = 'M71.8,2.1 C75.8,2.1 79.6,4 82.1,7.2 C102.6,34.8 123.1,62.4 143.6,90 C121,76.2 91.5,62.5 71.8,52.6 C52.1,62.5 22.6,76.2 0,90 C20.5,62.4 41,34.8 61.5,7.2 C63.9,4 67.8,2.1 71.8,2.1Z';
@@ -90,7 +91,7 @@ const sideOf = (at: NinePoint): OverlayAlign => (at.endsWith('left') || at === '
  * behind them, at a nine point or where the person dragged them. Returns where the block was drawn.
  */
 export function drawRows(ctx: CanvasRenderingContext2D, block: OverlayRowsBlock, facts: OverlayFacts, box: Box, unit: number, ground: string | null): Box | null {
-  const rows = drawnRows(block, facts);
+  const rows = drawnRows(block, facts, nameWordOptions());
   if (!rows.length) return null;
   const { ink, shadow } = inkFor(ground);
   const pad = block.box?.on ? Math.max(...rows.map((r) => rowLook(r.row).size)) * unit * block.box.padding : 0;

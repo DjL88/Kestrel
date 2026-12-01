@@ -33,6 +33,7 @@ import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { autoCorrect } from './autoCorrect';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { eyeModel } from './eyeModel';
@@ -406,6 +407,8 @@ export const source = {
   ...hybrid,
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
+  // Settings › Auto Correct: tidy camera and lens names.
+  ...autoCorrect,
   ...cloudAnalyse,
   ...ownAi,
   ...eyeModel,

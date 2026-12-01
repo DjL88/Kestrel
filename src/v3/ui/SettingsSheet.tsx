@@ -1,6 +1,6 @@
 /**
  * Settings: appearance (theme, text size, calm motion, calm readouts, left-handed), how an area is shown on the photo,
- * which gestures are on, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
+ * Auto Correct for camera and lens names (AutoCorrectSection.tsx), which gestures are on, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
  * pencil), and Learn my style from my library (StyleLearnSection.tsx), then About (Credits and Licences, AboutSection.tsx)
  * and Build information. Every change applies at once and is kept in this browser only.
  */
@@ -20,6 +20,7 @@ import { AboutSection, type AboutPart } from './AboutSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
 import { AiSection } from './AiSection';
+import { AutoCorrectSection } from './AutoCorrectSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
@@ -179,6 +180,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           options={OVERLAY_STYLES.map((style) => ({ value: style, label: T[STYLE_WORDS[style]] }))}
           onChange={(style) => updateSettings((now) => ({ ...now, overlay: { ...now.overlay, style } }))} />
       </section>
+
+      <AutoCorrectSection />
 
       <section className="v3-settings-section" aria-labelledby="v3-set-gestures">
         <h3 id="v3-set-gestures">{T.gesturesHeading}</h3>

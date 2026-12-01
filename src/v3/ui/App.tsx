@@ -51,6 +51,8 @@ import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
 import { useRelink, type ReopenResult } from './useRelink';
+import { namesInPhotos } from '../../core/nameLibrary';
+import { checkSharedNames, rememberSeenNames } from '../../providers/sharedNameList';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
@@ -123,6 +125,14 @@ export default function App({ engine }: { engine: V3Engine }) {
   useEffect(() => startEditLearning(engine), [engine]);
   useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
+  // Settings › Auto Correct: the shared name list is downloaded at most once a day when online (never anything sent),
+  // and the camera and lens names in these photos are remembered on this device, so the tab lists only your own.
+  useEffect(() => { if (online) void checkSharedNames(); }, [online]);
+  const namesKey = `${snapshot.photos.length}:${snapshot.counts.measured}`;
+  useEffect(() => {
+    const timer = window.setTimeout(() => rememberSeenNames(namesInPhotos(engine.snapshot().photos)), 1_500);
+    return () => window.clearTimeout(timer);
+  }, [engine, namesKey]);
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
   const [hintOn, setHintOn] = useState(true);
