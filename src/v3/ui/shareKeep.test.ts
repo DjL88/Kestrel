@@ -103,6 +103,61 @@ test('the store keeps each photo, writes a logo used on many photos only once, a
   assert.deepEqual(found.get('a|1|'), share);
 });
 
+test('"All 2,000 photos" with one large logo: a change re-packs only the photos it touched, and the logo is hashed once', async () => {
+  const big = `data:image/png;base64,${'A'.repeat(1_400_000)}`;
+  const base = setUp();
+  // The logo on every shape (Your frame and Instagram), as "All shapes" leaves it.
+  const withBig = (): PhotoShare => ({
+    ...base,
+    finish: Object.fromEntries(Object.entries(base.finish).map(([id, f]) => [id, { ...f, watermark: { ...f.watermark, imageData: big } }])),
+  });
+  // Count how often each set-up is read (packing reads `finish`): untouched photos must not be read again.
+  let reads = 0;
+  const counted = (share: PhotoShare): PhotoShare => {
+    const copy = { ...share };
+    Object.defineProperty(copy, 'finish', { get: () => { reads += 1; return share.finish; }, enumerable: true });
+    return copy;
+  };
+  const photos = Array.from({ length: 2000 }, (_, i) => [`p${i}|1|`, counted(withBig())] as [string, PhotoShare]);
+  const backend = mapBackend();
+  const store = openShareKeep(backend);
+  const started = performance.now();
+  store.keep(photos);
+  const firstMs = performance.now() - started;
+  await store.flush();
+  assert.equal(backend.puts.filter((k) => k.startsWith('mark:')).length, 1, 'the logo is stored once');
+  assert.ok(firstMs < 5000, `2,000 photos with one 1.4M-character logo kept in ${Math.round(firstMs)} ms`);
+
+  // One slider commit on one photo: only that photo is packed again.
+  reads = 0;
+  backend.puts.length = 0;
+  const next = photos.map(([k, s], i) => (i === 7 ? [k, counted({ ...withBig(), version: { ig45: 'clean' } })] : [k, s]) as [string, PhotoShare]);
+  store.keep(next);
+  await store.flush();
+  assert.ok(reads > 0 && reads <= 3, `only the changed photo is read (${reads} reads)`);
+  assert.deepEqual(backend.puts, ['p7|1|']);
+});
+
+test('a set-up that failed to write is tried again on the next keep, even when unchanged', async () => {
+  let fail = true;
+  const data = new Map<string, unknown>();
+  const puts: string[] = [];
+  const flaky: KeyValueBackend = {
+    get: async (key) => data.get(key),
+    put: async (key, value) => { if (fail && !key.startsWith('mark:')) throw new Error('quota'); puts.push(key); data.set(key, value); },
+    remove: async () => undefined,
+  };
+  const store = openShareKeep(flaky);
+  const share = setUp();
+  store.keep([['a|1|', share]]);
+  await store.flush();
+  assert.equal(data.has('a|1|'), false);
+  fail = false;
+  store.keep([['a|1|', share]]);
+  await store.flush();
+  assert.equal(data.has('a|1|'), true);
+});
+
 test('without storage (a private window) the store keeps nothing and never throws', async () => {
   const store = openShareKeep(null);
   store.keep([['a|1|', setUp()]]);

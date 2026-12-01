@@ -25,8 +25,24 @@ export function shareKey(photo: Pick<V3Photo, 'name' | 'size' | 'exif' | 'copyNu
   return `${photo.name}|${photo.size}|${taken}${photo.copyNumber ? `#copy${photo.copyNumber}` : ''}`;
 }
 
+/**
+ * Logos already named, by their data. The same logo reaches every photo it was applied to, so "All 2,000 photos"
+ * hashes it once, not 2,000 times on every change. Small and bounded: a person has a few logos at most.
+ */
+const refCache = new Map<string, string>();
+const REF_CACHE_MAX = 16;
+
 /** A short, stable name for a logo's data (FNV-1a over the text, with its length). */
 export function markRef(data: string): string {
+  const cached = refCache.get(data);
+  if (cached !== undefined) return cached;
+  const ref = hashMark(data);
+  if (refCache.size >= REF_CACHE_MAX) refCache.delete(refCache.keys().next().value as string);
+  refCache.set(data, ref);
+  return ref;
+}
+
+function hashMark(data: string): string {
   let h1 = 0x811c9dc5, h2 = 0x01000193;
   for (let i = 0; i < data.length; i += 1) {
     const c = data.charCodeAt(i);
@@ -86,6 +102,8 @@ export interface ShareKeep {
 /** The store over any key-value backend (IndexedDB in the app, a Map in tests); with none, it keeps nothing. */
 export function openShareKeep(backend: KeyValueBackend | null): ShareKeep {
   const written = new Map<string, string>();
+  /** The set-up object last kept per key: a photo the change did not touch is the same object, so it is skipped at once. */
+  const seen = new Map<string, PhotoShare>();
   const pending = new Map<string, KeptRecord>();
   const logos = new Map<string, string>();
   const logosWritten = new Set<string>();
@@ -101,7 +119,7 @@ export function openShareKeep(backend: KeyValueBackend | null): ShareKeep {
       try { await backend.put(MARK_PREFIX + ref, data); logosWritten.add(ref); } catch { /* this window only */ }
     }
     for (const [key, record] of batch) {
-      try { await backend.put(key, record); } catch { written.delete(key); }
+      try { await backend.put(key, record); } catch { written.delete(key); seen.delete(key); }
     }
   };
   return {
@@ -132,6 +150,8 @@ export function openShareKeep(backend: KeyValueBackend | null): ShareKeep {
     },
     keep(entries) {
       for (const [key, share] of entries) {
+        if (seen.get(key) === share) continue;
+        seen.set(key, share);
         const packed = packShare(share);
         const text = JSON.stringify(packed.record);
         if (written.get(key) === text) continue;
