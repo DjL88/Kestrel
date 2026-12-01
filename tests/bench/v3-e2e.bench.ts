@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { addAndTime, batchExportAndTime, editOneAndTime, engineMarks, machine, openV3, type BenchFile } from './v3E2eFlow';
 import { importScale, scaleFiles } from './v3ImportScale';
+import { cullAndTime, dragExposureAndTime, memorySample } from './v3Measures';
 
 // The full end-to-end V3 benchmark. Run it through `npm run bench:v3` (scripts/bench-v3-e2e.mjs), which builds the app,
 // serves it, makes the file copies and passes these in the environment:
@@ -42,9 +43,27 @@ test('import sizes, then one photo end to end', async ({ browser, page }) => {
     imports.push(times);
     console.log(`[bench] import ${n}: ${JSON.stringify(times)}`);
     if (n === 1) {
-      result.one = await editOneAndTime(fresh, step);
+      // Memory at Fit, at 100% and after the save; the Exposure drag back at Fit, before the save (so the numbers above
+      // it are the same steps as before this measure existed; the saved file carries the drag's exposure).
+      const memory: unknown[] = [];
+      result.one = await editOneAndTime(fresh, step, {
+        at: async (stage) => {
+          if (stage === 'before-export') {
+            result.drag = await dragExposureAndTime(fresh, step).catch((e: Error) => ({ error: e.message.split('\n')[0] }));
+            console.log(`[bench] slider drag: ${JSON.stringify(result.drag)}`);
+          } else {
+            memory.push(await memorySample(fresh, stage === 'fit' ? 'Fit' : stage === '100%' ? '100%' : 'after save'));
+          }
+          result.memory = memory; save();
+        },
+      });
       console.log(`[bench] one photo: ${JSON.stringify(result.one)}`);
       result.oneMarks = await engineMarks(fresh);
+    }
+    // Culling: the arrow key → the next photo's picture painted, on the first import with more than one photo.
+    if (n > 1 && !result.cull) {
+      result.cull = await cullAndTime(fresh, Math.min(n - 1, 10)).catch((e: Error) => ({ error: e.message.split('\n')[0] }));
+      console.log(`[bench] culling: ${JSON.stringify(result.cull)}`);
     }
     if (fresh !== page) await fresh.close();
     result.imports = imports; save();
