@@ -411,7 +411,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
-          account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}
+          account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} online={online} onSignIn={() => setSheet('account')} onSignOut={signOut}
             proOn={proOn} onPlans={() => setSheet('pro')} />} />
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
           onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
