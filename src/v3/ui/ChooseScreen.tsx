@@ -17,7 +17,7 @@
  * - On a phone: a three-column grid, a tap opens the photo full screen with the decisions under it, up/down or ▲ ▼ change
  *   photo, Select (or a long press) chooses several, and the primary sits in the thumb row above the tab bar.
  * - V2's culling refinements, simpler (1 Dec 2026): Undo and Redo for every decision here (Ctrl/Cmd+Z and the top bar;
- *   a decision on several ticked photos is one step, cullHistory.ts), Search by file name, camera or lens (Ctrl/Cmd+F),
+ *   a decision on several ticked photos is one step, choiceUndo.ts), Search by file name, camera or lens (Ctrl/Cmd+F),
  *   Stars ★1+ … ★5 (yours, else the camera's) and Undecided in the ⋯ menu, N / Shift+N for the next or previous
  *   undecided photo, and "Move on after a decision" (off unless turned on).
  * Nothing here decides on its own: only the person's buttons and keys keep or set aside a photo.
@@ -27,6 +27,7 @@ import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { BurstCompare } from './BurstCompare';
+import { ChoiceUndo } from './choiceUndo';
 import { BulkActions } from './BulkActions';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
@@ -41,9 +42,7 @@ import {
   CAMERA_FILTERS, CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, STAR_FILTERS, filterCounts, nextUndecided, searchPhotos, visiblePhotos,
   type ChooseFilter, type ChooseSort,
 } from './filters';
-import {
-  applyStep, cullStateOf, historyFor, keepLive, recordStep, recordingEngine, saveHistoryFor, takeRedo, takeUndo, type CullStep,
-} from './cullHistory';
+import { recordingEngine, type CullStep } from './cullHistory';
 import { FocusCheck } from './FocusCheck';
 import { zoomStep } from './gestures';
 import { Icon } from './Icons';
@@ -113,7 +112,7 @@ function summaryWord(item: ShootLineItem): string {
   }
 }
 
-export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurrent }: {
+export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
   onEdit: (id?: string) => void;
@@ -121,6 +120,14 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   startId?: string | null;
   onCurrent?: (id: string) => void;
 }) {
+  // Choose's decisions, stars and picks can be undone (choiceUndo.ts): every child gets the recording engine.
+  const choiceUndo = useMemo(() => new ChoiceUndo(rawEngine), [rawEngine]);
+  const engine = useMemo(() => choiceUndo.wrap(rawEngine), [choiceUndo, rawEngine]);
+  // Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z, and the top bar's Undo and Redo (shown in Choose once these are registered).
+  useRegisterCommands({
+    'edit.undo': (phase) => { if (phase !== 'press') return; const n = choiceUndo.undo(); if (n > 1) tell('done', say('bulkUndone', { count: n })); },
+    'edit.redo': (phase) => { if (phase !== 'press') return; choiceUndo.redo(); },
+  });
   const tell = useSay();
   const shellPhone = useShellLayout() === 'phone';
   const narrow = useMedia('(max-width: 760px)');
@@ -157,12 +164,10 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   const searchRef = useRef<HTMLInputElement>(null);
   const [moveOn, setMoveOnState] = useState(loadMoveOn);
   const setMoveOn = (on: boolean) => { setMoveOnState(on); saveMoveOn(on); };
-  // Every decision made in Choose (keys, menu, the selection bar, the large view, the burst compare) is one Undo step.
+  // Every decision made in Choose (keys, menu, the selection bar, the large view, the burst compare) goes through the
+  // undo-recording engine above (choiceUndo.ts, one Undo for Choose); this wrapper only tells "move on" what changed.
   const afterStep = useRef<(step: CullStep) => void>(() => {});
-  const cull = useMemo(() => recordingEngine(engine, (step) => {
-    saveHistoryFor(engine, recordStep(historyFor(engine), step));
-    afterStep.current(step);
-  }), [engine]);
+  const cull = useMemo(() => recordingEngine(engine, (step) => { afterStep.current(step); }), [engine]);
 
   const order = useMemo(() => new Map(snapshot.photos.map((photo, index) => [photo.id, index])), [snapshot.photos]);
   const orderOf = useCallback((photo: V3Photo) => order.get(photo.id) ?? 0, [order]);
@@ -353,25 +358,7 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
     if (change.id !== selectedId || change.after.decision === null || change.after.decision === change.before.decision) return;
     stepUndecided(1, change.id);
   };
-  const undoCull = (forward: boolean) => {
-    const now = new Map(engine.snapshot().photos.map((photo) => [photo.id, cullStateOf(photo)]));
-    // Steps for photos no longer here (another project opened) are dropped, never reported as undone.
-    const live = keepLive(historyFor(engine), new Set(now.keys()));
-    const taken = forward ? takeRedo(live) : takeUndo(live);
-    saveHistoryFor(engine, taken ? taken.history : live);
-    if (!taken) { tell('info', forward ? T.chMsgNothingToRedo : T.chMsgNothingToUndo); return; }
-    applyStep(engine, taken.step, forward, (id) => now.get(id) ?? null);
-    const count = taken.step.changes.length;
-    if (count === 1) {
-      const { id } = taken.step.changes[0];
-      setSelectedId(id);
-      anchor.current = id;
-      tell('done', forward ? T.chMsgRedoOne : T.chMsgUndoOne);
-    } else tell('done', say(forward ? 'chMsgRedoMany' : 'chMsgUndoMany', { count }));
-  };
   useRegisterCommands({
-    'edit.undo': (phase) => { if (phase === 'press') undoCull(false); },
-    'edit.redo': (phase) => { if (phase === 'press') undoCull(true); },
     'photo.nextToReview': (phase) => { if (phase === 'press') stepUndecided(1, selectedId); },
     'photo.prevToReview': (phase) => { if (phase === 'press') stepUndecided(-1, selectedId); },
   }, !renaming && !menu);

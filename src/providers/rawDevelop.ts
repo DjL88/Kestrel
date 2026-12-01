@@ -84,6 +84,33 @@ export async function developRawRgb16(file: Blob): Promise<ArrayBuffer> {
 }
 
 /**
+ * The desktop app's half-size 16-bit develop for edits (`develop_raw_rgb16_half`: the same develop as the web build's
+ * `developRaw16HalfInBrowser`, a quarter of the full develop's pixels), with the full develop's size. Desktop only.
+ */
+export async function developRawRgb16Half(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
+  const { parseRgb16 } = await import('../core/master16');
+  await assertReadableCompression(file);
+  const { invoke } = await import('@tauri-apps/api/core');
+  let sized: ArrayBuffer;
+  try {
+    sized = await invoke<ArrayBuffer>('develop_raw_rgb16_half', new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
+  }
+  const { picture, fullSize } = splitSizedRgb16(sized);
+  parseRgb16(picture, true);
+  return { picture, fullSize };
+}
+
+/** `develop_raw_rgb16_half`'s reply: the full develop's width and height (u32 LE each), then the picture. */
+export function splitSizedRgb16(sized: ArrayBuffer): { picture: ArrayBuffer; fullSize: { width: number; height: number } | null } {
+  if (sized.byteLength < 16) throw new Error('This RAW file could not be developed.');
+  const view = new DataView(sized);
+  const width = view.getUint32(0, true), height = view.getUint32(4, true);
+  return { picture: sized.slice(8), fullSize: width > 0 && height > 0 ? { width, height } : null };
+}
+
+/**
  * Experimental: decode a RAW file straight to a 16-bit TIFF, with none of the 8-bit JPEG intermediate `developRaw` uses.
  * No colour profile is embedded yet and Nikon High Efficiency files are not covered (no system-decoder fallback here), so
  * this is offered as an extra, clearly-labelled download next to the normal editor path, not a replacement for it.

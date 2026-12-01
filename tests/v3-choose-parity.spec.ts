@@ -74,7 +74,7 @@ test('Choose: a decision can be undone and redone; Undecided and Stars filters i
   const undoArea = phone ? page.getByTestId('v3-thumbrow') : page.locator('.v3-undo-redo').first();
   await undoArea.getByRole('button', { name: 'Undo' }).click();
   await expect(page.getByTestId('v3-tile').first()).not.toHaveAttribute('aria-label', /Kept/);
-  await expect(page.getByTestId('v3-message').last()).toContainText('Undone');
+  // One Undo for Choose (choiceUndo.ts, #2189): a single undone decision shows in the tile, without a message.
   await undoArea.getByRole('button', { name: 'Redo' }).click();
   await expect(page.getByTestId('v3-tile').first()).toHaveAttribute('aria-label', /Kept/);
 

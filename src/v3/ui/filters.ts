@@ -98,6 +98,9 @@ export function visiblePhotos<P extends FilterPhoto>(
   return matching.filter((photo) => photo.groupSize <= 1 || photo.groupId === openGroup || shown.get(photo.groupId) === photo);
 }
 
+/** How many photos are measured best: what the tiles say, what "Best of bursts" counts, and the header's "N best". */
+export const bestCount = (photos: readonly Pick<V3Photo, 'tier'>[]) => photos.reduce((n, photo) => n + (photo.tier === 'best' ? 1 : 0), 0);
+
 export function filterCounts(photos: readonly FilterPhoto[]): Record<ChooseFilter, number> {
   const counts = Object.fromEntries(CHOOSE_FILTERS.map((f) => [f, 0])) as Record<ChooseFilter, number>;
   for (const photo of photos) for (const filter of CHOOSE_FILTERS) if (matchesFilter(photo, filter)) counts[filter] += 1;

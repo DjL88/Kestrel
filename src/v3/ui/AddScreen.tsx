@@ -116,7 +116,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
     </button>
   );
   const newProjectButton = onNewProject && (
-    <button type="button" className="v3-button v3-tall" onClick={() => setNaming(true)} title={T.newProjectTip} aria-expanded={naming} data-testid="v3-new-project">
+    <button type="button" className="v3-button v3-tall" onClick={() => setNaming(true)} title={count > 0 ? T.newProjectTip : T.projectsNewHint} aria-expanded={naming} data-testid="v3-new-project">
       <Icon name="add" size={20} />
       <span>{T.newProjectMore}</span>
     </button>

@@ -32,6 +32,7 @@ import { compare, crop, ncc, orient, thumbnail, type Comparison, type Picture } 
 import { judge, missedTargets, TARGET, type Baseline, type FileMetrics } from './gate';
 import { encodePng, sideBySide } from './png';
 import { encodeJpeg } from '../../src/core/jpegEncode';
+import { readColourTag, tagSrgbJpegBytes } from '../../src/core/iccEmbed';
 import { rgb16ToRgba } from '../../src/core/master16';
 import { PARITY_JPEG_QUALITY } from './parity';
 
@@ -77,22 +78,28 @@ const mb = () => Math.round(process.memoryUsage().rss / 1e6);
 
 let wasmModule: WebAssembly.Module | null = null;
 let cargoBinary: string | null = null;
+let jpegBinary: string | null = null;
 
 /** SHA-256 of the last develop's 16-bit bytes, and of the JPEG InFlight's own encoder makes from it (parity.ts). */
-let lastDigests: { developSha256: string; jpegSha256: string } | null = null;
+let lastDigests: { developSha256: string; jpegSha256: string; jpegColourTag: string } | null = null;
 
 async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   let out: Uint8Array;
+  /** The JPEG this engine's own encoder made (WebAssembly kr_encode_jpeg16, or native inflight-jpeg). */
+  let engineJpeg: Uint8Array;
   if (engine === 'wasm') {
     wasmModule ??= new WebAssembly.Module(readFileSync(join(ROOT, 'src/assets/wasm/kestrel_raw.wasm')));
     // A fresh instance per file, so the memory of the last develop is let go.
     const raw = await instantiateRawWasm(wasmModule);
     out = raw.develop16(bytes);
+    engineJpeg = raw.encodeJpeg16(out, PARITY_JPEG_QUALITY) ?? fail('this WebAssembly has no JPEG encoder (kr_encode_jpeg16): rebuild it');
   } else {
     const crate = join(ROOT, 'crates/kestrel-raw');
     if (!cargoBinary) {
-      const built = spawnSync('cargo', ['build', '--release', '--example', 'develop_full16'], { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' });
-      if (built.status !== 0) throw new Error('cargo build --release --example develop_full16 failed');
+      const built = spawnSync('cargo', ['build', '--release', '--example', 'develop_full16', '--bin', 'inflight-jpeg'], { cwd: crate, stdio: 'inherit', shell: process.platform === 'win32' });
+      if (built.status !== 0) throw new Error('cargo build --release --example develop_full16 --bin inflight-jpeg failed');
+      const jpegExe = process.platform === 'win32' ? 'inflight-jpeg.exe' : 'inflight-jpeg';
+      jpegBinary = [join(crate, 'target/release', jpegExe), join(ROOT, 'target/release', jpegExe)].find(existsSync) ?? fail('inflight-jpeg binary not found after the build');
       const exe = process.platform === 'win32' ? 'develop_full16.exe' : 'develop_full16';
       cargoBinary = [join(crate, 'target/release/examples', exe), join(ROOT, 'target/release/examples', exe)].find(existsSync) ?? fail('develop_full16 binary not found after the build');
     }
@@ -101,17 +108,28 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
     if (run.status !== 0) throw new Error(`develop_full16 failed: ${String(run.stderr).slice(0, 400)}`);
     out = readFileSync(scratch);
     rmSync(scratch);
+    const encoded = spawnSync(jpegBinary!, [String(PARITY_JPEG_QUALITY)], { input: out, maxBuffer: 1 << 30 });
+    if (encoded.status !== 0) throw new Error(`inflight-jpeg failed: ${String(encoded.stderr).slice(0, 400)}`);
+    engineJpeg = new Uint8Array(encoded.stdout);
   }
   const view = new DataView(out.buffer, out.byteOffset, out.byteLength);
   const width = view.getUint32(0, true), height = view.getUint32(4, true);
   if (out.byteLength !== 8 + width * height * 6) throw new Error(`develop returned ${out.byteLength} bytes for ${width} x ${height}`);
   const samples = new Uint16Array(width * height * 3);
   new Uint8Array(samples.buffer).set(out.subarray(8));
-  // The native and WebAssembly develops must give the same bytes, and so the same saved JPEG (parity.ts compares them).
-  const jpegBytes = encodeJpeg({ width, height, data: rgb16ToRgba({ width, height, data: samples }) }, PARITY_JPEG_QUALITY);
+  // The native and WebAssembly develops must give the same bytes, and their own JPEG encoders the same saved JPEG
+  // (parity.ts compares the engines); each engine's JPEG must also be the JavaScript encoder's, byte for byte.
+  const jsJpeg = encodeJpeg({ width, height, data: rgb16ToRgba({ width, height, data: samples }) }, PARITY_JPEG_QUALITY);
+  if (!Buffer.from(engineJpeg).equals(Buffer.from(jsJpeg))) throw new Error(`the ${engine} JPEG encoder differs from src/core/jpegEncode.ts`);
+  // The saved file is the encoder's JPEG with the sRGB tag the app adds on every path (jpegSave.ts, render.ts): its digest
+  // and its colour tag are what parity compares, so every engine proves the file it saves says sRGB.
+  const saved = tagSrgbJpegBytes(engineJpeg);
+  const tag = readColourTag(saved).kind;
+  if (tag !== 'icc') throw new Error(`the ${engine} saved JPEG carries no ICC colour tag (${tag})`);
   lastDigests = {
     developSha256: createHash('sha256').update(out).digest('hex'),
-    jpegSha256: createHash('sha256').update(jpegBytes).digest('hex'),
+    jpegSha256: createHash('sha256').update(saved).digest('hex'),
+    jpegColourTag: tag,
   };
   return { width, height, channels: 3, data: samples, max: 65535 };
 }

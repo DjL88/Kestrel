@@ -398,3 +398,10 @@
 /* "More ›" at the end of a photo-button row that scrolls sideways (ToolRowMore.tsx): always on screen, in words. */
 .v3-photo-row .v3-row-more { flex: none; min-height: var(--v3-target, 44px); padding: 0 10px; gap: 4px; font-weight: 600; border-style: dashed; }
 .v3-edit-place .v3-photo-row .v3-picture-tools:has(+ .v3-row-more) { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }
+
+/* Phone top bar: "Picks" is its ▦ alone (the word stays for screen readers), so it never runs into the ⋯ menu beside
+   it and the photo's position ("2 of 4") has room (release walkthrough, 1 Dec: "Picks•••" overlapped at 390 px). */
+.v3-shell[data-layout="phone"] [data-testid="v3-picks-open"] { min-width: var(--v3-target, 44px); justify-content: center; padding-left: 0; padding-right: 0; }
+.v3-shell[data-layout="phone"] [data-testid="v3-picks-open"] > span:not([aria-hidden="true"]) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
