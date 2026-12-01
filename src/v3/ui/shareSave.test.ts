@@ -20,7 +20,7 @@ function desktopApp(t: After, folder: string | null) {
   const commands: string[] = [];
   const files: string[] = [];
   let next = 1;
-  const invoke = async (command: string, args: unknown) => {
+  const invoke = async (command: string, args: unknown, options?: unknown) => {
     commands.push(command);
     const a = args as Record<string, unknown>;
     switch (command) {
@@ -28,6 +28,8 @@ function desktopApp(t: After, folder: string | null) {
       case 'plugin:path|join': return (a.paths as string[]).join('/');
       case 'plugin:fs|mkdir': return;
       case 'plugin:fs|open': files.push(String(a.path)); return next++;
+      case 'plugin:fs|exists': return files.includes(String(a.path));
+      case 'plugin:fs|write_file': files.push(decodeURIComponent((options as { headers: Record<string, string> }).headers.path)); return;
       case 'plugin:fs|write': return new Uint8Array(a.data as Uint8Array).byteLength;
       case 'plugin:fs|close': case 'plugin:resources|close': return;
       default: throw new Error(`unexpected ${command}`);
