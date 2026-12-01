@@ -149,7 +149,7 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
   onRetrySave?: () => void;
   undo: ReactNode;
   titleSlot: Ref<HTMLDivElement>;
-  primarySlot: Ref<HTMLDivElement>;
+  primarySlot: Ref<HTMLDivElement> | null;
   onKeys: () => void;
   onSettings: () => void;
 }) {
@@ -166,6 +166,8 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
         </h1>
         <div className="v3-topbar-slot" ref={titleSlot} />
         <div className="v3-topbar-end">
+          {undo}
+          {primarySlot && <div className="v3-primary-slot" ref={primarySlot} data-testid="v3-primary-slot" />}
           <PhoneMoreMenu onKeys={onKeys} onSettings={onSettings} />
         </div>
       </header>
