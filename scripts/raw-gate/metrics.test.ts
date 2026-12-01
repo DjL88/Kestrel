@@ -161,3 +161,29 @@ test('png: a valid signature, header and CRC', () => {
   assert.equal(png.readUInt32BE(20), 1);
   assert.equal(crc32(new TextEncoder().encode('123456789')), 0xcbf43926);
 });
+
+// Owner, 1 Dec 2026: "it says full detail but it still doesn't look it". Sharpening cut hard at the neighbourhood's range
+// pinned neighbours to the same value: flat patches inside texture with crisp outlines, which the detail ratio scores
+// as more detail. The flat-in-texture measure sees it, and the gate fails when it rises.
+test('flat-in-texture: posterised texture reads flatter than the same texture smooth', async () => {
+  const { flatInTexture } = await import('./metrics');
+  const w = 96, h = 96;
+  const smooth = new Float32Array(w * h), painted = new Float32Array(w * h);
+  for (let y = 0; y < h; y += 1) for (let x = 0; x < w; x += 1) {
+    const v = 0.5 + 0.3 * Math.sin(x * 0.45) * Math.cos(y * 0.37);
+    smooth[y * w + x] = v;
+    painted[y * w + x] = Math.round(v * 4) / 4; // the same pattern in four flat levels with crisp steps
+  }
+  const a = flatInTexture(smooth, w, h), b = flatInTexture(painted, w, h);
+  assert.ok(b > a + 0.15, `painted ${b.toFixed(3)} vs smooth ${a.toFixed(3)}`);
+  assert.equal(flatInTexture(new Float32Array(w * h).fill(0.5), w, h), 0, 'no texture, nothing to call flat');
+});
+
+test('gate: flat-in-texture rising past 1.4x the baseline fails; an old baseline without it is not judged on it', () => {
+  const base: FileMetrics = { file: 'a.NEF', sha256: 'x', detailRatio: 1, gradientRatio: 0.85, noiseRatio: 0.3, dE: 1.3, dL: 0.2, da: 0.1, db: -0.1, chromaRatio: 0.97, toneMaxDiff: 0.6, contrastRatio: 0.99, flatInTexture: 0.0034 };
+  const shipped = { ...base, flatInTexture: 0.0057 }; // the hard clamp before look 8
+  assert.match(judge([shipped], { note: '', engine: 'wasm', files: [base] }).regressions.join(' '), /flat-in-texture/);
+  assert.deepEqual(judge([{ ...base, flatInTexture: 0.004 }], { note: '', engine: 'wasm', files: [base] }).regressions, []);
+  const { flatInTexture: _drop, ...old } = base;
+  assert.deepEqual(judge([shipped], { note: '', engine: 'wasm', files: [old] }).regressions, []);
+});
