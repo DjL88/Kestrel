@@ -10,4 +10,12 @@ export const enUS: AreaTranslation<typeof source> = {
   toolGrade: "Color grading",
   gradeHueTip: "The color of the tint, also said in words.",
   maskColourNoise: "Color noise",
+  bulkPartColour: "Color",
+  aboutIntro: "Credits and licenses for what InFlight is built with.",
+  licencesHeading: "Licenses",
+  licencesIntro: "Each model, library and data set keeps its own license. Their notices are here in full.",
+  licenceCode: "Code license",
+  licenceWeights: "Model license",
+  licenceShowText: "Show license text",
+  cmdAbout: "About, credits and licenses",
 };

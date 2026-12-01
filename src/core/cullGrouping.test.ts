@@ -286,3 +286,62 @@ test('the person\'s own choice holds first place in its burst; a rejected frame 
     assert.deepEqual(['k1', 'k3', 'k2'].map((id) => places.get(id)!.measuredRank), [0, 1, 2]);
   }
 });
+
+// Owner, 1 Dec 2026 (kingfishers): the Best of a burst was the bare branch after the bird had flown. A still, sharp
+// branch measures more fine detail than the bird, so detail alone chose it. The subject models' answer comes first.
+test('a sharp empty frame never outranks a softer frame with the subject in it; it is marked, not rejected', () => {
+  const withSeen = (item: GroupInput, detail: number, subjectSeen: GroupInput['subjectSeen']): GroupInput => ({ ...item, detail, subjectSeen });
+  const items = [
+    withSeen(shot('k1', 0, A, 90), 30, 'yes'),
+    withSeen(shot('k2', 300, near(A, 2), 95), 40, 'no'), // the empty branch: the sharpest and the highest score
+    withSeen(shot('k3', 600, near(A, 3), 85), 33, 'yes'),
+  ];
+  const g = groupShoot(items);
+  assert.equal(g.get('k1')!.groupId, g.get('k2')!.groupId, 'one burst');
+  assert.equal(g.get('k3')!.measuredRank, 0, 'the sharper of the two frames with the bird is the measured best');
+  assert.equal(g.get('k1')!.measuredRank, 1);
+  assert.equal(g.get('k2')!.measuredRank, 2, 'the empty frame comes last, however sharp');
+  assert.equal(g.get('k2')!.subjectElsewhere, true, 'marked: the subject is in another frame');
+  assert.equal(g.get('k1')!.subjectElsewhere, undefined);
+  assert.equal(g.get('k2')!.tiedTop, undefined, 'the empty frame\'s detail does not set the bar for the others');
+
+  // The person's own choice still holds its burst's first place (it is never overruled), but the measured Best is not it.
+  const kept = groupShoot(items.map((item) => (item.id === 'k2' ? { ...item, decision: 'keep' as const } : item)));
+  assert.equal(kept.get('k2')!.groupRank, 0);
+  assert.equal(kept.get('k2')!.measuredRank, 2);
+});
+
+test('an empty single frame in a scene with the subject elsewhere is marked; a scene with no subject anywhere is not', () => {
+  const items = [
+    { ...shot('s1', 0, A, 90), subjectSeen: 'yes' as const },
+    { ...shot('s2', 10_000, B, 96), subjectSeen: 'no' as const }, // the bird left; a frame alone, same scene (same colour, short pause)
+  ];
+  const g = groupShoot(items);
+  assert.equal(g.get('s1')!.scene, g.get('s2')!.scene);
+  assert.equal(g.get('s2')!.subjectElsewhere, true);
+  assert.equal(g.get('s2')!.measuredRank, 0, 'alone in its burst: still its own top, the tier caps it');
+
+  // A landscape: the boxes model finds nothing in any frame. Classical order, nothing marked.
+  const land = groupShoot([
+    { ...shot('l1', 0, A, 80), detail: 30, subjectSeen: 'no' as const },
+    { ...shot('l2', 300, near(A, 2), 90), detail: 40, subjectSeen: 'no' as const },
+  ]);
+  assert.equal(land.get('l2')!.measuredRank, 0, 'all empty: the sharpest frame, as before');
+  assert.equal(land.get('l1')!.subjectElsewhere, undefined);
+  assert.equal(land.get('l2')!.subjectElsewhere, undefined);
+});
+
+test('unknown (models off, not finished) counts as present: the order is exactly as without the field', () => {
+  const base = [
+    { ...shot('u1', 0, A, 90), detail: 30 },
+    { ...shot('u2', 300, near(A, 2), 95), detail: 40 },
+    { ...shot('u3', 600, near(A, 3), 85), detail: 33 },
+  ];
+  const without = groupShoot(base);
+  const unknown = groupShoot(base.map((item) => ({ ...item, subjectSeen: 'unknown' as const })));
+  for (const id of ['u1', 'u2', 'u3']) assert.deepEqual(unknown.get(id), without.get(id));
+  // One frame known to have the bird, the rest unknown: unknown is not pushed down.
+  const mixed = groupShoot(base.map((item) => (item.id === 'u1' ? { ...item, subjectSeen: 'yes' as const } : item)));
+  assert.equal(mixed.get('u2')!.measuredRank, 0);
+  assert.equal(mixed.get('u2')!.subjectElsewhere, undefined);
+});

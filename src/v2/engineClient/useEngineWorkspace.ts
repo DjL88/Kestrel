@@ -81,7 +81,6 @@ import { canDevelopRaw, canExportRawMaster } from '../../providers/rawDevelop';
 import { developFullSizeOf, fullDevelopPossible } from './fullDevelop';
 import { buildDngCopyFile, dngCopyOffered } from './rawDngCopy';
 import { useSceneTags } from './useSceneTags';
-import { usePictureSearch } from './usePictureSearch';
 import { declinePhotoTag } from '../../core/photoTags';
 import { inGroups, ratedFirstOrder } from '../../core/importOrder';
 import { readSidecarRatings } from '../../providers/importRatings';
@@ -1369,7 +1368,9 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
   });
 
   // Search by description: the photos whose picture matches the words in the search box (only with the opt-in pack).
-  const searchPictureIds = usePictureSearch(stub.store.filmstripSearch, state?.frames ?? NO_FRAMES);
+  // Search by description (CLIP text) never shipped: its pack had no pinned size and was dropped on 1 Dec 2026, so the
+  // search box finds photos by their words only.
+  const searchPictureIds: string[] | null = null;
 
   const activePhotoExport = useRef<number | null>(null);
   useEffect(() => () => {

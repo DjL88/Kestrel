@@ -2,14 +2,30 @@
  * Optional account for V3, brought across from V2. "Sign in or create an account" runs V2's own sign-in panel
  * (`v2/ui/screens/LaunchSignInPanel`: Apple, Google, Microsoft where offered, then email; sign in is also sign up), loaded
  * only when the sheet opens. After signing in the same sheet says "Welcome back" with V2's outcome line and offers Carry
- * on. Offline, V2's panel disables every way in and says why. Nothing in V3 waits for an account.
+ * on. Offline, V2's panel disables every way in and says why; if the panel's own code cannot load offline, the sheet says
+ * sign-in waits for a connection. Nothing in V3 waits for an account.
  */
-import { Suspense, lazy, useRef, useState, type MutableRefObject } from 'react';
+import { Suspense, lazy, useRef, useState, type ComponentType, type LazyExoticComponent, type MutableRefObject } from 'react';
 import { Icon } from './Icons';
 import { Sheet } from './Sheet';
 import { T, say } from './text';
+import { PreviewGateSignOut } from '../../components/PreviewGateSignOut';
 
-const SignInPanel = lazy(() => import('../../v2/ui/screens/LaunchSignInPanel'));
+type PanelProps = { online: boolean; backRef: MutableRefObject<(() => void) | null>; onClose: () => void; onSignedIn: (line: string) => void };
+
+/**
+ * V2's panel, loaded when the sheet first opens. If its code cannot load (a web page that went offline before fetching
+ * it), the sheet says so in words instead of taking the screen down, and the next opening tries again.
+ */
+const loadPanel = (): LazyExoticComponent<ComponentType<PanelProps>> => lazy<ComponentType<PanelProps>>(() => import('../../v2/ui/screens/LaunchSignInPanel').catch(() => {
+  SignInPanel = loadPanel();
+  return { default: PanelMissing };
+}));
+let SignInPanel = loadPanel();
+
+function PanelMissing({ online }: PanelProps) {
+  return <p className="v3-muted" role="status" data-testid="v3-sign-in-unloaded">{online ? T.offlinePartFailed : T.offlineSignIn}</p>;
+}
 
 export function AccountSheet({ open, online, greeting, onClose, onSignedIn, onCarryOn }: {
   open: boolean;
@@ -66,7 +82,7 @@ export function AccountSection({ greetingName, onSignIn, onSignOut, proOn, onPla
       <p className="v3-muted">{T.accountOptional}</p>
       <div className="v3-row">
         {signedIn
-          ? <button type="button" className="v3-shell-button" onClick={onSignOut}>{T.accountSignOut}</button>
+          ? <><button type="button" className="v3-shell-button" onClick={onSignOut}>{T.accountSignOut}</button><PreviewGateSignOut className="v3-shell-button" /></>
           : <button type="button" className="v3-shell-button" onClick={onSignIn} data-testid="v3-account-sign-in" title={T.accountSheetIntro}>{T.accountSignIn}</button>}
         {proOn && <button type="button" className="v3-shell-button" onClick={onPlans} data-testid="v3-pro-plans">{T.proPlans}</button>}
       </div>

@@ -42,6 +42,25 @@ test('installer files and store listings appear on the right cards, and nothing 
   await expect(page.locator('[data-platform="ios"] a.download')).toHaveText('Join the TestFlight beta');
 });
 
+test('an Apple-silicon and an Intel Mac app get a button each, named for the Mac they run on', async ({ page }) => {
+  await answer(page, {
+    version: '26.12.0',
+    files: [
+      { name: 'InFlight_26.12.0_aarch64.dmg', url: 'https://storage.googleapis.com/b/releases/26.12.0/InFlight_26.12.0_aarch64.dmg' },
+      { name: 'InFlight_26.12.0_x64.dmg', url: 'https://storage.googleapis.com/b/releases/26.12.0/InFlight_26.12.0_x64.dmg' },
+      { name: 'InFlight_26.12.0_x64-setup.exe', url: 'https://storage.googleapis.com/b/releases/26.12.0/InFlight_26.12.0_x64-setup.exe' },
+    ],
+  });
+  await page.goto(origin);
+  const mac = page.locator('[data-platform="mac"] a.download');
+  await expect(mac).toHaveCount(2);
+  await expect(mac.nth(0)).toHaveText('Download for Apple silicon (M1 or later)');
+  await expect(mac.nth(0)).toHaveAttribute('href', /_aarch64\.dmg$/);
+  await expect(mac.nth(1)).toHaveText('Download for Intel Macs');
+  await expect(mac.nth(1)).toHaveAttribute('href', /_x64\.dmg$/);
+  await expect(page.locator('[data-platform="windows"] a.download')).toHaveAttribute('href', /setup\.exe$/);
+});
+
 test('a store link on any other host, or over http, is ignored', async ({ page }) => {
   await answer(page, { status: 'coming-soon', stores: { android: 'https://evil.example/store', ios: 'http://apps.apple.com/app/id1' } });
   await page.goto(origin);

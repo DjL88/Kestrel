@@ -11,6 +11,7 @@
 import { compareBurst, type BurstComparison, type BurstFrame, type BurstReasonKey, type CropAnchor } from '../../core/burstCompare';
 import { summariseShoot, type SummaryPhoto } from '../../core/shootSummary';
 import type { V3Photo, V3Point } from '../contract';
+import { bestCount } from './filters';
 
 const NOMINAL = 100_000;
 
@@ -102,7 +103,10 @@ export function shootLine(photos: readonly V3Photo[]): ShootLineItem[] {
   });
   if (!input.length) return [];
   const summary = summariseShoot(input);
-  const items: ShootLineItem[] = [{ key: 'ssTotal', count: summary.total }, { key: 'ssBest', count: summary.best }];
+  // "N best" counts what the tiles and the "Best of bursts" chip show: each photo's measured tier (filters.ts
+  // `bestCount`), so a best photo the person set aside still counts (its tile says Best and Set aside). The summary's own
+  // count left set-aside photos out, so the header said "0 best" beside a tile marked Best (release walkthrough, 1 Dec).
+  const items: ShootLineItem[] = [{ key: 'ssTotal', count: summary.total }, { key: 'ssBest', count: bestCount(photos) }];
   if (summary.heldForYou > 0) items.push({ key: 'ssHeld', count: summary.heldForYou });
   if (summary.bestLight) items.push({ key: 'ssLight', at: summary.bestLight.startMs });
   return items;

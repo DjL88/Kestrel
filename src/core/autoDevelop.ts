@@ -260,6 +260,52 @@ function whiteShare(data: Uint8ClampedArray): number {
   return white / Math.max(1, data.length / 4);
 }
 
+/**
+ * Bright detail Auto must keep (owner, 1 Dec 2026: "my dipper Auto edit has highlights blown"). A lift with its highlight
+ * shoulder leaves a white chest just under pure white, so the pure-white counts above never saw it wash out. Protected:
+ * the subject's bright pixels when a subject is trusted; otherwise bright pixels with texture (a white chest, a gull's
+ * head), not smooth bright areas such as sky, which the shoulder may roll off so a dark frame can still be lifted.
+ * Already near-white pixels are not counted: they were lost before Auto.
+ */
+const BRIGHT_DETAIL = 170;
+const NEAR_WHITE_MIN = 250;
+const DETAIL_TEXTURE = 3;
+/** At most this share of the protected detail may become near-white; fewer than MIN_PROTECTED pixels: nothing to judge. */
+const DETAIL_WASH_TOLERANCE = 0.03;
+const MIN_PROTECTED = 24;
+
+const minOf = (d: Uint8ClampedArray, i: number) => Math.min(d[i], d[i + 1], d[i + 2]);
+const maxOf = (d: Uint8ClampedArray, i: number) => Math.max(d[i], d[i + 1], d[i + 2]);
+
+export function brightDetail(data: Uint8ClampedArray, width: number, height: number, weights: Float32Array | null): Uint8Array {
+  const count = width * height;
+  const out = new Uint8Array(count);
+  const luma = new Float32Array(count);
+  for (let p = 0; p < count; p += 1) { const i = p * 4; luma[p] = 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2]; }
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const p = y * width + x, i = p * 4;
+    if (maxOf(data, i) < BRIGHT_DETAIL || minOf(data, i) >= NEAR_WHITE_MIN) continue;
+    if (weights) { if (weights[p] >= 0.5) out[p] = 1; continue; }
+    // Texture: the spread of a 3 × 3 neighbourhood (edges of the frame are skipped).
+    if (x === 0 || y === 0 || x === width - 1 || y === height - 1) continue;
+    let lo = 255, hi = 0;
+    for (let dy = -1; dy <= 1; dy += 1) for (let dx = -1; dx <= 1; dx += 1) { const v = luma[p + dy * width + dx]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (hi - lo >= DETAIL_TEXTURE * 2) out[p] = 1;
+  }
+  return out;
+}
+
+/** Share of the protected detail the edit turns near-white (null when there is too little detail to judge). */
+export function detailWashed(before: Uint8ClampedArray, after: Uint8ClampedArray, protect: Uint8Array): number | null {
+  let n = 0, washed = 0;
+  for (let p = 0; p < protect.length; p += 1) {
+    if (!protect[p]) continue;
+    n += 1;
+    if (minOf(after, p * 4) >= NEAR_WHITE_MIN && minOf(before, p * 4) < NEAR_WHITE_MIN) washed += 1;
+  }
+  return n >= MIN_PROTECTED ? washed / n : null;
+}
+
 // ------------------------------------------------------------------ the edit
 
 /** Global tone proposal from Natural Auto, made decisive for dark subjects and quiet for well-exposed frames. */
@@ -363,6 +409,7 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
   const key = framingKey(undefined);
   const shot = renderRecipePreview(pixels, w, h, DEFAULT_EDIT);
   const shotWhite = whiteShare(shot);
+  const protect = brightDetail(pixels, w, h, weights);
   let lastReason = '';
 
   interface Built { outcome: 'full' | 'gentler'; result: AutoDevelopResult }
@@ -440,6 +487,7 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
       if (!tidy) { lastReason = 'invalid'; continue; }
       const after = renderRecipePreview(pixels, w, h, tidy);
       if (whiteShare(after) - shotWhite > CLIP_TOLERANCE) { lastReason = 'The edit would clip highlights'; continue; }
+      if ((detailWashed(shot, after, protect) ?? 0) > DETAIL_WASH_TOLERANCE) { lastReason = 'The edit would wash out bright detail (highlights)'; continue; }
       const review = superviseAutoRender({ data: baseRender, width: w, height: h }, { data: after, width: w, height: h }, weights ? [weights] : [], { haloBand: true });
       if (!review.safe) { lastReason = review.reason; continue; }
       if (sameRecipe(DEFAULT_EDIT, tidy)) { lastReason ||= LOOKS_GOOD; return null; }

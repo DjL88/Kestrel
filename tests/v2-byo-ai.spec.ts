@@ -46,6 +46,9 @@ test('Your own AI (a model on this computer) gives a second opinion, applied onl
   const setup = page.getByTestId('v2-ai-setup');
   await setup.getByRole('button', { name: 'Ollama' }).click();
   await setup.getByLabel('Model', { exact: true }).fill('qwen2.5vl');
+  // In a browser the key is kept for this session only, and the settings say so (the desktop app uses the keychain).
+  await expect(setup.getByTestId('v2-ai-key-place')).toHaveAttribute('data-place', 'session');
+  await expect(setup.getByTestId('v2-ai-key-place')).toContainText('until you close this tab');
   await setup.getByTestId('v2-ai-setup-save').click();
   await expect(page.getByTestId('v2-ai-setup-saved')).toContainText('localhost:11434');
   await page.getByRole('button', { name: 'Close settings' }).click();
@@ -87,4 +90,21 @@ test('InFlight’s own online helper is not offered when it is not available to 
   expect(offered).toEqual(['openai', 'gemini', 'anthropic']);
   await expect(page.getByText(/invited testers/i)).toHaveCount(0);
   await expect(page.getByTestId('account-online-helper')).toHaveCount(0);
+});
+
+test('A key an earlier version kept in plain storage is moved out of it, never left in localStorage', async ({ page }) => {
+  await page.route('**/*.onnx*', (route) => route.abort());
+  await page.addInitScript(() => {
+    if (sessionStorage.getItem('seeded')) return;
+    sessionStorage.setItem('seeded', '1');
+    localStorage.setItem('kestrel.ai.v1', JSON.stringify({ kind: 'anthropic', key: 'sk-plain-old', model: 'claude-opus-5-5', consent: null }));
+  });
+  await page.goto('/?v2');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('kestrel.ai.v1'))).not.toContain('sk-plain-old');
+  const kept = await page.evaluate(() => ({
+    settings: JSON.parse(localStorage.getItem('kestrel.ai.v1') ?? 'null'),
+    session: sessionStorage.getItem('kestrel.secret.ai.byo.key'),
+  }));
+  expect(kept.settings).toMatchObject({ kind: 'anthropic', model: 'claude-opus-5-5' });
+  expect(kept.session).toBe('sk-plain-old');
 });

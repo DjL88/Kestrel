@@ -9,6 +9,8 @@
  * The original reaches the native program on stdin and the picture comes back on stdout: no file is written.
  */
 import { spawn } from 'node:child_process';
+import { accessSync, constants } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { parseRgb16, type Rgb16Image } from '../../../src/core/master16';
 import { instantiateRawWasm, type RawWasm } from '../../../src/providers/wasiShim';
 
@@ -20,6 +22,12 @@ export class ProcessingRefusal extends Error {
 export interface Developer {
   readonly kind: 'native' | 'wasm';
   develop16(file: Uint8Array): Promise<Rgb16Image>;
+  /**
+   * InFlight's JPEG of a 16-bit picture at quality 1..100 (crates/kestrel-raw/src/jpeg_encode.rs: natively
+   * `inflight-jpeg`, else the WebAssembly). Null when neither is there; then render.ts uses src/core/jpegEncode.ts,
+   * which gives the very same bytes, more slowly.
+   */
+  encodeJpeg?(picture: Rgb16Image, quality: number): Promise<Uint8Array | null>;
 }
 
 /** The half-size develop's answer, exactly as the web app's WebAssembly gives it (`parseRgb16` layout). */
@@ -48,6 +56,18 @@ export class WasmDeveloper implements Developer {
     return parseRgb16(bytes.buffer as ArrayBuffer, true);
   }
 
+  async encodeJpeg(picture: Rgb16Image, quality: number): Promise<Uint8Array | null> {
+    const raw = this.instance ??= await instantiateRawWasm(this.module);
+    try {
+      const jpeg = raw.encodeJpegRgb16(picture, quality);
+      if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) this.instance = null;
+      return jpeg;
+    } catch {
+      this.instance = null;
+      return null; // the JS encoder gives the same bytes
+    }
+  }
+
   /**
    * The half-size develop for edit previews: the very function the web app's RAW worker calls, so the bytes are the
    * device's own (services/processing/test/stages.test.ts compares them).
@@ -65,19 +85,49 @@ export class WasmDeveloper implements Developer {
   }
 }
 
+function executable(path: string) { try { accessSync(path, constants.X_OK); return true; } catch { return false; } }
+
 /** Kept for older callers and tests: the WebAssembly developer. */
 export { WasmDeveloper as RawDecoder };
 
 /** The native develop program; `threads` bounds its rayon pool so concurrent jobs share the CPUs instead of fighting. */
 export class NativeDeveloper implements Developer {
   readonly kind = 'native' as const;
-  constructor(private readonly program: string, private readonly threads?: number) {}
+  /** `inflight-jpeg` beside the develop program, when it is there. */
+  private readonly jpegProgram: string | null;
+  constructor(private readonly program: string, private readonly threads?: number) {
+    const sibling = join(dirname(program), 'inflight-jpeg');
+    this.jpegProgram = sibling !== program && executable(sibling) ? sibling : null;
+  }
+
+  private env(): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? '' };
+    if (this.threads && this.threads > 0) env.RAYON_NUM_THREADS = String(this.threads);
+    return env;
+  }
+
+  /** The native encoder over stdin/stdout (the picture in `rgb16_bytes` layout); null when it is missing or fails. */
+  encodeJpeg(picture: Rgb16Image, quality: number): Promise<Uint8Array | null> {
+    const program = this.jpegProgram;
+    if (!program) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const child = spawn(program, [String(Math.min(100, Math.max(1, Math.round(quality))))], { stdio: ['pipe', 'pipe', 'ignore'], env: this.env() });
+      const parts: Buffer[] = [];
+      child.stdout.on('data', (chunk: Buffer) => parts.push(chunk));
+      child.on('error', () => resolve(null));
+      child.on('close', (code) => resolve(code === 0 ? new Uint8Array(Buffer.concat(parts)) : null));
+      child.stdin.on('error', () => undefined);
+      const head = Buffer.alloc(8);
+      head.writeUInt32LE(picture.width, 0);
+      head.writeUInt32LE(picture.height, 4);
+      child.stdin.write(head);
+      child.stdin.end(Buffer.from(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength));
+    });
+  }
 
   develop16(file: Uint8Array): Promise<Rgb16Image> {
     return new Promise((resolve, reject) => {
-      const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? '' };
-      if (this.threads && this.threads > 0) env.RAYON_NUM_THREADS = String(this.threads);
-      const child = spawn(this.program, [], { stdio: ['pipe', 'pipe', 'pipe'], env });
+      const child = spawn(this.program, [], { stdio: ['pipe', 'pipe', 'pipe'], env: this.env() });
       const parts: Buffer[] = [];
       let total = 0;
       let said = '';
