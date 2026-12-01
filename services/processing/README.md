@@ -6,17 +6,29 @@ the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `
 Job. Optionally, the V3 subject models on a small preview ("Cloud analyse" below), from pinned, SHA-256-checked files.
 
 **Deployed 1 Dec 2026 (owner approved):** Cloud Run service `inflight-processing` in `kestrel-hosting`, europe-west2,
-`https://inflight-processing-yfzmbwvixq-nw.a.run.app`. 4 vCPU / 8 GiB, scales to zero (min 0), **max 1 instance** with
-session affinity, so a two-step upload and its job always reach the same instance's memory without a bucket or an
-always-on instance (option 3a below without min-instances; if the instance stops between the two, the app makes that
-photo on the device). Token: Secret Manager `inflight-processing-token`, read by the service as
-`INFLIGHT_PROCESSING_TOKEN`; the person pastes it in Settings › Cloud processing. Image built by a one-off
-`gcloud builds submit` from a minimal context (no cloudbuild file in the repository, so nothing builds by accident).
-**End-to-end HTTP/2** (`--use-http2`, `INFLIGHT_PROCESSING_HTTP2=1`, cleartext h2 in `createProcessingServer`): Cloud
-Run's 32 MiB HTTP/1 limit also applies to the two-step upload's PUT, so a 45-60 MB RAW only arrives over HTTP/2.
-First measured job (1 Dec 2026, synthetic 24 MP DNG of 48.8 MB, from the owner's Windows laptop over home broadband):
-two-step, **38 s total, of which 24 s sending**; full-size JPEG from the sensor, `x-inflight-kept-copy: false`; the
-service reports 496 ms per megapixel for one photo (4 at once).
+`https://inflight-processing-yfzmbwvixq-nw.a.run.app`.
+
+| | Live (revision 00004, 1 Dec 2026 afternoon) |
+|---|---|
+| Machine | 4 vCPU / 16 GiB, request concurrency **4** (the analyses one instance runs at once), timeout 15 min, startup CPU boost |
+| Scale | **min 0** (no idle cost), **max 10** instances; `INFLIGHT_PROCESSING_INSTANCES=10`, so `GET /v1/about` says `instances: 10` and the app sends up to `concurrency × instances` photos at once (`serviceLanes`) |
+| Uploads | the private bucket `kestrel-hosting-inflight-processing` (`INFLIGHT_PROCESSING_BUCKET`): V4 signed URLs, public access prevented, uniform access, no versioning, **no soft delete**, every object deleted after **1 day** whatever happens, CORS for the app's origins only. The service deletes an upload as soon as it reads it and a result about 11 minutes after answering. Any instance can run any job, so session affinity is no longer needed for uploads |
+| Identity | its own account `inflight-processing@kestrel-hosting.iam.gserviceaccount.com`: `roles/storage.objectUser` on that bucket only, `roles/iam.serviceAccountTokenCreator` on itself (to sign URLs without a key file), `secretAccessor` on `inflight-processing-token` only. The default compute account no longer reads the token |
+| Token | Secret Manager `inflight-processing-token`, read as `INFLIGHT_PROCESSING_TOKEN`; the person pastes it in Settings › Cloud processing. The service is reachable by anyone at the IAM level (`allUsers` invoker: a browser cannot carry a Google identity), and every POST is refused without the token, before a byte of the photo is read |
+| Transport | end-to-end HTTP/2 (`--use-http2`, `INFLIGHT_PROCESSING_HTTP2=1`) |
+| Image | `europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit>`, built by `gcloud builds submit --machine-type e2-highcpu-8` from a minimal context (`git archive` of the paths the Dockerfile copies; about 2.5 min). No cloudbuild file in the repository, so nothing builds by accident |
+| Price (Cloud Billing catalogue, europe-west2, request-based, GBP, 1 Dec 2026) | CPU £0.0000256 per vCPU-second, memory £0.0000027 per GiB-second: **about £0.52 per busy instance-hour**. One always-warm instance (min 1) would cost about £140 a month idle, so min stays 0 |
+
+Measured at shoot scale (`scripts/processing/cloud-bench.ts`, CC0 Commons photos as the app's ≤512 px previews, sent as
+the app sends them, from the owner's Windows laptop over home broadband; numbers are in the PR and on #890).
+
+To redeploy (PowerShell; `env.yaml` holds the variables above except the token):
+
+```powershell
+gcloud builds submit --project kestrel-hosting --region europe-west2 --machine-type e2-highcpu-8 --tag europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit> <minimal context>
+gcloud run deploy inflight-processing --project kestrel-hosting --region europe-west2 --image europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit> --service-account inflight-processing@kestrel-hosting.iam.gserviceaccount.com --cpu 4 --memory 16Gi --concurrency 4 --min-instances 0 --max-instances 10 --timeout 900 --use-http2 --cpu-boost --env-vars-file env.yaml --set-secrets INFLIGHT_PROCESSING_TOKEN=inflight-processing-token:latest
+```
+
 Nothing in this folder creates cloud resources. "Deploying" below lists the decisions as they were put to the owner.
 
 ## How the app uses it
@@ -210,7 +222,7 @@ stand-in models, in CI) and the opt-in real-model comparison `tests/v3-cloud-ana
 - The control plane's sign-in, credits and consent ledger are left out on purpose: subscriptions come later. The runner's
   `authorise()` hook is where a control-plane session token goes when they are added.
 
-## Deploying: what the owner must approve (none of it has been done)
+## Deploying: the decisions as they were put to the owner (all taken and deployed 1 Dec 2026; see "Deployed" above)
 
 Nothing in this repository creates a cloud resource, and no step below has been run. Each needs the owner's explicit
 go-ahead, in this order:

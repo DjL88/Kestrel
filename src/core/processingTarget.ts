@@ -385,7 +385,7 @@ export function cloudConsentPoints(kind: ProcessingJobKind, files: number, bytes
     `Send ${plural(files, 'original RAW file')} (${sizeInWords(bytes)}) to the InFlight processing service to ${job} them?`,
     'Only the photos you chose are sent, with their edit settings. File names and your other photos stay on this device.',
     'Your originals are never changed. The results come back as new files.',
-    'Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends (at the latest after 15 minutes), never listed, browsed or kept as a library. That is the service\'s statement; InFlight cannot check it for itself.',
+    'Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends (anything left over is removed within a day at the latest), never listed, browsed or kept as a library. That is the service\'s statement; InFlight cannot check it for itself.',
   ];
   if (stayingBehind) parts.push(`${plural(stayingBehind, 'chosen photo')} cannot go to the cloud and will not be sent.`);
   return parts;

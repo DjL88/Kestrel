@@ -165,7 +165,7 @@ test('break-even: the cloud is used only when it is estimated clearly faster, se
 });
 
 test('the consent words say nothing is stored in the cloud: per job, deleted when it ends, never a library', () => {
-  assert.match(cloudConsentText('export', 2, 96_000_000), /Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends \(at the latest after 15 minutes\), never listed, browsed or kept as a library\./);
+  assert.match(cloudConsentText('export', 2, 96_000_000), /Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends \(anything left over is removed within a day at the latest\), never listed, browsed or kept as a library\./);
 });
 
 test('the service answer carries its concurrency and limits, with safe defaults', () => {

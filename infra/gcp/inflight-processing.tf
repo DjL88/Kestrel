@@ -1,7 +1,9 @@
 # InFlight processing service (services/processing): opt-in cloud Jobs for V3 (saves, edit previews, analyse), with
 # Kestrel's own native develop on every vCPU.
-# PLAN FOR THE OWNER TO REVIEW. Nothing here has been applied. With the defaults (inflight_processing_enabled = false)
-# `terraform plan` shows no change at all. The runbook is services/processing/README.md, "Deploying".
+# The live deployment (1 Dec 2026, owner approved) was made with gcloud to match this file: the bucket
+# kestrel-hosting-inflight-processing, the account inflight-processing@, the token secret and the service with max 10
+# instances, 4 vCPU / 16 GiB, concurrency 4 (services/processing/README.md, "Deployed"). This file has NOT been applied;
+# with the defaults (inflight_processing_enabled = false) `terraform plan` shows no change. Import before applying.
 #
 # Separate from cloud-processing.tf (the V2 capability runner, a Cloud Run JOB behind the control plane) on purpose: this
 # is a Cloud Run SERVICE the app calls directly, one photo per request, with the RAW travelling through its own private
@@ -43,7 +45,7 @@ variable "inflight_processing_memory" {
 }
 
 variable "inflight_processing_slots" {
-  description = "Photos per instance at once (INFLIGHT_PROCESSING_WORKERS). Cloud Run's request concurrency is twice this, so a full instance answers 503 itself (the app then makes the photo on the device)."
+  description = "Cloud Run's request concurrency per instance. 4 matches the analyses one 4-vCPU instance runs at once, so a shoot's previews spread over instances instead of queuing inside one (measured 1 Dec 2026: concurrency 8 left 5 of 10 instances unused)."
   type        = number
   default     = 4
   validation {
@@ -53,9 +55,9 @@ variable "inflight_processing_slots" {
 }
 
 variable "inflight_processing_max_instances" {
-  description = "Upper limit on instances: the spend ceiling. 3 instances x 4 photos = 12 photos at once."
+  description = "Upper limit on instances: the spend ceiling (each busy instance about GBP 0.52 an hour at europe-west2 list prices, 1 Dec 2026). Cost per photo does not depend on it; only how fast a shoot finishes."
   type        = number
-  default     = 3
+  default     = 10
   validation {
     condition     = var.inflight_processing_max_instances >= 1 && var.inflight_processing_max_instances <= 10
     error_message = "Between 1 and 10."
@@ -167,13 +169,17 @@ resource "google_cloud_run_v2_service" "inflight_processing" {
   template {
     service_account                  = google_service_account.inflight_processing[0].email
     timeout                          = "900s"
-    max_instance_request_concurrency = var.inflight_processing_slots * 2
+    max_instance_request_concurrency = var.inflight_processing_slots
     scaling {
       min_instance_count = 0
       max_instance_count = var.inflight_processing_max_instances
     }
     containers {
       image = var.inflight_processing_image
+      ports {
+        name           = "h2c" # end-to-end HTTP/2, as live (--use-http2); the app's requests are not held to HTTP/1's 32 MiB
+        container_port = 8080
+      }
       resources {
         limits            = { cpu = var.inflight_processing_cpu, memory = var.inflight_processing_memory }
         cpu_idle          = true # billed only while photos are being processed
@@ -184,8 +190,12 @@ resource "google_cloud_run_v2_service" "inflight_processing" {
         value = google_storage_bucket.inflight_processing[0].name
       }
       env {
-        name  = "INFLIGHT_PROCESSING_WORKERS"
-        value = tostring(var.inflight_processing_slots)
+        name  = "INFLIGHT_PROCESSING_INSTANCES" # so GET /v1/about tells the app how wide it may send
+        value = tostring(var.inflight_processing_max_instances)
+      }
+      env {
+        name  = "INFLIGHT_PROCESSING_HTTP2"
+        value = "1"
       }
       env {
         name  = "INFLIGHT_PROCESSING_JOB_MB"
