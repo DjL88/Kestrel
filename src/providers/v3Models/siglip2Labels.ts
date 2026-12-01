@@ -10,6 +10,7 @@ import { readSiglip2LabelVectors, readV3PackFile, v3PackState } from './gate';
 import { SIGLIP2_BASE } from '../../core/optionalModels';
 import { labelsFromReading, readLabels, siglip2PixelValues, SIGLIP2_INPUT } from '../../core/subjectLabels';
 import { createOffThreadSession, type OffThreadSession } from '../offThreadSession';
+import { createModelSession } from '../nativeSession';
 
 let session: Promise<OffThreadSession> | null = null;
 
@@ -20,8 +21,11 @@ export async function labelsUsable(): Promise<boolean> {
 
 function load(): Promise<OffThreadSession> {
   session ??= (async () => {
-    const bytes = await readV3PackFile(SIGLIP2_BASE.id, 'model');
-    return createOffThreadSession(SIGLIP2_BASE.id, bytes, { onLost: () => { session = null; }, outputs: ['pooler_output'] });
+    // Native in the desktop app (src/providers/nativeSession.ts), else (or if that cannot open) its own worker.
+    const read = (role: string) => readV3PackFile(SIGLIP2_BASE.id, role);
+    return createModelSession(SIGLIP2_BASE.id, { model: SIGLIP2_BASE, graph: 'model' }, read,
+      async () => createOffThreadSession(SIGLIP2_BASE.id, await read('model'), { onLost: () => { session = null; }, outputs: ['pooler_output'] }),
+      { outputs: ['pooler_output'] });
   })().catch((error) => { session = null; throw error; });
   return session;
 }
