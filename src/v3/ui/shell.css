@@ -457,7 +457,6 @@
   .v3-shell[data-layout="tablet"] .v3-dock { --v3-dock-width: 260px; }
   .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
 }
-.v3-shell[data-layout="phone"][data-place="edit"] .v3-jobs-line { display: none; }
 
 /* Settings › About: Credits and Licences, folded until opened; licence texts scroll in their own box. */
 .v3-about-part { margin: 8px 0; }

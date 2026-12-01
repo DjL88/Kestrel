@@ -69,7 +69,9 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
 
   await place(page, 'Share');
   await scan(page, 'Share', seen);
-  await page.getByTestId('v3-jobs-button').first().click().catch(async () => { await page.getByTestId('v3-jobs-toggle').click(); });
+  // Jobs is the bar along the bottom (owner, 30 Nov): its toggle on a computer, its one line on a phone.
+  const jobs = page.getByTestId('v3-jobs-toggle').or(page.getByTestId('v3-jobs-line')).or(page.getByTestId('v3-jobs-button')).filter({ visible: true }).first();
+  await jobs.click({ timeout: 10_000 });
   await expect(page.getByTestId('v3-jobs-list').first()).toBeVisible();
   await scan(page, 'Jobs list', seen);
   await page.keyboard.press('Escape');
