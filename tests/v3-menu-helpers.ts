@@ -1,0 +1,20 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * Settings and Keyboard shortcuts live in the account menu: the button at the rail's foot on a computer or tablet, the
+ * ⋯ in the top bar on a phone (AccountMenu.tsx). Both carry the same test id, so one helper serves every layout.
+ */
+async function openMenu(page: Page) {
+  const menu = page.getByTestId('v3-more-menu').first();
+  if ((await menu.getAttribute('aria-expanded')) !== 'true') await menu.click();
+}
+
+export async function openV3Settings(page: Page) {
+  await openMenu(page);
+  await page.getByTestId('v3-more-menu-list').getByTestId('v3-settings-button').click();
+}
+
+export async function openV3Keys(page: Page) {
+  await openMenu(page);
+  await page.getByTestId('v3-more-menu-list').getByTestId('v3-keys-button').click();
+}

@@ -24,7 +24,7 @@ async function place(page: Page, name: 'Add' | 'Choose' | 'Edit' | 'Share') {
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-place', name.toLowerCase());
 }
 
-async function openSettingsOrKeys(page: Page, which: 'Settings' | 'Keys') {
+async function openSettingsOrKeys(page: Page, which: 'Settings' | 'Keyboard shortcuts') {
   if (await page.getByTestId('v3-more-menu').count()) {
     await page.getByTestId('v3-more-menu').click();
     await page.getByRole('menuitem', { name: which }).click();
@@ -82,7 +82,7 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   await scan(page, 'Settings', seen);
   await page.keyboard.press('Escape');
-  await openSettingsOrKeys(page, 'Keys');
+  await openSettingsOrKeys(page, 'Keyboard shortcuts');
   await expect(page.getByTestId('v3-key-sheet')).toBeVisible();
   await scan(page, 'Keys', seen);
   await page.keyboard.press('Escape');

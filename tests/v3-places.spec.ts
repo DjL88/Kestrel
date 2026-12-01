@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 
 // InFlight V3 "Places" shell (package P3): the rail and the phone tab bar, place keys, the thumb row, Jobs and receipts,
 // messages that wait, the key sheet, Settings and Controls, docking panels, tablets and pencils. Synthetic pictures are
@@ -82,7 +83,7 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
       await placeButton(page, name).click();
       await expect.poll(() => currentPlace(page)).toBe(name.toLowerCase());
       await page.getByTestId('v3-more-menu').click();
-      await expect(page.getByRole('menuitem', { name: 'Keys' })).toBeVisible();
+      await expect(page.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toBeVisible();
       await page.getByRole('menuitem', { name: 'Settings' }).click();
       await expect(page.getByTestId('v3-settings')).toBeVisible();
       await page.keyboard.press('Escape');
@@ -138,7 +139,7 @@ test('the key sheet traps focus, closes on Esc and gives focus back', async ({ p
   const menu = page.getByTestId('v3-more-menu');
   const viaMenu = (await menu.count()) > 0;
   if (viaMenu) await menu.click();
-  const opener = viaMenu ? page.getByRole('menuitem', { name: 'Keys' }) : page.getByRole('button', { name: 'Keys' }).first();
+  const opener = viaMenu ? page.getByRole('menuitem', { name: 'Keyboard shortcuts' }) : page.getByRole('button', { name: 'Keys' }).first();
   await opener.focus();
   await opener.press('Enter');
   const sheet = page.getByTestId('v3-key-sheet');
@@ -291,7 +292,7 @@ test('docking (V2 behaviour): the Edit panel docks right, left, floats and colla
   await cycleDock(page);
   await expect(panel).toHaveAttribute('data-dock', 'float');
   const placed = (await panel.boundingBox())!;
-  expect(Math.round(placed.x)).toBe(72 + 12);
+  expect(Math.round(placed.x)).toBe(64 + 12); // the 64 px rail with a mouse (density round 2)
   expect(Math.round(placed.y)).toBe(88);
   // The grip's arrow keys move it (16 px, 64 px with Shift).
   await page.getByTestId('v3-dock-grip').focus();
@@ -385,7 +386,7 @@ test('Controls: a dial turns the slider in use (one Undo step per turn) and its 
   await page.keyboard.press('Control+z');
   await expect.poll(value).toBeCloseTo(auto, 2);
 
-  await page.getByTestId('v3-settings-button').click();
+  await openV3Settings(page);
   const controls = page.getByTestId('v3-controls');
   await controls.getByRole('button', { name: 'Learn: Button 1' }).click();
   await expect(controls.getByText('Press the button on your device now')).toBeVisible();
@@ -406,7 +407,7 @@ test('pencil: a pen press is recognised, the shell switches to 48 px targets, an
   }
   await cdp.detach();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-input', 'pen');
-  const settings = page.getByTestId('v3-settings-button');
+  const settings = page.getByTestId('v3-more-menu');
   expect((await settings.boundingBox())!.height).toBeGreaterThanOrEqual(48);
   await page.keyboard.press('Control+Comma'); // a mouse click would make the mouse the last input
   await expect(page.getByTestId('v3-controls')).toContainText('Last input: pencil or stylus');
@@ -415,7 +416,7 @@ test('pencil: a pen press is recognised, the shell switches to 48 px targets, an
 test('Settings: left-handed puts the places on the right; theme and text size apply at once', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'the rail is the computer layout');
   await open(page);
-  await page.getByTestId('v3-settings-button').click();
+  await openV3Settings(page);
   await page.getByTestId('v3-left-handed').check();
   await page.getByRole('radio', { name: 'Dark' }).check();
   await page.getByRole('radio', { name: '200%' }).check();
@@ -424,8 +425,8 @@ test('Settings: left-handed puts the places on the right; theme and text size ap
   await expect(shell).toHaveAttribute('data-hand', 'left');
   await expect(shell).toHaveAttribute('data-v2-theme', 'dark');
   expect((await page.locator('.v3-rail').boundingBox())!.x).toBeGreaterThan((await page.locator('#v3-main').boundingBox())!.x);
-  // 13 px on a computer (the 80% density, owner 30 Nov) at 200%.
-  expect(await shell.evaluate((el) => getComputedStyle(el).fontSize)).toBe('26px');
+  // 12 px on a computer with a mouse (density round 2, owner 1 Dec) at 200%.
+  expect(await shell.evaluate((el) => getComputedStyle(el).fontSize)).toBe('24px');
   // Kept in this browser.
   await page.reload();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-hand', 'left', { timeout: 30_000 });
