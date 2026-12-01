@@ -39,7 +39,13 @@ export function scanModels(): ScannedModel[] {
   for (const path of [...walk('src-tauri', (p) => MODEL_EXT.test(p)), ...walk('services/cloud-runner', (p) => MODEL_EXT.test(p))]) add(path, 'file', path, true);
   const tauri = JSON.parse(read('src-tauri/tauri.conf.json')) as { bundle?: { resources?: unknown } };
   const resources = tauri.bundle?.resources;
-  for (const entry of Array.isArray(resources) ? resources : Object.keys((resources as object | undefined) ?? {})) if (typeof entry === 'string' && /model/i.test(entry)) add(entry, 'file', 'src-tauri/tauri.conf.json bundle.resources', true);
+  for (const entry of Array.isArray(resources) ? resources : Object.keys((resources as object | undefined) ?? {})) {
+    if (typeof entry !== 'string' || !/model/i.test(entry)) continue;
+    // The staged desktop packs (scripts/pack-resources.mjs): exactly the files models/desktop-packs.json lists, so each must be registered.
+    if (entry === 'model-packs/*') {
+      for (const file of (JSON.parse(read('models/desktop-packs.json')) as { files: { file: string }[] }).files) add(file.file, 'file', 'src-tauri/tauri.conf.json bundle.resources (model-packs/*, from models/desktop-packs.json)', true);
+    } else add(entry, 'file', 'src-tauri/tauri.conf.json bundle.resources', true);
+  }
 
   // 3. The lists the desktop build fetches into the installer.
   for (const list of ['models/desktop-packs.json', 'models/bundled-models.json', 'models/test-only-models.json']) {

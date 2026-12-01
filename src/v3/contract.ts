@@ -128,6 +128,11 @@ export interface V3Photo {
   /** Scene index (scenes split on a pause or a clear change of colour). */
   scene: number;
   tier: V3Tier | null;
+  /**
+   * True when the subject models found nothing in this photo but found a subject in another photo of its scene (the bird
+   * flew off the branch): never Best, its tile says "No subject found". Kept, never set aside. Absent otherwise.
+   */
+  noSubject?: boolean;
   decision: V3Decision;
   /** Star rating 0..5 set by the person. */
   rating: number;
@@ -624,6 +629,11 @@ export interface V3LinkedFile {
    * refuses a file whose size or time on disk changed meanwhile. Absent where ranged reading is not offered.
    */
   openRanges?(): Promise<{ blob: { readonly size: number; slice(start?: number, end?: number): unknown; arrayBuffer(): Promise<ArrayBuffer> }; done(): Promise<void> }>;
+  /**
+   * The desktop app's native full-size 16-bit develop of this original, read by the app itself (the RAW never crosses the
+   * bridge), with the same checks as `read`. Absent where there is no native decoder.
+   */
+  developFullNative?(): Promise<ArrayBuffer>;
 }
 
 export interface V3Engine {
