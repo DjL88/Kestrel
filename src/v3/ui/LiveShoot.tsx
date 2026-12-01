@@ -125,9 +125,33 @@ const SOURCE_WORDS: Record<LiveShootSource, { label: 'tetherUsb' | 'tetherFtp' |
   folder: { label: 'tetherFolder', hint: 'tetherFolderHint' },
 };
 
-/** The card on Add. Shown only where at least one source can work on this device. */
+/** This device's Shoot tethered switch (off by default, outside the desktop release gate until verified on a camera). */
+function useShootTetheredOn(): boolean {
+  return useSyncExternalStore(subscribePreviews, () => `${previewsVersion()}:${previewOn('liveShoot')}`, () => 'off').endsWith('true');
+}
+
+/**
+ * Settings › Shoot tethered (preview): the one place the switch lives, so with it off Add is exactly as before. Shown
+ * only where a source can work on this device.
+ */
+export function LiveShootSetting() {
+  const on = useShootTetheredOn();
+  const available = useMemo(liveShootSources, []);
+  if (!Object.values(available).some(Boolean)) return null;
+  return (
+    <section className="v3-settings-section" aria-labelledby="v3-set-tether">
+      <h3 id="v3-set-tether">{T.tetherHeading}</h3>
+      <label className="v3-switch-row">
+        <input type="checkbox" role="switch" checked={on} onChange={(event) => setPreview('liveShoot', event.currentTarget.checked)} data-testid="v3-tether-setting" />
+        <span className="v3-switch-text"><span>{T.tetherSettingName}</span><span className="v3-muted">{T.tetherSettingHint}</span></span>
+      </label>
+    </section>
+  );
+}
+
+/** The card on Add: only while this device's switch is on (or a shoot is running), and where a source can work. */
 export function LiveShootCard({ live, onShowChoose }: { live: LiveShoot; onShowChoose: () => void }) {
-  const on = useSyncExternalStore(subscribePreviews, () => `${previewsVersion()}:${previewOn('liveShoot')}`, () => 'off').endsWith('true');
+  const on = useShootTetheredOn();
   const available = useMemo(liveShootSources, []);
   const offered = (['usb', 'ftp', 'folder'] as const).filter((source) => available[source]);
   const [source, setSource] = useState<LiveShootSource>(() => {
@@ -140,19 +164,7 @@ export function LiveShootCard({ live, onShowChoose }: { live: LiveShoot; onShowC
   if (offered.length === 0) return null;
   const running = live.state;
 
-  if (!on && !running) {
-    return (
-      <section className="v3-card v3-tether" aria-labelledby="v3-tether-title" data-testid="v3-tether">
-        <h3 id="v3-tether-title" className="v3-section-heading">{T.tetherHeading}</h3>
-        <p className="v3-muted">{T.tetherNotVerified}</p>
-        <p>
-          <button type="button" className="v3-button" title={T.tetherTryTip} onClick={() => setPreview('liveShoot', true)} data-testid="v3-tether-try">
-            <Icon name="sensor" /><span>{T.tetherTry}</span>
-          </button>
-        </p>
-      </section>
-    );
-  }
+  if (!on && !running) return null;
 
   const begin = async () => {
     setBusy(true);

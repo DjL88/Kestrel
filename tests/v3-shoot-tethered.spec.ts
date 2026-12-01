@@ -30,6 +30,17 @@ async function standInFolder(page: Page) {
   });
 }
 
+/** Settings: on a phone it is in the top bar's ⋯ menu, on a computer in the rail. */
+async function openSettings(page: Page) {
+  const more = page.getByTestId('v3-more-menu');
+  if (await more.isVisible()) {
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Settings' }).click();
+  } else {
+    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+  }
+}
+
 const shoot = (page: Page, name: string, colour: string, at: number) =>
   page.evaluate(([n, c, t]) => (window as unknown as { shoot: (n: string, c: string, t: number) => Promise<void> }).shoot(n, c, t), [name, colour, at] as const);
 
@@ -41,11 +52,18 @@ test('Shoot tethered from a watched folder: frames land in Choose, the newest is
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
 
-  // A preview, off until switched on from the card itself, and honest that no camera has proven it yet.
+  // Off by default (outside the desktop release gate): Add is exactly as before until Settings switches it on.
+  await expect(page.getByTestId('v3-add-photos')).toBeVisible();
+  await expect(page.getByTestId('v3-tether')).toHaveCount(0);
+  await openSettings(page);
+  const setting = page.getByTestId('v3-tether-setting');
+  await expect(setting).not.toBeChecked();
+  await setting.check();
+  await page.keyboard.press('Escape');
+  // On: the card says plainly that no camera has proven it yet.
   const card = page.getByTestId('v3-tether');
   await expect(card).toContainText('Shoot tethered');
   await expect(card).toContainText('not verified on a camera yet');
-  await page.getByTestId('v3-tether-try').click();
   // A browser offers only the folder: USB and camera Wi-Fi need the desktop app.
   await expect(page.getByTestId('v3-tether-source-folder')).toBeChecked();
   await expect(page.getByTestId('v3-tether-source-usb')).toHaveCount(0);
