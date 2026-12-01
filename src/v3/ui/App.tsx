@@ -30,7 +30,8 @@ import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
 import { CommandSearch } from './CommandSearch';
 import { LiveShootCard, useLiveShoot } from './LiveShoot';
-import { useCopyOriginals } from './CopyTo';
+import { CopyToSection, useCopyOriginals } from './CopyTo';
+import { canCopyOriginals } from '../../providers/copyOriginals';
 import { withLiveShoot } from './liveShootJob';
 import { latestFrame } from '../../core/liveShoot';
 import { MessageStack, useMessageQueue } from './Messages';
@@ -546,6 +547,9 @@ export default function App({ engine }: { engine: V3Engine }) {
         <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
+          // Settings › Files: Copy to (preview, off by default). Only where it can run (the desktop app on a computer), so the
+          // tab is not shown empty elsewhere.
+          files={canCopyOriginals() ? <CopyToSection /> : null}
           usage={proOn ? <UsageSection signedIn={account.profile !== null} onTopUp={() => setSheet('pro')} /> : null}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
