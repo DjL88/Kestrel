@@ -24,6 +24,7 @@ import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
+import { cloudSources } from './cloudSources';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -408,4 +409,6 @@ export const source = {
   ...projectAdd,
   // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
   ...subjects,
+  // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
+  ...cloudSources,
 };

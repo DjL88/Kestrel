@@ -444,6 +444,23 @@
 .v3-stage-consent { margin: 8px 12px; padding: 10px 12px; border: 1px solid currentColor; border-radius: 8px; display: grid; gap: 6px; }
 .v3-stage-consent p { margin: 0; }
 
+/* Add › Dropbox and OneDrive: sign in, then look through folders and choose photos (CloudBrowser.tsx). */
+.v3-source-buttons { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.v3-shell[data-layout="phone"] .v3-source > .v3-source-buttons { grid-column: 1 / -1; }
+.v3-shell[data-layout="phone"] .v3-source-buttons > .v3-button { flex: 1 1 auto; }
+.v3-cloud-browser { display: flex; flex-direction: column; gap: 10px; }
+.v3-cloud-crumbs ol { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.v3-cloud-crumbs li + li::before { content: "/"; padding: 0 4px; color: var(--text-secondary); }
+.v3-cloud-crumbs strong { overflow-wrap: anywhere; }
+.v3-cloud-folders, .v3-cloud-photos { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.v3-cloud-folder, .v3-cloud-photo {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--v3-target, 44px); padding: 4px 10px;
+  border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface); color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.v3-cloud-folder > span, .v3-cloud-photo-name { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.v3-cloud-photo input { width: 20px; height: 20px; flex: none; }
+.v3-cloud-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; background: var(--bg-surface); border-top: 1px solid var(--border-subtle); }
+.v3-cloud-actions .v3-primary { margin-left: auto; }
 /* A phone held sideways (500 px tall or less, the tablet layout): the photo gets the height. The Jobs bar's summary
    line steps aside, since the rail's Jobs button (with its count) opens the same list, which still opens here; and the
    panel is as narrow as the owner's wireframe draws it. */
