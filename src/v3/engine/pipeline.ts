@@ -483,9 +483,11 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       if (!entry || entry.photo.role === role) return;
       const was = entry.photo.role;
       entry.photo = { ...entry.photo, role };
-      // No longer likely and not picked: a pre-warmed develop is let go (its memory is for the photos still wanted), and
-      // one not started yet is not started.
-      if (was === 'likely' && role !== 'pick') {
+      // No longer a pick or likely (set aside, or no longer suggested): a develop made for it is let go (its memory is for
+      // the photos still wanted), one waiting or running is stopped, and none is started; a pick's edit likewise.
+      const wanted = (r: PhotoRole) => r === 'pick' || r === 'likely';
+      if (wanted(was) && !wanted(role)) {
+        scheduler.cancel(id, was === 'pick' ? ['develop', 'edit'] : ['develop']);
         if (entry.developed) { entry.developed = null; set(entry, 'develop', 'waiting'); entry.started.delete('develop'); }
       }
       reprioritise(entry);

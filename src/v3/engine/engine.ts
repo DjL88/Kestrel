@@ -338,7 +338,7 @@ export function createV3Engine(): V3Engine {
       const name = subjectNameOf(rec);
       if (!sameSubjectName(name, rec.photo.subjectName)) rec.photo = { ...rec.photo, subjectName: name };
     }
-    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch) syncPipeline(rec);
+    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch || 'decision' in patch) syncPipeline(rec);
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
@@ -373,14 +373,18 @@ export function createV3Engine(): V3Engine {
   const serviceAbout = createAboutCache(() => readProcessingSettings().endpoint, (at) => fetchServiceAbout(at));
   // Desktop (native develop): the pipeline gets no develop of its own, so it never spends a core and the memory of a
   // WebAssembly half develop that no edit would use (pipelineDevelops); its develop stage is then skipped, not waited on.
+  /** Each pipeline develop leaves a 'v3:pipeline-develop' mark when it starts ({ id }), for the set-aside spec. */
+  const markedDevelop = <F extends ((id: string, signal: AbortSignal) => Promise<unknown>) | undefined>(run: F): F => (run
+    ? ((id: string, signal: AbortSignal) => { mark('v3:pipeline-develop', { id }); return run(id, signal); }) as F
+    : run);
   const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
     ...runners,
-    develop: !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
+    develop: !pipelineDevelops(develop.route()) ? undefined : markedDevelop(withHybridHalfDevelop(runners.develop, {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
       batch: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
-    }, serviceAbout),
+    }, serviceAbout)),
   });
   const pipeline = createPhotoPipeline({
     plan: poolPlan(),
@@ -498,7 +502,10 @@ export function createV3Engine(): V3Engine {
     return picture;
   };
 
-  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
+  // A photo set aside is never a pick or likely: its develop and pre-warm are let go at once (pipeline setRole), not
+  // after the next regroup.
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.decision === 'reject' ? 'rest'
+    : photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
 
   // ---------------------------------------------------------------- pre-warm (src/core/prewarmPlan.ts)
 
@@ -1446,12 +1453,16 @@ export function createV3Engine(): V3Engine {
     }
   };
 
+  /** Set aside by the person, and nobody needs its edit now: not on screen, asked for now, or wanted by a save. */
+  const setAside = (rec: Rec) => rec.photo.decision === 'reject' && rec.id !== focusId && !rec.urgent && !rec.exportWanted;
+
   /** Which lane analyses this photo: the foreground for the photo on screen or one asked for now, else the background. */
   const analyseLane = (rec: Rec): Lane => (rec.urgent || rec.id === focusId ? 'foreground' : 'background');
 
   const editOne = async (rec: Rec) => {
     if (!live(rec)) return;
     const lane = analyseLane(rec);
+    const askedNow = rec.urgent;
     rec.urgent = false;
     const wasRaw = rec.kind === 'raw';
     setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
@@ -1466,6 +1477,14 @@ export function createV3Engine(): V3Engine {
       return;
     }
     if (!live(rec)) return;
+    // Set aside while it was developing: the edit is let go here (no analyse of a photo the person has put aside), unless
+    // it is on screen or a save needs it. Its develop could not be stopped once started; it is not kept.
+    if (setAside(rec) && !askedNow) {
+      mark('v3:edit-let-go', { id: rec.id, why: 'set-aside' });
+      const shown = rec.photo.edit.auto?.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready';
+      setEdit(rec, { status: rec.photo.edit.afterUrl ? shown : 'none', progress: 0 });
+      return;
+    }
     setEdit(rec, { status: 'editing', progress: 0.2, timing: { ...rec.photo.edit.timing, developMs: now() - developAt } });
     const job = (nextJob += 1);
     const base: EditStep | null = rec.history?.present
