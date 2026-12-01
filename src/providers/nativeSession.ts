@@ -12,7 +12,7 @@
  */
 import { assertModelAllowed } from '../core/featureSwitches';
 import { recordModelLoad, recordModelRun } from '../core/modelStats';
-import { decodeRunAnswer, encodePutRequest, encodeRunRequest } from '../core/nativeModelWire';
+import { decodeRunAnswer, encodePutRequest, encodeRunRequest, type NativeInput } from '../core/nativeModelWire';
 import type { OptionalModel } from '../core/optionalModels';
 import { coreBudget } from '../core/v3LaneBudget';
 import { isDesktopApp, isMobileShell } from './desktopShell';
@@ -52,8 +52,20 @@ const tauriInvoke: Invoke = async (command, args) => (await import('@tauri-apps/
 
 interface Opened { id: number; inputs: string[]; outputs: string[]; loadMs: number; threads: number }
 
+/** A native session: the common session interface, plus runs that use or keep readings on the native side. */
+export interface NativeModelSession extends OffThreadSession {
+  readonly where: 'native';
+  /**
+   * Run with inputs that may refer to outputs kept by an earlier run, keeping some of this run's outputs under a key.
+   * A reference to a reading no longer kept rejects with an error whose message starts "not kept".
+   */
+  runNative(feeds: Record<string, NativeInput>, options?: { keep?: { key: string; outputs: readonly string[] }; outputs?: readonly string[] }): Promise<Record<string, ModelTensor>>;
+}
+
+export const isNativeSession = (session: OffThreadSession): session is NativeModelSession => session.where === 'native';
+
 /** A native session for one pack graph. Throws when it cannot open; the caller then uses the WebAssembly path. */
-export async function createNativeSession(id: string, pack: NativeGraph, read: (role: string) => Promise<Uint8Array>, options: NativeOptions = {}): Promise<OffThreadSession> {
+export async function createNativeSession(id: string, pack: NativeGraph, read: (role: string) => Promise<Uint8Array>, options: NativeOptions = {}): Promise<NativeModelSession> {
   assertModelAllowed(id);
   const invoke = options.invoke ?? tauriInvoke;
   const graphFile = pack.model.files[pack.graph];
@@ -89,14 +101,25 @@ export async function createNativeSession(id: string, pack: NativeGraph, read: (
       released = true;
       void invoke('native_model_close', { id: session.id }).catch(() => undefined);
     },
-    run: async (feeds) => {
-      if (released) throw new Error(`The ${id} model was let go.`);
-      const answer = decodeRunAnswer(await invoke<ArrayBuffer>('native_model_run', encodeRunRequest(session.id, feeds, wanted)));
-      if (answer.runMs !== null) recordModelRun(id, answer.runMs);
-      for (const name of wanted ?? []) if (!answer.outputs[name]) throw new Error(`The ${id} model did not answer ${name}.`);
-      return answer.outputs as Record<string, ModelTensor>;
-    },
+    run: (feeds) => runNative(feeds),
+    runNative: (feeds, runOptions) => runNative(feeds, runOptions),
   };
+
+  async function runNative(feeds: Record<string, NativeInput>, runOptions: { keep?: { key: string; outputs: readonly string[] }; outputs?: readonly string[] } = {}) {
+    if (released) throw new Error(`The ${id} model was let go.`);
+    const read = runOptions.outputs ?? wanted;
+    let raw: ArrayBuffer;
+    try {
+      raw = await invoke<ArrayBuffer>('native_model_run', encodeRunRequest(session.id, feeds, read, runOptions.keep));
+    } catch (problem) {
+      // The native side answers with a plain message; kept as the error's message so callers can tell "not kept".
+      throw problem instanceof Error ? problem : new Error(String(problem));
+    }
+    const answer = decodeRunAnswer(raw);
+    if (answer.runMs !== null) recordModelRun(id, answer.runMs);
+    for (const name of read ?? []) if (!answer.outputs[name]) throw new Error(`The ${id} model did not answer ${name}.`);
+    return answer.outputs as Record<string, ModelTensor>;
+  }
 }
 
 /**
