@@ -5,7 +5,7 @@
  * on. Offline, V2's panel disables every way in and says why; if the panel's own code cannot load offline, the sheet says
  * sign-in waits for a connection. Nothing in V3 waits for an account.
  */
-import { Suspense, lazy, useEffect, useRef, useState, type ComponentType, type LazyExoticComponent, type MutableRefObject } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState, type ComponentType, type LazyExoticComponent, type MutableRefObject, type ReactNode } from 'react';
 import { Icon } from './Icons';
 import { Sheet } from './Sheet';
 import { T, say } from './text';
@@ -87,7 +87,7 @@ export function AccountSheet({ open, online, greeting, onClose, onSignedIn, onCa
  * Settings › Account: optional, says so, and opens sign-in; Plans only when Pro is switched on. Signed in, it also shows
  * the account itself (`AccountDetails`: email, plan, ways to sign in, download my data, delete my account), loaded then.
  */
-export function AccountSection({ greetingName, online, onSignIn, onSignOut, proOn, onPlans }: {
+export function AccountSection({ greetingName, online, onSignIn, onSignOut, proOn, onPlans, plans = null }: {
   /** Signed in: the name (or '' when the account has none); signed out: null. */
   greetingName: string | null;
   online: boolean;
@@ -95,6 +95,8 @@ export function AccountSection({ greetingName, online, onSignIn, onSignOut, proO
   onSignOut: () => void;
   proOn: boolean;
   onPlans: () => void;
+  /** Plan and credits (PlanSection), only while the plans switch is on. */
+  plans?: ReactNode;
 }) {
   const signedIn = greetingName !== null;
   const AccountDetails = useAccountDetails(signedIn, online);
@@ -112,6 +114,7 @@ export function AccountSection({ greetingName, online, onSignIn, onSignOut, proO
           : <button type="button" className="v3-shell-button" onClick={onSignIn} data-testid="v3-account-sign-in" title={T.accountSheetIntro}>{T.accountSignIn}</button>}
         {proOn && <button type="button" className="v3-shell-button" onClick={onPlans} data-testid="v3-pro-plans">{T.proPlans}</button>}
       </div>
+      {plans}
     </section>
   );
 }

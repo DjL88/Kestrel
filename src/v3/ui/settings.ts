@@ -46,6 +46,8 @@ export interface V3Settings {
   keyHints: boolean;
   /** Settings › Graphics processor: Auto (the graphics processor may draw the edit picture once its self-test passes) or Off. */
   graphics: GraphicsChoice;
+  /** Choose › Combine… (panorama and focus stack): a preview, off until the person turns it on in Settings. */
+  combinePhotos: boolean;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: V3Settings = {
   keys: {},
   keyHints: false,
   graphics: 'auto',
+  combinePhotos: false,
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -91,6 +94,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     keys: sanitiseKeyOverrides(value.keys),
     keyHints: bool(value.keyHints, d.keyHints),
     graphics: oneOf<GraphicsChoice>(['auto', 'off'], value.graphics, d.graphics),
+    combinePhotos: bool(value.combinePhotos, d.combinePhotos),
   };
 }
 

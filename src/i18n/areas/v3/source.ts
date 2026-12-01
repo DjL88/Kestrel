@@ -9,6 +9,8 @@
  */
 import { drives } from './drives';
 import { syncWords } from './syncWords';
+import { plans } from './plans';
+import { combine } from './combine';
 import { liveShoot } from './liveShoot';
 import { copyTo } from './copyTo';
 import { shareOverlay } from './shareOverlay';
@@ -474,6 +476,8 @@ export const source = {
   ...shareOverlay,
   ...liveShoot,
   ...copyTo,
+  ...combine,
+  ...plans,
   ...drives,
   ...syncWords,
 };

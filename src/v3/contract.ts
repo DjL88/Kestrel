@@ -183,7 +183,33 @@ export interface V3Photo {
    * else the species pack's suggestion with `sure` false below the sure share. Absent or null: not known.
    */
   subjectName?: V3SubjectName | null;
+  /**
+   * A NEW photo made in this session from several (a panorama or a focus stack): how, from which photos, and its recipe.
+   * Absent for every photo that was added from a file.
+   */
+  made?: V3Made;
 }
+
+/**
+ * How a photo made from several was made. Its picture is a new 16-bit PNG: the originals were only read, and nothing in
+ * it was generated (every pixel is a weighted average of real pixels of the sources).
+ */
+export interface V3Made {
+  how: 'panorama' | 'focus-stack';
+  /** The source photos' ids and names, in the order they were combined. */
+  fromIds: string[];
+  from: string[];
+  /** 'raw-develop' when a RAW source was developed at full size from its sensor data (never its embedded preview). */
+  picture: 'original' | 'raw-develop';
+  /** The stitcher's or the stacker's record (src/core/panoramaRecipe.ts, focusStackRecipe.ts). */
+  recipe: import('../core/panoramaRecipe').PanoramaRecipe | import('../core/focusStackRecipe').FocusStackRecipe;
+}
+
+/**
+ * A full-size picture of a photo for combining (`mergeSource`): an original's own file, or a RAW's full-size 16-bit develop
+ * from its sensor data in the decoder's layout (u32 width, u32 height, RGB u16). Never a preview or an embedded JPEG.
+ */
+export type V3MergeSource = { kind: 'picture'; blob: Blob } | { kind: 'rgb16'; buffer: ArrayBuffer };
 
 /**
  * What the background pipeline found for one photo (engine/pipeline.ts), for Choose's subject groups and chips, the
@@ -481,7 +507,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style' | 'batch';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style' | 'batch' | 'merge';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 export type V3JobStep = 'waiting' | 'developing' | 'editing' | 'saving';
 /** What a job or the 100% detail waits for: the photo being looked at closely, an export, a photo being edited. */
@@ -544,8 +570,9 @@ export interface V3TaskRequest {
    * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
    * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
    * 'batch': a change to several photos at once (Set subject…, Apply edits to selected…): its receipt says what changed.
+   * 'merge': several photos combined into a new one (a panorama or a focus stack); it can be stopped.
    */
-  kind: 'video' | 'export' | 'share' | 'learn-style' | 'batch';
+  kind: 'video' | 'export' | 'share' | 'learn-style' | 'batch' | 'merge';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
@@ -738,6 +765,19 @@ export interface V3Engine {
    * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.
    */
   makeCopy(id: string): string | null;
+  /**
+   * The full-size picture of a photo for combining several into one: an original's own file, or (a RAW) its full-size
+   * develop from the sensor data, made in turn with the other full-size work. Refuses with an i18n key (a HEIC, an
+   * unreadable photo, a RAW this browser cannot develop); never falls back to a preview. A copy gives its original's.
+   */
+  mergeSource(id: string, signal?: AbortSignal): Promise<V3MergeSource>;
+  /** Add a photo made from several (a new file, never an original), placed right after the last of its sources. Its id, or null. */
+  addMade(file: File, made: V3Made): string | null;
+  /**
+   * Take a photo made from several back out of the session (Undo); true when it went. Only a made photo, never one added
+   * from a file; false while it is still being read (asked again a moment later).
+   */
+  removeMade(id: string): boolean;
 
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;

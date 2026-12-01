@@ -30,7 +30,37 @@ const MIN_SIGMA_PX: f32 = 1.0;
 /// A smoothed copy of a plane, possibly at a lower resolution (read back bilinearly at full size).
 struct Smoothed { factor: usize, w: usize, h: usize, data: Vec<f32> }
 
+/// Where `Smoothed::at` reads along one axis for each full-size position: the two samples and the weight of the second.
+/// Worked out once per column and once per row instead of at every pixel; the same numbers as `at`.
+struct Taps(Vec<(usize, usize, f32)>);
+
+impl Taps {
+    fn new(factor: usize, size: usize, full: usize) -> Taps {
+        let f = factor as f32;
+        Taps((0..full).map(|x| {
+            let fx = ((x as f32 + 0.5) / f - 0.5).clamp(0.0, (size - 1) as f32);
+            let x0 = fx as usize;
+            (x0, (x0 + 1).min(size - 1), fx - x0 as f32)
+        }).collect())
+    }
+}
+
 impl Smoothed {
+    /// `at` for a whole row `y` of the full-size picture, with its columns' taps (`Taps::new(factor, w, full w)`).
+    fn row_into(&self, y: usize, columns: &Taps, rows: &Taps, out: &mut [f32]) {
+        if self.factor == 1 {
+            out.copy_from_slice(&self.data[y * self.w..y * self.w + out.len()]);
+            return;
+        }
+        let (y0, y1, ty) = rows.0[y];
+        let (top_row, bottom_row) = (&self.data[y0 * self.w..(y0 + 1) * self.w], &self.data[y1 * self.w..(y1 + 1) * self.w]);
+        for (o, &(x0, x1, tx)) in out.iter_mut().zip(&columns.0) {
+            let top = top_row[x0] * (1.0 - tx) + top_row[x1] * tx;
+            let bottom = bottom_row[x0] * (1.0 - tx) + bottom_row[x1] * tx;
+            *o = top * (1.0 - ty) + bottom * ty;
+        }
+    }
+
     fn at(&self, x: usize, y: usize) -> f32 {
         if self.factor == 1 {
             return self.data[y * self.w + x];
@@ -62,13 +92,21 @@ fn gaussian(src: &[f32], w: usize, h: usize, sigma: f32) -> Vec<f32> {
     let r = (k.len() / 2) as isize;
     let mut tmp = vec![0f32; src.len()];
     tmp.par_chunks_mut(w).zip(src.par_chunks(w)).for_each(|(dst, row)| {
-        for x in 0..w {
-            let (a, b) = (x as isize - r, x as isize + r);
-            dst[x] = if a >= 0 && b < w as isize {
-                row[a as usize..=b as usize].iter().zip(&k).map(|(v, kv)| v * kv).sum()
-            } else {
-                k.iter().enumerate().map(|(i, kv)| row[(a + i as isize).clamp(0, w as isize - 1) as usize] * kv).sum()
-            };
+        let edge = |x: usize| -> f32 {
+            let a = x as isize - r;
+            k.iter().enumerate().map(|(i, kv)| row[(a + i as isize).clamp(0, w as isize - 1) as usize] * kv).sum()
+        };
+        let r = r as usize;
+        if w > 2 * r {
+            // The interior tap by tap over the whole row (the compiler vectorises it): each pixel still adds its products
+            // in the kernel's order from zero, so the same sums to the last bit as one dot product per pixel.
+            dst[r..w - r].fill(0.0);
+            for (i, &kv) in k.iter().enumerate() {
+                for (d, s) in dst[r..w - r].iter_mut().zip(&row[i..i + w - 2 * r]) { *d += s * kv; }
+            }
+            for x in (0..r).chain(w - r..w) { dst[x] = edge(x); }
+        } else {
+            for x in 0..w { dst[x] = edge(x); }
         }
     });
     let mut out = vec![0f32; src.len()];
@@ -157,6 +195,21 @@ pub fn area_average(px: impl Fn(usize, usize) -> f32 + Sync, w: usize, h: usize,
     }).collect()
 }
 
+/// `area_average` of the three channels of an interleaved RGB picture in one pass over it: each channel's sums run in
+/// the same order as `area_average` on that channel alone, so the same numbers.
+pub fn area_average_rgb(raw: &[u16], w: usize, h: usize, tw: usize, th: usize) -> [Vec<f32>; 3] {
+    let cells: Vec<[f32; 3]> = (0..tw * th).into_par_iter().map(|i| {
+        let (tx, ty) = (i % tw, i / tw);
+        let (x0, x1) = (tx * w / tw, ((tx + 1) * w / tw).max(tx * w / tw + 1).min(w));
+        let (y0, y1) = (ty * h / th, ((ty + 1) * h / th).max(ty * h / th + 1).min(h));
+        let mut s = [0f32; 3];
+        for y in y0..y1 { for p in raw[(y * w + x0) * 3..(y * w + x1) * 3].chunks_exact(3) { for c in 0..3 { s[c] += p[c] as f32; } } }
+        let n = ((x1 - x0) * (y1 - y0)) as f32;
+        s.map(|v| v / n)
+    }).collect();
+    [0, 1, 2].map(|c| cells.iter().map(|p| p[c]).collect())
+}
+
 /// The size both pictures are measured at, for a camera JPEG of tw x th.
 pub fn measure_size(tw: usize, th: usize) -> (usize, usize) {
     let scale = (MEASURE_LONG as f32 / tw.max(th).max(1) as f32).min(1.0);
@@ -199,11 +252,16 @@ pub fn apply_at_long(image: &mut image::ImageBuffer<image::Rgb<u16>, Vec<u16>>, 
     let raw = image.as_raw();
     let lum: Vec<f32> = (0..w * h).into_par_iter().map(|i| luma([0, 1, 2].map(|c| raw[i * 3 + c] as f32 / 65535.0))).collect();
     let p = pyramid_at_long(&lum, w, h, long);
-    image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
+    let taps = p.each_ref().map(|s| (Taps::new(s.factor, s.w, w), Taps::new(s.factor, s.h, h)));
+    image.as_mut().par_chunks_mut(w * 3).enumerate().for_each_init(|| [vec![0f32; w], vec![0f32; w], vec![0f32; w]], |g, (y, row)| {
+        for k in 0..3 { p[k].row_into(y, &taps[k].0, &taps[k].1, &mut g[k]); }
         for x in 0..w {
-            let b = bands_at(&lum, &p, w, x, y);
+            // `bands_at`, from the rows read above.
+            let (g0, g1, g2) = (g[0][x], g[1][x], g[2][x]);
+            let b = [lum[y * w + x] - g0, g0 - g1, g1 - g2];
             let d = gains[0] * b[0] + gains[1] * b[1] + gains[2] * b[2];
-            let d = d / (1.0 + (d / SOFT_LIMIT).powi(4)).powf(0.25);
+            // d / (1 + (d / limit)^4)^(1/4), the fourth root as two square roots (no `powf` per pixel).
+            let d = d / (1.0 + (d / SOFT_LIMIT).powi(4)).sqrt().sqrt();
             for c in 0..3 {
                 let v = row[x * 3 + c] as f32 / 65535.0 + d;
                 row[x * 3 + c] = (v.clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
@@ -242,6 +300,16 @@ mod tests {
         apply(&mut img, g);
         let after: f32 = img.as_raw().chunks_exact(3).zip(&camera).map(|(p, b)| (p[1] as f32 / 65535.0 - b).abs()).sum::<f32>() / (w * h) as f32;
         assert!(after < before * 0.7, "closer to the camera: {before} -> {after}");
+    }
+
+    #[test]
+    fn averaging_three_channels_at_once_is_each_channel_on_its_own() {
+        let (w, h) = (257usize, 131usize);
+        let raw: Vec<u16> = (0..w * h * 3).map(|i| ((i * 7919) % 65536) as u16).collect();
+        for (tw, th) in [(64, 33), (257, 131), (10, 7), (1, 1)] {
+            let together = area_average_rgb(&raw, w, h, tw, th);
+            for c in 0..3 { assert!(together[c] == area_average(|x, y| raw[(y * w + x) * 3 + c] as f32, w, h, tw, th), "{tw} x {th}, channel {c}"); }
+        }
     }
 
     #[test]
