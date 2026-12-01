@@ -8,7 +8,8 @@ import { encodeJpeg, jpegQualityPercent } from '../../../src/core/jpegEncode';
 import { tagSrgbJpegBytes } from '../../../src/core/iccEmbed';
 import { decodeProcessingRequest, type ProcessingRequestHeader, type ProcessingResultFacts } from '../../../src/core/processingWire';
 import { encodeTiff16, frameAndEditRgb16, master16Blocker, rgb16ToRgba, type Rgb16Image } from '../../../src/core/master16';
-import { downscaleRgb16 } from '../../../src/core/rgb16Output';
+import { downscaleRgb16InLight } from '../../../src/core/rgb16Output';
+import { SCREEN_SHARPEN, sharpenForScreen } from '../../../src/core/outputSharpen';
 import { PROCESSING_PROTOCOL } from '../../../src/core/processingTarget';
 import { fitLongEdge } from '../../../src/v3/engine/helpers';
 import { ProcessingRefusal, type Developer } from './develop';
@@ -35,17 +36,23 @@ export async function processOriginal(header: ProcessingRequestHeader, original:
     throw new ProcessingRefusal('EDIT_FAILED', 'The edit could not be applied to this photo.');
   }
   const size = fitLongEdge(picture.width, picture.height, header.output.longEdge);
-  if (size.width !== picture.width || size.height !== picture.height) picture = downscaleRgb16(picture, size.width, size.height);
+  // Smaller in light, then (when asked) sharpened for a screen: what the device does for the same size
+  // (src/v3/engine/formatsRender.ts outputPicture), so a smaller cloud file is the device's file too.
+  if (size.width !== picture.width || size.height !== picture.height) {
+    picture = downscaleRgb16InLight(picture, size.width, size.height);
+    if (header.output.sharpen) sharpenForScreen(picture.data, picture.width, picture.height, 3, 65535, SCREEN_SHARPEN);
+  }
   const { width, height } = picture;
   const facts: ProcessingResultFacts = { protocol: PROCESSING_PROTOCOL, format: header.output.format, width, height, fromSensor: true, keptCopy: false };
   if (header.output.format === 'tiff16') {
     return { bytes: new Uint8Array(await encodeTiff16(picture).arrayBuffer()), contentType: 'image/tiff', facts };
   }
-  const rgba = rgb16ToRgba(picture);
+  // The app's own encoder (crates/kestrel-raw/src/jpeg_encode.rs, natively or as WebAssembly; src/core/jpegEncode.ts
+  // when neither is there): the same bytes every way, so a cloud save is byte for byte the file the device would save,
+  // sRGB tag included (the encoders write none; jpegSave.ts tags the device's file the same way).
+  const quality = jpegQualityPercent(header.output.quality);
+  const bytes = tagSrgbJpegBytes((await developer.encodeJpeg?.(picture, quality)) ?? encodeJpeg({ data: rgb16ToRgba(picture), width, height }, quality));
   picture = null;
-  // The app's own encoder (src/core/jpegEncode.ts), so a cloud save is byte for byte the file the device would save,
-  // sRGB tag included (editWorker.ts tags it the same way).
-  const bytes = tagSrgbJpegBytes(encodeJpeg({ data: rgba, width, height }, jpegQualityPercent(header.output.quality)));
   return { bytes, contentType: 'image/jpeg', facts };
 }
 

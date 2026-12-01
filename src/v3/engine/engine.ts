@@ -52,6 +52,7 @@ import { openPhotoStore } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { withCameraDetails } from './cameraDetails';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
@@ -1388,20 +1389,28 @@ export function createV3Engine(): V3Engine {
   const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
-    const file = await bytesOf(rec);
+    // A RAW export on desktop: the app develops the linked original from disk itself, so the RAW is neither read into this
+    // page nor sent back across the bridge (about a second and 60 MB for a Z 8 photo). Same develop, same picture.
+    const linked = isLinked(rec.file) ? rec.file : null;
+    const atDisk = forExport && rec.kind === 'raw' && canDevelopRaw && develop.route() === 'native' && linked?.developFullNative ? linked : null;
+    // (An empty stand-in then: an export only takes the full develop, and never falls back to the embedded preview.)
+    const file = atDisk ? new File([], rec.file.name) : await bytesOf(rec);
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
           // The limit counts from when the decoder starts this file, longer for a larger file (developTimeoutMs); a develop
           // that runs past it is stopped, so the next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
-          // Desktop has no native half-size 16-bit develop yet: the native full develop (every core) is used for edits too.
+          // Edits take the half-size develop on desktop too (native, every core: a quarter of the full develop's work and
+          // bridge traffic); exports and the 100% view keep the full develop.
           // Desktop: when the native develop fails, the same file is developed once with WebAssembly (developService.ts),
           // and the photo says so. Still the sensor's own data, so still fromSensor.
           let portable = false;
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
-          const opened = await developRawFor(forExport || develop.route() === 'native', {
-            full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
+          const opened = await developRawFor(forExport, {
+            full: () => (atDisk
+              ? develop.developFullFrom(() => atDisk.developFullNative!(), () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback })
+              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
           }, rec.fullPixels);
@@ -2770,7 +2779,11 @@ export function createV3Engine(): V3Engine {
       const framing = currentFraming(rec);
       onStepHere('waiting', 0);
       const queuedAt = now();
-      const reply = await runHeavy(HEAVY.exportFile, async () => {
+      // Where the memory holds one more full-size picture (developPool.editBeside), the slot is held for the develop only:
+      // this file's edit and encode (one core, in the edit worker) run beside the next photo's develop. Elsewhere the slot
+      // is held until the file is made, as before. Either way the file is made on its own, from the same picture.
+      const editBeside = developPool?.editBeside === true;
+      const openIt = async () => {
         measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
         if (signal?.aborted) throw new Error('msgExportCancelled');
         // Room for this full-size picture: full detail kept for a photo nobody is looking at closely goes, and a
@@ -2778,7 +2791,10 @@ export function createV3Engine(): V3Engine {
         if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
         trimDetailForRoom();
         onStepHere('developing', 0.05);
-        const opened = await openSource(rec, true);
+        return openSource(rec, true);
+      };
+      const editIt = (opened: Awaited<ReturnType<typeof openSource>>) => {
+        if (signal?.aborted) throw new Error('msgExportCancelled');
         onStepHere('editing', 0.3);
         const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
         const px = rec.photo.edit.pixels;
@@ -2793,7 +2809,10 @@ export function createV3Engine(): V3Engine {
           // The worker's own steps: decoding 0.1, framing and editing 0.3, encoding 0.4 to 1.
           onStepHere(p >= 0.4 ? 'saving' : 'editing', 0.3 + 0.6 * clamp(p, 0, 1));
         });
-      });
+      };
+      const reply = editBeside
+        ? await editIt(await runHeavy(HEAVY.exportFile, openIt))
+        : await runHeavy(HEAVY.exportFile, async () => editIt(await openIt()));
       if (reply.type !== 'exported') throw new Error('msgExportFailed');
       return reply;
     };
@@ -2801,7 +2820,8 @@ export function createV3Engine(): V3Engine {
     const ahead = new Map<string, Promise<Extract<EditReply, { type: 'exported' }>>>();
     /** Start the next device files (the one about to be saved, then the queue) up to the pool's size. */
     const startAhead = (next: readonly string[]) => {
-      for (const id of next.slice(0, Math.max(1, heavy.slots()))) {
+      // One more when an edit runs beside the develops (editBeside): it waits for the slot while the last file is edited.
+      for (const id of next.slice(0, Math.max(1, heavy.slots()) + (developPool?.editBeside ? 1 : 0))) {
         if (ahead.has(id) || stopped()) continue;
         const rec = byId.get(id);
         if (!exportable(rec)) continue;
@@ -2841,7 +2861,7 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            await saving.save(out.file, name);
+            await saving.save(request.cameraDetails ? await withCameraDetails(out.file, rec.photo.exif) : out.file, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -2915,7 +2935,8 @@ export function createV3Engine(): V3Engine {
         if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
-        await saving!.save(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), name);
+        const made = new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' });
+        await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name);
         files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
         tally!.returned += 1;
         progress.done += 1;

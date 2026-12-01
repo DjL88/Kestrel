@@ -2218,6 +2218,7 @@ export const sv: AreaTranslation<typeof source> = {
     role: {
       detector: 'Hittar motiv',
       detectorTandem: 'Andra motivsökaren',
+      eyes: "Djurögon",
       mask: 'Motivmask',
       fineEdges: "Fina motivkanter",
       speciesCheck: "Andra bedömning av arten",

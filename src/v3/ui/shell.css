@@ -131,6 +131,11 @@
 /* Choose on a computer or tablet: messages wait above the pick bar, never over its stepper and switches (the bar
    says its height, PickBar.tsx). */
 .v3-shell:not([data-layout="phone"])[data-place="choose"] .v3-messages { bottom: calc(var(--v3-pickbar-height, 0px) + 12px); }
+/* Phone Choose: above the pick bar too, never over the filter chips at the top (release walkthrough, 1 Dec); a tap on
+   a message's words reaches the photo under it, and Dismiss still works. */
+.v3-shell[data-layout="phone"][data-place="choose"] .v3-messages { top: auto; bottom: calc(var(--v3-pickbar-height, 0px) + 8px); }
+.v3-shell[data-layout="phone"][data-place="choose"] .v3-message { pointer-events: none; }
+.v3-shell[data-layout="phone"][data-place="choose"] .v3-message :is(button, a) { pointer-events: auto; }
 /* Messages are never drawn on the photo (spec section 2). In Edit with the panel docked they wait at the foot of the
    panel; on a phone they wait over the sheet's header, under the photo. */
 .v3-shell[data-place="edit"]:has(.v3-dock[data-dock="right"]) .v3-messages { left: auto; right: 12px; bottom: 12px; width: 276px; }
