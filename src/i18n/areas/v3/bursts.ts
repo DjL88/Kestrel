@@ -50,6 +50,15 @@ export const bursts = {
   bcKeys: "← → move · P keep · X not this · 1–5 stars · Esc close",
   bcTipOpen: "Compare the top 3 frames at 100%.",
 
+  // A burst opened in place in Choose (the bar above the grid)
+  bxShowAll: "Show all {count}",
+  bxTipShowAll: "Show every frame of this burst here, best first. Nothing is changed.",
+  bxFold: "Fold the burst",
+  bxTipFold: "Show only the best frame again. Nothing is changed.",
+  bxHeading: "Burst of {count} · every frame",
+  bxBest: "Best",
+  bxRank: "{rank} of {count}",
+
   // The one-line shoot summary
   ssLabel: "Shoot summary",
   ssTip: "From the measuring. Nothing is decided for you.",

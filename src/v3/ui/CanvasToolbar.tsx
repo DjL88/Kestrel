@@ -4,10 +4,10 @@
  * screen. Every button keeps its place and its width whatever state it is in: a label that changes ("Grid" / "Thirds",
  * "Full screen" / "Exit") reserves the room of its longest word, and a button that only sometimes applies is disabled,
  * never removed (owner: "clicking buttons often moves position of buttons, e.g. zoom"). Icons are V2's own
- * (BrandIcon, by import); every control has a one-line tooltip with its key.
+ * (V3's own line icons, Icons.tsx); every control has a one-line tooltip with its key.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import BrandIcon, { type BrandIconName } from '../../v2/ui/icons/BrandIcon';
+import { Icon, type IconName } from './Icons';
 import { GRID_MODES, GRID_WORDS, type GridMode } from './canvasTools';
 import { T, say, type TextKey } from './text';
 
@@ -21,7 +21,7 @@ export function SteadyLabel({ words, shown }: { words: readonly string[]; shown:
 }
 
 function ToolButton({ icon, words, word, tip, keys, pressed, disabled, onClick, testId, label }: {
-  icon: BrandIconName;
+  icon: IconName;
   words?: readonly string[];
   word: string;
   tip: string;
@@ -35,7 +35,7 @@ function ToolButton({ icon, words, word, tip, keys, pressed, disabled, onClick, 
   return (
     <button type="button" className="v3-canvas-tool" title={tip} aria-label={label ?? word} aria-pressed={pressed} aria-keyshortcuts={keys}
       disabled={disabled} onClick={onClick} data-testid={testId}>
-      <BrandIcon name={icon} size={15} />
+      <Icon name={icon} size={15} />
       <SteadyLabel words={words ?? [word]} shown={word} />
     </button>
   );
@@ -73,7 +73,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
         <div className="v3-canvas-zoom" role="group" aria-label={say('zoomLevel', { value: percent })}>
           <ToolButton icon="minus" word={T.zoomOutShort} tip={T.zoomOutTip} label={T.zoomOut} keys="-" disabled={fitted} onClick={() => props.onStep(-1)} testId="v3-zoom-out" />
           <ZoomMenu percent={percent} fitted={fitted} onFit={props.onFit} onPercent={props.onPercent} onZoomEye={props.onZoomEye} />
-          <ToolButton icon="plus" word={T.zoomInShort} tip={T.zoomInTip} label={T.zoomIn} keys="+" onClick={() => props.onStep(1)} testId="v3-zoom-in" />
+          <ToolButton icon="add" word={T.zoomInShort} tip={T.zoomInTip} label={T.zoomIn} keys="+" onClick={() => props.onStep(1)} testId="v3-zoom-in" />
           <ToolButton icon="fit" word={T.zoomFitShort} tip={T.zoomFitTip} label={T.zoomFit} keys="0" pressed={fitted} onClick={props.onFit} testId="v3-zoom-fit" />
         </div>
       )}
@@ -83,7 +83,7 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
       {props.marks}
       {!phone && <span className="v3-canvas-rule" aria-hidden="true" />}
       {!phone && (
-        <ToolButton icon="panel-collapse" words={[T.focusMode, T.focusModeExit]} word={focusMode ? T.focusModeExit : T.focusMode}
+        <ToolButton icon="focusMode" words={[T.focusMode, T.focusModeExit]} word={focusMode ? T.focusModeExit : T.focusMode}
           tip={focusMode ? T.focusModeExitTip : T.focusModeTip} keys="Shift+F" pressed={focusMode} onClick={props.onFocusMode} testId="v3-focus-mode" />
       )}
       <ToolButton icon={fullScreen ? 'collapse' : 'expand'} words={[T.fullScreen, T.fullScreenExit]} word={fullScreen ? T.fullScreenExit : T.fullScreen}
