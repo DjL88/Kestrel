@@ -76,7 +76,9 @@ async function saveFromShare(page: Page, photo: 'nef' | 'jpeg') {
 
 /** The newest receipt, once its job has finished. */
 async function receipt(page: Page) {
-  await page.getByTestId('v3-jobs-button').click();
+  // No Jobs tab (owner, 30 Nov 2026): the Jobs line on a phone, the Jobs bar's list button on a computer.
+  const line = page.getByTestId('v3-jobs-line');
+  await (await line.isVisible() ? line : page.getByTestId('v3-jobs-toggle')).click();
   const done = page.getByTestId('v3-jobs-done').first();
   if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click();
   // The Share save's own receipt (the import has one too).

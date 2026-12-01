@@ -194,10 +194,11 @@ test('Jobs: the list shows Running, then Done (folded); Done names the file that
   await open(page);
   await addDrawnPhotos(page, 2, [{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') }]);
   await expect(page.getByTestId('v3-tile').first()).toBeVisible({ timeout: 60_000 });
-  const jobsButton = page.getByTestId('v3-jobs-button');
+  // No Jobs tab: the Jobs line (phone) or the Jobs list button in the Jobs bar (computer) carries the Failed mark.
+  const phone = testInfo.project.name === 'phone';
+  const jobsButton = page.getByTestId(phone ? 'v3-jobs-line' : 'v3-jobs-toggle');
   await expect(jobsButton).toContainText('Failed', { timeout: 60_000 });
-  if (testInfo.project.name === 'phone') {
-    await expect(page.getByTestId('v3-jobs-line')).toBeVisible();
+  if (phone) {
     await jobsButton.click();
     const sheet = page.getByTestId('v3-jobs-sheet');
     await expect(sheet).toBeVisible();
@@ -440,7 +441,7 @@ test.describe('tablets', () => {
     const shell = page.locator('.v3-shell');
     await expect(shell).toHaveAttribute('data-layout', 'tablet');
     await expect(page.locator('.v3-rail')).toBeVisible();
-    for (const button of await page.locator('.v3-rail-button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    for (const button of await page.locator('.v3-rail-button:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-landscape-add.png` });
     await page.setViewportSize({ width: 820, height: 1180 });
     await expect(shell).toHaveAttribute('data-layout', 'tablet');
