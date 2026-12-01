@@ -130,7 +130,7 @@ test('Google Drive: folders are found or made under InFlight\'s own folder, the 
   assert.ok(calls.filter((c) => c.startsWith('PUT')).length >= 2);
   // The same name again: refused with the stored file's checksum.
   const again = await writeNew(dest, 'Shoots/Skomer/a.NEF', reader(bytes), { sha256: hex(bytes) }, { fetch, token });
-  assert.deepEqual(again, { refused: 'exists', path: '/Google Drive/Shoots/Skomer/a.NEF', existing: { kind: 'sha256', value: hex(bytes) } });
+  assert.deepEqual(again, { refused: 'exists', path: '/Google Drive/Shoots/Skomer/a.NEF', existing: { kind: 'sha256', value: hex(bytes) }, same: true });
 });
 
 test('OneDrive: an upload session that fails on a clash; a personal OneDrive (no SHA-256) is read back and checked', async () => {
@@ -161,7 +161,7 @@ test('OneDrive: an upload session that fails on a clash; a personal OneDrive (no
   assert.ok('verified' in result, JSON.stringify(result));
   assert.deepEqual([...stored.get('/Pictures/InFlight/Skomer/a.NEF')!.subarray(0, 4)], [...bytes.subarray(0, 4)]);
   const again = await writeNew(dest, 'Skomer/a.NEF', reader(bytes), { sha256: hex(bytes) }, { fetch, token });
-  assert.deepEqual(again, { refused: 'exists', path: '/Pictures/InFlight/Skomer/a.NEF', existing: { kind: 'sha256', value: hex(bytes) } });
+  assert.deepEqual(again, { refused: 'exists', path: '/Pictures/InFlight/Skomer/a.NEF', existing: { kind: 'sha256', value: hex(bytes) }, same: true });
 });
 
 test('NAS over WebDAV: folders made, PUT with If-None-Match: *, read back and checked; a clash is refused', async () => {

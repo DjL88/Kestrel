@@ -227,7 +227,8 @@ async function toOneDrive(dest: CopyDestination, parts: { folders: string[]; nam
   if (existing.ok) {
     const item = await existing.json() as { file?: { hashes?: { sha256Hash?: string; sha1Hash?: string } } };
     const hashes = item.file?.hashes;
-    return { refused: 'exists', path, existing: hashes?.sha256Hash ? { kind: 'sha256', value: hashes.sha256Hash.toLowerCase() } : hashes?.sha1Hash ? { kind: 'sha1', value: hashes.sha1Hash.toLowerCase() } : null };
+    if (hashes?.sha256Hash) return { refused: 'exists', path, existing: { kind: 'sha256', value: hashes.sha256Hash.toLowerCase() }, same: hashes.sha256Hash.toLowerCase() === options.sha256.toLowerCase() };
+    return { refused: 'exists', path, existing: hashes?.sha1Hash ? { kind: 'sha1', value: hashes.sha1Hash.toLowerCase() } : null };
   }
   if (existing.status !== 404) throw statusRefusal(existing, path) ?? refuse('failed', path);
   const created = await fetchImpl(oneDriveItemUrl(path, 'createUploadSession'), {
@@ -290,7 +291,8 @@ async function toGoogleDrive(dest: CopyDestination, parts: { folders: string[]; 
     parent = (await made.json() as { id: string }).id;
   }
   const existing = await find(parts.name, parent, false);
-  if (existing) return { refused: 'exists', path: shown, existing: existing.sha256Checksum ? { kind: 'sha256', value: existing.sha256Checksum.toLowerCase() } : null };
+  if (existing?.sha256Checksum) return { refused: 'exists', path: shown, existing: { kind: 'sha256', value: existing.sha256Checksum.toLowerCase() }, same: existing.sha256Checksum.toLowerCase() === options.sha256.toLowerCase() };
+  if (existing) return { refused: 'exists', path: shown, existing: null };
   const start = await fetchImpl(`https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,size,sha256Checksum&supportsAllDrives=true`, {
     method: 'POST', headers: { ...auth, 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Length': String(src.size) },
     body: JSON.stringify({ name: parts.name, parents: [parent] }),

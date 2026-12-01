@@ -62,7 +62,15 @@ pub struct CopyHash {
 #[serde(untagged)]
 pub enum CopyResult {
     Verified { path: String, verified: bool, hash: CopyHash },
-    Exists { refused: &'static str, path: String, existing: Option<CopyHash> },
+    Exists {
+        refused: &'static str,
+        path: String,
+        existing: Option<CopyHash>,
+        /// Whether the file already there has the very same bytes, when its hash says so (Dropbox or SHA-256); left out
+        /// when unknown (no hash, or OneDrive's SHA-1 only).
+        #[serde(skip_serializing_if = "Option::is_none")]
+        same: Option<bool>,
+    },
     Refused {
         refused: &'static str,
         path: String,
@@ -75,7 +83,7 @@ fn verified(path: String, hash: CopyHash) -> CopyResult {
     CopyResult::Verified { path, verified: true, hash }
 }
 fn exists(path: &str, existing: Option<CopyHash>) -> CopyResult {
-    CopyResult::Exists { refused: "exists", path: path.to_string(), existing }
+    CopyResult::Exists { refused: "exists", path: path.to_string(), existing, same: None }
 }
 fn refused(why: &'static str, path: &str, reason: Option<&str>) -> CopyResult {
     CopyResult::Refused { refused: why, path: path.to_string(), reason: reason.map(str::to_string) }
@@ -221,10 +229,11 @@ impl DropboxHash {
 
 // ---- Reading the source ---------------------------------------------------------------------------------------------
 
-/// The whole file's SHA-256, read a piece at a time, checking Stop between pieces.
-fn hash_file(path: &str, stop: &AtomicBool, shown: &str) -> Result<(String, u64), CopyResult> {
+/// The whole file's SHA-256 and Dropbox content hash, read once a piece at a time, checking Stop between pieces.
+fn hash_file(path: &str, stop: &AtomicBool, shown: &str) -> Result<(String, String, u64), CopyResult> {
     let mut file = File::open(path).map_err(|_| refused("failed", shown, Some("The file on this device could not be read.")))?;
     let mut sha = Sha256::new();
+    let mut dropbox = DropboxHash::new();
     let mut buffer = vec![0u8; 4 * 1024 * 1024];
     let mut size = 0u64;
     loop {
@@ -232,9 +241,10 @@ fn hash_file(path: &str, stop: &AtomicBool, shown: &str) -> Result<(String, u64)
         let read = file.read(&mut buffer).map_err(|_| refused("failed", shown, Some("The file on this device could not be read.")))?;
         if read == 0 { break; }
         sha.update(&buffer[..read]);
+        dropbox.update(&buffer[..read]);
         size += read as u64;
     }
-    Ok((hex(&sha.finalize()), size))
+    Ok((hex(&sha.finalize()), dropbox.digest(), size))
 }
 
 struct Piece { bytes: Vec<u8>, start: u64, last: bool }
@@ -286,12 +296,24 @@ struct Job<'a> {
     stop: Arc<AtomicBool>,
     progress: Progress,
     sha256: String,
+    /// This file's Dropbox content hash, from the first read, so a file already there can be said to be the same one.
+    dropbox_hash: String,
     size: u64,
     shown: String,
 }
 
 impl Job<'_> {
     fn fail(&self, reason: Option<&str>) -> CopyResult { refused("failed", &self.shown, reason) }
+
+    /// Something is already there under that name: never replaced, and said to be the same file when its hash shows it.
+    fn found(&self, path: &str, existing: Option<CopyHash>) -> CopyResult {
+        let same = existing.as_ref().and_then(|hash| match hash.kind {
+            "dropbox" => Some(hash.value.eq_ignore_ascii_case(&self.dropbox_hash)),
+            "sha256" => Some(hash.value.eq_ignore_ascii_case(&self.sha256)),
+            _ => None,
+        });
+        CopyResult::Exists { refused: "exists", path: path.to_string(), existing, same }
+    }
     fn bearer(&self) -> String { format!("Bearer {}", self.request.access_token) }
 
     async fn send(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, CopyResult> {
@@ -339,12 +361,12 @@ pub async fn upload(request: &UploadRequest, endpoints: &Endpoints, stop: Arc<At
     }
     let sha256 = request.sha256.to_lowercase();
     // Before anything is sent: the file must be the one the caller measured.
-    let (measured, size) = match hash_file(&request.path, &stop, &shown) { Ok(found) => found, Err(result) => return result };
+    let (measured, dropbox_hash, size) = match hash_file(&request.path, &stop, &shown) { Ok(found) => found, Err(result) => return result };
     if measured != sha256 { return refused("failed", &shown, Some(CHANGED)); }
     let mut builder = reqwest::Client::builder().connect_timeout(Duration::from_secs(30)).timeout(Duration::from_secs(300));
     if endpoints.local { builder = builder.no_proxy(); }
     let client = match builder.build() { Ok(client) => client, Err(_) => return refused("failed", &shown, Some("The app could not open a connection.")) };
-    let job = Job { request, endpoints, client, stop, progress, sha256, size, shown };
+    let job = Job { request, endpoints, client, stop, progress, sha256, dropbox_hash, size, shown };
     let outcome = match request.kind {
         Kind::Dropbox => to_dropbox(&job).await,
         Kind::Onedrive => to_onedrive(&job).await,
@@ -362,7 +384,7 @@ async fn to_dropbox(job: &Job<'_>) -> Result<CopyResult, CopyResult> {
         .body(json!({ "path": path }).to_string())).await?;
     if there.status().is_success() {
         let meta = body_json(there).await;
-        return Ok(exists(&path, text(&meta, "content_hash").map(|value| CopyHash { kind: "dropbox", value })));
+        return Ok(job.found(&path, text(&meta, "content_hash").map(|value| CopyHash { kind: "dropbox", value })));
     }
     if there.status().as_u16() != 409 { return Err(job.status(there.status().as_u16()).unwrap_or_else(|| job.fail(None))); }
     let commit = json!({ "path": path, "mode": "add", "autorename": false, "strict_conflict": true });
@@ -413,7 +435,7 @@ async fn to_onedrive(job: &Job<'_>) -> Result<CopyResult, CopyResult> {
         let hashes = &item["file"]["hashes"];
         let existing = text(hashes, "sha256Hash").map(|v| CopyHash { kind: "sha256", value: v.to_lowercase() })
             .or_else(|| text(hashes, "sha1Hash").map(|v| CopyHash { kind: "sha1", value: v.to_lowercase() }));
-        return Ok(exists(&path, existing));
+        return Ok(job.found(&path, existing));
     }
     if there.status().as_u16() != 404 { return Err(job.status(there.status().as_u16()).unwrap_or_else(|| job.fail(None))); }
     let created = job.send(job.client.post(onedrive_item_url(&ep.graph_root, &path, "createUploadSession"))
@@ -485,7 +507,7 @@ async fn to_google_drive(job: &Job<'_>) -> Result<CopyResult, CopyResult> {
         parent = text(&body_json(made).await, "id").ok_or_else(|| job.fail(None))?;
     }
     if let Some(found) = drive_find(job, &job.request.name, &parent, false).await? {
-        return Ok(exists(&job.shown, text(&found, "sha256Checksum").map(|v| CopyHash { kind: "sha256", value: v.to_lowercase() })));
+        return Ok(job.found(&job.shown, text(&found, "sha256Checksum").map(|v| CopyHash { kind: "sha256", value: v.to_lowercase() })));
     }
     let start = job.send(job.client.post(format!("{}?uploadType=resumable&fields=id,size,sha256Checksum&supportsAllDrives=true", ep.drive_upload))
         .header("Authorization", job.bearer()).header("Content-Type", "application/json; charset=UTF-8")
@@ -635,6 +657,8 @@ mod tests {
         let ok = serde_json::to_value(verified("/a.nef".into(), CopyHash { kind: "sha256", value: "ab".into() })).unwrap();
         assert_eq!(ok, json!({ "path": "/a.nef", "verified": true, "hash": { "kind": "sha256", "value": "ab" } }));
         assert_eq!(serde_json::to_value(exists("/a.nef", None)).unwrap(), json!({ "refused": "exists", "path": "/a.nef", "existing": null }));
+        let same = CopyResult::Exists { refused: "exists", path: "/a".into(), existing: None, same: Some(true) };
+        assert_eq!(serde_json::to_value(same).unwrap()["same"], json!(true));
         assert_eq!(serde_json::to_value(refused("stopped", "/a.nef", None)).unwrap(), json!({ "refused": "stopped", "path": "/a.nef" }));
         assert_eq!(serde_json::to_value(refused("failed", "/a", Some("x"))).unwrap(), json!({ "refused": "failed", "path": "/a", "reason": "x" }));
     }
@@ -719,7 +743,11 @@ mod tests {
         let targets: Vec<String> = seen.lock().unwrap().iter().map(|s| s.target.clone()).collect();
         assert_eq!(targets, ["/api/2/files/get_metadata", "/content/2/files/upload_session/start", "/content/2/files/upload_session/append_v2", "/content/2/files/upload_session/finish"]);
         // Again: already there, never replaced.
-        match run(&req, &ep).0 { CopyResult::Exists { existing: Some(h), .. } => assert_eq!(h.kind, "dropbox"), other => panic!("{other:?}") }
+        match run(&req, &ep).0 { CopyResult::Exists { existing: Some(h), same, .. } => { assert_eq!(h.kind, "dropbox"); assert_eq!(same, Some(true)); } other => panic!("{other:?}") }
+        // A different file under that name: still never replaced, and said not to be the same.
+        files.lock().unwrap().insert("/Backups/Shoots/Skomer/photo.nef".into(), vec![9; 3]);
+        match run(&req, &ep).0 { CopyResult::Exists { same, .. } => assert_eq!(same, Some(false)), other => panic!("{other:?}") }
+        assert_eq!(files.lock().unwrap().get("/Backups/Shoots/Skomer/photo.nef"), Some(&vec![9; 3]));
     }
 
     #[test]
@@ -840,7 +868,7 @@ mod tests {
             assert_eq!(progress.last(), Some(&(23, 23)));
             let read_back = seen.lock().unwrap().iter().any(|s| s.target.ends_with(":/content"));
             assert_eq!(read_back, !reports_sha256, "reads back only when OneDrive gives no SHA-256");
-            match run(&req, &endpoints(&base)).0 { CopyResult::Exists { existing: Some(h), .. } => assert_eq!(h.value, sha(&bytes)), other => panic!("{other:?}") }
+            match run(&req, &endpoints(&base)).0 { CopyResult::Exists { existing: Some(h), same, .. } => { assert_eq!(h.value, sha(&bytes)); assert_eq!(same, Some(true)); } other => panic!("{other:?}") }
         }
     }
 
@@ -892,7 +920,7 @@ mod tests {
         assert_eq!(*stored.lock().unwrap(), bytes);
         assert_eq!(progress, vec![(10, 21), (20, 21), (21, 21)]);
         assert_eq!(made.lock().unwrap().iter().map(|(n, p, _)| format!("{p}/{n}")).collect::<Vec<_>>(), ["root/Shoots", "folder0/Skomer", "folder1/photo.nef"]);
-        assert!(matches!(run(&req, &endpoints(&base)).0, CopyResult::Exists { existing: Some(_), .. }));
+        assert!(matches!(run(&req, &endpoints(&base)).0, CopyResult::Exists { existing: Some(_), same: Some(true), .. }));
         assert_eq!(made.lock().unwrap().len(), 3, "folders are found again, not made twice");
     }
 

@@ -40,7 +40,8 @@ export type CopyHash = { kind: 'sha256' | 'dropbox' | 'sha1'; value: string };
 export type CopyResult =
   | { path: string; verified: true; hash: CopyHash }
   /** Something is already there under that name: never replaced. Its hash, when the service gives it cheaply. */
-  | { refused: 'exists'; path: string; existing: CopyHash | null }
+  /** `same`: the file already there has the very same bytes (or not), when its hash shows it; absent when unknown. */
+  | { refused: 'exists'; path: string; existing: CopyHash | null; same?: boolean }
   | { refused: 'signIn' | 'offline' | 'quota' | 'stopped' | 'failed'; path: string; reason?: string };
 
 /** Folder copies and a mounted NAS go to the native copy (tethering session); the network services come here. */
