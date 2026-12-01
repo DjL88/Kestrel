@@ -3,7 +3,7 @@
  * blue lines (each a different dash, so they are told apart without colour; a key under it draws each dash with its
  * name) and the clipping said in words. H hides it.
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { Rgba } from './checksInput';
 import { histogramOf, histogramPath, shareText } from './histogramBins';
 import { T, say } from './text';
@@ -24,8 +24,25 @@ export function Histogram({ rgba, open, onToggle, fixed = false, slim = false }:
   slim?: boolean;
 }) {
   const histogram = useMemo(() => (rgba ? histogramOf(rgba.data, Math.max(1, Math.floor((rgba.width * rgba.height) / 60_000))) : null), [rgba]);
+  const box = useRef<HTMLElement>(null);
+  // Fixed at the panel's foot it sits over the tool scrolling underneath. The browser does not scroll a focused control
+  // that is already inside the panel's view, so a control reached by Tab under the histogram is scrolled clear of it
+  // (WCAG 2.4.11, the same as the messages do in Messages.tsx).
+  useEffect(() => {
+    const el = box.current;
+    if (!fixed || !el) return undefined;
+    const clear = (event: FocusEvent) => {
+      const focused = event.target as HTMLElement | null;
+      const body = focused?.closest?.('.v3-dock-body') as HTMLElement | null;
+      if (!focused || !body || el.contains(focused) || !body.contains(el)) return;
+      const r = focused.getBoundingClientRect(), h = el.getBoundingClientRect();
+      if (r.bottom > h.top && r.top < h.bottom) body.scrollTop += r.bottom - h.top + 8;
+    };
+    document.addEventListener('focusin', clear);
+    return () => document.removeEventListener('focusin', clear);
+  }, [fixed]);
   return (
-    <section className={`v3-histogram${fixed ? ' is-fixed' : ''}${slim ? ' is-slim' : ''}`} aria-label={T.histogram} data-testid="v3-histogram">
+    <section ref={box} className={`v3-histogram${fixed ? ' is-fixed' : ''}${slim ? ' is-slim' : ''}`} aria-label={T.histogram} data-testid="v3-histogram">
       {!slim && (
         <div className="v3-histogram-head">
           <h3 className="v3-small-heading">{T.histogram}</h3>

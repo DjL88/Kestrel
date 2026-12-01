@@ -118,7 +118,11 @@
 .v3-choose.is-phone .v3-segment, .v3-choose.is-phone .v3-group-actions .v3-button, .v3-choose.is-phone .v3-select-button { min-height: 44px; flex: none; white-space: nowrap; }
 .v3-choose.is-phone .v3-choose-grid { flex: 1; min-height: 200px; }
 .v3-choose.is-phone .v3-grid { border-width: 1px 0; border-radius: 0; }
-.v3-choose.is-phone .v3-more-menu { position: fixed; top: auto; bottom: calc(120px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px; }
+/* The phone's ⋯ menu grew (Stars, In-camera rating, Group by, Sort): it stays on screen and scrolls inside itself. */
+.v3-choose.is-phone .v3-more-menu {
+  position: fixed; top: auto; bottom: calc(120px + env(safe-area-inset-bottom, 0px)); left: 12px; right: 12px;
+  max-height: calc(100dvh - 120px - env(safe-area-inset-bottom, 0px) - max(12px, env(safe-area-inset-top, 0px))); overflow-y: auto; overscroll-behavior: contain;
+}
 .v3-phone-hint { text-align: center; font-size: 12px; color: var(--text-secondary); padding: 0 12px 4px; }
 .v3-choose.is-phone .v3-focus { position: fixed; z-index: 45; inset: 0; padding-top: max(8px, env(safe-area-inset-top, 0px)); }
 .v3-large.is-phone .v3-large-decide { display: flex; flex-direction: column; gap: 6px; }

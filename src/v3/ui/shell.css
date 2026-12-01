@@ -516,7 +516,9 @@
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-rail-button > svg { padding: 4px 12px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar { min-height: 40px; height: 40px; padding: 0 10px; gap: 8px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar .v3-primary { font-size: 13px; padding: 3px 14px; }
-.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row { min-height: 28px; padding: 0 10px; font-size: 11px; }
+/* One fixed height on a computer: a receipt or a busy sign coming and going must never nudge the photo and the buttons
+   under it (vision board: "buttons that never move"). Taller content is centred and spills, never grows the bar. */
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row { min-height: 28px; height: 28px; flex-wrap: nowrap; padding: 0 10px; font-size: 11px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row > .v3-shell-button { min-height: 24px; padding: 1px 10px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-button { font-size: 12px; padding: 4px 12px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-primary { font-size: 13px; padding: 5px 16px; }
