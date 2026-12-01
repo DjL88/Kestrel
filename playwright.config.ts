@@ -8,6 +8,8 @@ export default defineConfig({
     /(verified-asset-.*|v2-dev-.*)\.spec\.ts/,
     // The real model packs are not in git; that spec has its own config (playwright.v3-packs.config.ts).
     /v3-models-real\.spec\.ts/,
+    // Packs carried inside the app need their own build settings (playwright.v3-bundled.config.ts).
+    /v3-packs-bundled\.spec\.ts/,
     // The golden-path scorecard (npm run golden-path) runs its own checks; they stay out of the required CI job.
     ...(process.env.KESTREL_GOLDEN_PATH ? [] : [/golden-path\.spec\.ts/]),
   ],

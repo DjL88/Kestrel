@@ -35,6 +35,7 @@ import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { eyeModel } from './eyeModel';
+import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
@@ -406,6 +407,8 @@ export const source = {
   ...cloudAnalyse,
   ...ownAi,
   ...eyeModel,
+  // Offline, said calmly: what needs a connection and what still works here (owner, 1 Dec 2026).
+  ...offline,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,

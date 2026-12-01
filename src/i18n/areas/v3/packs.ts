@@ -23,6 +23,10 @@ export const packs = {
   packsHeading: "Models",
   packsIntro: "Each pack runs on this device only. With a pack off or missing, the built-in method does the job.",
   packReady: "Downloaded. Runs on this device.",
+  /** A pack this copy of InFlight carries in its own files (the desktop installer): no download, nothing to remove. */
+  packBuiltIn: "Built into InFlight. Runs on this device, with no download.",
+  /** Shown before the download offer in Settings when this copy does not carry the pack (web, phones, a pack not yet in the installer). */
+  packNotBuiltIn: "Not built into this copy of InFlight, so it is a separate download.",
   packDownloading: "Downloading… {value}%",
   packRemove: "Remove",
   packFailed: "The download did not finish. Nothing was changed.",

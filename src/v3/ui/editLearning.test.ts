@@ -8,7 +8,7 @@ import { loadEditStyle, saveEditStyle } from '../../v2/engineClient/editStyleSto
 import type { V3Engine, V3Photo } from '../contract';
 import { loadHistory, clearHistory, exportHistoryJson, historyEntry, historyKey, historySize, putRecord, resetHistoryForTests, sanitiseSwitches, setLearningSwitches } from './editHistory';
 import { noteEditSeen, photoHistoryKey, resetEditLearningForTests, resetTuning, startEditLearning, tuningFor, flushEditLearning } from './editLearning';
-import { BATCH_MAX, queueShare, queuedCount, resetShareQueueForTests, sendQueued, setSharing, toWire, type ShareTransport } from './editLearningShare';
+import { BATCH_MAX, queueShare, queuedCount, resetShareQueueForTests, sendQueued, setSharing, sharingSwitchedOn, toWire, type ShareTransport } from './editLearningShare';
 
 const fixture = JSON.parse(readFileSync(new URL('../../../tests/fixtures/edit-learning/synthetic-history.json', import.meta.url), 'utf8')) as { records: unknown[] };
 const records = fixture.records.map(sanitiseEditRecord).filter((r): r is EditRecord => r !== null);
@@ -195,4 +195,11 @@ test('Learn from my edits off: nothing is tuned, the record is still kept', asyn
   assert.deepEqual(kept.camera, { make: 'Nikon', model: 'Z 8' });
   stop();
   setLearningSwitches({ learnFromEdits: true });
+});
+
+test('offline, whether sharing is switched on is not even asked (no request), and counts as not offered', async () => {
+  let asked = 0;
+  const fetcher = (async () => { asked += 1; return new Response('{"available":true}'); }) as typeof fetch;
+  assert.equal(await sharingSwitchedOn(fetcher, false), false);
+  assert.equal(asked, 0);
 });
