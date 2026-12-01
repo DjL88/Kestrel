@@ -8,7 +8,8 @@ import { expect, test, type Page } from '@playwright/test';
  * `node scripts/fetch-raw-samples.mjs --raw-gate` into ./raw-samples (never committed). Skipped when it is not there.
  *
  * The desktop app is the real page with a fake Tauri bridge: the folder question answers, and each written file is
- * counted in memory. Nothing is uploaded anywhere.
+ * counted in memory. Since #2065 the desktop app develops RAWs natively, which a fake bridge cannot do, so the desktop
+ * cases save a drawn JPEG; the browser case uses the NEF. Nothing is uploaded anywhere.
  */
 const NEF = join(process.cwd(), 'raw-samples', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF');
 const have = existsSync(NEF);
@@ -40,11 +41,30 @@ async function desktopBridge(page: Page, bridge: Bridge) {
   }, bridge);
 }
 
-/** Add the NEF, edit it, open Share and press Save (Your frame, full size). */
-async function saveFromShare(page: Page) {
+/**
+ * Add one photo, edit it, open Share and press Save (Your frame, full size). `nef`: the real Z 8 NEF (the browser case).
+ * `jpeg`: a drawn 3000 x 2000 JPEG for the desktop cases. In the desktop app a RAW is developed by the native command
+ * (`develop_raw_rgb16`, #2065), which a fake bridge cannot run; these cases test saving, so they use a photo that needs
+ * no RAW develop.
+ */
+async function saveFromShare(page: Page, photo: 'nef' | 'jpeg') {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await page.getByTestId('v3-add-input').setInputFiles(NEF);
+  if (photo === 'nef') {
+    await page.getByTestId('v3-add-input').setInputFiles(NEF);
+  } else {
+    const data = await page.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 3000; canvas.height = 2000;
+      const g = canvas.getContext('2d')!;
+      for (let y = 0; y < 2000; y += 8) for (let x = 0; x < 3000; x += 8) {
+        g.fillStyle = `rgb(${(x * 7 + y) % 256},${(x + y * 3) % 256},${(x * y) % 256})`;
+        g.fillRect(x, y, 8, 8);
+      }
+      return canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
+    });
+    await page.getByTestId('v3-add-input').setInputFiles([{ name: 'DESKTOP_1.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(data, 'base64') }]);
+  }
   await expect(page.getByTestId('v3-tile')).toHaveCount(1, { timeout: 120_000 });
   await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 240_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
@@ -74,7 +94,7 @@ test.describe('V3 Share receipts on a real Z 8 NEF', () => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const download = page.waitForEvent('download', { timeout: 300_000 });
-    await saveFromShare(page);
+    await saveFromShare(page, 'nef');
     const file = await download;
     const size = readFileSync(await file.path()).byteLength;
     console.log(`[receipts] web download ${file.suggestedFilename()} ${size} bytes`);
@@ -88,25 +108,27 @@ test.describe('V3 Share receipts on a real Z 8 NEF', () => {
 
   test('desktop app: one folder question, the file written there, "Saved in …" with Show in folder', async ({ page }) => {
     await desktopBridge(page, { folder: '/Users/test/Pictures' });
-    await saveFromShare(page);
+    await saveFromShare(page, 'jpeg');
     const card = await receipt(page);
     await expect(card).toContainText(/Saved in \/Users\/test\/Pictures\/InFlight Exports\/\S+/);
     const log = await page.evaluate(() => (window as unknown as { __bridgeLog: { commands: string[]; opened: string[]; written: number } }).__bridgeLog);
     console.log(`[receipts] desktop wrote ${log.opened.join(', ')} (${log.written} bytes)`);
     expect(log.commands.filter((c) => c === 'plugin:dialog|open')).toHaveLength(1);
     expect(log.opened).toHaveLength(1);
-    expect(log.opened[0]).toMatch(/^\/Users\/test\/Pictures\/InFlight Exports\/[^/]+\/[^/]+\.jpg$/);
-    expect(log.written).toBeGreaterThan(1_000_000);
+    expect(log.opened[0]).toMatch(/^\/Users\/test\/Pictures\/InFlight Exports\/[^/]+\/DESKTOP_1[^/]*\.jpg$/);
+    expect(log.written).toBeGreaterThan(100_000);
     await card.getByTestId('v3-receipt-show').click();
     await expect.poll(() => page.evaluate(() => (window as unknown as { __bridgeLog: { revealed: string[] } }).__bridgeLog.revealed.length)).toBe(1);
   });
 
   test('desktop app: a folder that cannot be written says "Nothing was saved.", never a tick', async ({ page }) => {
     await desktopBridge(page, { folder: '/Volumes/Locked', failMkdir: true });
-    await saveFromShare(page);
+    await saveFromShare(page, 'jpeg');
     const card = await receipt(page);
     await expect(card).toContainText('Nothing was saved.');
     await expect(card).not.toContainText('Saved in');
+    // Nothing was saved because the folder could not be written, not because the photo could not be made.
+    await expect(card).not.toContainText('could not be developed');
     const log = await page.evaluate(() => (window as unknown as { __bridgeLog: { opened: string[] } }).__bridgeLog);
     expect(log.opened).toHaveLength(0);
   });
