@@ -131,8 +131,11 @@ async function collect(downloads: Download[]) {
   return { bytes, sha256: hash.digest('hex').slice(0, 16) };
 }
 
+/** Where editOneAndTime stops for the caller's own measures (memory, the slider drag): each once, in this order. */
+export type EditStage = 'fit' | '100%' | 'before-export' | 'exported';
+
 /** One photo: Edit → first picture → sensor → Exact → 100% detail → Share this photo → saved. */
-export async function editOneAndTime(page: Page, timeoutMs: number, { raw = true }: { raw?: boolean } = {}): Promise<EditTimes> {
+export async function editOneAndTime(page: Page, timeoutMs: number, { raw = true, at }: { raw?: boolean; at?: (stage: EditStage) => Promise<void> } = {}): Promise<EditTimes> {
   const downloads: Download[] = [];
   page.on('download', (d) => downloads.push(d));
   const start = Date.now();
@@ -142,6 +145,7 @@ export async function editOneAndTime(page: Page, timeoutMs: number, { raw = true
   const firstPictureMs = await until(async () => { const s = await status(page); if (s.picture || s.after) { firstPictureSource = s.source; return true; } return false; }, start, timeoutMs);
   const sensorMs = await until(async () => { const s = await status(page); if (fromSource(s.source, raw)) { sensorSource = s.source; return true; } return false; }, start, timeoutMs);
   const exactRawMs = await until(async () => { const s = await status(page); if (fromSource(s.source, raw) && s.render === 'exact') { exactSource = s.source; return true; } return false; }, start, timeoutMs);
+  await at?.('fit');
 
   // 100%: the 1 key (the button has been seen to land at 115%).
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
@@ -155,7 +159,9 @@ export async function editOneAndTime(page: Page, timeoutMs: number, { raw = true
     detailTiles = s.tiles;
     return (s.tiles ?? 0) > 0 && !/Refining detail/.test(s.renderText ?? '') && s.render === 'exact';
   }, zoomStart, timeoutMs);
+  await at?.('100%');
   await page.keyboard.press('0').catch(() => undefined);
+  await at?.('before-export');
 
   // Share this photo, full size.
   await page.getByTestId('v3-share-photo').first().click();
@@ -169,6 +175,7 @@ export async function editOneAndTime(page: Page, timeoutMs: number, { raw = true
   await save.click();
   const exportMs = await until(() => savedDone(page), exportStart, timeoutMs);
   await until(async () => downloads.length > 0, Date.now(), 5_000);
+  await at?.('exported');
   return { firstPictureMs, firstPictureSource, sensorMs, sensorSource, exactRawMs, exactSource, detailMs, detailTiles, exportMs, ...(await collect(downloads).then((c) => ({ exportBytes: c.bytes, exportSha256: c.sha256 }))), exportFiles: downloads.length };
 }
 
