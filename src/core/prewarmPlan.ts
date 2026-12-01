@@ -16,6 +16,11 @@ import type { PickItem } from './shootPicks';
 
 /** Memory one 45 MP half-size develop holds while it waits for Edit (16-bit RGB at half the width and height), in MB. */
 export const HELD_HALF_DEVELOP_MB = 80;
+/**
+ * The desktop app has no native half-size develop: its edits open the full-size native develop, so pre-warm holds that
+ * (45 MP × 6 bytes ≈ 270 MB, with room for its header and the hand-over).
+ */
+export const HELD_FULL_DEVELOP_MB = 300;
 export const MAX_PREWARM = 12;
 /** On a phone or tablet: below this battery level (0..1), and not charging, nothing is pre-warmed. */
 export const PREWARM_MIN_BATTERY = 0.5;
@@ -30,6 +35,8 @@ export interface PrewarmInput {
   phone: boolean;
   /** The battery as the platform reports it; null when it does not. */
   battery: { charging: boolean; level: number } | null;
+  /** Memory each pre-warmed photo holds until Edit (default: a half-size develop; the desktop app holds a full one). */
+  heldMBPerPhoto?: number;
 }
 
 export type PrewarmBlock = 'off' | 'picked' | 'battery' | 'memory';
@@ -38,7 +45,8 @@ export function prewarmLimit(input: PrewarmInput): { limit: number; blocked: Pre
   if (!input.enabled) return { limit: 0, blocked: 'off' };
   if (input.picked > 0) return { limit: 0, blocked: 'picked' };
   if (input.phone && (!input.battery || (!input.battery.charging && !(input.battery.level >= PREWARM_MIN_BATTERY)))) return { limit: 0, blocked: 'battery' };
-  const byMemory = Math.floor((Math.max(0, input.memoryBudgetMB) * 0.5) / HELD_HALF_DEVELOP_MB);
+  const held = input.heldMBPerPhoto && input.heldMBPerPhoto > 0 ? input.heldMBPerPhoto : HELD_HALF_DEVELOP_MB;
+  const byMemory = Math.floor((Math.max(0, input.memoryBudgetMB) * 0.5) / held);
   if (byMemory < 1) return { limit: 0, blocked: 'memory' };
   return { limit: Math.min(MAX_PREWARM, byMemory), blocked: null };
 }

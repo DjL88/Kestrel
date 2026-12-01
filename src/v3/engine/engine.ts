@@ -31,9 +31,9 @@ import { rangedMeasureInputs } from './rangedMeasure';
 import { RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
-import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
+import { developRawFor, rgb16Size, type HalfDeveloped, type PixelSize } from './rawSource';
 import { takeDevelopedAhead } from './developAhead';
-import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
+import { HELD_FULL_DEVELOP_MB, prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
@@ -343,11 +343,20 @@ export function createV3Engine(): V3Engine {
   // Opt-in hybrid pipeline: the half-size develop of picks may run on the processing service when Settings › Cloud
   // processing › Edit previews is on and it is estimated faster; on any failure it runs here (providers/hybridPipeline.ts).
   const serviceAbout = createAboutCache(() => readProcessingSettings().endpoint, (at) => fetchServiceAbout(at));
-  // Desktop (native develop): the pipeline gets no develop of its own, so it never spends a core and the memory of a
-  // WebAssembly half develop that no edit would use (pipelineDevelops); its develop stage is then skipped, not waited on.
+  // Desktop (native develop): the pipeline never runs a WebAssembly half develop that no edit would use (pipelineDevelops).
+  // Its develop stage runs only for pre-warm: the likely picks get the full native develop the edit opens anyway, at the
+  // lowest urgency, and the edit takes it (prewarmedFull); every other photo's develop stage is skipped at once.
+  const nativePrewarmDevelop = async (id: string): Promise<HalfDeveloped | null> => {
+    const rec = byId.get(id);
+    if (!rec || !likely.has(id) || rec.kind !== 'raw' || !canDevelopRaw) return null;
+    const file = await bytesOf(rec);
+    mark('v3:prewarm-develop', { id, route: 'native' });
+    const picture = await develop.developFull(file, { timeoutMs: developTimeoutMs(file.size) });
+    return { picture, fullSize: rgb16Size(picture) };
+  };
   const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
     ...runners,
-    develop: !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
+    develop: develop.route() === 'native' ? nativePrewarmDevelop : !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
@@ -423,6 +432,17 @@ export function createV3Engine(): V3Engine {
       return () => { set.delete(wake); if (!set.size) developWaiters.delete(photo); };
     },
   }, { startWaitMs: DEVELOP_AHEAD_START_WAIT_MS, maxWaitMs: developTimeoutMs(fileBytes) });
+  /**
+   * Desktop pre-warm: the full native develop the pipeline made (or is making) for this photo while it was a likely pick.
+   * Only when one was started: a photo never pre-warmed does not wait at all.
+   */
+  const prewarmedFull = async (rec: Rec, fileBytes: number): Promise<ArrayBuffer | null> => {
+    if (develop.route() !== 'native' || !inPipeline.has(rec.id)) return null;
+    const state = pipeline.readiness(rec.id).develop;
+    if (state !== 'done' && state !== 'running') return null;
+    const taken = await developedAhead(rec.id, fileBytes);
+    return taken ? taken.picture : null;
+  };
   /** Edits waiting a moment for a photo's subject outline (see waitForOutline). */
   const outlineWaiters = new Map<string, (() => void)[]>();
   const outlineSettled = (id: string) => {
@@ -479,6 +499,8 @@ export function createV3Engine(): V3Engine {
     const picked = recs.filter((rec) => rec.photo.picked).length;
     const { limit } = prewarmLimit({
       enabled: readPrewarmEnabled(), picked, memoryBudgetMB: poolPlan().memoryBudgetMB, phone: isPhoneOrTablet(), battery: batteryNow(),
+      // The desktop app pre-warms with its full native develop (no native half size), which holds more per photo.
+      ...(develop.route() === 'native' ? { heldMBPerPhoto: HELD_FULL_DEVELOP_MB } : {}),
     });
     let next: string[] = [];
     if (limit > 0 && arrivingCount === 0 && admitting() === 0) {
@@ -1278,7 +1300,8 @@ export function createV3Engine(): V3Engine {
           let portable = false;
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
           const opened = await developRawFor(forExport || develop.route() === 'native', {
-            full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
+            // Desktop: a likely pick pre-warmed with the full native develop (or being so) is taken, not developed again.
+            full: async () => (await prewarmedFull(rec, file.size)) ?? develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
           }, rec.fullPixels);

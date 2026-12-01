@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HELD_HALF_DEVELOP_MB, MAX_PREWARM, prewarmLimit, prewarmOrder } from './prewarmPlan';
+import { HELD_FULL_DEVELOP_MB, HELD_HALF_DEVELOP_MB, MAX_PREWARM, prewarmLimit, prewarmOrder } from './prewarmPlan';
 
 const base = { enabled: true, picked: 0, memoryBudgetMB: 4096, phone: false, battery: null };
 
@@ -25,4 +25,13 @@ test('order: what "Edit N picks" would choose, Best first then Good, by score; n
   assert.deepEqual(prewarmOrder(['a', 'b', 'c'], candidates, 2), ['c', 'b']);
   assert.deepEqual(prewarmOrder(['a'], candidates, 0), []);
   assert.deepEqual(prewarmOrder(['zz'], candidates, 5), []);
+});
+
+test('the desktop app holds a full-size develop per photo, so fewer fit in the same memory', () => {
+  const budget = 6_000;
+  const browser = prewarmLimit({ ...base, memoryBudgetMB: budget }).limit;
+  const desktop = prewarmLimit({ ...base, memoryBudgetMB: budget, heldMBPerPhoto: HELD_FULL_DEVELOP_MB }).limit;
+  assert.equal(desktop, Math.floor((budget * 0.5) / HELD_FULL_DEVELOP_MB));
+  assert.ok(desktop < browser);
+  assert.deepEqual(prewarmLimit({ ...base, memoryBudgetMB: 400, heldMBPerPhoto: HELD_FULL_DEVELOP_MB }), { limit: 0, blocked: 'memory' });
 });
