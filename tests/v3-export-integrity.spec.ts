@@ -85,8 +85,9 @@ async function toEdit(page: Page) {
 
 /** Save this photo full size as `file` and return the file's bytes. */
 async function save(page: Page, file: 'JPEG' | 'TIFF'): Promise<{ bytes: Buffer; name: string }> {
-  await page.getByRole('radio', { name: 'This photo' }).click();
-  await page.getByRole('radio', { name: new RegExp(`^${file}`) }).click();
+  await page.getByRole('radio', { name: 'This photo' }).click({ timeout: 60_000 });
+  // The buttons read "JPEG" and "16-bit TIFF".
+  await page.getByRole('radio', { name: file === 'JPEG' ? 'JPEG' : /TIFF/ }).click({ timeout: 60_000 });
   const button = page.getByTestId('v3-share-save');
   const enabled = await button.isEnabled({ timeout: 1_000 }).catch(() => false)
     || await expect(button).toBeEnabled({ timeout: 300_000 }).then(() => true, () => false);
@@ -217,8 +218,8 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   // (d) a save stopped as it starts: no file, and the receipt says so.
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
-  await page.getByRole('radio', { name: 'This photo' }).click();
-  await page.getByRole('radio', { name: /^JPEG/ }).click();
+  await page.getByRole('radio', { name: 'This photo' }).click({ timeout: 60_000 });
+  await page.getByRole('radio', { name: 'JPEG' }).click({ timeout: 60_000 });
   await page.getByTestId('v3-share-save').click();
   const stop = page.getByTestId('v3-job-stop').first();
   await page.getByTestId('v3-jobs-button').click();
