@@ -30,6 +30,8 @@ export interface ShellJob {
   canPause?: boolean;
   /** Work the shell runs itself (Shoot tethered): its own Stop, with no engine job behind it. */
   onStop?: () => void;
+  /** The words on that Stop button (Shoot tethered: "Stop shooting" when absent). */
+  stopLabel?: string;
   /** The word beside the title in place of a percentage, for work with no end (Shoot tethered: "Live"). */
   word?: string;
 }

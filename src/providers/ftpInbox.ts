@@ -24,11 +24,17 @@ export const canReceiveFromCamera = () => isDesktopApp();
  * With `credentials` (the Live shoot panel), the device's saved user, password and port are used, so the camera's FTP
  * profile keeps working between shoots; without, a new password is made each time, as before.
  */
-export async function startFtpInbox(credentials?: FtpCredentials): Promise<FtpInbox | null> {
+export async function startFtpInbox(credentials?: FtpCredentials, knownFolder?: string): Promise<FtpInbox | null> {
   if (!isDesktopApp()) return null;
-  const { open } = await import('@tauri-apps/plugin-dialog');
-  const folder = await open({ directory: true, multiple: false, recursive: true, title: 'Choose the folder camera photos arrive in' });
-  if (typeof folder !== 'string') return null;
+  // Copy to (V3): frames land straight in the copy folder, without asking.
+  let folder: string | null = knownFolder ?? null;
+  if (!folder) {
+    const { open } = await import('@tauri-apps/plugin-dialog');
+    const chosen = await open({ directory: true, multiple: false, recursive: true, title: 'Choose the folder camera photos arrive in' });
+    folder = typeof chosen === 'string' ? chosen : null;
+  }
+  if (!folder) return null;
+  if (knownFolder) { const fs = await import('@tauri-apps/plugin-fs'); await fs.mkdir(folder, { recursive: true }).catch(() => undefined); }
   const { invoke } = await import('@tauri-apps/api/core');
   const user = credentials?.user ?? FTP_INBOX_USER;
   const password = credentials?.password ?? ftpInboxPassword();
