@@ -437,7 +437,7 @@ test.describe('tablets', () => {
     const shell = page.locator('.v3-shell');
     await expect(shell).toHaveAttribute('data-layout', 'tablet');
     await expect(page.locator('.v3-rail')).toBeVisible();
-    for (const button of await page.locator('.v3-rail-button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    for (const button of await page.locator('.v3-rail-button:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-landscape-add.png` });
     await page.setViewportSize({ width: 820, height: 1180 });
     await expect(shell).toHaveAttribute('data-layout', 'phone');

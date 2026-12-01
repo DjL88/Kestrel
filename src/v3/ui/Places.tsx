@@ -68,6 +68,28 @@ function PlaceButton({ place, props, className }: { place: Place; props: PlaceNa
   );
 }
 
+/**
+ * The rail's Jobs button, shown only on a phone held sideways (500 px tall or less), where the Jobs bar along the bottom
+ * steps aside so the photo keeps its height (shell.css). Everywhere else Jobs lives in the bar (no Jobs tab, owner 30 Nov).
+ */
+function RailJobsButton({ props }: { props: PlaceNavProps }) {
+  const running = props.running > 0 ? say('badgeRunning', { count: props.running }) : null;
+  return (
+    <>
+      <button type="button" className="v3-rail-button v3-rail-jobs" aria-expanded={props.jobsOpen} aria-keyshortcuts="J"
+        aria-describedby={running ? 'v3-rail-jobs-about' : undefined} onClick={props.onJobs} data-testid="v3-jobs-button">
+        <ShellIcon name="jobs" size={22} />
+        <span className="v3-place-word">{T.placeJobs}</span>
+        {running && <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>}
+        {!running && props.marker && (
+          <span className="v3-place-badge v3-marker" data-marker={props.marker}>{props.marker === 'failed' ? T.markerFailed : T.markerDone}</span>
+        )}
+      </button>
+      {running && <span className="v3-sr-only" id="v3-rail-jobs-about">{running}</span>}
+    </>
+  );
+}
+
 export function Rail({ props, onKeys, onSettings }: { props: PlaceNavProps; onKeys: () => void; onSettings: () => void }) {
   return (
     <nav className="v3-rail" aria-label={T.placesLabel}>
@@ -77,6 +99,7 @@ export function Rail({ props, onKeys, onSettings }: { props: PlaceNavProps; onKe
       </h1>
       <div className="v3-rail-places">
         {(['add', 'choose', 'edit', 'share'] as const).map((place) => <PlaceButton key={place} place={place} props={props} className="v3-rail-button" />)}
+        <RailJobsButton props={props} />
       </div>
       <div className="v3-rail-foot">
         <button type="button" className="v3-rail-button is-small" onClick={onKeys} aria-keyshortcuts="?" data-testid="v3-keys-button">

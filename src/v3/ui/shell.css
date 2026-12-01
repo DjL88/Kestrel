@@ -58,6 +58,9 @@
   background: transparent; color: var(--text-secondary); font: inherit; font-size: max(11px, 0.75em); font-weight: 600; cursor: pointer;
 }
 .v3-rail-button.is-small { min-height: 52px; }
+/* No Jobs tab (owner, 30 Nov 2026): Jobs lives in the bar along the bottom. The rail's Jobs button shows only where that
+   bar steps aside (a phone held sideways, below). */
+.v3-rail-button.v3-rail-jobs { display: none; }
 .v3-rail-button:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
 /* The current place (owner, 30 Nov 2026): a filled block behind the icon, the icon in the accent and the word in bold.
    No outline round the whole button and no line at the side. Hover lights the same block faintly. */
@@ -443,6 +446,7 @@
    panel is as narrow as the owner's wireframe draws it. */
 @media (max-height: 500px) {
   .v3-shell[data-layout="tablet"] .v3-jobs-row { display: none; }
+  .v3-shell[data-layout="tablet"] .v3-rail-button.v3-rail-jobs { display: flex; }
   .v3-shell[data-layout="tablet"] .v3-dock { --v3-dock-width: 260px; }
   .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
 }
