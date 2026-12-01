@@ -333,9 +333,11 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await page.getByRole('radio', { name: 'JPEG' }).click({ timeout: 60_000 });
   await page.getByTestId('v3-share-save').click();
   const stop = page.getByTestId('v3-job-stop').first();
-  // While a job runs the Jobs button shows a live percentage, so its width keeps changing and it is never "stable" to
-  // Playwright; a person clicks it as usual. The press is sent straight to it.
-  await page.getByTestId('v3-jobs-button').click({ force: true });
+  // Jobs opens from the rail where it is shown, else from the Jobs bar's own toggle (the layout moves it; #2156). While a
+  // job runs the rail button shows a live percentage, so it is never "stable" to Playwright; the press is sent straight.
+  const rail = page.getByTestId('v3-jobs-button');
+  if (await rail.isVisible()) await rail.click({ force: true });
+  else await page.getByTestId('v3-jobs-toggle').click({ force: true });
   await stop.click({ timeout: 30_000, force: true });
   const done = page.getByTestId('v3-jobs-done').first();
   if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click();
