@@ -153,3 +153,21 @@ export async function nasRead(path: string, bytes: number | null, fetchImpl: Fet
 
 /** For tests: forget the password held in memory. */
 export function resetNasForTests(): void { password = null; }
+
+/**
+ * One request to the connected NAS with its login, for Copy to (driveWriter.ts): MKCOL, PROPFIND, PUT with
+ * If-None-Match: * (never an overwrite) and GET for the read-back. Reading for Add stays PROPFIND and GET only.
+ */
+export async function nasRequest(method: 'MKCOL' | 'PROPFIND' | 'PUT' | 'GET', path: string, init: { headers?: Record<string, string>; body?: Blob } = {}, fetchImpl: FetchLike = plainFetch): Promise<Response> {
+  const place = nasPlace();
+  if (!place) throw new SourceError('signIn');
+  const secret = await currentPassword();
+  let response: Response;
+  try {
+    response = await fetchImpl(nasUrl(place, path) + (method === 'MKCOL' ? '/' : ''), {
+      method, headers: { Authorization: basic(place.username, secret), ...init.headers }, ...(init.body ? { body: init.body } : {}),
+    });
+  } catch { throw new SourceError('offline'); }
+  if (response.status === 401 || response.status === 403) throw new SourceError('signIn');
+  return response;
+}

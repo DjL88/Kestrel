@@ -24,6 +24,8 @@ import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
 import { drives } from './drives';
 import { drivesDrafts } from './drivesDrafts';
+import { syncWords } from './syncWords';
+import { syncWordsDrafts } from './syncWordsDrafts';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { hybrid } from './hybrid';
@@ -46,7 +48,7 @@ import { offlineDrafts } from './offlineDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, drives, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, drives, syncWords, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -143,4 +145,16 @@ test('Add your photos and Drives: every language drafts every key with the same 
     }
   }
   assert.equal((v3TextFor('de') as unknown as Record<string, string>).addYourPhotos, drivesDrafts.de.addYourPhotos);
+});
+
+test('Drives and projects on other devices: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(syncWordsDrafts)) {
+    for (const [key, source] of Object.entries(syncWords)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  // Plain about what is never kept, in every language's source.
+  assert.match(syncWords.syncNeverKept, /photos.*passwords/);
 });
