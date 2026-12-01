@@ -60,7 +60,7 @@ import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
-import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
+import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
@@ -1274,6 +1274,8 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- edit worker
 
   interface Waiting {
+    /** The kind of job, so a lane holding only quick hand-overs ('adopt') counts as free for an export (exportLane). */
+    cls: JobClass;
     resolve: (reply: EditReply) => void; reject: (error: Error) => void; onStarted: (waitedMs?: number) => void; onProgress?: (progress: number) => void;
   }
   interface LaneState { worker: Worker | null; waiting: Map<number, Waiting> }
@@ -1345,6 +1347,7 @@ export function createV3Engine(): V3Engine {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const done = () => { if (timer) { clearTimeout(timer); timer = null; } };
       state.waiting.set(job.job, {
+        cls,
         resolve: (value) => { done(); resolve(value); },
         reject: (error) => { done(); reject(error); },
         onStarted: (waitedMs) => {
@@ -1361,6 +1364,11 @@ export function createV3Engine(): V3Engine {
       worker.postMessage(job, transfer);
     });
   };
+
+  /** The lane for one export file: the idle one when the background lane is busy with the pick queue (exportLaneFor). */
+  const exportLane = (): Lane => exportLaneFor(
+    [...lanes.foreground.waiting.values()].map((wait) => wait.cls), [...lanes.background.waiting.values()].map((wait) => wait.cls),
+  );
 
   // ---------------------------------------------------------------- the one-at-a-time lock for full-size pictures
 
@@ -1489,7 +1497,10 @@ export function createV3Engine(): V3Engine {
     const job = (nextJob += 1);
     const base: EditStep | null = rec.history?.present
       ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual, off: rec.restoredOff, framing: rec.restoredFraming } : null);
+    const outlineAt = now();
     await waitForOutline(rec.id);
+    // Held with the full-size slot: reported so a slow phone's walkthrough shows whether it ever matters.
+    measureSince('v3:outline-wait', outlineAt, { id: rec.id, lane });
     if (!live(rec)) return;
     // The hand route opens a photo as shot (Strength 0): Auto is measured, ready behind the Auto button, never applied unasked.
     // A pick with no route of its own yet takes the remembered setting now, and keeps it.
@@ -2805,7 +2816,7 @@ export function createV3Engine(): V3Engine {
         const hold = framing && px
           ? { subject: boxInFrame(whole.subject, framing, px.width, px.height), focus: boxInFrame(whole.focus, framing, px.width, px.height) }
           : framing ? { subject: null, focus: null } : whole;
-        return askEdit('background', {
+        return askEdit(exportLane(), {
           type: 'export', job: (nextJob += 1), source: opened.source, recipe, ...(framing && !isWholeFrame(framing) ? { framing } : {}),
           format, quality, formats, hold,
         }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length, (p) => {
