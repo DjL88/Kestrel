@@ -230,7 +230,7 @@ if (!ownPhotos) {
   const baselinePath = resolve(arg('baseline') ?? DEFAULT_BASELINE);
   if (flag('write-baseline')) {
     if (failures.length) fail(`Not writing a baseline while a sample failed:\n${failures.join('\n')}`);
-    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
+    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
     writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
     console.log(`baseline written: ${baselinePath}`);
   } else {
