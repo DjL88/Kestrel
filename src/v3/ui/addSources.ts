@@ -13,7 +13,7 @@ import type { TextKey } from './text';
 
 /** The drives Settings › Bring your own lists, in that order. */
 export type DriveKind = PhotoSourceKind;
-export const DRIVES: readonly DriveKind[] = ['dropbox', 'onedrive'];
+export const DRIVES: readonly DriveKind[] = ['googledrive', 'dropbox', 'onedrive'];
 
 /** Product names are never translated. */
 export const SOURCE_NAME: Record<DriveKind | 'googledrive' | 'nas', string> = { nas: 'NAS', dropbox: 'Dropbox', onedrive: 'OneDrive', googledrive: 'Google Drive' };

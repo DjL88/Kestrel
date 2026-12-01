@@ -20,6 +20,10 @@ substitutions:
   # V3 Add: the read-only Full-Dropbox app for opening photos where they are. Empty leaves its sign-in off.
   _DROPBOX_PHOTOS_APP_KEY: ''
   _ONEDRIVE_CLIENT_ID: ''
+  # V3 Add › Open Google Drive on the web: the Web client, the Picker key and the project number (all public).
+  _GOOGLE_DRIVE_WEB_CLIENT_ID: ''
+  _GOOGLE_PICKER_API_KEY: ''
+  _GOOGLE_CLOUD_PROJECT_NUMBER: ''
   # G10 build provenance. Trigger builds get the commit from $COMMIT_SHA. A manual `gcloud builds submit` has none, so pass
   # --substitutions=_REVISION=$(git rev-parse HEAD) from a clean checkout. _RELEASE=1 makes the image build refuse an
   # unknown revision (scripts/build-provenance.mjs), so nothing unlabelled is deployed.
@@ -54,6 +58,9 @@ steps:
       - --build-arg=VITE_DROPBOX_APP_KEY=${_DROPBOX_APP_KEY}
       - --build-arg=VITE_DROPBOX_PHOTOS_APP_KEY=${_DROPBOX_PHOTOS_APP_KEY}
       - --build-arg=VITE_ONEDRIVE_CLIENT_ID=${_ONEDRIVE_CLIENT_ID}
+      - --build-arg=VITE_GOOGLE_DRIVE_WEB_CLIENT_ID=${_GOOGLE_DRIVE_WEB_CLIENT_ID}
+      - --build-arg=VITE_GOOGLE_PICKER_API_KEY=${_GOOGLE_PICKER_API_KEY}
+      - --build-arg=VITE_GOOGLE_CLOUD_PROJECT_NUMBER=${_GOOGLE_CLOUD_PROJECT_NUMBER}
       - -t
       - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/v2proto:$SHORT_SHA
       - .

@@ -1,5 +1,5 @@
 /**
- * Settings › Bring your own › Drives (owner's wireframe): connect Dropbox or OneDrive once, read only, and each connected
+ * Settings › Bring your own › Drives (owner's wireframe): connect Google Drive, Dropbox or OneDrive once, read only, and each connected
  * drive gets its own button on Add (addSources.ts). Connect opens the service's own sign-in (the system browser in the
  * desktop app, a pop-up on the web); InFlight never sees the password, and the sign-in stays on this device. Disconnect
  * forgets it here; photos already added stay. Offline, Connect waits and says so. Where this build is not registered
@@ -10,6 +10,7 @@ import { ProviderIcon } from '../../components/ProviderIcon';
 import {
   photoSourcesVersion, photoSourceState, signInToPhotoSource, signOutOfPhotoSource, subscribePhotoSources, type PhotoSourceState,
 } from '../../providers/cloudPhotoSources';
+import { isDesktopApp } from '../../providers/desktopShell';
 import { DRIVES, driveRows, SOURCE_NAME, type DriveKind } from './addSources';
 import { T, say } from './text';
 import { useOnline } from './useAccount';
@@ -50,6 +51,9 @@ export function DrivesSection() {
               <span className="v3-source-text">
                 <strong>{name}</strong>
                 <span className="v3-muted" aria-live="polite" data-testid="v3-drive-note">{note}</span>
+                {row.kind === 'googledrive' && row.action && (
+                  <span className="v3-muted">{T.drivePickerNote}{isDesktopApp() ? '' : ` ${T.drivePickerHour}`}</span>
+                )}
               </span>
               {row.action === 'connect' && (
                 <button type="button" className="v3-shell-button" data-testid="v3-drive-connect" disabled={waiting || offline}

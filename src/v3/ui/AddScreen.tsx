@@ -16,6 +16,7 @@ import logoOnDark from '../../assets/brand/inflight/svg/logo/inflight-logo-horiz
 import logoOnLight from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-light.svg';
 import { addWays, DRIVES, readLastWay, saveLastWay, SOURCE_NAME, type AddWay, type DriveKind } from './addSources';
 import { useDriveStates } from './DrivesSection';
+import { pickFromGoogleDrive } from '../../providers/cloudPhotoSources';
 import { chordLabel } from '../../v2/ui/commands/keymap';
 import type { V3Snapshot } from '../contract';
 import { Icon, type IconName } from './Icons';
@@ -80,11 +81,24 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   const [lastUsed, setLastUsed] = useState(readLastWay);
   const ways = addWays({ canPickFolders: folders, connected, lastUsed });
   const [browsing, setBrowsing] = useState<DriveKind | null>(null);
+  /** Google Drive: Google's own Picker in its window; what it says while that is open, or why it did not open. */
+  const [picking, setPicking] = useState<{ kind: DriveKind; text: 'addWayPicking' | 'addWayPickFailed' } | null>(null);
+  const pick = async (kind: DriveKind) => {
+    setPicking({ kind, text: 'addWayPicking' });
+    try {
+      const files = await pickFromGoogleDrive();
+      setPicking(null);
+      if (files.length > 0) onAddLinked?.(files);
+    } catch {
+      setPicking({ kind, text: 'addWayPickFailed' });
+    }
+  };
   const use = (way: AddWay) => {
     saveLastWay(way);
     setLastUsed(way);
     if (way === 'photos') onAddPhotos();
     else if (way === 'folder') onAddFolder();
+    else if (way === 'googledrive') void pick(way);
     else setBrowsing(way);
   };
   const wayButton = (way: AddWay, main: boolean) => {
@@ -109,7 +123,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
     }
     const name = SOURCE_NAME[way];
     return (
-      <button key={way} type="button" className={className} onClick={() => use(way)} title={say('addWayTipDrive', { name })} data-testid="v3-add-drive" data-way={way}>
+      <button key={way} type="button" className={className} onClick={() => use(way)} title={say('addWayTipDrive', { name })} data-testid="v3-add-drive" data-way={way}
+        disabled={picking?.kind === way && picking.text === 'addWayPicking'}>
         <ProviderIcon kind={way} className="v3-add-way-mark" />
         <span>{say('addWayDrive', { name })}</span>
         {main && <span className="v3-add-way-last">{T.addWayLastUsed}</span>}
@@ -152,6 +167,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
             <Icon name="add" /> <span>{connected.length > 0 ? T.addWayConnectAnother : T.addWayConnect}</span>
           </button>
         )}
+        {picking && <p className="v3-muted" role="status" data-testid="v3-add-picking">{say(picking.text, { name: SOURCE_NAME[picking.kind] })}</p>}
         {browsing && onAddLinked && (
           <CloudBrowser kind={browsing} name={SOURCE_NAME[browsing]} open onClose={() => setBrowsing(null)} onAdd={onAddLinked} />
         )}
