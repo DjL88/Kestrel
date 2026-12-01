@@ -52,7 +52,7 @@ export function useSpeciesNames(needed: boolean): SpeciesNameIndex | undefined {
 /** The default group names in the session's language, for src/core/shootGroups.ts's keys. */
 export const groupWords = (): Record<string, string> => ({
   groupPart: T.chGroupPart, groupSubject: T.chGroupSubject, groupNoSubject: T.chGroupNoSubject, groupAll: T.chGroupAll,
-  groupNoCamera: T.chGroupNoCamera, groupNoLens: T.chGroupNoLens,
+  groupNoCamera: T.chGroupNoCamera, groupNoLens: T.chGroupNoLens, groupPlace: T.placeNear, groupNoPlace: T.chGroupNoPlace,
   chGroupKinds: T.chGroupKinds,
   ...Object.fromEntries(SUBJECT_KINDS.map((kind) => [kindWordKey(kind), kindWord(kind)])),
 });

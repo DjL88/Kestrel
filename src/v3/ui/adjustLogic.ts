@@ -50,6 +50,16 @@ export function groupChanged(recipe: PhotoEdit | null | undefined, base: PhotoEd
   return sliders.some((spec) => !near(fieldValue(recipe, spec.field), autoValueOf(base, spec.field)));
 }
 
+/** True when the temperature in kelvin differs from Auto's (Auto never sets one: as shot). */
+export function whiteBalanceChanged(recipe: PhotoEdit | null | undefined, base: PhotoEdit | null): boolean {
+  if (!recipe) return false;
+  const k = (edit: PhotoEdit | null | undefined) => {
+    const wb = edit?.whiteBalance;
+    return wb && Number.isFinite(wb.kelvin) && Number.isFinite(wb.asShotK) && Math.abs(wb.kelvin - wb.asShotK) >= 1 ? `${wb.asShotK}:${wb.kelvin}` : '';
+  };
+  return k(recipe) !== k(base);
+}
+
 /**
  * The one patch that puts a group back to Auto. A field Auto did not set is removed (undefined), so the recipe reads
  * exactly as Auto left it and the tab's "Changed" word goes.

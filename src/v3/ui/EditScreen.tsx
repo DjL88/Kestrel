@@ -38,6 +38,7 @@ import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { placeLine } from './placeWords';
 import { useMedia } from './useMedia';
 import { PORTRAIT_TABLET_MAX_WIDTH } from './dock/dockRules';
 import { T, say } from './text';
@@ -379,7 +380,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
             <Icon name="left" />
           </button>
           <span className="v3-edit-position" data-testid="v3-edit-position">
-            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {photoTitle(current, (n) => say('copyLabel', { n }))}</span>
+            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {photoTitle(current, (n) => say('copyLabel', { n }))}{placeLine(current) && <span data-testid="v3-edit-place"> · {placeLine(current)}</span>}</span>
           </span>
           <button type="button" className="v3-shell-icon-button" onClick={() => go(1)} disabled={index >= picks.length - 1} aria-label={T.editNext} aria-keyshortcuts="ArrowRight" data-testid="v3-edit-next">
             <Icon name="right" />
