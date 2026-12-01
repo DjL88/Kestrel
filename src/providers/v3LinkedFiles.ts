@@ -17,7 +17,8 @@ import { PHOTO_EXTENSIONS } from '../core/rawFormats';
  * Linking needs the desktop app on a computer (phone shells hand over copies, not paths). It is on there by default since
  * InFlight became V3 only (1 Dec 2026): the preview switch that held it back lived in V2's Settings, which the app no
  * longer has, and a project that reopens its photos without adding them again is what a V2 user already had. The
- * owner's switch can still turn it off (src/core/featureSwitches.ts); off, the desktop app adds copies as a browser does.
+ * owner's switch 'linked-photos' (src/core/featureSwitches.ts, loaded at start by src/v3/main.tsx) turns it off; off,
+ * the desktop app adds copies as a browser does.
  */
 export const canLinkFiles = (desktop = isDesktopApp(), mobile = isMobileShell(), switchedOff = ownerSwitchOffForPreview('v3LinkedProjects')) =>
   desktop && !mobile && !switchedOff;

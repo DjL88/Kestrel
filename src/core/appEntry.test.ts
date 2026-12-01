@@ -24,8 +24,10 @@ test('index.html and v3.html both open V3, and no shipped page imports V2', () =
     const html = page(name);
     assert.match(html, new RegExp(`<script type="module" src="${V3_ENTRY}"></script>`), name);
     assert.doesNotMatch(html, /src\/main\.tsx|src\/v2/, name);
-    // No inline style attributes: the desktop app's CSP allows inline <style> blocks but never style="…" from HTML.
-    assert.doesNotMatch(html, /\sstyle="/, name);
+    // No inline styles in the page at all. Without the style-src opt-out below, Tauri adds a hash or nonce to style-src
+    // in a release build, and the browser then ignores 'unsafe-inline': a style="…" attribute (and any inline style
+    // without that hash) is refused. The page's own look lives in v3.css instead.
+    assert.doesNotMatch(html, /\sstyle="|<style[\s>]/, name);
   }
   const v3Main = readFileSync(new URL('../v3/main.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(v3Main, /workflowPreview|leaveV3Preview|Back to InFlight V2/);
@@ -40,7 +42,9 @@ test('only V3\'s script tag is swapped, and a page without it stops the build', 
   assert.throws(() => withEntryScript('<html></html>', V2_ENTRY), /cannot be set/);
 });
 
-test('the desktop app\'s CSP: no IPv6 loopback source WebView2 rejects, and Tauri adds no style nonce that would void unsafe-inline', () => {
+// A string check of the configuration only. Whether the installed desktop app draws V3 under it is not proved here
+// (tests/v3-desktop-csp.spec.ts emulates the policy in Chromium; the release desktop build is the real check).
+test('the desktop app\'s CSP: no IPv6 loopback source, and Tauri adds no style nonce that would void unsafe-inline', () => {
   const tauri = JSON.parse(page('src-tauri/tauri.conf.json')) as { app: { security: Record<string, unknown> } };
   const security = tauri.app.security;
   for (const key of ['csp', 'devCsp']) {

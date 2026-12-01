@@ -23,3 +23,20 @@ test('V3 projects remember their photos in the desktop app on a computer by defa
   assert.equal(canLinkFiles(true, false, true), false, 'the owner\'s switch turns it off');
   assert.equal(canLinkFiles(), false, 'outside the desktop app (this test) it is off');
 });
+
+test('the owner\'s linked-photos switch really turns linking off (no hand-made flag): it names the preview', async () => {
+  const { NO_SWITCHES, ownerSwitchOffForPreview, switchableFeature } = await import('../../core/featureSwitches');
+  assert.deepEqual(switchableFeature('linked-photos')?.previews, ['v3LinkedProjects']);
+  assert.equal(ownerSwitchOffForPreview('v3LinkedProjects', NO_SWITCHES), false, 'on as shipped');
+  const off = ownerSwitchOffForPreview('v3LinkedProjects', { 'linked-photos': { device: false } });
+  assert.equal(off, true);
+  assert.equal(canLinkFiles(true, false, off), false);
+});
+
+test('V3\'s entry loads the owner\'s switches and keeps the web app\'s offline shell, as V2 did', async () => {
+  const { readFileSync } = await import('node:fs');
+  const main = readFileSync(new URL('../main.tsx', import.meta.url), 'utf8');
+  assert.match(main, /loadPublicFlags\(\)/);
+  assert.match(main, /manageOfflineWorker\(import\.meta\.env\.PROD, isDesktopApp\(\)\)/);
+  assert.match(main, /bringV2ProjectsAcross\(/);
+});

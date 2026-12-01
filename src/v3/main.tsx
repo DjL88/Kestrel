@@ -16,12 +16,16 @@ import '../v2/ui/v2.css';
 import './ui/v3.css';
 import { keepsNativeMenu } from '../core/appChrome';
 import { isDesktopApp } from '../providers/desktopShell';
+import { loadPublicFlags } from '../providers/featureFlagsStore';
 import { manageOfflineWorker } from '../providers/offlineWorker';
 import { installOverlayBack } from '../providers/overlayBack';
 import { installV3MenuBridge } from '../providers/v3MenuBridge';
+import { statPaths } from '../providers/v3LinkedFiles';
 import { createV3Engine } from './engine/engine';
+import { openLocationStore, openPhotoStore } from './engine/persistence';
 import App from './ui/App';
 import { ErrorBoundary } from './ui/ErrorBoundary';
+import { bringV2ProjectsAcross, readV2Catalogue } from './ui/v2Projects';
 
 // No browser right-click menu except in text fields, the phone's Back button closes the open dialog, and the native
 // desktop menu reaches V3 through its adapter.
@@ -34,7 +38,11 @@ const engine = createV3Engine();
 // Stop background work when the page really goes away (not when it is only kept in the back-forward cache).
 window.addEventListener('pagehide', (event) => { if (!event.persisted) engine.dispose(); });
 
-createRoot(document.getElementById('root')!).render(
+// The owner's switches (src/core/featureSwitches.ts), loaded as V2 loaded them: the verified copy kept on this device at
+// once, refreshed in the background when over a day old. Offline, the kept copy (or each feature's default) applies.
+void loadPublicFlags().catch(() => {});
+
+const render = () => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <ErrorBoundary>
       <App engine={engine} />
@@ -42,6 +50,24 @@ createRoot(document.getElementById('root')!).render(
   </StrictMode>,
 );
 
-// The desktop app bundles its own files: remove the offline worker an older installer left in the webview, so it can
-// never serve an old shell instead of this one. A browser tab registers nothing new here (V3 has no offline worker yet).
-void manageOfflineWorker(false, isDesktopApp());
+/** The longest V3 waits for V2's projects before it opens anyway; whatever is not across yet is tried again next time. */
+const CARRY_WAIT_MS = 4_000;
+
+// InFlight V2's projects come across once, before Projects is drawn (src/v3/ui/v2Projects.ts). V2's catalogue is only
+// read, never changed. Any failure opens V3 as usual.
+const carryPhotos = openPhotoStore();
+void Promise.race([
+  bringV2ProjectsAcross({
+    catalogue: readV2Catalogue,
+    stat: isDesktopApp() ? statPaths : null,
+    photos: carryPhotos,
+    locations: openLocationStore(),
+    storage: (() => { try { return localStorage; } catch { return null; } })(),
+  }).finally(() => carryPhotos.close()),
+  new Promise((resolve) => { setTimeout(resolve, CARRY_WAIT_MS); }),
+]).catch(() => undefined).then(render);
+
+// The web app keeps its offline app shell, as V2 did: a production browser build registers offline.js, so the app opens
+// again without a network. The desktop app bundles its own files, so there it removes the worker an older installer left
+// in the webview, which could otherwise serve an old shell instead of this one.
+void manageOfflineWorker(import.meta.env.PROD, isDesktopApp());
