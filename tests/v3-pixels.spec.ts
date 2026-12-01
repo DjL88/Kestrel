@@ -93,8 +93,14 @@ test('Choose large view says its source: the 512 px thumbnail or the mid preview
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await addEditPhotos(page, 3);
   // Since the round-2 train a double click opens the photo in Edit; Space opens the large view (as in v3-choose).
-  await page.getByTestId('v3-tile').first().click();
+  // Select by keyboard, not by clicking a tile: the three drawn photos are stacked into one burst, and its cover (and
+  // the tiles' sizes) can still change after "All measured" while the ranking settles, so a click could land on a tile
+  // that was then folded away, leaving nothing selected and Space opening nothing (seen 5 in 40 runs under load).
+  // Home selects the first photo of the list by id, wherever its tile is drawn.
+  await expect(page.getByTestId('v3-choose-summary')).toContainText(/All \d+ measured/, { timeout: 90_000 });
   await page.getByTestId('v3-grid').focus();
+  await page.keyboard.press('Home');
+  // (Its tile can be folded into the stack a moment later; the selection is the photo, so Space still opens it.)
   await page.keyboard.press('Space');
   const large = page.getByTestId('v3-large');
   await expect(large).toBeVisible();
@@ -105,15 +111,24 @@ test('Choose large view says its source: the 512 px thumbnail or the mid preview
   await expect(picture).toHaveAttribute('data-upscale', /^\d+(\.\d+)?$/);
   // The img is object-fit: contain, so the picture is drawn at the contain ratio of its box, enlarged when the box is
   // bigger than the picture. On a 2× screen: that ratio × 2. Read in one go, so a swap to the mid preview cannot split it.
+  // While a new picture loads (the thumbnail swapped for the mid preview) its size is not known yet and both attributes
+  // are empty: that read is "not ready" (null), never NaN. The check uses the very read that satisfied the poll, so a
+  // swap between two reads cannot split it (it failed once with "Received NaN").
   const read = () => picture.evaluate((img) => {
+    if (!/^\d+x\d+$/.test(img.dataset.sourcePx ?? '') || !/^\d+(\.\d+)?$/.test(img.dataset.upscale ?? '')) return null;
     const [width, height] = (img.dataset.sourcePx ?? '').split('x').map(Number);
     const box = img.getBoundingClientRect();
     const expected = Math.min(box.width / width, box.height / height) * 2;
     const upscale = Number(img.dataset.upscale);
     return { source: img.dataset.source ?? '', width, height, boxWidth: box.width, boxHeight: box.height, expected, upscale };
   });
-  await expect.poll(async () => { const now = await read(); return Math.abs(now.upscale - now.expected) <= 0.01; }, { timeout: 30_000 }).toBe(true);
-  const r = await read();
+  const settled: { read: Awaited<ReturnType<typeof read>> } = { read: null };
+  await expect.poll(async () => {
+    const now = await read();
+    if (now && Math.abs(now.upscale - now.expected) <= 0.01) settled.read = now;
+    return settled.read !== null;
+  }, { timeout: 30_000 }).toBe(true);
+  const r = settled.read!;
   expect(Math.abs(r.upscale - r.expected), `data-upscale ${r.upscale}, geometry ${r.expected.toFixed(3)}`).toBeLessThanOrEqual(0.01);
   console.log(`[v3-pixels] large view ${r.source} ${r.width}x${r.height} in ${Math.round(r.boxWidth)}x${Math.round(r.boxHeight)} CSS px: upscale ${r.upscale}`);
   // The box is bigger than the thumbnail, so the thumbnail is drawn enlarged: more than the screen's 2× alone.
