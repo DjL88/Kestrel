@@ -230,3 +230,13 @@ export function availableProviders(deps: Partial<SignInDeps> = {}): (SocialProvi
   const ordered = [...(suggested ? [suggested] : []), ...other].map((o) => o.provider as SocialProvider);
   return [...ordered, 'email'];
 }
+
+/**
+ * Google sign-in with a different first step, in every other way the same as `signInWithProvider('google')` (keep me
+ * signed in, the launch profile, Pro). The preview's single sign-on uses it with the gate's verified Google credential,
+ * or with Google's pop-up already on the gate's account.
+ */
+export function signInWithGoogleUsing(first: () => Promise<Session>, keep: boolean, deps: Partial<SignInDeps> = {}, onSignedIn?: (session: Session) => void): Promise<ProviderResult> {
+  const d = using(deps);
+  return signInWithProvider('google', keep, { ...d, auth: { ...d.auth, signIn: () => first() } }, onSignedIn);
+}

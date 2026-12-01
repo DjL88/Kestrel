@@ -21,6 +21,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Cette photo est encore en lecture. Faites une copie quand elle s'affiche.", versionsTitle: "Versions",
     versionsHint: "Chaque version a sa propre retouche. Toutes partagent le même fichier original.", versionOriginal: "Original",
     versionOpen: "Ouvrir {name}", brightTitle: "Parties claires", brightHint: "Trop clair ? Tirez Hautes lumières, puis Blancs, vers la gauche.",
+    rowMore: "Plus", rowMoreTip: "Plus de boutons photo : afficher ceux hors de vue", rowBack: "Retour", rowBackTip: "Revenir aux premiers boutons photo",
   },
   de: {
     canvasToolbar: "Fotoansicht", frameOriginal: "Original · {width}×{height}", frameEdited: "Bearbeitet · {width}×{height}",
@@ -37,6 +38,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Dieses Foto wird noch gelesen. Erstellen Sie die Kopie, sobald es erscheint.", versionsTitle: "Versionen",
     versionsHint: "Jede Version hat ihre eigene Bearbeitung. Alle teilen sich die eine Originaldatei.", versionOriginal: "Original",
     versionOpen: "{name} öffnen", brightTitle: "Helle Bereiche", brightHint: "Zu hell? Lichter, dann Weiß nach links ziehen.",
+    rowMore: "Mehr", rowMoreTip: "Weitere Foto-Schaltflächen: die nicht sichtbaren zeigen", rowBack: "Zurück", rowBackTip: "Zurück zu den ersten Foto-Schaltflächen",
   },
   es: {
     canvasToolbar: "Vista de la foto", frameOriginal: "Original · {width}×{height}", frameEdited: "Editada · {width}×{height}",
@@ -53,6 +55,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Esta foto aún se está leyendo. Haga la copia cuando aparezca.", versionsTitle: "Versiones",
     versionsHint: "Cada versión tiene su propia edición. Todas comparten el mismo archivo original.", versionOriginal: "Original",
     versionOpen: "Abrir {name}", brightTitle: "Partes claras", brightHint: "¿Demasiado claro? Lleve Altas luces y luego Blancos a la izquierda.",
+    rowMore: "Más", rowMoreTip: "Más botones de foto: mostrar los que no se ven", rowBack: "Volver", rowBackTip: "Volver a los primeros botones de foto",
   },
   it: {
     canvasToolbar: "Vista della foto", frameOriginal: "Originale · {width}×{height}", frameEdited: "Modificata · {width}×{height}",
@@ -69,6 +72,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Questa foto è ancora in lettura. Crea la copia quando compare.", versionsTitle: "Versioni",
     versionsHint: "Ogni versione ha la sua modifica. Tutte condividono lo stesso file originale.", versionOriginal: "Originale",
     versionOpen: "Apri {name}", brightTitle: "Parti chiare", brightHint: "Troppo chiaro? Porta Luci, poi Bianchi, a sinistra.",
+    rowMore: "Altro", rowMoreTip: "Altri pulsanti foto: mostra quelli fuori vista", rowBack: "Indietro", rowBackTip: "Torna ai primi pulsanti foto",
   },
   pt: {
     canvasToolbar: "Vista da foto", frameOriginal: "Original · {width}×{height}", frameEdited: "Editada · {width}×{height}",
@@ -85,6 +89,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Esta foto ainda está a ser lida. Faça a cópia quando aparecer.", versionsTitle: "Versões",
     versionsHint: "Cada versão tem a sua edição. Todas partilham o mesmo ficheiro original.", versionOriginal: "Original",
     versionOpen: "Abrir {name}", brightTitle: "Partes claras", brightHint: "Demasiado claro? Puxe Realces e depois Brancos para a esquerda.",
+    rowMore: "Mais", rowMoreTip: "Mais botões da fotografia: mostrar os que não se veem", rowBack: "Voltar", rowBackTip: "Voltar aos primeiros botões da fotografia",
   },
   nl: {
     canvasToolbar: "Fotoweergave", frameOriginal: "Origineel · {width}×{height}", frameEdited: "Bewerkt · {width}×{height}",
@@ -101,6 +106,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Deze foto wordt nog gelezen. Maak een kopie zodra hij verschijnt.", versionsTitle: "Versies",
     versionsHint: "Elke versie heeft een eigen bewerking. Ze delen allemaal het ene originele bestand.", versionOriginal: "Origineel",
     versionOpen: "{name} openen", brightTitle: "Lichte delen", brightHint: "Te licht? Trek Hoge lichten en dan Witten naar links.",
+    rowMore: "Meer", rowMoreTip: "Meer fotoknoppen: toon de knoppen buiten beeld", rowBack: "Terug", rowBackTip: "Terug naar de eerste fotoknoppen",
   },
   da: {
     canvasToolbar: "Fotovisning", frameOriginal: "Original · {width}×{height}", frameEdited: "Redigeret · {width}×{height}",
@@ -117,6 +123,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Fotoet læses stadig. Lav en kopi, når det vises.", versionsTitle: "Versioner",
     versionsHint: "Hver version har sin egen redigering. De deler alle den samme originale fil.", versionOriginal: "Original",
     versionOpen: "Åbn {name}", brightTitle: "Lyse dele", brightHint: "For lyst? Træk Højlys og så Hvide til venstre.",
+    rowMore: "Mere", rowMoreTip: "Flere fotoknapper: vis dem uden for synsfeltet", rowBack: "Tilbage", rowBackTip: "Tilbage til de første fotoknapper",
   },
   sv: {
     canvasToolbar: "Fotovy", frameOriginal: "Original · {width}×{height}", frameEdited: "Redigerad · {width}×{height}",
@@ -133,6 +140,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Fotot läses fortfarande. Gör en kopia när det visas.", versionsTitle: "Versioner",
     versionsHint: "Varje version har sin egen redigering. Alla delar samma originalfil.", versionOriginal: "Original",
     versionOpen: "Öppna {name}", brightTitle: "Ljusa delar", brightHint: "För ljust? Dra Högdagrar och sedan Vita åt vänster.",
+    rowMore: "Mer", rowMoreTip: "Fler fotoknappar: visa de som inte syns", rowBack: "Tillbaka", rowBackTip: "Tillbaka till de första fotoknapparna",
   },
   nb: {
     canvasToolbar: "Fotovisning", frameOriginal: "Original · {width}×{height}", frameEdited: "Redigert · {width}×{height}",
@@ -149,6 +157,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Bildet leses fortsatt. Lag en kopi når det vises.", versionsTitle: "Versjoner",
     versionsHint: "Hver versjon har sin egen redigering. Alle deler den samme originalfilen.", versionOriginal: "Original",
     versionOpen: "Åpne {name}", brightTitle: "Lyse deler", brightHint: "For lyst? Dra Høylys og så Hvite mot venstre.",
+    rowMore: "Mer", rowMoreTip: "Flere fotoknapper: vis de som ikke synes", rowBack: "Tilbake", rowBackTip: "Tilbake til de første fotoknappene",
   },
   fi: {
     canvasToolbar: "Kuvanäkymä", frameOriginal: "Alkuperäinen · {width}×{height}", frameEdited: "Muokattu · {width}×{height}",
@@ -165,6 +174,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Kuvaa luetaan vielä. Tee kopio, kun se näkyy.", versionsTitle: "Versiot",
     versionsHint: "Jokaisella versiolla on oma muokkauksensa. Kaikki jakavat saman alkuperäisen tiedoston.", versionOriginal: "Alkuperäinen",
     versionOpen: "Avaa {name}", brightTitle: "Vaaleat osat", brightHint: "Liian vaalea? Vedä Valoalueet ja sitten Valkoiset vasemmalle.",
+    rowMore: "Lisää", rowMoreTip: "Lisää kuvapainikkeita: näytä näkymän ulkopuoliset", rowBack: "Takaisin", rowBackTip: "Takaisin ensimmäisiin kuvapainikkeisiin",
   },
   is: {
     canvasToolbar: "Myndasýn", frameOriginal: "Upprunaleg · {width}×{height}", frameEdited: "Breytt · {width}×{height}",
@@ -181,6 +191,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Verið er að lesa myndina. Gerðu afrit þegar hún birtist.", versionsTitle: "Útgáfur",
     versionsHint: "Hver útgáfa hefur sína eigin vinnslu. Allar deila sömu upprunalegu skránni.", versionOriginal: "Upprunaleg",
     versionOpen: "Opna {name}", brightTitle: "Ljósir hlutar", brightHint: "Of ljóst? Dragðu Birtu og síðan Hvítt til vinstri.",
+    rowMore: "Meira", rowMoreTip: "Fleiri myndhnappar: sýna þá sem sjást ekki", rowBack: "Til baka", rowBackTip: "Aftur að fyrstu myndhnöppunum",
   },
   cy: {
     canvasToolbar: "Gwedd y llun", frameOriginal: "Gwreiddiol · {width}×{height}", frameEdited: "Wedi'i olygu · {width}×{height}",
@@ -197,6 +208,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Mae'r llun yn dal i gael ei ddarllen. Gwnewch gopi pan fydd yn ymddangos.", versionsTitle: "Fersiynau",
     versionsHint: "Mae gan bob fersiwn ei golygu ei hun. Maen nhw i gyd yn rhannu'r un ffeil wreiddiol.", versionOriginal: "Gwreiddiol",
     versionOpen: "Agor {name}", brightTitle: "Rhannau golau", brightHint: "Rhy olau? Tynnwch Uchafbwyntiau, yna Gwyn, i'r chwith.",
+    rowMore: "Mwy", rowMoreTip: "Mwy o fotymau llun: dangos y rhai sydd o'r golwg", rowBack: "Yn ôl", rowBackTip: "Yn ôl at y botymau llun cyntaf",
   },
   gd: {
     canvasToolbar: "Sealladh an deilbh", frameOriginal: "Tùsail · {width}×{height}", frameEdited: "Deasaichte · {width}×{height}",
@@ -213,6 +225,7 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Thathar fhathast a' leughadh an deilbh seo. Dèan lethbhreac nuair a nochdas e.", versionsTitle: "Tionndaidhean",
     versionsHint: "Tha a dheasachadh fhèin aig gach tionndadh. Tha iad uile a' co-roinneadh an aon fhaidhle thùsail.", versionOriginal: "Tùsail",
     versionOpen: "Fosgail {name}", brightTitle: "Pàirtean soilleir", brightHint: "Ro shoilleir? Slaod Soillseachan, an uairsin Geal, gu clì.",
+    rowMore: "Barrachd", rowMoreTip: "Barrachd phutanan deilbh: seall an fheadhainn a tha à sealladh", rowBack: "Air ais", rowBackTip: "Air ais gu na ciad phutanan deilbh",
   },
   ga: {
     canvasToolbar: "Amharc an ghrianghraif", frameOriginal: "Bunaidh · {width}×{height}", frameEdited: "Curtha in eagar · {width}×{height}",
@@ -229,5 +242,6 @@ export const canvasDrafts: FragmentDrafts<typeof canvas> = {
     copyNotYet: "Táthar fós ag léamh an ghrianghraif seo. Déan cóip nuair a thaispeánfar é.", versionsTitle: "Leaganacha",
     versionsHint: "Tá a eagarthóireacht féin ag gach leagan. Roinneann siad go léir an t-aon chomhad bunaidh.", versionOriginal: "Bunaidh",
     versionOpen: "Oscail {name}", brightTitle: "Codanna geala", brightHint: "Ró-gheal? Tarraing Buaicphointí, ansin Bánna, ar chlé.",
+    rowMore: "Tuilleadh", rowMoreTip: "Tuilleadh cnaipí grianghraif: taispeáin na cinn as radharc", rowBack: "Siar", rowBackTip: "Siar go dtí na chéad chnaipí grianghraif",
   },
 };

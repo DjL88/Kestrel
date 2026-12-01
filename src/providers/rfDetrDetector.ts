@@ -7,6 +7,8 @@ import { mergeDetections, tilePlan, type Box, type Detection } from '../core/obj
 import { friendlyToolError } from '../core/toolErrors';
 import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type OptionalModelStatus } from './optionalModels';
 import { loadOrt, ortOptions, ortPlanForWorkers } from './ortRuntime';
+import { createNativeSession, nativeModelsHere } from './nativeSession';
+import type { OffThreadSession } from './offThreadSession';
 
 /**
  * RF-DETR Nano on this device, as an optional download that runs in tandem with YOLOX-tiny. With the pack missing,
@@ -22,7 +24,26 @@ let loading: Promise<Loaded> | null = null;
 export const rfDetrStatus = (): Promise<OptionalModelStatus> => optionalModelStatus(RFDETR_NANO);
 export const downloadRfDetr = (onProgress: (fraction: number) => void, signal?: AbortSignal) =>
   downloadOptionalModel(RFDETR_NANO, onProgress, signal);
-export async function removeRfDetr(): Promise<void> { loading = null; stopWorker(); await removeOptionalModel(RFDETR_NANO); }
+export async function removeRfDetr(): Promise<void> { loading = null; stopWorker(); stopNative(); await removeOptionalModel(RFDETR_NANO); }
+
+/**
+ * In the desktop app RF-DETR runs on its own native runtime (src/providers/nativeSession.ts), about ten times faster
+ * than the web view's single thread; null elsewhere or when that cannot open (then the worker or this thread, as before).
+ */
+let nativeStart: Promise<OffThreadSession | null> | null = null;
+function nativeSession(): Promise<OffThreadSession | null> {
+  if (!nativeModelsHere()) return Promise.resolve(null);
+  nativeStart ??= createNativeSession(RFDETR_NANO.id, { model: RFDETR_NANO, graph: 'model' }, (role) => readOptionalModelFile(RFDETR_NANO, role),
+    { outputs: ['logits', 'pred_boxes'] }).catch((problem) => {
+    console.warn('RF-DETR could not run natively here; using the built-in runtime.', problem);
+    return null;
+  });
+  return nativeStart;
+}
+function stopNative(): void {
+  void nativeStart?.then((session) => session?.release());
+  nativeStart = null;
+}
 
 function load(): Promise<Loaded> {
   loading ??= (async () => {
@@ -118,6 +139,11 @@ async function lookIn(source: Source, tile: Box): Promise<Detection[]> {
   context.imageSmoothingQuality = 'high';
   context.drawImage(source, tile.x, tile.y, tile.w, tile.h, 0, 0, RFDETR_INPUT, RFDETR_INPUT);
   const input = rfDetrInput(context.getImageData(0, 0, RFDETR_INPUT, RFDETR_INPUT).data);
+  const native = await nativeSession();
+  if (native) {
+    const out = await native.run({ pixel_values: { data: input, dims: [1, 3, RFDETR_INPUT, RFDETR_INPUT] } });
+    return decodeRfDetr(out.logits.data, out.pred_boxes.data, tile);
+  }
   const slot = await startWorker();
   if (slot) {
     const out = await inferInWorker(slot, input);
@@ -130,7 +156,9 @@ async function lookIn(source: Source, tile: Box): Promise<Detection[]> {
 
 /** RF-DETR's own answer over the same whole-photo-then-tiles plan YOLOX uses. Throws when the pack is not usable. */
 export async function findSubjectsRfDetr(source: Source, signal?: AbortSignal): Promise<Detection[]> {
-  await startWorker(); // throws when the pack is not usable; null (no worker) falls back to the interface thread per tile
+  // Native in the desktop app; otherwise the worker. startWorker throws when the pack is not usable; null (no worker)
+  // falls back to the interface thread per tile.
+  if (!(await nativeSession())) await startWorker();
   const { w, h } = dims(source);
   if (!(w > 0 && h > 0)) return [];
   const found: Detection[] = [];
