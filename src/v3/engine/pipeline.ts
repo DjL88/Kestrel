@@ -17,8 +17,7 @@
  * pipelineCache.ts) under the model that made them, so reopening a shoot does not run anything twice.
  */
 import type { V3Readiness, V3StageState } from '../contract';
-import type { Suggestion } from '../../core/speciesMatch';
-import { isLivingKind, kindOfLabels } from '../../core/subjectKinds';
+import { livingSubjectFrom } from '../../core/analyseWire';
 import { fuseSubject, type BoxCandidate, type FusedSubject, type UnitBox } from '../../core/subjectFusion';
 import {
   DEVELOP_MB, PipelineScheduler, type PipelineStage, type PipelineTask, type PoolPlan, type Urgency,
@@ -33,6 +32,8 @@ export interface PipelinePicture {
   source: CanvasImageSource;
   /** The original's file name (model stubs in the browser specs answer by it; no runner reads it). */
   name?: string;
+  /** The photo's id in the pipeline, set by the pipeline when it hands the picture to a runner (per-photo consent, counting). */
+  photoId?: string;
   /** Let the picture go once every model stage has read it. */
   release?(): void;
   /**
@@ -73,13 +74,26 @@ export interface PipelineMask {
   alpha: MaskAlpha | null;
 }
 
+/** Where a model stage's answer was made: on this device, or by the opt-in cloud service (src/providers/cloudAnalyse.ts). */
+export type RanIn = 'device' | 'cloud';
+
+/** A runner's answer that the cloud service made, so the pipeline can say (and cache) where it ran. */
+export class RanInCloud<T> {
+  constructor(readonly value: T) {}
+}
+
 export interface PipelineResults {
   labels: Label[] | null;
   subject: FusedSubject | null;
   /** 'unknown' when no model answered clearly (or none is allowed). Never a forced name. */
   species: SpeciesAnswer | 'unknown' | null;
   mask: PipelineMask | null;
+  /** Where each model answer was made (only stages a model answered). */
+  ranIn?: Partial<Record<'subject' | 'labels' | 'species' | 'mask', RanIn>>;
 }
+
+/** A runner's answer: the value (made on this device), the same wrapped in RanInCloud, or null (not usable: classical). */
+export type Placed<T> = T | RanInCloud<T> | null;
 
 /** A stage runner returns null when its model is not usable here (not installed, refused by the gate). */
 export interface PipelineRunners {
@@ -91,48 +105,29 @@ export interface PipelineRunners {
    */
   usable?: Partial<Record<'labels' | 'boxes' | 'species' | 'mask', () => Promise<boolean>>>;
   /** What the photo shows; with the fused subject, so an unsure reading of a small subject can be read again on its crop. */
-  labels?: (picture: PipelinePicture, signal: AbortSignal, hints?: { subject: FusedSubject | null }) => Promise<Label[] | null>;
-  boxes?: (picture: PipelinePicture, signal: AbortSignal) => Promise<BoxCandidate[] | null>;
-  species?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal) => Promise<SpeciesAnswer | 'unknown' | null>;
+  labels?: (picture: PipelinePicture, signal: AbortSignal, hints?: { subject: FusedSubject | null }) => Promise<Placed<Label[]>>;
+  boxes?: (picture: PipelinePicture, signal: AbortSignal) => Promise<Placed<BoxCandidate[]>>;
+  species?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { labels: Label[] | null; subject: FusedSubject | null }) => Promise<Placed<SpeciesAnswer | 'unknown'>>;
   /** The outline for the fused subject (its box, and the whole fusion so an AF-point-only box is not taken for the subject's extent). */
-  mask?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<MaskAlpha | null>;
+  mask?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<Placed<MaskAlpha>>;
   /** A half-size develop of a RAW (kept in memory for the edit; never cached on disk). */
+  /** Every model stage of a photo has settled (its picture is let go next): e.g. counted once per photo in Jobs. */
+  modelsDone?: (picture: PipelinePicture) => void;
   develop?: (photoId: string, signal: AbortSignal) => Promise<unknown | null>;
   /** The automatic edit, given what the pipeline found. True when it made a recipe. */
   edit?: (photoId: string, inputs: { results: PipelineResults; developed: unknown | null }, signal: AbortSignal) => Promise<boolean | null>;
 }
 
-/** A species is named only when the model's top share clears this bar and leads the runner-up clearly. */
-export const SPECIES_MIN_SHARE = 0.6;
-export const SPECIES_MIN_LEAD = 2;
-
-/**
- * A ranking (relative shares among the configured names, not calibrated probabilities) to an answer: the top name only
- * when it clearly stands out, else 'unknown'. Never a forced name.
- */
-export function speciesAnswerFrom(ranked: readonly Pick<Suggestion, 'label' | 'probability'>[]): SpeciesAnswer | 'unknown' {
-  const [top, next] = ranked;
-  if (!top || !(top.probability >= SPECIES_MIN_SHARE)) return 'unknown';
-  if (next && top.probability < next.probability * SPECIES_MIN_LEAD) return 'unknown';
-  const common = top.label.common?.trim();
-  const scientific = top.label.scientific?.trim();
-  return common && scientific ? { common, scientific, share: top.probability } : 'unknown';
-}
-
-/** Detector (RF-DETR, COCO) labels that are animals: a species name can belong to these. */
-const LIVING_DETECTOR_LABELS: ReadonlySet<string> = new Set(['bird', 'cat', 'dog', 'horse', 'sheep', 'cow', 'elephant', 'bear', 'zebra', 'giraffe']);
+export { SPECIES_MIN_LEAD, SPECIES_MIN_SHARE, speciesAnswerFrom } from '../../core/analyseWire';
 
 /**
  * Does what was found say a living subject (so a species model is worth running)? The subject labels decide when they
  * name a kind we know; with no known label, the detector's own label for the fused subject decides. Neither: no (an AF
  * point alone says nothing about what is there), so the species model never runs on an aircraft, a landscape or an
- * unknown subject.
+ * unknown subject. The same rule the cloud service applies (src/core/analyseWire.ts).
  */
 export function livingSubject(results: Pick<PipelineResults, 'labels' | 'subject'>): boolean {
-  const kind = kindOfLabels(results.labels);
-  if (kind) return isLivingKind(kind);
-  const label = results.subject?.label?.toLowerCase() ?? null;
-  return !!label && LIVING_DETECTOR_LABELS.has(label);
+  return livingSubjectFrom(results.labels, results.subject?.label ?? null);
 }
 
 export interface PipelineCache {
@@ -236,7 +231,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     if (!entry.picture || !modelStages.every((s) => settled(entry.state[s]))) return;
     const held = entry.picture;
     entry.picture = null;
-    void held.then((picture) => picture?.release?.());
+    void held.then((picture) => { if (picture) { try { runners.modelsDone?.(picture); } catch { /* the runner's own error */ } } picture?.release?.(); });
   };
 
   const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>, modelMB?: number) => {
@@ -249,11 +244,14 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
 
   /** Run one model stage: cached answer, else the model through the scheduler, else (no model, refusal, failure) classical. */
   async function modelStage<T>(entry: Entry, stage: Stage, runnerKey: 'labels' | 'boxes' | 'species' | 'mask',
-    run: ((picture: PipelinePicture, signal: AbortSignal) => Promise<T | null>) | null, classical: () => T, apply: (value: T, fromModel: boolean) => void): Promise<void> {
+    run: ((picture: PipelinePicture, signal: AbortSignal) => Promise<Placed<T>>) | null, classical: () => T, apply: (value: T, fromModel: boolean) => void): Promise<void> {
     const gen = entry.generation;
     const model = runners.models[runnerKey];
-    const done = (value: T, fromModel: boolean) => {
+    const done = (value: T, fromModel: boolean, where: RanIn = 'device') => {
       if (entry.generation !== gen) return;
+      const ranIn = { ...entry.results.ranIn };
+      if (fromModel) ranIn[stage as keyof typeof ranIn] = where; else delete ranIn[stage as keyof typeof ranIn];
+      entry.results.ranIn = ranIn;
       apply(value, fromModel);
       set(entry, stage, fromModel ? 'done' : 'classical');
     };
@@ -266,19 +264,30 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     const key = cacheKey(entry, stage, model.id);
     const cached = await cache.get(key).catch(() => undefined);
     if (entry.generation !== gen) return;
-    if (cached !== undefined && cached !== null) { done(cached as T, true); return; }
+    if (cached !== undefined && cached !== null) {
+      // Same model, same answer wherever it ran; the place is kept beside it (absent: this device).
+      const where = await cache.get(`${key}|ranIn`).catch(() => undefined);
+      if (entry.generation !== gen) return;
+      done(cached as T, true, where === 'cloud' ? 'cloud' : 'device');
+      return;
+    }
     set(entry, stage, 'running');
     try {
       // The model's session is counted while it stays loaded (modelMB); the task itself holds only a light working set.
-      const value = await enqueue(entry, stage, LIGHT_MB, model.id, async (signal) => {
+      const answer = await enqueue(entry, stage, LIGHT_MB, model.id, async (signal) => {
         const picture = await pictureOf(entry);
         if (!picture) return null;
         signal.throwIfAborted?.();
+        // The runner learns which photo this is (the cloud's per-batch consent names photos); the picture itself is shared.
+        picture.photoId ??= entry.photo.id;
         return run(picture, signal);
-      }, model.memoryMB) as T | null;
+      }, model.memoryMB) as Placed<T> | undefined;
+      const where: RanIn = answer instanceof RanInCloud ? 'cloud' : 'device';
+      const value = answer instanceof RanInCloud ? answer.value as T | null : answer;
       if (value === null || value === undefined) { done(classical(), false); return; }
       cache.put(key, value);
-      done(value, true);
+      if (where === 'cloud') cache.put(`${key}|ranIn`, 'cloud');
+      done(value, true, where);
     } catch (error) {
       if (entry.generation !== gen) return;
       if (isAbort(error)) { set(entry, stage, 'waiting'); entry.started.delete(stage); return; }
@@ -325,7 +334,8 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         const box = entry.results.subject?.box ?? null;
         if (!box) { entry.results.species = 'unknown'; set(entry, 'species', 'classical'); return Promise.resolve(); }
         if (runners.species && runners.models.species && !livingSubject(entry.results)) { entry.results.species = null; set(entry, 'species', 'skipped'); return Promise.resolve(); }
-        const run = runners.species ? (picture: PipelinePicture, signal: AbortSignal) => runners.species!(picture, box, signal) : null;
+        const speciesHints = { labels: entry.results.labels, subject: entry.results.subject };
+        const run = runners.species ? (picture: PipelinePicture, signal: AbortSignal) => runners.species!(picture, box, signal, speciesHints) : null;
         return modelStage<SpeciesAnswer | 'unknown'>(entry, 'species', 'species', run, () => 'unknown', (answer) => { entry.results.species = answer; });
       }
       case 'mask': {

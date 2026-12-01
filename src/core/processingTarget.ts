@@ -491,6 +491,12 @@ export interface RouteContext {
   batch?: number;
   /** For `analyse`: the model this item needs; the service must list it in `models`. */
   model?: string | null;
+  /**
+   * For `analyse`: the service's own time for this model (ms per megapixel of preview), measured or from its defaults.
+   * The four models differ by 40× (labels about 50 ms a photo natively, the outline about 2 s), so one figure for all
+   * would send the outline to the cloud with a timeout it cannot meet.
+   */
+  serviceMsPerMegapixel?: number | null;
 }
 
 /** Why an item runs where it runs. Words for each are in `ROUTE_REASON_WORDS` and the V3 i18n keys. */
@@ -568,7 +574,7 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const mp = item.megapixels && item.megapixels > 0 ? item.megapixels : RAW_STAGES.has(stage) ? DEFAULT_MEGAPIXELS : 0.5;
   const side = Math.round(Math.sqrt(mp * 1e6));
   const serviceRate = stage === 'analyse'
-    ? DEFAULT_SERVICE_ANALYSE_MS_PER_MEGAPIXEL
+    ? (context.serviceMsPerMegapixel && context.serviceMsPerMegapixel > 0 ? context.serviceMsPerMegapixel : DEFAULT_SERVICE_ANALYSE_MS_PER_MEGAPIXEL)
     : (service.msPerMegapixel ?? DEFAULT_SERVICE_MS_PER_MEGAPIXEL) * STAGE_SERVICE_FACTOR[stage];
   const back = STAGE_RETURN_BYTES_PER_MEGAPIXEL[stage];
   // One item, or as many copies as the service would work on at once, so the estimate is per item either way.
