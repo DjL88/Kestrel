@@ -172,9 +172,26 @@ impl NativeSession {
 
 // ------------------------------------------------------------------ the wire format between the web view and here
 
+/// An input in a request: its bytes, or a reference to an output kept from an earlier run (`Kept`), so a large reading
+/// (SAM 2.1's 16.8 MB image embeddings) crosses from the app once, not with every tap.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InSpec {
+    Tensor(InTensor),
+    Kept { name: String, key: String, output: String },
+}
+
+/// A decoded request: its inputs, the outputs to answer (all when None), and the outputs to keep under a key.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RunRequest {
+    pub inputs: Vec<InSpec>,
+    pub wanted: Option<Vec<String>>,
+    pub keep: Option<(String, Vec<String>)>,
+}
+
 /// A request: little-endian u32 header length, a JSON header, then the tensors' bytes (little-endian) one after another:
-/// `{ "inputs": [{ "name", "type": "f32"|"i64", "dims": [..] }], "outputs": [..]? }`. Lengths follow from the dims.
-pub fn decode_run(body: &[u8]) -> Result<(Vec<InTensor>, Option<Vec<String>>)> {
+/// `{ "inputs": [{ "name", "type": "f32"|"i64", "dims": [..] } | { "name", "kept": key, "output": name }],
+///    "outputs": [..]?, "keep": { "key", "outputs": [..] }? }`. Lengths follow from the dims; a kept input has no bytes.
+pub fn decode_request(body: &[u8]) -> Result<RunRequest> {
     if body.len() < 4 { bail!("empty request") }
     let header_len = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
     if body.len() < 4 + header_len { bail!("short request") }
@@ -183,6 +200,11 @@ pub fn decode_run(body: &[u8]) -> Result<(Vec<InTensor>, Option<Vec<String>>)> {
     let mut inputs = Vec::new();
     for spec in header["inputs"].as_array().ok_or_else(|| anyhow!("no inputs"))? {
         let name = spec["name"].as_str().ok_or_else(|| anyhow!("input without a name"))?.to_string();
+        if let Some(key) = spec["kept"].as_str() {
+            let output = spec["output"].as_str().ok_or_else(|| anyhow!("{name}: a kept input names no output"))?.to_string();
+            inputs.push(InSpec::Kept { name, key: key.to_string(), output });
+            continue;
+        }
         let dims: Vec<usize> = spec["dims"].as_array().ok_or_else(|| anyhow!("{name}: no dims"))?
             .iter().map(|d| d.as_u64().map(|v| v as usize).ok_or_else(|| anyhow!("{name}: bad dim"))).collect::<Result<_>>()?;
         let count = dims.iter().try_fold(1usize, |acc, &d| acc.checked_mul(d)).ok_or_else(|| anyhow!("{name}: too large"))?;
@@ -190,21 +212,87 @@ pub fn decode_run(body: &[u8]) -> Result<(Vec<InTensor>, Option<Vec<String>>)> {
             Some("f32") => {
                 let end = at.checked_add(count * 4).filter(|&e| e <= body.len()).ok_or_else(|| anyhow!("{name}: short data"))?;
                 let data = body[at..end].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
-                inputs.push(InTensor::F32 { name, dims, data });
+                inputs.push(InSpec::Tensor(InTensor::F32 { name, dims, data }));
                 at = end;
             }
             Some("i64") => {
                 let end = at.checked_add(count * 8).filter(|&e| e <= body.len()).ok_or_else(|| anyhow!("{name}: short data"))?;
                 let data = body[at..end].chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect();
-                inputs.push(InTensor::I64 { name, dims, data });
+                inputs.push(InSpec::Tensor(InTensor::I64 { name, dims, data }));
                 at = end;
             }
             other => bail!("{name}: unsupported type {other:?}"),
         }
     }
     if at != body.len() { bail!("unexpected bytes after the tensors") }
-    let wanted = header["outputs"].as_array().map(|list| list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect());
-    Ok((inputs, wanted))
+    let names = |v: &serde_json::Value| v.as_array().map(|list| list.iter().filter_map(|v| v.as_str().map(str::to_string)).collect::<Vec<_>>());
+    let wanted = names(&header["outputs"]);
+    let keep = match header["keep"]["key"].as_str() {
+        Some(key) => Some((key.to_string(), names(&header["keep"]["outputs"]).ok_or_else(|| anyhow!("keep names no outputs"))?)),
+        None => None,
+    };
+    Ok(RunRequest { inputs, wanted, keep })
+}
+
+/// A request with every input's bytes in it (no kept inputs): the inputs and the outputs to answer.
+pub fn decode_run(body: &[u8]) -> Result<(Vec<InTensor>, Option<Vec<String>>)> {
+    let request = decode_request(body)?;
+    let inputs = request.inputs.into_iter().map(|spec| match spec {
+        InSpec::Tensor(tensor) => Ok(tensor),
+        InSpec::Kept { name, .. } => Err(anyhow!("{name}: kept inputs need the kept readings")),
+    }).collect::<Result<_>>()?;
+    Ok((inputs, request.wanted))
+}
+
+/// Outputs kept between runs, by key (a photo's reading), at most `limit` keys: the oldest is let go first. About 16.8 MB
+/// per SAM 2.1 reading, so the default keeps the last three photos, as the app's own reading cache does.
+#[derive(Debug)]
+pub struct Kept {
+    limit: usize,
+    order: std::collections::VecDeque<String>,
+    readings: std::collections::HashMap<String, Vec<OutTensor>>,
+}
+
+impl Default for Kept {
+    fn default() -> Self { Self::with_limit(3) }
+}
+
+impl Kept {
+    pub fn with_limit(limit: usize) -> Self { Self { limit: limit.max(1), order: Default::default(), readings: Default::default() } }
+
+    /// Keep `names` of `outputs` under `key` (replacing what that key held).
+    pub fn put(&mut self, key: &str, outputs: &[OutTensor], names: &[String]) -> Result<()> {
+        let mut kept = Vec::new();
+        for name in names {
+            kept.push(outputs.iter().find(|o| &o.name == name).cloned().ok_or_else(|| anyhow!("{name} is not an output to keep"))?);
+        }
+        self.order.retain(|k| k != key);
+        self.order.push_back(key.to_string());
+        self.readings.insert(key.to_string(), kept);
+        while self.order.len() > self.limit {
+            if let Some(old) = self.order.pop_front() { self.readings.remove(&old); }
+        }
+        Ok(())
+    }
+
+    pub fn has(&self, key: &str) -> bool { self.readings.contains_key(key) }
+
+    pub fn forget(&mut self, key: &str) {
+        self.order.retain(|k| k != key);
+        self.readings.remove(key);
+    }
+
+    /// The request's inputs with every kept reference filled in (a copy: the reading stays kept for the next tap).
+    pub fn resolve(&self, inputs: Vec<InSpec>) -> Result<Vec<InTensor>> {
+        inputs.into_iter().map(|spec| match spec {
+            InSpec::Tensor(tensor) => Ok(tensor),
+            InSpec::Kept { name, key, output } => {
+                let reading = self.readings.get(&key).ok_or_else(|| anyhow!("not kept: {key}"))?;
+                let found = reading.iter().find(|o| o.name == output).ok_or_else(|| anyhow!("not kept: {key}/{output}"))?;
+                Ok(InTensor::F32 { name, dims: found.dims.clone(), data: found.data.clone() })
+            }
+        }).collect()
+    }
 }
 
 /// An answer: u32 header length, JSON `{ "runMs", "outputs": [{ "name", "dims" }] }`, then each output's float32 bytes.
@@ -288,6 +376,31 @@ mod tests {
         assert_eq!(header["outputs"][0]["dims"], serde_json::json!([2]));
         let data: Vec<f32> = out[4 + len..].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
         assert_eq!(data, vec![0.5, 4.0]);
+    }
+
+    #[test]
+    fn kept_readings_answer_later_runs_and_the_oldest_is_let_go() {
+        let out = |name: &str, v: f32| OutTensor { name: name.into(), dims: vec![2], data: vec![v, v] };
+        let mut kept = Kept::with_limit(2);
+        kept.put("photo-a", &[out("emb", 1.0), out("other", 9.0)], &["emb".to_string()]).unwrap();
+        assert!(kept.put("photo-x", &[out("emb", 1.0)], &["missing".to_string()]).is_err());
+        let body = request(serde_json::json!({ "inputs": [
+            { "name": "image_embeddings.0", "kept": "photo-a", "output": "emb" },
+            { "name": "input_points", "type": "f32", "dims": [1, 1] }
+        ], "keep": { "key": "k", "outputs": ["a"] } }), &2.5f32.to_le_bytes());
+        let req = decode_request(&body).unwrap();
+        assert_eq!(req.keep, Some(("k".to_string(), vec!["a".to_string()])));
+        assert!(decode_run(&body).is_err(), "a plain run cannot take kept inputs");
+        let inputs = kept.resolve(req.inputs.clone()).unwrap();
+        assert_eq!(inputs[0], InTensor::F32 { name: "image_embeddings.0".into(), dims: vec![2], data: vec![1.0, 1.0] });
+        assert_eq!(inputs[1], InTensor::F32 { name: "input_points".into(), dims: vec![1, 1], data: vec![2.5] });
+        // The third photo pushes out the first; a reference to it is then an error the app answers by sending the reading.
+        kept.put("photo-b", &[out("emb", 2.0)], &["emb".to_string()]).unwrap();
+        kept.put("photo-c", &[out("emb", 3.0)], &["emb".to_string()]).unwrap();
+        assert!(!kept.has("photo-a") && kept.has("photo-b") && kept.has("photo-c"));
+        assert!(kept.resolve(req.inputs).unwrap_err().to_string().contains("not kept"));
+        kept.forget("photo-b");
+        assert!(!kept.has("photo-b"));
     }
 
     #[test]
