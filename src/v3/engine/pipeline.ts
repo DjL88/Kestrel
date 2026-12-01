@@ -36,6 +36,11 @@ export interface PipelinePicture {
   photoId?: string;
   /** Let the picture go once every model stage has read it. */
   release?(): void;
+  /**
+   * A larger upright picture of the same photo, when one is cheap to get (the screen preview: the JPEG itself, or a RAW's
+   * own mid preview; never a RAW develop), for reading a small subject's crop. Null when there is none.
+   */
+  larger?(): Promise<PipelinePicture | null>;
 }
 
 export interface PipelinePhoto {
