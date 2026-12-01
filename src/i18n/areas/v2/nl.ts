@@ -2218,6 +2218,7 @@ export const nl: AreaTranslation<typeof source> = {
     role: {
       detector: 'Vindt onderwerpen',
       detectorTandem: 'Tweede onderwerpzoeker',
+      eyes: "Dierenogen",
       mask: 'Onderwerpmasker',
       fineEdges: "Fijne onderwerpranden",
       speciesCheck: "Tweede mening over de soort",

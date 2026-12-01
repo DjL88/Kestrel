@@ -14,7 +14,9 @@ test('Tablet upright: the rail, and Edit\'s panel is a bottom sheet under a phot
   await expect(shell).toHaveAttribute('data-layout', 'tablet');
   await expect(page.locator('.v3-rail')).toBeVisible();
   await expect(page.getByTestId('v3-tabbar')).toHaveCount(0);
-  for (const button of await page.locator('.v3-rail-button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // The rail's Jobs button shows only on a phone held sideways (#2077); upright, Jobs is the bar along the bottom, so
+  // only the buttons on screen are measured (as in v3-places).
+  for (const button of await page.locator('.v3-rail-button:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // The panel is the sheet, resting at peek, under the photo; the photo spans the stage beside the rail.
   const sheet = page.getByTestId('v3-edit-sheet');

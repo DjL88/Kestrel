@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 
 // V3 Settings › Account once signed in (V2's Account settings brought across): who is signed in, the plan on this
 // device, and Download my data / Delete my account, which say plainly when this build has no account service.
@@ -21,16 +22,8 @@ async function open(page: Page, signedIn: boolean) {
   return { errors, payments };
 }
 
-/** Settings: on a phone it is in the top bar's ⋯ menu, on a computer in the rail. */
-async function openSettings(page: Page) {
-  const more = page.getByTestId('v3-more-menu');
-  if (await more.isVisible()) {
-    await more.click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-  } else {
-    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-  }
-}
+/** Settings is in the account menu on every layout (AccountMenu.tsx). */
+const openSettings = openV3Settings;
 
 test('signed in: name, plan on this device, data and deletion say when they are not in this build; sign out keeps everything', async ({ page }, testInfo) => {
   const { errors, payments } = await open(page, true);

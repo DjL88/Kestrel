@@ -14,10 +14,12 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE*', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
-# A new push to a PR cancels that PR's older run. On main a running check is never cancelled (GitHub keeps one waiting
-# run and a newer merge replaces only that one), so there is always a recent finished result to deploy from.
+# A new push to a PR cancels that PR's older run. On main every commit gets its own group (its SHA), so no merge ever
+# replaces or cancels another merge's run. With one group for main, GitHub kept a single waiting run and each merge
+# replaced it; while Actions was saturated (1 Dec 2026) main's run never started, and main had no finished browser run
+# for hours while PRs merged with CI bypassed.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
