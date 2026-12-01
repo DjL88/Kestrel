@@ -17,7 +17,7 @@ import { loadGamepadProfile } from '../../../v2/ui/commands/gamepad';
 import { useGamepad } from '../../../v2/ui/commands/useGamepad';
 import { keyContext } from '../keyContext';
 import type { CommandPhase, CommandRegistry } from '../shellContext';
-import { V3_MENU_COMMAND, type V3MenuCommandDetail } from '../../../providers/v3MenuBridge';
+import { V3_MENU_COMMAND, type MenuTextAction, type V3MenuCommandDetail } from '../../../providers/v3MenuBridge';
 import { FROM_V2, V3_COMMANDS, commandById, fallbackEventInit, resolveV3Command, type V3CommandId } from './commands';
 import { commandForSlot, slotForChord, type ControlsProfile } from './controls';
 
@@ -123,16 +123,38 @@ export function useShellInput({ isMac, controls, commands, runShell, onGamepad }
       for (const init of held.current.values()) sendKey('keyup', init);
       held.current.clear();
     };
+    // The last Ctrl/Cmd key press: when the page already acted on it (a place took Ctrl+A, Ctrl+Shift+C …) and the
+    // desktop menu then reports the same shortcut as its own item, the item is not run a second time.
+    let lastModKey: { at: number; event: KeyboardEvent } | null = null;
+    const noteModKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !sent.has(event)) lastModKey = { at: performance.now(), event };
+    };
     // A native desktop menu choice (src/providers/v3MenuBridge.ts) runs as a pad button does: it is not typing, so a
-    // focused slider or field does not stop it. The first command listed that the place can run is run.
+    // focused slider or field does not stop it. The first command listed that the place can run is run. Undo, Redo and
+    // Select all act on the text when the focus is in a text field. With a sheet open (Settings, Keys) only the menu's
+    // own app items run (Settings › Your own AI… scrolls an open Settings), so nothing changes behind the sheet.
     const menu = (event: Event) => {
-      if (sheetOpen()) return;
-      const ids = (event as CustomEvent<Partial<V3MenuCommandDetail> | null>).detail?.ids ?? [];
+      const detail = (event as CustomEvent<Partial<V3MenuCommandDetail> | null>).detail;
+      const echo = lastModKey !== null && performance.now() - lastModKey.at < MENU_ECHO_MS ? lastModKey.event : null;
+      lastModKey = null;
+      if (echo?.defaultPrevented) return;
+      // In a text field: on a Mac the menu is the only thing that edits the text; elsewhere a key the webview also
+      // heard has already done it.
+      if (detail?.text && focusedTextField(document.activeElement)) {
+        if (!(echo && !latest.current.isMac)) textAction(detail.text);
+        return;
+      }
+      // A shortcut typed in a text field (Ctrl/Cmd+Shift+V …) stays with the field; the same item chosen with the mouse acts.
+      if (echo && focusedTextField(document.activeElement)) return;
+      const ids = detail?.ids ?? [];
+      const open = sheetOpen();
       const { commands: registry } = latest.current;
       const id = ids.find((one) => V3_COMMANDS.some((command) => command.id === one)
+        && (!open || one.startsWith('app.'))
         && (Boolean(registry.handler(one)) || commandById(one).owner === 'shell' || Boolean(commandById(one).fallback)));
       if (id) run(id, 'press', true);
     };
+    window.addEventListener('keydown', noteModKey, true);
     window.addEventListener(V3_MENU_COMMAND, menu);
     window.addEventListener('keydown', deviceDown, true);
     window.addEventListener('keyup', deviceUp, true);
@@ -140,6 +162,7 @@ export function useShellInput({ isMac, controls, commands, runShell, onGamepad }
     window.addEventListener('keyup', up);
     window.addEventListener('blur', blur);
     return () => {
+      window.removeEventListener('keydown', noteModKey, true);
       window.removeEventListener(V3_MENU_COMMAND, menu);
       window.removeEventListener('keydown', deviceDown, true);
       window.removeEventListener('keyup', deviceUp, true);
@@ -169,6 +192,28 @@ export function useShellInput({ isMac, controls, commands, runShell, onGamepad }
   });
 
   return (id, phase = 'press') => run(id, phase, true);
+}
+
+/** How soon after a Ctrl/Cmd key the page acted on a menu item with the same shortcut is taken as that key's echo. */
+const MENU_ECHO_MS = 300;
+
+const TEXT_INPUT_TYPES = new Set(['text', 'search', 'email', 'url', 'tel', 'password', 'number']);
+
+/** The focused text field (input, text area or editable text), or null. */
+export function focusedTextField(active: Element | null): HTMLInputElement | HTMLTextAreaElement | HTMLElement | null {
+  if (!active) return null;
+  const tag = active.tagName.toUpperCase();
+  if (tag === 'TEXTAREA') return active as HTMLTextAreaElement;
+  if (tag === 'INPUT') return TEXT_INPUT_TYPES.has(((active as HTMLInputElement).type || 'text').toLowerCase()) ? active as HTMLInputElement : null;
+  return (active as HTMLElement).isContentEditable ? active as HTMLElement : null;
+}
+
+/** Undo, Redo or Select all on the focused text field, as the system's own Edit menu would. */
+function textAction(action: MenuTextAction): void {
+  const field = focusedTextField(document.activeElement);
+  if (!field) return;
+  if (action === 'selectAll' && 'select' in field && typeof field.select === 'function') field.select();
+  else document.execCommand(action);
 }
 
 /** A held place command the place registered (Before on `\`), so its key-up reaches the place as a release. */

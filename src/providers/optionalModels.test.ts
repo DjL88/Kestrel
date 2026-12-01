@@ -134,6 +134,24 @@ test('a pack the installer carries is ready with no download, read from the app 
   await assert.rejects(readOptionalModelFile(model, 'model', { ...deps, fetch: serving(tampered) }), /integrity check/);
 });
 
+test('on desktop a carried pack is read from the installer resources, never fetched, and still checked', async () => {
+  const calls: string[] = [];
+  const reads: string[] = [];
+  const model = { ...pack(payload, sha256Plain(payload), ''), files: { model: { url: '', sha256: sha256Plain(payload), bytes: payload.byteLength, file: 'test.onnx' } } };
+  const fromDisk = (body: Uint8Array) => async (file: string) => { reads.push(file); return body; };
+  const deps: PackDeps = { store: memoryStore(), fetch: serving(payload, calls), bundled: new Set(['test']), readBundled: fromDisk(payload) };
+  assert.equal(await optionalModelStatus(model, deps), 'ready');
+  assert.deepEqual(await readOptionalModelFile(model, 'model', deps), payload);
+  assert.deepEqual(reads, ['test.onnx']);
+  assert.deepEqual(calls, [], 'no request to the embedded /models/ files');
+  // A changed file in the install folder is refused, never run.
+  const tampered = payload.slice(); tampered[3] ^= 1;
+  await assert.rejects(readOptionalModelFile(model, 'model', { ...deps, readBundled: fromDisk(tampered) }), /integrity check/);
+  // A missing or unreadable file says to reinstall, and nothing falls back to a download.
+  await assert.rejects(readOptionalModelFile(model, 'model', { ...deps, readBundled: async () => { throw new Error('os error 2'); } }), /missing from this copy of InFlight\. Reinstall/);
+  assert.deepEqual(calls, []);
+});
+
 /** A store that streams like Cache Storage: reads the whole body, then keeps it only when the check passes. */
 function streamingStore(): PackStore & { map: Map<string, Blob>; streamed: number } {
   const base = memoryStore();
