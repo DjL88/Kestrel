@@ -53,3 +53,11 @@ nusb = "0.2"
 # Free memory and CPU load for the task scheduler (src-tauri/src/resource_sample.rs), so it can run several heavy jobs
 # at once only when the machine has room. Only the system figures are read, never other programs' details.
 sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+# The person's own AI key in the OS credential store (src-tauri/src/secrets.rs): Windows Credential Manager, macOS Keychain.
+# MIT OR Apache-2.0. Owner approved 1 Dec 2026. Linux uses the Secret Service, below.
+keyring = { version = "3.6", default-features = false, features = ["apple-native", "windows-native"] }
+
+# Linux: the Secret Service (GNOME Keyring, KWallet) over D-Bus. `vendored` builds libdbus from source, so neither CI nor a
+# packager needs libdbus-1-dev; `crypto-rust` avoids OpenSSL.
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
