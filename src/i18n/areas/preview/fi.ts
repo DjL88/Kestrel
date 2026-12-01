@@ -80,4 +80,6 @@ export const fi: AreaTranslation<typeof source> = {
   v3DesktopName: "Avaa InFlight V3",
   v3DesktopDesc: "Kun otat tämän käyttöön, InFlight V3, vielä rakenteilla oleva uusi työtila, avautuu tähän ikkunaan. Sen painike Takaisin InFlight V2:een tuo sinut takaisin tänne ja poistaa tämän käytöstä.",
   v3DesktopBack: "Takaisin InFlight V2:een",
+  v3LinkedProjectsName: "InFlight V3 -projektit muistavat kuvansa",
+  v3LinkedProjectsDesc: "Vain työpöytäsovelluksessa. InFlight V3:ssa lisätyt kuvat linkitetään niiden sijaintiin, joten projekti avaa ne uudelleen ja Linkitä uudelleen löytää siirretyt. Jokainen kuva luetaan kokonaan kansiostaan, mikä voi olla hitaampaa.",
 };

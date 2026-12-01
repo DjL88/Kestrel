@@ -2,6 +2,7 @@
 // Implements WorkspaceStore + WorkspaceActions entirely in-memory.
 // Replace this file when connecting the real Kestrel/InFlight engine.
 
+import { noticeAfterClear } from './utils/noticeTiming';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { STRINGS } from './strings';
 import type {
@@ -2312,8 +2313,8 @@ export function useWorkspace(): { store: WorkspaceStore; actions: WorkspaceActio
       }));
     },
 
-    clearNotice: () => {
-      setStore((prev) => ({ ...prev, lastActionNotice: null }));
+    clearNotice: (only) => {
+      setStore((prev) => (noticeAfterClear(prev.lastActionNotice, only) === prev.lastActionNotice ? prev : { ...prev, lastActionNotice: null }));
     },
 
     showNotice: (message) => showNotice(message),

@@ -57,6 +57,11 @@ export interface AnalyseJob {
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.
    */
   handOver?: boolean;
+  /**
+   * The developed original's size when the source is a smaller develop (a RAW's half-size develop: the full develop's
+   * size, which the decoder gives with it). Absent: the source is the original's size (read from it).
+   */
+  pixels?: { width: number; height: number };
 }
 
 /** A working copy analysed in the other lane, handed over (transferred): this lane keeps it, nothing is developed again. */
@@ -67,9 +72,16 @@ export interface AdoptJob {
 }
 
 /** Render the kept working copy with a recipe: an exact ImageBitmap (no JPEG round trip). */
-export interface RenderJob { type: 'render'; job: number; id: string; recipe: PhotoEdit }
+export interface RenderJob {
+  type: 'render'; job: number; id: string; recipe: PhotoEdit;
+  /**
+   * Only if the working copy is still kept: the lossless upgrade of a background pick's JPEG when it is opened. When the
+   * copy has gone the reply is 'missing' as usual, and the engine keeps the JPEG rather than developing it again.
+   */
+  ifResident?: boolean;
+}
 
-/** Encode the last rendered picture of a photo as a JPEG (for object URLs and the judge pack). Low priority. */
+/** Encode the last rendered picture of a photo as a JPEG (for object URLs). Low priority. */
 export interface EncodeJob { type: 'encode'; job: number; id: string }
 
 /** The GPU draft's proxy of a photo's denoised stage (proxy.ts). */
@@ -107,6 +119,12 @@ export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
  * (src/core/v3LaneBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
  */
 export interface ThreadsJob { type: 'threads'; toneHelpers: number }
+
+/**
+ * Sent to each edit worker before any job, never queued: whether a worker it starts itself (its tone helpers) can load
+ * on this host (desktopShell.ts `canNestWorkers`). When it cannot, the own denoise runs on the edit worker's thread.
+ */
+export interface EditHostMessage { type: 'host'; nestedWorkers: boolean }
 
 export type EditJob = AnalyseJob | AdoptJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 
