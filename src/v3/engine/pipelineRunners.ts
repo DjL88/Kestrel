@@ -54,8 +54,8 @@ export function findHalfDevelop(module: Record<string, unknown>): HalfDevelop | 
 }
 
 export interface RunnerOptions {
-  /** The original file of a photo (only read). */
-  fileOf(id: string): Blob | null;
+  /** The original file of a photo (only read); a linked original on the desktop app is read when asked for. */
+  fileOf(id: string): Blob | null | Promise<Blob | null>;
   /** The automatic edit, when the engine hands it to the pipeline. */
   edit?: PipelineRunners['edit'];
   /** For tests: the half-size develop (null: none). Default: feature-detected on the RAW provider. */
@@ -228,7 +228,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   const halfDevelop = options.halfDevelop === undefined ? findHalfDevelop(rawProvider as unknown as Record<string, unknown>) : options.halfDevelop;
   if (halfDevelop) {
     runners.develop = async (id, signal) => {
-      const file = options.fileOf(id);
+      const file = await options.fileOf(id);
       return file ? halfDevelop(file, { signal }) : null;
     };
   }

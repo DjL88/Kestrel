@@ -80,4 +80,6 @@ export const da: AreaTranslation<typeof source> = {
   v3DesktopName: "Åbn InFlight V3",
   v3DesktopDesc: "Når du slår dette til, åbner InFlight V3, det nye arbejdsområde, der stadig bygges, i dette vindue. Knappen Tilbage til InFlight V2 bringer dig tilbage hertil og slår dette fra.",
   v3DesktopBack: "Tilbage til InFlight V2",
+  v3LinkedProjectsName: "InFlight V3-projekter husker deres billeder",
+  v3LinkedProjectsDesc: "Kun i skrivebordsappen. Billeder, der tilføjes i InFlight V3, knyttes til, hvor de ligger, så et projekt åbner dem igen, og Genforbind finder dem, der er flyttet. Hvert billede læses helt fra sin mappe, hvilket kan være langsommere.",
 };

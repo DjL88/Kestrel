@@ -56,6 +56,8 @@ export interface CloudAnalyseDeps {
   consents?: Pick<StageConsents, 'covers' | 'ask' | 'declined' | 'pending' | 'subscribe'>;
   /** The photos the pipeline is about to analyse (id, preview bytes), so the person is asked once for the whole batch. */
   batch?: () => { id: string; bytes: number }[];
+  /** The photo on screen (the router's "never block the screen" rule: it never waits for the consent card). */
+  onScreen?: (photoId: string) => boolean;
   /** How long a photo waits for the person's answer before it runs here (default ANSWER_WAIT_MS). */
   answerWaitMs?: number;
 }
@@ -176,11 +178,13 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
       const endpoint = settingsOf().endpoint;
       const id = picture.photoId ?? null;
       const covered = () => !!endpoint && !!id && consents.covers('analyse', id, endpoint);
-      const item = itemOf(id ?? task, picture.width, picture.height);
+      const onScreen = !!id && (deps.onScreen?.(id) ?? false);
+      const item = { ...itemOf(id ?? task, picture.width, picture.height), ...(onScreen ? { onScreen: true } : {}) };
       if (endpoint && id && !covered() && routeStage('analyse', item, context(task, modelId, true)).place === 'cloud') {
         const others = (deps.batch?.() ?? []).filter((b) => b.id !== id);
         consents.ask('analyse', endpoint, [{ id, bytes: item.bytes }, ...others]);
-        await answerFor(endpoint, id, signal);
+        // The photo on screen runs here at once (the request still goes up for the rest); others wait for the answer.
+        if (!onScreen) await answerFor(endpoint, id, signal);
       }
       const outcome = await runHybrid({
         stage: 'analyse', item, context: () => context(task, modelId, covered()), connectivity: connectivityOf(),

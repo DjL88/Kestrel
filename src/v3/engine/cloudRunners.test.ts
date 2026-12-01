@@ -43,7 +43,7 @@ const service: ProcessingServiceAbout = {
 };
 const allStages = (analyse: boolean): Record<PipelineStage, boolean> => ({ measure: false, cull: false, 'develop-half': false, 'develop-full': true, export: true, analyse });
 
-interface World { waitMs?: number; consented: boolean; switch: boolean; online: boolean; service: ProcessingServiceAbout | null; reply: () => Promise<Response>; posts: number; failures: string[] }
+interface World { onScreen?: string; waitMs?: number; consented: boolean; switch: boolean; online: boolean; service: ProcessingServiceAbout | null; reply: () => Promise<Response>; posts: number; failures: string[] }
 
 function setup(world: Partial<World> = {}) {
   const w: World = { consented: true, switch: true, online: true, service, reply: async () => Response.json(answer('labels', { labels: [{ label: 'aircraft', score: 0.11 }] })), posts: 0, failures: [], ...world };
@@ -52,7 +52,7 @@ function setup(world: Partial<World> = {}) {
   const endpoint = 'http://127.0.0.1:8787';
   if (w.consented) { consents.ask('analyse', endpoint, [{ id: 'p1', bytes: 1 }, { id: 'p2', bytes: 1 }]); consents.confirm('analyse', 1); }
   const cloud = createCloudAnalyser({
-    consents, answerWaitMs: w.waitMs ?? 20, batch: () => [{ id: 'p9', bytes: 45_000 }],
+    consents, answerWaitMs: w.waitMs ?? 20, onScreen: (id) => id === w.onScreen, batch: () => [{ id: 'p9', bytes: 45_000 }],
     settings: () => ({ cloudEnabled: true, endpoint: 'http://127.0.0.1:8787' }),
     switches: () => allStages(w.switch),
     token: () => 'tok',
@@ -122,6 +122,26 @@ test('a photo waits for the answer: Send during the wait sends it; Keep on this 
   assert.deepEqual(await here, [{ label: 'bird', score: 0.12 }]);
   assert.equal(no.w.posts, 0);
   assert.ok(Date.now() - started < 2_000, 'declining does not wait out the timer');
+});
+
+test('the photo on screen never waits for the card, and a Stop ends any wait at once', async () => {
+  deviceCalls = 0;
+  const screen = setup({ consented: false, waitMs: 5_000, onScreen: 'p1' });
+  const t0 = Date.now();
+  assert.deepEqual(await runnersWith(screen.cloud).labels!(picture, signal), [{ label: 'bird', score: 0.12 }]);
+  assert.ok(Date.now() - t0 < 1_000, 'ran here at once');
+  assert.equal(screen.w.posts, 0);
+  assert.deepEqual(screen.consents.pending()[0]?.ids, ['p1', 'p9'], 'the rest of the batch is still asked about');
+
+  const stop = new AbortController();
+  const waiting = setup({ consented: false, waitMs: 5_000 });
+  const t1 = Date.now();
+  const run = runnersWith(waiting.cloud).labels!(picture, stop.signal);
+  await settle();
+  stop.abort();
+  await assert.rejects(run);
+  assert.ok(Date.now() - t1 < 1_000, 'Stop does not wait out the timer');
+  assert.equal(waiting.w.posts, 0);
 });
 
 test('Subject models switched off in Settings: the device runs it, nothing is sent', async () => {

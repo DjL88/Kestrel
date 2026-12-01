@@ -80,4 +80,6 @@ export const source = {
   v3DesktopName: "Open InFlight V3",
   v3DesktopDesc: "Switching this on opens InFlight V3, the new workspace that is still being built, in this window. Its Back to InFlight V2 button returns here and switches this off.",
   v3DesktopBack: "Back to InFlight V2",
+  v3LinkedProjectsName: "InFlight V3 projects remember their photos",
+  v3LinkedProjectsDesc: "Desktop app only. Photos added in InFlight V3 are linked by where they are, so a project reopens them, and Relink finds the ones that moved. Each photo is read whole from its folder, which can be slower.",
 };
