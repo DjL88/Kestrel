@@ -23,7 +23,13 @@ import {
   DEVELOP_MB, PipelineScheduler, type PipelineStage, type PipelineTask, type PoolPlan, type Urgency,
 } from './pipelineScheduler';
 
-export type PhotoRole = 'pick' | 'best' | 'rest';
+/**
+ * - `pick`: the person's pick (everything, including the automatic edit);
+ * - `likely`: pre-warm (src/core/prewarmPlan.ts): what "Edit N picks" would choose, before the person has chosen. Its
+ *   half-size develop and analyses run at the lowest priority, so Edit opens on them; it is never edited automatically;
+ * - `best`: the measured best of a burst (analyses); `rest`: the light stages only.
+ */
+export type PhotoRole = 'pick' | 'likely' | 'best' | 'rest';
 
 /** A picture for the model stages: the photo's bounded preview (long edge ≤512 px), upright. */
 export interface PipelinePicture {
@@ -209,6 +215,7 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     const id = entry.photo.id;
     if (id === focused) return 'screen';
     if (exportIds.has(id)) return 'export';
+    // Pre-warm waits behind everything the person asked for: the lowest urgency.
     return entry.photo.role === 'pick' ? 'pick' : entry.photo.role === 'best' ? 'best' : 'rest';
   };
   const reprioritise = (entry: Entry) => scheduler.setUrgency(entry.photo.id, urgencyFor(entry));
@@ -300,8 +307,8 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     const role = entry.photo.role;
     switch (stage) {
       case 'subject': case 'labels': return true;
-      case 'species': case 'mask': return role === 'pick' || role === 'best';
-      case 'develop': return role === 'pick' && entry.photo.isRaw && !!runners.develop;
+      case 'species': case 'mask': return role === 'pick' || role === 'likely' || role === 'best';
+      case 'develop': return (role === 'pick' || role === 'likely') && entry.photo.isRaw && !!runners.develop;
       case 'edit': return role === 'pick' && !!runners.edit;
     }
   };
@@ -351,7 +358,10 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         set(entry, 'develop', 'running');
         return enqueue(entry, 'develop', DEVELOP_MB, null, (signal) => runners.develop!(entry.photo.id, signal)).then((developed) => {
           if (entry.generation !== gen) return;
-          entry.developed = developed ?? null;
+          // A pre-warm that is no longer wanted by the time it lands is let go at once.
+          const wanted = entry.photo.role === 'pick' || entry.photo.role === 'likely';
+          entry.developed = wanted ? developed ?? null : null;
+          if (!wanted) { set(entry, 'develop', 'waiting'); entry.started.delete('develop'); return; }
           set(entry, 'develop', developed ? 'done' : 'skipped');
         }, (error) => {
           if (entry.generation !== gen) return;
@@ -433,7 +443,13 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     setRole(id, role) {
       const entry = entries.get(id);
       if (!entry || entry.photo.role === role) return;
+      const was = entry.photo.role;
       entry.photo = { ...entry.photo, role };
+      // No longer likely and not picked: a pre-warmed develop is let go (its memory is for the photos still wanted), and
+      // one not started yet is not started.
+      if (was === 'likely' && role !== 'pick') {
+        if (entry.developed) { entry.developed = null; set(entry, 'develop', 'waiting'); entry.started.delete('develop'); }
+      }
       reprioritise(entry);
       drive(entry);
       notify(entry);

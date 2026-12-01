@@ -1,7 +1,7 @@
 /**
  * RAW quality gate: does Kestrel's develop, with no edits, match or beat the camera's own JPEG of the same shot?
  *
- *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 samples (CI), against baseline.json
+ *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 and Z5 II samples (CI), against baseline.json
  *   npm run raw-gate -- --files D:/DCIM/a.NEF D:/DCIM/b.NEF --out <folder outside the repo>       your own photos
  *
  * Options:
@@ -31,9 +31,15 @@ import { instantiateRawWasm } from '../../src/providers/wasiShim';
 import { compare, crop, ncc, orient, thumbnail, type Comparison, type Picture } from './metrics';
 import { judge, missedTargets, TARGET, type Baseline, type FileMetrics } from './gate';
 import { encodePng, sideBySide } from './png';
+import { encodeJpeg } from '../../src/core/jpegEncode';
+import { rgb16ToRgba } from '../../src/core/master16';
+import { PARITY_JPEG_QUALITY } from './parity';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const DEFAULT_SAMPLES = ['Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF'];
+const DEFAULT_SAMPLES = [
+  'Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF',
+  'Nikon_Z5II_high_efficiency_star.NEF', 'Nikon_Z5II_high_efficiency_dx.NEF',
+];
 const DEFAULT_BASELINE = join(ROOT, 'scripts/raw-gate/baseline.json');
 
 const argv = process.argv.slice(2);
@@ -66,10 +72,14 @@ const cropCount = Number(arg('crops') ?? 8);
 
 mkdirSync(OUT, { recursive: true });
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
 const mb = () => Math.round(process.memoryUsage().rss / 1e6);
 
 let wasmModule: WebAssembly.Module | null = null;
 let cargoBinary: string | null = null;
+
+/** SHA-256 of the last develop's 16-bit bytes, and of the JPEG InFlight's own encoder makes from it (parity.ts). */
+let lastDigests: { developSha256: string; jpegSha256: string } | null = null;
 
 async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   let out: Uint8Array;
@@ -97,6 +107,12 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   if (out.byteLength !== 8 + width * height * 6) throw new Error(`develop returned ${out.byteLength} bytes for ${width} x ${height}`);
   const samples = new Uint16Array(width * height * 3);
   new Uint8Array(samples.buffer).set(out.subarray(8));
+  // The native and WebAssembly develops must give the same bytes, and so the same saved JPEG (parity.ts compares them).
+  const jpegBytes = encodeJpeg({ width, height, data: rgb16ToRgba({ width, height, data: samples }) }, PARITY_JPEG_QUALITY);
+  lastDigests = {
+    developSha256: createHash('sha256').update(out).digest('hex'),
+    jpegSha256: createHash('sha256').update(jpegBytes).digest('hex'),
+  };
   return { width, height, channels: 3, data: samples, max: 65535 };
 }
 
@@ -181,9 +197,11 @@ async function measure(path: string): Promise<FileReport> {
     detailRatio: r3(result.detail.ratio), gradientRatio: r3(result.detail.gradientRatio), noiseRatio: r3(result.noise.ratio),
     dE: r3(result.colour.dE), dL: r3(result.colour.dL), da: r3(result.colour.da), db: r3(result.colour.db),
     chromaRatio: r3(result.colour.chromaRatio), toneMaxDiff: r3(result.tone.maxDiff), contrastRatio: r3(result.tone.contrastRatio),
+    flatInTexture: r4(result.detail.flatKestrel), cameraFlatInTexture: r4(result.detail.flatCamera),
   };
   const facts = {
     engine,
+    ...(lastDigests ?? {}),
     developed: `${developed.width} x ${developed.height}`,
     camera: `${camera0.picture.width} x ${camera0.picture.height}`,
     cameraJpegBytes: camera0.jpegBytes,
@@ -207,7 +225,7 @@ for (const path of files) {
     const report = await measure(path);
     reports.push(report);
     const m = report.metrics;
-    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}`);
+    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}  flat-in-texture ${m.flatInTexture} (camera ${m.cameraFlatInTexture})`);
     console.log(`  ${JSON.stringify(report.facts)}`);
   } catch (error) {
     failures.push(`${label}: ${(error as Error).message}`);
@@ -218,8 +236,8 @@ for (const path of files) {
 const metrics = reports.map(r => r.metrics);
 const lines: string[] = ['# RAW quality gate: Kestrel develop against the camera\'s embedded JPEG', ''];
 lines.push(`Engine: ${engine}. Targets: detail ratio ≥ ${TARGET.detailRatio}, edge ratio ≥ ${TARGET.gradientRatio}, noise ratio ≤ ${TARGET.noiseRatio}, colour difference (OKLab ΔE ×100) ≤ ${TARGET.dE}, |ΔL| ≤ ${TARGET.dL}, tone curve gap ≤ ${TARGET.toneMaxDiff}.`, '');
-lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast |', '|---|---|---|---|---|---|---|---|---|---|---|');
-for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} |`);
+lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast | Flat in texture (camera) |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
+for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} | ${m.flatInTexture} (${m.cameraFlatInTexture}) |`);
 lines.push('');
 
 let exitCode = 0;
@@ -227,7 +245,7 @@ if (!ownPhotos) {
   const baselinePath = resolve(arg('baseline') ?? DEFAULT_BASELINE);
   if (flag('write-baseline')) {
     if (failures.length) fail(`Not writing a baseline while a sample failed:\n${failures.join('\n')}`);
-    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
+    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
     writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
     console.log(`baseline written: ${baselinePath}`);
   } else {

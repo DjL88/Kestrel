@@ -20,7 +20,6 @@ import {
   clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
   type Size,
 } from './canvasView';
-import BrandIcon from '../../v2/ui/icons/BrandIcon';
 import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
 import { detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
@@ -32,6 +31,7 @@ import type { OverlayId } from './overlays';
 import { PixelDebug, editSource, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
 import { PictureFrame, type Zoom } from './PictureFrame';
 import { T, say } from './text';
+import { ToolRowMore } from './ToolRowMore';
 
 export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; content: Size }
 
@@ -75,6 +75,7 @@ export function EditPicture({
   // Before the analyse: the camera's mid preview (or the picture at 2,048 px) once made, else the grid thumbnail.
   const waiting = photo.screenUrl ?? photo.thumbUrl;
   const picture = after ?? waiting;
+  const toolRow = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<Size | null>(null);
   const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
@@ -126,7 +127,14 @@ export function EditPicture({
     return () => window.clearInterval(timer);
   }, [making]);
   const detailSaid = detailWords(detailProgress, clock);
-  const screenSaid = screenWords({ zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0 });
+  // What the screen shows, and how much each pixel is enlarged on this screen (device pixels count): the review picture
+  // (or a RAW's camera preview) enlarged, or full detail from the sensor at 100% × the screen's own scaling.
+  const pixelTimes = zoom.scale * ratio * dpr;
+  const screenSaid = screenWords({
+    zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0,
+    source: photo.kind === 'raw' ? (edit.fromSensor ? 'sensor' : 'preview') : 'file',
+    shownTimes: natural && pixels ? zoom.scale * ratio * dpr * (pixels.width / natural.width) : undefined, pixelTimes,
+  });
 
   const render = renderWord(edit, Boolean(draft));
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
@@ -241,7 +249,7 @@ export function EditPicture({
         )}
       </p>
 
-      <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel}>
+      <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel} ref={toolRow}>
         <button type="button" className="v3-button" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
           data-testid="v3-before"
           onPointerDown={(event) => { event.currentTarget.setPointerCapture?.(event.pointerId); onBefore(true); }}
@@ -252,10 +260,11 @@ export function EditPicture({
         </button>
         <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
-          <BrandIcon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
+          <Icon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
         </button>
         {tools}
       </div>
+      <ToolRowMore row={toolRow} />
       </div>
       {/* The canvas's gestures in words for screen readers; on screen the tooltips and the key sheet teach them. */}
       <p className="v3-hint v3-sr-only">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
@@ -310,7 +319,8 @@ export function sourceWords(photo: V3Photo): string {
     // Desktop: the native develop failed and the app's WebAssembly decoder made this picture (developService.ts). Said, not hidden.
     return edit.message === 'msgDevelopedPortable' ? `${sensor} · ${T.msgDevelopedPortable}` : sensor;
   }
-  if (photo.kind === 'raw') return T.sourcePreview;
+  // A RAW still being developed shows the camera's preview for now; once it could not be developed, it says so plainly.
+  if (photo.kind === 'raw') return edit.status === 'queued' || edit.status === 'developing' || edit.status === 'editing' ? T.sourcePreviewForNow : T.sourcePreview;
   if (edit.pixels) return say('sourceFile', { width: edit.pixels.width, height: edit.pixels.height });
   return '';
 }

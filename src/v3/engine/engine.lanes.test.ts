@@ -408,6 +408,29 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(photo.edit.recipe!.contrast, 0.3);
   });
 
+  await t.test('copy only the chosen parts: Light leaves the photo its own colour, and Undo steps it back', () => {
+    engine.updateRecipe(a, { contrast: 0.5, warmth: 0.4 });
+    engine.updateRecipe(b, { warmth: -0.2 });
+    assert.equal(engine.copyEditTo(a, [b], ['light']), 1);
+    let photo = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(photo.edit.recipe!.contrast, 0.5);
+    assert.equal(photo.edit.recipe!.warmth, -0.2);
+    engine.undo(b);
+    photo = engine.snapshot().photos.find((p) => p.id === b)!;
+    assert.equal(photo.edit.recipe!.contrast, 0.3);
+    assert.equal(photo.edit.recipe!.warmth, -0.2);
+    // Nothing chosen: nothing copied.
+    assert.equal(engine.copyEditTo(a, [b], []), 0);
+  });
+
+  await t.test('a subject name the person gives is theirs and sure; an empty one gives the suggestion back', () => {
+    assert.equal(engine.setSubjectNames([{ id: a, name: '  Spitfire ' }]), 1);
+    assert.deepEqual(engine.snapshot().photos.find((p) => p.id === a)!.subjectName, { name: 'Spitfire', sure: true, source: 'person' });
+    assert.equal(engine.setSubjectNames([{ id: a, name: 'Spitfire' }]), 0, 'the same name again changes nothing');
+    assert.equal(engine.setSubjectNames([{ id: a, name: '' }, { id: 'nope', name: 'x' }]), 1);
+    assert.equal(engine.snapshot().photos.find((p) => p.id === a)!.subjectName ?? null, null);
+  });
+
   await t.test('a Share video runs as an engine job: progress, a receipt, Stop, and a failure named in words', async () => {
     let release: () => void = () => {};
     const id = engine.startTask({

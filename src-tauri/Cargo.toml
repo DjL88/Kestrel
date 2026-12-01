@@ -61,3 +61,7 @@ keyring = { version = "3.6", default-features = false, features = ["apple-native
 # packager needs libdbus-1-dev; `crypto-rust` avoids OpenSSL.
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3.6", default-features = false, features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[dev-dependencies]
+# Tauri's mock runtime, for the native model commands' IPC test (native_models.rs).
+tauri = { version = "2", features = ["test"] }
