@@ -62,7 +62,7 @@
 .v3-edit-canvas.is-zoomed { cursor: grab; }
 .v3-edit-canvas.is-pan-held { cursor: grab; }
 .v3-canvas-content { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.v3-canvas-content > img, .v3-canvas-content > canvas, .v3-canvas-content > svg, .v3-detail-tiles {
+.v3-canvas-content > img, .v3-canvas-content > canvas, .v3-canvas-content > svg {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; -webkit-touch-callout: none;
 }
 .v3-canvas-content > img { object-fit: fill; }
@@ -70,7 +70,7 @@
 .v3-live-preview, .v3-exact-layer { opacity: 0; }
 .v3-exact-layer.is-showing { opacity: 1; }
 .v3-live-preview.is-showing { opacity: 1; }
-.v3-detail-tiles canvas { position: absolute; image-rendering: auto; }
+.v3-detail-screen { position: absolute; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }
 .v3-compare-rule { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
 .v3-check-overlay { overflow: visible; }
 .v3-mark-line { stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }

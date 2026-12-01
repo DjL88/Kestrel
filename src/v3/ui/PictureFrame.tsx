@@ -53,7 +53,7 @@ const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => M
 
 export function PictureFrame({
   zoom, onZoom, onSwipe, onHold, className = '', busy, aspect, children, swipeAxis = 'x', maxScale = ZOOM_MAX, content = null,
-  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes,
+  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes, screen, over,
 }: {
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
@@ -64,6 +64,13 @@ export function PictureFrame({
   /** The picture's width / height, so a phone can size the frame to the photo instead of leaving empty bands. */
   aspect?: number;
   children: ReactNode;
+  /**
+   * Drawn in screen space above the zoomed picture, not scaled with it: Edit's 100% detail, copied pixel for pixel onto
+   * whole device pixels (a scaled layer is resampled at fractional device positions, which blurs single-pixel detail).
+   */
+  screen?: ReactNode;
+  /** Zoomed with the picture like `children`, but above `screen`: marks, the grid and the compare line stay on top. */
+  over?: ReactNode;
   /** 'y': swipe up for the next photo, down for the previous (Edit). 'x': sideways. */
   swipeAxis?: SwipeAxis;
   /** The largest scale (fit = 1). Edit passes its own: up to 400% of the original's pixels. */
@@ -277,6 +284,8 @@ export function PictureFrame({
       <div ref={layer} className="v3-zoom-layer" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom.scale})` }}>
         {children}
       </div>
+      {screen}
+      {over && <div className="v3-zoom-layer v3-zoom-over" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom.scale})` }}>{over}</div>}
     </div>
   );
 }

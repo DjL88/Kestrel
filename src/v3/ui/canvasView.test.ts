@@ -102,3 +102,29 @@ test('canvas: the navigator box and moving the view from it stay inside the limi
   assert.deepEqual(nudgePan({ x: 0, y: 0 }, 'ArrowDown', true, frame), { x: 0, y: -300 });
   assert.equal(nudgePan({ x: 0, y: 0 }, 'KeyA', false, frame), null);
 });
+
+// Owner, 1 Dec 2026: 100% "says full detail but it still doesn't look it". Tiles drawn inside the scaled zoom layer land
+// on fractional device pixels and are blended; drawn in screen space they land on whole device pixels.
+test('detail tiles in screen space: at 100% each tile is its own size on whole device pixels, and neighbours meet', async () => {
+  const { tileScreenRects, scaleForPercent, fitRatio } = await import('./canvasView');
+  const pixels = { width: 6048, height: 4032 }, frame = { width: 1101.3, height: 733.7 };
+  for (const dpr of [1, 1.25, 1.5, 2]) {
+    const ratio = fitRatio(frame, pixels);
+    const scale = scaleForPercent(1, ratio * dpr);
+    const pan = { x: 123.37, y: -45.81 };
+    const rects = [{ x: 2048, y: 1536, width: 512, height: 512 }, { x: 2560, y: 1536, width: 512, height: 512 }, { x: 5632, y: 3584, width: 416, height: 448 }];
+    const [a, b, c] = tileScreenRects(rects, pixels, frame, { scale, pan }, ratio, dpr);
+    for (const r of [a, b, c]) assert.ok(Number.isInteger(r.x) && Number.isInteger(r.y), `whole device pixels at dpr ${dpr}`);
+    assert.deepEqual([a.width, a.height, b.width, c.width, c.height], [512, 512, 512, 416, 448], `copied pixel for pixel at dpr ${dpr}`);
+    assert.equal(b.x, a.x + a.width, 'neighbours meet without a gap or overlap');
+  }
+});
+
+test('percentages in device pixels: 100% on a 1.5x screen is two thirds of a CSS pixel per original pixel', async () => {
+  const { scaleForPercent, truePercent, fitRatio } = await import('./canvasView');
+  const ratio = fitRatio({ width: 1200, height: 800 }, { width: 6048, height: 4032 });
+  const scale = scaleForPercent(1, ratio * 1.5);
+  assert.ok(Math.abs(scale * ratio - 1 / 1.5) < 1e-9);
+  assert.equal(truePercent(scale, ratio * 1.5), 100);
+  assert.equal(truePercent(scale, ratio), 67, 'the same view was "67%" in CSS pixels');
+});
