@@ -6,7 +6,7 @@
 
 export const share = {
   // Modes and the photo stepper
-  shareModes: "Share as",
+  shareModes: "Export as",
   shareModeFormats: "Formats",
   shareModeCarousel: "Carousel",
   shareModeCollage: "Collage",
@@ -140,7 +140,7 @@ export const share = {
   saveStopped: "Stopped. Saved {count} files.",
   saveInJobs: "{count} more saving in Jobs.",
   saveFailedHeading: "Not saved",
-  shareJobName: "Share · {count} photos",
+  shareJobName: "Export · {count} photos",
   msgShareNeedsEdit: "Edit this photo first.",
   msgShareTurned: "Turned or straightened: Your frame only for now.",
   msgShareTooLarge: "Too large for this device: Your frame only.",

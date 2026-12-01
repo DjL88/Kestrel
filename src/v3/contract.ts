@@ -729,8 +729,10 @@ export interface V3Engine {
   /**
    * Exact 100% tiles of the full-size develop for these rectangles (full-size pixels). The first call develops the
    * whole picture once (slow, progress in `snapshot().detailProgress`); later tiles are fast. Superseded calls resolve empty.
+   * `step` > 1 (a power of two, canvasView.ts `detailStep`) makes each tile at 1/step of the original's pixels per side,
+   * for a zoom between Fit and 100%: the rect stays in full-size pixels and the bitmap is that much smaller.
    */
-  detailTiles(id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]>;
+  detailTiles(id: string, rects: readonly V3PixelRect[], step?: number): Promise<V3DetailTile[]>;
   /**
    * The person stopped looking at 100% (zoomed out, held Before, changed photo): requests still waiting resolve empty
    * and the one-at-a-time lock is let go. Where the device says it has room (8 GB or more), the full-size stage of the

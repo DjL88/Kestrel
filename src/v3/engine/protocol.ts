@@ -72,6 +72,11 @@ export interface AnalyseJob {
    * size, which the decoder gives with it). Absent: the source is the original's size (read from it).
    */
   pixels?: { width: number; height: number };
+  /**
+   * The screen in device pixels (screen size × devicePixelRatio), when known: the working copy is made long enough that
+   * the photo at Fit, even full screen, is never enlarged (rawSource.ts workingEdgeFor). Absent: WORKING_EDGE.
+   */
+  screen?: { width: number; height: number };
 }
 
 /** A working copy analysed in the other lane, handed over (transferred): this lane keeps it, nothing is developed again. */
@@ -89,6 +94,12 @@ export interface RenderJob {
    * copy has gone the reply is 'missing' as usual, and the engine keeps the JPEG rather than developing it again.
    */
   ifResident?: boolean;
+  /**
+   * A slider let go: when the kept stage was made for other stage settings (a Noise change, or Exposure across a half
+   * stop of lift), finish this recipe on that kept stage at once and reply `stale` (said as Refining, never Exact); the
+   * engine then asks again without `quick` for the exact picture on the new stage.
+   */
+  quick?: boolean;
 }
 
 /** Encode the last rendered picture of a photo as a JPEG (for object URLs). Low priority. */
@@ -115,7 +126,8 @@ export interface DetailOpenJob {
 }
 
 /** Exact 100% tiles of the open detail session. */
-export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[] }
+/** `step` (canvasView.ts detailStep): tiles at 1/step of the original pixels per side, for a view between Fit and 100%; absent is 1. */
+export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[]; step?: number }
 
 export interface ExportJob {
   type: 'export';
@@ -181,7 +193,7 @@ export type EditReply =
   | { type: 'adopted'; job: number; id: string }
   /** The subject from a late outline (`OutlineJob`) with its overlay, or null when the outline was not usable here. */
   | { type: 'outlined'; job: number; id: string; subject: V3SubjectResult | null; mask: Blob | null }
-  | { type: 'rendered'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; ms: number }
+  | { type: 'rendered'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; ms: number; stale?: boolean }
   | { type: 'encoded'; job: number; id: string; after: Blob }
   | {
     type: 'proxied'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; edge: number;

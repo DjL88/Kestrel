@@ -39,6 +39,7 @@ import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
@@ -419,6 +420,8 @@ export const source = {
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
+  ...chooseParity,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
   ...projectAdd,
   // Share › Include camera details in saved JPEGs (P0.6).
