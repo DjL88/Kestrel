@@ -52,6 +52,11 @@ import { useProjects } from './useProjects';
 import { useRelink } from './useRelink';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
+import { useAccountSync } from './useAccountSync';
+import { ConnectToOpen, SyncSection } from './SyncSection';
+import { drivesToConnect } from './accountSyncRules';
+import { DRIVES } from './addSources';
+import { useDriveStates } from './DrivesSection';
 import './skins.css';
 
 type SheetName = 'keys' | 'settings' | 'jobs' | 'account' | 'pro' | null;
@@ -121,6 +126,10 @@ export default function App({ engine }: { engine: V3Engine }) {
   useEffect(() => startEditLearning(engine), [engine]);
   useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
+  // Drives and projects on other devices (Pro): only while signed in and switched on in Settings › Account.
+  const sync = useAccountSync({ signedIn: account.profile !== null, online, projects });
+  const driveStates = useDriveStates();
+  const openDrives = () => { setSheet('settings'); setTimeout(() => document.getElementById('v3-set-drives')?.scrollIntoView({ block: 'start' }), 50); };
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
   const [hintOn, setHintOn] = useState(true);
@@ -375,7 +384,10 @@ export default function App({ engine }: { engine: V3Engine }) {
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
                   {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
-                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAnswer={relink.answer} onHide={relink.hide} />
+                    <>
+                      <ConnectToOpen kinds={drivesToConnect(relink.view.missing, new Set(DRIVES.filter((kind) => driveStates[kind] === 'signedIn')))} onConnect={openDrives} />
+                      <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAnswer={relink.answer} onHide={relink.hide} />
+                    </>
                   )}
                   {place === 'add' && (
                     <AddScreen
@@ -429,7 +441,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} online={online} onSignIn={() => setSheet('account')} onSignOut={signOut}
-            proOn={proOn} onPlans={() => setSheet('pro')} />} />
+            proOn={proOn} onPlans={() => setSheet('pro')} />} sync={<SyncSection view={sync} />} />
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
           onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
         {proOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => setSheet(null)} onSignIn={() => setSheet('account')} />}

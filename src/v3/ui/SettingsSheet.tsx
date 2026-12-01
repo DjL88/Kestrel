@@ -73,7 +73,7 @@ const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinc
   swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold', twoFingerTap: 'gestureTwoFingerTap',
 };
 
-export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine, about = null }: {
+export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, sync, learning: learningSection, engine, about = null }: {
   /** Open Settings at About with this part unfolded (the desktop menu's Help › Build information…). */
   about?: AboutPart | null;
   open: boolean;
@@ -81,6 +81,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   engine?: V3Engine | null;
   /** Settings › Account (optional; from V2). */
   account?: ReactNode;
+  /** Settings › Account › Drives and projects on your other devices (SyncSection.tsx), right under the account. */
+  sync?: ReactNode;
   /** Settings › Learning from your edits (EditLearningSection.tsx). */
   learning?: ReactNode;
   onClose: () => void;
@@ -152,6 +154,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   return (
     <Sheet open={open} title={T.settingsTitle} onClose={() => { setLearning(null); onClose(); }} testId="v3-settings" wide>
       {account}
+      {sync}
       <section className="v3-settings-section" aria-labelledby="v3-set-appearance">
         <h3 id="v3-set-appearance">{T.appearanceHeading}</h3>
         <Choice<ThemeChoice> legend={T.theme} name="v3-theme" value={settings.theme}

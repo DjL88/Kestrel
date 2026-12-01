@@ -11,6 +11,8 @@ import {
   writeProjects, type V3ProjectsState,
 } from './projects';
 import { say } from './text';
+import type { SyncProject } from '../../core/accountSync';
+import { joinRemoteProjects } from './accountSyncRules';
 
 /** A small JPEG of a preview the engine already made, for the card. Never the original; fails soft to null. */
 async function coverFrom(url: string): Promise<string | null> {
@@ -88,5 +90,11 @@ export function useProjects(snapshot: V3Snapshot) {
     activate: useCallback((id: string | null) => update((s) => setActive(s, id)), [update]),
     rename: useCallback((id: string, title: string) => update((s) => renameProject(s, id, title, Date.now())), [update]),
     remove: useCallback((id: string) => update((s) => removeProject(s, id)), [update]),
+    /** Projects kept with the account (drives and projects on other devices) joined in; returns those that arrived or changed. */
+    join: useCallback((remote: readonly SyncProject[]) => {
+      let arrived: SyncProject[] = [];
+      update((s) => { const joined = joinRemoteProjects(s, remote); arrived = joined.arrived; return joined.state; });
+      return arrived;
+    }, [update]),
   };
 }

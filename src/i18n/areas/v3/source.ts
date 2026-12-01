@@ -28,6 +28,7 @@ import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
 import { drives } from './drives';
+import { syncWords } from './syncWords';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -431,4 +432,6 @@ export const source = {
   ...accountMenu,
   // Add › Add your photos (every way in, last used first) and Settings › Bring your own › Drives.
   ...drives,
+  // Settings › Account › Drives and projects on your other devices (Pro), and Connect … to open these photos.
+  ...syncWords,
 };
