@@ -156,27 +156,25 @@ export async function developRawRgb16Native(file: Blob): Promise<ArrayBuffer> {
 }
 
 /**
- * The app's native half-size 16-bit develop (`develop_raw_rgb16_half`, kestrel_raw::develop_rgb16_half_sized) for edit
- * previews: the same picture as the WebAssembly half develop, byte for byte, and the full develop's size. The command
- * answers the full width and height (two little-endian u32) and then the picture (`parseRgb16` layout).
+ * The apps' half-size 16-bit develop for edits (`develop_raw_rgb16_half`: the same develop as the web build's
+ * `developRaw16HalfInBrowser`, a quarter of the full develop's pixels), with the full develop's size. Desktop, phone
+ * and tablet apps: sent as raw bytes, or as base64 on Android (`invokeNativeDevelop`).
  */
-export async function developRawRgb16HalfNative(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
+export async function developRawRgb16Half(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
   const { parseRgb16 } = await import('../core/master16');
-  const answer = await invokeNativeDevelop('develop_raw_rgb16_half', file);
-  return splitHalfAnswer(answer, parseRgb16);
+  await assertReadableCompression(file);
+  const sized = await invokeNativeDevelop('develop_raw_rgb16_half', file);
+  const { picture, fullSize } = splitSizedRgb16(sized);
+  parseRgb16(picture, true);
+  return { picture, fullSize };
 }
 
-/** The native half develop's answer: the full develop's size first, then the picture. Pure (rawDevelop.test.ts). */
-export function splitHalfAnswer(
-  answer: ArrayBuffer, check: (picture: ArrayBuffer, share: boolean) => unknown = () => undefined,
-): { picture: ArrayBuffer; fullSize: { width: number; height: number } | null } {
-  if (answer.byteLength < 16) throw new Error('This RAW file could not be developed.');
-  const view = new DataView(answer);
-  const width = view.getUint32(0, true);
-  const height = view.getUint32(4, true);
-  const picture = answer.slice(8);
-  check(picture, true);
-  return { picture, fullSize: width > 0 && height > 0 ? { width, height } : null };
+/** `develop_raw_rgb16_half`'s reply: the full develop's width and height (u32 LE each), then the picture. */
+export function splitSizedRgb16(sized: ArrayBuffer): { picture: ArrayBuffer; fullSize: { width: number; height: number } | null } {
+  if (sized.byteLength < 16) throw new Error('This RAW file could not be developed.');
+  const view = new DataView(sized);
+  const width = view.getUint32(0, true), height = view.getUint32(4, true);
+  return { picture: sized.slice(8), fullSize: width > 0 && height > 0 ? { width, height } : null };
 }
 
 /**

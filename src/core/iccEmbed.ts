@@ -40,6 +40,21 @@ export async function tagSrgb(raster: Blob, format: 'jpeg' | 'png'): Promise<Blo
   return new Blob([raster.slice(0, header.afterIhdr), pngChunk('sRGB', Uint8Array.of(0)), raster.slice(header.afterIhdr)], { type: 'image/png' });
 }
 
+/**
+ * `tagSrgb` for JPEG bytes already in memory (InFlight's own encoder, src/core/jpegEncode.ts, writes no colour tag): the
+ * sRGB profile after JFIF/Exif, the entropy-coded pixels untouched. A JPEG that already has a profile comes back as it is.
+ */
+export function tagSrgbJpegBytes(bytes: Uint8Array): Uint8Array {
+  const header = jpegHeaderOf(bytes.subarray(0, Math.min(bytes.length, JPEG_HEADER_LIMIT)));
+  if (header.hasIcc) return bytes;
+  const segment = jpegIccSegment(SRGB_ICC_PROFILE);
+  const out = new Uint8Array(bytes.length + segment.length);
+  out.set(bytes.subarray(0, header.insertAt), 0);
+  out.set(segment, header.insertAt);
+  out.set(bytes.subarray(header.insertAt), header.insertAt + segment.length);
+  return out;
+}
+
 /** Read the colour tag from encoded JPEG or PNG bytes (used by tests and checks; does not decode pixels). */
 export function readColourTag(bytes: Uint8Array): ColourTag {
   if (bytes[0] === 0xff && bytes[1] === 0xd8) {
@@ -112,7 +127,10 @@ function jpegIccSegment(profile: Uint8Array): Uint8Array<ArrayBuffer> {
 
 /** Where to put the profile (after JFIF APP0 and any Exif APP1, which readers expect first) and whether one is already there. */
 async function jpegHeader(raster: Blob): Promise<{ hasIcc: boolean; insertAt: number }> {
-  const bytes = new Uint8Array(await raster.slice(0, Math.min(raster.size, JPEG_HEADER_LIMIT)).arrayBuffer());
+  return jpegHeaderOf(new Uint8Array(await raster.slice(0, Math.min(raster.size, JPEG_HEADER_LIMIT)).arrayBuffer()));
+}
+
+function jpegHeaderOf(bytes: Uint8Array): { hasIcc: boolean; insertAt: number } {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) throw new Error('The encoded JPEG is invalid, so no colour profile was added.');
   let at = 2, insertAt = 2;
   for (;;) {

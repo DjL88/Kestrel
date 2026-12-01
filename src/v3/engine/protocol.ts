@@ -18,6 +18,11 @@ export interface MeasureJob {
   picture?: Blob;
   /** A RAW developed from its sensor data (the decoder's rgb16 layout, handed over), for a RAW with no preview inside. */
   sensor?: ArrayBuffer;
+  /**
+   * A linked RAW read by ranges on the page (desktop app, rangedMeasure.ts): the camera's mid copy and measuring preview,
+   * used instead of extracting them from `file`, which is then only the original's head (for the EXIF).
+   */
+  prefetched?: { mid: Blob | null; preview: Blob | null };
 }
 
 export type MeasureReply =
@@ -52,6 +57,11 @@ export interface AnalyseJob {
    * when it is in: used in place of the classical subject, its edge tied to this picture again. Absent: classical.
    */
   outline?: OutlineGrid | null;
+  /**
+   * A model detector's subject box from the background pipeline (V3Found subject, source 'detector'), when one is in:
+   * Zoom to eye looks for the eye inside it when there is no outline (eyePoint.ts). Never the AF point alone.
+   */
+  detectorBox?: V3Box | null;
   /**
    * Background lane: hand the 2560 px working copy back (transferred) so the engine can give it to the foreground lane,
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.
@@ -96,6 +106,12 @@ export interface DetailOpenJob {
   type: 'detail-open'; job: number; id: string; source?: EditSource; recipe: PhotoEdit;
   /** Keep the unstaged full-size picture too, so a Noise or Heal change restages with no develop (roomy devices only). */
   keepSource?: boolean;
+  /**
+   * The source is this region of the full-size develop, not all of it (regionDetail.ts): its top-left on the full
+   * picture and the full picture's size. Tiles are asked for in the full picture's pixels, and served only where the
+   * region holds them with context (`regionCovers`); else the reply is 'outside'.
+   */
+  region?: { x: number; y: number; fullWidth: number; fullHeight: number };
 }
 
 /** Exact 100% tiles of the open detail session. */
@@ -121,7 +137,7 @@ export interface ExportJob {
  * only a moment for it): find the subject again from the kept working copy with the outline, as `analyse` would have.
  * Answers `outlined` (subject null when the outline was not usable here) or `missing` (no working copy kept).
  */
-export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null }
+export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null; detectorBox?: V3Box | null }
 
 /** One file from an export job. */
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
@@ -173,6 +189,8 @@ export type EditReply =
   }
   | { type: 'detail-ready'; job: number; id: string; width: number; height: number; ms: number }
   | { type: 'tiles'; job: number; id: string; tiles: { rect: V3PixelRect; bitmap: ImageBitmap }[]; ms: number }
+  /** A region detail session doesn't hold these tiles (with their context): develop the region around them. */
+  | { type: 'outside'; job: number; id: string }
   /** The worker no longer holds this photo's working copy (or its detail stage no longer matches): develop it again. */
   | { type: 'missing'; job: number; id: string }
   /** A newer job for the same photo replaced this one before it ran (scheduler.ts). */

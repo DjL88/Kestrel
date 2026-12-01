@@ -334,3 +334,41 @@ test('a storm-sky frame with a dim trusted subject: the subject alone is lifted 
   assert.ok(!(refused.recipe.exposure > 0));
   for (const [k, v] of Object.entries(refused.recipe)) assert.deepEqual(v, DEFAULT_EDIT[k as keyof PhotoEdit], `${k} left as shot`);
 });
+
+// Owner, 1 Dec 2026: "my dipper Auto edit has highlights blown". A small dark bird with a white, textured chest on a dark
+// stream: the lift and its shoulder left the chest just under pure white, so no pure-white count saw it wash out.
+function dipperFrame(): { rgba: Uint8ClampedArray; width: number; height: number; chest: Uint8Array } {
+  const width = 640, height = 427;
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+  const rgba = new Uint8ClampedArray(width * height * 4), chest = new Uint8Array(width * height);
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    const i = (y * width + x) * 4;
+    let r = 45 + 20 * Math.sin(x / 25) + rnd() * 18, g = 55 + 15 * Math.sin(y / 15) + rnd() * 18, b = 50 + rnd() * 18;
+    const dx = (x - width * 0.5) / (width * 0.08), dy = (y - height * 0.5) / (height * 0.1);
+    if (dx * dx + dy * dy < 1) {
+      r = 40 + rnd() * 14; g = 30 + rnd() * 10; b = 24 + rnd() * 8;
+      const cx = (x - width * 0.44) / (width * 0.03), cy = (y - height * 0.47) / (height * 0.055);
+      if (cx * cx + cy * cy < 1) {
+        const v = 215 + rnd() * 30 + 10 * Math.sin(y / 2);
+        r = v; g = v; b = v - 2; chest[y * width + x] = 1;
+        if (rnd() < 0.08) r = g = b = 255; // a little already clipped, as the camera preview showed
+      }
+    }
+    rgba[i] = r; rgba[i + 1] = g; rgba[i + 2] = b; rgba[i + 3] = 255;
+  }
+  return { rgba, width, height, chest };
+}
+
+test('a dark bird with a white chest is lifted without washing the chest out (dipper)', () => {
+  const { rgba, width, height, chest } = dipperFrame();
+  const washed = (data: Uint8ClampedArray) => {
+    let n = 0, white = 0;
+    for (let p = 0; p < chest.length; p += 1) if (chest[p]) { n += 1; if (Math.min(data[p * 4], data[p * 4 + 1], data[p * 4 + 2]) >= 250) white += 1; }
+    return white / n;
+  };
+  const result = autoDevelop({ rgba, width, height, iso: 400, subject: null });
+  const after = renderRecipePreview(rgba, width, height, result.recipe);
+  assert.ok((result.recipe.exposure ?? 0) > 0, 'the dark bird is still lifted');
+  assert.ok(washed(after) <= washed(rgba) + 0.03, `chest near-white ${(washed(rgba) * 100).toFixed(1)}% → ${(washed(after) * 100).toFixed(1)}%`);
+});

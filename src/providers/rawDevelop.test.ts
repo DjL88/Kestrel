@@ -20,21 +20,6 @@ test('rejects misleadingly long suffixes rather than truncating them', () => {
   }
 });
 
-test('the native half develop\'s answer: the full develop\'s size, then the picture', async () => {
-  const { splitHalfAnswer } = await import('./rawDevelop');
-  const picture = new Uint8Array([2, 0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 3, 0, 4, 0, 5, 0, 6, 0]);
-  const answer = new Uint8Array(8 + picture.length);
-  new DataView(answer.buffer).setUint32(0, 8256, true);
-  new DataView(answer.buffer).setUint32(4, 5504, true);
-  answer.set(picture, 8);
-  const split = splitHalfAnswer(answer.buffer);
-  assert.deepEqual(split.fullSize, { width: 8256, height: 5504 });
-  assert.deepEqual(new Uint8Array(split.picture), picture);
-  // An unknown full size (0 × 0) says so rather than guess.
-  new DataView(answer.buffer).setUint32(0, 0, true);
-  assert.equal(splitHalfAnswer(answer.buffer).fullSize, null);
-  assert.throws(() => splitHalfAnswer(new ArrayBuffer(4)));
-});
 
 test('Android sends a native develop the file as base64; elsewhere as bytes', async () => {
   const { nativeFileArgument, fileBase64 } = await import('./rawDevelop');

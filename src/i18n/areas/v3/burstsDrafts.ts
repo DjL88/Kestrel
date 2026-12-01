@@ -51,6 +51,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} meilleures",
     ssHeld: "{count} en attente pour vous",
     ssLight: "meilleure lumière {time}",
+    bxShowAll: "Tout afficher ({count})", bxTipShowAll: "Afficher ici chaque image de cette rafale, la meilleure d'abord. Rien n'est modifié.", bxFold: "Replier la rafale", bxTipFold: "Afficher de nouveau la seule meilleure image. Rien n'est modifié.", bxHeading: "Rafale de {count} · toutes les images", bxBest: "Meilleure", bxRank: "{rank} sur {count}",
   },
   de: {
     burstReasonSharperSubject: "Schärfer am Motiv",
@@ -97,6 +98,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} beste",
     ssHeld: "{count} für Sie zurückgehalten",
     ssLight: "bestes Licht {time}",
+    bxShowAll: "Alle {count} zeigen", bxTipShowAll: "Jedes Bild dieser Serie hier zeigen, das beste zuerst. Nichts wird geändert.", bxFold: "Serie einklappen", bxTipFold: "Wieder nur das beste Bild zeigen. Nichts wird geändert.", bxHeading: "Serie mit {count} · alle Bilder", bxBest: "Bestes", bxRank: "{rank} von {count}",
   },
   es: {
     burstReasonSharperSubject: "Más nítida en el sujeto",
@@ -143,6 +145,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} mejores",
     ssHeld: "{count} reservadas para ti",
     ssLight: "mejor luz {time}",
+    bxShowAll: "Mostrar las {count}", bxTipShowAll: "Mostrar aquí cada foto de esta ráfaga, la mejor primero. No se cambia nada.", bxFold: "Plegar la ráfaga", bxTipFold: "Mostrar de nuevo solo la mejor foto. No se cambia nada.", bxHeading: "Ráfaga de {count} · todas las fotos", bxBest: "Mejor", bxRank: "{rank} de {count}",
   },
   it: {
     burstReasonSharperSubject: "Più nitida sul soggetto",
@@ -189,6 +192,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} migliori",
     ssHeld: "{count} in attesa per te",
     ssLight: "luce migliore {time}",
+    bxShowAll: "Mostra tutte e {count}", bxTipShowAll: "Mostra qui ogni scatto di questa raffica, il migliore per primo. Non cambia nulla.", bxFold: "Richiudi la raffica", bxTipFold: "Mostra di nuovo solo lo scatto migliore. Non cambia nulla.", bxHeading: "Raffica di {count} · tutti gli scatti", bxBest: "Migliore", bxRank: "{rank} di {count}",
   },
   pt: {
     burstReasonSharperSubject: "Mais nítida no motivo",
@@ -235,6 +239,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} melhores",
     ssHeld: "{count} guardadas para si",
     ssLight: "melhor luz {time}",
+    bxShowAll: "Mostrar as {count}", bxTipShowAll: "Mostrar aqui cada fotografia desta rajada, a melhor primeiro. Nada é alterado.", bxFold: "Recolher a rajada", bxTipFold: "Mostrar de novo só a melhor fotografia. Nada é alterado.", bxHeading: "Rajada de {count} · todas as fotografias", bxBest: "Melhor", bxRank: "{rank} de {count}",
   },
   nl: {
     burstReasonSharperSubject: "Scherper op het onderwerp",
@@ -281,6 +286,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} beste",
     ssHeld: "{count} voor je apart",
     ssLight: "beste licht {time}",
+    bxShowAll: "Alle {count} tonen", bxTipShowAll: "Elke foto van deze reeks hier tonen, de beste eerst. Er verandert niets.", bxFold: "Reeks inklappen", bxTipFold: "Weer alleen de beste foto tonen. Er verandert niets.", bxHeading: "Reeks van {count} · alle foto's", bxBest: "Beste", bxRank: "{rank} van {count}",
   },
   da: {
     burstReasonSharperSubject: "Skarpere på motivet",
@@ -327,6 +333,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} bedste",
     ssHeld: "{count} holdt til dig",
     ssLight: "bedste lys {time}",
+    bxShowAll: "Vis alle {count}", bxTipShowAll: "Vis hvert billede i denne serie her, det bedste først. Intet ændres.", bxFold: "Fold serien sammen", bxTipFold: "Vis kun det bedste billede igen. Intet ændres.", bxHeading: "Serie på {count} · alle billeder", bxBest: "Bedste", bxRank: "{rank} af {count}",
   },
   sv: {
     burstReasonSharperSubject: "Skarpare på motivet",
@@ -373,6 +380,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} bästa",
     ssHeld: "{count} sparade åt dig",
     ssLight: "bästa ljus {time}",
+    bxShowAll: "Visa alla {count}", bxTipShowAll: "Visa varje bild i den här serien här, den bästa först. Inget ändras.", bxFold: "Fäll ihop serien", bxTipFold: "Visa bara den bästa bilden igen. Inget ändras.", bxHeading: "Serie med {count} · alla bilder", bxBest: "Bäst", bxRank: "{rank} av {count}",
   },
   nb: {
     burstReasonSharperSubject: "Skarpere på motivet",
@@ -419,6 +427,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} beste",
     ssHeld: "{count} holdt av til deg",
     ssLight: "beste lys {time}",
+    bxShowAll: "Vis alle {count}", bxTipShowAll: "Vis hvert bilde i denne serien her, det beste først. Ingenting endres.", bxFold: "Fold sammen serien", bxTipFold: "Vis bare det beste bildet igjen. Ingenting endres.", bxHeading: "Serie på {count} · alle bilder", bxBest: "Beste", bxRank: "{rank} av {count}",
   },
   fi: {
     burstReasonSharperSubject: "Terävämpi kohteessa",
@@ -465,6 +474,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} parasta",
     ssHeld: "{count} odottaa sinua",
     ssLight: "paras valo {time}",
+    bxShowAll: "Näytä kaikki {count}", bxTipShowAll: "Näytä tässä sarjan jokainen kuva, paras ensin. Mitään ei muuteta.", bxFold: "Kokoa sarja", bxTipFold: "Näytä taas vain paras kuva. Mitään ei muuteta.", bxHeading: "Sarja, {count} kuvaa · kaikki kuvat", bxBest: "Paras", bxRank: "{rank}/{count}",
   },
   is: {
     burstReasonSharperSubject: "Skarpari á myndefninu",
@@ -511,6 +521,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} bestu",
     ssHeld: "{count} geymdar fyrir þig",
     ssLight: "besta birta {time}",
+    bxShowAll: "Sýna allar {count}", bxTipShowAll: "Sýna hér hverja mynd í þessari runu, þá bestu fyrst. Engu er breytt.", bxFold: "Fella rununa saman", bxTipFold: "Sýna aftur aðeins bestu myndina. Engu er breytt.", bxHeading: "Runa með {count} · allar myndir", bxBest: "Best", bxRank: "{rank} af {count}",
   },
   cy: {
     burstReasonSharperSubject: "Mwy miniog ar y gwrthrych",
@@ -557,6 +568,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} gorau",
     ssHeld: "{count} wedi'u cadw i chi",
     ssLight: "golau gorau {time}",
+    bxShowAll: "Dangos y {count}", bxTipShowAll: "Dangos pob ffrâm o'r byrst hwn yma, y gorau yn gyntaf. Does dim yn newid.", bxFold: "Plygu'r byrst", bxTipFold: "Dangos y ffrâm orau yn unig eto. Does dim yn newid.", bxHeading: "Byrst o {count} · pob ffrâm", bxBest: "Gorau", bxRank: "{rank} o {count}",
   },
   ga: {
     burstReasonSharperSubject: "Níos géire ar an ábhar",
@@ -603,6 +615,7 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} is fearr",
     ssHeld: "{count} curtha i leataobh duit",
     ssLight: "an solas is fearr {time}",
+    bxShowAll: "Taispeáin na {count}", bxTipShowAll: "Taispeáin gach fráma den phléasc seo anseo, an ceann is fearr ar dtús. Ní athraítear aon rud.", bxFold: "Fill an phléasc", bxTipFold: "Taispeáin an fráma is fearr amháin arís. Ní athraítear aon rud.", bxHeading: "Pléasc de {count} · gach fráma", bxBest: "Is fearr", bxRank: "{rank} as {count}",
   },
   gd: {
     burstReasonSharperSubject: "Nas gèire air a' chuspair",
@@ -649,5 +662,6 @@ export const burstsDrafts: FragmentDrafts<typeof bursts> = {
     ssBest: "{count} as fheàrr",
     ssHeld: "{count} air an cumail dhut",
     ssLight: "an solas as fheàrr {time}",
+    bxShowAll: "Seall na {count}", bxTipShowAll: "Seall gach frèam dhen spreadhadh seo an seo, am fear as fheàrr an toiseach. Chan atharraichear dad.", bxFold: "Paisg an spreadhadh", bxTipFold: "Seall am frèam as fheàrr a-mhàin a-rithist. Chan atharraichear dad.", bxHeading: "Spreadhadh de {count} · gach frèam", bxBest: "As fheàrr", bxRank: "{rank} à {count}",
   },
 };

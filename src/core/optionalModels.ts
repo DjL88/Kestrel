@@ -22,6 +22,12 @@ export interface OptionalModelFile {
    * exactly this name (and refuses another), and Settings shows it before anything is downloaded.
    */
   file?: string;
+  /**
+   * True for an extra that the pack works without (BioCLIP 2's extra name lists): a download that finds it missing (404)
+   * keeps the rest and tries it again next time, and the pack is ready without it. Never faked: a list that is not
+   * there is simply not offered, and Settings says so.
+   */
+  optional?: boolean;
 }
 
 export interface OptionalModel {
@@ -133,37 +139,17 @@ export const BIOCLIP2: OptionalModel = {
     model: pinned('BIOCLIP2_MODEL', 'bioclip2-image-fp16.onnx', '6f4fede093651f33a83ea0a0061833e0e8245fe0e218e558230ee56ac77360de', 608152397),
     labels: pinned('BIOCLIP2_LABELS', 'bioclip2-species.json', 'd06aa6d9c60e7242251d5771af902792d235dcdc6ec9419fa5230bd8617f6d59', 13250338),
     // 6,791 extant mammals, Mammal Diversity Database v2.5 (CC BY 4.0), BioCLIP 2 vectors by the species-names session.
-    mammals: pinned('BIOCLIP2_MAMMALS', 'bioclip2-mammals.json', 'ad90459b5c891637c568fab7f1f51083817f9b20d33b5fddb44dcdd2a4478455', 8139587),
+    mammals: { ...pinned('BIOCLIP2_MAMMALS', 'bioclip2-mammals.json', 'ad90459b5c891637c568fab7f1f51083817f9b20d33b5fddb44dcdd2a4478455', 8139587), optional: true },
     // 12,650 reptiles, The Reptile Database 2026-06 (CC BY 4.0), BioCLIP 2 vectors by the species-names session.
-    reptiles: pinned('BIOCLIP2_REPTILES', 'bioclip2-reptiles.json', '655d97013a12d744ed9528792ad7682a07db6fdc9096e64bbafdc12b42339abf', 14988825),
+    reptiles: { ...pinned('BIOCLIP2_REPTILES', 'bioclip2-reptiles.json', '655d97013a12d744ed9528792ad7682a07db6fdc9096e64bbafdc12b42339abf', 14988825), optional: true },
     // 9,807 amphibians, GBIF Backbone class Amphibia (CC BY 4.0), BioCLIP 2 vectors by the species-names session.
-    amphibians: pinned('BIOCLIP2_AMPHIBIANS', 'bioclip2-amphibians.json', 'f98eed06801bf87a76083c1cf347fa3c6128924c586b4ae840e366bf15527601', 11648131),
+    amphibians: { ...pinned('BIOCLIP2_AMPHIBIANS', 'bioclip2-amphibians.json', 'f98eed06801bf87a76083c1cf347fa3c6128924c586b4ae840e366bf15527601', 11648131), optional: true },
     // 6,506 dragonflies and damselflies, World Odonata List Nov 2026 (CC BY 4.0).
-    odonata: pinned('BIOCLIP2_ODONATA', 'bioclip2-odonata.json', '29fe86dbc6a9580d9f0c00b04ba81c5a803b4683e42600c16db54e1c03894676', 7698570),
+    odonata: { ...pinned('BIOCLIP2_ODONATA', 'bioclip2-odonata.json', '29fe86dbc6a9580d9f0c00b04ba81c5a803b4683e42600c16db54e1c03894676', 7698570), optional: true },
     // 9,862 butterflies and moths of Europe, Fauna Europaea Lepidoptera (CC BY 4.0). Europe only.
-    lepidoptera: pinned('BIOCLIP2_LEPIDOPTERA', 'bioclip2-lepidoptera.json', 'c16e729c2fbb0ff33f6cfb729c6f5cbf227d3bc856e7d36c20f48574658e7632', 11651891),
+    lepidoptera: { ...pinned('BIOCLIP2_LEPIDOPTERA', 'bioclip2-lepidoptera.json', 'c16e729c2fbb0ff33f6cfb729c6f5cbf227d3bc856e7d36c20f48574658e7632', 11651891), optional: true },
   },
   cache: 'kestrel-bioclip2-v1',
-};
-
-/**
- * The text half of the CLIP ViT-B/32 model whose picture half is already in the app (the category gate). With it, a
- * description typed in the search box ("dipper on a rock") is compared with each photo's picture vector, which the scene
- * tag pass keeps. It is the exact file the committed scene, subject and vehicle vectors were made with (their
- * `textModelSha256`). Its size is not pinned yet: the file was not reachable from the session that added the pack, so
- * the pack stays out of sight until the size is set here (or with `VITE_CLIPTEXT_MODEL_BYTES`). Signing the file with
- * scripts/release/sign-data-manifest.ts reports its true size.
- */
-export const CLIP_TEXT: OptionalModel = {
-  id: 'clip-vit-b32-text-int8',
-  name: 'Search by description',
-  job: 'Find photos by describing them in words, such as "dipper on a rock", by what is in the picture rather than only names and tags.',
-  licence: 'MIT (OpenAI CLIP; ONNX conversion by Xenova)',
-  source: 'https://huggingface.co/Xenova/clip-vit-base-patch32 (onnx/text_model_int8.onnx)',
-  tier: 'phone',
-  fallback: 'search by names, species, vehicles and tags',
-  files: { model: pinned('CLIPTEXT_MODEL', 'clip-vit-b32-text-int8.onnx', '18845f2ccc35223bb7fec403383a131154b11ac0918df25cf51986df5efd3a21', 0) },
-  cache: 'kestrel-clip-text-v1',
 };
 
 export const BIREFNET_LITE: OptionalModel = {
@@ -247,7 +233,7 @@ export function packFileUrlFromManifest(model: OptionalModel, role: string, mani
   return baseUrl.replace(/\/+$/, '') + asset.path;
 }
 
-export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, CLIP_TEXT, SIGLIP2_BASE, SAM21_TINY];
+export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, SIGLIP2_BASE, SAM21_TINY];
 
 /** Total download for a pack, for an honest size in the offer. */
 export function optionalModelBytes(model: OptionalModel): number {

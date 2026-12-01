@@ -14,8 +14,8 @@
 FROM rust:1.91-slim-bookworm AS native
 WORKDIR /build
 COPY crates/kestrel-raw ./crates/kestrel-raw
-RUN cd crates/kestrel-raw && cargo build --release --locked --bin inflight-develop16 \
- && strip target/release/inflight-develop16
+RUN cd crates/kestrel-raw && cargo build --release --locked --bin inflight-develop16 --bin inflight-jpeg \
+ && strip target/release/inflight-develop16 target/release/inflight-jpeg
 
 # 2. The service (Node 22, glibc to match the native program).
 FROM node:22-bookworm-slim
@@ -34,6 +34,8 @@ COPY src/assets/siglip2/vectors.json ./src/assets/siglip2/vectors.json
 # The WebAssembly decoder stays as the fallback when the native program cannot run.
 COPY src/assets/wasm/kestrel_raw.wasm ./src/assets/wasm/kestrel_raw.wasm
 COPY --from=native /build/crates/kestrel-raw/target/release/inflight-develop16 /usr/local/bin/inflight-develop16
+# InFlight's JPEG encoder (crates/kestrel-raw/src/jpeg_encode.rs): the same bytes as the app saves on every platform.
+COPY --from=native /build/crates/kestrel-raw/target/release/inflight-jpeg /usr/local/bin/inflight-jpeg
 COPY services/processing/package.json ./services/processing/
 # onnxruntime-node for the analyse models: CPU only (no CUDA download), and only this platform's binaries (about 50 MB
 # instead of 560 MB).

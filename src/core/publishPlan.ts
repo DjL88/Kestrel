@@ -98,6 +98,11 @@ export function installerPlatform(name: string): 'mac' | 'windows' | 'android' |
   return null;
 }
 
+/** Exactly one Apple-silicon and one Intel .dmg, named as the release workflow names them (…_aarch64.dmg, …_x64.dmg). */
+export function isMacPair(names: readonly string[]): boolean {
+  return names.length === 2 && names.filter((n) => /_(aarch64|arm64)\.dmg$/i.test(n)).length === 1 && names.filter((n) => /_(x64|x86_64)\.dmg$/i.test(n)).length === 1;
+}
+
 function headerValue(firebase: Record<string, unknown>, source: string, key: string): string | null {
   for (const rule of arr(firebase.headers)) {
     if (!obj(rule) || rule.source !== source) continue;
@@ -153,7 +158,12 @@ export function planDownloads(project: string, version: string | undefined, inst
     const path = `releases/${version}/${file.name}`;
     objects.push({ bucket, path, url: `${GCS}/${bucket}/${path}`, bytes: file.bytes, sha256: file.sha256, cacheControl: 'bucket default (public, max-age=3600)' });
   }
-  for (const [platform, names] of perPlatform) if (names.length > 1) notes.push(`${platform}: ${names.length} files (${names.join(', ')}). The website shows the first; check that is the one you mean.`);
+  for (const [platform, names] of perPlatform) {
+    if (names.length < 2) continue;
+    // The Apple-silicon and Intel Mac apps (release.yml builds both) get a button each on the website (site/index.html).
+    if (platform === 'mac' && isMacPair(names)) { notes.push(`mac: an Apple-silicon and an Intel app (${names.join(', ')}); the website shows a button for each.`); continue; }
+    notes.push(`${platform}: ${names.length} files (${names.join(', ')}). The website shows the first; check that is the one you mean.`);
+  }
   const kept = objects.filter((o) => o.sha256);
   const sha256sums = kept.map((o) => `${o.sha256}  ${o.path.split('/').pop()}`).join('\n') + (kept.length ? '\n' : '');
   if (kept.length) {

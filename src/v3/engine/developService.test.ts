@@ -7,12 +7,13 @@ import test from 'node:test';
 import { createDevelopService, pipelineDevelops, type DevelopDeps } from './developService';
 import { RawDevelopTimedOut } from '../../providers/rawWasm';
 
-function fakes(native: boolean, web: boolean, nativeResult?: Promise<ArrayBuffer>) {
+function fakes(native: boolean, web: boolean, nativeResult?: Promise<ArrayBuffer>, nativeHalfResult?: Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }>) {
   const calls: string[] = [];
   const deps: DevelopDeps = {
     native: () => native,
     web: () => web,
     developNative: async () => { calls.push('native'); return nativeResult ? nativeResult : new ArrayBuffer(16); },
+    developNativeHalf: async () => { calls.push('native-half'); return nativeHalfResult ? nativeHalfResult : { picture: new ArrayBuffer(12), fullSize: { width: 6000, height: 4000 } }; },
     developWasm: async (_file, options) => { calls.push(`wasm:${options.timeoutMs ?? '-'}`); return new ArrayBuffer(32); },
     developWasmHalf: async (_file, options) => { calls.push(`wasm-half:${options.timeoutMs ?? '-'}`); return { picture: new ArrayBuffer(8), fullSize: { width: 40, height: 30 } }; },
   };
@@ -40,14 +41,11 @@ test('the browser develops with WebAssembly, keeping its time limit', async () =
   assert.deepEqual(calls, ['wasm:1234']);
 });
 
-test('the half-size develop is WebAssembly\'s half in the browser, and the full native develop on desktop (no native half yet)', async () => {
-  const head = new ArrayBuffer(16);
-  new DataView(head).setUint32(0, 6000, true);
-  new DataView(head).setUint32(4, 4000, true);
-  const desktop = fakes(true, true, Promise.resolve(head));
+test('the half-size develop is WebAssembly\'s half in the browser, and the native half develop on desktop', async () => {
+  const desktop = fakes(true, true);
   const native = await createDevelopService(desktop.deps).developHalf(raw, { timeoutMs: 1000 });
-  assert.deepEqual(desktop.calls, ['native']);
-  assert.equal(native.picture, head);
+  assert.deepEqual(desktop.calls, ['native-half'], 'never the full develop for an edit, never WebAssembly beside it');
+  assert.equal(native.picture.byteLength, 12);
   assert.deepEqual(native.fullSize, { width: 6000, height: 4000 });
   const browser = fakes(false, true);
   const half = await createDevelopService(browser.deps).developHalf(raw, { timeoutMs: 1234 });
@@ -94,10 +92,10 @@ test('desktop: a native develop past its limit falls back too', async () => {
 });
 
 test('desktop half: a failed native develop falls back to WebAssembly\'s quick half develop', async () => {
-  const { deps, calls } = fakes(true, true, Promise.reject(new Error('IPC error')));
+  const { deps, calls } = fakes(true, true, undefined, Promise.reject(new Error('IPC error')));
   let told = 0;
   const half = await createDevelopService(deps).developHalf(raw, { timeoutMs: 1000, onFallback: () => { told += 1; } });
-  assert.deepEqual(calls, ['native', 'wasm-half:1000']);
+  assert.deepEqual(calls, ['native-half', 'wasm-half:1000']);
   assert.deepEqual(half.fullSize, { width: 40, height: 30 });
   assert.equal(told, 1);
 });

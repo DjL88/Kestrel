@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BIOCLIP2, CLIP_TEXT, OPTIONAL_MODELS, RFDETR_NANO, type OptionalModel } from './optionalModels';
+import { BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, type OptionalModel } from './optionalModels';
 import { packFileUrlFromManifest } from './optionalModels';
-import { checkBuildSettings, checkHosting, installerPlatform, planDownloads, planModelPacks, planPublish, type PublishInput } from './publishPlan';
+import { checkBuildSettings, checkHosting, installerPlatform, isMacPair, planDownloads, planModelPacks, planPublish, type PublishInput } from './publishPlan';
 
 const firebase = JSON.parse(readFileSync(new URL('../../firebase.json', import.meta.url), 'utf8'));
 const publicSite = JSON.parse(readFileSync(new URL('../../config/public-site.json', import.meta.url), 'utf8'));
@@ -60,6 +60,24 @@ test('downloads layout: release folder, SHA256SUMS and a latest.json preview', (
   assert.equal((plan.latestPreview as { files: unknown[] }).files.length, 2);
 });
 
+test('an Apple-silicon and an Intel Mac app are one pair, each with its own button; anything else is flagged', () => {
+  assert.equal(isMacPair(['InFlight_26.12.0_aarch64.dmg', 'InFlight_26.12.0_x64.dmg']), true);
+  assert.equal(isMacPair(['InFlight_26.12.0_aarch64.dmg', 'InFlight_26.12.0_universal.dmg']), false);
+  assert.equal(isMacPair(['InFlight_26.12.0_aarch64.dmg', 'InFlight_26.12.1_aarch64.dmg']), false);
+  const pair = planDownloads('kestrel-hosting', '26.12.0', [
+    { name: 'InFlight_26.12.0_aarch64.dmg', bytes: 1, sha256: sha('a') },
+    { name: 'InFlight_26.12.0_x64.dmg', bytes: 1, sha256: sha('b') },
+  ]);
+  assert.deepEqual(pair.problems, []);
+  assert.ok(pair.notes.some((n) => /button for each/.test(n)));
+  assert.ok(!pair.notes.some((n) => /shows the first/.test(n)));
+  const two = planDownloads('kestrel-hosting', '26.12.0', [
+    { name: 'InFlight_26.12.0_aarch64.dmg', bytes: 1, sha256: sha('a') },
+    { name: 'InFlight_26.12.0_universal.dmg', bytes: 1, sha256: sha('b') },
+  ]);
+  assert.ok(two.notes.some((n) => /shows the first/.test(n)));
+});
+
 test('downloads refuse store-only bundles, unknown files, unsafe names and a bad version', () => {
   const plan = planDownloads('kestrel-hosting', '26.11.4', [
     { name: 'app.aab', bytes: 1, sha256: sha('a') },
@@ -91,7 +109,8 @@ test('every pinned pack gets the exact models-bucket address the signing script 
 
 test('packs with no pinned size are held, and files over the legacy limit need --allow-large', () => {
   const { rows } = planModelPacks('kestrel-hosting', '2026.11.26');
-  for (const r of rows.filter((r) => r.pack === CLIP_TEXT.id)) assert.equal(r.status, CLIP_TEXT.files.model.bytes > 0 ? 'ready' : 'held');
+  const unpinned: OptionalModel = { ...RFDETR_NANO, id: 'unpinned-test', files: { model: { ...RFDETR_NANO.files.model, bytes: 0 } } };
+  assert.deepEqual(planModelPacks('kestrel-hosting', '2026.11.26', [unpinned]).rows.map((r) => r.status), ['held']);
   assert.equal(rows.find((r) => r.pack === BIOCLIP2.id && r.role === 'model')!.status, 'needs-allow-large');
   assert.equal(rows.find((r) => r.pack === BIOCLIP2.id && r.role === 'labels')!.status, 'ready');
 });
