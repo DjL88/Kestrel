@@ -14,6 +14,7 @@ import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
 import { PixelDebug, containedSize, pixelAttrs, upscaleOf, type PixelSize, type PixelSource } from './PixelDebug';
 import { T, say } from './text';
 import { tierWord } from './Tile';
+import { SubjectField } from './SubjectField';
 
 export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst, onEdit }: {
   engine: V3Engine;
@@ -119,6 +120,7 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
             <Icon name="edit" /><span>{photo.picked ? T.cmEdit : T.cmEditAndPick}</span>{!phone && <kbd>Enter</kbd>}
           </button>
         )}
+        {phone && photo.stage === 'measured' && <SubjectField engine={engine} photo={photo} compact />}
         {phone && <p className="v3-hint">{T.chSwipeHint}</p>}
       </div>
       <div className="v3-large-decide">

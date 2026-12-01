@@ -9,12 +9,13 @@
 import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
 import { cameraStars, isYourChoice } from './filters';
-import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
+import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
+import { shownSubjectName, spokenSubjectName, subjectNameOf } from './subjectNames';
 import { copyNumberOf } from './canvasTools';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 import { readinessBadge } from './editStatus';
-import { hasSpeciesGuess, kindWord, speciesWord, useSpeciesNames } from './subjectWords';
+import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
 import type { SpeciesNameIndex } from '../../core/speciesNames';
 import { speciesNameIndex } from '../../providers/speciesNames';
 
@@ -33,12 +34,15 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
   }
 }
 
-/** What the photo shows, for its label: the species (or "May be …"), else the kind; null when nothing is known. */
-export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
+/**
+ * What the photo shows, for its label: the subject name as a plain name (the person's as typed; a species suggestion in
+ * the reader's language, V2's translated names), with "not sure" after it when it is not (never "may be …" in the
+ * name), else the kind; null when nothing is known.
+ */
+export function subjectLine(photo: Pick<V3Photo, 'found' | 'subjectName'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
+  const name = spokenSubjectName(shownSubjectName(subjectNameOf(photo), names));
+  if (name) return name;
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
-  const species = speciesShown(photo.found?.species ?? null, kind);
-  // The species in the reader's language (V2's translated names), else the scientific name; never a guessed translation.
-  if (species) { const name = speciesWord(species.name, names, photo.found?.species?.scientific); return species.sure ? name : say('foundMayBe', { name }); }
   return kind ? kindWord(kind) : null;
 }
 

@@ -31,6 +31,7 @@ import { hybrid } from './hybrid';
 import { cloudAnalyse } from './cloudAnalyse';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { subjects } from './subjects';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -397,4 +398,6 @@ export const source = {
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
+  ...subjects,
 };

@@ -252,3 +252,39 @@
 .v3-choose-menu .v3-menu-item.is-first { font-weight: 800; }
 .v3-menu-item-word { display: inline-flex; align-items: center; gap: 8px; }
 .v3-shell:is([data-layout="phone"], [data-layout="tablet"], [data-input="touch"], [data-input="pen"]) .v3-choose-menu .v3-menu-item { min-height: 48px; font-size: 15px; }
+
+/* The subject field: the plain name you can type over, the "Not sure — check" marker beside it (icon and words, a
+   dashed outline: never colour alone), suggestions under it, and Several photos at once under the selection bar. */
+.v3-subject { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.v3-subject-label { font-size: 0.86em; font-weight: 700; color: var(--text-secondary); }
+.v3-subject-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.v3-subject-box { position: relative; flex: 1 1 12em; min-width: 0; }
+.v3-subject-input {
+  width: 100%; min-height: 36px; padding: 4px 10px; font: inherit; font-weight: 600; color: var(--text-primary);
+  background: var(--bg-input, var(--bg-surface)); border: 1px solid var(--border-default); border-radius: var(--radius-md, 8px);
+}
+.v3-subject[data-sure="false"] .v3-subject-input { border-style: dashed; }
+.v3-subject-mark {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 0.86em; font-weight: 600;
+  border: 1px dashed currentColor; border-radius: 999px; white-space: nowrap;
+}
+.v3-subject-list {
+  position: absolute; z-index: 25; top: calc(100% + 4px); left: 0; right: 0; max-height: 16em; overflow: auto; margin: 0; padding: 4px;
+  list-style: none; background: var(--bg-surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md, 8px);
+  box-shadow: var(--shadow-panel);
+}
+.v3-subject-list li { padding: 6px 8px; cursor: pointer; border-radius: 6px; }
+.v3-subject-list li.is-active, .v3-subject-list li:hover { text-decoration: underline; background: var(--bg-hover, var(--border-subtle)); }
+.v3-shell:is([data-layout="phone"], [data-input="touch"], [data-input="pen"]) .v3-subject-input { min-height: 44px; }
+.v3-shell:is([data-layout="phone"], [data-input="touch"], [data-input="pen"]) .v3-subject-list li { min-height: 44px; display: flex; align-items: center; }
+.v3-bulk-form {
+  flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 8px 0 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+.v3-bulk-form > strong { flex: 1 1 100%; }
+.v3-bulk-label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 14em; min-width: 0; }
+.v3-bulk-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.v3-bulk-parts { display: flex; flex-wrap: wrap; gap: 6px 14px; border: 0; margin: 0; padding: 0; flex: 1 1 100%; }
+.v3-bulk-parts legend { font-weight: 700; margin-bottom: 4px; }
+.v3-bulk-form > .v3-muted { flex: 1 1 100%; margin: 0; }
+@media (forced-colors: active) { .v3-subject-mark { border-color: CanvasText; } }

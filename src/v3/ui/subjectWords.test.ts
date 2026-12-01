@@ -33,7 +33,7 @@ test('a German reader sees the German species name on the tile, from V2\'s table
   assert.equal(speciesWord('Atlantic Puffin', de), 'Papageitaucher');
 });
 
-test('a French reader sees the French name, also inside "may be"', () => {
+test('a French reader sees the French name, also when it is marked not sure', () => {
   const fr = namesFor('fr');
   assert.equal(subjectLine(puffin(0.95), fr), 'Macareux moine');
   const unsure = subjectLine(puffin(SPECIES_SURE_SHARE - 0.2), fr);

@@ -430,3 +430,15 @@
   .v3-shell[data-layout="tablet"] .v3-dock { --v3-dock-width: 260px; }
   .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
 }
+
+/* Settings › About: Credits and Licences, folded until opened; licence texts scroll in their own box. */
+.v3-about-part { margin: 8px 0; }
+.v3-about-part > summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; }
+.v3-about-list { margin: 4px 0 12px; padding-left: 18px; display: grid; gap: 4px; }
+.v3-licence-list { list-style: none; padding-left: 0; gap: 12px; }
+.v3-licence-list .v3-build-info dd { font-family: inherit; }
+.v3-licence-fold > summary { cursor: pointer; min-height: 32px; }
+.v3-licence-text {
+  max-height: 18em; overflow: auto; margin: 6px 0; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: 0.82em; border: 1px solid var(--border-subtle); border-radius: 8px;
+}
