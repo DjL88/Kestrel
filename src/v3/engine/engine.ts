@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
@@ -403,6 +403,11 @@ export function createV3Engine(): V3Engine {
    * The edit's subject should be the same outline Masks and Share use, so an edit that starts while the pipeline is
    * still outlining this photo waits for it, at most OUTLINE_WAIT_MS (the classical subject is used after that).
    */
+  /** A model detector's subject box for this photo, for the eye search (eyePoint.ts); never the AF point alone. */
+  const detectorBoxOf = (rec: Rec): V3Box | null => {
+    const subject = rec.photo.found?.subject;
+    return subject && subject.source === 'detector' && subject.confidence !== 'low' ? subject.box : null;
+  };
   const waitForOutline = (id: string): Promise<void> => {
     if (!inPipeline.has(id) || outlineSettled(id)) return Promise.resolve();
     return new Promise<void>((resolve) => {
@@ -1253,7 +1258,7 @@ export function createV3Engine(): V3Engine {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
-        outline: outlineFor(rec.id),
+        outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
@@ -1325,7 +1330,7 @@ export function createV3Engine(): V3Engine {
     rec.outlineAsked = true;
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'outline', job: (nextJob += 1), id: rec.id, outline, focusBox: rec.photo.exif.focusBox ?? null }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'outline', job: (nextJob += 1), id: rec.id, outline, focusBox: rec.photo.exif.focusBox ?? null, detectorBox: detectorBoxOf(rec) }, [], RENDER_TIMEOUT_MS);
     } catch {
       return;
     }

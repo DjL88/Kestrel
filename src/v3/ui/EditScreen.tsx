@@ -17,7 +17,6 @@ import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
 import { eyeZoomTarget, type EyeZoomOn } from '../engine/eyePoint';
-import { refinedSubject } from '../engine/formats';
 import BrandIcon from '../../v2/ui/icons/BrandIcon';
 import { CanvasToolbar, SteadyLabel, useFullScreen } from './CanvasToolbar';
 import { nextGrid, photoTitle, type GridMode } from './canvasTools';
@@ -162,13 +161,14 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
     setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
   };
-  // Zoom to eye (E): 100% on the likely eye the edit worker found inside the subject (model-free), else on the subject,
-  // and it says which in words (a possible eye as "check it"; a search not yet run is never "none found"). It only moves
-  // the view: it never says the eye is sharp.
+  // Zoom to eye (E): 100% on a distinct eye the edit worker found inside a region known to be the animal (outline,
+  // detector box, AF point, compact subject; model-free), else on that subject, and it says which in words (a search not
+  // yet run is never "none found"; owner, 1 Dec: never a guess on the bank behind). It only moves the view: it never says
+  // the eye is sharp.
   const zoomEye = () => {
     const g = geometry.current;
     if (!g) return;
-    const target = eyeZoomTarget(current?.edit, current?.exif.focusBox, current ? refinedSubject(current)?.box ?? null : null);
+    const target = eyeZoomTarget(current?.edit, current?.exif.focusBox, current?.found ?? null);
     const scale = scaleForPercent(1, g.ratio);
     setZoom({ scale, pan: panForNavigator(target.x, target.y, scale, g.frame, g.content, g.ratio) });
     tell('info', T[EYE_WORDS[target.on]]);
@@ -387,7 +387,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 
 /** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`). */
 const EYE_WORDS = {
-  eye: 'msgZoomEye', possibleEye: 'msgZoomPossibleEye', subject: 'msgZoomNoEyeSubject', subjectNotLooked: 'msgZoomNoEyeLooked',
+  eye: 'msgZoomEye', subject: 'msgZoomNoEyeSubject', subjectNotLooked: 'msgZoomNoEyeLooked',
   focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle', focusStillLooking: 'msgZoomStillFocus', middleStillLooking: 'msgZoomStillMiddle',
   focusNotLooked: 'msgZoomNotLookedFocus', middleNotLooked: 'msgZoomNotLookedMiddle',
 } as const satisfies Record<EyeZoomOn, string>;

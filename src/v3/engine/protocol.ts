@@ -53,6 +53,11 @@ export interface AnalyseJob {
    */
   outline?: OutlineGrid | null;
   /**
+   * A model detector's subject box from the background pipeline (V3Found subject, source 'detector'), when one is in:
+   * Zoom to eye looks for the eye inside it when there is no outline (eyePoint.ts). Never the AF point alone.
+   */
+  detectorBox?: V3Box | null;
+  /**
    * Background lane: hand the 2560 px working copy back (transferred) so the engine can give it to the foreground lane,
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.
    */
@@ -121,7 +126,7 @@ export interface ExportJob {
  * only a moment for it): find the subject again from the kept working copy with the outline, as `analyse` would have.
  * Answers `outlined` (subject null when the outline was not usable here) or `missing` (no working copy kept).
  */
-export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null }
+export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null; detectorBox?: V3Box | null }
 
 /** One file from an export job. */
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
