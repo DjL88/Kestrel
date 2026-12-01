@@ -436,6 +436,14 @@ export function measureDetail(developed: Picture, camera: Picture, mapping: Mapp
   };
 }
 
+/**
+ * The noise an 8-bit picture has from its rounding alone: a uniform error of up to half a level, sigma 1/sqrt(12) of a
+ * level (0.29 / 255). Neither picture is counted as quieter than this, so a camera JPEG whose sky was smoothed below its
+ * own rounding (sigma 0.09 / 255 on the CC0 Z5 II samples) does not turn an invisible difference into "3.7 times the
+ * camera's noise" (captain's decision, 1 Dec 2026).
+ */
+export const QUANTISATION_SIGMA = 1 / Math.sqrt(12) / 255;
+
 export function measureNoise(developed: Picture, camera: Picture, mapping: Mapping, flat: { x: number; y: number }[], size: number): NoiseResult {
   const tiles: NoiseTile[] = flat.map(t => ({
     x: t.x, y: t.y, size,
@@ -445,7 +453,7 @@ export function measureNoise(developed: Picture, camera: Picture, mapping: Mappi
   const k = tiles.map(t => t.kestrel), c = tiles.map(t => t.camera);
   const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
   return {
-    ratio: geomean(tiles.map(t => t.kestrel / Math.max(1e-6, t.camera))),
+    ratio: geomean(tiles.map(t => Math.max(QUANTISATION_SIGMA, t.kestrel) / Math.max(QUANTISATION_SIGMA, t.camera))),
     kestrelSigma8: median(k) * 255,
     cameraSigma8: median(c) * 255,
     tiles,

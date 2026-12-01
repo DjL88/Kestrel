@@ -2218,6 +2218,7 @@ export const cy: AreaTranslation<typeof source> = {
     role: {
       detector: 'Yn dod o hyd i bynciau',
       detectorTandem: 'Ail ddarganfyddwr pynciau',
+      eyes: "Llygaid anifeiliaid",
       mask: 'Masg pwnc',
       fineEdges: "Ymylon manwl y gwrthrych",
       speciesCheck: "Ail farn ar y rhywogaeth",

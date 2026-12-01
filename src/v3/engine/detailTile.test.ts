@@ -38,7 +38,7 @@ for (const [name, recipe] of [
     const session = new DetailSession('a', staged, await stageFull(staged, recipe));
     const rects = [{ x: 0, y: 0, width: 128, height: 128 }, { x: 128, y: 64, width: 128, height: 128 }, { x: 256, y: 192, width: 44, height: 28 }];
     const tiles = session.tiles(recipe, rects);
-    assert.ok(tiles);
+    assert.ok(tiles && tiles !== 'outside');
     for (const tile of tiles) assert.deepEqual(tile.picture.data, cropRgb16(full, tile.rect).data, `tile at ${tile.rect.x},${tile.rect.y}`);
   });
 }
@@ -53,3 +53,31 @@ test('tiles are cached; a changed stage asks for a new develop', async () => {
   for (let i = 0; i < KEEP_TILES + 4; i += 1) session.tiles(recipe, [{ x: i, y: 0, width: 8, height: 8 }]);
   assert.equal(session.tiles({ ...recipe, denoiseOwn: 1 }, [{ x: 0, y: 0, width: 8, height: 8 }]), null);
 });
+
+for (const [name, recipe] of [
+  ['tone and detail', { exposure: 0.4, warmth: 0.2, colour: 0.1, contrast: 0.2, sharpen: 0.6, texture: 0.3, clarity: 0.4 }],
+  ['a lens edit (geometry in the whole frame\'s coordinates)', { exposure: 0.1, warmth: 0, colour: 0, lens: { distortion: 0.3, vignetting: 0.4 } }],
+] as [string, PhotoEdit][]) {
+  test(`a region session's tiles equal the whole render's: ${name}`, async () => {
+    const p = picture(420, 300);
+    const full = whole(p, recipe);
+    // The region develop gives only this part of the full-size picture (with room around the tiles asked for).
+    const region = { x: 90, y: 60, width: 260, height: 200 };
+    const part = cropRgb16(p, region);
+    const at = { x: region.x, y: region.y, fullWidth: p.width, fullHeight: p.height };
+    const session = new DetailSession('a', part, await stageFull(part, recipe, undefined, at), at);
+    assert.deepEqual([session.width, session.height], [420, 300], 'the session speaks in the full picture\'s pixels');
+    assert.deepEqual(session.holds, region);
+    const rects = [{ x: 150, y: 110, width: 64, height: 48 }, { x: 214, y: 110, width: 40, height: 48 }];
+    const tiles = session.tiles(recipe, rects);
+    assert.ok(tiles && tiles !== 'outside');
+    for (const tile of tiles) {
+      const want = cropRgb16(full, tile.rect).data;
+      let worst = 0;
+      for (let i = 0; i < want.length; i += 1) worst = Math.max(worst, Math.abs(tile.picture.data[i] - want[i]));
+      assert.ok(worst <= 1, `tile at ${tile.rect.x},${tile.rect.y}: largest difference ${worst} (16-bit)`);
+    }
+    // A tile it doesn't hold with context: develop the region around it.
+    assert.equal(session.tiles(recipe, [{ x: 0, y: 0, width: 32, height: 32 }], () => false), 'outside');
+  });
+}

@@ -77,6 +77,13 @@ export const PACK_CHECKSUM_HOST = env?.VITE_MODEL_PACK_HOST?.trim() ?? '';
  */
 export const BUNDLED_PACK_IDS: ReadonlySet<string> = new Set((env?.VITE_BUNDLED_PACKS ?? '').split(',').map((id) => id.trim()).filter(Boolean));
 
+/**
+ * The desktop installer carries those packs as installer resources (`<install folder>/models/<file>`, read through the
+ * file system), not inside the app's embedded web files. Set by the desktop build only (scripts/desktop-packs.mjs), so
+ * web and phone builds keep reading `/models/<file>`.
+ */
+export const PACKS_IN_RESOURCES = env?.VITE_PACKS_IN_RESOURCES === '1';
+
 function pinned(prefix: string, file: string, sha256: string, bytes: number): OptionalModelFile {
   const digest = env?.[`VITE_${prefix}_SHA256`] ?? sha256;
   return {
@@ -209,6 +216,26 @@ export const SAM21_TINY: OptionalModel = {
 };
 
 /**
+ * RTMPose-m trained on AP-10K (owner decision 1 Dec 2026: licence accepted): finds the eyes, nose and 14 more body points
+ * of a mammal inside its subject box, for Zoom to eye. It does not cover birds (AP-10K is 54 mammal species), so a bird
+ * goes straight to the camera's focus area. The file is OpenMMLab's own ONNX SDK export of the published checkpoint
+ * (rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206), byte for byte, mirrored on Hugging Face by an
+ * RTMPose author. Input `input` [1, 3, 256, 256] RGB normalised with ImageNet mean and std; outputs `simcc_x` and
+ * `simcc_y` [1, 17, 512] (src/core/animalPose.ts).
+ */
+export const RTMPOSE_AP10K: OptionalModel = {
+  id: 'rtmpose-m-ap10k',
+  name: 'Animal eyes',
+  job: 'Finds a mammal\'s eye inside its subject box, so Zoom to eye lands on it. Birds are not covered: they use the camera\'s focus area.',
+  licence: 'Apache-2.0 (MMPose code and weights); AP-10K annotations CC BY 4.0',
+  source: 'https://huggingface.co/Tau-J/RTMPose/resolve/main/rtmposev1/onnx_sdk/rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206.zip (zip SHA-256 2d75445331cf2f21d6e164430f96ffa765cd874872965ae1736932dda03987f0, end2end.onnx), OpenMMLab\'s ONNX export of https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206.pth',
+  tier: 'phone',
+  fallback: 'the camera\'s focus area, then the middle of the picture or crop',
+  files: { model: pinned('RTMPOSE_AP10K_MODEL', 'rtmpose-m-ap10k-256.onnx', '1cfd1c86e0d9e5d5f95178bcd95ee9a4e8386a624cd3c57519f27ff58cac7f28', 54478120) },
+  cache: 'kestrel-rtmpose-ap10k-v1',
+};
+
+/**
  * The name each SAM 2.1 graph uses for its external-data file (read from the graph). Pass the data file's bytes under
  * this path (onnxruntime `externalData: [{ path, data }]`), whatever name it was published under.
  */
@@ -233,7 +260,7 @@ export function packFileUrlFromManifest(model: OptionalModel, role: string, mani
   return baseUrl.replace(/\/+$/, '') + asset.path;
 }
 
-export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, SIGLIP2_BASE, SAM21_TINY];
+export const OPTIONAL_MODELS: readonly OptionalModel[] = [RFDETR_NANO, EFFICIENTSAM_TI, NAFNET_W32, BIOCLIP2, BIREFNET_LITE, SIGLIP2_BASE, SAM21_TINY, RTMPOSE_AP10K];
 
 /** Total download for a pack, for an honest size in the offer. */
 export function optionalModelBytes(model: OptionalModel): number {

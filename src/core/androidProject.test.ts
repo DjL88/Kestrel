@@ -21,10 +21,14 @@ test('every Android target links with 16 KB page alignment (Google Play requirem
   }
 });
 
-test('desktop-only native crates are never built for Android or iOS', () => {
+test('desktop-only native crates are never built for Android or iOS; InFlight\'s own RAW develop is built for every app', () => {
   const mobileExcluded = cargoToml.split(/^\[/m).find((part) => part.startsWith('target.\'cfg(not(any(target_os = "android", target_os = "ios")))\'.dependencies]'));
   assert.ok(mobileExcluded, 'the desktop-only dependency table exists');
-  for (const crate of ['kestrel-raw', 'kestrel-vision', 'kestrel-sftp', 'rawler', 'nusb']) {
+  // kestrel-raw (pure Rust) is in the phone and tablet apps too since 1 Dec 2026: V3 develops natively there.
+  const general = cargoToml.slice(0, cargoToml.indexOf('[target.'));
+  assert.match(general, /^kestrel-raw = /m, 'kestrel-raw is a general dependency');
+  assert.doesNotMatch(mobileExcluded, /^kestrel-raw =/m);
+  for (const crate of ['kestrel-vision', 'kestrel-sftp', 'rawler', 'nusb']) {
     assert.match(mobileExcluded, new RegExp(`^${crate} =`, 'm'), `${crate} is desktop only`);
     const before = cargoToml.slice(0, cargoToml.indexOf('[target.'));
     assert.doesNotMatch(before, new RegExp(`^${crate} =`, 'm'), `${crate} is not a general dependency`);
