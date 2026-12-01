@@ -5,7 +5,7 @@ export default defineConfig({
   // These specs import source modules by URL (`/src/...`), which only the Vite dev server serves, not the built preview
   // used here. They run against the dev server instead: `npm run test:e2e:dev` (playwright.dev.config.ts).
   testIgnore: [
-    /(verified-asset-.*|v2-dev-.*)\.spec\.ts/,
+    /(verified-asset-.*|v2-dev-.*|v3-dev-.*)\.spec\.ts/,
     // The real model packs are not in git; that spec has its own config (playwright.v3-packs.config.ts).
     /v3-models-real\.spec\.ts/,
     // The golden-path scorecard (npm run golden-path) runs its own checks; they stay out of the required CI job.

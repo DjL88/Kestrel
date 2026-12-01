@@ -1,6 +1,6 @@
 /**
  * Settings: appearance (theme, text size, calm motion, calm readouts, left-handed), how an area is shown on the photo,
- * which gestures are on, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
+ * which gestures are on, whether the graphics processor may draw the edit picture, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
  * pencil), and Learn my style from my library (StyleLearnSection.tsx). Every change applies at once and is kept in this browser only.
  */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
@@ -25,6 +25,7 @@ import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
   type GestureSwitches, type OverlayColour, type OverlayStyle, type ThemeChoice,
 } from './settings';
+import type { GraphicsChoice } from '../../providers/gpu/finishEngine';
 import { T, say } from './text';
 
 function Choice<V extends string | number>({ legend, name, value, options, onChange }: {
@@ -177,6 +178,14 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <h3 id="v3-set-prewarm">{T.prewarmHeading}</h3>
         <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
           onChange={(on) => setPrewarm(savePrewarmEnabled(on))} />
+      </section>
+
+      <section className="v3-settings-section" aria-labelledby="v3-set-graphics" data-testid="v3-graphics">
+        <h3 id="v3-set-graphics">{T.graphicsHeading}</h3>
+        <Choice<GraphicsChoice> legend={T.graphicsWhen} name="v3-graphics" value={settings.graphics}
+          options={[{ value: 'auto', label: T.graphicsAuto }, { value: 'off', label: T.graphicsOff }]}
+          onChange={(graphics) => updateSettings((now) => ({ ...now, graphics }))} />
+        <p className="v3-muted">{T.graphicsNote}</p>
       </section>
 
       <PacksSection open={open} />

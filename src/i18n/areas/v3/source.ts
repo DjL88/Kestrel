@@ -29,6 +29,7 @@ import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { graphics } from './graphics';
 import { cloudAnalyse } from './cloudAnalyse';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
@@ -392,6 +393,8 @@ export const source = {
   ...hybrid,
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
+  // Settings › Graphics processor (Auto / Off) for the edit picture.
+  ...graphics,
   ...cloudAnalyse,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
