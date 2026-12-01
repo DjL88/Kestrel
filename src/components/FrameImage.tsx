@@ -1,6 +1,6 @@
 import { guideEdgeFor, maskCoverageGuide, type MaskGuideStyle } from '../core/maskCoverageGuide';
 import type { Mask } from '../core/maskTypes';
-import { applyCanvasPhotoEdit } from '../core/canvasEdit';
+import { applyCanvasPhotoEdit, applyCanvasPhotoEditInSteps } from '../core/canvasEdit';
 import { preloadTrueDetailAi } from '../core/trueDetailAiCanvas';
 import { frameLayers, visibleLayers } from '../core/layers';
 import { applyFrameLayers } from '../core/layerAssetVault';
@@ -507,8 +507,19 @@ export const FrameImage: React.FC<FrameImageProps> = ({
       // The stage cache (x-std-stage-cache) keeps the picture after noise reduction, dehaze and the other early stages,
       // so dragging a later slider redraws from there. The key names exactly the pixels just drawn on the canvas.
       const sourceKey = JSON.stringify([identity, frame.originalSha256 ?? null, source.currentSrc || source.src, source.naturalWidth, source.naturalHeight, framing, scale]);
-      timedStep('preview:edit', () => applyCanvasPhotoEdit(canvas, frame.edit ?? DEFAULT_EDIT, undefined, { ...fullContext(canvas.width, canvas.height), lensCentre: lens },
-        { cache: liveStageCache(), sourceKey }), { width: canvas.width, height: canvas.height, dragging });
+      const editContext = { ...fullContext(canvas.width, canvas.height), lensCentre: lens };
+      const stageUse = { cache: liveStageCache(), sourceKey };
+      if (dragging) {
+        // A quick picture at the shown size while the hand is moving: one pass, as soon as possible.
+        timedStep('preview:edit', () => applyCanvasPhotoEdit(canvas, frame.edit ?? DEFAULT_EDIT, undefined, editContext, stageUse),
+          { width: canvas.width, height: canvas.height, dragging });
+      } else {
+        // The full-quality picture in steps, the page answering clicks and keys between them: the same pixels as one pass,
+        // without holding the page for the whole draw (1.5 s on the CI runner under load, 30 Nov 2026).
+        const finished = await timedWait('preview:edit', () => applyCanvasPhotoEditInSteps(canvas, frame.edit ?? DEFAULT_EDIT, undefined, editContext, stageUse, () => cancelled),
+          { width: canvas.width, height: canvas.height, dragging, steps: true });
+        if (!finished || cancelled) return;
+      }
       await applyFrameLayers(canvas, frame.overlay, false, frame.edit?.masks);
       if (cancelled) return;
       showLive(canvas);
