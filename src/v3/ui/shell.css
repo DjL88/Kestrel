@@ -226,6 +226,8 @@
 .v3-key-row dd { margin: 0; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .v3-settings-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
 .v3-settings-section h3 { font-size: 1.05em; }
+.v3-build-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; color: var(--text-secondary); }
+.v3-build-info dd { margin: 0; color: var(--text-primary); font-family: ui-monospace, monospace; user-select: text; overflow-wrap: anywhere; }
 .v3-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .v3-choice legend { font-weight: 700; font-size: 0.93em; margin-bottom: 4px; }
 .v3-choice-options { display: flex; flex-wrap: wrap; gap: 6px; }

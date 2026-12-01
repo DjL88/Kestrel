@@ -45,3 +45,9 @@ test('background check is quiet offline and limited to once daily', () => {
   assert.equal(dueForDataCheck(now - 24 * 60 * 60 * 1000, now, true), true);
   assert.equal(dueForDataCheck(now + 1000, now, true), true);
 });
+
+test('a community styles pack is a data asset of its own kind (tools/styles), path under /data/', () => {
+  const pack = { id: 'styles-pack', kind: 'styles-pack', version: '2026.11.30', path: '/data/styles/styles-pack-r1.json', bytes: 4096, sha256: sha };
+  assert.equal(parseDataManifest({ ...base, assets: [...base.assets, pack] })?.assets[1].kind, 'styles-pack');
+  assert.equal(parseDataManifest({ ...base, assets: [{ ...pack, kind: 'styles' }] }), null);
+});

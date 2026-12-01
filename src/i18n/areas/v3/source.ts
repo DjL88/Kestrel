@@ -22,6 +22,7 @@ import { canvas } from './canvas';
 import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
+import { cloudJobs } from './cloudJobs';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -382,6 +383,8 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
+  ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
 };

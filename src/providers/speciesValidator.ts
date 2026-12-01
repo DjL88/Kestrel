@@ -6,7 +6,7 @@ import { speciesLabelsForRegions } from '../core/speciesArea';
 import { checkGroupLabels, checkValidatorLabels, compareSpecies, groupFileNames, type SpeciesVerdict, type ValidatorLabels } from '../core/speciesValidator';
 import type { SquareCrop } from '../core/subjectCrop';
 import { friendlyToolError } from '../core/toolErrors';
-import { isDesktopApp, isMobileShell } from './desktopShell';
+import { packDeviceTier } from './desktopShell';
 import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type OptionalModelStatus } from './optionalModels';
 import { createOffThreadSession, type OffThreadSession } from './offThreadSession';
 
@@ -19,7 +19,7 @@ import { createOffThreadSession, type OffThreadSession } from './offThreadSessio
 interface Loaded { session: OffThreadSession; labels: ValidatorLabels; groups: SpeciesLabel[][] }
 let loading: Promise<Loaded> | null = null;
 
-const offeredHere = () => optionalModelFitsDevice(BIOCLIP2, isDesktopApp() && !isMobileShell() ? 'desktop' : 'phone');
+const offeredHere = () => optionalModelFitsDevice(BIOCLIP2, packDeviceTier());
 
 export async function validatorStatus(): Promise<OptionalModelStatus> {
   return offeredHere() ? optionalModelStatus(BIOCLIP2) : 'unavailable';
