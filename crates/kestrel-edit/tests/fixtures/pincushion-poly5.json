@@ -1,0 +1,30 @@
+{
+ "width": 80,
+ "height": 64,
+ "seed": 11,
+ "rows": null,
+ "recipe": {
+  "own": 0,
+  "chroma": 0,
+  "chromaRadius": 1,
+  "luma": 0,
+  "lens": {
+   "distortion": -0.7,
+   "profile": {
+    "name": "Synthetic 5",
+    "distortion": {
+     "model": "poly5",
+     "k": [
+      0.02,
+      -0.01
+     ],
+     "scale": 1.1
+    }
+   }
+  },
+  "lateralCa": {
+   "red": -0.3,
+   "blue": 0.9
+  }
+ }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "kestrel-edit-wasm"
+version = "26.12.0"
+description = "Kestrel's edit stage (crates/kestrel-edit) as WebAssembly (WASI), for the web app"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+# One thread per instance: the browser build has no threads without cross-origin isolation, which Kestrel doesn't
+# require. Same samples as the threaded native build.
+kestrel-edit = { path = "../kestrel-edit", default-features = false }
+
+[profile.release]
+# A panic becomes a trap the caller catches; it then starts a fresh instance.
+panic = "abort"
+opt-level = 3
+lto = true
+codegen-units = 1
