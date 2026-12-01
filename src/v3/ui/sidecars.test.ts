@@ -32,6 +32,8 @@ test('reading: stars only where there are none, a pick only where nothing is dec
   // Waits while the photo is not here yet or still being read (its kept choices come back first).
   assert.deepEqual(sidecarStep('A.NEF', words, [], false), { kind: 'wait' });
   assert.deepEqual(sidecarStep('A.NEF', words, [photo({ id: 'p1', name: 'A.NEF', stage: 'arriving' })], true), { kind: 'wait' });
+  // Measured is not enough: the kept choices are read separately and may answer later (a cold store).
+  assert.deepEqual(sidecarStep('A.NEF', words, [photo({ id: 'p1', name: 'A.NEF', restored: false })], true), { kind: 'wait' });
   // Never came, unreadable, or two photos with that name: left, and counted.
   assert.deepEqual(sidecarStep('A.NEF', words, [], true), { kind: 'skip' });
   assert.deepEqual(sidecarStep('A.NEF', words, [photo({ id: 'p1', name: 'A.NEF', stage: 'unreadable' })], true), { kind: 'skip' });

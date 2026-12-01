@@ -588,9 +588,13 @@ export function createV3Engine(): V3Engine {
   };
 
   const restore = async (rec: Rec) => {
-    const saved = await store.read(rec.key);
-    if (!saved || !live(rec)) return;
-    const patch: Partial<V3Photo> = {};
+    // `restored` turns true only once the kept choices are back (or there are none, or the store could not be read), so
+    // anything that fills in choices from elsewhere (XMP sidecars) waits for it and never overrides the person's own.
+    let saved: Awaited<ReturnType<typeof store.read>> = null;
+    try { saved = await store.read(rec.key); } catch { saved = null; }
+    if (!live(rec)) return;
+    if (!saved) { setPhoto(rec, { restored: true }); return; }
+    const patch: Partial<V3Photo> = { restored: true };
     if (!rec.touched.decision) patch.decision = saved.decision;
     if (!rec.touched.rating) patch.rating = saved.rating;
     if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
@@ -875,7 +879,7 @@ export function createV3Engine(): V3Engine {
     const photo: V3Photo = {
       id, name: file.name, size: file.size, kind: kindFromName(file.name), stage: 'arriving', exif: {},
       thumbUrl: null, measures: null, groupId: id, groupRank: 0, groupSize: 1, scene: 0, tier: null,
-      decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null,
+      decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null, restored: false,
     };
     const rec: Rec = {
       id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,

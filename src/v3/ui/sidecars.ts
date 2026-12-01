@@ -60,7 +60,7 @@ export async function readSidecar(file: File, parse: typeof readPhotoSidecar = r
   }
 }
 
-export type SidecarPhoto = Pick<V3Photo, 'id' | 'name' | 'stage' | 'decision' | 'rating'> & { copyOf?: string | null };
+export type SidecarPhoto = Pick<V3Photo, 'id' | 'name' | 'stage' | 'decision' | 'rating'> & { copyOf?: string | null; restored?: boolean };
 
 /** What to do with one sidecar now: wait for its photo, use it, or leave it (said once at the end). */
 export type SidecarStep =
@@ -69,8 +69,9 @@ export type SidecarStep =
   | { kind: 'apply'; id: string; rating: number | null; keep: boolean; rejectLeft: boolean };
 
 /**
- * One waiting sidecar against the photos now. Its photo must be read first (so the choices kept from an earlier session
- * are back and win); `finished` says nothing more is being added, so a photo that never came is given up on.
+ * One waiting sidecar against the photos now. Its photo must be read and its choices kept from an earlier session must
+ * be back (the engine's `restored`, which is separate from the read: a cold store can answer after the measure), so the
+ * person's own choices win; `finished` says nothing more is being added, so a photo that never came is given up on.
  * Stars come in only where the photo has none, a pick only where nothing is decided; a reject is never applied.
  */
 export function sidecarStep(target: string, words: SidecarWords, photos: readonly SidecarPhoto[], finished: boolean): SidecarStep {
@@ -80,6 +81,7 @@ export function sidecarStep(target: string, words: SidecarWords, photos: readonl
   if (!photo) return finished ? { kind: 'skip' } : { kind: 'wait' };
   if (photo.stage === 'arriving') return { kind: 'wait' };
   if (photo.stage === 'unreadable') return { kind: 'skip' };
+  if (photo.restored === false) return { kind: 'wait' };
   const rating = words.rating !== undefined && words.rating > 0 && photo.rating === 0 ? words.rating : null;
   const keep = words.decision === 'keep' && photo.decision === null;
   const rejectLeft = words.decision === 'reject' && photo.decision === null;
