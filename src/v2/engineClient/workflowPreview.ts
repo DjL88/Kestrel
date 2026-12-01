@@ -58,6 +58,15 @@ export function openV3Preview(): void {
   window.location.assign(v3PageUrl(window.location.pathname));
 }
 
+/**
+ * Where the desktop app should open at start when it is showing V2 at this path: V3's page while Open InFlight V3 is on,
+ * so the choice holds over a restart; null to stay in V2 (switch off, or not the desktop app). V3's Back to InFlight V2
+ * switches it off first, so coming back never bounces to V3 again.
+ */
+export function v3StartPage(pathname: string, desktop: boolean, storage: Pick<Storage, 'getItem'> | null | undefined): string | null {
+  return desktop && workflowPreviewOn('v3Desktop', storage) ? v3PageUrl(pathname) : null;
+}
+
 /** V3's Back to InFlight V2: switch the preview off, so V2's Settings says Off, and go back to V2. */
 export function leaveV3Preview(): void {
   setPreview('v3Desktop', false);

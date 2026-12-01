@@ -16,7 +16,7 @@ import {
 } from '../../core/optionalModels';
 import type { LicenceVerdict } from '../../core/featureSwitches';
 import { decideV3Pack, v3Pack, v3PackById, v3PackPermitted, type V3ModelChoices, type V3ModelRole, type V3PackDecision } from '../../core/v3ModelPacks';
-import { isDesktopApp, isMobileShell } from '../desktopShell';
+import { packDeviceTier } from '../desktopShell';
 import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
@@ -42,13 +42,8 @@ const permitted = (packId: string, registry?: LicenceRegistry): OptionalModel =>
   return model;
 };
 
-/**
- * Development and browser proofs only: a build made with VITE_V3_PACKS_ANY_DEVICE=1 lets a plain browser use the
- * desktop-tier packs (licence, owner switch, consent and the SHA-256 checks still apply). Never set for a shipped build.
- */
-const PACKS_ANY_DEVICE = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_V3_PACKS_ANY_DEVICE === '1';
-
-export const thisDevice = (): ModelTier => (PACKS_ANY_DEVICE || (isDesktopApp() && !isMobileShell()) ? 'desktop' : 'phone');
+/** Desktop or phone tier for the packs (src/providers/desktopShell.ts packDeviceTier: one rule for every pack). */
+export const thisDevice = (): ModelTier => packDeviceTier();
 
 // ---- Consent: one line on first use, remembered on this device ------------------------------------------------------
 

@@ -1,0 +1,68 @@
+/**
+ * Settings › Cloud processing: off by default. The service's address first, then the switch (it says what it needs
+ * while it cannot be switched on), and, when the service needs one, an access token (kept for this window only).
+ * The address is checked when the person leaves the field, never while they type; if an address that no longer works
+ * switches cloud off, the section says so. "Check service" asks it what it can do. Every save still asks before
+ * anything is sent (share/CloudConfirm.tsx).
+ */
+import { useState } from 'react';
+import { parseProcessingEndpoint } from '../../core/processingTarget';
+import { fetchServiceAbout } from '../../providers/processingRunner';
+import { readProcessingSettings, readProcessingToken, saveProcessingSettings, saveProcessingToken } from '../../providers/processingSettings';
+import { T, say } from './text';
+
+export function CloudSection() {
+  const [settings, setSettings] = useState(() => readProcessingSettings());
+  const [address, setAddress] = useState(settings.endpoint ?? '');
+  const [token, setToken] = useState(() => readProcessingToken() ?? '');
+  const [status, setStatus] = useState<string | null>(null);
+  /** Said when leaving the field turned cloud off because the address no longer works. */
+  const [switchedOff, setSwitchedOff] = useState(false);
+  const saved = settings.endpoint;
+
+  const keep = (cloudEnabled: boolean, endpoint: string | null) => setSettings(saveProcessingSettings({ cloudEnabled, endpoint }));
+  /** Leaving the address field: keep a valid address; an invalid one switches cloud off, and says so. */
+  const commit = () => {
+    const valid = parseProcessingEndpoint(address);
+    if (valid === saved) return;
+    if (!valid && settings.cloudEnabled) setSwitchedOff(true);
+    if (valid) setSwitchedOff(false);
+    keep(settings.cloudEnabled && !!valid, valid);
+    setStatus(null);
+  };
+  const check = async () => {
+    setStatus(T.cloudChecking);
+    const about = saved ? await fetchServiceAbout(saved) : null;
+    setStatus(!about ? T.cloudNoAnswer : about.concurrency === 1 ? T.cloudReadyOne : say('cloudReady', { count: about.concurrency }));
+  };
+
+  return (
+    <section className="v3-settings-section" aria-labelledby="v3-set-cloud" data-testid="v3-cloud-settings">
+      <h3 id="v3-set-cloud">{T.cloudHeading}</h3>
+      <label className="v3-field">
+        <span>{T.cloudAddress}</span>
+        <input type="url" inputMode="url" spellCheck={false} autoComplete="off" placeholder="https://" value={address} data-testid="v3-cloud-address"
+          onChange={(event) => setAddress(event.currentTarget.value)} onBlur={commit}
+          onKeyDown={(event) => { if (event.key === 'Enter') commit(); }} />
+      </label>
+      {switchedOff && <p className="v3-muted" role="status" data-testid="v3-cloud-switched-off">{T.cloudSwitchedOff}</p>}
+      <label className="v3-switch-row">
+        <input type="checkbox" role="switch" checked={settings.cloudEnabled} disabled={!saved} data-testid="v3-cloud-switch"
+          aria-describedby="v3-cloud-switch-note" onChange={(event) => { setSwitchedOff(false); keep(event.currentTarget.checked, saved); }} />
+        <span className="v3-switch-text">
+          <span>{T.cloudSwitch}</span>
+          <span className="v3-muted" id="v3-cloud-switch-note">{!saved ? T.cloudNeedsAddress : !settings.cloudEnabled ? T.cloudOffNote : ''}</span>
+        </span>
+        <span className="v3-switch-word" aria-hidden="true">{settings.cloudEnabled ? '✓' : ''}</span>
+      </label>
+      <label className="v3-field">
+        <span>{T.cloudToken}</span>
+        <input type="password" autoComplete="off" spellCheck={false} value={token} data-testid="v3-cloud-token"
+          onChange={(event) => { setToken(event.currentTarget.value); saveProcessingToken(event.currentTarget.value || null); }} />
+        <span className="v3-muted">{T.cloudTokenNote}</span>
+      </label>
+      <button type="button" className="v3-shell-button" disabled={!saved} onClick={() => void check()} data-testid="v3-cloud-check">{T.cloudCheck}</button>
+      {status && <p className="v3-muted" role="status" aria-live="polite" data-testid="v3-cloud-status">{status}</p>}
+    </section>
+  );
+}

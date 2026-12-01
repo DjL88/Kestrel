@@ -29,6 +29,8 @@ jobs:
       - run: python -m unittest discover -s scripts -p 'test_*.py'
       - run: python -m unittest discover -s tools/cull-evidence
       - run: python -m unittest discover -s tools/raw-evidence
+      # Community styles pipeline (tools/styles): synthetic data only, numpy.
+      - run: python -m unittest discover -s tools/styles -p 'test_*.py'
       # Denoiser training tools: catalogue reading, noise calibration and dataset building. The training tests need
       # torch and skip themselves here; run them locally (see tools/denoise-training/README.md).
       - run: python -m unittest discover -s tools/denoise-training -p 'test_*.py'

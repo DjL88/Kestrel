@@ -11,6 +11,21 @@ export const isMobileShell = () => isDesktopApp() && typeof navigator !== 'undef
  */
 export const canNestWorkers = () => !isDesktopApp();
 
+/**
+ * Which optional model packs this device takes: 'desktop' in the desktop app, 'phone' on a phone or tablet and in an
+ * ordinary browser. Desktop-only packs (SAM 2.1, BioCLIP 2) are offered in the desktop app; a development or test build
+ * may also offer them in a desktop browser (`VITE_V3_DESKTOP_PACKS_IN_BROWSER=1`, never set for a release), so the
+ * same onnxruntime-web path the desktop app's web view runs can be measured in Chromium. A phone never gets them.
+ */
+const devEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
+const desktopPacksInBrowser = devEnv?.VITE_V3_DESKTOP_PACKS_IN_BROWSER === '1';
+/** Development proofs only (Worker B, #2079): `VITE_V3_PACKS_ANY_DEVICE=1` offers the desktop packs on any device. */
+const packsAnyDevice = devEnv?.VITE_V3_PACKS_ANY_DEVICE === '1';
+const phoneLike = () => typeof navigator !== 'undefined'
+  && (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && !globalThis.matchMedia?.('(pointer: fine)').matches));
+export const packDeviceTier = (): 'desktop' | 'phone' =>
+  (packsAnyDevice || (isDesktopApp() ? !isMobileShell() : desktopPacksInBrowser && !phoneLike()) ? 'desktop' : 'phone');
+
 /** InFlight's RAW pipeline is compiled into this shell natively (Windows, macOS, Linux). Same code as the WebAssembly one. */
 export const hasNativeRaw = () => isDesktopApp() && !isMobileShell();
 

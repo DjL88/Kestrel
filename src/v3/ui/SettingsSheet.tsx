@@ -14,7 +14,9 @@ import {
 import { commandById, type V3CommandId } from './input/commands';
 import { lastPointerKind, subscribePointerKind } from './input/pen';
 import { slotName } from './KeySheet';
+import { BuildInfoSection } from './BuildInfoSection';
 import { PacksSection } from './PacksSection';
+import { CloudSection } from './CloudSection';
 import { Sheet } from './Sheet';
 import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
@@ -169,6 +171,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
 
       {learningSection}
 
+      <CloudSection />
+
       <section className="v3-settings-section" aria-labelledby="v3-set-language">
         <h3 id="v3-set-language">{T.languageHeading}</h3>
         <label className="v3-field">
@@ -205,6 +209,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <p className="v3-muted">{T.penHint}</p>
         {pointer && <p className="v3-muted">{say('penSeen', { kind: pointer === 'pen' ? T.inputPen : pointer === 'touch' ? T.inputTouch : T.inputMouse })}</p>}
       </section>
+
+      <BuildInfoSection />
     </Sheet>
   );
 }

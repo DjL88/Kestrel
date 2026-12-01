@@ -320,6 +320,23 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.snapshot().jobs.some((j) => j.id === jobId), false);
   });
 
+  await t.test('a cloud route takes only confirmed RAWs: a JPEG in the same export runs here and nothing is sent', async () => {
+    const realFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async () => { calls += 1; throw new Error('no network expected'); }) as typeof fetch;
+    try {
+      const service = { service: 'inflight-processing' as const, protocol: 2, kinds: ['export' as const], maxInputBytes: 1e9, keepsCopies: false, concurrency: 2, directMaxBytes: 1e6, uploads: true, msPerMegapixel: null };
+      const done = await engine.exportPhotos({
+        photoIds: [b], format: 'jpeg', longEdge: null, quality: 0.9, formats: ['full'],
+        cloud: { endpoint: 'http://127.0.0.1:9', service, photoIds: [b], stillOn: () => true },
+      }, () => undefined);
+      assert.equal(calls, 0);
+      assert.deepEqual(done.cloud, { sent: 0, returned: 0, fellBack: [], copiesDeletedConfirmed: 0, onDevice: 1 });
+      assert.equal(done.files!.length, 1);
+      assert.equal(done.files![0].place, 'device');
+    } finally { globalThis.fetch = realFetch; }
+  });
+
   await t.test('an export given a place already chosen saves there and asks nothing itself', async () => {
     const saved: string[] = [];
     const jobId = engine.startExport({
@@ -422,7 +439,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.makeCopy('nope'), null);
   });
 
-  await t.test('a Share save goes ahead of the edit queue: the photo it needs is edited first, other edits wait', async () => {
+  await t.test('a Share save goes ahead of the edit queue: the photo it needs is edited first, background edits wait', async () => {
     engine.addFiles([jpeg('c.jpg'), jpeg('d.jpg')]);
     await settle(() => engine.snapshot().counts.measured === 4);
     const [c, d] = engine.snapshot().photos.filter((p) => p.name === 'c.jpg' || p.name === 'd.jpg').map((p) => p.id);
@@ -440,12 +457,34 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     });
     await settle(() => preparedStatus !== '');
     assert.equal(preparedStatus, 'ready', 'edited first, at the save\'s priority');
-    engine.editNow(d);
+    const status = () => engine.snapshot().photos.find((p) => p.id === d)!.edit.status;
+    // A background edit (the pick queue) waits while the save runs...
+    engine.setPicked(d, true);
+    engine.editPicks();
     await new Promise((resolve) => setTimeout(resolve, 400));
-    assert.equal(engine.snapshot().photos.find((p) => p.id === d)!.edit.status, 'queued', 'other edits wait while the save runs');
+    assert.equal(status(), 'queued', 'background edits wait while the save runs');
+    // ...but a photo asked for now goes ahead of it (heavyLock.ts: class 1 before an export's class 2).
+    engine.editNow(d);
+    await settle(() => status() === 'ready');
+    assert.equal(engine.snapshot().jobs.find((j) => j.id === id)?.status, 'running', 'while the save still runs');
     release();
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
-    await settle(() => engine.snapshot().photos.find((p) => p.id === d)!.edit.status === 'ready');
+  });
+
+  await t.test('"Edit N picks" then Edit opening on the first pick in the same task: that pick is analysed in the foreground lane', async () => {
+    engine.addFiles([jpeg('first-pick.jpg')]);
+    await settle(() => Boolean(engine.snapshot().photos.find((p) => p.name === 'first-pick.jpg')?.measures));
+    const e = engine.snapshot().photos.find((p) => p.name === 'first-pick.jpg')!.id;
+    engine.setPicked(e, true);
+    const before = sent.length;
+    // PickBar queues the picks, then Edit mounts and puts the first pick on screen (React flushes that in a microtask).
+    engine.editPicks();
+    queueMicrotask(() => engine.setFocus(e));
+    await settle(() => engine.snapshot().photos.find((p) => p.id === e)!.edit.status === 'ready');
+    const analyses = sent.slice(before).filter((s) => s.job.type === 'analyse' && (s.job as { id: string }).id === e);
+    assert.deepEqual(analyses.map((s) => s.lane), ['foreground'], 'the photo on screen gets its exact picture, not a background hand-over');
+    assert.ok(engine.exactBitmap(e), 'its exact picture is there to draw');
+    engine.setFocus(null);
   });
 
   await t.test('a Share save is ONE job counting files: the engine export inside it adds no job, and its receipt lists formats', async () => {

@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3CloudTally, V3Decision, V3DetailTile, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
@@ -31,15 +31,18 @@ import { createDevelopService } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
+import { inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
 import { nativeMachine } from '../../providers/nativeResourceSample';
 import { canNestWorkers } from '../../providers/desktopShell';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
+  autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
@@ -130,6 +133,13 @@ interface Rec {
   /** Copies remembered from an earlier session, made once this original has been measured. */
   /** Saved copies of an original still to come back. Their numbers are reserved from the start; `loading` until read. */
   pendingCopies: { n: number; saved: PersistedPhoto | null; loading?: boolean }[];
+  /**
+   * A SAM 2.1 subject that arrived after this photo was analysed with the classical one (see lateOutline): both automatic
+   * results, so Undo and Redo show the subject each step uses, and whether "Use it" is on offer.
+   */
+  subjects?: { classical: V3AutoResult; outline: V3AutoResult; classicalMask: string | null; outlineMask: string | null; offered: boolean };
+  /** The late outline has been asked for (once per analysis). */
+  outlineAsked?: boolean;
 }
 
 const emptyEdit = (): V3EditState => ({
@@ -312,6 +322,7 @@ export function createV3Engine(): V3Engine {
       rec.photo = { ...rec.photo, ready: pipeline.readiness(id), ...(sameFound(found, rec.photo.found) ? {} : { found: found ?? undefined }) };
       changed();
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
+      if (!rec.outlineAsked && outlineFor(id)) void lateOutline(rec);
       syncLanes();
     },
   });
@@ -612,7 +623,7 @@ export function createV3Engine(): V3Engine {
    * A RAW with no embedded preview, measured from a picture developed from its sensor data. The develop is full size,
    * so it runs under the one-at-a-time lock, which is held until a measure worker of its own has shrunk the picture.
    */
-  const measureFromSensor = (rec: Rec, exif: V3Exif) => runHeavy(async () => {
+  const measureFromSensor = (rec: Rec, exif: V3Exif) => runHeavy(HEAVY.sensorMeasure, async () => {
     if (!live(rec)) return;
     let reply: MeasureReply;
     try {
@@ -1049,34 +1060,18 @@ export function createV3Engine(): V3Engine {
 
   // ---------------------------------------------------------------- the one-at-a-time lock for full-size pictures
 
-  let heavy: Promise<unknown> = Promise.resolve();
-  const runHeavy = <T>(work: () => Promise<T>): Promise<T> => {
-    const result = heavy.then(work, work);
-    heavy = result.catch(() => undefined);
-    return result;
-  };
+  // Served by class, then arrival (heavyLock.ts): 100%, then the photo on screen, export files, background edits, and
+  // last the sensor measure of a RAW with no preview. A running job is never pre-empted.
+  const heavy = createHeavyLock();
+  const runHeavy = <T>(cls: HeavyRank, work: () => Promise<T>): Promise<T> => heavy.run(cls, work);
 
   /** Take the lock and keep it until the returned release is called (the 100% detail stage lives that long). */
-  const holdHeavy = (): Promise<() => void> => new Promise((granted) => {
-    void runHeavy(() => new Promise<void>((release) => { granted(release); }));
-  });
+  const holdHeavy = (): Promise<() => void> => heavy.hold(HEAVY.detail);
 
   // ---------------------------------------------------------------- the drag pause (scheduler.ts)
 
+  // New background work waits while a slider is held and for 1 s after the last one (startWait, by the edit pump).
   let drag = idleDrag();
-  /** Resolves when new background work may start: no slider held, 1 s after the last one, editing not paused. */
-  const backgroundGate = async () => {
-    const asked = now();
-    for (;;) {
-      if (disposed) return;
-      const gate = backgroundMayStart(drag, now());
-      // The photo on screen goes first: the batch waits while its new picture is on its way (bounded, never for ever).
-      const focus = focusId ? byId.get(focusId)?.photo.edit ?? null : null;
-      if (gate.ok && !editPaused && yieldToFocus(focus, now() - asked)) { await new Promise((resolve) => setTimeout(resolve, 100)); continue; }
-      if (gate.ok && !editPaused) return;
-      await new Promise((resolve) => setTimeout(resolve, gate.ok ? 250 : Math.max(50, gate.waitMs)));
-    }
-  };
 
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
   const openSource = async (rec: Rec, forExport: boolean) => {
@@ -1234,19 +1229,121 @@ export function createV3Engine(): V3Engine {
     else if (rec.id === focusId) upgradeToExact(rec); // opened while the background lane had it
     // Auto asked for while it was being prepared as shot (the Auto button, or "Auto edit all"): applied now, one Undo step.
     if (rec.autoAsked) { rec.autoAsked = false; if (startStrength < 1) autoEdit(rec.id); }
+    // A fresh analysis: any earlier late outline belongs to the old one. One that is in now but was not in time is used.
+    rec.subjects = undefined;
+    rec.outlineAsked = false;
+    void lateOutline(rec);
+  };
+
+  /**
+   * The pipeline's SAM 2.1 outline arrived after this photo was analysed with the classical subject (Edit waits only
+   * OUTLINE_WAIT_MS for it; the browser encoder takes longer). The subject is found again from the kept working copy.
+   * When the picture does not use the automatic subject, it simply becomes the subject Masks and Share use (nothing on
+   * screen changes). When it does, the picture the person is judging is never changed unasked: Masks offers "Use it",
+   * one Undo step (useBetterSubject). Masks painted by hand, and the person's own areas, are never replaced.
+   */
+  const lateOutline = async (rec: Rec) => {
+    const auto = rec.photo.edit.auto;
+    const status = rec.photo.edit.status;
+    const outline = outlineFor(rec.id);
+    if (!outline || !auto || rec.outlineAsked || auto.subject?.method === 'subject-outline' || (status !== 'ready' && status !== 'left-as-shot')) return;
+    rec.outlineAsked = true;
+    let reply: EditReply;
+    try {
+      reply = await askEdit('foreground', { type: 'outline', job: (nextJob += 1), id: rec.id, outline, focusBox: rec.photo.exif.focusBox ?? null }, [], RENDER_TIMEOUT_MS);
+    } catch {
+      return;
+    }
+    if (reply.type !== 'outlined' || !reply.subject || !live(rec) || rec.photo.edit.auto !== auto) return;
+    const subject = reply.subject;
+    const better: V3AutoResult = { ...auto, subject, recipe: withAutoSubjectGrid(auto.recipe, subject.grid, subject.confidence) };
+    const outlineMask = reply.mask ? urlFor(reply.mask) : null;
+    const offered = usesAutoSubject(presentOf(rec).recipe);
+    rec.subjects = { classical: auto, outline: better, classicalMask: rec.photo.edit.maskUrl, outlineMask, offered };
+    if (offered) setEdit(rec, { betterSubject: true });
+    else setEdit(rec, { auto: better, maskUrl: outlineMask ?? rec.photo.edit.maskUrl, betterSubject: false });
+  };
+
+  /** Masks' "Use it": the late SAM 2.1 subject replaces the classical one in Auto's subject masks, one Undo step. */
+  const useBetterSubject = (id: string) => {
+    const rec = byId.get(id);
+    const pair = rec?.subjects;
+    const subject = pair?.outline.subject;
+    if (!rec || !pair?.offered || !subject) return;
+    pair.offered = false;
+    setEdit(rec, { auto: pair.outline, maskUrl: pair.outlineMask ?? rec.photo.edit.maskUrl, betterSubject: false });
+    const present = presentOf(rec);
+    applyStep(rec, {
+      ...present, recipe: withAutoSubjectGrid(present.recipe, subject.grid, subject.confidence),
+      ...(present.manual ? { manual: withAutoSubjectGrid(present.manual, subject.grid, subject.confidence) } : {}),
+    });
+  };
+
+  /** After Undo or Redo: the automatic subject (and the offer) that matches the step now shown. */
+  const syncSubject = (rec: Rec, step: EditStep) => {
+    const pair = rec.subjects;
+    const grid = pair ? autoSubjectGridOf(step.recipe) : null;
+    if (!pair || !grid) return;
+    if (grid === pair.outline.subject?.grid.data && rec.photo.edit.auto !== pair.outline) {
+      pair.offered = false;
+      setEdit(rec, { auto: pair.outline, maskUrl: pair.outlineMask ?? rec.photo.edit.maskUrl, betterSubject: false });
+    } else if (grid === autoSubjectGridOf(pair.classical.recipe) && rec.photo.edit.auto !== pair.classical) {
+      pair.offered = true;
+      setEdit(rec, { auto: pair.classical, maskUrl: pair.classicalMask, betterSubject: true });
+    }
   };
 
   const partsState = (auto: PhotoEdit, off: readonly V3AutoPart[] | undefined) => autoPartsIn(auto).map((part) => ({ part, on: !(off ?? []).includes(part) }));
 
-  /** Exports (and Share saves) running now. While any runs, the edit queue waits for them. */
+  /** Drops queue entries no longer waiting for an edit, and gives the photo now at the head. */
+  const editQueueHead = (): Rec | undefined => {
+    for (;;) {
+      const rec = byId.get(editQueue[0]);
+      if (!editQueue.length || (rec && rec.photo.edit.status === 'queued')) return rec;
+      editQueue.shift();
+    }
+  };
+
+  /** Exports (and Share saves) running now. While any runs, background edits wait for them (startWait). */
   let exportsActive = 0;
-  const exportGate = () => new Promise<void>((resolve) => {
-    const check = () => {
-      if (disposed || exportsActive === 0 || byId.get(editQueue[0])?.exportWanted) resolve();
-      else setTimeout(check, 100);
-    };
-    check();
-  });
+
+  /**
+   * The pump's class, read when the slot comes free: that of the photo then at the head of the queue (heavyLock.ts).
+   * The photo on screen or one asked for now is class 1; a photo an export needs is edited as part of that export, class
+   * 2, alongside its files; other work is a background edit, class 3. So "an export goes first" is the lock's own order,
+   * not a second queue.
+   */
+  const pumpClass = (): HeavyClass => {
+    const head = editQueueHead();
+    if (!head) return HEAVY.backgroundEdit;
+    if (head.id === focusId) return HEAVY.focusedEdit;
+    if (head.exportWanted) return HEAVY.exportFile;
+    return analyseLane(head) === 'foreground' ? HEAVY.focusedEdit : HEAVY.backgroundEdit;
+  };
+
+  /**
+   * How long the photo at the head of the queue must wait before it may ask for the slot (0: it may start now). The photo
+   * on screen, one asked for now and one an export needs start at once. New background work waits while a slider is held
+   * (and a second after), while editing is paused, and while an export runs, so it cannot take the slot in the gap
+   * between two export files.
+   */
+  const startWait = (rec: Rec): number => {
+    if (rec.exportWanted || analyseLane(rec) === 'foreground') return 0;
+    const gate = backgroundMayStart(drag, now());
+    if (!gate.ok) return Math.max(50, gate.waitMs);
+    if (editPaused) return 250;
+    if (exportsActive > 0) return 100;
+    // The photo on screen goes first (#2064): the batch waits while its new picture is on its way, bounded by
+    // FOCUS_YIELD_MAX_MS from when this photo first asked, so a render that never lands cannot stop the batch.
+    const focus = focusId && focusId !== rec.id ? byId.get(focusId)?.photo.edit ?? null : null;
+    const asked = focusYieldSince.get(rec.id) ?? now();
+    if (yieldToFocus(focus, now() - asked)) { focusYieldSince.set(rec.id, asked); return 100; }
+    focusYieldSince.delete(rec.id);
+    return 0;
+  };
+  /** When each background photo first waited for the photo on screen (startWait), for the bounded yield. */
+  const focusYieldSince = new Map<string, number>();
+
   const settledEdit = (rec: Rec) => ['ready', 'left-as-shot', 'failed'].includes(rec.photo.edit.status);
 
   /** Edit a photo an export needs, ahead of the edit queue, and wait for it (or for the export to be stopped). */
@@ -1272,15 +1369,25 @@ export function createV3Engine(): V3Engine {
     if (pumping) return;
     pumping = true;
     try {
-      while (editQueue.length && !disposed) {
-        // An export goes first: while one runs, only the photos it needs are edited (they are put at the front).
-        if (exportsActive > 0 && !byId.get(editQueue[0])?.exportWanted) { await exportGate(); continue; }
-        // New background work waits while a slider is held (and a second after), or while editing is paused.
-        const head = byId.get(editQueue[0]);
-        if (head && analyseLane(head) === 'background' && !head.exportWanted) await backgroundGate();
-        const rec = byId.get(editQueue.shift() as string);
-        if (!rec || rec.photo.edit.status !== 'queued') continue;
-        await runHeavy(() => { started(rec); return editOne(rec); });
+      // Let the task that queued the work finish first. "Edit N picks" queues the picks and then opens Edit, which puts
+      // the first pick on screen (setFocus). A free slot is granted at once, so without this the first pick would start
+      // in the background lane before it is on screen, and its exact picture would never be drawn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      while (editQueueHead() && !disposed) {
+        // Background work waits its turn (startWait); the head is read again each time, so a photo put on screen or one an
+        // export needs is not stuck behind it.
+        const wait = startWait(editQueueHead()!);
+        if (wait > 0) { await new Promise((resolve) => setTimeout(resolve, wait)); continue; }
+        // The head is taken only once the slot is granted, so a photo put on screen while the pump waits runs next.
+        await runHeavy(pumpClass, async () => {
+          const rec = editQueueHead();
+          if (!rec) return;
+          // The head may have changed while waiting: new background work still waits its turn (back round the loop).
+          if (startWait(rec) > 0) return;
+          editQueue.shift();
+          started(rec);
+          await editOne(rec);
+        });
       }
     } finally {
       pumping = false;
@@ -1535,6 +1642,7 @@ export function createV3Engine(): V3Engine {
   };
 
   const showStep = (rec: Rec, step: EditStep, before?: PhotoEdit) => {
+    syncSubject(rec, step);
     rec.strength = step.strength;
     const recipeChanged = !before || JSON.stringify(before) !== JSON.stringify(step.recipe);
     const auto = rec.photo.edit.auto;
@@ -1984,6 +2092,7 @@ export function createV3Engine(): V3Engine {
         putJob({
           ...job, done: p.done, total: p.total, currentId: p.current, currentName: p.current ? nameOf(p.current) : null,
           failed: p.failed.map((f) => ({ id: f.id, name: nameOf(f.id), message: f.message })), files: [...(p.files ?? [])],
+          ...(p.cloud ? { cloud: p.cloud } : {}),
         });
       }
       if (onProgress) { try { onProgress(p); } catch { /* the caller's own error */ } }
@@ -2030,6 +2139,7 @@ export function createV3Engine(): V3Engine {
       .then(() => (stop.signal.aborted ? { failed: [] } : request.run(report, stop.signal)))
       .then((result) => {
         notes = Array.isArray(result?.notes) ? result.notes.filter((line) => typeof line === 'string') : [];
+        if (result?.cloud) { const job = jobs.get(jobId); if (job) putJob({ ...job, cloud: result.cloud }); }
         const count = result?.saved?.count;
         const saved = typeof count === 'number' && Number.isFinite(count) && count > 0
           ? { count: Math.round(count), where: typeof result?.saved?.where === 'string' ? result.saved.where : null } : null;
@@ -2093,13 +2203,17 @@ export function createV3Engine(): V3Engine {
   ): Promise<V3ExportProgress> => {
     const ids = [...new Set(Array.isArray(request.photoIds) ? request.photoIds : [])];
     const progress: V3ExportProgress = { done: 0, total: ids.length, current: null, failed: [], files: [] };
-    const report = () => { try { onProgress({ ...progress, failed: [...progress.failed], files: [...files] }); } catch { /* the caller's own error */ } };
+    const route = request.cloud ?? null;
+    const tally: V3CloudTally | null = route ? { sent: 0, returned: 0, fellBack: [], copiesDeletedConfirmed: 0, onDevice: 0 } : null;
+    const report = () => {
+      try { onProgress({ ...progress, failed: [...progress.failed], files: [...files], ...(tally ? { cloud: { ...tally, fellBack: [...tally.fellBack] } } : {}) }); } catch { /* the caller's own error */ }
+    };
     const used = new Set<string>();
     const formats = exportFormatsOf(request);
     const files: V3ExportedFile[] = [];
     const quality = Number.isFinite(request.quality) ? clamp(request.quality, 0.5, 1) : 0.92;
     const format = request.format === 'tiff16' ? 'tiff16' : 'jpeg';
-    report();
+    const stopped = () => signal?.aborted || disposed;
     // Where the caller already chose; else downloads in a browser and, in the desktop app, one folder question.
     let saving: SavingFiles | null = null;
     if (ids.length > 0) {
@@ -2108,12 +2222,9 @@ export function createV3Engine(): V3Engine {
         if (!saving) stopExport?.(); // The folder question was cancelled: the export ends as stopped, with nothing made.
       } catch { /* The chosen folder cannot be written: each photo is reported as not exported. */ }
     }
-    for (let index = 0; index < ids.length; index += 1) {
-      const id = ids[index];
-      if (signal?.aborted || disposed) {
-        for (const rest of ids.slice(index)) progress.failed.push({ id: rest, message: 'msgExportCancelled' });
-        break;
-      }
+
+    /** One photo on this device: the export as it has always been. */
+    const deviceOne = async (id: string) => {
       const rec = byId.get(id);
       progress.current = id;
       report();
@@ -2132,7 +2243,7 @@ export function createV3Engine(): V3Engine {
           // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
           const framing = currentFraming(rec);
           const queuedAt = now();
-          const reply = await runHeavy(async () => {
+          const reply = await runHeavy(HEAVY.exportFile, async () => {
             measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);
@@ -2151,7 +2262,7 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
             await saving.save(out.file, name);
-            files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit });
+            files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
           }
@@ -2162,11 +2273,101 @@ export function createV3Engine(): V3Engine {
       }
       progress.done += 1;
       report();
+    };
+
+    // The cloud takes only RAW photos the person confirmed, as one whole-picture file each (other shapes are cut on
+    // this device). Everything else, and anything the service cannot do, runs here.
+    const confirmed = new Set(route?.photoIds ?? []);
+    const wholeOnly = formats.length === 1 && formats[0] === 'full' && !request.framingOverrides;
+    const cloudIds = route && wholeOnly && saving ? ids.filter((id) => confirmed.has(id) && byId.get(id)?.kind === 'raw' && byId.get(id)?.photo.stage !== 'unreadable') : [];
+    const cloudSet = new Set(cloudIds);
+    const deviceQueue = ids.filter((id) => !cloudSet.has(id));
+    if (tally) tally.onDevice = deviceQueue.length;
+    let wake: (() => void) | null = null;
+    const nudge = () => { const w = wake; wake = null; w?.(); };
+    let cloudLeft = cloudIds.length;
+
+    /** One photo through the service; on any failure it joins the device queue with the service's reason. */
+    const cloudOne = async (id: string) => {
+      const rec = byId.get(id)!;
+      const back = (reason: string) => { tally!.fellBack.push({ id, name: rec.photo.name, reason }); deviceQueue.push(id); report(); };
+      try {
+        if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
+        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.'); return; }
+        await developForExport(rec, signal);
+        if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
+        const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
+        const framing = currentFraming(rec);
+        const frame = framing && !isWholeFrame(framing) ? framing : undefined;
+        if (!route!.stillOn()) { back('Cloud processing was switched off in Settings.'); return; }
+        // A desktop project's linked original is read now (it refuses a file changed on disk since it was added).
+        let original: Blob;
+        try { original = isLinked(rec.file) ? await rec.file.read() : rec.file; } catch { back('The original could not be read for sending.'); return; }
+        progress.current = id;
+        tally!.sent += 1;
+        report();
+        let answer: Awaited<ReturnType<typeof processOnService>>;
+        try {
+          answer = await processOnService(route!.endpoint, route!.service, {
+            header: { kind: 'export', recipe, output: { format, longEdge: null, quality }, ...(frame ? { framing: frame } : {}) }, original,
+          }, { token: route!.token ?? null, signal });
+        } catch (error) {
+          const failure = error as ServiceError & { keptNoCopy?: boolean };
+          if (failure?.reached === false) tally!.sent -= 1;
+          if (failure?.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
+          if (stopped()) { progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1; return; }
+          back(error instanceof Error ? error.message : 'The service could not process this file.');
+          return;
+        }
+        if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
+        const { width, height } = answer.facts;
+        const name = formatFileName(rec.file.name, 'full', format, used, width, height);
+        await saving!.save(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), name);
+        files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
+        tally!.returned += 1;
+        progress.done += 1;
+        mark('v3:cloud-export', { id, route: answer.route, sendMs: answer.sendMs });
+        if (answer.route === 'two-step') { try { route!.onSent?.(answer.sentBytes, answer.sendMs); } catch { /* the caller's own error */ } }
+        report();
+        await pause(DOWNLOAD_GAP_MS);
+      } catch (error) {
+        back(error instanceof Error && error.message.length < 200 ? error.message : 'The service could not process this file.');
+      } finally {
+        cloudLeft -= 1;
+        nudge();
+      }
+    };
+
+    report();
+    const cloudDone = route && cloudIds.length
+      ? inLanes(cloudIds, Math.max(1, route.service.concurrency), cloudOne, stopped)
+      : Promise.resolve();
+    // This device works through its own photos while the service works on the rest, then on anything that came back.
+    for (;;) {
+      const id = deviceQueue.shift();
+      if (id !== undefined) {
+        if (stopped()) {
+          for (const rest of [id, ...deviceQueue.splice(0)]) { progress.failed.push({ id: rest, message: 'msgExportCancelled' }); progress.done += 1; }
+          continue;
+        }
+        await deviceOne(id);
+        continue;
+      }
+      if (cloudLeft <= 0 || stopped()) break;
+      await new Promise<void>((resolve) => { wake = resolve; });
+    }
+    await cloudDone;
+    for (const rest of deviceQueue.splice(0)) { progress.failed.push({ id: rest, message: 'msgExportCancelled' }); progress.done += 1; }
+    // Photos never started because the export was stopped.
+    for (const id of cloudIds) {
+      if (!files.some((f) => f.id === id) && !progress.failed.some((f) => f.id === id) && !tally!.fellBack.some((f) => f.id === id)) {
+        progress.failed.push({ id, message: 'msgExportCancelled' }); progress.done += 1;
+      }
     }
     progress.current = null;
     if (saving) progress.savedTo = saving.where;
     report();
-    return { ...progress, failed: [...progress.failed], files: [...files] };
+    return { ...progress, failed: [...progress.failed], files: [...files], ...(tally ? { cloud: { ...tally, fellBack: [...tally.fellBack] } } : {}) };
   };
 
   // ---------------------------------------------------------------- clear and dispose
@@ -2263,6 +2464,7 @@ export function createV3Engine(): V3Engine {
     resetEdit,
     exportPhotos,
     setAutoPart,
+    useBetterSubject,
     setAutoParts,
     setFraming,
     setMasks,
