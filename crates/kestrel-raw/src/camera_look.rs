@@ -98,8 +98,8 @@ impl CameraLook {
     /// region's edges (where the local contrast's blur reaches outside it) the result is the same pixels as `apply` on
     /// the whole frame, cut to the region. Region origins on a multiple of 64 keep its down-sampled blur in step.
     pub fn apply_region(&self, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, at: (usize, usize), frame: (usize, usize)) {
-        self.apply_pixels(image, at, frame);
-        crate::local_contrast::apply_at_long(image, self.local, frame.0.max(frame.1));
+        crate::stage_timing::time(" ·look pixels", || self.apply_pixels(image, at, frame));
+        crate::stage_timing::time(" ·local contrast", || crate::local_contrast::apply_at_long(image, self.local, frame.0.max(frame.1)));
     }
 
     /// The look as bytes, for the page to keep and hand back to `from_bytes` (a region develop uses the look fitted on
@@ -337,7 +337,7 @@ fn fit_local_contrast(look: &CameraLook, developed: &ImageBuffer<Rgb<u16>, Vec<u
     // Ours averaged down to the measuring size first, then the look applied (a tone curve on averages, not an average of
     // curved pixels: the same to well within a percent for bands of two pixels and more there).
     let raw = developed.as_raw();
-    let channels: [Vec<f32>; 3] = [0, 1, 2].map(|c| crate::local_contrast::area_average(|x, y| raw[(y * w + x) * 3 + c] as f32, w, h, mw, mh));
+    let channels: [Vec<f32>; 3] = crate::local_contrast::area_average_rgb(raw, w, h, mw, mh);
     let mut small: ImageBuffer<Rgb<u16>, Vec<u16>> = ImageBuffer::from_fn(mw as u32, mh as u32, |x, y| {
         let i = y as usize * mw + x as usize;
         Rgb([0, 1, 2].map(|c| channels[c][i].round().clamp(0.0, 65535.0) as u16))
