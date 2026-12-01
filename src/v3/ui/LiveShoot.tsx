@@ -15,6 +15,7 @@ import { ftpCredentials, readLiveShootChoice, renewFtpPassword, saveLiveShootCho
 import { previewOn, previewsVersion, setPreview, subscribePreviews } from '../../core/previewFeatures';
 import type { FtpInbox } from '../../providers/ftpInbox';
 import { liveShootSources, startLiveShoot, type LiveShootHandle } from '../../providers/v3LiveShoot';
+import { tetherFolder } from '../../providers/copyOriginals';
 import { cleanCameraAddress, lastCameraAddress } from '../../providers/wifiTether';
 import type { V3LinkedFile } from '../contract';
 import type { CameraControls } from '../../core/ptpControl';
@@ -45,7 +46,8 @@ export interface LiveShoot {
 }
 
 /** The live shoot, owned by the shell so it keeps going whichever place is on screen. */
-export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[]) => void): LiveShoot {
+/** `projectName`: the open project, for Copy to's folder (frames from a camera land straight in it when it is set). */
+export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[]) => void, projectName: () => string = () => ''): LiveShoot {
   const [state, setState] = useState<LiveShootState | null>(null);
   const [ftp, setFtp] = useState<FtpInbox | null>(null);
   const [names, setNames] = useState<string[]>([]);
@@ -57,6 +59,8 @@ export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[])
   const token = useRef(0);
   const add = useRef(addFiles);
   add.current = addFiles;
+  const name = useRef(projectName);
+  name.current = projectName;
 
   const stop = useCallback(() => {
     token.current += 1;
@@ -82,7 +86,7 @@ export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[])
           return true;
         },
         onState: (next) => { if (token.current === mine) { stateRef.current = next; setState(next); } },
-      }, { address });
+      }, { address, folder: source === 'folder' ? null : tetherFolder({ projectName: name.current() }) });
       if (started === null) return 'cancelled';
       if (started === 'noCamera') return 'noCamera';
       if (token.current !== mine) { started.stop(); return 'cancelled'; }

@@ -19,3 +19,9 @@
 .v3-camera-settings dd { margin: 0; }
 .v3-camera-settings select { font: inherit; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border-default); background: var(--bg-surface, transparent); color: inherit; min-height: 36px; }
 .v3-camera-history ul { margin: 0; padding-left: 1.2em; }
+/* Settings › Copy to (CopyTo.tsx). */
+.v3-copy-to-folder { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.v3-copy-to-label { font-weight: 600; }
+.v3-copy-to-path { overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.v3-copy-to-template { display: flex; flex-direction: column; gap: 4px; }
+.v3-copy-to-template input { font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-default); background: var(--bg-surface, transparent); color: inherit; max-width: 28rem; }

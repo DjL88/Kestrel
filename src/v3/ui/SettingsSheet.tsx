@@ -23,6 +23,7 @@ import { AiSection } from './AiSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { StyleLearnSection } from './StyleLearnSection';
 import { LiveShootSetting } from './LiveShoot';
+import { CopyToSection } from './CopyTo';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
 import {
@@ -198,6 +199,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       <PacksSection open={open} />
 
       <LiveShootSetting />
+
+      <CopyToSection />
 
       {learningSection}
 

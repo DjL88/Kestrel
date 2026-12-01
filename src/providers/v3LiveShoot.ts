@@ -65,7 +65,7 @@ async function toImport(photo: PickedPhoto): Promise<File | V3LinkedFile> {
  * Start a live shoot. Asks for the shoot folder (USB, camera Wi-Fi) or the folder to watch. Null when the person
  * cancels; 'noCamera' when USB finds no camera. Throws with a readable reason when the camera or inbox cannot start.
  */
-export async function startLiveShoot(source: LiveShootSource, callbacks: LiveShootCallbacks, options: { address?: string } = {}): Promise<LiveShootHandle | 'noCamera' | null> {
+export async function startLiveShoot(source: LiveShootSource, callbacks: LiveShootCallbacks, options: { address?: string; folder?: string | null } = {}): Promise<LiveShootHandle | 'noCamera' | null> {
   const now = callbacks.now ?? Date.now;
   const watch = new AbortController();
   let state: LiveShootState | null = null;
@@ -92,7 +92,7 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
   }
 
   if (source === 'ftp') {
-    const inbox = await startFtpInbox(ftpCredentials(deviceStorage()));
+    const inbox = await startFtpInbox(ftpCredentials(deviceStorage()), options.folder ?? undefined);
     if (!inbox) return null;
     const folder = desktopHotFolder(inbox.folder);
     report(liveShootStarted('ftp', folder.name, inbox.folder, now()));
@@ -115,7 +115,7 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
   const onStatus = (status: { camera: string; fetching: { name: string; received: number; total: number } | null }) => {
     if (state) report(withTetherStatus(state, status));
   };
-  const first = await startCamera(onStatus);
+  const first = await startCamera(onStatus, options.folder ?? undefined);
   if (first === 'noCamera' || first === null) return first;
   const folder = desktopHotFolder(first.folder);
   report(liveShootStarted(source, folder.name, first.folder, now(), first.camera));

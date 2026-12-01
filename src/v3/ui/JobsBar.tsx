@@ -46,8 +46,8 @@ function RunningJob({ job, engine }: { job: ShellJob; engine: Pick<V3Engine, 'st
       <progress max={100} value={value} aria-label={say('jobProgressLabel', { name: job.title, value })} />
       {job.onStop && (
         <span className="v3-row v3-job-actions">
-          <button type="button" className="v3-shell-button" title={T.tetherStopTip} onClick={job.onStop} data-testid="v3-job-stop">
-            <span>{T.tetherStop}</span>
+          <button type="button" className="v3-shell-button" title={job.stopLabel ? T.jobTipStop : T.tetherStopTip} onClick={job.onStop} data-testid="v3-job-stop">
+            <span>{job.stopLabel ?? T.tetherStop}</span>
           </button>
         </span>
       )}
