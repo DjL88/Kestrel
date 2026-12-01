@@ -430,3 +430,10 @@
   .v3-shell[data-layout="tablet"] .v3-dock { --v3-dock-width: 260px; }
   .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
 }
+
+/* Edit with the panel docked: the messages lie over the panel's foot, so the panel keeps that much room at its end and
+   a control reached by Tab scrolls clear of them (WCAG 2.4.11 focus not obscured). --v3-messages-h is set by Messages. */
+.v3-shell[data-place="edit"] .v3-dock:is([data-dock="right"], [data-dock="left"]) .v3-dock-body {
+  scroll-padding-bottom: calc(var(--v3-messages-h, 0px) + 16px);
+  padding-bottom: calc(16px + var(--v3-messages-h, 0px));
+}

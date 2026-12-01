@@ -1,5 +1,5 @@
 {
-  "note": "Kestrel develop vs the camera's embedded JPEG on the CC0 raw.pixls.us Nikon Z8 samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.",
+  "note": "Kestrel develop vs the camera's embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples (Z5 II added 1 Dec 2026, measured with the WASM then shipped). Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.",
   "engine": "wasm",
   "files": [
     {
@@ -43,6 +43,34 @@
       "chromaRatio": 0.971,
       "toneMaxDiff": 0.553,
       "contrastRatio": 0.99
+    },
+    {
+      "file": "Nikon_Z5II_high_efficiency_star.NEF",
+      "sha256": "b44bb31787098631a396b553454a8ebf960766d9b538521ce9852896bd6df3a8",
+      "detailRatio": 1.144,
+      "gradientRatio": 0.904,
+      "noiseRatio": 2.817,
+      "dE": 1.933,
+      "dL": 0.704,
+      "da": 0.045,
+      "db": 0.162,
+      "chromaRatio": 0.989,
+      "toneMaxDiff": 1.53,
+      "contrastRatio": 0.995
+    },
+    {
+      "file": "Nikon_Z5II_high_efficiency_dx.NEF",
+      "sha256": "196971ea960cfa6f5c0a19cebe515ac118e079c57ceeef850ab3a4995dc7d20f",
+      "detailRatio": 1.122,
+      "gradientRatio": 0.904,
+      "noiseRatio": 3.606,
+      "dE": 2.695,
+      "dL": 0.591,
+      "da": -0.12,
+      "db": 0.346,
+      "chromaRatio": 0.976,
+      "toneMaxDiff": 3.715,
+      "contrastRatio": 0.975
     }
   ]
 }
