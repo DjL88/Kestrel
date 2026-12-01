@@ -1,8 +1,8 @@
 # InFlight processing service (services/processing): opt-in cloud Jobs for V3 (saves, edit previews, analyse), with
 # Kestrel's own native develop on every vCPU.
 # The live deployment (1 Dec 2026, owner approved) was made with gcloud to match this file: the bucket
-# kestrel-hosting-inflight-processing, the account inflight-processing@, the token secret and the service with max 10
-# instances, 4 vCPU / 16 GiB, concurrency 4 (services/processing/README.md, "Deployed"). This file has NOT been applied;
+# kestrel-hosting-inflight-processing, the account inflight-processing@, the token secret and the service with many
+# small (max 20), 2 vCPU / 8 GiB, concurrency 2 (services/processing/README.md, "Deployed"). This file has NOT been applied;
 # with the defaults (inflight_processing_enabled = false) `terraform plan` shows no change. Import before applying.
 #
 # Separate from cloud-processing.tf (the V2 capability runner, a Cloud Run JOB behind the control plane) on purpose: this
@@ -35,19 +35,19 @@ variable "inflight_processing_image" {
 variable "inflight_processing_cpu" {
   description = "vCPUs per instance. Each native develop spreads over all of them."
   type        = string
-  default     = "4"
+  default     = "2" # the analyser's JavaScript is one thread per instance: more small instances beat fewer large ones
 }
 
 variable "inflight_processing_memory" {
-  description = "Memory per instance. A 45 MP RAW needs about 3.8 GB at its peak (native develop 2.54 GB measured, plus the 16-bit frames and the original): 16Gi lets four run at once."
+  description = "Memory per instance. A 45 MP RAW needs about 3.8 GB at its peak (native develop 2.54 GB measured, plus the 16-bit frames and the original); with the four analyse models (about 3.8 GB) 8Gi holds one RAW job at a time beside them."
   type        = string
-  default     = "16Gi"
+  default     = "8Gi"
 }
 
 variable "inflight_processing_slots" {
-  description = "Cloud Run's request concurrency per instance. 4 matches the analyses one 4-vCPU instance runs at once, so a shoot's previews spread over instances instead of queuing inside one (measured 1 Dec 2026: concurrency 8 left 5 of 10 instances unused)."
+  description = "Cloud Run's request concurrency per instance: one request per vCPU, so a shoot's previews spread over instances instead of queuing inside one."
   type        = number
-  default     = 4
+  default     = 2
   validation {
     condition     = var.inflight_processing_slots >= 1 && var.inflight_processing_slots <= 16
     error_message = "Between 1 and 16."
@@ -55,12 +55,12 @@ variable "inflight_processing_slots" {
 }
 
 variable "inflight_processing_max_instances" {
-  description = "Upper limit on instances: the spend ceiling (each busy instance about GBP 0.52 an hour at europe-west2 list prices, 1 Dec 2026). Cost per photo does not depend on it; only how fast a shoot finishes."
+  description = "Upper limit on instances: the spend ceiling (each busy 2 vCPU / 8 GiB instance about GBP 0.26 an hour at europe-west2 list prices, 1 Dec 2026). Cost per photo does not depend on it; only how fast a shoot finishes."
   type        = number
-  default     = 10
+  default     = 20
   validation {
-    condition     = var.inflight_processing_max_instances >= 1 && var.inflight_processing_max_instances <= 10
-    error_message = "Between 1 and 10."
+    condition     = var.inflight_processing_max_instances >= 1 && var.inflight_processing_max_instances <= 20
+    error_message = "Between 1 and 20."
   }
 }
 

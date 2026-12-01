@@ -8,16 +8,16 @@ Job. Optionally, the V3 subject models on a small preview ("Cloud analyse" below
 **Deployed 1 Dec 2026 (owner approved):** Cloud Run service `inflight-processing` in `kestrel-hosting`, europe-west2,
 `https://inflight-processing-yfzmbwvixq-nw.a.run.app`.
 
-| | Live (revision 00004, 1 Dec 2026 afternoon) |
+| | Live (revision 00005, 1 Dec 2026 afternoon) |
 |---|---|
-| Machine | 4 vCPU / 16 GiB, request concurrency **4** (the analyses one instance runs at once), timeout 15 min, startup CPU boost |
-| Scale | **min 0** (no idle cost), **max 10** instances; `INFLIGHT_PROCESSING_INSTANCES=10`, so `GET /v1/about` says `instances: 10` and the app sends up to `concurrency × instances` photos at once (`serviceLanes`) |
+| Machine | **2 vCPU / 8 GiB**, request concurrency **2**, timeout 15 min, startup CPU boost. Measured: the analyser's own JavaScript (preview decode, resizing, the outline grid) runs on one thread per instance, so a 4-vCPU instance sat at about 25% CPU; twice as many 2-vCPU instances did the same shoot twice as fast for half the price |
+| Scale | **min 0** (no idle cost), **max 20** instances, set both on the revision and on the service (`gcloud run services update --max 20`: a service-level cap of 5 from the first deploy had silently limited every run to 5 instances); `INFLIGHT_PROCESSING_INSTANCES=20`, so `GET /v1/about` says `instances: 20` and the app sends up to `concurrency × instances` photos at once (`serviceLanes`, at most 32) |
 | Uploads | the private bucket `kestrel-hosting-inflight-processing` (`INFLIGHT_PROCESSING_BUCKET`): V4 signed URLs, public access prevented, uniform access, no versioning, **no soft delete**, every object deleted after **1 day** whatever happens, CORS for the app's origins only. The service deletes an upload as soon as it reads it and a result about 11 minutes after answering. Any instance can run any job, so session affinity is no longer needed for uploads |
 | Identity | its own account `inflight-processing@kestrel-hosting.iam.gserviceaccount.com`: `roles/storage.objectUser` on that bucket only, `roles/iam.serviceAccountTokenCreator` on itself (to sign URLs without a key file), `secretAccessor` on `inflight-processing-token` only. The default compute account no longer reads the token |
 | Token | Secret Manager `inflight-processing-token`, read as `INFLIGHT_PROCESSING_TOKEN`; the person pastes it in Settings › Cloud processing. The service is reachable by anyone at the IAM level (`allUsers` invoker: a browser cannot carry a Google identity), and every POST is refused without the token, before a byte of the photo is read |
 | Transport | end-to-end HTTP/2 (`--use-http2`, `INFLIGHT_PROCESSING_HTTP2=1`) |
 | Image | `europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit>`, built by `gcloud builds submit --machine-type e2-highcpu-8` from a minimal context (`git archive` of the paths the Dockerfile copies; about 2.5 min). No cloudbuild file in the repository, so nothing builds by accident |
-| Price (Cloud Billing catalogue, europe-west2, request-based, GBP, 1 Dec 2026) | CPU £0.0000256 per vCPU-second, memory £0.0000027 per GiB-second: **about £0.52 per busy instance-hour**. One always-warm instance (min 1) would cost about £140 a month idle, so min stays 0 |
+| Price (Cloud Billing catalogue, europe-west2, request-based, GBP, 1 Dec 2026) | CPU £0.0000256 per vCPU-second, memory £0.0000027 per GiB-second: **about £0.26 per busy instance-hour** (2 vCPU / 8 GiB), so at most about £5.20 an hour with all 20 busy. One always-warm instance (min 1, idle rate £0.0000027 per vCPU- and GiB-second) would cost about £70 a month, so min stays 0 |
 
 Measured at shoot scale (`scripts/processing/cloud-bench.ts`, CC0 Commons photos as the app's ≤512 px previews, sent as
 the app sends them, from the owner's Windows laptop over home broadband; numbers are in the PR and on #890).
@@ -26,7 +26,8 @@ To redeploy (PowerShell; `env.yaml` holds the variables above except the token):
 
 ```powershell
 gcloud builds submit --project kestrel-hosting --region europe-west2 --machine-type e2-highcpu-8 --tag europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit> <minimal context>
-gcloud run deploy inflight-processing --project kestrel-hosting --region europe-west2 --image europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit> --service-account inflight-processing@kestrel-hosting.iam.gserviceaccount.com --cpu 4 --memory 16Gi --concurrency 4 --min-instances 0 --max-instances 10 --timeout 900 --use-http2 --cpu-boost --env-vars-file env.yaml --set-secrets INFLIGHT_PROCESSING_TOKEN=inflight-processing-token:latest
+gcloud run deploy inflight-processing --project kestrel-hosting --region europe-west2 --image europe-west2-docker.pkg.dev/kestrel-hosting/inflight/processing:<commit> --service-account inflight-processing@kestrel-hosting.iam.gserviceaccount.com --cpu 2 --memory 8Gi --concurrency 2 --min-instances 0 --max-instances 20 --timeout 900 --use-http2 --cpu-boost --env-vars-file env.yaml --set-secrets INFLIGHT_PROCESSING_TOKEN=inflight-processing-token:latest
+gcloud run services update inflight-processing --project kestrel-hosting --region europe-west2 --max 20
 ```
 
 Nothing in this folder creates cloud resources. "Deploying" below lists the decisions as they were put to the owner.
