@@ -157,6 +157,9 @@ if (config.devMode && process.env.KCP_DEV_ADMIN_EMAIL && process.env.KCP_DEV_ADM
 }
 
 const server = createServer((req, res) => { void app.handle(req, res); });
+server.on('upgrade', app.upgrade);
+const relaySweep = setInterval(() => { void app.relay.sweep(); }, 30_000);
+relaySweep.unref();
 server.requestTimeout = 30_000;
 server.headersTimeout = 10_000;
 server.listen(config.port, () => {

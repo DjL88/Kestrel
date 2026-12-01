@@ -4,9 +4,21 @@
  */
 import { useId, type ReactNode } from 'react';
 
-function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
+/**
+ * One size per role, so icons look the same everywhere and never change with the window (owner, 1 Dec): 14 px inside
+ * small badges and ticks, 18 px in every button, row and menu; larger sizes are kept only for illustrations.
+ */
+export function iconSize(size: number | undefined): number {
+  if (size === undefined) return 18;
+  if (size <= 14) return 14;
+  if (size <= 24) return 18;
+  return size;
+}
+
+function Svg({ children, size }: { children: ReactNode; size?: number }) {
+  const px = iconSize(size);
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
+    <svg width={px} height={px} className="v3-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}
       strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
       {children}
     </svg>

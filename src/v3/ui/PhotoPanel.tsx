@@ -1,5 +1,6 @@
 /**
- * The Edit panel: the histogram on top (H hides it), then five fixed tabs, Auto | Adjust | Masks | Frame | More, that
+ * The Edit panel: five fixed tabs at the top, the tool in between, and the histogram fixed at the foot (always shown on a
+ * computer and tablet; on a phone a slim strip switched on under More). The tabs: Auto | Adjust | Masks | Frame | More, that
  * never reorder or rename. A tab holding changes on this photo shows a dot, and "Changed" for screen readers, in space it
  * always keeps (so no tab ever changes width). Auto is open at rest.
  * Alt+1…5 opens a tab; the arrow keys move along the tab row.
@@ -18,6 +19,7 @@ import type { Rgba } from './checksInput';
 import { EDIT_TAB_BODIES, type EditTabSlotProps, type PhotoPen } from './editTabSlots';
 import { Histogram } from './Histogram';
 import { EDIT_TABS, type EditTab } from './photoKeys';
+import { useShellLayout } from './shellContext';
 import { T, say, type TextKey } from './text';
 
 export type SheetHeight = 'peek' | 'half' | 'full';
@@ -82,6 +84,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
   const changed = changedTabs(photo);
   const tabsRef = useRef<HTMLDivElement>(null);
   const sheetBox = useSheetHeight();
+  const layout = useShellLayout();
   const onTabKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = EDIT_TABS.indexOf(tab);
     const next = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? EDIT_TABS.length - 1 : null;
@@ -128,15 +131,30 @@ export function PhotoPanel(props: PhotoPanelProps) {
         <div className="v3-esheet-head">{tabs}<SheetGrip height={sheet} onHeight={(height) => props.onSheet?.(height)} /></div>
         {sheet === 'peek'
           ? <p className="v3-esheet-peek" data-testid="v3-sheet-peek">{auto ? say('sheetPeek', { tab: T[TAB_WORDS[tab]], count, strength }) : T.autoNotYet}</p>
-          : <div className="v3-esheet-body">{body}</div>}
+          : <div className="v3-esheet-body">
+              {/* Phone: the histogram is behind More (owner's vision board, 1 Dec): a switch there, off at first and kept. */}
+              {layout === 'phone' && tab === 'more' && (
+                <label className="v3-switch-row v3-histogram-switch">
+                  <input type="checkbox" role="switch" checked={props.histogramOpen} onChange={props.onHistogram} aria-keyshortcuts="H" data-testid="v3-histogram-switch" />
+                  <span className="v3-switch-text"><span>{T.histogramShow}</span></span>
+                </label>
+              )}
+              {body}
+            </div>}
+        {/* A slim strip at the sheet's foot: always on an upright tablet, on a phone when switched on under More. */}
+        {sheet !== 'peek' && (layout !== 'phone' || props.histogramOpen) && (
+          <Histogram rgba={props.histogram} open onToggle={props.onHistogram} slim />
+        )}
       </div>
     );
   }
   return (
-    <div className="v3-photo-panel" data-testid="v3-photo-panel">
-      <Histogram rgba={props.histogram} open={props.histogramOpen} onToggle={props.onHistogram} />
+    <div className="v3-photo-panel is-docked" data-testid="v3-photo-panel">
+      {/* Tabs fixed at the top, the tool scrolling between, the histogram fixed at the foot and always shown (owner's
+          vision board, 1 Dec): sticky inside the dock's own scroll, so nothing else about the dock changes. */}
       {tabs}
       {body}
+      <Histogram rgba={props.histogram} open onToggle={props.onHistogram} fixed />
     </div>
   );
 }

@@ -483,7 +483,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     <div className="v3-share" data-mode={mode}>
       <PlaceTitle><span className="v3-share-title">{current.name} · {say('sharePhotoOf', { index: index + 1, total: picks.length })}</span></PlaceTitle>
       <PlacePrimary>
-        <button type="button" className="v3-primary" disabled={!canSave} onClick={save} data-testid="v3-share-save" title={mode === 'video' ? T.videoSaveTip : primaryLabel}>
+        <button type="button" className="v3-primary" disabled={!canSave} aria-busy={running || jobRunning || undefined} onClick={save} data-testid="v3-share-save" title={mode === 'video' ? T.videoSaveTip : primaryLabel}>
           <Icon name="export" /><span>{primaryLabel}</span>
         </button>
       </PlacePrimary>

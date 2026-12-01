@@ -56,6 +56,7 @@ test('Edit: hold for before, compare line, one overlay with its legend in words,
   await expect(range).toHaveCount(0);
 
   if (testInfo.project.name !== 'phone') {
+    await page.getByTestId('v3-view-menu').click();
     await page.getByTestId('v3-overlay-select').selectOption('thirds');
     await expect(page.getByTestId('v3-legend')).toHaveText('Lines: thirds');
     await expect(page.getByTestId('v3-check-overlay')).toHaveAttribute('data-overlay', 'thirds');
