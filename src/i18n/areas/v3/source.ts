@@ -18,6 +18,7 @@ import { accountScreen } from './accountScreen';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { projectsMore } from './projectsMore';
 import { shareKeep } from './shareKeep';
 import { packs } from './packs';
 import { found } from './found';
@@ -27,11 +28,13 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { shareSplit } from './shareSplit';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { graphics } from './graphics';
 import { autoCorrect } from './autoCorrect';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
@@ -39,6 +42,8 @@ import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { placeNames } from './placeNames';
+import { finishTools } from './finishTools';
 import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
@@ -381,6 +386,7 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  ...projectsMore,
   // Share: Save as Files or ZIP, each platform's size, Save again (V2's saving choices, 1 Dec 2026).
   ...shareKeep,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
@@ -407,6 +413,8 @@ export const source = {
   ...hybrid,
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
+  // Settings › Graphics processor (Auto / Off) for the edit picture.
+  ...graphics,
   // Settings › Auto Correct: tidy camera and lens names.
   ...autoCorrect,
   ...cloudAnalyse,
@@ -417,10 +425,14 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Place names from GPS, worked out on this device: This photo, Edit, Share's {Place}, Group by Place, Settings.
+  ...placeNames,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Edit › More › Colour grading and Effects: V2's controls back (1 Dec 2026).
+  ...finishTools,
   // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
   ...chooseParity,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
@@ -435,6 +447,7 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
-  // Edit › Adjust › Colour › White balance: Temperature in kelvin for RAWs, As shot, the eyedropper (1 Dec 2026).
+  // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
+  ...shareSplit,
   ...whiteBalance,
 };

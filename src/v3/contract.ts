@@ -21,6 +21,7 @@ import type { PhotoEdit } from '../core/photoEdits';
 import type { Mask, SubjectGrid } from '../core/maskTypes';
 import type { PhotoFraming } from '../core/photoFraming';
 import type { HealSpot } from '../core/heal';
+import type { PlaceName } from '../core/placeName';
 import type { SubjectName } from '../core/subjectName';
 import type { EditPart } from './engine/editParts';
 import type { CaptureStamp } from '../core/types';
@@ -67,11 +68,22 @@ export interface V3Exif {
    */
   cameraFlag?: 'protected' | 'rejected';
   /**
+   * The GPS position the file records (decimal degrees), when it has a valid one. Kept on this device only: it is used to
+   * name the place (V3Photo.place) and is never written into a saved file.
+   */
+  gps?: { latitude: number; longitude: number };
+  /**
    * The capture dates exactly as the file wrote them (camera clock, and its time-zone offset when the file has one), for
    * Share › "Include camera details". Absent when the file has none: an export never claims a date it was not given.
    */
   capture?: CaptureStamp;
 }
+
+/**
+ * Where a photo was taken NEAR, in words, from its GPS position and V2's offline place table (src/core/placeName.ts).
+ * Worked out once when the photo is measured and kept with its measures.
+ */
+export type V3Place = PlaceName;
 
 /** A box as fractions 0..1 of the upright picture. */
 export interface V3Box { x: number; y: number; w: number; h: number }
@@ -142,10 +154,20 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /**
+   * The place names for its GPS position: absent while not worked out (or the file has no GPS, see exif.gps), an empty
+   * object when no named place is close enough, else the nearest town, region and country. Never a guess.
+   */
+  place?: V3Place | null;
   /** A second version of a photo ("Copy 2"): the original's id. Absent or null for an original. */
   copyOf?: string | null;
   /** The copy's number (2, 3, …), shown as "Copy 2". Absent for an original. */
   copyNumber?: number;
+  /**
+   * False while the choices kept from an earlier session (decision, stars, pick, edit) are still being read back; true
+   * once they are back or there were none. Absent where an engine has nothing to read back.
+   */
+  restored?: boolean;
   /**
    * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
    * Absent until the photo is measured and the pipeline has taken it.
