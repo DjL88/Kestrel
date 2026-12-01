@@ -87,7 +87,8 @@ export function WhiteBalanceSection({ engine, id, photo, recipe, onDraft, onComm
           const rgba = sampleBitmap(proxy.bitmap, proxy.width, proxy.height);
           try { proxy.bitmap.close(); } catch { /* not a real bitmap */ }
           if (!rgba) { setNote('wbPickWaiting'); return; }
-          const found = pickNeutral(rgba.data, rgba.width, rgba.height, point.fx, point.fy, latest.current.known ?? null,
+          const pixels = new Uint8ClampedArray(rgba.data.buffer, rgba.data.byteOffset, rgba.data.length);
+          const found = pickNeutral(pixels, rgba.width, rgba.height, point.fx, point.fy, latest.current.known ?? null,
             { warmth: WARMTH_LIMITS, tint: TINT_LIMITS });
           if (!found.patch) { setNote('wbPickUnreadable'); return; }
           latest.current.commit(T.histWbPicked, found.patch);
