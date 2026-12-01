@@ -241,3 +241,16 @@ test('the labels follow the subject finder: a detector box is offered for a crop
     Object.assign(PACK_PROVIDERS, saved);
   }
 });
+
+test('a small subject\'s species crop comes from the larger picture when there is one; a large subject stays on the preview', async () => {
+  const { speciesSource, SMALL_SPECIES_PX } = await import('./pipelineRunners');
+  const larger = async () => null;
+  const preview = { width: 512, height: 384, larger };
+  // A heron far off: 12 x 27 preview pixels.
+  assert.equal(speciesSource(preview, { x: 0.41, y: 0.54, w: 12 / 512, h: 27 / 384 }), true);
+  // A robin filling a third of the frame.
+  assert.equal(speciesSource(preview, { x: 0.2, y: 0.3, w: 0.25, h: 0.6 }), false);
+  // No larger picture offered: the preview it is.
+  assert.equal(speciesSource({ width: 512, height: 384 }, { x: 0.41, y: 0.54, w: 0.02, h: 0.07 }), false);
+  assert.equal(SMALL_SPECIES_PX, 64);
+});
