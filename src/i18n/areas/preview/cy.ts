@@ -80,4 +80,6 @@ export const cy: AreaTranslation<typeof source> = {
   v3DesktopName: "Agor InFlight V3",
   v3DesktopDesc: "Mae troi hwn ymlaen yn agor InFlight V3, y gweithle newydd sy'n dal i gael ei adeiladu, yn y ffenestr hon. Mae ei fotwm Yn ôl i InFlight V2 yn dod â chi yn ôl yma ac yn troi hwn i ffwrdd.",
   v3DesktopBack: "Yn ôl i InFlight V2",
+  v3LinkedProjectsName: "Prosiectau InFlight V3 yn cofio’u lluniau",
+  v3LinkedProjectsDesc: "Ap bwrdd gwaith yn unig. Mae lluniau a ychwanegir yn InFlight V3 yn cael eu cysylltu â’r man lle maen nhw, felly mae prosiect yn eu hailagor, ac mae Ailgysylltu’n dod o hyd i’r rhai a symudodd. Mae pob llun yn cael ei ddarllen yn gyfan o’i ffolder, a all fod yn arafach.",
 };
