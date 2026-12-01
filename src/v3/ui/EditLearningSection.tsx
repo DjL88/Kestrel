@@ -3,22 +3,22 @@
  * saving the history as JSON, deleting it, and the separate, opt-in "Help improve automatic edits" with the exact words
  * of what is sent. Sharing needs sign-in; turning it off deletes everything shared (the server's consent route).
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { version as appVersion } from '../../../package.json';
+import { saveOneFile } from '../../providers/v3Save';
 import { clearHistory, exportHistoryJson, historyKeys, loadHistory, setLearningSwitches, useEditHistory } from './editHistory';
 import { resetEditStyle } from '../../v2/engineClient/editStyleStore';
 import { setSharing, sharingAvailable, startSharing } from './editLearningShare';
 import { T, say } from './text';
 
-function saveText(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = name;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+/**
+ * Through the same saving as V3's other files (providers/v3Save.ts): the desktop app's Save dialog, browser downloads on
+ * the web. Says it was saved only when it was: the Save dialog can be cancelled.
+ */
+async function saveText(name: string, text: string): Promise<string | null> {
+  const result = await saveOneFile(new Blob([text], { type: 'application/json' }), name);
+  if (!result.saved) return T.savedNothing;
+  return result.where ? say('savedIn', { place: result.where }) : T.savedToDownloads;
 }
 
 export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: boolean; onSignIn: () => void; onDone: (text: string) => void }) {
@@ -27,6 +27,19 @@ export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: 
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => { void loadHistory(); }, []);
+  // Keyboard: the confirmation takes focus (on Cancel, the safe choice) and Escape closes it; focus then goes back to the
+  // Delete button, or to the count once the history is gone and Delete is unavailable. Never lost to the top of the page.
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  const countLine = useRef<HTMLParagraphElement>(null);
+  const focusAfter = useRef<'delete' | 'count' | null>(null);
+  useEffect(() => {
+    if (confirming) { cancelButton.current?.focus(); return; }
+    const target = focusAfter.current === 'count' ? countLine.current : focusAfter.current === 'delete' ? deleteButton.current : null;
+    focusAfter.current = null;
+    target?.focus();
+  }, [confirming]);
+  const closeConfirm = (then: 'delete' | 'count') => { focusAfter.current = then; setConfirming(false); };
 
   const share = async (on: boolean) => {
     setProblem(null);
@@ -49,20 +62,21 @@ export function EditLearningSection({ signedIn, onSignIn, onDone }: { signedIn: 
         <span className="v3-switch-text"><span>{T.learnSwitch}</span><span className="v3-muted">{T.learnSwitchHint}</span></span>
         <span className="v3-switch-word" aria-hidden="true">{switches.learnFromEdits ? '✓' : ''}</span>
       </label>
-      <p data-testid="v3-learn-count">{say('learnCount', { count: size })}</p>
+      <p data-testid="v3-learn-count" ref={countLine} tabIndex={-1}>{say('learnCount', { count: size })}</p>
       <p className="v3-learn-actions">
         <button type="button" className="v3-shell-button" disabled={size === 0} data-testid="v3-learn-export"
-          onClick={() => saveText('inflight-edit-history.json', exportHistoryJson(appVersion))}>{T.learnExport}</button>{' '}
+          onClick={() => { void saveText('inflight-edit-history.json', exportHistoryJson(appVersion)).then((said) => { if (said) onDone(said); }); }}>{T.learnExport}</button>{' '}
         {!confirming && (
-          <button type="button" className="v3-shell-button" disabled={size === 0} data-testid="v3-learn-delete" onClick={() => setConfirming(true)}>{T.learnDelete}</button>
+          <button type="button" ref={deleteButton} className="v3-shell-button" disabled={size === 0} data-testid="v3-learn-delete" onClick={() => setConfirming(true)}>{T.learnDelete}</button>
         )}
       </p>
       {confirming && (
-        <div role="alertdialog" aria-labelledby="v3-learn-confirm" className="v3-learn-confirm">
+        <div role="alertdialog" aria-labelledby="v3-learn-confirm" className="v3-learn-confirm"
+          onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeConfirm('delete'); } }}>
           <p id="v3-learn-confirm">{T.learnDeleteConfirm}</p>
           <button type="button" className="v3-shell-button" data-testid="v3-learn-delete-confirm"
-            onClick={() => { resetEditStyle(); void clearHistory().then(() => onDone(T.learnDeleted)); setConfirming(false); }}>{T.learnDelete}</button>{' '}
-          <button type="button" className="v3-shell-button" onClick={() => setConfirming(false)}>{T.cancel}</button>
+            onClick={() => { resetEditStyle(); void clearHistory().then(() => onDone(T.learnDeleted)); closeConfirm('count'); }}>{T.learnDelete}</button>{' '}
+          <button type="button" ref={cancelButton} className="v3-shell-button" data-testid="v3-learn-delete-cancel" onClick={() => closeConfirm('delete')}>{T.cancel}</button>
         </div>
       )}
 
