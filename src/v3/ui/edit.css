@@ -284,16 +284,17 @@
    line in two columns, so the words (which change: Preview, Refining detail, the legend) can never push a button: the
    buttons' column keeps its place and the words' column is cut at its end if it ever runs long (the source words come
    first and always show). On a narrow stage (a tablet, a small window) the words take a line and the buttons wrap
-   under them, in the same order. One line needs about 960 px (the buttons take about 650): between 820 and 960 px (a
-   1920 x 1080 laptop at 150% Windows scaling) the words' column was cut to under 200 px and the source words with it
-   ("From the file · 1,2"), so the two lines start below 960 px. */
+   under them, in the same order. One line needs about 900 px (the buttons take about 650): between 820 and 900 px (a
+   1920 x 1080 laptop at 150-156% Windows scaling, an 857 px stage) the words' column was cut to under 200 px and the
+   source words with it ("From the file · 1,2"), so the two lines start below 900 px. A 1280 x 800 window with the panel
+   docked (a 908 px stage) keeps its one line, so the photo keeps 60% of the window (tests/v3-layout.spec.ts). */
 .v3-edit-picture { container: v3-edit-picture / inline-size; }
-@container v3-edit-picture (min-width: 960px) {
+@container v3-edit-picture (min-width: 900px) {
   .v3-edit-place:not([data-sheet]) .v3-photo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-status { min-width: 0; overflow: hidden; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { flex-wrap: nowrap; }
 }
-@container v3-edit-picture (max-width: 959px) {
+@container v3-edit-picture (max-width: 899px) {
   /* Line one: the words, Before and Compare; line two: the toolbar, whole. */
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { display: contents; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row [data-testid="v3-before"] { margin-left: auto; }
@@ -375,3 +376,16 @@
 .v3-photo-row .v3-picture-tools .v3-button::after { content: "✓" / ""; font-weight: 800; visibility: hidden; }
 .v3-photo-row .v3-picture-tools .v3-button[aria-pressed="true"]::after { visibility: visible; }
 .v3-photo-row .v3-picture-tools .v3-button[aria-pressed="true"] { font-weight: 600; border-width: 1px; box-shadow: inset 0 0 0 1px var(--brand-accent); }
+
+/* A phone held sideways (a touch screen 500 px tall or less, the tablet layout): the photo keeps most of the height, as
+   the owner's wireframe ("Phone · Landscape") shows, with the places on the left and the tools on the right. The row
+   under the photo is one line of status words and one sideways line of tools (as on the phone sheet), instead of
+   wrapping to three lines and pushing the photo down to a strip. */
+@media (max-height: 500px) {
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row { flex-wrap: nowrap; gap: 2px 6px; padding: 2px 6px; }
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-status { flex: none; }
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools {
+    flex: 1 1 0; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
+  }
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row :is(.v3-canvas-toolbar, .v3-zoom) { flex-wrap: nowrap; flex: none; }
+}

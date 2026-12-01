@@ -2,11 +2,11 @@
  * More › History: the named steps of this photo, oldest first, the one you are on marked "Now". Choosing a step goes
  * back (or forward) to it through the engine's own Undo and Redo, so it always agrees with Mod+Z.
  */
+import { Icon } from '../Icons';
 import { useSyncExternalStore } from 'react';
 import type { V3Engine, V3Photo } from '../../contract';
 import { editSignature } from '../adjustLogic';
 import { goToStep, historyLog, historyVersion, subscribeHistory } from '../historyStore';
-import BrandIcon from '../../../v2/ui/icons/BrandIcon';
 import { copyNumberOf, versionsOf } from '../canvasTools';
 import { useEditVersions } from '../editVersions';
 import { T, say } from '../text';
@@ -75,7 +75,7 @@ function Versions() {
       )}
       <p className="v3-hint">{T.versionsHint}</p>
       <button type="button" className="v3-button" onClick={versions.makeCopy} data-testid="v3-history-make-copy">
-        <BrandIcon name="copy" size={15} /><span>{T.copyMake}</span>
+        <Icon name="copy" size={15} /><span>{T.copyMake}</span>
       </button>
     </section>
   );
