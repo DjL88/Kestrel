@@ -5,6 +5,7 @@ import { validGrain, validVignette } from '../../core/finishing';
 import type { PhotoEdit } from '../../core/photoEdits';
 import { V3_LAYER_GROUPS, V3_LAYER_KEYS, layerRange, setLayerValue, ovalLayer } from '../../core/v3Masks';
 import { MASK_EDIT_KEYS } from '../../core/maskTypes';
+import { MASK_SLIDERS } from '../../v2/engineClient/maskOps';
 import {
   effectPatch, effectValues, effectsChanged, gradeChanged, gradeOf, gradePatch, hueFamily, NEUTRAL_GRADE, noVignettePatch, withGradeValue, withPatch,
 } from './effectsLogic';
@@ -92,8 +93,9 @@ test('More lists Colour grading and Effects after the mixer, and says "Changed" 
   assert.equal(gradeChanged(withPatch(base, { grade: { shadows: [220, 0], midtones: [0, 0], highlights: [0, 0], balance: 0 } })), false);
 });
 
-test('Masks: all 12 of V2\'s area sliders in three groups, each kept inside its range', () => {
-  assert.equal(V3_LAYER_KEYS.length, 12);
+test('Masks: every one of V2\'s eight area sliders (Grain denoise too) plus V3\'s own, 13 in three groups, each kept inside its range', () => {
+  assert.equal(V3_LAYER_KEYS.length, 13);
+  for (const slider of MASK_SLIDERS) assert.ok((V3_LAYER_KEYS as readonly string[]).includes(slider.key), `V2's "${slider.label}" (${slider.key}) is in V3`);
   assert.deepEqual(V3_LAYER_GROUPS.map((group) => group.id), ['light', 'colour', 'detail']);
   for (const key of V3_LAYER_KEYS) assert.ok((MASK_EDIT_KEYS as readonly string[]).includes(key), `${key} is a mask key the renderer reads`);
   const built = ovalLayer('o', { cx: 0.5, cy: 0.5, rx: 0.2, ry: 0.2 });
@@ -109,4 +111,21 @@ test('Masks: all 12 of V2\'s area sliders in three groups, each kept inside its 
   assert.equal(masks[0].edit.sharpen, undefined, 'Sharpen only adds');
   assert.equal(masks[0].edit.clarity, 2);
   assert.deepEqual(layerRange('denoise'), [0, 2]);
+  assert.deepEqual(layerRange('denoiseLuminance'), [0, 2]);
+  masks = setLayerValue(masks, 'o', 'denoiseLuminance', 1.2);
+  masks = setLayerValue(masks, 'o', 'denoise', -1);
+  assert.equal(masks[0].edit.denoiseLuminance, 1.2, 'Grain noise is set on the area');
+  assert.equal(masks[0].edit.denoise, undefined, 'Colour noise only adds');
+  masks = setLayerValue(masks, 'o', 'denoiseLuminance', 0);
+  assert.equal('denoiseLuminance' in masks[0].edit, false, '0 removes the key');
+});
+
+test('Effects sends no GPU draft while the GPU pass cannot draw dehaze, vignette or grain', () => {
+  // A draft drawn without these would show the photo with none of them (an existing vignette would vanish mid-drag).
+  const gpu = readFileSync(join(here, '..', '..', 'providers', 'webglEdit.ts'), 'utf8') + readFileSync(join(here, 'live', 'gpuPreview.ts'), 'utf8');
+  assert.doesNotMatch(gpu, /dehaze|vignette|grain/i, 'the GPU pass has learnt these: let Effects draft again and drop this test');
+  const tool = readFileSync(join(here, 'tools', 'EffectsTool.tsx'), 'utf8');
+  assert.match(tool, /onDraft=\{noDraft\}/, 'Effects sliders do not draft');
+  assert.doesNotMatch(tool, /withPatch/, 'no recipe draft is built');
+  assert.match(tool, /T\.fxOnRelease/, 'the tool says the photo updates on release');
 });

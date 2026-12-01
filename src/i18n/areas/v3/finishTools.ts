@@ -45,4 +45,7 @@ export const finishTools = {
   fxGrainSizeTip: "How fine or coarse the grain is.",
   fxRoughness: "Grain roughness",
   fxRoughnessTip: "Left is even and smooth, right is rough like fast film.",
+  fxOnRelease: "The photo updates when you let go.",
+  maskColourNoise: "Colour noise",
+  maskGrainNoise: "Grain noise",
 };

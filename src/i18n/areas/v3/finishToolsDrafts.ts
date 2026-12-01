@@ -4,7 +4,8 @@ import type { finishTools } from './finishTools';
 /**
  * The Colour grading and Effects words (`finishTools.ts`) in every full language. The labels and most tips are V2's
  * own translations of the same words (src/i18n/areas/v2, adjust.grade and adjust.effects), copied so V3 does not load
- * V2's whole word list. The new short tips (toolGradeTip, gradeRangeChanged, gradeHueTip, gradeBalanceTip, toolEffectsTip, fxDehazeTip, fxFeatherTip, fxGrainTip, fxRoughnessTip) are DRAFTS, written for meaning without a
+ * V2's whole word list. The mask noise labels are the engine area's own translations (src/i18n/areas/engine, steps.denoiseColour
+ * and steps.denoiseLuminance). The new short tips (toolGradeTip, gradeRangeChanged, gradeHueTip, gradeBalanceTip, toolEffectsTip, fxDehazeTip, fxFeatherTip, fxGrainTip, fxRoughnessTip, fxOnRelease) are DRAFTS, written for meaning without a
  * native speaker's check, like the rest of the V3 area. Keep every {placeholder}.
  */
 export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
@@ -49,6 +50,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Pa mor fân neu fras yw'r graen.",
     fxRoughness: "Garwedd grawn",
     fxRoughnessTip: "Mae’r chwith yn wastad a llyfn, y dde yn arw fel ffilm gyflym.",
+    fxOnRelease: "Fe welwch y newid pan fyddwch yn gollwng.",
+    maskColourNoise: "Sŵn lliw",
+    maskGrainNoise: "Sŵn goleuedd",
   },
   gd: {
     toolGrade: "Grèidheadh dhathan",
@@ -91,6 +95,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Dè cho mìn no garbh 's a tha a' ghràinne.",
     fxRoughness: "Gairbhead a’ ghràinne",
     fxRoughnessTip: "Clì: rèidh is mìn; deas: garbh mar fhilm luath.",
+    fxOnRelease: "Chì thu an toradh nuair a leigeas tu às.",
+    maskColourNoise: "Gràinne dhathan",
+    maskGrainNoise: "Gràinne soillseachd",
   },
   ga: {
     toolGrade: "Grádú datha",
@@ -133,6 +140,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Cé chomh mín nó garbh is atá an ghráinne.",
     fxRoughness: "Gairbhe an ghráinne",
     fxRoughnessTip: "Ar chlé, réidh agus mín; ar dheis, garbh mar scannán tapa.",
+    fxOnRelease: "Feicfidh tú an toradh nuair a scaoileann tú.",
+    maskColourNoise: "Torann datha",
+    maskGrainNoise: "Torann lonrachais",
   },
   fr: {
     toolGrade: "Étalonnage des couleurs",
@@ -175,6 +185,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Grain plus fin ou plus grossier.",
     fxRoughness: "Rugosité du grain",
     fxRoughnessTip: "À gauche, régulier et lisse ; à droite, rugueux comme un film rapide.",
+    fxOnRelease: "Le résultat s’affiche quand vous relâchez.",
+    maskColourNoise: "Bruit de couleur",
+    maskGrainNoise: "Bruit de luminance",
   },
   de: {
     toolGrade: "Color Grading",
@@ -217,6 +230,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Wie fein oder grob die Körnung ist.",
     fxRoughness: "Körnungsrauheit",
     fxRoughnessTip: "Links gleichmäßig und glatt, rechts rau wie ein hochempfindlicher Film.",
+    fxOnRelease: "Das Ergebnis erscheint beim Loslassen.",
+    maskColourNoise: "Farbrauschen",
+    maskGrainNoise: "Luminanzrauschen",
   },
   es: {
     toolGrade: "Etalonaje de color",
@@ -259,6 +275,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Lo fino o grueso que es el grano.",
     fxRoughness: "Rugosidad del grano",
     fxRoughnessTip: "A la izquierda, uniforme y suave; a la derecha, áspero como película rápida.",
+    fxOnRelease: "El resultado aparece al soltar.",
+    maskColourNoise: "Ruido de color",
+    maskGrainNoise: "Ruido de luminancia",
   },
   nl: {
     toolGrade: "Kleurcorrectie",
@@ -301,6 +320,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Hoe fijn of grof de korrel is.",
     fxRoughness: "Ruwheid van de korrel",
     fxRoughnessTip: "Links gelijkmatig en glad, rechts ruw als snelle film.",
+    fxOnRelease: "Het resultaat verschijnt als je loslaat.",
+    maskColourNoise: "Kleurruis",
+    maskGrainNoise: "Luminantieruis",
   },
   it: {
     toolGrade: "Correzione colore",
@@ -343,6 +365,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Quanto è fine o grossa la grana.",
     fxRoughness: "Ruvidità della grana",
     fxRoughnessTip: "A sinistra uniforme e liscia, a destra ruvida come una pellicola veloce.",
+    fxOnRelease: "Il risultato appare quando rilasci.",
+    maskColourNoise: "Rumore di colore",
+    maskGrainNoise: "Rumore di luminanza",
   },
   pt: {
     toolGrade: "Gradação de cor",
@@ -385,6 +410,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Quão fino ou grosso é o grão.",
     fxRoughness: "Rugosidade do grão",
     fxRoughnessTip: "À esquerda, uniforme e suave; à direita, áspero como película rápida.",
+    fxOnRelease: "O resultado aparece quando soltar.",
+    maskColourNoise: "Ruído de cor",
+    maskGrainNoise: "Ruído de luminância",
   },
   da: {
     toolGrade: "Farvegradering",
@@ -427,6 +455,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Hvor fint eller groft kornet er.",
     fxRoughness: "Kornets ruhed",
     fxRoughnessTip: "Venstre er jævn og glat, højre ru som hurtig film.",
+    fxOnRelease: "Resultatet vises, når du slipper.",
+    maskColourNoise: "Farvestøj",
+    maskGrainNoise: "Luminansstøj",
   },
   sv: {
     toolGrade: "Färggradering",
@@ -469,6 +500,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Hur fint eller grovt kornet är.",
     fxRoughness: "Kornets grovhet",
     fxRoughnessTip: "Vänster är jämn och mjuk, höger grov som snabb film.",
+    fxOnRelease: "Resultatet visas när du släpper.",
+    maskColourNoise: "Färgbrus",
+    maskGrainNoise: "Luminansbrus",
   },
   nb: {
     toolGrade: "Fargegradering",
@@ -511,6 +545,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Hvor fint eller grovt kornet er.",
     fxRoughness: "Kornets ruhet",
     fxRoughnessTip: "Venstre er jevn og glatt, høyre ru som rask film.",
+    fxOnRelease: "Resultatet vises når du slipper.",
+    maskColourNoise: "Fargestøy",
+    maskGrainNoise: "Luminansstøy",
   },
   fi: {
     toolGrade: "Värimäärittely",
@@ -553,6 +590,9 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Kuinka hieno tai karkea rae on.",
     fxRoughness: "Rakeisuuden karkeus",
     fxRoughnessTip: "Vasen on tasainen ja sileä, oikea karkea kuin nopea filmi.",
+    fxOnRelease: "Tulos näkyy, kun päästät irti.",
+    maskColourNoise: "Värikohina",
+    maskGrainNoise: "Luminanssikohina",
   },
   is: {
     toolGrade: "Litastilling",
@@ -595,5 +635,8 @@ export const finishToolsDrafts: FragmentDrafts<typeof finishTools> = {
     fxGrainSizeTip: "Hversu fínt eða gróft kornið er.",
     fxRoughness: "Grófleiki korna",
     fxRoughnessTip: "Vinstri er jafnt og slétt, hægri gróft eins og hraðfilma.",
+    fxOnRelease: "Niðurstaðan birtist þegar þú sleppir.",
+    maskColourNoise: "Litasuð",
+    maskGrainNoise: "Birtusuð",
   },
 };

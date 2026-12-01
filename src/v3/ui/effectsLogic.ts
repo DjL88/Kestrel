@@ -33,7 +33,7 @@ export function finishPatch(recipe: PhotoEdit, change: Partial<EditRecipe>, fiel
   return out as Partial<PhotoEdit>;
 }
 
-/** The recipe with a patch laid on (undefined removes), for the GPU draft while a slider moves. */
+/** The recipe with a patch laid on (undefined removes): Colour grading's GPU draft while a slider moves. Effects has no draft (EffectsTool.tsx). */
 export function withPatch(recipe: PhotoEdit, patch: Partial<PhotoEdit>): PhotoEdit {
   const out: Record<string, unknown> = { ...recipe };
   for (const [key, value] of Object.entries(patch)) { if (value === undefined) delete out[key]; else out[key] = value; }

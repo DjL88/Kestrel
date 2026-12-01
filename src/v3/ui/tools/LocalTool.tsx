@@ -2,7 +2,7 @@
  * Edit's Masks tab (local areas, spec section 4): at most six areas of your own, each added as Subject, Background,
  * Tap an area (similar colour and brightness, approximate), Gradient, Oval, Brush (with erase) or Brights/darks.
  * Each area has show/hide, invert, feather, "Limit to brightness" (a gradient limited to the brights is a sky with no
- * model), its own 12 sliders (Light, Colour, Detail, as on Adjust), number fields for every handle, and Remove after a confirm line.
+ * model), its own 13 sliders (Light, Colour, Detail, as on Adjust; all eight of V2's among them), number fields for every handle, and Remove after a confirm line.
  * Adding, removing and every released change is one named Undo step (`engine.setMasks`). Auto's own masks belong to the
  * Auto tab and are not listed here. The mask view is on while this tab is open (O turns it off): the selected area, or
  * with none selected the subject found automatically, as a striped colour, an outline or grey (Settings).
@@ -49,7 +49,7 @@ const STYLE_WORDS: Record<OverlayStyle, TextKey> = { tint: 'maskStyleTint', outl
 const LAYER_SLIDERS: Record<V3LayerKey, TextKey> = {
   exposure: 'sliderExposure', contrast: 'sliderContrast', highlights: 'sliderHighlights', shadows: 'sliderShadows', whites: 'sliderWhites',
   blacks: 'sliderBlacks', warmth: 'sliderWarmth', colour: 'adjSaturation', texture: 'adjTexture', clarity: 'adjClarity', sharpen: 'adjSharpen',
-  denoise: 'sliderNoise',
+  denoise: 'maskColourNoise', denoiseLuminance: 'maskGrainNoise',
 };
 const LAYER_GROUP_WORDS: Record<(typeof V3_LAYER_GROUPS)[number]['id'], TextKey> = { light: 'adjGroupLight', colour: 'adjGroupColour', detail: 'adjGroupDetail' };
 type AddKind = 'subject' | 'background' | 'tap' | 'gradient' | 'oval' | 'brush' | 'range';
@@ -432,7 +432,7 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             </label>
           )}
 
-          {/* All 12 of V2's area sliders, in Adjust's three groups so the list reads the same way (owner, 1 Dec 2026). */}
+          {/* V2's eight area sliders and V3's own (13), in Adjust's three groups so the list reads the same way (owner, 1 Dec 2026). */}
           {V3_LAYER_GROUPS.map((group) => (
             <div key={group.id} className="v3-mask-slider-group" role="group" aria-label={T[LAYER_GROUP_WORDS[group.id]]} data-testid={`v3-mask-group-${group.id}`}>
               <h4 className="v3-small-heading">{T[LAYER_GROUP_WORDS[group.id]]}</h4>

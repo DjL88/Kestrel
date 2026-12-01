@@ -1,12 +1,17 @@
 /**
  * Effects (owner, 1 Dec 2026: V2's Dehaze, Vignette and Grain back, simpler). Seven sliders in three short groups, with
  * V2's scale, defaults and mapping (effectsLogic.ts). A vignette's size and feather, and grain's size and roughness, are
- * switched off until there is a vignette or grain to shape. Sliders draft to the GPU preview while they move and make one
- * named Undo step on release. V2's coloured vignette, edge blur and roundness are left for a later PR.
+ * switched off until there is a vignette or grain to shape. Each release makes one named Undo step.
+ *
+ * No GPU draft while a slider moves: the GPU pass (src/v3/ui/live/gpuPreview.ts, renderEditOnGpu) draws tone, curve,
+ * mixer, grade and detail but not dehaze, vignette or grain, so a draft would show the photo without them (an existing
+ * vignette would vanish while you strengthen it). The current exact render stays on screen, a short line says the photo
+ * updates on release, and the exact render shows the new value. V2's coloured vignette, edge blur and roundness are left
+ * for a later PR.
  */
 import { useEffect } from 'react';
 import {
-  DEFAULT_GRAIN_SIZE, DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE, effectPatch, effectValues, grainOn, noVignettePatch, vignetteOn, withPatch,
+  DEFAULT_GRAIN_SIZE, DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE, effectPatch, effectValues, grainOn, noVignettePatch, vignetteOn,
   type EffectKey,
 } from '../effectsLogic';
 import type { EditTabSlotProps } from '../editTabSlots';
@@ -44,6 +49,8 @@ export function EffectsTool({ engine, id, photo, recipe, onDraft, onCommit, onBa
   const ready = Boolean(recipe) && (photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot');
   const values = effectValues(recipe);
   useEffect(() => () => onDraft(null), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // No GPU draft (see the header): the GPU pass cannot draw these, so the exact render stays until release.
+  const noDraft = () => onDraft(null);
 
   const commit = (label: string, patch: () => Parameters<typeof engine.updateRecipe>[1]) => {
     if (!ready || !recipe) return;
@@ -54,13 +61,14 @@ export function EffectsTool({ engine, id, photo, recipe, onDraft, onCommit, onBa
 
   return (
     <ToolFrame title={T.toolEffects} tip={T.toolEffectsTip} onBack={onBack} testId="v3-tool-effects">
+      <p className="v3-muted v3-tool-hint" data-testid="v3-fx-on-release">{T.fxOnRelease}</p>
       {GROUPS.map((group) => (
         <div key={group.heading} className="v3-effects-group" role="group" aria-label={T[group.heading]} data-testid={`v3-effects-${group.rows[0].key}`}>
           {group.rows.length > 1 && <h4 className="v3-small-heading">{T[group.heading]}</h4>}
           {group.rows.map((row) => (
             <DraftSlider key={row.key} label={T[row.label]} tip={T[row.tip]} min={row.min} max={row.max} step={1} home={row.home}
               value={values[row.key]} format={row.format} disabled={!ready || off(row)} testId={`v3-fx-${row.key}`}
-              onDraft={(v) => { if (recipe) onDraft(withPatch(recipe, effectPatch(recipe, row.key, v))); }}
+              onDraft={noDraft}
               onCommit={(v) => commit(`${T[row.label]} ${row.format(v)}`, () => effectPatch(recipe!, row.key, v))} />
           ))}
           {group.heading === 'fxVignette' && (

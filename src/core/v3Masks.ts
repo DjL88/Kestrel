@@ -24,23 +24,24 @@ import {
 /** Layers the V3 Local areas list holds. */
 export const V3_MAX_LAYERS = 6;
 /**
- * The 12 sliders each V3 layer offers, in three groups as on Adjust (owner, 1 Dec 2026: V2's full per-mask set back).
- * Light: Exposure, Contrast, Highlights, Shadows, Whites, Blacks. Colour: Warmth, Saturation. Detail: Texture, Clarity,
- * Sharpen, Noise. The first five keep the order V3 shipped with in its group.
+ * The 13 sliders each V3 layer offers, in three groups as on Adjust (owner, 1 Dec 2026): all eight of V2's per-mask
+ * sliders (src/v2/engineClient/maskOps.ts MASK_SLIDERS) plus five of V3's own. Light: Exposure, Contrast, Highlights,
+ * Shadows, Whites, Blacks. Colour: Warmth, Saturation. Detail: Texture, Clarity, Sharpen, Colour noise (`denoise`, V2's
+ * "Colour denoise") and Grain noise (`denoiseLuminance`, V2's "Grain denoise"). The first five keep V3's old order.
  */
 export const V3_LAYER_GROUPS = [
   { id: 'light', keys: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] },
   { id: 'colour', keys: ['warmth', 'colour'] },
-  { id: 'detail', keys: ['texture', 'clarity', 'sharpen', 'denoise'] },
+  { id: 'detail', keys: ['texture', 'clarity', 'sharpen', 'denoise', 'denoiseLuminance'] },
 ] as const;
 export const V3_LAYER_KEYS = V3_LAYER_GROUPS.flatMap((group) => group.keys);
 export type V3LayerKey = (typeof V3_LAYER_GROUPS)[number]['keys'][number];
 /**
- * Each layer slider's range. Sharpen and Noise only add (0..2). Saturation stops short of -2, which is black and white
- * in the renderer, so a slider never turns an area monochrome by surprise (the same limit as Adjust).
+ * Each layer slider's range. Sharpen and both noise sliders only add (0..2). Saturation stops short of -2, which is black
+ * and white in the renderer, so a slider never turns an area monochrome by surprise (the same limit as Adjust).
  */
 export function layerRange(key: V3LayerKey): readonly [number, number] {
-  if (key === 'denoise' || key === 'sharpen') return [0, 2];
+  if (key === 'denoise' || key === 'denoiseLuminance' || key === 'sharpen') return [0, 2];
   if (key === 'colour') return [-1.5, 1.5];
   return [-2, 2];
 }

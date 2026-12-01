@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { openEdit } from './v3-edit-helpers';
 
 // V2's Edit controls back in V3, simpler (owner, 1 Dec 2026): More › Colour grading, More › Effects (dehaze, vignette,
-// grain) and all 12 sliders on each mask. Desktop and phone projects, drawn photos (v3-edit-helpers.ts, synthetic).
+// grain) and every V2 mask slider (13 in all, Grain noise too) on each mask. Desktop and phone projects, drawn photos (v3-edit-helpers.ts, synthetic).
 
 /** The engine merges two changes of the same control made within 0.7 s into one Undo step. */
 const APART = 800;
@@ -69,6 +69,8 @@ test('Effects: dehaze, vignette and grain; shape sliders wait for something to s
   await tab(page, 'More');
   await page.getByTestId('v3-more-effects').click();
   await expect(page.getByTestId('v3-tool-effects')).toBeVisible();
+  // The GPU draft cannot draw these, so the tool says the photo updates on release and never shows a draft.
+  await expect(page.getByTestId('v3-fx-on-release')).toHaveText('The photo updates when you let go.');
 
   const vignette = page.getByTestId('v3-fx-vignette');
   const size = page.getByTestId('v3-fx-vignetteSize');
@@ -110,17 +112,21 @@ test('Effects: dehaze, vignette and grain; shape sliders wait for something to s
   expect(errors).toEqual([]);
 });
 
-test('Masks: each area has all 12 sliders, in Light, Colour and Detail; Saturation stops short of black and white', async ({ page }) => {
+test('Masks: each area has 13 sliders (all of V2\'s, Grain noise too), in Light, Colour and Detail; Saturation stops short of black and white', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = await open(page);
   await tab(page, 'Masks');
   await page.getByTestId('v3-mask-add-oval').click();
   await expect(page.getByTestId('v3-mask-row')).toHaveCount(1);
-  for (const [group, count] of [['light', 6], ['colour', 2], ['detail', 4]] as const) {
+  for (const [group, count] of [['light', 6], ['colour', 2], ['detail', 5]] as const) {
     await expect(page.getByTestId(`v3-mask-group-${group}`).locator('input[type="range"]')).toHaveCount(count);
   }
   const saturation = page.getByTestId('v3-mask-colour').locator('input[type="range"]');
   await expect(saturation).toHaveAttribute('min', '-1.5');
+  await expect(page.getByTestId('v3-mask-denoise')).toContainText('Colour noise');
+  const grainNoise = page.getByTestId('v3-mask-denoiseLuminance').locator('input[type="range"]');
+  await expect(grainNoise).toHaveAttribute('min', '0');
+  await expect(page.getByTestId('v3-mask-denoiseLuminance')).toContainText('Grain noise');
   const highlights = page.getByTestId('v3-mask-highlights').locator('input[type="range"]');
   await highlights.focus();
   await page.keyboard.press('Home');

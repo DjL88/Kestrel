@@ -9,4 +9,5 @@ export const enUS: AreaTranslation<typeof source> = {
   didTint: "Took out a color cast",
   toolGrade: "Color grading",
   gradeHueTip: "The color of the tint, also said in words.",
+  maskColourNoise: "Color noise",
 };
