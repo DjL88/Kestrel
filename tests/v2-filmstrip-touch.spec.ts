@@ -66,7 +66,7 @@ for (const width of [320, 390]) {
     await expect(menu).toHaveCount(0);
 
     const third = strip.getByRole('option').nth(2);
-    await third.getByRole('button', { name: /phone-test-3 Ready/ }).click({ modifiers: ['Control'] });
+    await third.getByRole('button', { name: /phone-test-3 Ready/ }).click({ modifiers: ['ControlOrMeta'] });
     await third.getByRole('button', { name: 'More actions for phone-test-3.png' }).tap();
     await expect(menu.getByText('2 selected photos')).toBeVisible();
   });
