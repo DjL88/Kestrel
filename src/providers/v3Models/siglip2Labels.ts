@@ -33,29 +33,56 @@ export function releaseLabels(): void {
   void held?.then((s) => s.release()).catch(() => undefined);
 }
 
-/** The picture squashed to 224 x 224 (as SigLIP's processor resizes, no crop), RGBA. */
-function input224(picture: CanvasImageSource & { width: number; height: number }): Uint8ClampedArray {
+/** A part of the picture, as fractions of it. */
+type Region = { x: number; y: number; w: number; h: number };
+const WHOLE: Region = { x: 0, y: 0, w: 1, h: 1 };
+
+/** A subject smaller than this share of the frame is read again on its own crop when the whole frame is unsure. */
+export const SMALL_SUBJECT_SHARE = 0.12;
+
+/**
+ * The square around a small subject box with room round it (three times its long side, at least a fifth of the frame's
+ * short side), kept inside the frame: the subject fills enough of the 224 px input to be read. Null for a large or bad box.
+ */
+export function subjectCrop(box: Region | null | undefined, width: number, height: number): Region | null {
+  if (!box || ![box.x, box.y, box.w, box.h].every(Number.isFinite) || !(box.w > 0 && box.h > 0)) return null;
+  if (box.w * box.h >= SMALL_SUBJECT_SHARE) return null;
+  const side = Math.min(Math.min(width, height), Math.max(3 * Math.max(box.w * width, box.h * height), 0.2 * Math.min(width, height)));
+  const cx = (box.x + box.w / 2) * width, cy = (box.y + box.h / 2) * height;
+  const x = Math.min(Math.max(0, cx - side / 2), width - side), y = Math.min(Math.max(0, cy - side / 2), height - side);
+  return { x: x / width, y: y / height, w: side / width, h: side / height };
+}
+
+/** The picture (or a region of it) squashed to 224 x 224 (as SigLIP's processor resizes, no crop), RGBA. */
+function input224(picture: CanvasImageSource & { width: number; height: number }, region: Region = WHOLE): Uint8ClampedArray {
   const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(SIGLIP2_INPUT, SIGLIP2_INPUT) : Object.assign(document.createElement('canvas'), { width: SIGLIP2_INPUT, height: SIGLIP2_INPUT });
   const context = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   if (!context) throw new Error('Canvas unavailable');
   context.imageSmoothingEnabled = true;
   context.imageSmoothingQuality = 'high';
-  context.drawImage(picture, 0, 0, picture.width, picture.height, 0, 0, SIGLIP2_INPUT, SIGLIP2_INPUT);
+  context.drawImage(picture, region.x * picture.width, region.y * picture.height, region.w * picture.width, region.h * picture.height, 0, 0, SIGLIP2_INPUT, SIGLIP2_INPUT);
   return context.getImageData(0, 0, SIGLIP2_INPUT, SIGLIP2_INPUT).data;
 }
 
 /**
  * The labels for one picture (best first; empty when unsure), or null when the pack is not usable here, so the caller
- * keeps its classical answer.
+ * keeps its classical answer. When the whole frame is unsure and the subject finder's box is small (a heron far off in
+ * a landscape), the subject's own crop is read once more; still unsure stays unknown.
  */
-export async function labelPicture(picture: CanvasImageSource & { width: number; height: number }, signal?: AbortSignal): Promise<{ label: string; score: number }[] | null> {
+export async function labelPicture(picture: CanvasImageSource & { width: number; height: number }, signal?: AbortSignal, options: { subjectBox?: Region | null } = {}): Promise<{ label: string; score: number }[] | null> {
   if (!(await labelsUsable())) return null;
   const vectors = await readSiglip2LabelVectors();
   signal?.throwIfAborted?.();
   const model = await load();
-  signal?.throwIfAborted?.();
-  const out = await model.run({ pixel_values: { data: siglip2PixelValues(input224(picture)), dims: [1, 3, SIGLIP2_INPUT, SIGLIP2_INPUT] } });
-  const pooled = out.pooler_output;
-  if (!pooled || pooled.data.length !== vectors.dim) throw new Error('The subject labels model returned an unexpected result.');
-  return labelsFromReading(readLabels(pooled.data, vectors));
+  const read = async (region: Region) => {
+    signal?.throwIfAborted?.();
+    const out = await model.run({ pixel_values: { data: siglip2PixelValues(input224(picture, region)), dims: [1, 3, SIGLIP2_INPUT, SIGLIP2_INPUT] } });
+    const pooled = out.pooler_output;
+    if (!pooled || pooled.data.length !== vectors.dim) throw new Error('The subject labels model returned an unexpected result.');
+    return labelsFromReading(readLabels(pooled.data, vectors));
+  };
+  const whole = await read(WHOLE);
+  if (whole.length) return whole;
+  const crop = subjectCrop(options.subjectBox, picture.width, picture.height);
+  return crop ? read(crop) : whole;
 }

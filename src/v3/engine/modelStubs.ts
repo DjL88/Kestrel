@@ -22,6 +22,8 @@ export interface ModelStubs {
   tap?: boolean;
   /** Milliseconds each stage takes, so the readiness badges can be seen changing. */
   delayMs?: number;
+  /** Milliseconds the outline stage alone takes (as the real encoder's 10–13 s in a browser), so it lands after Edit opened. */
+  outlineDelayMs?: number;
 }
 
 /** The stand-ins, only on a spec's page (see above); null otherwise. */
@@ -77,6 +79,10 @@ export function stubRunners(): PipelineRunners | null {
     labels: async (picture) => { await wait(); return of(picture)?.labels ?? null; },
     boxes: async (picture) => { await wait(); return of(picture)?.boxes ?? null; },
     species: async (picture) => { await wait(); return of(picture)?.species ?? null; },
-    mask: async (picture, box) => { await wait(); return of(picture)?.outline ? ovalGrid(box) : null; },
+    mask: async (picture, box) => {
+      await wait();
+      if (stubs.outlineDelayMs) await new Promise((resolve) => setTimeout(resolve, stubs.outlineDelayMs));
+      return of(picture)?.outline ? ovalGrid(box) : null;
+    },
   };
 }

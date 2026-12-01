@@ -255,6 +255,12 @@ export interface V3EditState {
   afterUrl: string | null;
   /** Mask overlay preview (subject in, background out) as an object URL, when there is a subject. */
   maskUrl: string | null;
+  /**
+   * A better subject outline (the SAM 2.1 pack's) arrived after this photo was edited with the classical subject, and
+   * the picture uses that subject: Edit › Masks offers "Use it" (`useBetterSubject`, one Undo step). Absent or false:
+   * nothing on offer.
+   */
+  betterSubject?: boolean;
   /** True when the review pictures came from the RAW sensor data (never the embedded JPEG). */
   fromSensor: boolean;
   /** Width × height of the developed original (for a RAW reviewed from its half-size develop, the full develop's size). */
@@ -604,6 +610,8 @@ export interface V3Engine {
 
   /** Switch one part of the automatic edit on or off. Strength never brings back a part switched off. */
   setAutoPart(id: string, part: V3AutoPart, on: boolean): void;
+  /** Use the better subject outline on offer (`V3EditState.betterSubject`): Auto's subject masks follow it, one Undo step. */
+  useBetterSubject(id: string): void;
   /** Switch several parts at once (Turn all off / on): one Undo step. */
   setAutoParts(id: string, parts: readonly V3AutoPart[], on: boolean): void;
   /** The base frame (Edit's Frame tab); null = the whole picture. Carried to the export. */
