@@ -10,6 +10,7 @@ import { listable, moveHighlight, searchCommands, type SearchEntry } from './com
 import { V3_COMMANDS, chordsFor, type V3CommandId } from './input/commands';
 import { Sheet } from './Sheet';
 import { T, say } from './text';
+import './commandSearch.css';
 
 export function CommandSearch({ open, onClose, onRun, isMac, registered }: {
   open: boolean;
