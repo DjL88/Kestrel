@@ -68,6 +68,18 @@ function tiffFacts(bytes: Buffer): { width: number; height: number; bits: number
 // No click waits for ever: a missing or switched-off control fails within two minutes and names itself.
 test.use({ actionTimeout: 120_000 });
 
+/** Keep the editor's picture as it is now, 640 px wide, in the page (its blob URL is let go when the next one comes). */
+const keepShown = (page: Page, key: string) => page.evaluate(async (name) => {
+  const img = document.querySelector('img[data-testid="v3-edit-image"]') as HTMLImageElement;
+  await img.decode().catch(() => {});
+  const W = 640, H = Math.round((W * img.naturalHeight) / img.naturalWidth);
+  const canvas = new OffscreenCanvas(W, H);
+  const g = canvas.getContext('2d')!;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(img, 0, 0, W, H);
+  (window as unknown as Record<string, unknown>)[name] = { H, data: g.getImageData(0, 0, W, H).data };
+}, key);
+
 const place = (page: Page) => page.locator('.v3-shell').getAttribute('data-place');
 const tab = async (page: Page, name: string) => {
   const t = page.getByRole('tab', { name: new RegExp(`^${name}`) });
@@ -155,6 +167,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   // (b) mask: an Oval mask, +1 stop; the export shrunk matches the editor's picture, inside the mask's box too.
   await toEdit(page);
   const shownBefore = await page.getByTestId('v3-edit-image').getAttribute('src');
+  await keepShown(page, '__unmasked');
   log('mask: opening Masks, adding an Oval');
   await tab(page, 'Masks');
   // An Oval mask: it needs no subject finder, which this build honestly does not offer on this photo ("Not sure where
@@ -166,10 +179,10 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   await expect.poll(async () => page.getByTestId('v3-edit-image').getAttribute('src'), { timeout: 120_000 }).not.toBe(shownBefore);
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
-  const shown = (await page.getByTestId('v3-edit-image').getAttribute('src'))!;
+  await keepShown(page, '__shown');
   await toShare(page);
   const masked = await save(page, 'JPEG');
-  const parity = await page.evaluate(async ({ data, shownUrl, beforeUrl }) => {
+  const parity = await page.evaluate(async ({ data }) => {
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     const W = 640;
     const pixels = async (blob: Blob) => {
@@ -182,8 +195,9 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
       return { H, data: g.getImageData(0, 0, W, H).data };
     };
     const exported = await pixels(new Blob([bytes], { type: 'image/jpeg' }));
-    const onScreen = await pixels(await (await fetch(shownUrl)).blob());
-    const unmasked = await pixels(await (await fetch(beforeUrl)).blob());
+    type Kept = { H: number; data: Uint8ClampedArray };
+    const onScreen = (window as unknown as Record<string, Kept>).__shown;
+    const unmasked = (window as unknown as Record<string, Kept>).__unmasked;
     const H = Math.min(exported.H, onScreen.H);
     const mean = (a: Uint8ClampedArray, b: Uint8ClampedArray, box: [number, number, number, number]) => {
       let sum = 0, n = 0;
@@ -202,7 +216,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
       overall: mean(exported.data, onScreen.data, all), inMask: mean(exported.data, onScreen.data, box),
       maskEffect: mean(onScreen.data, unmasked.data, box),
     };
-  }, { data: masked.bytes.toString('base64'), shownUrl: shown, beforeUrl: shownBefore! });
+  }, { data: masked.bytes.toString('base64') });
   log(`mask parity at ${parity.size.join('×')}: export vs screen mean ${parity.overall.toFixed(2)} levels overall, ${parity.inMask.toFixed(2)} in the mask's box ${parity.box.join(',')}; the mask changed ${Math.round(parity.lifted * 100)}% of the picture by ${parity.maskEffect.toFixed(1)} levels there`);
   expect(parity.maskEffect, 'the mask did change the picture').toBeGreaterThan(4);
   expect(parity.overall).toBeLessThan(4);
