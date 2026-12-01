@@ -16,7 +16,8 @@ function Svg({ children, size = 16 }: { children: ReactNode; size?: number }) {
 export type IconName =
   | 'best' | 'good' | 'review' | 'waiting' | 'keep' | 'reject' | 'burst' | 'pick' | 'star' | 'starFilled'
   | 'add' | 'folder' | 'tick' | 'warning' | 'left' | 'right' | 'undo' | 'redo' | 'reset' | 'export' | 'mask' | 'eye' | 'sensor'
-  | 'zoomIn' | 'zoomOut' | 'fit' | 'drop' | 'choose' | 'edit' | 'shield' | 'restart' | 'shapes';
+  | 'zoomIn' | 'zoomOut' | 'fit' | 'drop' | 'choose' | 'edit' | 'shield' | 'restart' | 'shapes'
+  | 'compare' | 'copy' | 'eyeOff' | 'more' | 'formats' | 'selectPhotos' | 'minus' | 'grid' | 'focusMode' | 'expand' | 'collapse';
 
 export function Icon({ name, size }: { name: IconName; size?: number }) {
   switch (name) {
@@ -27,6 +28,18 @@ export function Icon({ name, size }: { name: IconName; size?: number }) {
     case 'keep': return <Svg size={size}><path d="M5 3h14v18l-7-4-7 4Z" /></Svg>;
     case 'reject': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="m9 9 6 6M15 9l-6 6" /></Svg>;
     case 'burst': return <Svg size={size}><rect x="7" y="7" width="13" height="13" rx="2" /><path d="M4 16V6a2 2 0 0 1 2-2h10" /></Svg>;
+    // Edit's canvas bar and menus (V3's one icon set: inline line drawings, never files that might not load).
+    case 'compare': return <Svg size={size}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M12 3v18" /></Svg>;
+    case 'copy': return <Svg size={size}><rect x="9" y="9" width="13" height="13" rx="2" /><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" /></Svg>;
+    case 'eyeOff': return <Svg size={size}><path d="M9.9 9.9a3 3 0 1 0 4.2 4.2" /><path d="M10.7 5.1A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13.2 13.2 0 0 1-1.7 2.7" /><path d="M6.6 6.6A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.4-1.6" /><path d="m2 2 20 20" /></Svg>;
+    case 'more': return <Svg size={size}><circle cx="5" cy="12" r="1" /><circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /></Svg>;
+    case 'formats': return <Svg size={size}><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 3v3M5 7h3" /></Svg>;
+    case 'selectPhotos': return <Svg size={size}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="m8 12 3 3 5-6" /></Svg>;
+    case 'minus': return <Svg size={size}><path d="M5 12h14" /></Svg>;
+    case 'grid': return <Svg size={size}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M3 9h18M3 15h18M9 3v18M15 3v18" /></Svg>;
+    case 'focusMode': return <Svg size={size}><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M15 3v18" /><path d="m8 9 3 3-3 3" /></Svg>;
+    case 'expand': return <Svg size={size}><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3" /></Svg>;
+    case 'collapse': return <Svg size={size}><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3" /></Svg>;
     case 'shapes': return <Svg size={size}><rect x="3" y="7" width="18" height="10" rx="1" /><rect x="7" y="3" width="10" height="18" rx="1" /></Svg>;
     case 'pick': return <Svg size={size}><path d="M12 3v4M12 17v4M3 12h4M17 12h4" /><circle cx="12" cy="12" r="4" /></Svg>;
     case 'star': return <Svg size={size}><path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9Z" /></Svg>;
