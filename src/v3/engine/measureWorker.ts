@@ -58,6 +58,7 @@ async function readExif(file: Blob, name: string, kind: MeasureJob['kind']): Pro
 
 async function previewOf(job: MeasureJob): Promise<Blob | null> {
   if (job.picture) return job.picture;
+  if (job.prefetched) return job.prefetched.preview;
   if (job.kind !== 'raw') return job.file;
   return (await extractThumbRawPreview(job.file).catch(() => null))
     ?? (await extractRawPreview(job.file).catch(() => null))
@@ -65,8 +66,9 @@ async function previewOf(job: MeasureJob): Promise<Blob | null> {
 }
 
 /** The camera's mid-size copy (RAW: embedded 1,620 px JPEG; camera JPEG: its own copy at the end), or null. */
-async function midPreviewOf(job: Pick<MeasureJob, 'file' | 'kind' | 'picture'>): Promise<Blob | null> {
+async function midPreviewOf(job: Pick<MeasureJob, 'file' | 'kind' | 'picture' | 'prefetched'>): Promise<Blob | null> {
   if (job.picture) return null;
+  if (job.prefetched) return job.prefetched.mid;
   if (job.kind === 'raw') return extractMidRawPreview(job.file).catch(() => null);
   if (job.kind === 'jpeg') return extractMidJpegPreview(job.file).catch(() => null);
   return null;

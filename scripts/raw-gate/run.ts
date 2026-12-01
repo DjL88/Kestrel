@@ -1,7 +1,7 @@
 /**
  * RAW quality gate: does Kestrel's develop, with no edits, match or beat the camera's own JPEG of the same shot?
  *
- *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 samples (CI), against baseline.json
+ *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 and Z5 II samples (CI), against baseline.json
  *   npm run raw-gate -- --files D:/DCIM/a.NEF D:/DCIM/b.NEF --out <folder outside the repo>       your own photos
  *
  * Options:
@@ -31,9 +31,15 @@ import { instantiateRawWasm } from '../../src/providers/wasiShim';
 import { compare, crop, ncc, orient, thumbnail, type Comparison, type Picture } from './metrics';
 import { judge, missedTargets, TARGET, type Baseline, type FileMetrics } from './gate';
 import { encodePng, sideBySide } from './png';
+import { encodeJpeg } from '../../src/core/jpegEncode';
+import { rgb16ToRgba } from '../../src/core/master16';
+import { PARITY_JPEG_QUALITY } from './parity';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const DEFAULT_SAMPLES = ['Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF'];
+const DEFAULT_SAMPLES = [
+  'Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF',
+  'Nikon_Z5II_high_efficiency_star.NEF', 'Nikon_Z5II_high_efficiency_dx.NEF',
+];
 const DEFAULT_BASELINE = join(ROOT, 'scripts/raw-gate/baseline.json');
 
 const argv = process.argv.slice(2);
@@ -71,6 +77,9 @@ const mb = () => Math.round(process.memoryUsage().rss / 1e6);
 let wasmModule: WebAssembly.Module | null = null;
 let cargoBinary: string | null = null;
 
+/** SHA-256 of the last develop's 16-bit bytes, and of the JPEG InFlight's own encoder makes from it (parity.ts). */
+let lastDigests: { developSha256: string; jpegSha256: string } | null = null;
+
 async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   let out: Uint8Array;
   if (engine === 'wasm') {
@@ -97,6 +106,12 @@ async function develop(bytes: Uint8Array, rawPath: string): Promise<Picture> {
   if (out.byteLength !== 8 + width * height * 6) throw new Error(`develop returned ${out.byteLength} bytes for ${width} x ${height}`);
   const samples = new Uint16Array(width * height * 3);
   new Uint8Array(samples.buffer).set(out.subarray(8));
+  // The native and WebAssembly develops must give the same bytes, and so the same saved JPEG (parity.ts compares them).
+  const jpegBytes = encodeJpeg({ width, height, data: rgb16ToRgba({ width, height, data: samples }) }, PARITY_JPEG_QUALITY);
+  lastDigests = {
+    developSha256: createHash('sha256').update(out).digest('hex'),
+    jpegSha256: createHash('sha256').update(jpegBytes).digest('hex'),
+  };
   return { width, height, channels: 3, data: samples, max: 65535 };
 }
 
@@ -184,6 +199,7 @@ async function measure(path: string): Promise<FileReport> {
   };
   const facts = {
     engine,
+    ...(lastDigests ?? {}),
     developed: `${developed.width} x ${developed.height}`,
     camera: `${camera0.picture.width} x ${camera0.picture.height}`,
     cameraJpegBytes: camera0.jpegBytes,
@@ -227,7 +243,7 @@ if (!ownPhotos) {
   const baselinePath = resolve(arg('baseline') ?? DEFAULT_BASELINE);
   if (flag('write-baseline')) {
     if (failures.length) fail(`Not writing a baseline while a sample failed:\n${failures.join('\n')}`);
-    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
+    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
     writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
     console.log(`baseline written: ${baselinePath}`);
   } else {
