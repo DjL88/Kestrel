@@ -32,7 +32,7 @@ const present = (role: string) => Object.entries(PACK_FILES[role]).every(([file,
 const CORE_PACKS = ['subjectLabels', 'subjectBoxes', 'subjectOutline'];
 
 /** What each photo shows, by hand (scripts/v3/subject-photos.mjs). */
-const EXPECT: Record<string, { kind: string; living: boolean }> = {
+const EXPECT: Record<string, { kind: string; living: boolean; species?: string }> = {
   'robin.jpg': { kind: 'bird', living: true },
   'heron.jpg': { kind: 'bird', living: true },
   'fox.jpg': { kind: 'mammal', living: true },
@@ -40,6 +40,15 @@ const EXPECT: Record<string, { kind: string; living: boolean }> = {
   'cessna.jpg': { kind: 'aircraft', living: false },
   'f15j.jpg': { kind: 'aircraft', living: false },
   'helicopter.jpg': { kind: 'helicopter', living: false },
+  'glider.jpg': { kind: 'aircraft', living: false },
+  // The owner's own subjects (ROADMAP P0.4).
+  'dipper.jpg': { kind: 'bird', living: true, species: 'Cinclus cinclus' },
+  'kingfisher.jpg': { kind: 'bird', living: true, species: 'Alcedo atthis' },
+  'redkite.jpg': { kind: 'bird', living: true, species: 'Milvus milvus' },
+  'nuthatch.jpg': { kind: 'bird', living: true, species: 'Sitta europaea' },
+  'osprey.jpg': { kind: 'bird', living: true, species: 'Pandion haliaetus' },
+  'puffin.jpg': { kind: 'bird', living: true, species: 'Fratercula arctica' },
+  'lizard.jpg': { kind: 'reptile', living: true, species: 'Zootoca vivipara' },
 };
 const photoFiles = () => Object.keys(EXPECT).filter((name) => existsSync(join(PHOTOS, name)));
 
@@ -149,6 +158,20 @@ async function run(page: Page, context: import('@playwright/test').BrowserContex
       expect(onlineMarks.filter((m) => m.stage === 'species' && m.photo === photo.name), `${photo.name} species calls`).toEqual([]);
     }
   }
+  // An aircraft the detector has no class for (the helicopter) is still outlined, from a rough box, never above medium.
+  for (const photo of online.filter((p) => p.name === 'helicopter.jpg')) {
+    expect.soft(photo.found?.subject?.source, 'helicopter outline').toBe('outline');
+    expect.soft((photo.found?.subject as { prompt?: string } | undefined)?.prompt, 'helicopter rough box').toBe('rough-box');
+    expect.soft(photo.found?.subject?.confidence, 'never high from a rough box').not.toBe('high');
+  }
+  // A named species is never a wrong one: when the pack names it, it is the species the photo shows (unknown is allowed).
+  if (installMs.speciesBestPicks) {
+    for (const photo of online) {
+      const want = EXPECT[photo.name]?.species;
+      const named = (photo.found?.species as { scientific?: string } | null | undefined)?.scientific;
+      if (want && named) expect.soft(named, `${photo.name} species`).toBe(want);
+    }
+  }
   // With the species pack, a clear bird or mammal is named (never on an aircraft, checked above); unsure stays unnamed.
   if (installMs.speciesBestPicks) {
     for (const name of ['robin.jpg', 'fox.jpg'].filter((n) => names.includes(n))) {
@@ -176,19 +199,27 @@ async function run(page: Page, context: import('@playwright/test').BrowserContex
   await page.screenshot({ path: join(ROOT, 'test-results', 'v3-models-real-masks.png') });
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Choose/ }).click();
 
-  // Offline: no network at all, and the model files refused if anything asked. New file names, so nothing is answered
-  // from the pipeline's cache: the models must load from this device's own copy and run again.
-  await context.setOffline(true);
-  await page.route('**/models/**', (route) => route.abort());
+  // Offline: every request that would leave this machine is refused, and so is every model file, so the models must load
+  // from this device's own copy. The local dev server still serves the app's own code (a built app has it locally and
+  // precaches it; the dev server cannot serve a worker it has not served before once the browser is fully offline).
+  // New file names, so nothing is answered from the pipeline's cache.
+  const local = new URL(page.url()).origin;
+  let leftMachine = 0;
+  await context.route((url) => url.origin !== local, (route) => { leftMachine += 1; return route.abort('internetdisconnected'); });
+  await context.route('**/models/**', (route) => route.abort('internetdisconnected'));
   const before = (await marks(page)).length;
-  const offlineNames = names.map((name) => `offline-${name}`);
-  await addAndPickAll(page, names.map((name, i) => ({ name: offlineNames[i], path: join(PHOTOS, name) })));
+  // Three photos (a bird, a mammal, a jet): the dev server cannot serve a worker script it has not served before once
+  // the browser is offline (a built app precaches them), so a long offline batch that needs fresh workers stalls on that,
+  // not on the models.
+  const offlineSet = ['robin.jpg', 'fox.jpg', 'f15j.jpg'].filter((name) => names.includes(name));
+  const offlineNames = offlineSet.map((name) => `offline-${name}`);
+  await addAndPickAll(page, offlineSet.map((name, i) => ({ name: offlineNames[i], path: join(PHOTOS, name) })));
   const offline = await waitSettled(page, offlineNames);
   const offlineMarks = (await marks(page)).slice(before);
   save({ offline, offlineMarks });
   for (const stage of ['labels', 'boxes', 'mask']) expect(offlineMarks.some((m) => m.stage === stage && m.answered), `offline ${stage}`).toBe(true);
   for (const photo of offline) expect.soft(photo.found?.kind ?? null, photo.name).toBe(online.find((p) => `offline-${p.name}` === photo.name)?.found?.kind ?? null);
-  await context.setOffline(false);
+  expect(leftMachine, 'nothing tried to leave the machine').toBe(0);
 
   save({ offline, offlineMarks });
   expect(errors).toEqual([]);

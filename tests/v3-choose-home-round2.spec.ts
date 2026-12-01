@@ -172,7 +172,8 @@ test('Jobs: the button opens the running list (Running, then Done folded), never
   const phone = testInfo.project.name === 'phone';
   const errors = await open(page);
   await addDrawn(page, 2);
-  await page.getByTestId('v3-jobs-button').click();
+  // No Jobs tab (owner, 30 Nov 2026): the Jobs line on a phone, the Jobs bar's list button on a computer.
+  await page.getByTestId(phone ? 'v3-jobs-line' : 'v3-jobs-toggle').click();
   const list = phone ? page.getByTestId('v3-jobs-sheet') : page.getByTestId('v3-jobs-list');
   await expect(list).toBeVisible();
   await expect(list).toContainText('Running');

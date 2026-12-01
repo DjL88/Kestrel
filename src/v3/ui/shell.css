@@ -57,13 +57,20 @@
   width: 64px; min-height: 56px; padding: 6px 2px; border-radius: var(--radius-md); border: 2px solid transparent;
   background: transparent; color: var(--text-secondary); font: inherit; font-size: max(11px, 0.75em); font-weight: 600; cursor: pointer;
 }
-.v3-rail-button.is-small { min-height: 48px; }
+.v3-rail-button.is-small { min-height: 52px; }
+/* No Jobs tab (owner, 30 Nov 2026): Jobs lives in the bar along the bottom. The rail's Jobs button shows only where that
+   bar steps aside (a phone held sideways, below). */
+.v3-rail-button.v3-rail-jobs { display: none; }
 .v3-rail-button:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
-.v3-rail-button[aria-current="page"] { color: var(--text-primary); font-weight: 800; border-color: var(--brand-accent); background: var(--brand-accent-soft); }
-.v3-rail-button[aria-current="page"]::before {
-  content: ""; position: absolute; left: -6px; top: 10px; bottom: 10px; width: 3px; border-radius: 2px; background: var(--brand-accent);
-}
-.v3-shell[data-hand="left"] .v3-rail-button[aria-current="page"]::before { left: auto; right: -6px; }
+/* The current place (owner, 30 Nov 2026): a filled block behind the icon, the icon in the accent and the word in bold.
+   No outline round the whole button and no line at the side. Hover lights the same block faintly. */
+.v3-rail-button { border: 0; border-radius: 0; background: transparent; gap: 4px; }
+.v3-rail-button > svg { box-sizing: content-box; padding: 5px 14px; border-radius: var(--radius-md); transition: background-color var(--motion-fast), color var(--motion-fast); }
+.v3-rail-button:hover { background: transparent; }
+.v3-rail-button:hover > svg { background: var(--bg-surface-hover); }
+.v3-rail-button[aria-current="page"] { color: var(--text-primary); font-weight: 800; }
+.v3-rail-button[aria-current="page"] > svg { background: var(--brand-accent-soft); color: var(--brand-accent); box-shadow: inset 0 0 0 1px var(--brand-accent-border); }
+.v3-rail-button.is-small > svg { padding: 4px 12px; }
 .v3-rail-button[aria-disabled="true"], .v3-tab[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .v3-place-word { line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .v3-place-badge {
@@ -129,6 +136,9 @@
 .v3-shell[data-place="edit"]:has(.v3-dock[data-dock="right"]) .v3-messages { left: auto; right: 12px; bottom: 12px; width: 276px; }
 .v3-shell[data-place="edit"]:has(.v3-dock[data-dock="left"]) .v3-messages { left: 12px; bottom: 12px; width: 276px; }
 .v3-shell[data-layout="phone"][data-place="edit"] .v3-messages { top: auto; bottom: 8px; }
+/* There they lie over the sheet: a tap on a message's words reaches the sheet's tabs under it; Dismiss still works. */
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-message { pointer-events: none; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-message :is(button, a) { pointer-events: auto; }
 
 /* ---------------------------------------------------------------- phone: thumb row and tab bar */
 .v3-thumbrow {
@@ -141,7 +151,7 @@
 .v3-thumbrow .v3-shell-button { min-height: 48px; padding: 6px 10px; }
 .v3-thumbrow { padding: 6px 12px; min-height: 60px; }
 .v3-tabbar {
-  flex: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); background: var(--bg-surface);
+  flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--bg-surface);
   border-top: 1px solid var(--border-default); padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 .v3-tab {
@@ -161,7 +171,19 @@
   border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
 .v3-job:hover { border-color: var(--border-default); background: var(--bg-surface-hover); }
-.v3-job progress, .v3-jobs-line progress { width: 140px; height: 8px; accent-color: var(--brand-accent); }
+/* Slim accent progress bars (owner, 30 Nov 2026), as in V2. */
+.v3-job progress, .v3-jobs-line progress {
+  width: 140px; height: 6px; -webkit-appearance: none; appearance: none; border: 0; border-radius: 999px; overflow: hidden;
+  background: color-mix(in srgb, var(--brand-accent) 18%, transparent); color: var(--brand-accent);
+}
+.v3-job progress::-webkit-progress-bar, .v3-jobs-line progress::-webkit-progress-bar { background: transparent; }
+.v3-job progress::-webkit-progress-value, .v3-jobs-line progress::-webkit-progress-value { background: var(--brand-accent); border-radius: 999px; }
+.v3-job progress::-moz-progress-bar, .v3-jobs-line progress::-moz-progress-bar { background: var(--brand-accent); border-radius: 999px; }
+/* V2's edge line along the top of the Jobs bar: all running work in one slim accent line on a faint track. */
+.v3-jobs, .v3-jobs-line { position: relative; }
+.v3-jobs-edge { position: absolute; left: 0; right: 0; top: -1px; height: 3px; overflow: hidden; pointer-events: none; z-index: 1; background: color-mix(in srgb, var(--brand-accent) 18%, transparent); }
+.v3-jobs-edge-fill { height: 100%; background: var(--brand-accent); transition: width var(--motion-base); }
+.v3-jobs-edge-fill.is-unknown { width: 33%; }
 .v3-jobs-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v3-jobs-status { font-variant-numeric: tabular-nums; font-weight: 700; }
 .v3-jobs-done { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
@@ -444,8 +466,22 @@
    panel is as narrow as the owner's wireframe draws it. */
 @media (max-height: 500px) {
   .v3-shell[data-layout="tablet"] .v3-jobs-row { display: none; }
+  .v3-shell[data-layout="tablet"] .v3-rail-button.v3-rail-jobs { display: flex; }
   .v3-shell[data-layout="tablet"] .v3-dock { --v3-dock-width: 260px; }
   .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
+}
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-jobs-line { display: none; }
+
+/* Settings › About: Credits and Licences, folded until opened; licence texts scroll in their own box. */
+.v3-about-part { margin: 8px 0; }
+.v3-about-part > summary { cursor: pointer; min-height: 36px; display: flex; align-items: center; }
+.v3-about-list { margin: 4px 0 12px; padding-left: 18px; display: grid; gap: 4px; }
+.v3-licence-list { list-style: none; padding-left: 0; gap: 12px; }
+.v3-licence-list .v3-build-info dd { font-family: inherit; }
+.v3-licence-fold > summary { cursor: pointer; min-height: 32px; }
+.v3-licence-text {
+  max-height: 18em; overflow: auto; margin: 6px 0; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere;
+  font-size: 0.82em; border: 1px solid var(--border-subtle); border-radius: 8px;
 }
 
 /* Edit with the panel docked: the messages lie over the panel's foot, so the panel keeps that much room at its end and
@@ -454,3 +490,8 @@
   scroll-padding-bottom: calc(var(--v3-messages-h, 0px) + 16px);
   padding-bottom: calc(16px + var(--v3-messages-h, 0px));
 }
+
+/* Settings › Your own AI (AiSection.tsx). */
+.v3-own-ai-form { display: grid; gap: 8px; }
+.v3-own-ai-actions, .v3-own-ai-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.v3-own-ai-presets .v3-shell-button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; font-weight: 600; }

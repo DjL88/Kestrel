@@ -10,8 +10,9 @@
  * always the bottom sheet there.
  *
  * The shell layout lives here too, because docking keys on it:
- * - phone: narrower than 768 px, or a touch tablet held upright (portrait tablets use the phone layout);
- * - tablet: a touch screen held sideways, the desktop layout with 48 px targets;
+ * - phone: narrower than 768 px;
+ * - tablet: a touch screen 768 px or wider, the desktop layout with 48 px targets and the rail. Held upright (owner's
+ *   tablet wireframe), Edit's panel is the bottom sheet under the photo (`usesSheet`); held sideways it docks;
  * - desktop and wide (1680 px and more): mouse or trackpad.
  */
 import type { DockPosition } from '../../../v2/ui/contract';
@@ -27,9 +28,16 @@ export const WIDE_MIN_WIDTH = 1680;
 export function shellLayoutFor({ width, height, coarse }: ViewportLike): ShellLayout {
   if (!(width > 0)) return 'desktop';
   if (width <= PHONE_MAX_WIDTH) return 'phone';
-  if (coarse && height > width && width <= PORTRAIT_TABLET_MAX_WIDTH) return 'phone';
   if (coarse) return 'tablet';
   return width >= WIDE_MIN_WIDTH ? 'wide' : 'desktop';
+}
+
+/**
+ * Edit's panel is the bottom sheet on a phone, and on a tablet held upright up to 1,100 px wide (the photo keeps the
+ * width; the rail stays at the side). A tablet held sideways docks the panel as a computer does.
+ */
+export function usesSheet(layout: ShellLayout, { width, height }: Pick<ViewportLike, 'width' | 'height'>): boolean {
+  return layout === 'phone' || (layout === 'tablet' && height > width && width <= PORTRAIT_TABLET_MAX_WIDTH);
 }
 
 /** Where a panel sits: V2's three places plus collapsed. */
@@ -54,8 +62,8 @@ export interface DockState {
 
 export const DEFAULT_DOCK: DockState = { place: 'right', x: null, y: null };
 
-export function shownDock(state: DockState, layout: ShellLayout): DockShown {
-  return layout === 'phone' ? 'sheet' : state.place;
+export function shownDock(state: DockState, layout: ShellLayout, sheet = layout === 'phone'): DockShown {
+  return sheet ? 'sheet' : state.place;
 }
 
 /** One saved layout per panel and per screen size. */
