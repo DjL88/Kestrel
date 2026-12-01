@@ -1,0 +1,98 @@
+{
+ "width": 96,
+ "height": 72,
+ "seed": 7,
+ "rows": null,
+ "recipe": {
+  "own": 0,
+  "chroma": 0,
+  "chromaRadius": 1,
+  "luma": 0,
+  "lens": {
+   "distortion": 0.5,
+   "vignetting": 0.6,
+   "profile": {
+    "name": "Synthetic",
+    "distortion": {
+     "model": "ptlens",
+     "k": [
+      0.01,
+      -0.03,
+      0.02
+     ],
+     "scale": 1
+    },
+    "vignetting": {
+     "k": [
+      -0.2,
+      0.05,
+      -0.01
+     ],
+     "scale": 1
+    }
+   }
+  },
+  "lensCentre": {
+   "x": 0.47,
+   "y": 0.53
+  },
+  "lateralCa": {
+   "red": 0.8,
+   "blue": -0.6
+  },
+  "defringe": {
+   "purple": 0.9,
+   "green": 0.6
+  },
+  "heal": [
+   {
+    "id": "a",
+    "x": 0.3,
+    "y": 0.4,
+    "sx": 0.55,
+    "sy": 0.45,
+    "r": 0.06,
+    "mode": "heal"
+   },
+   {
+    "id": "b",
+    "x": 0.7,
+    "y": 0.6,
+    "sx": 0.62,
+    "sy": 0.3,
+    "r": 0.04,
+    "mode": "clone",
+    "feather": 0
+   },
+   {
+    "id": "c",
+    "x": 0.1,
+    "y": 0.9,
+    "sx": 0.2,
+    "sy": 0.85,
+    "r": 0.05,
+    "mode": "heal",
+    "feather": 1
+   },
+   {
+    "id": "hidden",
+    "x": 0.5,
+    "y": 0.5,
+    "sx": 0.1,
+    "sy": 0.1,
+    "r": 0.1,
+    "mode": "clone",
+    "hidden": true
+   },
+   {
+    "id": "edge",
+    "x": 0.98,
+    "y": 0.02,
+    "sx": 0.9,
+    "sy": 0.1,
+    "r": 0.05,
+    "mode": "heal"
+   }
+  ]
+ }
+}

@@ -1,33 +1,45 @@
 /**
- * A project's photo locations on the desktop app: kept as photos are added, read back when the project is reopened,
- * and Relink for the photos that are not where they were. The rules are the engine's (`engine/locations.ts`); the file
- * system is the desktop adapter's (`providers/v3LinkedFiles.ts`). On the web nothing is linked, so nothing is kept and
- * reopening asks for the photos again, as before.
+ * A project's photo locations: kept as photos are added, read back when the project is reopened, and Find moved photos
+ * for the ones that are not where they were. On the desktop app a location is the photo's path; in a browser that can
+ * keep file handles (Chrome, Edge) it is the handle the person chose (`providers/v3WebFiles.ts`), and the browser may
+ * ask once to allow reading them again; a Dropbox or OneDrive photo is its link there. The rules are the engine's
+ * (`engine/locations.ts`). Where none of this is offered (Firefox, Safari, phones) nothing is kept, and reopening asks
+ * for the photos again, as before.
  */
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { V3Engine, V3LinkedFile } from '../contract';
 import { photoKey } from '../engine/helpers';
 import { answerRelink, matchRelink, pathsInUse, relinkedLocation, rememberAdded, reopenPlan, type RelinkQuestion, type V3FileLocation } from '../engine/locations';
 import { openLocationStore } from '../engine/persistence';
 import { canLinkFiles, filesForRelink, linkedFile, locationOf, statPaths } from '../../providers/v3LinkedFiles';
+import { canRememberDrops, canRememberWebFiles, statWebLinks, webAccess, webFilesForRelink, webLinkedFile } from '../../providers/v3WebFiles';
 import { cloudLinkedFileFor, statCloudLinks } from '../../providers/cloudPhotoSources';
 import { isCloudLink } from '../../core/cloudPhotoSource';
-
-/** A kept location back as a linked file: a photo in Dropbox or OneDrive, or one on this computer. */
-const fileAt = (location: V3FileLocation) => cloudLinkedFileFor(location) ?? linkedFile(location);
-
-/** What is at each kept location now: the service asked for cloud links, this computer for the rest. */
-async function statAll(paths: readonly string[]) {
-  const cloud = paths.map(isCloudLink);
-  const [local, remote] = await Promise.all([
-    cloud.every(Boolean) ? Promise.resolve([]) : statPaths(paths.filter((_, i) => !cloud[i])),
-    statCloudLinks(paths.filter((_, i) => cloud[i])),
-  ]);
-  let l = 0;
-  let r = 0;
-  return paths.map((_, i) => (cloud[i] ? remote[r++] : local[l++]) ?? null);
-}
+import { isWebLink } from '../../core/webFileLinks';
+import { isDesktopApp } from '../../providers/desktopShell';
 import { T, say } from './text';
+
+/** A kept location back as a linked file: a photo in Dropbox or OneDrive, one kept by this browser, or one on this computer. */
+const fileAt = (location: V3FileLocation) => cloudLinkedFileFor(location) ?? (isWebLink(location.path) ? webLinkedFile(location) : linkedFile(location));
+
+type Where = 'cloud' | 'web' | 'local';
+const whereOf = (path: string): Where => (isCloudLink(path) ? 'cloud' : isWebLink(path) ? 'web' : 'local');
+
+/** What is at each kept location now: the service asked for cloud links, the browser for its handles, this computer for the rest. */
+async function statAll(paths: readonly string[]) {
+  const where = paths.map(whereOf);
+  const of = (kind: Where) => paths.filter((_, i) => where[i] === kind);
+  const local = of('local');
+  const web = of('web');
+  const [localStats, cloudStats, webStats] = await Promise.all([
+    local.length ? statPaths(local) : Promise.resolve([]),
+    statCloudLinks(of('cloud')),
+    web.length ? statWebLinks(web) : Promise.resolve([]),
+  ]);
+  const next = { local: 0, cloud: 0, web: 0 };
+  const lists = { local: localStats, cloud: cloudStats, web: webStats };
+  return paths.map((_, i) => lists[where[i]][next[where[i]]++] ?? null);
+}
 
 const isLinked = (file: File | V3LinkedFile): file is V3LinkedFile => typeof (file as Partial<V3LinkedFile>).path === 'string';
 
@@ -37,7 +49,14 @@ export interface RelinkView {
   missing: V3FileLocation[];
   questions: RelinkQuestion[];
   busy: boolean;
+  /**
+   * The browser must be allowed again before it reads this project's photos (after a restart it asks once). Set while
+   * that is waiting for the person's press; Allow asks, and then the project opens.
+   */
+  access?: boolean;
 }
+
+export type ReopenResult = { found: number; missing: number; dropped: number } | null | 'stale' | 'access';
 
 export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'info' | 'done' | 'error', text: string) => void }) {
   const store = useMemo(() => openLocationStore(), []);
@@ -54,16 +73,30 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   const generation = useRef(0);
   const reopening = useRef<string | null>(null);
 
+  // Closing or reloading the window soon after adding photos must not lose where they are: what is queued is written
+  // as the page is hidden, not only after the short wait that gathers several adds into one write.
+  useEffect(() => {
+    const now = () => { void chain.current.then(() => store.flush()); };
+    const hidden = () => { if (document.visibilityState === 'hidden') now(); };
+    window.addEventListener('pagehide', now);
+    document.addEventListener('visibilitychange', hidden);
+    return () => {
+      window.removeEventListener('pagehide', now);
+      document.removeEventListener('visibilitychange', hidden);
+      now();
+    };
+  }, [store]);
+
   /**
-   * Keep where these photos are, in the project they were added to. A plain File (dropped in) has no path, so it cannot
-   * be reopened: it is counted instead, and reopening says how many need adding again.
+   * Keep where these photos are, in the project they were added to. A plain File (dropped in where the browser gives no
+   * handle) has no location, so it cannot be reopened: it is counted instead, and reopening says how many need adding again.
    */
   const remember = useCallback((projectId: string, files: readonly (File | V3LinkedFile)[]) => {
     const added = files.filter(isLinked).map(locationOf);
     const dropped = files.filter((file) => !isLinked(file)).map(photoKey);
     if (!added.length && !dropped.length) return;
     chain.current = chain.current.then(async () => store.write(projectId, rememberAdded(await store.read(projectId), added, dropped))).catch(() => undefined);
-    // A missing photo added again (Relink, or by hand) is no longer missing.
+    // A missing photo added again (Find moved photos, or by hand) is no longer missing.
     const keys = new Set(added.map(photoKey));
     setView((now) => (now && now.projectId === projectId ? { ...now, missing: now.missing.filter((file) => !keys.has(photoKey(file))) } : now));
   }, [store]);
@@ -76,10 +109,13 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   }, [engine, remember]);
 
   /**
-   * Reopen a project from its recorded locations. Null when it has none (the web, or a project from before): the caller
-   * asks for the photos as before. Otherwise the photos that are there go to the engine and the rest are listed.
+   * Reopen a project from its recorded locations. Null when it has none (a browser that keeps no handles, or a project
+   * from before): the caller asks for the photos as before. 'access' when the browser must be allowed again first and
+   * would not ask without a press: the card offers Allow. Otherwise the photos that are there go to the engine and the
+   * rest are listed. `ask`: the browser may be asked now (called straight from the person's press); `settle`: a
+   * browser that still refuses lists those photos as not found, so Find moved photos can choose their folder again.
    */
-  const reopen = useCallback(async (projectId: string): Promise<{ found: number; missing: number; dropped: number } | null | 'stale'> => {
+  const reopen = useCallback(async (projectId: string, { ask = true, settle = false } = {}): Promise<ReopenResult> => {
     const mine = (generation.current += 1);
     reopening.current = projectId;
     // Opened another project, started a new one or removed this one meanwhile: nothing of this one goes anywhere.
@@ -87,6 +123,15 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     const { files: list, dropped } = await store.read(projectId);
     if (stale()) return 'stale';
     if (!list.length) return null;
+    const webPaths = list.map((file) => file.path).filter(isWebLink);
+    if (webPaths.length) {
+      const access = await webAccess(webPaths, ask).catch(() => ({ granted: 0, needed: 1 }));
+      if (stale()) return 'stale';
+      if (access.needed && !settle) {
+        setView({ projectId, missing: [], questions: [], busy: false, access: true });
+        return 'access';
+      }
+    }
     const stats = await statAll(list.map((file) => file.path)).catch((error: unknown) => { if (stale()) return null; throw error; });
     if (stale() || !stats) return 'stale';
     const plan = reopenPlan(list, stats);
@@ -103,7 +148,7 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   }, []);
 
   const attach = useCallback((projectId: string, pairs: { missing: V3FileLocation; file: V3FileLocation }[]) => {
-    addLinked(projectId, pairs.map(({ missing, file }) => linkedFile(relinkedLocation(missing, file))));
+    addLinked(projectId, pairs.map(({ missing, file }) => fileAt(relinkedLocation(missing, file))));
   }, [addLinked]);
 
   /** Choose a folder; attach the sure matches, ask about the rest. */
@@ -113,7 +158,8 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     const mine = generation.current;
     setView({ ...now, busy: true });
     try {
-      const found = await filesForRelink(new Set(now.missing.map((file) => file.name)), T.relinkChooseFolder);
+      const wanted = new Set(now.missing.map((file) => file.name));
+      const found = canLinkFiles() ? await filesForRelink(wanted, T.relinkChooseFolder) : await webFilesForRelink(wanted);
       if (found === 'cancelled') return;
       const { files: list } = await store.read(now.projectId);
       if (generation.current !== mine) return;
@@ -130,6 +176,20 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     }
   }, [store, attach, tell]);
 
+  /**
+   * Allow (the browser's own question, from this press), then open the project. If the browser still refuses, the
+   * photos are listed as not found, so choosing their folder again with Find moved photos brings them back.
+   */
+  const allow = useCallback(async (): Promise<ReopenResult> => {
+    const now = latest.current;
+    if (!now?.access || now.busy) return 'stale';
+    setView({ ...now, busy: true });
+    const { files: list } = await store.read(now.projectId);
+    const access = await webAccess(list.map((file) => file.path).filter(isWebLink), true).catch(() => ({ granted: 0, needed: 1 }));
+    if (access.needed) tell('info', T.msgAccessRefused);
+    return reopen(now.projectId, { ask: false, settle: true });
+  }, [store, reopen, tell]);
+
   /** The person's answer to one question: a file to use, or null to skip (the photo stays not found). */
   const answer = useCallback((question: RelinkQuestion, file: V3FileLocation | null) => {
     const projectId = latest.current?.projectId;
@@ -145,7 +205,10 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     void store.remove(projectId);
   }, [store]);
 
-  /** Whether this app can link photos by path at all (the desktop app on a computer). */
-  const available = useMemo(canLinkFiles, []);
-  return { available, view, remember, reopen, cancel, relink, answer, hide, forget };
+  /**
+   * Whether this app keeps where photos are at all: the desktop app on a computer (paths), or a browser that keeps file
+   * handles from its pickers or from drops.
+   */
+  const available = useMemo(() => canLinkFiles() || canRememberWebFiles() || (!isDesktopApp() && canRememberDrops()), []);
+  return { available, view, remember, reopen, cancel, relink, allow, answer, hide, forget };
 }
