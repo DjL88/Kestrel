@@ -21,6 +21,8 @@ export const source = {
   key: 'API key',
   keyOptional: 'API key (leave empty for a model on this computer)',
   keyHint: 'Kept on this device only. Never put in a project backup.',
+  keyKeychain: 'Kept in your system keychain on this device. Never put in a project backup.',
+  keySession: 'Kept only until you close this tab or app, then you type it again. The desktop app keeps it in your system keychain instead. Never put in a project backup.',
   model: 'Model',
   modelAuto: 'Leave empty to choose a suitable model automatically.',
   modelNeeded: 'Type the model’s name, as your provider shows it.',

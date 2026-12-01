@@ -63,9 +63,24 @@ export function MessageStack({ state, onDismiss, onPause }: {
     const el = box.current;
     const shell = el?.closest<HTMLElement>('.v3-shell');
     if (!el || !shell || typeof ResizeObserver !== 'function') return undefined;
-    const seen = new ResizeObserver(() => shell.style.setProperty('--v3-messages-h', `${Math.ceil(el.getBoundingClientRect().height)}px`));
+    // The browser scrolls a focused control only when it is outside the panel's view, not when it sits in view under a
+    // message: so when Tab lands under the messages in a docked panel, or a message arrives over the focused control,
+    // scroll it clear (the panel has the room).
+    const clearOf = (focused: HTMLElement | null) => {
+      const body = focused?.closest?.('.v3-dock-body') as HTMLElement | null;
+      if (!focused || !body) return;
+      const r = focused.getBoundingClientRect(), m = el.getBoundingClientRect();
+      // Scroll the panel itself by the overlap (it keeps that room at its foot), so the control sits just above them.
+      if (m.height > 0 && r.bottom > m.top && r.top < m.bottom && r.right > m.left && r.left < m.right) body.scrollTop += r.bottom - m.top + 8;
+    };
+    const clear = (event: FocusEvent) => clearOf(event.target as HTMLElement | null);
+    const seen = new ResizeObserver(() => {
+      shell.style.setProperty('--v3-messages-h', `${Math.ceil(el.getBoundingClientRect().height)}px`);
+      clearOf(document.activeElement as HTMLElement | null);
+    });
     seen.observe(el);
-    return () => { seen.disconnect(); shell.style.removeProperty('--v3-messages-h'); };
+    document.addEventListener('focusin', clear);
+    return () => { seen.disconnect(); document.removeEventListener('focusin', clear); shell.style.removeProperty('--v3-messages-h'); };
   }, []);
   return (
     <section
@@ -78,8 +93,9 @@ export function MessageStack({ state, onDismiss, onPause }: {
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { focus.current = false; update(); } }}
     >
       {/* The live regions are always in the page, so screen readers hear what is added to them. */}
-      <ul role="alert" className="v3-message-list">{errors.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul>
-      <ul role="status" aria-live="polite" className="v3-message-list">{others.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul>
+      {/* The live region wraps the list, so each message stays a list item (axe: listitem). */}
+      <div role="alert"><ul className="v3-message-list">{errors.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul></div>
+      <div role="status" aria-live="polite"><ul className="v3-message-list">{others.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul></div>
     </section>
   );
 }

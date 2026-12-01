@@ -37,6 +37,8 @@ import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { useMedia } from './useMedia';
+import { PORTRAIT_TABLET_MAX_WIDTH } from './dock/dockRules';
 import { T, say } from './text';
 import { chordLabel } from '../../v2/ui/commands/keymap';
 import './edit.css';
@@ -65,6 +67,9 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 }) {
   const layout = useShellLayout();
   const phone = layout === 'phone';
+  // The panel is the bottom sheet on a phone and on a tablet held upright (dockRules.ts `usesSheet`).
+  const upright = useMedia(`(orientation: portrait) and (max-width: ${PORTRAIT_TABLET_MAX_WIDTH}px)`);
+  const sheetMode = phone || (layout === 'tablet' && upright);
   const tell = useSay();
   const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
   const [currentId, setCurrentId] = useState<string | null>(startId);
@@ -233,7 +238,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         case 'marksOff': setOverlay(null); setShapes(false); break;
         case 'histogram': toggleHistogram(); break;
         case 'filmstrip': toggleFilmstrip(); break;
-        case 'tab': setTab(action.tab); if (phone && sheet === 'peek') setSheet('half'); break;
+        case 'tab': setTab(action.tab); if (sheetMode && sheet === 'peek') setSheet('half'); break;
         case 'copyEdit': copyEdit(); break;
         case 'pasteEdit': pasteEdit(); break;
         case 'panHold': setPanHeld(action.on); break;
@@ -281,7 +286,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={onCommit}
       checks={checks} overlay={overlay} onOverlay={(next) => setOverlay((now) => toggleOverlay(now, next))} sky={sky}
       histogram={after} histogramOpen={histogramOpen} onHistogram={toggleHistogram} setPen={setPen}
-      sheet={phone ? sheet : null} onSheet={setSheet} />
+      sheet={sheetMode ? sheet : null} onSheet={setSheet} />
   );
 
   const edited = Boolean(current.edit.recipe) && !isNeutralEdit(current.edit.recipe!);
@@ -319,8 +324,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 
   return (
     <EditVersionsContext.Provider value={versions}>
-    <div className={`v3-edit-place${filmstrip && !(phone && sheet !== 'peek') && !focusMode ? ' has-filmstrip' : ''}${focusMode ? ' is-focus' : ''}`}
-      data-testid="v3-edit" data-sheet={phone ? sheet : undefined} data-focus={focusMode ? 'true' : undefined}>
+    <div className={`v3-edit-place${filmstrip && !(sheetMode && sheet !== 'peek') && !focusMode ? ' has-filmstrip' : ''}${focusMode ? ' is-focus' : ''}`}
+      data-testid="v3-edit" data-sheet={sheetMode ? sheet : undefined} data-focus={focusMode ? 'true' : undefined}>
       <PlaceTitle>
         <div className="v3-edit-nav">
           <button type="button" className="v3-shell-icon-button" onClick={() => go(-1)} disabled={index === 0} aria-label={T.editPrevious} aria-keyshortcuts="ArrowLeft" data-testid="v3-edit-prev">
@@ -342,9 +347,9 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         <button type="button" className="v3-primary" onClick={onExport} data-testid="v3-share-photo"><Icon name="export" /><span>{T.shareThisPhoto}</span></button>
       </PlacePrimary>
 
-      <DockLayout panelId="edit" title={T.placeEdit} panel={panel} className="v3-edit-dock">
+      <DockLayout panelId="edit" title={T.placeEdit} panel={panel} className="v3-edit-dock" sheet={sheetMode}>
         <div className="v3-edit-stage">
-          {filmstrip && !(phone && sheet !== 'peek') && !focusMode && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
+          {filmstrip && !(sheetMode && sheet !== 'peek') && !focusMode && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
           <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}>
             <EditPicture engine={engine} photo={current} before={before} onBefore={setBefore}
               compare={compare} onCompare={(value) => setCompare(value < 0 ? null : value)}

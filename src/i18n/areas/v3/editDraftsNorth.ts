@@ -58,6 +58,7 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Allerede seks områder: mørkere himmel blev ikke tilføjet.", skyFixApply: "Anvend · ét fortryd", skyFixShow: "Vis de {share}",
     skyFixNothing: "Intet her kan hentes tilbage med en redigering.", skyFixClose: "Luk", msgEditCopied: "Redigering kopieret.",
     msgEditPasted: "Redigering sat ind på dette foto. Ét fortryd.", msgNothingCopied: "Kopier først en redigering ({keys}).",
+    histogramKey: "Forklaring til histogrammet", histogramLuma: "Lysstyrke", histogramRed: "Rød", histogramGreen: "Grøn", histogramBlue: "Blå",
   },
   sv: {
     editPosition: "{index} av {total}", editPrevious: "Föregående foto", editNext: "Nästa foto", picksGrid: "Valda", picksGridTitle: "Dina valda",
@@ -110,6 +111,7 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Redan sex områden: mörkare himmel lades inte till.", skyFixApply: "Tillämpa · ett ångra", skyFixShow: "Visa de {share}",
     skyFixNothing: "Inget här kan hämtas tillbaka med en redigering.", skyFixClose: "Stäng", msgEditCopied: "Redigering kopierad.",
     msgEditPasted: "Redigering inklistrad på det här fotot. Ett ångra.", msgNothingCopied: "Kopiera först en redigering ({keys}).",
+    histogramKey: "Förklaring till histogrammet", histogramLuma: "Ljusstyrka", histogramRed: "Röd", histogramGreen: "Grön", histogramBlue: "Blå",
   },
   nb: {
     editPosition: "{index} av {total}", editPrevious: "Forrige bilde", editNext: "Neste bilde", picksGrid: "Valgte", picksGridTitle: "Dine valgte",
@@ -162,6 +164,7 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Allerede seks områder: mørkere himmel ble ikke lagt til.", skyFixApply: "Bruk · én angring", skyFixShow: "Vis de {share}",
     skyFixNothing: "Ingenting her kan hentes tilbake med en redigering.", skyFixClose: "Lukk", msgEditCopied: "Redigering kopiert.",
     msgEditPasted: "Redigering limt inn på dette bildet. Én angring.", msgNothingCopied: "Kopier en redigering først ({keys}).",
+    histogramKey: "Forklaring til histogrammet", histogramLuma: "Lysstyrke", histogramRed: "Rød", histogramGreen: "Grønn", histogramBlue: "Blå",
   },
   fi: {
     editPosition: "{index}/{total}", editPrevious: "Edellinen kuva", editNext: "Seuraava kuva", picksGrid: "Valitut", picksGridTitle: "Valintasi",
@@ -214,6 +217,7 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Jo kuusi aluetta: taivaan tummennusta ei lisätty.", skyFixApply: "Käytä · yksi kumoaminen", skyFixShow: "Näytä {share}",
     skyFixNothing: "Täältä ei voi palauttaa mitään muokkaamalla.", skyFixClose: "Sulje", msgEditCopied: "Muokkaus kopioitu.",
     msgEditPasted: "Muokkaus liitetty tähän kuvaan. Yksi kumoaminen.", msgNothingCopied: "Kopioi ensin muokkaus ({keys}).",
+    histogramKey: "Histogrammin selite", histogramLuma: "Kirkkaus", histogramRed: "Punainen", histogramGreen: "Vihreä", histogramBlue: "Sininen",
   },
   is: {
     editPosition: "{index} af {total}", editPrevious: "Fyrri mynd", editNext: "Næsta mynd", picksGrid: "Valdar", picksGridTitle: "Valdar myndir",
@@ -266,6 +270,7 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Þegar sex svæði: dekkingu himins var ekki bætt við.", skyFixApply: "Nota · ein afturköllun", skyFixShow: "Sýna {share}",
     skyFixNothing: "Ekkert hér er hægt að sækja aftur með vinnslu.", skyFixClose: "Loka", msgEditCopied: "Vinnsla afrituð.",
     msgEditPasted: "Vinnsla límd á þessa mynd. Ein afturköllun.", msgNothingCopied: "Afritaðu fyrst vinnslu ({keys}).",
+    histogramKey: "Skýringar við stuðlarit", histogramLuma: "Birtustig", histogramRed: "Rauður", histogramGreen: "Grænn", histogramBlue: "Blár",
   },
   cy: {
     editPosition: "{index} o {total}", editPrevious: "Llun blaenorol", editNext: "Llun nesaf", picksGrid: "Dewisiadau", picksGridTitle: "Eich dewisiadau",
@@ -318,6 +323,7 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Chwe ardal eisoes: ni ychwanegwyd tywyllu'r awyr.", skyFixApply: "Rhoi ar waith · un dadwneud", skyFixShow: "Dangos y {share}",
     skyFixNothing: "Does dim byd yma y gellir ei adfer drwy olygu.", skyFixClose: "Cau", msgEditCopied: "Golygiad wedi'i gopïo.",
     msgEditPasted: "Golygiad wedi'i ludo ar y llun hwn. Un dadwneud.", msgNothingCopied: "Copïwch olygiad yn gyntaf ({keys}).",
+    histogramKey: "Allwedd i'r histogram", histogramLuma: "Disgleirdeb", histogramRed: "Coch", histogramGreen: "Gwyrdd", histogramBlue: "Glas",
   },
   ga: {
     editPosition: "{index} as {total}", editPrevious: "Grianghraf roimhe", editNext: "An chéad ghrianghraf eile", picksGrid: "Roghanna", picksGridTitle: "Do roghanna",
@@ -370,6 +376,7 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Sé limistéar cheana: níor cuireadh dorchú na spéire leis.", skyFixApply: "Cuir i bhfeidhm · cealú amháin", skyFixShow: "Taispeáin an {share}",
     skyFixNothing: "Ní féidir faic anseo a fháil ar ais le heagarthóireacht.", skyFixClose: "Dún", msgEditCopied: "Eagarthóireacht cóipeáilte.",
     msgEditPasted: "Eagarthóireacht greamaithe ar an ngrianghraf seo. Cealú amháin.", msgNothingCopied: "Cóipeáil eagarthóireacht ar dtús ({keys}).",
+    histogramKey: "Eochair don histeagram", histogramLuma: "Gile", histogramRed: "Dearg", histogramGreen: "Glas", histogramBlue: "Gorm",
   },
   gd: {
     editPosition: "{index} à {total}", editPrevious: "An dealbh roimhe", editNext: "An ath dhealbh", picksGrid: "Taghaidhean", picksGridTitle: "Na thagh thu",
@@ -422,5 +429,6 @@ export const editDraftsNorth: Pick<FragmentDrafts<typeof edit>, 'da' | 'sv' | 'n
     skyFixDarkenNoRoom: "Sia raointean mu thràth: cha deach dorchachadh an speura a chur ris.", skyFixApply: "Cuir an sàs · aon neo-dhèanamh", skyFixShow: "Seall an {share}",
     skyFixNothing: "Chan urrainnear dad an seo fhaighinn air ais le deasachadh.", skyFixClose: "Dùin", msgEditCopied: "Deasachadh air lethbhreac.",
     msgEditPasted: "Deasachadh air a chur air an dealbh seo. Aon neo-dhèanamh.", msgNothingCopied: "Dèan lethbhreac de dheasachadh an toiseach ({keys}).",
+    histogramKey: "Iuchair dhan histogram", histogramLuma: "Soilleireachd", histogramRed: "Dearg", histogramGreen: "Uaine", histogramBlue: "Gorm",
   },
 };

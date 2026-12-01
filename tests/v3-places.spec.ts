@@ -194,10 +194,11 @@ test('Jobs: the list shows Running, then Done (folded); Done names the file that
   await open(page);
   await addDrawnPhotos(page, 2, [{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') }]);
   await expect(page.getByTestId('v3-tile').first()).toBeVisible({ timeout: 60_000 });
-  const jobsButton = page.getByTestId('v3-jobs-button');
+  // No Jobs tab: the Jobs line (phone) or the Jobs list button in the Jobs bar (computer) carries the Failed mark.
+  const phone = testInfo.project.name === 'phone';
+  const jobsButton = page.getByTestId(phone ? 'v3-jobs-line' : 'v3-jobs-toggle');
   await expect(jobsButton).toContainText('Failed', { timeout: 60_000 });
-  if (testInfo.project.name === 'phone') {
-    await expect(page.getByTestId('v3-jobs-line')).toBeVisible();
+  if (phone) {
     await jobsButton.click();
     const sheet = page.getByTestId('v3-jobs-sheet');
     await expect(sheet).toBeVisible();
@@ -363,11 +364,15 @@ test('Controls: a dial turns the slider in use (one Undo step per turn) and its 
       await cdp.send('Input.dispatchKeyEvent', { type, key: `F${n}`, code: `F${n}`, windowsVirtualKeyCode: 111 + n, nativeVirtualKeyCode: 111 + n });
     }
   };
+  // A turn of a real dial is clicks that arrive one after another, queued by the system: the dial never waits for the
+  // app. So the three clicks are sent together, without waiting for each to be handled. Awaiting each one (as before)
+  // let a busy test machine space them 0.6 to 1.4 s apart, longer than the dial's rest (DIAL_COMMIT_MS, 450 ms), so
+  // the turn became two Undo steps and the second Undo below stopped one step short (1.95 against 1.9).
+  const turnDial = (n: number, clicks: number) => Promise.all(Array.from({ length: clicks }, () => ['rawKeyDown', 'keyUp'] as const)
+    .flat().map((type) => cdp.send('Input.dispatchKeyEvent', { type, key: `F${n}`, code: `F${n}`, windowsVirtualKeyCode: 111 + n, nativeVirtualKeyCode: 111 + n })));
   const value = async () => Number(await slider.inputValue());
   const turn = 3 * Number(await slider.getAttribute('step'));
-  await padKey(20);
-  await padKey(20);
-  await padKey(20);
+  await turnDial(20, 3);
   await expect.poll(value).toBeCloseTo(auto + turn, 2);
   await page.waitForTimeout(800); // the engine joins changes to one control within 0.7 s into one step
   await padKey(21);
@@ -429,18 +434,19 @@ test('Settings: left-handed puts the places on the right; theme and text size ap
 test.describe('tablets', () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  test('held sideways: the computer layout with 48 px targets; held upright: the phone layout', async ({ page }, testInfo) => {
+  test('held sideways: the computer layout with 48 px targets; held upright: the rail stays (Edit uses the sheet)', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'phone', 'tablet sizes are set here');
     await page.setViewportSize({ width: 1180, height: 820 });
     await open(page);
     const shell = page.locator('.v3-shell');
     await expect(shell).toHaveAttribute('data-layout', 'tablet');
     await expect(page.locator('.v3-rail')).toBeVisible();
-    for (const button of await page.locator('.v3-rail-button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
+    for (const button of await page.locator('.v3-rail-button:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-landscape-add.png` });
     await page.setViewportSize({ width: 820, height: 1180 });
-    await expect(shell).toHaveAttribute('data-layout', 'phone');
-    await expect(page.getByTestId('v3-tabbar')).toBeVisible();
+    await expect(shell).toHaveAttribute('data-layout', 'tablet');
+    await expect(page.locator('.v3-rail')).toBeVisible();
+    await expect(page.getByTestId('v3-tabbar')).toHaveCount(0);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-portrait-add.png` });
   });
 });

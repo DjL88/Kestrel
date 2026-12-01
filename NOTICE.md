@@ -148,15 +148,16 @@ published models (`crates/kestrel-raw/src/lensfun.rs`).
 
 ## Machine-learning models
 
-- **Burst grouping (DINOv2 ViT-S/14 image embeddings, Apache-2.0, Meta)**: `public/models/dinov2-small-fp16.onnx`,
-  shipped with every build. fp16 conversion of `facebook/dinov2-small`; notice in `docs/notices/dinov2.txt`; ship it alongside.
+- **Burst grouping (DINOv2 ViT-S/14 image embeddings, Apache-2.0, Meta)**: `dinov2-small-fp16.onnx`,
+  V2 only and not shipped in any build since 1 Dec 2026 (InFlight V3 never runs it). fp16 conversion of `facebook/dinov2-small`;
+  notice in `docs/notices/dinov2.txt`; ship it alongside any build that carries the model again.
   The same embedding is the frozen base of InFlight's own species head (`src/assets/species-own/head.json`, a research preview
   off by default; `docs/species-own-model.md`). The head is a few kilobytes of numbers learned from the owner's own photographs.
 - **Aircraft markings reader (PP-OCRv5 mobile, PaddleOCR, Apache-2.0)**: opt-in download from the authors' Hugging Face
   releases, pinned by revision and SHA-256 (`src/providers/markingReader.ts`), not in git. Notice in `docs/notices/paddleocr.txt`.
 - **FAA aircraft register copy (public domain, US Government)**: `src/assets/registers/faa.json`; see `docs/notices/paddleocr.txt`.
-- **Category gate (CLIP ViT-B/32 image encoder, MIT)**: `public/models/clip-vit-b32-vision-uint8.onnx`,
-  shipped in desktop installers. Notice text in `docs/notices/clip.txt`; ship it alongside.
+- **Category gate (CLIP ViT-B/32 image encoder, MIT)**: `clip-vit-b32-vision-uint8.onnx`,
+  V2 only and not shipped in any build since 1 Dec 2026 (InFlight V3 never runs it). Notice text in `docs/notices/clip.txt`.
 - **Species suggestions (BioCLIP, MIT)** — already documented in full, including
   the required reproduced license text, in `docs/notices/bioclip.txt`. Keep that
   file alongside any build that bundles the species model.
