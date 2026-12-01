@@ -3,7 +3,7 @@ import type { CaptureStamp, ExifMetadata } from './types';
 import { heifFormatLabel, isHeifFile, isRawPreviewFile, rawPreviewLabel } from './rawFormats';
 import { readHeifExif } from './heifExif';
 import { rawSensorSize } from './rawSensorSize';
-import { readCameraFocus } from './cameraFocus';
+import { exifTiffOf, readCameraFocus, readCameraFocusFromTiff } from './cameraFocus';
 import { c2paActionsIn, MAX_SIDECAR_STATUS_BYTES, readEditStatus, withSidecar, type EditStatus } from './editStatus';
 
 /** Nikon TIFF-based RAW formats supported by the embedded-JPEG preview adapter. */
@@ -395,6 +395,11 @@ export async function parseImageExif(
     const width = sensor?.width ?? recorded.width;
     const height = sensor?.height ?? recorded.height;
 
+    // Sony and Canon EOS keep the AF point in a maker note whose offsets count from the file's TIFF block, so it is
+    // read from the file's head (the APP1 segment of a JPEG, the start of an ARW or CR2), only for those makers.
+    const sonyCanonFocus = async () => (typeof parsed.Make === 'string' && /^(sony|canon)/i.test(parsed.Make.trim()) && !isCr3 && !raf && !isHeif
+      ? readCameraFocusFromTiff(exifTiffOf(await readHead(file, isNikonRaw ? RAW_EXIF_BYTES : 256 * 1024).catch(() => new Uint8Array())), parsed.Make, parsed.Model, segments?.ifd0?.Orientation)
+      : null);
     const c2paActions = isNikonRaw ? [] : await readHead(file, C2PA_SCAN_BYTES).then(c2paActionsIn).catch(() => []);
     const editStatus = readEditStatus({
       isRaw: isNikonRaw, make: parsed.Make, software: segments?.ifd0?.Software, creatorTool: segments?.xmp?.CreatorTool,
@@ -404,7 +409,7 @@ export async function parseImageExif(
     return {
       ...rating,
       editStatus,
-      cameraFocus: readCameraFocus(segments?.makerNote, parsed.Make, segments?.ifd0?.Orientation),
+      cameraFocus: readCameraFocus(segments?.makerNote, parsed.Make, segments?.ifd0?.Orientation) ?? await sonyCanonFocus(),
       camera: formatCameraLabel(parsed.Make, parsed.Model),
       lens: typeof parsed.LensModel === 'string' && parsed.LensModel.trim() ? parsed.LensModel.trim() : undefined,
       focalLengthMm:

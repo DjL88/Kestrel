@@ -22,6 +22,8 @@ export const sv: AreaTranslation<typeof source> = {
   key: 'API-nyckel',
   keyOptional: 'API-nyckel (lämna tomt för en modell på den här datorn)',
   keyHint: 'Sparas bara på den här enheten. Kommer aldrig med i en projektsäkerhetskopia.',
+  keyKeychain: 'Sparas i systemets nyckelring på den här enheten. Kommer aldrig med i en projektsäkerhetskopia.',
+  keySession: 'Sparas bara tills du stänger den här fliken eller appen; sedan skriver du in den igen. Skrivbordsappen sparar den i stället i systemets nyckelring. Kommer aldrig med i en projektsäkerhetskopia.',
   model: 'Modell',
   modelAuto: 'Lämna tomt för att välja en lämplig modell automatiskt.',
   modelNeeded: 'Skriv modellens namn så som din leverantör visar det.',

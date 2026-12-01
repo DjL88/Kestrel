@@ -13,6 +13,7 @@ import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/phot
 import { master16Blocker } from '../../core/master16';
 import { coreBudget, measureWorkers } from '../../core/v3LaneBudget';
 import { validCurve, validMixer } from '../../core/curveMixer';
+import { cleanSubjectName } from '../../core/subjectName';
 import { validHeal } from '../../core/heal';
 import { validMasks, type Mask, type SubjectGrid } from '../../core/maskTypes';
 import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
@@ -234,6 +235,8 @@ export interface PersistedPhoto {
   byHand?: boolean;
   /** An original's second versions, by number (absent when it has none); each is kept under `<key>#copy<n>`. */
   copies?: number[];
+  /** The subject name the person gave (absent when they gave none; the species suggestion is never stored here). */
+  subjectName?: string;
 }
 
 /** The hand changes the V3 tools write that are not plain numbers, each with the core check the renderers use. */
@@ -272,10 +275,12 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
   const copies = Array.isArray(v.copies)
     ? [...new Set(v.copies.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 99))].sort((x, y) => x - y)
     : [];
+  const subjectName = cleanSubjectName(typeof v.subjectName === 'string' ? v.subjectName : null);
   return {
     decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
     ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
     ...(typeof v.byHand === 'boolean' ? { byHand: v.byHand } : {}),
+    ...(subjectName ? { subjectName } : {}),
   };
 }
 

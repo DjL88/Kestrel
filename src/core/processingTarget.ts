@@ -36,6 +36,11 @@ export interface ProcessingOutput {
   longEdge: number | null;
   /** JPEG quality 0.5..1 (ignored for TIFF). */
   quality: number;
+  /**
+   * Sharpen for a screen after making it smaller, as the device does for its screen formats (src/v3/engine/formats.ts
+   * `sharpen`, src/core/outputSharpen.ts). Only with a longEdge smaller than the picture. Absent = no.
+   */
+  sharpen?: boolean;
 }
 
 /** A `develop` job always makes a full-size 16-bit TIFF. */
@@ -49,7 +54,7 @@ export function normaliseOutput(kind: ProcessingJobKind, output: Partial<Process
   const longEdge = typeof edge === 'number' && Number.isFinite(edge) && edge >= 16 ? Math.min(65_535, Math.round(edge)) : null;
   const q = output?.quality;
   const quality = typeof q === 'number' && Number.isFinite(q) ? Math.min(1, Math.max(0.5, q)) : 0.92;
-  return { format, longEdge, quality };
+  return { format, longEdge, quality, ...(output?.sharpen === true && longEdge !== null ? { sharpen: true } : {}) };
 }
 
 // ---------------------------------------------------------------- settings
@@ -673,6 +678,24 @@ export function stageConsentText(stage: 'develop-half' | 'analyse', files: numbe
     'Only these photos are sent, and only when that is estimated quicker; file names and your other photos stay on this device.',
     'Your originals are never changed.',
     'The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+  ].join(' ');
+}
+
+/** The stages a person can give a standing "always" for. */
+export type ConsentStage = 'develop-half' | 'analyse' | 'export';
+
+/**
+ * The words of a standing "always" for one stage at one address: what it sends, where, and how to take it back. It
+ * never claims more than the stage sends (originals for edit previews and saves, a small preview for subject models).
+ */
+export function standingConsentText(stage: ConsentStage, host: string): string {
+  const what = stage === 'develop-half' ? 'the original RAW files of your picks, to make their edit previews'
+    : stage === 'export' ? 'the original RAW files of your saves, to make the saved files'
+    : 'a small preview of each photo (never the RAW), for subject models';
+  return [
+    `Always send ${what}, to the InFlight processing service at ${host}, whenever that is estimated quicker, without asking each time.`,
+    'Your originals are never changed. The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+    'This lasts until you revoke it in Settings › Cloud processing. A different service address asks again.',
   ].join(' ');
 }
 

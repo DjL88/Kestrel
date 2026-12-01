@@ -9,7 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { placeDrop, type NinePoint, type OverlayFacts } from '../../../core/overlayRows';
 import { finishOf, type PhotoShare, type ShareFinish, type ShareVersion } from '../../../core/shareDoc';
-import { dragOverride, PLATFORM_NAMES, presetById, printSizeName, ratioLabel, type ShareShape } from '../../../core/shareShapes';
+import { dragOverride, PLATFORM_NAMES, platformFit, platformPixels, presetById, printSizeName, ratioLabel, type ShareShape } from '../../../core/shareShapes';
 import type { ShapeOverride } from '../../../core/v3Framing';
 import { Icon } from '../Icons';
 import { canvasRows, clampViewZoom, layoutShape, type PhotoBase, type ShapeLayout } from '../sharePlan';
@@ -36,13 +36,25 @@ const FIT_WORDS: Record<string, TextKey> = {
   moved: 'fitShapeMoved', 'moved-cut': 'fitShapeMovedCut',
 };
 
-export function sizeWords(layout: ShapeLayout): string {
+/**
+ * A shape's size in words. A social format also always says its platform's size: "Instagram shows about 1,080 × 1,350"
+ * while saving full size, or "saved at 1,080 × 1,350 for Instagram" when "At each platform's size" is on (never
+ * applied silently, never enlarged).
+ */
+export function sizeWords(layout: ShapeLayout, platformSize = false): string {
+  const preset = presetById(layout.shape.preset);
+  const target = preset?.platform ? platformPixels(preset.id) : null;
+  const fit = platformSize && target ? platformFit(preset!.id, layout.output) : null;
+  if (preset?.platform && fit) {
+    return say('shapeAtPlatform', { width: num(fit.width), height: num(fit.height), platform: PLATFORM_NAMES[preset.platform] });
+  }
   const parts = [say('shapePixels', { width: num(layout.output.width), height: num(layout.output.height) })];
   if (layout.border) {
     parts.push(say('shapePhotoInside', { width: num(layout.photoBox.width), height: num(layout.photoBox.height) }));
     if (layout.border.scale < 1) parts.push(T.shapeSmaller);
   } else if (!layout.plan.print) parts.push(T.shapeFullSize);
   if (layout.plan.print) parts.push(say(layout.plan.print.quality === 'sharp' ? 'printSharp' : layout.plan.print.quality === 'good' ? 'printGood' : 'printSoft', { ppi: layout.plan.print.ppi }));
+  if (preset?.platform && target) parts.push(say('shapePlatformShows', { platform: PLATFORM_NAMES[preset.platform], width: num(target.width), height: num(target.height) }));
   return parts.join(' · ');
 }
 
@@ -61,6 +73,8 @@ export interface CanvasProps {
   marks: ReadonlyMap<string, HTMLImageElement>;
   focus: string | null;
   phone: boolean;
+  /** "At each platform's size" is on: a social format's words say the size it is saved at. */
+  platformSize?: boolean;
   onFocus: (shapeId: string) => void;
   onOverride: (shapeId: string, override: ShapeOverride | null) => void;
   onTick: (shapeId: string, on: boolean) => void;
@@ -304,7 +318,7 @@ function ShapeCard({ props, layout, width, height }: { props: CanvasProps; layou
       >
         <ShapePreview props={props} width={width} height={height} live={live} finish={liveFinish} onParts={onParts} />
       </div>
-      <p className="v3-share-card-size">{sizeWords(layout)}</p>
+      <p className="v3-share-card-size">{sizeWords(layout, props.platformSize)}</p>
       <p className="v3-share-card-fit" data-testid="v3-share-fit">{fitWords(layout)}</p>
       <div className="v3-share-card-zoom">
         <button type="button" className="v3-icon-button" aria-label={say('shapeZoomOut', { name })} title={say('shapeZoomOut', { name })} disabled={zoomOf <= 1.001}
@@ -476,13 +490,16 @@ function PhoneFormats(props: CanvasProps) {
   const w = Math.max(120, Math.min(width - 2 * 52, Math.round(maxH * aspect))), h = Math.round(w / aspect);
   return (
     <div className="v3-share-phone" ref={box}>
-      <div className="v3-share-chips" role="tablist" aria-label={T.shareCanvasLabel}>
+      <div className="v3-share-chips">
+        {/* Only the tabs are in the tablist (axe: aria-required-children); + Add and the extras sit beside it. */}
+        <div role="tablist" aria-label={T.shareCanvasLabel} className="v3-share-tablist">
         {props.layouts.map((l) => (
           <button key={l.shape.id} type="button" role="tab" aria-selected={l.shape.id === layout.shape.id} className="v3-share-chip"
             onClick={() => props.onFocus(l.shape.id)}>
             {props.share.selected.includes(l.shape.id) ? '✓ ' : ''}{shapeName(l.shape)}
           </button>
         ))}
+        </div>
         <button type="button" className="v3-share-chip" onClick={props.onAdd} data-testid="v3-share-add">+ {T.shareCustomAdd}</button>
         {props.extra}
       </div>

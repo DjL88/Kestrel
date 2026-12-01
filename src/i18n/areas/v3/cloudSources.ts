@@ -1,0 +1,35 @@
+/**
+ * V3 Add: sign in to Dropbox or OneDrive, look through folders and choose photos, opened where they are (read only).
+ * British English source; drafts for every full language are in `cloudSourcesDrafts.ts`. Product names are never translated.
+ */
+export const cloudSources = {
+  srcSignIn: "Sign in",
+  srcTipSignIn: "Sign in to {name} to choose photos there. Read only: nothing in {name} is changed.",
+  srcChooseThere: "Choose photos",
+  srcTipChooseThere: "Look through your {name} folders and choose photos to open.",
+  srcSignedIn: "Signed in on this device. Photos open where they are.",
+  srcNotRegistered: "Signing in to {name} is not set up in this copy of InFlight yet.",
+  srcPhoneApp: "Signing in to {name} from the phone app is not here yet: use the Files app.",
+  srcSigningIn: "Finish signing in to {name} in the window that opened.",
+  srcSignInFailed: "Signing in to {name} did not finish. Nothing was changed.",
+  browseTitle: "Photos in {name}",
+  browseWhere: "Folders above this one",
+  browseUp: "Up one folder",
+  browseLoading: "Looking in this folder…",
+  browseEmpty: "No folders or photos here.",
+  browseOthers: "Other files here, not photos: {count}",
+  browseAllHere: "Choose all photos here",
+  browseClear: "Clear choice",
+  browseChosen: "Chosen: {count}",
+  browseAdd: "Add chosen photos",
+  browseNote: "Originals stay in {name}. InFlight keeps a link and its own previews, and reads a photo only when it needs it.",
+  browseSignOut: "Sign out",
+  browseTipSignOut: "Forget the {name} sign-in on this device. Photos already added stay.",
+  browseErrSignIn: "{name} asked you to sign in again.",
+  browseErrOffline: "Could not reach {name}. Check your connection.",
+  browseErrBusy: "{name} asked InFlight to slow down. Try again in a minute.",
+  browseErrGone: "This folder is no longer in {name}.",
+  browseErrFailed: "{name} could not list this folder. Try again.",
+  browseRetry: "Try again",
+  browseSize: "{size} MB",
+};

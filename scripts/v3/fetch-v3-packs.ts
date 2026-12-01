@@ -16,7 +16,8 @@
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { BIOCLIP2, RFDETR_NANO, SAM21_TINY, SIGLIP2_BASE, type OptionalModel } from '../../src/core/optionalModels';
+import { execFileSync } from 'node:child_process';
+import { BIOCLIP2, RFDETR_NANO, RTMPOSE_AP10K, SAM21_TINY, SIGLIP2_BASE, type OptionalModel } from '../../src/core/optionalModels';
 
 const BUCKET = process.env.KESTREL_BUNDLED_MODEL_HOST ?? 'https://storage.googleapis.com/kestrel-hosting-kestrel-models/bundled';
 const HF = 'https://huggingface.co';
@@ -34,7 +35,21 @@ const UPSTREAM: Record<string, Record<string, string>> = {
   },
 };
 
-export const V3_PACKS: readonly OptionalModel[] = [SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2];
+/**
+ * Files published only inside an archive (RTMPose's ONNX SDK zip): the archive's address and pinned SHA-256, and the
+ * member to take. The archive is checked against its pin, then the member against the pack's own pin.
+ */
+const ZIPPED: Record<string, Record<string, { url: string; sha256: string; member: string }>> = {
+  [RTMPOSE_AP10K.id]: {
+    model: {
+      url: `${HF}/Tau-J/RTMPose/resolve/main/rtmposev1/onnx_sdk/rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206.zip`,
+      sha256: '2d75445331cf2f21d6e164430f96ffa765cd874872965ae1736932dda03987f0',
+      member: '20230831/rtmpose_onnx/rtmpose-m_simcc-ap10k_pt-aic-coco_210e-256x256-7a041aa1_20230206/end2end.onnx',
+    },
+  },
+};
+
+export const V3_PACKS: readonly OptionalModel[] = [SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2, RTMPOSE_AP10K];
 const DEST = join(process.cwd(), 'public', 'models');
 
 async function sha256Of(path: string): Promise<string> {
@@ -45,6 +60,24 @@ async function sha256Of(path: string): Promise<string> {
 
 async function inPlace(path: string, bytes: number, sha256: string): Promise<boolean> {
   return existsSync(path) && statSync(path).size === bytes && (await sha256Of(path)) === sha256;
+}
+
+/** The archive (checked against its pin), then the one member out of it; the caller checks the member's own pin. */
+async function fetchZipped(source: { url: string; sha256: string; member: string }, target: string, bytes: number, sha256: string): Promise<void> {
+  const zip = `${target}.zip`;
+  const response = await fetch(source.url, { redirect: 'follow' });
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const { writeFileSync } = await import('node:fs');
+  writeFileSync(zip, Buffer.from(await response.arrayBuffer()));
+  try {
+    if ((await sha256Of(zip)) !== source.sha256) throw new Error('archive SHA-256 does not match the pin');
+    writeFileSync(`${target}.part`, execFileSync('unzip', ['-p', zip, source.member], { maxBuffer: bytes + 1 }));
+    if (statSync(`${target}.part`).size !== bytes || (await sha256Of(`${target}.part`)) !== sha256) throw new Error('size or SHA-256 does not match the pin');
+    renameSync(`${target}.part`, target);
+  } finally {
+    rmSync(zip, { force: true });
+    rmSync(`${target}.part`, { force: true });
+  }
 }
 
 async function fetchChecked(url: string, target: string, bytes: number, sha256: string): Promise<void> {
@@ -76,7 +109,12 @@ export async function fetchPack(model: OptionalModel, checkOnly = false): Promis
     if (checkOnly) { ready = false; notes.push(`${name}: missing`); continue; }
     const sources = [UPSTREAM[model.id]?.[role], `${BUCKET.replace(/\/+$/, '')}/${file.sha256}/${name}`].filter(Boolean) as string[];
     let got = false;
-    for (const url of sources) {
+    const zipped = ZIPPED[model.id]?.[role];
+    if (zipped) {
+      try { await fetchZipped(zipped, target, file.bytes, file.sha256); notes.push(`${name}: taken from ${new URL(zipped.url).host} (archive)`); got = true; }
+      catch (error) { notes.push(`${name}: ${new URL(zipped.url).host} ${(error as Error).message}`); }
+    }
+    for (const url of got ? [] : sources) {
       try { await fetchChecked(url, target, file.bytes, file.sha256); notes.push(`${name}: fetched from ${new URL(url).host}`); got = true; break; }
       catch (error) { notes.push(`${name}: ${new URL(url).host} ${(error as Error).message}`); }
     }

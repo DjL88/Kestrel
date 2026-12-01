@@ -29,7 +29,10 @@ async function focused(page: Page): Promise<Stop> {
 async function tabTo(page: Page, want: RegExp, problems: string[], where: string, max = 60) {
   for (let i = 0; i < max; i += 1) {
     await page.keyboard.press('Tab');
-    const stop = await focused(page);
+    let stop = await focused(page);
+    // A message can arrive in the same instant as the Tab; the app scrolls the control clear on the next frame. Judge
+    // "hidden" as a person would see it, a moment later.
+    if (stop.covered) { await page.waitForTimeout(250); stop = await focused(page); }
     if (stop.name === '(page)') continue; // Tab went past the end of the page (to the browser) and comes round again
     if (!stop.visible) problems.push(`${where}: focus on something off screen or hidden: ${stop.name}`);
     else if (!stop.ring) problems.push(`${where}: no visible focus ring on ${stop.name}`);

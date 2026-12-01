@@ -11,16 +11,16 @@ import licenceRegistry from '../../../models/licences.json';
 import { ownerSwitchOffForModel } from '../../core/featureSwitches';
 import { entryFor, type LicenceRegistry } from '../../core/modelLicences';
 import {
-  BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, optionalModelBytes, optionalModelFitsDevice,
+  BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, RTMPOSE_AP10K, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, optionalModelBytes, optionalModelFitsDevice,
   type ModelTier, type OptionalModel,
 } from '../../core/optionalModels';
 import type { LicenceVerdict } from '../../core/featureSwitches';
 import { decideV3Pack, v3Pack, v3PackById, v3PackPermitted, type V3ModelChoices, type V3ModelRole, type V3PackDecision } from '../../core/v3ModelPacks';
 import { packDeviceTier } from '../desktopShell';
-import { downloadOptionalModel, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
+import { downloadOptionalModel, isBundledPack, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
-const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2].map((model) => [model.id, model]));
+const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2, RTMPOSE_AP10K].map((model) => [model.id, model]));
 
 /** The licence verdict models/licences.json gives a pack id, or undefined when it has no entry. */
 export const v3PackVerdict = (packId: string, registry: LicenceRegistry = REGISTRY): LicenceVerdict | undefined =>
@@ -70,7 +70,7 @@ export function v3PackChoices(): V3ModelChoices {
 export function setV3PackChoice(role: V3ModelRole, on: boolean): void {
   try { globalThis.localStorage?.setItem(CHOICE_KEY, JSON.stringify({ ...v3PackChoices(), [role]: on })); } catch { /* storage blocked: the default stands */ }
 }
-const v3PackRoles: readonly V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks'];
+const v3PackRoles: readonly V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks', 'eyePoints'];
 
 // ---- What V3 asks ----------------------------------------------------------------------------------------------------
 
@@ -78,6 +78,11 @@ export interface V3PackState {
   decision: V3PackDecision;
   /** Download size in bytes, for the consent line ({size}). */
   bytes: number;
+  /**
+   * This copy of InFlight carries the pack in its own files (the desktop installer, owner 1 Dec 2026): ready with no
+   * download and no consent line, and nothing to remove. False means it can only be had as a download here.
+   */
+  bundled: boolean;
 }
 
 /** Model or fallback for one role on one photo, with everything this device knows. Never touches the network. */
@@ -95,7 +100,7 @@ export async function v3PackState(role: V3ModelRole, options: { choices?: V3Mode
     offered: status !== 'unavailable',
     ready: status === 'ready', consented: v3PackConsented(pack.packId), bestOrPick: options.bestOrPick ?? false,
   });
-  return { decision, bytes: model ? optionalModelBytes(model) : 0 };
+  return { decision, bytes: model ? optionalModelBytes(model) : 0, bundled: allowed && isBundledPack(model, options.deps) };
 }
 
 /** Download a pack after the person agreed (consent line or Settings). Records the consent; checks every file's SHA-256. */

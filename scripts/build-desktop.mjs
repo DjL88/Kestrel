@@ -22,9 +22,10 @@ if ((process.env.KESTREL_RELEASE ?? '1') !== '0') { assertReleaseOnlineSettings(
 if (buildEnv.VITE_SUBJECT_MASK_STAND_IN) throw new Error('VITE_SUBJECT_MASK_STAND_IN is a test double and must not be set for an installer.');
 const noDrives = missingDriveSettings(buildEnv);
 if (noDrives.length) console.warn('Note: cloud drive sign-in will be off for: ' + noDrives.join(', ') + ' (add them to .env.local; see docs/CLOUD-CONNECTORS.md).');
-// No species model is fetched or bundled: BioCLIP is RED under the model licence policy of 28 Nov 2026 (models/licences.json).
+// BioCLIP 1 (species-*.json, bioclip-image-int8) stays RED and is never bundled (models/licences.json); BioCLIP 2 is a pack.
 // The optional packs this installer carries and where it downloads the rest: the same step CI runs (scripts/desktop-packs.mjs).
-const packSettings = await prepareDesktopPacks(buildEnv);
+// A release installer stops if a listed pack file (other than one pending upload) cannot be fetched (owner, 1 Dec 2026).
+const packSettings = await prepareDesktopPacks(buildEnv, console, { strict: (process.env.KESTREL_RELEASE ?? '1') !== '0' });
 const result = spawnSync(npx, ['tauri', 'build', ...process.argv.slice(2)], {
   cwd: root,
   stdio: 'inherit',

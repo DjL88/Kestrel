@@ -23,13 +23,13 @@ import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sli
 import { useShellInput } from './input/useShellInput';
 import { JobsBar, JobsList } from './JobsBar';
 import { CloudOfferCard } from './CloudOffer';
-import { jobsFromSnapshot, jobsMarker, receiptSignature } from './jobs';
+import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
 import { KeySheet } from './KeySheet';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
-import { carryOnName, editedWhen, openAction } from './projects';
+import { carryOnName, editedWhen, openAction, shortDate } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
 import { RelinkCard } from './RelinkCard';
@@ -50,6 +50,7 @@ import { useProjects } from './useProjects';
 import { useRelink } from './useRelink';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
+import './skins.css';
 
 type SheetName = 'keys' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
@@ -88,7 +89,10 @@ export default function App({ engine }: { engine: V3Engine }) {
    * maintain the current photo"). Each place opens on it while it shows it, and tells the shell when you move on.
    */
   const [currentPhoto, setCurrentPhoto] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<SheetName>(null);
+  const [sheet, setSheetState] = useState<SheetName>(null);
+  // Settings opened at About (the desktop menu's Help › Build information…): which part is unfolded; cleared on any other open.
+  const [aboutPart, setAboutPart] = useState<'credits' | 'licences' | null>(null);
+  const setSheet = useCallback((next: SheetName) => { setAboutPart(null); setSheetState(next); }, []);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState(false);
@@ -200,17 +204,25 @@ export default function App({ engine }: { engine: V3Engine }) {
     }, readd);
   }, [engine, projects, go, tell, relink]);
 
-  const newProject = useCallback(() => {
+  const newProject = useCallback((name?: string) => {
     const now = engine.snapshot();
     const open = projects.state.projects.find((p) => p.id === projects.state.activeId);
     relink.cancel(); // an unfinished reopen of another project must not land in this new one
     if (now.photos.length > 0) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
+    } else if (open && open.photoCount === 0 && name) {
+      // Named before any photos and then named again (the file picker was closed): the empty shoot takes the new name,
+      // never a second empty one.
+      projects.rename(open.id, name);
+      setPlace('add');
+      return;
     }
-    projects.create();
+    projects.create(name);
     setPlace('add');
   }, [engine, projects, tell, relink]);
+  // The open project's name, renamable where it is shown (header, Add's Carry on card).
+  const openProjectName = content.photos > 0 && openRecord ? { name: openRecord.title, onRename: (title: string) => projects.rename(openRecord.id, title) } : null;
 
   const carryOnAfterSignIn = useCallback(() => {
     if (engine.snapshot().photos.length > 0) go('choose'); else setPlace('add');
@@ -238,6 +250,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       case 'jobs.toggle': openReceipts(layout === 'phone' ? sheet !== 'jobs' : !receiptsOpen); break;
       case 'help.keys': setSheet('keys'); break;
       case 'app.settings': setSheet('settings'); break;
+      case 'app.about': setSheet('settings'); setAboutPart('licences'); break;
       case 'file.open': pickers.current?.openFiles(); break;
       case 'panel.dockCycle': docks.cycle(); break;
       case 'slider.up': case 'slider.down': case 'slider.upMore': case 'slider.downMore': {
@@ -285,6 +298,9 @@ export default function App({ engine }: { engine: V3Engine }) {
     onJobs: () => runShell('jobs.toggle'),
     running: jobs.running.length,
     marker,
+    // Phone Edit: the Jobs line steps aside for the photo, so the tab bar's Jobs says how far the first job is.
+    percent: layout === 'phone' && place === 'edit' && jobs.running[0] && jobs.running[0].state === 'running'
+      ? percentOf(jobs.running[0].done, jobs.running[0].total) : null,
   };
 
   const shell: ShellApi = useMemo(() => ({
@@ -292,12 +308,14 @@ export default function App({ engine }: { engine: V3Engine }) {
   }), [layout, commands, docks, tell, primarySlot, titleSlot]);
 
   const phone = layout === 'phone';
+  const phoneEditTop = phone && place === 'edit';
   const style = { '--v3-text-scale': String(settings.textScale) } as CSSProperties;
   return (
     <ShellContext.Provider value={shell}>
       <div
         className="inflight-v2 inflight-v3 v3-root v3-shell"
         data-v2-theme={theme}
+        data-skin={settings.look === 'classic' ? undefined : settings.look}
         data-layout={layout}
         data-place={place}
         data-screen={place}
@@ -314,12 +332,14 @@ export default function App({ engine }: { engine: V3Engine }) {
             layout={layout}
             place={place}
             counts={content.photos > 0 ? say('shootCounts', { count: content.photos, picks: content.picks }) : null}
+            project={openProjectName}
             onBack={phone && backPlace(place) ? back : null}
             backLabel={T.back}
             saveState={saveStateOf(snapshot)}
-            undo={phone ? null : undo}
+            // Phone Edit (owner, 1 Dec): Undo, Redo and Share move up into the top bar, so the photo gets the thumb row's room.
+            undo={phone && !phoneEditTop ? null : undo}
             titleSlot={setTitleSlot}
-            primarySlot={phone ? null : setPrimarySlot}
+            primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
             onKeys={() => setSheet('keys')}
             onSettings={() => setSheet('settings')}
           />
@@ -333,9 +353,14 @@ export default function App({ engine }: { engine: V3Engine }) {
                       snapshot={snapshot}
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
+                      onAddLinked={addFiles}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
+                      project={openProjectName}
+                      newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
+                      // From an empty Add too (release walkthrough, 1 Dec): name the shoot first, then pick its photos.
+                      onNewProject={(name) => { newProject(name); pickers.current?.openFiles(); }}
                       projects={<ProjectsHome
                       state={projects.state}
                       photosOpen={content.photos}
@@ -353,11 +378,11 @@ export default function App({ engine }: { engine: V3Engine }) {
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
-                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} />}
+                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
-          {phone && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
+          {phone && !phoneEditTop && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
           <CloudOfferCard snapshot={snapshot} onSettings={() => {
             setSheet('settings');
             setTimeout(() => document.getElementById('v3-set-cloud')?.scrollIntoView({ block: 'start' }), 50);
@@ -367,7 +392,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           {phone && <TabBar props={navProps} />}
         </div>
         <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
-        <SettingsSheet open={sheet === 'settings'} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
+        <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}

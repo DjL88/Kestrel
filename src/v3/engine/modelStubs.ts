@@ -13,6 +13,11 @@ export interface PhotoStub {
   species?: SpeciesAnswer | 'unknown';
   /** Draw an outline (an oval filling the subject box) as the outline pack would. */
   outline?: boolean;
+  /**
+   * What the animal eyes pack answers for Zoom to eye: an eye (fractions of the picture, with its score), null for
+   * "looked, no confident eye", or 'not-usable' (the pack is not on this device). Absent: not usable.
+   */
+  eye?: { x: number; y: number; score: number } | null | 'not-usable';
 }
 
 export interface ModelStubs {
@@ -82,7 +87,7 @@ export function stubRunners(): PipelineRunners | null {
     mask: async (picture, box) => {
       await wait();
       if (stubs.outlineDelayMs) await new Promise((resolve) => setTimeout(resolve, stubs.outlineDelayMs));
-      return of(picture)?.outline ? ovalGrid(box) : null;
+      return of(picture)?.outline ? ovalGrid(box ?? { x: 0.3, y: 0.3, w: 0.4, h: 0.4 }) : null;
     },
   };
 }

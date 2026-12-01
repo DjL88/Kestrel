@@ -25,7 +25,7 @@ const WRITE_DELAY_MS = 500;
  * Bump when anything that decides a measure, the EXIF read for it or the tile changes (measureWorker.ts and what it
  * imports). The test pins a hash of those files to this number.
  */
-export const MEASURE_VERSION = 2;
+export const MEASURE_VERSION = 3;
 /** How much of the file's start is hashed (and read for the format check). */
 export const FINGERPRINT_BYTES = 16 * 1024;
 /** The most entries kept; beyond it the oldest measured go first (about 40 KB each: about 800 MB at most). */
