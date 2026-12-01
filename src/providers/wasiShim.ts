@@ -105,6 +105,8 @@ interface RawExports {
   kr_region_close?(): void;
   kr_region_width?(): number;
   kr_region_height?(): number;
+  /** The camera's as-shot white read from the metadata (kelvin, Duv as two f32); binaries before it don't have it. */
+  kr_as_shot_white?(pointer: number, length: number): number;
 }
 
 export type WasmSensorMode = 'nikon-he' | 'nikon-he-star' | 'other' | 'need-more';
@@ -181,6 +183,12 @@ export interface RawWasm {
   encodeJpeg16(picture: Uint8Array, quality: number): Uint8Array | null;
   /** The same from a picture already in memory (one copy into the module, no layout copy first). */
   encodeJpegRgb16(picture: { width: number; height: number; data: Uint16Array }, quality: number): Uint8Array | null;
+  /**
+   * The camera's as-shot white balance of a RAW (crates/kestrel-raw `as_shot_white_of`: an estimate from the file's own
+   * white-balance coefficients and colour matrix, read without developing). Null when the file gives none, and from a
+   * binary built before it.
+   */
+  asShotWhite(file: Uint8Array): { kelvin: number; duv: number } | null;
   /** The module's memory now. WebAssembly memory only ever grows, so this is the high-water mark so far. */
   memoryBytes(): number;
 }
@@ -289,6 +297,15 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
     regionSize: () => ({ width: raw.kr_region_width?.() ?? 0, height: raw.kr_region_height?.() ?? 0 }),
     regionClose: () => raw.kr_region_close?.(),
     memoryBytes: () => raw.memory.buffer.byteLength,
+    asShotWhite(file) {
+      if (!raw.kr_as_shot_white) return null;
+      const status = withInput(file, (pointer) => raw.kr_as_shot_white!(pointer, file.length));
+      const output = result();
+      if (status !== 0 || output.length !== 8) return null;
+      const view = new DataView(output.buffer, output.byteOffset, 8);
+      const kelvin = view.getFloat32(0, true), duv = view.getFloat32(4, true);
+      return Number.isFinite(kelvin) && Number.isFinite(duv) ? { kelvin: Math.round(kelvin), duv: Math.round(duv * 1e4) / 1e4 } : null;
+    },
     recoveryOffset(file) {
       if (!raw.kr_recovery_offset) return null;
       const milli = withInput(file, (pointer) => raw.kr_recovery_offset!(pointer, file.length));

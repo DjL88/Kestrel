@@ -724,6 +724,13 @@ export interface V3Engine {
    * no mid preview inside, an unreadable file): the thumbnail stays.
    */
   screenPreview(id: string, neighbours?: readonly string[]): Promise<string | null>;
+  /**
+   * The camera's as-shot white balance of a RAW (kelvin and Duv), for Edit's Temperature in kelvin: an estimate from the
+   * file's own white-balance coefficients and colour matrix (crates/kestrel-raw `as_shot_white_of`), read once per file
+   * without developing. Null for a JPEG, HEIC or PNG, a RAW that gives none, or a build without the RAW decoder: the
+   * editor then keeps relative Warmth. A version shares its original's answer.
+   */
+  asShotWhite(id: string): Promise<{ kelvin: number; duv: number } | null>;
   /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
   focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
   /**
