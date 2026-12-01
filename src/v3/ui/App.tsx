@@ -12,6 +12,8 @@ import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
 import type { AccountMenuActions } from './AccountMenu';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
+import { HomeInsights } from './HomeInsights';
+import { saveGroupBy } from './chooseGroups';
 import { AddScreen } from './AddScreen';
 import { ChooseScreen } from './ChooseScreen';
 import { shellLayoutFor, type ShellLayout } from './dock/dockRules';
@@ -489,6 +491,12 @@ export default function App({ engine }: { engine: V3Engine }) {
                       projectCount={projects.state.projects.length}
                       onConnectDrive={() => openSettingsAt('v3-set-drives')}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
+                      onCarryOnEdit={content.photos > 0 ? () => go('edit') : undefined}
+                      insightsSlot={content.photos > 0 ? (
+                        <HomeInsights photos={snapshot.photos}
+                          onSeeSubjects={() => { saveGroupBy('subjects'); go('choose'); }}
+                          onSeePlaces={() => { saveGroupBy('place'); go('choose'); }} />
+                      ) : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
                       onSaveXmp={content.photos > 0 ? () => { void saveSidecars(carryOn?.name ?? ''); } : undefined}

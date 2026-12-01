@@ -103,7 +103,7 @@ test('a project reopens its photos from where they were: no folder asked for aga
 
   // Add: a computer adds the folder, a phone-sized window adds the photos (both are the browser's own pickers).
   if (phone) await page.getByTestId('v3-add-photos').click();
-  else await page.getByRole('button', { name: 'Add a folder' }).click();
+  else await page.getByRole('button', { name: 'Open folder' }).click();
   await photos(page, 3);
   expect(await pickerCalls(page)).toBe(1);
   // Where they are is kept in this browser (each photo by its folder and name under the handle chosen).
