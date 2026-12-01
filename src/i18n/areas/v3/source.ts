@@ -51,6 +51,7 @@ import { subjects } from './subjects';
 import { accountMenu } from './accountMenu';
 import { whiteBalance } from './whiteBalance';
 import { commandSearch } from './commandSearch';
+import { styleAreas } from './styleAreas';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -452,4 +453,5 @@ export const source = {
   ...shareSplit,
   ...whiteBalance,
   ...commandSearch,
+  ...styleAreas,
 };

@@ -10,7 +10,7 @@
  * - History is a list of named steps, each with the state it left, so "go back to this step" can walk the engine's own
  *   Undo/Redo until the state matches (the engine has no history list of its own yet: see HistoryLog).
  */
-import { AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_SUBJECT_MASK, recipeWithParts, type AutoPartId } from '../../core/autoParts';
+import { AUTO_MASK_IDS as AUTO_MASK_ID_LIST, recipeWithParts, type AutoPartId } from '../../core/autoParts';
 import { MAX_MASKS, validMasks, type Mask } from '../../core/maskTypes';
 import { isRangeHelper, V3_MAX_LAYERS, type MaskBuild, type MaskRefusal } from '../../core/v3Masks';
 import type { PhotoEdit } from '../../core/photoEdits';
@@ -229,7 +229,7 @@ export function selectionToGrid(selection: SelectionLike, edge = SIMILAR_GRID_ED
 
 // ---------------------------------------------------------------- the person's own areas
 
-const AUTO_MASK_IDS = new Set([AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK, AUTO_SUBJECT_MASK]);
+const AUTO_MASK_IDS = new Set(AUTO_MASK_ID_LIST);
 
 /** The areas the person made (Auto's masks, shown on the Auto tab, and brightness helpers left out). */
 export function userLayers(masks: readonly Mask[] | undefined): Mask[] {
