@@ -37,10 +37,12 @@ import { shareKeep } from './shareKeep';
 import { shareKeepDrafts } from './shareKeepDrafts';
 import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
+import { offline } from './offline';
+import { offlineDrafts } from './offlineDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, accountMenu };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -99,4 +101,19 @@ test('Account menu words: every language drafts every key with the same {placeho
   }
   assert.equal((v3TextFor('de') as unknown as Record<string, string>).menuShortcuts, accountMenuDrafts.de.menuShortcuts);
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).accountMenuName, 'Account and settings');
+});
+
+test('Offline words: every language drafts every key with the same {placeholders}; each says what still works', () => {
+  for (const [code, words] of Object.entries(offlineDrafts)) {
+    for (const [key, source] of Object.entries(offline)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('nl') as unknown as Record<string, string>).offlinePacks, offlineDrafts.nl.offlinePacks);
+  // Calm and useful: never an error code, never a version name, and the local path is named.
+  for (const text of Object.values(offline)) assert.doesNotMatch(text, /error|failed|\bV[23]\b/i);
+  assert.match(offline.offlineOwnAi, /still work/);
+  assert.match(offline.offlineSource, /this device work/);
 });
