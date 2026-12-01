@@ -66,8 +66,9 @@ export function MessageStack({ state, onDismiss, onPause }: {
       onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { focus.current = false; update(); } }}
     >
       {/* The live regions are always in the page, so screen readers hear what is added to them. */}
-      <ul role="alert" className="v3-message-list">{errors.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul>
-      <ul role="status" aria-live="polite" className="v3-message-list">{others.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul>
+      {/* The live region wraps the list, so each message stays a list item (axe: listitem). */}
+      <div role="alert"><ul className="v3-message-list">{errors.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul></div>
+      <div role="status" aria-live="polite"><ul className="v3-message-list">{others.map((m) => <MessageCard key={m.id} message={m} onDismiss={onDismiss} />)}</ul></div>
     </section>
   );
 }

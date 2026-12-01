@@ -42,23 +42,34 @@ export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameInd
   return kind ? kindWord(kind) : null;
 }
 
-/** Everything a screen reader hears for a tile, in one line. */
-export function tileLabel(photo: V3Photo, selected = false): string {
-  const parts = [photo.name, tierWord(photo).word];
-  const copy = copyNumberOf(photo);
-  if (copy) parts.splice(1, 0, say('copyLabel', { n: copy }));
-  if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
+/**
+ * Everything a screen reader hears for a tile, in one line. The words shown on the tile come first, in the order they
+ * are shown (so the name contains what a speech-input user reads off the screen: WCAG 2.5.3, axe
+ * label-content-name-mismatch), then what the tile shows only as shapes or not at all: the burst in words, the stars,
+ * the camera's rating, the subject and "Selected".
+ */
+export function tileLabel(photo: V3Photo, selected = false, compact = false): string {
+  const parts: string[] = [photo.name];
+  if (!photo.thumbUrl) parts.push(photo.stage === 'unreadable' ? T.unreadable : T.noPreview);
+  parts.push(photo.groupSize > 1 ? `${tierWord(photo).word} ${say('chBurstCount', { count: photo.groupSize })}` : tierWord(photo).word);
   if (photo.decision === 'keep') parts.push(T.chKept);
   if (photo.decision === 'reject') parts.push(T.chSetAside);
   if (photo.picked) parts.push(T.chPick);
-  parts.push(photo.rating > 0 ? say('starsOf', { count: photo.rating }) : T.noStars);
+  const copy = copyNumberOf(photo);
+  if (copy) parts.push(say('copyLabel', { n: copy }));
   const camera = cameraStars(photo);
-  if (camera > 0 && photo.rating === 0) parts.push(say('chRatedInCamera', { count: camera }));
-  if (photo.kind === 'raw') parts.push(T.chCameraPreview);
-  const what = subjectLine(photo);
-  if (what) parts.push(what);
+  const cameraShown = isYourChoice(photo) && photo.decision !== 'keep' && camera > 0 && photo.rating === 0;
+  if (cameraShown) parts.push(say('chCameraStars', { count: camera }));
   const ready = readinessBadge(photo);
   if (ready) parts.push(ready.word);
+  if (!compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
+  // Not shown in words on the tile:
+  if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
+  parts.push(photo.rating > 0 ? say('starsOf', { count: photo.rating }) : T.noStars);
+  if (camera > 0 && photo.rating === 0 && !cameraShown) parts.push(say('chRatedInCamera', { count: camera }));
+  if (compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
+  const what = subjectLine(photo);
+  if (what) parts.push(what);
   if (selected) parts.push(T.chSelectedMark);
   return parts.join(', ');
 }
@@ -107,7 +118,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
       id={tileDomId(photo.id)}
       role="option"
       aria-selected={selecting ? checked : selected}
-      aria-label={tileLabel(photo, selecting && checked)}
+      aria-label={tileLabel(photo, selecting && checked, compact)}
       data-testid="v3-tile"
       data-tier={photo.tier ?? 'none'}
       data-photo-id={photo.id}
