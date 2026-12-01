@@ -43,7 +43,7 @@ import { ToolRowMore } from './ToolRowMore';
 export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; content: Size }
 
 export function EditPicture({
-  engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, overlay, checks, sky, shapes, draft, panHeld, pen,
+  engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, canSwipe, overlay, checks, sky, shapes, draft, panHeld, pen,
   onGeometry, detailProgress, touchFirst, onProxy, tools, grid = 'off', edited = false,
 }: {
   engine: V3Engine;
@@ -56,6 +56,8 @@ export function EditPicture({
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
   onSwipe: (direction: 'next' | 'previous') => void;
+  /** Whether there is a pick each way (toward an end the photo gives and springs back). */
+  canSwipe?: { next: boolean; previous: boolean };
   overlay: OverlayId | null;
   checks: readonly PhotoCheck[];
   sky: SkyClipReport | null;
@@ -174,7 +176,7 @@ export function EditPicture({
   return (
     <div className="v3-edit-picture">
       <div className="v3-canvas-wrap">
-        <PictureFrame zoom={zoom} onZoom={onZoom} onSwipe={onSwipe} onHold={after ? onBefore : undefined}
+        <PictureFrame zoom={zoom} onZoom={onZoom} onSwipe={onSwipe} canSwipe={canSwipe} onHold={after ? onBefore : undefined}
           className="v3-picture-frame v3-edit-canvas" busy={edit.status === 'developing' || edit.status === 'editing'}
           swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
           doubleTapScale={pixels ? Math.max(1.001, 1 / percentRatio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"

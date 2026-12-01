@@ -185,3 +185,60 @@ export function settleZoom(
 /** The settle's easing: fast at first, landing softly (no overshoot past the limit it settles at). */
 export const easeOutCubic = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
 export const SETTLE_MS = 260;
+
+/**
+ * Swipe between photos that feels organic (owner, 1 Dec): the photo follows the finger along the swipe's axis; on
+ * release a far enough drag, or a quick flick, carries on to the next photo, and anything shorter or slower springs back.
+ * Toward a side with no photo the picture gives with resistance and always springs back.
+ */
+/** Past this share of the frame a drag carries on, however slowly it was let go. */
+export const SWIPE_COMMIT_SHARE = 0.35;
+/** A flick: at least this fast at release (px per ms) and this far, in the same direction. */
+export const SWIPE_FLICK_SPEED = 0.45;
+export const SWIPE_FLICK_MIN = 24;
+
+/** Which way a drag along the axis points: up or left is the next photo. */
+export const swipeDirection = (along: number): 'next' | 'previous' => (along < 0 ? 'next' : 'previous');
+
+/** How far the photo follows a drag of `along` px: 1:1 toward a photo, with resistance toward an end. */
+export function dragFollow(along: number, can: { next: boolean; previous: boolean }, extent: number): number {
+  if (!Number.isFinite(along)) return 0;
+  if (can[swipeDirection(along)]) return along;
+  return rubberPan({ x: along, y: 0 }, { x: 0, y: 0 }, { width: Math.max(1, extent), height: 1 }).x;
+}
+
+/** On release: the photo to go to, or null to spring back. `velocity` is px per ms along the axis (negative is up/left). */
+export function swipeRelease(
+  along: number, across: number, velocity: number, extent: number, can: { next: boolean; previous: boolean },
+): SwipeResult {
+  if (![along, across, velocity, extent].every(Number.isFinite) || along === 0) return null;
+  if (Math.abs(across) > Math.abs(along)) return null;
+  const direction = swipeDirection(along);
+  if (!can[direction]) return null;
+  const far = Math.abs(along) >= Math.max(SWIPE_MIN, extent * SWIPE_COMMIT_SHARE);
+  const flick = Math.abs(velocity) >= SWIPE_FLICK_SPEED && Math.sign(velocity) === Math.sign(along) && Math.abs(along) >= SWIPE_FLICK_MIN;
+  return far || flick ? direction : null;
+}
+
+/** The release speed from recent samples (time ms, position px): over the last ~80 ms, px per ms. */
+export function releaseVelocity(samples: readonly { t: number; at: number }[], windowMs = 80): number {
+  if (samples.length < 2) return 0;
+  const last = samples[samples.length - 1];
+  // The earliest sample inside the window; when a busy page delivered the last moves together (the same time), reach
+  // back to the one before, so a flick never reads as standing still.
+  let i = samples.findIndex((s) => last.t - s.t <= windowMs);
+  while (i > 0 && last.t - samples[i].t <= 0) i -= 1;
+  const first = samples[Math.max(0, i)];
+  const dt = last.t - first.t;
+  return dt > 0 ? (last.at - first.at) / dt : 0;
+}
+
+/** One step of the spring that brings a photo home (px, px/s, s): a little bounce, then still. */
+export const SPRING = { stiffness: 420, damping: 26 };
+export function springStep(x: number, v: number, dt: number, spring = SPRING): { x: number; v: number; done: boolean } {
+  const a = -spring.stiffness * x - spring.damping * v;
+  const nv = v + a * dt;
+  const nx = x + nv * dt;
+  const done = Math.abs(nx) < 0.5 && Math.abs(nv) < 8;
+  return { x: done ? 0 : nx, v: done ? 0 : nv, done };
+}
