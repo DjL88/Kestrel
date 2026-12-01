@@ -64,10 +64,12 @@ const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinc
   swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold',
 };
 
-export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account }: {
+export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection }: {
   open: boolean;
   /** Settings › Account (optional; from V2). */
   account?: ReactNode;
+  /** Settings › Learning from your edits (EditLearningSection.tsx). */
+  learning?: ReactNode;
   onClose: () => void;
   isMac: boolean;
   gamepadName: string | null;
@@ -164,6 +166,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       </section>
 
       <PacksSection open={open} />
+
+      {learningSection}
 
       <section className="v3-settings-section" aria-labelledby="v3-set-language">
         <h3 id="v3-set-language">{T.languageHeading}</h3>

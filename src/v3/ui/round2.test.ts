@@ -31,3 +31,13 @@ test('Carry on names the shoot: its project, else the first photo', () => {
   assert.equal(carryOnName({ title: '  ' }, { name: 'DSC_0001.NEF' }), 'DSC_0001.NEF');
   assert.equal(carryOnName(null, null), '');
 });
+
+test('the Edit button counts picks in plain English: "Edit 1 pick", "Edit 3 picks" (never "Edit 1 picks")', async () => {
+  const { editPicksLabel } = await import('./text');
+  assert.equal(editPicksLabel(1), 'Edit 1 pick');
+  assert.equal(editPicksLabel(3), 'Edit 3 picks');
+  assert.equal(editPicksLabel(1200), 'Edit 1,200 picks');
+  // The browser specs press /^Edit N picks?\b/: both forms still match.
+  assert.match(editPicksLabel(1), /^Edit 1 picks?\b/);
+  assert.match(editPicksLabel(3), /^Edit 3 picks?\b/);
+});
