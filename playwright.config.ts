@@ -49,6 +49,10 @@ export default defineConfig({
       VITE_SPECIES_MODEL_BYTES: '2278',
       // A stand-in Dropbox registration: tests/v3-cloud-sources.spec.ts answers its sign-in and API calls itself.
       VITE_DROPBOX_PHOTOS_APP_KEY: 'test-dropbox-photos-app',
+      // Stand-in Google Drive settings: tests/v3-google-drive.spec.ts answers Google's sign-in, Picker and Drive API itself.
+      VITE_GOOGLE_DRIVE_WEB_CLIENT_ID: 'test-google-web-client.apps.googleusercontent.com',
+      VITE_GOOGLE_PICKER_API_KEY: 'test-picker-key',
+      VITE_GOOGLE_CLOUD_PROJECT_NUMBER: '1234567890',
     },
     url: 'http://127.0.0.1:4173',
     // The command builds the app first. That alone takes 40-60s on the Windows laptop, so 60s (the default) is not enough.

@@ -587,3 +587,5 @@
 .v3-second-opinion p, .v3-second-opinion ul { margin: 0; }
 .v3-second-opinion ul { padding-left: 18px; }
 .v3-second-opinion-result { display: grid; gap: 6px; }
+/* Settings › Drives › NAS: the form opens under its row, full width. */
+.v3-nas-form { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }

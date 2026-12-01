@@ -383,6 +383,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onAddLinked={addFiles}
+                      projectCount={projects.state.projects.length}
                       onConnectDrive={() => {
                         setSheet('settings');
                         setTimeout(() => document.getElementById('v3-set-drives')?.scrollIntoView({ block: 'start' }), 50);

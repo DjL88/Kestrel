@@ -13,10 +13,13 @@ import type { TextKey } from './text';
 
 /** The drives Settings › Bring your own lists, in that order. */
 export type DriveKind = PhotoSourceKind;
-export const DRIVES: readonly DriveKind[] = ['dropbox', 'onedrive'];
+export const DRIVES: readonly DriveKind[] = ['googledrive', 'nas', 'dropbox', 'onedrive'];
+
+/** The mark shown beside a drive (a NAS shows the network-drive mark). */
+export const driveIcon = (kind: DriveKind) => (kind === 'nas' ? 'webdav' as const : kind);
 
 /** Product names are never translated. */
-export const SOURCE_NAME: Record<DriveKind | 'googledrive' | 'nas', string> = { nas: 'NAS', dropbox: 'Dropbox', onedrive: 'OneDrive', googledrive: 'Google Drive' };
+export const SOURCE_NAME: Record<DriveKind, string> = { nas: 'NAS', dropbox: 'Dropbox', onedrive: 'OneDrive', googledrive: 'Google Drive' };
 
 /** One way to add photos: this device's photos, a folder, or a connected drive. */
 export type AddWay = 'photos' | 'folder' | DriveKind;
