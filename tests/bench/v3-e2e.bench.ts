@@ -2,6 +2,7 @@ import { test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import { addAndTime, batchExportAndTime, editOneAndTime, engineMarks, machine, openV3, type BenchFile } from './v3E2eFlow';
+import { importScale, scaleFiles } from './v3ImportScale';
 
 // The full end-to-end V3 benchmark. Run it through `npm run bench:v3` (scripts/bench-v3-e2e.mjs), which builds the app,
 // serves it, makes the file copies and passes these in the environment:
@@ -9,9 +10,12 @@ import { addAndTime, batchExportAndTime, editOneAndTime, engineMarks, machine, o
 //   BENCH_COUNTS  import sizes, e.g. "1,8,24"
 //   BENCH_BATCH   batch export size, e.g. 8 (0 skips it)
 //   BENCH_OUT     where the JSON result goes
+//   BENCH_IMPORT  import-scale sizes, e.g. "500,2000" (ROADMAP P0.2); BENCH_RAW the NEF to link, BENCH_SCALE_DIR where the links go
+//   BENCH_RELOAD  "0.5": in the largest import, reload when half is measured and check every decision and edit came back
 // Numbers are reported, never enforced: a slow machine gives slow numbers.
 
 const files: string[] = JSON.parse(process.env.BENCH_FILES ?? '[]');
+const imports = (process.env.BENCH_IMPORT ?? '').split(',').map(Number).filter((n) => n > 0);
 const counts = (process.env.BENCH_COUNTS ?? '1').split(',').map(Number).filter((n) => n > 0);
 const batch = Number(process.env.BENCH_BATCH ?? 0);
 const out = process.env.BENCH_OUT ?? 'bench-v3/result.json';
@@ -24,7 +28,7 @@ const save = () => { mkdirSync(dirname(out), { recursive: true }); writeFileSync
 
 test('import sizes, then one photo end to end', async ({ browser, page }) => {
   test.setTimeout(0);
-  test.skip(!files.length, 'BENCH_FILES not set: run npm run bench:v3');
+  test.skip(!files.length || !counts.length, 'BENCH_FILES or BENCH_COUNTS not set: run npm run bench:v3');
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await openV3(page);
@@ -59,4 +63,36 @@ test('batch export', async ({ browser }) => {
   result.batchMarks = await engineMarks(page);
   result.finishedAt = new Date().toISOString();
   save();
+});
+
+test('import scale: hundreds or thousands of files, the screen kept usable, a reload half way', async ({ browser }) => {
+  test.setTimeout(0);
+  test.skip(!imports.length, 'no --import asked for');
+  const raw = process.env.BENCH_RAW!;
+  const dir = process.env.BENCH_SCALE_DIR!;
+  const reloadAt = process.env.BENCH_RELOAD ? Number(process.env.BENCH_RELOAD) : undefined;
+  const results = [];
+  for (const [i, n] of imports.entries()) {
+    // A fresh browser context per size: its own storage, so the reload check starts from nothing.
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await openV3(page);
+    if (!result.machine) result.machine = await machine(browser, page);
+    const { paths, raws } = await scaleFiles(page, dir, raw, n);
+    const scale = await importScale(page, paths, raws, { timeoutMs: step * 6 });
+    console.log(`[bench] import scale ${n}: ${JSON.stringify(scale)}`);
+    results.push(scale);
+    result.importScale = results; save();
+    await context.close();
+    // The largest size again, reloaded part way (its own context and storage), so its timings above stay whole.
+    if (reloadAt !== undefined && i === imports.length - 1) {
+      const again = await browser.newContext();
+      const reloadPage = await again.newPage();
+      await openV3(reloadPage);
+      const reloaded = await importScale(reloadPage, paths, raws, { timeoutMs: step * 6, reloadAt });
+      console.log(`[bench] import reload ${n}: ${JSON.stringify(reloaded.reload)}`);
+      result.importReload = { files: n, ...reloaded.reload }; save();
+      await again.close();
+    }
+  }
 });
