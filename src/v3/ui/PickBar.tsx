@@ -5,7 +5,7 @@
  * says how many. On a computer it is one slim row under the grid (56 px at most); on a phone the stepper, the Auto edit
  * all tick box and the button sit in the thumb row above the tab bar.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { V3Engine, V3Snapshot } from '../contract';
 import { choiceSummary } from './filters';
 import { clampCount } from './format';
@@ -24,6 +24,18 @@ export function pickRange(measured: number): { low: number; high: number } {
 
 export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine; snapshot: V3Snapshot; onEdit: () => void; phone: boolean }) {
   const id = useId();
+  // Messages wait above this bar, never over its stepper and switches (shell.css): it says its height to the shell.
+  const barRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const bar = barRef.current;
+    const shell = bar?.closest<HTMLElement>('.v3-shell');
+    if (!bar || !shell || typeof ResizeObserver === 'undefined') return undefined;
+    const say = () => shell.style.setProperty('--v3-pickbar-height', `${Math.ceil(bar.getBoundingClientRect().height)}px`);
+    say();
+    const watch = new ResizeObserver(say);
+    watch.observe(bar);
+    return () => { watch.disconnect(); shell.style.removeProperty('--v3-pickbar-height'); };
+  }, [phone]);
   const [chosen, setChosen] = useState<number | null>(null);
   const [spreadBursts, setSpreadBursts] = useState(true);
   const [spreadScenes, setSpreadScenes] = useState(true);
@@ -74,7 +86,7 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   }
 
   return (
-    <footer className="v3-pickbar" aria-labelledby={`${id}-title`} data-testid="v3-pickbar">
+    <footer ref={barRef} className="v3-pickbar" aria-labelledby={`${id}-title`} data-testid="v3-pickbar">
       <h2 id={`${id}-title`} className="v3-pickbar-title" title={T.chTipEditBest}>{T.chEditMyBest}</h2>
       {stepper}
       <label className="v3-check" title={T.chTipOnePerBurst}><input type="checkbox" checked={spreadBursts} onChange={(e) => setSpreadBursts(e.currentTarget.checked)} /><span>{T.chOnePerBurst}</span></label>
