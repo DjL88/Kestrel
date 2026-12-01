@@ -1,6 +1,7 @@
 /**
  * The 64-bin luminance histogram at the top of the Edit panel, from the picture on screen, with dashed red, green and
- * blue lines (each a different dash, so they are told apart without colour) and the clipping said in words. H hides it.
+ * blue lines (each a different dash, so they are told apart without colour; a key under it draws each dash with its
+ * name) and the clipping said in words. H hides it.
  */
 import { useMemo } from 'react';
 import type { Rgba } from './checksInput';
@@ -33,6 +34,12 @@ export function Histogram({ rgba, open, onToggle }: { rgba: Rgba | null; open: b
             <polyline points={histogramPath(histogram.green, W, H)} className="v3-histogram-line is-green" strokeDasharray="2 2" />
             <polyline points={histogramPath(histogram.blue, W, H)} className="v3-histogram-line is-blue" strokeDasharray="8 2 2 2" />
           </svg>
+          <ul className="v3-histogram-key" aria-label={T.histogramKey} data-testid="v3-histogram-key">
+            <li><svg width="18" height="10" aria-hidden="true"><rect x="0" y="2" width="18" height="6" className="v3-histogram-luma" /></svg>{T.histogramLuma}</li>
+            {([['is-red', '5 3', T.histogramRed], ['is-green', '2 2', T.histogramGreen], ['is-blue', '8 2 2 2', T.histogramBlue]] as const).map(([cls, dash, word]) => (
+              <li key={cls}><svg width="18" height="10" aria-hidden="true"><line x1="0" y1="5" x2="18" y2="5" className={`v3-histogram-line ${cls}`} strokeDasharray={dash} /></svg>{word}</li>
+            ))}
+          </ul>
           <p className="v3-histogram-words" data-testid="v3-histogram-words">
             <span>{say('histogramShadows', { share: shareSaid(histogram.shadowsClipped) })}</span>
             <span>{say('histogramHighlights', { share: shareSaid(histogram.highlightsClipped) })}</span>

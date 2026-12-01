@@ -26,4 +26,14 @@ export const cloudJobs = {
   jobCloudFellBack: "Made on this device instead. The cloud service said: {reason}",
   placeCloud: "In the cloud",
   placeDevice: "On this device",
+  // A calm suggestion in Jobs for a heavy RAW job (never automatic), and Settings in a browser.
+  cloudOfferHeading: "Cloud processing could help",
+  cloudOfferText: "About {here} min here, about {cloud} min with cloud processing (estimates).",
+  cloudOfferWhyBrowser: "A browser develops one photo at a time.",
+  cloudOfferWhyMobile: "It would save this device's battery.",
+  cloudOfferNothingSent: "Nothing is sent unless you switch it on and confirm the photos.",
+  cloudOfferSettings: "Cloud processing settings",
+  cloudOfferNotNow: "Not now",
+  cloudWebNote: "The installed InFlight app develops and saves on this computer using every core, so it is faster than a browser. In a browser, cloud processing can help with big batches.",
+  cloudWebGetApp: "Get the desktop app",
 };

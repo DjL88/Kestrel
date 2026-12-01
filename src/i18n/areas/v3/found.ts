@@ -36,9 +36,9 @@ export const found = {
   subjectChipsLabel: "Subjects",
   tipSubjectChip: "Show only these photos. Press again to show all.",
   /** A species named below the sure share. */
-  foundMayBe: "May be {name}",
+  foundNotSure: "Not sure",
   tipSpeciesSure: "Suggested by the species pack: the closest name among those it knows, not a certainty. Check before you share.",
-  tipSpeciesMayBe: "The species pack is not sure. Check it yourself.",
+  tipSpeciesMayBe: "A suggestion, not certain. Check it yourself.",
   // Readiness badges (tiles and Edit), from the background pipeline.
   readyToEdit: "Ready to edit",
   readyDeveloping: "Developing",
@@ -55,14 +55,14 @@ export const found = {
   tipMaskTapPack: "Tap the photo: the subject outline pack finds the object you tap.",
   tipMaskTapRemove: "Taps take that part away. Alt-click or a long press does the same.",
   maskKindTapped: "Tapped area",
-  maskByPack: "Drawn by the subject outline pack (SAM 2.1) on this device; edge refined on the photo.",
+  maskByPack: "Drawn by the subject outline pack on this device; edge refined on the photo.",
   maskByBuiltIn: "Found by the built-in subject finder (no model).",
   maskBySimilar: "Built-in similar colour and brightness (no model). Approximate.",
   maskTapReading: "Reading the photo for Tap an area…",
   maskTapFellBack: "The subject outline pack could not answer that tap, so the built-in similar-colour selection was used.",
   maskTapKeys: "Keyboard: arrow keys move the point, Enter adds, Shift+Enter takes away.",
   maskTapPoint: "Tap point: {x}% across, {y}% down",
-  maskBetterSubject: "A better subject outline is ready (SAM 2.1, on this device). Using it redraws Auto's subject adjustments on it.",
+  maskBetterSubject: "A better subject outline is ready (on this device). Using it redraws Auto's subject adjustments on it.",
   maskBetterSubjectUse: "Use it",
   // Settings › Models.
   packUse: "Use",

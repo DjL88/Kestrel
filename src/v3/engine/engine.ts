@@ -15,7 +15,7 @@
  * going when the person leaves a place.
  */
 import type {
-  V3AutoPart, V3AutoResult, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
+  V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
@@ -25,12 +25,16 @@ import type { PhotoFraming } from '../../core/photoFraming';
 import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../../core/cullGrouping';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
-import { extractRawPreview } from '../../core/nefPreview';
+import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
+import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
+import { rangedMeasureInputs } from './rangedMeasure';
 import { RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { takeDevelopedAhead } from './developAhead';
+import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
+import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
@@ -44,11 +48,15 @@ import {
   autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
 import { openPhotoStore } from './persistence';
+import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
+import { cleanParts, mergeManual as mergeManualParts, mergeOff as mergeOffParts, recipeWithManual, type EditPart } from './editParts';
+import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName } from '../../core/subjectName';
+import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
@@ -66,6 +74,8 @@ import {
 } from '../../core/v3LaneBudget';
 
 const HEAD_BYTES = 64;
+/** Linked originals whose first bytes are read at once, ahead of the intake (desktop app; see headAhead). */
+const HEAD_AHEAD = 8;
 /** How often the desktop app measures available memory again while work runs (the develop pool follows it). */
 const MEMORY_RESAMPLE_MS = 3_000;
 /** Admitting chosen files: at least this many per slice, then until the slice has taken this long (see addFiles). */
@@ -137,7 +147,11 @@ interface Rec {
   sensorMeasureTried: boolean;
   /** The developed original's size once a develop has said it (the half develop gives it too): an edit of a small sensor then skips the half develop. */
   fullPixels: PixelSize | null;
-  touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
+  /** A hash of the file's first bytes (measureCache.ts), so kept measures are only ever given back to this very file. */
+  fingerprint?: string | null;
+  touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean; name?: boolean };
+  /** The subject name the person gave (sure, theirs; a model run never changes it), or null for none. */
+  personName?: string | null;
   renderTimer: ReturnType<typeof setTimeout> | null;
   renderSeq: number;
   /** A second version ("Copy 2"): the original's record it shares its file with, and its number. Null for an original. */
@@ -193,6 +207,7 @@ export function createV3Engine(): V3Engine {
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const store = openPhotoStore();
+  const measureCache = openMeasureCache();
   // Native (every core) in the desktop app, WebAssembly in the browser (developService.ts).
   const develop = createDevelopService();
   const canDevelopRaw = develop.canDevelop();
@@ -240,11 +255,15 @@ export function createV3Engine(): V3Engine {
     current = {
       photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
       jobs: refreshJobs(), detailProgress: detailNow(),
+      ...(prewarmProgress() ? { prewarm: prewarmProgress()! } : {}),
     };
     return current;
   };
 
   // ---------------------------------------------------------------- jobs (jobs.ts)
+
+  /** Edit states a photo ends in: it counts as done for "Editing your best". */
+  const SETTLED_EDIT = new Set<V3Photo['edit']['status']>(['ready', 'left-as-shot', 'failed']);
 
   const jobs = new Map<string, V3Job>();
   /** What each derived job follows: an import's photos, or the photos "editing your best" was asked to edit. */
@@ -269,7 +288,10 @@ export function createV3Engine(): V3Engine {
         next = importReceipt({ ...job, total: follow.admitted ? follow.ids.length : job.total }, photos, at);
         if (!follow.admitted) next = { ...next, status: 'running', endedAt: null };
       } else {
-        next = editReceipt({ ...job, total: follow.ids.length }, photos, at);
+        // A photo taken out of the picks before it was edited is no longer part of the job (it would never finish).
+        const kept = photos.filter((p) => p.picked || SETTLED_EDIT.has(p.edit.status));
+        if (kept.length !== photos.length) follow.ids = kept.map((p) => p.id);
+        next = editReceipt({ ...job, total: follow.ids.length }, kept, at);
         if (next.status === 'running' && editPaused) next = { ...next, status: 'paused' };
         // Said, not hidden: editing your best waits while the person looks closely at a photo, or behind an export.
         if (next.status === 'running') {
@@ -294,16 +316,28 @@ export function createV3Engine(): V3Engine {
 
   /** Photos still arriving (not yet measured or found unreadable), for the benchmark's marks. */
   let arrivingCount = 0;
+  /** Photos whose measures came back from an earlier session (measureCache.ts) instead of being measured again. */
+  let keptMeasures = 0;
   let firstMeasuredMarked = false;
+
+  /** The subject name shown: the person's own when given (a model run never overwrites it), else the species suggestion. */
+  const subjectNameOf = (rec: Rec, found: V3Photo['found'] = rec.photo.found) => {
+    const kind: SubjectKind | null = isSubjectKind(found?.kind) ? found!.kind as SubjectKind : null;
+    return resolveSubjectName(rec.personName ?? null, modelSubjectName(found?.species ?? null, kind));
+  };
 
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
     const was = rec.photo.stage;
     rec.photo = { ...rec.photo, ...patch };
+    if ('found' in patch) {
+      const name = subjectNameOf(rec);
+      if (!sameSubjectName(name, rec.photo.subjectName)) rec.photo = { ...rec.photo, subjectName: name };
+    }
     if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch) syncPipeline(rec);
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
-      if (arrivingCount === 0 && admitting() === 0) mark('v3:measured-all', { total: recs.length });
+      if (arrivingCount === 0 && admitting() === 0) mark('v3:measured-all', { total: recs.length, kept: keptMeasures });
     }
     changed();
   };
@@ -361,6 +395,9 @@ export function createV3Engine(): V3Engine {
       if (!rec || disposed) return;
       const found = foundFrom(pipeline.results(id));
       rec.photo = { ...rec.photo, ready: pipeline.readiness(id), ...(sameFound(found, rec.photo.found) ? {} : { found: found ?? undefined }) };
+      // The name follows the new suggestion, except a name the person gave: that is never overwritten (subjectName.ts).
+      const name = subjectNameOf(rec);
+      if (!sameSubjectName(name, rec.photo.subjectName)) rec.photo = { ...rec.photo, subjectName: name };
       changed();
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
       for (const wake of [...(developWaiters.get(id) ?? [])]) wake();
@@ -422,6 +459,11 @@ export function createV3Engine(): V3Engine {
    * The edit's subject should be the same outline Masks and Share use, so an edit that starts while the pipeline is
    * still outlining this photo waits for it, at most OUTLINE_WAIT_MS (the classical subject is used after that).
    */
+  /** A model detector's subject box for this photo, for the eye search (eyePoint.ts); never the AF point alone. */
+  const detectorBoxOf = (rec: Rec): V3Box | null => {
+    const subject = rec.photo.found?.subject;
+    return subject && subject.source === 'detector' && subject.confidence !== 'low' ? subject.box : null;
+  };
   const waitForOutline = (id: string): Promise<void> => {
     if (!inPipeline.has(id) || outlineSettled(id)) return Promise.resolve();
     return new Promise<void>((resolve) => {
@@ -451,7 +493,44 @@ export function createV3Engine(): V3Engine {
     return picture;
   };
 
-  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : photo.tier === 'best' ? 'best' : 'rest');
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
+
+  // ---------------------------------------------------------------- pre-warm (src/core/prewarmPlan.ts)
+
+  /** The likely picks being got ready before the person chooses, in order (empty once they have picked, or when off). */
+  let likely = new Set<string>();
+  let likelyOrder: string[] = [];
+  const refreshLikely = () => {
+    if (disposed) return;
+    const picked = recs.filter((rec) => rec.photo.picked).length;
+    const { limit } = prewarmLimit({
+      enabled: readPrewarmEnabled(), picked, memoryBudgetMB: poolPlan().memoryBudgetMB, phone: isPhoneOrTablet(), battery: batteryNow(),
+    });
+    let next: string[] = [];
+    if (limit > 0 && arrivingCount === 0 && admitting() === 0) {
+      const { ids } = choosePicks(pickItems(), { count: suggestedCount(), spreadBursts: true, spreadScenes: true });
+      next = prewarmOrder(ids, recs.map((rec) => ({ id: rec.id, tier: rec.photo.tier, score: rec.photo.measures?.score ?? 0 })), limit);
+    }
+    if (next.length === likelyOrder.length && next.every((id, i) => id === likelyOrder[i])) return;
+    const touched = new Set([...likely, ...next]);
+    likely = new Set(next);
+    likelyOrder = next;
+    for (const id of touched) { const rec = byId.get(id); if (rec) syncPipeline(rec); }
+    changed();
+  };
+  const stopPrewarmListening = onPrewarmChange(() => refreshLikely());
+
+  /** How far pre-warm is: a likely pick is ready once its develop (RAW) and subject analyses have settled. */
+  const prewarmProgress = (): { done: number; total: number } | null => {
+    if (!likelyOrder.length) return null;
+    const settledState = (state: string) => state !== 'waiting' && state !== 'running';
+    let done = 0;
+    for (const id of likelyOrder) {
+      const r = pipeline.readiness(id);
+      if (settledState(r.develop) && settledState(r.subject) && settledState(r.mask)) done += 1;
+    }
+    return { done, total: likelyOrder.length };
+  };
 
   /** The SAM 2.1 outline the pipeline drew for a photo, when it is in (the edit then uses it instead of the classical subject). */
   const outlineFor = (id: string) => {
@@ -511,6 +590,7 @@ export function createV3Engine(): V3Engine {
     const framing = currentFraming(rec);
     if (framing && !isWholeFrame(framing)) value.framing = framing;
     if (rec.byHand !== null) value.byHand = rec.byHand;
+    if (rec.personName) value.subjectName = rec.personName;
     if (!rec.copyOf) {
       const copies = copiesOf(rec).map((copy) => copy.copyNumber);
       for (const pending of rec.pendingCopies) if (!copies.includes(pending.n)) copies.push(pending.n);
@@ -548,7 +628,10 @@ export function createV3Engine(): V3Engine {
       restoredFraming: framing, editRestored: false, sensorMeasureTried: true, fullPixels: root.fullPixels,
       touched: { decision: !saved, rating: !saved, picked: !saved, edit: false }, renderTimer: null, renderSeq: 0,
       exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false, byHand, copyOf: root, copyNumber: n, pendingCopies: [],
+      // A copy shows the same subject: the name the person gave the original comes with it (or the copy's own, saved).
+      personName: saved ? cleanSubjectName(saved.subjectName) : source.personName ?? null,
     };
+    rec.photo = { ...rec.photo, subjectName: subjectNameOf(rec) };
     const last = copiesOf(root).pop() ?? root;
     recs.splice(recs.indexOf(last) + 1, 0, rec);
     byId.set(id, rec);
@@ -594,6 +677,10 @@ export function createV3Engine(): V3Engine {
     if (!rec.touched.decision) patch.decision = saved.decision;
     if (!rec.touched.rating) patch.rating = saved.rating;
     if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
+    if (!rec.touched.name && saved.subjectName) {
+      rec.personName = cleanSubjectName(saved.subjectName);
+      patch.subjectName = subjectNameOf(rec);
+    }
     if (!rec.touched.edit && !rec.history && saved.recipe) {
       rec.restoredRecipe = saved.recipe;
       rec.restoredManual = saved.manual;
@@ -692,9 +779,16 @@ export function createV3Engine(): V3Engine {
     pumpMeasure();
   };
 
-  const applyMeasure = (rec: Rec, reply: MeasureReply) => {
+  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false) => {
     if (reply.type === 'measured') {
       if (rec.kind === 'heic') canDecodeHeic = true;
+      // Kept for the next session (only the original's own record; copies share it). A failure is never kept: tried again.
+      if (!fromCache && !rec.copyOf && rec.fingerprint && rec.kind !== 'unsupported') {
+        measureCache.write(rec.key, {
+          version: MEASURE_VERSION, fingerprint: rec.fingerprint, kind: rec.kind, exif: reply.exif, measures: reply.measures,
+          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(),
+        });
+      }
       setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
     } else {
       if (rec.kind === 'heic' && reply.problem === 'problemHeicNotSupported' && canDecodeHeic === null) canDecodeHeic = false;
@@ -736,13 +830,52 @@ export function createV3Engine(): V3Engine {
     worker.postMessage(job, transfer);
   });
 
+  /**
+   * What the measure worker needs from a photo: the file (for a linked RAW only its EXIF head, with the camera's
+   * embedded previews read by ranges, rangedMeasure.ts), never the whole original across the bridge when that is not
+   * needed. Anything else, or if ranged reading fails: the whole file. Throws when the original is gone or changed.
+   */
+  const loadMeasureInputs = async (rec: Rec): Promise<{ file: File; prefetched?: MeasureJob['prefetched'] }> => {
+    const ranged = isLinked(rec.file) && rec.kind === 'raw' && rec.file.openRanges
+      ? await rangedMeasureInputs(rec.file.openRanges.bind(rec.file) as never, rec.file.name, rec.file.lastModified,
+        { mid: extractMidRawPreview, chain: [extractThumbRawPreview, extractRawPreview, extractSmallRawPreview] }, EXIF_HEAD_BYTES).catch(() => null)
+      : null;
+    return ranged ? { file: ranged.head, prefetched: ranged.prefetched } : { file: await bytesOf(rec) };
+  };
+
+  /**
+   * Linked originals (desktop app): their inputs are read a few photos ahead of the measure workers, so a worker that
+   * frees up finds the next photo's previews already read instead of waiting on the bridge (about 0.3 s a NEF, measured
+   * 1 Dec 2026). The same reads, the same bytes and the same identity checks, only sooner; at most one batch per worker.
+   * Files from the browser's picker are read by the worker itself, as before.
+   */
+  const measureAhead = new Map<Rec, Promise<{ file: File; prefetched?: MeasureJob['prefetched'] }>>();
+  const readAhead = () => {
+    for (const rec of measureAhead.keys()) if (!live(rec)) measureAhead.delete(rec);
+    const limit = Math.max(2, slots.length);
+    for (const rec of measureQueue) {
+      if (measureAhead.size >= limit) break;
+      if (measureAhead.has(rec) || !live(rec) || !isLinked(rec.file) || rec.photo.stage !== 'arriving') continue;
+      const inputs = loadMeasureInputs(rec);
+      inputs.catch(() => undefined); // handled when the photo's turn comes
+      measureAhead.set(rec, inputs);
+    }
+  };
+  const measureInputsFor = (rec: Rec) => {
+    const ahead = measureAhead.get(rec);
+    measureAhead.delete(rec);
+    return ahead ?? loadMeasureInputs(rec);
+  };
+
   const dispatch = async (slot: Slot, rec: Rec) => {
     const job = (nextJob += 1);
     slot.job = job;
     let picture: Blob | undefined;
+    let prefetched: MeasureJob['prefetched'];
     let file: File;
     try {
-      file = await bytesOf(rec);
+      ({ file, prefetched } = await measureInputsFor(rec));
+      readAhead();
     } catch {
       // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
       slot.job = null;
@@ -764,7 +897,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
     const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
     running.set(job, { rec, slot, timer });
-    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
+    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}), ...(prefetched ? { prefetched } : {}) };
     slot.worker.postMessage(message);
   };
 
@@ -791,11 +924,12 @@ export function createV3Engine(): V3Engine {
     while (measureQueue.length) {
       if (slots.length < measureWorkers(budget)) slots.push(startSlot());
       const slot = slots.find((candidate) => candidate.job === null);
-      if (!slot) return;
+      if (!slot) { readAhead(); return; }
       const rec = measureQueue.shift() as Rec;
       if (!live(rec) || rec.photo.stage !== 'arriving') continue;
       void dispatch(slot, rec);
     }
+    readAhead();
     syncLanes();
   };
 
@@ -803,22 +937,61 @@ export function createV3Engine(): V3Engine {
 
   let intakeChain: Promise<void> = Promise.resolve();
 
+  /**
+   * A linked original's first bytes (the format check and its fingerprint) are asked for when it is admitted, up to HEAD_AHEAD at once, and
+   * taken by `intake` in the order chosen. Each is a few calls across the desktop bridge (about 70 ms, measured 1 Dec
+   * 2026); one after another they were about half of a 500-photo desktop import. Same reads, same order of photos.
+   */
+  const headAhead = new Map<Rec, Promise<Uint8Array | null>>();
+  let headsReading = 0;
+  const headWaiting: (() => void)[] = [];
+  const readHead = async (rec: Rec): Promise<Uint8Array | null> => {
+    if (!isLinked(rec.file)) return new Uint8Array(await rec.file.slice(0, FINGERPRINT_BYTES).arrayBuffer());
+    if (headsReading >= HEAD_AHEAD) await new Promise<void>((go) => headWaiting.push(go));
+    headsReading += 1;
+    try {
+      return live(rec) ? await rec.file.head(FINGERPRINT_BYTES) : null;
+    } finally {
+      headsReading -= 1;
+      headWaiting.shift()?.();
+    }
+  };
+  const headFor = (rec: Rec) => {
+    const ahead = headAhead.get(rec);
+    headAhead.delete(rec);
+    return ahead ?? readHead(rec);
+  };
+
   const intake = async (rec: Rec) => {
     if (!live(rec)) return;
     let head: Uint8Array | null = null;
     try {
-      head = isLinked(rec.file) ? await rec.file.head(HEAD_BYTES) : new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+      // The format check needs HEAD_BYTES; the first FINGERPRINT_BYTES also tell this file from any other (measureCache.ts).
+      head = await headFor(rec);
     } catch {
       head = null;
     }
     if (!live(rec)) return;
-    const kind = detectKind(rec.file.name, head);
+    const kind = detectKind(rec.file.name, head ? head.subarray(0, HEAD_BYTES) : null);
     rec.kind = kind;
     if (head === null) { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); return; }
     if (kind === 'unsupported') { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemUnsupportedFormat' }); scheduleRegroup(); return; }
     if (kind !== rec.photo.kind) setPhoto(rec, { kind });
-    measureQueue.push(rec);
-    pumpMeasure();
+    const fingerprint = fingerprintOf(head, rec.file.size);
+    rec.fingerprint = fingerprint;
+    // Measured in an earlier session, this very file and the same way: shown at once, not measured again. Looked up off
+    // the intake chain, so a new import (nothing kept) is never held up by it.
+    void measureCache.read(rec.key).then((kept) => {
+      if (!live(rec) || rec.photo.stage !== 'arriving') return;
+      if (entryFits(kept, { fingerprint, kind })) {
+        if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
+        keptMeasures += 1;
+        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
+        return;
+      }
+      measureQueue.push(rec);
+      pumpMeasure();
+    }, () => { if (live(rec) && rec.photo.stage === 'arriving') { measureQueue.push(rec); pumpMeasure(); } });
   };
 
   /**
@@ -888,6 +1061,11 @@ export function createV3Engine(): V3Engine {
     byId.set(id, rec);
     keys.set(key, rec);
     void restore(rec);
+    if (isLinked(file)) {
+      const head = readHead(rec);
+      head.catch(() => undefined); // a failed read is reported by intake, as before
+      headAhead.set(rec, head);
+    }
     intakeChain = intakeChain.then(() => intake(rec)).catch(() => undefined);
     return id;
   };
@@ -955,6 +1133,8 @@ export function createV3Engine(): V3Engine {
       }
     }
     if (arrivingCount === 0 && admitting() === 0) mark('v3:grouped', groupSummary());
+    // With the tiers in, the likely picks can be got ready (pre-warm).
+    refreshLikely();
   };
 
   /** What the benchmark checks once everything is measured: nothing lost, nothing rejected, unreadable files named. */
@@ -1012,9 +1192,28 @@ export function createV3Engine(): V3Engine {
     scheduleRegroup();
   };
 
-  const pick = (request: V3PickRequest): V3PickSummary => {
-    const pairs = capturePairs(); // [cull-real-photos] the camera JPEG of a RAW + JPEG pair is never picked as well
-    const items: PickItem[] = recs
+  const setSubjectNames = (changes: readonly { id: string; name: string | null }[]): number => {
+    if (!Array.isArray(changes)) return 0;
+    let count = 0;
+    for (const change of changes) {
+      if (!change || typeof change.id !== 'string') continue;
+      // A RAW + JPEG pair is one shot: one name covers both, as one decision does.
+      for (const one of withPartner(change.id)) {
+        const rec = byId.get(one);
+        if (!rec) continue;
+        const name = cleanSubjectName(change.name);
+        rec.touched.name = true;
+        if ((rec.personName ?? null) === name) continue;
+        rec.personName = name;
+        setPhoto(rec, { subjectName: subjectNameOf(rec) });
+        persist(rec);
+        count += 1;
+      }
+    }
+    return count;
+  };
+
+  const pickItems = (pairs = capturePairs()): PickItem[] => recs
       .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id) && !rec.copyOf)
       .map((rec) => ({
         // "Your choice": the person's own stars, else the camera's rating from the file, put a photo in first. It never
@@ -1023,6 +1222,10 @@ export function createV3Engine(): V3Engine {
         groupId: rec.photo.groupId, groupRank: rec.photo.groupRank, scene: rec.photo.scene,
         ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
       }));
+
+  const pick = (request: V3PickRequest): V3PickSummary => {
+    const pairs = capturePairs(); // [cull-real-photos] the camera JPEG of a RAW + JPEG pair is never picked as well
+    const items: PickItem[] = pickItems(pairs);
     const count = Number.isFinite(request.count) ? Math.max(0, Math.round(request.count)) : 0;
     const { ids, summary } = choosePicks(items, { count, spreadBursts: request.spreadBursts !== false, spreadScenes: request.spreadScenes !== false });
     const chosen = new Set(ids);
@@ -1037,6 +1240,7 @@ export function createV3Engine(): V3Engine {
       }
     }
     lastPick = { ...summary };
+    refreshLikely(); // the person has chosen: pre-warm stops, and what it made goes to the picks
     changed();
     return lastPick;
   };
@@ -1050,6 +1254,7 @@ export function createV3Engine(): V3Engine {
     if (!picked) unqueue(rec);
     else editRestoredPick(rec);
     persist(rec);
+    refreshLikely();
   };
 
   const suggestedCount = () => suggestedPickCount(recs.filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).length);
@@ -1272,7 +1477,7 @@ export function createV3Engine(): V3Engine {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
-        outline: outlineFor(rec.id),
+        outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
@@ -1344,7 +1549,7 @@ export function createV3Engine(): V3Engine {
     rec.outlineAsked = true;
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'outline', job: (nextJob += 1), id: rec.id, outline, focusBox: rec.photo.exif.focusBox ?? null }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'outline', job: (nextJob += 1), id: rec.id, outline, focusBox: rec.photo.exif.focusBox ?? null, detectorBox: detectorBoxOf(rec) }, [], RENDER_TIMEOUT_MS);
     } catch {
       return;
     }
@@ -1533,6 +1738,19 @@ export function createV3Engine(): V3Engine {
 
   const preparing = (rec: Rec) => rec.photo.edit.status === 'developing' || rec.photo.edit.status === 'editing';
 
+  /**
+   * End a running "Editing your best" job with only the photos it finished (its receipt counts those); a job that
+   * finished none is let go without a receipt. Its waiting photos are the next job's.
+   */
+  const endEditJobAsItStands = (job: V3Job) => {
+    const follow = jobPhotos.get(job.id);
+    const settled = (follow?.ids ?? []).map((pid) => byId.get(pid)?.photo).filter((p): p is V3Photo => !!p && SETTLED_EDIT.has(p.edit.status));
+    if (editJobId === job.id) editJobId = null;
+    if (!settled.length) { jobs.delete(job.id); jobPhotos.delete(job.id); changed(); return; }
+    jobPhotos.set(job.id, { ids: settled.map((p) => p.id), admitted: true });
+    putJob(editReceipt({ ...job, total: settled.length }, settled, Date.now()));
+  };
+
   const editPicks = (options?: { auto?: boolean }) => {
     const auto = options?.auto !== false;
     autoByDefault = auto;
@@ -1564,18 +1782,16 @@ export function createV3Engine(): V3Engine {
     const order = (id: string) => byId.get(id)?.order ?? 0;
     const ids = editOrder(picks.map((rec) => rec.photo), order);
     if (ids.length) {
-      // One "Editing your best" job: a new call while one runs adds to it.
+      // Each call is its own "Editing your best" job, counting exactly what it asked for (owner, 1 Dec: one photo chosen
+      // said "1 of 2", and new work piled into a job that had finished). One still running ends here with what it really
+      // edited; its photos still waiting move to the new job.
       const running = editJobId ? jobs.get(editJobId) : undefined;
-      if (running && !isFinished(running)) {
-        const follow = jobPhotos.get(running.id)!;
-        for (const id of ids) if (!follow.ids.includes(id)) follow.ids.push(id);
-      } else {
-        const jobId = `j${(nextJobId += 1)}`;
-        editJobId = jobId;
-        editPaused = false;
-        jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
-        jobPhotos.set(jobId, { ids: [...ids], admitted: true });
-      }
+      if (running && !isFinished(running)) endEditJobAsItStands(running);
+      const jobId = `j${(nextJobId += 1)}`;
+      editJobId = jobId;
+      editPaused = false;
+      jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
+      jobPhotos.set(jobId, { ids: [...ids], admitted: true });
     }
     for (const id of ids) queueEdit(byId.get(id) as Rec, false);
   };
@@ -1812,16 +2028,29 @@ export function createV3Engine(): V3Engine {
     updateRecipe(id, { heal: spots.map((spot) => ({ ...spot })) });
   };
 
-  const copyEditTo = (id: string, ids: readonly string[]): number => {
+  const copyEditTo = (id: string, ids: readonly string[], parts?: readonly EditPart[]): number => {
     const source = byId.get(id);
     if (!source) return 0;
     const from = presentOf(source);
+    const only = parts === undefined ? null : cleanParts(parts);
+    if (only && only.length === 0) return 0;
     let count = 0;
     for (const target of new Set(ids)) {
       const rec = byId.get(target);
       if (!rec || rec === source || !editable(rec)) continue;
       const present = presentOf(rec);
       const auto = rec.photo.edit.auto;
+      if (only) {
+        // Only the chosen parts: the photo keeps its own changes in the rest, and its own frame unless 'crop' was chosen.
+        const manual = mergeManualParts(present.manual, from.manual, only);
+        const off = mergeOffParts(present.off, from.off, only);
+        // No Auto edit: a hand change that goes returns to its base value (exposure 0, not missing; editParts.ts).
+        const recipe = auto ? recipeWithParts(auto.recipe, present.strength, manual, off) : recipeWithManual(present.recipe, present.manual, manual);
+        const framing = only.includes('crop') ? (from.framing ? structuredClone(from.framing) : null) : present.framing ?? null;
+        applyStep(rec, { recipe, strength: present.strength, manual: Object.keys(manual).length ? manual : undefined, off: off.length ? off : undefined, framing });
+        count += 1;
+        continue;
+      }
       const recipe = auto ? recipeWithParts(auto.recipe, present.strength, from.manual, from.off) : patchRecipe(present.recipe, from.manual ?? {});
       applyStep(rec, { recipe, strength: present.strength, manual: from.manual ? { ...from.manual } : undefined, off: from.off ? [...from.off] : undefined, framing: present.framing ?? null }); // the base frame is the photo's own, never pasted (like resetEdit)
       count += 1;
@@ -2546,8 +2775,12 @@ export function createV3Engine(): V3Engine {
           // Taken off the map only once it has settled, so the start-ahead hook never starts this file a second time.
           const reply = await ahead.get(id)!;
           ahead.delete(id);
+          // Stopped while the file was being made (the worker finishes what it began): nothing is saved, so a stopped
+          // save never leaves a file behind (P0.6).
+          if (stopped()) throw new Error('msgExportCancelled');
           onStep('saving', 0.95);
           for (const out of reply.files) {
+            if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
             await saving.save(out.file, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
@@ -2695,6 +2928,8 @@ export function createV3Engine(): V3Engine {
     for (const run of running.values()) clearTimeout(run.timer);
     running.clear();
     measureQueue.length = 0;
+    measureAhead.clear();
+    headAhead.clear();
     editQueue.length = 0;
     // A measure worker still busy on a forgotten photo is stopped and replaced, so a new photo never shares it with an
     // orphaned (perhaps stalled) job. The edit worker drops its working copies.
@@ -2723,13 +2958,16 @@ export function createV3Engine(): V3Engine {
 
   const clear = () => {
     void store.flush();
+    void measureCache.flush();
     forgetAll();
     changed();
   };
 
   const dispose = () => {
     if (disposed) return;
+    stopPrewarmListening();
     void store.flush();
+    void measureCache.flush();
     for (const slot of slots) slot.worker.terminate();
     slots.length = 0;
     forgetAll();
@@ -2743,6 +2981,7 @@ export function createV3Engine(): V3Engine {
     notifyScheduled = false;
     listeners.clear();
     store.close();
+    measureCache.close();
     pipeline.dispose();
     pipelineCache.close();
   };
@@ -2778,6 +3017,7 @@ export function createV3Engine(): V3Engine {
     setMasks,
     setHeal,
     copyEditTo,
+    setSubjectNames,
     makeCopy,
     proxy,
     screenPreview,

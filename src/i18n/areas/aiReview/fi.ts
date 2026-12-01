@@ -22,6 +22,8 @@ export const fi: AreaTranslation<typeof source> = {
   key: 'API-avain',
   keyOptional: 'API-avain (jätä tyhjäksi, jos malli on tällä tietokoneella)',
   keyHint: 'Säilytetään vain tällä laitteella. Ei koskaan mukana projektin varmuuskopiossa.',
+  keyKeychain: 'Säilytetään järjestelmän avainnipussa tällä laitteella. Ei koskaan mukana projektin varmuuskopiossa.',
+  keySession: 'Säilytetään vain, kunnes suljet tämän välilehden tai sovelluksen; sen jälkeen kirjoitat sen uudelleen. Työpöytäsovellus säilyttää sen sen sijaan järjestelmän avainnipussa. Ei koskaan mukana projektin varmuuskopiossa.',
   model: 'Malli',
   modelAuto: 'Jätä tyhjäksi, niin sopiva malli valitaan automaattisesti.',
   modelNeeded: 'Kirjoita mallin nimi niin kuin palveluntarjoajasi sen näyttää.',

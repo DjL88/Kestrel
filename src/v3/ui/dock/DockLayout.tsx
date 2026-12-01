@@ -67,8 +67,10 @@ export function useDockState(panelId: string, layout: ShellLayout): [DockState, 
   return [state, update];
 }
 
-export function DockLayout({ panelId, title, panel, children, className = '', empty = false }: {
+export function DockLayout({ panelId, title, panel, children, className = '', empty = false, sheet }: {
   panelId: string;
+  /** Show the panel as the bottom sheet (Edit on a tablet held upright); by default only on a phone. */
+  sheet?: boolean;
   title: string;
   panel: ReactNode;
   /** Nothing to show yet: a docked panel takes no room (the stage fills it) until there is. Floating and sheets are kept. */
@@ -78,7 +80,7 @@ export function DockLayout({ panelId, title, panel, children, className = '', em
 }) {
   const { layout, docks, say: tell } = useShell();
   const [state, update] = useDockState(panelId, layout);
-  const shown = shownDock(state, layout);
+  const shown = shownDock(state, layout, sheet ?? layout === 'phone');
   const panelRef = useRef<HTMLElement>(null);
   const showRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);

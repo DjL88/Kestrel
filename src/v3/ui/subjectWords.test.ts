@@ -13,7 +13,7 @@ import { speciesNameTable, type FamiliesFile, type IndexFile, type LanguageFile 
 import { SPECIES_SURE_SHARE } from '../../core/subjectKinds';
 import { groupName } from './chooseGroups';
 import { hasSpeciesGuess, pluralSpecies, speciesWord } from './subjectWords';
-import { subjectLine } from './Tile';
+import { subjectLine, subjectUnsure } from './Tile';
 import type { ShootGroup } from '../../core/shootGroups';
 
 const dir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', 'public', 'models', 'species-names');
@@ -33,12 +33,14 @@ test('a German reader sees the German species name on the tile, from V2\'s table
   assert.equal(speciesWord('Atlantic Puffin', de), 'Papageitaucher');
 });
 
-test('a French reader sees the French name, also inside "may be"', () => {
+test('a French reader sees the French name, and an unsure one is still just the name, marked apart', () => {
   const fr = namesFor('fr');
   assert.equal(subjectLine(puffin(0.95), fr), 'Macareux moine');
-  const unsure = subjectLine(puffin(SPECIES_SURE_SHARE - 0.2), fr);
-  assert.ok(unsure?.includes('Macareux moine'), unsure ?? 'no line');
-  assert.ok(!unsure?.includes('Atlantic Puffin'));
+  assert.equal(subjectUnsure(puffin(0.95)), false);
+  // Owner, 1 Dec 2026: never "May be" in the name; "Not sure" is said separately.
+  assert.equal(subjectLine(puffin(SPECIES_SURE_SHARE - 0.2), fr), 'Macareux moine');
+  assert.equal(subjectUnsure(puffin(SPECIES_SURE_SHARE - 0.2)), true);
+  assert.equal(subjectUnsure({ found: undefined }), false, 'unknown stays unknown, not "not sure"');
 });
 
 test('the scientific name is the surer key when the pack spells the English name differently', () => {

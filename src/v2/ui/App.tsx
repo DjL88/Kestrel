@@ -235,6 +235,9 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   // Top right of the home page and editor: who is signed in. Read again whenever sign-in changes (Windows beta: the
   // corner kept saying "Sign in" after signing in from the welcome).
   const [accountName, setAccountName] = React.useState<string | null>(null);
+  // The private preview: the Google sign-in that opened it signs the account in too (providers/previewGateSignIn).
+  // Elsewhere it does nothing; the name above updates through onSignedInChange.
+  React.useEffect(() => { void import('../../providers/previewGateSignIn').then((gate) => gate.startPreviewGateSignIn()).catch(() => undefined); }, []);
   React.useEffect(() => {
     if (!accountPanel || !isSignInConfigured()) return;
     let live = true;

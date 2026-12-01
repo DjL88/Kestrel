@@ -24,6 +24,7 @@ import type { CollageBackground } from '../../../core/collageBackground';
 import { writePhotobookPdf, type PhotobookFrame } from '../../../core/pdfPhotobook';
 import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../collageEdit';
 import { maxCanvasPixels } from '../../../core/exportLimits';
+import { tagSrgb } from '../../../core/iccEmbed';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
 import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
@@ -68,7 +69,8 @@ export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ so
 async function encode(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', Math.min(1, Math.max(0.5, quality / 100))));
   if (!blob || !blob.size) throw new Error('msgShareCouldNotDraw');
-  return blob;
+  // Canvas pixels are sRGB but the browser writes no colour tag: embed the sRGB profile (P0.6).
+  return tagSrgb(blob, 'jpeg');
 }
 
 function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
