@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { BIOCLIP2, CLIP_TEXT, OPTIONAL_MODELS, RFDETR_NANO, type OptionalModel } from './optionalModels';
 import { packFileUrlFromManifest } from './optionalModels';
-import { checkBuildSettings, checkHosting, installerPlatform, planDownloads, planModelPacks, planPublish, type PublishInput } from './publishPlan';
+import { checkBuildSettings, checkHosting, installerPlatform, isMacPair, planDownloads, planModelPacks, planPublish, type PublishInput } from './publishPlan';
 
 const firebase = JSON.parse(readFileSync(new URL('../../firebase.json', import.meta.url), 'utf8'));
 const publicSite = JSON.parse(readFileSync(new URL('../../config/public-site.json', import.meta.url), 'utf8'));
@@ -58,6 +58,24 @@ test('downloads layout: release folder, SHA256SUMS and a latest.json preview', (
   assert.equal(plan.sha256sums, `${sha('a')}  InFlight_26.11.4_aarch64.dmg\n${sha('b')}  InFlight_26.11.4_x64-setup.exe\n`);
   assert.equal(plan.objects.at(-1)!.cacheControl, 'public, max-age=300');
   assert.equal((plan.latestPreview as { files: unknown[] }).files.length, 2);
+});
+
+test('an Apple-silicon and an Intel Mac app are one pair, each with its own button; anything else is flagged', () => {
+  assert.equal(isMacPair(['InFlight_26.12.0_aarch64.dmg', 'InFlight_26.12.0_x64.dmg']), true);
+  assert.equal(isMacPair(['InFlight_26.12.0_aarch64.dmg', 'InFlight_26.12.0_universal.dmg']), false);
+  assert.equal(isMacPair(['InFlight_26.12.0_aarch64.dmg', 'InFlight_26.12.1_aarch64.dmg']), false);
+  const pair = planDownloads('kestrel-hosting', '26.12.0', [
+    { name: 'InFlight_26.12.0_aarch64.dmg', bytes: 1, sha256: sha('a') },
+    { name: 'InFlight_26.12.0_x64.dmg', bytes: 1, sha256: sha('b') },
+  ]);
+  assert.deepEqual(pair.problems, []);
+  assert.ok(pair.notes.some((n) => /button for each/.test(n)));
+  assert.ok(!pair.notes.some((n) => /shows the first/.test(n)));
+  const two = planDownloads('kestrel-hosting', '26.12.0', [
+    { name: 'InFlight_26.12.0_aarch64.dmg', bytes: 1, sha256: sha('a') },
+    { name: 'InFlight_26.12.0_universal.dmg', bytes: 1, sha256: sha('b') },
+  ]);
+  assert.ok(two.notes.some((n) => /shows the first/.test(n)));
 });
 
 test('downloads refuse store-only bundles, unknown files, unsafe names and a bad version', () => {

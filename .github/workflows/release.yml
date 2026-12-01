@@ -28,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Two Mac apps (owner decision pending, see the PR): Apple silicon links ONNX Runtime 1.31 through ort (static, as
+          # Two Mac apps (owner approved, 1 Dec 2026): Apple silicon links ONNX Runtime 1.31 through ort (static, as
           # Windows and Linux do), so V3's int8 subject models (SigLIP 2, the SAM 2.1 encoder) run natively there. Intel
           # Macs keep Microsoft's 1.23.2, their last runtime, which has no int8 ConvInteger kernel: those two models use
           # the WebAssembly path there (src/providers/nativeSession.ts falls back by itself).
@@ -296,3 +296,34 @@ jobs:
           exe="$app/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")"
           lipo -info "$exe" | grep -q arm64
           if otool -L "$exe" | grep -q libonnxruntime; then echo "::error::The Apple-silicon app should link ONNX Runtime statically."; exit 1; fi
+
+  # The two Mac jobs (and Windows, Linux) each add their own entry to the SAME draft release's latest.json at about the
+  # same time, so whichever finishes last could leave the other Mac out, and that Mac would never be offered an update.
+  # After every build, this writes both Mac entries again from the release's own update files and signatures, keeps
+  # every other platform as it is, and fails the release unless all four platforms are there. Drafts only.
+  updater-manifest:
+    needs: release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Both Mac update entries, and every platform, in latest.json
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/updater"
+          mkdir -p "$dir"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets > "$dir/release.json"
+          if [ "$(jq -r .isDraft "$dir/release.json")" != true ]; then
+            echo "::error::$TAG is not a draft release. This job only ever changes a draft."
+            exit 1
+          fi
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir" --pattern latest.json --pattern '*.app.tar.gz.sig'
+          node scripts/release/merge-mac-updater.mjs --manifest "$dir/latest.json" --release "$dir/release.json" --sigs "$dir" \
+            --repo "$GITHUB_REPOSITORY" --tag "$TAG" --out "$dir/merged/latest.json"
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$dir/merged/latest.json"
