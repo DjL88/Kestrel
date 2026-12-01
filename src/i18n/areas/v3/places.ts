@@ -95,6 +95,16 @@ export const places = {
   cmdSliderUpMore: "Slider in use: ten steps up",
   cmdSliderDownMore: "Slider in use: ten steps down",
   cmdSliderReset: "Slider in use: back to Auto",
+  // The desktop menu bar's Photo › Rate and Edit items (src/providers/v3MenuBridge.ts); no key of their own.
+  cmdRate0: "No stars",
+  cmdRate1: "1 star",
+  cmdRate2: "2 stars",
+  cmdRate3: "3 stars",
+  cmdRate4: "4 stars",
+  cmdRate5: "5 stars",
+  cmdSelectAll: "Select all photos",
+  cmdCopyEdit: "Copy edit",
+  cmdPasteEdit: "Paste edit",
 
   // Settings
   settingsTitle: "Settings",
@@ -150,7 +160,7 @@ export const places = {
   learn: "Learn",
   learnWaiting: "Press the button on your device now. Esc cancels.",
   useFunctionKeys: "Use F13 to F21, which never clash with typing",
-  gamepadSwitch: "Use a game controller (the same map as the V2 studio)",
+  gamepadSwitch: "Use a game controller",
   gamepadConnected: "Connected: {name}",
   gamepadNone: "No controller seen yet. Press a button on it.",
   nothing: "Nothing",

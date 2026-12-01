@@ -26,7 +26,7 @@ import { EditPicture, type CanvasGeometry } from './EditPicture';
 import type { PhotoPen } from './editTabSlots';
 import { picksInOrder } from './filters';
 import { Icon } from './Icons';
-import { isMacPlatform } from './input/commands';
+import { isMacPlatform, rateCommands } from './input/commands';
 import { keyContext } from './keyContext';
 import { sampleBitmap, usePictureSample } from './live/sample';
 import { toggleOverlay, type OverlayId } from './overlays';
@@ -206,6 +206,15 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     'view.picks': (phase) => { if (phase === 'press') setGrid((open) => !open); },
     'edit.undo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.undo(id); } },
     'edit.redo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.redo(id); } },
+    // The desktop menu bar's Edit, Photo and View items (src/providers/v3MenuBridge.ts), as Edit's own keys and buttons do them.
+    'edit.copyEdit': (phase) => { if (phase === 'press') copyEdit(); },
+    'edit.pasteEdit': (phase) => { if (phase === 'press') pasteEdit(); },
+    'edit.reset': (phase) => { if (phase === 'press' && id && (current?.edit.status === 'ready' || current?.edit.status === 'left-as-shot')) { setDraftState(null); engine.resetEdit(id); } },
+    ...rateCommands((stars) => { if (id) engine.setRating(id, stars); }),
+    'view.compare': (phase) => { if (phase === 'press' && !grid) setCompare((now) => (now === null ? 50 : null)); },
+    'view.loupe': (phase) => { if (phase === 'press') setGrid(false); },
+    'view.filmstrip': (phase) => { if (phase === 'press') toggleFilmstrip(); },
+    'view.fullScreen': (phase) => { if (phase === 'press') toggleFullScreen(); },
     'nav.back': (phase) => {
       if (phase !== 'press') return;
       if (grid) setGrid(false);
