@@ -6,6 +6,12 @@ export const isDesktopApp = () => typeof window !== 'undefined' && '__TAURI_INTE
 export const isMobileShell = () => isDesktopApp() && typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
 
 /**
+ * A worker can start workers of its own here. Not in the app shells: under Tauri's own protocol a worker started from
+ * inside a worker cannot load the app's files and fails without a word (src/core/ortThreads.ts `ortWorkerPlanFor`).
+ */
+export const canNestWorkers = () => !isDesktopApp();
+
+/**
  * Which optional model packs this device takes: 'desktop' in the desktop app, 'phone' on a phone or tablet and in an
  * ordinary browser. Desktop-only packs (SAM 2.1, BioCLIP 2) are offered in the desktop app; a development or test build
  * may also offer them in a desktop browser (`VITE_V3_DESKTOP_PACKS_IN_BROWSER=1`, never set for a release), so the

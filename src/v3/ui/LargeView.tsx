@@ -4,13 +4,14 @@
  * buttons; sideways does nothing, and no swipe ever decides. The decisions sit in a fixed bar under the photo, in thumb
  * reach. Pinch or + and - zoom; while zoomed a drag moves round the photo and never changes photo. Nothing sits on the photo.
  */
-import { useEffect, useRef, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Engine, V3Photo } from '../contract';
 import { classifyUpDown } from './chooseLayout';
 import { Decide } from './Decide';
 import { Icon } from './Icons';
 import { verdictLine } from './Loupe';
 import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
+import { PixelDebug, containedSize, pixelAttrs, upscaleOf, type PixelSize, type PixelSource } from './PixelDebug';
 import { T, say } from './text';
 import { tierWord } from './Tile';
 
@@ -56,6 +57,22 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   };
   const cancel = () => { flick.current = null; };
 
+  // The pixel readout: the large view shows the camera's mid preview once made, else the 512 px thumbnail, contained in
+  // the img's box (object-fit: contain, so enlarged to fill it).
+  const [image, setImage] = useState<HTMLImageElement | null>(null);
+  const [box, setBox] = useState<PixelSize | null>(null);
+  const [natural, setNatural] = useState<PixelSize & { src: string } | null>(null);
+  useEffect(() => {
+    if (!image || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => setBox({ width: entry.contentRect.width, height: entry.contentRect.height }));
+    observer.observe(image);
+    return () => observer.disconnect();
+  }, [image]);
+  const shownPx = natural && natural.src === picture ? { width: natural.width, height: natural.height } : null;
+  const shown = box ? containedSize(box, shownPx) : null;
+  const upscale = shown ? upscaleOf(shown, shownPx, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1, zoom.scale) : null;
+  const source: PixelSource = !picture ? 'none' : photo.screenUrl ? 'screenPreview' : 'thumb512';
+
   const position = index >= 0 ? say('photoPosition', { index: index + 1, total }) : '';
   return (
     <div ref={panel} className={`v3-large${phone ? ' is-phone' : ''}`} role="region" aria-label={photo.name} tabIndex={-1} data-testid="v3-large">
@@ -71,10 +88,17 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
           <button type="button" className="v3-step-photo" onClick={onPrevious} aria-label={T.previousPhoto} title={T.chTipPrevious}
             disabled={index <= 0}><Icon name="left" size={26} /></button>
         )}
-        <div className="v3-large-flick" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} data-testid="v3-large-flick">
+        <div className="v3-large-flick" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} data-testid="v3-large-flick" style={{ position: 'relative' }}>
           <PictureFrame zoom={zoom} onZoom={onZoom} className="v3-large-picture">
-            {picture ? <img src={picture} alt={photo.name} draggable={false} data-testid="v3-large-image" /> : <span className="v3-muted">{T.noPreview}</span>}
+            {picture
+              ? <img ref={setImage} src={picture} alt={photo.name} draggable={false} data-testid="v3-large-image" {...pixelAttrs(source, shownPx, upscale)}
+                onLoad={(event) => {
+                  const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+                  if (width > 0 && height > 0) setNatural({ src: picture, width, height });
+                }} />
+              : <span className="v3-muted">{T.noPreview}</span>}
           </PictureFrame>
+          <PixelDebug source={source} size={shownPx} upscale={upscale} />
         </div>
         {!phone && (
           <button type="button" className="v3-step-photo" onClick={onNext} aria-label={T.nextPhoto} title={T.chTipNext}

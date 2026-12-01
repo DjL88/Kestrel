@@ -1349,7 +1349,8 @@ export interface WorkspaceActions {
   signOutStub: () => void;
   toggleAiProvider: (providerId: AiProviderConfig['id']) => void;
   toggleStorageConnector: (connectorId: StorageConnector['id']) => void;
-  clearNotice: () => void;
+  /** Clears the notice; with `only`, only while that notice is still the one shown (a timer for an older one). */
+  clearNotice: (only?: string | null) => void;
   /** Shows a short message in the usual notice (for a key that had nothing to do, for example). */
   showNotice?: (message: string) => void;
 }

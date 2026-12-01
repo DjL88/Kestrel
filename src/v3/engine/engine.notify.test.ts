@@ -1,0 +1,157 @@
+/**
+ * A person's own edit steps (a slider let go, Undo, Redo) reach the screen at once, not on the next coalesced frame:
+ * a step and an Undo in one frame used to leave a slider showing the undone value (V3 Edit, Photo > Undo from the native
+ * menu with the slider still focused). Driven under Node with stand-in workers and an in-memory IndexedDB, as
+ * engine.handRoute.test.ts; Node has no requestAnimationFrame, so without the fix listeners would only hear after 250 ms.
+ */
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
+import type { V3Engine, V3Measures } from '../contract';
+
+type Sent = { lane: string; job: EditJob };
+const sent: Sent[] = [];
+/** While true, the background lane holds its analyse replies (a slow batch), released by `releaseBackground`. */
+let holdBackground = false;
+const held: (() => void)[] = [];
+const releaseBackground = () => { holdBackground = false; for (const send of held.splice(0)) send(); };
+
+class FakeWorker {
+  onmessage: ((event: { data: unknown }) => void) | null = null;
+  onerror: ((event: { preventDefault(): void }) => void) | null = null;
+  private readonly kind: 'measure' | 'edit';
+  private readonly lane: string;
+  private readonly working = new Set<string>();
+
+  constructor(url: URL | string, options?: { name?: string }) {
+    this.kind = String(url).includes('measureWorker') ? 'measure' : 'edit';
+    this.lane = options?.name?.replace('inflight-v3-', '') ?? 'measure';
+  }
+
+  terminate() { /* nothing running */ }
+
+  private reply(data: EditReply | MeasureReply) {
+    setTimeout(() => this.onmessage?.({ data }), 0);
+  }
+
+  postMessage(message: EditJob | MeasureJob) {
+    if (this.kind === 'measure') {
+      const job = message as MeasureJob;
+      const measures: V3Measures = {
+        peakSharpness: 0.8, focusSharpness: null, exposure: 0.8, clippedHighlights: 0, clippedShadows: 0, noise: 2, separation: 0.5,
+        dhash: '0000000000000000', meanLab: [50, 0, 0], score: 80, reasons: [],
+      };
+      this.reply({ type: 'measured', job: job.job, exif: {}, measures, thumb: new Blob(['t']), width: 64, height: 48 });
+      return;
+    }
+    const job = message as EditJob;
+    sent.push({ lane: this.lane, job });
+    if (job.type === 'forget') return;
+    this.reply({ type: 'started', job: job.job, waitedMs: 0 });
+    const bitmap = { close() { /* stand-in */ } } as unknown as ImageBitmap;
+    if (job.type === 'analyse') {
+      const auto = { exposure: 1, warmth: 0.4, colour: 0, shadows: 0.3, denoiseOwn: 0.5 };
+      const common = {
+        type: 'analysed' as const, job: job.job, id: job.id, recipe: job.recipe ?? (job.strength === 0 ? { exposure: 0, warmth: 0, colour: 0 } : auto),
+        before: new Blob(['b']), after: new Blob(['a']), mask: null, pixels: { width: 6000, height: 4000 },
+        auto: { recipe: auto, steps: [], verdict: 'improved' as const, reason: null, subject: null, denoise: { global: 0.5, background: 0, subject: 0 } },
+      };
+      const send = () => {
+        if (job.handOver) this.reply({ ...common, working: { buffer: new ArrayBuffer(8), width: 2, height: 1 } });
+        else { this.working.add(job.id); this.reply({ ...common, bitmap }); }
+      };
+      if (this.lane === 'background' && holdBackground) held.push(send); else send();
+    } else if (job.type === 'adopt') {
+      this.working.add(job.id);
+      this.reply({ type: 'adopted', job: job.job, id: job.id });
+    } else if (job.type === 'render') {
+      this.reply(this.working.has(job.id)
+        ? { type: 'rendered', job: job.job, id: job.id, bitmap, width: 2, height: 1, ms: 1 }
+        : { type: 'missing', job: job.job, id: job.id });
+    } else if (job.type === 'encode') {
+      this.reply({ type: 'encoded', job: job.job, id: job.id, after: new Blob(['e']) });
+    } else {
+      this.reply({ type: 'error', job: job.job, message: 'msgEditFailed' });
+    }
+  }
+}
+
+/** Just enough IndexedDB for persistence.ts: one database, one store, get and put, kept in memory across engines. */
+const rows = new Map<string, unknown>();
+function fakeRequest<T>(result: () => T) {
+  const req: { result?: T; onsuccess?: () => void; onerror?: () => void } = {};
+  setTimeout(() => { req.result = result(); req.onsuccess?.(); }, 0);
+  return req;
+}
+const fakeDb = {
+  objectStoreNames: { contains: () => true },
+  createObjectStore() { /* already there */ },
+  close() { /* nothing open */ },
+  transaction() {
+    const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
+      objectStore: () => ({
+        get: (key: string) => fakeRequest(() => structuredClone(rows.get(key))),
+        put: (value: unknown, key: string) => { rows.set(key, structuredClone(value)); setTimeout(() => tx.oncomplete?.(), 0); },
+      }),
+    };
+    return tx;
+  },
+};
+
+const g = globalThis as unknown as Record<string, unknown>;
+g.Worker = FakeWorker;
+g.indexedDB = { open: () => fakeRequest(() => fakeDb) };
+g.document = { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {}, style: {} }), hidden: true };
+const realSetTimeout = setTimeout;
+g.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
+  const timer = realSetTimeout(fn, ms, ...rest);
+  if ((ms ?? 0) >= 2_000) (timer as unknown as { unref?: () => void }).unref?.();
+  return timer;
+}) as typeof setTimeout;
+
+const settle = async (until: () => boolean, ms = 4000) => {
+  const start = Date.now();
+  while (!until()) {
+    if (Date.now() - start > ms) throw new Error('timed out');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+};
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const jpeg = (name: string) => new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0, ...new Array(80).fill(1)])], name, { type: 'image/jpeg', lastModified: 1 });
+const NAMES = ['a.jpg', 'b.jpg', 'c.jpg', 'd.jpg'];
+
+async function openShoot(): Promise<{ engine: V3Engine; id: (name: string) => string; photo: (name: string) => ReturnType<V3Engine['snapshot']>['photos'][number] }> {
+  const { createV3Engine } = await import('./engine');
+  const engine = createV3Engine();
+  engine.addFiles(NAMES.map(jpeg));
+  await settle(() => engine.snapshot().counts.measured === NAMES.length);
+  const photo = (name: string) => engine.snapshot().photos.find((p) => p.name === name)!;
+  return { engine, id: (name) => photo(name).id, photo };
+}
+
+test('an edit step, Undo and Redo tell the listeners at once, each one', async () => {
+  const { engine, id, photo } = await openShoot();
+  const pid = id('a.jpg');
+  engine.setPicked(pid, true);
+  engine.editPicks({ auto: false });
+  engine.setFocus(pid, []);
+  await settle(() => photo('a.jpg').edit.status === 'ready');
+  await wait(300); // anything already scheduled has been heard
+  const heard: number[] = [];
+  const stop = engine.subscribe(() => heard.push(engine.snapshot().photos.find((p) => p.id === pid)!.edit.recipe?.exposure ?? 0));
+  const start = photo('a.jpg').edit.recipe?.exposure ?? 0;
+
+  engine.updateRecipe(pid, { exposure: 5 });
+  assert.deepEqual(heard, [5], 'the step is heard before the call returns');
+  engine.undo(pid);
+  assert.deepEqual(heard, [5, start], 'Undo is heard at once too, not folded into the step\'s frame');
+  engine.redo(pid);
+  assert.deepEqual(heard, [5, start, 5], 'and Redo');
+
+  await wait(300);
+  assert.deepEqual(heard.slice(0, 3), [5, start, 5], 'nothing heard later contradicts them');
+  assert.equal(photo('a.jpg').edit.recipe?.exposure, 5);
+  stop();
+  engine.dispose();
+});

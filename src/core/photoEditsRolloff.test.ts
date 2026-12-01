@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { applyPhotoEdit, applyPhotoEditLinear, isNeutralTone, shoulderCurve, shoulderParams, type PhotoEdit } from './photoEdits';
-import { editRgb16, master16Blocker } from './master16';
+import { editRgb16, editStageRgb16Threaded, finishStageRgb16, master16Blocker } from './master16';
 
 /**
  * The highlight shoulder (`rolloff`). Without the key every renderer must give exactly the output it gave before the
@@ -109,17 +109,33 @@ test('the GPU shader mirrors the CPU shoulder (same uniforms, same formula)', ()
   assert.ok(shader.indexOf('if (useShoulder)') < shader.indexOf('if (highlights != 0.0'));
 });
 
+/** Own-denoise hashes taken from main at c726cc985 with the same synthetic picture; the second strength is below 1/80. */
+const OWN_DENOISE_GOLDEN: [PhotoEdit, string, string][] = [
+  [{ exposure: 1.3, warmth: 0, colour: 0, denoiseOwn: 0.05 }, '7a9a7bfd3ca97236', 'acb50340fdc60a7f'],
+  [{ exposure: 2.05, warmth: 0, colour: 0, denoiseOwn: 0.6, shadows: 0.3 }, 'f3b1cdc79c58cdc4', '3b8f9a82204cbd11'],
+];
+
 test('own denoise renders as before this change, on the canvas path and in the 16-bit export (V2 recipes unchanged)', async () => {
   const { applyNoiseReduction } = await import('./noiseReduction');
   const { rgba, rgb16 } = picture();
-  // Hashes taken from main at c726cc985 with the same synthetic picture; the second strength is below 1/80.
-  const golden: [PhotoEdit, string, string][] = [
-    [{ exposure: 1.3, warmth: 0, colour: 0, denoiseOwn: 0.05 }, '7a9a7bfd3ca97236', 'acb50340fdc60a7f'],
-    [{ exposure: 2.05, warmth: 0, colour: 0, denoiseOwn: 0.6, shadows: 0.3 }, 'f3b1cdc79c58cdc4', '3b8f9a82204cbd11'],
-  ];
-  for (const [edit, canvas, sixteen] of golden) {
+  for (const [edit, canvas, sixteen] of OWN_DENOISE_GOLDEN) {
     const a = new Uint8ClampedArray(applyNoiseReduction(new Uint8ClampedArray(rgba), W, H, edit)); applyPhotoEdit(a, edit);
     const img = { width: W, height: H, data: rgb16.slice() }; editRgb16(img, edit);
     assert.deepEqual([hash(a), hash(img.data)], [canvas, sixteen], JSON.stringify(edit));
+  }
+});
+
+test('own denoise on helper threads (V3 export and 100% develop) keeps the same 16-bit hashes', async () => {
+  const { runTileTask } = await import('./ownDenoiseImage');
+  const { rgb16 } = picture();
+  for (const [edit, , sixteen] of OWN_DENOISE_GOLDEN) {
+    let tiles = 0;
+    // A thread pool stand-in: each tile is done on a later turn, as on a helper thread.
+    const runner = (task: Parameters<typeof runTileTask>[0]) => new Promise<Uint16Array>((resolve) => { tiles += 1; setTimeout(() => resolve(runTileTask(task)), 0); });
+    const img = { width: W, height: H, data: rgb16.slice() };
+    await editStageRgb16Threaded(img, edit, undefined, async () => ({ runner, concurrency: 3 }));
+    finishStageRgb16(img, edit);
+    assert.ok(tiles > 0, 'the tiles went to the stand-in threads');
+    assert.equal(hash(img.data), sixteen, JSON.stringify(edit));
   }
 });
