@@ -13,6 +13,7 @@ import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import { autoDevelop, type AutoDevelopInput } from '../../core/autoDevelop';
 import { darkBackgroundBird, underexposedFlat, woodlandDarkBird } from '../../core/syntheticScenes';
 import { source } from '../../i18n/areas/v3/source';
+import { TEMPLATE_TOKENS } from '../../core/copyTemplate';
 
 const none = { inField: false, onButton: false };
 
@@ -244,7 +245,12 @@ test('words: every reason, step and message key the engine and core send has V3 
   ];
   for (const key of keys) assert.equal(typeof (source as Record<string, unknown>)[key], 'string', key);
   for (const [key, text] of Object.entries(source)) {
-    for (const match of text.matchAll(/\{([^}]*)\}/g)) assert.match(match[1], /^[a-z]+$/, `${key}: placeholder {${match[1]}}`);
+    const placeholders = [...text.matchAll(/\{([^}]*)\}/g)].map((match) => match[1]);
+    if (key === 'copyTemplateHint') {
+      assert.deepEqual(placeholders, TEMPLATE_TOKENS);
+      continue;
+    }
+    for (const name of placeholders) assert.match(name, /^[a-z]+$/, `${key}: placeholder {${name}}`);
   }
 });
 

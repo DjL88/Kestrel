@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { chordsFor, resolveV3Command, type V3CommandId } from './input/commands';
 import { assignKeys, canChoose, editableCommands, isChanged, keyConflicts, sanitiseKeyOverrides, usualKeys } from './input/ownKeys';
-import { settingsTabsFor } from './SettingsSheet';
+import { settingsTabsFor } from './settingsTabs';
 
 const none = new Set<V3CommandId>();
 

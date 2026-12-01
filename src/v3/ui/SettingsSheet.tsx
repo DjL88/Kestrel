@@ -34,7 +34,8 @@ import { StyleLearnSection } from './StyleLearnSection';
 import { LiveShootSetting } from './LiveShoot';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
-import { ShellIcon, type ShellIconName } from './ShellIcons';
+import { ShellIcon } from './ShellIcons';
+import { settingsTabsFor, tabWords, type SettingsTab } from './settingsTabs';
 import { ShortcutsSection } from './ShortcutsSection';
 import type { ShellLayout } from './dock/dockRules';
 import {
@@ -84,43 +85,6 @@ const DIAL_WORDS: Record<DialMode, 'dialSlider' | 'dialPhotos' | 'dialZoom'> = {
 const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinch' | 'gestureDoubleTap' | 'gestureHold' | 'gestureTwoFingerTap'> = {
   swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold', twoFingerTap: 'gestureTwoFingerTap',
 };
-
-export type SettingsTab = 'account' | 'appearance' | 'autoCorrect' | 'shortcuts' | 'peripherals' | 'own';
-
-type TabLabel = 'settingsTabAccount' | 'settingsTabAppearance' | 'settingsTabAutoCorrect' | 'settingsTabShortcuts' | 'settingsTabPeripherals' | 'settingsTabOwn';
-type TabNote = 'settingsTabAccountNote' | 'settingsTabAppearanceNote' | 'settingsTabAutoCorrectNote' | 'settingsTabShortcutsNote' | 'settingsTabPeripheralsNote' | 'settingsTabOwnNote';
-
-const TABS: readonly { tab: SettingsTab; icon: ShellIconName; label: TabLabel; note: TabNote }[] = [
-  { tab: 'account', icon: 'account', label: 'settingsTabAccount', note: 'settingsTabAccountNote' },
-  { tab: 'appearance', icon: 'appearance', label: 'settingsTabAppearance', note: 'settingsTabAppearanceNote' },
-  { tab: 'autoCorrect', icon: 'autoCorrect', label: 'settingsTabAutoCorrect', note: 'settingsTabAutoCorrectNote' },
-  { tab: 'shortcuts', icon: 'keyboard', label: 'settingsTabShortcuts', note: 'settingsTabShortcutsNote' },
-  { tab: 'peripherals', icon: 'devices', label: 'settingsTabPeripherals', note: 'settingsTabPeripheralsNote' },
-  { tab: 'own', icon: 'plug', label: 'settingsTabOwn', note: 'settingsTabOwnNote' },
-];
-
-/** Which tab holds a section, for "open Settings at…" (the account menu's Language and About, the cloud offer card). */
-export const SECTION_TAB: Readonly<Record<string, SettingsTab>> = {
-  'v3-set-account': 'account', 'v3-set-learning': 'account', 'v3-set-cloud': 'account', 'v3-set-style': 'account',
-  'v3-set-about': 'account', 'v3-set-build': 'account',
-  'v3-set-appearance': 'appearance', 'v3-set-overlay': 'appearance', 'v3-set-language': 'appearance',
-  'v3-set-shortcuts': 'shortcuts',
-  'v3-set-gestures': 'peripherals', 'v3-set-controls': 'peripherals',
-  'v3-set-own-ai': 'own', 'v3-set-drives': 'own', 'v3-set-packs': 'own', 'v3-set-prewarm': 'own',
-};
-
-/** The tabs this device shows, in order (owner's table "What goes in each tab, and who sees it"). */
-export function settingsTabsFor({ layout, keyboard, autoCorrect, asked }: {
-  layout: ShellLayout; keyboard: boolean; autoCorrect: boolean; asked: SettingsTab | null;
-}): SettingsTab[] {
-  return TABS.map(({ tab }) => tab).filter((tab) => {
-    if (tab === 'autoCorrect') return autoCorrect;
-    if (tab === 'shortcuts') return layout === 'desktop' || layout === 'wide' || keyboard || asked === 'shortcuts';
-    return true;
-  });
-}
-
-const tabWords = (which: SettingsTab) => TABS.find((one) => one.tab === which) ?? TABS[0];
 
 export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, sync, learning: learningSection, engine, about = null,
   layout, tab, onTab, keyboard, autoCorrect = null, usage = null }: {
