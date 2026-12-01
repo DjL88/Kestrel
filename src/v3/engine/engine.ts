@@ -93,6 +93,23 @@ export const RENDER_DELAY_MS = 30;
 /** How long a background pick must stay on screen before its JPEG is upgraded: photos passed through get no render. */
 export const UPGRADE_SETTLE_MS = 400;
 const MEASURE_TIMEOUT_MS = 60_000;
+/** A bridge read can stall before the worker gets a message. Bound that wait too. */
+async function withinMeasureTime<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('problemMeasureTimedOut')), MEASURE_TIMEOUT_MS);
+      abort = () => reject(new Error('Import stopped'));
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort, { once: true });
+    })]);
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal?.removeEventListener('abort', abort);
+  }
+}
+
 /** Staging the full-size picture for 100% detail (editStageRgb16: lens, heal, own denoise) after its develop. */
 const STAGE_TIMEOUT_MS = 240_000;
 const ANALYSE_TIMEOUT_MS = 180_000;
@@ -118,6 +135,8 @@ function folderOf(source: Source): string {
 }
 
 interface Rec {
+  importId?: string;
+  importStop?: AbortController;
   id: string;
   file: Source;
   key: string;
@@ -298,12 +317,12 @@ export function createV3Engine(): V3Engine {
       let next: V3Job;
       if (job.kind === 'import') {
         next = importReceipt({ ...job, total: follow.admitted ? follow.ids.length : job.total }, photos, at);
-        if (!follow.admitted) next = { ...next, status: 'running', endedAt: null };
+        if (!follow.admitted) next = { ...next, status: job.status, endedAt: null };
       } else {
         // A photo taken out of the picks before it was edited is no longer part of the job (it would never finish).
         const kept = photos.filter((p) => p.picked || SETTLED_EDIT.has(p.edit.status));
         if (kept.length !== photos.length) follow.ids = kept.map((p) => p.id);
-        next = editReceipt({ ...job, total: follow.ids.length }, kept, at);
+        next = editReceipt({ ...job, status: 'running', total: follow.ids.length }, kept, at);
         if (next.status === 'running' && editPaused) next = { ...next, status: 'paused' };
         // Said, not hidden: editing your best waits while the person looks closely at a photo, or behind an export.
         if (next.status === 'running') {
@@ -765,7 +784,7 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- measure pool
 
   interface Slot { worker: Worker; job: number | null }
-  interface Running { rec: Rec; slot: Slot; timer: ReturnType<typeof setTimeout> }
+  interface Running { rec: Rec; slot: Slot; timer?: ReturnType<typeof setTimeout> }
   const slots: Slot[] = [];
   const measureQueue: Rec[] = [];
   const running = new Map<number, Running>();
@@ -786,8 +805,9 @@ export function createV3Engine(): V3Engine {
   const failSlot = (slot: Slot, problem: string) => {
     const job = slot.job;
     const index = slots.indexOf(slot);
+    slot.job = null;
     slot.worker.terminate();
-    if (index >= 0 && !disposed) slots[index] = startSlot();
+    if (index >= 0) slots.splice(index, 1);
     if (job !== null) {
       const run = running.get(job);
       running.delete(job);
@@ -910,8 +930,8 @@ export function createV3Engine(): V3Engine {
     const limit = Math.max(2, slots.length);
     for (const rec of measureQueue) {
       if (measureAhead.size >= limit) break;
-      if (measureAhead.has(rec) || !live(rec) || !isLinked(rec.file) || rec.photo.stage !== 'arriving') continue;
-      const inputs = loadMeasureInputs(rec);
+      if (measureAhead.has(rec) || importPaused(rec) || !live(rec) || !isLinked(rec.file) || rec.photo.stage !== 'arriving') continue;
+      const inputs = withinMeasureTime(loadMeasureInputs(rec), rec.importStop?.signal);
       inputs.catch(() => undefined); // handled when the photo's turn comes
       measureAhead.set(rec, inputs);
     }
@@ -919,41 +939,46 @@ export function createV3Engine(): V3Engine {
   const measureInputsFor = (rec: Rec) => {
     const ahead = measureAhead.get(rec);
     measureAhead.delete(rec);
-    return ahead ?? loadMeasureInputs(rec);
+    return ahead ?? withinMeasureTime(loadMeasureInputs(rec), rec.importStop?.signal);
   };
 
   const dispatch = async (slot: Slot, rec: Rec) => {
     const job = (nextJob += 1);
     slot.job = job;
+    const run: Running = { rec, slot };
+    running.set(job, run);
     let picture: Blob | undefined;
     let prefetched: MeasureJob['prefetched'];
     let file: File;
     try {
       ({ file, prefetched } = await measureInputsFor(rec));
       readAhead();
-    } catch {
+    } catch (error) {
+      if (slot.job !== job) return;
       // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
       slot.job = null;
-      if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); }
+      running.delete(job);
+      if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: error instanceof Error && error.message === 'problemMeasureTimedOut' ? error.message : 'problemCouldNotRead' }); scheduleRegroup(); }
       pumpMeasure();
       return;
     }
     if (rec.kind === 'heic') {
       try {
-        picture = await decodeHeifForDisplay(file);
+        picture = await withinMeasureTime(decodeHeifForDisplay(file), rec.importStop?.signal);
       } catch {
+        if (slot.job !== job) return;
         slot.job = null;
+        running.delete(job);
         if (canDecodeHeic === null) canDecodeHeic = false;
         if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemHeicNotSupported' }); scheduleRegroup(); }
         pumpMeasure();
         return;
       }
     }
-    if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
-    const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
-    running.set(job, { rec, slot, timer });
+    if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; running.delete(job); pumpMeasure(); return; }
+    run.timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
     const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}), ...(prefetched ? { prefetched } : {}) };
-    slot.worker.postMessage(message);
+    try { slot.worker.postMessage(message); } catch { failSlot(slot, 'problemCouldNotRead'); }
   };
 
   /** Measure workers busy now: measuring a photo, or holding one while its HEIC is decoded. */
@@ -972,15 +997,19 @@ export function createV3Engine(): V3Engine {
     }
   };
 
+  const importPaused = (rec: Rec) => !!rec.importId && jobs.get(rec.importId)?.status === 'paused';
+
   const pumpMeasure = () => {
     if (disposed) return;
     syncLanes();
     trimMeasure();
     while (measureQueue.length) {
+      const next = measureQueue.findIndex((rec) => !importPaused(rec));
+      if (next < 0) break;
       if (slots.length < measureWorkers(budget)) slots.push(startSlot());
       const slot = slots.find((candidate) => candidate.job === null);
       if (!slot) { readAhead(); return; }
-      const rec = measureQueue.shift() as Rec;
+      const [rec] = measureQueue.splice(next, 1);
       if (!live(rec) || rec.photo.stage !== 'arriving') continue;
       void dispatch(slot, rec);
     }
@@ -991,6 +1020,7 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- intake
 
   let intakeChain: Promise<void> = Promise.resolve();
+  const pausedIntake = new Set<Rec>();
 
   /**
    * A linked original's first bytes (the format check and its fingerprint) are asked for when it is admitted, up to HEAD_AHEAD at once, and
@@ -1001,11 +1031,11 @@ export function createV3Engine(): V3Engine {
   let headsReading = 0;
   const headWaiting: (() => void)[] = [];
   const readHead = async (rec: Rec): Promise<Uint8Array | null> => {
-    if (!isLinked(rec.file)) return new Uint8Array(await rec.file.slice(0, FINGERPRINT_BYTES).arrayBuffer());
+    if (!isLinked(rec.file)) return new Uint8Array(await withinMeasureTime(rec.file.slice(0, FINGERPRINT_BYTES).arrayBuffer(), rec.importStop?.signal));
     if (headsReading >= HEAD_AHEAD) await new Promise<void>((go) => headWaiting.push(go));
     headsReading += 1;
     try {
-      return live(rec) ? await rec.file.head(FINGERPRINT_BYTES) : null;
+      return live(rec) ? await withinMeasureTime(rec.file.head(FINGERPRINT_BYTES), rec.importStop?.signal) : null;
     } finally {
       headsReading -= 1;
       headWaiting.shift()?.();
@@ -1019,11 +1049,17 @@ export function createV3Engine(): V3Engine {
 
   const intake = async (rec: Rec) => {
     if (!live(rec)) return;
+    if (importPaused(rec)) { pausedIntake.add(rec); return; }
     let head: Uint8Array | null = null;
     try {
       // The format check needs HEAD_BYTES; the first FINGERPRINT_BYTES also tell this file from any other (measureCache.ts).
       head = await headFor(rec);
-    } catch {
+    } catch (error) {
+      if (live(rec) && error instanceof Error && error.message === 'problemMeasureTimedOut') {
+        setPhoto(rec, { stage: 'unreadable', problem: error.message });
+        scheduleRegroup();
+        return;
+      }
       head = null;
     }
     if (!live(rec)) return;
@@ -1036,7 +1072,7 @@ export function createV3Engine(): V3Engine {
     rec.fingerprint = fingerprint;
     // Measured in an earlier session, this very file and the same way: shown at once, not measured again. Looked up off
     // the intake chain, so a new import (nothing kept) is never held up by it.
-    void measureCache.read(rec.key).then((kept) => {
+    void withinMeasureTime(measureCache.read(rec.key), rec.importStop?.signal).then((kept) => {
       if (!live(rec) || rec.photo.stage !== 'arriving') return;
       if (entryFits(kept, { fingerprint, kind })) {
         if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
@@ -1082,7 +1118,7 @@ export function createV3Engine(): V3Engine {
     let admitted = 0;
     while (admitHead < admitQueue.length && (hidden || admitted < ADMIT_MIN_FILES || performance.now() - started < ADMIT_SLICE_MS)) {
       const jobId = admitJob[admitHead];
-      const id = admitOne(admitQueue[admitHead]);
+      const id = !jobs.has(jobId) || jobs.get(jobId)?.status === 'stopped' ? null : admitOne(admitQueue[admitHead], jobId);
       const follow = jobPhotos.get(jobId);
       if (follow && id) follow.ids.push(id);
       admitHead += 1;
@@ -1096,7 +1132,7 @@ export function createV3Engine(): V3Engine {
   };
 
   /** Admit one file; returns its photo id, or null when it is already here (the same file twice is one photo). */
-  const admitOne = (file: Source): string | null => {
+  const admitOne = (file: Source, importId: string): string | null => {
     const key = photoKey(file);
     if (keys.has(key)) return null;
     const id = `p${(nextId += 1)}`;
@@ -1106,7 +1142,7 @@ export function createV3Engine(): V3Engine {
       decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null, restored: false,
     };
     const rec: Rec = {
-      id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
+      id, file, key, importId, importStop: new AbortController(), order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
       restoredManual: undefined, restoredOff: undefined, restoredFraming: null, editRestored: false, sensorMeasureTried: false, fullPixels: null,
       touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
       exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false, byHand: null, copyOf: null, copyNumber: 0, pendingCopies: [],
@@ -1116,7 +1152,7 @@ export function createV3Engine(): V3Engine {
     byId.set(id, rec);
     keys.set(key, rec);
     void restore(rec);
-    if (isLinked(file)) {
+    if (isLinked(file) && !importPaused(rec)) {
       const head = readHead(rec);
       head.catch(() => undefined); // a failed read is reported by intake, as before
       headAhead.set(rec, head);
@@ -2818,6 +2854,26 @@ export function createV3Engine(): V3Engine {
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
     if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style') { exportStops.get(jobId)?.abort(); return; }
+    if (job.kind === 'import') {
+      putJob(endJob(job, Date.now(), true));
+      const stopped = new Set((jobPhotos.get(jobId)?.ids ?? []).map((id) => byId.get(id))
+        .filter((rec): rec is Rec => !!rec && rec.photo.stage === 'arriving'));
+      for (const rec of stopped) {
+        byId.delete(rec.id);
+        rec.importStop?.abort();
+        keys.delete(rec.key);
+        pausedIntake.delete(rec);
+        headAhead.delete(rec);
+        measureAhead.delete(rec);
+      }
+      arrivingCount = Math.max(0, arrivingCount - stopped.size);
+      for (let i = recs.length - 1; i >= 0; i -= 1) if (stopped.has(recs[i])) recs.splice(i, 1);
+      for (let i = measureQueue.length - 1; i >= 0; i -= 1) if (stopped.has(measureQueue[i])) measureQueue.splice(i, 1);
+      for (const run of [...running.values()]) if (stopped.has(run.rec)) failSlot(run.slot, 'problemCouldNotRead');
+      scheduleRegroup();
+      pumpMeasure();
+      return;
+    }
     if (job.kind === 'edit-best') {
       // Stop after the photo being edited: the rest leave the queue (their decisions and picks are untouched).
       const follow = jobPhotos.get(jobId);
@@ -2829,9 +2885,23 @@ export function createV3Engine(): V3Engine {
   };
 
   const pauseJob = (jobId: string, paused: boolean) => {
+    const job = jobs.get(jobId);
+    if (!job || isFinished(job)) return;
+    if (job.kind === 'import') {
+      putJob({ ...job, status: paused ? 'paused' : 'running' });
+      if (!paused) {
+        for (const rec of pausedIntake) if (rec.importId === jobId) {
+          pausedIntake.delete(rec);
+          intakeChain = intakeChain.then(() => intake(rec)).catch(() => undefined);
+        }
+        pumpMeasure();
+      }
+      return;
+    }
     if (jobId !== editJobId) return;
     editPaused = paused === true;
     changed();
+    if (!editPaused) void pumpEdits();
   };
 
   const markJobsSeen = () => {
@@ -3110,7 +3180,7 @@ export function createV3Engine(): V3Engine {
     pipeline.clear();
     inPipeline.clear();
     if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
-    for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
+    for (const rec of recs) { rec.importStop?.abort(); if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
     leaveUpgrade();
     // Exports stop after the current file; running jobs end as stopped; receipts of finished ones go with the session.
     for (const stop of exportStops.values()) stop.abort();
@@ -3126,6 +3196,7 @@ export function createV3Engine(): V3Engine {
     measureQueue.length = 0;
     measureAhead.clear();
     headAhead.clear();
+    pausedIntake.clear();
     editQueue.length = 0;
     // A measure worker still busy on a forgotten photo is stopped and replaced, so a new photo never shares it with an
     // orphaned (perhaps stalled) job. The edit worker drops its working copies.
