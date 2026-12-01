@@ -10,7 +10,7 @@ import test from 'node:test';
 import { SWITCHABLE_FEATURES, defaultOn } from './featureSwitches.ts';
 import { entryFor, type LicenceRegistry } from './modelLicences.ts';
 import { BIOCLIP2, BIREFNET_LITE, OPTIONAL_MODELS, RFDETR_NANO, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, packAssetId } from './optionalModels.ts';
-import { V3_MODEL_PACKS, V3_NEVER, decideV3Pack, v3Pack, v3PackPermitted, type V3ModelRole, type V3PackFacts } from './v3ModelPacks.ts';
+import { V3_MODEL_PACKS, V3_NEVER, decideV3Pack, v3LicenceAllows, v3Pack, v3PackPermitted, type V3ModelRole, type V3PackFacts } from './v3ModelPacks.ts';
 import { packs } from '../i18n/areas/v3/packs.ts';
 
 const root = join(import.meta.dirname, '..', '..');
@@ -132,4 +132,16 @@ test('every pack has its plain name and one-line consent in the V3 words, with t
     assert.match(packs[pack.consentKey], /\{size\}/, pack.consentKey);
     assert.equal(packs[pack.consentKey].split(/(?<=[.?!])\s+/).length <= 2, true, `${pack.consentKey} is one short line`);
   }
+});
+
+test('one licence rule for V3: the pipeline gate, the pack rule and the pack door all ask v3LicenceAllows', () => {
+  assert.equal(v3LicenceAllows('green'), true);
+  assert.equal(v3LicenceAllows('amber'), true);
+  assert.equal(v3LicenceAllows('red'), false);
+  assert.equal(v3LicenceAllows(undefined), false, 'no licence entry never runs');
+  const gate = readFileSync(join(root, 'src/v3/engine/pipelineGate.ts'), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
+  assert.match(gate, /v3LicenceAllows\(/, 'the pipeline gate asks the shared rule');
+  assert.doesNotMatch(gate, /verdict\s*[!=]==\s*'(red|green|amber)'/, 'the pipeline gate has no licence check of its own');
+  const rule = readFileSync(join(root, 'src/core/v3ModelPacks.ts'), 'utf8');
+  assert.equal(rule.match(/=== 'red'|!== 'red'/g), null, 'decideV3Pack and v3PackPermitted use the shared rule');
 });

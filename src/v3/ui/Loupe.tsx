@@ -11,6 +11,7 @@ import { Icon } from './Icons';
 import { shutterText } from './format';
 import { T, known, num, say } from './text';
 import { subjectLine, tierWord } from './Tile';
+import { hasSpeciesGuess, useSpeciesNames } from './subjectWords';
 import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
 
 /** At most three reasons, in the order the measurements gave them. */
@@ -43,6 +44,8 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
   onToggleBurst: () => void;
   burstOpen: boolean;
 }) {
+  // V2's translated species names for the "what it shows" line; re-renders when they arrive.
+  useSpeciesNames(photo ? hasSpeciesGuess(photo) : false);
   if (!photo) {
     return (
       <div className="v3-loupe" data-testid="v3-this-photo">

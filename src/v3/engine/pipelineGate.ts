@@ -9,6 +9,7 @@
 import { LICENCE_REGISTRY } from '../../core/licenceRegistry';
 import type { LicenceRegistry } from '../../core/modelLicences';
 import { ownerSwitchOffForModel } from '../../core/featureSwitches';
+import { v3LicenceAllows } from '../../core/v3ModelPacks';
 import type { PipelineStage } from './pipelineScheduler';
 
 export type ModelStage = Exclude<PipelineStage, 'develop' | 'edit'>;
@@ -45,7 +46,8 @@ export function gateModel(id: string, registry: LicenceRegistry = LICENCE_REGIST
   // The same id match as src/core/modelLicences.ts entryFor (kept local so V3 does not pull in the scanner's text).
   const entry = registry.models.find((model) => model.id === id || model.ids.includes(id));
   if (!entry) return { ok: false, id, why: 'no-licence-entry' };
-  if (entry.verdict !== 'green' && entry.verdict !== 'amber') return { ok: false, id, why: 'red' };
+  // The one licence rule V3 shares with its pack door (src/core/v3ModelPacks.ts v3LicenceAllows).
+  if (!v3LicenceAllows(entry.verdict)) return { ok: false, id, why: 'red' };
   if (switchedOff(id)) return { ok: false, id, why: 'switched-off' };
   return { ok: true, id, verdict: entry.verdict };
 }
