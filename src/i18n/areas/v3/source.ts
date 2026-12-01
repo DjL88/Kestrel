@@ -33,6 +33,7 @@ import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { styles } from './styles';
+import { styleAreas } from './styleAreas';
 import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
 import { subjects } from './subjects';
@@ -401,6 +402,8 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Styles with areas (subject, background, sky), Auto's "Subject stands out" and the Styles Library (1 Dec 2026).
+  ...styleAreas,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
   // Settings › Learn my style from my library.

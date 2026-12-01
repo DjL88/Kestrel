@@ -9,7 +9,7 @@
  * half (the photo keeps at least 45% of the screen) and full. The sheet moves only from its grip or header.
  */
 import { useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_SUBJECT_MASK } from '../../core/autoParts';
+import { AUTO_MASK_IDS } from '../../core/autoParts';
 import type { V3Photo } from '../contract';
 import { AutoTab, type AutoTabProps } from './AutoTab';
 import { handChanges, offParts } from './autoLines';
@@ -23,7 +23,7 @@ export type SheetHeight = 'peek' | 'half' | 'full';
 export const SHEET_HEIGHTS: readonly SheetHeight[] = ['peek', 'half', 'full'];
 
 const TAB_WORDS: Record<EditTab, TextKey> = { auto: 'tabAuto', adjust: 'tabAdjust', masks: 'tabMasks', frame: 'tabFrame', more: 'tabMore' };
-const AUTO_MASKS = new Set([AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK, AUTO_SUBJECT_MASK]);
+const AUTO_MASKS = new Set(AUTO_MASK_IDS);
 
 /** Which tabs hold changes on this photo (shown as a dot and the word "Changed"). */
 export function changedTabs(photo: V3Photo): Set<EditTab> {

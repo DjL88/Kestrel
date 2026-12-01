@@ -252,9 +252,10 @@ export interface V3AutoResult {
  * The eight named parts of the automatic edit, each switchable on its own (see `setAutoPart`):
  * lift (exposure, shadows), highlights (highlights, rolloff), cast (warmth, tint), points (blacks, whites),
  * finish (contrast, vibrance), noise (the whole-photo own denoise), background (the background-denoise mask pair),
- * subject (the subject-lift mask, only at high confidence).
+ * subject (the subject-lift mask, only at high confidence), separation (the background gently darker on a trusted
+ * subject, so the subject stands out; kept only when Auto's render check passes).
  */
-export type V3AutoPart = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject';
+export type V3AutoPart = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject' | 'separation';
 
 /**
  * What the picture on screen is: 'preview' while only a fast draft exists (or a change has not been rendered yet),
