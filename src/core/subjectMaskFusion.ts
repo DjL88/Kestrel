@@ -122,10 +122,23 @@ export function paddedBox(box: FracBox, padding = PROMPT_PADDING): FracBox {
   return cleanBox({ x: box.x - px, y: box.y - py, w: box.w + 2 * px, h: box.h + 2 * py }) ?? box;
 }
 
-/** The SAM prompt (in mask pixels of a `w` x `h` mask) for a fused prompt: the padded box, or a tap at the AF area's centre. */
+/**
+ * A padded box covering at least this share of the frame says little to SAM: measured on a CC0 airliner photographed
+ * from below (box 0.85 x 0.95 of the frame), the box alone was answered with the sky (81% of the frame, rejected as low
+ * confidence). With a point at the box's centre as well, SAM outlines the subject.
+ */
+export const LARGE_BOX_SHARE = 0.6;
+
+/**
+ * The SAM prompt (in mask pixels of a `w` x `h` mask) for a fused prompt: the padded box (with a point at its centre
+ * when the box fills most of the frame), or a tap at the AF area's centre.
+ */
 export function samPromptFor(prompt: FusedBox, w: number, h: number): SamPrompt {
-  if (prompt.source === 'af-point') return { taps: [{ x: (prompt.box.x + prompt.box.w / 2) * w, y: (prompt.box.y + prompt.box.h / 2) * h, add: true }] };
-  return { box: boxInPixels(paddedBox(prompt.box), w, h) };
+  const centre = { x: (prompt.box.x + prompt.box.w / 2) * w, y: (prompt.box.y + prompt.box.h / 2) * h, add: true };
+  if (prompt.source === 'af-point') return { taps: [centre] };
+  const padded = paddedBox(prompt.box);
+  const box = boxInPixels(padded, w, h);
+  return padded.w * padded.h >= LARGE_BOX_SHARE ? { box, taps: [centre] } : { box };
 }
 
 /**
