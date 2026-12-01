@@ -68,6 +68,12 @@ export interface ShareDoc {
   /** Photos not opened yet in Share look like this. */
   template: PhotoShare;
   photos: Record<string, PhotoShare>;
+  /**
+   * Basic plan (credits.ts `markLockedFor`): every shape's watermark is the InFlight kite and cannot be removed or
+   * replaced; its size, opacity, ink and place still change, and text overlays are untouched. Set by the screen on the
+   * document it reads, never kept in the Undo history, so moving to Pro unlocks at once.
+   */
+  markLocked?: boolean;
 }
 
 export const DEFAULT_WATERMARK: ShareWatermark = { kind: 'none', text: '', size: 0.06, opacity: 0.8, at: 'bottom-right' };
@@ -126,9 +132,32 @@ export function newShareDoc(): ShareDoc {
   return { template: { shapes, selected: shapes.map((s) => s.id), overrides: {}, finish: {}, version: {} }, photos: {} };
 }
 
-/** One photo's Share set-up (the template until it is changed). */
+/** The kite in place of whatever mark was chosen, keeping its size, opacity, ink and place. */
+export function lockedWatermark(mark: ShareWatermark): ShareWatermark {
+  const m = cleanWatermark(mark);
+  return {
+    kind: 'kite', text: '', size: m.size, opacity: m.opacity, at: m.at,
+    ...(m.tone ? { tone: m.tone } : {}),
+    ...(m.free ? { free: m.free } : {}),
+  };
+}
+
+/** One photo's Share set-up (the template until it is changed). With `markLocked`, every shape carries the kite. */
 export function photoShare(doc: ShareDoc, photoId: string): PhotoShare {
-  return copyPhoto(doc.photos[photoId] ?? doc.template);
+  const p = copyPhoto(doc.photos[photoId] ?? doc.template);
+  if (!doc.markLocked) return p;
+  for (const shape of p.shapes) {
+    const f = cleanFinish(p.finish[shape.id] ?? DEFAULT_FINISH);
+    p.finish[shape.id] = { ...f, watermark: lockedWatermark(f.watermark) };
+  }
+  return p;
+}
+
+/** The document as a plan sees it: Basic's is locked to the kite (see `markLocked`). The same object when nothing changes. */
+export function withMarkLock(doc: ShareDoc, locked: boolean): ShareDoc {
+  if (!!doc.markLocked === locked) return doc;
+  if (locked) return { ...doc, markLocked: true };
+  return { template: doc.template, photos: doc.photos };
 }
 
 /** A shape's finish on a photo (the default until one is set). */

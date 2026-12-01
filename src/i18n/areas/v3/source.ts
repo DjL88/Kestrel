@@ -36,6 +36,7 @@ import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
 import { subjects } from './subjects';
+import { plans } from './plans';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -411,4 +412,6 @@ export const source = {
   ...subjects,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
   ...cloudSources,
+  // Basic and Pro, cloud credits and the Basic watermark (owner, 1 Dec 2026), behind the plans switch (off by default).
+  ...plans,
 };

@@ -145,6 +145,11 @@ export interface AppOptions {
   cloudPhotos?: { store: CloudPhotoStore; meter: UsageMeter; allowance: AllowancePolicy; maxProjectBytes: number };
   /** Prepaid cloud balance (top-ups; pays beyond the free allowances). Absent: allowances are hard limits. */
   cloudBalance?: import('./cloudBalance.ts').CloudBalance;
+  /**
+   * Monthly cloud credits for Basic and Pro (creditAllowance.ts; owner model of 1 Dec 2026). `rules` are the owner's
+   * values (src/core/credits.ts readCreditRules; defaults when absent). Absent: `/v1/me/credits` answers 503.
+   */
+  credits?: { months: import('./creditAllowance.ts').CreditMonths; rules?: unknown };
   /** The person's data download and account deletion (accountErasure.ts). Absent: those routes answer 503. */
   accountErasure?: import('./accountErasure.ts').AccountErasure;
   /** Merging two accounts the person owns (accountMerge.ts). Absent: the merge routes answer 503. */

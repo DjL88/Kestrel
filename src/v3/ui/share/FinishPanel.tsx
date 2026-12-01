@@ -116,7 +116,7 @@ function Slider({ label, value, min, max, step, show, onCommit }: { label: strin
   );
 }
 
-export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, footer }: {
+export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, markLocked = false, footer }: {
   tab: FinishTab;
   onTab: (tab: FinishTab) => void;
   finish: ShareFinish;
@@ -129,6 +129,8 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
   onPresets: (presets: OverlayPreset[]) => void;
   library: LibraryMark[];
   onLibrary: (marks: LibraryMark[]) => void;
+  /** Basic (plans switch on): the InFlight kite stays; the other marks show as Pro only. */
+  markLocked?: boolean;
   footer: ReactNode;
 }) {
   const tabs: { id: FinishTab; key: TextKey }[] = [{ id: 'overlay', key: 'tabOverlay' }, { id: 'watermark', key: 'tabWatermark' }, { id: 'border', key: 'tabBorder' }];
@@ -150,7 +152,7 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
       </fieldset>
       <div id="v3-share-tabpanel" role="tabpanel" aria-labelledby={`v3-share-tab-${tab}`} className="v3-share-tabpanel">
         {tab === 'overlay' && <OverlayTab finish={finish} facts={facts} onChange={onChange} presets={presets} onPresets={onPresets} />}
-        {tab === 'watermark' && <WatermarkTab finish={finish} onChange={onChange} library={library} onLibrary={onLibrary} />}
+        {tab === 'watermark' && <WatermarkTab finish={finish} onChange={onChange} library={library} onLibrary={onLibrary} locked={markLocked} />}
         {tab === 'border' && <BorderTab finish={finish} onChange={onChange} />}
       </div>
       {footer}
@@ -289,12 +291,14 @@ function RowLook({ row, n, onPatch }: { row: OverlayRow; n: number; onPatch: (pa
 }
 
 /** A library entry as a button: what it is, drawn small, with its name. */
-function MarkTile({ label, chosen, onPick, onRemove, children, testId }: { label: string; chosen: boolean; onPick: () => void; onRemove?: () => void; children: ReactNode; testId?: string }) {
+function MarkTile({ label, chosen, onPick, onRemove, children, testId, proOnly = false }: { label: string; chosen: boolean; onPick: () => void; onRemove?: () => void; children: ReactNode; testId?: string; proOnly?: boolean }) {
+  // Pro only on Basic: still listed, said in words (never by colour or greying alone), and it cannot be chosen.
+  const name = proOnly ? say('markProOnly', { name: label }) : label;
   return (
     <div className={`v3-share-mark-tile${chosen ? ' is-chosen' : ''}`}>
-      <button type="button" role="radio" aria-checked={chosen} onClick={onPick} title={label} data-testid={testId}>
+      <button type="button" role="radio" aria-checked={chosen} disabled={proOnly} onClick={onPick} title={name} data-testid={testId}>
         <span className="v3-share-mark-art" aria-hidden="true">{children}</span>
-        <span className="v3-share-mark-name">{chosen ? '✓ ' : ''}{label}</span>
+        <span className="v3-share-mark-name">{chosen ? '✓ ' : ''}{name}</span>
       </button>
       {onRemove && <button type="button" className="v3-icon-button v3-share-mark-remove" aria-label={say('markRemove', { name: label })} title={say('markRemove', { name: label })} onClick={onRemove}>✕</button>}
     </div>
@@ -303,7 +307,7 @@ function MarkTile({ label, chosen, onPick, onRemove, children, testId }: { label
 
 const KITE_PATH = 'M71.8,2.1 C75.8,2.1 79.6,4 82.1,7.2 C102.6,34.8 123.1,62.4 143.6,90 C121,76.2 91.5,62.5 71.8,52.6 C52.1,62.5 22.6,76.2 0,90 C20.5,62.4 41,34.8 61.5,7.2 C63.9,4 67.8,2.1 71.8,2.1Z';
 
-function WatermarkTab({ finish, onChange, library, onLibrary }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void; library: LibraryMark[]; onLibrary: (marks: LibraryMark[]) => void }) {
+function WatermarkTab({ finish, onChange, library, onLibrary, locked = false }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void; library: LibraryMark[]; onLibrary: (marks: LibraryMark[]) => void; locked?: boolean }) {
   const mark = finish.watermark;
   const file = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<TextKey | null>(null);
@@ -322,17 +326,18 @@ function WatermarkTab({ finish, onChange, library, onLibrary }: { finish: ShareF
     <div className="v3-share-mark">
       <h3 className="v3-small-heading">{T.markLibrary}</h3>
       <div className="v3-share-mark-grid" role="radiogroup" aria-label={T.markLibrary} data-testid="v3-share-mark-library">
-        <MarkTile label={T.markNone} chosen={mark.kind === 'none'} onPick={() => set({ kind: 'none', libraryId: undefined })}><span>—</span></MarkTile>
+        <MarkTile label={T.markNone} chosen={mark.kind === 'none'} proOnly={locked} testId="v3-share-mark-none" onPick={() => set({ kind: 'none', libraryId: undefined })}><span>—</span></MarkTile>
         <MarkTile label={T.markKite} chosen={mark.kind === 'kite'} onPick={() => set({ kind: 'kite', libraryId: undefined })} testId="v3-share-mark-kite">
           <svg viewBox="0 0 144 92" width="36" height="23"><path d={KITE_PATH} fill="currentColor" /></svg>
         </MarkTile>
         {library.map((m) => (
-          <MarkTile key={m.id} label={m.name || (m.kind === 'image' ? T.markOwn : T.markSignature)} chosen={mark.libraryId === m.id && mark.kind === m.kind}
+          <MarkTile key={m.id} label={m.name || (m.kind === 'image' ? T.markOwn : T.markSignature)} chosen={mark.libraryId === m.id && mark.kind === m.kind} proOnly={locked}
             onPick={() => use(m)} onRemove={() => { onLibrary(library.filter((x) => x.id !== m.id)); if (mark.libraryId === m.id) set({ kind: 'none', libraryId: undefined }); }}>
             {m.kind === 'image' ? <img src={m.imageData} alt="" /> : <span style={{ fontFamily: OVERLAY_FONT_FACES[m.font ?? 'playfair'].css, fontStyle: 'italic' }}>{m.text}</span>}
           </MarkTile>
         ))}
       </div>
+      {locked && <p className="v3-muted" role="note" data-testid="v3-share-mark-locked">{T.markLockedNote}</p>}
       <div className="v3-row">
         <button type="button" className="v3-button v3-small" disabled={full} onClick={() => file.current?.click()} data-testid="v3-share-mark-add-image">+ {T.markAddImage}</button>
         <button type="button" className="v3-button v3-small" disabled={full} onClick={() => setSigning({ text: '', font: 'playfair' })} data-testid="v3-share-mark-add-signature">+ {T.markAddSignature}</button>

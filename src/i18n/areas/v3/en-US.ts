@@ -15,4 +15,5 @@ export const enUS: AreaTranslation<typeof source> = {
   licenceWeights: "Model license",
   licenceShowText: "Show license text",
   cmdAbout: "About, credits and licenses",
+  planCreditsWhat: "A credit is one light cloud task, such as analyzing one photo. Saving a full-size photo uses 5 to 10.",
 };

@@ -13,9 +13,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { drawnRows } from '../../../core/overlayRows';
 import {
-  addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setVersion,
+  addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setVersion, withMarkLock,
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
+import { usePlanState } from '../plans';
 import { PLATFORM_NAMES, SHARE_PRESETS, SOCIAL_PLATFORMS, parseRatio, planShape, printSizeName, ratioLabel, type SharePreset, type SharePresetId } from '../../../core/shareShapes';
 import type { V3Engine, V3Photo, V3Snapshot } from '../../contract';
 import { CommitSlider } from '../CommitSlider';
@@ -112,7 +113,10 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
   const index = Math.max(0, picks.findIndex((p) => p.id === currentId));
   const current = picks[index] ?? null;
   const history = useShareHistory();
-  const { doc, change } = history;
+  const { doc: storedDoc, change } = history;
+  // Basic (plans switch on): every shape carries the InFlight kite; the stored document and its Undo are untouched.
+  const markLocked = usePlanState().markLocked;
+  const doc = useMemo(() => withMarkLock(storedDoc, markLocked), [storedDoc, markLocked]);
   const [prefs, setPrefs] = useSharePrefs();
   const [tab, setTab] = useState<FinishTab>('overlay');
   const [scope, setScope] = useState<ApplyScope>('selected');
@@ -310,6 +314,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
       onChange={(fn) => change((d) => applyFinish(d, current.id, focusId, scope, fn, allIds))}
       presets={prefs.presets} onPresets={(presets) => setPrefs({ presets })}
       library={prefs.marks} onLibrary={(marks) => setPrefs({ marks })}
+      markLocked={markLocked}
       footer={footer}
     />
   );

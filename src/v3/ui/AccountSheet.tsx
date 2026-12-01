@@ -4,7 +4,7 @@
  * only when the sheet opens. After signing in the same sheet says "Welcome back" with V2's outcome line and offers Carry
  * on. Offline, V2's panel disables every way in and says why. Nothing in V3 waits for an account.
  */
-import { Suspense, lazy, useRef, useState, type MutableRefObject } from 'react';
+import { Suspense, lazy, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Icon } from './Icons';
 import { Sheet } from './Sheet';
 import { T, say } from './text';
@@ -51,13 +51,15 @@ export function AccountSheet({ open, online, greeting, onClose, onSignedIn, onCa
 }
 
 /** Settings › Account: optional, says so, and opens sign-in; Plans only when Pro is switched on. */
-export function AccountSection({ greetingName, onSignIn, onSignOut, proOn, onPlans }: {
+export function AccountSection({ greetingName, onSignIn, onSignOut, proOn, onPlans, plans = null }: {
   /** Signed in: the name (or '' when the account has none); signed out: null. */
   greetingName: string | null;
   onSignIn: () => void;
   onSignOut: () => void;
   proOn: boolean;
   onPlans: () => void;
+  /** Plan and credits (PlanSection), only while the plans switch is on. */
+  plans?: ReactNode;
 }) {
   const signedIn = greetingName !== null;
   return (
@@ -71,6 +73,7 @@ export function AccountSection({ greetingName, onSignIn, onSignOut, proOn, onPla
           : <button type="button" className="v3-shell-button" onClick={onSignIn} data-testid="v3-account-sign-in" title={T.accountSheetIntro}>{T.accountSignIn}</button>}
         {proOn && <button type="button" className="v3-shell-button" onClick={onPlans} data-testid="v3-pro-plans">{T.proPlans}</button>}
       </div>
+      {plans}
     </section>
   );
 }
