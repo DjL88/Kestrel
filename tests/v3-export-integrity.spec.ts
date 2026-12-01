@@ -9,7 +9,7 @@ import { readColourTag } from '../src/core/iccEmbed';
  * raw.pixls.us, fetched by `node scripts/fetch-raw-samples.mjs --raw-gate` into ./raw-samples; never committed).
  *   (a) the exported JPEG and 16-bit TIFF are the full size (8256 × 5504), and a 4:5 frame exports at exactly the size the
  *       Frame tool showed;
- *   (b) a Subject mask's change is in the export where it is on screen (the export, shrunk, against the editor's picture);
+ *   (b) an Oval mask's change is in the export where it is on screen (the export, shrunk, against the editor's picture);
  *   (c) the colour tag: an embedded sRGB ICC profile, and no camera EXIF (V3 has no metadata option, so none is copied);
  *   (d) a save stopped as it starts leaves no half-written file and an honest receipt;
  *   (e) the original's SHA-256 is the same afterwards.
@@ -152,17 +152,14 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   expect(t.bits.every((b) => b === 16)).toBe(true);
   expect(t.icc && /sRGB/i.test(tdesc ?? '')).toBe(true);
 
-  // (b) mask: a Subject mask, +1 stop; the export shrunk matches the editor's picture, inside the subject's box too.
+  // (b) mask: an Oval mask, +1 stop; the export shrunk matches the editor's picture, inside the mask's box too.
   await toEdit(page);
   const shownBefore = await page.getByTestId('v3-edit-image').getAttribute('src');
-  log('mask: opening Masks');
+  log('mask: opening Masks, adding an Oval');
   await tab(page, 'Masks');
-  const subjectButton = page.getByTestId('v3-mask-add-subject');
-  await expect(subjectButton, 'Subject can be added').toBeEnabled({ timeout: 300_000 }).catch(async (e) => {
-    log(`mask: Subject stays off, title "${await subjectButton.getAttribute('title').catch(() => '')}"`);
-    throw e;
-  });
-  await page.getByTestId('v3-mask-add-subject').click();
+  // An Oval mask: it needs no subject finder, which this build honestly does not offer on this photo ("Not sure where
+  // the subject is"), so the check does not depend on a model being present.
+  await page.getByTestId('v3-mask-add-oval').click();
   const exposure = page.getByTestId('v3-mask-detail').getByRole('slider', { name: /^Exposure/ });
   await exposure.focus();
   for (let i = 0; i < 20; i += 1) await page.keyboard.press('ArrowRight');
@@ -194,7 +191,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
       return sum / n;
     };
     const all: [number, number, number, number] = [0, 0, W, H];
-    // The subject's box: where the mask raised the picture most against the unmasked one.
+    // The mask's box: where the mask raised the picture most against the unmasked one.
     const lift = new Float32Array(W * H);
     for (let i = 0; i < W * H; i += 1) lift[i] = (onScreen.data[i * 4] + onScreen.data[i * 4 + 1] + onScreen.data[i * 4 + 2] - unmasked.data[i * 4] - unmasked.data[i * 4 + 1] - unmasked.data[i * 4 + 2]) / 3;
     let x0 = W, y0 = H, x1 = 0, y1 = 0, lifted = 0;
