@@ -22,6 +22,8 @@ export const pt: AreaTranslation<typeof source> = {
   key: 'Chave de API',
   keyOptional: 'Chave de API (deixe vazio para um modelo neste computador)',
   keyHint: 'Guardada apenas neste dispositivo. Nunca incluída numa cópia de segurança do projeto.',
+  keyKeychain: 'Guardada no porta-chaves do sistema neste dispositivo. Nunca incluída numa cópia de segurança do projeto.',
+  keySession: 'Guardada apenas até fechar este separador ou a app; depois terá de a escrever outra vez. A app para computador guarda-a no porta-chaves do sistema. Nunca incluída numa cópia de segurança do projeto.',
   model: 'Modelo',
   modelAuto: 'Deixe vazio para escolher automaticamente um modelo adequado.',
   modelNeeded: 'Escreva o nome do modelo tal como o seu fornecedor o mostra.',

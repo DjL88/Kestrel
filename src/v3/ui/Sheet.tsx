@@ -101,7 +101,7 @@ export function Sheet({ open, title, onClose, children, testId, wide = false }: 
             <ShellIcon name="close" />
           </button>
         </header>
-        <div className="v3-sheet-body">{open ? children : null}</div>
+        <div className="v3-sheet-body" tabIndex={0}>{open ? children : null}</div>
       </div>
     </dialog>
   );

@@ -22,6 +22,8 @@ export const cy: AreaTranslation<typeof source> = {
   key: 'Allwedd API',
   keyOptional: 'Allwedd API (gadewch yn wag ar gyfer model ar y cyfrifiadur hwn)',
   keyHint: 'Yn cael ei chadw ar y ddyfais hon yn unig. Byth yn mynd i gopi wrth gefn o brosiect.',
+  keyKeychain: 'Yn cael ei chadw yng nghadwyn allweddi eich system ar y ddyfais hon. Byth mewn copi wrth gefn o brosiect.',
+  keySession: 'Yn cael ei chadw dim ond nes i chi gau’r tab neu’r ap hwn, yna byddwch yn ei theipio eto. Mae’r ap bwrdd gwaith yn ei chadw yng nghadwyn allweddi eich system yn lle. Byth mewn copi wrth gefn o brosiect.',
   model: 'Model',
   modelAuto: 'Gadewch yn wag i ddewis model addas yn awtomatig.',
   modelNeeded: 'Teipiwch enw’r model, fel y mae eich darparwr yn ei ddangos.',

@@ -42,7 +42,7 @@ test('Add: the full logo, other places said plainly (read-only, what is not in t
   await expect(sources).toHaveCount(4);
   await expect(page.getByTestId('v3-sources')).toContainText('Read only');
   for (const name of ['NAS', 'Dropbox', 'OneDrive', 'Google Drive']) await expect(page.getByTestId('v3-sources')).toContainText(name);
-  await expect(page.locator('[data-source="dropbox"]')).toContainText('not in this build yet');
+  await expect(page.locator('[data-source="googledrive"]')).toContainText('not in this build yet');
   for (const button of await sources.getByRole('button').all()) expect(await button.getAttribute('title')).toBeTruthy();
 
   await addDrawn(page, 3);
@@ -172,7 +172,8 @@ test('Jobs: the button opens the running list (Running, then Done folded), never
   const phone = testInfo.project.name === 'phone';
   const errors = await open(page);
   await addDrawn(page, 2);
-  await page.getByTestId('v3-jobs-button').click();
+  // No Jobs tab (owner, 30 Nov 2026): the Jobs line on a phone, the Jobs bar's list button on a computer.
+  await page.getByTestId(phone ? 'v3-jobs-line' : 'v3-jobs-toggle').click();
   const list = phone ? page.getByTestId('v3-jobs-sheet') : page.getByTestId('v3-jobs-list');
   await expect(list).toBeVisible();
   await expect(list).toContainText('Running');

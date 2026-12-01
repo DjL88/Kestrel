@@ -476,13 +476,16 @@ function PhoneFormats(props: CanvasProps) {
   const w = Math.max(120, Math.min(width - 2 * 52, Math.round(maxH * aspect))), h = Math.round(w / aspect);
   return (
     <div className="v3-share-phone" ref={box}>
-      <div className="v3-share-chips" role="tablist" aria-label={T.shareCanvasLabel}>
+      <div className="v3-share-chips">
+        {/* Only the tabs are in the tablist (axe: aria-required-children); + Add and the extras sit beside it. */}
+        <div role="tablist" aria-label={T.shareCanvasLabel} className="v3-share-tablist">
         {props.layouts.map((l) => (
           <button key={l.shape.id} type="button" role="tab" aria-selected={l.shape.id === layout.shape.id} className="v3-share-chip"
             onClick={() => props.onFocus(l.shape.id)}>
             {props.share.selected.includes(l.shape.id) ? '✓ ' : ''}{shapeName(l.shape)}
           </button>
         ))}
+        </div>
         <button type="button" className="v3-share-chip" onClick={props.onAdd} data-testid="v3-share-add">+ {T.shareCustomAdd}</button>
         {props.extra}
       </div>
