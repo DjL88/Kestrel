@@ -92,6 +92,12 @@ test('prompt box: a classical box is used only when it could be a subject; other
   const tap = samPromptFor({ box: { x: 0.5, y: 0.5, w: 0.1, h: 0.2 }, source: 'af-point' }, 100, 50).taps![0];
   assert.ok(Math.abs(tap.x - 55) < 1e-9 && Math.abs(tap.y - 30) < 1e-9 && tap.add);
   assert.ok(samPromptFor({ box: { x: 0.5, y: 0.5, w: 0.1, h: 0.2 }, source: 'detector' }, 100, 50).box);
+  assert.equal(samPromptFor({ box: { x: 0.5, y: 0.5, w: 0.1, h: 0.2 }, source: 'detector' }, 100, 50).taps, undefined);
+  // A box filling most of the frame (an airliner from below) also gets a point at its centre, so SAM does not answer the sky.
+  const large = samPromptFor({ box: { x: 0.09, y: 0.01, w: 0.85, h: 0.95 }, source: 'detector' }, 100, 50);
+  assert.ok(large.box);
+  assert.equal(large.taps?.length, 1);
+  assert.ok(Math.abs(large.taps![0].x - 51.5) < 1e-9 && Math.abs(large.taps![0].y - 24.25) < 1e-9 && large.taps![0].add);
 });
 
 test('AF-point prompt: the whole subject at the focus point, and the camera agreeing lifts a classical-box mask', () => {

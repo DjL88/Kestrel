@@ -1,3 +1,4 @@
+import { noticeAfterClear } from '../ui/utils/noticeTiming';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
 import { applyImportBatch, createImportHandoff, readPendingImport, writePendingImport, type ImportBatch, type ImportHandoff } from './importHandoff';
@@ -4972,7 +4973,7 @@ export function useEngineWorkspace(): { store: WorkspaceStore; actions: Workspac
     cancelTask: (id) => { tasks.cancel(Number(id)); },
     clearTask: (id) => { tasks.dismissFinished(Number(id)); setTaskHistory((current) => { const { [id]: _removed, ...rest } = current; return rest; }); },
     clearCompletedTasks: () => { tasks.clearFinished(); setTaskHistory({}); },
-    clearNotice: () => { setNotice(null); stub.actions.clearNotice(); },
+    clearNotice: (only) => { setNotice((current) => noticeAfterClear(current, only)); stub.actions.clearNotice(only); },
     showNotice: (message) => setNotice(message),
   };
   const unconnected = Object.fromEntries(NOT_CONNECTED.map((name) => [name, () => setNotice('That is not connected to the InFlight engine yet. Your photos and originals are unchanged.')])) as Partial<WorkspaceActions>;

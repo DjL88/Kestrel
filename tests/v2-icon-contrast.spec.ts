@@ -33,6 +33,18 @@ async function iconStrengths(page: Page) {
     await document.fonts.ready;
     await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
+  // Fonts are not the only late change: the zoom bar is right-aligned, so its icons move whenever the text beside them
+  // settles (the zoom percentage once the photo has drawn). Measuring mid-move put Fit at a fractional x (76%, about 1 run
+  // in 40). Wait until no icon has moved between two reads a little apart, then measure that settled layout.
+  const layout = () => page.locator('.inflight-v2 [data-icon]').evaluateAll((els) =>
+    els.map((el) => { const r = el.getBoundingClientRect(); return `${el.getAttribute('data-icon')}@${r.x},${r.y},${r.width}`; }).join('|'));
+  let previous = '';
+  await expect.poll(async () => {
+    const now = await layout();
+    const settled = now === previous;
+    previous = now;
+    return settled;
+  }, { message: 'the studio layout settles', intervals: [300], timeout: 30_000 }).toBe(true);
   const icons = page.locator('.inflight-v2 [data-icon]');
   const results: { name: string; size: number; strength: number }[] = [];
   for (const icon of await icons.all()) {
