@@ -104,6 +104,8 @@ test('Edit learning: Auto tuned to the person\'s own edits on this camera, said 
   const tuned = page.getByTestId('v3-auto-tuned');
   await expect(tuned).toBeVisible({ timeout: 30_000 });
   await expect(tuned).toContainText('Tuned to your last 6 edits on Nikon Z 8');
+  // Reset says what it resets to keyboard and screen-reader users too, not only in a mouse tooltip.
+  await expect(page.getByTestId('v3-auto-tuned-reset')).toHaveAccessibleDescription('Take your personal tuning off this photo (one Undo step)');
   await page.getByTestId('v3-auto-tuned-reset').click();
   await expect(tuned).toBeHidden();
 
@@ -124,9 +126,22 @@ test('Edit learning: Auto tuned to the person\'s own edits on this camera, said 
   expect(json.records.length).toBeGreaterThanOrEqual(6);
   expect(text).not.toContain('learn-1.jpg');
 
+  // The browser saves it as a download, and the receipt says so (only once it was handed over).
+  await expect(page.getByText("Handed to your browser's downloads")).toBeVisible();
+
+  // Keyboard: the confirmation takes focus on Cancel (the safe choice); Escape closes only it, not Settings, and focus
+  // goes back to Delete. After deleting, focus lands on the count, never lost to the top of the page.
   await page.getByTestId('v3-learn-delete').click();
+  await expect(page.getByTestId('v3-learn-delete-cancel')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-learn-delete-confirm')).toHaveCount(0);
+  await expect(page.getByTestId('v3-settings')).toBeVisible();
+  await expect(page.getByTestId('v3-learn-delete')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('v3-learn-delete-cancel')).toBeFocused();
   await page.getByTestId('v3-learn-delete-confirm').click();
   await expect(page.getByTestId('v3-learn-count')).toHaveText('Edits kept on this device: 0');
+  await expect(page.getByTestId('v3-learn-count')).toBeFocused();
   await expect(page.getByTestId('v3-learn-export')).toBeDisabled();
 });
 
