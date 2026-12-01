@@ -117,10 +117,16 @@ async function openTools(page: Page) {
 /** Go to a pick by its file name (the position line carries it). */
 async function goToPhoto(page: Page, name: string) {
   const prev = page.getByTestId('v3-edit-prev');
-  while (await prev.isEnabled()) await prev.click();
-  for (let i = 0; i < SHOOT.length; i += 1) {
-    if (((await page.getByTestId('v3-edit-position').textContent()) ?? '').includes(name)) break;
-    await page.getByTestId('v3-edit-next').click();
+  if (await prev.isVisible()) {
+    while (await prev.isEnabled()) await prev.click();
+    for (let i = 0; i < SHOOT.length; i += 1) {
+      if (((await page.getByTestId('v3-edit-position').textContent()) ?? '').includes(name)) break;
+      await page.getByTestId('v3-edit-next').click();
+    }
+  } else if (!((await page.getByTestId('v3-edit-position').textContent()) ?? '').includes(name)) {
+    // A phone's Edit top bar has no arrows (#2197): the up/down swipe and the ▦ Picks grid move between picks.
+    await page.getByTestId('v3-picks-open').click();
+    await page.getByTestId('v3-picks-grid').locator('.v3-pick').filter({ hasText: name }).click();
   }
   await expect(page.getByTestId('v3-edit-position')).toContainText(name);
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });

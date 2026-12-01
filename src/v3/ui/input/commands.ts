@@ -23,7 +23,13 @@ export type V3CommandId =
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
   | 'photo.nextToReview' | 'photo.prevToReview'
   | 'view.before' | 'view.zoom' | 'view.zoomIn' | 'view.zoomOut' | 'view.zoomEye' | 'view.picks'
-  | 'slider.up' | 'slider.down' | 'slider.upMore' | 'slider.downMore' | 'slider.reset';
+  | 'slider.up' | 'slider.down' | 'slider.upMore' | 'slider.downMore' | 'slider.reset'
+  // The desktop menu bar's own items (src/providers/v3MenuBridge.ts): no key of their own, so typing never changes.
+  | 'file.openFolder' | 'app.ownAi' | 'app.storage' | 'app.controls'
+  | 'photo.rate0' | 'photo.rate1' | 'photo.rate2' | 'photo.rate3' | 'photo.rate4' | 'photo.rate5'
+  | 'photos.selectAll' | 'photos.selectNone'
+  | 'edit.copyEdit' | 'edit.pasteEdit' | 'edit.reset'
+  | 'view.compare' | 'view.loupe' | 'view.filmstrip' | 'view.fullScreen';
 
 export type CommandGroup = 'places' | 'photo' | 'panels';
 
@@ -99,7 +105,36 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'slider.upMore', group: 'panels', label: 'cmdSliderUpMore', owner: 'shell', chords: [], worksInFields: true, allowRepeat: true },
   { id: 'slider.downMore', group: 'panels', label: 'cmdSliderDownMore', owner: 'shell', chords: [], worksInFields: true, allowRepeat: true },
   { id: 'slider.reset', group: 'panels', label: 'cmdSliderReset', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+
+  // The desktop menu bar's items (src-tauri/src/app_menu.rs through src/providers/v3MenuBridge.ts). No chords: the menu
+  // shows the standard ones itself (Ctrl/Cmd+A, Ctrl/Cmd+Shift+C …) and the places already answer those keys, so no
+  // key changes meaning. The place on screen runs each one it can; the menu greys out the rest.
+  { id: 'file.openFolder', group: 'places', label: 'addFolder', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'app.ownAi', group: 'places', label: 'ownAiHeading', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'app.storage', group: 'places', label: 'srcHeading', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'app.controls', group: 'places', label: 'controlsHeading', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
+  { id: 'photo.rate0', group: 'photo', label: 'cmdRate0', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate1', group: 'photo', label: 'cmdRate1', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate2', group: 'photo', label: 'cmdRate2', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate3', group: 'photo', label: 'cmdRate3', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate4', group: 'photo', label: 'cmdRate4', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photo.rate5', group: 'photo', label: 'cmdRate5', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photos.selectAll', group: 'photo', label: 'cmdSelectAll', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'photos.selectNone', group: 'photo', label: 'selectNone', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'edit.copyEdit', group: 'photo', label: 'cmdCopyEdit', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'edit.pasteEdit', group: 'photo', label: 'cmdPasteEdit', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'edit.reset', group: 'photo', label: 'resetOriginal', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.compare', group: 'photo', label: 'compare', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.loupe', group: 'photo', label: 'cmLarge', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.filmstrip', group: 'photo', label: 'filmstrip', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
+  { id: 'view.fullScreen', group: 'photo', label: 'fullScreen', owner: 'place', chords: [], worksInFields: false, allowRepeat: false },
 ];
+
+/** The six Rate commands (no stars to five), for a place to register in one go: `rate(stars)` on each press. */
+export const RATE_COMMANDS = ['photo.rate0', 'photo.rate1', 'photo.rate2', 'photo.rate3', 'photo.rate4', 'photo.rate5'] as const satisfies readonly V3CommandId[];
+export function rateCommands(rate: (stars: number) => void): Partial<Record<V3CommandId, (phase: 'press' | 'release') => void>> {
+  return Object.fromEntries(RATE_COMMANDS.map((id, stars) => [id, (phase: 'press' | 'release') => { if (phase === 'press') rate(stars); }]));
+}
 
 /** Each platform's own second key: Ctrl+Y redoes on Windows and Linux. */
 const PLATFORM_ALTERNATES: readonly { id: V3CommandId; chord: string; mac: boolean }[] = [

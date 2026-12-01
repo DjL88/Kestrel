@@ -375,6 +375,19 @@
 .v3-account-panel input { min-height: 48px; }
 .v3-account-panel [data-testid="welcome-sign-in"] button[type="submit"] { border-radius: 999px; }
 .v3-pro-panels { display: flex; flex-direction: column; gap: 16px; }
+/* Settings › Account once signed in. V2's "Ways to sign in" and "Your data" panels read these colours (their own
+   fallbacks are for V2's dark sheet, unreadable on V3's light theme). */
+.v3-account-details {
+  display: flex; flex-direction: column; gap: 12px;
+  --account-foreground: var(--text-primary); --account-muted: var(--text-secondary);
+  --account-border: var(--border-default); --account-field: var(--bg-surface-raised);
+}
+.v3-account-details p { margin: 0; }
+.v3-account-facts { display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.v3-account-details .v3-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.v3-account-details button { min-height: var(--v3-target, 44px); }
+.v3-account-details input { min-height: var(--v3-target, 44px); color: var(--text-primary); }
+.v3-account-details [data-testid="sign-in-methods"] > p, .v3-account-details [data-testid="account-data"] > p { overflow-wrap: anywhere; }
 
 /* ---------------------------------------------------------------- phone */
 .v3-shell[data-layout="phone"] .v3-add { padding: 20px 16px 24px; gap: 20px; }
