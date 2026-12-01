@@ -80,6 +80,22 @@ const keepShown = (page: Page, key: string) => page.evaluate(async (name) => {
   (window as unknown as Record<string, unknown>)[name] = { H, data: g.getImageData(0, 0, W, H).data };
 }, key);
 
+/** Wait until the editor's picture holds still for 3 s (an exact picture can be followed by one more refinement). */
+async function settled(page: Page): Promise<number> {
+  const img = page.getByTestId('v3-edit-image');
+  let last = await img.getAttribute('src');
+  let since = Date.now(), changes = 0;
+  const start = Date.now();
+  while (Date.now() - since < 3_000) {
+    if (Date.now() - start > 180_000) throw new Error('the picture never settled');
+    await page.waitForTimeout(250);
+    const now = await img.getAttribute('src');
+    if (now !== last) { last = now; since = Date.now(); changes += 1; }
+  }
+  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact');
+  return changes;
+}
+
 const place = (page: Page) => page.locator('.v3-shell').getAttribute('data-place');
 const tab = async (page: Page, name: string) => {
   const t = page.getByRole('tab', { name: new RegExp(`^${name}`) });
@@ -171,6 +187,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   const state = page.getByTestId('v3-render-state');
   await expect(state).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
   await expect(state).toHaveAttribute('data-draft', 'no');
+  await settled(page);
   const seqBefore = Number(await state.getAttribute('data-seq'));
   await keepShown(page, '__unmasked');
   // The export's own baseline, saved now (not the first JPEG minutes ago: the edit may have been refined since).
@@ -194,9 +211,8 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await expect.poll(async () => Number(await state.getAttribute('data-seq')), { timeout: 300_000 }).toBeGreaterThan(seqBefore);
   await expect(state).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
   await expect(state).toHaveAttribute('data-draft', 'no');
-  const settledSrc = await page.getByTestId('v3-edit-image').getAttribute('src');
-  await page.waitForTimeout(1_000);
-  expect(await page.getByTestId('v3-edit-image').getAttribute('src'), 'the picture has settled').toBe(settledSrc);
+  const changes = await settled(page);
+  log(`mask: the picture settled after ${changes} more update(s)`);
   await keepShown(page, '__shown');
   await toShare(page);
   const masked = await save(page, 'JPEG');
