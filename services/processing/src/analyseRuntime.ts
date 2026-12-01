@@ -4,8 +4,17 @@
  */
 import type { AnalyseRuntime, GraphSession } from './analyse';
 
+/** The few parts of onnxruntime-node used here, so type checks never need the package installed (it is the service's own dependency). */
+interface OrtTensor { data: unknown; dims: readonly number[] }
+interface OrtModule {
+  Tensor: new (type: 'float32' | 'int64', data: Float32Array | BigInt64Array, dims: number[]) => OrtTensor;
+  InferenceSession: { create(path: string, options: Record<string, unknown>): Promise<{ run(feeds: Record<string, OrtTensor>, outputs?: string[]): Promise<Record<string, OrtTensor>> }> };
+}
+/** Resolved at run time from services/processing/node_modules; the name is a variable so the app's type check does not follow it. */
+const ORT_MODULE = 'onnxruntime-node';
+
 export async function onnxRuntime(options: { threadsPerSession?: number } = {}): Promise<AnalyseRuntime> {
-  const ort = await import('onnxruntime-node');
+  const ort = await import(/* @vite-ignore */ ORT_MODULE) as OrtModule;
   const tensor = (value: { data: Float32Array | BigInt64Array; dims: readonly number[] }) =>
     value.data instanceof BigInt64Array ? new ort.Tensor('int64', value.data, [...value.dims]) : new ort.Tensor('float32', value.data, [...value.dims]);
   return {
