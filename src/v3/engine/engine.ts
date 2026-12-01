@@ -44,6 +44,7 @@ import {
   autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
 import { openPhotoStore } from './persistence';
+import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
@@ -135,6 +136,8 @@ interface Rec {
   sensorMeasureTried: boolean;
   /** The developed original's size once a develop has said it (the half develop gives it too): an edit of a small sensor then skips the half develop. */
   fullPixels: PixelSize | null;
+  /** A hash of the file's first bytes (measureCache.ts), so kept measures are only ever given back to this very file. */
+  fingerprint?: string | null;
   touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
   renderTimer: ReturnType<typeof setTimeout> | null;
   renderSeq: number;
@@ -191,6 +194,7 @@ export function createV3Engine(): V3Engine {
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const store = openPhotoStore();
+  const measureCache = openMeasureCache();
   // Native (every core) in the desktop app, WebAssembly in the browser (developService.ts).
   const develop = createDevelopService();
   const canDevelopRaw = develop.canDevelop();
@@ -292,6 +296,8 @@ export function createV3Engine(): V3Engine {
 
   /** Photos still arriving (not yet measured or found unreadable), for the benchmark's marks. */
   let arrivingCount = 0;
+  /** Photos whose measures came back from an earlier session (measureCache.ts) instead of being measured again. */
+  let keptMeasures = 0;
   let firstMeasuredMarked = false;
 
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
@@ -301,7 +307,7 @@ export function createV3Engine(): V3Engine {
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
-      if (arrivingCount === 0 && admitting() === 0) mark('v3:measured-all', { total: recs.length });
+      if (arrivingCount === 0 && admitting() === 0) mark('v3:measured-all', { total: recs.length, kept: keptMeasures });
     }
     changed();
   };
@@ -673,9 +679,16 @@ export function createV3Engine(): V3Engine {
     pumpMeasure();
   };
 
-  const applyMeasure = (rec: Rec, reply: MeasureReply) => {
+  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false) => {
     if (reply.type === 'measured') {
       if (rec.kind === 'heic') canDecodeHeic = true;
+      // Kept for the next session (only the original's own record; copies share it). A failure is never kept: tried again.
+      if (!fromCache && !rec.copyOf && rec.fingerprint && rec.kind !== 'unsupported') {
+        measureCache.write(rec.key, {
+          version: MEASURE_VERSION, fingerprint: rec.fingerprint, kind: rec.kind, exif: reply.exif, measures: reply.measures,
+          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(),
+        });
+      }
       setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
     } else {
       if (rec.kind === 'heic' && reply.problem === 'problemHeicNotSupported' && canDecodeHeic === null) canDecodeHeic = false;
@@ -788,16 +801,27 @@ export function createV3Engine(): V3Engine {
     if (!live(rec)) return;
     let head: Uint8Array | null = null;
     try {
-      head = isLinked(rec.file) ? await rec.file.head(HEAD_BYTES) : new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+      // The format check needs HEAD_BYTES; the first FINGERPRINT_BYTES also tell this file from any other (measureCache.ts).
+      head = isLinked(rec.file) ? await rec.file.head(FINGERPRINT_BYTES) : new Uint8Array(await rec.file.slice(0, FINGERPRINT_BYTES).arrayBuffer());
     } catch {
       head = null;
     }
     if (!live(rec)) return;
-    const kind = detectKind(rec.file.name, head);
+    const kind = detectKind(rec.file.name, head ? head.subarray(0, HEAD_BYTES) : null);
     rec.kind = kind;
     if (head === null) { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); return; }
     if (kind === 'unsupported') { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemUnsupportedFormat' }); scheduleRegroup(); return; }
     if (kind !== rec.photo.kind) setPhoto(rec, { kind });
+    rec.fingerprint = fingerprintOf(head, rec.file.size);
+    // Measured in an earlier session, this very file and the same way: shown at once, not measured again.
+    const kept = await measureCache.read(rec.key);
+    if (!live(rec)) return;
+    if (entryFits(kept, { fingerprint: rec.fingerprint, kind }) && rec.photo.stage === 'arriving') {
+      if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
+      keptMeasures += 1;
+      applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
+      return;
+    }
     measureQueue.push(rec);
     pumpMeasure();
   };
@@ -2703,6 +2727,7 @@ export function createV3Engine(): V3Engine {
 
   const clear = () => {
     void store.flush();
+    void measureCache.flush();
     forgetAll();
     changed();
   };
@@ -2710,6 +2735,7 @@ export function createV3Engine(): V3Engine {
   const dispose = () => {
     if (disposed) return;
     void store.flush();
+    void measureCache.flush();
     for (const slot of slots) slot.worker.terminate();
     slots.length = 0;
     forgetAll();
@@ -2722,6 +2748,7 @@ export function createV3Engine(): V3Engine {
     notifyScheduled = false;
     listeners.clear();
     store.close();
+    measureCache.close();
     pipeline.dispose();
     pipelineCache.close();
   };
