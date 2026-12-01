@@ -17,10 +17,12 @@ export type IconName =
   | 'best' | 'good' | 'review' | 'waiting' | 'keep' | 'reject' | 'burst' | 'pick' | 'star' | 'starFilled'
   | 'add' | 'folder' | 'tick' | 'warning' | 'left' | 'right' | 'undo' | 'redo' | 'reset' | 'export' | 'mask' | 'eye' | 'sensor'
   | 'zoomIn' | 'zoomOut' | 'fit' | 'drop' | 'choose' | 'edit' | 'shield' | 'restart' | 'shapes'
-  | 'compare' | 'copy' | 'eyeOff' | 'more' | 'formats' | 'selectPhotos' | 'minus' | 'grid' | 'focusMode' | 'expand' | 'collapse';
+  | 'compare' | 'copy' | 'eyeOff' | 'more' | 'formats' | 'selectPhotos' | 'minus' | 'grid' | 'focusMode' | 'expand' | 'collapse' | 'unsure';
 
 export function Icon({ name, size }: { name: IconName; size?: number }) {
   switch (name) {
+    // An outlined question mark: a suggestion that is not certain (never colour alone; always beside the words).
+    case 'unsure': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.3-1 .9-1 1.7" /><path d="M12 17h.01" /></Svg>;
     case 'best': return <Svg size={size}><circle cx="12" cy="9" r="6" /><path d="M8.5 14 7 22l5-3 5 3-1.5-8" /></Svg>;
     case 'good': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></Svg>;
     case 'review': return <Svg size={size}><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" /><circle cx="12" cy="12" r="3" /></Svg>;
