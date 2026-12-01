@@ -276,6 +276,7 @@ async function run(job: Queueable, waitedMs: number) {
     post({ type: 'started', job: job.job, waitedMs });
     if (job.type === 'analyse') await analyse(job);
     else if (job.type === 'adopt') adopt(job);
+    else if (job.type === 'outline') await outline(job);
     else if (job.type === 'render') await render(job);
     else if (job.type === 'encode') await encode(job);
     else if (job.type === 'proxy') await proxy(job);
@@ -286,6 +287,28 @@ async function run(job: Queueable, waitedMs: number) {
     const message = error instanceof Error && /^(msg|problem)[A-Z]/.test(error.message) ? error.message : 'msgEditFailed';
     post({ type: 'error', job: job.job, message });
   }
+}
+
+/**
+ * A late subject outline (protocol.ts OutlineJob): the subject found again on the kept working copy, exactly as
+ * `analyse` finds it when the outline is in (classical first, then the outline checked against it). The automatic
+ * recipe is not worked out again here; the engine decides whether and how the new subject is used.
+ */
+async function outline(job: Extract<EditJob, { type: 'outline' }>) {
+  const work = working.get(job.id);
+  if (!work) { post({ type: 'missing', job: job.job, id: job.id }); return; }
+  const small = shrinkRgb16(work, ANALYSIS_EDGE);
+  const rgba = rgb16ToRgba(small);
+  let classical: SubjectFound | null = null;
+  try { classical = findSubjectClassical({ rgba, width: small.width, height: small.height, focusBox: job.focusBox }); } catch { classical = null; }
+  const outlined = subjectFromOutline(job.outline, rgba, small.width, small.height, classical);
+  if (!outlined || outlined.method !== 'sam2.1' || outlined.confidence === 'low') {
+    post({ type: 'outlined', job: job.job, id: job.id, subject: null, mask: null });
+    return;
+  }
+  const found: AutoSubject = { grid: outlined.grid, weights: outlined.weights, box: outlined.box, confidence: outlined.confidence, coverage: outlined.coverage, method: 'subject-outline' };
+  const mask = await maskOverlay(rgba, small.width, small.height, outlined.weights);
+  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height), mask });
 }
 
 const queue = new LaneQueue<Queueable>();
