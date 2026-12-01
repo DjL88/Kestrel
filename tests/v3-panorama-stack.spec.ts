@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 
 // InFlight V3 › Choose › Combine… (a preview, Settings › Combine photos): several selected photos made into one NEW
 // photo, a panorama or a focus stack, with V2's own stitcher and stacker. It runs in Jobs; the new photo joins the
@@ -74,7 +74,7 @@ async function addFrames(page: Page, names: string[], data: string[]) {
 
 /** Settings › Combine photos: the preview switch, off until turned on. */
 async function turnOnCombine(page: Page) {
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'own'); // the Combine photos switch is under Bring your own
   const sheet = page.getByTestId('v3-settings');
   await expect(sheet).toBeVisible();
   const toggle = sheet.getByTestId('v3-combine-switch');

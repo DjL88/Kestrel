@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 /**
  * Add › Shoot tethered, with a watched folder (the source a browser can use; USB and camera Wi-Fi need the desktop app
@@ -30,15 +31,9 @@ async function standInFolder(page: Page) {
   });
 }
 
-/** Settings: on a phone it is in the top bar's ⋯ menu, on a computer in the rail. */
+/** Settings › Bring your own, where the Shoot tethered preview switch is (Settings is a page of tabs since #2223). */
 async function openSettings(page: Page) {
-  const more = page.getByTestId('v3-more-menu');
-  if (await more.isVisible()) {
-    await more.click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-  } else {
-    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-  }
+  await openV3SettingsTab(page, 'own');
 }
 
 const shoot = (page: Page, name: string, colour: string, at: number) =>

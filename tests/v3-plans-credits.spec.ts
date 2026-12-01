@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 import { readFileSync } from 'node:fs';
 import { toShare } from './v3-share-helpers';
 
@@ -17,15 +18,9 @@ async function switchOn(page: Page, extra: Record<string, string> = {}) {
   }, { key: PLANS_ON, more: extra });
 }
 
-/** Settings: on a phone it is in the top bar's ⋯ menu, on a computer in the rail. */
+/** Settings › Account, where the plan and the account section are (Settings is a page of tabs since #2223). */
 async function openSettings(page: Page) {
-  const more = page.getByTestId('v3-more-menu');
-  if (await more.isVisible()) {
-    await more.click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-  } else {
-    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-  }
+  await openV3SettingsTab(page, 'account');
 }
 
 /** The phone keeps the finishing panel in a sheet; open it when it is not already showing. */
