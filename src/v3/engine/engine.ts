@@ -32,7 +32,7 @@ import { closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevel
 import { regionFor, regionSafe } from './regionDetail';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
-import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
+import { developRawFor, rgb16Size, type HalfDeveloped, type PixelSize } from './rawSource';
 import { takeDevelopedAhead } from './developAhead';
 import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
@@ -372,11 +372,19 @@ export function createV3Engine(): V3Engine {
   // Opt-in hybrid pipeline: the half-size develop of picks may run on the processing service when Settings › Cloud
   // processing › Edit previews is on and it is estimated faster; on any failure it runs here (providers/hybridPipeline.ts).
   const serviceAbout = createAboutCache(() => readProcessingSettings().endpoint, (at) => fetchServiceAbout(at));
-  // Desktop (native develop): the pipeline gets no develop of its own, so it never spends a core and the memory of a
-  // WebAssembly half develop that no edit would use (pipelineDevelops); its develop stage is then skipped, not waited on.
+  // Desktop (native develop): the pipeline never runs a WebAssembly half develop that no edit would use (pipelineDevelops).
+  // Its develop stage runs only for pre-warm: the likely picks get the native half develop the edit opens anyway, at the
+  // lowest urgency, and the edit takes it (developedAhead); every other photo's develop stage is skipped at once.
+  const nativePrewarmDevelop = async (id: string): Promise<HalfDeveloped | null> => {
+    const rec = byId.get(id);
+    if (!rec || !likely.has(id) || rec.kind !== 'raw' || !canDevelopRaw) return null;
+    const file = await bytesOf(rec);
+    mark('v3:prewarm-develop', { id, route: 'native' });
+    return develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size) });
+  };
   const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
     ...runners,
-    develop: !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
+    develop: develop.route() === 'native' ? nativePrewarmDevelop : !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
