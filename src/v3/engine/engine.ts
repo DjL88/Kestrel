@@ -27,7 +27,7 @@ import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem }
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
 import { RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
-import { createDevelopService } from './developService';
+import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
@@ -324,9 +324,11 @@ export function createV3Engine(): V3Engine {
   // Opt-in hybrid pipeline: the half-size develop of picks may run on the processing service when Settings › Cloud
   // processing › Edit previews is on and it is estimated faster; on any failure it runs here (providers/hybridPipeline.ts).
   const serviceAbout = createAboutCache(() => readProcessingSettings().endpoint, (at) => fetchServiceAbout(at));
+  // Desktop (native develop): the pipeline gets no develop of its own, so it never spends a core and the memory of a
+  // WebAssembly half develop that no edit would use (pipelineDevelops); its develop stage is then skipped, not waited on.
   const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
     ...runners,
-    develop: withHybridHalfDevelop(runners.develop, {
+    develop: !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,

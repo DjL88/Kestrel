@@ -59,6 +59,17 @@ test('the full chain for a pick: boxes fused with the AF point, labels, species,
   assert.equal(p.takeDevelop('a'), null, 'handed over once');
 });
 
+test('desktop (native develop): with no develop runner a RAW pick\'s develop is skipped, and its edit still runs at once', async () => {
+  const log: string[] = [];
+  const runners = { ...stubRunners(log), develop: undefined };
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a', { role: 'pick' }));
+  await settle();
+  assert.deepEqual(p.readiness('a'), { subject: 'done', labels: 'done', species: 'done', mask: 'done', develop: 'skipped', edit: 'done', readyToEdit: true });
+  assert.ok(!log.includes('develop'), 'no WebAssembly half develop is run');
+  assert.equal(p.takeDevelop('a'), null, 'nothing to hand over: the edit develops natively');
+});
+
 test('ordinary frames get boxes and labels only; species and mask wait until the photo is best or picked', async () => {
   const log: string[] = [];
   const p = createPhotoPipeline({ plan, runners: stubRunners(log) });

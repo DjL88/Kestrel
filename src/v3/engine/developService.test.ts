@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createDevelopService, type DevelopDeps } from './developService';
+import { createDevelopService, pipelineDevelops, type DevelopDeps } from './developService';
 import { RawDevelopTimedOut } from '../../providers/rawWasm';
 
 function fakes(native: boolean, web: boolean, nativeResult?: Promise<ArrayBuffer>) {
@@ -129,4 +129,10 @@ test('a working native develop never touches WebAssembly or the fallback, and th
   await createDevelopService(browser.deps).developHalf(raw, { timeoutMs: 7, onFallback: () => { told += 1; } });
   assert.deepEqual(browser.calls, ['wasm:7', 'wasm-half:7']);
   assert.equal(told, 0);
+});
+
+test('the pipeline runs its own half develop only where edits use WebAssembly: never beside the native develop', () => {
+  assert.equal(pipelineDevelops('wasm'), true, 'browser, phone, tablet: unchanged');
+  assert.equal(pipelineDevelops('native'), false, 'desktop app: its WebAssembly half develop would never be used');
+  assert.equal(pipelineDevelops('none'), false);
 });
