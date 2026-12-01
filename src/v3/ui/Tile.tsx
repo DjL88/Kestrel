@@ -48,10 +48,13 @@ export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameInd
  * label-content-name-mismatch), then what the tile shows only as shapes or not at all: the burst in words, the stars,
  * the camera's rating, the subject and "Selected".
  */
-export function tileLabel(photo: V3Photo, selected = false, compact = false): string {
+export function tileLabel(photo: V3Photo, selected = false, compact = false, burstOpen = false): string {
   const parts: string[] = [photo.name];
   if (!photo.thumbUrl) parts.push(photo.stage === 'unreadable' ? T.unreadable : T.noPreview);
-  parts.push(photo.groupSize > 1 ? `${tierWord(photo).word} ${say('chBurstCount', { count: photo.groupSize })}` : tierWord(photo).word);
+  // A folded burst shows "×4" after the tier; a burst opened in place shows this frame's rank ("Best", "2 of 4").
+  const burstShown = photo.groupSize <= 1 ? null : !burstOpen ? say('chBurstCount', { count: photo.groupSize })
+    : photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize });
+  parts.push(burstShown ? `${tierWord(photo).word} ${burstShown}` : tierWord(photo).word);
   if (photo.decision === 'keep') parts.push(T.chKept);
   if (photo.decision === 'reject') parts.push(T.chSetAside);
   if (photo.picked) parts.push(T.chPick);
@@ -122,7 +125,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
       id={tileDomId(photo.id)}
       role="option"
       aria-selected={selecting ? checked : selected}
-      aria-label={tileLabel(photo, selecting && checked, compact)}
+      aria-label={tileLabel(photo, selecting && checked, compact, burstOpen)}
       data-testid="v3-tile"
       data-tier={photo.tier ?? 'none'}
       data-photo-id={photo.id}
@@ -155,19 +158,22 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             <span className={`v3-tick${checked ? ' is-on' : ''}`} aria-hidden="true">{checked ? <Icon name="tick" size={12} /> : null}</span>
           )}
           <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
+          {/* A real space between the tier and the burst word, so the words read apart (and match the tile's name). */}
+          {photo.groupSize > 1 && ' '}
           {photo.groupSize > 1 && (burstOpen ? (
             <span className="v3-badge-word v3-burst-count" data-testid="v3-tile-rank">
               {photo.groupRank === 0 && <Icon name="best" size={13} />}
               <span>{photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize })}</span>
             </span>
           ) : onExpand ? (
-            // A button for a mouse or a finger; the keyboard has "Show all" in the bar above the grid.
-            <button type="button" tabIndex={-1} className="v3-badge-word v3-burst-count v3-burst-expand" data-testid="v3-burst-expand"
-              title={say('bxShowAll', { count: photo.groupSize })} aria-label={say('bxShowAll', { count: photo.groupSize })}
+            // A click target for a mouse or a finger, not a nested control (axe nested-interactive): the keyboard and
+            // screen readers have "Show all" in the bar above the grid.
+            <span className="v3-badge-word v3-burst-count v3-burst-expand" data-testid="v3-burst-expand"
+              title={say('bxShowAll', { count: photo.groupSize })}
               onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
               onClick={(event) => { event.stopPropagation(); onExpand(photo.id); }}>
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
-            </button>
+            </span>
           ) : (
             <span className="v3-badge-word v3-burst-count" title={say('burstOf', { count: photo.groupSize })}>
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
