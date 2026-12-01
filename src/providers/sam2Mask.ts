@@ -41,12 +41,20 @@ function load(): Promise<Loaded> {
     const [enc, dec] = await Promise.all([
       // The encoder (the slow step, about 11 s a photo on one WebAssembly thread) runs natively in the desktop app, about
       // ten times faster (src/providers/nativeSession.ts); elsewhere, or if that cannot open, in its own worker on threads
-      // from the core budget where the page is cross-origin isolated (one thread if they cannot start).
+      // from the core budget where the page is cross-origin isolated (one thread if they cannot start). Only ever in a
+      // worker, so its graph and weights are handed over rather than copied (never held twice here), and read again if
+      // the worker on threads cannot load them and one thread is tried.
       createModelSession(`${SAM21_TINY.id}.encoder`, { model: SAM21_TINY, graph: 'encoder', external: [{ role: 'encoderdata', path: SAM21_EXTERNAL_DATA.encoder.path }] }, read,
-        async () => createOffThreadSession(`${SAM21_TINY.id}.encoder`, await read('encoder'), {
-          onLost, onThisThreadFallback: false, externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: await read('encoderdata') }],
-          plan: ortPlanForHeavyWorker(),
-        })),
+        async () => {
+          const encoderFiles = async () => ({
+            bytes: await read('encoder'), externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: await read('encoderdata') }],
+          });
+          const first = await encoderFiles();
+          return createOffThreadSession(`${SAM21_TINY.id}.encoder`, first.bytes, {
+            onLost, onThisThreadFallback: false, externalData: first.externalData, handOver: true, reread: encoderFiles,
+            plan: ortPlanForHeavyWorker(),
+          });
+        }),
       // The decoder too, natively in the desktop app: the encoder's reading stays on the native side, so each tap sends
       // only its points (measured: about 30 ms a tap on 4 threads, against 0.25-0.3 s in the worker).
       createModelSession(`${SAM21_TINY.id}.decoder`, { model: SAM21_TINY, graph: 'decoder', external: [{ role: 'decoderdata', path: SAM21_EXTERNAL_DATA.decoder.path }] }, read,
