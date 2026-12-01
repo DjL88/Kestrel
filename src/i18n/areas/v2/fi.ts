@@ -2219,6 +2219,7 @@ export const fi: AreaTranslation<typeof source> = {
     role: {
       detector: 'Löytää kohteet',
       detectorTandem: 'Toinen kohteiden etsijä',
+      eyes: "Eläinten silmät",
       mask: 'Kohteen maski',
       fineEdges: "Hienot kohteen reunat",
       speciesCheck: "Toinen mielipide lajista",

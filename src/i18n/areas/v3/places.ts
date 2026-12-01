@@ -49,16 +49,6 @@ export const places = {
   msgNothingToStep: "No slider in use yet. Click a slider first, then the dial changes it.",
   // Zoom to eye (Edit's E): only where the view went, never a claim that the eye is sharp.
   zoomEye: "Zoom to eye",
-  msgZoomEye: "100%, centred on a likely eye. Focus is not checked.",
-  msgZoomNoEyeSubject: "No eye found: 100%, centred on the subject.",
-  msgZoomNoEyeFocus: "No eye or subject found: 100%, centred on the camera's focus point.",
-  msgZoomNoEyeMiddle: "No eye or subject found: 100%, centred on the middle.",
-  msgZoomPossibleEye: "100%, centred on a possible eye. Check it; focus is not checked.",
-  msgZoomNoEyeLooked: "No eye looked for: 100%, centred on the subject.",
-  msgZoomStillFocus: "Still looking for the subject: 100%, centred on the camera's focus point.",
-  msgZoomStillMiddle: "Still looking for the subject: 100%, centred on the middle.",
-  msgZoomNotLookedFocus: "Subject not looked for: 100%, centred on the camera's focus point.",
-  msgZoomNotLookedMiddle: "Subject not looked for: 100%, centred on the middle.",
 
   // Key sheet
   keySheetTitle: "Keys",
@@ -95,6 +85,16 @@ export const places = {
   cmdSliderUpMore: "Slider in use: ten steps up",
   cmdSliderDownMore: "Slider in use: ten steps down",
   cmdSliderReset: "Slider in use: back to Auto",
+  // The desktop menu bar's Photo › Rate and Edit items (src/providers/v3MenuBridge.ts); no key of their own.
+  cmdRate0: "No stars",
+  cmdRate1: "1 star",
+  cmdRate2: "2 stars",
+  cmdRate3: "3 stars",
+  cmdRate4: "4 stars",
+  cmdRate5: "5 stars",
+  cmdSelectAll: "Select all photos",
+  cmdCopyEdit: "Copy edit",
+  cmdPasteEdit: "Paste edit",
 
   // Settings
   settingsTitle: "Settings",
@@ -131,6 +131,7 @@ export const places = {
   gesturePinch: "Pinch to zoom",
   gestureDoubleTap: "Double-tap for 100%",
   gestureHold: "Press and hold for before",
+  gestureTwoFingerTap: "Two-finger tap for full screen",
   languageHeading: "Language",
   languageRestart: "Changing the language restarts InFlight. Your decisions are kept; add the same photos again to carry on.",
   controlsHeading: "Controls",
@@ -150,7 +151,7 @@ export const places = {
   learn: "Learn",
   learnWaiting: "Press the button on your device now. Esc cancels.",
   useFunctionKeys: "Use F13 to F21, which never clash with typing",
-  gamepadSwitch: "Use a game controller (the same map as the V2 studio)",
+  gamepadSwitch: "Use a game controller",
   gamepadConnected: "Connected: {name}",
   gamepadNone: "No controller seen yet. Press a button on it.",
   nothing: "Nothing",

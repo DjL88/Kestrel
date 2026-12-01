@@ -21,6 +21,12 @@
  *    person has already chosen from needs no other suggestion), then by detail on the subject in the camera's larger
  *    preview when measured (cullDetail.ts; frames within 5 % of the best are tied), then by score in whole points, ties
  *    by order.
+ *  - Subject seen: when the subject models ran and found nothing in a frame ('no'), that frame ranks below every frame
+ *    of its burst with a subject (or not yet known), before detail: a still, sharp branch after the bird has flown
+ *    measures more fine detail than the bird itself, and was named Best (owner, 1 Dec 2026, kingfishers). When another
+ *    frame of its scene has a subject, the empty frame is marked `subjectElsewhere`: never Best (shootPicks.ts tierFor
+ *    caps it to "To look at"), never rejected or hidden. Unknown (models off, not finished, refused) counts as present,
+ *    so with no models the order is exactly as before.
  *
  * Deterministic: the same items always give the same groups.
  */
@@ -39,7 +45,14 @@ export interface GroupInput {
   dhashMask?: string;
   /** Optional: where the subject is (centre of the focus window, fractions of the frame), when the camera says. */
   subjectAt?: [number, number];
+  /**
+   * Optional: did the subject models find a subject in this frame (v3/engine/found.ts subjectSeenFrom)? 'yes' a detector
+   * box at the camera's focus box, 'no' the boxes model ran and found nothing (the focus box alone is not a subject),
+   * 'unknown' otherwise (a box only away from the focus box may be the background, so it is never 'yes').
+   */
+  subjectSeen?: SubjectSeen;
 }
+export type SubjectSeen = 'yes' | 'no' | 'unknown';
 export interface GroupPlace {
   groupId: string; groupRank: number; groupSize: number; scene: number;
   /** How many frames of the burst are equally sharp at the top (within 5 %), when more than one: "several equally sharp". */
@@ -51,6 +64,11 @@ export interface GroupPlace {
    * keeps or rejects. 0 is the measured best of the group: the tier's Best follows this, never a choice (V3 section 9).
    */
   measuredRank: number;
+  /**
+   * True when the models found no subject in this frame but found one in another frame of its scene (the bird flew off
+   * the branch): it is never Best, and its tile says "No subject found". Absent otherwise (always absent with no models).
+   */
+  subjectElsewhere?: true;
 }
 
 export const BURST_GAP_MS = 1500;
@@ -138,6 +156,8 @@ function subBurstEnds(group: Group, item: GroupInput, at: number): boolean {
 }
 
 const scoreOf = (item: GroupInput) => (finite(item.score) ? item.score : -Infinity);
+/** 1 when the models found no subject in the frame, else 0 (seen or unknown: unknown counts as present). */
+const emptyOf = (item: GroupInput) => (item.subjectSeen === 'no' ? 1 : 0);
 
 /** Place every photo in a group and a scene. Keys are the input ids; a repeated id is placed once (its first entry). */
 export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace> {
@@ -226,6 +246,8 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
   let previous: Group | null = null;
   let previousLab: [number, number, number] | null = null;
   const runFirst = new Map<number, string>();
+  const sceneOf = new Map<Group, number>();
+  const sceneHasSubject = new Set<number>();
   for (const group of groups) {
     const lab = meanLabOf(group.members);
     if (previous && previousLab) {
@@ -234,21 +256,33 @@ export function groupShoot(items: readonly GroupInput[]): Map<string, GroupPlace
     }
     previous = group;
     previousLab = lab;
+    sceneOf.set(group, scene);
+    if (group.members.some((m) => m.subjectSeen === 'yes')) sceneHasSubject.add(scene);
+  }
+  for (const group of groups) {
+    const scene = sceneOf.get(group)!;
 
     const groupId = group.members.slice().sort((a, b) => a.order - b.order)[0].id;
     if (!runFirst.has(group.run)) runFirst.set(group.run, groupId);
     // Detail on the subject first (cullDetail.ts: measured on the camera's larger preview, where frames of one burst
     // really differ; background clutter, a subject cut by the edge or too small count against it), in bands of 5 % of
     // the best so noise never decides; then the score in whole points (a tenth of a point is noise too); then order.
-    const sharpest = Math.max(0, ...group.members.map((m) => (finite(m.detail) ? m.detail : 0)));
+    // A frame the models found empty comes after every frame with a subject (or not yet known), before detail: the
+    // sharpest frame of a burst can be the bare branch once the bird has gone. The 5 % bands are measured among the
+    // frames with a subject, so an empty frame's detail never sets the bar for them.
+    const withSubject = group.members.filter((m) => !emptyOf(m));
+    const contenders = withSubject.length ? withSubject : group.members;
+    const sharpest = Math.max(0, ...contenders.map((m) => (finite(m.detail) ? m.detail : 0)));
     const detailBand = (m: GroupInput) => (sharpest > 0 && finite(m.detail) ? Math.floor(Math.max(0, 1 - m.detail / sharpest) / DETAIL_TIE) : 0);
-    const measuredOrder = (a: GroupInput, b: GroupInput) => detailBand(a) - detailBand(b)
+    const measuredOrder = (a: GroupInput, b: GroupInput) => emptyOf(a) - emptyOf(b) || detailBand(a) - detailBand(b)
       || Math.floor(scoreOf(b)) - Math.floor(scoreOf(a)) || a.order - b.order;
     const ranked = group.members.slice().sort((a, b) => standingOf(b) - standingOf(a) || measuredOrder(a, b));
     const measuredRank = new Map(group.members.slice().sort(measuredOrder).map((member, rank) => [member.id, rank]));
-    const tied = sharpest > 0 ? group.members.filter((m) => finite(m.detail) && detailBand(m) === 0).length : 0;
+    const tied = sharpest > 0 ? contenders.filter((m) => finite(m.detail) && detailBand(m) === 0).length : 0;
+    const subjectHere = sceneHasSubject.has(scene);
     ranked.forEach((member, rank) => places.set(member.id, {
       groupId, groupRank: rank, groupSize: ranked.length, scene, sequenceId: runFirst.get(group.run)!, measuredRank: measuredRank.get(member.id)!, ...(tied > 1 ? { tiedTop: tied } : {}),
+      ...(subjectHere && emptyOf(member) ? { subjectElsewhere: true as const } : {}),
     }));
   }
   return places;

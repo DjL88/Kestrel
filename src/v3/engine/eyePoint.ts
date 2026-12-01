@@ -9,11 +9,12 @@
  * area". Measured on public-domain dipper, robin, heron and fox photos: the classical subject was a broad sharp region
  * (rock, water, snow) covering 40% or more of the frame, and the eye finder then took a dark spot on the rock. So the eye
  * is looked for only inside a region that is the animal (in this order: the SAM 2.1 outline, a model detector's box, the
- * area round the camera's AF point, a compact classical subject), and only a distinct ('likely') eye is used. Otherwise
- * Zoom to eye says no eye was found and centres on that subject, never on a guess.
+ * area round the camera's AF point, a compact classical subject), and only a distinct ('likely') eye is used. Zoom to
+ * eye itself (owner, 1 Dec 2026) now uses the animal eyes pack in the same regions (eyeZoomChain.ts), then the focus
+ * area, then the middle.
  */
 import { findEye, lumaOf } from '../../core/eyeFinder';
-import type { V3AutoResult, V3Box, V3EditStatus, V3Found, V3Point, V3SubjectResult } from '../contract';
+import type { V3AutoResult, V3Box, V3Found, V3SubjectResult } from '../contract';
 
 export type V3Eye = NonNullable<V3SubjectResult['eye']>;
 export type EyeRegion = NonNullable<V3Eye['within']>;
@@ -108,23 +109,7 @@ export function eyeInSubject(
 }
 
 /**
- * Where Zoom to eye centres, and what is there (for the words that say so). 'eye' is a distinct eye found inside a region
- * known to be the animal. 'subject' means it looked there and found none; 'subjectNotLooked' means no eye was looked for
- * in that subject. 'focus' and 'middle' mean the analysis ran and found no subject it can trust; the 'StillLooking' and
- * 'NotLooked' forms mean the analysis has not finished, or never ran, so nothing is missing.
- */
-export type EyeZoomOn =
-  | 'eye' | 'subject' | 'subjectNotLooked'
-  | 'focus' | 'middle' | 'focusStillLooking' | 'middleStillLooking' | 'focusNotLooked' | 'middleNotLooked';
-export interface EyeZoomTarget extends V3Point { on: EyeZoomOn }
-
-const inside = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
-const centreOf = (box: V3Box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
-const STILL_LOOKING: readonly V3EditStatus[] = ['queued', 'developing', 'editing'];
-const REGIONS: readonly EyeRegion[] = ['outline', 'detector', 'focus', 'subject'];
-
-/**
- * The subject box Zoom to eye may centre on, best first: the outline's box, a model detector's box, the AF point, a
+ * The subject box the animal eyes pack looks in for Zoom to eye (eyeZoomChain.ts), best first: the outline's box, a model detector's box, the AF point, a
  * compact classical subject. A broad classical "sharp region" is not used: it is as often the bank behind the bird.
  */
 export function trustedSubjectBox(
@@ -138,29 +123,4 @@ export function trustedSubjectBox(
   if (finiteBox(focusBox)) return { box: focusBox, from: 'focus' };
   if (subject && compactSubject(subject)) return { box: subject.box, from: 'subject' };
   return null;
-}
-
-/**
- * The eye when a distinct one was found inside a region known to be the animal; else that subject's centre; else the
- * camera's focus box; else the middle. What the automatic edit found is used only once it has landed (`auto`); before
- * that, nothing is said to be missing. An eye from before regions were recorded (no `within`), or a 'possible' one, is
- * not used.
- */
-export function eyeZoomTarget(
-  edit: { status: V3EditStatus; auto: Pick<V3AutoResult, 'subject'> | null } | null | undefined,
-  focusBox: V3Box | null | undefined,
-  found: Pick<V3Found, 'subject'> | null = null,
-): EyeZoomTarget {
-  const auto = edit?.auto;
-  const eye = auto?.subject?.eye;
-  if (eye && eye.confidence === 'likely' && eye.within && REGIONS.includes(eye.within) && inside(eye.x) && inside(eye.y)) {
-    return { x: eye.x, y: eye.y, on: 'eye' };
-  }
-  const trusted = trustedSubjectBox(auto, found, focusBox);
-  // Looked (null), or a stale/possible eye that is not used: either way no eye is offered. Not looked: undefined.
-  const looked = eye !== undefined;
-  if (trusted && trusted.from !== 'focus') return { ...centreOf(trusted.box), on: looked ? 'subject' : 'subjectNotLooked' };
-  const still = auto ? '' : edit && STILL_LOOKING.includes(edit.status) ? 'StillLooking' : 'NotLooked';
-  if (finiteBox(focusBox)) return { ...centreOf(focusBox), on: `focus${still}` };
-  return { x: 0.5, y: 0.5, on: `middle${still}` };
 }

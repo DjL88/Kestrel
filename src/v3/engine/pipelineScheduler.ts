@@ -155,12 +155,14 @@ export class PipelineScheduler<T = unknown> {
   }
 
   /** Drop a photo's waiting tasks and abort its running ones. */
-  cancel(photo: string): void {
-    const dropped = this.waiting.filter((w) => w.task.photo === photo);
-    this.waiting = this.waiting.filter((w) => w.task.photo !== photo);
+  cancel(photo: string, stages?: readonly PipelineStage[]): void {
+    // With `stages`, only those of the photo's tasks (a photo set aside lets its develop and edit go, not its analyses).
+    const hit = (task: PipelineTask) => task.photo === photo && (!stages || stages.includes(task.stage));
+    const dropped = this.waiting.filter((w) => hit(w.task));
+    this.waiting = this.waiting.filter((w) => !hit(w.task));
     for (const w of dropped) w.reject(abortError());
-    for (const r of this.runningTasks) if (r.task.photo === photo) r.controller.abort(abortError());
-    this.urgencies.delete(photo);
+    for (const r of this.runningTasks) if (hit(r.task)) r.controller.abort(abortError());
+    if (!stages) this.urgencies.delete(photo);
     this.pump();
   }
 
