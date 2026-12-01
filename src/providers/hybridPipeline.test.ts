@@ -119,7 +119,7 @@ test('back online: new items go to the cloud again', async () => {
 test('the engine wrapper: off by default never touches the network; on, it asks about once and routes', async () => {
   const deviceCalls: string[] = [];
   const device = async (id: string) => { deviceCalls.push(id); return { picture: new ArrayBuffer(8), fullSize: null }; };
-  const host = { fileOf: () => new Blob([new Uint8Array(10)]), megapixelsOf: () => 45, onScreen: () => false, waiting: () => 4 };
+  const host = { fileOf: () => new Blob([new Uint8Array(10)]), megapixelsOf: () => 45, onScreen: () => false, batch: () => [{ id: 'a', bytes: 10 }] };
   let asked = 0;
   const about = createAboutCache(() => 'http://127.0.0.1:8787', async () => { asked += 1; return service; });
   const off = withHybridHalfDevelop(device, host, about, { settings: () => ({ cloudEnabled: false, endpoint: null }) })!;
@@ -140,4 +140,84 @@ test('the about cache asks at most once a minute per address', async () => {
   clock += 31_000; cache.refresh();
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(asked, 2);
+});
+
+// ---------------------------------------------------------------- per-batch consent (the Settings switch only makes it eligible)
+
+import { createStageConsents } from './stageConsent';
+import type { Connectivity } from './connectivity';
+
+function halfPicture(): ArrayBuffer {
+  const buffer = new ArrayBuffer(8 + 2 * 2 * 6);
+  const view = new DataView(buffer);
+  view.setUint32(0, 2, true); view.setUint32(4, 2, true);
+  return buffer;
+}
+
+async function wrapperHarness() {
+  let endpoint = 'http://127.0.0.1:8787';
+  const consents = createStageConsents();
+  const sent: string[] = [];
+  const deviceRuns: string[] = [];
+  const fetcher = (async (url: string) => {
+    sent.push(url);
+    return new Response(halfPicture(), { headers: { 'x-inflight-stage': JSON.stringify({ stage: 'develop-half', width: 2, height: 2, fullSize: { width: 4, height: 4 } }) } });
+  }) as unknown as typeof fetch;
+  const about = createAboutCache(() => endpoint, async () => service);
+  about.refresh();
+  await new Promise((r) => setTimeout(r, 0));
+  const connectivity = link() as unknown as Connectivity;
+  const ledger = createLedger();
+  // The stage switched on in Settings (eligible) — but nothing confirmed.
+  const switches = { version: 1, on: { 'develop-half': 1 } };
+  const store = new Map<string, string>([['inflight.processing.stages.v1', JSON.stringify(switches)]]);
+  (globalThis as unknown as { localStorage: unknown }).localStorage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) };
+  const batch = ['a', 'b', 'c'].map((id) => ({ id, bytes: 60_000_000 }));
+  const run = withHybridHalfDevelop(async (id) => { deviceRuns.push(id); return { picture: halfPicture(), fullSize: null }; }, {
+    fileOf: () => new Blob([new Uint8Array(1000)]), megapixelsOf: () => 45, onScreen: () => false, batch: () => batch,
+  }, about, { settings: () => ({ cloudEnabled: true, endpoint }), connectivity: () => connectivity, ledger, consents, fetch: fetcher, token: () => null })!;
+  return { run, consents, sent, deviceRuns, ledger, about, setEndpoint: (next: string) => { endpoint = next; } };
+}
+
+test('switched on in Settings but not confirmed: nothing is sent, the photo runs here, and the batch is asked for', async () => {
+  const h = await wrapperHarness();
+  await h.run('a', new AbortController().signal);
+  assert.deepEqual(h.sent, [], 'no request carries a photo before the person confirms');
+  assert.deepEqual(h.deviceRuns, ['a']);
+  const [request] = h.consents.pending();
+  assert.equal(request.stage, 'develop-half');
+  assert.deepEqual(request.ids, ['a', 'b', 'c']);
+  assert.match(request.text, /^Send 3 original RAW files \(180 MB\) to the InFlight processing service at 127\.0\.0\.1:8787/);
+  assert.match(request.text, /built to delete each file when the job ends; it keeps no copies\. InFlight cannot check that/);
+  // Asked once for the batch, not once per photo.
+  await h.run('b', new AbortController().signal);
+  assert.equal(h.consents.pending().length, 1);
+  assert.deepEqual(h.sent, []);
+});
+
+test('confirmed: exactly the confirmed photos go, at exactly the confirmed address; a changed address asks again', async () => {
+  const h = await wrapperHarness();
+  await h.run('a', new AbortController().signal);
+  const record = h.consents.confirm('develop-half', 1234)!;
+  assert.deepEqual([...record.ids], ['a', 'b', 'c']);
+  assert.equal(record.atMs, 1234);
+  await h.run('b', new AbortController().signal);
+  assert.deepEqual(h.sent, ['http://127.0.0.1:8787/v1/stages/develop-half']);
+  assert.equal(h.ledger.tally('develop-half').cloud, 1);
+  // The address changes: the earlier "yes" does not cover it. Nothing is sent there, and the batch is asked again.
+  h.setEndpoint('http://127.0.0.1:9999');
+  h.about.refresh();
+  await new Promise((r) => setTimeout(r, 0));
+  await h.run('c', new AbortController().signal);
+  assert.equal(h.sent.length, 1, 'nothing sent to the new address');
+  assert.equal(h.consents.pending()[0]?.endpoint, 'http://127.0.0.1:9999');
+});
+
+test('"Keep on this device": those photos are never asked about again and never sent', async () => {
+  const h = await wrapperHarness();
+  await h.run('a', new AbortController().signal);
+  h.consents.decline('develop-half');
+  for (const id of ['a', 'b', 'c']) await h.run(id, new AbortController().signal);
+  assert.deepEqual(h.sent, []);
+  assert.deepEqual(h.consents.pending(), []);
 });

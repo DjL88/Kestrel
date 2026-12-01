@@ -51,6 +51,11 @@ async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 60_000 });
   const t0 = Date.now();
   await page.getByTestId('v3-add-input').setInputFiles(copies);
+  if (mode === 'hybrid') {
+    // Edit previews ask for the batch first; the benchmark confirms it as a person would.
+    const send = page.getByTestId('v3-stage-consent-send');
+    await send.waitFor({ timeout: 300_000 }).then(() => send.click()).catch(() => undefined);
+  }
   await expect(page.getByTestId('v3-tile')).toHaveCount(N, { timeout: 600_000 });
   // Choose offers its picks ("Edit N picks" / "Edit my best N"); identical copies may be grouped, so take what it offers.
   const edit = page.getByRole('button', { name: /^Edit (\d+ picks?|my best \d+)\b/ }).first();

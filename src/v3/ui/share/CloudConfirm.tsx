@@ -34,7 +34,7 @@ export function useCloudSave(tell: (tone: 'info' | 'error' | 'done', text: strin
       // No connection (or no answer): the save runs here at once, and Jobs says so. Nothing is asked or sent.
       link.reportFailure(link.snapshot().online ? 'timeout' : 'offline');
       for (let i = 0; i < photos.length; i += 1) hybridLedger.record('export', 'device', link.snapshot().online ? 'timeout' : 'offline');
-      tell('info', T.cloudOfflineBadge);
+      tell('info', link.snapshot().online ? T.cloudTimeoutBadge : T.cloudOfflineBadge);
       start();
     };
     if (!link.snapshot().online) { busy.current = false; offline(); return; }

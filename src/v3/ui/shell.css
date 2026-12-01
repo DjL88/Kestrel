@@ -414,3 +414,5 @@
 .v3-cloud-stages legend { padding: 0; }
 .v3-badge-line { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.9em; }
 .v3-hybrid-places ul { margin: 4px 0 12px; padding-left: 18px; }
+.v3-stage-consent { margin: 8px 12px; padding: 10px 12px; border: 1px solid currentColor; border-radius: 8px; display: grid; gap: 6px; }
+.v3-stage-consent p { margin: 0; }

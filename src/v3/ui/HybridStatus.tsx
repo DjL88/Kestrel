@@ -8,6 +8,7 @@ import type { FallbackReason, PipelineStage, StageTally } from '../../core/proce
 import { sharedConnectivity, type ConnectivitySnapshot } from '../../providers/connectivity';
 import { hybridLedger } from '../../providers/hybridPipeline';
 import { readProcessingSettings } from '../../providers/processingSettings';
+import { stageConsents } from '../../providers/stageConsent';
 import { T, say } from './text';
 
 const STAGE_WORD: Record<PipelineStage, keyof typeof T> = {
@@ -38,14 +39,42 @@ export function useCloudConnection(): ConnectivitySnapshot | null {
   return on ? state : null;
 }
 
-/** "Offline: working on this device", or nothing. */
+/** Why work is running here, in words (never colour alone): offline, no answer in time, or unavailable. */
 export function OfflineBadge() {
   const state = useCloudConnection();
   if (!state || (state.online && state.service !== 'unreachable')) return null;
+  const words = !state.online || state.reason === 'offline' ? T.cloudOfflineBadge : state.reason === 'timeout' ? T.cloudTimeoutBadge : T.cloudUnavailableBadge;
   return (
-    <p className="v3-badge-line" role="status" data-testid="v3-cloud-offline">
-      <span aria-hidden="true">⊘</span> {T.cloudOfflineBadge}
+    <p className="v3-badge-line" role="status" data-testid="v3-cloud-offline" data-reason={state.online ? state.reason ?? 'error' : 'offline'}>
+      <span aria-hidden="true">⊘</span> {words}
     </p>
+  );
+}
+
+const subscribeConsents = (fn: () => void) => stageConsents.subscribe(fn);
+const pendingConsents = () => stageConsents.pending();
+
+/**
+ * The confirmation a background stage needs before it sends anything: the exact photos, their size and the service's
+ * address, with Send or Keep on this device. Not a dialog: work carries on here meanwhile, and nothing is sent until
+ * Send. A new batch or a changed address asks again.
+ */
+export function StageConsentCard() {
+  const pending = useSyncExternalStore(subscribeConsents, pendingConsents, pendingConsents);
+  if (!pending.length) return null;
+  return (
+    <div className="v3-stage-consents">
+      {pending.map((request) => (
+        <section key={request.stage} className="v3-stage-consent" aria-label={T.cloudConfirmHeading} data-testid={`v3-stage-consent-${request.stage}`}>
+          <strong>{T.cloudConfirmHeading}</strong>
+          <p data-testid="v3-stage-consent-text">{request.text}</p>
+          <div className="v3-row-buttons">
+            <button type="button" className="v3-shell-button v3-primary" data-testid="v3-stage-consent-send" onClick={() => stageConsents.confirm(request.stage, Date.now())}>{T.stageConsentSend}</button>
+            <button type="button" className="v3-shell-button" data-testid="v3-stage-consent-here" onClick={() => stageConsents.decline(request.stage)}>{T.stageConsentHere}</button>
+          </div>
+        </section>
+      ))}
+    </div>
   );
 }
 

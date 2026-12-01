@@ -544,8 +544,8 @@ export function serviceOffers(service: ProcessingServiceAbout | null, stage: Pip
 
 /**
  * Where one item of one stage runs. Pure. The cloud is chosen only when every one of these holds, in this order:
- * cloud processing on with an address; this stage switched on; a consent that covers the item; a network and a service
- * not known to be unreachable; the service offers the stage (and, for `analyse`, the model); the item can go (RAW stages
+ * cloud processing on with an address; this stage switched on; a network and a service not known to be unreachable; a
+ * consent that covers the item; the service offers the stage (and, for `analyse`, the model); the item can go (RAW stages
  * take RAW files within the service's size limit); and it is estimated clearly faster, sending and receiving included
  * (`breakEven`'s margin, the same rule as cloud saves). The photo on screen also needs a service that answered recently,
  * and is timed as one photo alone (latency, not throughput). Anything else runs here.
@@ -555,9 +555,10 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const { settings, service, connection } = context;
   if (!settings.cloudEnabled || !settings.endpoint) return here('off');
   if (context.stages[stage] !== true) return here('stage-off');
-  if (!context.consent) return here('no-consent');
+  // The connection first: a photo that could not have gone anyway says so, rather than "not confirmed".
   if (!connection.online) return here('offline');
   if (connection.service === 'unreachable') return here('unreachable');
+  if (!context.consent) return here('no-consent');
   if (!service) return here('no-service');
   if (!serviceOffers(service, stage)) return here('not-offered');
   if (stage === 'analyse' && context.model && !(service.models ?? []).includes(context.model)) return here('model-not-offered');
@@ -627,4 +628,28 @@ export const FALLBACK_WORDS: Readonly<Record<FallbackReason, string>> = {
 export function tallyText(tally: StageTally): string {
   const base = `${tally.cloud} in the cloud, ${tally.device} on this device`;
   return tally.fellBack && tally.lastFallback ? `${base} — ${FALLBACK_WORDS[tally.lastFallback]}` : base;
+}
+
+// ---------------------------------------------------------------- per-batch consent for background stages
+
+/**
+ * The words shown before a background stage (edit previews, subject models) may send anything: what is sent (the RAW
+ * originals or a small preview), how many, how much, and where. Plain, specific, and nothing promised that the app
+ * cannot check. A "yes" covers exactly these photos at exactly this address.
+ */
+export function stageConsentText(stage: 'develop-half' | 'analyse', files: number, bytes: number, host: string): string {
+  const what = stage === 'develop-half'
+    ? `Send ${plural(files, 'original RAW file')} (${sizeInWords(bytes)}) to the InFlight processing service at ${host} to make their edit previews?`
+    : `Send a small preview of ${plural(files, 'photo')} (${sizeInWords(bytes)}, never the RAW) to the InFlight processing service at ${host} for subject models?`;
+  return [
+    what,
+    'Only these photos are sent, and only when that is estimated quicker; file names and your other photos stay on this device.',
+    'Your originals are never changed.',
+    'The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+  ].join(' ');
+}
+
+/** The host part of a service address, for consent words ("127.0.0.1:8787", "processing.example"). */
+export function endpointHost(endpoint: string): string {
+  try { return new URL(endpoint).host; } catch { return endpoint; }
 }

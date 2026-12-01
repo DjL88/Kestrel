@@ -11,7 +11,7 @@ import { RecentMessages } from './Messages';
 import { percentOf, type JobsView, type Receipt, type ShellJob } from './jobs';
 import { ShellIcon } from './ShellIcons';
 import { canShowSaved, showSaved } from '../../providers/v3Save';
-import { HybridPlaces } from './HybridStatus';
+import { HybridPlaces, StageConsentCard } from './HybridStatus';
 import { T, say } from './text';
 
 const statusWord = (job: ShellJob) => (job.state === 'waiting' ? T.jobWaiting : job.state === 'paused' ? T.jobPausedWord : say('jobPercent', { value: percentOf(job.done, job.total) }));
@@ -131,6 +131,7 @@ export function JobsBar({ view, messages, engine, open, onToggle, compact, marke
   }
   return (
     <footer className="v3-jobs" aria-label={T.jobsLabel} data-testid="v3-jobs-bar">
+      <StageConsentCard />
       <div className="v3-jobs-panel" id="v3-jobs-panel" hidden={!open}>
         {open && <JobsList view={view} messages={messages} engine={engine} />}
       </div>
