@@ -1709,7 +1709,7 @@ export function createV3Engine(): V3Engine {
    * `ifResident`: the lossless upgrade of a background pick's JPEG (upgradeToExact). It says Preview until the exact
    * picture lands, and if the working copy has gone, or the render fails, the JPEG simply stays: nothing is developed again.
    */
-  const renderNow = async (rec: Rec, ifResident = false) => {
+  const renderNow = async (rec: Rec, ifResident = false, quick = !ifResident) => {
     if (!live(rec) || !rec.history) return;
     const seq = (rec.renderSeq += 1);
     const recipe = rec.history.present.recipe;
@@ -1717,7 +1717,7 @@ export function createV3Engine(): V3Engine {
     if (!ifResident && rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}) }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}), ...(quick ? { quick } : {}) }, [], RENDER_TIMEOUT_MS);
     } catch (error) {
       if (!ifResident && live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
       return;
@@ -1726,6 +1726,17 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || seq !== rec.renderSeq) { if (reply.type === 'rendered') closeBitmap(reply.bitmap); return; }
     // An upgrade that lands after focus moved on is not kept: the JPEG already shows that recipe.
     if (ifResident && reply.type === 'rendered' && rec.id !== focusId) { closeBitmap(reply.bitmap); return; }
+    if (reply.type === 'rendered' && reply.stale) {
+      // The recipe finished on the kept stage of other stage settings (a Noise change, or Exposure across a half stop):
+      // on screen at once, said as Refining (never Exact), and the exact render on the new stage is asked for now.
+      closeBitmap(rec.exact);
+      rec.exact = reply.bitmap;
+      rec.exactSeq += 1;
+      mark('v3:quick', { id: rec.id, ms: Math.round(now() - askedAt), renderMs: Math.round(reply.ms) });
+      setEdit(rec, { renderState: 'refining', exactSeq: rec.exactSeq });
+      void renderNow(rec, false, false);
+      return;
+    }
     if (reply.type === 'rendered') {
       // The exact picture lands as a bitmap at once; the JPEG for object URLs follows later, at low priority.
       closeBitmap(rec.exact);

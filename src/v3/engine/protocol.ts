@@ -89,6 +89,12 @@ export interface RenderJob {
    * copy has gone the reply is 'missing' as usual, and the engine keeps the JPEG rather than developing it again.
    */
   ifResident?: boolean;
+  /**
+   * A slider let go: when the kept stage was made for other stage settings (a Noise change, or Exposure across a half
+   * stop of lift), finish this recipe on that kept stage at once and reply `stale` (said as Refining, never Exact); the
+   * engine then asks again without `quick` for the exact picture on the new stage.
+   */
+  quick?: boolean;
 }
 
 /** Encode the last rendered picture of a photo as a JPEG (for object URLs). Low priority. */
@@ -175,7 +181,7 @@ export type EditReply =
   | { type: 'adopted'; job: number; id: string }
   /** The subject from a late outline (`OutlineJob`) with its overlay, or null when the outline was not usable here. */
   | { type: 'outlined'; job: number; id: string; subject: V3SubjectResult | null; mask: Blob | null }
-  | { type: 'rendered'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; ms: number }
+  | { type: 'rendered'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; ms: number; stale?: boolean }
   | { type: 'encoded'; job: number; id: string; after: Blob }
   | {
     type: 'proxied'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; edge: number;

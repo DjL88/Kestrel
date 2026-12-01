@@ -27,7 +27,7 @@ import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
   encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
-import { keepStage, renderWorking, renderWorkingSplit, stageOf, type StageCache } from './stagedRender';
+import { finishOnStage, keepStage, renderWorking, renderWorkingSplit, staleStage, stageOf, type StageCache } from './stagedRender';
 import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
@@ -216,7 +216,16 @@ async function render(job: RenderJob) {
   if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
   keep(job.id, work);
   const started = performance.now();
-  const result = await renderWorkingSplit(staged, job.id, work, job.recipe, (data, recipe) => tonePool.tone(data, recipe));
+  const tone = (data: Uint16Array, recipe: PhotoEdit) => tonePool.tone(data, recipe);
+  const stale = job.quick ? staleStage(staged, job.id, job.recipe) : null;
+  if (stale) {
+    // The stage settings changed: this recipe on the kept stage now (under a second), the exact one follows.
+    const quick = await finishOnStage(stale, job.recipe, tone);
+    const bitmap = await toBitmap(rgb16ToRgba(quick), quick.width, quick.height);
+    post({ type: 'rendered', job: job.job, id: job.id, bitmap, width: quick.width, height: quick.height, ms: performance.now() - started, stale: true }, [bitmap]);
+    return;
+  }
+  const result = await renderWorkingSplit(staged, job.id, work, job.recipe, (data, recipe) => tonePool.tone(data, recipe), denoiseThreads);
   const rgba = rgb16ToRgba(result);
   keepIn(rendered, job.id, { rgba, width: result.width, height: result.height }, KEEP_RENDERED);
   const bitmap = await toBitmap(rgba, result.width, result.height);
