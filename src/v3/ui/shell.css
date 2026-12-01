@@ -134,6 +134,8 @@
 .v3-shell[data-place="edit"]:has([data-testid="v3-edit-sheet"]) .v3-messages { top: auto; bottom: calc(var(--v3-esheet-h, 0px) + 6px); }
 .v3-shell[data-place="edit"]:has([data-testid="v3-edit-sheet"]) .v3-message { pointer-events: none; }
 .v3-shell[data-place="edit"]:has([data-testid="v3-edit-sheet"]) .v3-message :is(button, a) { pointer-events: auto; }
+/* On a phone the row's "More ›" stays in view and in reach: the message stops short of it (axe target-size). */
+.v3-shell[data-layout="phone"][data-place="edit"]:has(.v3-row-more) .v3-messages { right: calc(12px + var(--v3-row-more-w, 76px)); }
 
 /* ---------------------------------------------------------------- phone: thumb row and tab bar */
 .v3-thumbrow {
