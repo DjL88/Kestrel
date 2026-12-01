@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { v3Pack, V3_MODEL_PACKS, type V3ModelPack, type V3ModelRole } from '../../core/v3ModelPacks';
 import { num, say, T } from './text';
+import { useOnline } from './useAccount';
 
 type Gate = typeof import('../../providers/v3Models/gate');
 type Row = { state: Awaited<ReturnType<Gate['v3PackState']>> | null; progress: number | null; failed: boolean; notNow: boolean; on: boolean; missingExtras: number };
@@ -59,7 +60,7 @@ function usePack(role: V3ModelRole) {
   return { pack, row, refresh, download, remove, setOn, notNow: () => patch({ notNow: true }) };
 }
 
-function PackRow({ role, open }: { role: V3ModelRole; open: boolean }) {
+function PackRow({ role, open, online }: { role: V3ModelRole; open: boolean; online: boolean }) {
   const { pack, row, refresh, download, remove, setOn, notNow } = usePack(role);
   useEffect(() => { if (open) void refresh(); }, [open, refresh]);
   const decision = row.state?.decision ?? null;
@@ -77,7 +78,7 @@ function PackRow({ role, open }: { role: V3ModelRole; open: boolean }) {
         {row.missingExtras > 0 && (
           <span className="v3-muted" data-testid={`v3-pack-extras-${pack.role}`}>
             {' '}{T.packExtrasLater}{' '}
-            <button type="button" className="v3-shell-button" onClick={() => void download()}>{T.packCheckAgain}</button>
+            <button type="button" className="v3-shell-button" disabled={!online} onClick={() => void download()}>{T.packCheckAgain}</button>
           </span>
         )}
       </>
@@ -87,7 +88,7 @@ function PackRow({ role, open }: { role: V3ModelRole; open: boolean }) {
       <>
         <span className="v3-muted">{T.packNotBuiltIn}</span>{' '}
         <span>{say(pack.consentKey, { size: sizeText(row.state?.bytes ?? 0) })}</span>
-        <button type="button" className="v3-shell-button" onClick={() => void download()} data-testid={`v3-pack-download-${pack.role}`}>{T.packConsentYes}</button>
+        <button type="button" className="v3-shell-button" disabled={!online} onClick={() => void download()} data-testid={`v3-pack-download-${pack.role}`}>{T.packConsentYes}</button>
         <button type="button" className="v3-shell-button" onClick={notNow}>{T.packConsentNo}</button>
       </>
     );
@@ -105,12 +106,15 @@ function PackRow({ role, open }: { role: V3ModelRole; open: boolean }) {
 }
 
 export function PacksSection({ open }: { open: boolean }) {
+  // Offline, downloads wait (said once for the section, each Download button off); the built-in methods work meanwhile.
+  const online = useOnline();
   return (
     <section className="v3-settings-section" aria-labelledby="v3-set-packs" data-testid="v3-packs">
       <h3 id="v3-set-packs">{T.packsHeading}</h3>
       <p className="v3-muted">{T.packsIntro}</p>
+      {!online && <p className="v3-muted" role="status" data-testid="v3-packs-offline">{T.offlinePacks}</p>}
       <ul className="v3-pack-list">
-        {V3_MODEL_PACKS.map((pack: V3ModelPack) => <PackRow key={pack.role} role={pack.role} open={open} />)}
+        {V3_MODEL_PACKS.map((pack: V3ModelPack) => <PackRow key={pack.role} role={pack.role} open={open} online={online} />)}
       </ul>
     </section>
   );
@@ -123,10 +127,12 @@ export function PacksSection({ open }: { open: boolean }) {
 export function PackConsentLine({ role }: { role: V3ModelRole }) {
   const { pack, row, refresh, download, notNow } = usePack(role);
   const [dismissed, setDismissed] = useState(() => readDismissed().includes(role));
+  // Offline the offer waits (a Download that cannot start is not offered); it comes back when the connection does.
+  const online = useOnline();
   useEffect(() => { void refresh(); }, [refresh]);
   if (dismissed) return null;
   if (row.progress !== null) return <p className="v3-hint v3-pack-consent" role="status" data-testid="v3-pack-consent">{say('packDownloading', { value: Math.round(row.progress * 100) })}</p>;
-  if (!asks(row)) return null;
+  if (!asks(row) || !online) return null;
   const later = () => { notNow(); setDismissed(true); writeDismissed(role); };
   return (
     <p className="v3-hint v3-pack-consent" data-testid="v3-pack-consent">
