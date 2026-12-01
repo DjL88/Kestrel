@@ -120,6 +120,8 @@ export interface ProcessingServiceAbout {
   stages?: PipelineStage[];
   /** For `analyse`: the model ids it can run (licence-cleared on the service). */
   models?: string[];
+  /** Its own measured speed for a pipeline stage (ms per sensor megapixel), when it has done some. */
+  stageMsPerMegapixel?: Partial<Record<PipelineStage, number>>;
 }
 
 /** 2: framing in the request header, two-step uploads and results by signed address. */
@@ -140,6 +142,9 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds, maxInputBytes: v.maxInputBytes, keepsCopies: v.keepsCopies,
     concurrency, directMaxBytes, uploads: v.uploads === true, msPerMegapixel: ms,
     ...(Array.isArray(v.stages) ? { stages: PIPELINE_STAGES.filter((stage) => (v.stages as unknown[]).includes(stage)) } : {}),
+    ...(v.stageMsPerMegapixel && typeof v.stageMsPerMegapixel === 'object' ? { stageMsPerMegapixel: Object.fromEntries(PIPELINE_STAGES
+      .map((stage) => [stage, (v.stageMsPerMegapixel as Record<string, unknown>)[stage]] as const)
+      .filter((e): e is readonly [PipelineStage, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0 && e[1] < 600_000)) } : {}),
     ...(Array.isArray(v.models) ? { models: (v.models as unknown[]).filter((m): m is string => typeof m === 'string' && /^[\w.:-]{1,80}$/.test(m)).slice(0, 32) } : {}),
   };
 }
@@ -575,7 +580,9 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const side = Math.round(Math.sqrt(mp * 1e6));
   const serviceRate = stage === 'analyse'
     ? (context.serviceMsPerMegapixel && context.serviceMsPerMegapixel > 0 ? context.serviceMsPerMegapixel : DEFAULT_SERVICE_ANALYSE_MS_PER_MEGAPIXEL)
-    : (service.msPerMegapixel ?? DEFAULT_SERVICE_MS_PER_MEGAPIXEL) * STAGE_SERVICE_FACTOR[stage];
+    : service.stageMsPerMegapixel?.[stage] ?? (service.msPerMegapixel ?? DEFAULT_SERVICE_MS_PER_MEGAPIXEL) * STAGE_SERVICE_FACTOR[stage];
+  const rateMeasured = stage === 'analyse' ? !!(context.serviceMsPerMegapixel && context.serviceMsPerMegapixel > 0)
+    : service.stageMsPerMegapixel?.[stage] !== undefined || (KIND_FOR_STAGE[stage] !== undefined && service.msPerMegapixel !== null);
   const back = STAGE_RETURN_BYTES_PER_MEGAPIXEL[stage];
   // One item, or as many copies as the service would work on at once, so the estimate is per item either way.
   const lanes = item.onScreen ? 1 : Math.max(1, Math.min(service.concurrency, Math.floor(context.batch ?? 1)));
@@ -598,8 +605,15 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const deviceMs = Math.round(estimate.deviceMs / lanes);
   if (item.onScreen && connection.service !== 'reachable') return here('on-screen', deviceMs, cloudMs);
   if (!(cloudMs < deviceMs * CLOUD_MARGIN)) return here(item.onScreen ? 'on-screen' : 'slower', deviceMs, cloudMs);
-  // The photo on screen gives the cloud only as long as this device would take; anything else three times the estimate.
-  const timeoutMs = item.onScreen ? Math.max(1_000, deviceMs) : Math.max(MIN_CLOUD_TIMEOUT_MS, cloudMs * 3);
+  // The photo on screen gives the cloud only as long as this device would take. Anything else gets three times what ONE
+  // photo takes there (sending, the service's own time and the answer, not the per-photo share of a batch), times the
+  // photos ahead of it in the service's queue; and, while the service has not measured this stage yet, never less than
+  // twice what this device would take, so a cautious estimate cannot make every attempt give up.
+  const oneMs = (item.bytes / up) * 1000 + mp * serviceRate + (back === null ? (mp * 1e6 * 0.4 / down) * 1000 : (mp * back / down) * 1000);
+  const queued = Math.min(4, Math.max(1, Math.ceil((context.batch ?? 1) / Math.max(1, service.concurrency))));
+  const timeoutMs = item.onScreen
+    ? Math.max(1_000, deviceMs)
+    : Math.round(Math.max(MIN_CLOUD_TIMEOUT_MS, oneMs * 3 * queued, rateMeasured ? 0 : deviceMs * 2));
   return { place: 'cloud', reason: 'faster', deviceMs, cloudMs, timeoutMs };
 }
 

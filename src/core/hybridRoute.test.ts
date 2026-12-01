@@ -103,3 +103,23 @@ test('the receipt line says how many ran where, and why some came back', () => {
   assert.equal(tallyText({ ...emptyTally('export'), cloud: 12, device: 4, fellBack: 4, lastFallback: 'offline' }), '12 in the cloud, 4 on this device — connection lost');
   assert.equal(tallyText({ ...emptyTally('develop-half'), cloud: 0, device: 3 }), '0 in the cloud, 3 on this device');
 });
+
+test('timeouts: one photo\'s whole time (not its share of a batch), queued, and generous until the service has measured the stage', () => {
+  const unmeasured = routeStage('develop-half', raw, ctx({ batch: 8 }));
+  assert.equal(unmeasured.place, 'cloud');
+  // Not measured: never less than twice what this device would take.
+  assert.ok(unmeasured.timeoutMs! >= unmeasured.deviceMs! * 2, `${unmeasured.timeoutMs} vs device ${unmeasured.deviceMs}`);
+  const measured = routeStage('develop-half', raw, ctx({ batch: 8, service: { ...service, stageMsPerMegapixel: { 'develop-half': 200 } } }));
+  assert.equal(measured.place, 'cloud');
+  // One 45 MP photo at 200 ms/MP is 9 s on the service; with 8 photos over 8 lanes it is not queued: at least 27 s.
+  assert.ok(measured.timeoutMs! >= 27_000, String(measured.timeoutMs));
+  // The per-item estimate is still the batch share (for the break-even), far below the timeout.
+  assert.ok(measured.cloudMs! < measured.timeoutMs! / 3);
+});
+
+test('the service\'s own stage speed is read and used', () => {
+  const about = parseServiceAbout({ service: 'inflight-processing', protocol: 2, kinds: ['export'], maxInputBytes: 10, keepsCopies: false, stages: ['develop-half'], stageMsPerMegapixel: { 'develop-half': 180, measure: -1, bogus: 3 } })!;
+  assert.deepEqual(about.stageMsPerMegapixel, { 'develop-half': 180 });
+  const slow = routeStage('develop-half', raw, ctx({ service: { ...service, stageMsPerMegapixel: { 'develop-half': 5_000 } } }));
+  assert.deepEqual([slow.place, slow.reason], ['device', 'slower']);
+});

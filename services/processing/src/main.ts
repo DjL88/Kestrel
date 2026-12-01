@@ -94,6 +94,7 @@ async function main() {
   const processor: Processor = {
     concurrency: workers, developer: native ? 'native' : 'wasm',
     get msPerMegapixel() { return pool.msPerMegapixel; },
+    get halfMsPerMegapixel() { return pool.halfMsPerMegapixel; },
     run: (header, original) => pool.run(header, original),
     ...(wasmReady ? { developHalf: (original: Uint8Array) => pool.developHalf(original) } : {}),
   };
