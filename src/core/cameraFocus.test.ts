@@ -98,3 +98,101 @@ test('readCameraFocus gives the upright box, and none when the orientation canno
   assert.deepEqual(readCameraFocus(segments?.makerNote, 'NIKON CORPORATION')?.uprightArea, readCameraFocus(segments?.makerNote, 'NIKON CORPORATION')?.area);
   assert.equal(readCameraFocus(segments?.makerNote, 'NIKON CORPORATION', 'nonsense')?.uprightArea, undefined);
 });
+
+// ---- Sony and Canon (maker-note offsets from the TIFF block). Synthetic files only; ExifTool 13 reads each fixture
+// below to the same numbers (FocusLocation, FocusFrameSize; AFAreaMode, AF image size, point sizes and positions,
+// points in focus and selected), checked 1 Dec 2026.
+import { exifTiffOf, parseCanonAfInfo2, parseSonyFocus, readCameraFocusFromTiff } from './cameraFocus';
+import { canonAfInfo2Words, canonMakerNote, sonyMakerNote, type CanonAfFixture } from './cameraFocusFixture';
+import { parseImageExif } from './exifParser';
+
+const tiffOf = (jpeg: Uint8Array) => exifTiffOf(jpeg);
+const close = (a: number | undefined, b: number, what = '') => assert.ok(a !== undefined && Math.abs(a - b) < 0.0002, `${what} ${a} vs ${b}`);
+
+test('Sony: FocusLocation with its focus frame gives that frame round the point, in either byte order', () => {
+  for (const order of ['II', 'MM'] as const) {
+    const jpeg = jpegWithMakerNote('SONY', 'ILCE-7M3', sonyMakerNote(order, [6000, 4000, 4500, 1000], [300, 200, 257]), order);
+    const focus = readCameraFocusFromTiff(tiffOf(jpeg), 'SONY', 'ILCE-7M3');
+    assert.equal(focus?.source, 'sony-focus-location', order);
+    assert.equal(focus?.point, undefined);
+    close(focus?.area?.x, (4500 - 150) / 6000, 'x'); close(focus?.area?.y, (1000 - 100) / 4000, 'y');
+    close(focus?.area?.width, 300 / 6000, 'w'); close(focus?.area?.height, 200 / 4000, 'h');
+  }
+});
+
+test('Sony: without a focus frame only the point is known, and it says so', () => {
+  const jpeg = jpegWithMakerNote('SONY', 'ILCE-1', sonyMakerNote('MM', [8640, 5760, 2000, 4000]), 'MM');
+  const focus = readCameraFocusFromTiff(tiffOf(jpeg), 'SONY', 'ILCE-1');
+  assert.equal(focus?.point, true);
+  close(focus?.area?.x, 2000 / 8640); close(focus?.area?.y, 4000 / 5760);
+  assert.ok(focus!.area!.width < 0.001 && focus!.area!.height < 0.001);
+  // ARW maker notes have no "SONY DSC" header: the IFD starts at once (one starting 01 00 is another layout: ExifTool's
+  // MakerNoteSony5 condition), here with two entries, the frame size marked not valid.
+  const raw = jpegWithMakerNote('SONY', 'ILCE-7M4', sonyMakerNote('II', [7008, 4672, 1000, 1000], [300, 200, 0], false), 'II');
+  close(readCameraFocusFromTiff(tiffOf(raw), 'SONY', 'ILCE-7M4')?.area?.x, 1000 / 7008);
+});
+
+test('Sony: the exact centre is what the camera records when it does not know, so it is not shown as a focus point', () => {
+  assert.equal(parseSonyFocus([6000, 4000, 3000, 2000], null), null);
+  assert.equal(parseSonyFocus([6000, 4000, 3001, 2000], [300, 200, 257]), null);
+  assert.equal(parseSonyFocus([0, 4000, 10, 10], null), null);
+  assert.equal(parseSonyFocus([6000, 4000, 7000, 10], null), null, 'outside the frame');
+  // A frame size whose "valid" word is 0 is not used (ExifTool prints n/a).
+  assert.equal(parseSonyFocus([6000, 4000, 100, 100], [300, 200, 0])?.point, true);
+});
+
+const R5: CanonAfFixture = {
+  mode: 2, afImage: [8192, 5464],
+  points: [{ w: 200, h: 150, x: -1500, y: 800 }, { w: 200, h: 150, x: 0, y: 0 }, { w: 200, h: 150, x: 1000, y: -500 }],
+  inFocus: [0], selected: [0],
+};
+
+test('Canon EOS: the AF point in focus, from the image centre with Y upwards, and its mode', () => {
+  for (const order of ['II', 'MM'] as const) {
+    const jpeg = jpegWithMakerNote('Canon', 'Canon EOS R5', canonMakerNote(order, canonAfInfo2Words(R5)), order);
+    const focus = readCameraFocusFromTiff(tiffOf(jpeg), 'Canon', 'Canon EOS R5');
+    assert.equal(focus?.source, 'canon-afinfo2', order);
+    assert.equal(focus?.areaMode, 'single');
+    // Point 0: centre (4096 − 1500, 2732 − 800) = (2596, 1932); 200 × 150.
+    close(focus?.area?.x, (2596 - 100) / 8192, 'x'); close(focus?.area?.y, (1932 - 75) / 5464, 'y');
+    close(focus?.area?.width, 200 / 8192); close(focus?.area?.height, 150 / 5464);
+  }
+});
+
+test('Canon EOS: several points in focus give the box round them; none in focus uses the selected ones; none at all, no box', () => {
+  const two = parseCanonAfInfo2(canonAfInfo2Words({ ...R5, inFocus: [0, 2] }))!;
+  close(two.area?.x, (2596 - 100) / 8192); close(two.area!.x + two.area!.width, (4096 + 1000 + 100) / 8192);
+  close(two.area?.y, (1932 - 75) / 5464); close(two.area!.y + two.area!.height, (2732 + 500 + 75) / 5464);
+  close(parseCanonAfInfo2(canonAfInfo2Words({ ...R5, inFocus: [], selected: [1] }))?.area?.x, (4096 - 100) / 8192);
+  const none = parseCanonAfInfo2(canonAfInfo2Words({ ...R5, inFocus: [], selected: [] }));
+  assert.equal(none?.area, undefined, 'no box invented');
+  assert.equal(none?.areaMode, 'single');
+  // More than 16 points: the bits run on into the next word.
+  const many = Array.from({ length: 20 }, (_, i) => ({ w: 100, h: 100, x: i * 100 - 1000, y: 0 }));
+  close(parseCanonAfInfo2(canonAfInfo2Words({ mode: 9, afImage: [6000, 4000], points: many, inFocus: [17] }))?.area?.x, (3000 + 700 - 50) / 6000);
+});
+
+test('Canon: PowerShot (Y the other way), other makers, damaged or missing records give nothing rather than a guess', () => {
+  const words = canonAfInfo2Words(R5);
+  assert.equal(readCameraFocusFromTiff(tiffOf(jpegWithMakerNote('Canon', 'Canon PowerShot G7 X', canonMakerNote('II', words), 'II')), 'Canon', 'Canon PowerShot G7 X'), null);
+  assert.equal(readCameraFocusFromTiff(tiffOf(jpegWithMakerNote('Canon', 'Canon EOS R5', canonMakerNote('II', words), 'II')), 'FUJIFILM', 'X-T5'), null);
+  assert.equal(parseCanonAfInfo2(words.slice(0, 12)), null, 'cut short');
+  assert.equal(readCameraFocusFromTiff(new Uint8Array(64), 'SONY', 'ILCE-1'), null);
+  assert.equal(exifTiffOf(new Uint8Array([1, 2, 3])), null);
+  for (let seed = 1; seed < 40; seed += 1) {
+    const junk = Uint8Array.from({ length: 400 }, (_, i) => (i * seed * 7919) & 0xff);
+    junk[0] = 0x49; junk[1] = 0x49; junk[2] = 42; junk[3] = 0; junk[4] = 8;
+    assert.doesNotThrow(() => readCameraFocusFromTiff(junk, seed % 2 ? 'SONY' : 'Canon', 'Canon EOS R6'));
+  }
+});
+
+test('Sony and Canon: the upright box follows the EXIF Orientation, and the whole EXIF reader finds it', async () => {
+  const jpeg = jpegWithMakerNote('Canon', 'Canon EOS R5', canonMakerNote('II', canonAfInfo2Words(R5)), 'II', 6);
+  const focus = readCameraFocusFromTiff(tiffOf(jpeg), 'Canon', 'Canon EOS R5', 6)!;
+  assert.deepEqual(focus.uprightArea, orientFocusArea(focus.area!, 6));
+  const parsed = await parseImageExif(new Blob([jpeg as Uint8Array<ArrayBuffer>]), 'r5.jpg');
+  assert.equal(parsed.cameraFocus?.source, 'canon-afinfo2');
+  close(parsed.cameraFocus?.uprightArea?.x, focus.uprightArea!.x);
+  const sony = await parseImageExif(new Blob([jpegWithMakerNote('SONY', 'ILCE-7M3', sonyMakerNote('II', [6000, 4000, 4500, 1000], [300, 200, 257]), 'II') as Uint8Array<ArrayBuffer>]), 'a7.jpg');
+  assert.equal(sony.cameraFocus?.source, 'sony-focus-location');
+});
