@@ -25,7 +25,9 @@ import type { PhotoFraming } from '../../core/photoFraming';
 import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../../core/cullGrouping';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
-import { extractRawPreview } from '../../core/nefPreview';
+import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
+import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
+import { rangedMeasureInputs } from './rangedMeasure';
 import { RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
@@ -721,9 +723,16 @@ export function createV3Engine(): V3Engine {
     const job = (nextJob += 1);
     slot.job = job;
     let picture: Blob | undefined;
+    let prefetched: MeasureJob['prefetched'];
     let file: File;
     try {
-      file = await bytesOf(rec);
+      // A linked RAW (desktop app): only its EXIF head and the camera's embedded previews, read by ranges, never the
+      // whole original across the bridge (rangedMeasure.ts). Anything else, or if ranged reading fails: the whole file.
+      const ranged = isLinked(rec.file) && rec.kind === 'raw' && rec.file.openRanges
+        ? await rangedMeasureInputs(rec.file.openRanges.bind(rec.file) as never, rec.file.name, rec.file.lastModified,
+          { mid: extractMidRawPreview, chain: [extractThumbRawPreview, extractRawPreview, extractSmallRawPreview] }, EXIF_HEAD_BYTES).catch(() => null)
+        : null;
+      if (ranged) { file = ranged.head; prefetched = ranged.prefetched; } else file = await bytesOf(rec);
     } catch {
       // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
       slot.job = null;
@@ -745,7 +754,7 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
     const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
     running.set(job, { rec, slot, timer });
-    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}) };
+    const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}), ...(prefetched ? { prefetched } : {}) };
     slot.worker.postMessage(message);
   };
 

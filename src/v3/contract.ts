@@ -589,6 +589,11 @@ export interface V3LinkedFile {
   read(): Promise<File>;
   /** The first bytes only (format check), without reading the whole original. */
   head(bytes: number): Promise<Uint8Array>;
+  /**
+   * The original for reading by byte ranges (size, slice, arrayBuffer), without reading all of it; `done` releases it and
+   * refuses a file whose size or time on disk changed meanwhile. Absent where ranged reading is not offered.
+   */
+  openRanges?(): Promise<{ blob: { readonly size: number; slice(start?: number, end?: number): unknown; arrayBuffer(): Promise<ArrayBuffer> }; done(): Promise<void> }>;
 }
 
 export interface V3Engine {

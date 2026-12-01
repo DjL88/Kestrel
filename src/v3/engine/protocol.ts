@@ -18,6 +18,11 @@ export interface MeasureJob {
   picture?: Blob;
   /** A RAW developed from its sensor data (the decoder's rgb16 layout, handed over), for a RAW with no preview inside. */
   sensor?: ArrayBuffer;
+  /**
+   * A linked RAW read by ranges on the page (desktop app, rangedMeasure.ts): the camera's mid copy and measuring preview,
+   * used instead of extracting them from `file`, which is then only the original's head (for the EXIF).
+   */
+  prefetched?: { mid: Blob | null; preview: Blob | null };
 }
 
 export type MeasureReply =
