@@ -7,10 +7,11 @@
  * in a deployment), the app PUTs or GETs exactly that address, and nothing else can. The bearer token never rides in
  * an address.
  *
- * `BlobStore` is the pluggable part. `MemoryBlobStore` (the only one built) keeps bytes in this process's memory under
- * a budget: nothing is written to disk, and every blob goes when its job is answered, when its result is fetched, or
- * when it expires, whichever is first. A Cloud Storage store would implement the same four methods and return the
- * bucket's own signed URLs from `address`; it is NOT built, so no bucket can be created by accident (README, "Deploying").
+ * `MemoryBlobStore` keeps bytes in this process's memory under a budget: nothing is written to disk, and every blob
+ * goes when its job is answered, when its result is fetched, or when it expires, whichever is first. It suits a service
+ * on one computer. On Cloud Run the uploads go through a private bucket instead (bucketStore.ts, set with
+ * INFLIGHT_PROCESSING_BUCKET): the PUT itself would otherwise meet the 32 MiB request limit, and one instance's memory
+ * is not shared with the next. No bucket exists until the owner applies infra/gcp/inflight-processing.tf.
  */
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { SignedAddress } from '../../../src/core/processingWire';

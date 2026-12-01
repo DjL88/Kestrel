@@ -137,7 +137,7 @@ test('break-even: the cloud is used only when it is estimated clearly faster, se
   // Fast fibre (1 Gbit/s) or this computer: four at once on the service wins.
   const fast = breakEven({ files, output, service, uplinkBytesPerSecond: 125_000_000 });
   assert.equal(fast.cloudFaster, true);
-  assert.ok(fast.cloudMs < fast.deviceMs * CLOUD_MARGIN);
+  assert.ok(fast.cloudMs <= fast.deviceMs * CLOUD_MARGIN);
   // A device measured as fast as the service, one file: not worth sending.
   assert.equal(breakEven({ files: files.slice(0, 1), output, service, uplinkBytesPerSecond: 125_000_000, deviceMsPerMegapixel: 300 }).cloudFaster, false);
   assert.equal(breakEven({ files: [], output, service }).cloudFaster, false);
@@ -172,4 +172,19 @@ test('the consent words come as short points, the question first, and join into 
   assert.match(points[0], /^Send 2 original RAW files \(96 MB\).*\?$/);
   assert.equal(points.at(-1), '1 chosen photo cannot go to the cloud and will not be sent.');
   assert.equal(cloudConsentText('export', 2, 96_000_000, 1), points.join(' '));
+});
+
+test('the 25% rule: the cloud must save at least a quarter of the device time, sending and receiving included', () => {
+  assert.equal(CLOUD_MARGIN, 0.75);
+  const output = normaliseOutput('export', { format: 'jpeg', longEdge: null, quality: 0.9 });
+  const files = [raw('a', 35_000_000, { width: 8256, height: 5504 })];
+  const service = { concurrency: 4, msPerMegapixel: 300 };
+  const mp = (8256 * 5504) / 1e6;
+  const link = { uplinkBytesPerSecond: 12_500_000, downlinkBytesPerSecond: 50_000_000 };
+  // The cloud's time does not depend on this device's speed, so pick device speeds that put it at a given saving.
+  const { cloudMs } = breakEven({ files, output, service, ...link });
+  const saving = (share: number) => breakEven({ files, output, service, ...link, deviceMsPerMegapixel: cloudMs / (1 - share) / mp });
+  assert.equal(saving(0.22).cloudFaster, false, 'a 22% saving is not enough');
+  assert.equal(saving(0.2).cloudFaster, false, 'nor is the old 20%');
+  assert.equal(saving(0.26).cloudFaster, true, 'a 26% saving is');
 });

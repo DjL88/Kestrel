@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decodeAnalyseRequest, encodeAnalyseRequest, livingSubjectFrom, speciesShortlistFrom } from './analyseWire';
+import { ANALYSE_CLOUD_MARGIN, analyseEstimate, decodeAnalyseRequest, encodeAnalyseRequest, livingSubjectFrom, speciesShortlistFrom } from './analyseWire';
 import { routeStage, type ProcessingServiceAbout, type RouteContext } from './processingTarget';
 
 test('a request round-trips; anything malformed or a full-size photo is refused in plain words', () => {
@@ -45,4 +45,11 @@ test('the router times each analyse model by its own service figure, so a slow m
   assert.equal(outline.place, 'cloud');
   assert.ok(outline.cloudMs! > flat.cloudMs!);
   assert.ok(outline.timeoutMs! >= outline.cloudMs! * 3);
+});
+
+test('analysis follows the same 25% rule as cloud saves', () => {
+  assert.equal(ANALYSE_CLOUD_MARGIN, 0.75);
+  const base = { task: 'outline' as const, serviceMs: 1000, bytes: 0, uplinkBytesPerSecond: 1_000_000, roundTripMs: 0 };
+  assert.equal(analyseEstimate({ ...base, deviceMs: 1250 }).place, 'device', 'a 20% saving is not enough');
+  assert.equal(analyseEstimate({ ...base, deviceMs: 1334 }).place, 'cloud', 'a 25% saving is');
 });

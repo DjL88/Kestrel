@@ -160,8 +160,12 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
 export const DEFAULT_DEVICE_MS_PER_MEGAPIXEL = 1300;
 /** Cautious service speed when it does not say. */
 export const DEFAULT_SERVICE_MS_PER_MEGAPIXEL = 600;
-/** The cloud must be estimated at least this much faster (fraction of the device time) before a job is sent. */
-export const CLOUD_MARGIN = 0.8;
+/**
+ * The 25% rule (owner, 30 Nov 2026): a job is sent only when the cloud's estimated time, sending and receiving included,
+ * is at most this share of the device's, so the cloud must save at least a quarter of the time. Estimates are rough and
+ * the cloud adds a dependency on the connection, so a small win is not worth sending photos away for.
+ */
+export const CLOUD_MARGIN = 0.75;
 /** Megapixels assumed for a RAW whose size is not known yet (a 24 MP camera). */
 const DEFAULT_MEGAPIXELS = 24;
 
@@ -225,7 +229,7 @@ export function breakEven(input: BreakEvenInput): BreakEven {
     backBytes += returnBytes(file, input.output) ?? mp * 1e6 * bytesPerPixel(input.output);
   }
   const cloudMs = (sendBytes / up) * 1000 + serviceMs / lanes + (backBytes / down) * 1000;
-  const cloudFaster = input.files.length > 0 && cloudMs < deviceMs * CLOUD_MARGIN;
+  const cloudFaster = input.files.length > 0 && cloudMs <= deviceMs * CLOUD_MARGIN;
   return {
     deviceMs: Math.round(deviceMs), cloudMs: Math.round(cloudMs), cloudFaster,
     words: `On this device ${durationInWords(deviceMs)}; in the cloud ${durationInWords(cloudMs)}, including sending and receiving (estimates).`,
@@ -617,7 +621,7 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const cloudMs = Math.max(0, Math.round((estimate.cloudMs - (back === null ? 0 : tiffBack) + (back === null ? 0 : realBack)) / lanes));
   const deviceMs = Math.round(estimate.deviceMs / lanes);
   if (item.onScreen && connection.service !== 'reachable') return here('on-screen', deviceMs, cloudMs);
-  if (!(cloudMs < deviceMs * CLOUD_MARGIN)) return here(item.onScreen ? 'on-screen' : 'slower', deviceMs, cloudMs);
+  if (!(cloudMs <= deviceMs * CLOUD_MARGIN)) return here(item.onScreen ? 'on-screen' : 'slower', deviceMs, cloudMs);
   // The photo on screen gives the cloud only as long as this device would take. Anything else gets three times what ONE
   // photo takes there (sending, the service's own time and the answer, not the per-photo share of a batch), times the
   // photos ahead of it in the service's queue; and, while the service has not measured this stage yet, never less than

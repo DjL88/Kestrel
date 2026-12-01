@@ -28,7 +28,7 @@ Nothing in this folder creates cloud resources. "Deploying" below lists the deci
   on the device exactly as before and nothing is contacted. With it on, the app asks the service what it can do
   (`GET /v1/about`), plans the save with `planProcessingJob` (only the photos being saved, RAW only), and checks the
   **break-even** (`breakEven` in `src/core/processingTarget.ts`): the cloud is offered only when it is estimated at least
-  20% faster than this device, sending and receiving included. Otherwise the save runs here and the person is told why.
+  25% faster than this device (the owner's 25% rule), sending and receiving included. Otherwise the save runs here and the person is told why.
   When it is faster, the person sees the consent words, the size/time/cost estimate and the break-even, and chooses
   **Send and save** or **Save on this device**. Nothing leaves the device before Send.
 - The engine (`exportPhotosNow` in `src/v3/engine/engine.ts`) then sends the confirmed RAWs to the service, as many at
@@ -219,15 +219,16 @@ go-ahead, in this order:
    to zero. Approve: the project to use, a monthly budget with an alert, and a maximum instance count (suggest 3).
 2. **Machine size.** Approve CPU and memory per instance. Suggested: 4 vCPU, 8 GiB, concurrency 4 (the pool takes
    `min(CPUs, memory / 1.5 GB)` = 4 photos at once), request timeout 15 minutes, CPU always allocated during requests.
-3. **Large files.** Cloud Run limits an HTTP/1 request and answer to 32 MiB. The service already does the two-step
-   upload, but with `MemoryBlobStore` an upload and its job must reach the **same instance**. Approve one of:
-   (a) session affinity plus min-instances 1 (simple; uploads stay in that instance's memory; a restart loses only
-   in-flight uploads, which the app then makes on the device); or (b) a private Cloud Storage bucket used only as
-   a per-job transit area: each object deleted by the service when its job ends, the bucket's shortest lifecycle delete
-   rule (1 day) as a backstop, no listing permission for anyone, and a `BlobStore` that returns V4 signed URLs (not
-   built: needs the bucket, a service account with `storage.objects.create/get/delete` on it only, and
-   `iam.serviceAccounts.signBlob`). Under (b) the consent words' "at the latest after 15 minutes" must change to the
-   bucket's backstop before it ships. Never a library: no listing, browsing or reuse (owner decision).
+3. **Large files: a private transit bucket (built, not created).** Cloud Run limits an HTTP/1 request and answer to
+   32 MiB. With `MemoryBlobStore` the two-step upload's PUT goes to the service itself, so a RAW over 32 MiB is still
+   refused there, and session affinity would not change that. `bucketStore.ts` (set `INFLIGHT_PROCESSING_BUCKET`) hands
+   out the bucket's own V4 signed URLs instead, signed as in #919: the RAW goes straight to the bucket and the result
+   comes back from it, and any instance can run any job. The service deletes each upload as soon as it has read it and
+   each result about 11 minutes after answering (best effort: Cloud Run may pause or stop an idle instance first); the
+   bucket's one-day lifecycle rule is the backstop; nobody can list it. The receipt never says a bucket result was
+   deleted. **Before this ships, change the consent words' "at the latest after 15 minutes" to the one-day backstop**,
+   or approve a design that guarantees 15 minutes. Never a library: no listing, browsing or reuse (owner decision).
+   Terraform for the bucket, its service account and the service: `infra/gcp/inflight-processing.tf` (below).
 4. **Secret.** Create `INFLIGHT_PROCESSING_TOKEN` in Secret Manager (or, later, the control plane's session check in
    place of a shared token). Never in the image or the app.
 5. **Origins and address.** Set `INFLIGHT_PROCESSING_ORIGINS` to the web app's origins (the /V2Proto preview first) and
@@ -239,6 +240,46 @@ go-ahead, in this order:
    stays off until each person switches it on, and every save still asks.
 8. **Privacy wording.** Approve the consent text (`cloudConsentText`) and the receipt wording as they stand, since
    photos would then leave the person's device for the first time.
+
+### Terraform: what to run, in order (none of it has been run)
+
+`infra/gcp/inflight-processing.tf`. Everything is behind `inflight_processing_enabled = false`, so `terraform plan` with
+the defaults shows no change.
+
+1. **APIs** (the apply enables them): `run.googleapis.com`, `artifactregistry.googleapis.com`,
+   `cloudbuild.googleapis.com`, `iamcredentials.googleapis.com` (signing URLs as itself), `secretmanager.googleapis.com`,
+   `storage.googleapis.com`.
+2. **Budget alert first.** `billing_account_id` and `monthly_budget` (`infra/gcp/main.tf` alerts at 50%, 90% and 100%;
+   Google does not stop spending).
+3. **First apply**, `-var inflight_processing_enabled=true`. It creates: the private bucket `<project>-inflight-processing`
+   (public access prevention, no versioning, no soft delete, deletes everything after one day, CORS for the app's
+   origins); the `inflight-processing` service account with `roles/storage.objectUser` on that bucket only and
+   `roles/iam.serviceAccountTokenCreator` on itself (V4 signing without a key file); the empty secret
+   `inflight-processing-token`, readable by that account only. No service yet.
+4. **Token:** `openssl rand -base64 32 | gcloud secrets versions add inflight-processing-token --data-file=-`.
+5. **Image:** build from a `main` commit and push to `europe-west2-docker.pkg.dev/<project>/kestrel/inflight-processing:<sha>`.
+6. **Second apply**, `-var inflight_processing_image=<that image>`: the Cloud Run service, 4 vCPU, 16 GiB, 4 photos at once
+   (`INFLIGHT_PROCESSING_JOB_MB=3800`: the native develop of a 45 MP Z 8 RAW peaked at 2.54 GB on its own, so the
+   service's 1,500 MB default would put too many 45 MP photos on one instance), at most 3 instances, scale to zero,
+   15-minute timeout.
+7. **Who may call it:** `-var 'inflight_processing_invokers=["user:<owner's Google account>"]'`. It is never public in this
+   plan (a validation refuses `allUsers`). Cloud Run's sign-in uses the `Authorization` header, which the service's own
+   token also uses, so a test caller sends the Google identity token in `X-Serverless-Authorization` and the service
+   token in `Authorization` (UNVERIFIED). The app cannot do that, so opening it to the app's users needs the control
+   plane's session check in front of it, which is not built.
+
+**Expected cost per 1,000 RAWs (45 MP).** An estimate only, from europe-west2 list prices as known on 30 Nov 2026 (about
+$0.0000336 per vCPU-second, $0.0000035 per GiB-second, internet egress about $0.12 per GB); check Google's pricing
+calculator before approving. Compute assumes about 20 instance-seconds a photo on 4 vCPU and 16 GiB, a cautious guess:
+nothing has been deployed, so Cloud Run's real time per photo is unmeasured.
+
+| Job | Compute | Egress (results to the app) | Total |
+|---|---|---|---|
+| Export, 2,048 px JPEG (~1 MB) | about $3.80 | about $0.12 | **about $4** |
+| Export, full-size JPEG (~15 MB) | about $3.80 | about $1.80 | **about $6** |
+| Develop, full-size 16-bit TIFF (~272 MB) | about $3.80 | about $33 | **about $37** |
+
+Uploads into Google Cloud are free; objects are held for minutes (a day at most); bucket operations cost a few cents.
 
 ### Also for cloud analyse (none of it done)
 
