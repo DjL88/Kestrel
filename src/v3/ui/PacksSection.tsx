@@ -11,10 +11,10 @@ import { v3Pack, V3_MODEL_PACKS, type V3ModelPack, type V3ModelRole } from '../.
 import { num, say, T } from './text';
 
 type Gate = typeof import('../../providers/v3Models/gate');
-type Row = { state: Awaited<ReturnType<Gate['v3PackState']>> | null; progress: number | null; failed: boolean; notNow: boolean; on: boolean };
+type Row = { state: Awaited<ReturnType<Gate['v3PackState']>> | null; progress: number | null; failed: boolean; notNow: boolean; on: boolean; missingExtras: number };
 
 const loadGate = (): Promise<Gate> => import('../../providers/v3Models/gate');
-const empty = (): Row => ({ state: null, progress: null, failed: false, notNow: false, on: true });
+const empty = (): Row => ({ state: null, progress: null, failed: false, notNow: false, on: true, missingExtras: 0 });
 const sizeText = (bytes: number) => `${num(Math.max(1, Math.round(bytes / 1_000_000)))} MB`;
 const asks = (row: Row) => {
   const decision = row.state?.decision ?? null;
@@ -30,7 +30,9 @@ function usePack(role: V3ModelRole) {
     try {
       const gate = await loadGate();
       const state = await gate.v3PackState(role, { bestOrPick: true }).catch(() => null);
-      setRow((now) => ({ ...now, state, on: gate.v3PackChoices()[role] ?? pack.defaultOn }));
+      // Extras the pack works without but did not have when installed (a name list not published yet): said plainly.
+      const missingExtras = state?.decision.use === 'model' ? (await gate.v3PackMissingExtras(pack.packId)).length : 0;
+      setRow((now) => ({ ...now, state, on: gate.v3PackChoices()[role] ?? pack.defaultOn, missingExtras }));
     } catch { /* the door could not load (an old browser): the built-in method stays */ }
   }, [role, pack.defaultOn]);
   const download = async () => {
@@ -67,6 +69,12 @@ function PackRow({ role, open }: { role: V3ModelRole; open: boolean }) {
       <>
         <span>{T.packReady}</span>
         <button type="button" className="v3-shell-button" onClick={() => void remove()} aria-label={`${T.packRemove}: ${T[pack.nameKey]}`}>{T.packRemove}</button>
+        {row.missingExtras > 0 && (
+          <span className="v3-muted" data-testid={`v3-pack-extras-${pack.role}`}>
+            {' '}{T.packExtrasLater}{' '}
+            <button type="button" className="v3-shell-button" onClick={() => void download()}>{T.packCheckAgain}</button>
+          </span>
+        )}
       </>
     );
   } else if (asks(row)) {
