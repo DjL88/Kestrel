@@ -9,6 +9,7 @@ pub mod lensfun;
 pub mod nikon_he;
 pub mod reference_jpeg;
 pub mod scene_develop;
+pub mod stage_timing;
 mod develop;
 
 pub use develop::{apply_orientation, correct_geometry, correct_sensor, develop_as_shot, develop_corrected, with_comment, develop_jpeg, develop_jpeg_screen, develop_rgb16, develop_rgb16_half, develop_rgb16_half_sized, develop_rgb16_half_settled, develop_rgb16_region, explain, rgb16_bytes, FrameSettings, RegionDevelop};

@@ -91,8 +91,8 @@ pub fn develop_rgb16_half_sized(bytes: &[u8]) -> Result<(ImageBuffer<Rgb<u16>, V
 
 /// The develop, turned upright, and the full develop's size (turned too).
 fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32)), String> {
-    let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
-    let lens = correct_sensor(bytes, &mut raw);
+    let (mut raw, _decoder) = crate::stage_timing::time("decode", || crate::nikon_he::decode_sensor(bytes))?;
+    let lens = crate::stage_timing::time("sensor corrections", || correct_sensor(bytes, &mut raw));
     // Start from the camera's own look (its embedded JPEG), as the editor's picture does.
     let rgb16 = match develop_as_shot(bytes, &raw, &lens, half)? {
         Some((display, _look)) => display,
@@ -111,7 +111,7 @@ fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<(ImageBuffer<Rgb<u16>
     let full = if half && (w as usize, h as usize) == (frame_w / 2, frame_h / 2) && (w as usize) < frame_w { (frame_w as u32, frame_h as u32) } else { (w, h) };
     let full = if (5..=8).contains(&orientation) { (full.1, full.0) } else { full };
     drop(raw);
-    Ok((apply_orientation(rgb16, orientation), full))
+    Ok((crate::stage_timing::time("orientation", || apply_orientation(rgb16, orientation)), full))
 }
 
 /// A 16-bit picture as bytes for the page: width and height (u32, little-endian), then R, G, B samples (u16,
@@ -196,7 +196,7 @@ pub fn correct_sensor(bytes: &[u8], raw: &mut rawler::RawImage) -> crate::lens_c
 /// ratio to the camera's JPEG went from 0.58 to 0.43 through the old bilinear resample afterwards).
 pub fn develop_corrected(raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, look: &crate::scene_develop::Look, half: bool)
     -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
-    crate::scene_develop::develop_display_rgb16_with(raw, look, half, |display, half_used| correct_geometry(lens, raw, display, half_used))
+    crate::scene_develop::develop_display_rgb16_with(raw, look, half, |display, half_used| crate::stage_timing::time("lens geometry", || correct_geometry(lens, raw, display, half_used)))
 }
 
 /// Kestrel's develop with the camera's own look (its embedded JPEG, `camera_look`) on top: what every RAW starts out as.
@@ -256,11 +256,11 @@ impl FrameSettings {
 /// `develop_as_shot`, also saying what it settled for the whole frame.
 fn develop_as_shot_settled(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::lens_correction::LensCorrection, half: bool)
     -> Result<Option<(ImageBuffer<Rgb<u16>, Vec<u16>>, FrameSettings)>, String> {
-    let preview = crate::camera_look::embedded_preview(bytes);
+    let preview = crate::stage_timing::time("embedded preview", || crate::camera_look::embedded_preview(bytes));
     if let Some(preview) = &preview {
         let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::for_camera_look(), half)? else { return Ok(None) };
-        if let Some(look) = crate::camera_look::fit(&display, preview) {
-            look.apply(&mut display);
+        if let Some(look) = crate::stage_timing::time("camera-look fit", || crate::camera_look::fit(&display, preview)) {
+            crate::stage_timing::time("camera-look apply", || look.apply(&mut display));
             return Ok(Some((display, FrameSettings { for_camera_look: true, camera_look: Some(look), noise: None })));
         }
     }
@@ -480,14 +480,14 @@ impl RegionDevelop {
 /// Apply the file's distortion correction to the developed picture (before orientation). `half`: the half-size develop.
 pub fn correct_geometry(lens: &crate::lens_correction::LensCorrection, raw: &rawler::RawImage, display: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, half: bool) {
     if let Some(profile) = &lens.profile {
-        crate::lens_correction::apply_profile(profile, display);
+        crate::stage_timing::time(" ·profile", || crate::lens_correction::apply_profile(profile, display));
     }
     if let Some(lf) = &lens.lensfun {
-        crate::lens_correction::apply_lensfun(lf, display);
+        crate::stage_timing::time(" ·lensfun", || crate::lens_correction::apply_lensfun(lf, display));
     }
     let Some(warp) = &lens.warp else { return };
     let ((x, y), (w, h), _) = crate::scene_develop::picture_frame(raw);
-    crate::lens_correction::apply_warp(warp, display, (x as f64, y as f64), if half { 2.0 } else { 1.0 }, (w as f64, h as f64));
+    crate::stage_timing::time(" ·warp", || crate::lens_correction::apply_warp(warp, display, (x as f64, y as f64), if half { 2.0 } else { 1.0 }, (w as f64, h as f64)));
 }
 
 /// The text the app looks for (`src/core/asShotWhite.ts`). Kept short and versioned so it can change safely.

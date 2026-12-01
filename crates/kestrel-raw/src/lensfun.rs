@@ -277,8 +277,19 @@ impl LensfunCorrection {
 
     /// `scale` for all three planes at once (one radius, one distortion polynomial).
     pub fn scales(&self, dx: f64, dy: f64, mm_per_px: f64) -> [f64; 3] {
-        let r = (dx * dx + dy * dy).sqrt() * mm_per_px / self.fill / self.hugin_unit();
+        self.scales_in(dx, dy, mm_per_px, self.hugin_unit())
+    }
+
+    /// `scales` with `hugin_unit()` worked out once by the caller (the same numbers, for a loop over every pixel).
+    #[inline]
+    pub fn scales_in(&self, dx: f64, dy: f64, mm_per_px: f64, hugin_unit: f64) -> [f64; 3] {
+        let r = (dx * dx + dy * dy).sqrt() * mm_per_px / self.fill / hugin_unit;
         self.radial(r).map(|s| s / self.fill)
+    }
+
+    /// Hugin's unit radius in millimetres, for `scales_in`.
+    pub fn unit(&self) -> f64 {
+        self.hugin_unit()
     }
 
     /// Set the zoom that keeps every corrected pixel inside the photo (as darktable's automatic scale does), for a

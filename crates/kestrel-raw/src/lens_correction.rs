@@ -459,6 +459,10 @@ pub fn apply_to_sensor(correction: &LensCorrection, raw: &mut RawImage) -> bool 
     let black_at = |x: usize, y: usize, plane: usize| -> f32 {
         if cpp == 1 { black[(((y & 1) << 1) | (x & 1)).min(black.len() - 1)] } else { black[plane.min(black.len() - 1)] }
     };
+    // Worked out once, not per sample (the same numbers).
+    let lensfun_vignetting = correction.lensfun.as_ref().filter(|l| l.has_vignetting()).map(|lf| (lf, lf.mm_per_px(pw as f64, ph as f64)));
+    let picture_centre = (px as f64 + pw as f64 / 2.0, py as f64 + ph as f64 / 2.0);
+    let half_diagonal = ((pw * pw + ph * ph) as f64).sqrt() / 2.0;
     // Gain for one sample, combining every map and the vignette that covers it.
     let gain_at = |x: usize, y: usize, plane: usize| -> f32 {
         let mut g = 1.0f32;
@@ -476,15 +480,14 @@ pub fn apply_to_sensor(correction: &LensCorrection, raw: &mut RawImage) -> bool 
                 let (dx, dy) = ((sx as f64 + 0.5 - cx) / m, (sy as f64 + 0.5 - cy) / m);
                 g *= v.gain(dx * dx + dy * dy) as f32;
             }
-            if let Some(lf) = correction.lensfun.as_ref().filter(|l| l.has_vignetting()) {
-                let dx = sx as f64 + 0.5 - (px as f64 + pw as f64 / 2.0);
-                let dy = sy as f64 + 0.5 - (py as f64 + ph as f64 / 2.0);
-                g *= lf.vignetting_gain((dx * dx + dy * dy).sqrt() * lf.mm_per_px(pw as f64, ph as f64)) as f32;
+            if let Some((lf, mm)) = lensfun_vignetting {
+                let dx = sx as f64 + 0.5 - picture_centre.0;
+                let dy = sy as f64 + 0.5 - picture_centre.1;
+                g *= lf.vignetting_gain((dx * dx + dy * dy).sqrt() * mm) as f32;
             }
             if let Some(profile) = &correction.profile {
-                let half_diagonal = ((pw * pw + ph * ph) as f64).sqrt() / 2.0;
-                let dx = sx as f64 + 0.5 - (px as f64 + pw as f64 / 2.0);
-                let dy = sy as f64 + 0.5 - (py as f64 + ph as f64 / 2.0);
+                let dx = sx as f64 + 0.5 - picture_centre.0;
+                let dy = sy as f64 + 0.5 - picture_centre.1;
                 g *= profile.gain((dx * dx + dy * dy).sqrt() / half_diagonal) as f32;
             }
         }
@@ -500,7 +503,7 @@ pub fn apply_to_sensor(correction: &LensCorrection, raw: &mut RawImage) -> bool 
                     let b = black_at(x, y, plane);
                     let v = *slot as f32;
                     if v > b {
-                        *slot = (b + (v - b) * g).round().clamp(0.0, u16::MAX as f32) as u16;
+                        *slot = round_to_u16(b + (v - b) * g);
                     }
                 }
             }
@@ -516,6 +519,17 @@ pub fn apply_to_sensor(correction: &LensCorrection, raw: &mut RawImage) -> bool 
         }),
     }
     true
+}
+
+/// `v.round().clamp(0.0, 65535.0) as u16`, exactly, without a call to the maths library's `round` (baseline x86-64 and
+/// WebAssembly have no rounding instruction for it): halves away from zero, as `round` does. For a value at or above
+/// zero and below 2^23 the fraction `v - trunc(v)` is exact, so comparing it with one half decides as `round` would.
+#[inline]
+fn round_to_u16(v: f32) -> u16 {
+    if !(v > 0.0) { return 0; } // also NaN, as `NaN.round().clamp(..) as u16` gives 0
+    if v >= u16::MAX as f32 { return u16::MAX; }
+    let t = v as u32;
+    (t + (v - t as f32 >= 0.5) as u32) as u16
 }
 
 /// A gain map's gain for one sample at (x, y) of a w x h image, or 1 where the map does not apply.
@@ -637,11 +651,12 @@ pub fn apply_lensfun_region(lf: &crate::lensfun::LensfunCorrection, image: &mut 
     }
     let (cx, cy) = (frame.0 as f64 / 2.0, frame.1 as f64 / 2.0);
     let mm = lf.mm_per_px(frame.0 as f64, frame.1 as f64);
+    let unit = lf.unit();
     let src = image.as_raw().clone();
     image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
         for x in 0..w {
             let (dx, dy) = ((at.0 + x) as f64 + 0.5 - cx, (at.1 + y) as f64 + 0.5 - cy);
-            let scales = lf.scales(dx, dy, mm);
+            let scales = lf.scales_in(dx, dy, mm, unit);
             for (plane, s) in scales.into_iter().enumerate() {
                 row[x * 3 + plane] = sample_cubic(&src, w, h, plane, into_region(cx + s * dx - 0.5, at.0, frame.0), into_region(cy + s * dy - 0.5, at.1, frame.1));
             }
@@ -687,11 +702,17 @@ fn catmull_rom(t: f32) -> [f32; 4] {
 /// the result held within the four nearest samples' range so edges don't ring. Bilinear, used before, averaged
 /// neighbouring pixels at every fractional shift and visibly softened the finest detail; Catmull-Rom keeps it, and at a
 /// whole-pixel position it returns the pixel exactly.
+#[inline]
 fn sample_cubic(src: &[u16], w: usize, h: usize, plane: usize, fx: f64, fy: f64) -> u16 {
     let fx = fx.clamp(0.0, (w - 1) as f64);
     let fy = fy.clamp(0.0, (h - 1) as f64);
-    let (x0, y0) = (fx.floor() as usize, fy.floor() as usize);
+    // Never negative here, so truncating is the floor (and needs no call to the maths library where the CPU has no
+    // rounding instruction, as on baseline x86-64 and in WebAssembly).
+    let (x0, y0) = (fx as usize, fy as usize);
     let (tx, ty) = ((fx - x0 as f64) as f32, (fy - y0 as f64) as f32);
+    if x0 >= 1 && x0 + 2 < w && y0 >= 1 && y0 + 2 < h {
+        return sample_cubic_inside(src, w, plane, x0, y0, tx, ty);
+    }
     let at = |x: usize, y: usize| src[(y * w + x) * 3 + plane] as f32;
     let (x1, y1) = ((x0 + 1).min(w - 1), (y0 + 1).min(h - 1));
     let nearest = [at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1)];
@@ -708,6 +729,33 @@ fn sample_cubic(src: &[u16], w: usize, h: usize, plane: usize, fx: f64, fy: f64)
         let row = &src[y * w * 3..(y + 1) * w * 3];
         let line = wx[0] * row[xs[0] * 3 + plane] as f32 + wx[1] * row[xs[1] * 3 + plane] as f32
             + wx[2] * row[xs[2] * 3 + plane] as f32 + wx[3] * row[xs[3] * 3 + plane] as f32;
+        v += wy[j] * line;
+    }
+    (v.clamp(lo, hi) + 0.5) as u16
+}
+
+/// `sample_cubic` where the 4 x 4 samples all lie inside the picture (all but its outermost pixels): the same sums in
+/// the same order, so the same result to the last bit, with the samples read from one bounds-checked block.
+#[inline]
+fn sample_cubic_inside(src: &[u16], w: usize, plane: usize, x0: usize, y0: usize, tx: f32, ty: f32) -> u16 {
+    let stride = w * 3;
+    let start = (y0 - 1) * stride + (x0 - 1) * 3 + plane;
+    let block = &src[start..start + 3 * stride + 10];
+    let row = |j: usize| -> [f32; 4] {
+        let r: &[u16; 10] = block[j * stride..j * stride + 10].try_into().expect("ten samples");
+        [r[0] as f32, r[3] as f32, r[6] as f32, r[9] as f32]
+    };
+    let rows = [row(0), row(1), row(2), row(3)];
+    let nearest = [rows[1][1], rows[1][2], rows[2][1], rows[2][2]];
+    let lo = nearest.iter().copied().fold(f32::MAX, f32::min);
+    let hi = nearest.iter().copied().fold(f32::MIN, f32::max);
+    if tx == 0.0 && ty == 0.0 {
+        return nearest[0] as u16;
+    }
+    let (wx, wy) = (catmull_rom(tx), catmull_rom(ty));
+    let mut v = 0f32;
+    for (j, r) in rows.iter().enumerate() {
+        let line = wx[0] * r[0] + wx[1] * r[1] + wx[2] * r[2] + wx[3] * r[3];
         v += wy[j] * line;
     }
     (v.clamp(lo, hi) + 0.5) as u16
@@ -757,6 +805,17 @@ mod tests {
         for p in planes { for v in p { b.extend(v.to_be_bytes()); } }
         for v in [0.5f64, 0.5] { b.extend(v.to_be_bytes()); }
         b
+    }
+
+    #[test]
+    fn rounding_to_16_bits_is_exactly_round_then_clamp() {
+        let mut values = vec![-1.0f32, -0.5, -0.0, 0.0, 0.25, 0.49999997, 0.5, 0.50000006, 1.5, 2.5, 65534.5, 65535.0, 65535.4, 65535.6, 70000.0, f32::NAN, f32::INFINITY];
+        let mut seed = 7u32;
+        for _ in 0..200_000 { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); values.push((seed >> 8) as f32 / 16_777_216.0 * 66_000.0 - 100.0); }
+        for i in 0..2000 { values.push(i as f32 * 0.5); values.push(i as f32 + 0.5 - f32::EPSILON * i as f32); }
+        for v in values {
+            assert_eq!(round_to_u16(v), v.round().clamp(0.0, u16::MAX as f32) as u16, "{v}");
+        }
     }
 
     #[test]
