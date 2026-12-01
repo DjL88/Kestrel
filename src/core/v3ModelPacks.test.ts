@@ -74,7 +74,8 @@ test('licence gate: every V3 pack has a non-RED entry recorded as the owner deci
       assert.ok(entry.noticeFile, `${pack.packId} has a notice file`);
     } else if (pack.packId !== RFDETR_NANO.id) {
       assert.ok(entry.sources.includes('owner decision 30 Nov 2026'), `${pack.packId} records the owner decision`);
-      assert.equal(entry.reviewed, '2026-11-30');
+      // Reviewed on 30 Nov, or again later (BioCLIP 2 on 1 Dec 2026, when it moved into the desktop installer).
+      assert.ok(entry.reviewed >= '2026-11-30', `${pack.packId} reviewed ${entry.reviewed}`);
       assert.ok(entry.noticeFile, `${pack.packId} has a notice file`);
     }
   }

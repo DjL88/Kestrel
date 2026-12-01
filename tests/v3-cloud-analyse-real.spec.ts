@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { openV3Settings } from './v3-menu-helpers';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -100,7 +101,7 @@ test('real models: device (onnxruntime-web) against the cloud route (onnxruntime
 
   // Device: install the packs this browser is offered (Settings › Models: the app's own consent download and SHA-256 check).
   const device = await open(browser);
-  await device.page.getByTestId('v3-settings-button').click();
+  await openV3Settings(device.page);
   for (const role of ['subjectLabels', 'subjectBoxes']) {
     const row = device.page.getByTestId(`v3-pack-${role}`);
     await row.getByTestId(`v3-pack-download-${role}`).click({ timeout: 30_000 });
@@ -118,7 +119,7 @@ test('real models: device (onnxruntime-web) against the cloud route (onnxruntime
   const cloudPass = async (choices: Record<string, boolean>) => {
     const cloud = await open(browser, choices);
     cloud.page.on('request', (r) => { if (r.url().startsWith(endpoint) && r.method() === 'POST') sent.push(r.postDataBuffer()?.byteLength ?? 0); });
-    await cloud.page.getByTestId('v3-settings-button').click();
+    await openV3Settings(cloud.page);
     await cloud.page.getByTestId('v3-cloud-address').fill(endpoint);
     await cloud.page.getByTestId('v3-cloud-token').fill('local-measure');
     await cloud.page.getByTestId('v3-cloud-switch').check();
