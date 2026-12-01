@@ -96,6 +96,19 @@ async function save(page: Page, file: 'JPEG' | 'TIFF'): Promise<{ bytes: Buffer;
   }
   const download = page.waitForEvent('download', { timeout: 900_000 });
   await button.click();
+  // While it saves, say what the screen says each minute (a stall is then visible in the log, not a silent wait).
+  let waiting = true;
+  void download.finally(() => { waiting = false; }).catch(() => {});
+  void (async () => {
+    for (let minute = 1; waiting && minute <= 15; minute += 1) {
+      await page.waitForTimeout(60_000).catch(() => {});
+      if (!waiting) break;
+      const words = await page.locator('.v3-share-save').textContent().catch(() => '');
+      const jobs = await page.getByTestId('v3-jobs-button').textContent().catch(() => '');
+      log(`${file} save, minute ${minute}: "${words?.replace(/\s+/g, ' ').slice(0, 200)}" | jobs "${jobs?.replace(/\s+/g, ' ')}"`);
+      if (minute === 3) await page.screenshot({ path: test.info().outputPath(`${file}-saving.png`) }).catch(() => {});
+    }
+  })();
   const got: Download = await download;
   return { bytes: readFileSync(await got.path()), name: got.suggestedFilename() };
 }
