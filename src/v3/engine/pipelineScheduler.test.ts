@@ -186,3 +186,15 @@ test('a loaded model keeps its memory counted after its task ends, until it is r
   q.release('sam21');
   assert.equal(q.residentMB(), 0);
 });
+
+test('cancelling some stages of a photo stops only those; its other tasks carry on', async () => {
+  const s = stubs();
+  const q = new PipelineScheduler(plan({ workers: 2 }), s.run);
+  const labels = q.enqueue(light('a', 'labels'));
+  const developing = q.enqueue(develop('a'));
+  await tick();
+  q.cancel('a', ['develop', 'edit']);
+  await assert.rejects(developing, { name: 'AbortError' });
+  await s.finish('a:labels');
+  assert.equal(await labels, 'a:labels');
+});

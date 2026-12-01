@@ -328,12 +328,34 @@ pub fn lookup(bytes: &[u8], camera_make: &str, camera_model: &str, picture: (f64
     let camera_crop = camera_crop(camera_make, camera_model)?;
     let correction = find(&lens_name, &lens_make, focal, f_number, camera_crop)?;
     let mut correction = correction;
+    // A frame cropped in the camera (a full-frame body's DX or 1:1 mode) has the same pixels over a smaller part of the
+    // sensor: the lens is matched for the camera, but millimetres per pixel come from the frame's own crop.
+    if let Some(crop) = frame_crop(bytes, focal, camera_crop) { correction.camera_crop = crop; }
     if correction.has_geometry() && !correction.fit_frame(picture.0, picture.1) {
         correction.distortion = None;
         correction.tca = None;
         correction.fill = 1.0;
     }
     (!correction.is_empty()).then_some(correction)
+}
+
+/// The frame's crop factor when the camera cropped it (EXIF FocalLengthIn35mmFormat over FocalLength), or None when the
+/// frame is the camera's whole sensor or the tag is missing or implausible. Owner's Nikon Z5 II, 1 Dec 2026: a DX-mode
+/// file (3984 px wide on a full-frame sensor; 24 mm written as 36 mm equivalent) was corrected as if its corners were the
+/// full frame's, so its vignetting correction lifted the dark corners (raw-gate tone gap 3.5 against the camera's JPEG).
+fn frame_crop(bytes: &[u8], focal: f64, camera_crop: f64) -> Option<f64> {
+    let t = crate::reference_jpeg::Tiff::new(bytes)?;
+    let exif = t.ifd(t.first_ifd()?).into_iter().find(|e| e.tag == 0x8769).and_then(|e| t.uint(&e))? as usize;
+    let f35 = t.ifd(exif).into_iter().find(|e| e.tag == 0xA405).and_then(|e| t.uint(&e))? as f64;
+    frame_crop_from(f35, focal, camera_crop)
+}
+
+/// FocalLengthIn35mmFormat is whole millimetres: a crop is taken only when it is clearly beyond the camera's own (5%)
+/// and plausible (at most 3x the camera's: DX on full frame is 1.5, 1:1 about 1.2).
+fn frame_crop_from(f35: f64, focal: f64, camera_crop: f64) -> Option<f64> {
+    if !(f35.is_finite() && f35 > 0.0 && focal.is_finite() && focal > 0.0 && camera_crop > 0.0) { return None; }
+    let crop = f35 / focal;
+    (crop > camera_crop * 1.05 && crop <= camera_crop * 3.0).then_some(crop)
 }
 
 /// Find the lens by name and build its correction at this focal length and aperture.
@@ -383,6 +405,16 @@ mod tests {
         assert!(find("EF50mm f/1.8 STM", "", 400.0, Some(2.8), 1.0).map_or(true, |c| c.distortion.is_none()), "no extrapolation beyond the measured focal lengths");
         assert!(camera_crop("Canon", "Canon EOS 5D Mark II").is_some_and(|c| (c - 1.0).abs() < 0.05));
         assert!(camera_crop("Canon", "Canon EOS 99Z").is_none());
+    }
+
+    #[test]
+    fn frame_crop_reads_a_camera_crop_mode_from_the_35mm_equivalent() {
+        assert_eq!(frame_crop_from(36.0, 24.0, 1.0), Some(1.5), "DX on a full-frame body");
+        assert_eq!(frame_crop_from(24.0, 24.0, 1.0), None, "the whole sensor");
+        assert_eq!(frame_crop_from(35.0, 24.0, 1.5), None, "a DX body's own crop is already the camera's");
+        assert_eq!(frame_crop_from(25.0, 24.0, 1.0), None, "whole-millimetre rounding is not a crop");
+        assert_eq!(frame_crop_from(200.0, 24.0, 1.0), None, "implausible");
+        assert_eq!(frame_crop_from(36.0, 0.0, 1.0), None);
     }
 
     #[test]

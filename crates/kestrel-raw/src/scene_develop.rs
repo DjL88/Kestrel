@@ -88,8 +88,9 @@ impl Look {
 /// shot look, colours outside sRGB compressed instead of cut, and the look's colour mix fitted with every colour counting;
 /// 7: colour noise read at every scale the colour smoothing removes (high-ISO blotches), strong edges restored less and
 /// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push); 8: capture sharpening limited smoothly
-/// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px.
-pub const LOOK_VERSION: u32 = 8;
+/// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px;
+/// 9: a frame cropped in the camera (DX on a full-frame body) lens-corrected for its own size, not the full frame's.
+pub const LOOK_VERSION: u32 = 9;
 
 /// The capture blur the half-size develop undoes, as a share of the full-size one (in full-size pixels it would be 0.5).
 /// Taking each 2 x 2 block as one pixel adds its own blur, about 0.3 half-size pixels, on top of the lens's. Chosen with

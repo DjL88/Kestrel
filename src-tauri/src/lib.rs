@@ -28,8 +28,9 @@ mod preview_cache;
 mod import_io;
 #[cfg(desktop)]
 mod developed;
-#[cfg(desktop)]
+// Desktop, phones and tablets: the develop pool's memory figure (V3).
 mod resource_sample;
+mod sent_file;
 #[cfg(desktop)]
 mod sftp;
 // The person's own keys in the OS credential store (BYO AI). The pure checks build everywhere; the commands are desktop only.
@@ -432,7 +433,7 @@ async fn preview_cache_build(app: tauri::AppHandle, requests: Vec<preview_cache:
 }
 
 /// The machine's CPU load and free memory for the task scheduler (resource_sample.rs). Cheap: called every few seconds.
-#[cfg(desktop)]
+/// Desktop, phones and tablets.
 #[tauri::command]
 fn resource_sample(state: tauri::State<'_, resource_sample::Sampler>) -> Result<resource_sample::Sample, String> {
     state.sample().ok_or_else(|| "The system figures could not be read.".to_string())
@@ -509,12 +510,12 @@ async fn preview_cache_clear(app: tauri::AppHandle) -> Result<preview_cache::Usa
 }
 
 /// Develop a RAW file to its full-size 16-bit picture (width, height, then RGB16 samples; `kestrel_raw::rgb16_bytes`).
-/// The page runs InFlight's shared edit maths on it for the 16-bit export, exactly as the web build does.
-#[cfg(desktop)]
+/// The page runs InFlight's shared edit maths on it for the 16-bit export, exactly as the web build does. Also in the phone
+/// and tablet apps (V3's develop service, src/v3/engine/developService.ts): the same picture as the WebAssembly develop,
+/// byte for byte, on every core.
 #[tauri::command]
 async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
-    let bytes = bytes.to_vec();
+    let bytes = sent_file::bytes(request.body())?;
     let picture = tauri::async_runtime::spawn_blocking(move || kestrel_raw::develop_rgb16(&bytes).map(|image| kestrel_raw::rgb16_bytes(&image)))
         .await
         .map_err(|_| "This RAW file could not be read.".to_string())??;
@@ -558,12 +559,11 @@ fn developed_drop(state: tauri::State<'_, developed::Developed>, ticket: u64) { 
 /// WebAssembly runs): each 2 x 2 sensor block becomes one pixel, a quarter of the full develop's pixels and work. The
 /// first 8 bytes are the full develop's width and height (u32, little-endian, turned as the camera was held), then the
 /// picture as `kestrel_raw::rgb16_bytes` lays it out. Sensors the half path doesn't cover come back at full size (read
-/// the picture's own size). Exports and the 100% view keep `develop_raw_rgb16`.
-#[cfg(desktop)]
+/// the picture's own size). Exports and the 100% view keep `develop_raw_rgb16`. Desktop, phones and tablets: the file
+/// arrives as raw bytes, or as base64 on Android (`sent_file.rs`).
 #[tauri::command]
 async fn develop_raw_rgb16_half(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
-    let bytes = bytes.to_vec();
+    let bytes = sent_file::bytes(request.body())?;
     let out = tauri::async_runtime::spawn_blocking(move || {
         kestrel_raw::develop_rgb16_half_sized(&bytes).map(|(image, (width, height))| sized_rgb16(width, height, &kestrel_raw::rgb16_bytes(&image)))
     })
@@ -693,8 +693,11 @@ pub fn run() {
         // Remembers which folders the person allowed, so a chosen sync or backup folder still works after a restart.
         .plugin(tauri_plugin_persisted_scope::init());
 
+    // Phones and tablets: the native 16-bit develop and the memory figure that sizes it (V3), beside the orientation call.
     #[cfg(mobile)]
-    let builder = builder.invoke_handler(tauri::generate_handler![set_landscape_allowed]);
+    let builder = builder
+        .manage(resource_sample::Sampler::new())
+        .invoke_handler(tauri::generate_handler![set_landscape_allowed, develop_raw_rgb16, develop_raw_rgb16_half, resource_sample]);
 
     // iOS: make the web view cover the whole window once the page has loaded and again when the window changes size
     // (turning the phone). Nothing in the page calls this any more (the old orientation provider went with the previous
