@@ -1,5 +1,5 @@
 /**
- * Choose's "Group by: Parts of the day | Subjects | None" on V3 photos, over the pure grouping in
+ * Choose's "Group by: Parts of the day | Subjects | None" (and Camera, Lens, Place in the ⋯ menu) on V3 photos, over the pure grouping in
  * src/core/shootGroups.ts. This file adapts V3 photos to it, keeps the person's renames, splits and merges, and works out
  * each subject's look (colour, shape, size) from the grid preview with the classical subject finder. With the subject
  * labels pack, photos are first grouped by what they show (src/core/subjectKinds.ts: "Birds", "Aircraft", a species when
@@ -15,6 +15,7 @@ import type { V3Photo } from '../contract';
 import { isSubjectKind, kindWordKey } from '../../core/subjectKinds';
 import { modelSubjectName, sureSubjectName } from '../../core/subjectName';
 import { sortPhotos, type ChooseSort } from './filters';
+import { placeGroupKey } from '../../core/placeName';
 
 export type SubjectLook = NonNullable<ShootPhoto['subject']>;
 
@@ -39,7 +40,14 @@ export function shootPhotos(photos: readonly V3Photo[], looks: ReadonlyMap<strin
     subject: looks.get(photo.id) ?? null,
     ...subjectOf(photo),
     ...cameraOf(photo),
+    ...placeOf(photo),
   }));
+}
+
+/** Where a photo was taken near, as Group by Place gathers it (src/core/placeName.ts); nothing when not known. */
+export function placeOf(photo: Pick<V3Photo, 'place'>): { place?: string } {
+  const key = placeGroupKey(photo.place);
+  return key ? { place: key } : {};
 }
 
 /**
@@ -181,6 +189,7 @@ export function groupNameFor(photos: readonly V3Photo[], photoId: string, words:
 /** The name to show: the person's own, else "Part 2", "Subject 1 (approximate)", "No subject found". */
 export function groupName(group: ShootGroup, words: Readonly<Record<string, string>>, pluralSpecies: (name: string) => string = (n) => n): string {
   if (group.name) return group.name;
+  if (group.defaultKey === 'groupPlace' && group.label) return (words.groupPlace ?? 'Near {where}').replace('{where}', group.label);
   if (group.label) return group.label;
   if (group.defaultKey === 'groupKind' && group.kindName) {
     const name = group.kindName;

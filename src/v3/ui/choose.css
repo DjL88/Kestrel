@@ -254,6 +254,16 @@
 .v3-menu-item-word { display: inline-flex; align-items: center; gap: 8px; }
 .v3-shell:is([data-layout="phone"], [data-layout="tablet"], [data-input="touch"], [data-input="pen"]) .v3-choose-menu .v3-menu-item { min-height: 48px; font-size: 15px; }
 
+/* Search by file name, camera or lens; what it found, in words, with Clear */
+.v3-choose-search {
+  min-height: var(--v3-target, 44px); width: 13rem; max-width: 100%; padding: 4px 12px; font: inherit; font-size: 13px; color: inherit;
+  background: var(--bg-surface); border: 2px solid var(--border-default); border-radius: 999px;
+}
+.v3-choose.is-phone .v3-choose-search { flex: 1 1 10rem; width: auto; min-width: 0; }
+.v3-search-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 13px; }
+.v3-choose.is-phone .v3-search-note { margin: 0 12px; }
+.v3-more-menu .v3-check { padding: 6px 12px; border-top: 1px solid var(--border-subtle); margin-top: 4px; justify-content: flex-start; }
+
 /* The subject field: the plain name you can type over, the "Not sure — check" marker beside it (icon and words, a
    dashed outline: never colour alone), suggestions under it, and Several photos at once under the selection bar. */
 .v3-subject { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }

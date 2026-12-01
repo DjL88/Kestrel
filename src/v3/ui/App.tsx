@@ -42,14 +42,19 @@ import { useEditHistory } from './editHistory';
 import { useV3Settings } from './settings';
 import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
 import { Sheet } from './Sheet';
-import { dragHasFiles, filesFromDrop } from './drop';
+import { dragHasFiles, dropReader } from './drop';
+import { handlesFromDrop } from '../../providers/v3WebFiles';
 import { coarseProgress } from './format';
 import { isEditing, isSettled } from './filters';
 import { T, num, say } from './text';
 import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
-import { useRelink } from './useRelink';
+import { useRelink, type ReopenResult } from './useRelink';
+import { namesInPhotos } from '../../core/nameLibrary';
+import { checkSharedNames, rememberSeenNames } from '../../providers/sharedNameList';
+import { useSidecars } from './useSidecars';
+import { splitSidecars } from './sidecars';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
@@ -112,15 +117,28 @@ export default function App({ engine }: { engine: V3Engine }) {
   const tell = messages.say;
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
-  // Desktop app: where each project's photos are, reopening from there, and Relink. Not used in a browser.
+  // Where each project's photos are (desktop paths, or a browser's kept file handles), reopening from there, and Find
+  // moved photos. Not used where neither is offered (Firefox, Safari, phones).
   const relink = useRelink({ engine, tell });
   const { available: canLink, remember } = relink;
   const { ensureActive } = projects;
+  // XMP sidecars added with the photos bring in their stars and picks; Save XMP writes them for other apps (from V2).
+  const { take: takeSidecars, save: saveSidecars } = useSidecars({ engine, snapshot, tell });
+  // Recently deleted shoots past 30 days go for good once a session starts, with their kept photo locations.
+  useEffect(() => { for (const id of projects.purgeExpired()) relink.forget(id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const account = useAccount();
   // Edit learning: the on-device record of Auto vs final (editLearning.ts), and opt-in sharing only while it is on.
   useEffect(() => startEditLearning(engine), [engine]);
   useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
+  // Settings › Auto Correct: the shared name list is downloaded at most once a day when online (never anything sent),
+  // and the camera and lens names in these photos are remembered on this device, so the tab lists only your own.
+  useEffect(() => { if (online) void checkSharedNames(); }, [online]);
+  const namesKey = `${snapshot.photos.length}:${snapshot.counts.measured}`;
+  useEffect(() => {
+    const timer = window.setTimeout(() => rememberSeenNames(namesInPhotos(engine.snapshot().photos)), 1_500);
+    return () => window.clearTimeout(timer);
+  }, [engine, namesKey]);
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
   const [hintOn, setHintOn] = useState(true);
@@ -162,7 +180,10 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
   }, [engine, jobs, layout]);
 
-  const addFiles = useCallback((files: readonly (File | V3LinkedFile)[]) => {
+  const addFiles = useCallback((chosen: readonly (File | V3LinkedFile)[]) => {
+    // XMP sidecars are read for their photos' stars and picks, never added as photos (or counted as unreadable).
+    const { photos: files, sidecars: xmp } = splitSidecars(chosen);
+    takeSidecars(xmp.filter((file): file is File => file instanceof File), files.map((file) => file.name));
     if (files.length === 0) return;
     engine.addFiles(files);
     const projectId = canLink ? ensureActive() : null;
@@ -172,12 +193,30 @@ export default function App({ engine }: { engine: V3Engine }) {
       tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
       return 'choose';
     });
-  }, [engine, tell, canLink, ensureActive, remember]);
+  }, [engine, tell, canLink, ensureActive, remember, takeSidecars]);
   const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
-  useDropAnywhere(addFiles, setDragging);
+  useDropAnywhere(addFiles, setDragging, canLink);
 
-  // The open shoot goes to Choose; any other needs its photos again (a browser cannot reopen files), and its choices come back.
+  // What a reopen found, said in words; with every photo there, the project goes to Choose.
+  const afterReopen = useCallback((name: string, opened: Exclude<ReopenResult, null | 'stale'>) => {
+    // The browser must be allowed again first: the card on Add says so and offers Allow.
+    if (opened === 'access') { tell('info', say('msgReopenAllow', { name })); return; }
+    // Photos dropped in had no location to remember: said, so none goes missing without a word.
+    if (opened.dropped) tell('info', say('msgReopenDropped', { count: opened.dropped }));
+    if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
+    else {
+      // Only from Add: someone who has gone back to Projects meanwhile stays there.
+      setPlace((current) => {
+        if (current !== 'add') return current;
+        tell('info', T.msgOpenedChoose);
+        return 'choose';
+      });
+    }
+  }, [tell]);
+
+  // The open shoot goes to Choose; any other reopens its photos from where they were (where this app keeps that) or
+  // asks for them again, and its choices come back.
   const openProject = useCallback((id: string) => {
     const now = engine.snapshot();
     if (openAction(projects.state, id, now.photos.length) === 'choose') { go('choose'); return; }
@@ -188,23 +227,21 @@ export default function App({ engine }: { engine: V3Engine }) {
     setPlace('add');
     const readd = () => { tell('info', say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
     if (!relink.available) { readd(); return; }
-    // Desktop app: the photos are read again from where they were; any not there are listed on Add with Relink.
+    // The photos are read again from where they were (this press may let the browser ask to allow that once); any not
+    // there are listed on Add with Find moved photos.
     void relink.reopen(id).then((opened) => {
       if (opened === 'stale') return; // the person opened another project or started a new one meanwhile
       if (!opened) { readd(); return; }
-      // Photos dropped in had no path to remember: said, so none goes missing without a word.
-      if (opened.dropped) tell('info', say('msgReopenDropped', { count: opened.dropped }));
-      if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
-      else {
-        // Only from Add: someone who has gone back to Projects meanwhile stays there.
-        setPlace((current) => {
-          if (current !== 'add') return current;
-          tell('info', T.msgOpenedChoose);
-          return 'choose';
-        });
-      }
+      afterReopen(name, opened);
     }, readd);
-  }, [engine, projects, go, tell, relink]);
+  }, [engine, projects, go, tell, relink, afterReopen]);
+
+  // Allow on Add's card: the browser asks (from this press), then the project opens.
+  const allowAccess = useCallback(() => {
+    const id = relink.view?.projectId;
+    const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
+    void relink.allow().then((opened) => { if (opened && opened !== 'stale') afterReopen(name, opened); }, () => tell('error', T.msgAddFailed));
+  }, [relink, projects, afterReopen, tell]);
 
   const newProject = useCallback((name?: string) => {
     const now = engine.snapshot();
@@ -375,7 +412,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
                   {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
-                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAnswer={relink.answer} onHide={relink.hide} />
+                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAllow={allowAccess} onAnswer={relink.answer} onHide={relink.hide} />
                   )}
                   {place === 'add' && (
                     <AddScreen
@@ -386,6 +423,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
+                      onSaveXmp={content.photos > 0 ? () => { void saveSidecars(carryOn?.name ?? ''); } : undefined}
                       project={openProjectName}
                       newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
                       // From an empty Add too (release walkthrough, 1 Dec): name the shoot first, then pick its photos.
@@ -398,7 +436,19 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onNew={newProject}
                       onOpen={openProject}
                       onRename={projects.rename}
-                      onRemove={(id) => { projects.remove(id); relink.forget(id); }}
+                      onRemove={(id) => {
+                        const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
+                        projects.remove(id);
+                        relink.forget(id, true);
+                        tell('info', say('msgProjectRemoved', { name }));
+                      }}
+                      onRestore={(id) => {
+                        const name = projects.state.deleted?.find((p) => p.id === id)?.title ?? '';
+                        projects.restore(id);
+                        tell('done', say('msgProjectRestored', { name }));
+                      }}
+                      onPurge={(id) => { projects.purge(id); relink.forget(id); }}
+                      onSort={projects.sort}
                       onSignIn={() => setSheet('account')}
                       onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
                     />}
@@ -446,8 +496,12 @@ function scrollToSoon(id: string) {
   window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
 }
 
-/** Photos or a folder dropped anywhere on the page are added. Only drags that carry files show the drop sign. */
-function useDropAnywhere(addFiles: (files: readonly File[]) => void, setDragging: (on: boolean) => void) {
+/**
+ * Photos or a folder dropped anywhere on the page are added. Only drags that carry files show the drop sign. Where this
+ * app keeps where photos are (`remember`) and the browser hands a drop's handles over (Chromium), they are kept, so the
+ * project reopens dropped photos too; otherwise the plain files are added, as before.
+ */
+function useDropAnywhere(addFiles: (files: readonly (File | V3LinkedFile)[]) => void, setDragging: (on: boolean) => void, remember: boolean) {
   useEffect(() => {
     let depth = 0;
     const enter = (event: DragEvent) => { if (!dragHasFiles(event)) return; event.preventDefault(); depth += 1; setDragging(true); };
@@ -458,7 +512,13 @@ function useDropAnywhere(addFiles: (files: readonly File[]) => void, setDragging
       event.preventDefault();
       depth = 0;
       setDragging(false);
-      void filesFromDrop(event.dataTransfer).then(addFiles);
+      // Both are started now: the browser empties the drop once this handler returns.
+      const handles = remember ? handlesFromDrop(event.dataTransfer) : null;
+      const plain = dropReader(event.dataTransfer);
+      void (async () => {
+        const kept = handles ? await handles : null;
+        addFiles(kept ?? await plain());
+      })();
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -470,5 +530,5 @@ function useDropAnywhere(addFiles: (files: readonly File[]) => void, setDragging
       window.removeEventListener('dragleave', leave);
       window.removeEventListener('drop', drop);
     };
-  }, [addFiles, setDragging]);
+  }, [addFiles, setDragging, remember]);
 }

@@ -79,7 +79,7 @@ export const VIGNETTE_BLUR_EDGE = 0.02;
 /** The narrowest fall-off a feather of 0 gives, as a share of the distance from centre to corner. */
 const HARDEST_FALLOFF = 0.02;
 
-interface Plan {
+export interface FinishingPlan {
   vignette: {
     stops: number; start: number; end: number; colour: [number, number, number] | null; mix: number;
     roundness: number; highlights: number; circle: number;
@@ -89,7 +89,8 @@ interface Plan {
   fx0: number; fy0: number; fdx: number; fdy: number; longW: number; longH: number;
 }
 
-function plan(edit: FinishEdit, width: number, height: number, context: MaskContext, imageEdge: number): Plan {
+/** The finishing pass's constants for a picture (exported for the graphics processor's port in src/providers/gpu). */
+export function finishingPlan(edit: FinishEdit, width: number, height: number, context: MaskContext, imageEdge: number): FinishingPlan {
   const { aspect, view } = context;
   const v = validVignette(edit.vignette) && vignetteOn(edit.vignette) ? edit.vignette : null;
   const longW = aspect <= 1 ? 1 : 1 / aspect, longH = aspect <= 1 ? aspect : 1;
@@ -104,7 +105,7 @@ function plan(edit: FinishEdit, width: number, height: number, context: MaskCont
     circle: 1 / Math.hypot(longW, longH),
   } : null;
   const blurRadius = v && (v.blur ?? 0) > 0 ? Math.max(0.5, (v.blur ?? 0) * VIGNETTE_BLUR_EDGE * imageEdge) : 0;
-  let grain: Plan['grain'] = null;
+  let grain: FinishingPlan['grain'] = null;
   if (validGrain(edit.grain) && edit.grain.amount > 0) {
     const cells = GRAIN_CELLS_FINE + (GRAIN_CELLS_COARSE - GRAIN_CELLS_FINE) * edit.grain.size;
     // When a grain cell is smaller than a screen pixel, independent cells average out: scale the swing down to match.
@@ -122,7 +123,7 @@ function plan(edit: FinishEdit, width: number, height: number, context: MaskCont
  * One pixel: display-encoded 0..1 in `out`, changed in place. fx, fy are 0..1 across the framed photo. `soft` is the
  * same pixel from the blurred copy (only when the vignette blurs).
  */
-function finishPixel(out: Float32Array, fx: number, fy: number, p: Plan, soft: Float32Array | null): void {
+function finishPixel(out: Float32Array, fx: number, fy: number, p: FinishingPlan, soft: Float32Array | null): void {
   if (p.vignette) {
     const u = 2 * fx - 1, v = 2 * fy - 1;
     const { roundness } = p.vignette;
@@ -190,7 +191,7 @@ export function blurInterleaved<T extends Uint8ClampedArray | Uint16Array>(sourc
 /** 8-bit RGBA, as on a canvas. */
 export function applyFinishing(pixels: Uint8ClampedArray, width: number, height: number, edit: FinishEdit, context: MaskContext, imageEdge = Math.max(width, height)): void {
   if (!hasFinishing(edit)) return;
-  const p = plan(edit, width, height, context, imageEdge);
+  const p = finishingPlan(edit, width, height, context, imageEdge);
   const out = new Float32Array(3);
   const blurred = p.blurRadius ? blurInterleaved(pixels, width, height, 4, p.blurRadius) : null;
   const soft = blurred ? new Float32Array(3) : null;
@@ -209,7 +210,7 @@ export function applyFinishing(pixels: Uint8ClampedArray, width: number, height:
 /** Display-encoded 16-bit RGB holding the whole framed photo (the TIFF master). */
 export function applyFinishingRgb16(data: Uint16Array, width: number, height: number, edit: FinishEdit): void {
   if (!hasFinishing(edit)) return;
-  const p = plan(edit, width, height, { aspect: height / width, view: { x: 0, y: 0, w: 1, h: 1 } }, Math.max(width, height));
+  const p = finishingPlan(edit, width, height, { aspect: height / width, view: { x: 0, y: 0, w: 1, h: 1 } }, Math.max(width, height));
   const out = new Float32Array(3);
   const blurred = p.blurRadius ? blurInterleaved(data, width, height, 3, p.blurRadius) : null;
   const soft = blurred ? new Float32Array(3) : null;

@@ -18,6 +18,7 @@ import type {
   V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
+import type { V3Place } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
@@ -38,6 +39,7 @@ import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
+import { serviceLanes } from '../../core/processingTarget';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
 import { failureReason, sharedConnectivity } from '../../providers/connectivity';
 import { readProcessingSettings } from '../../providers/processingSettings';
@@ -50,6 +52,8 @@ import {
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
+import { placeFor } from './placeNames';
+import { withPlaceXmp } from './placeXmp';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { withCameraDetails } from './cameraDetails';
@@ -702,9 +706,13 @@ export function createV3Engine(): V3Engine {
   };
 
   const restore = async (rec: Rec) => {
-    const saved = await store.read(rec.key);
-    if (!saved || !live(rec)) return;
-    const patch: Partial<V3Photo> = {};
+    // `restored` turns true only once the kept choices are back (or there are none, or the store could not be read), so
+    // anything that fills in choices from elsewhere (XMP sidecars) waits for it and never overrides the person's own.
+    let saved: Awaited<ReturnType<typeof store.read>> = null;
+    try { saved = await store.read(rec.key); } catch { saved = null; }
+    if (!live(rec)) return;
+    if (!saved) { setPhoto(rec, { restored: true }); return; }
+    const patch: Partial<V3Photo> = { restored: true };
     if (!rec.touched.decision) patch.decision = saved.decision;
     if (!rec.touched.rating) patch.rating = saved.rating;
     if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
@@ -810,17 +818,31 @@ export function createV3Engine(): V3Engine {
     pumpMeasure();
   };
 
-  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false) => {
+  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false, keptPlace?: V3Place) => {
     if (reply.type === 'measured') {
       if (rec.kind === 'heic') canDecodeHeic = true;
       // Kept for the next session (only the original's own record; copies share it). A failure is never kept: tried again.
-      if (!fromCache && !rec.copyOf && rec.fingerprint && rec.kind !== 'unsupported') {
+      const keeps = !rec.copyOf && !!rec.fingerprint && rec.kind !== 'unsupported';
+      const keep = (place?: V3Place) => {
+        if (!keeps || !rec.fingerprint || rec.kind === 'unsupported') return;
         measureCache.write(rec.key, {
           version: MEASURE_VERSION, fingerprint: rec.fingerprint, kind: rec.kind, exif: reply.exif, measures: reply.measures,
-          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(),
+          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(), ...(place ? { place } : {}),
+        });
+      };
+      const gps = reply.exif.gps;
+      // A photo with GPS is kept once its place is named (below), so the kept entry carries it.
+      if (!fromCache && !gps) keep();
+      setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null, ...(keptPlace ? { place: keptPlace } : {}) });
+      // Its place names, worked out once on this device (the table is read only now, when a photo has GPS).
+      if (gps && !keptPlace) {
+        void placeFor(gps).catch(() => null).then((place) => {
+          if (!live(rec)) return;
+          // null: the table could not be read this session, so the place stays unknown (never a guess).
+          for (const one of [rec, ...copiesOf(rec)]) setPhoto(one, { place: place ?? null });
+          if (place || !fromCache) keep(place ?? undefined);
         });
       }
-      setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
     } else {
       if (rec.kind === 'heic' && reply.problem === 'problemHeicNotSupported' && canDecodeHeic === null) canDecodeHeic = false;
       setPhoto(rec, { stage: 'unreadable', exif: reply.exif, problem: reply.problem });
@@ -1017,7 +1039,7 @@ export function createV3Engine(): V3Engine {
       if (entryFits(kept, { fingerprint, kind })) {
         if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
         keptMeasures += 1;
-        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
+        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true, kept.place);
         return;
       }
       measureQueue.push(rec);
@@ -1079,7 +1101,7 @@ export function createV3Engine(): V3Engine {
     const photo: V3Photo = {
       id, name: file.name, size: file.size, kind: kindFromName(file.name), stage: 'arriving', exif: {},
       thumbUrl: null, measures: null, groupId: id, groupRank: 0, groupSize: 1, scene: 0, tier: null,
-      decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null,
+      decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null, restored: false,
     };
     const rec: Rec = {
       id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
@@ -1411,6 +1433,17 @@ export function createV3Engine(): V3Engine {
   // New background work waits while a slider is held and for 1 s after the last one (startWait, by the edit pump).
   let drag = idleDrag();
 
+  /**
+   * This screen in device pixels (screen size × devicePixelRatio), or null where there is none (tests, a worker). The
+   * edit's working copy and the choice of half develop follow it, so the photo at Fit is never enlarged (rawSource.ts).
+   */
+  const screenDevicePixels = (): PixelSize | null => {
+    if (typeof window === 'undefined' || typeof screen === 'undefined') return null;
+    const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const width = Math.round(screen.width * dpr), height = Math.round(screen.height * dpr);
+    return width > 0 && height > 0 ? { width, height } : null;
+  };
+
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
   const openSource = async (rec: Rec, forExport: boolean) => {
     const startedAt = now();
@@ -1453,7 +1486,7 @@ export function createV3Engine(): V3Engine {
               : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
-          }, rec.fullPixels);
+          }, rec.fullPixels, forExport ? null : screenDevicePixels());
           if (opened.pixels) rec.fullPixels = opened.pixels;
           if (opened.settings) rec.frameSettings = opened.settings;
           const { buffer } = opened;
@@ -1547,6 +1580,7 @@ export function createV3Engine(): V3Engine {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
+        ...(screenDevicePixels() ? { screen: screenDevicePixels()! } : {}),
         outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
@@ -1908,7 +1942,7 @@ export function createV3Engine(): V3Engine {
    * `ifResident`: the lossless upgrade of a background pick's JPEG (upgradeToExact). It says Preview until the exact
    * picture lands, and if the working copy has gone, or the render fails, the JPEG simply stays: nothing is developed again.
    */
-  const renderNow = async (rec: Rec, ifResident = false) => {
+  const renderNow = async (rec: Rec, ifResident = false, quick = !ifResident) => {
     if (!live(rec) || !rec.history) return;
     const seq = (rec.renderSeq += 1);
     const recipe = rec.history.present.recipe;
@@ -1916,7 +1950,7 @@ export function createV3Engine(): V3Engine {
     if (!ifResident && rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}) }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}), ...(quick ? { quick } : {}) }, [], RENDER_TIMEOUT_MS);
     } catch (error) {
       if (!ifResident && live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
       return;
@@ -1925,6 +1959,17 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || seq !== rec.renderSeq) { if (reply.type === 'rendered') closeBitmap(reply.bitmap); return; }
     // An upgrade that lands after focus moved on is not kept: the JPEG already shows that recipe.
     if (ifResident && reply.type === 'rendered' && rec.id !== focusId) { closeBitmap(reply.bitmap); return; }
+    if (reply.type === 'rendered' && reply.stale) {
+      // The recipe finished on the kept stage of other stage settings (a Noise change, or Exposure across a half stop):
+      // on screen at once, said as Refining (never Exact), and the exact render on the new stage is asked for now.
+      closeBitmap(rec.exact);
+      rec.exact = reply.bitmap;
+      rec.exactSeq += 1;
+      mark('v3:quick', { id: rec.id, ms: Math.round(now() - askedAt), renderMs: Math.round(reply.ms) });
+      setEdit(rec, { renderState: 'refining', exactSeq: rec.exactSeq });
+      void renderNow(rec, false, false);
+      return;
+    }
     if (reply.type === 'rendered') {
       // The exact picture lands as a bitmap at once; the JPEG for object URLs follows later, at low priority.
       closeBitmap(rec.exact);
@@ -2596,7 +2641,7 @@ export function createV3Engine(): V3Engine {
     return session;
   };
 
-  const detailTiles = async (id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]> => {
+  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
@@ -2604,8 +2649,10 @@ export function createV3Engine(): V3Engine {
     // Looked at closely: editing your best waits (said in the Jobs bar) until the person zooms out.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
-    // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen.
-    const regional = rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
+    // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
+    // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
+    // 'outside' for them, and the whole picture is developed).
+    const regional = step <= 1 && rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let d = detail && detail.id === id ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
@@ -2616,12 +2663,12 @@ export function createV3Engine(): V3Engine {
       const started = now();
       let reply: EditReply;
       try {
-        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })) }, [], RENDER_TIMEOUT_MS);
+        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}) }, [], RENDER_TIMEOUT_MS);
       } catch {
         return [];
       }
       if (reply.type === 'tiles') {
-        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length });
+        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length, step });
         if (seq !== detailSeq) { for (const tile of reply.tiles) closeBitmap(tile.bitmap); return []; }
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }
@@ -2916,7 +2963,10 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            await saving.save(request.cameraDetails ? await withCameraDetails(out.file, rec.photo.exif) : out.file, name);
+            // The place goes in only when the person turned it on (Settings › Place names; off by default). Camera details
+            // are added after it, so the Exif block sits ahead of the XMP one, where Exif readers look for it.
+            const placed = await withPlaceXmp(out.file, rec.photo);
+            await saving.save(request.cameraDetails ? await withCameraDetails(placed, rec.photo.exif) : placed, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -2990,7 +3040,7 @@ export function createV3Engine(): V3Engine {
         if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
-        const made = new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' });
+        const made = await withPlaceXmp(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), rec.photo);
         await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name);
         files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
         tally!.returned += 1;
@@ -3009,7 +3059,7 @@ export function createV3Engine(): V3Engine {
 
     report();
     const cloudDone = route && cloudIds.length
-      ? inLanes(cloudIds, Math.max(1, route.service.concurrency), cloudOne, stopped)
+      ? inLanes(cloudIds, serviceLanes(route.service), cloudOne, stopped)
       : Promise.resolve();
     // This device works through its own photos while the service works on the rest, then on anything that came back.
     for (;;) {
