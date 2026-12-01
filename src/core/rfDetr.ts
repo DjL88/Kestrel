@@ -8,6 +8,8 @@ import { SUBJECT_CLASSES, mergeDetections, type Box, type Detection } from './ob
 
 export const RFDETR_INPUT = 384;
 export const RFDETR_QUERIES = 300;
+/** The same bar YOLOX's subject list uses (0.5), so the two answers are compared like for like. */
+export const RFDETR_KEEP_SCORE = 0.5;
 export const RFDETR_LOGITS = 91;
 const MEAN = [0.485, 0.456, 0.406] as const;
 const STD = [0.229, 0.224, 0.225] as const;

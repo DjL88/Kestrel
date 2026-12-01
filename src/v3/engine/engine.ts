@@ -58,6 +58,7 @@ import { ScreenPreviewCache } from './screenPreviewCache';
 import { createPhotoPipeline, type PhotoRole, type PipelinePicture } from './pipeline';
 import { openPipelineCache } from './pipelineCache';
 import { createPipelineRunners } from './pipelineRunners';
+import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { planPool } from './pipelineScheduler';
 
 const HEAD_BYTES = 64;
@@ -322,7 +323,16 @@ export function createV3Engine(): V3Engine {
   });
   const pipeline = createPhotoPipeline({
     plan: planPool(poolInput),
-    runners: stubRunners() ?? routedRunners(createPipelineRunners({ fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; } })),
+    // Opt-in cloud analysis goes through the one router (routeStage('analyse'), runHybrid): see cloudAnalyse.ts.
+    runners: stubRunners() ?? routedRunners(createPipelineRunners({
+      fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
+      // Every added photo whose subject models have not run yet (still measuring included): one consent request names
+      // them all (about 45 KB a preview), so one import asks once.
+      cloud: createCloudAnalyser({
+        // The photo on screen never waits for the consent card: it runs here at once unless already covered.
+        onScreen: (id) => id === focusId,
+        batch: () => recs.filter((rec) => { const s = pipeline.readiness(rec.id).labels; return s === 'waiting' || s === 'running'; }).map((rec) => ({ id: rec.id, bytes: 45_000 })) }),
+    })),
     cache: pipelineCache,
     onChange: (id) => {
       const rec = byId.get(id);

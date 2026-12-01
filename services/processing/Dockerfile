@@ -2,6 +2,10 @@
 #   docker build -f services/processing/Dockerfile -t inflight-processing .
 #   docker run --rm -p 127.0.0.1:8787:8080 -e INFLIGHT_PROCESSING_TOKEN=<a long random value> inflight-processing
 # Nothing here deploys anything. Deployment needs the owner's approval (see services/processing/README.md).
+# Analyse models (POST /v1/analyse): fetched from their pinned sources and checked by SHA-256, either into the image
+#   docker build --build-arg INFLIGHT_BAKE_MODELS=1 ...          (about 220 MB more; never in Git)
+# or at first start (-e INFLIGHT_MODELS_FETCH=1, into /models; mount a volume there to keep them). A model no pinned
+# source can give (BioCLIP 2 until it is in the models bucket) is reported unavailable, and the app runs it on the device.
 
 # 1. The native RAW develop (crates/kestrel-raw, bin inflight-develop16): InFlight's own pipeline, built for this
 #    machine, using every core. Same 16-bit samples as the WebAssembly the app runs (services/processing/test/fast.test.ts).
@@ -23,15 +27,24 @@ COPY src/engine/regionalDetailGuard.ts ./src/engine/regionalDetailGuard.ts
 COPY src/v3/contract.ts ./src/v3/contract.ts
 COPY src/v3/engine/helpers.ts ./src/v3/engine/helpers.ts
 COPY src/providers/wasiShim.ts ./src/providers/wasiShim.ts
+# SigLIP 2's label vectors (committed, about 160 KB): only the image half of the model runs here, as on the device.
+COPY src/assets/siglip2/vectors.json ./src/assets/siglip2/vectors.json
 # The WebAssembly decoder stays as the fallback when the native program cannot run.
 COPY src/assets/wasm/kestrel_raw.wasm ./src/assets/wasm/kestrel_raw.wasm
 COPY --from=native /build/crates/kestrel-raw/target/release/inflight-develop16 /usr/local/bin/inflight-develop16
 COPY services/processing/package.json ./services/processing/
-RUN cd services/processing && npm install --include=dev --no-audit --no-fund
+# onnxruntime-node for the analyse models: CPU only (no CUDA download), and only this platform's binaries (about 50 MB
+# instead of 560 MB).
+RUN cd services/processing && ONNXRUNTIME_NODE_INSTALL_CUDA=skip npm install --include=dev --no-audit --no-fund \
+ && rm -rf node_modules/onnxruntime-node/bin/napi-v*/darwin node_modules/onnxruntime-node/bin/napi-v*/win32 \
+ && rm -f node_modules/onnxruntime-node/bin/napi-v*/linux/*/libonnxruntime_providers_cuda.so node_modules/onnxruntime-node/bin/napi-v*/linux/*/libonnxruntime_providers_tensorrt.so
 COPY services/processing/src ./services/processing/src
 WORKDIR /app/services/processing
+ARG INFLIGHT_BAKE_MODELS=0
+RUN mkdir -p /models && chown node:node /models \
+ && if [ "$INFLIGHT_BAKE_MODELS" = "1" ]; then INFLIGHT_MODELS_DIR=/models NODE_USE_ENV_PROXY=1 node --import tsx src/fetchModels.ts; fi
 # INFLIGHT_PROCESSING_DIRECT_MB=32: Cloud Run's request limit; larger originals use the two-step upload.
-ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 INFLIGHT_PROCESSING_DIRECT_MB=32
+ENV NODE_ENV=production HOST=0.0.0.0 PORT=8080 INFLIGHT_PROCESSING_DIRECT_MB=32 INFLIGHT_MODELS_DIR=/models
 USER node
 EXPOSE 8080
 CMD ["node", "--import", "tsx", "src/main.ts"]

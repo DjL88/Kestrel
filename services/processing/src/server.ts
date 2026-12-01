@@ -9,6 +9,7 @@
  *   POST /v1/jobs           the recipe naming the upload -> facts + a signed GET address for the result
  *   GET  /v1/blobs/<key>    the result, once; the service forgets it as it answers
  *   POST /v1/stages/develop-half  a RAW (or { upload }) -> its half-size 16-bit develop, for edit previews (stages.ts)
+ *   GET/POST /v1/analyse    the subject models on a small preview, results only (analyseRoute.ts)
  *
  * Rules it keeps: photos are held in memory only, never written to disk, never logged (not the bytes, the size, the
  * recipe or any error text about the photo); an upload is dropped as soon as its job starts, a result as soon as it is
@@ -24,6 +25,8 @@ import { ProcessingRefusal, WasmDeveloper, type Developer, type HalfPicture } fr
 import { STAGE_HEADER, halfAnswerHeaders } from './stages';
 import { processOriginal, readRequest, type ProcessedFile } from './render';
 import { AddressSigner, MemoryBlobStore, newId, RESULT_TTL_MS, UPLOAD_TTL_MS } from './uploads';
+import type { Analyser } from './analyse';
+import { handleAnalyse } from './analyseRoute';
 
 export const KEPT_COPY_HEADER = 'x-inflight-kept-copy';
 /** Cloud Run's HTTP/1 request limit, less room for headers: the default largest one-request original. */
@@ -73,6 +76,8 @@ export interface ProcessingServerOptions {
   blobBudgetBytes?: number;
   /** The address the app reaches this service at, for signed addresses. Default: from the request's Host (local runs). */
   publicUrl?: string | null;
+  /** The subject models for GET/POST /v1/analyse (analyse.ts). Absent: the service does not analyse. */
+  analyser?: Analyser | null;
   now?: () => number;
 }
 
@@ -128,7 +133,8 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: [...PROCESSING_JOB_KINDS], maxInputBytes: options.maxInputBytes, keepsCopies: false,
     concurrency: processor.concurrency, directMaxBytes: directMax, uploads: true,
     msPerMegapixel: processor.msPerMegapixel === null ? null : Math.round(processor.msPerMegapixel),
-    stages: processor.developHalf ? ['develop-half'] : [],
+    stages: [...(processor.developHalf ? ['develop-half' as const] : []), ...(options.analyser ? ['analyse' as const] : [])],
+    ...(options.analyser ? { models: options.analyser.presentModels() } : {}),
   });
   let active = 0;
   const resultTypes = new Map<string, string>();
@@ -206,6 +212,12 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
         return;
       }
       refuse(res, 405, 'METHOD', 'Not with this address.');
+      return;
+    }
+
+    if (path === '/v1/analyse') {
+      if (!options.analyser) { refuse(res, 404, 'NOT_FOUND', 'This service does not analyse photos.'); return; }
+      await handleAnalyse(req, res, { analyser: options.analyser, authorised, readBody });
       return;
     }
 
