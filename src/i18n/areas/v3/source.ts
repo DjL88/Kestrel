@@ -41,6 +41,7 @@ import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { finishTools } from './finishTools';
 import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
@@ -424,6 +425,8 @@ export const source = {
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Edit › More › Colour grading and Effects: V2's controls back (1 Dec 2026).
+  ...finishTools,
   // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
   ...chooseParity,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).

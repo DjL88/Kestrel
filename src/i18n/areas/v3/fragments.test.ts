@@ -33,6 +33,8 @@ import { autoCorrectDrafts } from './autoCorrectDrafts';
 import { learning } from './learning';
 import { styleLearn } from './styleLearn';
 import { zoomSave } from './zoomSave';
+import { finishTools } from './finishTools';
+import { finishToolsDrafts } from './finishToolsDrafts';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { eyeModel } from './eyeModel';
@@ -50,7 +52,7 @@ import { chooseParityDrafts } from './chooseParityDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, graphics, chooseParity, shareSplit, autoCorrect };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -148,4 +150,17 @@ test('Offline words: every language drafts every key with the same {placeholders
   for (const text of Object.values(offline)) assert.doesNotMatch(text, /error|failed|\bV[23]\b/i);
   assert.match(offline.offlineOwnAi, /still work/);
   assert.match(offline.offlineSource, /this device work/);
+});
+
+test('Colour grading and Effects words: every language has every key with the same {placeholders}; US English says color', () => {
+  for (const [code, words] of Object.entries(finishToolsDrafts)) {
+    for (const [key, source] of Object.entries(finishTools)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).fxDehaze, finishToolsDrafts.fr.fxDehaze);
+  assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).toolGrade, 'Color grading');
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).toolGrade, 'Colour grading');
 });
