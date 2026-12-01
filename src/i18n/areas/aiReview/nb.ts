@@ -22,6 +22,8 @@ export const nb: AreaTranslation<typeof source> = {
   key: 'API-nøkkel',
   keyOptional: 'API-nøkkel (la feltet stå tomt for en modell på denne datamaskinen)',
   keyHint: 'Lagres bare på denne enheten. Kommer aldri med i en sikkerhetskopi av prosjektet.',
+  keyKeychain: 'Lagres i systemets nøkkelring på denne enheten. Kommer aldri med i en sikkerhetskopi av prosjektet.',
+  keySession: 'Lagres bare til du lukker denne fanen eller appen; deretter skriver du den inn igjen. Skrivebordsappen lagrer den i stedet i systemets nøkkelring. Kommer aldri med i en sikkerhetskopi av prosjektet.',
   model: 'Modell',
   modelAuto: 'La feltet stå tomt for å velge en passende modell automatisk.',
   modelNeeded: 'Skriv navnet på modellen slik leverandøren din viser det.',
