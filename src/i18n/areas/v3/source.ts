@@ -389,4 +389,6 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
+  ...cloudJobs,
 };

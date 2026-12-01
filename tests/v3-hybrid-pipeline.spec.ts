@@ -117,6 +117,12 @@ test.describe('hybrid pipeline', () => {
     await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
     await page.getByTestId('v3-add-input').setInputFiles(Array.from({ length: 12 }, (_, i) => ({ name: `HYB_${String(i + 1).padStart(3, '0')}.dng`, mimeType: 'image/x-adobe-dng', buffer: DNG })));
     await expect(page.getByTestId('v3-tile')).toHaveCount(12, { timeout: 120_000 });
+    // Identical copies are one burst with one pick; pick all 12 as a person would (select all, P), so several picks are
+    // developed in the background rather than only the photo on screen (which never waits for a confirmation).
+    await page.getByTestId('v3-tile').first().click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.press('p');
+    await expect(page.getByRole('button', { name: /^Edit 12 picks\b/ })).toBeVisible({ timeout: 60_000 });
     // Edit previews start with "Edit N picks"; the batch is asked for then, and nothing is sent before Send.
     await page.getByRole('button', { name: /^Edit (\d+ picks?|my best \d+)\b/ }).click({ timeout: 180_000 });
     const card = page.getByTestId('v3-stage-consent-develop-half');

@@ -3,7 +3,8 @@
  * It does not fetch, install or execute files. A transport MUST authenticate
  * the publisher signature before calling parseDataManifest on network input.
  */
-export type DataKind = 'equipment' | 'onnx' | 'species-library';
+/** 'styles-pack': community styles (tools/styles), a small JSON of slider numbers the owner approved; see src/core/styles.ts. */
+export type DataKind = 'equipment' | 'onnx' | 'species-library' | 'styles-pack';
 export interface DataAsset {
   id: string;
   kind: DataKind;
@@ -32,7 +33,7 @@ const MAX_ASSETS = 80;
  */
 const MAX_BYTES = 1024 * 1024 * 1024;
 export const LEGACY_MAX_BYTES = 256 * 1024 * 1024;
-const KINDS: DataKind[] = ['equipment', 'onnx', 'species-library'];
+const KINDS: DataKind[] = ['equipment', 'onnx', 'species-library', 'styles-pack'];
 
 function obj(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === 'object' && !Array.isArray(v);

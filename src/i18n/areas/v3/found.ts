@@ -62,6 +62,8 @@ export const found = {
   maskTapFellBack: "The subject outline pack could not answer that tap, so the built-in similar-colour selection was used.",
   maskTapKeys: "Keyboard: arrow keys move the point, Enter adds, Shift+Enter takes away.",
   maskTapPoint: "Tap point: {x}% across, {y}% down",
+  maskBetterSubject: "A better subject outline is ready (SAM 2.1, on this device). Using it redraws Auto's subject adjustments on it.",
+  maskBetterSubjectUse: "Use it",
   // Settings › Models.
   packUse: "Use",
   tipPackUse: "Off: the built-in method does this job.",

@@ -214,3 +214,30 @@ test('the pack door runners: labels and outline come from SigLIP 2 and SAM 2.1 w
     Object.assign(PACK_PROVIDERS, saved);
   }
 });
+
+test('the labels follow the subject finder: a detector box is offered for a crop read, an AF point alone is not', async () => {
+  const saved = { ...PACK_PROVIDERS };
+  const offered: unknown[] = [];
+  PACK_PROVIDERS.labels = async () => ({ labelsUsable: async () => true, labelPicture: async (_picture, _signal, options) => { offered.push(options?.subjectBox ?? null); return []; } });
+  PACK_PROVIDERS.mask = null;
+  try {
+    const labelsOnly = (id: string) => (id === 'siglip2-base-p16-224-int8' ? { ok: true as const, id, verdict: 'amber' as const } : { ok: false as const, id, why: 'switched-off' as const });
+    const p = createPhotoPipeline({ plan, runners: createPipelineRunners({ fileOf: () => null, gate: labelsOnly, halfDevelop: null }) });
+    p.add(photo('af'));
+    await settle();
+    assert.deepEqual(offered, [null], 'an AF point is not the subject\'s extent');
+
+    // With a detector, the labels wait for its box and are given it.
+    const log: string[] = [];
+    const runners = stubRunners(log);
+    const seen: unknown[] = [];
+    runners.labels = async (_picture, _signal, hints) => { log.push('labels'); seen.push(hints?.subject?.box ?? null); return []; };
+    const q = createPhotoPipeline({ plan, runners });
+    q.add(photo('det'));
+    await settle();
+    assert.ok(log.indexOf('boxes') < log.indexOf('labels'));
+    assert.deepEqual(seen, [{ x: 0.35, y: 0.35, w: 0.2, h: 0.2 }]);
+  } finally {
+    Object.assign(PACK_PROVIDERS, saved);
+  }
+});
