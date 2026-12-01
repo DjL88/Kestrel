@@ -126,3 +126,22 @@ test('in the real list, no file of a pack held back by a pending file is fetched
     if (result.heldBack.has(entry.pack)) assert.equal(result.present.has(entry.file), false, `${entry.file} would ride into the installer unused`);
   }
 });
+
+test('a pack with a file too large to embed in the executable is held back, not fetched and not required', async () => {
+  const { prepareDesktopPacks, packsTooLargeToEmbed, EMBED_LIMIT_BYTES } = await import('./desktop-packs.mjs');
+  const { readList } = await import('./fetch-bundled-models.mjs');
+  const list = readList(readFileSync(new URL('../models/desktop-packs.json', import.meta.url), 'utf8'));
+  // BioCLIP 2's 608 MB encoder would be unpacked in memory on each read and doubled in a universal Mac installer.
+  assert.deepEqual([...packsTooLargeToEmbed(list)], ['bioclip2-image-fp16']);
+  assert.equal(packsTooLargeToEmbed(list, null).size, 0, 'no limit when packs are not embedded');
+  const asked = [];
+  const fetchFiles = async (entries) => { asked.push(...entries.map((e) => e.file)); return { present: new Set(entries.map((e) => e.file)), problems: [] }; };
+  const lines = [];
+  const log = { log: (m) => lines.push(m), warn: (m) => lines.push(m) };
+  const env = await prepareDesktopPacks({}, log, { strict: true, folder: 'unused-folder', fetchFiles });
+  assert.ok(!asked.some((file) => file.startsWith('bioclip2-')), asked.join(', '));
+  assert.ok(!env.VITE_BUNDLED_PACKS.split(',').includes('bioclip2-image-fp16'));
+  assert.ok(env.VITE_BUNDLED_PACKS.split(',').includes('siglip2-base-p16-224-int8'), 'smaller packs still ship');
+  assert.ok(list.filter((e) => !e.file.startsWith('bioclip2-')).every((e) => e.bytes <= EMBED_LIMIT_BYTES));
+  assert.ok(lines.some((m) => m.includes('Too large to embed') && m.includes('bioclip2-image-fp16')), lines.join('\n'));
+});

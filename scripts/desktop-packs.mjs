@@ -78,6 +78,20 @@ export function strayPackFiles(entries, bundledPacks) {
   return entries.filter((entry) => !carried.has(entry.pack)).map((entry) => entry.file);
 }
 
+/**
+ * The largest pack file this step lets ride into the app's web files. Tauri embeds the built dist/ inside the
+ * executable (brotli), so each read of an embedded file is unpacked in memory on top of the program's own copy, and a
+ * universal macOS installer holds one copy per architecture. BioCLIP 2's 608 MB encoder would put that installer near
+ * GitHub's 2 GiB per-file limit, so such a pack is held back until packs are installer resources read from disk.
+ */
+export const EMBED_LIMIT_BYTES = 128 * 1024 * 1024;
+
+/** Packs with a file over `limit` bytes (none when `limit` is null: packs are not embedded). */
+export function packsTooLargeToEmbed(entries, limit = EMBED_LIMIT_BYTES) {
+  if (limit == null) return new Set();
+  return new Set(entries.filter((entry) => entry.bytes > limit).map((entry) => entry.pack));
+}
+
 /** Bytes of pack files this installer carries, for the build log. */
 export function carriedBytes(entries, bundledPacks) {
   const carried = new Set(bundledPacks);
@@ -89,9 +103,14 @@ export function carriedBytes(entries, bundledPacks) {
  * file that is not pending and cannot be fetched stops the build, so an installer never quietly drops a pack the owner
  * asked to ship inside it (1 Dec 2026). A pending file only leaves its pack a download, and the build says so.
  */
-export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1', folder = join(root, 'public', 'models'), fetchFiles = fetchList, listText } = {}) {
+export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1', folder = join(root, 'public', 'models'), fetchFiles = fetchList, listText, embedLimit = EMBED_LIMIT_BYTES } = {}) {
   const packList = readList(listText ?? readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8'));
-  const packFetch = await fetchPacks(packList, folder, fetchFiles);
+  // Packs fetched here ride into the executable with the web files, so a pack with a file too large to embed is held
+  // back (still a download) rather than stopping the build or bloating the installer.
+  const tooLarge = packsTooLargeToEmbed(packList, embedLimit);
+  if (tooLarge.size) log.warn(`Too large to embed in the app's executable, so left out of this installer and still a download: ${[...tooLarge].join(', ')} (a file over ${megabytes(embedLimit)} MB). Such packs ship once packs are installer resources.`);
+  const packFetch = await fetchPacks(packList.filter((entry) => !tooLarge.has(entry.pack)), folder, fetchFiles);
+  for (const pack of tooLarge) packFetch.heldBack.add(pack);
   const bundledPacks = completePacks(packList, packFetch.present);
   for (const problem of packFetch.problems) log.warn('Note: ' + problem);
   const missing = missingPackFiles(packList, packFetch.present, packFetch.heldBack);
