@@ -1,12 +1,13 @@
 /**
  * The way round InFlight: four places, Add → Choose → Edit → Share, plus Jobs.
  * - Computer and tablet held sideways: a 72 px rail on the left (on the right when left-handed), the kite at the top,
- *   the places as icon and word, Jobs with its count, then Keys and Settings at the foot. A slim top bar holds the
+ *   the places as icon and word, then Keys and Settings at the foot. Jobs is the bar along the bottom (owner, 30 Nov
+ *   2026), with V2's progress line on its top edge; J still opens its receipts. A slim top bar holds the
  *   place's name and counts, the saved line, Undo and Redo, and the place's one primary button at the far right.
- * - Phone and tablet held upright: one bottom tab bar (Add, Choose, Edit, Share, Jobs). The top bar holds only Back and
+ * - Phone and tablet held upright: one bottom tab bar (Add, Choose, Edit, Share), with the Jobs line just above it. The top bar holds only Back and
  *   the title; the primary button, Undo and Redo sit in a 48 px thumb row in the bottom third, above the tab bar.
  * A place with nothing to show yet stays in view, says why in words, and tells you when pressed; the current place is
- * marked by an outline, a bar and bold words as well as colour.
+ * marked by a filled block behind its icon and bold words as well as colour.
  */
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { ShellLayout } from './dock/dockRules';
@@ -34,6 +35,8 @@ export interface PlaceNavProps {
   onJobs: () => void;
   running: number;
   marker: 'done' | 'failed' | null;
+  /** Phone Edit, where the Jobs line steps aside: how far the first running job is, shown on Jobs. */
+  percent?: number | null;
 }
 
 function PlaceButton({ place, props, className }: { place: Place; props: PlaceNavProps; className: string }) {
@@ -67,28 +70,26 @@ function PlaceButton({ place, props, className }: { place: Place; props: PlaceNa
   );
 }
 
-function JobsButton({ props, className }: { props: PlaceNavProps; className: string }) {
+/**
+ * The rail's Jobs button, shown only on a phone held sideways (500 px tall or less), where the Jobs bar along the bottom
+ * steps aside so the photo keeps its height (shell.css). Everywhere else Jobs lives in the bar (no Jobs tab, owner 30 Nov).
+ */
+function RailJobsButton({ props }: { props: PlaceNavProps }) {
   const running = props.running > 0 ? say('badgeRunning', { count: props.running }) : null;
-  const describedId = `${className}-jobs-about`;
   return (
     <>
-      <button
-        type="button"
-        className={className}
-        aria-expanded={props.jobsOpen}
-        aria-keyshortcuts="J"
-        aria-describedby={running ? describedId : undefined}
-        onClick={props.onJobs}
-        data-testid="v3-jobs-button"
-      >
+      <button type="button" className="v3-rail-button v3-rail-jobs" aria-expanded={props.jobsOpen} aria-keyshortcuts="J"
+        aria-describedby={running ? 'v3-rail-jobs-about' : undefined} onClick={props.onJobs} data-testid="v3-jobs-button">
         <ShellIcon name="jobs" size={22} />
         <span className="v3-place-word">{T.placeJobs}</span>
-        {running && <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>}
+        {running && (typeof props.percent === 'number'
+          ? <span className="v3-place-badge v3-jobs-percent" aria-hidden="true" data-testid="v3-jobs-percent">{say('jobPercent', { value: props.percent })}</span>
+          : <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>)}
         {!running && props.marker && (
           <span className="v3-place-badge v3-marker" data-marker={props.marker}>{props.marker === 'failed' ? T.markerFailed : T.markerDone}</span>
         )}
       </button>
-      {running && <span className="v3-sr-only" id={describedId}>{running}</span>}
+      {running && <span className="v3-sr-only" id="v3-rail-jobs-about">{running}</span>}
     </>
   );
 }
@@ -102,7 +103,7 @@ export function Rail({ props, onKeys, onSettings }: { props: PlaceNavProps; onKe
       </h1>
       <div className="v3-rail-places">
         {(['add', 'choose', 'edit', 'share'] as const).map((place) => <PlaceButton key={place} place={place} props={props} className="v3-rail-button" />)}
-        <JobsButton props={props} className="v3-rail-button" />
+        <RailJobsButton props={props} />
       </div>
       <div className="v3-rail-foot">
         <button type="button" className="v3-rail-button is-small" onClick={onKeys} aria-keyshortcuts="?" data-testid="v3-keys-button">
@@ -120,7 +121,6 @@ export function TabBar({ props }: { props: PlaceNavProps }) {
   return (
     <nav className="v3-tabbar" aria-label={T.placesLabel} data-testid="v3-tabbar">
       {(['add', 'choose', 'edit', 'share'] as const).map((place) => <PlaceButton key={place} place={place} props={props} className="v3-tab" />)}
-      <JobsButton props={props} className="v3-tab" />
     </nav>
   );
 }

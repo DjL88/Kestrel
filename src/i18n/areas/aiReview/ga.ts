@@ -22,6 +22,8 @@ export const ga: AreaTranslation<typeof source> = {
   key: 'Eochair API',
   keyOptional: 'Eochair API (fág folamh í do shamhail ar an ríomhaire seo)',
   keyHint: 'Coinnítear ar an ngléas seo amháin í. Ní chuirtear riamh i gcúltaca tionscadail í.',
+  keyKeychain: 'Coinnítear i i bhfáinne eochracha do chórais ar an ngléas seo. Ní chuirtear riamh i gcúltaca tionscadail í.',
+  keySession: 'Coinnítear í go dtí go ndúnann tú an cluaisín nó an aip seo amháin, ansin clóscríobhann tú arís í. Coinníonn an aip deisce i bhfáinne eochracha do chórais í ina ionad sin. Ní chuirtear riamh i gcúltaca tionscadail í.',
   model: 'Samhail',
   modelAuto: 'Fág folamh é chun samhail oiriúnach a roghnú go huathoibríoch.',
   modelNeeded: 'Clóscríobh ainm na samhla, mar a thaispeánann do sholáthraí é.',

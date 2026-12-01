@@ -23,6 +23,7 @@ import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { BurstCompare } from './BurstCompare';
+import { BulkActions } from './BulkActions';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
@@ -539,6 +540,7 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
           <button type="button" className="v3-button" title={T.chTipSetAside} onClick={() => { for (const id of checked) engine.setDecision(id, 'reject'); }}><Icon name="reject" /><span>{T.chSetAside}</span></button>
           <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => { for (const id of checked) engine.setDecision(id, null); }}><span>{T.chUndecided}</span></button>
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
+          <BulkActions engine={engine} ids={[...checked]} shown={selected} byId={byId} />
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>
         </div>
       )}

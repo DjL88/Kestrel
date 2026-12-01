@@ -21,6 +21,11 @@ import type { PhotoEdit } from '../core/photoEdits';
 import type { Mask, SubjectGrid } from '../core/maskTypes';
 import type { PhotoFraming } from '../core/photoFraming';
 import type { HealSpot } from '../core/heal';
+import type { SubjectName } from '../core/subjectName';
+import type { EditPart } from './engine/editParts';
+
+/** A photo's subject name with how sure it is and who gave it (src/core/subjectName.ts). Never "may be …" in the name. */
+export type V3SubjectName = SubjectName;
 
 // ---------------------------------------------------------------- formats and photos
 
@@ -140,6 +145,11 @@ export interface V3Photo {
    * camera's AF point gives). Never a guess: unknown stays null.
    */
   found?: V3Found;
+  /**
+   * What the subject is called: the person's own name when they gave one (always sure, never overwritten by a model),
+   * else the species pack's suggestion with `sure` false below the sure share. Absent or null: not known.
+   */
+  subjectName?: V3SubjectName | null;
 }
 
 /**
@@ -157,7 +167,11 @@ export interface V3Found {
    * The refined subject box: the extent of the subject outline when the outline pack drew it ('outline'), else the
    * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
    */
-  subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+  subject: {
+    box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low';
+    /** 'rough-box': drawn by SAM 2.1 from the classical subject's rough box (no finder box: an aircraft the detector has no class for). Never above medium. */
+    prompt?: 'rough-box';
+  } | null;
   /**
    * Where the models that answered ran: 'device', 'cloud' (opt-in cloud analysis, src/providers/cloudAnalyse.ts), or
    * 'both'. Absent when no model answered.
@@ -428,7 +442,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style' | 'batch';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 export type V3JobStep = 'waiting' | 'developing' | 'editing' | 'saving';
 /** What a job or the 100% detail waits for: the photo being looked at closely, an export, a photo being edited. */
@@ -490,8 +504,9 @@ export interface V3TaskRequest {
    * 'export': a Share carousel save; 'share': a Share Formats save, whose job and receipt count files ("3 files from 1
    * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
    * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
+   * 'batch': a change to several photos at once (Set subject…, Apply edits to selected…): its receipt says what changed.
    */
-  kind: 'video' | 'export' | 'share' | 'learn-style';
+  kind: 'video' | 'export' | 'share' | 'learn-style' | 'batch';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
@@ -663,8 +678,17 @@ export interface V3Engine {
   setMasks(id: string, masks: Mask[]): void;
   /** Spot heal spots, replaced as a whole. */
   setHeal(id: string, spots: HealSpot[]): void;
-  /** Copy this photo's hand changes, part switches and frame to others: one Undo step on each. Returns how many changed. */
-  copyEditTo(id: string, ids: readonly string[]): number;
+  /**
+   * Copy this photo's hand changes and part switches to others: one Undo step on each. Returns how many changed. With
+   * `parts`, only those parts (engine/editParts.ts) are copied and each photo keeps its own changes in the rest; 'crop'
+   * copies the frame too. Without, every hand change and switch is copied and each photo keeps its own frame.
+   */
+  copyEditTo(id: string, ids: readonly string[], parts?: readonly EditPart[]): number;
+  /**
+   * Name the subject of these photos as the person's own (sure, never overwritten by a model run), or null to drop the
+   * person's name so the species pack's suggestion shows again. Kept with each photo. Returns how many photos changed.
+   */
+  setSubjectNames(changes: readonly { id: string; name: string | null }[]): number;
   /**
    * A second version to edit differently: it shares the original file (never copied or written), starts from this
    * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.

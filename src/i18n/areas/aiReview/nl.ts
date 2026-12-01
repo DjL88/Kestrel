@@ -22,6 +22,8 @@ export const nl: AreaTranslation<typeof source> = {
   key: 'API-sleutel',
   keyOptional: 'API-sleutel (leeg laten voor een model op deze computer)',
   keyHint: 'Alleen op dit apparaat bewaard. Nooit opgenomen in een projectback-up.',
+  keyKeychain: 'Bewaard in de sleutelhanger van uw systeem op dit apparaat. Nooit opgenomen in een projectback-up.',
+  keySession: 'Alleen bewaard tot u dit tabblad of de app sluit; daarna typt u hem opnieuw. De desktop-app bewaart hem in plaats daarvan in de sleutelhanger van uw systeem. Nooit opgenomen in een projectback-up.',
   model: 'Model',
   modelAuto: 'Laat leeg om automatisch een geschikt model te kiezen.',
   modelNeeded: 'Typ de naam van het model zoals uw aanbieder die toont.',

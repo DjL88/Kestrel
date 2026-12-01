@@ -28,7 +28,7 @@ pub fn about_comments(revision: Option<&str>) -> String {
         None => "Build information unavailable".to_string(),
     };
     format!(
-        "Offline-first photo culling and editing. Your originals are never changed.\n{build}\nLicence and third-party notices: Help → Terms and licence, and Settings → Privacy → Build information."
+        "Offline-first photo culling and editing. Your originals are never changed.\n{build}\nLicence and third-party notices: Help → Terms and licence, and Help → Build information… (Settings → About: Credits and Licences)."
     )
 }
 

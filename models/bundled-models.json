@@ -1,15 +1,4 @@
 {
-  "note": "Large files the app ships with but git does not hold. scripts/fetch-bundled-models.mjs puts each in public/models/, checked against this size and SHA-256. Hosted at <host>/<sha256>/<file>. The species vector lists (species-*.json, made with BioCLIP) are RED under the model licence policy of 28 Nov 2026 and are not shipped.",
-  "files": [
-    {
-      "file": "clip-vit-b32-vision-uint8.onnx",
-      "sha256": "b95448754a6ae56964ec80c570c80bb9863787ee85f51b664abed8c0e5f22a7a",
-      "bytes": 88648915
-    },
-    {
-      "file": "dinov2-small-fp16.onnx",
-      "sha256": "31194260449c7916c6e08b87bb44b7a36950d7eab0dffc41ae1bdff33c950bc8",
-      "bytes": 44904414
-    }
-  ]
+  "note": "Large files every build would ship with but git does not hold. scripts/fetch-bundled-models.mjs puts each in public/models/, checked against this size and SHA-256. Hosted at <host>/<sha256>/<file>. Empty since 1 Dec 2026 (owner: \"drop anything unused\"): the CLIP ViT-B/32 image encoder (88.6 MB) and DINOv2 ViT-S/14 (44.9 MB) were only ever run by V2, which is not in production, and InFlight V3 never loads them, so no build carries them; scripts/fetch-bundled-models.mjs removes stale local copies (RETIRED) so a local build cannot ship them either. The V3 packs are listed in models/desktop-packs.json. The species vector lists (species-*.json, made with BioCLIP) are RED under the model licence policy of 28 Nov 2026 and are not shipped (models/test-only-models.json).",
+  "files": []
 }
