@@ -18,6 +18,11 @@ export interface MeasureJob {
   picture?: Blob;
   /** A RAW developed from its sensor data (the decoder's rgb16 layout, handed over), for a RAW with no preview inside. */
   sensor?: ArrayBuffer;
+  /**
+   * A linked RAW read by ranges on the page (desktop app, rangedMeasure.ts): the camera's mid copy and measuring preview,
+   * used instead of extracting them from `file`, which is then only the original's head (for the EXIF).
+   */
+  prefetched?: { mid: Blob | null; preview: Blob | null };
 }
 
 export type MeasureReply =
@@ -52,6 +57,11 @@ export interface AnalyseJob {
    * when it is in: used in place of the classical subject, its edge tied to this picture again. Absent: classical.
    */
   outline?: OutlineGrid | null;
+  /**
+   * A model detector's subject box from the background pipeline (V3Found subject, source 'detector'), when one is in:
+   * Zoom to eye looks for the eye inside it when there is no outline (eyePoint.ts). Never the AF point alone.
+   */
+  detectorBox?: V3Box | null;
   /**
    * Background lane: hand the 2560 px working copy back (transferred) so the engine can give it to the foreground lane,
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.
@@ -127,7 +137,7 @@ export interface ExportJob {
  * only a moment for it): find the subject again from the kept working copy with the outline, as `analyse` would have.
  * Answers `outlined` (subject null when the outline was not usable here) or `missing` (no working copy kept).
  */
-export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null }
+export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null; detectorBox?: V3Box | null }
 
 /** One file from an export job. */
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
