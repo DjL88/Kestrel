@@ -41,6 +41,37 @@ export async function nativeFileArgument(file: Blob, android = isAndroidShell())
   return android ? { base64: await fileBase64(file) } : new Uint8Array(await file.arrayBuffer());
 }
 
+/**
+ * The largest file Android sends to a native develop. Base64 holds about 2.3 times the file in passing strings (the page's
+ * text, the message, the app's copy); above this the develop goes straight to WebAssembly, before anything is read or
+ * encoded. Every CC0 sample (up to 61 MB) is well under it.
+ */
+export const ANDROID_NATIVE_FILE_LIMIT = 160 * 1024 * 1024;
+
+type Invoke = <T>(command: string, argument: Uint8Array | { base64: string }) => Promise<T>;
+
+/**
+ * Send a RAW to a native develop command and return its answer. Rejects (so V3's develop service falls back to
+ * WebAssembly) on Android when the file is over `ANDROID_NATIVE_FILE_LIMIT`, without reading it. Testable: rawDevelop.test.ts.
+ */
+export async function invokeNativeDevelop(
+  command: 'develop_raw_rgb16' | 'develop_raw_rgb16_half',
+  file: Blob,
+  options: { android?: boolean; invoke?: Invoke } = {},
+): Promise<ArrayBuffer> {
+  const android = options.android ?? isAndroidShell();
+  if (android && file.size > ANDROID_NATIVE_FILE_LIMIT) {
+    throw new Error('This RAW file is too large to hand to the phone\'s native develop; it is developed in the page instead.');
+  }
+  const invoke: Invoke = options.invoke ?? (await import('@tauri-apps/api/core')).invoke;
+  const argument = await nativeFileArgument(file, android);
+  try {
+    return await invoke<ArrayBuffer>(command, argument);
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
+  }
+}
+
 /** Fail closed before allocating/copying a potentially huge RAW file for native decoding. */
 export function validateRawExtension(extension: string): string {
   const value = extension.toLowerCase();
@@ -119,13 +150,7 @@ export async function developRawRgb16(file: Blob): Promise<ArrayBuffer> {
  */
 export async function developRawRgb16Native(file: Blob): Promise<ArrayBuffer> {
   const { parseRgb16 } = await import('../core/master16');
-  const { invoke } = await import('@tauri-apps/api/core');
-  let picture: ArrayBuffer;
-  try {
-    picture = await invoke<ArrayBuffer>('develop_raw_rgb16', await nativeFileArgument(file));
-  } catch (error) {
-    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
-  }
+  const picture = await invokeNativeDevelop('develop_raw_rgb16', file);
   parseRgb16(picture, true);
   return picture;
 }
@@ -137,13 +162,7 @@ export async function developRawRgb16Native(file: Blob): Promise<ArrayBuffer> {
  */
 export async function developRawRgb16HalfNative(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
   const { parseRgb16 } = await import('../core/master16');
-  const { invoke } = await import('@tauri-apps/api/core');
-  let answer: ArrayBuffer;
-  try {
-    answer = await invoke<ArrayBuffer>('develop_raw_rgb16_half', await nativeFileArgument(file));
-  } catch (error) {
-    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
-  }
+  const answer = await invokeNativeDevelop('develop_raw_rgb16_half', file);
   return splitHalfAnswer(answer, parseRgb16);
 }
 
