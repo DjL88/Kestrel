@@ -63,7 +63,7 @@ export function tileLabel(photo: V3Photo, selected = false): string {
   return parts.join(', ');
 }
 
-export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu }: {
+export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu, burstOpen = false, onExpand }: {
   photo: V3Photo;
   top: number;
   left: number;
@@ -80,6 +80,10 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   onOpen: (id: string) => void;
   /** Right-click, or a long press on touch: the photo's menu (Edit first) at that point. */
   onMenu?: (id: string, at: { x: number; y: number }) => void;
+  /** This frame's burst is shown in place: the tile says its rank ("Best" or "2 of 6") instead of "×6". */
+  burstOpen?: boolean;
+  /** Pressing "×6" on a folded burst shows every frame in place. */
+  onExpand?: (id: string) => void;
 }) {
   const tier = tierWord(photo);
   // V2's translated species names: loaded once a species is named, and the label re-renders when they arrive.
@@ -140,11 +144,24 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             <span className={`v3-tick${checked ? ' is-on' : ''}`} aria-hidden="true">{checked ? <Icon name="tick" size={12} /> : null}</span>
           )}
           <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
-          {photo.groupSize > 1 && (
+          {photo.groupSize > 1 && (burstOpen ? (
+            <span className="v3-badge-word v3-burst-count" data-testid="v3-tile-rank">
+              {photo.groupRank === 0 && <Icon name="best" size={13} />}
+              <span>{photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize })}</span>
+            </span>
+          ) : onExpand ? (
+            // A button for a mouse or a finger; the keyboard has "Show all" in the bar above the grid.
+            <button type="button" tabIndex={-1} className="v3-badge-word v3-burst-count v3-burst-expand" data-testid="v3-burst-expand"
+              title={say('bxShowAll', { count: photo.groupSize })} aria-label={say('bxShowAll', { count: photo.groupSize })}
+              onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}
+              onClick={(event) => { event.stopPropagation(); onExpand(photo.id); }}>
+              <span>{say('chBurstCount', { count: photo.groupSize })}</span>
+            </button>
+          ) : (
             <span className="v3-badge-word v3-burst-count" title={say('burstOf', { count: photo.groupSize })}>
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
             </span>
-          )}
+          ))}
           {!compact && <Stars rating={photo.rating} />}
         </span>
         {(photo.decision || photo.picked || yours || ready || (!compact && photo.kind === 'raw')) && (
