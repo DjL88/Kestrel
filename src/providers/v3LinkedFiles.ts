@@ -63,6 +63,19 @@ export function linkedFile(location: V3FileLocation): V3LinkedFile & { location:
         },
       };
     },
+    async developFullNative() {
+      if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
+      const [{ openLinkedRange }, { developRawRgb16At }] = await Promise.all([import('./rangeBlob'), import('./rawDevelop')]);
+      const range = await openLinkedRange(path, size);
+      let picture: ArrayBuffer;
+      try {
+        picture = await developRawRgb16At(path, size, range.blob as unknown as Blob);
+      } finally {
+        await range.close();
+      }
+      if (!sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
+      return picture;
+    },
     async head(bytes) {
       if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       const { openLinkedRange } = await import('./rangeBlob');

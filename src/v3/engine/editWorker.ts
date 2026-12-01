@@ -34,12 +34,13 @@ import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/auto
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
 import { eyeInSubject, type EyeSearchHints } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
-import { encodeJpeg, jpegQualityPercent } from '../../core/jpegEncode';
+import { encodeSavedJpeg } from './jpegSave';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
+import { regionCovers } from './regionDetail';
 import type {
   AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
@@ -292,14 +293,15 @@ async function detailOpen(job: DetailOpenJob) {
     full = { width: kept.width, height: kept.height, data: kept.data.slice() };
   }
   post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
-  const key = await stageFull(full, job.recipe, denoiseThreads);
+  const region = job.region ? { x: job.region.x, y: job.region.y, fullWidth: job.region.fullWidth, fullHeight: job.region.fullHeight } : undefined;
+  const key = await stageFull(full, job.recipe, denoiseThreads, region);
   opening = null;
   if (mine.dropped) {
     if (detailSource?.id === job.id) detailSource = null;
     post({ type: 'superseded', job: job.job });
     return;
   }
-  detail = new DetailSession(job.id, full, key);
+  detail = new DetailSession(job.id, full, key, region ?? null);
   post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
 }
 
@@ -307,7 +309,9 @@ async function tiles(job: DetailTilesJob) {
   if (!detail || detail.id !== job.id) { post({ type: 'missing', job: job.job, id: job.id }); return; }
   if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
   const started = performance.now();
-  const made = detail.tiles(job.recipe, job.rects, job.step ?? 1);
+  const held = detail.holds, full = { width: detail.width, height: detail.height };
+  const made = detail.tiles(job.recipe, job.rects, job.step ?? 1, (rects) => regionCovers(held, rects, full));
+  if (made === 'outside') { post({ type: 'outside', job: job.job, id: job.id }); return; }
   if (!made) { detail = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
   const out: { rect: (typeof made)[number]['rect']; bitmap: ImageBitmap }[] = [];
   for (const tile of made) out.push({ rect: tile.rect, bitmap: await toBitmap(rgb16ToRgba(tile.picture), tile.picture.width, tile.picture.height) });
@@ -323,11 +327,9 @@ async function exportOne(job: ExportJob) {
   // The own denoise's tiles go to the tone helpers too (tonePool.ts `denoiseTiles`): the same pixels, on every spare core.
   picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, denoiseThreads);
   const quality = Math.min(1, Math.max(0.5, job.quality));
-  // Saved JPEGs use InFlight's own encoder (src/core/jpegEncode.ts), not the browser's: the same file from Chrome,
-  // Safari, the desktop apps and the processing service. Previews on screen keep the browser's faster encoder.
-  const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
-    ? encodeTiff16(out)
-    : new Blob([encodeJpeg({ width: out.width, height: out.height, data: rgb16ToRgba(out) }, jpegQualityPercent(quality)) as BlobPart], { type: 'image/jpeg' }));
+  // Saved JPEGs use InFlight's own encoder (jpegSave.ts), not the browser's: the same file from Chrome, Safari, the
+  // desktop apps and the processing service. Previews on screen keep the browser's faster encoder.
+  const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16' ? encodeTiff16(out) : encodeSavedJpeg(out, quality));
   const files = await renderFormats(picture, job.formats, job.hold, encodeOut, (done, total) => {
     post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
   });

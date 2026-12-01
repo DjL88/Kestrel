@@ -14,10 +14,12 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ['docs/**', '**/*.md', 'LICENSE*', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
-# A new push to a PR cancels that PR's older run. On main a running check is never cancelled (GitHub keeps one waiting
-# run and a newer merge replaces only that one), so there is always a recent finished result to deploy from.
+# A new push to a PR cancels that PR's older run. On main every commit gets its own group (its SHA), so no merge ever
+# replaces or cancels another merge's run. With one group for main, GitHub kept a single waiting run and each merge
+# replaced it; while Actions was saturated (1 Dec 2026) main's run never started, and main had no finished browser run
+# for hours while PRs merged with CI bypassed.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
@@ -37,20 +39,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      # The bundled models are not in git (models/bundled-models.json); npm run build fetches them by checksum from the
-      # public models bucket. Cached by the list, so they download once per change, not on every run.
+      # The species lists the unit tests read are not in git (models/test-only-models.json; models/bundled-models.json is
+      # empty since 1 Dec 2026). npm run models:fetch gets them by checksum from the models bucket, cached by the lists.
       - uses: actions/cache@v4
         with:
           path: |
-            public/models/clip-vit-b32-vision-uint8.onnx
-            public/models/dinov2-small-fp16.onnx
             public/models/species-world.json
             public/models/species-mammals.json
             public/models/species-reptiles.json
             public/models/species-amphibians.json
             public/models/species-odonata.json
             public/models/species-lepidoptera.json
-          key: bundled-models-${{ hashFiles('models/bundled-models.json') }}
+          key: bundled-models-${{ hashFiles('models/bundled-models.json', 'models/test-only-models.json') }}
       # The species unit tests read these lists, so fetch before npm test (a no-op when the cache hit).
       - run: npm run models:fetch
       - run: node --test scripts/check-release-version.test.mjs
@@ -116,15 +116,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            public/models/clip-vit-b32-vision-uint8.onnx
-            public/models/dinov2-small-fp16.onnx
             public/models/species-world.json
             public/models/species-mammals.json
             public/models/species-reptiles.json
             public/models/species-amphibians.json
             public/models/species-odonata.json
             public/models/species-lepidoptera.json
-          key: bundled-models-${{ hashFiles('models/bundled-models.json') }}
+          key: bundled-models-${{ hashFiles('models/bundled-models.json', 'models/test-only-models.json') }}
       - run: npm run models:fetch
       - name: Playwright version
         id: pw
@@ -168,15 +166,13 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: |
-            public/models/clip-vit-b32-vision-uint8.onnx
-            public/models/dinov2-small-fp16.onnx
             public/models/species-world.json
             public/models/species-mammals.json
             public/models/species-reptiles.json
             public/models/species-amphibians.json
             public/models/species-odonata.json
             public/models/species-lepidoptera.json
-          key: bundled-models-${{ hashFiles('models/bundled-models.json') }}
+          key: bundled-models-${{ hashFiles('models/bundled-models.json', 'models/test-only-models.json') }}
       - run: npm run models:fetch
       - name: Playwright version
         id: pw
