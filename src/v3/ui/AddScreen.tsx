@@ -25,6 +25,7 @@ import { Icon, type IconName } from './Icons';
 import { isMacPlatform } from './input/commands';
 import { PlacePrimary, useShellLayout } from './shellContext';
 import { T, photoCount as photoCountWords, say } from './text';
+import { useOnline } from './useAccount';
 
 const HOW: readonly { icon: IconName; step: 'placeAdd' | 'placeChoose' | 'placeEdit' | 'placeShare'; text: 'howAdd' | 'howChoose' | 'howEdit' | 'howShare' }[] = [
   { icon: 'add', step: 'placeAdd', text: 'howAdd' },
@@ -108,6 +109,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   const count = snapshot.photos.length;
   const folders = canPickFolders();
   const cloud = useCloudSources();
+  // Offline, signing in to Dropbox or OneDrive waits (it needs their own window online); this device's photos still add.
+  const online = useOnline();
   const sources = sourceCards({ canPickFolders: folders, cloud: onAddLinked ? cloud.states : undefined });
   const addPhotos = (
     <button type="button" className="v3-primary v3-big" onClick={onAddPhotos} data-testid="v3-add-photos">
@@ -190,7 +193,9 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
                   <strong>{name}</strong>
                   <span className="v3-muted">{say(card.how, { name })}</span>
                   <span className="v3-muted v3-source-not-yet" aria-live="polite">
-                    {cloud.status && card.cloud && cloud.status.kind === card.cloud.kind ? say(cloud.status.text, { name }) : say(card.notYet, { name })}
+                    {!online && card.cloud?.state === 'signedOut'
+                      ? <span data-testid="v3-source-offline">{say('offlineSource', { name })}</span>
+                      : cloud.status && card.cloud && cloud.status.kind === card.cloud.kind ? say(cloud.status.text, { name }) : say(card.notYet, { name })}
                   </span>
                 </span>
                 <span className="v3-source-buttons">
@@ -198,7 +203,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
                     <button type="button" className="v3-button v3-small" data-testid="v3-source-cloud"
                       title={say(card.cloud.state === 'signedIn' ? 'srcTipChooseThere' : 'srcTipSignIn', { name })}
                       aria-label={`${card.cloud.state === 'signedIn' ? T.srcChooseThere : T.srcSignIn}: ${name}`}
-                      disabled={cloud.status?.kind === card.cloud.kind && cloud.status.text === 'srcSigningIn'}
+                      disabled={(!online && card.cloud.state === 'signedOut') || (cloud.status?.kind === card.cloud.kind && cloud.status.text === 'srcSigningIn')}
                       onClick={() => { void cloud.open(card.cloud.kind); }}>
                       <Icon name={card.cloud.state === 'signedIn' ? 'choose' : 'shield'} /><span>{card.cloud.state === 'signedIn' ? T.srcChooseThere : T.srcSignIn}</span>
                     </button>
