@@ -11,16 +11,16 @@ import licenceRegistry from '../../../models/licences.json';
 import { ownerSwitchOffForModel } from '../../core/featureSwitches';
 import { entryFor, type LicenceRegistry } from '../../core/modelLicences';
 import {
-  BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, optionalModelBytes, optionalModelFitsDevice,
+  BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, RTMPOSE_AP10K, SAM21_EXTERNAL_DATA, SAM21_TINY, SIGLIP2_BASE, optionalModelBytes, optionalModelFitsDevice,
   type ModelTier, type OptionalModel,
 } from '../../core/optionalModels';
 import type { LicenceVerdict } from '../../core/featureSwitches';
 import { decideV3Pack, v3Pack, v3PackById, v3PackPermitted, type V3ModelChoices, type V3ModelRole, type V3PackDecision } from '../../core/v3ModelPacks';
 import { packDeviceTier } from '../desktopShell';
-import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
+import { downloadOptionalModel, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
-const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2].map((model) => [model.id, model]));
+const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2, RTMPOSE_AP10K].map((model) => [model.id, model]));
 
 /** The licence verdict models/licences.json gives a pack id, or undefined when it has no entry. */
 export const v3PackVerdict = (packId: string, registry: LicenceRegistry = REGISTRY): LicenceVerdict | undefined =>
@@ -70,7 +70,7 @@ export function v3PackChoices(): V3ModelChoices {
 export function setV3PackChoice(role: V3ModelRole, on: boolean): void {
   try { globalThis.localStorage?.setItem(CHOICE_KEY, JSON.stringify({ ...v3PackChoices(), [role]: on })); } catch { /* storage blocked: the default stands */ }
 }
-const v3PackRoles: readonly V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks'];
+const v3PackRoles: readonly V3ModelRole[] = ['subjectLabels', 'subjectBoxes', 'subjectOutline', 'speciesBestPicks', 'eyePoints'];
 
 // ---- What V3 asks ----------------------------------------------------------------------------------------------------
 
@@ -103,6 +103,12 @@ export async function downloadV3Pack(packId: string, onProgress: (fraction: numb
   const model = permitted(packId);
   setV3PackConsent(packId, true);
   await downloadOptionalModel(model, onProgress, signal, deps);
+}
+
+/** The optional extras of a pack (BioCLIP 2's extra name lists) not on this device yet; a later download fetches them. */
+export async function v3PackMissingExtras(packId: string, deps?: PackDeps): Promise<string[]> {
+  const model = v3PackModel(packId);
+  return model ? missingOptionalFiles(model, deps).catch(() => []) : [];
 }
 
 /** Remove a downloaded pack and forget the consent, so it is asked again before any new download. */

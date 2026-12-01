@@ -542,18 +542,31 @@ fn map_gain(map: &GainMap, x: usize, y: usize, plane: usize, w: usize, h: usize)
 /// (`sample_cubic`); samples that fall outside the picture take its nearest edge. Runs before capture sharpening
 /// (`develop::develop_corrected`), on the display-encoded 16-bit picture.
 pub fn apply_warp(warp: &Warp, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, origin: (f64, f64), scale: f64, active: (f64, f64)) {
+    let frame = (image.width() as usize, image.height() as usize);
+    apply_warp_region(warp, image, (0, 0), frame, origin, scale, active);
+}
+
+/// A position in a `frame`-sized picture, held inside it, then made relative to a region starting at `at`: how every
+/// corrector reads a region of the picture exactly as it reads the whole one (`sample_cubic` holds the edges the same).
+fn into_region(f: f64, at: usize, frame: usize) -> f64 {
+    f.clamp(0.0, (frame.max(1) - 1) as f64) - at as f64
+}
+
+/// `apply_warp` on part of the picture: `image` is the region at `at` in a `frame`-sized picture. Pixels farther than
+/// `warp_reach` from the region's edges come out the same as from the whole picture.
+pub fn apply_warp_region(warp: &Warp, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, at: (usize, usize), frame: (usize, usize), origin: (f64, f64), scale: f64, active: (f64, f64)) {
     let (w, h) = (image.width() as usize, image.height() as usize);
-    if w < 2 || h < 2 {
+    if w < 2 || h < 2 || frame.0 < 2 || frame.1 < 2 {
         return;
     }
     let src = image.as_raw().clone();
-    let sample = |plane: usize, fx: f64, fy: f64| -> u16 { sample_cubic(&src, w, h, plane, fx, fy) };
+    let sample = |plane: usize, fx: f64, fy: f64| -> u16 { sample_cubic(&src, w, h, plane, into_region(fx, at.0, frame.0), into_region(fy, at.1, frame.1)) };
     let per_plane = warp.planes.len() == 3;
     image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
         for x in 0..w {
             // Pixel centre in active-area coordinates.
-            let ax = origin.0 + (x as f64 + 0.5) * scale;
-            let ay = origin.1 + (y as f64 + 0.5) * scale;
+            let ax = origin.0 + ((at.0 + x) as f64 + 0.5) * scale;
+            let ay = origin.1 + ((at.1 + y) as f64 + 0.5) * scale;
             let mut shared = None;
             for plane in 0..3 {
                 let (sx, sy) = if per_plane {
@@ -572,44 +585,95 @@ pub fn apply_warp(warp: &Warp, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, orig
 /// Correct distortion and lateral colour from a camera profile on the developed picture (before orientation), at any
 /// size: the profile works in radii relative to the picture's half diagonal.
 pub fn apply_profile(profile: &RadialProfile, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>) {
+    let frame = (image.width() as usize, image.height() as usize);
+    apply_profile_region(profile, image, (0, 0), frame);
+}
+
+/// `apply_profile` on the region at `at` of a `frame`-sized picture (see `apply_warp_region`).
+pub fn apply_profile_region(profile: &RadialProfile, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, at: (usize, usize), frame: (usize, usize)) {
     let (w, h) = (image.width() as usize, image.height() as usize);
-    if w < 2 || h < 2 {
+    if w < 2 || h < 2 || frame.0 < 2 || frame.1 < 2 {
         return;
     }
-    let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
+    let (cx, cy) = (frame.0 as f64 / 2.0, frame.1 as f64 / 2.0);
     let half_diagonal = (cx * cx + cy * cy).sqrt();
     let src = image.as_raw().clone();
     image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
         for x in 0..w {
-            let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+            let (dx, dy) = ((at.0 + x) as f64 + 0.5 - cx, (at.1 + y) as f64 + 0.5 - cy);
             let r = (dx * dx + dy * dy).sqrt() / half_diagonal;
             for plane in 0..3 {
                 let s = profile.scale(plane, r);
-                row[x * 3 + plane] = sample_cubic(&src, w, h, plane, cx + s * dx - 0.5, cy + s * dy - 0.5);
+                row[x * 3 + plane] = sample_cubic(&src, w, h, plane, into_region(cx + s * dx - 0.5, at.0, frame.0), into_region(cy + s * dy - 0.5, at.1, frame.1));
             }
         }
     });
 }
 
+/// How far (pixels) `apply_profile` moves any pixel of a `frame`-sized picture: a region needs this much more around it.
+pub fn profile_reach(profile: &RadialProfile, frame: (usize, usize)) -> usize {
+    let (cx, cy) = (frame.0 as f64 / 2.0, frame.1 as f64 / 2.0);
+    let half_diagonal = (cx * cx + cy * cy).sqrt();
+    let mut most = 0f64;
+    for i in 0..=256 {
+        let r = i as f64 / 256.0;
+        for plane in 0..3 { most = most.max(((profile.scale(plane, r) - 1.0) * r * half_diagonal).abs()); }
+    }
+    most.ceil() as usize
+}
+
 /// Correct distortion and lateral colour from a lensfun profile on the developed picture (before orientation), at any
 /// size: distances are worked in millimetres on the sensor.
 pub fn apply_lensfun(lf: &crate::lensfun::LensfunCorrection, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>) {
+    let frame = (image.width() as usize, image.height() as usize);
+    apply_lensfun_region(lf, image, (0, 0), frame);
+}
+
+/// `apply_lensfun` on the region at `at` of a `frame`-sized picture (see `apply_warp_region`).
+pub fn apply_lensfun_region(lf: &crate::lensfun::LensfunCorrection, image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, at: (usize, usize), frame: (usize, usize)) {
     let (w, h) = (image.width() as usize, image.height() as usize);
-    if w < 2 || h < 2 || !lf.has_geometry() {
+    if w < 2 || h < 2 || frame.0 < 2 || frame.1 < 2 || !lf.has_geometry() {
         return;
     }
-    let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
-    let mm = lf.mm_per_px(w as f64, h as f64);
+    let (cx, cy) = (frame.0 as f64 / 2.0, frame.1 as f64 / 2.0);
+    let mm = lf.mm_per_px(frame.0 as f64, frame.1 as f64);
     let src = image.as_raw().clone();
     image.as_mut().par_chunks_mut(w * 3).enumerate().for_each(|(y, row)| {
         for x in 0..w {
-            let (dx, dy) = (x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+            let (dx, dy) = ((at.0 + x) as f64 + 0.5 - cx, (at.1 + y) as f64 + 0.5 - cy);
             let scales = lf.scales(dx, dy, mm);
             for (plane, s) in scales.into_iter().enumerate() {
-                row[x * 3 + plane] = sample_cubic(&src, w, h, plane, cx + s * dx - 0.5, cy + s * dy - 0.5);
+                row[x * 3 + plane] = sample_cubic(&src, w, h, plane, into_region(cx + s * dx - 0.5, at.0, frame.0), into_region(cy + s * dy - 0.5, at.1, frame.1));
             }
         }
     });
+}
+
+/// How far (pixels) `apply_lensfun` moves any pixel of a `frame`-sized picture (probed on a grid over the frame).
+pub fn lensfun_reach(lf: &crate::lensfun::LensfunCorrection, frame: (usize, usize)) -> usize {
+    if !lf.has_geometry() { return 0; }
+    let (cx, cy) = (frame.0 as f64 / 2.0, frame.1 as f64 / 2.0);
+    let mm = lf.mm_per_px(frame.0 as f64, frame.1 as f64);
+    let mut most = 0f64;
+    for j in 0..=32 { for i in 0..=32 {
+        let (dx, dy) = (cx * (i as f64 / 16.0 - 1.0), cy * (j as f64 / 16.0 - 1.0));
+        for s in lf.scales(dx, dy, mm) { most = most.max(((s - 1.0) * dx).abs()).max(((s - 1.0) * dy).abs()); }
+    } }
+    most.ceil() as usize
+}
+
+/// How far (pixels) `apply_warp` moves any pixel of a `frame`-sized picture (probed on a grid over the frame).
+pub fn warp_reach(warp: &Warp, frame: (usize, usize), origin: (f64, f64), scale: f64, active: (f64, f64)) -> usize {
+    let mut most = 0f64;
+    for j in 0..=32 { for i in 0..=32 {
+        let (x, y) = (frame.0 as f64 * i as f64 / 32.0, frame.1 as f64 * j as f64 / 32.0);
+        let (ax, ay) = (origin.0 + x * scale, origin.1 + y * scale);
+        for plane in 0..warp.planes.len().max(1) {
+            let (sx, sy) = warp.source(plane.min(warp.planes.len().saturating_sub(1)), ax, ay, active.0, active.1);
+            most = most.max(((sx - ax) / scale).abs()).max(((sy - ay) / scale).abs());
+        }
+    } }
+    most.ceil() as usize
 }
 
 /// Catmull-Rom weights for the four samples around a fractional position t (0..1 past the second one).

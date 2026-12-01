@@ -32,13 +32,15 @@ import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
-import { eyeInSubject } from './eyePoint';
+import { eyeInSubject, type EyeSearchHints } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
+import { encodeSavedJpeg } from './jpegSave';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
+import { regionCovers } from './regionDetail';
 import type {
   AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
@@ -122,10 +124,13 @@ async function maskOverlay(rgba: Uint8ClampedArray, width: number, height: numbe
   return encodeRgba(out, width, height, 'image/jpeg', 0.85);
 }
 
-/** The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye). */
-function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number): V3SubjectResult | null {
+/**
+ * The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye), looked for only in a
+ * region known to be the animal: the outline, the detector's box, round the AF point, or a compact classical subject.
+ */
+function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number, hints: EyeSearchHints): V3SubjectResult | null {
   if (!found) return null;
-  const eye = eyeInSubject(rgba, width, height, found);
+  const eye = eyeInSubject(rgba, width, height, found, hints);
   return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage, eye };
 }
 
@@ -166,7 +171,7 @@ async function analyse(job: AnalyseJob) {
   const result = autoDevelop({ rgba, width: small.width, height: small.height, iso: job.iso, subject: found });
   const auto: V3AutoResult = {
     recipe: result.recipe, steps: result.steps, verdict: result.verdict, reason: result.reason,
-    subject: subjectSummary(found, rgba, small.width, small.height), denoise: result.denoise,
+    subject: subjectSummary(found, rgba, small.width, small.height, { detectorBox: job.detectorBox ?? null, focusBox: job.focusBox }), denoise: result.denoise,
   };
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 
@@ -267,14 +272,15 @@ async function detailOpen(job: DetailOpenJob) {
     full = { width: kept.width, height: kept.height, data: kept.data.slice() };
   }
   post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
-  const key = await stageFull(full, job.recipe, denoiseThreads);
+  const region = job.region ? { x: job.region.x, y: job.region.y, fullWidth: job.region.fullWidth, fullHeight: job.region.fullHeight } : undefined;
+  const key = await stageFull(full, job.recipe, denoiseThreads, region);
   opening = null;
   if (mine.dropped) {
     if (detailSource?.id === job.id) detailSource = null;
     post({ type: 'superseded', job: job.job });
     return;
   }
-  detail = new DetailSession(job.id, full, key);
+  detail = new DetailSession(job.id, full, key, region ?? null);
   post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
 }
 
@@ -282,7 +288,9 @@ async function tiles(job: DetailTilesJob) {
   if (!detail || detail.id !== job.id) { post({ type: 'missing', job: job.job, id: job.id }); return; }
   if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
   const started = performance.now();
-  const made = detail.tiles(job.recipe, job.rects);
+  const held = detail.holds, full = { width: detail.width, height: detail.height };
+  const made = detail.tiles(job.recipe, job.rects, (rects) => regionCovers(held, rects, full));
+  if (made === 'outside') { post({ type: 'outside', job: job.job, id: job.id }); return; }
   if (!made) { detail = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
   const out: { rect: (typeof made)[number]['rect']; bitmap: ImageBitmap }[] = [];
   for (const tile of made) out.push({ rect: tile.rect, bitmap: await toBitmap(rgb16ToRgba(tile.picture), tile.picture.width, tile.picture.height) });
@@ -298,8 +306,9 @@ async function exportOne(job: ExportJob) {
   // The own denoise's tiles go to the tone helpers too (tonePool.ts `denoiseTiles`): the same pixels, on every spare core.
   picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, denoiseThreads);
   const quality = Math.min(1, Math.max(0.5, job.quality));
-  const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
-    ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));
+  // Saved JPEGs use InFlight's own encoder (jpegSave.ts), not the browser's: the same file from Chrome, Safari, the
+  // desktop apps and the processing service. Previews on screen keep the browser's faster encoder.
+  const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16' ? encodeTiff16(out) : encodeSavedJpeg(out, quality));
   const files = await renderFormats(picture, job.formats, job.hold, encodeOut, (done, total) => {
     post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
   });
@@ -349,7 +358,7 @@ async function outline(job: Extract<EditJob, { type: 'outline' }>) {
   }
   const found: AutoSubject = { grid: outlined.grid, weights: outlined.weights, box: outlined.box, confidence: outlined.confidence, coverage: outlined.coverage, method: 'subject-outline' };
   const mask = await maskOverlay(rgba, small.width, small.height, outlined.weights);
-  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height), mask });
+  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height, { detectorBox: job.detectorBox ?? null, focusBox: job.focusBox }), mask });
 }
 
 const queue = new LaneQueue<Queueable>();

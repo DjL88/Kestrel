@@ -16,8 +16,8 @@ import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
-import { eyeZoomTarget, type EyeZoomOn } from '../engine/eyePoint';
-import { refinedSubject } from '../engine/formats';
+import { cropMiddle, eyeModelAsk, eyeZoomAim, type EyeZoomPlace, type EyeZoomWhy } from '../engine/eyeZoomChain';
+import { modelEye } from './eyeModel';
 import { CanvasToolbar, SteadyLabel, useFullScreen } from './CanvasToolbar';
 import { nextGrid, photoTitle, type GridMode } from './canvasTools';
 import { DockLayout } from './dock/DockLayout';
@@ -38,6 +38,8 @@ import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { useMedia } from './useMedia';
+import { PORTRAIT_TABLET_MAX_WIDTH } from './dock/dockRules';
 import { T, say } from './text';
 import { chordLabel } from '../../v2/ui/commands/keymap';
 import './edit.css';
@@ -66,12 +68,17 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 }) {
   const layout = useShellLayout();
   const phone = layout === 'phone';
+  // The panel is the bottom sheet on a phone and on a tablet held upright (dockRules.ts `usesSheet`).
+  const upright = useMedia(`(orientation: portrait) and (max-width: ${PORTRAIT_TABLET_MAX_WIDTH}px)`);
+  const sheetMode = phone || (layout === 'tablet' && upright);
   const tell = useSay();
   const picks = useMemo(() => picksInOrder(snapshot.photos), [snapshot.photos]);
   const [currentId, setCurrentId] = useState<string | null>(startId);
   const index = Math.max(0, picks.findIndex((photo) => photo.id === currentId));
   const current = picks[index] ?? null;
   const id = current?.id ?? null;
+  const currentIdRef = useRef(id);
+  currentIdRef.current = id;
 
   const [zoom, setZoom] = useZoom(id);
   const geometry = useRef<CanvasGeometry | null>(null);
@@ -161,17 +168,28 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
     setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
   };
-  // Zoom to eye (E): 100% on the likely eye the edit worker found inside the subject (model-free), else on the subject,
-  // and it says which in words (a possible eye as "check it"; a search not yet run is never "none found"). It only moves
-  // the view: it never says the eye is sharp.
-  const zoomEye = () => {
+  // Zoom to eye (E), owner 1 Dec 2026: 100% on a confident eye from the animal eyes pack inside the subject's own box or
+  // outline; else the camera's focus area; else the middle of the crop or picture. A bird goes straight to the focus
+  // area (the pack has no birds). The words say where it went and why. It only moves the view: never "the eye is sharp".
+  const eyePress = useRef(0);
+  const zoomEyeNow = async () => {
+    const photo = current;
+    if (!geometry.current || !photo) return;
+    const press = ++eyePress.current;
+    const { width, height } = geometry.current.pixels;
+    const ask = eyeModelAsk(photo.edit.auto, photo.found ?? null, photo.exif.focusBox, width / height);
+    const model = 'region' in ask ? await modelEye(photo, photo.edit.beforeUrl ?? photo.edit.afterUrl, ask.region) : null;
     const g = geometry.current;
-    if (!g) return;
-    const target = eyeZoomTarget(current?.edit, current?.exif.focusBox, current ? refinedSubject(current)?.box ?? null : null);
+    // Another press, or another photo, since: this answer is no longer wanted.
+    if (press !== eyePress.current || !g || currentIdRef.current !== photo.id) return;
+    const aim = eyeZoomAim(ask, model, photo.exif.focusBox, cropMiddle(photo.edit.framing, width, height));
     const scale = scaleForPercent(1, g.ratio);
-    setZoom({ scale, pan: panForNavigator(target.x, target.y, scale, g.frame, g.content, g.ratio) });
-    tell('info', T[EYE_WORDS[target.on]]);
+    setZoom({ scale, pan: panForNavigator(aim.x, aim.y, scale, g.frame, g.content, g.ratio) });
+    tell('info', aim.why ? `${T[EYE_WHY[aim.why]]} ${T[EYE_PLACE[aim.on]]}` : T[EYE_PLACE[aim.on]]);
+    // Where it went and why, for the timing proof (tests/v3-eye-model-real.spec.ts): the file name and the point only.
+    try { performance.mark('v3:zoom-eye', { detail: { photo: photo.name, on: aim.on, why: aim.why, x: aim.x, y: aim.y } }); } catch { /* no performance API */ }
   };
+  const zoomEye = () => { void zoomEyeNow(); };
   const toggleFilmstrip = () => setFilmstrip((on) => { remember(FILMSTRIP_KEY, !on); return !on; });
   const toggleHistogram = () => setHistogramOpen((on) => { remember(HISTOGRAM_KEY, !on); return !on; });
   const copyEdit = () => { if (id) { copied.current = id; tell('info', T.msgEditCopied); } };
@@ -233,7 +251,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         case 'marksOff': setOverlay(null); setShapes(false); break;
         case 'histogram': toggleHistogram(); break;
         case 'filmstrip': toggleFilmstrip(); break;
-        case 'tab': setTab(action.tab); if (phone && sheet === 'peek') setSheet('half'); break;
+        case 'tab': setTab(action.tab); if (sheetMode && sheet === 'peek') setSheet('half'); break;
         case 'copyEdit': copyEdit(); break;
         case 'pasteEdit': pasteEdit(); break;
         case 'panHold': setPanHeld(action.on); break;
@@ -281,7 +299,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={onCommit}
       checks={checks} overlay={overlay} onOverlay={(next) => setOverlay((now) => toggleOverlay(now, next))} sky={sky}
       histogram={after} histogramOpen={histogramOpen} onHistogram={toggleHistogram} setPen={setPen}
-      sheet={phone ? sheet : null} onSheet={setSheet} />
+      sheet={sheetMode ? sheet : null} onSheet={setSheet} />
   );
 
   const edited = Boolean(current.edit.recipe) && !isNeutralEdit(current.edit.recipe!);
@@ -319,8 +337,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 
   return (
     <EditVersionsContext.Provider value={versions}>
-    <div className={`v3-edit-place${filmstrip && !(phone && sheet !== 'peek') && !focusMode ? ' has-filmstrip' : ''}${focusMode ? ' is-focus' : ''}`}
-      data-testid="v3-edit" data-sheet={phone ? sheet : undefined} data-focus={focusMode ? 'true' : undefined}>
+    <div className={`v3-edit-place${filmstrip && !(sheetMode && sheet !== 'peek') && !focusMode ? ' has-filmstrip' : ''}${focusMode ? ' is-focus' : ''}`}
+      data-testid="v3-edit" data-sheet={sheetMode ? sheet : undefined} data-focus={focusMode ? 'true' : undefined}>
       <PlaceTitle>
         <div className="v3-edit-nav">
           <button type="button" className="v3-shell-icon-button" onClick={() => go(-1)} disabled={index === 0} aria-label={T.editPrevious} aria-keyshortcuts="ArrowLeft" data-testid="v3-edit-prev">
@@ -342,9 +360,9 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         <button type="button" className="v3-primary" onClick={onExport} data-testid="v3-share-photo"><Icon name="export" /><span>{T.shareThisPhoto}</span></button>
       </PlacePrimary>
 
-      <DockLayout panelId="edit" title={T.placeEdit} panel={panel} className="v3-edit-dock">
+      <DockLayout panelId="edit" title={T.placeEdit} panel={panel} className="v3-edit-dock" sheet={sheetMode}>
         <div className="v3-edit-stage">
-          {filmstrip && !(phone && sheet !== 'peek') && !focusMode && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
+          {filmstrip && !(sheetMode && sheet !== 'peek') && !focusMode && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
           <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}>
             <EditPicture engine={engine} photo={current} before={before} onBefore={setBefore}
               compare={compare} onCompare={(value) => setCompare(value < 0 ? null : value)}
@@ -384,12 +402,9 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   );
 }
 
-/** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`). */
-const EYE_WORDS = {
-  eye: 'msgZoomEye', possibleEye: 'msgZoomPossibleEye', subject: 'msgZoomNoEyeSubject', subjectNotLooked: 'msgZoomNoEyeLooked',
-  focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle', focusStillLooking: 'msgZoomStillFocus', middleStillLooking: 'msgZoomStillMiddle',
-  focusNotLooked: 'msgZoomNotLookedFocus', middleNotLooked: 'msgZoomNotLookedMiddle',
-} as const satisfies Record<EyeZoomOn, string>;
+/** What Zoom to eye says (eyeZoomChain.ts `eyeZoomAim`): where the view went, and why it is not an eye. */
+const EYE_PLACE = { eye: 'zoomModelEye', focus: 'zoomOnFocus', middle: 'zoomOnMiddle', cropMiddle: 'zoomOnCropMiddle' } as const satisfies Record<EyeZoomPlace, string>;
+const EYE_WHY = { noEye: 'zoomWhyNoEye', bird: 'zoomWhyBird', notMammal: 'zoomWhyNotMammal', noPack: 'zoomWhyNoPack', noSubject: 'zoomWhyNoSubject' } as const satisfies Record<EyeZoomWhy, string>;
 
 /** The histogram is open at rest on a computer (any height); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {

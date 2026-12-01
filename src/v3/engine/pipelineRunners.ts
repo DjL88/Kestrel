@@ -32,7 +32,7 @@ export interface LabelsProvider {
 }
 export interface MaskProvider {
   outlineUsable(): Promise<boolean>;
-  outlineFromBox(picture: Drawable & { width: number; height: number }, box: UnitBox, options?: { afBox?: UnitBox | null; score?: number; signal?: AbortSignal }): Promise<MaskAlpha | null>;
+  outlineFromBox(picture: Drawable & { width: number; height: number }, box: UnitBox | null, options?: { afBox?: UnitBox | null; score?: number; signal?: AbortSignal }): Promise<MaskAlpha | null>;
 }
 
 /**
@@ -230,8 +230,17 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     const deviceUsable = memo(async () => gate(mask.id).ok && (await maskLoader()).outlineUsable());
     const viaCloud = cloudUsable('outline', mask.id);
     usable.mask = async () => (await deviceUsable()) || (await viaCloud());
-    runners.mask = (picture, box, signal, hints) => {
-      if (!gate(mask.id).ok) return Promise.resolve(null);
+    runners.mask = async (picture, box, signal, hints) => {
+      if (!gate(mask.id).ok) return null;
+      if (!box) {
+        // No finder box: the masking engine prompts SAM 2.1 with the classical subject's rough box. On this device only
+        // (the cloud request needs a box).
+        if (!(await deviceUsable())) return null;
+        const t0 = performance.now();
+        const outline = await (await maskLoader()).outlineFromBox(sized(picture), null, { afBox: hints?.focusBox ?? null, signal });
+        markStage('outline', 'device', performance.now() - t0, outline !== null);
+        return outline ? { ...outline, data: Array.from(outline.data) } : null;
+      }
       // A box from the AF point alone covers only what was focused on (an eye, a head): it is the AF area, not the
       // subject's extent, so it is given as the AF area and the masking engine prompts with a point there.
       const afOnly = hints?.subject?.source === 'focus-point';

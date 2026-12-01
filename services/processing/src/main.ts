@@ -104,6 +104,8 @@ async function main() {
     processor, token, maxInputBytes, directMaxBytes,
     allowedOrigins: (process.env.INFLIGHT_PROCESSING_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     publicUrl: process.env.INFLIGHT_PROCESSING_PUBLIC_URL?.trim() || null,
+    // Cloud Run with --use-http2 (no 32 MiB request limit): cleartext HTTP/2 only.
+    http2: process.env.INFLIGHT_PROCESSING_HTTP2 === '1',
   });
   server.listen(port, host, () => console.log(
     `InFlight processing service listening on ${host}:${port}${token ? ' (token required)' : ''}: ${workers} at once, ${native ? `native develop (${threads} threads each)` : 'WebAssembly develop'}${wasmReady ? ', edit previews' : ''}${analyser ? `; analyse ${analyser.slots} at once` : ''}`,
