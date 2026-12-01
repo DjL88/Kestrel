@@ -113,3 +113,12 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     developHalf,
   };
 }
+
+/**
+ * Whether the photo pipeline should run its own background half-size develop of RAW picks. Not where edits and exports
+ * develop natively (the desktop app): there the pipeline's WebAssembly develop would never be used, and it would only
+ * take cores and memory from the native develop. The browser keeps it (its edits can use it).
+ */
+export function pipelineDevelops(route: DevelopRoute): boolean {
+  return route === 'wasm';
+}
