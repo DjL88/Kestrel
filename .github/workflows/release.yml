@@ -237,6 +237,8 @@ jobs:
           VITE_KESTREL_MODEL_BASE_URL: ${{ vars.VITE_KESTREL_MODEL_BASE_URL }}
           VITE_KESTREL_MODEL_KEYS: ${{ vars.VITE_KESTREL_MODEL_KEYS }}
           VITE_KESTREL_SITE_URL: ${{ vars.VITE_KESTREL_SITE_URL }}
+          # Cloud processing's address (services/processing). Only suggested in Settings; cloud stays off until switched on.
+          VITE_INFLIGHT_PROCESSING_URL: ${{ vars.VITE_INFLIGHT_PROCESSING_URL }}
           VITE_FIREBASE_API_KEY: ${{ vars.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
