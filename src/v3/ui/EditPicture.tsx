@@ -31,6 +31,7 @@ import type { OverlayId } from './overlays';
 import { PixelDebug, editSource, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
 import { PictureFrame, type Zoom } from './PictureFrame';
 import { T, say } from './text';
+import { ToolRowMore } from './ToolRowMore';
 
 export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; content: Size }
 
@@ -74,6 +75,7 @@ export function EditPicture({
   // Before the analyse: the camera's mid preview (or the picture at 2,048 px) once made, else the grid thumbnail.
   const waiting = photo.screenUrl ?? photo.thumbUrl;
   const picture = after ?? waiting;
+  const toolRow = useRef<HTMLDivElement>(null);
   const [natural, setNatural] = useState<Size | null>(null);
   const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
@@ -247,7 +249,7 @@ export function EditPicture({
         )}
       </p>
 
-      <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel}>
+      <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel} ref={toolRow}>
         <button type="button" className="v3-button" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
           data-testid="v3-before"
           onPointerDown={(event) => { event.currentTarget.setPointerCapture?.(event.pointerId); onBefore(true); }}
@@ -262,6 +264,7 @@ export function EditPicture({
         </button>
         {tools}
       </div>
+      <ToolRowMore row={toolRow} />
       </div>
       {/* The canvas's gestures in words for screen readers; on screen the tooltips and the key sheet teach them. */}
       <p className="v3-hint v3-sr-only">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
