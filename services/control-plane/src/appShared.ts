@@ -17,6 +17,7 @@ import {
   LEARNING_ACTIONS, LEARNING_CAPABILITIES, LEARNING_SOURCES, type LearningSink,
 } from './learningSignal.ts';
 import { type CollabStore } from './collaboration.ts';
+import type { StyleLibraryStore } from './styleLibrary.ts';
 import { CLOUD_VARIANTS, type CloudPhotoStore } from './cloudPhotos.ts';
 import { type AllowancePolicy, type UsageMeter } from './usageMeter.ts';
 import { FEEDBACK_ITEM_ID } from '../../../src/core/clientFeedback.ts';
@@ -120,6 +121,8 @@ export interface AppOptions {
   learning?: LearningSink;
   /** Always-available authenticated withdrawal/deletion sink when new research intake is disabled. */
   learningWithdrawal?: Pick<LearningSink, 'setConsent' | 'deleteBySubject'>;
+  /** The Styles Library (styleLibrary.ts). Absent until the owner approves it: the routes then answer 503 or "not available". */
+  styleLibrary?: StyleLibraryStore;
   /** Vertex learning batches (owner decisions 7 and 9). Absent until the job is deployed: the switch cannot go on. */
   vertexLearning?: { ledger: VertexLearningLedger; config: VertexLearningConfig; startJob?: () => Promise<void> };
   /** Managed safe copy (opt-in backup). Absent in production until a bucket exists and is approved: routes answer 503. */

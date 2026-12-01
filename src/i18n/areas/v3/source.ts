@@ -18,6 +18,7 @@ import { accountScreen } from './accountScreen';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { projectsMore } from './projectsMore';
 import { shareKeep } from './shareKeep';
 import { packs } from './packs';
 import { found } from './found';
@@ -41,11 +42,16 @@ import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { placeNames } from './placeNames';
+import { finishTools } from './finishTools';
 import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 import { accountMenu } from './accountMenu';
+import { whiteBalance } from './whiteBalance';
+import { commandSearch } from './commandSearch';
+import { styleAreas } from './styleAreas';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -382,6 +388,7 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  ...projectsMore,
   // Share: Save as Files or ZIP, each platform's size, Save again (V2's saving choices, 1 Dec 2026).
   ...shareKeep,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
@@ -420,10 +427,14 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Place names from GPS, worked out on this device: This photo, Edit, Share's {Place}, Group by Place, Settings.
+  ...placeNames,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Edit › More › Colour grading and Effects: V2's controls back (1 Dec 2026).
+  ...finishTools,
   // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
   ...chooseParity,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
@@ -440,4 +451,7 @@ export const source = {
   ...accountMenu,
   // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
   ...shareSplit,
+  ...whiteBalance,
+  ...commandSearch,
+  ...styleAreas,
 };

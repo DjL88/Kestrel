@@ -199,10 +199,14 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
   }, [attach, tell]);
 
   const hide = useCallback(() => setView(null), []);
-  const forget = useCallback((projectId: string) => {
+  /**
+   * The project is off the list: an unfinished reopen of it stops and its Relink list goes. Its photo locations are
+   * kept while it is in Recently deleted (`keepLocations`), so Restore reopens it as before, and go with it for good.
+   */
+  const forget = useCallback((projectId: string, keepLocations = false) => {
     if (reopening.current === projectId) { generation.current += 1; reopening.current = null; }
     if (latest.current?.projectId === projectId) setView(null);
-    void store.remove(projectId);
+    if (!keepLocations) void store.remove(projectId);
   }, [store]);
 
   /**

@@ -17,7 +17,7 @@ import type { TextKey } from '../text';
 
 export type V3CommandId =
   | 'place.add' | 'place.choose' | 'place.edit' | 'place.share'
-  | 'jobs.toggle' | 'help.keys' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
+  | 'jobs.toggle' | 'help.keys' | 'app.search' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
   | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
@@ -60,6 +60,8 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'place.share', group: 'places', label: 'cmdPlaceShare', owner: 'shell', chords: ['KeyS', 'Mod+KeyE'], worksInFields: false, allowRepeat: false },
   { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
   { id: 'help.keys', group: 'places', label: 'cmdKeys', owner: 'shell', chords: ['?'], worksInFields: false, allowRepeat: false },
+  // Search every command by name or key (CommandSearch.tsx). Works from a text field too: no field uses Ctrl/Cmd+K.
+  { id: 'app.search', group: 'places', label: 'cmdSearch', owner: 'shell', chords: ['Mod+KeyK'], worksInFields: true, allowRepeat: false },
   { id: 'app.settings', group: 'places', label: 'cmdSettings', owner: 'shell', chords: ['Mod+Comma'], worksInFields: true, allowRepeat: false },
   // No key: the desktop menu's Help › Build information… (src/providers/v3MenuBridge.ts) and a pad button can ask for it.
   { id: 'app.about', group: 'places', label: 'cmdAbout', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
