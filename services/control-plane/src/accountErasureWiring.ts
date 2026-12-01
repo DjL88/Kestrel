@@ -19,6 +19,7 @@ import { FirestoreLearningSink } from './learningSignalFirestore.ts';
 import { NoticeContacts } from './noticeContacts.ts';
 import { NoticeStore } from './notices.ts';
 import { PushService } from './push.ts';
+import { AccountSyncStore } from './accountSync.ts';
 import { FirestoreSafeCopyCatalog } from './safeCopyFirestore.ts';
 
 export async function buildAccountErasure(db: FirestoreLike, store: FirestoreStore, env: NodeJS.ProcessEnv = process.env, open: (name: string) => Promise<GcsBucketLike> = openGcsBucket) {
@@ -35,6 +36,7 @@ export async function buildAccountErasure(db: FirestoreLike, store: FirestoreSto
     balance: new FirestoreCloudBalance(db),
     safeCopy: new FirestoreSafeCopyCatalog(db),
     learning: { forget: (accountId) => learning.deleteBySubject(learningSubjectFor(accountId)) },
+    sync: new AccountSyncStore(db),
     now: () => Date.now(),
   });
 }
