@@ -92,9 +92,12 @@ test.describe('hybrid pipeline', () => {
     expect(new Set(downloads.map((d) => d.suggestedFilename())).size).toBe(6);
     // Two went to the service and came back; the third died there; it and the rest were made here.
     expect(service.seen.jobs).toBe(3);
-    await expect(page.getByTestId('v3-jobs-bar')).toContainText('2 in the cloud, 4 on this device — connection lost', { timeout: 30_000 });
+    // The bar shows where the files were saved first (main); the cloud line is in the save's receipt.
+    await expect(page.getByTestId('v3-jobs-bar')).toContainText('6 files from 6 photos', { timeout: 30_000 });
     const jobs = await openJobs(page);
     await expect(jobs.getByTestId('v3-hybrid-places')).toContainText('Saves: 2 in the cloud, 4 on this device — connection lost');
+    await jobs.getByTestId('v3-jobs-done').locator(':scope > summary').click();
+    await expect(jobs.getByTestId('v3-receipt').first()).toContainText('2 in the cloud, 4 on this device — connection lost');
     await expect(jobs.getByTestId('v3-cloud-offline')).toContainText('Offline: working on this device');
     testInfo.annotations.push({ type: 'timing', description: `6 synthetic DNG saves, service killed at the 3rd: ${ms} ms` });
     expect(errors).toEqual([]);
