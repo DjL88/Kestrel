@@ -57,6 +57,8 @@ async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline
     await send.waitFor({ timeout: 300_000 }).then(() => send.click()).catch(() => undefined);
   }
   await expect(page.getByTestId('v3-tile')).toHaveCount(N, { timeout: 600_000 });
+  // Every photo read and measured first, so the number of picks is final.
+  await expect(page.getByTestId('v3-jobs-bar')).toContainText('Import done', { timeout: 1_200_000 });
   // Choose offers its picks ("Edit N picks" / "Edit my best N"); identical copies may be grouped, so take what it offers.
   const edit = page.getByRole('button', { name: /^Edit (\d+ picks?|my best \d+)\b/ }).first();
   const deadline = Date.now() + 1_200_000;
