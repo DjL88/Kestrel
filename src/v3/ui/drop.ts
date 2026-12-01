@@ -17,16 +17,27 @@ interface EntryLike {
 const MAX_FILES = 50_000;
 
 export async function filesFromDrop(data: DataTransfer): Promise<File[]> {
+  return dropReader(data)();
+}
+
+/**
+ * What a drop holds, taken now (the browser empties a drop once its event is over), read later only if asked: the
+ * caller may use the drop's file handles instead (`providers/v3WebFiles.ts`), and then nothing is walked twice.
+ */
+export function dropReader(data: DataTransfer): () => Promise<File[]> {
   const items = Array.from(data.items ?? []);
   const entries = items
     .map((item) => (item.kind === 'file' && typeof (item as unknown as { webkitGetAsEntry?: () => EntryLike | null }).webkitGetAsEntry === 'function'
       ? (item as unknown as { webkitGetAsEntry: () => EntryLike | null }).webkitGetAsEntry()
       : null))
     .filter((entry): entry is EntryLike => Boolean(entry));
-  if (entries.length === 0) return Array.from(data.files ?? []);
-  const out: File[] = [];
-  for (const entry of entries) await walk(entry, out);
-  return out;
+  const files = entries.length === 0 ? Array.from(data.files ?? []) : [];
+  return async () => {
+    if (entries.length === 0) return files;
+    const out: File[] = [];
+    for (const entry of entries) await walk(entry, out);
+    return out;
+  };
 }
 
 async function walk(entry: EntryLike, out: File[]): Promise<void> {

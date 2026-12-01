@@ -38,6 +38,7 @@ import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
+import { serviceLanes } from '../../core/processingTarget';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
 import { failureReason, sharedConnectivity } from '../../providers/connectivity';
 import { readProcessingSettings } from '../../providers/processingSettings';
@@ -1411,6 +1412,17 @@ export function createV3Engine(): V3Engine {
   // New background work waits while a slider is held and for 1 s after the last one (startWait, by the edit pump).
   let drag = idleDrag();
 
+  /**
+   * This screen in device pixels (screen size × devicePixelRatio), or null where there is none (tests, a worker). The
+   * edit's working copy and the choice of half develop follow it, so the photo at Fit is never enlarged (rawSource.ts).
+   */
+  const screenDevicePixels = (): PixelSize | null => {
+    if (typeof window === 'undefined' || typeof screen === 'undefined') return null;
+    const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const width = Math.round(screen.width * dpr), height = Math.round(screen.height * dpr);
+    return width > 0 && height > 0 ? { width, height } : null;
+  };
+
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
   const openSource = async (rec: Rec, forExport: boolean) => {
     const startedAt = now();
@@ -1453,7 +1465,7 @@ export function createV3Engine(): V3Engine {
               : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
-          }, rec.fullPixels);
+          }, rec.fullPixels, forExport ? null : screenDevicePixels());
           if (opened.pixels) rec.fullPixels = opened.pixels;
           if (opened.settings) rec.frameSettings = opened.settings;
           const { buffer } = opened;
@@ -1547,6 +1559,7 @@ export function createV3Engine(): V3Engine {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
+        ...(screenDevicePixels() ? { screen: screenDevicePixels()! } : {}),
         outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
@@ -1908,7 +1921,7 @@ export function createV3Engine(): V3Engine {
    * `ifResident`: the lossless upgrade of a background pick's JPEG (upgradeToExact). It says Preview until the exact
    * picture lands, and if the working copy has gone, or the render fails, the JPEG simply stays: nothing is developed again.
    */
-  const renderNow = async (rec: Rec, ifResident = false) => {
+  const renderNow = async (rec: Rec, ifResident = false, quick = !ifResident) => {
     if (!live(rec) || !rec.history) return;
     const seq = (rec.renderSeq += 1);
     const recipe = rec.history.present.recipe;
@@ -1916,7 +1929,7 @@ export function createV3Engine(): V3Engine {
     if (!ifResident && rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}) }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}), ...(quick ? { quick } : {}) }, [], RENDER_TIMEOUT_MS);
     } catch (error) {
       if (!ifResident && live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
       return;
@@ -1925,6 +1938,17 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || seq !== rec.renderSeq) { if (reply.type === 'rendered') closeBitmap(reply.bitmap); return; }
     // An upgrade that lands after focus moved on is not kept: the JPEG already shows that recipe.
     if (ifResident && reply.type === 'rendered' && rec.id !== focusId) { closeBitmap(reply.bitmap); return; }
+    if (reply.type === 'rendered' && reply.stale) {
+      // The recipe finished on the kept stage of other stage settings (a Noise change, or Exposure across a half stop):
+      // on screen at once, said as Refining (never Exact), and the exact render on the new stage is asked for now.
+      closeBitmap(rec.exact);
+      rec.exact = reply.bitmap;
+      rec.exactSeq += 1;
+      mark('v3:quick', { id: rec.id, ms: Math.round(now() - askedAt), renderMs: Math.round(reply.ms) });
+      setEdit(rec, { renderState: 'refining', exactSeq: rec.exactSeq });
+      void renderNow(rec, false, false);
+      return;
+    }
     if (reply.type === 'rendered') {
       // The exact picture lands as a bitmap at once; the JPEG for object URLs follows later, at low priority.
       closeBitmap(rec.exact);
@@ -2596,7 +2620,7 @@ export function createV3Engine(): V3Engine {
     return session;
   };
 
-  const detailTiles = async (id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]> => {
+  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
@@ -2604,8 +2628,10 @@ export function createV3Engine(): V3Engine {
     // Looked at closely: editing your best waits (said in the Jobs bar) until the person zooms out.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
-    // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen.
-    const regional = rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
+    // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
+    // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
+    // 'outside' for them, and the whole picture is developed).
+    const regional = step <= 1 && rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let d = detail && detail.id === id ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
@@ -2616,12 +2642,12 @@ export function createV3Engine(): V3Engine {
       const started = now();
       let reply: EditReply;
       try {
-        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })) }, [], RENDER_TIMEOUT_MS);
+        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}) }, [], RENDER_TIMEOUT_MS);
       } catch {
         return [];
       }
       if (reply.type === 'tiles') {
-        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length });
+        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length, step });
         if (seq !== detailSeq) { for (const tile of reply.tiles) closeBitmap(tile.bitmap); return []; }
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }
@@ -3009,7 +3035,7 @@ export function createV3Engine(): V3Engine {
 
     report();
     const cloudDone = route && cloudIds.length
-      ? inLanes(cloudIds, Math.max(1, route.service.concurrency), cloudOne, stopped)
+      ? inLanes(cloudIds, serviceLanes(route.service), cloudOne, stopped)
       : Promise.resolve();
     // This device works through its own photos while the service works on the rest, then on anything that came back.
     for (;;) {

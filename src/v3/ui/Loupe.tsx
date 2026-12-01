@@ -15,6 +15,7 @@ import { tierWord } from './Tile';
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { SubjectField } from './SubjectField';
 import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
+import { shownCamera, useNameRulesVersion } from '../../v2/ui/utils/nameRules';
 
 /** At most three reasons, in the order the measurements gave them. */
 export const MAX_REASONS = 3;
@@ -123,7 +124,9 @@ export function ExifLine({ photo }: { photo: V3Photo }) {
   if (exif.fNumber) parts.push(say('exifAperture', { value: String(Math.round(exif.fNumber * 10) / 10) }));
   if (exif.iso) parts.push(say('exifIso', { value: exif.iso }));
   if (exif.focalLength) parts.push(say('exifFocal', { value: num(Math.round(exif.focalLength)) }));
-  const camera = [exif.make, exif.model].filter(Boolean).join(' ');
+  useNameRulesVersion();
+  // Settings › Auto Correct: the tidy name ("Nikon Z5 II"), or the file's own when that is switched off.
+  const camera = shownCamera(exif.make, exif.model);
   return (
     <p className="v3-exif">
       <span>{parts.join(' · ')}</span>

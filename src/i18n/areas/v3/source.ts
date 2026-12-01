@@ -27,18 +27,21 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { shareSplit } from './shareSplit';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
 import { graphics } from './graphics';
+import { autoCorrect } from './autoCorrect';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
@@ -407,6 +410,8 @@ export const source = {
   ...prewarm,
   // Settings › Graphics processor (Auto / Off) for the edit picture.
   ...graphics,
+  // Settings › Auto Correct: tidy camera and lens names.
+  ...autoCorrect,
   ...cloudAnalyse,
   ...ownAi,
   ...eyeModel,
@@ -419,6 +424,8 @@ export const source = {
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
+  ...chooseParity,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
   ...projectAdd,
   // Share › Include camera details in saved JPEGs (P0.6).
@@ -431,4 +438,6 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
+  // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
+  ...shareSplit,
 };
