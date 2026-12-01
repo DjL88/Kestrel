@@ -57,7 +57,8 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
     <label className="v3-check v3-auto-all" title={T.chTipAutoAll}>
       <input type="checkbox" checked={autoEditAll} data-testid="v3-auto-edit-all"
         onChange={(e) => { const on = e.currentTarget.checked; updateSettings((now) => ({ ...now, autoEditAll: on })); }} />
-      <span>{T.chAutoAll}</span>
+      {/* V2's Auto-pilot drawing (Icons.tsx), beside the words; the tick box says whether it is on. */}
+      <Icon name="modeAutopilot" /><span>{T.chAutoAll}</span>
     </label>
   );
   const step = (by: number) => setChosen(clampCount(count + by, low, high));

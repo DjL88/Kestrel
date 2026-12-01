@@ -315,7 +315,8 @@
         "https://huggingface.co/Roboflow/rf-detr-nano"
       ],
       "reviewed": "2026-11-28",
-      "notice": "Apache-2.0 text"
+      "notice": "Apache-2.0 text; docs/notices/rfdetr.txt",
+      "noticeFile": "docs/notices/rfdetr.txt"
     },
     {
       "id": "siglip2-base-p16-224-int8",

@@ -55,7 +55,7 @@ async function tick(page: Page, phone: boolean, names: string[]) {
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     for (const name of names) await tile(page, name).click();
   } else {
-    for (const name of names) await tile(page, name).click({ modifiers: ['Control'] });
+    for (const name of names) await tile(page, name).click({ modifiers: ['ControlOrMeta'] });
   }
   await expect(page.getByTestId('v3-selection-bar')).toContainText(`${names.length} selected`);
 }
@@ -132,8 +132,9 @@ test('several photos at once: Set subject… names them all as yours, one Undo f
   await expect(tile(page, 'shag-1.jpg')).not.toHaveAttribute('aria-label', /Spitfire/);
   await bar.getByRole('button', { name: 'Clear' }).click();
 
-  // The receipt in Jobs: what changed, and one Undo for the whole batch.
-  await page.getByTestId('v3-jobs-button').click();
+  // The receipt in Jobs: what changed, and one Undo for the whole batch. No Jobs tab (owner, 30 Nov 2026; #2077): the
+  // Jobs line on a phone, the Jobs bar's list button on a computer.
+  await page.getByTestId(phone ? 'v3-jobs-line' : 'v3-jobs-toggle').click();
   const list = phone ? page.getByTestId('v3-jobs-sheet') : page.getByTestId('v3-jobs-list');
   await expect(list).toBeVisible();
   await list.getByTestId('v3-jobs-done').locator('summary').click();

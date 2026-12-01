@@ -77,6 +77,13 @@ export const PACK_CHECKSUM_HOST = env?.VITE_MODEL_PACK_HOST?.trim() ?? '';
  */
 export const BUNDLED_PACK_IDS: ReadonlySet<string> = new Set((env?.VITE_BUNDLED_PACKS ?? '').split(',').map((id) => id.trim()).filter(Boolean));
 
+/**
+ * The desktop installer carries those packs as installer resources (`<install folder>/models/<file>`, read through the
+ * file system), not inside the app's embedded web files. Set by the desktop build only (scripts/desktop-packs.mjs), so
+ * web and phone builds keep reading `/models/<file>`.
+ */
+export const PACKS_IN_RESOURCES = env?.VITE_PACKS_IN_RESOURCES === '1';
+
 function pinned(prefix: string, file: string, sha256: string, bytes: number): OptionalModelFile {
   const digest = env?.[`VITE_${prefix}_SHA256`] ?? sha256;
   return {
