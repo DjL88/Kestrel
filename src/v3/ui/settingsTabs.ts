@@ -21,7 +21,7 @@ export const SECTION_TAB: Readonly<Record<string, SettingsTab>> = {
   'v3-set-about': 'account', 'v3-set-build': 'account',
   'v3-set-appearance': 'appearance', 'v3-set-overlay': 'appearance', 'v3-set-language': 'appearance',
   'v3-set-shortcuts': 'shortcuts',
-  'v3-set-gestures': 'peripherals', 'v3-set-controls': 'peripherals',
+  'v3-set-gestures': 'peripherals', 'v3-set-controls': 'peripherals', 'v3-set-tether': 'peripherals',
   'v3-set-own-ai': 'own', 'v3-set-drives': 'own', 'v3-set-packs': 'own', 'v3-set-prewarm': 'own',
 };
 
