@@ -94,7 +94,7 @@ test.describe('photo size', () => {
     const facts = await rowIsWhole(page);
     expect(facts.row.h, 'one line of words and buttons').toBeLessThanOrEqual(44);
     const panel = (await page.getByTestId('v3-dock-panel').boundingBox())!;
-    expect(panel.width, 'the docked panel is 280 px at 1280 wide (density round 2, owner 1 Dec)').toBeGreaterThanOrEqual(278);
+    expect(panel.width, 'the docked panel is 288 px at 1280 wide (density round 2, owner 1 Dec)').toBeGreaterThanOrEqual(286);
   });
 
   test('desktop 1440×900, panel docked: the photo area is at least 60% of the window', async ({ page }, testInfo) => {
