@@ -4,7 +4,7 @@
 //! (src/providers/nativeSession.ts), so the results follow the same rules on every platform, and anything that fails
 //! here falls back to the WebAssembly path. The pinned files, the checks and the wire format live in the
 //! `kestrel-vision` crate (`session.rs`), where they are tested. No network is used.
-use kestrel_vision::session::{decode_request, encode_outputs, file_ok, graph_dir, store_file, Kept, NativeSession};
+use kestrel_vision::session::{adopt_file, decode_request, encode_outputs, file_ok, graph_dir, store_file, Kept, NativeSession};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -24,10 +24,20 @@ fn cache_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, St
     app.path().app_cache_dir().map(|dir| dir.join("native-models")).map_err(|_| "The app's cache folder could not be found.".to_string())
 }
 
+/// The model packs the desktop installer carries (tauri.conf.json bundle.resources: model-packs/* to models/).
+fn installer_models_dir<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> Option<PathBuf> {
+    app.path().resource_dir().ok().map(|dir| dir.join("models"))
+}
+
 #[derive(serde::Deserialize)]
 pub struct FileRef {
     name: String,
     sha256: String,
+    /// The file's published name in the installer's models folder, when this copy carries the pack. A missing file is
+    /// then copied from there on this disk (streamed and checked against its pin), instead of the app reading it into
+    /// the web view and sending it back: for BioCLIP 2 that was 608 MB each way, plus a JavaScript hash on the UI thread.
+    #[serde(default)]
+    resource: Option<String>,
 }
 
 /// Open a session for `graph` (with its weights in `files`, under the names the graph uses) on `threads` threads. When a
@@ -36,12 +46,21 @@ pub struct FileRef {
 pub async fn native_model_open<R: tauri::Runtime>(app: tauri::AppHandle<R>, state: tauri::State<'_, NativeModels>, graph: FileRef, files: Vec<FileRef>, threads: usize)
     -> Result<serde_json::Value, String> {
     let dir = graph_dir(&cache_dir(&app)?, &graph.sha256).map_err(|e| e.to_string())?;
-    let all: Vec<FileRef> = std::iter::once(FileRef { name: graph.name.clone(), sha256: graph.sha256.clone() }).chain(files).collect();
+    let all: Vec<FileRef> = std::iter::once(FileRef { name: graph.name.clone(), sha256: graph.sha256.clone(), resource: graph.resource.clone() }).chain(files).collect();
     let check_dir = dir.clone();
-    let names: Vec<(String, String)> = all.iter().map(|f| (f.name.clone(), f.sha256.clone())).collect();
-    // Every file is read and hashed again before it is used (a changed file is never loaded).
+    let installer = installer_models_dir(&app);
+    let names: Vec<(String, String, Option<String>)> = all.iter().map(|f| (f.name.clone(), f.sha256.clone(), f.resource.clone())).collect();
+    // Every file is read and hashed again before it is used (a changed file is never loaded). A file not kept yet is
+    // copied from the installer's own models folder when this copy carries it; only what is still missing is asked for.
     let missing: Vec<String> = tauri::async_runtime::spawn_blocking(move || {
-        names.iter().filter(|(name, sha)| !file_ok(&check_dir, name, sha)).map(|(_, sha)| sha.clone()).collect()
+        names.iter().filter(|(name, sha, resource)| {
+            if file_ok(&check_dir, name, sha) { return false }
+            let from_installer = match (resource, &installer) {
+                (Some(resource), Some(models)) if kestrel_vision::session::safe_name(resource).is_ok() => adopt_file(&check_dir, name, sha, &models.join(resource)).is_ok(),
+                _ => false,
+            };
+            !from_installer
+        }).map(|(_, sha, _)| sha.clone()).collect()
     }).await.map_err(|_| "The model check stopped unexpectedly.".to_string())?;
     if !missing.is_empty() { return Ok(serde_json::json!({ "missing": missing })) }
     let name = graph.name.clone();

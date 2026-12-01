@@ -7,6 +7,7 @@
  * `choose.ts`, `edit.ts`, `adjust.ts`, `tools.ts`, `export.ts`), spread in at the end, so packages never edit the same
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
+import { photoBar } from './photoBar';
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
@@ -49,9 +50,9 @@ import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 import { reopenWords } from './reopenWords';
+import { clientPicksWords } from './clientPicksWords';
 import { accountMenu } from './accountMenu';
 import { settingsTabs } from './settingsTabs';
-import { photoBar } from './photoBar';
 import { whiteBalance } from './whiteBalance';
 import { commandSearch } from './commandSearch';
 import { styleAreas } from './styleAreas';
@@ -453,7 +454,6 @@ export const source = {
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
   ...settingsTabs,
-  ...photoBar,
   // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
   ...shareSplit,
   ...whiteBalance,
@@ -461,4 +461,7 @@ export const source = {
   ...styleAreas,
   // Reopening in a browser that keeps no file handles: photos from the device said plainly.
   ...reopenWords,
+  // Export › Send to a client for picks (Pro).
+  ...clientPicksWords,
+  ...photoBar,
 };

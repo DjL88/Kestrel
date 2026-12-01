@@ -1,9 +1,10 @@
 name: CI
-# Lint, unit tests, build and the V2 browser specs. Kept cheap for paid minutes:
+# Lint, unit tests, build and the browser specs of the app (InFlight V3). Kept cheap for paid minutes:
 # - one run per PR or branch at a time (a new push cancels the old run);
 # - docs-only changes skip it (paths-ignore);
 # - npm and the Playwright browser are cached;
-# - every browser spec runs (the previous interface and its specs were removed on 26 Nov 2026), and any failure fails CI.
+# - every browser spec of the shipped app runs, and any failure fails CI. InFlight is V3 only since 1 Dec 2026: V2's
+#   specs (tests/v2-*, perf-*) need a V2 test build and run by hand with npm run test:e2e:v2, not here.
 # Python checks live in python.yml, desktop bundles in desktop.yml (both path-filtered).
 on:
   push:
@@ -61,9 +62,9 @@ jobs:
       # Build once with the model directory hidden, then restore it in finally.
       - name: Build preview with optional models absent
         run: node scripts/check-preview-without-models.mjs
-      # The private V2Proto build (V2 and InFlight V3) is built only by Cloud Build when published, so build it here too:
-      # a break in either page then fails the pull request, not the publish. No online settings are needed to build.
-      - name: Build V2Proto (V2 and V3)
+      # The private V2Proto build (InFlight V3) is built only by Cloud Build when published, so build it here too: a break
+      # then fails the pull request, not the publish. No online settings are needed to build.
+      - name: Build V2Proto (V3)
         env:
           V2PROTO_REQUIRE_ONLINE_CONFIG: 'false'
         run: npx vite build --config vite.v2proto.config.ts
@@ -79,12 +80,8 @@ jobs:
         run: npx playwright install --with-deps chromium
       - if: steps.pw-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
-      # The culling speed check and the stress test (@stress) run here, each alone on its runner: on a 2-core runner a
-      # second browser beside the first multiplies the timings measured, and the stress test keeps the processor busy on
-      # purpose, which would slow any test running beside it. The browser shards skip both.
-      - name: Browser test (culling speed, alone)
-        timeout-minutes: 10
-        run: npx playwright test tests/v2-cull-speed.spec.ts --workers=1
+      # The stress test (@stress) runs here, alone on its runner: it keeps the processor busy on purpose, which would slow
+      # any test running beside it. The browser shards skip it. (V2's culling speed check went with V2's specs.)
       - name: Browser test (responsive under load, alone)
         timeout-minutes: 10
         run: npx playwright test --grep @stress --workers=1

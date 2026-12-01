@@ -48,6 +48,15 @@ export function meGalleryRoutes(ctx: AppContext): Route[] {
 
   return [
     {
+      // Whether to offer "Send to a client for picks" at all, and whether this account may (never an error for a plan).
+      method: 'GET', path: '/v1/me/galleries/status', summary: 'Whether sending photos to a client is offered here, and whether this account may', auth: 'user',
+      handler: async (req) => {
+        const claims = await bearer(req);
+        const available = !!options.gallery && (await switchOn('client-picks'));
+        return { status: 200, body: { available, pro: available ? await accountIsPro(claims.sub) : false } };
+      },
+    },
+    {
       method: 'POST', path: '/v1/me/galleries', summary: 'Pro: send chosen photos to a client as previews behind a link (previews are uploaded next)', auth: 'user', body: Schemas.GalleryCreate,
       handler: async (req) => {
         const accountId = await mayPublish(req);
