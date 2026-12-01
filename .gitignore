@@ -76,3 +76,5 @@ public/models/sam21-*.onnx
 public/models/sam21-*.onnx_data
 public/models/bioclip2-*
 public/models/*.part
+# V3 benchmark output (npm run bench:v3): results and hard links or copies of the RAW photo it times; never committed
+bench-v3/
