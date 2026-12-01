@@ -1,11 +1,11 @@
-SAM 2.1 hiera-tiny (subject outline, opt-in desktop download)
+SAM 2.1 hiera-tiny (subject outline, carried by the desktop installer)
 
 Model: facebook/sam2.1-hiera-tiny (Meta AI), https://huggingface.co/facebook/sam2.1-hiera-tiny
 Code and weights: https://github.com/facebookresearch/sam2 , released under the Apache License 2.0 (LICENSE in that
 repository covers the code and the model checkpoints).
 Paper: Ravi et al., "SAM 2: Segment Anything in Images and Videos", 2024.
 
-InFlight downloads, only after the person agrees, the ONNX export published at
+The desktop installer carries (no download, owner 1 Dec 2026; never on phones or the web) the ONNX export published at
 https://huggingface.co/onnx-community/sam2.1-hiera-tiny-ONNX (revision 814a066640debee5a91e70aa401fb8e17e030503):
   onnx/vision_encoder_int8.onnx               sha256 d848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f
   onnx/vision_encoder_int8.onnx_data          sha256 4359d45f8aafcbc69f945e714af7fb06b74b24c753b5af86b6a230ecd0e737bc
@@ -15,9 +15,9 @@ Each file is byte-identical to that repository's copy (its Hugging Face LFS dige
 are ONNX external-data tensors (no code). No weights were retrained. The 8-bit encoder's masks matched the full-precision
 encoder's at IoU 0.976 to 0.993 on five test photos (box prompts, onnxruntime-node 1.31.1).
 
-Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Apache License 2.0: https://www.apache.org/licenses/LICENSE-2.0 (full text installed beside the weights as Apache-2.0.txt)
 Copyright (c) Meta Platforms, Inc. and affiliates.
 
 Licence verdict: AMBER (low). The SA-1B and SA-V training sets carry research-oriented terms; the code and checkpoints
-are Apache-2.0. Owner decision 30 Nov 2026: ship as an opt-in desktop download with a kill switch
-(src/core/featureSwitches.ts "subject-outline"), in place of the RED EfficientSAM-Ti and BiRefNet packs.
+are Apache-2.0. Owner decision 30 Nov 2026: ship with a kill switch (src/core/featureSwitches.ts "subject-outline"), in
+place of the RED EfficientSAM-Ti and BiRefNet packs; on 1 Dec 2026, in the app package rather than as a download.

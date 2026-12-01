@@ -2,19 +2,21 @@
  * One photo in the Choose grid: the preview, then UNDER it (never on it) a caption row: the measured tier as an icon and
  * a word, the person's stars, the decision (Kept / Set aside), Pick, the burst size, "Your choice" with the camera's own
  * rating, "Camera preview" for a RAW (the picture shown is the camera's, not a develop), and for a pick or a best photo
- * what the background pipeline has ready (Finding subject / Developing / Ready to edit). Nothing is shown by colour
+ * what the background pipeline has ready (Finding subject / Developing / Ready to edit), and "No subject found" when the
+ * models found nothing here but found the subject elsewhere in the scene (kept for a look, never set aside). Nothing is shown by colour
  * alone. In Select mode a tick box shape and the word Selected show the choice. Memoised: a 5,000-photo grid only
  * re-renders tiles whose photo changed.
  */
 import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
 import { cameraStars, isYourChoice } from './filters';
-import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
+import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
+import { shownSubjectName, subjectNameOf } from './subjectNames';
 import { copyNumberOf } from './canvasTools';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 import { readinessBadge } from './editStatus';
-import { hasSpeciesGuess, kindWord, speciesWord, useSpeciesNames } from './subjectWords';
+import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
 import type { SpeciesNameIndex } from '../../core/speciesNames';
 import { speciesNameIndex } from '../../providers/speciesNames';
 
@@ -34,22 +36,21 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
 }
 
 /**
- * What the photo shows, for its label: the species name, else the kind; null when nothing is known. Always just the name
+ * What the photo shows, for its label: the subject name as a plain name (the person's as typed; a species suggestion in
+ * the reader's language, V2's translated names), else the kind; null when nothing is known. Always just the name
  * (owner, 1 Dec 2026): how sure it is is said apart from it (subjectUnsure), never written into the name.
  */
-export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
+export function subjectLine(photo: Pick<V3Photo, 'found' | 'subjectName'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
+  const name = shownSubjectName(subjectNameOf(photo), names);
+  if (name) return name.name;
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
-  const species = speciesShown(photo.found?.species ?? null, kind);
-  // The species in the reader's language (V2's translated names), else the scientific name; never a guessed translation.
-  if (species) { const name = speciesWord(species.name, names, photo.found?.species?.scientific); return name; }
   return kind ? kindWord(kind) : null;
 }
 
-/** The species shown is a suggestion below the sure share (core/subjectKinds.ts SPECIES_SURE_SHARE): mark it "Not sure". */
-export function subjectUnsure(photo: Pick<V3Photo, 'found'>): boolean {
-  const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
-  const species = speciesShown(photo.found?.species ?? null, kind);
-  return !!species && !species.sure;
+/** The name shown is a model's suggestion below the sure share (core/subjectKinds.ts SPECIES_SURE_SHARE): mark it "Not sure". A person's name is always sure; unknown stays unknown. */
+export function subjectUnsure(photo: Pick<V3Photo, 'found' | 'subjectName'>): boolean {
+  const name = subjectNameOf(photo);
+  return !!name && !name.sure;
 }
 
 /**
@@ -65,6 +66,7 @@ export function tileLabel(photo: V3Photo, selected = false, compact = false, bur
   const burstShown = photo.groupSize <= 1 ? null : !burstOpen ? say('chBurstCount', { count: photo.groupSize })
     : photo.groupRank === 0 ? T.bxBest : say('bxRank', { rank: photo.groupRank + 1, count: photo.groupSize });
   parts.push(burstShown ? `${tierWord(photo).word} ${burstShown}` : tierWord(photo).word);
+  if (photo.noSubject) parts.push(T.chNoSubject);
   if (photo.decision === 'keep') parts.push(T.chKept);
   if (photo.decision === 'reject') parts.push(T.chSetAside);
   if (photo.picked) parts.push(T.chPick);
@@ -192,8 +194,9 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           ))}
           {!compact && <Stars rating={photo.rating} />}
         </span>
-        {(photo.decision || photo.picked || yours || ready || (!compact && photo.kind === 'raw')) && (
+        {(photo.decision || photo.picked || yours || ready || photo.noSubject || (!compact && photo.kind === 'raw')) && (
           <span className="v3-tile-line v3-tile-badges">
+            {photo.noSubject && <span className="v3-badge-word is-no-subject" data-testid="v3-no-subject"><Icon name="review" size={13} /><span>{T.chNoSubject}</span></span>}
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
             {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
             {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.chPick}</span></span>}

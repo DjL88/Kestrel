@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { openV3Settings } from './v3-menu-helpers';
 
 // InFlight V3 place names from GPS, offline (owner, 1 Dec 2026: "yes please include the placenames"), desktop and phone.
 // The two synthetic GPS photos are drawn shapes with a GPS position written in (tests/fixtures/make_gps_fixtures.py:
@@ -102,13 +103,8 @@ test('Share overlay {Place}: the GPS place is offered, the person\'s words win, 
 
 test('Settings › Place names: putting the place in saved files is off until turned on', async ({ page }) => {
   const { errors } = await open(page);
-  const more = page.getByTestId('v3-more-menu');
-  if (await more.isVisible()) {
-    await more.click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-  } else {
-    await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-  }
+  // Settings lives in the account menu on every layout (#2221).
+  await openV3Settings(page);
   const sw = page.getByTestId('v3-place-in-files');
   await sw.scrollIntoViewIfNeeded();
   await expect(sw).not.toBeChecked();

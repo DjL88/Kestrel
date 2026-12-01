@@ -24,7 +24,7 @@ async function place(page: Page, name: 'Add' | 'Choose' | 'Edit' | 'Share') {
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-place', name.toLowerCase());
 }
 
-async function openSettingsOrKeys(page: Page, which: 'Settings' | 'Keys') {
+async function openSettingsOrKeys(page: Page, which: 'Settings' | 'Keyboard shortcuts') {
   if (await page.getByTestId('v3-more-menu').count()) {
     await page.getByTestId('v3-more-menu').click();
     await page.getByRole('menuitem', { name: which }).click();
@@ -69,7 +69,9 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
 
   await place(page, 'Share');
   await scan(page, 'Share', seen);
-  await page.getByTestId('v3-jobs-button').first().click().catch(async () => { await page.getByTestId('v3-jobs-toggle').click(); });
+  // Jobs is the bar along the bottom (owner, 30 Nov): its toggle on a computer, its one line on a phone.
+  const jobs = page.getByTestId('v3-jobs-toggle').or(page.getByTestId('v3-jobs-line')).or(page.getByTestId('v3-jobs-button')).filter({ visible: true }).first();
+  await jobs.click({ timeout: 10_000 });
   await expect(page.getByTestId('v3-jobs-list').first()).toBeVisible();
   await scan(page, 'Jobs list', seen);
   await page.keyboard.press('Escape');
@@ -80,7 +82,7 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   await scan(page, 'Settings', seen);
   await page.keyboard.press('Escape');
-  await openSettingsOrKeys(page, 'Keys');
+  await openSettingsOrKeys(page, 'Keyboard shortcuts');
   await expect(page.getByTestId('v3-key-sheet')).toBeVisible();
   await scan(page, 'Keys', seen);
   await page.keyboard.press('Escape');
@@ -91,4 +93,35 @@ test('axe: no serious or critical accessibility findings in any V3 place', async
   testInfo.annotations.push({ type: 'axe findings', description: String(seen.length) });
   const blocking = seen.filter((s) => s.impact === 'serious' || s.impact === 'critical');
   expect(blocking.map((s) => `${s.id} @ ${s.where}: ${s.nodes.join(' | ')}`), 'serious or critical axe findings').toEqual([]);
+});
+
+// The light theme (Settings › Theme): the owner's audits measured its text below 4.5:1 in V2. Same rules, the main
+// places, with the theme chosen in Settings before the page opens.
+test('axe: the light theme has no serious or critical findings (contrast included)', async ({ page }, testInfo) => {
+  test.setTimeout(180_000);
+  await page.addInitScript(() => {
+    try { localStorage.setItem('inflight.v3.settings', JSON.stringify({ theme: 'light' })); } catch { /* fails soft */ }
+  });
+  const seen: Seen[] = [];
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('.v3-shell')).toHaveAttribute('data-v2-theme', 'light');
+  await scan(page, 'light · Add', seen);
+  await addEditPhotos(page, 3);
+  await expect(page.getByRole('button', { name: /^Edit 3 picks?\b/ }).first()).toBeVisible({ timeout: 90_000 });
+  await page.getByTestId('v3-tile').first().click();
+  if (testInfo.project.name === 'phone') await page.keyboard.press('Escape');
+  await scan(page, 'light · Choose', seen);
+  await page.getByRole('button', { name: /^Edit 3 picks?\b/ }).first().click();
+  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
+  for (const tab of ['Auto', 'Adjust']) {
+    await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
+    await scan(page, `light · Edit · ${tab}`, seen);
+  }
+  await place(page, 'Share');
+  await scan(page, 'light · Share', seen);
+  const lines = seen.map((s) => `[${s.impact}] ${s.id} @ ${s.where}: ${s.help} — ${s.nodes.join(' | ')}`);
+  console.log(`axe light (${testInfo.project.name}): ${seen.length} findings\n${lines.join('\n')}`);
+  const blocking = seen.filter((s) => s.impact === 'serious' || s.impact === 'critical');
+  expect(blocking.map((s) => `${s.id} @ ${s.where}: ${s.nodes.join(' | ')}`), 'serious or critical axe findings (light theme)').toEqual([]);
 });

@@ -8,6 +8,8 @@ export default defineConfig({
     /(verified-asset-.*|v2-dev-.*)\.spec\.ts/,
     // The real model packs are not in git; that spec has its own config (playwright.v3-packs.config.ts).
     /v3-models-real\.spec\.ts/,
+    // Packs carried inside the app need their own build settings (playwright.v3-bundled.config.ts).
+    /v3-packs-bundled\.spec\.ts/,
     // The golden-path scorecard (npm run golden-path) runs its own checks; they stay out of the required CI job.
     ...(process.env.KESTREL_GOLDEN_PATH ? [] : [/golden-path\.spec\.ts/]),
   ],
@@ -45,6 +47,8 @@ export default defineConfig({
       VITE_GATE_MODEL_BYTES: '2303',
       VITE_SPECIES_MODEL_SHA256: '891885c192315b5925054678799193f1ef03bce4f5c0de520cc6c8b7a1637a7e',
       VITE_SPECIES_MODEL_BYTES: '2278',
+      // A stand-in Dropbox registration: tests/v3-cloud-sources.spec.ts answers its sign-in and API calls itself.
+      VITE_DROPBOX_PHOTOS_APP_KEY: 'test-dropbox-photos-app',
     },
     url: 'http://127.0.0.1:4173',
     // The command builds the app first. That alone takes 40-60s on the Windows laptop, so 60s (the default) is not enough.

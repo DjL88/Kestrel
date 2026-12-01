@@ -19,6 +19,7 @@
 import type { V3Readiness, V3StageState } from '../contract';
 import { livingSubjectFrom } from '../../core/analyseWire';
 import { fuseSubject, type BoxCandidate, type FusedSubject, type UnitBox } from '../../core/subjectFusion';
+import { kindOfLabels } from '../../core/subjectKinds';
 import {
   DEVELOP_MB, PipelineScheduler, type PipelineStage, type PipelineTask, type PoolPlan, type Urgency,
 } from './pipelineScheduler';
@@ -73,8 +74,13 @@ export interface MaskAlpha {
 }
 
 export interface PipelineMask {
-  /** The prompt box (the fused subject). */
+  /** The prompt box (the fused subject), or for a rough-box outline the extent of what SAM 2.1 drew. */
   box: UnitBox;
+  /**
+   * 'rough': no subject finder box (RF-DETR has no helicopter class and misses many gliders), so the outline was drawn
+   * from the classical subject's rough box, for a photo the labels say is an aircraft. Never a made-up class.
+   */
+  prompt?: 'rough';
   /** 'model' when a mask model drew the outline; 'classical' when only the box is known (the edit worker refines it). */
   source: 'model' | 'classical';
   alpha: MaskAlpha | null;
@@ -115,7 +121,7 @@ export interface PipelineRunners {
   boxes?: (picture: PipelinePicture, signal: AbortSignal) => Promise<Placed<BoxCandidate[]>>;
   species?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { labels: Label[] | null; subject: FusedSubject | null }) => Promise<Placed<SpeciesAnswer | 'unknown'>>;
   /** The outline for the fused subject (its box, and the whole fusion so an AF-point-only box is not taken for the subject's extent). */
-  mask?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<Placed<MaskAlpha>>;
+  mask?: (picture: PipelinePicture, box: UnitBox | null, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<Placed<MaskAlpha>>;
   /** A half-size develop of a RAW (kept in memory for the edit; never cached on disk). */
   /** Every model stage of a photo has settled (its picture is let go next): e.g. counted once per photo in Jobs. */
   modelsDone?: (picture: PipelinePicture) => void;
@@ -134,6 +140,28 @@ export { SPECIES_MIN_LEAD, SPECIES_MIN_SHARE, speciesAnswerFrom } from '../../co
  */
 export function livingSubject(results: Pick<PipelineResults, 'labels' | 'subject'>): boolean {
   return livingSubjectFrom(results.labels, results.subject?.label ?? null);
+}
+
+/** Kinds the detector (COCO) often has no box for, outlined from a rough box instead: aircraft and helicopters. */
+const ROUGH_OUTLINE_KINDS: ReadonlySet<string> = new Set(['aircraft', 'helicopter']);
+
+/** With no finder box, should the outline still be drawn from the classical subject's rough box? Only for aircraft. */
+export function roughOutlineWanted(results: Pick<PipelineResults, 'labels' | 'subject'>): boolean {
+  if (results.subject?.box) return false;
+  const kind = kindOfLabels(results.labels);
+  return !!kind && ROUGH_OUTLINE_KINDS.has(kind);
+}
+
+/** The box round an outline's cells at or above half strength (fractions of the frame); null when it has none. */
+export function maskExtent(alpha: Pick<MaskAlpha, 'width' | 'height' | 'data'>): UnitBox | null {
+  const { width, height, data } = alpha;
+  if (!(width > 0 && height > 0) || data.length !== width * height) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1;
+  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
+    if (data[y * width + x] < 128) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : { x: x0 / width, y: y0 / height, w: (x1 + 1 - x0) / width, h: (y1 + 1 - y0) / height };
 }
 
 export interface PipelineCache {
@@ -320,7 +348,8 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       case 'labels': return settled(entry.state.subject);
       // Species also waits for the labels: it runs only on a living subject (livingSubject), never on an aircraft.
       case 'species': return settled(entry.state.subject) && settled(entry.state.labels);
-      case 'mask': return settled(entry.state.subject);
+      // The labels too: with no finder box they say whether an aircraft is there to outline from a rough box.
+      case 'mask': return settled(entry.state.subject) && settled(entry.state.labels);
       case 'edit': return settled(entry.state.mask) && settled(entry.state.develop);
     }
   };
@@ -347,8 +376,17 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       }
       case 'mask': {
         const box = entry.results.subject?.box ?? null;
-        if (!box) { entry.results.mask = null; set(entry, 'mask', 'classical'); return Promise.resolve(); }
         const hints = { subject: entry.results.subject, focusBox: entry.photo.focusBox };
+        if (!box) {
+          // No finder box and no AF point: an aircraft the detector has no class for (a helicopter, a glider) is still
+          // outlined, from the classical subject's rough box; anything else keeps the classical answer.
+          if (!roughOutlineWanted(entry.results)) { entry.results.mask = null; set(entry, 'mask', 'classical'); return Promise.resolve(); }
+          const rough = runners.mask ? (picture: PipelinePicture, signal: AbortSignal) => runners.mask!(picture, null, signal, hints) : null;
+          return modelStage<MaskAlpha | null>(entry, 'mask', 'mask', rough, () => null, (alpha, fromModel) => {
+            const drawn = fromModel && alpha ? maskExtent(alpha) : null;
+            entry.results.mask = drawn ? { box: drawn, source: 'model', alpha, prompt: 'rough' } : null;
+          });
+        }
         const run = runners.mask ? (picture: PipelinePicture, signal: AbortSignal) => runners.mask!(picture, box, signal, hints) : null;
         return modelStage<MaskAlpha | null>(entry, 'mask', 'mask', run, () => null, (alpha, fromModel) => {
           entry.results.mask = { box, source: fromModel && alpha ? 'model' : 'classical', alpha: fromModel ? alpha : null };
@@ -445,9 +483,11 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       if (!entry || entry.photo.role === role) return;
       const was = entry.photo.role;
       entry.photo = { ...entry.photo, role };
-      // No longer likely and not picked: a pre-warmed develop is let go (its memory is for the photos still wanted), and
-      // one not started yet is not started.
-      if (was === 'likely' && role !== 'pick') {
+      // No longer a pick or likely (set aside, or no longer suggested): a develop made for it is let go (its memory is for
+      // the photos still wanted), one waiting or running is stopped, and none is started; a pick's edit likewise.
+      const wanted = (r: PhotoRole) => r === 'pick' || r === 'likely';
+      if (wanted(was) && !wanted(role)) {
+        scheduler.cancel(id, was === 'pick' ? ['develop', 'edit'] : ['develop']);
         if (entry.developed) { entry.developed = null; set(entry, 'develop', 'waiting'); entry.started.delete('develop'); }
       }
       reprioritise(entry);

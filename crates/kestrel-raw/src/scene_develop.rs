@@ -88,8 +88,9 @@ impl Look {
 /// shot look, colours outside sRGB compressed instead of cut, and the look's colour mix fitted with every colour counting;
 /// 7: colour noise read at every scale the colour smoothing removes (high-ISO blotches), strong edges restored less and
 /// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push); 8: capture sharpening limited smoothly
-/// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px.
-pub const LOOK_VERSION: u32 = 8;
+/// to the neighbourhood's range instead of cut at it (no more "painted" texture), Nikon Z5 II capture blur 0.6 px;
+/// 9: a frame cropped in the camera (DX on a full-frame body) lens-corrected for its own size, not the full frame's.
+pub const LOOK_VERSION: u32 = 9;
 
 /// The capture blur the half-size develop undoes, as a share of the full-size one (in full-size pixels it would be 0.5).
 /// Taking each 2 x 2 block as one pixel adds its own blur, about 0.3 half-size pixels, on top of the lens's. Chosen with
@@ -365,7 +366,7 @@ pub fn develop_display_rgb16_with(raw: &RawImage, look: &Look, half: bool, befor
 
 /// White balance to display encoding, before colour noise reduction and sharpening. `force_whole`: rawler's
 /// whole-frame develop even where the strip path applies (the reference in tests). Also says whether it is half size.
-fn develop_unrefined(raw: &RawImage, look: &Look, half: bool, force_whole: bool) -> Result<Option<(ImageBuffer<Rgb<u16>, Vec<u16>>, bool)>, String> {
+pub(crate) fn develop_unrefined(raw: &RawImage, look: &Look, half: bool, force_whole: bool) -> Result<Option<(ImageBuffer<Rgb<u16>, Vec<u16>>, bool)>, String> {
     validate_colour_metadata(raw)?;
     if half && !force_whole {
         if let Some(picture) = develop_half_unrefined(raw, look) {
@@ -495,6 +496,83 @@ fn strip_plan(raw: &RawImage) -> Option<StripPlan> {
     Some(StripPlan { active, crop, cfa: config.cfa.clone() })
 }
 
+// ---- Highlight headroom, for the recovery develop -----------------------------------------------------------------
+
+/// The display value the recovery develop puts the frame's recorded highlights at: just under white, inside the
+/// shoulder of `Look::for_camera_look` (0.9), so their texture is kept rather than rounded to 65535.
+pub const RECOVERY_TARGET: f32 = 0.97;
+/// The furthest a recovery develop lowers the exposure, in EV.
+pub const RECOVERY_MAX_EV: f32 = 3.0;
+/// The share of the picture (brightest first) allowed to sit above the target: the 99.9th percentile, so a few specular
+/// glints don't darken everything.
+const RECOVERY_PERCENTILE: f64 = 0.999;
+
+/// How far to lower the baseline exposure (EV, 0 to -RECOVERY_MAX_EV, in steps of 1/8 EV) so this frame's recorded
+/// highlights land at `RECOVERY_TARGET` instead of pure white under `look` (normally `Look::for_camera_look`).
+///
+/// The level read is each 2 x 2 sensor block's brightest white-balanced channel after highlight reconstruction (as the
+/// develop would see it), at the 99.9th percentile of the frame, from a histogram in 1/64 EV steps: integer counts, so
+/// the answer is the same on every platform and thread count. 0 when nothing recorded goes past white, or for sensors
+/// the strip path doesn't read (X-Trans, four-colour, monochrome).
+pub fn recovery_offset(raw: &RawImage, look: &Look) -> f32 {
+    let Some(plan) = strip_plan(raw) else { return 0.0 };
+    let RawImageData::Integer(samples) = &raw.data else { return 0.0 };
+    let block = [plan.cfa.color_at(0, 0), plan.cfa.color_at(0, 1), plan.cfa.color_at(1, 0), plan.cfa.color_at(1, 1)];
+    let mut counts = [0usize; 3];
+    for c in block { if c > 2 { return 0.0 } counts[c] += 1; }
+    if counts != [1, 2, 1] { return 0.0; }
+    let (left, top) = (plan.active.p.x + plan.crop.p.x, plan.active.p.y + plan.crop.p.y);
+    let (bw, bh) = (plan.crop.d.w / 2, plan.crop.d.h / 2);
+    if bw == 0 || bh == 0 { return 0.0; }
+    let black = raw.blacklevel.as_bayer_array();
+    let white = raw.whitelevel.as_bayer_array();
+    let wb = wb_normalised(raw);
+    let site = |x: usize, y: usize| -> f32 {
+        let i = ((y & 1) << 1) | (x & 1);
+        let v = samples[y * raw.width + x] as f32 - black[i];
+        if v.is_sign_negative() { 0.0 } else { v / (white[i] - black[i]) }
+    };
+    // Histogram of log2(peak) from -8 to +4 EV in 1/64 EV bins.
+    const BINS: usize = 12 * 64;
+    let rows: Vec<Vec<u32>> = (0..bh).into_par_iter().map(|by| {
+        let mut hist = vec![0u32; BINS];
+        let y = top + by * 2;
+        for bx in 0..bw {
+            let x = left + bx * 2;
+            let mut sum = [0f32; 3];
+            for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+                sum[plan.cfa.color_at(y + dy, x + dx)] += site(x + dx, y + dy);
+            }
+            let c = reconstruct_highlights([sum[0] * wb[0], sum[1] * 0.5 * wb[1], sum[2] * wb[2]], wb);
+            let peak = c[0].max(c[1]).max(c[2]);
+            if peak > 0.0 {
+                let bin = ((peak.log2() + 8.0) * 64.0).floor();
+                hist[(bin.max(0.0) as usize).min(BINS - 1)] += 1;
+            }
+        }
+        hist
+    }).collect();
+    let mut hist = vec![0u64; BINS];
+    for row in rows { for (h, v) in hist.iter_mut().zip(row) { *h += v as u64; } }
+    let total: u64 = hist.iter().sum();
+    if total == 0 { return 0.0; }
+    let want = (total as f64 * RECOVERY_PERCENTILE).ceil() as u64;
+    let mut run = 0u64;
+    let mut level_log2 = 4.0f32;
+    for (i, h) in hist.iter().enumerate() {
+        run += h;
+        if run >= want { level_log2 = (i as f32 + 1.0) / 64.0 - 8.0; break; }
+    }
+    // The develop multiplies by 2^baseline_ev; the shoulder (from look.shoulder_start) reaches RECOVERY_TARGET at this
+    // display value, i.e. this linear level.
+    let k = look.shoulder_start;
+    let x = if RECOVERY_TARGET <= k { RECOVERY_TARGET } else { k - (1.0 - k) * (1.0 - (RECOVERY_TARGET - k) / (1.0 - k)).ln() };
+    let target_linear = srgb_to_linear(x);
+    let ev = target_linear.log2() - (level_log2 + look.baseline_ev);
+    // Only ever darker, at most RECOVERY_MAX_EV, in 1/8 EV steps (so the recorded value is stable and readable).
+    (ev.clamp(-RECOVERY_MAX_EV, 0.0) * 8.0).round() / 8.0
+}
+
 fn develop_in_strips(raw: &RawImage, look: &Look, plan: &StripPlan) -> ImageBuffer<Rgb<u16>, Vec<u16>> {
     let RawImageData::Integer(samples) = &raw.data else { unreachable!("checked in strip_plan") };
     let (width, height) = (plan.crop.d.w, plan.crop.d.h);
@@ -533,6 +611,75 @@ fn develop_in_strips(raw: &RawImage, look: &Look, plan: &StripPlan) -> ImageBuff
         }
     });
     ImageBuffer::from_raw(width as u32, height as u32, out).expect("buffer sized to the picture")
+}
+
+// ---- A region at full size, for the detail view ----------------------------------------------------------------
+//
+// At 100% the screen shows a few megapixels of a 45-megapixel frame, so the detail view develops only that part (the
+// viewport and the subject, with room around them; `develop::develop_rgb16_region`). The strip path's own scaling,
+// demosaic and per-pixel colour run on the region's rows and columns, widened by the same overlap, so the region is the
+// same numbers as the whole develop cut to it.
+
+/// Columns added on each side of a region before demosaicing, discarded afterwards (as `STRIP_OVERLAP` for rows).
+const REGION_COLUMN_OVERLAP: usize = 16;
+
+/// The developed picture's region `(x, y, w, h)` (picture coordinates, before orientation), before refining: exactly the
+/// whole strip develop's pixels there. None where the strip path doesn't apply (the caller develops the whole frame).
+pub fn develop_region_unrefined(raw: &RawImage, look: &Look, region: (usize, usize, usize, usize)) -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
+    validate_colour_metadata(raw)?;
+    let Some(plan) = strip_plan(raw) else { return Ok(None) };
+    let RawImageData::Integer(samples) = &raw.data else { unreachable!("checked in strip_plan") };
+    let (rx, ry, rw, rh) = region;
+    if rw == 0 || rh == 0 || rx + rw > plan.crop.d.w || ry + rh > plan.crop.d.h {
+        return Err("The detail region is outside the picture.".into());
+    }
+    let transform = PixelTransform::new(raw, look);
+    let black = raw.blacklevel.as_bayer_array();
+    let white = raw.whitelevel.as_bayer_array();
+    let ppg = PPGDemosaic::new();
+    let colours = match &raw.photometric { RawPhotometricInterpretation::Cfa(config) => config.colors.clone(), _ => unreachable!() };
+    let active_top = plan.active.p.y;
+    let active_bottom = plan.active.p.y + plan.active.d.h;
+    let active_left = plan.active.p.x;
+    let active_right = plan.active.p.x + plan.active.d.w;
+    // The region's columns in raw coordinates, widened by the overlap, kept inside the active area, starting on an even
+    // column so the colour pattern lines up as in the strip path.
+    let wanted_left = active_left + plan.crop.p.x + rx;
+    let left = wanted_left.saturating_sub(REGION_COLUMN_OVERLAP).max(active_left) & !1;
+    let left = left.max(active_left);
+    let right = (wanted_left + rw + REGION_COLUMN_OVERLAP).min(active_right);
+    let mut out: Vec<u16> = vec![0; rw * rh * 3];
+    out.par_chunks_mut(STRIP_ROWS * rw * 3).enumerate().for_each(|(index, band)| {
+        let first = ry + index * STRIP_ROWS;
+        let rows = band.len() / (rw * 3);
+        let wanted_top = active_top + plan.crop.p.y + first;
+        let wanted_bottom = wanted_top + rows;
+        let top = wanted_top.saturating_sub(STRIP_OVERLAP).max(active_top) & !1;
+        let mut bottom = (wanted_bottom + STRIP_OVERLAP).min(active_bottom);
+        if (bottom - top) % 2 == 1 && bottom < raw.height { bottom += 1; }
+        let strip_rows = bottom - top;
+        let mut scaled: Vec<f32> = samples[top * raw.width..bottom * raw.width].iter().map(|&v| v as f32).collect();
+        correct_blacklevel_cfa(&mut scaled, raw.width, strip_rows, &black, &white);
+        let pixels = PixF32::new_with(scaled, raw.width, strip_rows);
+        let roi_top = top.max(active_top);
+        let roi_bottom = bottom.min(active_bottom);
+        let roi = Rect::new(Point::new(left, roi_top - top), Dim2::new(right - left, roi_bottom - roi_top));
+        let rgb = ppg.demosaic(&pixels, &plan.cfa, &colours, roi);
+        for row in 0..rows {
+            let in_roi = wanted_top + row - roi_top;
+            let line = &rgb.pixels()[in_roi * (right - left) + (wanted_left - left)..][..rw];
+            transform.row(line, &mut band[row * rw * 3..(row + 1) * rw * 3]);
+        }
+    });
+    Ok(ImageBuffer::from_raw(rw as u32, rh as u32, out))
+}
+
+/// Colour noise reduction and capture sharpening on a full-size picture or a region of one, as the full develop runs
+/// them. On a region, the noise is read from the region itself (close to the whole frame's on a region this size, but
+/// not the same numbers).
+pub fn refine_full_size(image: &mut ImageBuffer<Rgb<u16>, Vec<u16>>, raw: &RawImage, look: &Look, noise: Option<&RefineNoise>) {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    refine_with(image, w, h, look, capture_for(raw, look, false), noise);
 }
 
 // ---- Half size, for the screen and for editing copies -----------------------------------------------------------
@@ -883,6 +1030,79 @@ fn profile_typical(profile: &[f32; PROFILE_BINS]) -> f32 {
 
 /// Denoise chroma and sharpen luminance in place on 16-bit display RGB.
 fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
+    refine_with(rgb, w, h, look, capture, None);
+}
+
+/// The noise `refine` reads from a photo: per brightness, for colour noise reduction (the luminance's flat-block noise and
+/// the colour planes' own) and for capture sharpening (`CaptureSharpening::noise_profile`). Read once on the whole frame
+/// and handed to the refine of each region (`develop::develop_rgb16_region`), every part of a photo is treated alike.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RefineNoise {
+    pub luma: [f32; PROFILE_BINS],
+    pub colour: [f32; PROFILE_BINS],
+    pub capture: [[f32; NOISE_BINS]; 3],
+}
+
+impl RefineNoise {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut out = b"KRN1".to_vec();
+        for v in self.luma.iter().chain(&self.colour).chain(self.capture.iter().flatten()) { out.extend_from_slice(&v.to_le_bytes()); }
+        out
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Option<RefineNoise> {
+        let body = bytes.strip_prefix(b"KRN1")?;
+        if body.len() != 4 * (2 * PROFILE_BINS + 3 * NOISE_BINS) { return None; }
+        let v: Vec<f32> = body.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        if !v.iter().all(|x| x.is_finite()) { return None; }
+        let luma = std::array::from_fn(|k| v[k]);
+        let colour = std::array::from_fn(|k| v[PROFILE_BINS + k]);
+        let at = 2 * PROFILE_BINS;
+        let capture = std::array::from_fn(|b| std::array::from_fn(|k| v[at + b * NOISE_BINS + k]));
+        Some(RefineNoise { luma, colour, capture })
+    }
+}
+
+/// The tiles (x, y, w, h) capture sharpening reads its noise on, in a w x h picture: about 48 of 128 px, spread over it.
+pub fn capture_noise_tiles(w: usize, h: usize) -> Vec<(usize, usize, usize, usize)> {
+    let size = 128.min(w).min(h).max(1);
+    let (nx, ny) = ((w / size).max(1), (h / size).max(1));
+    let step = ((nx * ny) as f32 / 48.0).sqrt().ceil().max(1.0) as usize;
+    (0..ny).step_by(step).flat_map(|ty| (0..nx).step_by(step).map(move |tx| (tx * size, ty * size)))
+        .map(|(x0, y0)| (x0, y0, size.min(w - x0), size.min(h - y0))).collect()
+}
+
+/// Capture sharpening's noise for a full-size `frame`, read on the pictures of exactly its tiles (`capture_noise_tiles`,
+/// each developed as in the full develop): the same numbers the whole picture gives.
+pub fn capture_noise_from_tiles(raw: &RawImage, look: &Look, frame: (usize, usize), tiles: &[((usize, usize, usize, usize), ImageBuffer<Rgb<u16>, Vec<u16>>)]) -> [[f32; NOISE_BINS]; 3] {
+    let capture = capture_for(raw, look, false);
+    let off = [[1e-5; NOISE_BINS]; 3];
+    if !(look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0) { return off; }
+    let sharpening = CaptureSharpening::new(&[], frame.0, frame.1, look, capture, Some(off));
+    let lumas: Vec<(usize, usize, usize, usize, Vec<f32>)> = tiles.iter().map(|((x, y, w, h), picture)| {
+        let raw = picture.as_raw();
+        let l = (0..w * h).map(|i| R709 * raw[i * 3] as f32 / 65535.0 + G709 * raw[i * 3 + 1] as f32 / 65535.0 + B709 * raw[i * 3 + 2] as f32 / 65535.0).collect();
+        (*x, *y, *w, *h, l)
+    }).collect();
+    sharpening.noise_profile_of_tiles(&lumas)
+}
+
+/// Read the noise `refine` would read on this full-size picture (or the part of one it is measured on).
+pub fn refine_noise_of(image: &ImageBuffer<Rgb<u16>, Vec<u16>>, raw: &RawImage, look: &Look) -> RefineNoise {
+    let (w, h) = (image.width() as usize, image.height() as usize);
+    let mut copy = image.as_raw().clone();
+    let mut read = None;
+    refine_inner(&mut copy, w, h, look, capture_for(raw, look, false), None, Some(&mut read));
+    read.unwrap_or(RefineNoise { luma: [0.0; PROFILE_BINS], colour: [0.0; PROFILE_BINS], capture: [[1e-5; NOISE_BINS]; 3] })
+}
+
+fn refine_with(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture, noise: Option<&RefineNoise>) {
+    refine_inner(rgb, w, h, look, capture, noise, None);
+}
+
+/// `refine`, with the noise given (`noise`) instead of read from this picture, or, with `read`, only reading it (the
+/// picture is left as it is).
+fn refine_inner(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture, noise: Option<&RefineNoise>, read: Option<&mut Option<RefineNoise>>) {
     if w < 8 || h < 8 || (look.chroma_denoise <= 0.0 && look.sharpen <= 0.0 && look.flat_smoothing <= 0.0 && look.luma_denoise <= 0.0) {
         return;
     }
@@ -915,25 +1135,37 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
     // low-ISO photo is treated as before and a noisy one gets the wider, stronger smoothing its chroma needs.
     // The noise is read on flat blocks only, per brightness (`flat_noise_profile`), and the smoothing level follows the
     // noise at each window's brightness: shadows, where the noise is, get more than bright foliage and sky.
-    let profile = flat_noise_profile(&yh, hw, hh).unwrap_or([0.0; PROFILE_BINS]);
+    let profile = match noise { Some(n) => n.luma, None => flat_noise_profile(&yh, hw, hh).unwrap_or([0.0; PROFILE_BINS]) };
     let sigma = profile_typical(&profile);
     let eps = |mean: f32| (look.chroma_denoise * MIN_CHROMA_EPS.max(NOISE_TO_EPS * profile_at(&profile, mean))).powi(2);
     let radius = if sigma > WIDE_CHROMA_NOISE { 8 } else if sigma > FINE_CHROMA_NOISE { 4 } else { 2 };
     let coeffs = denoise.then(|| (guided_coefficients(&yh, &cbh, hw, hh, radius, eps), guided_coefficients(&yh, &crh, hw, hh, radius, eps)));
     // How much of the colour the guided filter took away to keep, per half-size pixel (0 = all of it was noise), from
     // the colour noise read the same way on the colour planes' flat blocks.
+    let mut colour_read = [0.0; PROFILE_BINS];
     let keep = coeffs.as_ref().map(|((ab, bb), (ar, br))| {
         let (cbm, crm) = (median3(&cbh, hw, hh), median3(&crh, hw, hh));
-        let fine = flat_noise_profile_of(&yh, &[&cbm, &crm], hw, hh).unwrap_or([0.0; PROFILE_BINS]);
         let taken = colour_taken(&yh, &cbm, &crm, (ab, bb), (ar, br));
-        let residual = residual_noise_profile(&yh, &profile, &taken, hw, hh).unwrap_or(fine);
-        let colour_noise: [f32; PROFILE_BINS] = std::array::from_fn(|k| fine[k].max(residual[k]));
+        let colour_noise: [f32; PROFILE_BINS] = match noise {
+            Some(n) => n.colour,
+            None => {
+                let fine = flat_noise_profile_of(&yh, &[&cbm, &crm], hw, hh).unwrap_or([0.0; PROFILE_BINS]);
+                let residual = residual_noise_profile(&yh, &profile, &taken, hw, hh).unwrap_or(fine);
+                std::array::from_fn(|k| fine[k].max(residual[k]))
+            }
+        };
+        colour_read = colour_noise;
         colour_kept(&yh, &taken, hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
     });
 
     let at = |plane: &[f32], x: usize, y: usize| plane[(y / step).min(hh - 1) * hw + (x / step).min(hw - 1)];
     let between = |plane: &[f32], x: usize, y: usize| if step == 1 { at(plane, x, y) } else { bilinear_half(plane, hw, hh, x, y) };
-    let sharpening = (look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, capture));
+    let sharpening = (look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, capture, noise.map(|n| n.capture)));
+    if let Some(read) = read {
+        let capture_noise = sharpening.as_ref().map_or([[1e-5; NOISE_BINS]; 3], |c| [c.noise, c.noise1, c.noise2]);
+        *read = Some(RefineNoise { luma: profile, colour: colour_read, capture: capture_noise });
+        return;
+    }
     // Bands of tile rows; inside each, the tiles across run in parallel too. Tiles read only the unchanged luminance,
     // so the result never depends on the order they run in.
     rgb.par_chunks_mut(CAPTURE_TILE * w * 3).enumerate().for_each(|(band, rows)| {
@@ -1275,12 +1507,12 @@ fn smoothstep(from: f32, to: f32, v: f32) -> f32 {
 fn bin_of(l: f32) -> usize { ((l.clamp(0.0, 1.0) * NOISE_BINS as f32) as usize).min(NOISE_BINS - 1) }
 
 impl CaptureSharpening {
-    fn new(luma: &[f32], w: usize, h: usize, look: &Look, capture: Capture) -> Self {
+    fn new(luma: &[f32], w: usize, h: usize, look: &Look, capture: Capture, noise: Option<[[f32; NOISE_BINS]; 3]>) -> Self {
         let to_linear: Vec<f32> = (0..65536).map(|v| srgb_to_linear(v as f32 / 65535.0)).collect();
         let mut this = Self { w, h, tile_size: CAPTURE_TILE, kernel: gaussian_kernel(capture.sigma.max(0.3)), smooth_kernel: gaussian_kernel(1.0), noise: [0.0; NOISE_BINS],
             noise1: [0.0; NOISE_BINS], noise2: [0.0; NOISE_BINS], band2_kernel: gaussian_kernel(3f32.sqrt()),
             amount: look.sharpen.max(0.0), texture_boost: capture.texture_boost.max(0.0), flat: look.flat_smoothing.clamp(0.0, 1.0), denoise: look.luma_denoise.clamp(0.0, 1.0), to_linear };
-        [this.noise, this.noise1, this.noise2] = this.noise_profile(luma);
+        [this.noise, this.noise1, this.noise2] = match noise { Some(n) => n, None => this.noise_profile(luma) };
         this
     }
 
@@ -1289,16 +1521,20 @@ impl CaptureSharpening {
     /// For the finest band (luminance minus its sigma-1 blur) and the next (sigma 1 minus sigma 2).
     fn noise_profile(&self, luma: &[f32]) -> [[f32; NOISE_BINS]; 3] {
         let (w, h) = (self.w, self.h);
-        let size = 128.min(w).min(h);
-        let (nx, ny) = ((w / size).max(1), (h / size).max(1));
-        // About 48 tiles spread over the frame.
-        let step = ((nx * ny) as f32 / 48.0).sqrt().ceil().max(1.0) as usize;
-        let tiles: Vec<(usize, usize)> = (0..ny).step_by(step).flat_map(|ty| (0..nx).step_by(step).map(move |tx| (tx * size, ty * size))).collect();
-        let with_band2 = self.denoise > 0.0;
-        let samples: Vec<(usize, f32, f32, f32)> = tiles.par_iter().flat_map_iter(|&(x0, y0)| {
-            let (tw, th) = (size.min(w - x0), size.min(h - y0));
+        let tiles: Vec<(usize, usize, usize, usize, Vec<f32>)> = capture_noise_tiles(w, h).into_iter().map(|(x0, y0, tw, th)| {
             let mut l = Vec::with_capacity(tw * th);
             for y in y0..y0 + th { l.extend_from_slice(&luma[y * w + x0..y * w + x0 + tw]); }
+            (x0, y0, tw, th, l)
+        }).collect();
+        self.noise_profile_of_tiles(&tiles)
+    }
+
+    /// `noise_profile` from the tiles' own luminance (`capture_noise_tiles`): each tile is read on its own, so the tiles
+    /// can come from anywhere that has those pixels (a region develop of each, `develop::frame_noise`).
+    fn noise_profile_of_tiles(&self, tiles: &[(usize, usize, usize, usize, Vec<f32>)]) -> [[f32; NOISE_BINS]; 3] {
+        let with_band2 = self.denoise > 0.0;
+        let samples: Vec<(usize, f32, f32, f32)> = tiles.par_iter().flat_map_iter(|(_, _, tw, th, l)| {
+            let (tw, th) = (*tw, *th);
             let (mut tmp, mut smooth, mut smooth2) = (Vec::new(), Vec::new(), Vec::new());
             blur_plane(&l, tw, th, &self.smooth_kernel, &mut tmp, &mut smooth);
             let d = local_detail(&l, &smooth, tw, th);
@@ -2154,8 +2390,8 @@ mod tests {
         let (_, blurred) = blurred_scene(w, h, 0.004);
         let luma: Vec<f32> = blurred.chunks_exact(3).map(|p| p[1] as f32 / 65535.0).collect();
         let look = Look::default();
-        let tiled = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
-        let mut whole = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
+        let tiled = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE, None);
+        let mut whole = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE, None);
         whole.tile_size = w;
         let one = whole.tile(&luma, 0, 0, w, h);
         let mut worst = 0f32;
@@ -2250,8 +2486,8 @@ mod tests {
         let (_, blurred) = blurred_scene(w, h, 0.01);
         let luma: Vec<f32> = blurred.chunks_exact(3).map(|p| p[1] as f32 / 65535.0).collect();
         let look = Look::for_camera_look();
-        let tiled = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
-        let mut whole = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE);
+        let tiled = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE, None);
+        let mut whole = CaptureSharpening::new(&luma, w, h, &look, TEST_CAPTURE, None);
         whole.tile_size = w;
         let one = whole.tile(&luma, 0, 0, w, h);
         let mut worst = 0f32;
@@ -2582,5 +2818,31 @@ mod half_develop {
             compared += 1;
         }
         eprintln!("{compared} real files compared");
+    }
+}
+
+#[cfg(test)]
+mod region_unrefined_tests {
+    use super::*;
+
+    /// The region develop before refining is exactly the strip develop's pixels (real CC0 frames; skipped without them).
+    #[test]
+    fn region_unrefined_is_exactly_the_whole_develop_cut() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../raw-samples");
+        let Ok(entries) = std::fs::read_dir(&folder) else { return };
+        let mut files: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("nef"))).collect();
+        files.sort();
+        let Some(path) = files.first() else { return };
+        let bytes = std::fs::read(path).unwrap();
+        let (raw, _d) = crate::nikon_he::decode_sensor(&bytes).unwrap();
+        let look = Look::default();
+        let (whole, _) = develop_unrefined(&raw, &look, false, false).unwrap().unwrap();
+        let (w, h) = (whole.width() as usize, whole.height() as usize);
+        for r in [(1000usize, 700usize, 900usize, 600usize), (0, 0, 300, 300), (w - 517, h - 333, 517, 333), (33, 45, 101, 77)] {
+            let region = develop_region_unrefined(&raw, &look, r).unwrap().unwrap();
+            let cut = image::imageops::crop_imm(&whole, r.0 as u32, r.1 as u32, r.2 as u32, r.3 as u32).to_image();
+            let bad = region.as_raw().iter().zip(cut.as_raw()).filter(|(a, b)| a != b).count();
+            assert_eq!(bad, 0, "region {r:?}: {bad} samples differ");
+        }
     }
 }

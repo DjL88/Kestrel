@@ -40,7 +40,12 @@ export function rgb16Size(buffer: ArrayBuffer): PixelSize | null {
 }
 
 /** A half-size develop: the picture and the full develop's size (null only from a decoder too old to say). */
-export interface HalfDeveloped { picture: ArrayBuffer; fullSize: PixelSize | null }
+export interface HalfDeveloped {
+  picture: ArrayBuffer;
+  fullSize: PixelSize | null;
+  /** What the develop settled for the whole frame, for the 100% view's region develop (regionDetail.ts); absent: none. */
+  settings?: ArrayBuffer | null;
+}
 
 export interface RawDevelops {
   full: () => Promise<ArrayBuffer>;
@@ -53,6 +58,8 @@ export interface OpenedRaw {
   develop: 'full' | 'half';
   /** The developed original's full size: the decoder's (or a remembered one); null only when an old decoder can't say. */
   pixels: PixelSize | null;
+  /** The half develop's frame settings, for the 100% view's region develop (absent for a full develop, or an old decoder). */
+  settings?: ArrayBuffer | null;
 }
 
 /**
@@ -63,10 +70,10 @@ export interface OpenedRaw {
 export async function developRawFor(forExport: boolean, develops: RawDevelops, knownFull: PixelSize | null = null): Promise<OpenedRaw> {
   const halfTooShort = knownFull !== null && Math.floor(longEdge(knownFull) / 2) < HALF_MIN_EDGE;
   if (!forExport && !halfTooShort) {
-    const { picture: buffer, fullSize } = await develops.half();
+    const { picture: buffer, fullSize, settings } = await develops.half();
     const size = rgb16Size(buffer);
     // Long enough for the working copy, or unreadable here (the edit worker reports a bad picture plainly).
-    if (!size || longEdge(size) >= HALF_MIN_EDGE) return { buffer, develop: 'half', pixels: fullSize ?? knownFull };
+    if (!size || longEdge(size) >= HALF_MIN_EDGE) return { buffer, develop: 'half', pixels: fullSize ?? knownFull, ...(settings ? { settings } : {}) };
     // Too short: a small sensor, developed at full size (the engine then remembers its size, so next time is one develop).
   }
   const buffer = await develops.full();

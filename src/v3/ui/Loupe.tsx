@@ -11,10 +11,11 @@ import { cameraStars } from './filters';
 import { Icon } from './Icons';
 import { shutterText } from './format';
 import { T, known, num, say } from './text';
-import { subjectLine, tierWord } from './Tile';
-import { hasSpeciesGuess, useSpeciesNames } from './subjectWords';
+import { tierWord } from './Tile';
+import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
+import { SubjectField } from './SubjectField';
+import { hasSpeciesGuess, kindWord, useSpeciesNames } from './subjectWords';
 import { placeStatus } from './placeWords';
-import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
 
 /** At most three reasons, in the order the measurements gave them. */
 export const MAX_REASONS = 3;
@@ -75,21 +76,11 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
         {photo.kind === 'raw' && <p className="v3-source-line">{T.chSourceRaw}</p>}
         <p className="v3-source-line v3-place-line" title={T.placeTip} data-testid="v3-place-line">{T.placeLabel}: {placeStatus(photo)}</p>
         {(() => {
-          // What it shows, from the subject labels and species packs: always just the name. Below the sure share a
-          // separate "Not sure" marker (icon and words, never colour alone) says it is a suggestion.
-          const line = subjectLine(photo);
-          if (!line) return null;
+          // What kind of subject it shows, from the subject labels; the name itself is in the field below.
           const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
-          const species = speciesShown(photo.found?.species ?? null, kind);
-          return (
-            <p className="v3-found-line" title={species ? (species.sure ? T.tipSpeciesSure : T.tipSpeciesMayBe) : T.chTipKindGroup} data-testid="v3-found-line">
-              <span data-testid="v3-found-name">{line}</span>
-              {species && !species.sure && (
-                <span className="v3-found-unsure" data-testid="v3-found-unsure" title={T.tipSpeciesMayBe}><Icon name="unsure" size={16} /> {T.foundNotSure}</span>
-              )}
-            </p>
-          );
+          return kind ? <p className="v3-found-line" title={T.chTipKindGroup} data-testid="v3-found-line">{kindWord(kind)}</p> : null;
         })()}
+        {photo.stage === 'measured' && <SubjectField engine={engine} photo={photo} />}
       </div>
 
       {problem && <p className="v3-note"><Icon name="warning" /> <span>{problem}</span></p>}

@@ -12,7 +12,8 @@ import {
   isGroupBy, readGroupEdits, shootGrouping, type GroupBy, type GroupEdit, type ShootGroup, type ShootGrouping, type ShootPhoto,
 } from '../../core/shootGroups';
 import type { V3Photo } from '../contract';
-import { isSubjectKind, kindWordKey, speciesShown } from '../../core/subjectKinds';
+import { isSubjectKind, kindWordKey } from '../../core/subjectKinds';
+import { modelSubjectName, sureSubjectName } from '../../core/subjectName';
 import { sortPhotos, type ChooseSort } from './filters';
 import { placeGroupKey } from '../../core/placeName';
 
@@ -49,11 +50,14 @@ export function placeOf(photo: Pick<V3Photo, 'place'>): { place?: string } {
   return key ? { place: key } : {};
 }
 
-/** A photo's kind and sure species from the pipeline (src/core/subjectKinds.ts); nothing when not known. */
-export function subjectOf(photo: Pick<V3Photo, 'found'>): { kind: ShootPhoto['kind']; sureSpecies: string | null } {
+/**
+ * A photo's kind and sure name (src/core/subjectKinds.ts, src/core/subjectName.ts); nothing when not known. The
+ * person's own name counts as sure; an unsure suggestion never names a group, so unsure photos stay marked.
+ */
+export function subjectOf(photo: Pick<V3Photo, 'found' | 'subjectName'>): { kind: ShootPhoto['kind']; sureSpecies: string | null } {
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as ShootPhoto['kind'] : null;
-  const species = speciesShown(photo.found?.species ?? null, kind ?? null);
-  return { kind, sureSpecies: species?.sure ? species.name : null };
+  const name = photo.subjectName !== undefined ? photo.subjectName : modelSubjectName(photo.found?.species ?? null, kind ?? null);
+  return { kind, sureSpecies: sureSubjectName(name) };
 }
 
 /** The grouping the person sees: automatic, then their own edits replayed. */

@@ -286,6 +286,11 @@ export interface DevelopPool {
   coreCap: number;
   /** Where the memory figure came from: measured free memory, the browser's device memory, or unknown (then 1). */
   memoryFrom: 'measured' | 'device' | 'unknown';
+  /**
+   * Measured free memory holds one more full-size picture than `size` develops: an export's edit and encode (one core,
+   * in the edit worker) may then run beside the next photo's develop instead of holding its slot until the file is made.
+   */
+  editBeside: boolean;
 }
 
 /**
@@ -296,7 +301,9 @@ export interface DevelopPool {
  * core cap applies (one, two on 12 cores or more). Unknown memory keeps one: never a guess that could thrash.
  */
 export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
-  const platform: LanePlatform = facts.route === 'native' ? 'desktop' : facts.mobile ? 'phone' : 'browser';
+  // A phone or tablet app develops natively too now, but keeps a phone's limits (one at a time): phones have 6–12 GB and
+  // stop apps that take too much. A native develop already uses every core.
+  const platform: LanePlatform = facts.mobile ? 'phone' : facts.route === 'native' ? 'desktop' : 'browser';
   const measured = typeof facts.freeMemoryBytes === 'number' && Number.isFinite(facts.freeMemoryBytes) && facts.freeMemoryBytes >= 0;
   const device = typeof facts.deviceMemoryGB === 'number' && Number.isFinite(facts.deviceMemoryGB) && facts.deviceMemoryGB > 0;
   const planned = measured ? facts.freeMemoryBytes as number : device ? (facts.deviceMemoryGB as number) * GB * DEVICE_MEMORY_SHARE : null;
@@ -317,5 +324,6 @@ export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
       : 1;
   const memoryCap = Math.max(1, Math.min(laneBudget({ platform, cores: facts.cores, freeMemoryBytes: free }).developSlots, peakCap));
   const coreCap = facts.route === 'native' ? memoryCap : Math.max(1, facts.budget.foreground);
-  return { size: Math.max(1, Math.min(memoryCap, coreCap)), memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown' };
+  const size = Math.max(1, Math.min(memoryCap, coreCap));
+  return { size, memoryCap, coreCap, memoryFrom: measured ? 'measured' : device ? 'device' : 'unknown', editBeside: measured && peakCap > size };
 }
