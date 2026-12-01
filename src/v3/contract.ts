@@ -167,7 +167,11 @@ export interface V3Found {
    * The refined subject box: the extent of the subject outline when the outline pack drew it ('outline'), else the
    * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
    */
-  subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+  subject: {
+    box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low';
+    /** 'rough-box': drawn by SAM 2.1 from the classical subject's rough box (no finder box: an aircraft the detector has no class for). Never above medium. */
+    prompt?: 'rough-box';
+  } | null;
   /**
    * Where the models that answered ran: 'device', 'cloud' (opt-in cloud analysis, src/providers/cloudAnalyse.ts), or
    * 'both'. Absent when no model answered.
