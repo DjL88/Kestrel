@@ -35,6 +35,7 @@ import { subjectFromOutline } from '../../core/subjectMaskFusion';
 import { eyeInSubject } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { decodeFullToRgb16, encodeRgba } from './decode';
+import { tagSrgb } from '../../core/iccEmbed';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
@@ -299,7 +300,8 @@ async function exportOne(job: ExportJob) {
   picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, denoiseThreads);
   const quality = Math.min(1, Math.max(0.5, job.quality));
   const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
-    ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));
+    // The browser's JPEG encoder writes no colour tag; the pixels are sRGB, so say so (P0.6), as the TIFF already does.
+    ? encodeTiff16(out) : tagSrgb(await encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality), 'jpeg'));
   const files = await renderFormats(picture, job.formats, job.hold, encodeOut, (done, total) => {
     post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
   });

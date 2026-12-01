@@ -1,0 +1,228 @@
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test, type Download, type Page } from '@playwright/test';
+import { readColourTag } from '../src/core/iccEmbed';
+
+/**
+ * ROADMAP P0.6, full-resolution export integrity, on a real camera RAW in V3 (opt-in: the CC0 Nikon Z 8 lossless NEF from
+ * raw.pixls.us, fetched by `node scripts/fetch-raw-samples.mjs --raw-gate` into ./raw-samples; never committed).
+ *   (a) the exported JPEG and 16-bit TIFF are the full size (8256 × 5504), and a 4:5 frame exports at exactly the size the
+ *       Frame tool showed;
+ *   (b) a Subject mask's change is in the export where it is on screen (the export, shrunk, against the editor's picture);
+ *   (c) the colour tag: an embedded sRGB ICC profile, and no camera EXIF (V3 has no metadata option, so none is copied);
+ *   (d) a save stopped as it starts leaves no half-written file and an honest receipt;
+ *   (e) the original's SHA-256 is the same afterwards.
+ * Every number is printed ([export-integrity]) for the report.
+ */
+const NEF = join(process.cwd(), 'raw-samples', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF');
+const FULL = { width: 8256, height: 5504 };
+const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+const log = (line: string) => console.log(`[export-integrity] ${line}`);
+
+/** Width and height from a JPEG's frame header. */
+function jpegSize(bytes: Buffer): { width: number; height: number } {
+  let at = 2;
+  while (at + 9 < bytes.length && bytes[at] === 0xff) {
+    const marker = bytes[at + 1];
+    const length = bytes.readUInt16BE(at + 2);
+    if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: bytes.readUInt16BE(at + 5), width: bytes.readUInt16BE(at + 7) };
+    at += 2 + length;
+  }
+  throw new Error('no JPEG frame header');
+}
+
+/** Whether a JPEG carries an EXIF block (APP1 "Exif"). */
+function jpegHasExif(bytes: Buffer): boolean {
+  let at = 2;
+  while (at + 4 < bytes.length && bytes[at] === 0xff) {
+    const marker = bytes[at + 1];
+    if (marker === 0xda) break;
+    const length = bytes.readUInt16BE(at + 2);
+    if (marker === 0xe1 && bytes.subarray(at + 4, at + 10).toString('latin1') === 'Exif\0\0') return true;
+    at += 2 + length;
+  }
+  return false;
+}
+
+/** Width, height, bits per sample and whether an ICC profile (tag 34675) is embedded, from a TIFF's first IFD. */
+function tiffFacts(bytes: Buffer): { width: number; height: number; bits: number[]; icc: Buffer | null } {
+  const le = bytes.toString('latin1', 0, 2) === 'II';
+  const u16 = (o: number) => (le ? bytes.readUInt16LE(o) : bytes.readUInt16BE(o));
+  const u32 = (o: number) => (le ? bytes.readUInt32LE(o) : bytes.readUInt32BE(o));
+  const ifd = u32(4);
+  const n = u16(ifd);
+  const facts = { width: 0, height: 0, bits: [] as number[], icc: null as Buffer | null };
+  for (let i = 0; i < n; i += 1) {
+    const e = ifd + 2 + i * 12;
+    const tag = u16(e), type = u16(e + 2), count = u32(e + 4);
+    const value = type === 3 && count === 1 ? u16(e + 8) : u32(e + 8);
+    if (tag === 256) facts.width = value;
+    if (tag === 257) facts.height = value;
+    if (tag === 258) facts.bits = count === 1 ? [u16(e + 8)] : Array.from({ length: count }, (_, k) => u16(value + k * 2));
+    if (tag === 34675) facts.icc = bytes.subarray(value, value + count);
+  }
+  return facts;
+}
+
+const place = (page: Page) => page.locator('.v3-shell').getAttribute('data-place');
+const tab = async (page: Page, name: string) => {
+  const t = page.getByRole('tab', { name: new RegExp(`^${name}`) });
+  await t.click();
+  await expect(t).toHaveAttribute('aria-selected', 'true');
+};
+
+async function toShare(page: Page) {
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await expect.poll(() => place(page)).toBe('share');
+  await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 600_000 });
+}
+
+async function toEdit(page: Page) {
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Edit/ }).click();
+  await expect.poll(() => place(page)).toBe('edit');
+}
+
+/** Save this photo full size as `file` and return the file's bytes. */
+async function save(page: Page, file: 'JPEG' | 'TIFF'): Promise<{ bytes: Buffer; name: string }> {
+  await page.getByRole('radio', { name: 'This photo' }).click();
+  await page.getByRole('radio', { name: new RegExp(`^${file}`) }).click();
+  const download = page.waitForEvent('download', { timeout: 900_000 });
+  await page.getByTestId('v3-share-save').click();
+  const got: Download = await download;
+  return { bytes: readFileSync(await got.path()), name: got.suggestedFilename() };
+}
+
+test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ page }, info) => {
+  test.skip(!existsSync(NEF), 'raw-samples/Nikon_Z8_raw_14_bit_lossless_compression.NEF is not here (node scripts/fetch-raw-samples.mjs --raw-gate)');
+  test.skip(info.project.name !== 'desktop', 'one run is enough');
+  test.setTimeout(3_600_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const before = sha(NEF);
+  log(`original sha256 ${before}`);
+
+  await page.goto('/v3.html');
+  await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
+  await page.getByTestId('v3-add-input').setInputFiles(NEF);
+  await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 300_000 });
+  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
+
+  // (a) + (c): JPEG, full size, sRGB, no EXIF.
+  await toShare(page);
+  const jpeg = await save(page, 'JPEG');
+  const jsize = jpegSize(jpeg.bytes);
+  const jtag = readColourTag(new Uint8Array(jpeg.bytes));
+  log(`JPEG ${jpeg.name}: ${jsize.width}×${jsize.height}, ${jpeg.bytes.length} bytes, colour tag ${jtag.kind}${jtag.kind === 'icc' ? ` "${jtag.description}"` : ''}, EXIF ${jpegHasExif(jpeg.bytes) ? 'present' : 'none'}`);
+  expect(jsize).toEqual(FULL);
+  expect(jtag.kind, 'the JPEG says it is sRGB').toBe('icc');
+  expect(jtag.kind === 'icc' && /sRGB/i.test(jtag.description ?? '')).toBe(true);
+  expect(jpegHasExif(jpeg.bytes), 'no camera EXIF without an opt-in').toBe(false);
+
+  // (a) + (c): 16-bit TIFF, full size, ICC embedded.
+  const tiff = await save(page, 'TIFF');
+  const t = tiffFacts(tiff.bytes);
+  const tdesc = t.icc ? (readColourTag(new Uint8Array(jpegWithIcc(t.icc))) as { description?: string | null }).description : null;
+  log(`TIFF ${tiff.name}: ${t.width}×${t.height}, bits ${t.bits.join('/')}, ICC ${t.icc ? `${t.icc.length} bytes "${tdesc}"` : 'none'}, ${tiff.bytes.length} bytes`);
+  expect({ width: t.width, height: t.height }).toEqual(FULL);
+  expect(t.bits.every((b) => b === 16)).toBe(true);
+  expect(t.icc && /sRGB/i.test(tdesc ?? '')).toBe(true);
+
+  // (b) mask: a Subject mask, +1 stop; the export shrunk matches the editor's picture, inside the subject's box too.
+  await toEdit(page);
+  const shownBefore = await page.getByTestId('v3-edit-image').getAttribute('src');
+  await tab(page, 'Masks');
+  await page.getByTestId('v3-mask-add-subject').click();
+  const exposure = page.getByTestId('v3-mask-detail').getByRole('slider', { name: /^Exposure/ });
+  await exposure.focus();
+  for (let i = 0; i < 20; i += 1) await page.keyboard.press('ArrowRight');
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  await expect.poll(async () => page.getByTestId('v3-edit-image').getAttribute('src'), { timeout: 120_000 }).not.toBe(shownBefore);
+  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
+  const shown = (await page.getByTestId('v3-edit-image').getAttribute('src'))!;
+  await toShare(page);
+  const masked = await save(page, 'JPEG');
+  const parity = await page.evaluate(async ({ data, shownUrl, beforeUrl }) => {
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    const W = 640;
+    const pixels = async (blob: Blob) => {
+      const bitmap = await createImageBitmap(blob);
+      const H = Math.round((W * bitmap.height) / bitmap.width);
+      const canvas = new OffscreenCanvas(W, H);
+      const g = canvas.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(bitmap, 0, 0, W, H);
+      return { H, data: g.getImageData(0, 0, W, H).data };
+    };
+    const exported = await pixels(new Blob([bytes], { type: 'image/jpeg' }));
+    const onScreen = await pixels(await (await fetch(shownUrl)).blob());
+    const unmasked = await pixels(await (await fetch(beforeUrl)).blob());
+    const H = Math.min(exported.H, onScreen.H);
+    const mean = (a: Uint8ClampedArray, b: Uint8ClampedArray, box: [number, number, number, number]) => {
+      let sum = 0, n = 0;
+      for (let y = box[1]; y < box[3]; y += 1) for (let x = box[0]; x < box[2]; x += 1) for (let c = 0; c < 3; c += 1) { const i = (y * W + x) * 4 + c; sum += Math.abs(a[i] - b[i]); n += 1; }
+      return sum / n;
+    };
+    const all: [number, number, number, number] = [0, 0, W, H];
+    // The subject's box: where the mask raised the picture most against the unmasked one.
+    const lift = new Float32Array(W * H);
+    for (let i = 0; i < W * H; i += 1) lift[i] = (onScreen.data[i * 4] + onScreen.data[i * 4 + 1] + onScreen.data[i * 4 + 2] - unmasked.data[i * 4] - unmasked.data[i * 4 + 1] - unmasked.data[i * 4 + 2]) / 3;
+    let x0 = W, y0 = H, x1 = 0, y1 = 0, lifted = 0;
+    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (lift[y * W + x] > 8) { lifted += 1; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
+    const box: [number, number, number, number] = lifted ? [x0, y0, x1, y1] : all;
+    return {
+      size: [W, H], lifted: lifted / (W * H), box,
+      overall: mean(exported.data, onScreen.data, all), inMask: mean(exported.data, onScreen.data, box),
+      maskEffect: mean(onScreen.data, unmasked.data, box),
+    };
+  }, { data: masked.bytes.toString('base64'), shownUrl: shown, beforeUrl: shownBefore! });
+  log(`mask parity at ${parity.size.join('×')}: export vs screen mean ${parity.overall.toFixed(2)} levels overall, ${parity.inMask.toFixed(2)} in the mask's box ${parity.box.join(',')}; the mask changed ${Math.round(parity.lifted * 100)}% of the picture by ${parity.maskEffect.toFixed(1)} levels there`);
+  expect(parity.maskEffect, 'the mask did change the picture').toBeGreaterThan(4);
+  expect(parity.overall).toBeLessThan(4);
+  expect(parity.inMask).toBeLessThan(6);
+
+  // (a) crop: a 4:5 frame exports at exactly the size the Frame tool showed.
+  await toEdit(page);
+  await tab(page, 'Frame');
+  await page.getByTestId('v3-frame-r45').click();
+  const result = (await page.getByTestId('v3-frame-result').textContent())!;
+  await page.getByTestId('v3-frame-done').click();
+  const [fw, fh] = result.replace(/[^0-9×]/g, '').split('×').map(Number);
+  await toShare(page);
+  const cropped = await save(page, 'JPEG');
+  const csize = jpegSize(cropped.bytes);
+  log(`4:5 frame: Frame tool said "${result.trim()}", export ${csize.width}×${csize.height}`);
+  expect(csize).toEqual({ width: fw, height: fh });
+
+  // (d) a save stopped as it starts: no file, and the receipt says so.
+  let downloads = 0;
+  page.on('download', () => { downloads += 1; });
+  await page.getByRole('radio', { name: 'This photo' }).click();
+  await page.getByRole('radio', { name: /^JPEG/ }).click();
+  await page.getByTestId('v3-share-save').click();
+  const stop = page.getByTestId('v3-job-stop').first();
+  await page.getByTestId('v3-jobs-button').click();
+  await stop.click({ timeout: 30_000 });
+  const done = page.getByTestId('v3-jobs-done').first();
+  if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click();
+  const card = done.getByTestId('v3-receipt').filter({ has: page.locator('.v3-receipt-title', { hasText: /^Share/ }) }).first();
+  await expect(card).toContainText(/stopped/i, { timeout: 300_000 });
+  await page.waitForTimeout(5_000);
+  log(`stopped save: receipt "${(await card.textContent())?.replace(/\s+/g, ' ').slice(0, 140)}", files after stop ${downloads}`);
+  expect(downloads, 'no file after Stop').toBe(0);
+
+  // (e) the original is untouched.
+  const after = sha(NEF);
+  log(`original sha256 after: ${after} (${after === before ? 'unchanged' : 'CHANGED'})`);
+  expect(after).toBe(before);
+  expect(errors).toEqual([]);
+});
+
+/** An ICC profile wrapped as a JPEG APP2 segment, so readColourTag can name it. */
+function jpegWithIcc(profile: Buffer): Buffer {
+  const id = Buffer.from('ICC_PROFILE\0', 'latin1');
+  const body = Buffer.concat([id, Buffer.from([1, 1]), profile]);
+  const seg = Buffer.alloc(4);
+  seg.writeUInt16BE(0xffe2, 0); seg.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([Buffer.from([0xff, 0xd8]), seg, body, Buffer.from([0xff, 0xda])]);
+}
