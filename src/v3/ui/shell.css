@@ -450,7 +450,8 @@
 
 /* ---------------------------------------------------------------- density round 2 (owner, 1 Dec: "the UI can reduce
    text size to make more space for the image, we're a bit generous")
-   A computer with a mouse: 12 px type (Settings › Text size still scales it), a 64 px rail, a 40 px top bar, a 28 px Jobs
+   A computer with a mouse: 12 px type (Settings › Text size still scales it; buttons keep their 36 px targets, owner
+   30 Nov), a 64 px rail, a 40 px top bar, a 28 px Jobs
    bar and a docked panel 12-20 px narrower (288 px at its smallest, so the messages beside it never cover the photo), so the photo gets the room. Touch, pen and tablets keep their 44-48 px
    targets and 13 px type; no text is ever under 11 px; the phone drops from 15 px to 14 px and keeps its 48 px rows. */
 .v3-shell[data-layout="phone"] { font-size: calc(14px * var(--v3-text-scale, 1)); }
@@ -459,7 +460,6 @@
 .v3-shell[data-layout="phone"] .v3-account-menu { font-size: 14px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) {
   font-size: calc(12px * var(--v3-text-scale, 1));
-  --v3-target: 32px;
   --v3-bar-target: 30px;
 }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-rail { width: 64px; gap: 4px; padding: 10px 0 8px; }
@@ -475,8 +475,8 @@
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-dock { --v3-dock-width: clamp(288px, calc(288px + (100vw - 1280px) / 4), 320px); }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-dock-head { min-height: 36px; padding: 2px 2px 2px 10px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-choose.is-places .v3-count-heading { font-size: 16px; }
-.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-choose.is-places { --v3-target: 32px; font-size: 12px; }
-.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-choose.is-places .v3-edit-best { min-height: 34px; font-size: 13px; }
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-choose.is-places { font-size: 12px; }
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-choose.is-places .v3-edit-best { min-height: 36px; font-size: 13px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-choose.is-places .v3-verdict { font-size: 13px; }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-sheet { font-size: calc(13px * var(--v3-text-scale, 1)); }
 
