@@ -167,7 +167,9 @@ export async function backupToDrive(kind: BackupDrive, copy: { path: string; siz
       const result = await write(dest, `${folder}/${candidate}`, source, { sha256: copy.sha256, signal });
       if ('verified' in result) return { ok: true, path: result.path, alreadyThere: false };
       if (result.refused === 'exists') {
-        if (await sameOnDrive(result.existing, 'slice' in source ? source : null, copy.sha256)) return { ok: true, path: result.path, alreadyThere: true };
+        // The writer says whether it is the same file (worked out in Rust for a copy sent by path); else compare here.
+        const same = result.same ?? await sameOnDrive(result.existing, 'slice' in source ? source : null, copy.sha256);
+        if (same) return { ok: true, path: result.path, alreadyThere: true };
         tried.add(candidate);
         continue;
       }

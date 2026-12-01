@@ -62,3 +62,10 @@ test('a Dropbox clash on a copy sent by path gets the next free name (its bytes 
   const outcome = await backupToDrive('dropbox', copy, 'F', 'DSC_0001.NEF', undefined, { write: d.write });
   assert.deepEqual(outcome, { ok: true, path: 'F/DSC_0001 (2).NEF', alreadyThere: false });
 });
+
+test('the writer\'s own same flag decides: same is already there, different (or unknown) gets the next free name', async () => {
+  const same = drive({ 'F/DSC_0001.NEF': { refused: 'exists', path: 'F/DSC_0001.NEF', existing: { kind: 'dropbox', value: 'abc' }, same: true } });
+  assert.deepEqual(await backupToDrive('dropbox', copy, 'F', 'DSC_0001.NEF', undefined, { write: same.write }), { ok: true, path: 'F/DSC_0001.NEF', alreadyThere: true });
+  const differs = drive({ 'F/DSC_0001.NEF': { refused: 'exists', path: 'F/DSC_0001.NEF', existing: { kind: 'sha256', value: 'ab12' }, same: false } });
+  assert.deepEqual(await backupToDrive('googledrive', copy, 'F', 'DSC_0001.NEF', undefined, { write: differs.write }), { ok: true, path: 'F/DSC_0001 (2).NEF', alreadyThere: false }, 'the writer\'s answer wins over a hash compared here');
+});
