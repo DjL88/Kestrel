@@ -92,8 +92,8 @@ test('Plans and credits: every language drafts every key with the same {placehol
     }
   }
   assert.equal((v3TextFor('de') as unknown as Record<string, string>).planUpgrade, plansDrafts.de.planUpgrade);
-  assert.match((v3TextFor('en-US') as unknown as Record<string, string>).planCreditsWhat, /analyzing/);
-  assert.match((v3TextFor('en-GB') as unknown as Record<string, string>).planCreditsWhat, /analysing/);
+  assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).planCreditsWhat, (v3TextFor('en-GB') as unknown as Record<string, string>).planCreditsWhat, 'no -ise word left, so no US override');
+  assert.match((v3TextFor('en-GB') as unknown as Record<string, string>).planCreditsWhat, /cloud run/);
 });
 
 test('Signed-in Account words: every language drafts every key with the same {placeholders}', () => {

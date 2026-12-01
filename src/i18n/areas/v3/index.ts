@@ -27,6 +27,7 @@ import { packsDrafts } from './packsDrafts';
 import { foundDrafts } from './foundDrafts';
 import { accountDrafts } from './accountDrafts';
 import { accountScreenDrafts } from './accountScreenDrafts';
+import { plansDrafts } from './plansDrafts';
 import { shareVideoDrafts } from './shareVideoDrafts';
 import { zoomSaveDrafts } from './zoomSaveDrafts';
 import { shareKeepDrafts } from './shareKeepDrafts';

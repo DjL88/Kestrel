@@ -28,6 +28,7 @@ function creditCheck(plan: PlanState, ask: Pick<Asking, 'plan'>): { lines: strin
   if (!plan.signedIn) return { lines: [T.cloudCreditsSignIn], ok: false };
   const job = saveJobCredits(ask.plan.run, ask.plan.output.format, plan.known);
   if (!job || !plan.known) return { lines: [T.planCreditsUnknown], ok: false };
+  if (job.exportsOff) return { lines: [T.cloudSavesHere], ok: false };
   const total = plan.known.answer.wallet.total;
   if (!job.canRun) return { lines: [say('cloudCreditsShort', { credits: job.credits, total })], ok: false };
   return { lines: [say('cloudCreditsCost', { credits: job.credits }), say('cloudCreditsLeft', { total, after: job.leftAfter })], ok: true };

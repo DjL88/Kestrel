@@ -9,7 +9,8 @@
  * no job costs more than its runs bring in. Every number here is a default the owner can change in /admin
  * (readCreditRules clamps them), without a release.
  *
- * Plans (owner, 1 Dec 2026): Free keeps everything on the device and has a cloud taster that defaults to 0 runs. Pro,
+ * Plans (owner, 1 Dec 2026): Free keeps everything on the device and has a cloud taster of 50 runs a month once the
+ * person signs up (signed out: none). Pro,
  * monthly or annual, has 1,000 runs EACH month (annual never gets 12,000 up front). Unused runs roll over into the next
  * month, capped and for a few days only: monthly Pro up to 200 for 7 days, annual Pro up to 500 for 30 days. A 5 pound
  * top-up adds 2,000 runs to the wallet, which never expires. Use order: this month's runs, then the rollover, then the
@@ -38,10 +39,16 @@ export interface CreditRules {
   topUps: { pence: number; credits: number }[];
   /** Most credits one account may spend in a day (abuse limit; the control plane enforces it). */
   dailyLimit: number;
+  /**
+   * Whether full-size saves (JPEG or 16-bit TIFF) may use cloud runs at all. Off by default (owner, 1 Dec 2026: local
+   * exports are measured first, and exports may be left out of cloud runs). Off: cloud runs cover checking, culling
+   * and edit previews; every save is made on the device.
+   */
+  cloudExports: boolean;
 }
 
 export const DEFAULT_CREDIT_RULES: CreditRules = {
-  monthly: { basic: 0, pro: 1000, plus: 1000 },
+  monthly: { basic: 50, pro: 1000, plus: 1000 },
   rollover: { monthly: { cap: 200, days: 7 }, annual: { cap: 500, days: 30 } },
   // Weights from the measured Cloud Run cost (europe-west2, 1 Dec 2026, #890): a run nets about 0.17p, so each job is
   // weighted to cost at most about half of what its runs bring in. Proposed to the owner; changeable in /admin.
@@ -49,6 +56,7 @@ export const DEFAULT_CREDIT_RULES: CreditRules = {
   topUps: [{ pence: 500, credits: 2000 }],
   // An abuse limit, not an allowance: a 2,000-photo shoot analysed twice in a day must still fit.
   dailyLimit: 10_000,
+  cloudExports: false,
 };
 
 const DAY_MS = 86_400_000;
@@ -82,6 +90,7 @@ export function readCreditRules(value: unknown): CreditRules {
     },
     topUps: topUps.length ? topUps : d.topUps.map((t) => ({ ...t })),
     dailyLimit: within(v.dailyLimit, 0, 1_000_000, d.dailyLimit),
+    cloudExports: typeof v.cloudExports === 'boolean' ? v.cloudExports : d.cloudExports,
   };
 }
 
@@ -233,13 +242,16 @@ export interface JobCredits {
   /** Everything spendable once the job has run. */
   leftAfter: number;
   canRun: boolean;
+  /** The job includes full-size saves and the owner has not let saves use cloud runs: it runs on the device. */
+  exportsOff?: true;
 }
 
 /** A cloud job's cost before it starts, against the wallet. */
 export function estimateJob(items: readonly CreditItem[], wallet: CreditWallet, rules: CreditRules = DEFAULT_CREDIT_RULES): JobCredits {
   const credits = items.reduce((sum, item) => sum + creditsFor(item, rules), 0);
   const spend = splitSpend(wallet, credits);
-  return { credits, spend, leftAfter: Math.max(0, wallet.total - credits), canRun: spend.short === 0 };
+  const exportsOff = !rules.cloudExports && items.some((item) => item.stage === 'save' || item.stage === 'tiff16');
+  return { credits, spend, leftAfter: Math.max(0, wallet.total - credits), canRun: spend.short === 0 && !exportsOff, ...(exportsOff ? { exportsOff: true as const } : {}) };
 }
 
 /** Megapixels of a developed picture, or null when unknown. */

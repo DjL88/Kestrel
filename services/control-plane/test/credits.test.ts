@@ -51,7 +51,8 @@ test('a month never shrinks: a move to Free keeps this month\'s runs, an upgrade
   const deps = { months: new MemoryCreditMonths(), rules: DEFAULT_CREDIT_RULES };
   assert.equal((await readWallet(deps, 'b', 'pro', true, DEC_3)).monthlyIncluded, 1000);
   assert.equal((await readWallet(deps, 'b', 'basic', true, DEC_10)).monthlyIncluded, 1000);
-  assert.equal((await readWallet(deps, 'u', 'basic', true, DEC_3)).monthlyIncluded, 0, 'the Free taster defaults to 0');
+  assert.equal((await readWallet(deps, 'u', 'basic', true, DEC_3)).monthlyIncluded, 50, 'the Free taster: 50 once signed up');
+  assert.equal((await readWallet(deps, 'v', 'basic', false, DEC_3)).monthlyIncluded, 0, 'not verified: none');
   assert.equal((await readWallet(deps, 'u', 'pro', true, DEC_10)).monthlyIncluded, 1000, 'Free to Pro mid-month: Pro runs at once');
   const fresh = await readWallet(deps, 'c', 'pro', true, DEC_3);
   assert.equal(fresh.graceLeft, 0);
@@ -59,7 +60,7 @@ test('a month never shrinks: a move to Free keeps this month\'s runs, an upgrade
   assert.deepEqual(await spendCredits(deps, 'c', 'pro', true, 1001, 'k', DEC_3), { ok: false, reason: 'not-enough' });
 });
 
-test('GET /v1/me/credits and /v1/me/runs: Free 0, Pro 1,000, top-ups in runs; 401 signed out; 503 when not set up', async () => {
+test('GET /v1/me/credits and /v1/me/runs: Free 50, Pro 1,000, top-ups in runs; 401 signed out; 503 when not set up', async () => {
   const balance = new MemoryCloudBalance();
   const h = await startHarness(undefined, undefined, { cloudBalance: balance, appDeps: { credits: { months: new MemoryCreditMonths() } } });
   try {
@@ -68,7 +69,8 @@ test('GET /v1/me/credits and /v1/me/runs: Free 0, Pro 1,000, top-ups in runs; 40
     assert.equal(pro.status, 200);
     assert.equal(pro.body.plan, 'pro');
     assert.equal(pro.body.wallet.monthlyIncluded, 1000);
-    assert.equal(pro.body.rules.monthly.basic, 0);
+    assert.equal(pro.body.rules.monthly.basic, 50);
+    assert.equal(pro.body.rules.cloudExports, false);
     const usage = await h.call('GET', '/v1/me/runs', { token: h.user.token });
     assert.equal(usage.status, 200);
     assert.equal(usage.body.plan, 'pro');
@@ -80,7 +82,7 @@ test('GET /v1/me/credits and /v1/me/runs: Free 0, Pro 1,000, top-ups in runs; 40
     await balance.credit(id, 500_000, 'topup:1');
     const free = await h.call('GET', '/v1/me/runs', { token });
     assert.equal(free.body.plan, 'free');
-    assert.equal(free.body.month.included, 0);
+    assert.equal(free.body.month.included, 50);
     assert.deepEqual(free.body.wallet, { runs: 2000 });
     assert.equal(free.body.rollover, null);
     assert.equal((await h.call('GET', '/v1/me/runs', {})).status, 401);

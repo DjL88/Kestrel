@@ -12,8 +12,8 @@ const state = (over: Partial<CreditState> = {}): CreditState => ({
   plan: 'pro', verified: true, thisMonth: null, lastMonth: null, topUpMillicredits: 0, nowMs: DEC_20, ...over,
 });
 
-test('owner numbers (1 Dec 2026): Free taster 0, Pro 1,000 runs a month, and 5 pounds = 2,000 runs (a run = 0.25p = 250 millicredits)', () => {
-  assert.equal(DEFAULT_CREDIT_RULES.monthly.basic, 0);
+test('owner numbers (1 Dec 2026): Free taster 50 once signed up, Pro 1,000 runs a month, and 5 pounds = 2,000 runs (a run = 0.25p = 250 millicredits)', () => {
+  assert.equal(DEFAULT_CREDIT_RULES.monthly.basic, 50);
   assert.equal(DEFAULT_CREDIT_RULES.monthly.pro, 1000);
   assert.equal(DEFAULT_CREDIT_RULES.monthly.plus, 1000);
   assert.equal(MILLICREDITS_PER_CREDIT, 250);
@@ -23,10 +23,10 @@ test('owner numbers (1 Dec 2026): Free taster 0, Pro 1,000 runs a month, and 5 p
   assert.deepEqual(DEFAULT_CREDIT_RULES.rollover, { monthly: { cap: 200, days: 7 }, annual: { cap: 500, days: 30 } });
 });
 
-test('Free needs a verified sign-in for any taster; a paid plan does not', () => {
-  const rules = readCreditRules({ monthly: { basic: 50 } });
-  assert.equal(includedFor('basic', false, rules), 0);
-  assert.equal(includedFor('basic', true, rules), 50);
+test('Free needs a verified sign-in for its taster; a paid plan does not; the taster is a server setting', () => {
+  assert.equal(includedFor('basic', false), 0, 'signed out: no taster');
+  assert.equal(includedFor('basic', true), 50);
+  assert.equal(includedFor('basic', true, readCreditRules({ monthly: { basic: 0 } })), 0);
   assert.equal(includedFor('pro', false), 1000);
   const w = creditWallet(state({ plan: 'basic', verified: false, topUpMillicredits: 25_000 }));
   assert.equal(w.needsVerifiedSignIn, true);
@@ -85,7 +85,20 @@ test('weighted runs: heavier jobs count as several runs behind the scenes; unkno
   assert.equal(job.credits, 2);
   assert.equal(job.canRun, true);
   assert.equal(job.leftAfter, 8);
-  assert.equal(estimateJob([{ stage: 'tiff16' }], wallet).canRun, r.tiff16 <= 10);
+  assert.equal(estimateJob([{ stage: 'tiff16' }], wallet).canRun, false);
+});
+
+test('exports and cloud runs: off by default (owner, 1 Dec 2026), so saves are made on the device; on when the owner says', () => {
+  assert.equal(DEFAULT_CREDIT_RULES.cloudExports, false);
+  const wallet = creditWallet(state());
+  const save = estimateJob([{ stage: 'save', megapixels: 45 }, { stage: 'analyse' }], wallet);
+  assert.equal(save.canRun, false);
+  assert.equal(save.exportsOff, true);
+  assert.equal(estimateJob([{ stage: 'analyse' }, { stage: 'preview' }], wallet).exportsOff, undefined, 'checking, culling and previews still go');
+  const on = readCreditRules({ cloudExports: true });
+  assert.equal(on.cloudExports, true);
+  assert.equal(estimateJob([{ stage: 'save', megapixels: 45 }], wallet, on).canRun, true);
+  assert.equal(readCreditRules({ cloudExports: 'yes' }).cloudExports, false, 'only a real true turns it on');
   assert.equal(megapixelsOf({ width: 8256, height: 5504 })?.toFixed(1), '45.4');
   assert.equal(megapixelsOf(null), null);
 });
@@ -123,7 +136,7 @@ test('GET /v1/me/runs: the two bars, in the agreed shape', () => {
   });
   const free = usageAnswer(creditWallet(state({ plan: 'basic', nowMs: DEC_20 })), DEFAULT_CREDIT_RULES, DEC_20);
   assert.equal(free.plan, 'free');
-  assert.deepEqual(free.month, { used: 0, included: 0, resetsOn: '2027-01-01' });
+  assert.deepEqual(free.month, { used: 0, included: 50, resetsOn: '2027-01-01' });
   assert.equal(free.rollover, null);
 });
 
