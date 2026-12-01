@@ -167,6 +167,11 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   // (b) mask: an Oval mask, +1 stop; the export shrunk matches the editor's picture, inside the mask's box too.
   await toEdit(page);
   const shownBefore = await page.getByTestId('v3-edit-image').getAttribute('src');
+  // The baseline is the exact picture, not a draft shown while it renders.
+  const state = page.getByTestId('v3-render-state');
+  await expect(state).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
+  await expect(state).toHaveAttribute('data-draft', 'no');
+  const seqBefore = Number(await state.getAttribute('data-seq'));
   await keepShown(page, '__unmasked');
   log('mask: opening Masks, adding an Oval');
   await tab(page, 'Masks');
@@ -179,7 +184,13 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   log(`mask: Oval exposure set to ${await exposure.inputValue()}`);
   await expect.poll(async () => page.getByTestId('v3-edit-image').getAttribute('src'), { timeout: 120_000 }).not.toBe(shownBefore);
-  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
+  // A newer exact picture than the baseline's, with no draft over it, and settled (the same picture a second later).
+  await expect.poll(async () => Number(await state.getAttribute('data-seq')), { timeout: 300_000 }).toBeGreaterThan(seqBefore);
+  await expect(state).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
+  await expect(state).toHaveAttribute('data-draft', 'no');
+  const settledSrc = await page.getByTestId('v3-edit-image').getAttribute('src');
+  await page.waitForTimeout(1_000);
+  expect(await page.getByTestId('v3-edit-image').getAttribute('src'), 'the picture has settled').toBe(settledSrc);
   await keepShown(page, '__shown');
   await toShare(page);
   const masked = await save(page, 'JPEG');
