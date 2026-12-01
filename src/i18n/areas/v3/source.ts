@@ -41,6 +41,7 @@ import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
+import { accountMenu } from './accountMenu';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -423,6 +424,8 @@ export const source = {
   ...subjects,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
   ...cloudSources,
+  // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
+  ...accountMenu,
   // Share: snap guides, lining up, copy and paste, typing on the photo, watermark extras (1 Dec 2026).
   ...shareOverlay,
 };
