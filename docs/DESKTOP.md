@@ -44,7 +44,7 @@ The app checks `https://storage.googleapis.com/kestrel-hosting-kestrel-downloads
 To publish one:
 1. One-off: add the **private** update key as the repository secret `TAURI_SIGNING_PRIVATE_KEY` (step 1 of the checklist below). It was generated at `~/.kestrel-signing/kestrel.key` (no password) on the development Mac and is not in the repository. Back it up: without it, installed apps cannot be updated. The matching public key is in `src-tauri/tauri.conf.json`. With the secret present, `release.yml` makes signed update files and `latest.json` by itself.
 2. Raise `version` in `src-tauri/tauri.conf.json` and `src-tauri/Cargo.toml`, merge, then `git tag v0.1.1 && git push origin v0.1.1`.
-3. `release.yml` builds Mac (universal), Windows and Linux, and creates a **draft** release.
+3. `release.yml` builds Mac (two apps: Apple silicon with ONNX Runtime 1.31, and Intel with 1.23.2), Windows and Linux, and creates a **draft** release.
 4. `node scripts/release/publish-updater.mjs --tag v0.1.1` (signed in to `gh` and `gcloud`) copies the release files to the downloads bucket and publishes `updater/latest.json` last. Apps pick it up from there. `--dry-run` shows the uploads first.
 
 Apple notarisation and Windows signing are separate secrets (checklist below); until they are added, first installs show an "unidentified developer" or SmartScreen warning.
