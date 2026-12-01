@@ -626,6 +626,8 @@ export interface V3Engine {
    * of its own yet is prepared when it is first opened. Never changes a pick that has one.
    */
   setEditRoute(auto: boolean): void;
+  /** How many photos are developed at once now, and why (the pixel/queue readout, ?debug=pixels). Null until first sized. */
+  developPool(): V3DevelopPool | null;
   /** Auto for this one photo (Edit's Auto button): full Strength, every part on, hand changes kept. One Undo step; never starts the batch. */
   autoEdit(id: string): void;
   /** Develop and auto-edit one photo now (moves it to the front of the queue). */
@@ -719,4 +721,14 @@ export interface V3Engine {
 
   /** Stop all background work (page leaving). */
   dispose(): void;
+}
+
+/** The develop pool now (src/core/v3LaneBudget.ts `developPoolSize`), for the pixel/queue readout. */
+export interface V3DevelopPool {
+  /** Photos developed at once. */
+  size: number;
+  /** Where the memory figure came from: measured free memory, the browser's report, or unknown. */
+  memoryFrom: 'measured' | 'device' | 'unknown';
+  /** Develops running now. */
+  running: number;
 }
