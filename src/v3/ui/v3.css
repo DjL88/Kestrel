@@ -163,7 +163,9 @@
 .v3-badge-word { display: inline-flex; align-items: center; gap: 3px; font-weight: 600; color: var(--text-primary); }
 .v3-badge-word.is-reject { color: var(--text-secondary); text-decoration: line-through; text-decoration-thickness: 1.5px; }
 .v3-badge-word.is-pick svg { color: var(--brand-accent); }
-.v3-burst { margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+/* The "×N" on a burst stack tile. Its own class: .v3-burst is the burst-compare overlay (fixed, full window), and sharing
+   it painted the page colour over every stack tile, so a burst showed as an empty tile. */
+.v3-burst-count { margin-left: auto; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 .v3-tier { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
 .v3-tier-best { font-weight: 800; }
 .v3-tier-best svg { color: var(--brand-accent); }

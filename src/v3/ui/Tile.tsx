@@ -136,7 +136,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           )}
           <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
           {photo.groupSize > 1 && (
-            <span className="v3-badge-word v3-burst" title={say('burstOf', { count: photo.groupSize })}>
+            <span className="v3-badge-word v3-burst-count" title={say('burstOf', { count: photo.groupSize })}>
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
             </span>
           )}
