@@ -25,7 +25,7 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
-  encodeTiff16, finishStageRgb16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image,
+  encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
 import { keepStage, renderWorking, renderWorkingSplit, stageOf, type StageCache } from './stagedRender';
 import { TonePool, tonePoolSize } from './tonePool';
@@ -40,7 +40,7 @@ import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
 import type {
-  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob,
+  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob,
 } from './protocol';
 import { WORKING_EDGE } from './rawSource';
 
@@ -60,12 +60,22 @@ const rendered = new Map<string, { rgba: Uint8ClampedArray<ArrayBuffer>; width: 
 const proxyAlphas = new Map<string, { id: string; alpha: Uint8Array; key: string }[]>();
 let detail: DetailSession | null = null;
 /**
+ * The photo whose 100% develop is decoding or staging, and whether a forget has let it go meanwhile. The threaded stage
+ * waits on its helpers, so forgets are taken in while it runs: a cancelled develop then keeps nothing, because the page
+ * has already let the full-size lock go and another full-size picture may be on its way.
+ */
+let opening: { id: string; dropped: boolean } | null = null;
+/**
  * Helper threads for the release-to-exact render's whole-photo tone pass (about 1 s of one core on a 2560 px working
  * copy): each pixel is toned on its own, so it is split into bands and toned at once on every spare core, with the
  * same code, so the pixels are the same. Made on the first render; any helper that fails is done here instead.
  */
 const tonePool = new TonePool(tonePoolSize(typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency),
   () => new Worker(new URL('./toneWorker.ts', import.meta.url), { type: 'module', name: 'inflight-v3-tone' }));
+/** False where a worker started from here cannot load (the page says so first, EditHostMessage): no helpers are asked for. */
+let nestedWorkers = true;
+/** The own denoise's tiles for the export and the 100% develop go to the tone helpers (tonePool.ts `denoiseTiles`). */
+const denoiseThreads: DenoiseThreads = () => (nestedWorkers ? tonePool.denoiseTiles() : Promise.resolve(null));
 
 function post(reply: EditReply, transfer: Transferable[] = []) {
   self.postMessage(reply, transfer);
@@ -229,11 +239,14 @@ async function proxy(job: ProxyJob) {
 
 async function detailOpen(job: DetailOpenJob) {
   detail = null; // one full-size picture at a time
+  const mine = (opening = { id: job.id, dropped: false });
   const started = performance.now();
   post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
   const full = await openFull(job.source);
   post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
-  const key = stageFull(full, job.recipe);
+  const key = await stageFull(full, job.recipe, denoiseThreads);
+  opening = null;
+  if (mine.dropped) { post({ type: 'superseded', job: job.job }); return; }
   detail = new DetailSession(job.id, full, key);
   post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
 }
@@ -255,7 +268,8 @@ async function exportOne(job: ExportJob) {
   let picture: Rgb16Image | null = await openFull(job.source);
   post({ type: 'progress', job: job.job, step: 'rendering', progress: 0.3 });
   // One frame and edit of the whole picture; every format is cut from it (formatsRender.ts), so all match the review.
-  picture = frameAndEditRgb16(picture, 0, job.recipe, job.framing);
+  // The own denoise's tiles go to the tone helpers too (tonePool.ts `denoiseTiles`): the same pixels, on every spare core.
+  picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, denoiseThreads);
   const quality = Math.min(1, Math.max(0.5, job.quality));
   const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
     ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));
@@ -302,6 +316,7 @@ async function pump() {
 }
 
 function forget(job: Extract<EditJob, { type: 'forget' }>) {
+  if (opening && (!job.id || opening.id === job.id)) opening.dropped = true; // a 100% develop still running keeps nothing
   if (job.detailOnly) { if (!job.id || detail?.id === job.id) detail = null; return; }
   if (job.id) {
     working.delete(job.id); staged.delete(job.id); rendered.delete(job.id); proxyAlphas.delete(job.id);
@@ -313,8 +328,9 @@ function forget(job: Extract<EditJob, { type: 'forget' }>) {
   }
 }
 
-self.onmessage = (event: MessageEvent<EditJob>) => {
+self.onmessage = (event: MessageEvent<EditJob | EditHostMessage>) => {
   const job = event.data;
+  if (job.type === 'host') { nestedWorkers = job.nestedWorkers; return; }
   if (job.type === 'forget') { forget(job); return; }
   for (const dropped of queue.push(job, classOf(job), photoOf(job), performance.now())) post({ type: 'superseded', job: dropped.job });
   void pump();
