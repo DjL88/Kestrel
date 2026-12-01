@@ -33,6 +33,7 @@ import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
+import { eyeModel } from './eyeModel';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
@@ -401,6 +402,7 @@ export const source = {
   ...prewarm,
   ...cloudAnalyse,
   ...ownAi,
+  ...eyeModel,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
