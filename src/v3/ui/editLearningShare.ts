@@ -70,9 +70,13 @@ let statusAsked: Promise<boolean> | null = null;
 /**
  * Whether the service says sharing is switched on (`GET /v1/learning/status`: storage approved and the owner's switch on).
  * Asked once per visit; offline, refused or anything unexpected counts as not available, so the option stays hidden.
+ * Offline it is not asked at all (nothing is tried that cannot work), and it is asked when Settings next opens online.
  */
-export function sharingSwitchedOn(fetcher: typeof fetch = (input, init) => fetch(input, init)): Promise<boolean> {
-  if (!CONTROL_PLANE) return Promise.resolve(false);
+export function sharingSwitchedOn(
+  fetcher: typeof fetch = (input, init) => fetch(input, init),
+  online = typeof navigator === 'undefined' || navigator.onLine !== false,
+): Promise<boolean> {
+  if (!online || !CONTROL_PLANE) return Promise.resolve(false);
   statusAsked ??= fetcher(`${CONTROL_PLANE}/v1/learning/status`, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' })
     .then(async (response) => response.ok && (await response.json().catch(() => null) as { available?: unknown } | null)?.available === true)
     .catch(() => { statusAsked = null; return false; });
