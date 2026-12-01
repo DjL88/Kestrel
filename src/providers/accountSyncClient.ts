@@ -8,7 +8,7 @@
  * switch is off. "Stop syncing and delete" removes the copy kept with the account and leaves this device untouched.
  */
 import { parseControlPlaneUrl } from '../core/licenceOnline';
-import type { SyncProject, SyncSetup } from '../core/accountSync';
+import { SYNC_LIMITS, type SyncPhoto, type SyncProject, type SyncSetup } from '../core/accountSync';
 
 export interface SyncTransport {
   /** A short-lived session for the signed-in account, or null when nobody is signed in or there is no server. */
@@ -90,7 +90,12 @@ export async function pullSync(transport: SyncTransport = defaultSyncTransport, 
  * and photo locations), or null when the project is gone. Anything not sent stays for next time.
  */
 export async function flushSync(
-  build: { setup(): SyncSetup | Omit<SyncSetup, 'updatedAtMs'>; project(id: string): Promise<SyncProject | null> },
+  build: {
+    setup(): SyncSetup | Omit<SyncSetup, 'updatedAtMs'>;
+    project(id: string): Promise<SyncProject | null>;
+    /** The project's photo choices changed since last sent, and what to remember once they are kept. */
+    photos?(id: string): Promise<{ photos: SyncPhoto[]; commit(): Promise<void> | void }>;
+  },
   transport: SyncTransport = defaultSyncTransport,
   online = navigator.onLine !== false,
   store: Store | null = local(),
@@ -114,6 +119,14 @@ export async function flushSync(
       if (project) {
         const answer = await transport.request('POST', `/v1/sync/projects/${encodeURIComponent(id)}`, token, project);
         if (answer.status !== 200 && answer.status !== 400) return standing(answer.status) ?? 'failed';
+        const changed = answer.status === 200 && build.photos ? await build.photos(id) : null;
+        if (changed && changed.photos.length) {
+          for (let at = 0; at < changed.photos.length; at += SYNC_LIMITS.photosPerRequest) {
+            const sent = await transport.request('POST', `/v1/sync/projects/${encodeURIComponent(id)}/photos`, token, { photos: changed.photos.slice(at, at + SYNC_LIMITS.photosPerRequest) });
+            if (sent.status !== 200) return standing(sent.status) ?? 'failed';
+          }
+          await changed.commit();
+        }
       } else {
         const answer = await transport.request('POST', `/v1/sync/projects/${encodeURIComponent(id)}/delete`, token);
         if (answer.status !== 200) return standing(answer.status) ?? 'failed';
@@ -137,4 +150,14 @@ export async function stopSyncAndDelete(transport: SyncTransport = defaultSyncTr
     try { store?.removeItem(LAST_KEY); } catch { /* nothing kept */ }
     return 'ok';
   } catch { return 'failed'; }
+}
+
+/** One project's photo choices changed on other devices after `since` (0 for all), or null when they could not be fetched. */
+export async function pullPhotos(projectId: string, since: number, transport: SyncTransport = defaultSyncTransport): Promise<SyncPhoto[] | null> {
+  try {
+    const token = await transport.session();
+    if (!token) return null;
+    const answer = await transport.request('GET', `/v1/sync/projects/${encodeURIComponent(projectId)}/photos?since=${Math.max(0, Math.floor(since))}`, token);
+    return answer.status === 200 ? ((answer.body as { photos?: SyncPhoto[] } | null)?.photos ?? []) : null;
+  } catch { return null; }
 }
