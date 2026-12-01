@@ -1,0 +1,308 @@
+#!/usr/bin/env node
+/**
+ * The InFlight V3 speed benchmark in the REAL desktop app (Tauri), not a browser: import scale, the screen kept usable,
+ * memory, quit and reopen (projects relink their files by path), and a save of 8 with the native develop.
+ *
+ *   npm run desktop:build                      (an optimised build of this checkout; or pass --app <path to the binary>)
+ *   npm run bench:desktop -- --import 500,2000 --save 8
+ *
+ * How it drives the app: `tauri-driver` (cargo install tauri-driver --locked) starts the app under WebDriver
+ * (WebKitWebDriver on Linux, msedgedriver on Windows; macOS has no WebDriver for its web view, so this does not run
+ * there). Adding a folder and choosing where to save open the system's own dialogs, which WebDriver cannot reach:
+ *   - Linux (X11 or Xvfb, with xdotool): the dialog is answered as a person would (Ctrl+L, the folder, Enter).
+ *   - Windows: the script says which folder to choose and waits for you (--manual-dialogs is then the default).
+ * The photos are the CC0 Nikon Z 8 NEF (node scripts/fetch-raw-samples.mjs --raw-gate) and drawn JPEGs, hard-linked
+ * under bench-v3/desktop (gitignored). Nothing is uploaded, nothing is committed, originals are only read.
+ *
+ * Every number is wall-clock from the action to the state in the app (read through V3's `?v3speed=1` engine handle,
+ * which only reads). Reported, never enforced.
+ */
+import { spawn, execFileSync } from 'node:child_process';
+import { existsSync, linkSync, copyFileSync, mkdirSync, readFileSync, writeFileSync, readdirSync, rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { platform, cpus, totalmem, release, arch } from 'node:os';
+
+const root = resolve(new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const argv = process.argv.slice(2);
+const opt = (name, fallback) => { const i = argv.indexOf(`--${name}`); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback; };
+const flag = (name) => argv.includes(`--${name}`);
+const exe = platform() === 'win32' ? 'InFlight.exe' : 'InFlight';
+const app = resolve(opt('app', join(root, 'src-tauri', 'target', 'release', exe)));
+const raw = resolve(opt('raw', join(root, 'raw-samples', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF')));
+const imports = opt('import', '500,2000').split(',').map(Number).filter((n) => n > 0);
+const saveCount = Number(opt('save', '8'));
+const outDir = resolve(opt('out', join(root, 'bench-v3')));
+const manualDialogs = flag('manual-dialogs') || platform() === 'win32';
+const port = Number(opt('port', '4444'));
+
+if (platform() === 'darwin') { console.error('macOS has no WebDriver for the app\'s web view (tauri-driver supports Linux and Windows). Run this on the Windows laptop or Linux.'); process.exit(2); }
+for (const [what, path] of [['the app', app], ['the photo', raw]]) {
+  if (!existsSync(path)) { console.error(`No ${what} at ${path}. Build it (npm run desktop:build) / fetch it (node scripts/fetch-raw-samples.mjs --raw-gate), or pass --app / --raw.`); process.exit(2); }
+}
+
+// ---------------------------------------------------------------- WebDriver (plain HTTP: no extra dependency)
+const base = `http://127.0.0.1:${port}`;
+async function wd(method, path, body) {
+  const response = await fetch(`${base}${path}`, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const json = await response.json().catch(() => ({}));
+  if (!response.ok || json?.value?.error) throw new Error(`WebDriver ${method} ${path}: ${json?.value?.message ?? response.status}`);
+  return json.value;
+}
+let session = null;
+const s = (path) => `/session/${session}${path}`;
+const run = (script, args = []) => wd('POST', s('/execute/sync'), { script, args });
+const runAsync = (script, args = []) => wd('POST', s('/execute/async'), { script, args });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function startDriver() {
+  const driver = spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', ['--port', String(port)], { stdio: 'ignore' });
+  for (let i = 0; i < 60; i += 1) { try { await fetch(`${base}/status`); return driver; } catch { await sleep(250); } }
+  driver.kill();
+  throw new Error('tauri-driver did not start (cargo install tauri-driver --locked; on Linux also the webkit2gtk driver package).');
+}
+async function openApp() {
+  const created = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: app } } } });
+  session = created.sessionId;
+  await wd('POST', s('/timeouts'), { script: 900_000 });
+  // V3 with the desktop previews on (linked projects: photos linked by path, relinked when a project opens again).
+  await run(`localStorage.setItem('kestrel.preview.v3-desktop.v1','1'); localStorage.setItem('kestrel.preview.v3-linked-projects.v1','1');`);
+  const here = await wd('GET', s('/url'));
+  const origin = new URL(here).origin === 'null' ? here.replace(/[^/]*$/, '') : `${new URL(here).origin}/`;
+  await wd('POST', s('/url'), { url: `${origin}v3.html?v3speed=1` });
+  for (let i = 0; i < 120; i += 1) { if (await run('return !!window.__inflightV3 && !!document.querySelector(\'[data-testid="v3-heading"]\')').catch(() => false)) return; await sleep(500); }
+  throw new Error('V3 did not open in the app');
+}
+async function closeApp() { if (session) { await wd('DELETE', s('')).catch(() => undefined); session = null; } }
+
+// ---------------------------------------------------------------- the system's dialogs
+/** Answer the open folder dialog with `folder` (Linux: xdotool; otherwise ask the person). */
+async function answerFolderDialog(folder, why) {
+  if (manualDialogs) {
+    console.log(`\n>>> In the app's dialog (${why}), choose this folder and confirm:\n>>>   ${folder}\n`);
+    return;
+  }
+  let win = '';
+  for (let i = 0; i < 60 && !win; i += 1) {
+    try { win = execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Choose|Select|Open|Save|Folder'], { encoding: 'utf8' }).trim().split('\n').pop() ?? ''; } catch { /* not yet */ }
+    if (!win) await sleep(250);
+  }
+  if (!win) throw new Error('No folder dialog appeared');
+  const key = (...k) => execFileSync('xdotool', ['key', '--window', win, ...k]);
+  execFileSync('xdotool', ['windowactivate', '--sync', win]);
+  key('ctrl+l');
+  await sleep(300);
+  execFileSync('xdotool', ['type', '--window', win, '--delay', '2', folder.endsWith('/') ? folder : `${folder}/`]);
+  await sleep(300);
+  key('Return');
+  await sleep(600);
+  // A folder chooser may need a second confirm once the folder is open.
+  try { execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Choose|Select|Open|Save|Folder']); key('Return'); } catch { /* closed */ }
+}
+
+// ---------------------------------------------------------------- files
+function scaleFolder(n) {
+  const dir = join(outDir, 'desktop', `import-${n}`);
+  const drawn = join(root, 'bench-v3', 'scale', 'drawn');
+  if (!existsSync(join(drawn, 'D_0.jpg'))) throw new Error('Drawn JPEGs missing: run npm run bench:v3 -- --import 40 once first (it draws them).');
+  mkdirSync(dir, { recursive: true });
+  const link = (from, to) => { if (!existsSync(to)) { try { linkSync(from, to); } catch { copyFileSync(from, to); } } };
+  for (let i = 0; i < n; i += 1) {
+    const isRaw = i % 2 === 0;
+    link(isRaw ? raw : join(drawn, `D_${i % 24}.jpg`), join(dir, `SCALE_${String(i + 1).padStart(5, '0')}.${isRaw ? 'NEF' : 'jpg'}`));
+  }
+  return dir;
+}
+
+// ---------------------------------------------------------------- measuring
+const COUNTS = `const a = window.__inflightV3; const p = a ? a.engine.snapshot().photos : [];
+  return { total: p.length, thumbs: p.filter((x) => x.thumbUrl).length, measured: p.filter((x) => x.stage === 'measured' || x.stage === 'unreadable').length };`;
+const PROBE = `const probe = { delays: [], longTasks: [] }; window.__scaleProbe = probe;
+  for (const type of ['keydown', 'pointerdown', 'click']) window.addEventListener(type, (e) => probe.delays.push(performance.now() - e.timeStamp), { capture: true });
+  try { new PerformanceObserver((l) => { for (const e of l.getEntries()) probe.longTasks.push(e.duration); }).observe({ type: 'longtask', buffered: false }); } catch {}`;
+
+/** Resident memory of the app and its web view processes, in MB. */
+function appRssMb() {
+  try {
+    if (platform() === 'win32') {
+      const out = execFileSync('tasklist', ['/fo', 'csv', '/nh'], { encoding: 'utf8' });
+      let kb = 0;
+      for (const line of out.split('\n')) if (/InFlight|msedgewebview2/i.test(line)) kb += Number((line.split('","')[4] ?? '').replace(/[^\d]/g, '')) || 0;
+      return Math.round(kb / 1024);
+    }
+    const out = execFileSync('ps', ['-A', '-o', 'rss=,comm='], { encoding: 'utf8' });
+    let kb = 0;
+    for (const line of out.split('\n')) { const m = /^\s*(\d+)\s+(.*)$/.exec(line); if (m && /InFlight|WebKit/i.test(m[2])) kb += Number(m[1]); }
+    return Math.round(kb / 1024);
+  } catch { return null; }
+}
+
+/** A person using the screen: arrow keys through the grid (WebDriver key actions) and a click on a tile now and then. */
+function startPerson() {
+  let stop = false;
+  const done = (async () => {
+    for (let n = 0; !stop; n += 1) {
+      try {
+        if (n % 8 === 0) await run(`document.querySelector('[data-testid="v3-tile"]')?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); document.querySelector('[data-testid="v3-tile"]')?.click();`);
+        else await wd('POST', s('/actions'), { actions: [{ type: 'key', id: 'kb', actions: [{ type: 'keyDown', value: n % 2 ? '' : '' }, { type: 'keyUp', value: n % 2 ? '' : '' }] }] });
+      } catch { /* the grid moved */ }
+      await sleep(250);
+    }
+  })();
+  return async () => { stop = true; await done; };
+}
+const p90 = (v) => { if (!v.length) return null; const x = [...v].sort((a, b) => a - b); return Math.round(x[Math.min(x.length - 1, Math.floor(x.length * 0.9))]); };
+
+async function clickFolderButton() {
+  await run(`const b = [...document.querySelectorAll('[data-testid="v3-source"] button')].find((x) => /Choose folder/.test(x.getAttribute('aria-label') || '')); if (!b) throw new Error('no Choose folder button'); b.click();`);
+}
+
+async function importScale(n) {
+  const folder = scaleFolder(n);
+  await openApp();
+  let rssPeak = null;
+  const sampler = setInterval(() => { const r = appRssMb(); if (r !== null) rssPeak = Math.max(rssPeak ?? 0, r); }, 1_000);
+  await run(PROBE);
+  const start = Date.now();
+  await clickFolderButton();
+  await answerFolderDialog(folder, `add ${n} photos`);
+  const stopPerson = startPerson();
+  let firstTile = null, allTiles = null, allMeasured = null;
+  while (Date.now() - start < 3_600_000) {
+    const c = await run(COUNTS);
+    const t = Date.now() - start;
+    if (firstTile === null && c.thumbs > 0) firstTile = t;
+    if (allTiles === null && c.total === n && c.thumbs === n) allTiles = t;
+    if (c.total === n && c.measured === n) { allMeasured = t; break; }
+    await sleep(n > 200 ? 500 : 200);
+  }
+  await stopPerson();
+  clearInterval(sampler);
+  const probe = await run('return window.__scaleProbe');
+  const heap = await run('return performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) : null').catch(() => null);
+  return {
+    files: n, firstTileMs: firstTile, allTilesMs: allTiles, allMeasuredMs: allMeasured,
+    inputEvents: probe.delays.length, inputDelayP90Ms: p90(probe.delays), inputDelayMaxMs: probe.delays.length ? Math.round(Math.max(...probe.delays)) : null,
+    longTasksOver50: probe.longTasks.filter((d) => d > 50).length, appRssPeakMb: rssPeak, pageHeapMb: heap,
+  };
+}
+
+/** Decide and rate some photos, quit the app, open it again, carry on with the project: every decision back on its file? */
+async function quitAndReopen(n) {
+  const snapshot = `return window.__inflightV3.engine.snapshot().photos.map((p) => ({ id: p.id, name: p.name, decision: p.decision, rating: p.rating }))`;
+  const before = await run(snapshot);
+  const chosen = before.filter((_, i) => i % Math.max(1, Math.floor(before.length / 12)) === 0).slice(0, 12);
+  await run(`const e = window.__inflightV3.engine; arguments[0].forEach((p, i) => { e.setDecision(p.id, i % 2 ? 'reject' : 'keep'); if (i % 3 === 0) e.setRating(p.id, 1 + (i % 5)); });`, [chosen]);
+  const expected = new Map(chosen.map((p, i) => [p.name, { decision: i % 2 ? 'reject' : 'keep', rating: i % 3 === 0 ? 1 + (i % 5) : 0 }]));
+  await sleep(1_500);
+  await closeApp();
+  await openApp();
+  const start = Date.now();
+  await run(`const b = [...document.querySelectorAll('button')].find((x) => /^Carry on/.test(x.textContent.trim())); if (!b) throw new Error('no Carry on'); b.click();`);
+  let allTiles = null;
+  while (Date.now() - start < 1_800_000) {
+    const c = await run(COUNTS);
+    if (c.total === n && c.thumbs === n) { allTiles = Date.now() - start; break; }
+    await sleep(500);
+  }
+  const after = await run(snapshot);
+  let kept = 0, ratingsKept = 0, wrong = 0;
+  for (const p of after) {
+    const want = expected.get(p.name);
+    if (!want) { if (p.decision !== null || p.rating) wrong += 1; continue; }
+    if (p.decision === want.decision) kept += 1;
+    if (want.rating && p.rating === want.rating) ratingsKept += 1;
+  }
+  return { files: n, back: after.length, reopenAllTilesMs: allTiles, decided: expected.size, decisionsKept: kept, rated: [...expected.values()].filter((e) => e.rating).length, ratingsKept, wrongFile: wrong };
+}
+
+/** Edit the best N, then save them all at full size into a folder (native develop on desktop). */
+async function saveBatch(count) {
+  const folder = join(outDir, 'desktop', `save-${count}`);
+  rmSync(folder, { recursive: true, force: true });
+  mkdirSync(folder, { recursive: true });
+  const raws = join(outDir, 'desktop', `raws-${count}`);
+  mkdirSync(raws, { recursive: true });
+  for (let i = 0; i < count; i += 1) { const to = join(raws, `BATCH_${i + 1}.NEF`); if (!existsSync(to)) { try { linkSync(raw, to); } catch { copyFileSync(raw, to); } } }
+  await openApp();
+  await clickFolderButton();
+  await answerFolderDialog(raws, `add the ${count} NEFs`);
+  for (let i = 0; i < 240; i += 1) { const c = await run(COUNTS); if (c.measured === count) break; await sleep(500); }
+  const start = Date.now();
+  await run(`const b = [...document.querySelectorAll('button')].find((x) => new RegExp('^Edit ${count} picks?').test(x.textContent.trim())); if (!b) throw new Error('no Edit button'); b.click();`);
+  await sleep(1_000);
+  await run(`[...document.querySelectorAll('nav[aria-label="Places"] button')].find((x) => /^Share/.test(x.textContent.trim()))?.click();`);
+  let allReady = null;
+  for (;;) {
+    if (await run(`return !![...document.querySelectorAll('[role="radio"]')].find((x) => x.textContent.trim().startsWith('All ${count} ready'))`)) { allReady = Date.now() - start; break; }
+    if (Date.now() - start > 3_600_000) break;
+    await sleep(1_000);
+  }
+  if (allReady === null) return { files: count, allReadyMs: null, saveMs: null, saved: 0 };
+  await run(`[...document.querySelectorAll('[role="radio"]')].find((x) => x.textContent.trim().startsWith('All ${count} ready')).click();`);
+  await sleep(500);
+  const saveStart = Date.now();
+  await run(`document.querySelector('[data-testid="v3-share-save"]').click();`);
+  await answerFolderDialog(folder, `save ${count} files`);
+  let saveMs = null;
+  for (;;) {
+    const text = await run(`return document.querySelector('[data-testid="v3-share-progress"]')?.textContent ?? ''`);
+    if (/^Saved \d+ files?/.test(text)) { saveMs = Date.now() - saveStart; break; }
+    if (Date.now() - saveStart > 3_600_000) break;
+    await sleep(1_000);
+  }
+  const files = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(dir, e.name)) : [join(dir, e.name)]));
+  const saved = existsSync(folder) ? files(folder).filter((f) => /\.(jpe?g|tiff?)$/i.test(f)).length : 0;
+  const route = await run(`return performance.getEntriesByName('v3:develop').map((m) => m.detail && m.detail.route).filter(Boolean).slice(-1)[0] ?? null`).catch(() => null);
+  await closeApp();
+  return { files: count, allReadyMs: allReady, saveMs, saved, developRoute: route };
+}
+
+// ---------------------------------------------------------------- run
+const secs = (ms) => (ms === null || ms === undefined ? '—' : `${(ms / 1000).toFixed(1)} s`);
+let commit = '?';
+try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(); } catch { /* not a checkout */ }
+const result = { startedAt: new Date().toISOString(), app, commit, machine: { platform: `${platform()} ${release()} ${arch()}`, cpu: cpus()[0]?.model, cores: cpus().length, ramGb: Math.round(totalmem() / 1e9) } };
+mkdirSync(outDir, { recursive: true });
+const jsonPath = join(outDir, `desktop-${commit}.json`);
+const save = () => writeFileSync(jsonPath, JSON.stringify(result, null, 2));
+
+const driver = await startDriver();
+try {
+  result.imports = [];
+  for (const n of imports) {
+    const r = await importScale(n);
+    console.log(`[desktop] import ${n}: ${JSON.stringify(r)}`);
+    result.imports.push(r); save();
+    if (n === imports[imports.length - 1] && !flag('no-reopen')) {
+      result.reopen = await quitAndReopen(n);
+      console.log(`[desktop] quit and reopen: ${JSON.stringify(result.reopen)}`); save();
+    }
+    await closeApp();
+  }
+  if (saveCount > 0) { result.save = await saveBatch(saveCount); console.log(`[desktop] save: ${JSON.stringify(result.save)}`); save(); }
+} finally {
+  await closeApp();
+  driver.kill();
+}
+
+const rows = [];
+for (const r of result.imports ?? []) {
+  rows.push([`Import ${r.files} (half NEF, half JPEG) → first tile`, secs(r.firstTileMs)]);
+  rows.push([`Import ${r.files} → all tiles / all measured`, `${secs(r.allTilesMs)} / ${secs(r.allMeasuredMs)}`]);
+  rows.push([`Import ${r.files}: input delay p90 / max`, r.inputEvents ? `${r.inputDelayP90Ms} / ${r.inputDelayMaxMs} ms over ${r.inputEvents} events` : '—']);
+  rows.push([`Import ${r.files}: long tasks over 50 ms`, String(r.longTasksOver50)]);
+  rows.push([`Import ${r.files}: memory peak`, `app ${r.appRssPeakMb ?? '—'} MB${r.pageHeapMb ? `, page heap ${r.pageHeapMb} MB` : ''}`]);
+}
+if (result.reopen) {
+  const q = result.reopen;
+  rows.push([`Quit and reopen, Carry on → all ${q.files} tiles back`, `${secs(q.reopenAllTilesMs)} (${q.back} photos)`]);
+  rows.push(['Decisions / ratings back; on a wrong file', `${q.decisionsKept}/${q.decided} · ${q.ratingsKept}/${q.rated}; ${q.wrongFile}`]);
+}
+if (result.save) {
+  rows.push([`Edit ${result.save.files} NEFs → all ready in Share`, secs(result.save.allReadyMs)]);
+  rows.push([`Save ${result.save.files} full size into a folder`, `${secs(result.save.saveMs)} · ${result.save.saved} files on disk · develop route: ${result.save.developRoute ?? '?'}`]);
+}
+const md = [`### InFlight V3, desktop app (Tauri), \`${commit}\``, '', `Machine: ${result.machine.cpu} · ${result.machine.cores} cores · ${result.machine.ramGb} GB · ${result.machine.platform}. App: \`${app}\`.`, '',
+  '| Step | Result |', '|---|---|', ...rows.map(([a, b]) => `| ${a} | ${b} |`)].join('\n');
+writeFileSync(join(outDir, `desktop-${commit}.md`), `${md}\n`);
+console.log(`\n${md}\n\nWritten: ${jsonPath}`);
