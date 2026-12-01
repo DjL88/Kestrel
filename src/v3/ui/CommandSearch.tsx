@@ -52,12 +52,14 @@ export function CommandSearch({ open, onClose, onRun, isMac, registered }: {
   return (
     <Sheet open={open} title={T.cmdSearch} onClose={onClose} testId="v3-command-search">
       <label className="v3-search-label" htmlFor={`${listId}-box`}>{T.searchCommandsLabel}</label>
-      <input id={`${listId}-box`} ref={input} type="search" className="v3-search-box" value={query} autoComplete="off" spellCheck={false}
+      <input id={`${listId}-box`} ref={input} type="text" className="v3-search-box" value={query} autoComplete="off" spellCheck={false}
         role="combobox" aria-expanded="true" aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={highlighted ? rowId(highlighted.id) : undefined} placeholder={T.searchCommandsPlaceholder}
         data-testid="v3-command-search-box"
         onChange={(event) => setQuery(event.currentTarget.value)}
         onKeyDown={(event) => {
+          // Esc always closes (a search field would otherwise take it to clear its text first).
+          if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); return; }
           const next = moveHighlight(event.key, Math.min(at, hits.length - 1), hits.length);
           if (next !== null && event.key !== 'Home' && event.key !== 'End') { event.preventDefault(); setAt(next); return; }
           if (next !== null && (event.ctrlKey || event.metaKey)) { event.preventDefault(); setAt(next); return; }
