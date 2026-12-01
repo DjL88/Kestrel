@@ -1506,7 +1506,12 @@ export function createV3Engine(): V3Engine {
   /** Each lane's tone helpers from the core budget: the rendering lane's, and the background lane's only while exporting. */
   /** Something on screen is being rendered (a photo in Edit, edits queued, or a render in the foreground lane). */
   const rendering = () => focusId !== null || editQueue.length > 0 || lanes.foreground.waiting.size > 0;
-  const helpersFor = (lane: Lane) => toneHelpersFor(budget, lane, exportStops.size > 0, rendering());
+  /**
+   * The background lane is at work: an export, or an analyse for the pick queue ("Editing your best"). Either runs the own
+   * denoise's tiles on that lane's helpers, so it takes its share of them (toneHelpersFor), not one core.
+   */
+  const backgroundBusy = () => exportStops.size > 0 || lanes.background.waiting.size > 0;
+  const helpersFor = (lane: Lane) => toneHelpersFor(budget, lane, backgroundBusy(), rendering());
   const sendHelpers = (lane: Lane) => {
     const worker = lanes[lane].worker;
     const toneHelpers = helpersFor(lane);
@@ -2702,7 +2707,7 @@ export function createV3Engine(): V3Engine {
 
   /** The lanes as they are now, for the speed spec and a person checking a real machine (`?v3speed=1` only). */
   const laneReadout = () => ({
-    ...budget, developPool, developsRunning: heavy.taken(), measure: measureWorkers(budget), measureWorkers: slots.length, measuring: measuringNow(),
+    ...budget, backgroundBusy: backgroundBusy(), rendering: rendering(), developPool, developsRunning: heavy.taken(), measure: measureWorkers(budget), measureWorkers: slots.length, measuring: measuringNow(),
     pipeline: pipeline.scheduler.pool.workers, pipelineRunning: pipeline.scheduler.running().length,
     toneHelpers: { foreground: helpersFor('foreground'), background: helpersFor('background') }, activity: laneActivity(),
   });
