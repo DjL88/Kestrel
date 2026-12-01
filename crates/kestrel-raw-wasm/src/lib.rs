@@ -94,6 +94,32 @@ pub unsafe extern "C" fn kr_develop16_half(pointer: *const u8, len: usize) -> u3
     }
 }
 
+/// The half-size recovery develop from a kept default half develop (`picture`, the rgb16 layout
+/// `kr_develop16_half_settled` gave) and its frame settings (`settings`, `kr_settings_*` after that call): only the darker
+/// develop runs (`kestrel_raw::develop_rgb16_recovery_from`,
+/// the same picture as `kr_develop16_recovery` at half size). Returns 0 with the picture as the result (and the full
+/// size for `kr_full_width`/`kr_full_height`), or 1 with a plain-English message.
+///
+/// # Safety
+/// Each pointer must point to its length of initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_develop16_recovery_from(pointer: *const u8, len: usize, ev_milli: i32, picture: *const u8, picture_len: usize, settings: *const u8, settings_len: usize) -> u32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    let layout = std::slice::from_raw_parts(picture, picture_len);
+    let settings = std::slice::from_raw_parts(settings, settings_len);
+    keep(Vec::new());
+    keep_full_size((0, 0));
+    let default = kestrel_raw::rgb16_from_bytes(layout);
+    let result = match default {
+        Some(default) => kestrel_raw::develop_rgb16_recovery_from(bytes, ev_milli as f32 / 1000.0, default, settings),
+        None => kestrel_raw::develop_rgb16_recovery(bytes, ev_milli as f32 / 1000.0, true),
+    };
+    match result {
+        Ok((picture, full)) => { let out = kestrel_raw::rgb16_bytes(&picture); drop(picture); keep(out); keep_full_size(full); 0 }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
+}
+
 /// The frame settings the last `kr_develop16_half_settled` measured (`kestrel_raw::FrameSettings::to_bytes`), empty when it
 /// had none (a sensor the region develop doesn't cover) or failed.
 static SETTINGS: Mutex<Vec<u8>> = Mutex::new(Vec::new());

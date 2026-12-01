@@ -76,6 +76,20 @@ export function linkedFile(location: V3FileLocation): V3LinkedFile & { location:
       if (!sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
       return picture;
     },
+    async developRecoveryNative(ev) {
+      // The same as developFullNative, with the highlights brought back (src/core/highlightRecovery.ts).
+      if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
+      const [{ openLinkedRange }, { developRawRgb16RecoveryAt }] = await Promise.all([import('./rangeBlob'), import('./rawDevelop')]);
+      const range = await openLinkedRange(path, size);
+      let picture: ArrayBuffer;
+      try {
+        picture = await developRawRgb16RecoveryAt(path, size, range.blob as unknown as Blob, ev);
+      } finally {
+        await range.close();
+      }
+      if (!sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
+      return picture;
+    },
     async head(bytes) {
       if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       const { openLinkedRange } = await import('./rangeBlob');

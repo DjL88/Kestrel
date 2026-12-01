@@ -252,6 +252,8 @@ export interface V3AutoResult {
   subject: V3SubjectResult | null;
   /** Denoise applied: own camera-aware strength 0..2 globally, extra on the background. */
   denoise: { global: number; background: number; subject: number };
+  /** Share of the analysed develop, 0 to 1, at pure white in every channel (src/core/highlightRecovery.ts). */
+  whiteShare?: number;
 }
 
 /**
@@ -270,6 +272,12 @@ export type V3RenderState = 'preview' | 'refining' | 'exact';
 
 export interface V3EditState {
   status: V3EditStatus;
+  /**
+   * The highlights are being brought back (src/core/highlightRecovery.ts): the photo stays editable on the develop it
+   * has, and the new one is swapped in when ready. `startedAt` (performance.now()) for the seconds shown, `expectedMs`
+   * from the last one on this device (an estimate, for the progress bar only). Absent or null when not.
+   */
+  brightDetail?: { startedAt: number; expectedMs: number } | null;
   /** 0..1 progress of the current step. */
   progress: number;
   auto: V3AutoResult | null;
@@ -629,6 +637,8 @@ export interface V3LinkedFile {
    * bridge), with the same checks as `read`. Absent where there is no native decoder.
    */
   developFullNative?(): Promise<ArrayBuffer>;
+  /** `developFullNative` with the highlights brought back `ev` (below 0; src/core/highlightRecovery.ts). */
+  developRecoveryNative?(ev: number): Promise<ArrayBuffer>;
 }
 
 export interface V3Engine {

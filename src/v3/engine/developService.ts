@@ -19,7 +19,9 @@
  * fallback per develop, never a loop back to native.
  */
 import { hasNativeDevelop16 } from '../../providers/desktopShell';
-import { developRaw16HalfInBrowser, developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable, type RawAskOptions } from '../../providers/rawWasm';
+import {
+  developRaw16HalfInBrowser, developRaw16InBrowser, developRaw16RecoveryFromInBrowser, developRaw16RecoveryInBrowser, RawDevelopTimedOut, recoveryOffsetInBrowser, webRawAvailable, type RawAskOptions,
+} from '../../providers/rawWasm';
 import { rgb16Size, type HalfDeveloped } from './rawSource';
 
 export type DevelopRoute = 'native' | 'wasm' | 'none';
@@ -34,13 +36,38 @@ export interface DevelopDeps {
   developNativeHalf: (file: Blob) => Promise<HalfDeveloped>;
   developWasm: (file: Blob, options: RawAskOptions) => Promise<ArrayBuffer>;
   developWasmHalf: (file: Blob, options: RawAskOptions) => Promise<HalfDeveloped>;
+  /**
+   * The recovery develop (src/core/highlightRecovery.ts) by the apps' native decoder (every core): half size with the full
+   * develop's size, as `developNativeHalf`; or full size (fullSize then null).
+   */
+  developNativeRecovery: (file: Blob, ev: number, half: boolean) => Promise<HalfDeveloped>;
+  /** The same by the WebAssembly decoder: the browser's, and the desktop's fallback. */
+  developWasmRecovery: (file: Blob, ev: number, half: boolean, options: RawAskOptions) => Promise<HalfDeveloped>;
+  /** The half-size recovery from a kept default half develop and its look (one develop instead of two). */
+  developWasmRecoveryFrom: (file: Blob, ev: number, seed: RecoverySeed, options: RawAskOptions) => Promise<HalfDeveloped>;
+  /** The recovery develop's offset for this file (EV, 0 to -3), or null when the decoder cannot say. */
+  recoveryOffset: (file: Blob) => Promise<number | null>;
 }
 
 /** A develop's options: the decoder's own, and who to tell when the native develop failed and WebAssembly was used. */
 export interface DevelopOptions extends RawAskOptions {
   /** Called once, before the WebAssembly develop starts, when the native develop failed. */
   onFallback?: (nativeError: unknown) => void;
+  /**
+   * Bring the highlights back (below 0, from the recipe: src/core/highlightRecovery.ts). The apps: the native recovery
+   * develop on every core (`develop_raw_rgb16_recovery`, half size for edits), WebAssembly once if it fails; browser:
+   * WebAssembly. The same kestrel_raw code and rounding either way, so the same picture. Absent = the default develop.
+   */
+  recoveryEv?: number;
+  /**
+   * WebAssembly half size only: the default half develop of this file and its camera look, kept by the caller, so the
+   * recovery runs one develop instead of two (the same picture). Copied before it is handed over; the caller keeps it.
+   */
+  recoverySeed?: RecoverySeed;
 }
+
+/** A default half develop and its frame settings (`HalfDeveloped.settings`, with its camera look), kept for a later half-size recovery. */
+export interface RecoverySeed { picture: ArrayBuffer; settings: ArrayBuffer }
 
 export interface DevelopService {
   /** Which decoder a develop uses here. */
@@ -55,6 +82,8 @@ export interface DevelopService {
   developFullFrom(native: () => Promise<ArrayBuffer>, original: () => Promise<Blob>, options?: DevelopOptions): Promise<ArrayBuffer>;
   /** The half-size picture and the full develop's size (natively in the apps, WebAssembly in the browser). */
   developHalf(file: Blob, options?: DevelopOptions): Promise<HalfDeveloped>;
+  /** How far the recovery develop would lower this RAW (EV, 0 to -3), or null when it cannot be said here. */
+  recoveryOffset(file: Blob): Promise<number | null>;
 }
 
 export const defaultDevelopDeps: DevelopDeps = {
@@ -64,6 +93,10 @@ export const defaultDevelopDeps: DevelopDeps = {
   developNativeHalf: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16Half(file),
   developWasm: developRaw16InBrowser,
   developWasmHalf: developRaw16HalfInBrowser,
+  developNativeRecovery: async (file, ev, half) => (await import('../../providers/rawDevelop')).developRawRgb16Recovery(file, ev, half),
+  developWasmRecovery: developRaw16RecoveryInBrowser,
+  developWasmRecoveryFrom: (file, ev, seed, options) => developRaw16RecoveryFromInBrowser(file, ev, seed.picture.slice(0), seed.settings.slice(0), options),
+  recoveryOffset: recoveryOffsetInBrowser,
 };
 
 /**
@@ -89,7 +122,9 @@ function withLimitHalf(work: Promise<HalfDeveloped>, timeoutMs: number | undefin
 export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): DevelopService {
   const route = (): DevelopRoute => (deps.native() ? 'native' : deps.web() ? 'wasm' : 'none');
   /** The decoder's own options, without ours. */
-  const wasmOptions = ({ onFallback: _told, ...rest }: DevelopOptions): RawAskOptions => rest;
+  const wasmOptions = ({ onFallback: _told, recoveryEv: _ev, recoverySeed: _seed, ...rest }: DevelopOptions): RawAskOptions => rest;
+  const recoveryOf = (options: DevelopOptions): number | undefined =>
+    typeof options.recoveryEv === 'number' && Number.isFinite(options.recoveryEv) && options.recoveryEv < 0 ? options.recoveryEv : undefined;
   /**
    * The native develop; when it fails and WebAssembly can run here, `fallback` once (the caller is told first). With no
    * WebAssembly decoder the native error stands. The fallback's own failure is the develop's failure: no second try.
@@ -105,6 +140,13 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
   };
   const developFull = async (file: Blob, options: DevelopOptions = {}): Promise<ArrayBuffer> => {
     const via = route();
+    const ev = recoveryOf(options);
+    if (ev !== undefined) {
+      const wasm = async () => (await deps.developWasmRecovery(file, ev, false, wasmOptions(options))).picture;
+      if (via === 'native') return nativeThen(async () => (await withLimit(deps.developNativeRecovery(file, ev, false), options.timeoutMs)).picture, options, wasm);
+      if (via === 'wasm') return wasm();
+      throw new Error('This build cannot bring highlights back here.');
+    }
     if (via === 'native') {
       return nativeThen(() => withLimit(deps.developNative(file), options.timeoutMs), options, () => deps.developWasm(file, wasmOptions(options)));
     }
@@ -113,10 +155,22 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
   };
   const developFullFrom = async (native: () => Promise<ArrayBuffer>, original: () => Promise<Blob>, options: DevelopOptions = {}): Promise<ArrayBuffer> => {
     if (route() !== 'native') return developFull(await original(), options);
-    return nativeThen(() => withLimit(native(), options.timeoutMs), options, async () => deps.developWasm(await original(), wasmOptions(options)));
+    // `native` is the caller's: a linked original's developFullNative, or developRecoveryNative when `recoveryEv` is set.
+    const ev = recoveryOf(options);
+    return nativeThen(() => withLimit(native(), options.timeoutMs), options, async () => (ev !== undefined
+      ? (await deps.developWasmRecovery(await original(), ev, false, wasmOptions(options))).picture
+      : deps.developWasm(await original(), wasmOptions(options))));
   };
   const developHalf = async (file: Blob, options: DevelopOptions = {}): Promise<HalfDeveloped> => {
     const via = route();
+    const ev = recoveryOf(options);
+    if (ev !== undefined) {
+      const seed = options.recoverySeed;
+      const wasm = () => (seed ? deps.developWasmRecoveryFrom(file, ev, seed, wasmOptions(options)) : deps.developWasmRecovery(file, ev, true, wasmOptions(options)));
+      if (via === 'native') return nativeThen(() => withLimitHalf(deps.developNativeRecovery(file, ev, true), options.timeoutMs), options, wasm);
+      if (via === 'wasm') return wasm();
+      throw new Error('This build cannot bring highlights back here.');
+    }
     if (via === 'wasm') return deps.developWasmHalf(file, wasmOptions(options));
     if (via === 'native') {
       // The native half develop (every core, a quarter of the pixels); its fallback is WebAssembly's half, the same develop.
@@ -130,6 +184,7 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
     developFull,
     developFullFrom,
     developHalf,
+    recoveryOffset: async (file) => (deps.web() ? deps.recoveryOffset(file) : null),
   };
 }
 

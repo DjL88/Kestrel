@@ -31,6 +31,7 @@ import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { brightDetail } from './brightDetail';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { eyeModel } from './eyeModel';
@@ -401,6 +402,7 @@ export const source = {
   ...hybrid,
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
+  ...brightDetail,
   ...cloudAnalyse,
   ...ownAi,
   ...eyeModel,

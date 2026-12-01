@@ -128,7 +128,8 @@ export function EditPicture({
 
   // Full detail's words tick each second while it is being made, so the time shown is never frozen.
   const [clock, setClock] = useState(() => now());
-  const making = detailProgress?.step === 'developing' || detailProgress?.step === 'staging';
+  const bright = edit.brightDetail ?? null;
+  const making = detailProgress?.step === 'developing' || detailProgress?.step === 'staging' || !!bright;
   useEffect(() => {
     if (!making) return undefined;
     setClock(now());
@@ -245,6 +246,14 @@ export function EditPicture({
         {(after || draft) && (
           <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
             {detailSaid && !before ? detailSaid.word : render.word}
+          </span>
+        )}
+        {bright && (
+          // Highlights being brought back: the time so far (never a frozen 0%), an estimated bar, and that editing goes on.
+          <span className="v3-bright-word" role="status" data-testid="v3-bright-detail" title={T.brightDetailKeepEditing}>
+            <span>{say('brightDetailBringing', { seconds: Math.max(0, Math.round((clock - bright.startedAt) / 1000)) })}</span>
+            <progress className="v3-bright-progress" max={1} aria-label={T.brightDetailKeepEditing}
+              value={Math.min(0.95, Math.max(0, (clock - bright.startedAt) / Math.max(1, bright.expectedMs)))} />
           </span>
         )}
         {screenSaid && <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span>}

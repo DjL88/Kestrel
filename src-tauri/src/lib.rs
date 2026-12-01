@@ -581,6 +581,58 @@ fn sized_rgb16(width: u32, height: u32, picture: &[u8]) -> Vec<u8> {
     out
 }
 
+/// The recovery develop (`kestrel_raw::develop_rgb16_recovery`: highlights brought back, src/core/highlightRecovery.ts),
+/// natively on every core: the same picture as the WebAssembly `kr_develop16_recovery`. Body: the RAW file, as
+/// `develop_raw_rgb16` takes it (raw bytes, or base64 on Android). Headers: `x-kestrel-recovery-ev` (thousandths of an EV,
+/// -3000 to -1, the WebAssembly develop's rounding) and `x-kestrel-half` ("1": the half-size editing copy, laid out as
+/// `develop_raw_rgb16_half` returns it, the full develop's size first; otherwise the full-size picture as
+/// `develop_raw_rgb16` returns it). The original is only read.
+#[tauri::command]
+async fn develop_raw_rgb16_recovery(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let header = |name: &str| request.headers().get(name).and_then(|value| value.to_str().ok()).map(str::to_owned);
+    let ev = recovery_ev_from_header(header("x-kestrel-recovery-ev").as_deref())?;
+    let half = header("x-kestrel-half").as_deref() == Some("1");
+    let bytes = sent_file::bytes(request.body())?;
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        kestrel_raw::develop_rgb16_recovery(&bytes, ev, half).map(|(image, (width, height))| {
+            let picture = kestrel_raw::rgb16_bytes(&image);
+            if half { sized_rgb16(width, height, &picture) } else { picture }
+        })
+    })
+        .await
+        .map_err(|_| "This RAW file could not be read.".to_string())??;
+    Ok(tauri::ipc::Response::new(out))
+}
+
+/// `develop_raw_rgb16_at` for the recovery develop at full size (an export of a linked desktop original with its
+/// highlights brought back): the app reads the original itself and holds the picture for `developed_take`, in pieces.
+/// `ev_milli` as `x-kestrel-recovery-ev`. Returns the ticket and the picture's length in bytes.
+#[cfg(desktop)]
+#[tauri::command]
+async fn develop_raw_rgb16_recovery_at(app: tauri::AppHandle, path: String, size: u64, ev_milli: i32) -> Result<(u64, u64), String> {
+    let ev = recovery_ev_from_header(Some(&ev_milli.to_string()))?;
+    let path = std::path::PathBuf::from(path);
+    let scope = app.fs_scope();
+    let picture = tauri::async_runtime::spawn_blocking(move || {
+        // Only a path inside the scope the person granted (import_io::read_granted), read-only.
+        let bytes = import_io::read_granted(&path, size, &|path| scope.is_allowed(path))?;
+        kestrel_raw::develop_rgb16_recovery(&bytes, ev, false).map(|(image, _)| kestrel_raw::rgb16_bytes(&image))
+    })
+        .await
+        .map_err(|_| "This RAW file could not be read.".to_string())??;
+    let length = picture.len() as u64;
+    Ok((app.state::<developed::Developed>().put(picture), length))
+}
+
+/// The recovery's exposure offset from its header: thousandths of an EV, below 0, at most 3 EV.
+fn recovery_ev_from_header(value: Option<&str>) -> Result<f32, String> {
+    let milli: i32 = value.and_then(|v| v.trim().parse().ok()).ok_or_else(|| "The highlight recovery amount is missing.".to_string())?;
+    if !(-3000..0).contains(&milli) {
+        return Err("The highlight recovery amount is out of range.".into());
+    }
+    Ok(milli as f32 / 1000.0)
+}
+
 /// Experimental: develop a RAW file straight to a 16-bit TIFF (see `raw_precision.rs`). Nikon HE/HE* goes through the
 /// same sensor decode as the editor (`nikon_he.rs`). No colour profile yet; refuses rather than silently falling back to
 /// 8-bit. Offered as an extra download, not the default editing path, until ICC handling is in place.
@@ -697,7 +749,7 @@ pub fn run() {
     #[cfg(mobile)]
     let builder = builder
         .manage(resource_sample::Sampler::new())
-        .invoke_handler(tauri::generate_handler![set_landscape_allowed, develop_raw_rgb16, develop_raw_rgb16_half, resource_sample]);
+        .invoke_handler(tauri::generate_handler![set_landscape_allowed, develop_raw_rgb16, develop_raw_rgb16_half, develop_raw_rgb16_recovery, resource_sample]);
 
     // iOS: make the web view cover the whole window once the page has loaded and again when the window changes size
     // (turning the phone). Nothing in the page calls this any more (the old orientation provider went with the previous
@@ -740,7 +792,7 @@ pub fn run() {
         .manage(local_vision::VisionState::default())
         .manage(native_models::NativeModels::default())
         .manage(resource_sample::Sampler::new())
-        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_at, developed_take, developed_drop, develop_raw_rgb16_half, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove, secrets::secret_get, secrets::secret_set, secrets::secret_delete])
+        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_at, developed_take, developed_drop, develop_raw_rgb16_half, develop_raw_rgb16_recovery, develop_raw_rgb16_recovery_at, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove, secrets::secret_get, secrets::secret_set, secrets::secret_delete])
         .menu(|app| app_menu::build(app))
         .on_menu_event(|app, event| {
             let id = event.id().0.clone();
@@ -788,5 +840,19 @@ mod open_with_tests {
         assert!(!is_photo(&dir.join("missing.jpg")), "a path that does not exist is ignored");
         assert!(!is_photo(&dir), "a folder is ignored");
         std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod recovery_header_tests {
+    use super::recovery_ev_from_header;
+
+    #[test]
+    fn the_recovery_amount_is_thousandths_below_zero_and_at_most_three_ev() {
+        assert_eq!(recovery_ev_from_header(Some("-1875")), Ok(-1.875));
+        assert_eq!(recovery_ev_from_header(Some(" -3000 ")), Ok(-3.0));
+        for bad in [None, Some(""), Some("0"), Some("12"), Some("-3001"), Some("-1.5"), Some("x")] {
+            assert!(recovery_ev_from_header(bad).is_err(), "{bad:?}");
+        }
     }
 }

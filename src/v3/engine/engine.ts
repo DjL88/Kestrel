@@ -30,10 +30,12 @@ import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
 import { rangedMeasureInputs } from './rangedMeasure';
 import { closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { regionFor, regionSafe } from './regionDetail';
-import { createDevelopService, pipelineDevelops } from './developService';
+import { createDevelopService, pipelineDevelops, type RecoverySeed } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type HalfDeveloped, type PixelSize } from './rawSource';
-import { takeDevelopedAhead } from './developAhead';
+import { isHalfDeveloped, takeDevelopedAhead } from './developAhead';
+import { parseRgb16 } from '../../core/master16';
+import { autoWantsRecovery, pulledForRecovery, pureWhiteShare, recoveryEvOf, RECOVERY_ANY_WHITE, withRecovery } from '../../core/highlightRecovery';
 import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
@@ -86,6 +88,8 @@ const ADMIT_SLICE_MS = 8;
 const REGROUP_DELAY_MS = 300;
 /** A short pause after a change before the exact render is asked for: a newer change in it replaces the render. */
 export const RENDER_DELAY_MS = 30;
+/** A re-develop for a changed recovery waits this long after the last step, so a slider drag develops once (highlightRecovery.ts). */
+export const REDEVELOP_DELAY_MS = 600;
 /** How long a background pick must stay on screen before its JPEG is upgraded: photos passed through get no render. */
 export const UPGRADE_SETTLE_MS = 400;
 const MEASURE_TIMEOUT_MS = 60_000;
@@ -173,6 +177,15 @@ interface Rec {
   subjects?: { classical: V3AutoResult; outline: V3AutoResult; classicalMask: string | null; outlineMask: string | null; offered: boolean };
   /** The late outline has been asked for (once per analysis). */
   outlineAsked?: boolean;
+  /** The recovery develop the worker's working copy was made with (highlightRecovery.ts); undefined = the default develop. */
+  developedEv?: number;
+  /** The decoder's recovery offset for this RAW: undefined = not asked yet, null = nothing to bring back or cannot say. */
+  recoveryOffset?: number | null;
+  /** Auto's suggestion to bring the highlights back (the offset), once measured: kept across re-analyses. */
+  recoverySuggested?: number;
+  /** A re-develop for a changed recovery is waiting (debounced), and when it was asked for (for 'v3:highlights-back'). */
+  redevelopTimer?: ReturnType<typeof setTimeout> | null;
+  recoveryAskedAt?: number;
 }
 
 const emptyEdit = (): V3EditState => ({
@@ -386,14 +399,60 @@ export function createV3Engine(): V3Engine {
   const markedDevelop = <F extends ((id: string, signal: AbortSignal) => Promise<unknown>) | undefined>(run: F): F => (run
     ? ((id: string, signal: AbortSignal) => { mark('v3:pipeline-develop', { id }); return run(id, signal); }) as F
     : run);
+  /**
+   * Pre-warm for highlights (src/core/highlightRecovery.ts): when the pipeline's half develop of a likely pick or a pick
+   * is pure white enough that Auto will suggest bringing the highlights back, the offset is read and the half-size
+   * recovery made too, on the decoder's background worker and only while that photo is still wanted, so Auto then swaps
+   * it in with no develop to wait for. At most RECOVERY_SEEDS are kept (about 70 MB each on a Z 8).
+   */
+  const prewarmedRecovery = new Map<string, { ev: number; half: Promise<HalfDeveloped | null> }>();
+  const wanted = (id: string) => { const rec = byId.get(id); return !!rec && !disposed && (rec.photo.picked || likely.has(id)); };
+  const prewarmRecovery = async (rec: Rec, seed: RecoverySeed | null) => {
+    let offset: number | null = null;
+    try { offset = await develop.recoveryOffset(await bytesOf(rec)); } catch { offset = null; }
+    if (rec.recoveryOffset === undefined) rec.recoveryOffset = typeof offset === 'number' && offset < 0 ? offset : null;
+    const ev = rec.recoveryOffset;
+    mark('v3:recovery-offset', { id: rec.id, ev, prewarm: true });
+    if (typeof ev !== 'number' || !wanted(rec.id) || rec.history) return; // already being edited: Auto's own path follows
+    const startedAt = now();
+    // Kept while it runs too, so an edit asking for the same recovery meanwhile waits for this one instead of making a second.
+    const half = bytesOf(rec)
+      .then((file) => develop.developHalf(file, { recoveryEv: ev, ...(seed ? { recoverySeed: seed } : {}), background: true, timeoutMs: developTimeoutMs(rec.file.size) }))
+      .then((made) => { measureSince('v3:recovery-prewarm', startedAt, { id: rec.id, ev }); return made; })
+      .catch(() => null); // the edit's own path develops it when asked
+    prewarmedRecovery.delete(rec.id);
+    prewarmedRecovery.set(rec.id, { ev, half });
+    while (prewarmedRecovery.size > RECOVERY_SEEDS) prewarmedRecovery.delete(prewarmedRecovery.keys().next().value as string);
+    if (!(await half) || !wanted(rec.id)) { if (prewarmedRecovery.get(rec.id)?.half === half) prewarmedRecovery.delete(rec.id); }
+  };
+  const afterPipelineDevelop = <R extends (id: string, signal: AbortSignal) => Promise<unknown>>(run: R | undefined): R | undefined => {
+    if (!run) return run;
+    return (async (id: string, signal: AbortSignal) => {
+      const result = await run(id, signal);
+      const rec = byId.get(id);
+      if (rec?.kind === 'raw' && isHalfDeveloped(result) && wanted(id)) {
+        try {
+          const picture = parseRgb16(result.picture, true);
+          if (autoWantsRecovery(pureWhiteShare(picture))) {
+            // The browser keeps the default half develop and its frame settings, so the recovery is one develop; the apps'
+            // native recovery needs none (it is quick on every core).
+            const seed = result.settings && develop.route() === 'wasm' ? { picture: result.picture.slice(0), settings: result.settings.slice(0) } : null;
+            if (seed) keepSeed(id, seed);
+            void prewarmRecovery(rec, seed);
+          }
+        } catch { /* not a picture this can read: nothing pre-warmed */ }
+      }
+      return result;
+    }) as R;
+  };
   const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
     ...runners,
-    develop: develop.route() === 'native' ? nativePrewarmDevelop : !pipelineDevelops(develop.route()) ? undefined : markedDevelop(withHybridHalfDevelop(runners.develop, {
+    develop: develop.route() === 'native' ? afterPipelineDevelop(nativePrewarmDevelop) : !pipelineDevelops(develop.route()) ? undefined : afterPipelineDevelop(markedDevelop(withHybridHalfDevelop(runners.develop, {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
       batch: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
-    }, serviceAbout)),
+    }, serviceAbout))),
   });
   const pipeline = createPhotoPipeline({
     plan: poolPlan(),
@@ -1409,13 +1468,42 @@ export function createV3Engine(): V3Engine {
    * picture is a smaller develop (`pixels`; absent: the worker reads it from the picture). A RAW edit opens the half-size
    * develop (fast; the working copy is 2560 px either way, rawSource.ts); a RAW export always opens the full develop.
    */
-  const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
+  /**
+   * The default half develop and its camera look for the last few RAWs opened in the browser (about 70 MB each on a Z 8):
+   * a half-size recovery is then made from them with one develop instead of two (developService.ts `recoverySeed`).
+   * Let go once the analysis finds nothing blown (afterDevelop), and never more than RECOVERY_SEEDS at once.
+   */
+  const recoverySeeds = new Map<string, RecoverySeed>();
+  /** How long the last recovery re-develop took here, for the progress bar's estimate (the seconds shown are real). */
+  let expectedRecoveryMs = develop.route() === 'native' ? 8_000 : 20_000;
+  const RECOVERY_SEEDS = 2;
+  const keepSeed = (id: string, seed: RecoverySeed) => {
+    recoverySeeds.delete(id);
+    recoverySeeds.set(id, seed);
+    while (recoverySeeds.size > RECOVERY_SEEDS) recoverySeeds.delete(recoverySeeds.keys().next().value as string);
+  };
+
+  /** A pre-warmed half-size recovery for this photo at this offset, taken (used once). */
+  const takePrewarmedRecovery = async (id: string, ev: number): Promise<HalfDeveloped | null> => {
+    const kept = prewarmedRecovery.get(id);
+    if (!kept || kept.ev !== ev) return null;
+    prewarmedRecovery.delete(id);
+    const half = await kept.half;
+    mark('v3:recovery-prewarmed', { id, ev, used: !!half });
+    return half;
+  };
+
+  const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize; recoveryEv?: number }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
     // A RAW export on desktop: the app develops the linked original from disk itself, so the RAW is neither read into this
     // page nor sent back across the bridge (about a second and 60 MB for a Z 8 photo). Same develop, same picture.
     const linked = isLinked(rec.file) ? rec.file : null;
-    const atDisk = forExport && rec.kind === 'raw' && canDevelopRaw && develop.route() === 'native' && linked?.developFullNative ? linked : null;
+    // Highlights brought back (the recipe's develop input, highlightRecovery.ts): the edit, the 100% view and the export all
+    // develop with it (natively in the apps, WebAssembly in the browser); a linked original is developed from disk with it.
+    const recoveryEv = rec.kind === 'raw' ? recoveryEvOf(currentRecipe(rec)) : undefined;
+    const atDisk = forExport && rec.kind === 'raw' && canDevelopRaw && develop.route() === 'native'
+      && (recoveryEv === undefined ? linked?.developFullNative : linked?.developRecoveryNative) ? linked : null;
     // (An empty stand-in then: an export only takes the full develop, and never falls back to the embedded preview.)
     const file = atDisk ? new File([], rec.file.name) : await bytesOf(rec);
     if (rec.kind === 'raw') {
@@ -1430,17 +1518,26 @@ export function createV3Engine(): V3Engine {
           // and the photo says so. Still the sensor's own data, so still fromSensor.
           let portable = false;
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
+          // With the highlights brought back, the pipeline's half develop (the default one) is not used.
+          const fromDisk = atDisk ? (recoveryEv === undefined ? () => atDisk.developFullNative!() : () => atDisk.developRecoveryNative!(recoveryEv)) : null;
           const opened = await developRawFor(forExport, {
-            full: () => (atDisk
-              ? develop.developFullFrom(() => atDisk.developFullNative!(), () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback })
-              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback })).catch(timedOut),
+            full: () => (atDisk && fromDisk
+              ? develop.developFullFrom(fromDisk, () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback, recoveryEv })
+              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
-            half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
+            half: async () => (recoveryEv === undefined ? await developedAhead(rec.id, file.size) : await takePrewarmedRecovery(rec.id, recoveryEv))
+              ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback, recoveryEv, ...(recoveryEv !== undefined && recoverySeeds.has(rec.id) ? { recoverySeed: recoverySeeds.get(rec.id) } : {}) }).catch(timedOut),
           }, rec.fullPixels);
+          // A default half develop with its frame settings (its camera look): kept (copied, as the picture is handed to the
+          // edit worker) for a recovery.
+          if (recoveryEv === undefined && opened.develop === 'half' && opened.settings) keepSeed(rec.id, { picture: opened.buffer.slice(0), settings: opened.settings.slice(0) });
           if (opened.pixels) rec.fullPixels = opened.pixels;
           if (opened.settings) rec.frameSettings = opened.settings;
           const { buffer } = opened;
-          return { source: { buffer }, transfer: [buffer], fromSensor: true, message: portable ? 'msgDevelopedPortable' : null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
+          return {
+            source: { buffer }, transfer: [buffer], fromSensor: true, message: portable ? 'msgDevelopedPortable' : null,
+            ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}), ...(recoveryEv !== undefined ? { recoveryEv } : {}),
+          };
         } catch (error) {
           // An export is never made from the camera's embedded preview: it says the RAW could not be developed.
           if (forExport) throw new Error(keyOf(error, '') === 'msgDevelopTimedOut' ? 'msgDevelopTimedOut' : 'msgExportRawFailed');
@@ -1484,13 +1581,24 @@ export function createV3Engine(): V3Engine {
   /** Which lane analyses this photo: the foreground for the photo on screen or one asked for now, else the background. */
   const analyseLane = (rec: Rec): Lane => (rec.urgent || rec.id === focusId ? 'foreground' : 'background');
 
-  const editOne = async (rec: Rec) => {
+  /**
+   * `inPlace`: a re-develop for highlights brought back or let go (redevelopInPlace). The photo stays ready and editable on
+   * the develop it has, says what is happening (`brightDetail`), and the new develop is swapped in when it is analysed; if
+   * it fails, the photo keeps the develop it had and says so.
+   */
+  const editOne = async (rec: Rec, inPlace = false) => {
     if (!live(rec)) return;
-    const lane = analyseLane(rec);
+    const lane: Lane = inPlace ? 'foreground' : analyseLane(rec);
     const askedNow = rec.urgent;
     rec.urgent = false;
     const wasRaw = rec.kind === 'raw';
-    setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
+    const startedAt = now();
+    const failInPlace = () => {
+      rec.recoveryAskedAt = undefined;
+      if (live(rec)) setEdit(rec, { brightDetail: null, message: 'msgBrightDetailFailed' });
+    };
+    if (inPlace) setEdit(rec, { brightDetail: { startedAt, expectedMs: expectedRecoveryMs }, message: null });
+    else setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
     let opened;
     // A kept full-detail stage keeps no unstaged copy beside this develop (at most two full-size pictures at once).
     trimDetailForRoom();
@@ -1498,19 +1606,20 @@ export function createV3Engine(): V3Engine {
     try {
       opened = await openSource(rec, false);
     } catch (error) {
+      if (inPlace) { failInPlace(); return; }
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgRawDevelopFailed') });
       return;
     }
     if (!live(rec)) return;
     // Set aside while it was developing: the edit is let go here (no analyse of a photo the person has put aside), unless
     // it is on screen or a save needs it. Its develop could not be stopped once started; it is not kept.
-    if (setAside(rec) && !askedNow) {
+    if (setAside(rec) && !askedNow && !inPlace) {
       mark('v3:edit-let-go', { id: rec.id, why: 'set-aside' });
       const shown = rec.photo.edit.auto?.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready';
       setEdit(rec, { status: rec.photo.edit.afterUrl ? shown : 'none', progress: 0 });
       return;
     }
-    setEdit(rec, { status: 'editing', progress: 0.2, timing: { ...rec.photo.edit.timing, developMs: now() - developAt } });
+    if (!inPlace) setEdit(rec, { status: 'editing', progress: 0.2, timing: { ...rec.photo.edit.timing, developMs: now() - developAt } });
     const job = (nextJob += 1);
     const base: EditStep | null = rec.history?.present
       ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual, off: rec.restoredOff, framing: rec.restoredFraming } : null);
@@ -1531,8 +1640,9 @@ export function createV3Engine(): V3Engine {
         recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
         outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
-      }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
+      }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec) && !inPlace) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
+      if (inPlace) { failInPlace(); return; }
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: keyOf(error, 'msgEditFailed') });
       return;
     } finally {
@@ -1540,9 +1650,11 @@ export function createV3Engine(): V3Engine {
     }
     const analyseMs = now() - analyseAt;
     if (reply.type !== 'analysed') {
+      if (inPlace) { failInPlace(); return; }
       if (live(rec)) setEdit(rec, { status: 'failed', progress: 0, message: 'msgEditFailed' });
       return;
     }
+    if (inPlace) expectedRecoveryMs = Math.round(now() - startedAt);
     if (!live(rec)) { closeBitmap(reply.bitmap); return; }
     // The background lane hands its working copy (and the denoised stage) to the foreground lane: never developed twice.
     if (reply.working) {
@@ -1564,7 +1676,10 @@ export function createV3Engine(): V3Engine {
     rec.restoredManual = undefined;
     rec.restoredOff = undefined;
     rec.restoredFraming = null;
-    const auto: V3AutoResult = reply.auto;
+    rec.developedEv = opened.recoveryEv;
+    // Auto's suggestion to bring the highlights back, once measured, stays part of Auto's recipe after re-analyses
+    // (which measure the recovered develop, so would not suggest it again).
+    const auto: V3AutoResult = rec.recoverySuggested !== undefined ? { ...reply.auto, recipe: withRecovery(reply.auto.recipe, rec.recoverySuggested) } : reply.auto;
     if (reply.bitmap) { closeBitmap(rec.exact); rec.exact = reply.bitmap; rec.exactSeq += 1; }
     setEdit(rec, {
       status: auto.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready', progress: 1, auto, recipe: rec.history.present.recipe, strength: rec.strength,
@@ -1573,7 +1688,7 @@ export function createV3Engine(): V3Engine {
       // Exact only with the exact picture: the background lane sends a JPEG alone, which is a Preview until upgraded.
       renderState: reply.bitmap ? 'exact' : 'preview', exactAt: reply.bitmap ? now() : null, exactSeq: rec.exactSeq,
       autoParts: partsState(auto.recipe, rec.history.present.off), framing: rec.history.present.framing ?? null,
-      timing: { ...rec.photo.edit.timing, analyseMs },
+      timing: { ...rec.photo.edit.timing, analyseMs }, brightDetail: null,
     });
     persist(rec);
     // A change made while it was developing: show it now.
@@ -1585,6 +1700,73 @@ export function createV3Engine(): V3Engine {
     rec.subjects = undefined;
     rec.outlineAsked = false;
     void lateOutline(rec);
+    afterDevelop(rec, opened.fromSensor, auto.whiteShare);
+  };
+
+  // ---------------------------------------------------------------- highlights back (src/core/highlightRecovery.ts)
+
+  /** After an analysis: say how long bringing the highlights back took, follow a recipe that changed meanwhile, and ask for the offset once. */
+  const afterDevelop = (rec: Rec, fromSensor: boolean, whiteShare: number | undefined) => {
+    // From the step that brought the highlights back (or let them go) to its develop analysed: 'v3:highlights-back'.
+    if (rec.recoveryAskedAt !== undefined && recoveryEvOf(currentRecipe(rec)) === rec.developedEv) {
+      measureSince(rec.developedEv !== undefined ? 'v3:highlights-back' : 'v3:highlights-default', rec.recoveryAskedAt, { id: rec.id, ev: rec.developedEv ?? 0 });
+      rec.recoveryAskedAt = undefined;
+    }
+    if (recoveryEvOf(currentRecipe(rec)) !== rec.developedEv) scheduleRedevelop(rec);
+    // Nothing blown here: no recovery will be asked for, so its kept default develop is let go.
+    if (rec.developedEv === undefined && (whiteShare ?? 0) < RECOVERY_ANY_WHITE) recoverySeeds.delete(rec.id);
+    if (rec.kind === 'raw' && fromSensor && rec.recoveryOffset === undefined && (whiteShare ?? 0) >= RECOVERY_ANY_WHITE) void findRecoveryOffset(rec, whiteShare);
+    // Pre-warm already read the offset: offered now, with no second read of the file.
+    else if (rec.kind === 'raw' && fromSensor && typeof rec.recoveryOffset === 'number' && rec.recoverySuggested === undefined) offerRecovery(rec, whiteShare);
+  };
+
+  /**
+   * The decoder's offset for this RAW, read once from the sensor data on the background worker. Auto then suggests the
+   * recovery develop when enough of the photo is pure white, and applies it (one Undo step) when Auto is what the photo
+   * shows; Highlights pulled down hard asks for it too (applyStep). Nothing changes when there is nothing to bring back.
+   */
+  const findRecoveryOffset = async (rec: Rec, whiteShare: number | undefined) => {
+    rec.recoveryOffset = null; // asked: never twice at once
+    let offset: number | null = null;
+    try {
+      offset = await develop.recoveryOffset(await bytesOf(rec));
+    } catch {
+      offset = null;
+    }
+    rec.recoveryOffset = typeof offset === 'number' && offset < 0 ? offset : null;
+    mark('v3:recovery-offset', { id: rec.id, ev: rec.recoveryOffset, whiteShare });
+    offerRecovery(rec, whiteShare);
+  };
+
+  /** With the offset known: Auto's suggestion, applied when Auto is what the photo shows; or the person's Highlights pull. */
+  const offerRecovery = (rec: Rec, whiteShare: number | undefined) => {
+    if (typeof rec.recoveryOffset !== 'number' || !live(rec) || !rec.history) return;
+    const auto = rec.photo.edit.auto;
+    if (auto && autoWantsRecovery(whiteShare)) {
+      rec.recoverySuggested = rec.recoveryOffset;
+      setEdit(rec, { auto: { ...auto, recipe: withRecovery(auto.recipe, rec.recoveryOffset) }, autoParts: partsState(withRecovery(auto.recipe, rec.recoveryOffset), rec.history.present.off) });
+    }
+    const present = rec.history.present;
+    if (recoveryEvOf(present.recipe) !== undefined) return;
+    const byAuto = rec.recoverySuggested !== undefined && present.strength > 0 && !present.off?.includes('highlights');
+    if (byAuto || pulledForRecovery(present.recipe)) applyStep(rec, { ...present, recipe: withRecovery(present.recipe, rec.recoveryOffset) });
+  };
+
+  /** Develop again for a changed recovery, once the steps settle (a slider drag is many steps): the recipe and its Undo history are kept. */
+  const scheduleRedevelop = (rec: Rec) => {
+    if (rec.redevelopTimer) clearTimeout(rec.redevelopTimer);
+    rec.recoveryAskedAt ??= now();
+    rec.redevelopTimer = setTimeout(() => {
+      rec.redevelopTimer = null;
+      if (!live(rec) || recoveryEvOf(currentRecipe(rec)) === rec.developedEv) { rec.recoveryAskedAt = undefined; return; }
+      const status = rec.photo.edit.status;
+      if (status === 'queued' || status === 'developing' || status === 'editing' || rec.photo.edit.brightDetail) return; // afterDevelop follows it when that one lands
+      mark('v3:recovery-develop', { id: rec.id, ev: recoveryEvOf(currentRecipe(rec)) ?? 0 });
+      // Edit is never blocked: a photo that is ready keeps its develop on screen and editable while the new one is made.
+      if ((status === 'ready' || status === 'left-as-shot') && rec.history) { void editOne(rec, true); return; }
+      rec.urgent = true;
+      queueEdit(rec, true);
+    }, REDEVELOP_DELAY_MS);
   };
 
   /**
@@ -2004,6 +2186,8 @@ export function createV3Engine(): V3Engine {
     rec.restoredOff = undefined;
     rec.restoredFraming = null;
     const before = rec.history.present.recipe;
+    // Highlights pulled down hard on a RAW with blown highlights: develop it with them brought back, in the same step.
+    if (rec.kind === 'raw' && typeof rec.recoveryOffset === 'number' && pulledForRecovery(step.recipe)) step = { ...step, recipe: withRecovery(step.recipe, rec.recoveryOffset) };
     rec.history.push(step, coalesce);
     showStep(rec, rec.history.present, before);
   };
@@ -2021,6 +2205,8 @@ export function createV3Engine(): V3Engine {
     setEdit(rec, patch);
     persist(rec);
     if (recipeChanged) scheduleRender(rec);
+    // Highlights brought back or let go (Auto, the pull, Undo, Reset): the working copy is developed again.
+    if (recipeChanged && rec.kind === 'raw' && rec.photo.edit.afterUrl && recoveryEvOf(step.recipe) !== rec.developedEv) scheduleRedevelop(rec);
     // A person's own step (a slider let go, Undo, Redo) is heard at once, not folded into the next frame: a step and an
     // Undo within one frame left the slider showing the undone value, its value prop never having changed.
     fire();
@@ -3033,7 +3219,8 @@ export function createV3Engine(): V3Engine {
     pipeline.clear();
     inPipeline.clear();
     if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
-    for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
+    for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); if (rec.redevelopTimer) clearTimeout(rec.redevelopTimer); closeBitmap(rec.exact); rec.exact = null; }
+    recoverySeeds.clear();
     leaveUpgrade();
     // Exports stop after the current file; running jobs end as stopped; receipts of finished ones go with the session.
     for (const stop of exportStops.values()) stop.abort();
