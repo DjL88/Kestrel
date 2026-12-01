@@ -41,8 +41,7 @@
       "pack": "bioclip2-image-fp16",
       "file": "bioclip2-image-fp16.onnx",
       "sha256": "6f4fede093651f33a83ea0a0061833e0e8245fe0e218e558230ee56ac77360de",
-      "bytes": 608152397,
-      "pending": true
+      "bytes": 608152397
     },
     {
       "pack": "bioclip2-image-fp16",
