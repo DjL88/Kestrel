@@ -258,8 +258,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: raw-samples
-          key: raw-samples-gate-v1
-      - name: Fetch the CC0 Nikon Z8 samples
+          key: raw-samples-gate-v2
+      - name: Fetch the CC0 Nikon Z8 and Z5 II samples
         if: steps.scope.outputs.run == 'true'
         run: node scripts/fetch-raw-samples.mjs --raw-gate
       - name: RAW quality gate (the web app's WebAssembly)
