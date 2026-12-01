@@ -26,10 +26,13 @@ import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../..
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
-import { developRaw16HalfInBrowser, developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable } from '../../providers/rawWasm';
+import { RawDevelopTimedOut } from '../../providers/rawWasm';
+import { createDevelopService } from './developService';
+import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { freeMemoryBytes } from '../../providers/nativeResourceSample';
+import { canNestWorkers } from '../../providers/desktopShell';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
@@ -37,10 +40,11 @@ import {
 import { openPhotoStore } from './persistence';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
+import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
-import type { EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply } from './protocol';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -164,7 +168,11 @@ export function createV3Engine(): V3Engine {
   const keys = new Map<string, Rec>();
   const listeners = new Set<() => void>();
   const store = openPhotoStore();
-  const canDevelopRaw = webRawAvailable();
+  // Native (every core) in the desktop app, WebAssembly in the browser (developService.ts).
+  const develop = createDevelopService();
+  const canDevelopRaw = develop.canDevelop();
+  // Informational only: what could run side by side here. One develop still runs at a time under the lock.
+  mark('v3:lane-budget', { route: develop.route(), ...laneBudget({ platform: develop.route() === 'native' ? 'desktop' : 'browser', cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : null }) });
   /** Unknown (null) until a HEIC has been decoded or has failed to decode. */
   let canDecodeHeic: boolean | null = null;
   let lastPick: V3PickSummary | null = null;
@@ -588,12 +596,12 @@ export function createV3Engine(): V3Engine {
    * A RAW with no embedded preview, measured from a picture developed from its sensor data. The develop is full size,
    * so it runs under the one-at-a-time lock, which is held until a measure worker of its own has shrunk the picture.
    */
-  const measureFromSensor = (rec: Rec, exif: V3Exif) => runHeavy(async () => {
+  const measureFromSensor = (rec: Rec, exif: V3Exif) => runHeavy(HEAVY.sensorMeasure, async () => {
     if (!live(rec)) return;
     let reply: MeasureReply;
     try {
       const file = await bytesOf(rec);
-      const sensor = await developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS });
+      const sensor = await develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS });
       if (!live(rec)) return;
       rec.fullPixels = rgb16Size(sensor) ?? rec.fullPixels;
       reply = await measureOnce({ type: 'measure', job: (nextJob += 1), file, name: rec.file.name, kind: rec.kind, sensor }, [sensor]);
@@ -939,6 +947,7 @@ export function createV3Engine(): V3Engine {
     const state = lanes[lane];
     if (state.worker) return state.worker;
     const worker = new Worker(new URL('./editWorker.ts', import.meta.url), { type: 'module', name: `inflight-v3-${lane}` });
+    worker.postMessage({ type: 'host', nestedWorkers: canNestWorkers() } satisfies EditHostMessage);
     worker.onmessage = (event: MessageEvent<EditReply>) => {
       const reply = event.data;
       const wait = state.waiting.get(reply.job);
@@ -988,34 +997,18 @@ export function createV3Engine(): V3Engine {
 
   // ---------------------------------------------------------------- the one-at-a-time lock for full-size pictures
 
-  let heavy: Promise<unknown> = Promise.resolve();
-  const runHeavy = <T>(work: () => Promise<T>): Promise<T> => {
-    const result = heavy.then(work, work);
-    heavy = result.catch(() => undefined);
-    return result;
-  };
+  // Served by class, then arrival (heavyLock.ts): 100%, then the photo on screen, export files, background edits, and
+  // last the sensor measure of a RAW with no preview. A running job is never pre-empted.
+  const heavy = createHeavyLock();
+  const runHeavy = <T>(cls: HeavyRank, work: () => Promise<T>): Promise<T> => heavy.run(cls, work);
 
   /** Take the lock and keep it until the returned release is called (the 100% detail stage lives that long). */
-  const holdHeavy = (): Promise<() => void> => new Promise((granted) => {
-    void runHeavy(() => new Promise<void>((release) => { granted(release); }));
-  });
+  const holdHeavy = (): Promise<() => void> => heavy.hold(HEAVY.detail);
 
   // ---------------------------------------------------------------- the drag pause (scheduler.ts)
 
+  // New background work waits while a slider is held and for 1 s after the last one (startWait, by the edit pump).
   let drag = idleDrag();
-  /** Resolves when new background work may start: no slider held, 1 s after the last one, editing not paused. */
-  const backgroundGate = async () => {
-    const asked = now();
-    for (;;) {
-      if (disposed) return;
-      const gate = backgroundMayStart(drag, now());
-      // The photo on screen goes first: the batch waits while its new picture is on its way (bounded, never for ever).
-      const focus = focusId ? byId.get(focusId)?.photo.edit ?? null : null;
-      if (gate.ok && !editPaused && yieldToFocus(focus, now() - asked)) { await new Promise((resolve) => setTimeout(resolve, 100)); continue; }
-      if (gate.ok && !editPaused) return;
-      await new Promise((resolve) => setTimeout(resolve, gate.ok ? 250 : Math.max(50, gate.waitMs)));
-    }
-  };
 
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
   const openSource = async (rec: Rec, forExport: boolean) => {
@@ -1034,7 +1027,7 @@ export function createV3Engine(): V3Engine {
    */
   const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
-    mark('v3:develop', { id: rec.id, count: developCount, forExport });
+    mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
     const file = await bytesOf(rec);
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
@@ -1042,9 +1035,10 @@ export function createV3Engine(): V3Engine {
           // The limit counts from when the decoder starts this file; a develop that runs past it is stopped, so the
           // next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
-          const opened = await developRawFor(forExport, {
-            full: () => developRaw16InBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
-            half: () => developRaw16HalfInBrowser(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+          // Desktop has no native half-size 16-bit develop yet: the native full develop (every core) is used for edits too.
+          const opened = await developRawFor(forExport || develop.route() === 'native', {
+            full: () => develop.developFull(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
+            half: () => develop.developHalf(file, { timeoutMs: DEVELOP_TIMEOUT_MS }).catch(timedOut),
           }, rec.fullPixels);
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
@@ -1176,15 +1170,55 @@ export function createV3Engine(): V3Engine {
 
   const partsState = (auto: PhotoEdit, off: readonly V3AutoPart[] | undefined) => autoPartsIn(auto).map((part) => ({ part, on: !(off ?? []).includes(part) }));
 
-  /** Exports (and Share saves) running now. While any runs, the edit queue waits for them. */
+  /** Drops queue entries no longer waiting for an edit, and gives the photo now at the head. */
+  const editQueueHead = (): Rec | undefined => {
+    for (;;) {
+      const rec = byId.get(editQueue[0]);
+      if (!editQueue.length || (rec && rec.photo.edit.status === 'queued')) return rec;
+      editQueue.shift();
+    }
+  };
+
+  /** Exports (and Share saves) running now. While any runs, background edits wait for them (startWait). */
   let exportsActive = 0;
-  const exportGate = () => new Promise<void>((resolve) => {
-    const check = () => {
-      if (disposed || exportsActive === 0 || byId.get(editQueue[0])?.exportWanted) resolve();
-      else setTimeout(check, 100);
-    };
-    check();
-  });
+
+  /**
+   * The pump's class, read when the slot comes free: that of the photo then at the head of the queue (heavyLock.ts).
+   * The photo on screen or one asked for now is class 1; a photo an export needs is edited as part of that export, class
+   * 2, alongside its files; other work is a background edit, class 3. So "an export goes first" is the lock's own order,
+   * not a second queue.
+   */
+  const pumpClass = (): HeavyClass => {
+    const head = editQueueHead();
+    if (!head) return HEAVY.backgroundEdit;
+    if (head.id === focusId) return HEAVY.focusedEdit;
+    if (head.exportWanted) return HEAVY.exportFile;
+    return analyseLane(head) === 'foreground' ? HEAVY.focusedEdit : HEAVY.backgroundEdit;
+  };
+
+  /**
+   * How long the photo at the head of the queue must wait before it may ask for the slot (0: it may start now). The photo
+   * on screen, one asked for now and one an export needs start at once. New background work waits while a slider is held
+   * (and a second after), while editing is paused, and while an export runs, so it cannot take the slot in the gap
+   * between two export files.
+   */
+  const startWait = (rec: Rec): number => {
+    if (rec.exportWanted || analyseLane(rec) === 'foreground') return 0;
+    const gate = backgroundMayStart(drag, now());
+    if (!gate.ok) return Math.max(50, gate.waitMs);
+    if (editPaused) return 250;
+    if (exportsActive > 0) return 100;
+    // The photo on screen goes first (#2064): the batch waits while its new picture is on its way, bounded by
+    // FOCUS_YIELD_MAX_MS from when this photo first asked, so a render that never lands cannot stop the batch.
+    const focus = focusId && focusId !== rec.id ? byId.get(focusId)?.photo.edit ?? null : null;
+    const asked = focusYieldSince.get(rec.id) ?? now();
+    if (yieldToFocus(focus, now() - asked)) { focusYieldSince.set(rec.id, asked); return 100; }
+    focusYieldSince.delete(rec.id);
+    return 0;
+  };
+  /** When each background photo first waited for the photo on screen (startWait), for the bounded yield. */
+  const focusYieldSince = new Map<string, number>();
+
   const settledEdit = (rec: Rec) => ['ready', 'left-as-shot', 'failed'].includes(rec.photo.edit.status);
 
   /** Edit a photo an export needs, ahead of the edit queue, and wait for it (or for the export to be stopped). */
@@ -1210,15 +1244,25 @@ export function createV3Engine(): V3Engine {
     if (pumping) return;
     pumping = true;
     try {
-      while (editQueue.length && !disposed) {
-        // An export goes first: while one runs, only the photos it needs are edited (they are put at the front).
-        if (exportsActive > 0 && !byId.get(editQueue[0])?.exportWanted) { await exportGate(); continue; }
-        // New background work waits while a slider is held (and a second after), or while editing is paused.
-        const head = byId.get(editQueue[0]);
-        if (head && analyseLane(head) === 'background' && !head.exportWanted) await backgroundGate();
-        const rec = byId.get(editQueue.shift() as string);
-        if (!rec || rec.photo.edit.status !== 'queued') continue;
-        await runHeavy(() => { started(rec); return editOne(rec); });
+      // Let the task that queued the work finish first. "Edit N picks" queues the picks and then opens Edit, which puts
+      // the first pick on screen (setFocus). A free slot is granted at once, so without this the first pick would start
+      // in the background lane before it is on screen, and its exact picture would never be drawn.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      while (editQueueHead() && !disposed) {
+        // Background work waits its turn (startWait); the head is read again each time, so a photo put on screen or one an
+        // export needs is not stuck behind it.
+        const wait = startWait(editQueueHead()!);
+        if (wait > 0) { await new Promise((resolve) => setTimeout(resolve, wait)); continue; }
+        // The head is taken only once the slot is granted, so a photo put on screen while the pump waits runs next.
+        await runHeavy(pumpClass, async () => {
+          const rec = editQueueHead();
+          if (!rec) return;
+          // The head may have changed while waiting: new background work still waits its turn (back round the loop).
+          if (startWait(rec) > 0) return;
+          editQueue.shift();
+          started(rec);
+          await editOne(rec);
+        });
       }
     } finally {
       pumping = false;
@@ -2021,7 +2065,7 @@ export function createV3Engine(): V3Engine {
           // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
           const framing = currentFraming(rec);
           const queuedAt = now();
-          const reply = await runHeavy(async () => {
+          const reply = await runHeavy(HEAVY.exportFile, async () => {
             measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
             if (signal?.aborted) throw new Error('msgExportCancelled');
             const opened = await openSource(rec, true);

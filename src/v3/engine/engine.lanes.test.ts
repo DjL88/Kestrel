@@ -6,11 +6,13 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
 import type { V3Engine, V3Measures } from '../contract';
 
 type Sent = { lane: string; job: EditJob };
 const sent: Sent[] = [];
+/** What each edit worker was told about its host before any job (EditHostMessage), by lane. */
+const hosts: { lane: string; message: EditHostMessage; before: number }[] = [];
 /** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
 const evicted = new Set<string>();
 /** While set, the stand-in foreground lane holds render replies here (a render still in flight) until they are let go. */
@@ -36,7 +38,8 @@ class FakeWorker {
     setTimeout(() => this.onmessage?.({ data }), 0);
   }
 
-  postMessage(message: EditJob | MeasureJob) {
+  postMessage(message: EditJob | MeasureJob | EditHostMessage) {
+    if (message.type === 'host') { hosts.push({ lane: this.lane, message, before: sent.filter((s) => s.lane === this.lane).length }); return; }
     if (this.kind === 'measure') {
       const job = message as MeasureJob;
       const measures: V3Measures = {
@@ -144,6 +147,8 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => sent.filter((s) => s.job.type === 'adopt').length === 2);
     assert.ok(sent.filter((s) => s.job.type === 'adopt').every((s) => s.lane === 'foreground'));
     await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
+    // In a browser a worker can start its own helpers, and each edit worker is told so before its first job.
+    assert.deepEqual(hosts.map((h) => [h.lane, h.message.nestedWorkers, h.before]).sort(), [['background', true, 0], ['foreground', true, 0]]);
   });
 
   await t.test('a background pick (a JPEG, no bitmap) reads Preview, never Exact', () => {
@@ -374,7 +379,7 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     assert.equal(engine.makeCopy('nope'), null);
   });
 
-  await t.test('a Share save goes ahead of the edit queue: the photo it needs is edited first, other edits wait', async () => {
+  await t.test('a Share save goes ahead of the edit queue: the photo it needs is edited first, background edits wait', async () => {
     engine.addFiles([jpeg('c.jpg'), jpeg('d.jpg')]);
     await settle(() => engine.snapshot().counts.measured === 4);
     const [c, d] = engine.snapshot().photos.filter((p) => p.name === 'c.jpg' || p.name === 'd.jpg').map((p) => p.id);
@@ -392,12 +397,34 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     });
     await settle(() => preparedStatus !== '');
     assert.equal(preparedStatus, 'ready', 'edited first, at the save\'s priority');
-    engine.editNow(d);
+    const status = () => engine.snapshot().photos.find((p) => p.id === d)!.edit.status;
+    // A background edit (the pick queue) waits while the save runs...
+    engine.setPicked(d, true);
+    engine.editPicks();
     await new Promise((resolve) => setTimeout(resolve, 400));
-    assert.equal(engine.snapshot().photos.find((p) => p.id === d)!.edit.status, 'queued', 'other edits wait while the save runs');
+    assert.equal(status(), 'queued', 'background edits wait while the save runs');
+    // ...but a photo asked for now goes ahead of it (heavyLock.ts: class 1 before an export's class 2).
+    engine.editNow(d);
+    await settle(() => status() === 'ready');
+    assert.equal(engine.snapshot().jobs.find((j) => j.id === id)?.status, 'running', 'while the save still runs');
     release();
     await settle(() => engine.snapshot().jobs.find((j) => j.id === id)?.status === 'done');
-    await settle(() => engine.snapshot().photos.find((p) => p.id === d)!.edit.status === 'ready');
+  });
+
+  await t.test('"Edit N picks" then Edit opening on the first pick in the same task: that pick is analysed in the foreground lane', async () => {
+    engine.addFiles([jpeg('first-pick.jpg')]);
+    await settle(() => Boolean(engine.snapshot().photos.find((p) => p.name === 'first-pick.jpg')?.measures));
+    const e = engine.snapshot().photos.find((p) => p.name === 'first-pick.jpg')!.id;
+    engine.setPicked(e, true);
+    const before = sent.length;
+    // PickBar queues the picks, then Edit mounts and puts the first pick on screen (React flushes that in a microtask).
+    engine.editPicks();
+    queueMicrotask(() => engine.setFocus(e));
+    await settle(() => engine.snapshot().photos.find((p) => p.id === e)!.edit.status === 'ready');
+    const analyses = sent.slice(before).filter((s) => s.job.type === 'analyse' && (s.job as { id: string }).id === e);
+    assert.deepEqual(analyses.map((s) => s.lane), ['foreground'], 'the photo on screen gets its exact picture, not a background hand-over');
+    assert.ok(engine.exactBitmap(e), 'its exact picture is there to draw');
+    engine.setFocus(null);
   });
 
   await t.test('a Share save is ONE job counting files: the engine export inside it adds no job, and its receipt lists formats', async () => {
