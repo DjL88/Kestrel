@@ -7,6 +7,10 @@
  * sits in the dock wrapper (right, left, floating or collapsed; the sheet on a phone). Every change is one Undo step,
  * on the top bar's Undo and Redo (or Ctrl/Cmd+Z). Saving is full size, never enlarged; see shareSave.ts.
  *
+ * Kept and repeated (V2 parity, 1 Dec 2026): each photo's set-up and finish stays with the photo after a reload
+ * (shareKeep.ts); "Save as: Files | ZIP"; "At each platform's size" (stated on every social format, off by default);
+ * "Save again" repeats the last Formats save with today's edits and settings (V2's Export again).
+ *
  * Video (owner-approved wireframes, 30 Nov 2026): a short silent MP4 of the photo or the picks, saved as an engine job in
  * the Jobs bar (VideoView.tsx, videoSave.ts). "Also show on the Formats canvas" puts a ▶ card beside the shapes.
  */
@@ -16,7 +20,7 @@ import {
   addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setVersion,
   type ApplyScope, type ShareFinish,
 } from '../../../core/shareDoc';
-import { PLATFORM_NAMES, SHARE_PRESETS, SOCIAL_PLATFORMS, parseRatio, planShape, printSizeName, ratioLabel, type SharePreset, type SharePresetId } from '../../../core/shareShapes';
+import { PLATFORM_NAMES, SHARE_PRESETS, SOCIAL_PLATFORMS, parseRatio, planShape, platformPixels, printSizeName, ratioLabel, type SharePreset, type SharePresetId } from '../../../core/shareShapes';
 import type { V3Engine, V3Photo, V3Snapshot } from '../../contract';
 import { CommitSlider } from '../CommitSlider';
 import { DockLayout } from '../dock/DockLayout';
@@ -26,7 +30,7 @@ import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout }
 import { Sheet } from '../Sheet';
 import { collagePage } from '../../../core/collage';
 import { layoutPhoto, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
-import { T, known, percent, say, type TextKey } from '../text';
+import { T, known, num, percent, say, type TextKey } from '../text';
 import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, type CarouselSettings } from './CarouselView';
 import { CollagePanelControls, CollageView, pageName, startCollage, type CollageState } from './CollageView';
 import { FinishPanel, type FinishTab } from './FinishPanel';
@@ -35,7 +39,7 @@ import { PlatformMark } from './PlatformLogo';
 import { colourOf, loadImage, type DrawSource } from './shareDraw';
 import { countFiles, saveCollage, saveCollagePdf, startCarouselSave, startShareSave, type SaveProgress } from './shareSave';
 import { pdfCheck } from '../collageEdit';
-import { useShareHistory, useSharePrefs } from './shareState';
+import { rememberSave, useKeptShares, useLastSave, useShareHistory, useSharePrefs } from './shareState';
 import { useReducedMotion } from '../useMedia';
 import { DEFAULT_VIDEO, picturesFor, type VideoSettings } from '../videoPlan';
 import { VideoCard, VideoPanelControls, VideoView, useVideoPreview, type VideoSupport } from './VideoView';
@@ -114,6 +118,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
   const history = useShareHistory();
   const { doc, change } = history;
   const [prefs, setPrefs] = useSharePrefs();
+  // Each photo's set-up comes back after a reload, and every change is kept (shareKeep.ts).
+  useKeptShares(picks, doc);
+  const lastSave = useLastSave();
   const [tab, setTab] = useState<FinishTab>('overlay');
   const [scope, setScope] = useState<ApplyScope>('selected');
   const [focus, setFocus] = useState<string | null>('frame');
@@ -209,21 +216,32 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
     }
   };
 
+  /** The Formats save of these photos (Save, and Save again with the last save's photos). */
+  const saveFormats = (ids: readonly string[]) => {
+    const photos = picks.filter((p) => ids.includes(p.id));
+    if (!photos.length) return;
+    rememberSave(photos.map((p) => p.id));
+    // Cloud processing off (the default): starts at once on this device. On: asks first (CloudConfirm.tsx).
+    cloudSave.save(photos, prefs.file, prefs.quality, (cloud) => {
+      setProgress(null);
+      // The closing words count files and the photos they come from ("Saved 3 files from 1 photo. Originals untouched.").
+      let id = '';
+      id = startShareSave(engine, photos, doc, {
+        file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud, zip: prefs.into === 'zip', platformSize: prefs.platformSize,
+      }, (words) => setEndWords({ jobId: id, words }));
+      setJobId(id);
+      const count = countFiles(doc, photos, prefs.overlayCopy);
+      tell('info', `${say('shareSavingJob', { count })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
+    });
+  };
+  const againIds = lastSave ? lastSave.filter((id) => picks.some((p) => p.id === id)) : [];
+
   const save = () => {
     if (mode === 'formats') {
-      const photos = picks.filter((p) => saveIds.includes(p.id));
-      // Cloud processing off (the default): starts at once on this device. On: asks first (CloudConfirm.tsx).
-      cloudSave.save(photos, prefs.file, prefs.quality, (cloud) => {
-        setProgress(null);
-        // The closing words count files and the photos they come from ("Saved 3 files from 1 photo. Originals untouched.").
-        let id = '';
-        id = startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud }, (words) => setEndWords({ jobId: id, words }));
-        setJobId(id);
-        tell('info', `${say('shareSavingJob', { count: fileCount })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
-      });
+      saveFormats(saveIds);
     } else if (mode === 'carousel') {
       setProgress(null);
-      setJobId(startCarouselSave(engine, carouselList, prefs.quality));
+      setJobId(startCarouselSave(engine, carouselList, prefs.quality, prefs.into === 'zip'));
       tell('info', say('shareSavingJob', { count: carouselList.length }));
     } else if (mode === 'video') {
       startVideoJob(engine, { photo: current, picks: ready, settings: video, reducedMotion, rows: videoRows });
@@ -269,10 +287,26 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
             <input type="checkbox" checked={prefs.overlayCopy} onChange={(event) => setPrefs({ overlayCopy: event.currentTarget.checked })} data-testid="v3-share-overlay-copy" />
             <span>{T.alsoOverlayCopy}</span>
           </label>
+          <label className="v3-check" title={T.platformSizeTip}>
+            <input type="checkbox" checked={prefs.platformSize} onChange={(event) => setPrefs({ platformSize: event.currentTarget.checked })} data-testid="v3-share-platform-size" />
+            <span>{T.platformSize}</span>
+          </label>
         </>
+      )}
+      {(mode === 'formats' || mode === 'carousel') && (
+        <div className="v3-share-seg" role="radiogroup" aria-label={T.saveAsHeading} title={T.saveAsTip}>
+          <button type="button" role="radio" aria-checked={prefs.into === 'files'} onClick={() => setPrefs({ into: 'files' })} data-testid="v3-share-into-files">{T.saveAsFiles}</button>
+          <button type="button" role="radio" aria-checked={prefs.into === 'zip'} onClick={() => setPrefs({ into: 'zip' })} data-testid="v3-share-into-zip">{T.saveAsZip}</button>
+        </div>
       )}
       <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />
       {mode === 'formats' && fileCount === 0 && <p className="v3-muted v3-small">{T.saveNothing}</p>}
+      {mode === 'formats' && againIds.length > 0 && !jobRunning && !running && (
+        <button type="button" className="v3-button" onClick={() => saveFormats(againIds)} data-testid="v3-share-save-again"
+          title={againIds.length === 1 ? T.saveAgainTipOne : say('saveAgainTip', { count: againIds.length })}>
+          <Icon name="export" size={16} /> {T.saveAgain}
+        </button>
+      )}
       {job && (mode === 'formats' || mode === 'carousel') && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />
@@ -340,7 +374,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
     panel = finishPanel;
     stage = (
       <FormatsCanvas
-        share={share} base={base} layouts={layouts} source={source} facts={facts} colour={colour} marks={marks} focus={focusId} phone={phone}
+        share={share} base={base} layouts={layouts} source={source} facts={facts} colour={colour} marks={marks} focus={focusId} phone={phone} platformSize={prefs.platformSize}
         onFocus={setFocus}
         onOverride={(shapeId, override) => change((d) => setOverride(d, current.id, shapeId, override))}
         onTick={(shapeId, on) => change((d) => setSelected(d, current.id, shapeId, on))}
@@ -397,12 +431,16 @@ function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose:
   const [every, setEvery] = useState(false);
   const [ratio, setRatio] = useState('');
   const [bad, setBad] = useState(false);
-  const button = (p: SharePreset, label: string) => (
-    <button key={p.id} type="button" className="v3-button v3-share-preset" onClick={() => onAdd(p.id, undefined, every)} data-testid={`v3-share-preset-${p.id}`}>
-      <span className="v3-share-preset-shape" aria-hidden="true" style={{ aspectRatio: String(p.aspect ?? 1.5) }} />
-      <span>{label}</span>
-    </button>
-  );
+  const button = (p: SharePreset, label: string) => {
+    const pixels = p.platform ? platformPixels(p.id) : null;
+    return (
+      <button key={p.id} type="button" className="v3-button v3-share-preset" onClick={() => onAdd(p.id, undefined, every)} data-testid={`v3-share-preset-${p.id}`}>
+        <span className="v3-share-preset-shape" aria-hidden="true" style={{ aspectRatio: String(p.aspect ?? 1.5) }} />
+        <span>{label}</span>
+        {pixels && <span className="v3-muted v3-small">{say('shapePixels', { width: num(pixels.width), height: num(pixels.height) })}</span>}
+      </button>
+    );
+  };
   return (
     <Sheet open={open} title={T.shareAddShape} onClose={onClose} testId="v3-share-add-sheet" wide>
       <div className="v3-share-seg" role="radiogroup" aria-label={T.shareAddFor}>
@@ -410,6 +448,7 @@ function AddShapeSheet({ open, onClose, onAdd, base }: { open: boolean; onClose:
         <button type="button" role="radio" aria-checked={every} onClick={() => setEvery(true)}>{T.shareAllPhotos}</button>
       </div>
       <h3 className="v3-small-heading">{T.shareGroupSocial}</h3>
+      <p className="v3-muted v3-small">{T.platformSizesNote}</p>
       <ul className="v3-plain-list v3-share-platforms" data-testid="v3-share-platforms">
         {SOCIAL_PLATFORMS.map((platform) => (
           <li key={platform} className="v3-share-platform" data-platform={platform}>
