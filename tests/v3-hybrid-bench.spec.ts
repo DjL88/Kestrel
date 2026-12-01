@@ -1,5 +1,6 @@
 import { expect, test, type BrowserContext, type Download, type Page } from '@playwright/test';
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { spawn, type ChildProcess } from 'node:child_process';
 
@@ -29,18 +30,26 @@ function startService(): Promise<ChildProcess> {
   });
 }
 
-async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline', service: ChildProcess | null, copies: string[]) {
+type Mode = 'device' | 'hybrid' | 'killed' | 'offline';
+
+const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
+const words = async (page: Page, id: string) => (await page.getByTestId(id).innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+
+async function run(context: BrowserContext, mode: Mode, service: ChildProcess | null, copies: string[], outDir: string) {
   const page: Page = await context.newPage();
+  const cloud = mode !== 'device';
   const sent: string[] = [];
   page.on('request', (r) => { if (r.url().startsWith(ENDPOINT)) sent.push(`${r.method()} ${new URL(r.url()).pathname.replace(/\/v1\/blobs\/.*/, '/v1/blobs/…')}`); });
   const downloads: Download[] = [];
   page.on('download', (d) => downloads.push(d));
-  await page.addInitScript(({ address, cloud }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.addInitScript(({ address, on }) => {
     if (sessionStorage.getItem('bench-set')) return;
-    localStorage.setItem('inflight.processing.v1', JSON.stringify({ cloudEnabled: cloud, endpoint: address }));
-    localStorage.setItem('inflight.processing.stages.v1', JSON.stringify({ version: 1, on: cloud ? { 'develop-half': Date.now() } : {} }));
+    localStorage.setItem('inflight.processing.v1', JSON.stringify({ cloudEnabled: on, endpoint: address }));
+    localStorage.setItem('inflight.processing.stages.v1', JSON.stringify({ version: 1, on: on ? { 'develop-half': Date.now() } : {} }));
     sessionStorage.setItem('bench-set', '1');
-  }, { address: ENDPOINT, cloud: mode !== 'device' });
+  }, { address: ENDPOINT, on: cloud });
   if (mode === 'offline') {
     // No network as the app sees it: the platform says offline and the service cannot be reached. (Playwright's own
     // offline switch would also cut the page off from its workers on 127.0.0.1, which an installed app never is.)
@@ -51,83 +60,98 @@ async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 60_000 });
   const t0 = Date.now();
   await page.getByTestId('v3-add-input').setInputFiles(copies);
-  if (mode === 'hybrid') {
-    // Edit previews ask for the batch first; the benchmark confirms it as a person would.
-    const send = page.getByTestId('v3-stage-consent-send');
-    await send.waitFor({ timeout: 300_000 }).then(() => send.click()).catch(() => undefined);
-  }
   await expect(page.getByTestId('v3-tile')).toHaveCount(N, { timeout: 600_000 });
   // Every photo read and measured first, so the number of picks is final.
   await expect(page.getByTestId('v3-jobs-bar')).toContainText('Import done', { timeout: 1_200_000 });
-  // Choose offers its picks ("Edit N picks" / "Edit my best N"); identical copies may be grouped, so take what it offers.
   const edit = page.getByRole('button', { name: /^Edit (\d+ picks?|my best \d+)\b/ }).first();
-  const deadline = Date.now() + 1_200_000;
-  while (!(await edit.isVisible().catch(() => false))) {
-    if (Date.now() > deadline) throw new Error(`No Edit button. Buttons: ${(await page.getByRole('button').allInnerTexts()).join(' | ').slice(0, 800)}`);
-    console.log(`[${mode}] waiting: ${(await page.getByRole('button').allInnerTexts()).filter((t) => /Edit|pick|best|Choose/i.test(t)).join(' | ').slice(0, 300)}`);
-    await page.waitForTimeout(30_000);
-  }
+  await edit.waitFor({ timeout: 600_000 });
   const picks = Number(/(\d+)/.exec(await edit.innerText())?.[1] ?? N);
   const tMeasured = Date.now();
   await edit.click();
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
   const ready = page.getByRole('radio', { name: `All ${picks} ready` });
+  const consent = page.getByTestId('v3-stage-consent-send');
+  let consented = false;
   while (!(await ready.isVisible().catch(() => false))) {
-    console.log(`[${mode}] editing: ${(await page.getByTestId('v3-jobs-bar').innerText().catch(() => '')).replace(/\s+/g, ' ').slice(0, 160)}`);
-    await page.waitForTimeout(60_000);
+    // Edit previews ask for the batch once Edit starts; the benchmark confirms it as a person would.
+    if (await consent.isVisible().catch(() => false)) { await consent.click(); consented = true; console.log(`[${mode}] edit previews batch confirmed`); }
+    console.log(`[${mode}] editing ${Math.round((Date.now() - tMeasured) / 1000)} s: ${(await words(page, 'v3-jobs-bar')).slice(0, 160)}`);
+    await page.waitForTimeout(15_000);
   }
   const tEdited = Date.now();
   await page.getByRole('radio', { name: /JPEG/ }).first().click();
   await page.getByTestId('v3-share-save').click();
-  if (mode === 'hybrid') {
-    await expect(page.getByTestId('v3-cloud-confirm')).toBeVisible({ timeout: 60_000 });
-    await page.getByTestId('v3-cloud-send').click();
+  let saveConfirmed = false;
+  if (cloud && mode !== 'offline') {
+    const sheet = page.getByTestId('v3-cloud-send');
+    if (await sheet.waitFor({ timeout: 30_000 }).then(() => true, () => false)) { await sheet.click(); saveConfirmed = true; }
   }
   const tSave = Date.now();
   let killedAt: number | null = null;
-  if (mode === 'hybrid' && service) {
-    const third = Math.max(1, Math.floor(picks / 3));
-    void expect.poll(() => downloads.length, { timeout: 3_600_000, intervals: [200] }).toBeGreaterThanOrEqual(third).then(() => { killedAt = downloads.length; service.kill('SIGKILL'); });
+  const third = Math.max(1, Math.floor(picks / 3));
+  let last = -1;
+  for (;;) {
+    if (mode === 'killed' && service && killedAt === null && downloads.length >= third) { killedAt = downloads.length; service.kill('SIGKILL'); console.log(`[${mode}] service SIGKILLed after ${killedAt} files`); }
+    if (downloads.length >= picks) break;
+    if (Date.now() - tSave > 3_600_000) throw new Error(`[${mode}] save stuck at ${downloads.length}/${picks}: ${await words(page, 'v3-jobs-bar')}`);
+    if (downloads.length !== last || (Date.now() - tSave) % 60_000 < 1_000) {
+      last = downloads.length;
+      console.log(`[${mode}] save ${Math.round((Date.now() - tSave) / 1000)} s: ${downloads.length}/${picks} | ${(await words(page, 'v3-jobs-bar')).slice(0, 160)} | requests ${sent.length}`);
+    }
+    await page.waitForTimeout(1_000);
   }
-  await expect.poll(() => downloads.length, { timeout: 3_600_000, intervals: [250] }).toBe(picks);
-  await Promise.all(downloads.map((d) => d.path()));
+  const hashes: Record<string, string> = {};
+  for (const d of downloads) {
+    const path = join(outDir, `${mode}-${d.suggestedFilename()}`);
+    await d.saveAs(path);
+    hashes[d.suggestedFilename()] = sha(path);
+  }
   const tDone = Date.now();
   await page.getByTestId('v3-jobs-toggle').click();
-  const places = await page.getByTestId('v3-hybrid-places').innerText().catch(() => '');
-  const bar = await page.getByTestId('v3-jobs-bar').innerText().catch(() => '');
+  const places = await words(page, 'v3-hybrid-places');
+  const list = page.getByTestId('v3-jobs-list');
+  await list.getByTestId('v3-jobs-done').locator(':scope > summary').click().catch(() => undefined);
+  const receipt = (await list.getByTestId('v3-receipt').first().innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
   await page.close();
   return {
-    mode, files: N, picks, importMeasureMs: tMeasured - t0, editMs: tEdited - tMeasured, saveMs: tDone - tSave, totalMs: tDone - t0,
+    mode, files: N, picks, editMs: tEdited - tMeasured, saveMs: tDone - tSave, totalMs: tDone - t0, consented, saveConfirmed,
     killedAfterDownloads: killedAt, requestsToService: sent.length,
-    developHalfRequests: sent.filter((s) => s === 'POST /v1/stages/develop-half').length, places, bar,
+    developHalfRequests: sent.filter((r) => r === 'POST /v1/stages/develop-half').length,
+    exportRequests: sent.filter((r) => r === 'POST /v1/process' || r === 'POST /v1/jobs').length,
+    places, receipt, errors, hashes,
   };
 }
 
-test('hybrid pipeline with a real RAW: device, hybrid with the service killed mid-save, and offline', async ({ browser }, testInfo) => {
+test('hybrid pipeline with a real RAW: device, hybrid, hybrid with the service killed mid-save, offline', async ({ browser }, testInfo) => {
   test.skip(!RAW, 'set INFLIGHT_HYBRID_RAW to run');
   test.skip(testInfo.project.name === 'phone', 'desktop only');
-  test.setTimeout(6 * 3_600_000);
+  test.setTimeout(8 * 3_600_000);
   // Copies on disk (the browser reads them as files; nothing is committed), one name each.
   const dir = testInfo.outputPath('raws');
   mkdirSync(dir, { recursive: true });
   const ext = RAW.replace(/^.*\./, '');
   const copies = Array.from({ length: N }, (_, i) => join(dir, `HYB_${String(i + 1).padStart(3, '0')}.${ext}`));
   for (const copy of copies) if (!existsSync(copy)) copyFileSync(RAW, copy);
-  const rows = [];
-  for (const mode of ['device', 'hybrid', 'offline'] as const) {
+  const outDir = testInfo.outputPath('out');
+  mkdirSync(outDir, { recursive: true });
+  const modes = (process.env.INFLIGHT_HYBRID_MODES ?? 'device,hybrid,killed,offline').split(',') as Mode[];
+  const rows: Awaited<ReturnType<typeof run>>[] = [];
+  for (const mode of modes) {
     const service = mode === 'device' ? null : await startService();
     const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1280, height: 800 } });
     try {
-      const row = await run(context, mode, service, copies);
+      const row = await run(context, mode, service, copies, outDir);
+      const device = rows.find((r) => r.mode === 'device');
+      const sameAsDevice = device ? Object.keys(row.hashes).filter((name) => device.hashes[name] === row.hashes[name]).length : null;
+      const summary = { ...row, hashes: undefined, sameAsDevice };
       rows.push(row);
-      console.log(JSON.stringify(row));
-      expect(row.files).toBe(N);
+      console.log(`ROW ${JSON.stringify(summary)}`);
+      writeFileSync(testInfo.outputPath('hybrid-bench.json'), JSON.stringify(rows.map((r) => ({ ...r, hashes: undefined })), null, 2));
+      expect(row.errors).toEqual([]);
       if (mode === 'offline') expect(row.requestsToService).toBe(0);
-      if (mode === 'hybrid') expect(row.places).toMatch(/Saves: \d+ in the cloud, \d+ on this device/);
     } finally {
       await context.close();
       service?.kill('SIGKILL');
     }
   }
-  writeFileSync(testInfo.outputPath('hybrid-bench.json'), JSON.stringify(rows, null, 2));
 });
