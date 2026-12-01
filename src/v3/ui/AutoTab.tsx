@@ -14,6 +14,7 @@ import { autoDraft, autoLines, handChanges, offParts, usedParts, type AutoLine }
 import { autoBase, sliderAt } from './adjustLogic';
 import { namedStep } from './historyStore';
 import { ChecksList } from './ChecksList';
+import { Icon } from './Icons';
 import { SecondOpinion } from './SecondOpinion';
 import { AdjustSlider } from './SliderGroup';
 import { useV3Settings } from './settings';
@@ -88,7 +89,7 @@ export function AutoTab({ engine, photo, onDraft, checks, overlay, onOverlay, sk
         <h3 className="v3-auto-verdict" data-testid="v3-auto-verdict">{heading}</h3>
         <button type="button" className="v3-button v3-auto-this" data-testid="v3-auto-this" onClick={autoThis}
           disabled={working || atFull} title={atFull ? T.autoThisDone : T.autoThisTip} aria-describedby={`${hintId}-auto`}>
-          {T.autoThis}
+          <Icon name="modeCopilot" /><span>{T.autoThis}</span>
         </button>
         <span id={`${hintId}-auto`} hidden>{atFull ? T.autoThisDone : T.autoThisTip}</span>
         {lines.length > 0 && (

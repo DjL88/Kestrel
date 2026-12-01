@@ -15,7 +15,8 @@ function Svg({ children, size = 20 }: { children: ReactNode; size?: number }) {
 
 export type ShellIconName =
   | 'add' | 'choose' | 'edit' | 'share' | 'jobs' | 'settings' | 'help' | 'back' | 'close' | 'more' | 'grip'
-  | 'dockLeft' | 'dockRight' | 'float' | 'collapse' | 'undo' | 'redo' | 'tick' | 'warning' | 'saved' | 'up' | 'down';
+  | 'dockLeft' | 'dockRight' | 'float' | 'collapse' | 'undo' | 'redo' | 'tick' | 'warning' | 'saved' | 'up' | 'down'
+  | 'account' | 'appearance' | 'keyboard' | 'devices' | 'plug' | 'autoCorrect' | 'search' | 'reset' | 'next';
 
 export function ShellIcon({ name, size }: { name: ShellIconName; size?: number }) {
   switch (name) {
@@ -41,6 +42,15 @@ export function ShellIcon({ name, size }: { name: ShellIconName; size?: number }
     case 'saved': return <Svg size={size}><path d="M5 4h11l3 3v13H5Z" /><path d="m9 13 2 2 4-4" /></Svg>;
     case 'up': return <Svg size={size}><path d="m6 15 6-6 6 6" /></Svg>;
     case 'down': return <Svg size={size}><path d="m6 9 6 6 6-6" /></Svg>;
+    case 'account': return <Svg size={size}><circle cx="12" cy="8" r="4" /><path d="M4 21a8 8 0 0 1 16 0" /></Svg>;
+    case 'appearance': return <Svg size={size}><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18Z" fill="currentColor" stroke="none" /></Svg>;
+    case 'keyboard': return <Svg size={size}><rect x="2" y="6" width="20" height="12" rx="2" /><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10" /></Svg>;
+    case 'devices': return <Svg size={size}><rect x="3" y="8" width="18" height="10" rx="5" /><path d="M8 11v4M6 13h4M15.5 12h.01M17.5 14h.01" /></Svg>;
+    case 'plug': return <Svg size={size}><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0ZM12 17v4" /></Svg>;
+    case 'autoCorrect': return <Svg size={size}><path d="M3 17 7 5l4 12M4.5 13h5" /><path d="m13 15 3 3 6-7" /></Svg>;
+    case 'search': return <Svg size={size}><circle cx="11" cy="11" r="6" /><path d="m20 20-4.5-4.5" /></Svg>;
+    case 'reset': return <Svg size={size}><path d="M4 12a8 8 0 1 0 2.4-5.7" /><path d="M4 4v5h5" /></Svg>;
+    case 'next': return <Svg size={size}><path d="m9 5 7 7-7 7" /></Svg>;
     default: return null;
   }
 }

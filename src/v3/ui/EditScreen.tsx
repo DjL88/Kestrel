@@ -27,7 +27,7 @@ import { EditPicture, type CanvasGeometry } from './EditPicture';
 import type { PhotoPen } from './editTabSlots';
 import { picksInOrder } from './filters';
 import { Icon } from './Icons';
-import { isMacPlatform } from './input/commands';
+import { isMacPlatform, rateCommands } from './input/commands';
 import { keyContext } from './keyContext';
 import { sampleBitmap, usePictureSample } from './live/sample';
 import { toggleOverlay, type OverlayId } from './overlays';
@@ -38,6 +38,7 @@ import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { placeLine } from './placeWords';
 import { useMedia } from './useMedia';
 import { PORTRAIT_TABLET_MAX_WIDTH } from './dock/dockRules';
 import { T, say } from './text';
@@ -157,16 +158,42 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   // Zoom in true percentages of the original's pixels.
   const setScale = (scale: number) => setZoom((now: Zoom) => (scale <= 1.001 ? FIT : { scale, pan: { x: now.pan.x * (scale / now.scale), y: now.pan.y * (scale / now.scale) } }));
   const ratio = () => geometry.current?.ratio ?? 1;
-  const zoomPercent = (fraction: number) => setScale(scaleForPercent(fraction, ratio()));
+  // A zoom asked for in true percent (100%, Zoom to eye, Detail at 100%), the point it centred on, and the view it set.
+  // The original's size can land after the photo is on screen (the shown picture's own size stands in until then, and a
+  // small one is not enlarged, so 100% of it is fit): when it does, and the view is still the one set, the same percent
+  // and point are set again, so "Zoom 100%" never turns into 76% under the person. Any other zoom or pan leaves it be.
+  const percentAim = useRef<{ id: string; fraction: number; fx: number; fy: number; view: Zoom } | null>(null);
+  const zoomToPoint = (fraction: number, fx: number, fy: number, g: CanvasGeometry, photoId: string) => {
+    const scale = scaleForPercent(fraction, g.ratio);
+    const view = { scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) };
+    percentAim.current = { id: photoId, fraction, fx, fy, view };
+    setZoom(view);
+  };
+  const onGeometry = (g: CanvasGeometry) => {
+    const was = geometry.current;
+    geometry.current = g;
+    setFitRatioNow(g.ratio);
+    const aim = percentAim.current;
+    if (!aim || !was || aim.id !== currentIdRef.current) return;
+    if (was.pixels.width === g.pixels.width && was.pixels.height === g.pixels.height) return;
+    if (zoom.scale !== aim.view.scale || zoom.pan.x !== aim.view.pan.x || zoom.pan.y !== aim.view.pan.y) return;
+    zoomToPoint(aim.fraction, aim.fx, aim.fy, g, aim.id);
+  };
+  const zoomPercent = (fraction: number) => {
+    const g = geometry.current;
+    if (!g || !id || !(g.content.width > 0) || !(g.content.height > 0)) { setScale(scaleForPercent(fraction, ratio())); return; }
+    // About the middle of the view now (as the steps zoom), and remembered as a percent.
+    const s = zoom.scale > 0 ? zoom.scale : 1;
+    zoomToPoint(fraction, 0.5 - zoom.pan.x / (g.content.width * s), 0.5 - zoom.pan.y / (g.content.height * s), g, id);
+  };
   const zoomBy = (direction: 1 | -1) => setScale(nextZoomScale(zoom.scale, ratio(), direction));
   const zoomToggle = () => (zoom.scale > 1.001 ? setZoom(FIT) : zoomPercent(1));
   const zoomSubject = () => {
     const g = geometry.current;
     const box = current?.edit.auto?.subject?.box ?? current?.exif.focusBox ?? null;
-    if (!g) return;
-    const scale = scaleForPercent(1, g.ratio);
+    if (!g || !id) return;
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
-    setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
+    zoomToPoint(1, fx, fy, g, id);
   };
   // Zoom to eye (E), owner 1 Dec 2026: 100% on a confident eye from the animal eyes pack inside the subject's own box or
   // outline; else the camera's focus area; else the middle of the crop or picture. A bird goes straight to the focus
@@ -183,8 +210,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     // Another press, or another photo, since: this answer is no longer wanted.
     if (press !== eyePress.current || !g || currentIdRef.current !== photo.id) return;
     const aim = eyeZoomAim(ask, model, photo.exif.focusBox, cropMiddle(photo.edit.framing, width, height));
-    const scale = scaleForPercent(1, g.ratio);
-    setZoom({ scale, pan: panForNavigator(aim.x, aim.y, scale, g.frame, g.content, g.ratio) });
+    zoomToPoint(1, aim.x, aim.y, g, photo.id);
     tell('info', aim.why ? `${T[EYE_WHY[aim.why]]} ${T[EYE_PLACE[aim.on]]}` : T[EYE_PLACE[aim.on]]);
     // Where it went and why, for the timing proof (tests/v3-eye-model-real.spec.ts): the file name and the point only.
     try { performance.mark('v3:zoom-eye', { detail: { photo: photo.name, on: aim.on, why: aim.why, x: aim.x, y: aim.y } }); } catch { /* no performance API */ }
@@ -219,6 +245,15 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     'view.picks': (phase) => { if (phase === 'press') setGrid((open) => !open); },
     'edit.undo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.undo(id); } },
     'edit.redo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.redo(id); } },
+    // The desktop menu bar's Edit, Photo and View items (src/providers/v3MenuBridge.ts), as Edit's own keys and buttons do them.
+    'edit.copyEdit': (phase) => { if (phase === 'press') copyEdit(); },
+    'edit.pasteEdit': (phase) => { if (phase === 'press') pasteEdit(); },
+    'edit.reset': (phase) => { if (phase === 'press' && id && (current?.edit.status === 'ready' || current?.edit.status === 'left-as-shot')) { setDraftState(null); engine.resetEdit(id); } },
+    ...rateCommands((stars) => { if (id) engine.setRating(id, stars); }),
+    'view.compare': (phase) => { if (phase === 'press' && !grid) setCompare((now) => (now === null ? 50 : null)); },
+    'view.loupe': (phase) => { if (phase === 'press') setGrid(false); },
+    'view.filmstrip': (phase) => { if (phase === 'press') toggleFilmstrip(); },
+    'view.fullScreen': (phase) => { if (phase === 'press') toggleFullScreen(); },
     'nav.back': (phase) => {
       if (phase !== 'press') return;
       if (grid) setGrid(false);
@@ -345,7 +380,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
             <Icon name="left" />
           </button>
           <span className="v3-edit-position" data-testid="v3-edit-position">
-            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {photoTitle(current, (n) => say('copyLabel', { n }))}</span>
+            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {photoTitle(current, (n) => say('copyLabel', { n }))}{placeLine(current) && <span data-testid="v3-edit-place"> · {placeLine(current)}</span>}</span>
           </span>
           <button type="button" className="v3-shell-icon-button" onClick={() => go(1)} disabled={index >= picks.length - 1} aria-label={T.editNext} aria-keyshortcuts="ArrowRight" data-testid="v3-edit-next">
             <Icon name="right" />
@@ -371,7 +406,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
               // Two fingers tapped together: full screen on and off (Focus, where the browser refuses full screen).
               onTwoFingerTap={() => (focusMode ? setFocusMode(false) : toggleFullScreen())}
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
-              panHeld={panHeld} pen={pen} onGeometry={(g) => { geometry.current = g; setFitRatioNow(g.ratio); }} detailProgress={detail} touchFirst={phone}
+              panHeld={panHeld} pen={pen} onGeometry={onGeometry} detailProgress={detail} touchFirst={phone}
               onProxy={setProxy} grid={lines} edited={edited}
               tools={(
                 <>

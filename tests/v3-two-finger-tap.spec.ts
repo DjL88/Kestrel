@@ -1,5 +1,6 @@
 import { expect, test, type CDPSession, type Page } from '@playwright/test';
 import { openEdit } from './v3-edit-helpers';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 // Owner, 1 Dec: a two-finger tap on the photo turns full screen on and off, in place of the three-finger tap V2 planned
 // (iOS and Android keep three fingers for themselves). Where the browser refuses full screen, Focus hides the panels
@@ -68,9 +69,8 @@ test('Settings › Gestures › Two-finger tap off: the tap does nothing, and th
   await page.waitForTimeout(400);
   expect(await photoAlone(page)).toBe(false);
   await cdp.detach();
-  // The switch is in Settings, in words.
-  await page.getByTestId('v3-more-menu').click();
-  await page.getByRole('menuitem', { name: /Settings/ }).click();
+  // The switch is in Settings › Peripherals › Gestures, in words.
+  await openV3SettingsTab(page, 'peripherals');
   const toggle = page.getByRole('switch', { name: 'Two-finger tap for full screen' });
   await expect(toggle).toBeVisible();
   await expect(toggle).not.toBeChecked();

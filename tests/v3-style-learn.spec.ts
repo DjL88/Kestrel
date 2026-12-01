@@ -1,6 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 import { cropResize, noisy, rendered, syntheticScene } from '../src/core/styleCalibration.fixtures';
 import { pairSamples } from '../src/core/styleAlign';
 import { STYLE_SAMPLES_SCHEMA } from '../src/core/styleCalibration';
@@ -16,6 +17,7 @@ async function openSettings(page: Page) {
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   if (await page.getByTestId('v3-more-menu').count()) await page.getByTestId('v3-more-menu').click(); // phone: the ⋯ menu
   await page.getByTestId('v3-settings-button').first().click();
+  await openV3SettingsTab(page, 'account');
   await expect(page.getByTestId('v3-style-learn')).toBeVisible();
   return errors;
 }

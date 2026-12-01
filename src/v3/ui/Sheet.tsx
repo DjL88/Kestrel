@@ -9,13 +9,17 @@ import { T } from './text';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-export function Sheet({ open, title, onClose, children, testId, wide = false }: {
+export function Sheet({ open, title, onClose, children, testId, wide = false, page = false, back = null }: {
   open: boolean;
   title: string;
   onClose: () => void;
   children: ReactNode;
   testId?: string;
   wide?: boolean;
+  /** A full page rather than a side sheet (Settings): the whole window, its body laid out by the children. */
+  page?: boolean;
+  /** A ‹ button before the title (a phone's Settings tab goes back to the list). */
+  back?: { label: string; onBack: () => void } | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -88,7 +92,7 @@ export function Sheet({ open, title, onClose, children, testId, wide = false }: 
   return (
     <dialog
       ref={dialog}
-      className={`v3-sheet${wide ? ' is-wide' : ''}`}
+      className={`v3-sheet${wide ? ' is-wide' : ''}${page ? ' is-page' : ''}`}
       aria-labelledby={headingId}
       data-testid={testId}
       onKeyDown={trap}
@@ -96,12 +100,17 @@ export function Sheet({ open, title, onClose, children, testId, wide = false }: 
     >
       <div className="v3-sheet-inner">
         <header className="v3-sheet-head">
+          {back && (
+            <button type="button" className="v3-shell-icon-button v3-sheet-back" onClick={back.onBack} aria-label={back.label} title={back.label} data-testid="v3-sheet-back">
+              <ShellIcon name="back" />
+            </button>
+          )}
           <h2 id={headingId}>{title}</h2>
           <button type="button" className="v3-shell-icon-button" onClick={() => closeNow.current()} aria-label={T.close} data-autofocus>
             <ShellIcon name="close" />
           </button>
         </header>
-        <div className="v3-sheet-body" tabIndex={0}>{open ? children : null}</div>
+        <div className="v3-sheet-body" tabIndex={page ? -1 : 0}>{open ? children : null}</div>
       </div>
     </dialog>
   );

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, expect, test, type Page } from '@playwright/test';
@@ -64,7 +64,7 @@ test('real animal eyes pack: Zoom to eye lands on a mammal\'s eye, a bird goes t
     await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 120_000 });
 
     // Install through Settings › Models: the consent download, SHA-256 and size checked, kept on this device.
-    await openV3Settings(page);
+    await openV3SettingsTab(page, 'own'); // Settings › Bring your own › Models
     await expect(page.getByTestId('v3-packs')).toBeVisible();
     const installMs: Record<string, number> = {};
     for (const role of Object.keys(FILES)) {

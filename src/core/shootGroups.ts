@@ -13,6 +13,8 @@
  *  - NONE is one group of everything.
  *  - CAMERA and LENS gather photos by the camera body or lens the file names (exactly as written there). Photos whose
  *    file names none go to one "Camera not known" / "Lens not known" group, never guessed.
+ *  - PLACE gathers photos by the town their GPS position is near (src/core/placeName.ts, worked out on the device),
+ *    shown as "Near Rhayader, Powys". Photos with no GPS, or nowhere named nearby, go to one "Place not known" group.
  *
  * The person can rename, split and merge any group. Those edits are kept as a short list of operations keyed by photo
  * ids (`GroupEdit[]`), and replayed over the automatic grouping every time it is worked out again (more photos arrive,
@@ -23,9 +25,9 @@
 
 import { kindGroupName, type KindGroupName, type SubjectKind } from './subjectKinds';
 
-export type GroupBy = 'parts' | 'subjects' | 'none' | 'camera' | 'lens';
+export type GroupBy = 'parts' | 'subjects' | 'none' | 'camera' | 'lens' | 'place';
 
-export const GROUP_BYS: readonly GroupBy[] = ['parts', 'subjects', 'none', 'camera', 'lens'];
+export const GROUP_BYS: readonly GroupBy[] = ['parts', 'subjects', 'none', 'camera', 'lens', 'place'];
 export const isGroupBy = (value: unknown): value is GroupBy => (GROUP_BYS as readonly unknown[]).includes(value);
 
 export interface ShootPhoto {
@@ -48,6 +50,8 @@ export interface ShootPhoto {
   camera?: string;
   /** The lens the file names, when it does. */
   lens?: string;
+  /** Where it was taken near, from its GPS position (src/core/placeName.ts placeGroupKey: "Rhayader, Powys"), when known. */
+  place?: string;
 }
 
 export interface ShootGroup {
@@ -55,10 +59,13 @@ export interface ShootGroup {
   id: string;
   /** The person's name for it, or null (the UI then says "Part 1", "Subject 2", "No subject found"). */
   name: string | null;
-  /** A name from the files themselves (the camera or lens they name), shown when the person has not named the group. */
+  /**
+   * A name from the files themselves (the camera or lens they name, or the place their GPS position is near), shown when
+   * the person has not named the group. A place group ('groupPlace') is shown as "Near {label}".
+   */
   label?: string;
   /** i18n key of the default name and its number. */
-  defaultKey: 'groupPart' | 'groupSubject' | 'groupNoSubject' | 'groupAll' | 'groupKind' | 'groupNoCamera' | 'groupNoLens';
+  defaultKey: 'groupPart' | 'groupSubject' | 'groupNoSubject' | 'groupAll' | 'groupKind' | 'groupNoCamera' | 'groupNoLens' | 'groupPlace' | 'groupNoPlace';
   /** For a 'groupKind' group: what it shows, and how it is named (one species, several, or the kind). */
   kindName?: KindGroupName;
   index: number;
@@ -208,11 +215,11 @@ export function autoGrouping(photos: readonly ShootPhoto[], by: GroupBy): ShootG
     return { by, groups: ids.length ? [make(ids, 'groupAll', 1, false)] : [] };
   }
   if (by === 'parts') return { by, groups: partsOfDay(list).map((ids, i) => make(ids, 'groupPart', i + 1, false)) };
-  if (by === 'camera' || by === 'lens') {
+  if (by === 'camera' || by === 'lens' || by === 'place') {
     const named = new Map<string, string[]>();
     const unknown: string[] = [];
     for (const photo of list.slice().sort(byTime)) {
-      const value = (by === 'camera' ? photo.camera : photo.lens)?.replace(/\s+/g, ' ').trim();
+      const value = (by === 'camera' ? photo.camera : by === 'lens' ? photo.lens : photo.place)?.replace(/\s+/g, ' ').trim();
       if (!value) { unknown.push(photo.id); continue; }
       const ids = named.get(value);
       if (ids) ids.push(photo.id); else named.set(value, [photo.id]);
@@ -220,8 +227,8 @@ export function autoGrouping(photos: readonly ShootPhoto[], by: GroupBy): ShootG
     // Most photos first, then by name, so the order never jumps between loads.
     const out = [...named.entries()]
       .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-      .map(([value, ids], i): ShootGroup => ({ ...make(ids, 'groupAll', i + 1, false), label: value }));
-    if (unknown.length) out.push(make(unknown, by === 'camera' ? 'groupNoCamera' : 'groupNoLens', 1, false));
+      .map(([value, ids], i): ShootGroup => ({ ...make(ids, by === 'place' ? 'groupPlace' : 'groupAll', i + 1, false), label: value }));
+    if (unknown.length) out.push(make(unknown, by === 'camera' ? 'groupNoCamera' : by === 'lens' ? 'groupNoLens' : 'groupNoPlace', 1, false));
     return { by, groups: out };
   }
   // What the photos show first (labelled kinds, biggest first), then the look-alike groups of the rest.
@@ -350,6 +357,7 @@ export function readGroupEdits(value: unknown): GroupEdit[] {
 /** The name to show: the person's, or the default ("Part 2"), filled from British English drafts or the caller's words. */
 export function groupLabel(group: ShootGroup, words: Readonly<Record<string, string>> = SHOOT_GROUP_WORDS_EN): string {
   if (group.name) return group.name;
+  if (group.defaultKey === 'groupPlace' && group.label) return (words.groupPlace ?? 'Near {where}').replace('{where}', group.label);
   if (group.label) return group.label;
   if (group.defaultKey === 'groupKind' && group.kindName) {
     const name = group.kindName;
@@ -374,6 +382,8 @@ export const SHOOT_GROUP_WORDS_EN: Readonly<Record<string, string>> = {
   groupAll: 'All photos',
   groupNoCamera: 'Camera not known',
   groupNoLens: 'Lens not known',
+  groupPlace: 'Near {where}',
+  groupNoPlace: 'Place not known',
   groupRename: 'Rename',
   groupSplit: 'Split here',
   groupMerge: 'Merge with…',

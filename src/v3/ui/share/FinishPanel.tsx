@@ -21,6 +21,7 @@ import {
 import { clearPlainBackground } from '../../../core/markBackground';
 import type { HAlign, VAlign } from '../../../core/overlayPlace';
 import type { ApplyScope, MarkTone, ShareFinish, ShareWatermark } from '../../../core/shareDoc';
+import { MAX_PLACE_CHARS } from '../../../core/shareDoc';
 import { T, say, type TextKey } from '../text';
 import { MAX_LIBRARY, MAX_LOGO_BYTES, type LibraryMark } from './shareState';
 
@@ -145,7 +146,32 @@ function Slider({ label, value, min, max, step, show, onCommit }: { label: strin
   );
 }
 
-export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, footer, snap = true, onSnap, canPaste = false, onCopy, onPaste, onTypeOnPhoto, onLineUp }: {
+/** This photo's {Place}: the person's own words (empty = none), the place from its GPS position, and how to change them. */
+export interface SharePlaceField { own: string; auto: string | null; onChange: (text: string | null) => void }
+
+/**
+ * The {Place} words for this photo: what its GPS position is near ("Near Rhayader, Powys", worked out on this device),
+ * shown as the hint, and the person's own words, which win. Empty clears them; "Use the GPS place" goes back.
+ */
+function PlaceField({ place }: { place: SharePlaceField }) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const done = () => { if (draft !== null && draft !== place.own) place.onChange(draft.trim() ? draft : null); setDraft(null); };
+  return (
+    <div className="v3-share-place" data-testid="v3-share-place">
+      <label htmlFor={id} className="v3-small-heading">{T.sharePlaceLabel}</label>
+      <input id={id} className="v3-share-input" value={draft ?? place.own} placeholder={place.auto ?? T.sharePlaceNone}
+        maxLength={MAX_PLACE_CHARS} data-testid="v3-share-place-input"
+        onChange={(event) => setDraft(event.currentTarget.value)} onBlur={done} onKeyDown={(event) => { if (event.key === 'Enter') done(); }} />
+      <span className="v3-muted v3-small">{place.own ? T.sharePlaceYours : place.auto ? T.sharePlaceFromGps : T.sharePlaceNoneHint}</span>
+      {place.own && place.auto && (
+        <button type="button" className="v3-button v3-small" onClick={() => { setDraft(null); place.onChange(null); }} data-testid="v3-share-place-reset">{T.sharePlaceReset}</button>
+      )}
+    </div>
+  );
+}
+
+export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, footer, place, snap = true, onSnap, canPaste = false, onCopy, onPaste, onTypeOnPhoto, onLineUp }: {
   tab: FinishTab;
   onTab: (tab: FinishTab) => void;
   finish: ShareFinish;
@@ -159,6 +185,8 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
   library: LibraryMark[];
   onLibrary: (marks: LibraryMark[]) => void;
   footer: ReactNode;
+  /** This photo's {Place} words (absent: no field, e.g. in a test of the panel alone). */
+  place?: SharePlaceField;
   snap?: boolean;
   onSnap?: (on: boolean) => void;
   canPaste?: boolean;
@@ -190,7 +218,7 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
       </div>
       <div id="v3-share-tabpanel" role="tabpanel" aria-labelledby={`v3-share-tab-${tab}`} className="v3-share-tabpanel">
         {tab === 'overlay' && <OverlayTab finish={finish} facts={facts} onChange={onChange} presets={presets} onPresets={onPresets}
-          place={<>
+          place={place} positionTools={<>
             {onLineUp && <LineUp testId="v3-share-lineup-text" onLineUp={(a) => onLineUp('text', a)} />}
             {onSnap && <SnapSwitch snap={snap} onSnap={onSnap} />}
           </>}
@@ -207,9 +235,9 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
   );
 }
 
-function OverlayTab({ finish, facts, onChange, presets, onPresets, place, onTypeOnPhoto }: {
+function OverlayTab({ finish, facts, onChange, presets, onPresets, place, positionTools, onTypeOnPhoto }: {
   finish: ShareFinish; facts: OverlayFacts; onChange: (change: (f: ShareFinish) => ShareFinish) => void; presets: OverlayPreset[]; onPresets: (p: OverlayPreset[]) => void;
-  place?: ReactNode; onTypeOnPhoto?: () => void;
+  place?: SharePlaceField; positionTools?: ReactNode; onTypeOnPhoto?: () => void;
 }) {
   const block = finish.overlay;
   const setBlock = (next: (b: typeof block) => typeof block) => onChange((f) => ({ ...f, overlay: next(f.overlay) }));
@@ -276,6 +304,7 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets, place, onType
           {OVERLAY_FIELD_NAMES.map((f) => <option key={f} value={f}>{`{${f}}`}</option>)}
         </select>
       </div>
+      {place && <PlaceField place={place} />}
       <h3 className="v3-small-heading">{T.alignLabel}</h3>
       <Segmented label={T.alignLabel} value={block.align ?? 'left'} testId="v3-share-align" onPick={(align) => setBlock((b) => ({ ...b, align }))}
         options={(['left', 'centre', 'right'] as const).map((a) => ({ value: a, text: T[ALIGN_WORDS[a]] }))} />
@@ -293,7 +322,7 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets, place, onType
       )}
       <h3 className="v3-small-heading">{T.placeOn}</h3>
       <NineGrid value={block.at} free={!!block.free} label={T.placeOn} onPick={(at) => setBlock((b) => ({ ...b, at, free: null }))} />
-      {place}
+      {positionTools}
       </>)}
       <h3 className="v3-small-heading">{T.presetsLabel}</h3>
       {presets.length === 0 ? <p className="v3-muted v3-small">{T.presetNone}</p> : (

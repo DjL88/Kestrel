@@ -7,7 +7,7 @@
  * anything is sent (share/CloudConfirm.tsx).
  */
 import { useState, useSyncExternalStore } from 'react';
-import { endpointHost, parseProcessingEndpoint, type ConsentStage } from '../../core/processingTarget';
+import { endpointHost, parseProcessingEndpoint, serviceLanes, type ConsentStage } from '../../core/processingTarget';
 import { stageConsents } from '../../providers/stageConsent';
 import { fetchServiceAbout } from '../../providers/processingRunner';
 import {
@@ -87,7 +87,7 @@ export function CloudSection({ runtime = currentRuntime() }: { runtime?: AppRunt
   const check = async () => {
     setStatus(T.cloudChecking);
     const about = saved ? await fetchServiceAbout(saved) : null;
-    setStatus(!about ? T.cloudNoAnswer : about.concurrency === 1 ? T.cloudReadyOne : say('cloudReady', { count: about.concurrency }));
+    setStatus(!about ? T.cloudNoAnswer : serviceLanes(about) === 1 ? T.cloudReadyOne : say('cloudReady', { count: serviceLanes(about) }));
   };
 
   return (

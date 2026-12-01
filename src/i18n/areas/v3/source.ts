@@ -7,6 +7,7 @@
  * `choose.ts`, `edit.ts`, `adjust.ts`, `tools.ts`, `export.ts`), spread in at the end, so packages never edit the same
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
+import { shareOverlay } from './shareOverlay';
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
@@ -14,9 +15,11 @@ import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
 import { account } from './account';
+import { accountScreen } from './accountScreen';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { projectsMore } from './projectsMore';
 import { shareKeep } from './shareKeep';
 import { packs } from './packs';
 import { found } from './found';
@@ -26,22 +29,33 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
-import { shareOverlay } from './shareOverlay';
+import { shareSplit } from './shareSplit';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { graphics } from './graphics';
+import { autoCorrect } from './autoCorrect';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { placeNames } from './placeNames';
+import { finishTools } from './finishTools';
+import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
+import { reopenWords } from './reopenWords';
+import { clientPicksWords } from './clientPicksWords';
 import { accountMenu } from './accountMenu';
+import { settingsTabs } from './settingsTabs';
+import { whiteBalance } from './whiteBalance';
+import { commandSearch } from './commandSearch';
+import { styleAreas } from './styleAreas';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -378,6 +392,7 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  ...projectsMore,
   // Share: Save as Files or ZIP, each platform's size, Save again (V2's saving choices, 1 Dec 2026).
   ...shareKeep,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
@@ -404,6 +419,10 @@ export const source = {
   ...hybrid,
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
+  // Settings › Graphics processor (Auto / Off) for the edit picture.
+  ...graphics,
+  // Settings › Auto Correct: tidy camera and lens names.
+  ...autoCorrect,
   ...cloudAnalyse,
   ...ownAi,
   ...eyeModel,
@@ -412,10 +431,16 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Place names from GPS, worked out on this device: This photo, Edit, Share's {Place}, Group by Place, Settings.
+  ...placeNames,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
   // Settings › Learn my style from my library.
   ...styleLearn,
+  // Edit › More › Colour grading and Effects: V2's controls back (1 Dec 2026).
+  ...finishTools,
+  // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
+  ...chooseParity,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
   ...projectAdd,
   // Share › Include camera details in saved JPEGs (P0.6).
@@ -424,8 +449,19 @@ export const source = {
   ...subjects,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
   ...cloudSources,
+  // Settings › Account once signed in: the email and whether it is verified, the plan, offline lines (V2's panels keep theirs).
+  ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
-  // Share: snap guides, lining up, copy and paste, typing on the photo, watermark extras (1 Dec 2026).
+  ...settingsTabs,
+  // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
+  ...shareSplit,
+  ...whiteBalance,
+  ...commandSearch,
+  ...styleAreas,
+  // Reopening in a browser that keeps no file handles: photos from the device said plainly.
+  ...reopenWords,
+  // Export › Send to a client for picks (Pro).
+  ...clientPicksWords,
   ...shareOverlay,
 };
