@@ -25,6 +25,7 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { shareOverlay } from './shareOverlay';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -411,4 +412,6 @@ export const source = {
   ...subjects,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
   ...cloudSources,
+  // Share: snap guides, lining up, copy and paste, typing on the photo, watermark extras (1 Dec 2026).
+  ...shareOverlay,
 };

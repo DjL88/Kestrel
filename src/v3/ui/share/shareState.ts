@@ -67,10 +67,12 @@ export interface SharePrefs {
   overlayCopy: boolean;
   presets: OverlayPreset[];
   marks: LibraryMark[];
+  /** Snap text and watermark while dragging (on by default; Alt places freely either way). */
+  snap: boolean;
 }
 
 const KEY = 'inflight.v3.share';
-const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, presets: [], marks: [] };
+const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, presets: [], marks: [], snap: true };
 
 function readPrefs(): SharePrefs {
   try {
@@ -84,6 +86,7 @@ function readPrefs(): SharePrefs {
         ? raw.presets.slice(0, 30).filter((p) => p && typeof p.name === 'string').map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 60), block: readRowsBlock(p.block) }))
         : [],
       marks: cleanLibrary(raw.marks),
+      snap: raw.snap !== false,
     };
   } catch {
     return DEFAULT_PREFS;
