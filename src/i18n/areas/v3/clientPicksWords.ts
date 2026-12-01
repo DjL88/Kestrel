@@ -16,7 +16,7 @@ export const clientPicksWords = {
   clientDaysN: "{count} days",
   clientApproval: "Let the client approve all",
   clientFavourites: "The client can mark favourites. They need no account or app.",
-  clientConsent: "Previews of {count} photos, up to 2,048 px with no camera details or location, go to InFlight's UK storage and are deleted after {days} days or when you close the link. Your originals never leave this device.",
+  clientConsent: "Previews of {count} photos go to InFlight's UK storage. They are up to 2,048 px, with no camera details or location. They are deleted after {days} days or when you close the link. Your originals never leave this device.",
   clientSend: "Send previews of {count} photos",
   clientProgress: "Making and sending previews: {done} of {total}",
   clientSent: "Sent. Copy the link for your client.",

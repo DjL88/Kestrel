@@ -19,6 +19,7 @@ import { FirestoreLearningSink } from './learningSignalFirestore.ts';
 import { NoticeContacts } from './noticeContacts.ts';
 import { NoticeStore } from './notices.ts';
 import { PushService } from './push.ts';
+import { AccountSyncStore } from './accountSync.ts';
 import { FirestoreSafeCopyCatalog } from './safeCopyFirestore.ts';
 import { styleLibrarySubjectFor } from './styleLibrary.ts';
 import { FirestoreStyleLibrary } from './styleLibraryFirestore.ts';
@@ -39,6 +40,7 @@ export async function buildAccountErasure(db: FirestoreLike, store: FirestoreSto
     safeCopy: new FirestoreSafeCopyCatalog(db),
     // Styles shared to the Library are kept under their own pseudonym and go with the account too (counted with learning).
     learning: { forget: async (accountId) => (await learning.deleteBySubject(learningSubjectFor(accountId))) + (await styles.removeAll(styleLibrarySubjectFor(accountId))) },
+    sync: new AccountSyncStore(db),
     now: () => Date.now(),
   });
 }

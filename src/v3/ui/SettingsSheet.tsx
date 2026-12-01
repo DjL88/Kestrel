@@ -26,6 +26,7 @@ import { AboutSection, type AboutPart } from './AboutSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
 import { AiSection } from './AiSection';
+import { DrivesSection } from './DrivesSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { readPlaceInFiles, savePlaceInFiles } from '../../providers/placeInFiles';
 import { gpuFinishFlagOn, type GraphicsChoice } from '../../providers/gpu/gpuFlag';
@@ -105,7 +106,7 @@ export const SECTION_TAB: Readonly<Record<string, SettingsTab>> = {
   'v3-set-appearance': 'appearance', 'v3-set-overlay': 'appearance', 'v3-set-language': 'appearance',
   'v3-set-shortcuts': 'shortcuts',
   'v3-set-gestures': 'peripherals', 'v3-set-controls': 'peripherals',
-  'v3-set-own-ai': 'own', 'v3-set-packs': 'own', 'v3-set-prewarm': 'own',
+  'v3-set-own-ai': 'own', 'v3-set-drives': 'own', 'v3-set-packs': 'own', 'v3-set-prewarm': 'own',
 };
 
 /** The tabs this device shows, in order (owner's table "What goes in each tab, and who sees it"). */
@@ -121,7 +122,7 @@ export function settingsTabsFor({ layout, keyboard, autoCorrect, asked }: {
 
 const tabWords = (which: SettingsTab) => TABS.find((one) => one.tab === which) ?? TABS[0];
 
-export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine, about = null,
+export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, sync, learning: learningSection, engine, about = null,
   layout, tab, onTab, keyboard, autoCorrect = null, usage = null }: {
   /** Open Settings at About with this part unfolded (the desktop menu's Help › Build information…). */
   about?: AboutPart | null;
@@ -130,6 +131,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   engine?: V3Engine | null;
   /** Settings › Account (optional; from V2). */
   account?: ReactNode;
+  /** Settings › Account › Drives and projects on your other devices (SyncSection.tsx), right under the account. */
+  sync?: ReactNode;
   /** Settings › Learning from your edits (EditLearningSection.tsx). */
   learning?: ReactNode;
   /** Settings › Account › Cloud runs (UsageSection.tsx), only while Pro is switched on. */
@@ -223,6 +226,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       case 'account': return (
         <>
           {account}
+          {sync}
           {usage}
           {learningSection}
           <CloudSection />
@@ -348,6 +352,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
             <Switch label={T.combineSettingsSwitch} hint={T.combineSettingsNote} checked={settings.combinePhotos} testId="v3-combine-switch"
               onChange={(combinePhotos) => updateSettings((now) => ({ ...now, combinePhotos }))} />
           </section>
+          <DrivesSection />
           <PacksSection open={open} />
           <LiveShootSetting />
           <section className="v3-settings-section" aria-labelledby="v3-set-prewarm">

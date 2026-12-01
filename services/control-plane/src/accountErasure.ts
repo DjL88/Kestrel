@@ -32,6 +32,7 @@ import type { GalleryStore } from './gallery.ts';
 import type { PushService } from './push.ts';
 import type { NoticeContacts } from './noticeContacts.ts';
 import type { NoticeStore } from './notices.ts';
+import type { AccountSyncStore } from './accountSync.ts';
 import type { SafeCopyCatalog } from './safeCopy.ts';
 
 export const DELETION_GRACE_MS = 30 * 86_400_000;
@@ -86,6 +87,8 @@ export interface ErasureDependencies {
   safeCopy?: Pick<SafeCopyCatalog, 'usage'>;
   /** Learning records shared under the pseudonym for this account (deleted with it). */
   learning?: { forget(accountId: string): Promise<number> };
+  /** Drives and projects kept for the person's other devices (Pro): exported, and deleted with the account. */
+  sync?: Pick<AccountSyncStore, 'export' | 'forget'>;
   now: () => number;
 }
 
@@ -193,6 +196,7 @@ export function accountErasure(d: ErasureDependencies) {
       alertPreferences: d.push ? await d.push.preferences(accountId) : null,
       emailPreferences: d.contacts ? await d.contacts.preferences(accountId) : null,
       cloudBalanceMillicredits: d.balance ? await d.balance.millicredits(accountId) : 0,
+      syncedDrivesAndProjects: d.sync ? await d.sync.export(accountId) : null,
       deletion: deletion ? { requestedAt: iso(deletion.requestedAtMs), deleteAfter: iso(deletion.deleteAfterMs) } : null,
     };
   }
@@ -223,6 +227,7 @@ export function accountErasure(d: ErasureDependencies) {
     if (d.notices) counts.notices = await d.notices.forget(accountId);
     if (d.contacts) await d.contacts.forget(accountId);
     if (d.learning) counts.learningRecords = await d.learning.forget(accountId);
+    if (d.sync) counts.syncRecords = await d.sync.forget(accountId);
     counts.licences = (await d.store.eraseAccount(accountId, d.now())).licences;
     working = { accountId, status: 'deleted', requestedAtMs: record.requestedAtMs, deleteAfterMs: record.deleteAfterMs, deletedAtMs: d.now(), counts };
     await ref(accountId).set(clean(working));

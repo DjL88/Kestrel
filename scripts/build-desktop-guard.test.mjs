@@ -40,7 +40,8 @@ test('release builds get the models bucket and pinned manifest key unless set al
 test('missing cloud drive ids are listed as a note, never a refusal', async () => {
   const { missingDriveSettings } = await import('./build-desktop-guard.mjs');
   assert.deepEqual(missingDriveSettings({ VITE_DROPBOX_APP_KEY: 'abc', VITE_ONEDRIVE_CLIENT_ID: ' ' }),
-    ['VITE_DROPBOX_PHOTOS_APP_KEY', 'VITE_GOOGLE_DRIVE_CLIENT_ID', 'VITE_GOOGLE_DRIVE_CLIENT_SECRET', 'VITE_ONEDRIVE_CLIENT_ID']);
+    ['VITE_DROPBOX_PHOTOS_APP_KEY', 'VITE_GOOGLE_DRIVE_CLIENT_ID', 'VITE_GOOGLE_DRIVE_CLIENT_SECRET', 'VITE_GOOGLE_DRIVE_WEB_CLIENT_ID',
+      'VITE_GOOGLE_PICKER_API_KEY', 'VITE_GOOGLE_CLOUD_PROJECT_NUMBER', 'VITE_ONEDRIVE_CLIENT_ID']);
 });
 
 test('a release build refuses a site address other than the public origin, and says what to set', () => {

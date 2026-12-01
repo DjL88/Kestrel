@@ -6,7 +6,7 @@
 export const copyTo = {
   copyHeading: "Copy to",
   copyPreviewName: "Copy originals (preview)",
-  copyPreviewHint: "Copies photos from a camera card or a tethered camera into a folder you choose, checks each copy, then works from the copy, so nothing is lost when the card or camera is unplugged. Originals are never moved, renamed or deleted.",
+  copyPreviewHint: "Copies photos from a camera card or a tethered camera into a folder you choose. InFlight checks each copy and works from it, so nothing is lost when the card or camera is unplugged. Originals are never moved, renamed or deleted.",
   copyWhenLegend: "Which photos to copy",
   copyAuto: "From camera cards and tethered cameras (recommended)",
   copyAlways: "Every photo added",

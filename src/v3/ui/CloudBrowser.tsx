@@ -7,7 +7,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { crumbs, parentOf, type CloudListing, type CloudPhoto, type PhotoSourceKind } from '../../core/cloudPhotoSource';
-import { cloudLinkedFile, listCloudFolder, SourceError, signOutOfPhotoSource } from '../../providers/cloudPhotoSources';
+import { cloudLinkedFile, listCloudFolder, SourceError, signInToPhotoSource, signOutOfPhotoSource } from '../../providers/cloudPhotoSources';
 import type { V3LinkedFile } from '../contract';
 import { Icon } from './Icons';
 import { Sheet } from './Sheet';
@@ -27,7 +27,7 @@ export function CloudBrowser({ kind, name, open, onClose, onAdd, onSignedOut }: 
   onClose: () => void;
   onAdd: (files: V3LinkedFile[]) => void;
   /** Signed out here, or the service asked to sign in again. */
-  onSignedOut: () => void;
+  onSignedOut?: () => void;
 }) {
   const [path, setPath] = useState('/');
   const [listing, setListing] = useState<CloudListing | null>(null);
@@ -46,7 +46,7 @@ export function CloudBrowser({ kind, name, open, onClose, onAdd, onSignedOut }: 
         if (stale) return;
         const reason = failure instanceof SourceError ? failure.reason : 'failed';
         setError(reason);
-        if (reason === 'signIn') onSignedOut();
+        if (reason === 'signIn') onSignedOut?.();
       },
     );
     return () => { stale = true; };
@@ -64,7 +64,14 @@ export function CloudBrowser({ kind, name, open, onClose, onAdd, onSignedOut }: 
     setChosen(new Map());
     onClose();
   };
-  const signOut = () => { signOutOfPhotoSource(kind); setChosen(new Map()); onSignedOut(); onClose(); };
+  const signOut = () => { signOutOfPhotoSource(kind); setChosen(new Map()); onSignedOut?.(); onClose(); };
+  /** The service asked to sign in again: its own window, then this folder again. */
+  const [signingIn, setSigningIn] = useState(false);
+  const signInAgain = async () => {
+    setSigningIn(true);
+    try { await signInToPhotoSource(kind); setAttempt((n) => n + 1); } catch { /* the message stays; Try again is still there */ }
+    setSigningIn(false);
+  };
 
   return (
     <Sheet open={open} title={say('browseTitle', { name })} onClose={onClose} testId="v3-cloud-browser" wide>
@@ -91,8 +98,12 @@ export function CloudBrowser({ kind, name, open, onClose, onAdd, onSignedOut }: 
           {!listing && !error && <p className="v3-muted" data-testid="v3-cloud-loading">{T.browseLoading}</p>}
           {error && (
             <p role="alert" data-testid="v3-cloud-error">
-              <Icon name="warning" /> <span>{say(ERROR_TEXT[error], { name })}</span>{' '}
-              {error !== 'signIn' && <button type="button" className="v3-button v3-small" onClick={() => setAttempt((n) => n + 1)}>{T.browseRetry}</button>}
+              <Icon name="warning" /> <span>{error === 'signIn' && kind === 'nas' ? T.nasErrLogin : say(ERROR_TEXT[error], { name })}</span>{' '}
+              {error === 'signIn' && kind === 'nas'
+                ? null
+                : error === 'signIn'
+                ? <button type="button" className="v3-button v3-small" disabled={signingIn} onClick={() => { void signInAgain(); }} data-testid="v3-cloud-sign-in-again">{T.srcSignIn}</button>
+                : <button type="button" className="v3-button v3-small" onClick={() => setAttempt((n) => n + 1)}>{T.browseRetry}</button>}
             </p>
           )}
         </div>

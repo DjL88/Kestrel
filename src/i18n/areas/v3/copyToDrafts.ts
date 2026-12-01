@@ -11,7 +11,7 @@ const TOKENS = '{projectName}, {date}, {yyyy}, {mm}, {dd}, {camera}, {cardLabel}
 export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   cy: {
     copyHeading: "Copïo i", copyPreviewName: "Copïo'r gwreiddiolion (rhagolwg)",
-    copyPreviewHint: "Yn copïo lluniau o gerdyn camera neu gamera wedi'i gysylltu i ffolder o'ch dewis, yn gwirio pob copi, yna'n gweithio o'r copi, fel nad oes dim yn cael ei golli pan fydd y cerdyn neu'r camera'n cael ei ddatgysylltu. Ni chaiff y gwreiddiolion byth eu symud, eu hailenwi na'u dileu.",
+    copyPreviewHint: "Yn copïo lluniau o gerdyn camera neu gamera wedi'i gysylltu i ffolder o'ch dewis. Mae InFlight yn gwirio pob copi ac yna'n gweithio o'r copi, fel nad oes dim yn cael ei golli pan fydd y cerdyn neu'r camera'n cael ei ddatgysylltu. Ni chaiff y gwreiddiolion byth eu symud, eu hailenwi na'u dileu.",
     copyWhenLegend: "Pa luniau i'w copïo", copyAuto: "O gardiau camera a chamerâu wedi'u cysylltu (argymhellir)", copyAlways: "Pob llun a ychwanegir", copyLeave: "Dim: gadael y gwreiddiolion lle maen nhw",
     copyFolder: "Ffolder copïo", copyFolderNone: "Heb ei ddewis eto", copyChooseFolder: "Dewis ffolder…", copyTemplate: "Ffolderi y tu mewn iddo",
     copyTemplateHint: `Defnyddiwch ${TOKENS}. Dechreuwch gyda ../ i gopïo wrth ymyl ffolder y lluniau eu hunain.`,
@@ -25,7 +25,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   gd: {
     copyHeading: "Dèan lethbhreac gu", copyPreviewName: "Dèan lethbhreac de na tùsan (ro-shealladh)",
-    copyPreviewHint: "Nì seo lethbhreac de dhealbhan o chairt camara no camara ceangailte ann am pasgan a thaghas tu, dearbhaidh e gach lethbhreac, is obraichidh e on lethbhreac an uairsin, gus nach caillear dad nuair a thèid a' chairt no an camara a dhì-cheangal. Cha tèid na tùsan a ghluasad, ath-ainmeachadh no sguabadh às idir.",
+    copyPreviewHint: "Nì seo lethbhreac de dhealbhan o chairt camara no camara ceangailte ann am pasgan a thaghas tu. Dearbhaidh InFlight gach lethbhreac is obraichidh e on lethbhreac an uairsin, gus nach caillear dad nuair a thèid a' chairt no an camara a dhì-cheangal. Cha tèid na tùsan a ghluasad, ath-ainmeachadh no sguabadh às idir.",
     copyWhenLegend: "Dè na dealbhan a thèid a lethbhreacadh", copyAuto: "O chairtean camara is camarathan ceangailte (molta)", copyAlways: "Gach dealbh a thèid a chur ris", copyLeave: "Gin: fàg na tùsan far a bheil iad",
     copyFolder: "Pasgan nan lethbhreac", copyFolderNone: "Cha deach a thaghadh fhathast", copyChooseFolder: "Tagh pasgan…", copyTemplate: "Pasganan na bhroinn",
     copyTemplateHint: `Cleachd ${TOKENS}. Tòisich le ../ gus lethbhreac a dhèanamh ri taobh pasgan nan dealbhan fhèin.`,
@@ -39,7 +39,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   ga: {
     copyHeading: "Cóipeáil chuig", copyPreviewName: "Cóipeáil na bunleaganacha (réamhamharc)",
-    copyPreviewHint: "Cóipeálann sé seo grianghraif ó chárta ceamara nó ó cheamara ceangailte chuig fillteán a roghnaíonn tú, seiceálann sé gach cóip, agus oibríonn sé ón gcóip ansin, ionas nach gcailltear aon rud nuair a dhícheanglaítear an cárta nó an ceamara. Ní bhogtar, ní athainmnítear ná ní scriostar na bunleaganacha choíche.",
+    copyPreviewHint: "Cóipeálann sé seo grianghraif ó chárta ceamara nó ó cheamara ceangailte chuig fillteán a roghnaíonn tú. Seiceálann InFlight gach cóip agus oibríonn sé ón gcóip ansin, ionas nach gcailltear aon rud nuair a dhícheanglaítear an cárta nó an ceamara. Ní bhogtar, ní athainmnítear ná ní scriostar na bunleaganacha choíche.",
     copyWhenLegend: "Cé na grianghraif le cóipeáil", copyAuto: "Ó chártaí ceamara agus ó cheamaraí ceangailte (molta)", copyAlways: "Gach grianghraf a chuirtear leis", copyLeave: "Dada: fág na bunleaganacha mar a bhfuil siad",
     copyFolder: "Fillteán cóipe", copyFolderNone: "Níor roghnaíodh fós", copyChooseFolder: "Roghnaigh fillteán…", copyTemplate: "Fillteáin istigh ann",
     copyTemplateHint: `Úsáid ${TOKENS}. Tosaigh le ../ chun cóipeáil in aice le fillteán na ngrianghraf féin.`,
@@ -53,7 +53,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   fr: {
     copyHeading: "Copier vers", copyPreviewName: "Copier les originaux (aperçu)",
-    copyPreviewHint: "Copie les photos d'une carte mémoire ou d'un appareil connecté dans le dossier de votre choix, vérifie chaque copie, puis travaille à partir de la copie : rien n'est perdu quand la carte ou l'appareil est débranché. Les originaux ne sont jamais déplacés, renommés ni supprimés.",
+    copyPreviewHint: "Copie les photos d'une carte mémoire ou d'un appareil connecté dans le dossier de votre choix. InFlight vérifie chaque copie, puis travaille à partir de la copie : rien n'est perdu quand la carte ou l'appareil est débranché. Les originaux ne sont jamais déplacés, renommés ni supprimés.",
     copyWhenLegend: "Quelles photos copier", copyAuto: "Celles des cartes mémoire et des appareils connectés (recommandé)", copyAlways: "Toutes les photos ajoutées", copyLeave: "Aucune : laisser les originaux où ils sont",
     copyFolder: "Dossier de copie", copyFolderNone: "Pas encore choisi", copyChooseFolder: "Choisir un dossier…", copyTemplate: "Dossiers à l'intérieur",
     copyTemplateHint: `Utilisez ${TOKENS}. Commencez par ../ pour copier à côté du dossier des photos.`,
@@ -67,7 +67,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   de: {
     copyHeading: "Kopieren nach", copyPreviewName: "Originale kopieren (Vorschau)",
-    copyPreviewHint: "Kopiert Fotos von einer Speicherkarte oder einer angeschlossenen Kamera in einen Ordner Ihrer Wahl, prüft jede Kopie und arbeitet dann mit der Kopie, damit nichts verloren geht, wenn Karte oder Kamera getrennt werden. Originale werden nie verschoben, umbenannt oder gelöscht.",
+    copyPreviewHint: "Kopiert Fotos von einer Speicherkarte oder einer angeschlossenen Kamera in einen Ordner Ihrer Wahl. InFlight prüft jede Kopie und arbeitet dann mit der Kopie, damit nichts verloren geht, wenn Karte oder Kamera getrennt werden. Originale werden nie verschoben, umbenannt oder gelöscht.",
     copyWhenLegend: "Welche Fotos kopiert werden", copyAuto: "Von Speicherkarten und angeschlossenen Kameras (empfohlen)", copyAlways: "Jedes hinzugefügte Foto", copyLeave: "Keine: Originale bleiben, wo sie sind",
     copyFolder: "Kopierordner", copyFolderNone: "Noch nicht gewählt", copyChooseFolder: "Ordner wählen …", copyTemplate: "Ordner darin",
     copyTemplateHint: `Verwenden Sie ${TOKENS}. Beginnen Sie mit ../, um neben den Ordner der Fotos zu kopieren.`,
@@ -81,7 +81,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   es: {
     copyHeading: "Copiar en", copyPreviewName: "Copiar los originales (vista previa)",
-    copyPreviewHint: "Copia las fotos de una tarjeta de cámara o de una cámara conectada en la carpeta que elijas, comprueba cada copia y trabaja desde la copia, para que no se pierda nada al desconectar la tarjeta o la cámara. Los originales nunca se mueven, renombran ni borran.",
+    copyPreviewHint: "Copia las fotos de una tarjeta de cámara o de una cámara conectada en la carpeta que elijas. InFlight comprueba cada copia y trabaja desde la copia, para que no se pierda nada al desconectar la tarjeta o la cámara. Los originales nunca se mueven, renombran ni borran.",
     copyWhenLegend: "Qué fotos copiar", copyAuto: "Las de tarjetas de cámara y cámaras conectadas (recomendado)", copyAlways: "Todas las fotos añadidas", copyLeave: "Ninguna: dejar los originales donde están",
     copyFolder: "Carpeta de copias", copyFolderNone: "Aún sin elegir", copyChooseFolder: "Elegir carpeta…", copyTemplate: "Carpetas dentro",
     copyTemplateHint: `Usa ${TOKENS}. Empieza con ../ para copiar junto a la carpeta de las fotos.`,
@@ -95,7 +95,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   nl: {
     copyHeading: "Kopiëren naar", copyPreviewName: "Originelen kopiëren (voorproef)",
-    copyPreviewHint: "Kopieert foto's van een geheugenkaart of een verbonden camera naar een map die je kiest, controleert elke kopie en werkt daarna vanuit de kopie, zodat er niets verloren gaat als de kaart of camera wordt losgekoppeld. Originelen worden nooit verplaatst, hernoemd of verwijderd.",
+    copyPreviewHint: "Kopieert foto's van een geheugenkaart of een verbonden camera naar een map die je kiest. InFlight controleert elke kopie en werkt daarna vanuit de kopie, zodat er niets verloren gaat als de kaart of camera wordt losgekoppeld. Originelen worden nooit verplaatst, hernoemd of verwijderd.",
     copyWhenLegend: "Welke foto's kopiëren", copyAuto: "Van geheugenkaarten en verbonden camera's (aanbevolen)", copyAlways: "Elke toegevoegde foto", copyLeave: "Geen: originelen blijven waar ze zijn",
     copyFolder: "Kopieermap", copyFolderNone: "Nog niet gekozen", copyChooseFolder: "Map kiezen…", copyTemplate: "Mappen daarin",
     copyTemplateHint: `Gebruik ${TOKENS}. Begin met ../ om naast de eigen map van de foto's te kopiëren.`,
@@ -109,7 +109,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   it: {
     copyHeading: "Copia in", copyPreviewName: "Copia gli originali (anteprima)",
-    copyPreviewHint: "Copia le foto da una scheda di memoria o da una fotocamera collegata in una cartella a tua scelta, verifica ogni copia e poi lavora dalla copia, così non si perde nulla quando la scheda o la fotocamera vengono scollegate. Gli originali non vengono mai spostati, rinominati né eliminati.",
+    copyPreviewHint: "Copia le foto da una scheda di memoria o da una fotocamera collegata in una cartella a tua scelta. InFlight verifica ogni copia e poi lavora dalla copia, così non si perde nulla quando la scheda o la fotocamera vengono scollegate. Gli originali non vengono mai spostati, rinominati né eliminati.",
     copyWhenLegend: "Quali foto copiare", copyAuto: "Da schede di memoria e fotocamere collegate (consigliato)", copyAlways: "Ogni foto aggiunta", copyLeave: "Nessuna: lascia gli originali dove sono",
     copyFolder: "Cartella delle copie", copyFolderNone: "Non ancora scelta", copyChooseFolder: "Scegli cartella…", copyTemplate: "Cartelle al suo interno",
     copyTemplateHint: `Usa ${TOKENS}. Inizia con ../ per copiare accanto alla cartella delle foto.`,
@@ -123,7 +123,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   pt: {
     copyHeading: "Copiar para", copyPreviewName: "Copiar os originais (pré-visualização)",
-    copyPreviewHint: "Copia as fotografias de um cartão de câmara ou de uma câmara ligada para uma pasta à sua escolha, verifica cada cópia e trabalha a partir da cópia, para que nada se perca quando o cartão ou a câmara forem desligados. Os originais nunca são movidos, renomeados nem apagados.",
+    copyPreviewHint: "Copia as fotografias de um cartão de câmara ou de uma câmara ligada para uma pasta à sua escolha. O InFlight verifica cada cópia e trabalha a partir da cópia, para que nada se perca quando o cartão ou a câmara forem desligados. Os originais nunca são movidos, renomeados nem apagados.",
     copyWhenLegend: "Que fotografias copiar", copyAuto: "De cartões de câmara e câmaras ligadas (recomendado)", copyAlways: "Todas as fotografias adicionadas", copyLeave: "Nenhuma: deixar os originais onde estão",
     copyFolder: "Pasta das cópias", copyFolderNone: "Ainda não escolhida", copyChooseFolder: "Escolher pasta…", copyTemplate: "Pastas lá dentro",
     copyTemplateHint: `Use ${TOKENS}. Comece com ../ para copiar ao lado da pasta das fotografias.`,
@@ -137,7 +137,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   da: {
     copyHeading: "Kopiér til", copyPreviewName: "Kopiér originaler (prøveversion)",
-    copyPreviewHint: "Kopierer billeder fra et kamerakort eller et tilsluttet kamera til en mappe, du vælger, tjekker hver kopi og arbejder derefter fra kopien, så intet går tabt, når kortet eller kameraet tages ud. Originaler bliver aldrig flyttet, omdøbt eller slettet.",
+    copyPreviewHint: "Kopierer billeder fra et kamerakort eller et tilsluttet kamera til en mappe, du vælger. InFlight tjekker hver kopi og arbejder derefter fra kopien, så intet går tabt, når kortet eller kameraet tages ud. Originaler bliver aldrig flyttet, omdøbt eller slettet.",
     copyWhenLegend: "Hvilke billeder der kopieres", copyAuto: "Fra kamerakort og tilsluttede kameraer (anbefalet)", copyAlways: "Alle tilføjede billeder", copyLeave: "Ingen: lad originalerne blive, hvor de er",
     copyFolder: "Kopimappe", copyFolderNone: "Ikke valgt endnu", copyChooseFolder: "Vælg mappe…", copyTemplate: "Mapper i den",
     copyTemplateHint: `Brug ${TOKENS}. Start med ../ for at kopiere ved siden af billedernes egen mappe.`,
@@ -151,7 +151,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   sv: {
     copyHeading: "Kopiera till", copyPreviewName: "Kopiera original (förhandsversion)",
-    copyPreviewHint: "Kopierar bilder från ett minneskort eller en ansluten kamera till en mapp du väljer, kontrollerar varje kopia och arbetar sedan från kopian, så att inget går förlorat när kortet eller kameran kopplas bort. Original flyttas, byter namn eller raderas aldrig.",
+    copyPreviewHint: "Kopierar bilder från ett minneskort eller en ansluten kamera till en mapp du väljer. InFlight kontrollerar varje kopia och arbetar sedan från kopian, så att inget går förlorat när kortet eller kameran kopplas bort. Original flyttas, byter namn eller raderas aldrig.",
     copyWhenLegend: "Vilka bilder som kopieras", copyAuto: "Från minneskort och anslutna kameror (rekommenderas)", copyAlways: "Varje tillagd bild", copyLeave: "Inga: lämna originalen där de är",
     copyFolder: "Kopiemapp", copyFolderNone: "Inte vald ännu", copyChooseFolder: "Välj mapp…", copyTemplate: "Mappar i den",
     copyTemplateHint: `Använd ${TOKENS}. Börja med ../ för att kopiera bredvid bildernas egen mapp.`,
@@ -165,7 +165,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   nb: {
     copyHeading: "Kopier til", copyPreviewName: "Kopier originaler (forhåndsversjon)",
-    copyPreviewHint: "Kopierer bilder fra et kamerakort eller et tilkoblet kamera til en mappe du velger, sjekker hver kopi og jobber deretter fra kopien, så ingenting går tapt når kortet eller kameraet kobles fra. Originaler blir aldri flyttet, gitt nytt navn eller slettet.",
+    copyPreviewHint: "Kopierer bilder fra et kamerakort eller et tilkoblet kamera til en mappe du velger. InFlight sjekker hver kopi og jobber deretter fra kopien, så ingenting går tapt når kortet eller kameraet kobles fra. Originaler blir aldri flyttet, gitt nytt navn eller slettet.",
     copyWhenLegend: "Hvilke bilder som kopieres", copyAuto: "Fra kamerakort og tilkoblede kameraer (anbefalt)", copyAlways: "Hvert bilde som legges til", copyLeave: "Ingen: la originalene være der de er",
     copyFolder: "Kopimappe", copyFolderNone: "Ikke valgt ennå", copyChooseFolder: "Velg mappe…", copyTemplate: "Mapper i den",
     copyTemplateHint: `Bruk ${TOKENS}. Start med ../ for å kopiere ved siden av bildenes egen mappe.`,
@@ -179,7 +179,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   fi: {
     copyHeading: "Kopioi kohteeseen", copyPreviewName: "Kopioi alkuperäiset (esiversio)",
-    copyPreviewHint: "Kopioi kuvat muistikortilta tai kytketystä kamerasta valitsemaasi kansioon, tarkistaa jokaisen kopion ja käyttää sitten kopiota, jotta mitään ei katoa, kun kortti tai kamera irrotetaan. Alkuperäisiä ei koskaan siirretä, nimetä uudelleen eikä poisteta.",
+    copyPreviewHint: "Kopioi kuvat muistikortilta tai kytketystä kamerasta valitsemaasi kansioon. InFlight tarkistaa jokaisen kopion ja käyttää sitten kopiota, jotta mitään ei katoa, kun kortti tai kamera irrotetaan. Alkuperäisiä ei koskaan siirretä, nimetä uudelleen eikä poisteta.",
     copyWhenLegend: "Mitkä kuvat kopioidaan", copyAuto: "Muistikorteilta ja kytketyistä kameroista (suositus)", copyAlways: "Jokainen lisätty kuva", copyLeave: "Ei mitään: alkuperäiset jäävät paikalleen",
     copyFolder: "Kopiokansio", copyFolderNone: "Ei vielä valittu", copyChooseFolder: "Valitse kansio…", copyTemplate: "Kansiot sen sisällä",
     copyTemplateHint: `Käytä ${TOKENS}. Aloita ../ kopioidaksesi kuvien oman kansion viereen.`,
@@ -193,7 +193,7 @@ export const copyToDrafts: FragmentDrafts<typeof copyTo> = {
   },
   is: {
     copyHeading: "Afrita í", copyPreviewName: "Afrita frumrit (forútgáfa)",
-    copyPreviewHint: "Afritar myndir af minniskorti eða tengdri myndavél í möppu sem þú velur, athugar hvert afrit og vinnur svo út frá afritinu, svo ekkert tapist þegar kortið eða myndavélin er aftengd. Frumritum er aldrei hreyft, gefið nýtt nafn eða eytt.",
+    copyPreviewHint: "Afritar myndir af minniskorti eða tengdri myndavél í möppu sem þú velur. InFlight athugar hvert afrit og vinnur svo út frá afritinu, svo ekkert tapist þegar kortið eða myndavélin er aftengd. Frumritum er aldrei hreyft, gefið nýtt nafn eða eytt.",
     copyWhenLegend: "Hvaða myndir á að afrita", copyAuto: "Af minniskortum og tengdum myndavélum (mælt með)", copyAlways: "Hverja mynd sem er bætt við", copyLeave: "Engar: láta frumritin vera þar sem þau eru",
     copyFolder: "Afritamappa", copyFolderNone: "Ekki valin enn", copyChooseFolder: "Velja möppu…", copyTemplate: "Möppur í henni",
     copyTemplateHint: `Notaðu ${TOKENS}. Byrjaðu á ../ til að afrita við hlið möppu myndanna sjálfra.`,

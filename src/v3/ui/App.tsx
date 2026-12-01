@@ -67,6 +67,11 @@ import { useSidecars } from './useSidecars';
 import { splitSidecars } from './sidecars';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
+import { useAccountSync } from './useAccountSync';
+import { ConnectToOpen, SyncSection } from './SyncSection';
+import { drivesToConnect } from './accountSyncRules';
+import { DRIVES } from './addSources';
+import { useDriveStates } from './DrivesSection';
 import './skins.css';
 import './design.css';
 
@@ -155,6 +160,9 @@ export default function App({ engine }: { engine: V3Engine }) {
     const timer = window.setTimeout(() => rememberSeenNames(namesInPhotos(engine.snapshot().photos)), 1_500);
     return () => window.clearTimeout(timer);
   }, [engine, namesKey]);
+  // Drives and projects on other devices (Pro): only while signed in and switched on in Settings › Account.
+  const sync = useAccountSync({ signedIn: account.profile !== null, online, projects });
+  const driveStates = useDriveStates();
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
   // Basic and Pro, credits and the Basic watermark (owner, 1 Dec 2026): behind the plans switch, off by default (plans.ts).
@@ -363,8 +371,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       // The desktop menu's Settings › Your own AI… and Macro pad and shortcuts…: Settings, at that part.
       case 'app.ownAi': openSettingsAt('v3-set-own-ai'); break;
       case 'app.controls': openSettingsAt('v3-set-controls'); break;
-      // Settings › Cloud drives and storage…: where they are added, Add's sources (Dropbox, OneDrive, a NAS).
-      case 'app.storage': setSheet(null); setPlace('add'); scrollToSoon('v3-sources-title'); break;
+      case 'app.storage': openSettingsAt('v3-set-drives'); break;
       case 'panel.dockCycle': docks.cycle(); break;
       case 'slider.up': case 'slider.down': case 'slider.upMore': case 'slider.downMore': {
         const steps = { 'slider.up': 1, 'slider.down': -1, 'slider.upMore': 10, 'slider.downMore': -10 }[id];
@@ -466,7 +473,10 @@ export default function App({ engine }: { engine: V3Engine }) {
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
                   {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
+                    <>
+                      <ConnectToOpen kinds={drivesToConnect(relink.view.missing, new Set(DRIVES.filter((kind) => driveStates[kind] === 'signedIn')))} onConnect={() => openSettingsAt('v3-set-drives')} />
                     <RelinkCard view={relink.view} canFind={relink.canFind} onRelink={() => { void relink.relink(); }} onAllow={allowAccess} onAnswer={relink.answer} onHide={relink.hide} />
+                    </>
                   )}
                   {place === 'add' && (
                     <AddScreen
@@ -475,6 +485,8 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onAddFolder={() => pickers.current?.openFolder()}
                       onAddLinked={addFiles}
                       shoot={<LiveShootCard live={live} onShowChoose={() => go('choose')} />}
+                      projectCount={projects.state.projects.length}
+                      onConnectDrive={() => openSettingsAt('v3-set-drives')}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
@@ -530,7 +542,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} online={online} onSignIn={() => setSheet('account')} onSignOut={signOut}
             proOn={proOn} onPlans={() => setSheet('pro')}
-            plans={<PlanSection state={plan} onSignIn={() => setSheet('account')} onUpgrade={() => setSheet('pro')} onTopUp={() => setSheet('pro')} />} />} />
+            plans={<PlanSection state={plan} onSignIn={() => setSheet('account')} onUpgrade={() => setSheet('pro')} onTopUp={() => setSheet('pro')} />} />} sync={<SyncSection view={sync} />} />
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
           onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
         {proSheetOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => { setSheet(null); planSync.refresh(); }} onSignIn={() => setSheet('account')} />}

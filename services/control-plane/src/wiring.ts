@@ -12,6 +12,7 @@ import { FirestoreLearningSink } from './learningSignalFirestore.ts';
 import { FirestoreStyleLibrary } from './styleLibraryFirestore.ts';
 import { FirestoreSafeCopyCatalog } from './safeCopyFirestore.ts';
 import { CollabStore } from './collaboration.ts';
+import { AccountSyncStore } from './accountSync.ts';
 import { IamPresenceSigner } from './presenceToken.ts';
 import { GalleryStore } from './gallery.ts';
 import { NoticeStore } from './notices.ts';
@@ -48,7 +49,7 @@ export interface WiringDeps {
   githubFetch?: typeof fetch;
   cloudBuildFetch?: typeof fetch;
 }
-export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish'> & { enabled: string[] };
+export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
 
 function whole(env: NodeJS.ProcessEnv, name: string, dflt: number, max: number): number {
   const raw = env[name];
@@ -167,6 +168,9 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
     };
     out.enabled.push('safe-copy');
   }
+  // Drives and projects on other devices (Pro) need only Firestore. Always wired, so "Stop syncing and delete" and
+  // account deletion work; nothing is kept until an admin switches `account-sync` on (off in production until plans go live).
+  out.accountSync = new AccountSyncStore(db); out.enabled.push('account-sync');
   // Shared projects need only Firestore. Off unless KCP_COLLABORATION_ENABLED=1, and then still off until an admin switches them on.
   if (env.KCP_COLLABORATION_ENABLED === '1') {
     out.collab = new CollabStore(db); out.enabled.push('collaboration');

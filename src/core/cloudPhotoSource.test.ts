@@ -23,7 +23,7 @@ test('links: the service and the path, round trip; anything else is not a cloud 
   assert.deepEqual(parseCloudLink('onedrive:/Pictures/a b.NEF'), { kind: 'onedrive', path: '/Pictures/a b.NEF' });
   assert.equal(parseCloudLink('C:/Photos/a.NEF'), null);
   assert.equal(parseCloudLink('/Users/me/a.NEF'), null);
-  assert.equal(parseCloudLink('googledrive:/a.NEF'), null);
+  assert.equal(parseCloudLink('icloud:/a.NEF'), null);
 });
 
 test('paths: normalised, parent, and the "you are here" trail', () => {
@@ -87,4 +87,24 @@ test('OneDrive path addressing escapes each part; Dropbox arguments stay ASCII',
   assert.equal(oneDriveItemUrl('/Pictures/Été #1', 'children'), 'https://graph.microsoft.com/v1.0/me/drive/root:/Pictures/%C3%89t%C3%A9%20%231:/children');
   assert.equal(oneDriveItemUrl('/a.NEF'), 'https://graph.microsoft.com/v1.0/me/drive/root:/a.NEF:');
   assert.equal(dropboxArg({ path: '/Été' }), '{"path":"/\\u00c9t\\u00e9"}');
+});
+
+test('Google Drive: drive.file only (the files picked in Google\'s Picker), kept by file id, and only readable files stat', async () => {
+  const { PHOTO_SOURCES: sources, parseDriveStat, parsePickedDocs, parsePickedIds, driveFileId, cloudLink: link, parseCloudLink: parse } = await import('./cloudPhotoSource.ts');
+  assert.deepEqual(sources.googledrive.scopes, ['https://www.googleapis.com/auth/drive.file']);
+  assert.deepEqual(parse(link('googledrive', '/1AbCdEfGhIjK')), { kind: 'googledrive', path: '/1AbCdEfGhIjK' });
+  assert.equal(driveFileId('/1AbCdEfGhIjK'), '1AbCdEfGhIjK');
+  assert.deepEqual(parseDriveStat({ id: '1AbCdEfGhIjK', size: '25000000', modifiedTime: '2026-11-30T10:00:00Z', mimeType: 'image/x-nikon-nef' }),
+    { size: 25_000_000, lastModified: Date.parse('2026-11-30T10:00:00Z'), version: '1AbCdEfGhIjK' });
+  assert.equal(parseDriveStat({ id: '1AbCdEfGhIjK', size: '1', trashed: true }), null);
+  assert.equal(parseDriveStat({ id: '1AbCdEfGhIjK', mimeType: 'application/vnd.google-apps.folder' }), null);
+  assert.equal(parseDriveStat({ id: '1AbCdEfGhIjK' }), null);
+  const docs = parsePickedDocs([
+    { id: '1AbCdEfGhIjK', name: 'DSC_0001.NEF', sizeBytes: '30000000', lastEditedUtc: 1_700_000_000_000 },
+    { id: '2AbCdEfGhIjK', name: 'notes.txt', sizeBytes: 10 },
+    { id: 'bad id!', name: 'x.jpg' },
+  ]);
+  assert.deepEqual(docs, [{ id: '1AbCdEfGhIjK', name: 'DSC_0001.NEF', path: '/1AbCdEfGhIjK', size: 30_000_000, lastModified: 1_700_000_000_000 }]);
+  assert.deepEqual(parsePickedIds('code=picker&state=s&ids=1AbCdEfGhIjK,1AbCdEfGhIjK,../etc,2AbCdEfGhIjK'), ['1AbCdEfGhIjK', '2AbCdEfGhIjK']);
+  assert.deepEqual(parsePickedIds('error=access_denied'), []);
 });
