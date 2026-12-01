@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ORT_SINGLE_THREAD, ortPlanFor, ortThreadCount, readOrtPlan, type OrtHost } from './ortThreads.ts';
+import { heavyWorkerThreads, ORT_SINGLE_THREAD, ortPlanFor, ortThreadCount, readOrtPlan, type OrtHost } from './ortThreads.ts';
 
 const desktop = (over: Partial<OrtHost> = {}): OrtHost => ({ desktop: true, isolated: true, cores: 8, ...over });
 
@@ -81,4 +81,21 @@ it('a model in a worker gets one thread in the desktop app: a worker there canno
   // The graphics-card preview, when on, is kept: only the thread count changes.
   const gpu = { ...desktop, webgpu: true, webgpuPreview: true };
   assert.deepEqual(ortWorkerPlanFor(gpu, 1).executionProviders, ortPlanFor(gpu, 1).executionProviders);
+});
+
+describe('heavyWorkerThreads (the SAM 2.1 encoder)', () => {
+  it('takes the import lane of the core budget, leaving the reserve and the foreground for the screen', () => {
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 4 }), 2);   // 4 cores: 1 reserve, 1 foreground, 2 import
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 8 }), 4);   // 8: 2 reserve, 2 foreground, 4 import
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 16 }), 4);  // capped at ORT_MAX_THREADS
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 2 }), 1);
+  });
+  it('one thread without cross-origin isolation, on a phone, or with little memory to share', () => {
+    assert.equal(heavyWorkerThreads({ isolated: false, cores: 16 }), 1);
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 8, mobile: true }), 1);
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: 8, deviceMemoryGB: 4 }), 2);
+  });
+  it('an unknown core count is treated as four', () => {
+    assert.equal(heavyWorkerThreads({ isolated: true, cores: Number.NaN }), 2);
+  });
 });

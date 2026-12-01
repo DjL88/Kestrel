@@ -439,3 +439,11 @@
 .v3-cloud-photo input { width: 20px; height: 20px; flex: none; }
 .v3-cloud-actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; background: var(--bg-surface); border-top: 1px solid var(--border-subtle); }
 .v3-cloud-actions .v3-primary { margin-left: auto; }
+/* A phone held sideways (500 px tall or less, the tablet layout): the photo gets the height. The Jobs bar's summary
+   line steps aside, since the rail's Jobs button (with its count) opens the same list, which still opens here; and the
+   panel is as narrow as the owner's wireframe draws it. */
+@media (max-height: 500px) {
+  .v3-shell[data-layout="tablet"] .v3-jobs-row { display: none; }
+  .v3-shell[data-layout="tablet"] .v3-dock { --v3-dock-width: 260px; }
+  .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 48px; padding-top: 2px; padding-bottom: 2px; }
+}

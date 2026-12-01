@@ -1,4 +1,5 @@
 import { previewKey } from './previewFeatures';
+import { coreBudget } from './v3LaneBudget';
 
 /**
  * How the on-device models run: how many CPU threads onnxruntime may use, and whether to try the graphics card first.
@@ -79,3 +80,20 @@ export function readOrtPlan(value: unknown): OrtPlan {
   return { threads: count, executionProviders: gpu ? ['webgpu', 'wasm'] : ['wasm'] };
 }
 
+
+/**
+ * Threads for one heavy model in its own worker (the SAM 2.1 encoder, about 11 s a photo on one thread): the import
+ * lane's share of the core budget (src/core/v3LaneBudget.ts) while a photo is also on screen, so the reserve kept for
+ * the screen and the foreground lane are never used. 1 when the page is not cross-origin isolated (no shared memory)
+ * and on a phone or tablet; at most ORT_MAX_THREADS. The helpers start from a blob: copy of onnxruntime's threaded
+ * script (src/providers/ortRuntime.ts), so this holds in the desktop app too, where a worker started by a worker cannot
+ * load the app's own files.
+ */
+export function heavyWorkerThreads(host: { isolated: boolean; cores: number; mobile?: boolean; deviceMemoryGB?: number }): number {
+  if (!host.isolated || host.mobile) return 1;
+  const budget = coreBudget({
+    cores: host.cores, mobile: host.mobile, deviceMemoryGB: host.deviceMemoryGB,
+    activity: { importing: true, editing: true, exporting: false },
+  });
+  return Math.max(1, Math.min(ORT_MAX_THREADS, budget.import));
+}
