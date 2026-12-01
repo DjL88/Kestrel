@@ -22,7 +22,7 @@ import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
 import type { PhotoFraming } from '../../core/photoFraming';
-import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../../core/cullGrouping';
+import { burstExtras, groupShoot, type GroupInput, type GroupPlace, type SubjectSeen } from '../../core/cullGrouping';
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
@@ -48,7 +48,7 @@ import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
-import { foundFrom, sameFound } from './found';
+import { foundFrom, sameFound, subjectSeenFrom } from './found';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
@@ -343,6 +343,11 @@ export function createV3Engine(): V3Engine {
       batch: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
     }, serviceAbout),
   });
+  /**
+   * What the subject models said about each photo (found.ts subjectSeenFrom): the burst ranking puts a frame with no
+   * subject below the frames with one, so Best is never the bare branch after the bird left. Regrouped when it changes.
+   */
+  const subjectSeenOf = new Map<string, SubjectSeen>();
   const pipeline = createPhotoPipeline({
     plan: poolPlan(),
     // Opt-in cloud analysis goes through the one router (routeStage('analyse'), runHybrid): see cloudAnalyse.ts.
@@ -361,6 +366,11 @@ export function createV3Engine(): V3Engine {
       if (!rec || disposed) return;
       const found = foundFrom(pipeline.results(id));
       rec.photo = { ...rec.photo, ready: pipeline.readiness(id), ...(sameFound(found, rec.photo.found) ? {} : { found: found ?? undefined }) };
+      const seen = subjectSeenFrom(pipeline.readiness(id), pipeline.results(id));
+      if ((subjectSeenOf.get(id) ?? 'unknown') !== seen) {
+        if (seen === 'unknown') subjectSeenOf.delete(id); else subjectSeenOf.set(id, seen);
+        scheduleRegroup();
+      }
       changed();
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
       for (const wake of [...(developWaiters.get(id) ?? [])]) wake();
@@ -920,6 +930,8 @@ export function createV3Engine(): V3Engine {
         decision: rec.photo.decision, rating: rec.photo.rating,
         // [cull-real-photos] subject detail, the sky-robust hash mask and where the subject is (optional measures extras).
         ...burstExtras(m as { subjectDetail?: unknown; dhashMask?: unknown; focusWindow?: unknown }),
+        // Did the subject models find anything here (absent: unknown, as with every model off)?
+        ...(subjectSeenOf.has(rec.id) ? { subjectSeen: subjectSeenOf.get(rec.id)! } : {}),
       };
     });
     let places: Map<string, GroupPlace>;
@@ -932,13 +944,15 @@ export function createV3Engine(): V3Engine {
     // its tie bands, then score). The group's own order (groupRank) puts the person's stars and keeps first, but that
     // never changes which frame is measured Best (section 9). [cull-real-photos] Best is also held to the shoot's own cut
     // (bestScoreCut over each group's measured best), and the camera JPEG of a RAW + JPEG pair shows its RAW's tier.
-    const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0).map((input) => input.score), inputs.length);
+    // A frame the models found empty while its scene has the subject elsewhere is never Best ("To look at", labelled
+    // "No subject found", never set aside), and is not one of the burst tops that set the shoot's Best cut.
+    const bestCut = bestScoreCut(inputs.filter((input) => places.get(input.id)?.measuredRank === 0 && !places.get(input.id)?.subjectElsewhere).map((input) => input.score), inputs.length);
     for (const rec of recs) {
       if (rec.copyOf) {
         // A copy sits in its original's place: same burst, scene and tier (it is the same shot).
         const o = rec.copyOf.photo, p = rec.photo;
-        if (p.groupId !== o.groupId || p.groupRank !== o.groupRank || p.groupSize !== o.groupSize || p.scene !== o.scene || p.tier !== o.tier) {
-          setPhoto(rec, { groupId: o.groupId, groupRank: o.groupRank, groupSize: o.groupSize, scene: o.scene, tier: o.tier });
+        if (p.groupId !== o.groupId || p.groupRank !== o.groupRank || p.groupSize !== o.groupSize || p.scene !== o.scene || p.tier !== o.tier || !!p.noSubject !== !!o.noSubject) {
+          setPhoto(rec, { groupId: o.groupId, groupRank: o.groupRank, groupSize: o.groupSize, scene: o.scene, tier: o.tier, noSubject: !!o.noSubject });
         }
         continue;
       }
@@ -947,11 +961,12 @@ export function createV3Engine(): V3Engine {
       const place = own ? { groupId: own.groupId, groupRank: own.groupRank, groupSize: own.groupSize, scene: own.scene } : { groupId: rec.id, groupRank: 0, groupSize: 1, scene: 0 };
       const measuredRank = own ? own.measuredRank : 0;
       const judged = partner ? byId.get(partner)?.photo : rec.photo;
-      const tier = own && judged?.measures && judged.stage === 'measured' ? tierFor(judged.measures.score, measuredRank, bestCut)
-        : !partner && rec.photo.measures && rec.photo.stage === 'measured' ? tierFor(rec.photo.measures.score, measuredRank, bestCut) : null;
+      const noSubject = !!own?.subjectElsewhere;
+      const tier = own && judged?.measures && judged.stage === 'measured' ? tierFor(judged.measures.score, measuredRank, bestCut, noSubject)
+        : !partner && rec.photo.measures && rec.photo.stage === 'measured' ? tierFor(rec.photo.measures.score, measuredRank, bestCut, noSubject) : null;
       const p = rec.photo;
-      if (p.groupId !== place.groupId || p.groupRank !== place.groupRank || p.groupSize !== place.groupSize || p.scene !== place.scene || p.tier !== tier) {
-        setPhoto(rec, { ...place, tier });
+      if (p.groupId !== place.groupId || p.groupRank !== place.groupRank || p.groupSize !== place.groupSize || p.scene !== place.scene || p.tier !== tier || !!p.noSubject !== noSubject) {
+        setPhoto(rec, { ...place, tier, noSubject });
       }
     }
     if (arrivingCount === 0 && admitting() === 0) mark('v3:grouped', groupSummary());

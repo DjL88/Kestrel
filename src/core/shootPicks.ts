@@ -45,9 +45,13 @@ export function bestScoreCut(topScores: readonly number[], shootSize: number = t
 /**
  * The suggestion tier: 'best' only for the top frame of its burst, scoring at least `bestCut` (bestScoreCut of the
  * shoot; BEST_SCORE when not given); a strong frame that is not 'best' is 'good'. Never a rejection.
+ *
+ * `subjectElsewhere` (cullGrouping.ts): the subject models found nothing in this frame but found the subject in another
+ * frame of its scene (the bird left the branch). However sharp, such a frame is 'review' ("To look at"): a person looks,
+ * nothing is set aside.
  */
-export function tierFor(score: number, groupRank: number, bestCut: number = BEST_SCORE): ShootTier {
-  if (!finite(score)) return 'review';
+export function tierFor(score: number, groupRank: number, bestCut: number = BEST_SCORE, subjectElsewhere = false): ShootTier {
+  if (!finite(score) || subjectElsewhere) return 'review';
   const top = !finite(groupRank) || groupRank <= 0;
   if (score >= Math.max(BEST_SCORE, finite(bestCut) ? bestCut : BEST_SCORE) && top) return 'best';
   if (score >= GOOD_SCORE) return 'good';

@@ -173,3 +173,10 @@ test('a repeated id is counted once', () => {
   assert.deepEqual(result.ids, ['s0b0f0', 's0b1f0']);
   assert.equal(result.summary.of, 2);
 });
+
+test('a frame with no subject while the subject is elsewhere in its scene is never Best: "To look at", never a rejection', () => {
+  assert.equal(tierFor(99, 0, BEST_SCORE), 'best');
+  assert.equal(tierFor(99, 0, BEST_SCORE, true), 'review');
+  assert.equal(tierFor(60, 1, BEST_SCORE, true), 'review');
+  assert.equal(tierFor(99, 0, BEST_SCORE, false), 'best', 'unchanged without the mark');
+});
