@@ -102,7 +102,7 @@ async function rig() {
   // The real commerce ledger (what /admin Accounts and the VAT turnover read), on the in-memory Firestore.
   const db = new MemoryFirestore();
   const commerce = new CommerceLedger(db as never);
-  const sales = () => db.runQuery({ collection: commerceCollections.transactions, filters: [] }).docs.map((d) => d.data() as TransactionRecord);
+  const sales = () => db.runQuery({ collection: commerceCollections.transactions, filters: [] }).docs.map((d) => d.data() as unknown as TransactionRecord);
   const claimed = new Set<string>();
   const api = paddleApi({ apiKey: 'pdl_sdbx_test_only_key', environment: 'sandbox' }, paddle.request);
   const findOrder = async (id: string) => orders.get(id) ?? null;

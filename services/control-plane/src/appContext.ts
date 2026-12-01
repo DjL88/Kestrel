@@ -590,7 +590,7 @@ export function createContext(options: AppOptions) {
       .filter((d) => d.deviceHash !== request.deviceHash && request.nowMs - d.lastSeenMs >= SWAP_IDLE_DAYS * DAY_MS)
       .sort((a, b) => a.lastSeenMs - b.lastSeenMs)[0];
     if (!idle || !(await store.deactivateDevice(idle.activationId))) return first;
-    await audit(accountId, 'device.release.idle', 'allowed', `${idle.activationId} unseen ${Math.floor((request.nowMs - idle.lastSeenMs) / DAY_MS)}d`);
+    await audit(accountId ?? 'anonymous', 'device.release.idle', 'allowed', `${idle.activationId} unseen ${Math.floor((request.nowMs - idle.lastSeenMs) / DAY_MS)}d`);
     return store.activateDevice(request);
   }
 

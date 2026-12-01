@@ -108,17 +108,16 @@ export class FirestoreCreditMonths implements CreditMonths {
   }
   async spent(accountId: string, key: string) {
     const snap = await this.spendRef(accountId, key).get();
-    if (!snap.exists) return null;
-    const d = snap.data() as SpendRecord;
+    const d = snap.data();
+    if (!snap.exists || !d) return null;
     return { accountId, monthStartMs: Number(d.monthStartMs), fromGrace: whole(Number(d.fromGrace)), fromMonthly: whole(Number(d.fromMonthly)), fromTopUp: whole(Number(d.fromTopUp)), refunded: d.refunded === true };
   }
   async giveBack(accountId: string, key: string) {
     return this.db.runTransaction(async (tx) => {
       const spendRef = this.spendRef(accountId, key);
       const spendSnap = await tx.get(spendRef);
-      if (!spendSnap.exists) return null;
-      const s = spendSnap.data() as SpendRecord;
-      if (s.refunded === true) return null;
+      const s = spendSnap.data();
+      if (!spendSnap.exists || !s || s.refunded === true) return null;
       const ref = this.monthRef(accountId, Number(s.monthStartMs));
       const snap = await tx.get(ref);
       if (snap.exists) {

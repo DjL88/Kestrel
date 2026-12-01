@@ -89,7 +89,7 @@ test('end to end against fakes: app client → control plane → runner → a re
   };
   const width = 320, height = 200, data = new Uint8Array(width * height * 4);
   for (let i = 0; i < data.length; i += 4) { const v = 30 + ((i / 4) % width) / 10; data[i] = v; data[i + 1] = v; data[i + 2] = v; data[i + 3] = 255; }
-  const preview = new Blob([jpeg.encode({ data, width, height }, 90).data]);
+  const preview = new Blob([new Uint8Array(jpeg.encode({ data, width, height }, 90).data)]);
   const service = httpCloudRecipeService({ baseUrl: server.url, session: server.user.token, fetch: fetcher, pollIntervalMs: 1 });
   const answer = await service.run({ input: preview, inputKind: 'smart-preview', userConsent: true });
   const recipe = parseCloudRecipe(answer.bytes, { jobId: answer.jobId, input: 'smart-preview' });
