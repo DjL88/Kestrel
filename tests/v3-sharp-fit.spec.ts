@@ -70,30 +70,23 @@ test('Between Fit and 100% at 150%: detail tiles at a step that fills every devi
   await page.setViewportSize({ width: 1920, height: 1080 });
   await openEdit(page, { width: 6000, height: 4000 });
   const level = page.getByTestId('v3-zoom-level');
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
-  // Step in until the review picture would be enlarged (its 2560 px are 0.43 of 6000), but well short of 100%.
-  for (let i = 0; i < 6; i += 1) {
-    const percent = Number((await level.textContent())!.replace(/\D/g, ''));
-    if (percent * 1.5 / 100 > (2560 / 6000) * 1.1) break;
-    await page.keyboard.press('+');
-    await page.waitForTimeout(150);
-  }
-  const percent = Number((await level.textContent())!.replace(/\D/g, ''));
-  expect(percent).toBeLessThan(67);
+  const zoomIn = page.getByRole('button', { name: 'Zoom in', exact: true });
+  const zoomOut = page.getByRole('button', { name: 'Zoom out', exact: true });
+  const review = await drawn(page);
+  // At 50% the device draws 3,000 pixels across. The on-screen percentage already includes device scale.
+  expect(review.px[0]).toBeLessThan(3000);
+  await zoomIn.click();
+  await expect(level).toHaveText('Zoom 50%');
   const tiles = page.getByTestId('v3-detail-tiles');
   await expect(tiles).toHaveCount(1);
-  const step = Number(await tiles.getAttribute('data-step'));
-  // At least one tile pixel per device pixel, and the coarsest such step.
-  expect((percent / 100) * 1.5 * step).toBeLessThanOrEqual(1.02);
-  expect((percent / 100) * 1.5 * step * 2).toBeGreaterThan(0.98);
+  await expect(tiles).toHaveAttribute('data-step', '2');
   await expect(page.getByTestId('v3-screen-word')).toHaveAttribute('data-covered', 'yes', { timeout: 120_000 });
   await expect(page.locator('[data-testid="v3-edit-canvas"] [data-source]')).toHaveAttribute('data-source', 'tiles');
   // Another step without panning (in one stop, then back): every tile of the new grid is asked for, even those whose
   // origin matches a tile of the old one, so the view is covered again with nothing moved.
-  for (const key of ['+', '-']) {
-    const before = await tiles.getAttribute('data-step');
-    await page.keyboard.press(key);
-    await expect(tiles).not.toHaveAttribute('data-step', before!, { timeout: 10_000 });
+  for (const [button, step] of [[zoomIn, '1'], [zoomOut, '2']] as const) {
+    await button.click();
+    await expect(tiles).toHaveAttribute('data-step', step, { timeout: 10_000 });
     await expect(page.getByTestId('v3-screen-word')).toHaveAttribute('data-covered', 'yes', { timeout: 120_000 });
   }
 });
