@@ -140,9 +140,10 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   const kinds = useMemo(() => kindCounts(snapshot.photos.map((photo) => subjectOf(photo).kind)), [snapshot.photos]);
   const kindShown = subjectKind && kinds.some((k) => k.kind === subjectKind) ? subjectKind : null;
   const shown = useMemo(() => {
-    const visible = visiblePhotos(snapshot.photos, filter, stackBursts, openBurst);
+    // The selected photo stays its folded burst's visible tile, so a settling ranking never folds it away (filters.ts).
+    const visible = visiblePhotos(snapshot.photos, filter, stackBursts, openBurst, selectedId);
     return kindShown ? visible.filter((photo) => subjectOf(photo).kind === kindShown) : visible;
-  }, [snapshot.photos, filter, stackBursts, openBurst, kindShown]);
+  }, [snapshot.photos, filter, stackBursts, openBurst, kindShown, selectedId]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
   const grouping = useMemo(() => chooseGrouping(snapshot.photos, groupBy, edits, subjects.looks), [snapshot.photos, groupBy, edits, subjects.looks]);
   const sections = useMemo(() => chooseSections(shown, grouping, sort, orderOf), [shown, grouping, sort, orderOf]);

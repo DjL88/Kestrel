@@ -13,6 +13,7 @@ import { packs } from './packs';
 import { found } from './found';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
+import { styles } from './styles';
 import { canvas } from './canvas';
 import { round2 } from './round2';
 import { saving } from './saving';
@@ -23,7 +24,7 @@ import { hybrid } from './hybrid';
 import { learning } from './learning';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, cloudJobs, hybrid, cloudAnalyse };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, cloudJobs, hybrid, cloudAnalyse, styles };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
