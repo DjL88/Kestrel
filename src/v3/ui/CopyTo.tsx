@@ -127,7 +127,9 @@ export function CopyToSection() {
     if (typeof folder === 'string') update(key === 'backupRoot' ? { backupRoot: folder, backupDrive: null } : { root: folder });
   };
   // A drive for the backup copy: write access is asked for here, from the click, and only for the drive picked.
-  const offeredDrives = BACKUP_DRIVES.filter((kind) => photoSourceBlock(kind) === null);
+  // OneDrive is not offered yet: a personal OneDrive gives only SHA-1, so its copy is checked by reading every byte back
+  // through the desktop bridge, which the desktop memory budget does not allow for now (integrations lane, 1 Dec).
+  const offeredDrives = BACKUP_DRIVES.filter((kind) => kind !== 'onedrive' && photoSourceBlock(kind) === null);
   const pickDrive = async (kind: BackupDrive) => {
     setDriveProblem(null);
     try {
