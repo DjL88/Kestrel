@@ -41,12 +41,14 @@ import { FocusCheck } from './FocusCheck';
 import { zoomStep } from './gestures';
 import { Icon } from './Icons';
 import { chooseKeyAction } from './keys';
+import { cullStarted } from './cullPaint';
 import { keyContext } from './keyContext';
 import { LargeView } from './LargeView';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
 import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
@@ -243,9 +245,12 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     else gridRef.current?.focus({ preventScroll: true });
   }, [flat, selecting, toggleCheck, phone]);
 
-  const stepPhoto = useCallback((by: 1 | -1) => {
+  /** One photo on or back; the id it moved to (null when there is none). */
+  const stepPhoto = useCallback((by: 1 | -1): string | null => {
     const next = Math.max(0, Math.min(flat.length - 1, (selectedIndex < 0 ? 0 : selectedIndex + by)));
-    if (flat[next]) setSelectedId(flat[next].id);
+    if (!flat[next]) return null;
+    setSelectedId(flat[next].id);
+    return flat[next].id;
   }, [flat, selectedIndex]);
   const closeLarge = useCallback(() => { setLarge(false); focusGrid(); }, [focusGrid]);
   const closeFocus = useCallback(() => { setFocusOpen(false); focusGrid(); }, [focusGrid]);
@@ -318,6 +323,24 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);
 
+  // The desktop menu bar's Photo, Edit and View items (src/providers/v3MenuBridge.ts), and P, X and U when the grid does
+  // not have the focus: the same decisions and stars as the grid's keys, on the ticked photos or else the selected one.
+  // Not while a menu, a rename or the burst compare is open (each has its own keys).
+  const idle = !menu && !renaming && !compare;
+  // Only from the person's key or menu choice, as the grid's own keys (choose.test.ts checks every setDecision caller).
+  const decide = (action: { value: 'keep' | 'reject' | null }) => (phase: 'press' | 'release') => {
+    if (phase === 'press' && idle) for (const id of targets()) engine.setDecision(id, action.value);
+  };
+  useRegisterCommands({
+    'photo.keep': decide({ value: 'keep' }),
+    'photo.setAside': decide({ value: 'reject' }),
+    'photo.undecided': decide({ value: null }),
+    ...rateCommands((stars) => { if (idle) for (const id of targets()) engine.setRating(id, stars); }),
+    'photos.selectAll': (phase) => { if (phase === 'press' && idle) { setChecked(new Set(flat.map((p) => p.id))); setSelecting(true); } },
+    'photos.selectNone': (phase) => { if (phase === 'press' && idle) clearSelection(); },
+    'view.loupe': (phase) => { if (phase === 'press' && idle && selected) setLarge(true); },
+  }, flat.length > 0);
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (renaming || menu) return;
     // The menu key or Shift+F10 opens the selected photo's menu, under its tile.
@@ -352,13 +375,20 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       default: {
         // In the large view, every arrow steps one photo; in the grid, the arrows walk the grid on screen.
         if (large) {
-          if (action.type === 'move') stepPhoto((action.dx || action.dy) > 0 ? 1 : -1);
+          if (action.type === 'move') {
+            const to = stepPhoto((action.dx || action.dy) > 0 ? 1 : -1);
+            if (to && to !== selectedId) cullStarted(to, event.key, event.timeStamp);
+          }
           break;
         }
         const current = layoutRef.current;
         if (!current.layout) break;
         const next = moveInSections(current.layout, selectedIndex, action, current.pageRows);
-        if (next >= 0 && flat[next]) { setSelectedId(flat[next].id); anchor.current = flat[next].id; }
+        if (next >= 0 && flat[next]) {
+          // The benchmark's "next photo painted" clock (cullPaint.ts): from this key to the picture on screen.
+          if (flat[next].id !== selectedId) cullStarted(flat[next].id, event.key, event.timeStamp);
+          setSelectedId(flat[next].id); anchor.current = flat[next].id;
+        }
       }
     }
   };

@@ -6,6 +6,7 @@
  * focus check at 100%. The app suggests; only the buttons decide.
  */
 import type { V3Engine, V3Photo } from '../contract';
+import { cullPictureLoaded } from './cullPaint';
 import { Decide } from './Decide';
 import { cameraStars } from './filters';
 import { Icon } from './Icons';
@@ -68,7 +69,8 @@ export function Loupe({ engine, photo, onOpenLarge, onFocusCheck, onToggleBurst,
   return (
     <div className="v3-loupe" data-testid="v3-this-photo">
       <button type="button" className="v3-loupe-picture" onClick={onOpenLarge} aria-label={`${T.openLarge}: ${photo.name}`} aria-keyshortcuts="Space">
-        {picture ? <img src={picture} alt="" draggable={false} data-testid="v3-loupe-image" /> : <span className="v3-muted">{T.noPreview}</span>}
+        {picture ? <img src={picture} alt="" draggable={false} data-testid="v3-loupe-image"
+          onLoad={(event) => cullPictureLoaded(photo.id, 'loupe', photo.screenUrl ? 'screen' : 'thumb', event.currentTarget)} /> : <span className="v3-muted">{T.noPreview}</span>}
       </button>
       <div className="v3-loupe-title">
         <p className={`v3-verdict v3-tier v3-tier-${photo.tier ?? 'none'}`} data-testid="v3-verdict"><Icon name={tier.icon} size={18} /><span>{verdictLine(photo)}</span></p>
