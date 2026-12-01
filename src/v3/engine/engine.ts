@@ -61,7 +61,7 @@ import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName
 import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
-import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
+import { backgroundMayStart, dragAt, exportLaneFor, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
 import { planFocusCrop, FOCUS_CROP_SIZE } from './focusCrop';
@@ -339,7 +339,7 @@ export function createV3Engine(): V3Engine {
       const name = subjectNameOf(rec);
       if (!sameSubjectName(name, rec.photo.subjectName)) rec.photo = { ...rec.photo, subjectName: name };
     }
-    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch) syncPipeline(rec);
+    if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch || 'decision' in patch) syncPipeline(rec);
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
       if (rec.photo.stage === 'measured' && !firstMeasuredMarked) { firstMeasuredMarked = true; mark('v3:measured-first'); }
@@ -382,14 +382,18 @@ export function createV3Engine(): V3Engine {
     mark('v3:prewarm-develop', { id, route: 'native' });
     return develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size) });
   };
+  /** Each pipeline develop leaves a 'v3:pipeline-develop' mark when it starts ({ id }), for the set-aside spec. */
+  const markedDevelop = <F extends ((id: string, signal: AbortSignal) => Promise<unknown>) | undefined>(run: F): F => (run
+    ? ((id: string, signal: AbortSignal) => { mark('v3:pipeline-develop', { id }); return run(id, signal); }) as F
+    : run);
   const routedRunners = (runners: ReturnType<typeof createPipelineRunners>) => ({
     ...runners,
-    develop: develop.route() === 'native' ? nativePrewarmDevelop : !pipelineDevelops(develop.route()) ? undefined : withHybridHalfDevelop(runners.develop, {
+    develop: develop.route() === 'native' ? nativePrewarmDevelop : !pipelineDevelops(develop.route()) ? undefined : markedDevelop(withHybridHalfDevelop(runners.develop, {
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
       megapixelsOf: (id) => { const px = byId.get(id)?.photo.edit.pixels; return px ? (px.width * px.height) / 1e6 : null; },
       onScreen: (id) => id === focusId,
       batch: () => recs.filter((rec) => rec.photo.picked && rec.kind === 'raw' && rec.photo.edit.status !== 'ready').map((rec) => ({ id: rec.id, bytes: rec.file.size })),
-    }, serviceAbout),
+    }, serviceAbout)),
   });
   const pipeline = createPhotoPipeline({
     plan: poolPlan(),
@@ -507,7 +511,10 @@ export function createV3Engine(): V3Engine {
     return picture;
   };
 
-  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
+  // A photo set aside is never a pick or likely: its develop and pre-warm are let go at once (pipeline setRole), not
+  // after the next regroup.
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.decision === 'reject' ? 'rest'
+    : photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
 
   // ---------------------------------------------------------------- pre-warm (src/core/prewarmPlan.ts)
 
@@ -1276,6 +1283,8 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- edit worker
 
   interface Waiting {
+    /** The kind of job, so a lane holding only quick hand-overs ('adopt') counts as free for an export (exportLane). */
+    cls: JobClass;
     resolve: (reply: EditReply) => void; reject: (error: Error) => void; onStarted: (waitedMs?: number) => void; onProgress?: (progress: number) => void;
   }
   interface LaneState { worker: Worker | null; waiting: Map<number, Waiting> }
@@ -1347,6 +1356,7 @@ export function createV3Engine(): V3Engine {
       let timer: ReturnType<typeof setTimeout> | null = null;
       const done = () => { if (timer) { clearTimeout(timer); timer = null; } };
       state.waiting.set(job.job, {
+        cls,
         resolve: (value) => { done(); resolve(value); },
         reject: (error) => { done(); reject(error); },
         onStarted: (waitedMs) => {
@@ -1363,6 +1373,11 @@ export function createV3Engine(): V3Engine {
       worker.postMessage(job, transfer);
     });
   };
+
+  /** The lane for one export file: the idle one when the background lane is busy with the pick queue (exportLaneFor). */
+  const exportLane = (): Lane => exportLaneFor(
+    [...lanes.foreground.waiting.values()].map((wait) => wait.cls), [...lanes.background.waiting.values()].map((wait) => wait.cls),
+  );
 
   // ---------------------------------------------------------------- the one-at-a-time lock for full-size pictures
 
@@ -1463,12 +1478,16 @@ export function createV3Engine(): V3Engine {
     }
   };
 
+  /** Set aside by the person, and nobody needs its edit now: not on screen, asked for now, or wanted by a save. */
+  const setAside = (rec: Rec) => rec.photo.decision === 'reject' && rec.id !== focusId && !rec.urgent && !rec.exportWanted;
+
   /** Which lane analyses this photo: the foreground for the photo on screen or one asked for now, else the background. */
   const analyseLane = (rec: Rec): Lane => (rec.urgent || rec.id === focusId ? 'foreground' : 'background');
 
   const editOne = async (rec: Rec) => {
     if (!live(rec)) return;
     const lane = analyseLane(rec);
+    const askedNow = rec.urgent;
     rec.urgent = false;
     const wasRaw = rec.kind === 'raw';
     setEdit(rec, { status: wasRaw ? 'developing' : 'editing', progress: 0, message: null });
@@ -1483,11 +1502,22 @@ export function createV3Engine(): V3Engine {
       return;
     }
     if (!live(rec)) return;
+    // Set aside while it was developing: the edit is let go here (no analyse of a photo the person has put aside), unless
+    // it is on screen or a save needs it. Its develop could not be stopped once started; it is not kept.
+    if (setAside(rec) && !askedNow) {
+      mark('v3:edit-let-go', { id: rec.id, why: 'set-aside' });
+      const shown = rec.photo.edit.auto?.verdict === 'left-as-shot' ? 'left-as-shot' : 'ready';
+      setEdit(rec, { status: rec.photo.edit.afterUrl ? shown : 'none', progress: 0 });
+      return;
+    }
     setEdit(rec, { status: 'editing', progress: 0.2, timing: { ...rec.photo.edit.timing, developMs: now() - developAt } });
     const job = (nextJob += 1);
     const base: EditStep | null = rec.history?.present
       ?? (rec.restoredRecipe ? { recipe: rec.restoredRecipe, strength: rec.strength, manual: rec.restoredManual, off: rec.restoredOff, framing: rec.restoredFraming } : null);
+    const outlineAt = now();
     await waitForOutline(rec.id);
+    // Held with the full-size slot: reported so a slow phone's walkthrough shows whether it ever matters.
+    measureSince('v3:outline-wait', outlineAt, { id: rec.id, lane });
     if (!live(rec)) return;
     // The hand route opens a photo as shot (Strength 0): Auto is measured, ready behind the Auto button, never applied unasked.
     // A pick with no route of its own yet takes the remembered setting now, and keeps it.
@@ -2810,7 +2840,7 @@ export function createV3Engine(): V3Engine {
         const hold = framing && px
           ? { subject: boxInFrame(whole.subject, framing, px.width, px.height), focus: boxInFrame(whole.focus, framing, px.width, px.height) }
           : framing ? { subject: null, focus: null } : whole;
-        return askEdit('background', {
+        return askEdit(exportLane(), {
           type: 'export', job: (nextJob += 1), source: opened.source, recipe, ...(framing && !isWholeFrame(framing) ? { framing } : {}),
           format, quality, formats, hold,
         }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length, (p) => {
