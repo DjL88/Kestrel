@@ -9,8 +9,8 @@ import '@fontsource/inter/latin-500.css';
 import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
 import './index.css';
-import { setGpuRenderer } from './core/canvasEdit.ts';
-import { renderEditOnGpu } from './providers/webglEdit.ts';
+import { setGpuRenderer, setGpuRendererWhenReady } from './core/canvasEdit.ts';
+import { renderEditOnGpu, renderEditOnGpuWhenReady } from './providers/webglEdit.ts';
 import { applyDisplay, loadDisplay } from './providers/browserTheme.ts';
 import { isDesktopApp } from './providers/desktopShell.ts';
 import { keepsNativeMenu } from './core/appChrome.ts';
@@ -32,6 +32,7 @@ document.addEventListener('contextmenu', (event) => { if (!keepsNativeMenu(event
 applyDisplay(loadDisplay());
 installOverlayBack();
 setGpuRenderer(renderEditOnGpu);
+setGpuRendererWhenReady(renderEditOnGpuWhenReady);
 
 if (!startInV3) createRoot(document.getElementById('root')!).render(
   <><Suspense fallback={null}><V2Root /></Suspense><Splash /></>,

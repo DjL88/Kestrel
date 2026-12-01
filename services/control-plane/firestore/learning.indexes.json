@@ -1,0 +1,41 @@
+{
+  "//": "Auto-edit learning (learning_signals, capability 'auto-edit'). NOT referenced by firebase.json, so no deploy picks it up: the owner applies it only after approving the runbook in services/control-plane/README.md. Equality queries on one field (subject for deletion, cameraKey for one camera) use Firestore's automatic single-field indexes; these composites serve the fine-tune export per camera and per subject kind by day.",
+  "indexes": [
+    {
+      "collectionGroup": "learning_signals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "capability", "order": "ASCENDING" },
+        { "fieldPath": "cameraKey", "order": "ASCENDING" },
+        { "fieldPath": "receivedDay", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "learning_signals",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "capability", "order": "ASCENDING" },
+        { "fieldPath": "context.subjectKind", "order": "ASCENDING" },
+        { "fieldPath": "receivedDay", "order": "ASCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": [
+    {
+      "collectionGroup": "learning_signals",
+      "fieldPath": "expireAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
+      "collectionGroup": "learning_signals",
+      "fieldPath": "proposal",
+      "indexes": []
+    },
+    {
+      "collectionGroup": "learning_signals",
+      "fieldPath": "final",
+      "indexes": []
+    }
+  ]
+}

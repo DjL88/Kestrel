@@ -32,6 +32,7 @@ export const round2 = {
   chTipSpread: "Pick from every part of the shoot.",
   chTipSelectClear: "Untick every photo.",
   editPicksCount: "Edit {count} picks",
+  editPicksCountOne: "Edit 1 pick",
   // Choose: open any photo in Edit
   cmEdit: "Edit",
   cmEditAndPick: "Edit (adds to picks)",

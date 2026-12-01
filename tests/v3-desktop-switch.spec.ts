@@ -137,4 +137,23 @@ test('V3 Settings shows Build information: commit, build time and kind of build'
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);
   await expect(build.getByTestId('v3-build-time')).toHaveText(/^(\d{4}-\d\d-\d\dT[\d:.]+Z|Unavailable)$/);
   await expect(build.getByTestId('v3-build-kind')).toHaveText(/^(Release \(optimised\)|Test build, not a release|Debug build \(slow, not for everyday use\))$/);
+
+test('a slider change and Photo > Undo in one slow frame: the slider shows the undone value (frames held ~200 ms)', async ({ page }) => {
+  // The engine tells the screen at most once per animation frame. A slow frame (a busy computer) used to fold the slider's
+  // step and the Undo into one notice, so the slider's value never changed and it kept showing the undone 5.
+  await page.addInitScript(() => {
+    const raf = window.requestAnimationFrame.bind(window);
+    window.requestAnimationFrame = (callback: FrameRequestCallback) => raf(() => setTimeout(() => raf(callback), 200));
+  });
+  await mockDesktopBridge(page, []);
+  await recordBridge(page);
+  await openEdit(page, 2);
+  await page.getByRole('tab', { name: /^Adjust/ }).click();
+  const slider = page.getByTestId('v3-adj-exposure').locator('input[type="range"]');
+  const auto = Number(await slider.getAttribute('data-auto-value'));
+  await slider.focus();
+  await page.keyboard.press('End');
+  await expect(slider).toHaveValue('5');
+  expect(await sendMenu(page, 'photo-undo')).toBe(1);
+  await expect.poll(async () => Number(await slider.inputValue())).toBeCloseTo(auto, 1);
 });

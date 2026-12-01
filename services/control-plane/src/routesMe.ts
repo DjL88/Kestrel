@@ -13,9 +13,17 @@ import { PADDLE_TRANSACTION_ID } from './commerce/paddle.ts';
 import { ApiError, parseJson } from './http.ts';
 import { DAY_MS, QUOTA_PERIOD_MS, offlineDeadline, Schemas } from './appShared.ts';
 import type { AppContext } from './appContext.ts';
+import { RateLimiter } from './appShared.ts';
+import type { AutoEditContext } from './learningSignal.ts';
+
+/** Slider values with absent ones left out (Firestore refuses undefined). */
+const definedOnly = (values: Record<string, number | undefined>): Record<string, number> =>
+  Object.fromEntries(Object.entries(values).filter((entry): entry is [string, number] => typeof entry[1] === 'number'));
 
 export function meRoutes(ctx: AppContext): Route[] {
   const { options, config, store, now, mayBuy, activateLimiter, feedbackLimiter, checkoutLimiter, audit, bearer, switchOn, accountIsPro, accountCloudPlan, accountCloudPhotos, learningSubject, collab, accountStoredBytes, settleStorage, cloudCfg, cloud, erasureCfg, erasing, deletionBody, mergeCfg, merging, safetyCfg, safety, safeCopyCfg, admin, loadFlags, grantFlagsFor, releaseWithinAllowance, activateWithSwapGrace, ownedFlags, effectiveAccountLicence } = ctx;
+  /** Auto-edit learning batches: a device sends at most a few a minute. */
+  const autoEditLimiter = new RateLimiter(10, 60_000);
   return [
   // ---- The person's own data: download it, or delete the account (30 days to change their mind). Local projects and
   // originals are never on this service, so nothing here can reach them.
@@ -359,6 +367,34 @@ export function meRoutes(ctx: AppContext): Route[] {
       const deleted = body.consent ? 0 : await sink.deleteBySubject(subject);
       await audit(claims.sub, 'learning.consent.set', 'allowed', body.consent ? 'granted' : `withdrawn deleted=${deleted}`);
       return { status: 200, body: { learningConsent: body.consent, deleted } };
+    },
+  },
+  {
+    // Auto-edit learning (V3, owner 30 Nov 2026): the person's own records of Auto's proposal vs their final edit, with
+    // the camera, sent only after they turned on "Help improve automatic edits" (this account's learning consent).
+    // Numbers and fixed words only: the schema allowlists every field and word and refuses anything else. No photo,
+    // project, file name or photo id is accepted, so no album can be shared by this route.
+    method: 'POST', path: '/v1/learning/auto-edit', summary: 'Share your own automatic-edit corrections (opt-in; numbers and fixed words only)', auth: 'user', body: Schemas.AutoEditSignals,
+    handler: async (req) => {
+      const claims = await bearer(req);
+      const body = parseJson(Schemas.AutoEditSignals, req.rawBody);
+      if (!options.learning) throw new ApiError(503, 'LEARNING_NOT_CONFIGURED', 'Sharing corrections is not available on this server.');
+      if (!(await switchOn('learning-signal'))) throw new ApiError(503, 'LEARNING_DISABLED', 'Sharing corrections is switched off for now.', true);
+      if (!autoEditLimiter.take(claims.sub, now())) throw new ApiError(429, 'RATE_LIMITED', 'Sharing too often. It will try again later.', true);
+      const subject = learningSubject(claims.sub);
+      if (!(await options.learning.getConsent(subject))) throw new ApiError(403, 'LEARNING_NO_CONSENT', 'Turn on Help improve automatic edits first.');
+      const receivedDay = new Date(now()).toISOString().slice(0, 10);
+      for (const r of body.records) {
+        await options.learning.append({
+          subject, receivedDay, source: 'on-device', capability: 'auto-edit', action: r.action,
+          proposal: definedOnly(r.proposal), final: definedOnly(r.final), appVersion: r.appVersion, ref: r.ref,
+          context: {
+            camera: r.camera, lens: r.lens, iso: r.iso as AutoEditContext['iso'], shutter: r.shutter, subjectKind: r.subjectKind, scene: r.scene, backdrop: r.backdrop ?? 'unknown',
+            strength: r.strength, tuning: r.tuning ? definedOnly(r.tuning) : null,
+          },
+        });
+      }
+      return { status: 200, body: { stored: body.records.length } };
     },
   },
   {
