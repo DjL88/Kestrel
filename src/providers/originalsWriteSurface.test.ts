@@ -14,10 +14,10 @@ const WRITE_CALL = /\b(?:writeFile|writeTextFile|copyFile|rename|truncate|create
 
 const ALLOWED: Record<string, { calls: number; why: string; mustContain?: RegExp[] }> = {
   'src/providers/desktopShell.ts': {
-    calls: 5,
-    why: 'Save dialog and export run folder: every output opened with createNew (mobile: an empty handle only); removes only its own incomplete file.',
+    calls: 6,
+    why: 'Save dialog and export run folder: every output opened or written with createNew (mobile: an empty handle only); removes only its own incomplete file.',
     mustContain: [/open\(path, \{ write: true, createNew: true \}\)/, /requireEmptyExportHandle\(await open\(path, \{ write: true \}\)\)/,
-      /openFile\(path, \{ write: true, createNew: true \}\)/],
+      /openFile\(path, \{ write: true, createNew: true \}\)/, /writeFile\(path, bytes, \{ createNew: true \}\)/],
   },
   'src/providers/folderConnector.ts': {
     calls: 7,

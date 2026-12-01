@@ -23,6 +23,7 @@ import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { BurstCompare } from './BurstCompare';
+import { ChoiceUndo } from './choiceUndo';
 import { BulkActions } from './BulkActions';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
@@ -45,7 +46,7 @@ import { LargeView } from './LargeView';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
-import { useSay, useShellLayout } from './shellContext';
+import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
 import { tileDomId } from './Tile';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
@@ -94,7 +95,7 @@ function summaryWord(item: ShootLineItem): string {
   }
 }
 
-export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurrent }: {
+export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
   onEdit: (id?: string) => void;
@@ -102,6 +103,14 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   startId?: string | null;
   onCurrent?: (id: string) => void;
 }) {
+  // Choose's decisions, stars and picks can be undone (choiceUndo.ts): every child gets the recording engine.
+  const choiceUndo = useMemo(() => new ChoiceUndo(rawEngine), [rawEngine]);
+  const engine = useMemo(() => choiceUndo.wrap(rawEngine), [choiceUndo, rawEngine]);
+  // Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z, and the top bar's Undo and Redo (shown in Choose once these are registered).
+  useRegisterCommands({
+    'edit.undo': (phase) => { if (phase !== 'press') return; const n = choiceUndo.undo(); if (n > 1) tell('done', say('bulkUndone', { count: n })); },
+    'edit.redo': (phase) => { if (phase !== 'press') return; choiceUndo.redo(); },
+  });
   const tell = useSay();
   const shellPhone = useShellLayout() === 'phone';
   const narrow = useMedia('(max-width: 760px)');

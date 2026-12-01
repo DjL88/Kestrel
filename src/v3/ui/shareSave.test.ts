@@ -20,7 +20,7 @@ function desktopApp(t: After, folder: string | null) {
   const commands: string[] = [];
   const files: string[] = [];
   let next = 1;
-  const invoke = async (command: string, args: unknown) => {
+  const invoke = async (command: string, args: unknown, options?: unknown) => {
     commands.push(command);
     const a = args as Record<string, unknown>;
     switch (command) {
@@ -28,6 +28,8 @@ function desktopApp(t: After, folder: string | null) {
       case 'plugin:path|join': return (a.paths as string[]).join('/');
       case 'plugin:fs|mkdir': return;
       case 'plugin:fs|open': files.push(String(a.path)); return next++;
+      case 'plugin:fs|exists': return files.includes(String(a.path));
+      case 'plugin:fs|write_file': files.push(decodeURIComponent((options as { headers: Record<string, string> }).headers.path)); return;
       case 'plugin:fs|write': return new Uint8Array(a.data as Uint8Array).byteLength;
       case 'plugin:fs|close': case 'plugin:resources|close': return;
       default: throw new Error(`unexpected ${command}`);
@@ -121,4 +123,22 @@ test('photos whose files are all Your frame go to the engine as one run, in orde
   assert.deepEqual(requests.map((r) => r.photoIds), [['a', 'b', 'c']]);
   assert.deepEqual(result.failed, []);
   assert.equal(result.saved?.count, 3);
+});
+
+test('camera details: asked for only when on, and the receipt says whether they went in', async (t) => {
+  desktopApp(t, '/Out');
+  const on = engineStub();
+  startShareSave(on.engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false, cameraDetails: true });
+  const withDetails = await on.result() as { notes?: string[] };
+  assert.equal(on.requests[0].cameraDetails, true);
+  assert.ok(withDetails.notes?.includes('Camera details included in full-size JPEGs: 1. Never where it was taken.'), String(withDetails.notes));
+  const off = engineStub();
+  startShareSave(off.engine, [photo], doc, { file: 'jpeg', quality: 92, overlayCopy: false });
+  const without = await off.result() as { notes?: string[] };
+  assert.equal(off.requests[0].cameraDetails, false);
+  assert.ok(without.notes?.includes('Camera details not included.'), String(without.notes));
+  // A 16-bit TIFF never carries them (JPEG only), so the receipt never claims it does.
+  const tiff = engineStub();
+  startShareSave(tiff.engine, [photo], doc, { file: 'tiff16', quality: 92, overlayCopy: false, cameraDetails: true });
+  assert.ok(((await tiff.result()) as { notes?: string[] }).notes?.includes('Camera details not included.'));
 });

@@ -187,3 +187,13 @@ test('gate: flat-in-texture rising past 1.4x the baseline fails; an old baseline
   const { flatInTexture: _drop, ...old } = base;
   assert.deepEqual(judge([shipped], { note: '', engine: 'wasm', files: [old] }).regressions, []);
 });
+
+test('noise ratio: neither picture counts as quieter than 8-bit rounding (1/sqrt(12) of a level)', async () => {
+  const { QUANTISATION_SIGMA } = await import('./metrics');
+  assert.ok(Math.abs(QUANTISATION_SIGMA * 255 - 0.2887) < 1e-3);
+  // The CC0 Z5 II DX sky: Kestrel 0.33 / 255, camera 0.094 / 255. Unfloored that read 3.5; floored it is about 1.14.
+  const floored = Math.max(QUANTISATION_SIGMA, 0.33 / 255) / Math.max(QUANTISATION_SIGMA, 0.094 / 255);
+  assert.ok(Math.abs(floored - 0.33 * Math.sqrt(12)) < 1e-9 && floored < 1.2);
+  // Real noise above the floor is compared as before.
+  assert.equal(Math.max(QUANTISATION_SIGMA, 2 / 255) / Math.max(QUANTISATION_SIGMA, 1 / 255), 2);
+});

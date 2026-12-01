@@ -20,11 +20,13 @@ async function zoomToEye(page: Page) {
   await item.click();
 }
 
-// InFlight V3 Zoom to eye (E, and its button by the zoom buttons), with drawn photos (v3-edit-helpers.ts): a dark
-// subject with small square speckles and no eye. It must go to 100% and say in words where it centred, and never
-// claim an eye that is not there.
+// InFlight V3 Zoom to eye (E, and its button by the zoom buttons). Owner, 1 Dec 2026: a confident eye from the animal
+// eyes pack inside the subject's box; else the camera's focus area; else the middle of the crop or picture. A bird
+// never goes to the eye model. The words always say where it went, and why when it is not an eye. Drawn photos only.
 
-test('Edit: Zoom to eye goes to 100% and says where it centred; with no eye drawn it never claims one', async ({ page }, testInfo) => {
+const NO_EYE = /^(No subject box to look in|The animal eyes pack is not on this device|No eye found with confidence)\. 100%, centred on the (camera's focus area|middle of the picture|middle of the crop)\.$/;
+
+test('Edit: Zoom to eye goes to 100% and says where it centred; without the eye pack it never claims an eye', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'the key and the button row are checked on the computer');
   await openEdit(page, 1);
   const level = page.getByTestId('v3-zoom-level');
@@ -35,55 +37,65 @@ test('Edit: Zoom to eye goes to 100% and says where it centred; with no eye draw
   await page.keyboard.press('e');
   await expect(level).toHaveText('Zoom 100%');
   await expect(page.getByTestId('v3-edit')).toBeVisible(); // E in Edit zooms; it does not leave for another place
-  await expect(message).toHaveText(/centred on the (subject|camera's focus point|middle)\./);
-  await expect(message).not.toContainText('likely eye');
+  await expect(message).toHaveText(NO_EYE);
 
   await page.keyboard.press('0');
   await expect(level).not.toHaveText('Zoom 100%');
   await zoomToEye(page);
   await expect(level).toHaveText('Zoom 100%');
   await expect(page.getByTestId('v3-navigator')).toBeVisible();
-  // Where no eye was looked for in the subject (today, on this drawn photo), it must say so, never "No eye found".
-  await expect(message).toHaveText(/^No eye (or subject found|found|looked for): 100%, centred on the /);
+  await expect(message).toHaveText(NO_EYE);
+  await expect(message).not.toContainText(/found by the animal eyes pack|sharp|in focus/i);
 });
 
-test('Edit: with a drawn eye in the subject, Zoom to eye centres on it and says "likely", never "sharp"', async ({ page }, testInfo) => {
+const SUBJECT = { x: 0.32, y: 0.45, w: 0.27, h: 0.3 };
+const EYE = { x: 0.52, y: 0.5, score: 1.2 };
+// The pipeline's and the eye pack's stand-ins (src/v3/engine/modelStubs.ts): a mammal whose eye the pack finds, a bird.
+const STUBS = {
+  photos: {
+    'deer-1.jpg': { labels: [{ label: 'mammal', score: 0.2 }], boxes: [{ box: SUBJECT, score: 0.9, label: 'animal' }], eye: EYE },
+    'bird-1.jpg': { labels: [{ label: 'bird', score: 0.2 }], boxes: [{ box: SUBJECT, score: 0.9, label: 'bird' }], eye: EYE },
+  },
+};
+
+test('Edit: a mammal\'s eye from the eye pack is centred on; a bird goes to the focus area or middle and says why', async ({ page }, testInfo) => {
   test.skip(testInfo.project.name === 'phone', 'checked on the computer');
-  await page.goto('/v3.html');
+  await page.addInitScript((stubs) => { (window as unknown as { __inflightV3ModelStubs: unknown }).__inflightV3ModelStubs = stubs; }, STUBS);
+  await page.goto('/v3.html?v3stubs=1&v3speed=1');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  // A textured bird with a dark round eye and a catchlight, on a smooth background (drawn here; no one's photo).
-  const picture = await page.evaluate(() => {
-    const width = 1200, height = 800;
+  const names = Object.keys(STUBS.photos);
+  const pictures = await page.evaluate((n) => Array.from({ length: n }, (_, i) => {
     const canvas = document.createElement('canvas');
-    canvas.width = width; canvas.height = height;
+    canvas.width = 1200; canvas.height = 800;
     const g = canvas.getContext('2d')!;
-    const bg = g.createLinearGradient(0, 0, 0, height);
-    bg.addColorStop(0, '#6e8a69'); bg.addColorStop(1, '#8aa07a');
-    g.fillStyle = bg; g.fillRect(0, 0, width, height);
-    const image = g.getImageData(0, 0, width, height);
-    const d = image.data;
-    let seed = 7;
-    const rand = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 2 ** 32; };
-    const bx = 560, by = 460, rx = 200, ry = 160, hx = 730, hy = 310, hr = 84;
-    for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) {
-      if (((x - bx) / rx) ** 2 + ((y - by) / ry) ** 2 <= 1 || Math.hypot(x - hx, y - hy) <= hr) {
-        const t = 18 * (rand() - 0.5) + 6 * Math.sin(x * 1.3) * Math.cos(y * 1.1);
-        const i = (y * width + x) * 4;
-        d[i] = 150 + t; d[i + 1] = 135 + t; d[i + 2] = 120 + t;
-      }
-    }
-    g.putImageData(image, 0, 0);
-    g.fillStyle = '#121010'; g.beginPath(); g.arc(755, 302, 14, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#f5f5f5'; g.beginPath(); g.arc(751, 298, 4, 0, Math.PI * 2); g.fill();
-    return canvas.toDataURL('image/png').split(',')[1];
-  });
-  await page.getByTestId('v3-add-input').setInputFiles([{ name: 'eye-1.png', mimeType: 'image/png', buffer: Buffer.from(picture, 'base64') }]);
-  await expect(page.getByTestId('v3-tile')).toHaveCount(1, { timeout: 60_000 });
-  await page.getByRole('button', { name: /^Edit 1 picks?\b/ }).click({ timeout: 60_000 });
-  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
-  await zoomToEye(page);
-  await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');
-  const message = page.getByTestId('v3-message').last();
-  await expect(message).toHaveText('100%, centred on a likely eye. Focus is not checked.');
-  await expect(message).not.toContainText(/sharp|in focus/i);
+    g.fillStyle = ['#6e8a69', '#5a7aa0'][i % 2]; g.fillRect(0, 0, 1200, 800);
+    g.fillStyle = '#3a2a20'; g.beginPath(); g.ellipse(546, 480, 150, 110, 0, 0, Math.PI * 2); g.fill();
+    for (let k = 0; k < 300; k += 1) { g.fillStyle = k % 2 ? '#806040' : '#f0e0c0'; g.fillRect(450 + ((k * 37) % 190), 420 + ((k * 53) % 120), 3, 3); }
+    return canvas.toDataURL('image/jpeg', 0.92).split(',')[1];
+  }), names.length);
+  await page.getByTestId('v3-add-input').setInputFiles(names.map((name, i) => ({ name, mimeType: 'image/jpeg', buffer: Buffer.from(pictures[i], 'base64') })));
+  await expect(page.getByTestId('v3-choose')).toBeVisible({ timeout: 60_000 });
+  // Both photos' kind and subject box have landed before Edit opens.
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __inflightV3: { engine: { snapshot(): { photos: { found?: { kind: string | null; subject: unknown } }[] } } } }).__inflightV3
+    .engine.snapshot().photos.filter((p) => p.found?.kind && p.found.subject).length), { timeout: 90_000 }).toBe(names.length);
+  await page.getByRole('button', { name: new RegExp(`^Edit ${names.length} picks?\\b`) }).click({ timeout: 60_000 });
+  await expect(page.getByTestId('v3-edit')).toBeVisible();
+
+  const said: Record<string, { on: string; x: number; y: number; text: string }> = {};
+  for (let i = 0; i < names.length; i += 1) {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    if (i > 0) await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('e');
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName('v3:zoom-eye').length), { timeout: 30_000 }).toBe(i + 1);
+    const aim = await page.evaluate(() => (performance.getEntriesByName('v3:zoom-eye').at(-1) as PerformanceMark).detail as { photo: string; on: string; x: number; y: number });
+    await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');
+    said[aim.photo] = { ...aim, text: (await page.getByTestId('v3-message').last().textContent()) ?? '' };
+  }
+  expect(said['deer-1.jpg'].on).toBe('eye');
+  expect(said['deer-1.jpg'].x).toBeCloseTo(EYE.x, 5);
+  expect(said['deer-1.jpg'].text).toBe('100%, centred on an eye found by the animal eyes pack. Focus is not checked.');
+  // The bird's stand-in has an "eye" too, but a bird is never asked: the words say why.
+  expect(said['bird-1.jpg'].on).not.toBe('eye');
+  expect(said['bird-1.jpg'].text).toMatch(/^The animal eyes pack does not cover birds\. 100%, centred on the (camera's focus area|middle of the picture)\.$/);
+  await expect(page.getByTestId('v3-message').last()).not.toContainText(/sharp|in focus/i);
 });

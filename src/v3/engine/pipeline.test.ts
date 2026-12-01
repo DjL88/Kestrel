@@ -322,3 +322,52 @@ test('pre-warm: a likely pick that stops being likely lets its develop go', asyn
   assert.equal(p.takeDevelop('a'), null, 'nothing held for a photo no longer wanted');
   assert.equal(p.readiness('a').develop, 'skipped');
 });
+
+test('a pick set aside while its develop runs: the develop is stopped and nothing is held or edited', async () => {
+  const log: string[] = [];
+  let aborted = false;
+  let release: (() => void) | null = null;
+  const runners = {
+    ...stubRunners(log),
+    develop: (_id: string, signal: AbortSignal) => new Promise<{ half: boolean }>((resolve, reject) => {
+      log.push('develop');
+      release = () => resolve({ half: true });
+      signal.addEventListener('abort', () => { aborted = true; reject(signal.reason); });
+    }),
+  } as PipelineRunners;
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a', { role: 'pick' }));
+  await settle();
+  assert.equal(p.readiness('a').develop, 'running');
+  p.setRole('a', 'rest');
+  await settle();
+  assert.equal(aborted, true, 'the running develop is told to stop');
+  (release as (() => void) | null)?.();
+  await settle();
+  assert.equal(p.takeDevelop('a'), null, 'nothing held for a photo set aside');
+  assert.equal(log.filter((s) => s === 'develop').length, 1, 'not started again');
+  assert.ok(!log.includes('edit'), 'never edited');
+});
+
+test('a likely pick set aside before its develop starts never develops', async () => {
+  const log: string[] = [];
+  // One develop slot, taken by another photo's develop until it is let finish: 'a' waits behind it.
+  let finishBusy: (() => void) | null = null;
+  const runners = {
+    ...stubRunners(log),
+    develop: (id: string) => {
+      log.push(`develop:${id}`);
+      return id === 'busy' ? new Promise<{ half: boolean }>((resolve) => { finishBusy = () => resolve({ half: true }); }) : Promise.resolve({ half: true });
+    },
+  } as PipelineRunners;
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('busy', { role: 'pick' }));
+  p.add(photo('a', { role: 'likely' }));
+  await settle();
+  assert.ok(!log.includes('develop:a'), 'waiting behind the busy develop');
+  p.setRole('a', 'rest');
+  (finishBusy as (() => void) | null)?.();
+  await settle();
+  assert.ok(!log.includes('develop:a'), 'its waiting develop was dropped, not run once the slot came free');
+  assert.equal(p.readiness('a').develop, 'skipped');
+});

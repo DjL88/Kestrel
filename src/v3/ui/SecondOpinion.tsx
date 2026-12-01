@@ -9,6 +9,7 @@
  *   (`secondOpinionPatch`). The person Applies it as **one** Undo step, or ignores it. The AI never edits by itself.
  * - People are never named or described (the prompt, `aiReviewPrompt`).
  * - If the photo changes after the AI looked, Apply is refused and the person is asked to ask again.
+ * - Offline, an AI on another computer is not tried: the card says so and Ask waits for the connection.
  */
 import { useEffect, useRef, useState } from 'react';
 import { AI_REVIEW_CONSENT_VERSION, AI_REVIEW_EDGE, aiReviewPrompt, type AiReview } from '../../core/aiReview';
@@ -21,7 +22,8 @@ import { saveAiSettings, useAiSettings } from '../../providers/aiSettings';
 import type { V3Engine, V3Photo } from '../contract';
 import { namedStep } from './historyStore';
 import { aiErrorWords, previewAgreed, recipeKey, secondOpinionLines, secondOpinionPatch, v3AiSettings } from './ownAi';
-import { T } from './text';
+import { T, say } from './text';
+import { useOnline } from './useAccount';
 
 type Opinion =
   | { phase: 'idle' }
@@ -58,11 +60,15 @@ export function SecondOpinion({ engine, photo, onCommit }: { engine: V3Engine; p
   const abort = useRef<AbortController | null>(null);
   // Leaving (another tab or photo) cancels a question still waiting; nothing arrives later to change the photo.
   useEffect(() => () => abort.current?.abort(), []);
+  const online = useOnline();
   if (!settings) return null;
 
   const host = destinationHost(settings);
   const agreed = previewAgreed(settings);
   const recipe = photo.edit.recipe;
+  // Offline, an AI on another computer cannot be asked: said before anything is tried, and Ask waits. A model on this
+  // computer (Ollama, LM Studio) is still asked.
+  const unreachable = !online && !staysOnThisComputer(settings);
 
   const ask = async () => {
     if (!recipe) return;
@@ -102,8 +108,9 @@ export function SecondOpinion({ engine, photo, onCommit }: { engine: V3Engine; p
           onClick={() => saveAiSettings({ ...settings, consent: consentFor(AI_REVIEW_CONSENT_VERSION, settings) })}>{A.agree}</button>
       </>}
       {agreed && opinion.phase !== 'asking' && (
-        <button type="button" className="v3-button" data-testid="v3-second-opinion-ask" disabled={!recipe} onClick={() => void ask()}>{A.ask}</button>
+        <button type="button" className="v3-button" data-testid="v3-second-opinion-ask" disabled={!recipe || unreachable} onClick={() => void ask()}>{A.ask}</button>
       )}
+      {agreed && unreachable && <p role="status" className="v3-muted" data-testid="v3-second-opinion-offline">{say('offlineOwnAi', { host })}</p>}
       {opinion.phase === 'asking' && (
         <p role="status" className="v3-second-opinion-asking">
           {A.asking}{' '}

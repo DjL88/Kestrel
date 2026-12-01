@@ -68,8 +68,8 @@ const COLOUR_WORDS: Record<OverlayColour, 'colourCopper' | 'colourBlue' | 'colou
 };
 const STYLE_WORDS: Record<OverlayStyle, 'overlayTint' | 'overlayOutline' | 'overlayGrey'> = { tint: 'overlayTint', outline: 'overlayOutline', grey: 'overlayGrey' };
 const DIAL_WORDS: Record<DialMode, 'dialSlider' | 'dialPhotos' | 'dialZoom'> = { slider: 'dialSlider', photos: 'dialPhotos', zoom: 'dialZoom' };
-const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinch' | 'gestureDoubleTap' | 'gestureHold'> = {
-  swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold',
+const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinch' | 'gestureDoubleTap' | 'gestureHold' | 'gestureTwoFingerTap'> = {
+  swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold', twoFingerTap: 'gestureTwoFingerTap',
 };
 
 export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine, about = null }: {

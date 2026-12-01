@@ -9,7 +9,7 @@
  */
 import type { LicenceVerdict } from './featureSwitches';
 
-export type V3ModelRole = 'subjectLabels' | 'subjectBoxes' | 'subjectOutline' | 'speciesBestPicks';
+export type V3ModelRole = 'subjectLabels' | 'subjectBoxes' | 'subjectOutline' | 'speciesBestPicks' | 'eyePoints';
 
 /** What V3 does instead, with no model. Each is existing classical code. */
 export type V3Fallback =
@@ -20,7 +20,9 @@ export type V3Fallback =
   /** The classical subject mask (src/core/subjectMask.ts) refined with the guided filter (src/core/guidedFilter.ts), and the brush. */
   | 'classicalMask'
   /** No species suggestion: the person names the photo. */
-  | 'personNames';
+  | 'personNames'
+  /** No eye model: Zoom to eye centres on the camera's focus area, else the middle of the picture or crop, and says so. */
+  | 'focusThenMiddle';
 
 export interface V3ModelPack {
   role: V3ModelRole;
@@ -33,8 +35,8 @@ export interface V3ModelPack {
   /** Which photos it runs on. Species names run on the best photos and picks only. */
   runsOn: 'every-photo' | 'best-and-picks';
   /** The words key for the consent line in src/i18n/areas/v3/packs.ts. */
-  consentKey: 'packLabelsConsent' | 'packBoxesConsent' | 'packOutlineConsent' | 'packSpeciesConsent';
-  nameKey: 'packLabelsName' | 'packBoxesName' | 'packOutlineName' | 'packSpeciesName';
+  consentKey: 'packLabelsConsent' | 'packBoxesConsent' | 'packOutlineConsent' | 'packSpeciesConsent' | 'packEyesConsent';
+  nameKey: 'packLabelsName' | 'packBoxesName' | 'packOutlineName' | 'packSpeciesName' | 'packEyesName';
   fallback: V3Fallback;
 }
 
@@ -43,6 +45,8 @@ export const V3_MODEL_PACKS: readonly V3ModelPack[] = [
   { role: 'subjectBoxes', packId: 'rfdetr-nano-fp16', switchId: 'subject-detector', defaultOn: true, runsOn: 'every-photo', consentKey: 'packBoxesConsent', nameKey: 'packBoxesName', fallback: 'builtInFinder' },
   { role: 'subjectOutline', packId: 'sam21-hiera-tiny', switchId: 'subject-outline', defaultOn: true, runsOn: 'every-photo', consentKey: 'packOutlineConsent', nameKey: 'packOutlineName', fallback: 'classicalMask' },
   { role: 'speciesBestPicks', packId: 'bioclip2-image-fp16', switchId: 'species-best-picks', defaultOn: true, runsOn: 'best-and-picks', consentKey: 'packSpeciesConsent', nameKey: 'packSpeciesName', fallback: 'personNames' },
+  // Owner decision 1 Dec 2026: RTMPose-m AP-10K for Zoom to eye (mammals only; run when Zoom to eye is pressed).
+  { role: 'eyePoints', packId: 'rtmpose-m-ap10k', switchId: 'eye-points', defaultOn: true, runsOn: 'every-photo', consentKey: 'packEyesConsent', nameKey: 'packEyesName', fallback: 'focusThenMiddle' },
 ];
 
 /**
