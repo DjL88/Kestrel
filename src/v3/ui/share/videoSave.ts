@@ -21,6 +21,14 @@ import {
   labelWord, picturesFor, planFor, rawSideOf, reasonWord, SLIDESHOW_MAX, subjectPx, videoFileName, type Box, type VideoSettings,
 } from '../videoPlan';
 import { fullSource } from './shareSave';
+import { drawMark, fontsReady } from './shareDraw';
+import type { CarouselMark } from './CarouselView';
+
+/** The watermark on one video frame, at the frame's own size (the same call for the preview and the saved MP4). */
+export function frameMark(mark: CarouselMark | null): ((ctx: OffscreenCanvasRenderingContext2D, width: number, height: number) => void) | undefined {
+  if (!mark) return undefined;
+  return (ctx, width, height) => { drawMark(ctx as unknown as CanvasRenderingContext2D, mark.mark, { x: 0, y: 0, width, height }, Math.min(width, height), mark.own); };
+}
 
 /** Whether this browser can encode the chosen shape as H.264 (checked before Save is offered). */
 export async function videoSupport(shape: VideoShape): Promise<{ ok: true } | { ok: false; reason: string }> {
@@ -65,11 +73,14 @@ export interface VideoJobInput {
   reducedMotion: boolean;
   /** Overlay rows already in words (the Formats overlay of "Your frame"); empty = none. */
   rows: string[];
+  /** The Formats watermark, drawn on every frame when the setting is on. */
+  mark?: CarouselMark | null;
 }
 
 /** Start the video as an engine job; returns the job id. Failures end the job with a reason, never silently. */
 export function startVideoJob(engine: V3Engine, input: VideoJobInput): string {
   const { photo, picks, settings, reducedMotion, rows } = input;
+  const mark = settings.mark ? input.mark ?? null : null;
   const kind = picturesFor(settings.style);
   const title = kind === 'picks' ? T.videoSlideshow : photo.name;
   return engine.startTask({
@@ -116,8 +127,9 @@ export function startVideoJob(engine: V3Engine, input: VideoJobInput): string {
         const plan = planFor(settings, sources, { reducedMotion, overlayRows: rows.length, rawSide: rawSideOf(photo) });
         if (!plan.ok) return fail(reasonWord(plan.reason));
         report(0, plan.frameCount);
+        if (mark) await fontsReady([{ overlay: { on: false, at: 'centre', rows: [] }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]);
         const result = await renderVideo({
-          plan, pictures, labels: planLabels(plan), overlayRows: settings.overlayEnd ? rows : [],
+          plan, pictures, labels: planLabels(plan), overlayRows: settings.overlayEnd ? rows : [], decorate: frameMark(mark),
           onProgress: (p) => report(p.done, p.total), signal,
         });
         if (!result.ok) return fail(reasonWord(result.reason));
@@ -142,9 +154,9 @@ export function previewFrame(frame: VideoFramePlan, map: (source: number, crop: 
 /** Draw one preview frame with the renderer's own drawing (the saved video is drawn by the very same function). */
 export function drawPreview(
   ctx: CanvasRenderingContext2D, plan: VideoPlan, index: number, pictures: CanvasImageSource[], map: (source: number, crop: Rect) => Rect,
-  rows: string[], width: number, height: number,
+  rows: string[], width: number, height: number, mark: CarouselMark | null = null,
 ) {
   const frame = plan.frames[Math.max(0, Math.min(plan.frames.length - 1, index))];
   if (!frame) return;
-  drawFrame(ctx as unknown as OffscreenCanvasRenderingContext2D, previewFrame(frame, map), pictures, width, height, { labels: planLabels(plan), overlayRows: rows });
+  drawFrame(ctx as unknown as OffscreenCanvasRenderingContext2D, previewFrame(frame, map), pictures, width, height, { labels: planLabels(plan), overlayRows: rows, decorate: frameMark(mark) });
 }

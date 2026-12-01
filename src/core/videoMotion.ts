@@ -12,7 +12,8 @@
  * - Strings are message keys, never user-visible text.
  */
 
-export type VideoShape = '9:16' | '4:5' | '1:1';
+/** 16:9 is landscape (YouTube, a TV, a website); the others are portrait or square. */
+export type VideoShape = '9:16' | '4:5' | '1:1' | '16:9';
 export type VideoStyle = 'zoomIn' | 'zoomOut' | 'beforeAfterWipe' | 'beforeAfterCrossfade' | 'rawVsEdit' | 'picksSlideshow';
 export type VideoEasing = 'calm' | 'lively';
 /** What the "RAW" side of RAW vs Edit really is. Unknown stays unknown: it is never labelled as a RAW decode. */
@@ -108,8 +109,10 @@ export const VIDEO_FPS = 30;
 export const VIDEO_MIN_SECONDS = 6;
 export const VIDEO_MAX_SECONDS = 15;
 
-const DEFAULT_LONG_EDGE: Record<VideoShape, number> = { '9:16': 1920, '4:5': 1350, '1:1': 1080 };
-const SHAPE_RATIO: Record<VideoShape, [number, number]> = { '9:16': [9, 16], '4:5': [4, 5], '1:1': [1, 1] };
+const DEFAULT_LONG_EDGE: Record<VideoShape, number> = { '9:16': 1920, '4:5': 1350, '1:1': 1080, '16:9': 1920 };
+const SHAPE_RATIO: Record<VideoShape, [number, number]> = { '9:16': [9, 16], '4:5': [4, 5], '1:1': [1, 1], '16:9': [16, 9] };
+/** Width ÷ height of a video shape. */
+export const shapeRatio = (shape: VideoShape) => SHAPE_RATIO[shape][0] / SHAPE_RATIO[shape][1];
 /** How much room the subject is given in a tight zoom crop (subject fills 1 / this of the crop's limiting side). */
 const SUBJECT_PADDING = 1.4;
 /** Seconds the overlay rows take at the end, fade included. */
@@ -135,6 +138,8 @@ const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2);
 
 export function outputSizeFor(shape: VideoShape, longEdge = DEFAULT_LONG_EDGE[shape]): Size {
   const [w, h] = SHAPE_RATIO[shape];
+  // A landscape shape's long edge is its width (16:9 at 1920 is 1920 × 1080).
+  if (w > h) { const width = even(longEdge); return { width, height: even((width * h) / w) }; }
   const height = even(longEdge);
   return { width: even((height * w) / h), height };
 }

@@ -149,7 +149,7 @@ test('offline from start to finish: Add, Choose, Edit, Share and Jobs work, and 
   // Share → save this photo; the Jobs receipt says it was saved here.
   const downloads: unknown[] = [];
   page.on('download', (download) => downloads.push(download));
-  await placeButton(page, 'Share').click();
+  await placeButton(page, 'Export').click();
   await expect.poll(() => place(page)).toBe('share');
   await expect(page.getByRole('radio', { name: /^All \d+ ready$/ })).toBeVisible({ timeout: 180_000 });
   await page.getByRole('radio', { name: 'This photo' }).click();

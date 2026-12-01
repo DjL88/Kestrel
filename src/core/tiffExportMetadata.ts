@@ -10,9 +10,10 @@ export interface TiffExportMetadata {
   caption?: string;
   creator?: string;
   copyright?: string;
-  /** IPTC Credit Line, City and Country (photoshop: namespace), for press captions. */
+  /** IPTC Credit Line, City, State/Province and Country (photoshop: namespace), for press captions and place names. */
   credit?: string;
   city?: string;
+  state?: string;
   country?: string;
   keywords?: readonly string[];
 }
@@ -53,7 +54,7 @@ function encodeXmp(metadata: TiffExportMetadata, decision?: { stars: number; pic
   const caption = field(metadata.caption);
   const creator = field(metadata.creator);
   const rights = field(metadata.copyright);
-  const press = ([['Credit', metadata.credit], ['City', metadata.city], ['Country', metadata.country]] as const)
+  const press = ([['Credit', metadata.credit], ['City', metadata.city], ['State', metadata.state], ['Country', metadata.country]] as const)
     .map(([name, value]) => [name, field(value)] as const).filter(([, value]) => value);
   const keywords = Array.isArray(metadata.keywords)
     ? [...new Set(metadata.keywords.slice(0, MAX_KEYWORDS).map(field).filter(Boolean))]

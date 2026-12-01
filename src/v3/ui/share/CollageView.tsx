@@ -26,7 +26,8 @@ import { fillFromBest, layoutsFor, pagePixels, PAGE_FORMAT, SHARE_PAGES, suffici
 import type { V3Photo } from '../../contract';
 import { photoBase } from '../sharePlan';
 import { T, num, say, type TextKey } from '../text';
-import { loadImage } from './shareDraw';
+import { drawCollageMark, fontsReady, loadImage } from './shareDraw';
+import type { CarouselMark } from './CarouselView';
 
 const PAGE_WORDS: Record<SharePage, TextKey> = { ig45: 'pageIg45', square: 'pageSquare', a4: 'pageA4' };
 export const pageName = (page: SharePage) => T[PAGE_WORDS[page]];
@@ -45,6 +46,26 @@ export interface CollageState {
   notes?: string[];
   /** The cell or frame chosen on the page (tap a cell, then a pick; Remove frame). */
   chosen?: string | null;
+  /** "Add my watermark": the Formats watermark on the page (social JPEG). */
+  mark?: boolean;
+}
+
+/** The page's watermark layer, drawn by the same code as the saved page (shareSave.ts saveCollage). */
+function MarkLayer({ mark, width, height }: { mark: CarouselMark; width: number; height: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [fonts, setFonts] = useState(0);
+  useEffect(() => { let on = true; void fontsReady([{ overlay: { on: false, at: 'centre', rows: [] }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]).then(() => { if (on) setFonts((n) => n + 1); }); return () => { on = false; }; }, [mark]);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const dpr = Math.min(2, typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
+    canvas.width = Math.round(width * dpr); canvas.height = Math.round(height * dpr);
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    drawCollageMark(ctx, mark, canvas.width, canvas.height);
+  }, [mark, width, height, fonts]);
+  return <canvas ref={ref} className="v3-collage-mark" aria-hidden="true" data-testid="v3-collage-mark" style={{ position: 'absolute', inset: 0, width, height, pointerEvents: 'none' }} />;
 }
 
 const LAYOUTS_KEY = 'inflight.v3.collage.myLayouts';
@@ -84,7 +105,7 @@ export function pageSufficiency(state: CollageState, photos: ReadonlyMap<string,
   return { least, enlarged };
 }
 
-export function CollageView({ state, onState, picks, phone }: { state: CollageState; onState: (s: CollageState) => void; picks: readonly V3Photo[]; phone: boolean }) {
+export function CollageView({ state, onState, picks, phone, mark = null }: { state: CollageState; onState: (s: CollageState) => void; picks: readonly V3Photo[]; phone: boolean; mark?: CarouselMark | null }) {
   const page = collagePage(state.doc);
   const photos = new Map(picks.map((p) => [p.id, p]));
   // The chosen cell lives in the state, so the panel's Remove frame knows which one.
@@ -127,6 +148,7 @@ export function CollageView({ state, onState, picks, phone }: { state: CollageSt
             onDropCell={(other) => swap(other, slot.id)}
             onFrame={(framing) => setDoc(setCollageSlotFraming(state.doc, slot.id, framing))} />
         ))}
+        {mark && state.mark && state.output !== 'pdf' && <MarkLayer mark={mark} width={width} height={height} />}
       </div>
       <p className="v3-muted v3-small">{state.editing ? T.collageFrameTip : T.collageHint}</p>
       {state.notes && state.notes.length > 0 && <ul className="v3-plain-list v3-small" role="status">{state.notes.map((n) => <li key={n}>{n}</li>)}</ul>}
@@ -308,7 +330,7 @@ function Cell({ n, slot, gap, photo, pageWidth, pageHeight, chosen, onChoose, on
 }
 
 /** The Collage's panel in the dock: layouts by photo count, page size and its pixels, gap, background, fill. */
-export function CollagePanelControls({ state, onState, picks, footer }: { state: CollageState; onState: (s: CollageState) => void; picks: readonly V3Photo[]; footer: ReactNode }) {
+export function CollagePanelControls({ state, onState, picks, footer, mark = null }: { state: CollageState; onState: (s: CollageState) => void; picks: readonly V3Photo[]; footer: ReactNode; mark?: CarouselMark | null }) {
   const page = collagePage(state.doc);
   const filled = page.slots.filter((s) => s.photoId).length || page.slots.length;
   const layouts = layoutsFor(filled);
@@ -433,6 +455,15 @@ export function CollagePanelControls({ state, onState, picks, footer }: { state:
           <p className="v3-small" data-testid="v3-collage-pdf-check" role="status">
             {pdf.unsupported ? T.collagePdfUnsupported : pdf.low > 0 ? say('collagePdfLow', { count: pdf.low }) : pdf.unknown > 0 ? T.collagePdfUnknown : T.collagePdfOk}
           </p>
+        </>
+      )}
+      {output !== 'pdf' && (
+        <>
+          <label className="v3-check" title={mark ? T.collageMarkTip : T.shareMarkNone}>
+            <input type="checkbox" checked={!!state.mark && !!mark} disabled={!mark} onChange={(event) => onState({ ...state, mark: event.currentTarget.checked })} data-testid="v3-collage-mark-on" />
+            <span>{T.shareMarkOn}</span>
+          </label>
+          {!mark && <p className="v3-muted v3-small">{T.shareMarkNone}</p>}
         </>
       )}
       <button type="button" className="v3-button" data-testid="v3-share-fill" onClick={() => {
