@@ -5,8 +5,9 @@
  * switches cloud off, the section says so. "Check service" asks it what it can do. Every save still asks before
  * anything is sent (share/CloudConfirm.tsx).
  */
-import { useState } from 'react';
-import { parseProcessingEndpoint } from '../../core/processingTarget';
+import { useState, useSyncExternalStore } from 'react';
+import { endpointHost, parseProcessingEndpoint, type ConsentStage } from '../../core/processingTarget';
+import { stageConsents } from '../../providers/stageConsent';
 import { fetchServiceAbout } from '../../providers/processingRunner';
 import {
   readProcessingSettings, readProcessingToken, readStageConsents, saveProcessingSettings, saveProcessingToken, saveStageSwitch, type OptionalCloudStage,
@@ -19,6 +20,42 @@ const STAGE_ROWS: { stage: OptionalCloudStage; label: keyof typeof T; note: keyo
   { stage: 'develop-half', label: 'cloudStageHalf', note: 'cloudStageHalfNote' },
   { stage: 'analyse', label: 'cloudStageModels', note: 'cloudStageModelsNote' },
 ];
+
+const ALWAYS_WORD: Record<ConsentStage, 'stageDevelopHalf' | 'stageAnalyse' | 'stageExport'> = {
+  'develop-half': 'stageDevelopHalf', analyse: 'stageAnalyse', export: 'stageExport',
+};
+const subscribeStanding = (fn: () => void) => stageConsents.subscribe(fn);
+let standingKey = '';
+let standingRows: ReturnType<typeof stageConsents.standingList> = [];
+const standingNow = () => {
+  const rows = stageConsents.standingList();
+  const key = JSON.stringify(rows.map((r) => [r.stage, r.endpoint, r.atMs]));
+  if (key !== standingKey) { standingKey = key; standingRows = rows; }
+  return standingRows;
+};
+
+/**
+ * Settings › Cloud processing › Always: every standing "always" in plain words (stage, address, since when) with a
+ * one-tap Revoke each. Revoking takes effect for the very next photo; nothing more of that stage is sent until asked.
+ */
+function AlwaysList() {
+  const rows = useSyncExternalStore(subscribeStanding, standingNow, standingNow);
+  return (
+    <div className="v3-cloud-always" data-testid="v3-cloud-always-list">
+      <h4 className="v3-small-heading">{T.cloudAlwaysHeading}</h4>
+      {rows.length === 0 ? <p className="v3-muted">{T.cloudAlwaysNone}</p> : (
+        <ul className="v3-plain-list">
+          {rows.map((r) => (
+            <li key={`${r.stage}|${r.endpoint}`} className="v3-row" data-stage={r.stage}>
+              <span title={r.text}>{say('cloudAlwaysRow', { stage: T[ALWAYS_WORD[r.stage]], host: endpointHost(r.endpoint), date: new Date(r.atMs).toLocaleDateString() })}</span>
+              <button type="button" className="v3-shell-button" data-testid={`v3-cloud-revoke-${r.stage}`} onClick={() => stageConsents.revoke(r.stage)}>{T.cloudRevoke}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
 
 export function CloudSection() {
   const [settings, setSettings] = useState(() => readProcessingSettings());
@@ -80,6 +117,7 @@ export function CloudSection() {
         })}
         <p className="v3-muted">{T.cloudStageLocal}</p>
       </fieldset>
+      <AlwaysList />
       <OfflineBadge />
       <label className="v3-field">
         <span>{T.cloudToken}</span>
