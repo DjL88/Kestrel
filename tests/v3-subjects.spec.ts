@@ -152,11 +152,11 @@ test('Settings › About holds the credits and licences; model names appear ther
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   const about = page.getByTestId('v3-about');
   await expect(about.getByRole('heading', { name: 'About' })).toBeVisible();
-  await about.getByTestId('v3-credits').locator('summary').click();
+  await about.getByTestId('v3-credits').locator(':scope > summary').click();
   await expect(about.getByTestId('v3-credits')).toContainText('Models');
-  await about.getByTestId('v3-licences').locator('summary').click();
+  await about.getByTestId('v3-licences').locator(':scope > summary').click();
   await expect(about.getByTestId('v3-licence-entry').first()).toContainText('Code licence');
-  await about.getByTestId('v3-open-source-notices').locator('summary').click();
+  await about.getByTestId('v3-open-source-notices').locator(':scope > summary').click();
   await expect(about.getByTestId('v3-open-source-notices')).toContainText('Third-party notices', { timeout: 15_000 });
   // Outside About, Settings uses plain roles, never a model's own name.
   const outside = await page.getByTestId('v3-settings').evaluate((sheet) => {

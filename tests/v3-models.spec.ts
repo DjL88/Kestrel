@@ -162,7 +162,7 @@ test('readiness badges, the subject outline in Masks while the tab is open, and 
     // One-click Subject from the pipeline's outline: says the outline pack drew it. Undo and Redo take it out and back.
     await page.getByTestId('v3-mask-add-subject').click();
     await expect(page.getByTestId('v3-mask-row')).toHaveCount(3);
-    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack \(SAM 2\.1\)/);
+    await expect(page.getByTestId('v3-mask-drawn-by')).toHaveText(/Drawn by the subject outline pack on this device/);
     await page.waitForTimeout(800);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
     await page.keyboard.press('Control+z');
