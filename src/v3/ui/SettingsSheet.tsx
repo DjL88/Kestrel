@@ -1,7 +1,7 @@
 /**
  * Settings: appearance (theme, text size, calm motion, calm readouts, left-handed), how an area is shown on the photo,
  * which gestures are on, the optional model packs (PacksSection.tsx), the language, and Controls (macro pads, dials, TourBox-type controllers, game controllers,
- * pencil). Every change applies at once and is kept in this browser only.
+ * pencil), and Learn my style from my library (StyleLearnSection.tsx). Every change applies at once and is kept in this browser only.
  */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { chordLabel, eventChord } from '../../v2/ui/commands/keymap';
@@ -17,6 +17,8 @@ import { slotName } from './KeySheet';
 import { BuildInfoSection } from './BuildInfoSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
+import { StyleLearnSection } from './StyleLearnSection';
+import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
 import {
   OVERLAY_COLOURS, OVERLAY_HEX, OVERLAY_STYLES, TEXT_SCALES, updateSettings, useV3Settings,
@@ -66,8 +68,10 @@ const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinc
   swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold',
 };
 
-export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection }: {
+export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine }: {
   open: boolean;
+  /** The engine, so "Learn my style from my library" runs as a Jobs item (optional: without it, it runs here). */
+  engine?: V3Engine | null;
   /** Settings › Account (optional; from V2). */
   account?: ReactNode;
   /** Settings › Learning from your edits (EditLearningSection.tsx). */
@@ -172,6 +176,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       {learningSection}
 
       <CloudSection />
+
+      <StyleLearnSection engine={engine} />
 
       <section className="v3-settings-section" aria-labelledby="v3-set-language">
         <h3 id="v3-set-language">{T.languageHeading}</h3>

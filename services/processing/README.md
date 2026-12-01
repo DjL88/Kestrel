@@ -2,7 +2,8 @@
 
 A small, stateless HTTP service that does a heavy Job for one RAW file at a time, with the same code the app runs on the
 device: InFlight's own RAW decoder (`crates/kestrel-raw`, as the `src/assets/wasm/kestrel_raw.wasm` the web app uses) and
-the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `encodeTiff16`). No learned model.
+the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `encodeTiff16`). No learned model in a
+Job. Optionally, the V3 subject models on a small preview ("Cloud analyse" below), from pinned, SHA-256-checked files.
 
 **Not deployed.** Nothing in this folder creates cloud resources. See "Deploying" below for what the owner would approve.
 
@@ -123,6 +124,66 @@ Tests: `node --import tsx --test services/processing/test/*.test.ts` (part of `n
 `tests/v3-cloud-jobs.spec.ts`, which runs the service on 127.0.0.1 inside the test. The timing spec
 `tests/v3-cloud-bench.spec.ts` is opt-in (`INFLIGHT_CLOUD_BENCH`, `INFLIGHT_BENCH_RAW`).
 
+## Cloud analyse: the subject models on a small preview (opt-in)
+
+`GET/POST /v1/analyse` (`src/analyse.ts`, `src/analyseRoute.ts`, wire format `src/core/analyseWire.ts`) runs the same
+four licence-gated V3 subject models the device runs (`src/v3/engine/pipelineRunners.ts`), natively with
+onnxruntime-node, on the **small preview the device already made** (at most 1024 px on the long edge; it refuses anything
+larger, and never takes the original or a RAW):
+
+| Task | Model (pinned file, SHA-256 in `src/core/optionalModels.ts`) | Source fetched from |
+|---|---|---|
+| `labels` | SigLIP 2 base/16 int8 image encoder (`siglip2-base-p16-224-int8`) | Hugging Face `onnx-community/siglip2-base-patch16-224-ONNX` at the pinned revision, then the models bucket |
+| `boxes` | RF-DETR Nano fp16 (`rfdetr-nano-fp16`) | the models bucket's checksum folder (`bundled/<sha256>/<file>`) |
+| `outline` | SAM 2.1 hiera-tiny (`sam21-hiera-tiny`, 4 files) | Hugging Face `onnx-community/sam2.1-hiera-tiny-ONNX` at the pinned revision, then the models bucket |
+| `species` | BioCLIP 2 fp16 and its names (`bioclip2-image-fp16`) | the models bucket only (the ONNX is the app's own export); **unavailable until it is uploaded there** |
+
+The answer is results only: labels with scores, boxes as fractions, the outline as the same coarse grid the device
+caches, a species answer (the device's own rule: a name only when it clearly stands out, else `unknown`) with the five
+highest relative shares, and per model its id, SHA-256 per file, pinned version, state (`ran`, `unavailable`,
+`skipped`, `failed`) and load/run times. Every step before and after the model is the shared code in `src/core`
+(SigLIP 2 label reading, RF-DETR decode, SAM 2.1 prompt/refine/outline grid, BioCLIP 2 ranking), so the answers match the
+device within resizing and JPEG tolerance.
+
+Same rules as `/v1/process`: the token is checked before a byte is read; a busy service (more than `slots` running plus
+two per slot waiting) says so before the bytes are read; the preview stays in memory for that request; nothing about
+it is logged (a model error is reported as `failed`, never with its text); `x-inflight-kept-copy: false`. Species runs
+only for a living subject (`livingSubjectFrom`: the labels say an animal kind, or the detector's label does), so it
+never runs on an aircraft or a landscape. Models load once per process, after each file's size and SHA-256 are checked
+again; a model with any file missing or changed is reported `unavailable`, never faked.
+
+**In the app** (`src/providers/cloudAnalyse.ts`, wired behind `pipelineRunners`): off by default. Each model for each
+photo first passes the licence gate and the person's own switch in Settings › Models; then the one hybrid router
+decides (`routeStage('analyse', …)` in `src/core/processingTarget.ts`, run by `runHybrid` in
+`src/providers/hybridPipeline.ts`): cloud processing on with an address, Settings › Cloud processing › **Subject models**
+switched on (its consent recorded), a connection and a service not known to be unreachable, the service listing
+`analyse` in `stages` and the model id in `models` (GET /v1/about), and estimated faster. Any failure (no connection, a
+timeout, a refusal, a 5xx, a model that failed there) runs that photo on the device at once, tells the connectivity
+provider, and is counted in Jobs › "Where work ran". Results are cached like device results, tagged with where they
+ran, and Edit says **Analysed in the cloud** / **on this device** / **partly in the cloud**.
+
+Run it with models:
+
+```bash
+INFLIGHT_MODELS_DIR=$HOME/.cache/inflight-models node --import tsx services/processing/src/fetchModels.ts   # once; checks every file
+INFLIGHT_MODELS_DIR=$HOME/.cache/inflight-models INFLIGHT_PROCESSING_ORIGINS=http://localhost:3000 node --import tsx services/processing/src/main.ts
+```
+
+| Variable | Meaning |
+|---|---|
+| `INFLIGHT_MODELS_DIR` | folder of the analyse models; unset: the service does not analyse (`/v1/analyse` answers 404) |
+| `INFLIGHT_MODELS_FETCH` | `1`: fetch missing models at start, in the background, from the pinned sources |
+| `INFLIGHT_MODEL_MIRROR` | the models bucket's checksum folder; default the public models bucket's `bundled/` |
+| `INFLIGHT_ANALYSE_SLOTS` | previews at once; default `min(CPUs, (memory − 3.8 GB models − 0.5 GB) / 300 MB)` |
+
+Behind a proxy, Node's own fetch needs `NODE_USE_ENV_PROXY=1` (Node 22.21+) to fetch the models.
+
+Tests: `services/processing/test/analyse.test.ts` (stand-in models: token before bytes, refusals, the concurrency bound,
+missing and changed models, species only on living subjects, load once), `src/v3/engine/cloudRunners.test.ts` (routing
+and per-photo device fallback), `tests/v3-cloud-analyse.spec.ts` (the app against this service on 127.0.0.1 with
+stand-in models, in CI) and the opt-in real-model comparison `tests/v3-cloud-analyse-real.spec.ts`
+(`playwright.v3-cloud-analyse.config.ts`).
+
 ## How it relates to the existing cloud code
 
 - `services/cloud-runner` is a Cloud Run job for V2's capability jobs (denoise, mask, upscale, recipe). It works from
@@ -163,3 +224,24 @@ go-ahead, in this order:
    stays off until each person switches it on, and every save still asks.
 8. **Privacy wording.** Approve the consent text (`cloudConsentText`) and the receipt wording as they stand, since
    photos would then leave the person's device for the first time.
+
+### Also for cloud analyse (none of it done)
+
+9. **Image with models.** Without models the image is about 0.3 GB (Node 22 slim, the native develop, onnxruntime-node
+   CPU for Linux only, about 50 MB). Baking SigLIP 2, RF-DETR and SAM 2.1 in (`--build-arg INFLIGHT_BAKE_MODELS=1`) adds
+   about 0.22 GB (94.6 + 54.6 + 74.2 MB); BioCLIP 2 with its names would add about 0.69 GB more, so about 1.2 GB with
+   all four. The alternative is `INFLIGHT_MODELS_FETCH=1` on a mounted volume (a slower first start per instance).
+   Approve which, and that the image may carry these weights (Apache-2.0 SigLIP 2, RF-DETR and SAM 2.1; MIT BioCLIP 2
+   with CC BY 4.0 names, credited in `docs/notices/`).
+10. **Memory per instance.** Measured: the service process holds 2.0 GB with SigLIP 2, RF-DETR and SAM 2.1 loaded
+   (onnxruntime-node 1.31.1, Linux x64); BioCLIP 2 adds about 1.5-2 GB (#2058); plus about 0.3 GB per preview in flight. With all four, 8 GiB gives
+   `min(4 CPUs, (8 − 3.8 − 0.5) / 0.3)` = 4 previews at once; without BioCLIP 2, 4 GiB is enough for 2 at once.
+   Suggested: the same 4 vCPU / 8 GiB instance as Jobs, or a separate service if analysis and RAW exports should not
+   share memory.
+11. **Cost, in words.** Measured on a 4-CPU container (this branch's PR has the table): labels about 0.07 s, boxes
+   about 0.2 s and the outline about 2 s of the instance per photo, so a 24-photo shoot with all three is about one
+   instance-minute. At Cloud Run's published per-second CPU and memory rates for 4 vCPU and 8 GiB, that is well under
+   one US cent per 24 photos while it runs; an always-on minimum instance would cost far more than the work itself,
+   so scale to zero is suggested. Check the current price sheet before approving; no paid service has been used.
+12. **Consent words.** Approve the analysis confirmation (`cloudStageModelsNote` in `src/i18n/areas/v3/hybrid.ts`, Settings › Cloud processing › Subject models): it
+   says only a small preview is sent, never the RAW.

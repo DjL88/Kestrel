@@ -46,7 +46,9 @@ export function foundFrom(results: PipelineResults | null | undefined): V3Found 
       : { box: fused.box!, source: 'detector', confidence: fused.source === 'detector-at-focus' ? 'high' : 'medium' };
   }
   if (!labels.length && !species && !subject) return null;
-  return { labels, kind, species, subject };
+  const places = new Set(Object.values(results.ranIn ?? {}));
+  const analysedIn = places.size === 0 ? null : places.size > 1 ? 'both' as const : places.has('cloud') ? 'cloud' as const : 'device' as const;
+  return { labels, kind, species, subject, ...(analysedIn ? { analysedIn } : {}) };
 }
 
 /** Two answers the same (so the snapshot only changes when something did). */
