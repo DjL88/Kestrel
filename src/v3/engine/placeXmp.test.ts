@@ -36,3 +36,13 @@ test('on: town, region and country in standard XMP fields, never the GPS positio
   assert.equal(await withPlaceXmp(plain, { place: {} }, true), plain, 'nothing named: nothing written');
   assert.equal(await withPlaceXmp(plain, { place: undefined }, true), plain);
 });
+
+test('with Share › Include camera details too: both go in, the Exif block first (as the engine saves them)', async () => {
+  const { withCameraDetails } = await import('./cameraDetails');
+  const both = await withCameraDetails(await withPlaceXmp(jpeg(), { place }, true), { model: 'NIKON Z 8', iso: 400 });
+  const words = new TextDecoder('latin1').decode(new Uint8Array(await both.arrayBuffer()));
+  const exif = words.indexOf('Exif\0\0'), xmp = words.indexOf('http://ns.adobe.com/xap/1.0/');
+  assert.ok(exif > 0 && xmp > 0, 'both blocks are in the file');
+  assert.ok(exif < xmp, 'the Exif block comes before the XMP one');
+  assert.match(words, /<photoshop:City>Rhayader<\/photoshop:City>/);
+});
