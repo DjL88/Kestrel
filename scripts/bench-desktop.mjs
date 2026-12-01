@@ -64,13 +64,20 @@ async function openApp() {
   const created = await wd('POST', '/session', { capabilities: { alwaysMatch: { 'tauri:options': { application: app } } } });
   session = created.sessionId;
   await wd('POST', s('/timeouts'), { script: 900_000 });
+  // Wait for the app's own page (the window starts on about:blank).
+  let here = '';
+  for (let i = 0; i < 120; i += 1) {
+    here = await wd('GET', s('/url')).catch(() => '');
+    if (/^(tauri|https?):/.test(here) && await run('return document.readyState').catch(() => '') === 'complete') break;
+    await sleep(250);
+  }
   // V3 with the desktop previews on (linked projects: photos linked by path, relinked when a project opens again).
   await run(`localStorage.setItem('kestrel.preview.v3-desktop.v1','1'); localStorage.setItem('kestrel.preview.v3-linked-projects.v1','1');`);
-  const here = await wd('GET', s('/url'));
-  const origin = new URL(here).origin === 'null' ? here.replace(/[^/]*$/, '') : `${new URL(here).origin}/`;
+  // tauri://localhost/ on Linux and macOS, http://tauri.localhost/ on Windows: the scheme and host only.
+  const origin = (/^[a-z]+:\/\/[^/?#]+\//i.exec(here) ?? [`${here.replace(/\/?$/, '')}/`])[0];
   await wd('POST', s('/url'), { url: `${origin}v3.html?v3speed=1` });
-  for (let i = 0; i < 120; i += 1) { if (await run('return !!window.__inflightV3 && !!document.querySelector(\'[data-testid="v3-heading"]\')').catch(() => false)) return; await sleep(500); }
-  throw new Error('V3 did not open in the app');
+  for (let i = 0; i < 120; i += 1) { const ok = await run('return !!window.__inflightV3 && !!document.querySelector(\'[data-testid="v3-heading"]\')').catch((e) => { if (i % 20 === 0) console.warn(String(e).slice(0, 200)); return false; }); if (ok) return; await sleep(500); }
+  throw new Error(`V3 did not open in the app (from ${here}, at ${await wd('GET', s('/url')).catch(() => '?')})`);
 }
 async function closeApp() { if (session) { await wd('DELETE', s('')).catch(() => undefined); session = null; } }
 
@@ -83,20 +90,23 @@ async function answerFolderDialog(folder, why) {
   }
   let win = '';
   for (let i = 0; i < 60 && !win; i += 1) {
-    try { win = execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Choose|Select|Open|Save|Folder'], { encoding: 'utf8' }).trim().split('\n').pop() ?? ''; } catch { /* not yet */ }
+    try { win = execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Choose a|Select|Save'], { encoding: 'utf8' }).trim().split('\n').pop() ?? ''; } catch { /* not yet */ }
     if (!win) await sleep(250);
   }
   if (!win) throw new Error('No folder dialog appeared');
-  const key = (...k) => execFileSync('xdotool', ['key', '--window', win, ...k]);
-  execFileSync('xdotool', ['windowactivate', '--sync', win]);
-  key('ctrl+l');
-  await sleep(300);
-  execFileSync('xdotool', ['type', '--window', win, '--delay', '2', folder.endsWith('/') ? folder : `${folder}/`]);
-  await sleep(300);
-  key('Return');
-  await sleep(600);
+  // windowactivate needs a window manager (Xvfb has none); focus works either way. A click on the dialog's own sidebar
+  // (Home) gives it the pointer focus GTK wants before it takes typed keys (without it, Return is ignored under Xvfb).
+  try { execFileSync('xdotool', ['windowactivate', '--sync', win], { stdio: 'ignore' }); } catch { execFileSync('xdotool', ['windowfocus', '--sync', win], { stdio: 'ignore' }); }
+  execFileSync('xdotool', ['mousemove', '--window', win, '57', '59', 'click', '1']);
+  await sleep(1_000);
+  execFileSync('xdotool', ['key', 'ctrl+l']);
+  await sleep(400);
+  execFileSync('xdotool', ['type', '--delay', '5', folder]);
+  await sleep(500);
+  execFileSync('xdotool', ['key', 'Return']);
+  await sleep(1_500);
   // A folder chooser may need a second confirm once the folder is open.
-  try { execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Choose|Select|Open|Save|Folder']); key('Return'); } catch { /* closed */ }
+  try { execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Choose a|Select|Save']); execFileSync('xdotool', ['key', 'Return']); } catch { /* closed */ }
 }
 
 // ---------------------------------------------------------------- files
