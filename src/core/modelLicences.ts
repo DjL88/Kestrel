@@ -10,7 +10,8 @@
  * run `npm run models:notices` to refresh the notices page.
  */
 export type LicenceVerdict = 'green' | 'amber' | 'red';
-export type ModelWhere = 'installer' | 'download' | 'tooling' | 'data';
+/** retired: no build carries or downloads it any more; the entry stays while code still names the id. */
+export type ModelWhere = 'installer' | 'download' | 'tooling' | 'data' | 'retired';
 
 export interface LicenceEntry {
   id: string;
@@ -45,7 +46,7 @@ export interface ScannedModel {
 }
 
 const VERDICTS: readonly string[] = ['green', 'amber', 'red'];
-const WHERE: readonly string[] = ['installer', 'download', 'tooling', 'data'];
+const WHERE: readonly string[] = ['installer', 'download', 'tooling', 'data', 'retired'];
 const TEXT_FIELDS = ['name', 'feature', 'codeLicence', 'weightsLicence', 'trainingData', 'reason', 'notice'] as const;
 
 const globToRegExp = (pattern: string) => new RegExp('^' + pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
@@ -65,7 +66,8 @@ export function validateEntries(registry: LicenceRegistry, today: string): strin
     const at = `models/licences.json, "${entry.id}"`;
     for (const field of TEXT_FIELDS) if (typeof entry[field] !== 'string' || !entry[field].trim()) problems.push(`${at}: "${field}" is empty. Say what it is, in words.`);
     if (!VERDICTS.includes(entry.verdict)) problems.push(`${at}: verdict must be green, amber or red (got "${String(entry.verdict)}").`);
-    if (!WHERE.includes(entry.where)) problems.push(`${at}: "where" must be installer, download, tooling or data.`);
+    if (!WHERE.includes(entry.where)) problems.push(`${at}: "where" must be installer, download, tooling, data or retired.`);
+    if (entry.where === 'retired' && entry.shipDefault !== false) problems.push(`${at}: a retired model ships nowhere, so "shipDefault" must be false.`);
     if (typeof entry.shipDefault !== 'boolean') problems.push(`${at}: "shipDefault" must be true or false.`);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(entry.reviewed ?? '') || Number.isNaN(Date.parse(entry.reviewed))) problems.push(`${at}: "reviewed" must be a date like 2026-11-28. A model without a review date has not been reviewed.`);
     else if (entry.reviewed > today) problems.push(`${at}: "reviewed" (${entry.reviewed}) is in the future.`);

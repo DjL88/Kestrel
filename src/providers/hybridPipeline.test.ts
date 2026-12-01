@@ -233,3 +233,15 @@ test('the about cache: ready() waits for the first answer, but never past its li
   assert.equal(await never.ready(50), null);
   assert.ok(Date.now() - started < 1_000);
 });
+
+test('standing "always": sends without asking; after Revoke the very next photo is not sent', async () => {
+  const h = await wrapperHarness();
+  h.consents.confirmAlways('develop-half', 'http://127.0.0.1:8787', 1);
+  await h.run('a', new AbortController().signal);
+  assert.deepEqual(h.sent, ['http://127.0.0.1:8787/v1/stages/develop-half']);
+  assert.deepEqual(h.consents.pending(), [], 'nothing asked');
+  h.consents.revoke('develop-half');
+  await h.run('b', new AbortController().signal);
+  assert.equal(h.sent.length, 1, 'nothing more sent once revoked');
+  assert.equal(h.consents.pending().length, 1, 'asks again');
+});

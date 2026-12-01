@@ -63,7 +63,21 @@ export interface ShareTransport {
 }
 
 const CONTROL_PLANE = parseControlPlaneUrl(import.meta.env?.VITE_KESTREL_CONTROL_PLANE_URL);
+/** This build talks to a control plane at all (without one, sharing is never offered). */
 export const sharingAvailable = () => CONTROL_PLANE !== null;
+
+let statusAsked: Promise<boolean> | null = null;
+/**
+ * Whether the service says sharing is switched on (`GET /v1/learning/status`: storage approved and the owner's switch on).
+ * Asked once per visit; offline, refused or anything unexpected counts as not available, so the option stays hidden.
+ */
+export function sharingSwitchedOn(fetcher: typeof fetch = (input, init) => fetch(input, init)): Promise<boolean> {
+  if (!CONTROL_PLANE) return Promise.resolve(false);
+  statusAsked ??= fetcher(`${CONTROL_PLANE}/v1/learning/status`, { cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' })
+    .then(async (response) => response.ok && (await response.json().catch(() => null) as { available?: unknown } | null)?.available === true)
+    .catch(() => { statusAsked = null; return false; });
+  return statusAsked;
+}
 
 /** The app's own transport: the Firebase sign-in swapped for a control-plane session (never stored). */
 export const defaultTransport: ShareTransport = {

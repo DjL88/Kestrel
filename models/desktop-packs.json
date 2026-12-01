@@ -18,6 +18,10 @@
       "docs/notices/bioclip2.txt",
       "docs/notices/licences/MIT-bioclip.txt",
       "NOTICE.md"
+    ],
+    "rtmpose-m-ap10k": [
+      "docs/notices/rtmpose.txt",
+      "docs/notices/licences/Apache-2.0.txt"
     ]
   },
   "files": [
@@ -98,6 +102,13 @@
       "file": "bioclip2-lepidoptera.json",
       "sha256": "c16e729c2fbb0ff33f6cfb729c6f5cbf227d3bc856e7d36c20f48574658e7632",
       "bytes": 11651891
+    },
+    {
+      "pack": "rtmpose-m-ap10k",
+      "file": "rtmpose-m-ap10k-256.onnx",
+      "sha256": "1cfd1c86e0d9e5d5f95178bcd95ee9a4e8386a624cd3c57519f27ff58cac7f28",
+      "bytes": 54478120,
+      "pending": true
     }
   ]
 }

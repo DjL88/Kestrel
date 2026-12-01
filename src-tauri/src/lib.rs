@@ -19,6 +19,7 @@ mod shoot_room;
 mod ptp_usb;
 #[cfg(desktop)]
 mod local_vision;
+mod native_models;
 #[cfg(desktop)]
 mod external_edit;
 #[cfg(desktop)]
@@ -26,9 +27,14 @@ mod preview_cache;
 #[cfg(desktop)]
 mod import_io;
 #[cfg(desktop)]
+mod developed;
+// Desktop, phones and tablets: the develop pool's memory figure (V3).
 mod resource_sample;
+mod sent_file;
 #[cfg(desktop)]
 mod sftp;
+// The person's own keys in the OS credential store (BYO AI). The pure checks build everywhere; the commands are desktop only.
+mod secrets;
 #[cfg(desktop)]
 pub use kestrel_raw::scene_develop;
 #[cfg(desktop)]
@@ -427,7 +433,7 @@ async fn preview_cache_build(app: tauri::AppHandle, requests: Vec<preview_cache:
 }
 
 /// The machine's CPU load and free memory for the task scheduler (resource_sample.rs). Cheap: called every few seconds.
-#[cfg(desktop)]
+/// Desktop, phones and tablets.
 #[tauri::command]
 fn resource_sample(state: tauri::State<'_, resource_sample::Sampler>) -> Result<resource_sample::Sample, String> {
     state.sample().ok_or_else(|| "The system figures could not be read.".to_string())
@@ -504,16 +510,75 @@ async fn preview_cache_clear(app: tauri::AppHandle) -> Result<preview_cache::Usa
 }
 
 /// Develop a RAW file to its full-size 16-bit picture (width, height, then RGB16 samples; `kestrel_raw::rgb16_bytes`).
-/// The page runs InFlight's shared edit maths on it for the 16-bit export, exactly as the web build does.
-#[cfg(desktop)]
+/// The page runs InFlight's shared edit maths on it for the 16-bit export, exactly as the web build does. Also in the phone
+/// and tablet apps (V3's develop service, src/v3/engine/developService.ts): the same picture as the WebAssembly develop,
+/// byte for byte, on every core.
 #[tauri::command]
 async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
-    let bytes = bytes.to_vec();
+    let bytes = sent_file::bytes(request.body())?;
     let picture = tauri::async_runtime::spawn_blocking(move || kestrel_raw::develop_rgb16(&bytes).map(|image| kestrel_raw::rgb16_bytes(&image)))
         .await
         .map_err(|_| "This RAW file could not be read.".to_string())??;
     Ok(tauri::ipc::Response::new(picture))
+}
+
+/// `develop_raw_rgb16` for an original this app reads itself (a linked desktop original, inside the file-system scope the
+/// person granted), so the RAW never crosses the bridge on its way in: an export's full develop sent the whole file (60
+/// MB for a Z 8 photo) from the page first. The file must still be `size` bytes. The picture (the same bytes as
+/// `develop_raw_rgb16` returns) is held here and read by the page in pieces with `developed_take` (developed.rs): one
+/// 272 MB response took the Linux bridge about 10 s. Returns the ticket and the picture's length in bytes.
+#[cfg(desktop)]
+#[tauri::command]
+async fn develop_raw_rgb16_at(app: tauri::AppHandle, path: String, size: u64) -> Result<(u64, u64), String> {
+    let path = std::path::PathBuf::from(path);
+    let scope = app.fs_scope();
+    let picture = tauri::async_runtime::spawn_blocking(move || {
+        // Only a path inside the scope the person granted (import_io::read_granted), read-only.
+        let bytes = import_io::read_granted(&path, size, &|path| scope.is_allowed(path))?;
+        kestrel_raw::develop_rgb16(&bytes).map(|image| kestrel_raw::rgb16_bytes(&image))
+    })
+        .await
+        .map_err(|_| "This RAW file could not be read.".to_string())??;
+    let length = picture.len() as u64;
+    Ok((app.state::<developed::Developed>().put(picture), length))
+}
+
+/// A piece of a picture `develop_raw_rgb16_at` holds: at most `length` bytes from `offset`, as they are.
+#[cfg(desktop)]
+#[tauri::command]
+fn developed_take(state: tauri::State<'_, developed::Developed>, ticket: u64, offset: u64, length: u64) -> Result<tauri::ipc::Response, String> {
+    Ok(tauri::ipc::Response::new(state.take(ticket, offset as usize, length as usize)?))
+}
+
+/// Let a held picture go unread (the page stopped reading it).
+#[cfg(desktop)]
+#[tauri::command]
+fn developed_drop(state: tauri::State<'_, developed::Developed>, ticket: u64) { state.drop_ticket(ticket); }
+
+/// The half-size 16-bit develop for edits (`kestrel_raw::develop_rgb16_half_sized`, the same develop the web build's
+/// WebAssembly runs): each 2 x 2 sensor block becomes one pixel, a quarter of the full develop's pixels and work. The
+/// first 8 bytes are the full develop's width and height (u32, little-endian, turned as the camera was held), then the
+/// picture as `kestrel_raw::rgb16_bytes` lays it out. Sensors the half path doesn't cover come back at full size (read
+/// the picture's own size). Exports and the 100% view keep `develop_raw_rgb16`. Desktop, phones and tablets: the file
+/// arrives as raw bytes, or as base64 on Android (`sent_file.rs`).
+#[tauri::command]
+async fn develop_raw_rgb16_half(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let bytes = sent_file::bytes(request.body())?;
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        kestrel_raw::develop_rgb16_half_sized(&bytes).map(|(image, (width, height))| sized_rgb16(width, height, &kestrel_raw::rgb16_bytes(&image)))
+    })
+        .await
+        .map_err(|_| "This RAW file could not be read.".to_string())??;
+    Ok(tauri::ipc::Response::new(out))
+}
+
+/// The full develop's size (u32 LE each) ahead of an `rgb16_bytes` picture: the layout `develop_raw_rgb16_half` returns.
+fn sized_rgb16(width: u32, height: u32, picture: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + picture.len());
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.extend_from_slice(picture);
+    out
 }
 
 /// Experimental: develop a RAW file straight to a 16-bit TIFF (see `raw_precision.rs`). Nikon HE/HE* goes through the
@@ -628,8 +693,11 @@ pub fn run() {
         // Remembers which folders the person allowed, so a chosen sync or backup folder still works after a restart.
         .plugin(tauri_plugin_persisted_scope::init());
 
+    // Phones and tablets: the native 16-bit develop and the memory figure that sizes it (V3), beside the orientation call.
     #[cfg(mobile)]
-    let builder = builder.invoke_handler(tauri::generate_handler![set_landscape_allowed]);
+    let builder = builder
+        .manage(resource_sample::Sampler::new())
+        .invoke_handler(tauri::generate_handler![set_landscape_allowed, develop_raw_rgb16, develop_raw_rgb16_half, resource_sample]);
 
     // iOS: make the web view cover the whole window once the page has loaded and again when the window changes size
     // (turning the phone). Nothing in the page calls this any more (the old orientation provider went with the previous
@@ -664,13 +732,15 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(OpenedFiles::default())
+        .manage(developed::Developed::default())
         .manage(OauthListener::default())
         .manage(FtpInboxState::default())
         .manage(ShootRoomState::default())
         .manage(PtpUsbState::default())
         .manage(local_vision::VisionState::default())
+        .manage(native_models::NativeModels::default())
         .manage(resource_sample::Sampler::new())
-        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove])
+        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_at, developed_take, developed_drop, develop_raw_rgb16_half, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove, secrets::secret_get, secrets::secret_set, secrets::secret_delete])
         .menu(|app| app_menu::build(app))
         .on_menu_event(|app, event| {
             let id = event.id().0.clone();

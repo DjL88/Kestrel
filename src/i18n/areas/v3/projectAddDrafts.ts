@@ -1,0 +1,23 @@
+import type { FragmentDrafts } from './source';
+import type { projectAdd } from './projectAdd';
+
+/**
+ * Drafts of the project words (`projectAdd.ts`) in every full language. DRAFT: written for meaning, without a native
+ * speaker's check, like the rest of the V3 area. Keep every {placeholder} as it is.
+ */
+export const projectAddDrafts: FragmentDrafts<typeof projectAdd> = {
+  cy: { addToProject: "Ychwanegu at {name}", newProjectMore: "Prosiect newydd…", newProjectTip: "Dechrau prosiect newydd ar gyfer y lluniau nesaf. Mae hwn yn aros yn Prosiectau.", newProjectCreate: "Creu ac ychwanegu lluniau", projectInHeader: "Prosiect: {name}", projectRenameTip: "Ailenwi'r prosiect hwn" },
+  gd: { addToProject: "Cuir ri {name}", newProjectMore: "Pròiseact ùr…", newProjectTip: "Tòisich pròiseact ùr airson nan dealbhan eile. Fuirichidh am fear seo ann am Pròiseactan.", newProjectCreate: "Cruthaich is cuir dealbhan ris", projectInHeader: "Pròiseact: {name}", projectRenameTip: "Thoir ainm ùr air a' phròiseact seo" },
+  ga: { addToProject: "Cuir le {name}", newProjectMore: "Tionscadal nua…", newProjectTip: "Tosaigh tionscadal nua do na grianghraif eile. Fanann an ceann seo i dTionscadail.", newProjectCreate: "Cruthaigh agus cuir grianghraif leis", projectInHeader: "Tionscadal: {name}", projectRenameTip: "Athainmnigh an tionscadal seo" },
+  fr: { addToProject: "Ajouter à {name}", newProjectMore: "Nouveau projet…", newProjectTip: "Commencez un nouveau projet pour les prochaines photos. Celui-ci reste dans Projets.", newProjectCreate: "Créer et ajouter des photos", projectInHeader: "Projet : {name}", projectRenameTip: "Renommer ce projet" },
+  de: { addToProject: "Zu {name} hinzufügen", newProjectMore: "Neues Projekt…", newProjectTip: "Ein neues Projekt für die nächsten Fotos beginnen. Dieses bleibt in Projekte.", newProjectCreate: "Erstellen und Fotos hinzufügen", projectInHeader: "Projekt: {name}", projectRenameTip: "Dieses Projekt umbenennen" },
+  es: { addToProject: "Añadir a {name}", newProjectMore: "Proyecto nuevo…", newProjectTip: "Empieza un proyecto nuevo para las próximas fotos. Este se queda en Proyectos.", newProjectCreate: "Crear y añadir fotos", projectInHeader: "Proyecto: {name}", projectRenameTip: "Cambiar el nombre de este proyecto" },
+  nl: { addToProject: "Toevoegen aan {name}", newProjectMore: "Nieuw project…", newProjectTip: "Begin een nieuw project voor de volgende foto's. Dit project blijft in Projecten.", newProjectCreate: "Maken en foto's toevoegen", projectInHeader: "Project: {name}", projectRenameTip: "Dit project hernoemen" },
+  it: { addToProject: "Aggiungi a {name}", newProjectMore: "Nuovo progetto…", newProjectTip: "Inizia un nuovo progetto per le prossime foto. Questo resta in Progetti.", newProjectCreate: "Crea e aggiungi foto", projectInHeader: "Progetto: {name}", projectRenameTip: "Rinomina questo progetto" },
+  pt: { addToProject: "Adicionar a {name}", newProjectMore: "Novo projeto…", newProjectTip: "Comece um novo projeto para as próximas fotografias. Este fica em Projetos.", newProjectCreate: "Criar e adicionar fotografias", projectInHeader: "Projeto: {name}", projectRenameTip: "Mudar o nome deste projeto" },
+  da: { addToProject: "Føj til {name}", newProjectMore: "Nyt projekt…", newProjectTip: "Start et nyt projekt til de næste billeder. Dette bliver i Projekter.", newProjectCreate: "Opret og tilføj billeder", projectInHeader: "Projekt: {name}", projectRenameTip: "Omdøb dette projekt" },
+  sv: { addToProject: "Lägg till i {name}", newProjectMore: "Nytt projekt…", newProjectTip: "Starta ett nytt projekt för nästa bilder. Det här finns kvar i Projekt.", newProjectCreate: "Skapa och lägg till bilder", projectInHeader: "Projekt: {name}", projectRenameTip: "Byt namn på projektet" },
+  nb: { addToProject: "Legg til i {name}", newProjectMore: "Nytt prosjekt…", newProjectTip: "Start et nytt prosjekt for de neste bildene. Dette blir værende i Prosjekter.", newProjectCreate: "Opprett og legg til bilder", projectInHeader: "Prosjekt: {name}", projectRenameTip: "Gi prosjektet nytt navn" },
+  fi: { addToProject: "Lisää kohteeseen {name}", newProjectMore: "Uusi projekti…", newProjectTip: "Aloita uusi projekti seuraaville kuville. Tämä säilyy Projekteissa.", newProjectCreate: "Luo ja lisää kuvia", projectInHeader: "Projekti: {name}", projectRenameTip: "Nimeä projekti uudelleen" },
+  is: { addToProject: "Bæta við {name}", newProjectMore: "Nýtt verkefni…", newProjectTip: "Byrjaðu nýtt verkefni fyrir næstu myndir. Þetta verður áfram í Verkefnum.", newProjectCreate: "Búa til og bæta við myndum", projectInHeader: "Verkefni: {name}", projectRenameTip: "Endurnefna þetta verkefni" },
+};

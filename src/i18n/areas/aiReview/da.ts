@@ -22,6 +22,8 @@ export const da: AreaTranslation<typeof source> = {
   key: 'API-nøgle',
   keyOptional: 'API-nøgle (lad feltet være tomt for en model på denne computer)',
   keyHint: 'Gemmes kun på denne enhed. Kommer aldrig med i en projektsikkerhedskopi.',
+  keyKeychain: 'Gemmes i systemets nøglering på denne enhed. Kommer aldrig med i en projektsikkerhedskopi.',
+  keySession: 'Gemmes kun, indtil du lukker denne fane eller app; derefter skal du skrive den igen. Skrivebordsappen gemmer den i stedet i systemets nøglering. Kommer aldrig med i en projektsikkerhedskopi.',
   model: 'Model',
   modelAuto: 'Lad feltet være tomt for automatisk at vælge en passende model.',
   modelNeeded: 'Skriv modellens navn, som din udbyder viser det.',

@@ -1,14 +1,18 @@
 /**
  * Where photos can come from on Add (owner, 30 Nov: "Add from NAS/Dropbox/OneDrive/GoogleDrive etc."). Pure, tested.
  *
- * V2's place connectors (src/providers/cloudDriveConnectors.ts, webdavConnector.ts, sftpConnector.ts) only reach
- * InFlight's own folder in each service (the sync root, src/core/storageConnectors.ts), and the registered Dropbox,
- * Google Drive and OneDrive apps may only see what InFlight saved there. So none of them can read a person's photos
- * yet, and the cards say so plainly instead of offering a sign-in that leads nowhere. What does work today, read-only:
- * the service's synced folder on a computer (Add a folder), a NAS mounted as a drive, or the device's Files app on a
- * phone or tablet (where these services list themselves). Originals are never changed or moved.
+ * Dropbox and OneDrive: sign in (read only), look through folders and choose photos, opened where they are
+ * (src/providers/cloudPhotoSources.ts). That needs this build to be registered with the service; where it is not, or in
+ * the phone app, the card says so plainly instead of offering a sign-in that leads nowhere. Google Drive and a NAS over
+ * the network are not in this build yet. What works everywhere, read only: the service's synced folder on a computer
+ * (Add a folder), a NAS mounted as a drive, or the device's Files app on a phone or tablet. Originals are never changed
+ * or moved.
  */
+import type { PhotoSourceKind } from '../../core/cloudPhotoSource';
 import type { TextKey } from './text';
+
+/** Where a Dropbox or OneDrive sign-in stands on this device. */
+export type CloudSourceState = 'unregistered' | 'phoneApp' | 'signedOut' | 'signedIn';
 
 export type SourceKind = 'nas' | 'dropbox' | 'onedrive' | 'googledrive';
 export const SOURCES: readonly SourceKind[] = ['nas', 'dropbox', 'onedrive', 'googledrive'];
@@ -25,13 +29,15 @@ export interface SourceCard {
   tip: TextKey;
   /** How to reach it today, in a few words ({name} is the service). */
   how: TextKey;
-  /** What is not in this build yet, said plainly. */
+  /** What is not in this build yet, or where the sign-in stands, said plainly. */
   notYet: TextKey;
-  /** Needs a sign-in? Never for what works today (the system's own folders and Files app). */
-  signIn: false;
+  /** Dropbox and OneDrive: the service to sign in to and look through, when this build can. */
+  cloud: { kind: PhotoSourceKind; state: CloudSourceState } | null;
 }
 
-export function sourceCards(env: { canPickFolders: boolean }): SourceCard[] {
+const CLOUD_NOTE: Record<CloudSourceState, TextKey> = { unregistered: 'srcNotRegistered', phoneApp: 'srcPhoneApp', signedOut: 'srcTipSignIn', signedIn: 'srcSignedIn' };
+
+export function sourceCards(env: { canPickFolders: boolean; cloud?: Partial<Record<PhotoSourceKind, CloudSourceState>> }): SourceCard[] {
   return SOURCES.map((kind) => {
     const nas = kind === 'nas';
     const folder = env.canPickFolders;
@@ -41,8 +47,8 @@ export function sourceCards(env: { canPickFolders: boolean }): SourceCard[] {
       button: folder ? 'srcChooseFolder' : 'srcPickPhotos',
       tip: folder ? (nas ? 'srcTipNasFolder' : 'srcTipCloudFolder') : 'srcTipFiles',
       how: folder ? (nas ? 'srcHowNasFolder' : 'srcHowCloudFolder') : (nas ? 'srcHowNasFiles' : 'srcHowCloudFiles'),
-      notYet: nas ? 'srcNotYetNas' : 'srcNotYetCloud',
-      signIn: false,
+      notYet: nas ? 'srcNotYetNas' : (kind === 'dropbox' || kind === 'onedrive') ? CLOUD_NOTE[env.cloud?.[kind] ?? 'unregistered'] : 'srcNotYetCloud',
+      cloud: (kind === 'dropbox' || kind === 'onedrive') ? { kind, state: env.cloud?.[kind] ?? 'unregistered' } : null,
     };
   });
 }

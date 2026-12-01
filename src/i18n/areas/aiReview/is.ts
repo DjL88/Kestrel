@@ -22,6 +22,8 @@ export const is: AreaTranslation<typeof source> = {
   key: 'API-lykill',
   keyOptional: 'API-lykill (hafðu autt fyrir líkan á þessari tölvu)',
   keyHint: 'Aðeins geymdur á þessu tæki. Aldrei settur í öryggisafrit af verkefni.',
+  keyKeychain: 'Geymdur í lyklakippu kerfisins á þessu tæki. Aldrei settur í afrit af verkefni.',
+  keySession: 'Geymdur aðeins þar til þú lokar þessum flipa eða appi; þá slærðu hann inn aftur. Skjáborðsappið geymir hann í staðinn í lyklakippu kerfisins. Aldrei settur í afrit af verkefni.',
   model: 'Líkan',
   modelAuto: 'Hafðu autt til að velja hentugt líkan sjálfkrafa.',
   modelNeeded: 'Sláðu inn heiti líkansins eins og þjónustuaðilinn þinn sýnir það.',

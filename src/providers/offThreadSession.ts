@@ -3,6 +3,7 @@ import { recordModelLoad, recordModelRun } from '../core/modelStats';
 import { createTimedSession } from './modelTiming';
 import { readModelReady, readModelResult, type ModelInput, type ModelTensor } from '../core/modelSessionProtocol';
 import { loadOrt, ortOptions, ortPlanForWorkers } from './ortRuntime';
+import { ORT_SINGLE_THREAD, type OrtPlan } from '../core/ortThreads';
 
 /**
  * One model session in a worker (src/providers/modelSessionWorker.ts), so inference never holds up the interface: a
@@ -16,7 +17,7 @@ export interface OffThreadSession {
   readonly inputNames: readonly string[];
   readonly outputNames: readonly string[];
   /** Where it runs, for tests and diagnostics. */
-  readonly where: 'worker' | 'main';
+  readonly where: 'worker' | 'main' | 'native';
   run(feeds: Record<string, ModelInput>): Promise<Record<string, ModelTensor>>;
   /** Let the model go (its worker is ended, so all of its memory comes back). Runs after this are refused. */
   release(): void;
@@ -53,7 +54,22 @@ export interface OffThreadOptions {
    */
   handOver?: boolean;
   reread?: () => Promise<{ bytes: Uint8Array; externalData?: readonly ExternalWeights[] }>;
+  /**
+   * How onnxruntime runs in the worker (threads), when this model needs its own plan (the SAM 2.1 encoder's, from the
+   * core budget: ortPlanForHeavyWorker). Default: a share of the spare cores, as every other model worker. A plan with
+   * threads that does not load within THREADED_LOAD_LIMIT_MS is given up and the model loads again on one thread.
+   */
+  plan?: OrtPlan;
+  /** For tests: the threaded load limit (default THREADED_LOAD_LIMIT_MS). */
+  threadedLoadLimitMs?: number;
 }
+
+/**
+ * How long a model worker on several threads may take to load before it is given up for one thread. Loading takes well
+ * under a second on threads (the SAM 2.1 encoder, 0.6 s measured); a host whose workers cannot start their own thread
+ * helpers would otherwise wait for ever at 0% CPU.
+ */
+export const THREADED_LOAD_LIMIT_MS = 15_000;
 
 export interface ExternalWeights { path: string; data: Uint8Array }
 
@@ -69,27 +85,44 @@ export async function createOffThreadSession(id: string, bytes: Uint8Array, opti
   // The owner can switch a model off (src/core/featureSwitches.ts): it is then never started, and callers fall back as for any failed load.
   assertModelAllowed(id);
   const startWorker = options.startWorker === undefined ? (typeof Worker === 'undefined' ? null : defaultWorker) : options.startWorker;
+  const handOver = options.handOver === true;
+  let weights: { bytes: Uint8Array; externalData?: readonly ExternalWeights[] } = { bytes, externalData: options.externalData };
+  // Bytes handed over to a worker are gone from this thread, so the next attempt reads them again (still checked against
+  // their pinned SHA-256); without `reread` it is refused and the worker's error stands.
+  const again = async (problem: unknown) => {
+    if (!handOver) return weights;
+    if (!options.reread) throw problem;
+    return options.reread();
+  };
   if (startWorker) {
     try {
-      return await inWorker(id, bytes, startWorker, options.onLost, options.outputs, options.externalData, options.handOver === true);
+      const plan = options.plan ?? ortPlanForWorkers(2);
+      if (plan.threads > 1) {
+        try {
+          return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan, options.threadedLoadLimitMs ?? THREADED_LOAD_LIMIT_MS);
+        } catch (problem) {
+          console.warn(`The ${id} model could not start on ${plan.threads} threads; starting it on one.`, problem);
+          weights = await again(problem);
+        }
+      }
+      return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan.threads > 1 ? ORT_SINGLE_THREAD : plan);
     } catch (problem) {
       if (options.onThisThreadFallback === false) throw problem;
       // Bytes already handed to the worker are gone from this thread: read them again, or give up.
-      if (options.handOver) {
-        if (!options.reread) throw problem;
+      if (handOver) {
+        weights = await again(problem);
         console.warn(`The ${id} model could not start in the background; reading it again to run it here instead.`, problem);
-        const again = await options.reread();
-        return onThisThread(id, again.bytes, again.externalData);
+        return onThisThread(id, weights.bytes, weights.externalData);
       }
       console.warn(`The ${id} model could not start in the background; running it here instead.`, problem);
     }
   }
   if (options.onThisThreadFallback === false) throw new Error(`The ${id} model can only run in the background, and that is not possible here.`);
-  return onThisThread(id, bytes, options.externalData);
+  return onThisThread(id, weights.bytes, weights.externalData);
 }
 
 async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker, onLost?: () => void, wanted?: readonly string[],
-  externalData?: readonly ExternalWeights[], handOver = false): Promise<OffThreadSession> {
+  externalData?: readonly ExternalWeights[], handOver = false, plan: OrtPlan = ortPlanForWorkers(2), loadLimitMs?: number): Promise<OffThreadSession> {
   const worker = startWorker();
   const pending = new Map<number, { resolve: (outputs: Record<string, ModelTensor>) => void; reject: (error: Error) => void }>();
   let nextId = 1;
@@ -136,16 +169,21 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
   // A copy goes to the worker, so the caller's bytes stay usable; a caller that hands its bytes over has them moved
   // instead, so a large model is not held twice on this thread.
   const model = handOver ? movable(bytes) : bytes.slice().buffer as ArrayBuffer;
-  // Two of these workers can run at once (subject outline and photo similarity), so each gets half the spare cores.
+  // By default two of these workers can run at once (subject outline and photo similarity), so each gets half the spare cores.
   const external = (externalData ?? []).map(({ path, data }) => ({ path, data: handOver ? movable(data) : data.slice().buffer as ArrayBuffer }));
-  worker.postMessage({ type: 'init', model, ort: ortPlanForWorkers(2), ...(external.length ? { externalData: external } : {}) },
+  worker.postMessage({ type: 'init', model, ort: plan, ...(external.length ? { externalData: external } : {}) },
     [model, ...external.map((file) => file.data)]);
   let names: { inputNames: string[]; outputNames: string[] };
+  let limit: ReturnType<typeof setTimeout> | null = null;
   try {
-    names = await ready;
+    names = await (loadLimitMs ? Promise.race([ready, new Promise<never>((_, reject) => {
+      limit = setTimeout(() => reject(new Error(`The ${id} model did not load in ${Math.round(loadLimitMs / 1000)} s.`)), loadLimitMs);
+    })]) : ready);
   } catch (problem) {
     worker.terminate();
     throw problem;
+  } finally {
+    if (limit) clearTimeout(limit);
   }
   outputNames = wanted ?? names.outputNames;
   return {

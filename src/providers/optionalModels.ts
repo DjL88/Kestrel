@@ -68,7 +68,9 @@ export async function optionalModelStatus(model: OptionalModel, deps: PackDeps =
   if (!offered(model, deps)) return 'unavailable';
   if (isBundledPack(model, deps)) return 'ready';
   try {
-    const present = await Promise.all(Object.entries(model.files).map(([role, file]) => findKey(deps.store, model, role, file)));
+    // An optional extra (a name list the pack works without) is not needed for the pack to be ready.
+    const required = Object.entries(model.files).filter(([, file]) => !file.optional);
+    const present = await Promise.all(required.map(([role, file]) => findKey(deps.store, model, role, file)));
     return present.every((key) => key !== null) ? 'ready' : 'not-downloaded';
   } catch {
     return 'not-downloaded';
@@ -96,8 +98,11 @@ export async function downloadOptionalModel(
     signal?.throwIfAborted();
     if (await findKey(deps.store, model, role, file)) { done += file.bytes; onProgress(done / total); continue; }
     const url = file.url || (deps.resolveUrl ? await deps.resolveUrl(model, role) : '');
+    if (!url && file.optional) { done += file.bytes; continue; }
     if (!url) throw new Error(`${model.name} is not offered in this copy of InFlight.`);
     const response = await deps.fetch(url, { signal });
+    // An optional extra that is not published yet is left out and asked for again next time; never faked.
+    if (file.optional && (response.status === 404 || response.status === 410)) { await response.body?.cancel().catch(() => undefined); done += file.bytes; continue; }
     if (!response.ok || !response.body) throw new Error(`${model.name} could not be downloaded. Check the connection and try again.`);
     const reader = response.body.getReader();
     const hash = new Sha256Stream();
@@ -154,6 +159,14 @@ export async function downloadOptionalModel(
     done += file.bytes;
   }
   onProgress(1);
+}
+
+/** The optional extras of a pack not on this device yet (they are fetched again by the next download), by role. */
+export async function missingOptionalFiles(model: OptionalModel, deps: PackDeps = defaults()): Promise<string[]> {
+  if (!offered(model, deps) || isBundledPack(model, deps)) return [];
+  const optional = Object.entries(model.files).filter(([, file]) => file.optional);
+  const present = await Promise.all(optional.map(([role, file]) => findKey(deps.store, model, role, file).catch(() => null)));
+  return optional.filter((_, i) => present[i] === null).map(([role]) => role);
 }
 
 export async function removeOptionalModel(model: OptionalModel, deps: PackDeps = defaults()): Promise<void> {

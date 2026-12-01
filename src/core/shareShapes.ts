@@ -13,6 +13,7 @@
  *
  * Pure: no DOM. Unit-tested in shareShapes.test.ts.
  */
+import { formatById } from './exportFormats';
 import { frameShape, shapePixels, type FrameBox, type ShapeFit, type ShapeOverride } from './v3Framing';
 
 /** Social platforms on the "+ Add a shape" sheet, most used first (owner, 30 Nov 2026). Brand names are never translated. */
@@ -218,4 +219,58 @@ export function shareFileName(name: string, shape: ShareShape, aspect: number, o
   for (let n = 2; used.has(candidate.toLowerCase()); n += 1) candidate = `${stem}-${n}.${ext}`;
   used.add(candidate.toLowerCase());
   return candidate;
+}
+
+/**
+ * Each social shape's size as the platform shows it, from V2's export formats (`exportFormats.ts`) where V2 had one,
+ * else the platform's usual size. Platforms change these, so the words say "about" (V2's own caution). Always stated
+ * on the shape; only applied when the person turns on "At each platform's size", and then only ever made SMALLER.
+ */
+const V2_FORMAT_OF: Partial<Record<SharePresetId, string>> = {
+  ig45: 'ig-45', ig11: 'ig-11', story: 'ig-story', reel: 'ig-story', fb45: 'fb-45', fb191: 'fb-wide', fbstory: 'fb-story',
+  tiktok: 'tt-story', x169: 'x-wide', x11: 'x-11', pin23: 'pin-23', th11: 'th-11',
+};
+const OWN_PIXELS: Partial<Record<SharePresetId, readonly [number, number]>> = {
+  ig191: [1080, 566], fb43: [1200, 900], yt169: [1280, 720], shorts: [1080, 1920], li191: [1200, 627], li11: [1200, 1200],
+  li45: [1080, 1350], th45: [1080, 1350], bs169: [2000, 1125], bs45: [1600, 2000], wastatus: [1080, 1920], snap: [1080, 1920],
+};
+
+/** The platform's own pixel size for a social shape (width × height), or null for any other shape. */
+export function platformPixels(preset: SharePresetId): { width: number; height: number } | null {
+  const v2 = V2_FORMAT_OF[preset];
+  const format = v2 ? formatById(v2) : undefined;
+  if (format && format.width > 0 && format.height > 0) return { width: format.width, height: format.height };
+  const own = OWN_PIXELS[preset];
+  return own ? { width: own[0], height: own[1] } : null;
+}
+
+/** How far a shape's ratio may differ from its platform's own pixel ratio and still be trimmed to it (1.91 against 1080 × 566). */
+const PLATFORM_TRIM = 0.01;
+
+/**
+ * The size a file is saved at when "At each platform's size" is on: the shape's full-size pixels scaled DOWN to the
+ * platform's size. Null when the shape has no platform size or is already that small or smaller: nothing is ever enlarged.
+ *
+ * `source` is the part of the full-size picture that is scaled. A shape's ratio is rounded (1.91:1) while each platform
+ * asks for exact pixels (Instagram 1080 × 566, Facebook 1200 × 630, LinkedIn 1200 × 627), so scaling the whole shape
+ * landed a pixel or three short. When the two ratios are within 1%, the few extra rows or columns are trimmed evenly
+ * from both edges first, and the file is then exactly the platform's size: no stretch and no padding.
+ */
+export function platformFit(preset: SharePresetId, output: { width: number; height: number }): { width: number; height: number; source: { x: number; y: number; width: number; height: number } } | null {
+  const target = platformPixels(preset);
+  if (!target || !(output.width >= 1 && output.height >= 1)) return null;
+  const want = target.width / target.height, have = output.width / output.height;
+  if (Math.abs(have / want - 1) <= PLATFORM_TRIM) {
+    // Trim to the platform's ratio (the longer side loses a few pixels), centred.
+    const sw = have > want ? Math.max(1, Math.round(output.height * want)) : output.width;
+    const sh = have > want ? output.height : Math.max(1, Math.round(output.width / want));
+    if (!(target.width < sw && target.height <= sh) && !(target.width <= sw && target.height < sh)) return null;
+    return { width: target.width, height: target.height, source: { x: Math.floor((output.width - sw) / 2), y: Math.floor((output.height - sh) / 2), width: sw, height: sh } };
+  }
+  const scale = Math.min(target.width / output.width, target.height / output.height);
+  if (!(scale < 1)) return null;
+  return {
+    width: Math.max(1, Math.round(output.width * scale)), height: Math.max(1, Math.round(output.height * scale)),
+    source: { x: 0, y: 0, width: output.width, height: output.height },
+  };
 }

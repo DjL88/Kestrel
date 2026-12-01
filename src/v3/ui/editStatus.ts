@@ -26,14 +26,41 @@ export function detailWords(progress: V3DetailProgress | null | undefined, nowMs
   }
 }
 
+/** How many times larger, said plainly: "1.5", "2", never "2.0". */
+export function timesWord(times: number): string {
+  const rounded = Math.round(times * 10) / 10;
+  return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
+}
+
+/** Below this, a picture pixel is taken as one screen pixel (rounding of the zoom and the window). */
+const SAME_SIZE = 1.05;
+
 /**
- * What is on screen when zoomed past what the review picture holds: full detail, or the review picture enlarged (said,
- * so "From the sensor" is never read as sensor detail on screen). Null at sizes the review picture covers.
+ * What is on screen when zoomed past what the review picture holds (owner, 30 Nov and 1 Dec: "it says full detail but it
+ * still doesn't look it"). Says where the pixels came from (the sensor, the file, or the camera's preview), and how much
+ * they are enlarged on this screen: the review picture by `shownTimes` (screen pixels per review-picture pixel), full
+ * detail by `pixelTimes` (screen pixels per original pixel: 100% on a 150% screen is ×1.5). Null at sizes the review
+ * picture covers.
  */
-export function screenWords(input: { zoomedPast: boolean; covered: boolean; reviewEdge: number }): string | null {
+export function screenWords(input: {
+  zoomedPast: boolean; covered: boolean; reviewEdge: number;
+  /** Where the review picture came from: a RAW's sensor, a picture file, or (RAW only) the camera's embedded preview. */
+  source?: 'sensor' | 'file' | 'preview';
+  shownTimes?: number; pixelTimes?: number;
+}): string | null {
   if (!input.zoomedPast) return null;
-  if (input.covered) return T.screenFullDetail;
-  return say('screenEnlarged', { edge: Math.round(input.reviewEdge) });
+  const source = input.source ?? 'file';
+  if (input.covered) {
+    // Full detail for a RAW is always developed from the sensor (engine openDetail), whatever the review picture was.
+    const sensor = source !== 'file';
+    const times = input.pixelTimes ?? 1;
+    if (Number.isFinite(times) && times > SAME_SIZE) return say(sensor ? 'screenSensorDetailScaled' : 'screenFullDetailScaled', { times: timesWord(times) });
+    return sensor ? T.screenSensorDetail : T.screenFullDetail;
+  }
+  const edge = Math.round(input.reviewEdge);
+  const shown = input.shownTimes;
+  const times = shown !== undefined && Number.isFinite(shown) && shown > 0 ? timesWord(shown) : '?';
+  return say(source === 'preview' ? 'screenPreviewEnlarged' : 'screenEnlarged', { edge, times });
 }
 
 export function statusWord(status: V3EditStatus): { word: string; icon: IconName } {

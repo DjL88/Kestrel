@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOffThreadSession } from './offThreadSession.ts';
 import { modelStat } from '../core/modelStats.ts';
+import { ORT_SINGLE_THREAD } from '../core/ortThreads.ts';
 
 /** A stand-in worker that answers like src/providers/modelSessionWorker.ts: doubles every input value. */
 class FakeWorker {
@@ -148,11 +149,70 @@ test('handed-over bytes that the worker cannot load are read again for this thre
   let rereads = 0;
   // The reread bytes are not a model, so the runtime on this thread refuses them: the error comes from there, not the worker.
   await assert.rejects(createOffThreadSession('test-hand-over-reread', new Uint8Array([1, 2, 3]), {
-    startWorker: () => new FakeWorker(true) as unknown as Worker, handOver: true,
+    startWorker: () => new FakeWorker(true) as unknown as Worker, handOver: true, plan: ORT_SINGLE_THREAD,
     reread: async () => { rereads += 1; return { bytes: new Uint8Array([1, 2, 3]) }; },
   }), (error: Error) => !/bad model/.test(error.message));
   assert.equal(rereads, 1, 'read again once, since the first bytes went to the worker');
   await assert.rejects(createOffThreadSession('test-hand-over-none', new Uint8Array([1]), {
-    startWorker: () => new FakeWorker(true) as unknown as Worker, handOver: true,
+    startWorker: () => new FakeWorker(true) as unknown as Worker, handOver: true, plan: { threads: 4, executionProviders: ['wasm'] },
   }), /bad model/, 'without a way to read it again, the worker\'s error stands');
+});
+
+test('handed-over bytes a worker on threads cannot load are read again for the one-thread worker, never sent empty', async () => {
+  const workers: FakeWorker[] = [];
+  let rereads = 0;
+  const session = await createOffThreadSession('test-hand-over-threads', new Uint8Array([1, 2, 3]), {
+    startWorker: () => {
+      const worker = new FakeWorker(workers.length === 0); // the worker on threads fails; the one-thread worker loads
+      workers.push(worker);
+      return worker as unknown as Worker;
+    },
+    handOver: true, plan: { threads: 4, executionProviders: ['wasm'] },
+    reread: async () => { rereads += 1; return { bytes: new Uint8Array([7, 8, 9]) }; },
+  });
+  assert.equal(session.where, 'worker');
+  assert.equal(rereads, 1, 'read again once, for the one-thread worker');
+  const second = workers[1].received[0] as { model: ArrayBuffer; ort: { threads: number } };
+  assert.equal(second.ort.threads, 1);
+  assert.deepEqual([...new Uint8Array(second.model)], [7, 8, 9], 'the one-thread worker gets the bytes read again');
+  session.release();
+});
+
+test('a worker given threads that never loads (helpers that cannot start) is given up, and the model loads on one thread', async () => {
+  const workers: { threads: number; worker: FakeWorker }[] = [];
+  const start = () => {
+    const worker = new FakeWorker();
+    const post = worker.postMessage.bind(worker);
+    worker.postMessage = (message) => {
+      const threads = (message as { ort?: { threads?: number } }).ort?.threads ?? 1;
+      workers.push({ threads, worker });
+      if (message.type === 'init' && threads > 1) return; // hangs at 0% CPU, as onnxruntime did with nested workers
+      post(message);
+    };
+    return worker as unknown as Worker;
+  };
+  const session = await createOffThreadSession('test-threads-hang', new Uint8Array([1]), {
+    startWorker: start, plan: { threads: 4, executionProviders: ['wasm'] }, threadedLoadLimitMs: 50,
+  });
+  assert.equal(session.where, 'worker');
+  assert.deepEqual(workers.map((w) => w.threads), [4, 1]);
+  assert.equal(workers[0].worker.terminated, true, 'the stuck worker is ended');
+  const out = await session.run({ input: { data: new Float32Array([1, 2]), dims: [2] } });
+  assert.deepEqual([...out.output.data], [2, 4]);
+  session.release();
+});
+
+test('a worker given threads that loads is kept on its threads', async () => {
+  const threads: number[] = [];
+  const session = await createOffThreadSession('test-threads-ok', new Uint8Array([1]), {
+    startWorker: () => {
+      const worker = new FakeWorker();
+      const post = worker.postMessage.bind(worker);
+      worker.postMessage = (message) => { if (message.type === 'init') threads.push((message as { ort?: { threads?: number } }).ort?.threads ?? 1); post(message); };
+      return worker as unknown as Worker;
+    },
+    plan: { threads: 3, executionProviders: ['wasm'] }, threadedLoadLimitMs: 1000,
+  });
+  assert.deepEqual(threads, [3]);
+  session.release();
 });

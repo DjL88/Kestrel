@@ -51,6 +51,31 @@ export function linkedFile(location: V3FileLocation): V3LinkedFile & { location:
       if (bytes.byteLength !== size || !sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
       return new File([bytes], name, { lastModified });
     },
+    async openRanges() {
+      if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
+      const { openLinkedRange } = await import('./rangeBlob');
+      const range = await openLinkedRange(path, size);
+      return {
+        blob: range.blob,
+        async done() {
+          await range.close();
+          if (!sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
+        },
+      };
+    },
+    async developFullNative() {
+      if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
+      const [{ openLinkedRange }, { developRawRgb16At }] = await Promise.all([import('./rangeBlob'), import('./rawDevelop')]);
+      const range = await openLinkedRange(path, size);
+      let picture: ArrayBuffer;
+      try {
+        picture = await developRawRgb16At(path, size, range.blob as unknown as Blob);
+      } finally {
+        await range.close();
+      }
+      if (!sameFileNow(location, await statNow(path))) throw new Error('Linked original changed while it was read.');
+      return picture;
+    },
     async head(bytes) {
       if (!sameFileNow(location, await statNow(path))) throw new Error(NOT_THIS_PHOTO);
       const { openLinkedRange } = await import('./rangeBlob');

@@ -10,6 +10,23 @@ import { photoKey } from '../engine/helpers';
 import { answerRelink, matchRelink, pathsInUse, relinkedLocation, rememberAdded, reopenPlan, type RelinkQuestion, type V3FileLocation } from '../engine/locations';
 import { openLocationStore } from '../engine/persistence';
 import { canLinkFiles, filesForRelink, linkedFile, locationOf, statPaths } from '../../providers/v3LinkedFiles';
+import { cloudLinkedFileFor, statCloudLinks } from '../../providers/cloudPhotoSources';
+import { isCloudLink } from '../../core/cloudPhotoSource';
+
+/** A kept location back as a linked file: a photo in Dropbox or OneDrive, or one on this computer. */
+const fileAt = (location: V3FileLocation) => cloudLinkedFileFor(location) ?? linkedFile(location);
+
+/** What is at each kept location now: the service asked for cloud links, this computer for the rest. */
+async function statAll(paths: readonly string[]) {
+  const cloud = paths.map(isCloudLink);
+  const [local, remote] = await Promise.all([
+    cloud.every(Boolean) ? Promise.resolve([]) : statPaths(paths.filter((_, i) => !cloud[i])),
+    statCloudLinks(paths.filter((_, i) => cloud[i])),
+  ]);
+  let l = 0;
+  let r = 0;
+  return paths.map((_, i) => (cloud[i] ? remote[r++] : local[l++]) ?? null);
+}
 import { T, say } from './text';
 
 const isLinked = (file: File | V3LinkedFile): file is V3LinkedFile => typeof (file as Partial<V3LinkedFile>).path === 'string';
@@ -70,11 +87,11 @@ export function useRelink({ engine, tell }: { engine: V3Engine; tell: (kind: 'in
     const { files: list, dropped } = await store.read(projectId);
     if (stale()) return 'stale';
     if (!list.length) return null;
-    const stats = await statPaths(list.map((file) => file.path)).catch((error: unknown) => { if (stale()) return null; throw error; });
+    const stats = await statAll(list.map((file) => file.path)).catch((error: unknown) => { if (stale()) return null; throw error; });
     if (stale() || !stats) return 'stale';
     const plan = reopenPlan(list, stats);
     setView(plan.missing.length ? { projectId, missing: plan.missing, questions: [], busy: false } : null);
-    addLinked(projectId, plan.found.map(linkedFile));
+    addLinked(projectId, plan.found.map(fileAt));
     return { found: plan.found.length, missing: plan.missing.length, dropped: dropped.length };
   }, [store, addLinked]);
 

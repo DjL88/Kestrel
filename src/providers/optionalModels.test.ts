@@ -188,3 +188,39 @@ test('a large pack is streamed into the store and kept only after its size and S
   await assert.rejects(downloadOptionalModel(pack(), () => undefined, undefined, { store: shorter, fetch: serving(payload.slice(0, 100)) }), /could not be downloaded/);
   assert.equal(shorter.map.size, 0);
 });
+
+test('an optional extra that is not published yet (404) is left out, the pack is ready, and a later download fetches it', async () => {
+  const { missingOptionalFiles } = await import('./optionalModels');
+  const extra = new Uint8Array(300).map((_, i) => (i * 3) % 251);
+  const model: OptionalModel = {
+    ...pack(), files: {
+      model: { url: '/models/test.onnx', sha256: sha256Plain(payload), bytes: payload.byteLength },
+      mammals: { url: '/models/mammals.json', sha256: sha256Plain(extra), bytes: extra.byteLength, optional: true },
+    },
+  };
+  let published = false;
+  const fetcher = (async (url: string) => (String(url).includes('mammals')
+    ? (published ? new Response(new Blob([extra as BlobPart]).stream()) : new Response('Not found', { status: 404 }))
+    : new Response(new Blob([payload as BlobPart]).stream()))) as unknown as typeof fetch;
+  const store = memoryStore();
+  const deps: PackDeps = { store, fetch: fetcher };
+  await downloadOptionalModel(model, () => undefined, undefined, deps);
+  assert.equal(await optionalModelStatus(model, deps), 'ready');
+  assert.deepEqual(await missingOptionalFiles(model, deps), ['mammals']);
+  assert.deepEqual(await readOptionalModelFile(model, 'model', deps), payload);
+  await assert.rejects(readOptionalModelFile(model, 'mammals', deps), /has not been downloaded/, 'never faked');
+
+  published = true;
+  await downloadOptionalModel(model, () => undefined, undefined, deps);
+  assert.deepEqual(await missingOptionalFiles(model, deps), []);
+  assert.deepEqual(await readOptionalModelFile(model, 'mammals', deps), extra);
+
+  // A published extra that does not match its pin is still refused, never skipped.
+  const bad = extra.slice(); bad[0] ^= 1;
+  const tampered = (async (url: string) => new Response(new Blob([(String(url).includes('mammals') ? bad : payload) as BlobPart]).stream())) as unknown as typeof fetch;
+  await assert.rejects(downloadOptionalModel(model, () => undefined, undefined, { store: memoryStore(), fetch: tampered }), /checksum/);
+
+  // A required file that is missing still stops the download.
+  const noModel = (async () => new Response('Not found', { status: 404 })) as unknown as typeof fetch;
+  await assert.rejects(downloadOptionalModel(model, () => undefined, undefined, { store: memoryStore(), fetch: noModel }), /could not be downloaded/);
+});

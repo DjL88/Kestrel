@@ -2218,6 +2218,7 @@ export const pt: AreaTranslation<typeof source> = {
     role: {
       detector: 'Encontra sujeitos',
       detectorTandem: 'Segundo localizador de sujeitos',
+      eyes: "Olhos de animais",
       mask: 'Máscara do sujeito',
       fineEdges: "Contornos finos do motivo",
       speciesCheck: "Segunda opinião sobre a espécie",

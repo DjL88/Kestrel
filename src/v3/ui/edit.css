@@ -62,7 +62,7 @@
 .v3-edit-canvas.is-zoomed { cursor: grab; }
 .v3-edit-canvas.is-pan-held { cursor: grab; }
 .v3-canvas-content { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.v3-canvas-content > img, .v3-canvas-content > canvas, .v3-canvas-content > svg, .v3-detail-tiles {
+.v3-canvas-content > img, .v3-canvas-content > canvas, .v3-canvas-content > svg {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; -webkit-touch-callout: none;
 }
 .v3-canvas-content > img { object-fit: fill; }
@@ -70,7 +70,7 @@
 .v3-live-preview, .v3-exact-layer { opacity: 0; }
 .v3-exact-layer.is-showing { opacity: 1; }
 .v3-live-preview.is-showing { opacity: 1; }
-.v3-detail-tiles canvas { position: absolute; image-rendering: auto; }
+.v3-detail-screen { position: absolute; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }
 .v3-compare-rule { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
 .v3-check-overlay { overflow: visible; }
 .v3-mark-line { stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
@@ -284,14 +284,17 @@
    line in two columns, so the words (which change: Preview, Refining detail, the legend) can never push a button: the
    buttons' column keeps its place and the words' column is cut at its end if it ever runs long (the source words come
    first and always show). On a narrow stage (a tablet, a small window) the words take a line and the buttons wrap
-   under them, in the same order. */
+   under them, in the same order. One line needs about 900 px (the buttons take about 650): between 820 and 900 px (a
+   1920 x 1080 laptop at 150-156% Windows scaling, an 857 px stage) the words' column was cut to under 200 px and the
+   source words with it ("From the file · 1,2"), so the two lines start below 900 px. A 1280 x 800 window with the panel
+   docked (a 908 px stage) keeps its one line, so the photo keeps 60% of the window (tests/v3-layout.spec.ts). */
 .v3-edit-picture { container: v3-edit-picture / inline-size; }
-@container v3-edit-picture (min-width: 820px) {
+@container v3-edit-picture (min-width: 900px) {
   .v3-edit-place:not([data-sheet]) .v3-photo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-status { min-width: 0; overflow: hidden; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { flex-wrap: nowrap; }
 }
-@container v3-edit-picture (max-width: 819px) {
+@container v3-edit-picture (max-width: 899px) {
   /* Line one: the words, Before and Compare; line two: the toolbar, whole. */
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { display: contents; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row [data-testid="v3-before"] { margin-left: auto; }
@@ -373,3 +376,59 @@
 .v3-photo-row .v3-picture-tools .v3-button::after { content: "✓" / ""; font-weight: 800; visibility: hidden; }
 .v3-photo-row .v3-picture-tools .v3-button[aria-pressed="true"]::after { visibility: visible; }
 .v3-photo-row .v3-picture-tools .v3-button[aria-pressed="true"] { font-weight: 600; border-width: 1px; box-shadow: inset 0 0 0 1px var(--brand-accent); }
+
+/* A phone held sideways (a touch screen 500 px tall or less, the tablet layout): the photo keeps most of the height, as
+   the owner's wireframe ("Phone · Landscape") shows, with the places on the left and the tools on the right. The row
+   under the photo is one line of status words and one sideways line of tools (as on the phone sheet), instead of
+   wrapping to three lines and pushing the photo down to a strip. */
+@media (max-height: 500px) {
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row { flex-wrap: nowrap; gap: 2px 6px; padding: 2px 6px; }
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-status { flex: none; }
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools {
+    flex: 1 1 0; flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin;
+  }
+  .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row :is(.v3-canvas-toolbar, .v3-zoom) { flex-wrap: nowrap; flex: none; }
+}
+
+/* The histogram's key: each line's dash drawn small beside its name (never colour alone). */
+.v3-histogram-key { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; padding: 0; font-size: max(11px, 0.8em); color: var(--text-secondary); }
+.v3-histogram-key li { display: inline-flex; align-items: center; gap: 4px; }
+.v3-histogram-key svg { flex: none; }
+.v3-histogram-key .v3-histogram-line { stroke-width: 2; }
+/* "More ›" at the end of a photo-button row that scrolls sideways (ToolRowMore.tsx): always on screen, in words. */
+.v3-photo-row .v3-row-more { flex: none; min-height: var(--v3-target, 44px); padding: 0 10px; gap: 4px; font-weight: 600; border-style: dashed; }
+.v3-edit-place .v3-photo-row .v3-picture-tools:has(+ .v3-row-more) { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }
+
+/* Phone top bar: "Picks" is its ▦ alone (the word stays for screen readers), so it never runs into the ⋯ menu beside
+   it and the photo's position ("2 of 4") has room (release walkthrough, 1 Dec: "Picks•••" overlapped at 390 px). */
+.v3-shell[data-layout="phone"] [data-testid="v3-picks-open"] { min-width: var(--v3-target, 44px); justify-content: center; padding-left: 0; padding-right: 0; }
+.v3-shell[data-layout="phone"] [data-testid="v3-picks-open"] > span:not([aria-hidden="true"]) {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* Phone Edit (owner, 1 Dec): Undo, Redo and Share sit in the top bar instead of a thumb row, so the photo has the room.
+   Every control keeps a 44 px target and its words for screen readers; the place name "Edit" stays for them too, and
+   the previous/next arrows give way to the up/down swipe, the arrow keys and the ▦ Picks grid. */
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-topbar.is-phone { gap: 2px; padding-left: 4px; padding-right: 4px; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-topbar.is-phone .v3-topbar-title,
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-topbar.is-phone :is(.v3-undo-redo .v3-shell-button, .v3-primary) > span {
+  position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.v3-shell[data-layout="phone"][data-place="edit"] :is([data-testid="v3-edit-prev"], [data-testid="v3-edit-next"]) { display: none; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-edit-nav { gap: 2px; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-topbar.is-phone .v3-topbar-end { gap: 2px; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-topbar.is-phone .v3-undo-redo { gap: 2px; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-topbar.is-phone :is(.v3-undo-redo .v3-shell-button, .v3-primary) {
+  min-width: var(--v3-target, 44px); min-height: var(--v3-target, 44px); padding: 0; justify-content: center;
+}
+/* ...and the status words (After, the source, how exact the view is) lie on the photo's foot in a small card of their own
+   instead of a line under it, still in words and still read out; the sheet's resting line is tighter. */
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-edit-place[data-sheet] .v3-photo-row { position: relative; }
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-edit-place[data-sheet] .v3-photo-row .v3-picture-status {
+  position: absolute; left: 6px; bottom: calc(100% + 4px); max-width: calc(100% - 12px); flex: none; z-index: 2;
+  padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, var(--bg-surface) 88%, transparent); color: var(--text-primary);
+}
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-esheet-peek { padding-top: 4px; padding-bottom: 6px; }
+/* A message waits in the band between the photo and the sheet, so its card is compact there (its close button keeps
+   its 48 px touch target): two lines fit without lying over the photo. */
+.v3-shell[data-layout="phone"][data-place="edit"] .v3-message { padding: 0 0 0 12px; align-items: center; font-size: 0.87em; line-height: 1.25; }
