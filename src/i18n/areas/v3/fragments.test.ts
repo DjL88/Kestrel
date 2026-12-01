@@ -43,10 +43,12 @@ import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
 import { chooseParity } from './chooseParity';
 import { chooseParityDrafts } from './chooseParityDrafts';
+import { reopenWords } from './reopenWords';
+import { reopenWordsDrafts } from './reopenWordsDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, chooseParity };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, chooseParity, reopenWords };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -132,4 +134,8 @@ test('Offline words: every language drafts every key with the same {placeholders
   for (const text of Object.values(offline)) assert.doesNotMatch(text, /error|failed|\bV[23]\b/i);
   assert.match(offline.offlineOwnAi, /still work/);
   assert.match(offline.offlineSource, /this device work/);
+});
+
+test('Reopen in a browser without file handles: every language drafts the line with its {count}', () => {
+  for (const [code, words] of Object.entries(reopenWordsDrafts)) assert.equal(holes(words.msgReopenNotKept), holes(reopenWords.msgReopenNotKept), code);
 });

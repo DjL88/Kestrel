@@ -184,7 +184,7 @@ export default function App({ engine }: { engine: V3Engine }) {
     // The browser must be allowed again first: the card on Add says so and offers Allow.
     if (opened === 'access') { tell('info', say('msgReopenAllow', { name })); return; }
     // Photos dropped in had no location to remember: said, so none goes missing without a word.
-    if (opened.dropped) tell('info', say('msgReopenDropped', { count: opened.dropped }));
+    if (opened.dropped) tell('info', say(relink.canFind ? 'msgReopenDropped' : 'msgReopenNotKept', { count: opened.dropped }));
     if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
     else {
       // Only from Add: someone who has gone back to Projects meanwhile stays there.
@@ -194,7 +194,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         return 'choose';
       });
     }
-  }, [tell]);
+  }, [tell, relink.canFind]);
 
   // The open shoot goes to Choose; any other reopens its photos from where they were (where this app keeps that) or
   // asks for them again, and its choices come back.
@@ -393,7 +393,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
                   {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
-                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAllow={allowAccess} onAnswer={relink.answer} onHide={relink.hide} />
+                    <RelinkCard view={relink.view} canFind={relink.canFind} onRelink={() => { void relink.relink(); }} onAllow={allowAccess} onAnswer={relink.answer} onHide={relink.hide} />
                   )}
                   {place === 'add' && (
                     <AddScreen

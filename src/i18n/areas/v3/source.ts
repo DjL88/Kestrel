@@ -42,6 +42,7 @@ import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
+import { reopenWords } from './reopenWords';
 import { accountMenu } from './accountMenu';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
@@ -431,4 +432,6 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
+  // Reopening in a browser that keeps no file handles: photos from the device said plainly.
+  ...reopenWords,
 };
