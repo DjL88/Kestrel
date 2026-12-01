@@ -48,6 +48,7 @@ import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
 import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
@@ -318,6 +319,24 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
 
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);
+
+  // The desktop menu bar's Photo, Edit and View items (src/providers/v3MenuBridge.ts), and P, X and U when the grid does
+  // not have the focus: the same decisions and stars as the grid's keys, on the ticked photos or else the selected one.
+  // Not while a menu, a rename or the burst compare is open (each has its own keys).
+  const idle = !menu && !renaming && !compare;
+  // Only from the person's key or menu choice, as the grid's own keys (choose.test.ts checks every setDecision caller).
+  const decide = (action: { value: 'keep' | 'reject' | null }) => (phase: 'press' | 'release') => {
+    if (phase === 'press' && idle) for (const id of targets()) engine.setDecision(id, action.value);
+  };
+  useRegisterCommands({
+    'photo.keep': decide({ value: 'keep' }),
+    'photo.setAside': decide({ value: 'reject' }),
+    'photo.undecided': decide({ value: null }),
+    ...rateCommands((stars) => { if (idle) for (const id of targets()) engine.setRating(id, stars); }),
+    'photos.selectAll': (phase) => { if (phase === 'press' && idle) { setChecked(new Set(flat.map((p) => p.id))); setSelecting(true); } },
+    'photos.selectNone': (phase) => { if (phase === 'press' && idle) clearSelection(); },
+    'view.loupe': (phase) => { if (phase === 'press' && idle && selected) setLarge(true); },
+  }, flat.length > 0);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (renaming || menu) return;
