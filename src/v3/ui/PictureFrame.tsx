@@ -11,6 +11,7 @@
  * Nothing is drawn over the picture: zoom level, Before/After and hints are shown by the caller beside it.
  * The maths is in `gestures.ts` (and `canvasView.ts` for Edit); this file only turns pointer events into it.
  */
+import { capturePointer } from './input/capture';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   DOUBLE_TAP_MS, HOLD_MS, ZOOM_DOUBLE_TAP, ZOOM_MAX, ZOOM_MIN, clampPan, clampPanTo, clampZoom, classifySwipeOn, pinchScale, wheelScale,
@@ -144,7 +145,7 @@ export function PictureFrame({
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     if (ignored(event)) return;
     const t = track.current;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (t.pointers.size === 1) {
       t.start = { x: event.clientX, y: event.clientY, t: event.timeStamp, type: event.pointerType };

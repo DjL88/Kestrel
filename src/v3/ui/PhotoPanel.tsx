@@ -8,6 +8,7 @@
  * above the tab bar, with the tabs in its own header (never a second tool bar) and three heights: peek (one line),
  * half (the photo keeps at least 45% of the screen) and full. The sheet moves only from its grip or header.
  */
+import { capturePointer } from './input/capture';
 import { useCallback, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_SUBJECT_MASK } from '../../core/autoParts';
 import type { V3Photo } from '../contract';
@@ -151,7 +152,7 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
       onKeyDown={(event) => {
         if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); }
       }}
-      onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => { start.current = { y: event.clientY, at }; event.currentTarget.setPointerCapture?.(event.pointerId); }}
+      onPointerDown={(event: ReactPointerEvent<HTMLButtonElement>) => { start.current = { y: event.clientY, at }; capturePointer(event.currentTarget, event.pointerId); }}
       onPointerUp={(event) => {
         const from = start.current;
         if (!from) return;
