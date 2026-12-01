@@ -65,6 +65,9 @@ function tiffFacts(bytes: Buffer): { width: number; height: number; bits: number
   return facts;
 }
 
+// No click waits for ever: a missing or switched-off control fails within two minutes and names itself.
+test.use({ actionTimeout: 120_000 });
+
 const place = (page: Page) => page.locator('.v3-shell').getAttribute('data-place');
 const tab = async (page: Page, name: string) => {
   const t = page.getByRole('tab', { name: new RegExp(`^${name}`) });
@@ -152,7 +155,13 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   // (b) mask: a Subject mask, +1 stop; the export shrunk matches the editor's picture, inside the subject's box too.
   await toEdit(page);
   const shownBefore = await page.getByTestId('v3-edit-image').getAttribute('src');
+  log('mask: opening Masks');
   await tab(page, 'Masks');
+  const subjectButton = page.getByTestId('v3-mask-add-subject');
+  await expect(subjectButton, 'Subject can be added').toBeEnabled({ timeout: 300_000 }).catch(async (e) => {
+    log(`mask: Subject stays off, title "${await subjectButton.getAttribute('title').catch(() => '')}"`);
+    throw e;
+  });
   await page.getByTestId('v3-mask-add-subject').click();
   const exposure = page.getByTestId('v3-mask-detail').getByRole('slider', { name: /^Exposure/ });
   await exposure.focus();
@@ -204,6 +213,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
 
   // (a) crop: a 4:5 frame exports at exactly the size the Frame tool showed.
   await toEdit(page);
+  log('crop: opening Frame');
   await tab(page, 'Frame');
   await page.getByTestId('v3-frame-r45').click();
   const result = (await page.getByTestId('v3-frame-result').textContent())!;
@@ -215,6 +225,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   log(`4:5 frame: Frame tool said "${result.trim()}", export ${csize.width}×${csize.height}`);
   expect(csize).toEqual({ width: fw, height: fh });
 
+  log('stop: starting a save to stop');
   // (d) a save stopped as it starts: no file, and the receipt says so.
   let downloads = 0;
   page.on('download', () => { downloads += 1; });
