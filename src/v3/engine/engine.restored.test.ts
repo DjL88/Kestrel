@@ -28,8 +28,12 @@ class FakeWorker {
   }
 }
 
-/** One database, one store, get and put, kept across engines. While `holdReads`, every get waits for `releaseReads`. */
-const rows = new Map<string, unknown>();
+/**
+ * One store per database, get and put, kept across engines. While `holdReads`, every get from the photo store (the
+ * kept choices) waits for `releaseReads`; the measure cache, a database of its own under the same keys, answers at once,
+ * so the photos are measured before their choices come back.
+ */
+const PHOTO_STORE_DB = 'inflight-v3';
 let holdReads = false;
 const heldReads: (() => void)[] = [];
 const releaseReads = () => { holdReads = false; for (const answer of heldReads.splice(0)) answer(); };
@@ -39,24 +43,34 @@ function fakeRequest<T>(result: () => T, hold = false) {
   if (hold) heldReads.push(answer); else answer();
   return req;
 }
-const fakeDb = {
-  objectStoreNames: { contains: () => true },
-  createObjectStore() { /* already there */ },
-  close() { /* nothing open */ },
-  transaction() {
-    const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
-      objectStore: () => ({
-        get: (key: string) => fakeRequest(() => structuredClone(rows.get(key)), holdReads),
-        put: (value: unknown, key: string) => { rows.set(key, structuredClone(value)); setTimeout(() => tx.oncomplete?.(), 0); },
-      }),
-    };
-    return tx;
-  },
+const databases = new Map<string, unknown>();
+const fakeDb = (name: string) => {
+  const rows = new Map<string, unknown>();
+  return {
+    objectStoreNames: { contains: () => true },
+    createObjectStore() { /* already there */ },
+    close() { /* nothing open */ },
+    transaction() {
+      const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
+        objectStore: () => ({
+          get: (key: string) => fakeRequest(() => structuredClone(rows.get(key)), holdReads && name === PHOTO_STORE_DB),
+          put: (value: unknown, key: string) => { rows.set(key, structuredClone(value)); setTimeout(() => tx.oncomplete?.(), 0); },
+          delete: (key: string) => { rows.delete(key); setTimeout(() => tx.oncomplete?.(), 0); },
+        }),
+      };
+      return tx;
+    },
+  };
 };
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.Worker = FakeWorker;
-g.indexedDB = { open: () => fakeRequest(() => fakeDb) };
+g.indexedDB = {
+  open: (name: string) => fakeRequest(() => {
+    if (!databases.has(name)) databases.set(name, fakeDb(name));
+    return databases.get(name);
+  }),
+};
 g.document = { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {}, style: {} }), hidden: true };
 const realSetTimeout = setTimeout;
 g.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {
