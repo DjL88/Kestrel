@@ -333,8 +333,10 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await page.getByRole('radio', { name: 'JPEG' }).click({ timeout: 60_000 });
   await page.getByTestId('v3-share-save').click();
   const stop = page.getByTestId('v3-job-stop').first();
-  await page.getByTestId('v3-jobs-button').click();
-  await stop.click({ timeout: 30_000 });
+  // While a job runs the Jobs button shows a live percentage, so its width keeps changing and it is never "stable" to
+  // Playwright; a person clicks it as usual. The press is sent straight to it.
+  await page.getByTestId('v3-jobs-button').click({ force: true });
+  await stop.click({ timeout: 30_000, force: true });
   const done = page.getByTestId('v3-jobs-done').first();
   if ((await done.getAttribute('open')) === null) await done.locator(':scope > summary').click();
   const card = done.getByTestId('v3-receipt').filter({ has: page.locator('.v3-receipt-title', { hasText: /^Share/ }) }).first();
