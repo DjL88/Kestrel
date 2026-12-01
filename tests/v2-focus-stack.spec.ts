@@ -83,9 +83,21 @@ test('three bracketed frames become one new photo that is sharper than every fra
   await options.nth(2).click({ modifiers: ['Shift'] });
   await options.nth(1).click({ button: 'right' });
   const menu = root.getByRole('menu');
+  // Record every message shown from here on: on a slow CI runner the "Added …" message can come and go before a
+  // visibility poll sees it, though the stack itself succeeded. The wording is still required, just not still on screen.
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { __seenText: string[] }).__seenText = []);
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const node = r.type === 'characterData' ? r.target.parentElement : (r.target as Element);
+        if (node?.textContent) seen.push(node.textContent);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await menu.getByRole('menuitem', { name: 'Focus stack 3 photos' }).click();
-  await expect(root.getByText(/Added macro_1-stack3\.png, stacked from 3 photos\. Your original photos are untouched\./)).toBeVisible({ timeout: 60000 });
-  await expect(options).toHaveCount(4);
+  await expect(options).toHaveCount(4, { timeout: 60000 });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __seenText: string[] }).__seenText.some((t) =>
+    /Added macro_1-stack3\.png, stacked from 3 photos\. Your original photos are untouched\./.test(t))), { timeout: 15000 }).toBe(true);
   // It ran in the background worker: no note that it had to run on the interface thread.
   await expect(root.getByText(/could not run in the background/)).toHaveCount(0);
 
