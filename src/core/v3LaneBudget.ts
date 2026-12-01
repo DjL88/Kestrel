@@ -251,6 +251,12 @@ export const PAGE_PEAK_ONE_DEVELOP = 4_870_000_000;
 export const PAGE_PEAK_PER_EXTRA_DEVELOP = 3_540_000_000;
 /** More than one develop only while the page's measured peak stays within this share of the memory. */
 export const PAGE_PEAK_SHARE = 0.5;
+/**
+ * With measured available memory (the desktop app, re-measured every few seconds while work runs): develops beside the
+ * first may use at most this share of it, leaving the rest as headroom for the system and other apps. Less memory free
+ * means fewer develops at once, so work slows down rather than the computer running out of memory.
+ */
+export const MEASURED_MEMORY_SHARE = 0.8;
 
 export interface DevelopPoolFacts {
   /** Where develops run: the desktop app's native decoder (every core per develop) or WebAssembly (one core each). */
@@ -264,6 +270,11 @@ export interface DevelopPoolFacts {
   deviceMemoryGB?: number;
   /** The core budget now (`coreBudget`): its foreground lane is the edit and export work these develops are part of. */
   budget: CoreBudget;
+  /**
+   * Memory this app's own develops beyond the first hold now (measured free memory already has them taken out), so the
+   * pool does not shrink just because its own develops are running. 0 or missing when none run.
+   */
+  ownExtraBytes?: number;
 }
 
 export interface DevelopPool {
@@ -293,14 +304,16 @@ export function developPoolSize(facts: DevelopPoolFacts): DevelopPool {
   const planned = measured ? facts.freeMemoryBytes as number : device ? (facts.deviceMemoryGB as number) * GB * DEVICE_MEMORY_SHARE : null;
   // While the import lane works, its pipeline may develop one half-size picture of its own on the decoder's background
   // worker (src/providers/rawDevelopPool.ts): that memory is set aside first.
-  const free = planned === null ? null : Math.max(0, planned - (facts.budget.import > 0 ? LANE_COSTS.wasmHalf : 0));
+  // Measured: what is free plus what this app's own extra develops already hold (they will give it back as they finish).
+  const own = measured && typeof facts.ownExtraBytes === 'number' && Number.isFinite(facts.ownExtraBytes) && facts.ownExtraBytes > 0 ? facts.ownExtraBytes : 0;
+  const free = planned === null ? null : Math.max(0, planned + own - (facts.budget.import > 0 ? LANE_COSTS.wasmHalf : 0));
   // The page's measured peak decides how many develops the memory really holds (PAGE_PEAK_*), at most half of it:
   // - a browser that only reports deviceMemory (a floor; Chromium says at most 8, so an 8 GB laptop and a 16 GB one look
   //   the same) must fit the whole page's peak in half of what it reports: 8 GB keeps one develop;
   // - measured free memory (the desktop app's resource sample) is what is left beside the page already running, so each
-  //   develop beside the first must fit in half of it.
+  //   develop beside the first must fit in MEASURED_MEMORY_SHARE (80 %) of it, the rest kept as headroom.
   const peakCap = measured
-    ? 1 + Math.floor((PAGE_PEAK_SHARE * Math.max(0, free ?? 0)) / PAGE_PEAK_PER_EXTRA_DEVELOP)
+    ? 1 + Math.floor((MEASURED_MEMORY_SHARE * Math.max(0, free ?? 0)) / PAGE_PEAK_PER_EXTRA_DEVELOP)
     : device
       ? 1 + Math.floor(Math.max(0, PAGE_PEAK_SHARE * (facts.deviceMemoryGB as number) * GB - PAGE_PEAK_ONE_DEVELOP) / PAGE_PEAK_PER_EXTRA_DEVELOP)
       : 1;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  developCostFor, developPoolSize, LANE_COSTS, laneBudget, PAGE_PEAK_ONE_DEVELOP, PAGE_PEAK_PER_EXTRA_DEVELOP, PAGE_PEAK_SHARE,
+  developCostFor, developPoolSize, LANE_COSTS, MEASURED_MEMORY_SHARE, laneBudget, PAGE_PEAK_ONE_DEVELOP, PAGE_PEAK_PER_EXTRA_DEVELOP, PAGE_PEAK_SHARE,
   coreBudget, LOW_MEMORY_IMPORT, MAX_MEASURE_WORKERS, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, UNKNOWN_CORES, type CoreActivity,
 } from './v3LaneBudget';
 
@@ -233,10 +233,11 @@ test('the develop pool: cores from the foreground lane, capped by memory, one wh
   // A browser that says more (not Chromium, which stops at 8): 32 GB → half is 16 GB → 4.87 + 3 × 3.54 fits, the
   // browser's own cap (half the cores) gives 2 on 4 cores.
   assert.equal(developPoolSize({ route: 'wasm', cores: 4, deviceMemoryGB: 32, budget: exportAlone(4) }).size, 2);
-  // Measured free memory (the desktop app): each develop beside the first must fit in half of it. 6 GB free: none
-  // (3 < 3.54); 8 GB free: one more (4 ≥ 3.54).
-  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 6 * GB, budget: exportAlone(8) }).size, 1);
-  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 8e9, budget: exportAlone(8) }).size, 2);
+  // Measured available memory (the desktop app): develops beside the first may use 80 % of it, each about 3.54 GB.
+  // 4 GB available (of 16): 3.2 GB < 3.54, so one at a time; 6 GB: one more; 10 GB: two more.
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 4e9, budget: exportAlone(8) }).size, 1);
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 6e9, budget: exportAlone(8) }).size, 2);
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 10e9, budget: exportAlone(8) }).size, 3);
   // Unknown memory: one at a time, as before.
   assert.equal(developPoolSize({ route: 'wasm', cores: 16, budget: exportAlone(16) }).size, 1);
   // 4 GB device: one.
@@ -284,7 +285,7 @@ test('more than one develop only while the page\'s measured peak fits in half of
     for (const cores of [4, 8, 10, 16]) {
       const budget = coreBudget({ cores, activity: { importing: false, editing: false, exporting: true } });
       const measured = developPoolSize({ route: 'wasm', cores, freeMemoryBytes: gb * GB, budget });
-      assert.ok((measured.size - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP <= PAGE_PEAK_SHARE * gb * GB, `measured ${gb} GB, ${cores} cores`);
+      assert.ok((measured.size - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP <= MEASURED_MEMORY_SHARE * gb * GB, `measured ${gb} GB, ${cores} cores`);
       const reported = developPoolSize({ route: 'wasm', cores, deviceMemoryGB: gb, budget });
       if (reported.size > 1) {
         assert.ok(PAGE_PEAK_ONE_DEVELOP + (reported.size - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP <= PAGE_PEAK_SHARE * gb * GB, `reported ${gb} GB, ${cores} cores`);
@@ -304,4 +305,22 @@ test('a phone or tablet app develops natively, one photo at a time (phones stop 
   }
   // The desktop app with the same memory may run two (12+ cores) as before.
   assert.equal(developPoolSize({ route: 'native', cores: 16, freeMemoryBytes: 32e9, budget: coreBudget({ cores: 16, activity: { importing: false, editing: false, exporting: true } }) }).size, 2);
+});
+
+test('measured memory: the pool follows what is available now, never takes more than 80 % of it, and counts its own develops', () => {
+  const exportAlone = coreBudget({ cores: 16, activity: { importing: false, editing: false, exporting: true } });
+  const at = (available: number, ownExtraBytes = 0) => developPoolSize({ route: 'wasm', cores: 16, freeMemoryBytes: available, budget: exportAlone, ownExtraBytes }).size;
+  // Plenty free: the browser cap (half the cores, at most 4).
+  assert.equal(at(20e9), 4);
+  // Another app takes memory: fewer develops at once (slower, never out of memory)...
+  assert.equal(at(8e9), 2);
+  assert.equal(at(4e9), 1);
+  // ...but the app's own running develops do not count against it: 2 extra running (7.08 GB held) with 4 GB still free
+  // means 11.08 GB is really available to it, so it keeps 3.
+  assert.equal(at(4e9, 2 * PAGE_PEAK_PER_EXTRA_DEVELOP), 3);
+  // The rule itself, everywhere: extra develops × their cost ≤ 80 % of (available + own).
+  for (let gb = 0; gb <= 64; gb += 0.5) {
+    const size = at(gb * GB);
+    assert.ok(size >= 1 && (size - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP <= MEASURED_MEMORY_SHARE * gb * GB, `${gb} GB`);
+  }
 });

@@ -35,6 +35,8 @@ export class ProcessingPool {
   private closed = false;
   /** Smoothed milliseconds per megapixel of the jobs done so far (for `/v1/about`). */
   msPerMegapixel: number | null = null;
+  /** The same for the half-size develop (edit previews), per megapixel of the full sensor; it runs in WebAssembly. */
+  halfMsPerMegapixel: number | null = null;
 
   constructor(readonly size: number, private readonly setup: WorkerSetup) {
     for (let i = 0; i < size; i += 1) this.slots.push(this.spawn());
@@ -50,6 +52,8 @@ export class ProcessingPool {
       slot.busy = null;
       if (job && answer.id === job.task.id) {
         if (answer.ok && 'stage' in answer) {
+          const mp = answer.fullSize ? (answer.fullSize.width * answer.fullSize.height) / 1e6 : 0;
+          if (mp > 0) { const rate = answer.ms / mp; this.halfMsPerMegapixel = this.halfMsPerMegapixel === null ? rate : this.halfMsPerMegapixel * 0.7 + rate * 0.3; }
           job.resolve({ picture: answer.picture, fullSize: answer.fullSize });
         } else if (answer.ok) {
           const mp = (answer.facts.width * answer.facts.height) / 1e6;
