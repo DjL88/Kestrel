@@ -25,15 +25,16 @@ function rgbaOf(picture: CanvasImageSource & { width: number; height: number }):
 }
 
 /**
- * SAM 2.1's refined outline of the subject in `box` (fractions of the upright picture), kept on a coarse grid with the
+ * SAM 2.1's refined outline of the subject in `box` (fractions of the upright picture; null: the classical subject's
+ * rough box is the prompt, as the masking engine finds it), kept on a coarse grid with the
  * confidence the masking engine gave it; null when the model did not draw it (the classical subject stands).
  */
-export async function outlineFromBox(picture: CanvasImageSource & { width: number; height: number }, box: FracBox, options: { afBox?: FracBox | null; score?: number; signal?: AbortSignal } = {}): Promise<OutlineGrid | null> {
+export async function outlineFromBox(picture: CanvasImageSource & { width: number; height: number }, box: FracBox | null, options: { afBox?: FracBox | null; score?: number; signal?: AbortSignal } = {}): Promise<OutlineGrid | null> {
   if (!(await outlineUsable())) return null;
   options.signal?.throwIfAborted?.();
   const { autoSubjectMask } = await import('../sam2Mask');
   const { rgba, width, height } = rgbaOf(picture);
-  const result = await autoSubjectMask({ rgba, width, height, afBox: options.afBox ?? null, detections: [{ box, score: options.score ?? 0.9 }] });
+  const result = await autoSubjectMask({ rgba, width, height, afBox: options.afBox ?? null, detections: box ? [{ box, score: options.score ?? 0.9 }] : [] });
   if (!result || result.method !== 'sam2.1' || result.confidence === 'low') return null;
   return outlineGridFrom(result, width, height);
 }
