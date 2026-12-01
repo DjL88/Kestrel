@@ -306,6 +306,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
               )}
             </section>
           )}
+          {/* A tethered camera is a device, like the pads and the pen: computer and tablet only (UI designer, 1 Dec). */}
+          {layout !== 'phone' && <LiveShootSetting />}
         </>
       );
       case 'own': return (
@@ -318,7 +320,6 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           </section>
           <DrivesSection />
           <PacksSection open={open} />
-          <LiveShootSetting />
           <section className="v3-settings-section" aria-labelledby="v3-set-prewarm">
             <h3 id="v3-set-prewarm">{T.prewarmHeading}</h3>
             <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
