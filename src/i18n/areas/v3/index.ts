@@ -28,7 +28,6 @@ import { foundDrafts } from './foundDrafts';
 import { accountDrafts } from './accountDrafts';
 import { shareVideoDrafts } from './shareVideoDrafts';
 import { zoomSaveDrafts } from './zoomSaveDrafts';
-import { projectsMoreDrafts } from './projectsMoreDrafts';
 import { shareKeepDrafts } from './shareKeepDrafts';
 import { projectAddDrafts } from './projectAddDrafts';
 import { cameraDetailsDrafts } from './cameraDetailsDrafts';
@@ -52,9 +51,11 @@ import { editRouteDrafts } from './editRouteDrafts';
 import { stylesDrafts } from './stylesDrafts';
 import { styleLearnDrafts } from './styleLearnDrafts';
 import { subjectsDrafts } from './subjectsDrafts';
+import { accountMenuDrafts } from './accountMenuDrafts';
+import { projectsMoreDrafts } from './projectsMoreDrafts';
 
 /** Each package's fragment drafts (see `source.ts`), laid over the language's main file. Add a fragment's drafts here. */
-const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, savingDrafts, editRouteDrafts, relinkDrafts, learningDrafts, stylesDrafts, cloudJobsDrafts, hybridDrafts, styleLearnDrafts, cloudAnalyseDrafts, zoomSaveDrafts, projectsMoreDrafts, shareKeepDrafts, subjectsDrafts, prewarmDrafts, ownAiDrafts, projectAddDrafts, cloudSourcesDrafts, cameraDetailsDrafts, eyeModelDrafts, offlineDrafts] as const;
+const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, savingDrafts, editRouteDrafts, relinkDrafts, learningDrafts, stylesDrafts, cloudJobsDrafts, hybridDrafts, styleLearnDrafts, cloudAnalyseDrafts, zoomSaveDrafts, shareKeepDrafts, subjectsDrafts, prewarmDrafts, ownAiDrafts, projectAddDrafts, cloudSourcesDrafts, cameraDetailsDrafts, eyeModelDrafts, offlineDrafts, accountMenuDrafts, projectsMoreDrafts] as const;
 const withFragments = <T extends object>(code: DraftLanguage, base: T): T =>
   Object.assign({}, base, ...FRAGMENT_DRAFTS.map((drafts) => drafts[code])) as T;
 

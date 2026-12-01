@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
 import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
+import type { AccountMenuActions } from './AccountMenu';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { AddScreen } from './AddScreen';
@@ -241,6 +242,22 @@ export default function App({ engine }: { engine: V3Engine }) {
     void account.signOut().then((ok) => tell(ok ? 'done' : 'error', ok ? T.accountSignedOutDone : T.accountSignOutFailed));
   }, [account, tell]);
 
+  // The account menu at the rail's foot (and the phone's ⋯): Settings, Keyboard shortcuts, Language, About, Sign in.
+  const openSettingsAt = useCallback((id: string) => {
+    setSheet('settings');
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
+  }, [setSheet]);
+  const menu: AccountMenuActions = {
+    signedInName: account.profile ? (nameOf ?? '') : null,
+    isMac,
+    onSettings: () => setSheet('settings'),
+    onKeys: () => setSheet('keys'),
+    onLanguage: () => openSettingsAt('v3-set-language'),
+    onAbout: () => openSettingsAt('v3-set-about'),
+    onSignIn: () => setSheet('account'),
+    onSignOut: signOut,
+  };
+
   // Messages when reading finishes: how many were read, and (until dismissed) how many could not be opened.
   const wasReading = useRef(false);
   useEffect(() => {
@@ -335,7 +352,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         style={style}
       >
         <a className="v3-skip" href="#v3-main">{T.skipToMain}</a>
-        {!phone && <Rail props={navProps} onKeys={() => setSheet('keys')} onSettings={() => setSheet('settings')} />}
+        {!phone && <Rail props={navProps} menu={menu} side={settings.leftHanded ? 'left' : 'right'} />}
         <div className="v3-shell-column">
           <TopBar
             layout={layout}
@@ -349,8 +366,7 @@ export default function App({ engine }: { engine: V3Engine }) {
             undo={phone && !phoneEditTop ? null : undo}
             titleSlot={setTitleSlot}
             primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
-            onKeys={() => setSheet('keys')}
-            onSettings={() => setSheet('settings')}
+            menu={menu}
           />
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>

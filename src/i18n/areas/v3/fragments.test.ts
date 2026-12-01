@@ -35,14 +35,16 @@ import { subjects } from './subjects';
 import { subjectsDrafts } from './subjectsDrafts';
 import { shareKeep } from './shareKeep';
 import { shareKeepDrafts } from './shareKeepDrafts';
-import { projectsMore } from './projectsMore';
-import { projectsMoreDrafts } from './projectsMoreDrafts';
+import { accountMenu } from './accountMenu';
+import { accountMenuDrafts } from './accountMenuDrafts';
 import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
+import { projectsMore } from './projectsMore';
+import { projectsMoreDrafts } from './projectsMoreDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, projectsMore, offline };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, projectsMore };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -91,15 +93,16 @@ test('Share saving words (ZIP, platform size, Save again): every language drafts
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).saveAsZip, 'ZIP');
 });
 
-test('Sort, Recently deleted and XMP words: every language drafts every key with the same {placeholders}', () => {
-  for (const [code, words] of Object.entries(projectsMoreDrafts)) {
-    for (const [key, source] of Object.entries(projectsMore)) {
+test('Account menu words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(accountMenuDrafts)) {
+    for (const [key, source] of Object.entries(accountMenu)) {
       const draft = (words as Record<string, string>)[key];
       assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
       assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
     }
   }
-  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).projectsDeletedRestore, 'Restaurer');
+  assert.equal((v3TextFor('de') as unknown as Record<string, string>).menuShortcuts, accountMenuDrafts.de.menuShortcuts);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).accountMenuName, 'Account and settings');
 });
 
 test('Offline words: every language drafts every key with the same {placeholders}; each says what still works', () => {
@@ -115,4 +118,15 @@ test('Offline words: every language drafts every key with the same {placeholders
   for (const text of Object.values(offline)) assert.doesNotMatch(text, /error|failed|\bV[23]\b/i);
   assert.match(offline.offlineOwnAi, /still work/);
   assert.match(offline.offlineSource, /this device work/);
+});
+
+test('Sort, Recently deleted and XMP words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(projectsMoreDrafts)) {
+    for (const [key, source] of Object.entries(projectsMore)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).projectsDeletedRestore, 'Restaurer');
 });
