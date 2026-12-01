@@ -26,6 +26,7 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { shareSplit } from './shareSplit';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -419,4 +420,6 @@ export const source = {
   ...subjects,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
   ...cloudSources,
+  // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
+  ...shareSplit,
 };

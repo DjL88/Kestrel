@@ -31,7 +31,7 @@ import { Sheet } from '../Sheet';
 import { collagePage } from '../../../core/collage';
 import { layoutPhoto, photoBase, photoFacts, WHOLE, type PhotoBase } from '../sharePlan';
 import { T, known, num, percent, say, type TextKey } from '../text';
-import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, type CarouselSettings } from './CarouselView';
+import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, usableMark, type CarouselSettings } from './CarouselView';
 import { CollagePanelControls, CollageView, pageName, startCollage, type CollageState } from './CollageView';
 import { FinishPanel, type FinishTab } from './FinishPanel';
 import { FormatsCanvas, shapeName } from './FormatsCanvas';
@@ -180,6 +180,9 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const finish: ShareFinish | null = share ? finishOf(share, focusId) : null;
   // The video's end rows are the overlay rows of "Your frame" (Formats › Overlay), in words; none when there are none.
   const videoRows = useMemo(() => (share ? drawnRows(finishOf(share, 'frame').overlay, facts).map((r) => r.text) : []), [share, facts]);
+  // The watermark of "Your frame" (Formats › Watermark): Carousel, Collage and Video offer "Add my watermark" with it.
+  const frameMark = share ? finishOf(share, 'frame').watermark : null;
+  const shareMark = useMemo(() => usableMark(frameMark, frameMark?.imageData ? marks.get(frameMark.imageData) ?? null : null), [frameMark, marks]);
   const videoPreview = useVideoPreview(video, mode === 'video' ? current : null, picks, reducedMotion, video.overlayEnd ? videoRows.length : 0);
 
   const go = useCallback((delta: number) => {
@@ -206,7 +209,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
 
   const saveIds = which === 'this' ? [current.id] : ready.length ? ready.map((p) => p.id) : [current.id];
   const fileCount = countFiles(doc, picks.filter((p) => saveIds.includes(p.id)), prefs.overlayCopy);
-  const carouselList = carouselPanels(carousel, current, picks);
+  const carouselList = carouselPanels(carousel, current, picks, shareMark);
 
   const run = async (work: (signal: AbortSignal) => Promise<SaveProgress>) => {
     if (running) return;
@@ -256,13 +259,13 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
       setJobId(startCarouselSave(engine, carouselList, prefs.quality, prefs.into === 'zip'));
       tell('info', say('shareSavingJob', { count: carouselList.length }));
     } else if (mode === 'video') {
-      startVideoJob(engine, { photo: current, picks: ready, settings: video, reducedMotion, rows: videoRows });
+      startVideoJob(engine, { photo: current, picks: ready, settings: video, reducedMotion, rows: videoRows, mark: shareMark });
       tell('info', T.videoStarted);
     } else if (collage) {
       const byId = new Map(picks.map((p) => [p.id, p]));
       void run(() => (collage.output === 'pdf'
         ? saveCollagePdf(engine, collage.doc, collage.pdfSize ?? 'a4', byId, setProgress, collage.bg)
-        : saveCollage(engine, collage.doc, collage.page, byId, setProgress, collage.bg)));
+        : saveCollage(engine, collage.doc, collage.page, byId, setProgress, collage.bg, collage.mark ? shareMark : null)));
     }
   };
 
@@ -270,7 +273,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const primaryLabel = mode === 'formats'
     ? (fileCount === 1 ? T.saveOneFile : say('saveFiles', { count: fileCount }))
     : mode === 'carousel' ? say('carouselSave', { count: carouselList.length })
-      : mode === 'video' ? (phone || !videoPlan ? T.videoSaveShort : say('videoSave', { width: videoPlan.output.width, height: videoPlan.output.height }))
+      : mode === 'video' ? (phone || !videoPlan || !videoPreview.exact ? T.videoSaveShort : say('videoSave', { width: videoPlan.output.width, height: videoPlan.output.height }))
         : collage?.output === 'pdf' ? say('collageSavePdf', { size: collage.pdfSize === 'a3' ? T.pdfA3 : T.pdfA4 })
           : say('collageSave', { page: collage ? pageName(collage.page) : '' });
   const pdfReady = !collage || collage.output !== 'pdf' || (() => {
@@ -406,16 +409,16 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     );
   } else if (mode === 'carousel') {
     title = T.shareModeCarousel;
-    panel = <CarouselPanelControls settings={carousel} onSettings={setCarousel} picks={picks} footer={footer} />;
-    stage = <CarouselView settings={carousel} onSettings={setCarousel} current={current} picks={picks} phone={phone} />;
+    panel = <CarouselPanelControls settings={carousel} onSettings={setCarousel} picks={picks} footer={footer} mark={shareMark} />;
+    stage = <CarouselView settings={carousel} onSettings={setCarousel} current={current} picks={picks} phone={phone} mark={shareMark} />;
   } else if (mode === 'video') {
     title = T.videoTitle;
-    panel = <VideoPanelControls settings={video} onSettings={setVideo} preview={videoPreview} photo={current} phone={phone} support={support} />;
-    stage = <VideoView settings={video} onSettings={setVideo} preview={videoPreview} rows={videoRows} phone={phone} reducedMotion={reducedMotion} />;
+    panel = <VideoPanelControls settings={video} onSettings={setVideo} preview={videoPreview} photo={current} phone={phone} support={support} mark={shareMark} />;
+    stage = <VideoView settings={video} onSettings={setVideo} preview={videoPreview} rows={videoRows} phone={phone} reducedMotion={reducedMotion} mark={shareMark} />;
   } else {
     title = T.shareModeCollage;
-    panel = collage ? <CollagePanelControls state={collage} onState={setCollage} picks={picks} footer={footer} /> : null;
-    stage = collage ? <CollageView state={collage} onState={setCollage} picks={picks} phone={phone} /> : null;
+    panel = collage ? <CollagePanelControls state={collage} onState={setCollage} picks={picks} footer={footer} mark={shareMark} /> : null;
+    stage = collage ? <CollageView state={collage} onState={setCollage} picks={picks} phone={phone} mark={shareMark} /> : null;
   }
 
   return (
