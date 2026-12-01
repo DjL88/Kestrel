@@ -25,3 +25,21 @@ test('a failure is said in plain words, never as code', () => {
   assert.match(aiErrorWords(new AiReviewError('offline')), /offline/i);
   assert.equal(aiErrorWords(new Error('boom')), aiErrorWords(new AiReviewError('other')));
 });
+
+test('a suggestion becomes a bounded patch: nine sliders only, one small step, inside V3’s ranges', async () => {
+  const { DEFAULT_EDIT } = await import('../../core/photoEdits');
+  const { secondOpinionPatch, secondOpinionLines } = await import('./ownAi');
+  const recipe = { ...DEFAULT_EDIT, exposure: 0.4, colour: -1.4, warmth: 0.95 };
+  const patch = secondOpinionPatch(recipe, {
+    exposure: 2, warmth: 2, colour: -2, contrast: -0.1, shadows: 0.01,
+    // Not on the list: never applied, however the answer is shaped.
+    clarity: 1, denoise: 2, texture: -1,
+  } as never);
+  assert.deepEqual(Object.keys(patch).sort(), ['colour', 'contrast', 'exposure', 'warmth']);
+  assert.equal(patch.exposure, 0.6, 'exposure moves at most 0.2');
+  assert.equal(patch.warmth, 1, 'warmth stays inside V3’s ±1');
+  assert.equal(patch.colour, -1.5, 'Saturation never reaches -2 (black and white)');
+  assert.equal(patch.contrast, -0.1);
+  assert.deepEqual(secondOpinionLines(recipe, patch), ['Exposure: +0.20', 'Warmth: +0.05', 'Colour: −0.10', 'Contrast: −0.10']);
+  assert.deepEqual(secondOpinionPatch(recipe, {}), {}, 'nothing to change');
+});
