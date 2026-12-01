@@ -33,7 +33,7 @@ function startService(): Promise<ChildProcess> {
 type Mode = 'device' | 'hybrid' | 'killed' | 'offline';
 
 const sha = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex');
-const words = async (page: Page, id: string) => (await page.getByTestId(id).innerText().catch(() => '')).replace(/\s+/g, ' ').trim();
+const words = async (page: Page, id: string) => (await page.getByTestId(id).innerText({ timeout: 5_000 }).catch(() => `(no ${id} at ${page.url()})`)).replace(/\s+/g, ' ').trim();
 
 async function run(context: BrowserContext, mode: Mode, service: ChildProcess | null, copies: string[], outDir: string) {
   const page: Page = await context.newPage();
@@ -44,6 +44,9 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
   page.on('download', (d) => downloads.push(d));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  page.on('framenavigated', (f) => { if (f === page.mainFrame()) console.log(`[${mode}] navigated to ${f.url().slice(0, 120)}`); });
+  page.on('crash', () => console.log(`[${mode}] PAGE CRASHED`));
+  page.on('dialog', (d) => console.log(`[${mode}] dialog ${d.type()}: ${d.message().slice(0, 200)}`));
   const consoleLines: string[] = [];
   page.on('console', (m) => { consoleLines.push(`${m.type()}: ${m.text().slice(0, 300)}`); if (consoleLines.length > 200) consoleLines.shift(); });
   await page.addInitScript(({ address, on }) => {
@@ -108,7 +111,7 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
     }
     if (!dumped && Date.now() - lastChange > 150_000) {
       dumped = true;
-      const state = await page.evaluate(() => {
+      const state = await Promise.race([page.evaluate(() => {
         const v3 = (globalThis as unknown as { __inflightV3?: { engine: { snapshot(): unknown } } }).__inflightV3;
         const snap = v3?.engine.snapshot() as { jobs?: unknown[]; photos?: { id: string; name: string; stage: string; picked?: boolean; edit: { status: string } }[] } | undefined;
         const pixel = [...document.querySelectorAll('[class*="pixel"], [data-testid*="pixel"]')].map((n) => (n as HTMLElement).innerText).join(' | ').replace(/\s+/g, ' ');
@@ -119,8 +122,9 @@ async function run(context: BrowserContext, mode: Mode, service: ChildProcess | 
           memory: (performance as unknown as { memory?: { usedJSHeapSize: number } }).memory?.usedJSHeapSize ?? null,
           marks: performance.getEntriesByType('mark').slice(-25).map((m) => `${m.name}@${Math.round(m.startTime)}`),
         };
-      }).catch((e) => ({ error: String(e) }));
-      console.log(`[${mode}] STALL DUMP ${JSON.stringify(state).slice(0, 6000)}`);
+      }), new Promise((resolve) => setTimeout(() => resolve({ error: 'page.evaluate did not answer in 10 s' }), 10_000))]).catch((e) => ({ error: String(e) }));
+      console.log(`[${mode}] STALL DUMP url=${page.url()} ${JSON.stringify(state).slice(0, 6000)}`);
+      await page.screenshot({ path: join(outDir, `${mode}-stall.png`), timeout: 10_000 }).catch((e) => console.log(`[${mode}] screenshot failed: ${String(e).slice(0, 200)}`));
       console.log(`[${mode}] CONSOLE ${JSON.stringify(consoleLines.slice(-60)).slice(0, 8000)}`);
     }
     await page.waitForTimeout(1_000);
