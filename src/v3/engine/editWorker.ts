@@ -32,6 +32,7 @@ import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
+import { eyeInSubject } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
@@ -110,9 +111,11 @@ async function maskOverlay(rgba: Uint8ClampedArray, width: number, height: numbe
   return encodeRgba(out, width, height, 'image/jpeg', 0.85);
 }
 
-function subjectSummary(found: AutoSubject | null): V3SubjectResult | null {
+/** The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye). */
+function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number): V3SubjectResult | null {
   if (!found) return null;
-  return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage };
+  const eye = eyeInSubject(rgba, width, height, found);
+  return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage, eye };
 }
 
 async function analyse(job: AnalyseJob) {
@@ -152,7 +155,7 @@ async function analyse(job: AnalyseJob) {
   const result = autoDevelop({ rgba, width: small.width, height: small.height, iso: job.iso, subject: found });
   const auto: V3AutoResult = {
     recipe: result.recipe, steps: result.steps, verdict: result.verdict, reason: result.reason,
-    subject: subjectSummary(found), denoise: result.denoise,
+    subject: subjectSummary(found, rgba, small.width, small.height), denoise: result.denoise,
   };
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 

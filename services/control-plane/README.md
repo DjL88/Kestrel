@@ -74,6 +74,7 @@ Firestore collections: `accounts`, `account_emails` (keeps email hashes unique),
 | `GET /v1/me/entitlements` | bearer | Plans, AI allowance, next revalidation |
 | `POST /v1/ai/identify` | bearer + `userConsent: true` | One metadata-free JPEG ≤512 KB/≤1024 px → checked species answer. 12 s upstream deadline; failures refunded |
 | `GET/POST /v1/me/safe-copy`, `POST /v1/safe-copy/{upload-url,commit,download-url,delete}`, `GET /v1/safe-copy/usage` | bearer | Opt-in managed backup (Cloud plan). Each level (recipes, previews, originals) is its own switch, all off by default. Content-addressed per-account keys, per-level size cap, byte quota, kill switch `safe_copy_disabled`. A lapse or the kill switch stops uploads only; reading and deleting your own copy always works. In-memory fakes only: **503 `SAFE_COPY_NOT_CONFIGURED` until a bucket exists and is approved** |
+| `POST /v1/learning/auto-edit` | bearer + the account's learning consent | V3 "Help improve automatic edits": up to 50 records per call of Auto's proposal vs the person's final values, with camera make/model, lens, ISO and shutter buckets, subject kind and scene from fixed lists, strength, app version. Strict allowlist (unknown fields, words, ranges → 400); a device `ref` makes the newest version replace the older one. **Not wired: 503 `LEARNING_NOT_CONFIGURED` until approved** (runbook below) |
 | `GET/POST /v1/me/learning-consent`, `POST /v1/learning/signals` | bearer; signals also need the separate opt-in | Opt-in calibration data: how a person corrected a Gemini/BYO/on-device suggestion. Numbers and fixed words only (no photo, file name, free text, account id or timestamp finer than a day); consent checked live; opting out deletes everything stored for that person. In-memory and Firestore sinks only, **not wired: 503 `LEARNING_NOT_CONFIGURED` until approved** |
 | `POST /v1/cloud/jobs`, `GET /v1/cloud/jobs/:id`, `POST /v1/cloud/jobs/:id/finish` | bearer + `userConsent: true` + Pro licence | Cloud Processing gate (docs/CLOUD-PROCESSING.md). Checks in order: consent, configured, kill switch (`cloud_disabled` setting or killed `cloud.processing` flag), Pro, size, per-account quota. Runner failure refunds. `finish` deletes the input. **In-memory fakes only; answers 503 `CLOUD_NOT_CONFIGURED` until the owner approves a bucket and runner** |
 | `POST /v1/ai/suggest` | bearer + consent | Bounded slider proposal only, never pixels. `{}` → `alreadyBalanced: true` |
@@ -87,6 +88,44 @@ Firestore collections: `accounts`, `account_emails` (keeps email hashes unique),
 | `/v1/admin/*` | admin bearer | Overview, audit, licensees with their devices and AI allowance, free a device, usage, payments (Paddle sales from the commerce ledger, plus billing events), contact messages and their status, accounts, issue (with note and expiry)/revoke/extend licences, AI kill switch and quotas, tax, model register/promote (rollback = promote older), release publish. Every call is written to the append-only `audit_log`, allowed or denied. With `KCP_ADMIN_EMAILS` set, an admin role alone is not enough: the account's email must be on the list |
 
 Admin routes accept only bearer tokens in a header. There are no cookies, so a browser holds no ambient credential that a CSRF attack could use. CORS is granted only to the app's own origins (`KCP_ALLOWED_ORIGINS`).
+
+## Auto-edit learning: what the owner must approve (nothing is deployed)
+
+The code is complete and tested (in memory and on the Firestore emulator), but **no Firestore data is written in
+production until the owner approves each item below**. Without `KCP_LEARNING_ENABLED=1` the service answers
+`POST /v1/me/learning-consent` (opt in) and `POST /v1/learning/auto-edit` with 503 `LEARNING_NOT_CONFIGURED`; opting
+*out* (and its deletion) always works. Nobody in this repository has run `terraform apply`, created indexes or changed IAM.
+
+1. **Project and database.** Use the existing control-plane Firestore database (Native mode) in the project Terraform deploys to (`var.project_id`)
+   (Terraform's `google_firestore_database`), location **`europe-west2` (London)**, so records stay in the UK. No new
+   database, bucket or service.
+2. **Data layout.** Collection `learning_signals`, one document per device record: id = sha256(`subject:ref`), where
+   `subject` = sha256(`learning:<account id>`) (a pseudonym, never the account id) and `ref` = 16 random hex digits made
+   on the device. Fields: `subject`, `receivedDay` (YYYY-MM-DD), `source: on-device`, `capability: auto-edit`, `action`,
+   `proposal`, `final` (nine sliders), `appVersion`, `ref`, `context` {camera {make, model}, lens, iso bucket, shutter
+   bucket, subjectKind, scene, strength, tuning}, `cameraKey` ("nikon|z 8") and `expireAt`. Consent stays in
+   `learning_consent/{subject}`.
+3. **Retention.** A Firestore TTL policy on `learning_signals.expireAt` (set to `receivedDay` + 730 days, i.e. 24 months).
+   TTL deletion can lag by up to a day or so; withdrawal and account deletion delete at once (`deleteBySubject`).
+4. **Indexes.** `firestore/learning.indexes.json` (two composites for the fine-tune export by camera and by subject kind,
+   the TTL override, no indexes on the slider maps). It is deliberately **not** in `firebase.json`; apply it with
+   `firebase deploy --only firestore:indexes --config <a firebase.json pointing at it>` or the console, after approval.
+5. **Security rules and IAM.** `firestore.rules` already refuses every client read and write; only the control plane's
+   own service account (Admin SDK, `roles/datastore.user`, already granted by Terraform) reads or writes. Nothing to
+   change. The fine-tune export should run as a person with `roles/datastore.importExportAdmin` on a one-off export to a
+   private bucket in `europe-west2`, deleted after the proposal is made (`tools/learning/`).
+6. **Switch on.** Set `KCP_LEARNING_ENABLED=1` on the Cloud Run service and turn on the `learning-signal` admin switch.
+   Set `VITE_KESTREL_CONTROL_PLANE_URL` in the app build (already set for the hosted app) so Settings shows the switch.
+7. **Cost, in words.** Each record is well under 1 KB. One person editing 2,000 photos a year who opts in writes about
+   2,000 documents (plus a rewrite when they come back to a photo); 1,000 such people is about 2–4 million writes and
+   about 2 GB a year, which is a few pounds a month at Firestore's London prices, and inside the free tier for a small
+   beta. An export for fine-tuning reads each document once. No Vertex AI or other paid service is used by this.
+8. **Privacy notice.** `site/privacy.html` has the words (marked "Coming later" until switched on): what stays on the
+   device, what is sent only with consent, 24-month retention, and that turning sharing off deletes everything shared.
+   Take "Coming later" off in the same change that switches it on.
+
+Fine-tuning itself is a person's job: export, run `npx tsx tools/learning/proposeAutoDefaults.ts <export> --out proposal.json`,
+read the proposal, and change Auto's defaults in a reviewed PR. Nothing applies a proposal automatically.
 
 ## Security tests
 

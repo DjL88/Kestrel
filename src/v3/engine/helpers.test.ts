@@ -316,3 +316,10 @@ test('a RAW develop is allowed longer for a larger file, from 240 s up to at mos
   assert.equal(developTimeoutMs(500 * 1024 * 1024), 600_000);
   assert.equal(developTimeoutMs(Number.NaN), 240_000);
 });
+
+test('a pick\'s route (by hand or with Auto) is kept with it and read back; anything else is dropped', () => {
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: true })?.byHand, true);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: false })?.byHand, false);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: 'yes' })?.byHand, undefined);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null })?.byHand, undefined);
+});

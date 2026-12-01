@@ -1,8 +1,9 @@
 /**
  * "Edit my best": how many (5 to 50, never more than there are measured photos; it starts at the engine's suggestion),
- * then one primary button, "Edit 50 picks", that picks with variety, starts the edits and opens Edit. The person's
- * choices (keeps, stars, the camera's own ratings) go in first; a short line says how many. On a computer it is one slim
- * row under the grid (56 px at most); on a phone the stepper and the button sit in the thumb row above the tab bar.
+ * then one primary button, "Edit 50 picks", that picks with variety, starts the edits (or, with Auto edit all off, none:
+ * edit by hand) and opens Edit. The person's choices (keeps, stars, the camera's own ratings) go in first; a short line
+ * says how many. On a computer it is one slim row under the grid (56 px at most); on a phone the stepper, the Auto edit
+ * all tick box and the button sit in the thumb row above the tab bar.
  */
 import { useId, useState } from 'react';
 import type { V3Engine, V3Snapshot } from '../contract';
@@ -10,7 +11,8 @@ import { choiceSummary } from './filters';
 import { clampCount } from './format';
 import { Icon } from './Icons';
 import { PlacePrimary } from './shellContext';
-import { T, num, say } from './text';
+import { updateSettings, useV3Settings } from './settings';
+import { T, editPicksLabel, num, say } from './text';
 
 export const PICK_MIN = 5;
 export const PICK_MAX = 50;
@@ -30,12 +32,22 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   const count = clampCount(chosen ?? engine.suggestedCount(), low, high);
   const choices = choiceSummary(snapshot.photos);
 
+  const { autoEditAll } = useV3Settings();
+
   const start = () => {
     if (count <= 0) return;
     engine.pick({ count, spreadBursts, spreadScenes });
-    engine.editPicks();
+    // Auto edit all: the batch edits every pick in the background. Off: edit by hand, Auto one button per photo.
+    engine.editPicks({ auto: autoEditAll });
     onEdit();
   };
+  const autoAll = (
+    <label className="v3-check v3-auto-all" title={T.chTipAutoAll}>
+      <input type="checkbox" checked={autoEditAll} data-testid="v3-auto-edit-all"
+        onChange={(e) => { const on = e.currentTarget.checked; updateSettings((now) => ({ ...now, autoEditAll: on })); }} />
+      <span>{T.chAutoAll}</span>
+    </label>
+  );
   const step = (by: number) => setChosen(clampCount(count + by, low, high));
 
   const stepper = (
@@ -49,14 +61,14 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   );
   const primary = (
     <button type="button" className="v3-primary v3-edit-best" disabled={count <= 0} onClick={start} title={T.chTipEditBest} data-testid="v3-edit-best">
-      <span>{say('editPicksCount', { count })}</span><Icon name="right" size={18} />
+      <span>{editPicksLabel(count)}</span><Icon name="right" size={18} />
     </button>
   );
 
   if (phone) {
     return (
       <PlacePrimary>
-        <div className="v3-choose-thumbrow" data-testid="v3-pick-thumb">{stepper}{primary}</div>
+        <div className="v3-choose-thumbrow" data-testid="v3-pick-thumb">{stepper}{autoAll}{primary}</div>
       </PlacePrimary>
     );
   }
@@ -71,6 +83,7 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
         {measured === 0 ? T.noPhotosToPick
           : choices.total > 0 ? say('chChoicesFirst', { count: choices.total, here: choices.here, camera: choices.camera }) : T.chChoicesFirstNone}
       </p>
+      {autoAll}
       {primary}
     </footer>
   );

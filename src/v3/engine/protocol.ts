@@ -72,9 +72,16 @@ export interface AdoptJob {
 }
 
 /** Render the kept working copy with a recipe: an exact ImageBitmap (no JPEG round trip). */
-export interface RenderJob { type: 'render'; job: number; id: string; recipe: PhotoEdit }
+export interface RenderJob {
+  type: 'render'; job: number; id: string; recipe: PhotoEdit;
+  /**
+   * Only if the working copy is still kept: the lossless upgrade of a background pick's JPEG when it is opened. When the
+   * copy has gone the reply is 'missing' as usual, and the engine keeps the JPEG rather than developing it again.
+   */
+  ifResident?: boolean;
+}
 
-/** Encode the last rendered picture of a photo as a JPEG (for object URLs and the judge pack). Low priority. */
+/** Encode the last rendered picture of a photo as a JPEG (for object URLs). Low priority. */
 export interface EncodeJob { type: 'encode'; job: number; id: string }
 
 /** The GPU draft's proxy of a photo's denoised stage (proxy.ts). */

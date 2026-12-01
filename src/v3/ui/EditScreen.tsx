@@ -16,6 +16,8 @@ import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
+import { eyeZoomTarget, type EyeZoomOn } from '../engine/eyePoint';
+import { refinedSubject } from '../engine/formats';
 import BrandIcon from '../../v2/ui/icons/BrandIcon';
 import { CanvasToolbar, SteadyLabel, useFullScreen } from './CanvasToolbar';
 import { nextGrid, photoTitle, type GridMode } from './canvasTools';
@@ -33,6 +35,7 @@ import { toggleOverlay, type OverlayId } from './overlays';
 import { photoKeyAction, type EditTab } from './photoKeys';
 import { PhotoPanel, type SheetHeight } from './PhotoPanel';
 import { EditSummary } from './EditSummary';
+import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
@@ -106,6 +109,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   // you chose elsewhere stays the one remembered until you move).
   useEffect(() => { if (id && id === currentId) onCurrent?.(id); }, [id, currentId]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Edit learning: this photo was looked at in Edit, so its Auto vs final is recorded; leaving Edit writes it at once.
+  useEffect(() => { noteEditSeen(id ?? null); }, [id]);
+  useEffect(() => () => flushEditLearning(true), []);
+
   // The photo on screen goes to the engine's fast lane; its neighbours are prepared next.
   useEffect(() => {
     if (!id) return;
@@ -155,6 +162,17 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
     setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
   };
+  // Zoom to eye (E): 100% on the likely eye the edit worker found inside the subject (model-free), else on the subject,
+  // and it says which in words (a possible eye as "check it"; a search not yet run is never "none found"). It only moves
+  // the view: it never says the eye is sharp.
+  const zoomEye = () => {
+    const g = geometry.current;
+    if (!g) return;
+    const target = eyeZoomTarget(current?.edit, current?.exif.focusBox, current ? refinedSubject(current)?.box ?? null : null);
+    const scale = scaleForPercent(1, g.ratio);
+    setZoom({ scale, pan: panForNavigator(target.x, target.y, scale, g.frame, g.content, g.ratio) });
+    tell('info', T[EYE_WORDS[target.on]]);
+  };
   const toggleFilmstrip = () => setFilmstrip((on) => { remember(FILMSTRIP_KEY, !on); return !on; });
   const toggleHistogram = () => setHistogramOpen((on) => { remember(HISTOGRAM_KEY, !on); return !on; });
   const copyEdit = () => { if (id) { copied.current = id; tell('info', T.msgEditCopied); } };
@@ -180,6 +198,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     'view.zoom': (phase) => { if (phase === 'press') zoomToggle(); },
     'view.zoomIn': (phase) => { if (phase === 'press') zoomBy(1); },
     'view.zoomOut': (phase) => { if (phase === 'press') zoomBy(-1); },
+    'view.zoomEye': (phase) => { if (phase === 'press') zoomEye(); },
     'view.picks': (phase) => { if (phase === 'press') setGrid((open) => !open); },
     'edit.undo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.undo(id); } },
     'edit.redo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.redo(id); } },
@@ -344,7 +363,12 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
                     onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
-                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} />
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
+                  {/* Zoom to eye (E): 100% on a likely eye, model-free; it says what it centred on, never that it is sharp. A narrow row
+                      on a computer or tablet has no room for it (edit.css): there it is in the zoom menu. */}
+                  <button type="button" className="v3-canvas-tool" aria-label={T.zoomEye} aria-keyshortcuts="E" title={`${T.zoomEye} (E)`} onClick={zoomEye} data-testid="v3-zoom-eye">
+                    <Icon name="eye" size={15} /><SteadyLabel words={[T.zoomEye]} shown={T.zoomEye} />
+                  </button>
                 </>
               )} />
           </div>
@@ -360,6 +384,13 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     </EditVersionsContext.Provider>
   );
 }
+
+/** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`). */
+const EYE_WORDS = {
+  eye: 'msgZoomEye', possibleEye: 'msgZoomPossibleEye', subject: 'msgZoomNoEyeSubject', subjectNotLooked: 'msgZoomNoEyeLooked',
+  focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle', focusStillLooking: 'msgZoomStillFocus', middleStillLooking: 'msgZoomStillMiddle',
+  focusNotLooked: 'msgZoomNotLookedFocus', middleNotLooked: 'msgZoomNotLookedMiddle',
+} as const satisfies Record<EyeZoomOn, string>;
 
 /** A computer screen with room for the histogram open at rest (at least 900 px tall); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {
