@@ -173,6 +173,12 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await expect(state).toHaveAttribute('data-draft', 'no');
   const seqBefore = Number(await state.getAttribute('data-seq'));
   await keepShown(page, '__unmasked');
+  // The export's own baseline, saved now (not the first JPEG minutes ago: the edit may have been refined since).
+  await toShare(page);
+  const unmaskedExport = await save(page, 'JPEG');
+  log(`mask: the first JPEG and one saved now, unmasked, are ${jpeg.bytes.equals(unmaskedExport.bytes) ? 'byte-identical' : `different files (${jpeg.bytes.length} vs ${unmaskedExport.bytes.length} bytes)`}`);
+  await toEdit(page);
+  await expect(state).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
   log('mask: opening Masks, adding an Oval');
   await tab(page, 'Masks');
   // An Oval mask: it needs no subject finder, which this build honestly does not offer on this photo ("Not sure where
@@ -213,6 +219,7 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
     const exportAfter = await pixels(after), exportBefore = await pixels(before);
     const H = Math.min(screenAfter.H, exportAfter.H);
     const luma = (d: Uint8ClampedArray, i: number) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
+    let outsideScreen = 0, outsideExport = 0;
     let inside = 0, sumScreen = 0, sumExport = 0, sumGap = 0, outsideGap = 0, outside = 0, agree = 0;
     for (let i = 0; i < W * H; i += 1) {
       const onScreen = luma(screenAfter.data, i) - luma(screenBefore.data, i);
@@ -220,14 +227,14 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
       if (onScreen > 8) {
         inside += 1; sumScreen += onScreen; sumExport += inExport; sumGap += Math.abs(onScreen - inExport);
         if (inExport > 4) agree += 1;
-      } else { outside += 1; outsideGap += Math.abs(inExport - onScreen); }
+      } else { outside += 1; outsideGap += Math.abs(inExport - onScreen); outsideScreen += Math.abs(onScreen); outsideExport += Math.abs(inExport); }
     }
     return {
       size: [W, H], share: inside / (W * H), screenLift: inside ? sumScreen / inside : 0, exportLift: inside ? sumExport / inside : 0,
-      gapInside: inside ? sumGap / inside : 0, gapOutside: outside ? outsideGap / outside : 0, agree: inside ? agree / inside : 0,
+      gapInside: inside ? sumGap / inside : 0, gapOutside: outside ? outsideGap / outside : 0, screenOutside: outside ? outsideScreen / outside : 0, exportOutside: outside ? outsideExport / outside : 0, agree: inside ? agree / inside : 0,
     };
-  }, { after: masked.bytes.toString('base64'), before: jpeg.bytes.toString('base64') });
-  log(`mask parity at ${parity.size.join('×')}: the Oval lifted ${Math.round(parity.share * 100)}% of the picture by ${parity.screenLift.toFixed(1)} levels on screen and ${parity.exportLift.toFixed(1)} in the export; ${Math.round(parity.agree * 100)}% of those pixels lifted in the export too; mean gap ${parity.gapInside.toFixed(2)} inside, ${parity.gapOutside.toFixed(2)} outside`);
+  }, { after: masked.bytes.toString('base64'), before: unmaskedExport.bytes.toString('base64') });
+  log(`mask parity at ${parity.size.join('×')}: the Oval lifted ${Math.round(parity.share * 100)}% of the picture by ${parity.screenLift.toFixed(1)} levels on screen and ${parity.exportLift.toFixed(1)} in the export; ${Math.round(parity.agree * 100)}% of those pixels lifted in the export too; mean gap ${parity.gapInside.toFixed(2)} inside, ${parity.gapOutside.toFixed(2)} outside (outside, the screen moved ${parity.screenOutside.toFixed(2)} and the export ${parity.exportOutside.toFixed(2)})`);
   expect(parity.share, 'the mask changed a real part of the picture').toBeGreaterThan(0.02);
   expect(parity.screenLift).toBeGreaterThan(15);
   expect(parity.agree, 'where the screen lifted, the export lifted').toBeGreaterThan(0.95);
