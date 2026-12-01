@@ -89,6 +89,28 @@ pub fn store_file(dir: &Path, name: &str, sha256: &str, bytes: &[u8]) -> Result<
     Ok(target)
 }
 
+/// Keep one checked file in `dir` under `name`, copied from a file already on this disk (the installer's own models
+/// folder), so a carried pack never crosses into the web view and back. The source is streamed (never held in memory);
+/// refused unless its digest is pinned and the copy's size and bytes match the pin. Written beside the target and
+/// renamed into place, so a half-written file is never read.
+pub fn adopt_file(dir: &Path, name: &str, sha256: &str, source: &Path) -> Result<PathBuf> {
+    let name = safe_name(name)?;
+    let pin = pinned(sha256).ok_or_else(|| anyhow!("not a pinned model file"))?;
+    let size = fs::metadata(source).with_context(|| format!("{name}: the installer's copy is missing"))?.len();
+    if size != pin.bytes { bail!("{name}: {size} bytes, the pin says {}", pin.bytes) }
+    fs::create_dir_all(dir)?;
+    let target = dir.join(name);
+    let part = dir.join(format!("{name}.part"));
+    fs::copy(source, &part)?;
+    // The copy is what will be loaded, so the copy is what is checked.
+    if sha256_file(&part)? != pin.sha256 {
+        let _ = fs::remove_file(&part);
+        bail!("{name}: the installer's copy does not match its pin")
+    }
+    fs::rename(&part, &target)?;
+    Ok(target)
+}
+
 /// Is `dir/name` present with exactly the pinned bytes? Read and hashed again each time (a changed file is never used).
 pub fn file_ok(dir: &Path, name: &str, sha256: &str) -> bool {
     let (Ok(name), Some(pin)) = (safe_name(name), pinned(sha256)) else { return false };
@@ -321,6 +343,24 @@ mod tests {
         body.extend_from_slice(h.as_bytes());
         body.extend_from_slice(payload);
         body
+    }
+
+    #[test]
+    fn adopting_an_installer_copy_refuses_anything_but_the_pinned_file() {
+        let dir = std::env::temp_dir().join(format!("kestrel-adopt-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.onnx");
+        fs::write(&source, b"not the encoder").unwrap();
+        let cache = dir.join("cache");
+        let sam = "d848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f";
+        // Not pinned, wrong size, missing source and a path for a name are all refused, and nothing is left behind.
+        assert!(adopt_file(&cache, "x.onnx", &sha256_hex(b"not the encoder"), &source).is_err());
+        assert!(adopt_file(&cache, "sam.onnx", sam, &source).is_err());
+        assert!(adopt_file(&cache, "sam.onnx", sam, &dir.join("absent.onnx")).is_err());
+        assert!(adopt_file(&cache, "../sam.onnx", sam, &source).is_err());
+        assert!(!file_ok(&cache, "sam.onnx", sam));
+        assert!(!cache.join("sam.onnx.part").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
