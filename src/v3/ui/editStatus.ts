@@ -76,6 +76,36 @@ export function renderWord(edit: Pick<V3EditState, 'renderState' | 'status'>, dr
 }
 
 /**
+ * The word for the picture on screen, with full detail taken into account: "Refining detail" from the moment the view is
+ * zoomed past what the review picture holds (`refining`: tiles are needed and not every visible one is drawn yet), with
+ * what full detail is doing when the engine has said; a failure in its own words; else the render word. Before shows
+ * the before picture, so it is the render word. Never "Exact" over an enlarged working copy.
+ */
+export function pictureWord(input: {
+  render: { word: string; state: 'preview' | 'refining' | 'exact' };
+  detail: { word: string; state: DetailWordState } | null;
+  refining: boolean;
+  before: boolean;
+}): { word: string; state: 'preview' | 'refining' | 'exact' | 'failed' } {
+  const { render, detail, refining, before } = input;
+  if (before) return render;
+  if (detail?.state === 'failed') return { word: detail.word, state: 'failed' };
+  if (refining) return { word: detail ? `${T.renderRefining} · ${detail.word}` : T.renderRefining, state: 'refining' };
+  return detail ? { word: detail.word, state: 'refining' } : render;
+}
+
+/**
+ * Can exact detail tiles be made for this photo (engine.detailTiles)? Not for an unreadable or unsupported photo, an
+ * edit that failed, or full detail that failed for it (said under the photo, with Try again). An edit still on its way
+ * can: its tiles are asked for once it lands.
+ */
+export function detailPossible(photo: Pick<V3Photo, 'id' | 'stage' | 'kind' | 'edit'>, progress: V3DetailProgress | null | undefined): boolean {
+  if (photo.stage === 'unreadable' || photo.kind === 'unsupported') return false;
+  if (photo.edit.status === 'failed') return false;
+  return !(progress && progress.id === photo.id && progress.step === 'failed');
+}
+
+/**
  * What the background pipeline has ready for a pick or a best photo, as a badge word (tiles and Edit): "Finding subject"
  * while its subject or outline is being found, "Developing" while its develop or automatic edit is being made, "Ready to
  * edit" once Edit will open at once. Other photos, and photos the pipeline has not taken yet, show nothing.

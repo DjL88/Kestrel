@@ -17,6 +17,7 @@ import { account } from './account';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { zoomEye } from './zoomEye';
 import { packs } from './packs';
 import { found } from './found';
 import { canvas } from './canvas';
@@ -367,6 +368,8 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  // Zoom to eye: what it centred on, eye, then subject, then centre (owner, 30 Nov 2026).
+  ...zoomEye,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
   ...packs,
   // What the background pipeline found: subject kinds, species, readiness, Masks taps, Settings › Models.

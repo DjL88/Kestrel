@@ -28,15 +28,18 @@ export function eyeInSubject(
   }
 }
 
+
 /**
- * Where Zoom to eye centres, and what is there (for the words that say so). 'eye' is a distinct eye ('likely');
- * 'possibleEye' is one with a rival or weak contrast, said as "check it". 'subject' means it looked inside the subject and
- * found none; 'subjectNotLooked' means no eye was looked for there. 'focus' and 'middle' mean the analysis ran and found no
- * subject; the 'StillLooking' and 'NotLooked' forms mean the analysis has not finished, or never ran, so nothing is missing.
+ * Where Zoom to eye centres, and what is there (for the words that say so). The owner's rule (30 Nov 2026): "If no eye
+ * is detected, fall back to subject, then center." So there are three steps and every outcome ends in one of them:
+ * - the eye: 'eye' is a distinct eye ('likely'); 'possibleEye' is one with a rival or weak contrast, said as "check it";
+ * - the subject: 'subject' means it looked inside the subject and found no eye; 'subjectNotLooked' means no eye was
+ *   looked for there (a result from before eyes were looked for, or only a model pack's box);
+ * - the centre of the frame: 'centre' means the analysis ran and found no eye or subject; 'centreStillLooking' and
+ *   'centreNotLooked' mean the analysis has not finished, or never ran, so nothing is said to be missing.
+ * The camera's focus box is not a step (it was in #2070; removed for the owner's rule, and could return if wanted).
  */
-export type EyeZoomOn =
-  | 'eye' | 'possibleEye' | 'subject' | 'subjectNotLooked'
-  | 'focus' | 'middle' | 'focusStillLooking' | 'middleStillLooking' | 'focusNotLooked' | 'middleNotLooked';
+export type EyeZoomOn = 'eye' | 'possibleEye' | 'subject' | 'subjectNotLooked' | 'centre' | 'centreStillLooking' | 'centreNotLooked';
 export interface EyeZoomTarget extends V3Point { on: EyeZoomOn }
 
 const inside = (v: number) => Number.isFinite(v) && v >= 0 && v <= 1;
@@ -44,24 +47,23 @@ const centreOf = (box: V3Box) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 }
 const STILL_LOOKING: readonly V3EditStatus[] = ['queued', 'developing', 'editing'];
 
 /**
- * The eye when one was found; else the subject's centre; else the camera's focus box; else the middle. What the
- * automatic edit found is used only once it has landed (`auto`); before that, nothing is said to be missing.
+ * The eye when one was found; else the subject's centre; else the centre of the frame. What the automatic edit found is
+ * used only once it has landed (`auto`); before that, nothing is said to be missing. A classical subject the finder was
+ * unsure of ('low': refused, or method 'none', core/classicalSubject.ts) is never used: the frame centre is.
  * `refined` is the best subject box the pipeline already gives (formats.ts `refinedSubject`: an outline or detector box
- * from an installed model pack when there is one, else the classical subject); it is preferred for the centre, while
- * whether an eye was looked for still comes from the classical subject the eye finder ran in.
+ * from an installed model pack when there is one, else a sure classical subject; never a 'low' one); it is preferred for
+ * the centre, while whether an eye was looked for still comes from the classical subject the eye finder ran in.
  */
 export function eyeZoomTarget(
   edit: { status: V3EditStatus; auto: Pick<V3AutoResult, 'subject'> | null } | null | undefined,
-  focusBox: V3Box | null | undefined,
   refined: V3Box | null = null,
 ): EyeZoomTarget {
   const auto = edit?.auto;
-  const subject = auto?.subject;
+  const subject = auto?.subject && auto.subject.confidence !== 'low' ? auto.subject : null;
   const eye = subject?.eye;
   if (eye && inside(eye.x) && inside(eye.y)) return { x: eye.x, y: eye.y, on: eye.confidence === 'likely' ? 'eye' : 'possibleEye' };
   const box = refined ?? subject?.box ?? null;
   if (box) return { ...centreOf(box), on: subject && eye === null ? 'subject' : 'subjectNotLooked' };
-  const looked = auto ? '' : edit && STILL_LOOKING.includes(edit.status) ? 'StillLooking' : 'NotLooked';
-  if (focusBox) return { ...centreOf(focusBox), on: `focus${looked}` };
-  return { x: 0.5, y: 0.5, on: `middle${looked}` };
+  if (auto) return { x: 0.5, y: 0.5, on: 'centre' };
+  return { x: 0.5, y: 0.5, on: edit && STILL_LOOKING.includes(edit.status) ? 'centreStillLooking' : 'centreNotLooked' };
 }

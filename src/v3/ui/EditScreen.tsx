@@ -15,7 +15,8 @@ import { skyClipFromPreview, burstSharpness, type Rgba } from './checksInput';
 import { photoChecks } from '../../core/photoChecks';
 import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
-import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
+import { eyeZoomView, nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
+import { detailPossible } from './editStatus';
 import { eyeZoomTarget, type EyeZoomOn } from '../engine/eyePoint';
 import { refinedSubject } from '../engine/formats';
 import BrandIcon from '../../v2/ui/icons/BrandIcon';
@@ -148,12 +149,34 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     if (next.id !== id) setCurrentId(next.id);
   };
 
+  // A zoom asked for by name (Zoom to eye, Fit, 100%) eases to its view in one short transition (PictureFrame
+  // .is-easing), never under reduced or Calm motion; a gesture (pinch, wheel, drag, double-click, the navigator) cancels it
+  // and moves at once. Detail tiles wait until it settles.
+  // Held for the photo it was asked on, so another photo always opens fitted at once.
+  const [easingId, setEasingId] = useState<string | null>(null);
+  const easing = easingId !== null && easingId === id;
+  const easeTimer = useRef<number | null>(null);
+  const stopEasing = useCallback(() => {
+    if (easeTimer.current !== null) { window.clearTimeout(easeTimer.current); easeTimer.current = null; }
+    setEasingId(null);
+  }, []);
+  useEffect(() => stopEasing, [stopEasing]);
+  const easeTo = (next: Zoom | ((now: Zoom) => Zoom)) => {
+    if (calmMotion() || !id) { stopEasing(); setZoom(next); return; }
+    if (easeTimer.current !== null) window.clearTimeout(easeTimer.current);
+    setEasingId(id);
+    setZoom(next);
+    easeTimer.current = window.setTimeout(() => { easeTimer.current = null; setEasingId(null); }, EASE_MS);
+  };
+  const onGesture = useCallback((next: Zoom) => { stopEasing(); setZoom(next); }, [stopEasing, setZoom]);
+  const fit = () => easeTo(FIT);
+
   // Zoom in true percentages of the original's pixels.
-  const setScale = (scale: number) => setZoom((now: Zoom) => (scale <= 1.001 ? FIT : { scale, pan: { x: now.pan.x * (scale / now.scale), y: now.pan.y * (scale / now.scale) } }));
+  const scaled = (scale: number) => (now: Zoom): Zoom => (scale <= 1.001 ? FIT : { scale, pan: { x: now.pan.x * (scale / now.scale), y: now.pan.y * (scale / now.scale) } });
   const ratio = () => geometry.current?.ratio ?? 1;
-  const zoomPercent = (fraction: number) => setScale(scaleForPercent(fraction, ratio()));
-  const zoomBy = (direction: 1 | -1) => setScale(nextZoomScale(zoom.scale, ratio(), direction));
-  const zoomToggle = () => (zoom.scale > 1.001 ? setZoom(FIT) : zoomPercent(1));
+  const zoomPercent = (fraction: number) => easeTo(scaled(scaleForPercent(fraction, ratio())));
+  const zoomBy = (direction: 1 | -1) => { stopEasing(); setZoom(scaled(nextZoomScale(zoom.scale, ratio(), direction))); };
+  const zoomToggle = () => (zoom.scale > 1.001 ? fit() : zoomPercent(1));
   const zoomSubject = () => {
     const g = geometry.current;
     const box = current?.edit.auto?.subject?.box ?? current?.exif.focusBox ?? null;
@@ -162,16 +185,19 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
     setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
   };
-  // Zoom to eye (E): 100% on the likely eye the edit worker found inside the subject (model-free), else on the subject,
-  // and it says which in words (a possible eye as "check it"; a search not yet run is never "none found"). It only moves
-  // the view: it never says the eye is sharp.
+  // Zoom to eye (E): the likely eye the edit worker found inside the subject (model-free), else the subject, else the
+  // centre (owner, 30 Nov 2026), at 100% and never more (eyeZoomView: a small photo stays at fit; with no detail tiles
+  // possible it stops at the working copy's own pixels and says so). It says in words where it went and the zoom it
+  // shows (a possible eye as "check it"; a search not yet run is never "none found"). It never says the eye is sharp.
   const zoomEye = () => {
     const g = geometry.current;
-    if (!g) return;
-    const target = eyeZoomTarget(current?.edit, current?.exif.focusBox, current ? refinedSubject(current)?.box ?? null : null);
-    const scale = scaleForPercent(1, g.ratio);
-    setZoom({ scale, pan: panForNavigator(target.x, target.y, scale, g.frame, g.content, g.ratio) });
-    tell('info', T[EYE_WORDS[target.on]]);
+    if (!g || !current) return;
+    const target = eyeZoomTarget(current.edit, refinedSubject(current)?.box ?? null);
+    const tilesPossible = detailPossible(current, snapshot.detailProgress);
+    const view = eyeZoomView(target, g, { dpr: g.dpr, tilesPossible });
+    easeTo(view.scale <= 1.001 ? FIT : { scale: view.scale, pan: view.pan });
+    const words = say(EYE_WORDS[target.on], { percent: view.percent });
+    tell('info', view.capped ? `${words} ${say('msgEyeCapped', { percent: view.percent })}` : words);
   };
   const toggleFilmstrip = () => setFilmstrip((on) => { remember(FILMSTRIP_KEY, !on); return !on; });
   const toggleHistogram = () => setHistogramOpen((on) => { remember(HISTOGRAM_KEY, !on); return !on; });
@@ -208,7 +234,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       else if (compare !== null) setCompare(null);
       else if (document.fullscreenElement || performance.now() - fullChangedAt.current < 400) leaveFullScreen(); // Esc leaves full screen first
       else if (overlay || shapes) { setOverlay(null); setShapes(false); }
-      else if (zoom.scale > 1.001) setZoom(FIT);
+      else if (zoom.scale > 1.001) fit();
       else setGrid(true); // at rest, Back opens the picks grid, never Choose (section 9)
     },
   }, Boolean(current));
@@ -225,7 +251,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       switch (action.type) {
         case 'previous': go(-1); break;
         case 'next': go(1); break;
-        case 'zoomFit': setZoom(FIT); break;
+        case 'zoomFit': fit(); break;
         case 'zoomPercent': zoomPercent(action.fraction); break;
         case 'zoomIn': zoomBy(1); break;
         case 'zoomOut': zoomBy(-1); break;
@@ -349,10 +375,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}>
             <EditPicture engine={engine} photo={current} before={before} onBefore={setBefore}
               compare={compare} onCompare={(value) => setCompare(value < 0 ? null : value)}
-              zoom={zoom} onZoom={setZoom} onSwipe={(direction) => go(direction === 'next' ? 1 : -1)}
+              zoom={zoom} onZoom={onGesture} onSwipe={(direction) => go(direction === 'next' ? 1 : -1)}
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
               panHeld={panHeld} pen={pen} onGeometry={(g) => { geometry.current = g; setFitRatioNow(g.ratio); }} detailProgress={detail} touchFirst={phone}
-              onProxy={setProxy} grid={lines} edited={edited}
+              onProxy={setProxy} grid={lines} edited={edited} easing={easing}
               tools={(
                 <>
                   {phone && (
@@ -361,7 +387,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                     </button>
                   )}
                   <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
-                    onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
+                    onFit={fit} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
                     fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
                   {/* Zoom to eye (E): 100% on a likely eye, model-free; it says what it centred on, never that it is sharp. A narrow row
@@ -385,12 +411,21 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   );
 }
 
-/** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`). */
+/** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`): eye, then subject, then centre. */
 const EYE_WORDS = {
-  eye: 'msgZoomEye', possibleEye: 'msgZoomPossibleEye', subject: 'msgZoomNoEyeSubject', subjectNotLooked: 'msgZoomNoEyeLooked',
-  focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle', focusStillLooking: 'msgZoomStillFocus', middleStillLooking: 'msgZoomStillMiddle',
-  focusNotLooked: 'msgZoomNotLookedFocus', middleNotLooked: 'msgZoomNotLookedMiddle',
+  eye: 'msgEyeLikely', possibleEye: 'msgEyePossible', subject: 'msgEyeNoneSubject', subjectNotLooked: 'msgEyeUnlookedSubject',
+  centre: 'msgEyeNoneCentre', centreStillLooking: 'msgEyeStillCentre', centreNotLooked: 'msgEyeUnlookedCentre',
 } as const satisfies Record<EyeZoomOn, string>;
+
+/** How long a zoom asked for by name eases (v3.css .is-easing is 200 ms), plus a frame, before detail tiles are asked for. */
+const EASE_MS = 220;
+
+/** Reduced motion (the system's) or Calm motion (Settings): App.tsx sets data-calm-motion for either. */
+function calmMotion(): boolean {
+  if (typeof document === 'undefined') return true;
+  if (document.querySelector('[data-calm-motion="true"]')) return true;
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 /** A computer screen with room for the histogram open at rest (at least 900 px tall); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {

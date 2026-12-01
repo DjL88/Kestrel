@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MOST_PERCENT, TILE, clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
+  MOST_PERCENT, TILE, clampCanvasPan, eyeZoomView, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
   panForNavigator, scaleForPercent, tileRects, truePercent, visibleRect,
 } from './canvasView';
 
@@ -101,4 +101,82 @@ test('canvas: the navigator box and moving the view from it stay inside the limi
   assert.deepEqual(nudgePan({ x: 0, y: 0 }, 'ArrowLeft', false, frame), { x: 80, y: 0 });
   assert.deepEqual(nudgePan({ x: 0, y: 0 }, 'ArrowDown', true, frame), { x: 0, y: -300 });
   assert.equal(nudgePan({ x: 0, y: 0 }, 'KeyA', false, frame), null);
+});
+
+// Zoom to eye's view (owner, 30 Nov 2026: V2 "landed too zoomed in, and anything over 60% warped"): never past 100%,
+// never an empty canvas beside the photo, and never a working copy stretched past its own pixels when no detail tiles
+// can be made.
+test('zoom to eye view: the true percent is never above 100%, whatever the photo, screen or density', () => {
+  for (const pw of [300, 1200, 2560, 4000, 6400, 8256, 12000]) {
+    for (const fw of [320, 390, 800, 1280, 2400]) {
+      for (const dpr of [1, 2, 3]) {
+        for (const tilesPossible of [true, false]) {
+          const px = { width: pw, height: Math.round(pw * 2 / 3) };
+          const fr = { width: fw, height: Math.round(fw * 0.7) };
+          const ratio = fitRatio(fr, px);
+          const g = { frame: fr, pixels: px, ratio, content: fittedSize(px, ratio), shown: { width: Math.min(pw, 2560), height: Math.min(px.height, 1707) } };
+          const view = eyeZoomView({ x: 0.7, y: 0.3 }, g, { dpr, tilesPossible });
+          assert.ok(view.percent <= 100, `${pw} px on ${fw} px at ${dpr}x: ${view.percent}%`);
+          assert.equal(view.percent, truePercent(view.scale, ratio), 'the percent said is the one shown');
+          assert.ok(view.scale >= 1 && view.scale <= maxScale(ratio));
+        }
+      }
+    }
+  }
+});
+
+test('zoom to eye view: 100% on a large photo; a small photo (fit ratio 1) stays at scale 1, centred', () => {
+  const content = fittedSize(pixels, 0.1);
+  const g = { frame, pixels, ratio: 0.1, content, shown: { width: 2560, height: 1920 } };
+  const view = eyeZoomView({ x: 0.5, y: 0.5 }, g, { dpr: 1, tilesPossible: true });
+  assert.equal(view.scale, 10);
+  assert.equal(view.percent, 100);
+  assert.equal(view.capped, false);
+  const small = { width: 400, height: 300 };
+  const s = eyeZoomView({ x: 0.9, y: 0.1 }, { frame, pixels: small, ratio: 1, content: small, shown: small }, { dpr: 2, tilesPossible: true });
+  assert.equal(s.scale, 1);
+  assert.equal(s.percent, 100);
+  assert.deepEqual(s.pan, { x: 0, y: 0 }, 'at fit nothing moves');
+});
+
+test('zoom to eye view: an eye in a corner pans to the limit, never past it (no empty canvas)', () => {
+  const content = fittedSize(pixels, 0.1);
+  const g = { frame, pixels, ratio: 0.1, content, shown: { width: 2560, height: 1920 } };
+  for (const [x, y] of [[0, 0], [1, 1], [0, 1], [1, 0], [-0.5, 2]] as const) {
+    const view = eyeZoomView({ x, y }, g, { dpr: 1, tilesPossible: true });
+    const limit = clampCanvasPan({ x: (0.5 - x) * 1e9, y: (0.5 - y) * 1e9 }, view.scale, frame, content, 0.1);
+    assert.deepEqual(view.pan, limit, `(${x}, ${y})`);
+    const seen = visibleRect(frame, pixels, view.scale, view.pan)!;
+    assert.equal(Math.round(seen.width), frame.width, 'the frame is full of photo, side to side');
+    assert.equal(Math.round(seen.height), frame.height, 'and top to bottom');
+  }
+});
+
+test('zoom to eye view: with no detail tiles possible it stops at the working copy\'s 1:1 on the device, and says so', () => {
+  const content = fittedSize(pixels, 0.1);
+  const shown = { width: 2560, height: 1920 };
+  const g = { frame, pixels, ratio: 0.1, content, shown };
+  const one = eyeZoomView({ x: 0.4, y: 0.6 }, g, { dpr: 1, tilesPossible: false });
+  assert.equal(one.scale, scaleForPercent(2560 / 8000, 0.1));
+  assert.equal(one.percent, 32);
+  assert.equal(one.capped, true);
+  assert.equal(needsDetail(one.scale, 0.1, shown.width, pixels.width, 1), false, 'not past what the working copy holds');
+  const two = eyeZoomView({ x: 0.4, y: 0.6 }, g, { dpr: 2, tilesPossible: false });
+  assert.equal(two.percent, 16, 'a 2x screen runs out of the copy\'s pixels sooner');
+  assert.equal(needsDetail(two.scale, 0.1, shown.width, pixels.width, 2), false);
+  // The working copy is the whole picture (a small JPEG): 100% is its real pixels, nothing to cap.
+  const whole = eyeZoomView({ x: 0.4, y: 0.6 }, { ...g, shown: pixels }, { dpr: 2, tilesPossible: false });
+  assert.equal(whole.percent, 100);
+  assert.equal(whole.capped, false);
+  // Nothing on screen yet: no enlargement at all.
+  const none = eyeZoomView({ x: 0.4, y: 0.6 }, { ...g, shown: null }, { dpr: 1, tilesPossible: false });
+  assert.equal(none.scale, 1);
+  assert.equal(none.capped, true);
+});
+
+test('zoom to eye view: the same press gives the same view every time', () => {
+  const content = fittedSize(pixels, 0.1);
+  const g = { frame, pixels, ratio: 0.1, content, shown: { width: 2560, height: 1920 } };
+  const first = eyeZoomView({ x: 0.83, y: 0.21 }, g, { dpr: 2, tilesPossible: true });
+  for (let i = 0; i < 5; i += 1) assert.deepEqual(eyeZoomView({ x: 0.83, y: 0.21 }, g, { dpr: 2, tilesPossible: true }), first);
 });

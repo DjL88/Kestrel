@@ -18,12 +18,12 @@ import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
   clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
-  type Size,
+  type Size, type ViewGeometry,
 } from './canvasView';
 import BrandIcon from '../../v2/ui/icons/BrandIcon';
 import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
-import { detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
+import { detailPossible, detailWords, pictureWord, readinessBadge, renderWord, screenWords } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -33,11 +33,12 @@ import { PixelDebug, editSource, pixelAttrs, upscaleOf, type PixelSize } from '.
 import { PictureFrame, type Zoom } from './PictureFrame';
 import { T, say } from './text';
 
-export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; content: Size }
+/** The canvas as Edit knows it (canvasView.ts `ViewGeometry`), with the screen's device pixels per CSS pixel. */
+export interface CanvasGeometry extends ViewGeometry { shown: Size | null; dpr: number }
 
 export function EditPicture({
   engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, overlay, checks, sky, shapes, draft, panHeld, pen,
-  onGeometry, detailProgress, touchFirst, onProxy, tools, grid = 'off', edited = false,
+  onGeometry, detailProgress, touchFirst, onProxy, tools, grid = 'off', edited = false, easing = false,
 }: {
   engine: V3Engine;
   photo: V3Photo;
@@ -68,6 +69,11 @@ export function EditPicture({
   grid?: GridMode;
   /** The recipe differs from the original look: the frame label says "Edited", else "Original". */
   edited?: boolean;
+  /**
+   * A programmatic zoom (Zoom to eye, Fit, 100%) is easing to its view (one ~200 ms transform transition, none under
+   * reduced motion): detail tiles are asked for once it settles.
+   */
+  easing?: boolean;
 }) {
   const { edit } = photo;
   const after = edit.afterUrl ?? null;
@@ -103,8 +109,8 @@ export function EditPicture({
   const content = pixels ? fittedSize(pixels, ratio) : { width: frame.width, height: frame.height };
   const most = maxScale(ratio);
   useEffect(() => {
-    if (pixels && frame.width > 0) onGeometry({ frame, pixels, ratio, content });
-  }, [pixels?.width, pixels?.height, frame.width, frame.height]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (pixels && frame.width > 0) onGeometry({ frame, pixels, ratio, content, shown: natural, dpr });
+  }, [pixels?.width, pixels?.height, frame.width, frame.height, natural?.width, natural?.height, dpr]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const zoomed = zoom.scale > 1.001;
   const percent = truePercent(zoom.scale, ratio);
@@ -127,8 +133,12 @@ export function EditPicture({
   }, [making]);
   const detailSaid = detailWords(detailProgress, clock);
   const screenSaid = screenWords({ zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0 });
+  // "Refining detail" from the moment full detail is needed until every visible tile is drawn (also while the edit it
+  // waits for is still being made); never when no tiles can be made (the screen words then say the copy is enlarged).
+  const refining = zoomedPast && !before && detailPossible(photo, detailProgress) && !(detail && covered);
 
   const render = renderWord(edit, Boolean(draft));
+  const shownWord = pictureWord({ render, detail: detailSaid, refining, before });
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
   const legend = overlayLegend(overlay, checks);
   const holdKeys = (on: boolean) => (event: React.KeyboardEvent) => {
@@ -159,7 +169,7 @@ export function EditPicture({
       <div className="v3-canvas-wrap">
         <PictureFrame zoom={zoom} onZoom={onZoom} onSwipe={onSwipe} onHold={after ? onBefore : undefined}
           className="v3-picture-frame v3-edit-canvas" busy={edit.status === 'developing' || edit.status === 'editing'}
-          swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
+          swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld} easing={easing}
           doubleTapScale={pixels ? Math.max(1.001, 1 / ratio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
           ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}>
           <div className="v3-canvas-content" style={contentStyle} aria-label={T.canvasLabel} role="img" {...pixelAttrs(source, sourcePx, upscale)}>
@@ -176,7 +186,8 @@ export function EditPicture({
               stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive}
               onProxy={(proxy) => { setProxySize(proxy ? { width: proxy.width, height: proxy.height } : null); onProxy?.(proxy); }} />
             {!before && detail && pixels && visible && (
-              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount} />
+              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} retry={retry} paused={easing}
+                onCovered={setCovered} onCount={setTileCount} />
             )}
             {!before && compare !== null && beforeUrl && (
               <>
@@ -221,8 +232,8 @@ export function EditPicture({
             : null;
         })()}
         {(after || draft) && (
-          <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
-            {detailSaid && !before ? detailSaid.word : render.word}
+          <span className="v3-render-word" data-render={shownWord.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
+            {shownWord.word}
           </span>
         )}
         {screenSaid && <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span>}
@@ -375,8 +386,10 @@ function readDevicePixelRatio(): number {
  * (onCovered) whether every visible tile has landed, so the words under the photo never claim detail that is not there.
  * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
  */
-function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCount }: {
+function DetailTiles({ engine, id, pixels, visible, seq, retry, paused = false, onCovered, onCount }: {
   engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number; retry: number; onCovered: (covered: boolean) => void;
+  /** A programmatic zoom is still easing to its view: ask once it settles. */
+  paused?: boolean;
   onCount?: (count: number) => void;
 }) {
   const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
@@ -386,7 +399,7 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCou
   useEffect(() => {
     let live = true;
     const wanted = rects.filter((r) => !tiles.has(`${r.x},${r.y}`));
-    if (!wanted.length) return undefined;
+    if (!wanted.length || paused) return undefined;
     const timer = window.setTimeout(() => {
       void engine.detailTiles(id, wanted).then((got) => {
         if (!live || !got.length) return;
@@ -398,10 +411,12 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCou
       });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, key, seq, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [engine, id, key, seq, retry, paused]); // eslint-disable-line react-hooks/exhaustive-deps
   // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
   const visibleCount = useMemo(() => tileRects(visible, pixels, undefined, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
-  const covered = rects.length > 0 && rects.length >= visibleCount && rects.every((r) => tiles.has(`${r.x},${r.y}`));
+  const drawn = rects.filter((r) => tiles.has(`${r.x},${r.y}`)).length;
+  const missing = Math.max(0, visibleCount - drawn);
+  const covered = rects.length > 0 && missing === 0;
   useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const tellCount = useRef(onCount);
@@ -409,7 +424,7 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCou
   useEffect(() => { tellCount.current?.(tiles.size); }, [tiles.size]);
   useEffect(() => () => tellCount.current?.(0), []);
   return (
-    <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size}>
+    <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size} data-missing={missing}>
       {[...tiles.values()].map(({ rect, bitmap }) => (
         <TileCanvas key={`${rect.x},${rect.y}`} bitmap={bitmap} style={{
           left: `${(rect.x / pixels.width) * 100}%`, top: `${(rect.y / pixels.height) * 100}%`,

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { V3Photo } from '../contract';
-import { pickStatus, renderWord } from './editStatus';
+import { detailPossible, detailWords, pickStatus, pictureWord, renderWord } from './editStatus';
 import { classifySwipeOn, classifyVerticalSwipe, clampPanTo, clampZoom, pinchScale, wheelScale } from './gestures';
 
 const photo = (status: string, confidence: 'high' | 'low' = 'high') => ({
@@ -58,4 +58,32 @@ test('readiness badge: only picks and best photos, Finding subject → Developin
   assert.equal(readinessBadge(pick(r({ develop: 'running', readyToEdit: false })))?.kind, 'developing');
   assert.equal(readinessBadge(pick(r({}), false, 'best'))?.kind, 'ready');
   for (const over of [{ subject: 'running' as const }, { develop: 'running' as const }, {}]) assert.ok(readinessBadge(pick(r(over)))!.word.length > 0);
+});
+
+// "Refining detail" from the moment full detail is needed (zoomed past the review picture) until every visible tile is
+// drawn: never "Exact" over an enlarged working copy (review of #2070, gap 3).
+test('picture word: Refining detail while zoomed past the review picture and tiles are missing, then Exact', () => {
+  const exact = renderWord({ status: 'ready', renderState: 'exact' }, false);
+  assert.deepEqual(pictureWord({ render: exact, detail: null, refining: false, before: false }), { word: 'Exact', state: 'exact' });
+  assert.deepEqual(pictureWord({ render: exact, detail: null, refining: true, before: false }), { word: 'Refining detail', state: 'refining' },
+    'before the engine has said anything (the short wait before asking, or an edit still being made)');
+  const making = detailWords({ id: 'a', progress: 0.1, step: 'developing', startedAt: 0 }, 4_000);
+  const said = pictureWord({ render: exact, detail: making, refining: true, before: false });
+  assert.equal(said.state, 'refining');
+  assert.match(said.word, /^Refining detail · .*4 s$/, 'what full detail is doing, never a frozen 0%');
+  const failed = detailWords({ id: 'a', progress: 0, step: 'failed', message: 'msgDetailFailed' }, 0);
+  assert.equal(pictureWord({ render: exact, detail: failed, refining: true, before: false }).state, 'failed', 'a failure is said, not "Refining"');
+  assert.deepEqual(pictureWord({ render: exact, detail: making, refining: true, before: true }), { word: 'Exact', state: 'exact' }, 'Before shows the before picture');
+});
+
+test('detail possible: not for an unreadable or unsupported photo, a failed edit, or full detail that failed', () => {
+  const p = (over: Record<string, unknown> = {}, status = 'ready') => ({ id: 'a', stage: 'measured', kind: 'jpeg', edit: { status }, ...over } as unknown as V3Photo);
+  assert.equal(detailPossible(p(), null), true);
+  assert.equal(detailPossible(p({}, 'editing'), null), true, 'an edit on its way: tiles come once it lands');
+  assert.equal(detailPossible(p({ stage: 'unreadable' }), null), false);
+  assert.equal(detailPossible(p({ kind: 'unsupported' }), null), false);
+  assert.equal(detailPossible(p({}, 'failed'), null), false);
+  assert.equal(detailPossible(p(), { id: 'a', progress: 0, step: 'failed', message: 'msgDetailFailed' }), false);
+  assert.equal(detailPossible(p(), { id: 'b', progress: 0, step: 'failed', message: 'msgDetailFailed' }), true, 'another photo\'s failure');
+  assert.equal(detailPossible(p(), { id: 'a', progress: 0.1, step: 'developing', startedAt: 0 }), true);
 });

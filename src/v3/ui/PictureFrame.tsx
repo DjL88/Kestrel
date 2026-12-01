@@ -9,7 +9,7 @@
  * Nothing is drawn over the picture: zoom level, Before/After and hints are shown by the caller beside it.
  * The maths is in `gestures.ts` (and `canvasView.ts` for Edit); this file only turns pointer events into it.
  */
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   DOUBLE_TAP_MS, HOLD_MS, ZOOM_DOUBLE_TAP, ZOOM_MAX, ZOOM_MIN, clampPan, clampPanTo, clampZoom, classifySwipeOn, pinchScale, wheelScale,
   withinSlop, zoomAbout, zoomStep, type Pan, type SwipeAxis,
@@ -50,7 +50,7 @@ const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => M
 
 export function PictureFrame({
   zoom, onZoom, onSwipe, onHold, className = '', busy, aspect, children, swipeAxis = 'x', maxScale = ZOOM_MAX, content = null,
-  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes,
+  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes, easing = false,
 }: {
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
@@ -77,6 +77,8 @@ export function PictureFrame({
   testId?: string;
   /** Pointer types a tool on the photo takes (a pen painting a brush mask): they never pan, zoom, swipe or hold. */
   ignorePointerTypes?: readonly string[];
+  /** Ease this change of zoom (a programmatic one: Zoom to eye, Fit, 100%) with one short transition; never a gesture. */
+  easing?: boolean;
 }) {
   const frame = useRef<HTMLDivElement | null>(null);
   const track = useRef<Track>({
@@ -248,6 +250,9 @@ export function PictureFrame({
     return undefined;
   }, [x, y, zoom.scale]);
   useEffect(() => () => { if (settle.current !== null) window.clearTimeout(settle.current); }, []);
+  // The eased transition (v3.css .is-easing) is set before paint, with the new transform, so the browser animates from
+  // the view on screen; a class, like is-moving, so React never rewrites the layer's other classes.
+  useLayoutEffect(() => { layer.current?.classList.toggle('is-easing', easing); }, [easing]);
   return (
     <div
       ref={(element) => { frame.current = element; frameRef?.(element); }}

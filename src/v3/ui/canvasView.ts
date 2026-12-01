@@ -132,6 +132,45 @@ export function panForNavigator(fx: number, fy: number, scale: number, frame: Si
   return clampCanvasPan(pan, s, frame, content, ratio);
 }
 
+/**
+ * The canvas as the Edit screen knows it: the frame, the original's pixels, the fit ratio, the fitted picture, and the
+ * working copy on screen (`shown`, the review picture's own pixels; null until it has loaded).
+ */
+export interface ViewGeometry { frame: Size; pixels: Size; ratio: number; content: Size; shown?: Size | null }
+
+export interface EyeZoomView {
+  scale: number;
+  pan: Pan;
+  /** The true percentage the view shows (what the words say), never above 100. */
+  percent: number;
+  /** Stopped short of 100% because no detail tiles can be made and the working copy holds no more pixels. */
+  capped: boolean;
+}
+
+/**
+ * Zoom to eye's view of `target` (picture fractions): 100% of the original's pixels, never more (owner, 30 Nov 2026: V2
+ * "landed too zoomed in"), never below fit (a small picture stays at fit, which is already 100%), and panned no further
+ * than the canvas allows, so an eye in a corner never leaves empty canvas beside the photo.
+ * When no detail tiles can be made (`tilesPossible` false: an unreadable photo, a failed edit or failed full detail), it
+ * stops where the working copy has one pixel per device pixel (`dpr`), so a copy is never stretched past its own pixels
+ * silently: `capped` says so. A working copy as large as the original is its real pixels, so 100% is kept. Pure.
+ */
+export function eyeZoomView(target: { x: number; y: number }, geometry: ViewGeometry, { dpr = 1, tilesPossible }: { dpr?: number; tilesPossible: boolean }): EyeZoomView {
+  const { frame, pixels, ratio, content, shown } = geometry;
+  let fraction = 1;
+  if (!tilesPossible) {
+    const density = ok(dpr) ? dpr : 1;
+    const holds = !shown || !ok(shown.width) || !ok(pixels.width) ? 0
+      : shown.width >= pixels.width ? 1
+        : shown.width / (pixels.width * density);
+    fraction = Math.min(1, holds);
+  }
+  const capped = fraction < 1 - 1e-9;
+  const scale = fraction > 0 ? scaleForPercent(fraction, ratio) : 1;
+  if (scale <= 1.001) return { scale: 1, pan: { x: 0, y: 0 }, percent: truePercent(1, ratio), capped };
+  return { scale, pan: panForNavigator(target.x, target.y, scale, frame, content, ratio), percent: truePercent(scale, ratio), capped };
+}
+
 /** Arrow keys on the navigator move the view by a tenth of the frame (Shift: half). */
 export function nudgePan(pan: Pan, key: string, big: boolean, frame: Size): Pan | null {
   const step = (big ? 0.5 : 0.1);
