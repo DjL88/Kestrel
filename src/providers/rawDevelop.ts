@@ -84,6 +84,54 @@ export async function developRawRgb16(file: Blob): Promise<ArrayBuffer> {
 }
 
 /**
+ * The app's native 16-bit develop (`develop_raw_rgb16`): desktop, phone and tablet apps (desktopShell.ts
+ * `hasNativeDevelop16`). For V3's develop service, which falls back to WebAssembly when this rejects (an older phone build
+ * without the command, or a file the native decoder refuses). The same picture as `developRaw16InBrowser`, byte for byte.
+ */
+export async function developRawRgb16Native(file: Blob): Promise<ArrayBuffer> {
+  const { parseRgb16 } = await import('../core/master16');
+  const { invoke } = await import('@tauri-apps/api/core');
+  let picture: ArrayBuffer;
+  try {
+    picture = await invoke<ArrayBuffer>('develop_raw_rgb16', new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
+  }
+  parseRgb16(picture, true);
+  return picture;
+}
+
+/**
+ * The app's native half-size 16-bit develop (`develop_raw_rgb16_half`, kestrel_raw::develop_rgb16_half_sized) for edit
+ * previews: the same picture as the WebAssembly half develop, byte for byte, and the full develop's size. The command
+ * answers the full width and height (two little-endian u32) and then the picture (`parseRgb16` layout).
+ */
+export async function developRawRgb16HalfNative(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
+  const { parseRgb16 } = await import('../core/master16');
+  const { invoke } = await import('@tauri-apps/api/core');
+  let answer: ArrayBuffer;
+  try {
+    answer = await invoke<ArrayBuffer>('develop_raw_rgb16_half', new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
+  }
+  return splitHalfAnswer(answer, parseRgb16);
+}
+
+/** The native half develop's answer: the full develop's size first, then the picture. Pure (rawDevelop.test.ts). */
+export function splitHalfAnswer(
+  answer: ArrayBuffer, check: (picture: ArrayBuffer, share: boolean) => unknown = () => undefined,
+): { picture: ArrayBuffer; fullSize: { width: number; height: number } | null } {
+  if (answer.byteLength < 16) throw new Error('This RAW file could not be developed.');
+  const view = new DataView(answer);
+  const width = view.getUint32(0, true);
+  const height = view.getUint32(4, true);
+  const picture = answer.slice(8);
+  check(picture, true);
+  return { picture, fullSize: width > 0 && height > 0 ? { width, height } : null };
+}
+
+/**
  * Experimental: decode a RAW file straight to a 16-bit TIFF, with none of the 8-bit JPEG intermediate `developRaw` uses.
  * No colour profile is embedded yet and Nikon High Efficiency files are not covered (no system-decoder fallback here), so
  * this is offered as an extra, clearly-labelled download next to the normal editor path, not a replacement for it.

@@ -25,7 +25,7 @@ mod external_edit;
 mod preview_cache;
 #[cfg(desktop)]
 mod import_io;
-#[cfg(desktop)]
+// Desktop, phones and tablets: the develop pool's memory figure (V3).
 mod resource_sample;
 #[cfg(desktop)]
 mod sftp;
@@ -427,7 +427,7 @@ async fn preview_cache_build(app: tauri::AppHandle, requests: Vec<preview_cache:
 }
 
 /// The machine's CPU load and free memory for the task scheduler (resource_sample.rs). Cheap: called every few seconds.
-#[cfg(desktop)]
+/// Desktop, phones and tablets.
 #[tauri::command]
 fn resource_sample(state: tauri::State<'_, resource_sample::Sampler>) -> Result<resource_sample::Sample, String> {
     state.sample().ok_or_else(|| "The system figures could not be read.".to_string())
@@ -504,8 +504,9 @@ async fn preview_cache_clear(app: tauri::AppHandle) -> Result<preview_cache::Usa
 }
 
 /// Develop a RAW file to its full-size 16-bit picture (width, height, then RGB16 samples; `kestrel_raw::rgb16_bytes`).
-/// The page runs InFlight's shared edit maths on it for the 16-bit export, exactly as the web build does.
-#[cfg(desktop)]
+/// The page runs InFlight's shared edit maths on it for the 16-bit export, exactly as the web build does. Also in the phone
+/// and tablet apps (V3's develop service, src/v3/engine/developService.ts): the same picture as the WebAssembly develop,
+/// byte for byte, on every core.
 #[tauri::command]
 async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
@@ -514,6 +515,30 @@ async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ip
         .await
         .map_err(|_| "This RAW file could not be read.".to_string())??;
     Ok(tauri::ipc::Response::new(picture))
+}
+
+/// The half-size 16-bit develop for edit previews (`kestrel_raw::develop_rgb16_half_sized`: each 2 × 2 sensor block one
+/// pixel, then the same As shot develop): the same picture as the WebAssembly half develop, byte for byte, about a quarter
+/// of the data to hand to the page. Answer: the full develop's width and height (two little-endian u32), then the picture
+/// in the `rgb16_bytes` layout. Sensors the half path does not cover come back at full size (the picture says its size).
+/// Desktop, phones and tablets (V3's develop service).
+#[tauri::command]
+async fn develop_raw_rgb16_half(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
+    let bytes = bytes.to_vec();
+    let answer = tauri::async_runtime::spawn_blocking(move || {
+        kestrel_raw::develop_rgb16_half_sized(&bytes).map(|(image, (full_width, full_height))| {
+            let picture = kestrel_raw::rgb16_bytes(&image);
+            let mut answer = Vec::with_capacity(8 + picture.len());
+            answer.extend_from_slice(&full_width.to_le_bytes());
+            answer.extend_from_slice(&full_height.to_le_bytes());
+            answer.extend_from_slice(&picture);
+            answer
+        })
+    })
+    .await
+    .map_err(|_| "This RAW file could not be read.".to_string())??;
+    Ok(tauri::ipc::Response::new(answer))
 }
 
 /// Experimental: develop a RAW file straight to a 16-bit TIFF (see `raw_precision.rs`). Nikon HE/HE* goes through the
@@ -628,8 +653,11 @@ pub fn run() {
         // Remembers which folders the person allowed, so a chosen sync or backup folder still works after a restart.
         .plugin(tauri_plugin_persisted_scope::init());
 
+    // Phones and tablets: the native 16-bit develop and the memory figure that sizes it (V3), beside the orientation call.
     #[cfg(mobile)]
-    let builder = builder.invoke_handler(tauri::generate_handler![set_landscape_allowed]);
+    let builder = builder
+        .manage(resource_sample::Sampler::new())
+        .invoke_handler(tauri::generate_handler![set_landscape_allowed, develop_raw_rgb16, develop_raw_rgb16_half, resource_sample]);
 
     // iOS: make the web view cover the whole window once the page has loaded and again when the window changes size
     // (turning the phone). Nothing in the page calls this any more (the old orientation provider went with the previous
@@ -670,7 +698,7 @@ pub fn run() {
         .manage(PtpUsbState::default())
         .manage(local_vision::VisionState::default())
         .manage(resource_sample::Sampler::new())
-        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove])
+        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_half, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove])
         .menu(|app| app_menu::build(app))
         .on_menu_event(|app, event| {
             let id = event.id().0.clone();

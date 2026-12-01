@@ -29,6 +29,13 @@ export const packDeviceTier = (): 'desktop' | 'phone' =>
 /** InFlight's RAW pipeline is compiled into this shell natively (Windows, macOS, Linux). Same code as the WebAssembly one. */
 export const hasNativeRaw = () => isDesktopApp() && !isMobileShell();
 
+/**
+ * The app's native 16-bit RAW develop (`develop_raw_rgb16`, crates/kestrel-raw) is here: the desktop app, and the phone
+ * and tablet apps since they carry kestrel-raw too. Only V3's develop service uses this; an older phone build without the
+ * command fails the call, and the develop service then falls back to WebAssembly (developService.ts).
+ */
+export const hasNativeDevelop16 = () => isDesktopApp();
+
 const extensionOf = (name: string) => name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
 
 /**

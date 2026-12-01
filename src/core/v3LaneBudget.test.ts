@@ -296,3 +296,12 @@ test('more than one develop only while the page\'s measured peak fits in half of
     assert.equal(developPoolSize({ route: 'wasm', cores: 16, deviceMemoryGB: gb, budget: coreBudget({ cores: 16, activity: { importing: false, editing: false, exporting: true } }) }).size, 1);
   }
 });
+
+test('a phone or tablet app develops natively, one photo at a time (phones stop apps that take too much memory)', () => {
+  const exportAlone = coreBudget({ cores: 8, activity: { importing: false, editing: false, exporting: true } });
+  for (const free of [2e9, 6e9, 12e9]) {
+    assert.equal(developPoolSize({ route: 'native', mobile: true, cores: 8, freeMemoryBytes: free, budget: exportAlone }).size, 1);
+  }
+  // The desktop app with the same memory may run two (12+ cores) as before.
+  assert.equal(developPoolSize({ route: 'native', cores: 16, freeMemoryBytes: 32e9, budget: coreBudget({ cores: 16, activity: { importing: false, editing: false, exporting: true } }) }).size, 2);
+});

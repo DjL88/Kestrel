@@ -136,3 +136,20 @@ test('the pipeline runs its own half develop only where edits use WebAssembly: n
   assert.equal(pipelineDevelops('native'), false, 'desktop app: its WebAssembly half develop would never be used');
   assert.equal(pipelineDevelops('none'), false);
 });
+
+test('the apps develop edit previews with the native half develop; when it fails, WebAssembly\'s half, once', async () => {
+  const half = { picture: new ArrayBuffer(24), fullSize: { width: 8256, height: 5504 } };
+  const ok = fakes(true, true);
+  const okCalls = ok.calls;
+  const withHalf: DevelopDeps = { ...ok.deps, developNativeHalf: async () => { okCalls.push('native-half'); return half; } };
+  assert.equal(await createDevelopService(withHalf).developHalf(raw, { timeoutMs: 1000 }), half);
+  assert.deepEqual(okCalls, ['native-half'], 'the full native develop is not used for a preview');
+
+  const failing = fakes(true, true);
+  const told: unknown[] = [];
+  const broken: DevelopDeps = { ...failing.deps, developNativeHalf: async () => { failing.calls.push('native-half'); throw new Error('unknown command'); } };
+  const fallback = await createDevelopService(broken).developHalf(raw, { timeoutMs: 1000, onFallback: (error) => told.push(error) });
+  assert.deepEqual(failing.calls, ['native-half', 'wasm-half:1000'], 'an older phone build without the command falls back to WebAssembly');
+  assert.equal(told.length, 1);
+  assert.deepEqual(fallback.fullSize, { width: 40, height: 30 });
+});

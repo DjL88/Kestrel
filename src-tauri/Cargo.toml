@@ -31,6 +31,14 @@ tauri-plugin-notification = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
+# InFlight's own RAW develop (crates/kestrel-raw) on every platform the app installs on: desktop, and phones and tablets
+# (Android, iOS), where V3 develops natively on every core instead of in the web view's WebAssembly (one core).
+kestrel-raw = { path = "../crates/kestrel-raw", default-features = false, features = ["parallel"] }
+rayon = "1"
+# Free memory and CPU load (src-tauri/src/resource_sample.rs), so heavy jobs run side by side only when the device has
+# room; on a phone or tablet it sizes the develops by the memory free. Only the system figures are read.
+sysinfo = { version = "0.40", default-features = false, features = ["system"] }
+
 [target.'cfg(target_os = "ios")'.dependencies]
 objc2 = "0.6"
 
@@ -41,8 +49,6 @@ tauri-plugin-process = "2"
 # starting another copy on the same projects.
 tauri-plugin-single-instance = "2"
 rawler = "0.8"
-kestrel-raw = { path = "../crates/kestrel-raw", default-features = false, features = ["parallel"] }
-rayon = "1"
 kestrel-vision = { path = "../crates/kestrel-vision" }
 # SFTP places (desktop only): pure Rust SSH on ring, host key pinned on first use.
 kestrel-sftp = { path = "../crates/kestrel-sftp" }
@@ -50,6 +56,3 @@ sha2 = "0.10"
 image = { version = "0.25", default-features = false, features = ["jpeg", "tiff", "png"] }
 # Tethered shooting over USB (PTP): the pipe only; the protocol is src/core/ptp.ts. Pure Rust, no libusb.
 nusb = "0.2"
-# Free memory and CPU load for the task scheduler (src-tauri/src/resource_sample.rs), so it can run several heavy jobs
-# at once only when the machine has room. Only the system figures are read, never other programs' details.
-sysinfo = { version = "0.40", default-features = false, features = ["system"] }
