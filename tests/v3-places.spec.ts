@@ -66,7 +66,7 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
   await page.getByRole('button', { name: /^Edit \d+ picks?\b/ }).click({ timeout: 60_000 });
   await expect.poll(() => currentPlace(page)).toBe('edit');
   await expect(placeButton(page, 'Edit')).toHaveAttribute('aria-current', 'page');
-  await placeButton(page, 'Share').click();
+  await placeButton(page, 'Export').click();
   await expect.poll(() => currentPlace(page)).toBe('share');
   await page.keyboard.press('e');
   await expect.poll(() => currentPlace(page)).toBe('edit');
@@ -79,9 +79,10 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
 
   if (phone) {
     // Settings and Keys are in the top bar's ⋯ menu on every place (the phone has no rail foot).
-    for (const name of ['Add', 'Choose', 'Edit', 'Share']) {
+    // The fourth place is called Export (owner, 1 Dec 2026); its internal name stays 'share'.
+    for (const [name, id] of [['Add', 'add'], ['Choose', 'choose'], ['Edit', 'edit'], ['Export', 'share']] as const) {
       await placeButton(page, name).click();
-      await expect.poll(() => currentPlace(page)).toBe(name.toLowerCase());
+      await expect.poll(() => currentPlace(page)).toBe(id);
       await page.getByTestId('v3-more-menu').click();
       await expect(page.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toBeVisible();
       await page.getByRole('menuitem', { name: 'Settings' }).click();
@@ -94,7 +95,7 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
     await expect(page.getByTestId('v3-more-menu-list')).toHaveCount(0);
     await expect(page.getByTestId('v3-more-menu')).toBeFocused();
     // Back on a phone goes one place towards Add.
-    await placeButton(page, 'Share').click();
+    await placeButton(page, 'Export').click();
     await page.getByTestId('v3-back').click();
     await expect.poll(() => currentPlace(page)).toBe('edit');
     // Back in Edit opens the picks grid, never Choose (section 9).
@@ -318,7 +319,7 @@ test('docking (V2 behaviour): the Edit panel docks right, left, floats and colla
   await expect(page.getByTestId('v3-dock-show')).toBeVisible();
   await expect(panel).toHaveCount(0);
   // Remembered: leaving Edit and coming back keeps it collapsed; a wide screen keeps its own choice (docked right).
-  await places(page).getByRole('button', { name: /^Share/ }).click();
+  await places(page).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => currentPlace(page)).toBe('share');
   await places(page).getByRole('button', { name: /^Edit/ }).click();
   await expect(page.getByTestId('v3-dock-show')).toBeVisible();

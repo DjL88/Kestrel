@@ -60,7 +60,7 @@ test('signed out and offline: add, choose, edit, share and Projects all work; no
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
   await page.getByRole('button', { name: /^Edit \d+ picks?\b/ }).click({ timeout: 60_000 });
   await expect.poll(() => currentPlace(page)).toBe('edit');
-  await placeButton(page, 'Share').click();
+  await placeButton(page, 'Export').click();
   await expect.poll(() => currentPlace(page)).toBe('share');
   // No account sheet ever opened by itself.
   await expect(page.getByTestId('v3-account-sheet')).toBeHidden();
