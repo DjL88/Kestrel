@@ -22,6 +22,8 @@ export const gd: AreaTranslation<typeof source> = {
   key: 'Iuchair API',
   keyOptional: 'Iuchair API (fàg falamh e airson modail air a’ choimpiutair seo)',
   keyHint: 'Air a cumail air an uidheam seo a-mhàin. Cha tèid i ann an lethbhreac-glèidhidh pròiseict idir.',
+  keyKeychain: 'Air a cumail ann an slabhraidh-iuchraichean an t-siostaim agad air an uidheam seo. Cha tèid i ann an lethbhreac-glèidhidh pròiseict idir.',
+  keySession: 'Air a cumail dìreach gus an dùin thu an taba no an aplacaid seo, agus an uair sin sgrìobhaidh tu a-rithist i. Cumaidh an aplacaid deasg i ann an slabhraidh-iuchraichean an t-siostaim agad an àite sin. Cha tèid i ann an lethbhreac-glèidhidh pròiseict idir.',
   model: 'Modail',
   modelAuto: 'Fàg falamh e gus modail freagarrach a thaghadh gu fèin-obrachail.',
   modelNeeded: 'Sgrìobh ainm a’ mhodail, mar a sheallas an solaraiche agad e.',

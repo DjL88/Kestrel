@@ -5,7 +5,7 @@ import {
   availableAiProviderKinds, consentFor, DEFAULT_AI_MODEL, destinationHost, normalisedOpenAiBaseUrl, staysOnThisComputer,
   type AiProviderKind, type AiProviderSettings,
 } from '../../../providers/aiProviders';
-import { forgetAiSettings, saveAiSettings } from '../../../providers/aiSettings';
+import { forgetAiSettings, saveAiSettings, useAiKeyPlace } from '../../../providers/aiSettings';
 import { useOnlineHelperShown, useUsableAiSettings } from '../../../providers/onlineHelperState';
 
 /** One tap fills in the address of a model running on this computer. */
@@ -21,7 +21,8 @@ const hint = 'mt-1 text-[0.6875rem] text-[var(--text-muted)]';
 
 /**
  * Bring your own AI, in V2 Settings: the person's own Gemini or Claude key, an OpenAI-compatible service, or a model on
- * this computer (Ollama, LM Studio). Kept on this device only and never put in a project backup. Nothing is sent until
+ * this computer (Ollama, LM Studio). The key is kept in the system keychain (desktop app) or for this session only, and
+ * never put in a project backup. Nothing is sent until
  * the person agrees, in the Assist panel, to the exact destination shown here.
  */
 export function AiProviderSetup() {
@@ -29,6 +30,7 @@ export function AiProviderSetup() {
   // is available to this account and the device is online. Otherwise it is simply not there.
   const helperShown = useOnlineHelperShown();
   const saved = useUsableAiSettings();
+  const keyPlace = useAiKeyPlace();
   const id = useId();
   const [editing, setEditing] = useState(!saved);
   const [kind, setKind] = useState<AiProviderKind>(saved?.kind ?? 'openai');
@@ -101,7 +103,7 @@ export function AiProviderSetup() {
       <div>
         <label className={label} htmlFor={`${id}-key`}>{kind === 'openai' ? t.keyOptional : t.key}</label>
         <input id={`${id}-key`} type="password" autoComplete="off" spellCheck={false} className={field} value={key} onChange={(event) => setKey(event.target.value)} />
-        <p className={hint}>{t.keyHint}</p>
+        <p className={hint} data-testid="v2-ai-key-place" data-place={keyPlace}>{keyPlace === 'keychain' ? t.keyKeychain : t.keySession}</p>
       </div>
       <div>
         <label className={label} htmlFor={`${id}-model`}>{t.model}</label>

@@ -126,7 +126,9 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
   const at = SHEET_HEIGHTS.indexOf(height);
   const step = (delta: number) => onHeight(SHEET_HEIGHTS[Math.max(0, Math.min(SHEET_HEIGHTS.length - 1, at + delta))]);
   return (
-    <button type="button" className="v3-esheet-grip" aria-label={T.sheetGrip} aria-valuetext={height} data-testid="v3-sheet-grip"
+    <>
+    <span id="v3-sheet-grip-height" className="v3-sr-only">{height}</span>
+    <button type="button" className="v3-esheet-grip" aria-label={T.sheetGrip} aria-describedby="v3-sheet-grip-height" data-testid="v3-sheet-grip"
       onClick={() => { if (!start.current) onHeight(SHEET_HEIGHTS[(at + 1) % SHEET_HEIGHTS.length]); }}
       onKeyDown={(event) => {
         if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); }
@@ -144,6 +146,7 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
       onPointerCancel={() => { start.current = null; }}>
       <span className="v3-esheet-grip-bar" aria-hidden="true" />
     </button>
+    </>
   );
 }
 

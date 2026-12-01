@@ -38,7 +38,10 @@ export function foundFrom(results: PipelineResults | null | undefined): V3Found 
   let subject: V3Found['subject'] = null;
   const outlined = results.mask?.source === 'model' ? outlineExtent(results.mask.alpha) : null;
   if (usable(outlined)) {
-    subject = { box: outlined, source: 'outline', confidence: results.mask?.alpha?.confidence ?? 'medium' };
+    const confidence = results.mask?.alpha?.confidence ?? 'medium';
+    subject = results.mask?.prompt === 'rough'
+      ? { box: outlined, source: 'outline', confidence: confidence === 'high' ? 'medium' : confidence, prompt: 'rough-box' }
+      : { box: outlined, source: 'outline', confidence };
   } else if (results.subject && usable(results.subject.box)) {
     const fused = results.subject;
     subject = fused.source === 'focus-point'

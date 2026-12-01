@@ -357,6 +357,26 @@ Then `curl -I https://storage.googleapis.com/kestrel-hosting-kestrel-models/bund
 
 **Fixed on the way.** Chromium will not store one 608 MB in-memory Blob: Cache Storage says "Unexpected internal error" and IndexedDB says "InvalidBlob", even with a 10 GB quota. The app then said "There is not enough room on this device". Windows' WebView2 is Chromium too. Pack files now stream into Cache Storage under a temporary key, and are kept under their real key only after size and SHA-256 pass (`src/providers/modelStore.ts` `putModelStream`). A store without Cache Storage keeps the old Blob path.
 
+**With the canonical pack (1 Dec 2026).** The owner uploaded the seven pinned files to the models bucket; `scripts/v3/fetch-v3-packs.ts` fetched every one from `bundled/<sha256>/` and each matched its pin. The opt-in spec ran on 15 CC0 photos in Chromium with all four packs (persistent profile, 4 cores). **Result: PASS (4.3 min).** Offline, nothing left the machine and no model file was fetched; every model answered from its device copy (labels, boxes and outline 3/3, species 2/2). Species took 17.6 s first, then a 7.4 s median. Chromium reached 5.4 GB RSS.
+
+| Photo (CC0) | Species named | Correct |
+| --- | --- | --- |
+| [White-throated dipper](https://commons.wikimedia.org/wiki/File:Cinclus_cinclus_Oulu_Finland_2021-02-12.jpg) | White-throated dipper (*Cinclus cinclus*), 0.99 | yes |
+| [Common kingfisher](https://commons.wikimedia.org/wiki/File:Alcedo_Atthis_881594.jpg) | Common kingfisher, 1.00 | yes |
+| [Red kite](https://commons.wikimedia.org/wiki/File:Rotmilan_(Milvus_milvus)_(53662507778).jpg) | Red kite, 1.00 | yes |
+| [Osprey](https://commons.wikimedia.org/wiki/File:Pandion_haliaetus_Liminka_Finland_2020-05-22.jpg) | Osprey, 1.00 | yes |
+| [Atlantic puffin](https://commons.wikimedia.org/wiki/File:Puffin_and_Green_(Unsplash).jpg) | Atlantic puffin, 0.96 | yes |
+| Robin, fox, distant grey heron (above) | European robin, Red fox, Grey heron | yes |
+| [Eurasian nuthatch](https://commons.wikimedia.org/wiki/File:Sitta_europaea891.jpg) | not named: no subject box and no labels, so species did not run | unknown |
+| [Common lizard](https://commons.wikimedia.org/wiki/File:Zootoca_vivipara_IMG_9280_01.jpg) | not named: BioCLIP 2 was not clear | unknown |
+| Airliner, Cessna 172, F-15J, sailplane, helicopter | never named (species skipped or no box) | yes |
+
+No wrong name on 15 photos; two unknowns. **Not tested:** the European rabbit (no CC0 photo of a live one was found) and the WWT Llanelli wetland birds beyond the heron. Every one of them is in the lists; they are listed by name in the PR.
+
+**UK names.** The pack ranks the UK list (UK names) first, then the IOC and world lists. Where the world name differs from the one used in Britain, `src/core/ukSpeciesNames.ts` shows the UK name, by scientific name: Common lizard, Great white egret, Brent goose and Reed warbler. White-throated dipper is in the same overlay because it joined the UK list after the pack was made. No pinned list changes. Tundra Swan is not renamed Bewick's swan: that is a subspecies the model cannot tell apart.
+
+**Aircraft the detector has no box for.** RF-DETR (COCO) has no helicopter class. When the labels say aircraft or helicopter and there is no finder box or AF point, SAM 2.1 is now prompted with a point at the centre of the classical subject, as it would be with an AF point. The classical box itself is often most of the frame (the rotor spans it) and is rightly refused. The helicopter now gets an outline, marked `prompt: 'rough-box'` and never above medium confidence; no class is invented. The sailplane was boxed by RF-DETR itself.
+
 ### BiRefNet-lite (fine subject edges, desktop and cloud runner only)
 | | |
 | --- | --- |

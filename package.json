@@ -8,6 +8,7 @@
     "build": "node scripts/check-source-parse.mjs && node scripts/fetch-bundled-models.mjs && vite build",
     "preview": "vite preview",
     "bench:v3": "node scripts/bench-v3-e2e.mjs",
+    "bench:desktop": "node scripts/bench-desktop.mjs",
     "clean": "rm -rf dist server.js",
     "model:species": "node scripts/fetch-species-model.mjs",
     "models:fetch": "node scripts/fetch-bundled-models.mjs",
@@ -72,6 +73,7 @@
     "vite": "^8.3.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@playwright/test": "^1.65.1",
     "@tauri-apps/cli": "^2.12.4",

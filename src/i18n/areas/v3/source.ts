@@ -30,9 +30,11 @@ import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
+import { ownAi } from './ownAi';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
+import { subjects } from './subjects';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -394,6 +396,7 @@ export const source = {
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
   ...cloudAnalyse,
+  ...ownAi,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
@@ -403,4 +406,6 @@ export const source = {
   ...styleLearn,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
   ...projectAdd,
+  // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
+  ...subjects,
 };
