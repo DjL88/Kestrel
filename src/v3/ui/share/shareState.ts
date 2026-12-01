@@ -127,6 +127,11 @@ export interface SharePrefs {
   file: V3ExportFormat;
   quality: number;
   overlayCopy: boolean;
+  /**
+   * "Include camera details" in saved JPEGs, per project (key: project id, '' with no project): off unless the person
+   * turned it on for that project (P0.6). Read with `cameraDetailsFor`, changed with `cameraDetailsPatch`.
+   */
+  cameraDetails: Record<string, boolean>;
   presets: OverlayPreset[];
   marks: LibraryMark[];
   /** "Save as": each file on its own, or one ZIP (V2's Save as ZIP). */
@@ -136,7 +141,28 @@ export interface SharePrefs {
 }
 
 const KEY = 'inflight.v3.share';
-const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, presets: [], marks: [], into: 'files', platformSize: false };
+/** Projects whose camera-details choice is kept (the most recent ones; others fall back to off). */
+const MAX_PROJECT_CHOICES = 200;
+
+function cleanCameraDetails(value: unknown): Record<string, boolean> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const kept = Object.entries(value as Record<string, unknown>).filter(([id, on]) => on === true && id.length <= 100);
+  return Object.fromEntries(kept.slice(-MAX_PROJECT_CHOICES).map(([id]) => [id, true]));
+}
+
+/** Whether saved JPEGs of project `projectId` include camera details: only when turned on for that project. */
+export function cameraDetailsFor(prefs: SharePrefs, projectId: string | null | undefined): boolean {
+  return prefs.cameraDetails[projectId ?? ''] === true;
+}
+
+/** The prefs patch that turns camera details on or off for project `projectId` only. */
+export function cameraDetailsPatch(prefs: SharePrefs, projectId: string | null | undefined, on: boolean): Partial<SharePrefs> {
+  const next = { ...prefs.cameraDetails };
+  delete next[projectId ?? ''];
+  if (on) next[projectId ?? ''] = true;
+  return { cameraDetails: cleanCameraDetails(next) };
+}
+const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails: {}, presets: [], marks: [], into: 'files', platformSize: false };
 
 function readPrefs(): SharePrefs {
   try {
@@ -146,6 +172,7 @@ function readPrefs(): SharePrefs {
       file: raw.file === 'tiff16' ? 'tiff16' : 'jpeg',
       quality: Number.isFinite(raw.quality) ? Math.min(100, Math.max(50, Math.round(raw.quality!))) : 92,
       overlayCopy: raw.overlayCopy !== false,
+      cameraDetails: cleanCameraDetails(raw.cameraDetails),
       presets: Array.isArray(raw.presets)
         ? raw.presets.slice(0, 30).filter((p) => p && typeof p.name === 'string').map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 60), block: readRowsBlock(p.block) }))
         : [],

@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -50,7 +51,7 @@ async function drawnJpeg(page: Page) {
 }
 
 async function openSettings(page: Page) {
-  await page.getByTestId('v3-settings-button').click();
+  await openV3Settings(page);
   await expect(page.getByTestId('v3-settings')).toBeVisible();
 }
 

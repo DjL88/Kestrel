@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 
 /**
  * Settings › Auto Correct (owner, 1 Dec 2026): camera and lens names tidied for display ("NIKON Z 8" → "Nikon Z8").
@@ -9,15 +10,9 @@ import { expect, test, type Page } from '@playwright/test';
  * is a synthetic JPEG whose EXIF says NIKON CORPORATION / NIKON Z 8 / NIKKOR Z 400mm f/4.5 VR S.
  */
 
-/** Settings: on a phone it is in the top bar's ⋯ menu, on a computer in the rail. */
+/** Settings is in the account menu on every layout (AccountMenu.tsx). */
 async function openSettings(page: Page) {
-  const more = page.getByTestId('v3-more-menu');
-  if (await more.isVisible()) {
-    await more.click();
-    await page.getByRole('menuitem', { name: 'Settings' }).click();
-  } else {
-    await page.getByTestId('v3-settings-button').click();
-  }
+  await openV3Settings(page);
   await expect(page.getByTestId('v3-settings')).toBeVisible();
   const section = page.getByTestId('v3-auto-correct');
   await section.scrollIntoViewIfNeeded();

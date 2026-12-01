@@ -1,4 +1,5 @@
 import { expect, test, type Download, type Page } from '@playwright/test';
+import { openV3Settings } from './v3-menu-helpers';
 import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
@@ -165,7 +166,7 @@ test.describe('hybrid pipeline', () => {
     await card.getByTestId('v3-stage-consent-always').click();
     await expect(card).toBeHidden();
     // Settings shows it in plain words, with a Revoke.
-    await page.getByTestId('v3-settings-button').click();
+    await openV3Settings(page);
     const list = page.getByTestId('v3-cloud-always-list');
     await expect(list).toContainText(`Edit previews at ${host}, since`);
     // Kept on this device with its words.
@@ -182,7 +183,7 @@ test.describe('hybrid pipeline', () => {
     test.skip(testInfo.project.name === 'phone', 'covered on desktop');
     await page.goto('/v3.html');
     await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-    await page.getByTestId('v3-settings-button').click();
+    await openV3Settings(page);
     const stages = page.getByTestId('v3-cloud-stages');
     await expect(page.getByTestId('v3-cloud-stage-develop-half')).toBeDisabled();
     await expect(page.getByTestId('v3-cloud-stage-develop-half')).not.toBeChecked();

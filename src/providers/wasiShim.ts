@@ -87,6 +87,9 @@ interface RawExports {
   kr_full_width?(): number;
   kr_full_height?(): number;
   kr_sensor_mode(pointer: number, length: number, fileLength: number): number;
+  /** The recovery develop and its exposure offset; binaries built before them don't have them. */
+  kr_develop16_recovery?(pointer: number, length: number, evMilli: number, half: number): number;
+  kr_recovery_offset?(pointer: number, length: number): number;
   /** InFlight's JPEG encoder (kestrel_raw::jpeg_encode); binaries built before it don't have it. */
   kr_encode_jpeg16?(pointer: number, length: number, quality: number): number;
   kr_result_pointer(): number;
@@ -160,6 +163,17 @@ export interface RawWasm {
   /** Let the open photo go. */
   regionClose(): void;
   sensorMode(prefix: Uint8Array, fileLength: number): WasmSensorMode;
+  /**
+   * How far a recovery develop would lower this RAW's exposure, in EV (0 to -3, in 1/8 EV steps; 0 = nothing recorded
+   * above white). Null from a binary built before it, or for a file it could not read.
+   */
+  recoveryOffset(file: Uint8Array): number | null;
+  /**
+   * The recovery develop (crates/kestrel-raw/src/highlight_fill.rs): the default develop with the band it rounds to
+   * pure white refilled from a develop `ev` darker. Same layout and size facts as `develop16` / `develop16Half`. Null
+   * from a binary built before it.
+   */
+  develop16Recovery(file: Uint8Array, ev: number, half: boolean): HalfDevelop | null;
   /**
    * InFlight's JPEG of a 16-bit picture (`develop16`'s layout) at quality 1..100: the same bytes as
    * src/core/jpegEncode.ts and the native `inflight-jpeg`. Null from a binary built before the encoder.
@@ -275,6 +289,21 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
     regionSize: () => ({ width: raw.kr_region_width?.() ?? 0, height: raw.kr_region_height?.() ?? 0 }),
     regionClose: () => raw.kr_region_close?.(),
     memoryBytes: () => raw.memory.buffer.byteLength,
+    recoveryOffset(file) {
+      if (!raw.kr_recovery_offset) return null;
+      const milli = withInput(file, (pointer) => raw.kr_recovery_offset!(pointer, file.length));
+      return milli === -2147483648 ? null : milli / 1000;
+    },
+    develop16Recovery(file, ev, half) {
+      if (!raw.kr_develop16_recovery) return null;
+      // Thousandths of an EV, the recipe's own precision, so web, desktop and the service develop the same picture.
+      const milli = Math.max(-3000, Math.min(0, Math.round(ev * 1000)));
+      const picture = run(file, (pointer, length) => raw.kr_develop16_recovery!(pointer, length, milli, half ? 1 : 0));
+      const width = raw.kr_full_width?.() ?? 0;
+      const height = raw.kr_full_height?.() ?? 0;
+      // No region-develop settings: the detail view's region develop is the default develop, not this one.
+      return { picture, fullSize: width > 0 && height > 0 ? { width, height } : pictureSize(picture), settings: null };
+    },
     encodeJpeg16(picture, quality) {
       return encodeInto(picture.length, quality, (pointer) => new Uint8Array(raw.memory.buffer, pointer, picture.length).set(picture));
     },

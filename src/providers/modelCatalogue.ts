@@ -4,7 +4,7 @@ import { EMBED_MODEL } from '../core/visualSimilarity';
 import { GATE_MODEL } from '../core/categoryGate';
 import { SPECIES_MODEL, centreSquare } from '../core/speciesModel';
 import { PHOTO_CHECK_PACK, PHOTO_CHECK_REVISION } from '../core/photoCheckPack';
-import { BIOCLIP2, BIREFNET_LITE, EFFICIENTSAM_TI, NAFNET_W32, RFDETR_NANO, SAM21_TINY, SIGLIP2_BASE, optionalModelConfigured, type OptionalModel } from '../core/optionalModels';
+import { BIOCLIP2, BIREFNET_LITE, EFFICIENTSAM_TI, NAFNET_W32, RFDETR_NANO, RTMPOSE_AP10K, SAM21_TINY, SIGLIP2_BASE, optionalModelConfigured, type OptionalModel } from '../core/optionalModels';
 import { NAFNET_TILE } from '../core/nafnet';
 import { SUBJECT_MASK_STAND_IN } from '../core/subjectStandIn';
 import { bundledModelUrl } from './bundledModelAssets';
@@ -23,7 +23,7 @@ import modelManifest from '../../scripts/models/manifest.json';
  */
 export type ModelPlace = 'built-in' | 'downloaded' | 'not-downloaded' | 'not-offered';
 
-export type ModelRole = 'detector' | 'detectorTandem' | 'mask' | 'fineEdges' | 'tapSelect' | 'species' | 'speciesCheck' | 'gate' | 'similarity' | 'photoCheck' | 'markings' | 'denoise';
+export type ModelRole = 'detector' | 'detectorTandem' | 'mask' | 'fineEdges' | 'tapSelect' | 'species' | 'speciesCheck' | 'gate' | 'similarity' | 'photoCheck' | 'markings' | 'denoise' | 'eyes';
 
 export interface CatalogueFile {
   /** The id its timings are recorded under (modelStats). */
@@ -254,6 +254,18 @@ export const MODEL_CATALOGUE: readonly CatalogueEntry[] = [
       model: SIGLIP2_BASE,
       download: async (onProgress, signal) => (await import('./v3Models/gate')).downloadV3Pack(SIGLIP2_BASE.id, onProgress, signal),
       remove: async () => (await import('./v3Models/gate')).removeV3Pack(SIGLIP2_BASE.id),
+    },
+  },
+  {
+    // V3 Zoom to eye's animal eyes (owner decision 1 Dec 2026). Timed in use (tests/v3-eye-model-real.spec.ts); no
+    // memory figure measured in the app's WebAssembly runtime yet, so none is shown.
+    id: RTMPOSE_AP10K.id, name: 'RTMPose-m AP-10K (animal eyes)', role: 'eyes', version: '7a041aa1', licence: RTMPOSE_AP10K.licence,
+    files: packFiles(RTMPOSE_AP10K), peakMemory: null, v3Only: true,
+    place: () => packPlace(RTMPOSE_AP10K),
+    pack: {
+      model: RTMPOSE_AP10K,
+      download: async (onProgress, signal) => (await import('./v3Models/gate')).downloadV3Pack(RTMPOSE_AP10K.id, onProgress, signal),
+      remove: async () => (await import('./v3Models/gate')).removeV3Pack(RTMPOSE_AP10K.id),
     },
   },
 ];

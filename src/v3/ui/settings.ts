@@ -23,7 +23,7 @@ export const OVERLAY_HEX: Record<OverlayColour, string> = {
   copper: '#e8743c', blue: '#4ea8de', yellow: '#f2d14b', magenta: '#d65db1', white: '#ffffff',
 };
 
-export interface GestureSwitches { swipe: boolean; pinch: boolean; doubleTap: boolean; hold: boolean }
+export interface GestureSwitches { swipe: boolean; pinch: boolean; doubleTap: boolean; hold: boolean; twoFingerTap: boolean }
 
 export interface V3Settings {
   theme: ThemeChoice;
@@ -47,7 +47,7 @@ export const DEFAULT_SETTINGS: V3Settings = {
   calmReadouts: false,
   leftHanded: false,
   overlay: { colour: 'copper', style: 'tint' },
-  gestures: { swipe: true, pinch: true, doubleTap: true, hold: true },
+  gestures: { swipe: true, pinch: true, doubleTap: true, hold: true, twoFingerTap: true },
   controls: DEFAULT_CONTROLS,
   autoEditAll: true,
 };
@@ -72,6 +72,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     gestures: {
       swipe: bool(gestures.swipe, d.gestures.swipe), pinch: bool(gestures.pinch, d.gestures.pinch),
       doubleTap: bool(gestures.doubleTap, d.gestures.doubleTap), hold: bool(gestures.hold, d.gestures.hold),
+      twoFingerTap: bool(gestures.twoFingerTap, d.gestures.twoFingerTap),
     },
     controls: value.controls === undefined ? d.controls : sanitiseControls(value.controls),
     autoEditAll: bool(value.autoEditAll, d.autoEditAll),

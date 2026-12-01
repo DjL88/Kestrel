@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
 import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
+import type { AccountMenuActions } from './AccountMenu';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { AddScreen } from './AddScreen';
@@ -221,6 +222,12 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (now.photos.length > 0) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
+    } else if (open && open.photoCount === 0 && name) {
+      // Named before any photos and then named again (the file picker was closed): the empty shoot takes the new name,
+      // never a second empty one.
+      projects.rename(open.id, name);
+      setPlace('add');
+      return;
     }
     projects.create(name);
     setPlace('add');
@@ -235,6 +242,22 @@ export default function App({ engine }: { engine: V3Engine }) {
   const signOut = useCallback(() => {
     void account.signOut().then((ok) => tell(ok ? 'done' : 'error', ok ? T.accountSignedOutDone : T.accountSignOutFailed));
   }, [account, tell]);
+
+  // The account menu at the rail's foot (and the phone's ⋯): Settings, Keyboard shortcuts, Language, About, Sign in.
+  const openSettingsAt = useCallback((id: string) => {
+    setSheet('settings');
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
+  }, [setSheet]);
+  const menu: AccountMenuActions = {
+    signedInName: account.profile ? (nameOf ?? '') : null,
+    isMac,
+    onSettings: () => setSheet('settings'),
+    onKeys: () => setSheet('keys'),
+    onLanguage: () => openSettingsAt('v3-set-language'),
+    onAbout: () => openSettingsAt('v3-set-about'),
+    onSignIn: () => setSheet('account'),
+    onSignOut: signOut,
+  };
 
   // Messages when reading finishes: how many were read, and (until dismissed) how many could not be opened.
   const wasReading = useRef(false);
@@ -312,6 +335,7 @@ export default function App({ engine }: { engine: V3Engine }) {
   }), [layout, commands, docks, tell, primarySlot, titleSlot]);
 
   const phone = layout === 'phone';
+  const phoneEditTop = phone && place === 'edit';
   const style = { '--v3-text-scale': String(settings.textScale) } as CSSProperties;
   return (
     <ShellContext.Provider value={shell}>
@@ -329,7 +353,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         style={style}
       >
         <a className="v3-skip" href="#v3-main">{T.skipToMain}</a>
-        {!phone && <Rail props={navProps} onKeys={() => setSheet('keys')} onSettings={() => setSheet('settings')} />}
+        {!phone && <Rail props={navProps} menu={menu} side={settings.leftHanded ? 'left' : 'right'} />}
         <div className="v3-shell-column">
           <TopBar
             layout={layout}
@@ -339,11 +363,11 @@ export default function App({ engine }: { engine: V3Engine }) {
             onBack={phone && backPlace(place) ? back : null}
             backLabel={T.back}
             saveState={saveStateOf(snapshot)}
-            undo={phone ? null : undo}
+            // Phone Edit (owner, 1 Dec): Undo, Redo and Share move up into the top bar, so the photo gets the thumb row's room.
+            undo={phone && !phoneEditTop ? null : undo}
             titleSlot={setTitleSlot}
-            primarySlot={phone ? null : setPrimarySlot}
-            onKeys={() => setSheet('keys')}
-            onSettings={() => setSheet('settings')}
+            primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
+            menu={menu}
           />
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
@@ -361,7 +385,8 @@ export default function App({ engine }: { engine: V3Engine }) {
                       carryOn={carryOn}
                       project={openProjectName}
                       newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
-                      onNewProject={content.photos > 0 ? (name) => { newProject(name); pickers.current?.openFiles(); } : undefined}
+                      // From an empty Add too (release walkthrough, 1 Dec): name the shoot first, then pick its photos.
+                      onNewProject={(name) => { newProject(name); pickers.current?.openFiles(); }}
                       projects={<ProjectsHome
                       state={projects.state}
                       photosOpen={content.photos}
@@ -379,11 +404,11 @@ export default function App({ engine }: { engine: V3Engine }) {
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
-                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} />}
+                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
-          {phone && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
+          {phone && !phoneEditTop && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
           <CloudOfferCard snapshot={snapshot} onSettings={() => {
             setSheet('settings');
             setTimeout(() => document.getElementById('v3-set-cloud')?.scrollIntoView({ block: 'start' }), 50);
