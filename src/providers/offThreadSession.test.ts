@@ -120,3 +120,42 @@ test('letting a model go ends its worker (its memory comes back), refuses later 
   assert.equal(lost, 0);
   await assert.rejects(session.run({ input: { data: new Float32Array([1]), dims: [1, 1] } }), /let go/);
 });
+
+test('a worker given threads that never loads (helpers that cannot start) is given up, and the model loads on one thread', async () => {
+  const workers: { threads: number; worker: FakeWorker }[] = [];
+  const start = () => {
+    const worker = new FakeWorker();
+    const post = worker.postMessage.bind(worker);
+    worker.postMessage = (message) => {
+      const threads = (message as { ort?: { threads?: number } }).ort?.threads ?? 1;
+      workers.push({ threads, worker });
+      if (message.type === 'init' && threads > 1) return; // hangs at 0% CPU, as onnxruntime did with nested workers
+      post(message);
+    };
+    return worker as unknown as Worker;
+  };
+  const session = await createOffThreadSession('test-threads-hang', new Uint8Array([1]), {
+    startWorker: start, plan: { threads: 4, executionProviders: ['wasm'] }, threadedLoadLimitMs: 50,
+  });
+  assert.equal(session.where, 'worker');
+  assert.deepEqual(workers.map((w) => w.threads), [4, 1]);
+  assert.equal(workers[0].worker.terminated, true, 'the stuck worker is ended');
+  const out = await session.run({ input: { data: new Float32Array([1, 2]), dims: [2] } });
+  assert.deepEqual([...out.output.data], [2, 4]);
+  session.release();
+});
+
+test('a worker given threads that loads is kept on its threads', async () => {
+  const threads: number[] = [];
+  const session = await createOffThreadSession('test-threads-ok', new Uint8Array([1]), {
+    startWorker: () => {
+      const worker = new FakeWorker();
+      const post = worker.postMessage.bind(worker);
+      worker.postMessage = (message) => { if (message.type === 'init') threads.push((message as { ort?: { threads?: number } }).ort?.threads ?? 1); post(message); };
+      return worker as unknown as Worker;
+    },
+    plan: { threads: 3, executionProviders: ['wasm'] }, threadedLoadLimitMs: 1000,
+  });
+  assert.deepEqual(threads, [3]);
+  session.release();
+});

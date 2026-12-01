@@ -458,6 +458,14 @@ export function receiptText(receipt: ProcessingReceipt): string {
  */
 export type PipelineStage = 'measure' | 'cull' | 'develop-half' | 'develop-full' | 'analyse' | 'export';
 export const PIPELINE_STAGES: readonly PipelineStage[] = ['measure', 'cull', 'develop-half', 'develop-full', 'analyse', 'export'];
+/**
+ * Stages that always run on this device, whatever a service lists: import and culling measure a ≤512 px preview with
+ * classical maths in tens of milliseconds, less than sending it would take. No switch in Settings can send them, so the
+ * router answers `stage-off` for them before it looks at the connection or the service.
+ */
+export const DEVICE_ONLY_STAGES: ReadonlySet<PipelineStage> = new Set<PipelineStage>(['measure', 'cull']);
+/** The stages that may run on the processing service (V3's cloud contract): every stage but `DEVICE_ONLY_STAGES`. */
+export const CLOUD_CAPABLE_STAGES: readonly PipelineStage[] = PIPELINE_STAGES.filter((stage) => !DEVICE_ONLY_STAGES.has(stage));
 
 /** What the connectivity provider (src/providers/connectivity.ts) knows right now. */
 export interface ConnectionState {
@@ -554,7 +562,7 @@ export function serviceOffers(service: ProcessingServiceAbout | null, stage: Pip
 
 /**
  * Where one item of one stage runs. Pure. The cloud is chosen only when every one of these holds, in this order:
- * cloud processing on with an address; this stage switched on; a network and a service not known to be unreachable; a
+ * cloud processing on with an address; this stage may use the cloud at all (never `measure` or `cull`) and is switched on; a network and a service not known to be unreachable; a
  * consent that covers the item; the service offers the stage (and, for `analyse`, the model); the item can go (RAW stages
  * take RAW files within the service's size limit); and it is estimated clearly faster, sending and receiving included
  * (`breakEven`'s margin, the same rule as cloud saves). The photo on screen also needs a service that answered recently,
@@ -564,7 +572,7 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const here = (reason: RouteReason, deviceMs: number | null = null, cloudMs: number | null = null): StageRoute => ({ place: 'device', reason, deviceMs, cloudMs, timeoutMs: null });
   const { settings, service, connection } = context;
   if (!settings.cloudEnabled || !settings.endpoint) return here('off');
-  if (context.stages[stage] !== true) return here('stage-off');
+  if (DEVICE_ONLY_STAGES.has(stage) || context.stages[stage] !== true) return here('stage-off');
   // The connection first: a photo that could not have gone anyway says so, rather than "not confirmed".
   if (!connection.online) return here('offline');
   if (connection.service === 'unreachable') return here('unreachable');
