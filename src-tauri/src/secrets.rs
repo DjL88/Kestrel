@@ -6,6 +6,7 @@
 //! overwrite another program's entries. A value is never logged, never put in an error message and never returned by
 //! anything but `secret_get`. Desktop only: on a phone or tablet the page keeps the key for this session only
 //! (`src/providers/secretStore.ts`) until the iOS Keychain / Android Keystore are wired.
+#![cfg_attr(mobile, allow(dead_code))]
 
 /// The service name every entry is filed under in the credential store.
 pub const SERVICE: &str = "app.kestrel.desktop";
