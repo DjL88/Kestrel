@@ -22,8 +22,11 @@ import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, sy
 import { join, resolve } from 'node:path';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { memoryCell } from './bench-v3-measures.mjs';
 
-const root = resolve(new URL('..', import.meta.url).pathname);
+// fileURLToPath, not URL.pathname: on Windows the pathname is /E:/... and resolve() turned it into E:\E:\...
+const root = fileURLToPath(new URL('..', import.meta.url));
 const argv = process.argv.slice(2);
 const flag = (name) => argv.includes(`--${name}`);
 const opt = (name, fallback) => { const i = argv.indexOf(`--${name}`); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback; };
@@ -129,7 +132,23 @@ function rows(r) {
     out.push(['Edit → from the sensor', `${s(one.sensorMs)}${one.sensorSource ? ` (${one.sensorSource})` : ''}`]);
     out.push(['Edit → Exact RAW', `${s(one.exactRawMs)}${one.exactSource ? ` (${one.exactSource})` : ''}`]);
     out.push(['100% → detail done', `${s(one.detailMs)}${one.detailTiles ? ` (${one.detailTiles} tiles)` : ''}`]);
+    const d = r.drag;
+    if (d?.error) out.push(['Exposure drag at Fit', `not measured: ${d.error}`]);
+    else if (d) {
+      out.push(['Exposure drag at Fit: handling per input event p50 / p90 / max', `${d.handlingP50Ms ?? '—'} / ${d.handlingP90Ms ?? '—'} / ${d.handlingMaxMs ?? '—'} ms over ${d.inputEvents} events in ${s(d.dragMs)}`]);
+      out.push(['Exposure drag: browser frames / picture redraws while held', `${d.browserFrames} (${d.framesPerSecond} a second) / ${d.pictureDrafts}${d.gpu ? `; GPU: ${d.gpu}` : ''}`]);
+      out.push(['Exposure drag: let go → Exact', s(d.exactAfterReleaseMs)]);
+      const j = d.jobsDuringDrag ?? {};
+      out.push(['Exposure drag: jobs while held (develop, exact, analyse, detail)', `${d.anyJobDuringDrag ? 'yes' : 'none'} (${j.develop ?? 0}, ${j.exact ?? 0}, ${j.analyse ?? 0}, ${j.detail ?? 0})`]);
+    }
+    for (const m of r.memory ?? []) out.push([`Memory at ${m.stage}`, memoryCell(m)]);
     out.push(['Save this photo (full size)', `${s(one.exportMs)} · ${one.exportFiles} file(s), ${mb(one.exportBytes)}${one.exportSha256 ? `, sha ${one.exportSha256}` : ''}`]);
+  }
+  const c = r.cull;
+  if (c?.error) out.push(['Choose: arrow → next photo painted', `not measured: ${c.error}`]);
+  else if (c) {
+    const ms = (v) => (v === null || v === undefined ? '—' : `${v} ms`);
+    out.push(['Choose: arrow → next photo painted, median / p90 / max', `${ms(c.medianMs)} / ${ms(c.p90Ms)} / ${ms(c.maxMs)} (${c.painted} of ${c.presses} keys; ${Object.entries(c.views).map(([k, v]) => `${k} ${v}`).join(', ')})`]);
   }
   for (const sc of r.importScale ?? []) {
     const n = `${sc.files} files (${sc.raws} NEF, ${sc.jpegs} JPEG)`;
