@@ -235,11 +235,24 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
     const exportAfter = await pixels(after), exportBefore = await pixels(before);
     const H = Math.min(screenAfter.H, exportAfter.H);
     const luma = (d: Uint8ClampedArray, i: number) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
+    // Compared over 8 × 8 blocks: the on-screen preview differs from render to render by fine texture everywhere (seen in
+    // the saved change pictures), which is not where the mask is; block means keep the mask's shape and strength.
+    const B = 8, BW = Math.floor(W / B), BH = Math.floor(H / B);
+    const blockChange = (after: Uint8ClampedArray, before: Uint8ClampedArray) => {
+      const out = new Float32Array(BW * BH);
+      for (let by = 0; by < BH; by += 1) for (let bx = 0; bx < BW; bx += 1) {
+        let sum = 0;
+        for (let y = by * B; y < by * B + B; y += 1) for (let x = bx * B; x < bx * B + B; x += 1) sum += luma(after, y * W + x) - luma(before, y * W + x);
+        out[by * BW + bx] = sum / (B * B);
+      }
+      return out;
+    };
+    const screenChange = blockChange(screenAfter.data, screenBefore.data);
+    const exportChange = blockChange(exportAfter.data, exportBefore.data);
     let outsideScreen = 0, outsideExport = 0;
     let inside = 0, sumScreen = 0, sumExport = 0, sumGap = 0, outsideGap = 0, outside = 0, agree = 0;
-    for (let i = 0; i < W * H; i += 1) {
-      const onScreen = luma(screenAfter.data, i) - luma(screenBefore.data, i);
-      const inExport = luma(exportAfter.data, i) - luma(exportBefore.data, i);
+    for (let i = 0; i < BW * BH; i += 1) {
+      const onScreen = screenChange[i], inExport = exportChange[i];
       if (onScreen > 8) {
         inside += 1; sumScreen += onScreen; sumExport += inExport; sumGap += Math.abs(onScreen - inExport);
         if (inExport > 4) agree += 1;
@@ -265,13 +278,13 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
     };
     return {
       pictures,
-      size: [W, H], share: inside / (W * H), screenLift: inside ? sumScreen / inside : 0, exportLift: inside ? sumExport / inside : 0,
+      size: [BW, BH], share: inside / (BW * BH), screenLift: inside ? sumScreen / inside : 0, exportLift: inside ? sumExport / inside : 0,
       gapInside: inside ? sumGap / inside : 0, gapOutside: outside ? outsideGap / outside : 0, screenOutside: outside ? outsideScreen / outside : 0, exportOutside: outside ? outsideExport / outside : 0, agree: inside ? agree / inside : 0,
     };
   }, { after: masked.bytes.toString('base64'), before: unmaskedExport.bytes.toString('base64') });
   for (const [name, b64] of Object.entries(parity.pictures)) writeFileSync(test.info().outputPath(`mask-${name}.png`), Buffer.from(b64, 'base64'));
   log(`mask pictures in ${test.info().outputDir}`);
-  log(`mask parity at ${parity.size.join('×')}: the Oval lifted ${Math.round(parity.share * 100)}% of the picture by ${parity.screenLift.toFixed(1)} levels on screen and ${parity.exportLift.toFixed(1)} in the export; ${Math.round(parity.agree * 100)}% of those pixels lifted in the export too; mean gap ${parity.gapInside.toFixed(2)} inside, ${parity.gapOutside.toFixed(2)} outside (outside, the screen moved ${parity.screenOutside.toFixed(2)} and the export ${parity.exportOutside.toFixed(2)})`);
+  log(`mask parity over ${parity.size.join('×')} blocks of 8 px (from 640 px wide): the Oval lifted ${Math.round(parity.share * 100)}% of the picture by ${parity.screenLift.toFixed(1)} levels on screen and ${parity.exportLift.toFixed(1)} in the export; ${Math.round(parity.agree * 100)}% of those pixels lifted in the export too; mean gap ${parity.gapInside.toFixed(2)} inside, ${parity.gapOutside.toFixed(2)} outside (outside, the screen moved ${parity.screenOutside.toFixed(2)} and the export ${parity.exportOutside.toFixed(2)})`);
   expect(parity.share, 'the mask changed a real part of the picture').toBeGreaterThan(0.02);
   expect(parity.screenLift).toBeGreaterThan(15);
   expect(parity.agree, 'where the screen lifted, the export lifted').toBeGreaterThan(0.95);
