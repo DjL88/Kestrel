@@ -148,6 +148,8 @@ export function StyleLearnSection({ engine }: { engine?: V3Engine | null }) {
     const photos = priorPhotos(next);
     setApplied(photos);
     pending = null;
+    // Auto suggested nothing on any of these photos: there is no "how much of Auto's change you keep" to learn yet.
+    if (!photos) { setNote(T.styleNothingToApply); setStylePhase({ kind: 'idle' }); return; }
     setStylePhase({ kind: 'applied', photos });
   };
 

@@ -47,6 +47,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Tynnu’r arddull gychwynnol",
     styleRemoved: "Tynnwyd yr arddull gychwynnol. Cedwir yr hyn a ddysgodd InFlight o’ch golygiadau eich hun.",
     styleScanUnreadable: "Nid yw’r ffeil honno’n sgan o’r offeryn bwrdd gwaith.",
+    styleNothingToApply: "Ni ychwanegwyd dim: ni awgrymodd Auto InFlight unrhyw newid ar y lluniau hyn, felly does dim i gymharu’ch golygiadau ag ef eto.",
   },
   gd: {
     styleHeading: "Ionnsaich an stoidhle agam bhon leabharlann agam",
@@ -89,6 +90,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Thoir air falbh an stoidhle tòiseachaidh",
     styleRemoved: "Chaidh an stoidhle tòiseachaidh a thoirt air falbh. Thèid na dh’ionnsaich InFlight bho na deasachaidhean agad fhèin a chumail.",
     styleScanUnreadable: "Chan e sganadh on inneal deasg a th’ anns an fhaidhle sin.",
+    styleNothingToApply: "Cha deach dad a chur ris: cha do mhol Auto InFlight atharrachadh sam bith air na dealbhan seo. Chan eil dad ann fhathast airson coimeas a dhèanamh.",
   },
   ga: {
     styleHeading: "Foghlaim mo stíl ó mo leabharlann",
@@ -131,6 +133,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Bain an stíl tosaigh",
     styleRemoved: "Baineadh an stíl tosaigh. Coinnítear an méid a d’fhoghlaim InFlight ó d’eagarthóireacht féin.",
     styleScanUnreadable: "Ní scanadh ón uirlis deisce an comhad sin.",
+    styleNothingToApply: "Níor cuireadh aon rud leis: níor mhol Auto InFlight aon athrú ar na grianghraif seo, mar sin níl aon rud fós le comparáid a dhéanamh leis.",
   },
   fr: {
     styleHeading: "Apprendre mon style à partir de ma photothèque",
@@ -173,6 +176,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Supprimer le style de départ",
     styleRemoved: "Style de départ supprimé. Ce qu’InFlight a appris de vos propres retouches est conservé.",
     styleScanUnreadable: "Ce fichier n’est pas une analyse de l’outil de bureau.",
+    styleNothingToApply: "Rien n’a été ajouté : l’Auto d’InFlight n’a suggéré aucun changement sur ces photos, il n’y a donc encore rien à comparer avec vos retouches.",
   },
   de: {
     styleHeading: "Meinen Stil aus meiner Bibliothek lernen",
@@ -215,6 +219,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Startstil entfernen",
     styleRemoved: "Startstil entfernt. Was InFlight aus Ihren eigenen Bearbeitungen gelernt hat, bleibt erhalten.",
     styleScanUnreadable: "Diese Datei ist kein Scan aus dem Desktop-Werkzeug.",
+    styleNothingToApply: "Nichts wurde hinzugefügt: Die Automatik von InFlight hat bei diesen Fotos keine Änderung vorgeschlagen. Es gibt also noch nichts zum Vergleichen.",
   },
   es: {
     styleHeading: "Aprender mi estilo de mi biblioteca",
@@ -257,6 +262,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Quitar el estilo inicial",
     styleRemoved: "Estilo inicial quitado. Lo que InFlight aprendió de sus propias ediciones se conserva.",
     styleScanUnreadable: "Ese archivo no es un análisis de la herramienta de escritorio.",
+    styleNothingToApply: "No se añadió nada: el Auto de InFlight no sugirió ningún cambio en estas fotos, así que aún no hay nada con qué comparar sus ediciones.",
   },
   nl: {
     styleHeading: "Mijn stijl leren uit mijn bibliotheek",
@@ -299,6 +305,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Beginstijl verwijderen",
     styleRemoved: "Beginstijl verwijderd. Wat InFlight van uw eigen bewerkingen heeft geleerd, blijft bewaard.",
     styleScanUnreadable: "Dat bestand is geen scan van de desktoptool.",
+    styleNothingToApply: "Er is niets toegevoegd: de Auto van InFlight stelde bij deze foto’s geen wijziging voor, dus er is nog niets om uw bewerkingen mee te vergelijken.",
   },
   it: {
     styleHeading: "Impara il mio stile dalla mia libreria",
@@ -341,6 +348,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Rimuovi lo stile iniziale",
     styleRemoved: "Stile iniziale rimosso. Ciò che InFlight ha imparato dalle tue modifiche viene conservato.",
     styleScanUnreadable: "Quel file non è una scansione dello strumento desktop.",
+    styleNothingToApply: "Non è stato aggiunto nulla: l’Auto di InFlight non ha suggerito modifiche su queste foto, quindi non c’è ancora nulla con cui confrontare le tue modifiche.",
   },
   pt: {
     styleHeading: "Aprender o meu estilo a partir da minha biblioteca",
@@ -383,6 +391,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Remover o estilo inicial",
     styleRemoved: "Estilo inicial removido. O que o InFlight aprendeu com as suas próprias edições é mantido.",
     styleScanUnreadable: "Esse ficheiro não é uma análise da ferramenta de ambiente de trabalho.",
+    styleNothingToApply: "Nada foi adicionado: o Auto do InFlight não sugeriu nenhuma alteração nestas fotografias, por isso ainda não há nada com que comparar as suas edições.",
   },
   da: {
     styleHeading: "Lær min stil fra mit bibliotek",
@@ -425,6 +434,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Fjern startstil",
     styleRemoved: "Startstilen er fjernet. Det, InFlight har lært af dine egne redigeringer, bliver gemt.",
     styleScanUnreadable: "Den fil er ikke en scanning fra skrivebordsværktøjet.",
+    styleNothingToApply: "Intet blev tilføjet: InFlights Auto foreslog ingen ændring på disse billeder, så der er endnu intet at sammenligne dine redigeringer med.",
   },
   sv: {
     styleHeading: "Lär dig min stil från mitt bibliotek",
@@ -467,6 +477,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Ta bort startstilen",
     styleRemoved: "Startstilen har tagits bort. Det InFlight lärt sig av dina egna redigeringar sparas.",
     styleScanUnreadable: "Den filen är inte en skanning från skrivbordsverktyget.",
+    styleNothingToApply: "Inget lades till: InFlights Auto föreslog ingen ändring på de här bilderna, så det finns ännu inget att jämföra dina redigeringar med.",
   },
   nb: {
     styleHeading: "Lær min stil fra biblioteket mitt",
@@ -509,6 +520,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Fjern startstilen",
     styleRemoved: "Startstilen er fjernet. Det InFlight har lært av dine egne redigeringer, beholdes.",
     styleScanUnreadable: "Den filen er ikke en skanning fra skrivebordsverktøyet.",
+    styleNothingToApply: "Ingenting ble lagt til: Auto i InFlight foreslo ingen endring på disse bildene, så det er ennå ingenting å sammenligne redigeringene dine med.",
   },
   fi: {
     styleHeading: "Opi tyylini kirjastostani",
@@ -551,6 +563,7 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Poista aloitustyyli",
     styleRemoved: "Aloitustyyli poistettu. Se, mitä InFlight on oppinut omista muokkauksistasi, säilytetään.",
     styleScanUnreadable: "Tämä tiedosto ei ole työpöytätyökalun skannaus.",
+    styleNothingToApply: "Mitään ei lisätty: InFlightin Auto ei ehdottanut muutoksia näihin kuviin. Muokkauksiasi ei siis voi vielä verrata mihinkään.",
   },
   is: {
     styleHeading: "Læra stílinn minn úr safninu mínu",
@@ -593,5 +606,6 @@ export const styleLearnDrafts: FragmentDrafts<typeof styleLearn> = {
     styleRemove: "Fjarlægja upphafsstíl",
     styleRemoved: "Upphafsstíll fjarlægður. Það sem InFlight lærði af þínum eigin breytingum er geymt.",
     styleScanUnreadable: "Þessi skrá er ekki skönnun úr skjáborðsverkfærinu.",
+    styleNothingToApply: "Engu var bætt við: Auto í InFlight lagði ekki til neina breytingu á þessum myndum. Því er enn ekkert til að bera breytingarnar þínar saman við.",
   },
 };

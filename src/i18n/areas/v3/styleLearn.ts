@@ -44,4 +44,5 @@ export const styleLearn = {
   styleRemove: "Remove starting style",
   styleRemoved: "Starting style removed. What InFlight learnt from your own edits is kept.",
   styleScanUnreadable: "That file is not a scan from the desktop tool.",
+  styleNothingToApply: "Nothing was added: InFlight's Auto suggested no change on these photos, so there is nothing yet to compare your edits with.",
 };

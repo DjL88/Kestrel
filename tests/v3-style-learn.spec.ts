@@ -1,3 +1,5 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { cropResize, noisy, rendered, syntheticScene } from '../src/core/styleCalibration.fixtures';
 import { pairSamples } from '../src/core/styleAlign';
@@ -20,7 +22,8 @@ async function openSettings(page: Page) {
 
 /** A desktop-tool scan: 8 pairs from a "Nikon Z 8" whose person brightens by 0.8 and warms by 0.15, plus one B&W. */
 function scanFile(): Buffer {
-  const scene = syntheticScene(360, 240, 11);
+  // Under-exposed, so InFlight's Auto suggests a lift the person's edits can be compared with.
+  const scene = rendered(syntheticScene(360, 240, 11), { exposure: -2, warmth: 0, colour: 0 });
   const meta = (i: number) => ({ id: `${i}abcdef0`.slice(0, 8), camera: { make: 'NIKON CORPORATION', model: 'NIKON Z 8' }, iso: 800, editor: 'lightroom', pairedBy: 'same-folder' as const });
   const pairs = Array.from({ length: 8 }, (_, i) => pairSamples(scene, noisy(cropResize(rendered(scene, { exposure: 0.8, warmth: 0.15, colour: 0 }), { x: 0, y: 0, w: 1, h: 1 }, 360), 1.5, i + 1), meta(i)));
   pairs.push(pairSamples(scene, rendered(scene, { exposure: 0, warmth: 0, colour: -2 }), meta(9)));
@@ -53,15 +56,24 @@ test('a desktop-tool scan is counted first, learnt as a Jobs item, summarised, a
   expect(errors).toEqual([]);
 });
 
-test('choosing folders shows the pairs found before anything runs, and says plainly when there are none', async ({ page }) => {
+/** A folder of stand-in files (not real photos: only their names are paired before anything runs). */
+function folder(dir: string, names: string[]): string {
+  mkdirSync(dir, { recursive: true });
+  for (const name of names) writeFileSync(join(dir, name), `stand-in ${name}`);
+  return dir;
+}
+
+test('choosing folders shows the pairs found before anything runs, and says plainly when there are none', async ({ page }, testInfo) => {
+  // Phones have no folder picker (and Playwright's phone emulation delivers no directory upload): folders are a desktop
+  // and desktop-browser route; on a phone the desktop tool's scan file is the way in (the test above runs on phone).
+  test.skip(testInfo.project.name === 'phone', 'no folder picker on phones');
   const errors = await openSettings(page);
-  const stand = (name: string) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(`stand-in ${name}`) });
-  await page.getByTestId('v3-style-folders').setInputFiles([stand('DSC_0001.NEF'), stand('DSC_0001.jpg'), stand('DSC_0002.NEF')]);
+  await page.getByTestId('v3-style-folders').setInputFiles(folder(testInfo.outputPath('trip'), ['DSC_0001.NEF', 'DSC_0001.jpg', 'DSC_0002.NEF']));
   await expect(page.getByTestId('v3-style-found')).toContainText('Found 1 RAW files with a finished JPEG');
   await expect(page.getByTestId('v3-style-found')).toContainText('1 RAW files have no JPEG');
   await expect(page.getByTestId('v3-style-start')).toBeVisible();
   await page.getByRole('button', { name: 'Cancel' }).last().click();
-  await page.getByTestId('v3-style-folders').setInputFiles([stand('only.jpg'), stand('lonely.NEF')]);
+  await page.getByTestId('v3-style-folders').setInputFiles(folder(testInfo.outputPath('none'), ['only.jpg', 'lonely.NEF']));
   await expect(page.getByTestId('v3-style-found')).toContainText('No RAW file here has a finished JPEG');
   await expect(page.getByTestId('v3-style-start')).toHaveCount(0);
   expect(errors).toEqual([]);
