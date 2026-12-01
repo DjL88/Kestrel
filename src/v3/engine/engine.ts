@@ -54,6 +54,9 @@ import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavyLock';
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
+import { cleanParts, mergeManual as mergeManualParts, mergeOff as mergeOffParts, recipeWithManual, type EditPart } from './editParts';
+import { cleanSubjectName, modelSubjectName, resolveSubjectName, sameSubjectName } from '../../core/subjectName';
+import { isSubjectKind, type SubjectKind } from '../../core/subjectKinds';
 import { stubRunners } from './modelStubs';
 import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
@@ -146,7 +149,9 @@ interface Rec {
   fullPixels: PixelSize | null;
   /** A hash of the file's first bytes (measureCache.ts), so kept measures are only ever given back to this very file. */
   fingerprint?: string | null;
-  touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean };
+  touched: { decision: boolean; rating: boolean; picked: boolean; edit: boolean; name?: boolean };
+  /** The subject name the person gave (sure, theirs; a model run never changes it), or null for none. */
+  personName?: string | null;
   renderTimer: ReturnType<typeof setTimeout> | null;
   renderSeq: number;
   /** A second version ("Copy 2"): the original's record it shares its file with, and its number. Null for an original. */
@@ -309,9 +314,19 @@ export function createV3Engine(): V3Engine {
   let keptMeasures = 0;
   let firstMeasuredMarked = false;
 
+  /** The subject name shown: the person's own when given (a model run never overwrites it), else the species suggestion. */
+  const subjectNameOf = (rec: Rec, found: V3Photo['found'] = rec.photo.found) => {
+    const kind: SubjectKind | null = isSubjectKind(found?.kind) ? found!.kind as SubjectKind : null;
+    return resolveSubjectName(rec.personName ?? null, modelSubjectName(found?.species ?? null, kind));
+  };
+
   const setPhoto = (rec: Rec, patch: Partial<V3Photo>) => {
     const was = rec.photo.stage;
     rec.photo = { ...rec.photo, ...patch };
+    if ('found' in patch) {
+      const name = subjectNameOf(rec);
+      if (!sameSubjectName(name, rec.photo.subjectName)) rec.photo = { ...rec.photo, subjectName: name };
+    }
     if ('stage' in patch || 'picked' in patch || 'tier' in patch || 'thumbUrl' in patch) syncPipeline(rec);
     if (was === 'arriving' && rec.photo.stage !== 'arriving') {
       arrivingCount = Math.max(0, arrivingCount - 1);
@@ -374,6 +389,9 @@ export function createV3Engine(): V3Engine {
       if (!rec || disposed) return;
       const found = foundFrom(pipeline.results(id));
       rec.photo = { ...rec.photo, ready: pipeline.readiness(id), ...(sameFound(found, rec.photo.found) ? {} : { found: found ?? undefined }) };
+      // The name follows the new suggestion, except a name the person gave: that is never overwritten (subjectName.ts).
+      const name = subjectNameOf(rec);
+      if (!sameSubjectName(name, rec.photo.subjectName)) rec.photo = { ...rec.photo, subjectName: name };
       changed();
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
       for (const wake of [...(developWaiters.get(id) ?? [])]) wake();
@@ -566,6 +584,7 @@ export function createV3Engine(): V3Engine {
     const framing = currentFraming(rec);
     if (framing && !isWholeFrame(framing)) value.framing = framing;
     if (rec.byHand !== null) value.byHand = rec.byHand;
+    if (rec.personName) value.subjectName = rec.personName;
     if (!rec.copyOf) {
       const copies = copiesOf(rec).map((copy) => copy.copyNumber);
       for (const pending of rec.pendingCopies) if (!copies.includes(pending.n)) copies.push(pending.n);
@@ -603,7 +622,10 @@ export function createV3Engine(): V3Engine {
       restoredFraming: framing, editRestored: false, sensorMeasureTried: true, fullPixels: root.fullPixels,
       touched: { decision: !saved, rating: !saved, picked: !saved, edit: false }, renderTimer: null, renderSeq: 0,
       exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false, byHand, copyOf: root, copyNumber: n, pendingCopies: [],
+      // A copy shows the same subject: the name the person gave the original comes with it (or the copy's own, saved).
+      personName: saved ? cleanSubjectName(saved.subjectName) : source.personName ?? null,
     };
+    rec.photo = { ...rec.photo, subjectName: subjectNameOf(rec) };
     const last = copiesOf(root).pop() ?? root;
     recs.splice(recs.indexOf(last) + 1, 0, rec);
     byId.set(id, rec);
@@ -649,6 +671,10 @@ export function createV3Engine(): V3Engine {
     if (!rec.touched.decision) patch.decision = saved.decision;
     if (!rec.touched.rating) patch.rating = saved.rating;
     if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
+    if (!rec.touched.name && saved.subjectName) {
+      rec.personName = cleanSubjectName(saved.subjectName);
+      patch.subjectName = subjectNameOf(rec);
+    }
     if (!rec.touched.edit && !rec.history && saved.recipe) {
       rec.restoredRecipe = saved.recipe;
       rec.restoredManual = saved.manual;
@@ -1158,6 +1184,27 @@ export function createV3Engine(): V3Engine {
       persist(rec);
     }
     scheduleRegroup();
+  };
+
+  const setSubjectNames = (changes: readonly { id: string; name: string | null }[]): number => {
+    if (!Array.isArray(changes)) return 0;
+    let count = 0;
+    for (const change of changes) {
+      if (!change || typeof change.id !== 'string') continue;
+      // A RAW + JPEG pair is one shot: one name covers both, as one decision does.
+      for (const one of withPartner(change.id)) {
+        const rec = byId.get(one);
+        if (!rec) continue;
+        const name = cleanSubjectName(change.name);
+        rec.touched.name = true;
+        if ((rec.personName ?? null) === name) continue;
+        rec.personName = name;
+        setPhoto(rec, { subjectName: subjectNameOf(rec) });
+        persist(rec);
+        count += 1;
+      }
+    }
+    return count;
   };
 
   const pickItems = (pairs = capturePairs()): PickItem[] => recs
@@ -1964,16 +2011,29 @@ export function createV3Engine(): V3Engine {
     updateRecipe(id, { heal: spots.map((spot) => ({ ...spot })) });
   };
 
-  const copyEditTo = (id: string, ids: readonly string[]): number => {
+  const copyEditTo = (id: string, ids: readonly string[], parts?: readonly EditPart[]): number => {
     const source = byId.get(id);
     if (!source) return 0;
     const from = presentOf(source);
+    const only = parts === undefined ? null : cleanParts(parts);
+    if (only && only.length === 0) return 0;
     let count = 0;
     for (const target of new Set(ids)) {
       const rec = byId.get(target);
       if (!rec || rec === source || !editable(rec)) continue;
       const present = presentOf(rec);
       const auto = rec.photo.edit.auto;
+      if (only) {
+        // Only the chosen parts: the photo keeps its own changes in the rest, and its own frame unless 'crop' was chosen.
+        const manual = mergeManualParts(present.manual, from.manual, only);
+        const off = mergeOffParts(present.off, from.off, only);
+        // No Auto edit: a hand change that goes returns to its base value (exposure 0, not missing; editParts.ts).
+        const recipe = auto ? recipeWithParts(auto.recipe, present.strength, manual, off) : recipeWithManual(present.recipe, present.manual, manual);
+        const framing = only.includes('crop') ? (from.framing ? structuredClone(from.framing) : null) : present.framing ?? null;
+        applyStep(rec, { recipe, strength: present.strength, manual: Object.keys(manual).length ? manual : undefined, off: off.length ? off : undefined, framing });
+        count += 1;
+        continue;
+      }
       const recipe = auto ? recipeWithParts(auto.recipe, present.strength, from.manual, from.off) : patchRecipe(present.recipe, from.manual ?? {});
       applyStep(rec, { recipe, strength: present.strength, manual: from.manual ? { ...from.manual } : undefined, off: from.off ? [...from.off] : undefined, framing: present.framing ?? null }); // the base frame is the photo's own, never pasted (like resetEdit)
       count += 1;
@@ -2936,6 +2996,7 @@ export function createV3Engine(): V3Engine {
     setMasks,
     setHeal,
     copyEditTo,
+    setSubjectNames,
     makeCopy,
     proxy,
     screenPreview,

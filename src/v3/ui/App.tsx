@@ -89,7 +89,10 @@ export default function App({ engine }: { engine: V3Engine }) {
    * maintain the current photo"). Each place opens on it while it shows it, and tells the shell when you move on.
    */
   const [currentPhoto, setCurrentPhoto] = useState<string | null>(null);
-  const [sheet, setSheet] = useState<SheetName>(null);
+  const [sheet, setSheetState] = useState<SheetName>(null);
+  // Settings opened at About (the desktop menu's Help › Build information…): which part is unfolded; cleared on any other open.
+  const [aboutPart, setAboutPart] = useState<'credits' | 'licences' | null>(null);
+  const setSheet = useCallback((next: SheetName) => { setAboutPart(null); setSheetState(next); }, []);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState(false);
@@ -239,6 +242,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       case 'jobs.toggle': openReceipts(layout === 'phone' ? sheet !== 'jobs' : !receiptsOpen); break;
       case 'help.keys': setSheet('keys'); break;
       case 'app.settings': setSheet('settings'); break;
+      case 'app.about': setSheet('settings'); setAboutPart('licences'); break;
       case 'file.open': pickers.current?.openFiles(); break;
       case 'panel.dockCycle': docks.cycle(); break;
       case 'slider.up': case 'slider.down': case 'slider.upMore': case 'slider.downMore': {
@@ -369,7 +373,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           {phone && <TabBar props={navProps} />}
         </div>
         <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
-        <SettingsSheet open={sheet === 'settings'} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
+        <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}

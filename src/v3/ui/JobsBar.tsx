@@ -5,6 +5,8 @@
  * that needs a person: never a silent failure. Work keeps going whichever place is on screen. On a phone the bar is one
  * line above the tab bar, and the list opens as a sheet.
  */
+import { useState, useSyncExternalStore } from 'react';
+import { batchUndone, bulkVersion, canUndoBatch, subscribeBulk, undoBatch } from './bulk';
 import type { V3Engine } from '../contract';
 import type { MessageState } from './messageQueue';
 import { RecentMessages } from './Messages';
@@ -85,6 +87,23 @@ export function JobsList({ view, messages, engine }: { view: JobsView; messages:
   );
 }
 
+/** A batch's Undo (Set subject…, Apply edits to selected…): the whole change in one step, then "Undone". */
+function BatchUndo({ id }: { id: string }) {
+  useSyncExternalStore(subscribeBulk, bulkVersion, bulkVersion);
+  const [back, setBack] = useState<number | null>(null);
+  if (batchUndone(id)) {
+    return <p className="v3-muted" role="status" data-testid="v3-receipt-undone">{back !== null ? say('bulkUndone', { count: back }) : T.bulkUndoneMark}</p>;
+  }
+  if (!canUndoBatch(id)) return null;
+  return (
+    <p>
+      <button type="button" className="v3-shell-button" data-testid="v3-receipt-undo" title={T.tipBulkUndo} onClick={() => setBack(undoBatch(id))}>
+        <ShellIcon name="undo" size={14} /> <span>{T.bulkUndo}</span>
+      </button>
+    </p>
+  );
+}
+
 function DoneCard({ receipt }: { receipt: Receipt }) {
   return (
     <li className="v3-receipt" data-testid="v3-receipt">
@@ -94,6 +113,7 @@ function DoneCard({ receipt }: { receipt: Receipt }) {
       </p>
       <p>{receipt.summary}</p>
       {receipt.notes.map((note) => <p key={note}>{note}</p>)}
+      <BatchUndo id={receipt.id} />
       {receipt.reveal && canShowSaved() && (
         <p>
           <button type="button" className="v3-shell-button" data-testid="v3-receipt-show" title={T.savedTipShowFolder} onClick={() => { void showSaved(receipt.reveal!); }}>
