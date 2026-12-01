@@ -36,9 +36,9 @@ export const found = {
   subjectChipsLabel: "Subjects",
   tipSubjectChip: "Show only these photos. Press again to show all.",
   /** A species named below the sure share. */
-  foundMayBe: "May be {name}",
+  foundNotSure: "Not sure",
   tipSpeciesSure: "Suggested by the species pack: the closest name among those it knows, not a certainty. Check before you share.",
-  tipSpeciesMayBe: "The species pack is not sure. Check it yourself.",
+  tipSpeciesMayBe: "A suggestion, not certain. Check it yourself.",
   // Readiness badges (tiles and Edit), from the background pipeline.
   readyToEdit: "Ready to edit",
   readyDeveloping: "Developing",

@@ -80,9 +80,12 @@ test('Choose: Subjects groups and chips come from the subject labels, an unsure 
   await page.getByTestId('v3-selection-bar').getByRole('button', { name: /pick/i }).click();
   await page.keyboard.press('Escape');
 
-  // A species name is always the plain name; "not sure" is said after it when it is not. The labels are in each tile's name.
+  // A species is always just its name (owner, 1 Dec 2026); when it is not sure, a separate "Not sure" says so, never
+  // written into the name. The labels are in each tile's name.
   await expect(tile(page, 'puffin-1.jpg')).toHaveAttribute('aria-label', /Atlantic Puffin/, { timeout: 30_000 });
-  await expect(tile(page, 'shag-1.jpg')).toHaveAttribute('aria-label', /European Shag, not sure/);
+  await expect(tile(page, 'puffin-1.jpg')).not.toHaveAttribute('aria-label', /Not sure/);
+  await expect(tile(page, 'shag-1.jpg')).toHaveAttribute('aria-label', /European Shag, Not sure/);
+  await expect(tile(page, 'shag-1.jpg')).not.toHaveAttribute('aria-label', /May be/);
 
   // Group by Subjects: plain names from the labels, the rest by look (approximate) or "No subject found".
   await page.locator('[data-group-by="subjects"]').click();

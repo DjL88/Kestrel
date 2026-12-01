@@ -19,6 +19,7 @@ import { BuildInfoSection } from './BuildInfoSection';
 import { AboutSection, type AboutPart } from './AboutSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
+import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
@@ -87,6 +88,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
 }) {
   const settings = useV3Settings();
   const [learning, setLearning] = useState<PadSlot | null>(null);
+  const [prewarm, setPrewarm] = useState(() => readPrewarmEnabled());
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
 
   // Opened at About (Help › Build information… on the desktop app): bring it into view, calmly.
@@ -180,6 +182,12 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           <Switch key={gesture} label={T[GESTURE_WORDS[gesture]]} checked={settings.gestures[gesture]}
             onChange={(on) => updateSettings((now) => ({ ...now, gestures: { ...now.gestures, [gesture]: on } }))} />
         ))}
+      </section>
+
+      <section className="v3-settings-section" aria-labelledby="v3-set-prewarm">
+        <h3 id="v3-set-prewarm">{T.prewarmHeading}</h3>
+        <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
+          onChange={(on) => setPrewarm(savePrewarmEnabled(on))} />
       </section>
 
       <PacksSection open={open} />

@@ -221,12 +221,14 @@ export interface V3SubjectResult {
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
   /**
-   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye:
-   * 'likely' when distinct, 'possible' when a rival or weak contrast leaves doubt (said as "check it"). Only where to
-   * look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not looked
-   * for (a subject too unsure for local edits, damaged input, or a result from before eyes were looked for).
+   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye.
+   * Only a distinct ('likely') eye is kept, and only one found inside a region known to be the animal (`within`: the SAM
+   * 2.1 outline, a model detector's box, the area round the AF point, or a compact classical subject; eyePoint.ts). Only
+   * where to look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not
+   * looked for (no such region, damaged input, or a result from before eyes were looked for). 'possible' and a missing
+   * `within` come only from results saved before 1 Dec 2026 and are not used.
    */
-  eye?: (V3Point & { confidence: 'likely' | 'possible' }) | null;
+  eye?: (V3Point & { confidence: 'likely' | 'possible'; within?: 'outline' | 'detector' | 'focus' | 'subject' }) | null;
 }
 
 export interface V3AutoResult {
@@ -578,6 +580,8 @@ export interface V3Snapshot {
   canDecodeHeic: boolean | null;
   /** Jobs, newest first (import receipts, editing your best, exports). */
   jobs: V3Job[];
+  /** Pre-warm: the likely picks being got ready before the person chooses (absent when none are, or it is off). */
+  prewarm?: { done: number; total: number };
   /**
    * Full-size detail for 100% on a photo: being made (progress 0..1 where it is known), or failed (with the reason), or
    * null when none is being made. `step` says what is happening in words the UI can say honestly: waiting (for what),
@@ -600,6 +604,11 @@ export interface V3LinkedFile {
   read(): Promise<File>;
   /** The first bytes only (format check), without reading the whole original. */
   head(bytes: number): Promise<Uint8Array>;
+  /**
+   * The original for reading by byte ranges (size, slice, arrayBuffer), without reading all of it; `done` releases it and
+   * refuses a file whose size or time on disk changed meanwhile. Absent where ranged reading is not offered.
+   */
+  openRanges?(): Promise<{ blob: { readonly size: number; slice(start?: number, end?: number): unknown; arrayBuffer(): Promise<ArrayBuffer> }; done(): Promise<void> }>;
 }
 
 export interface V3Engine {
