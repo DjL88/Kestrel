@@ -22,6 +22,15 @@ export const SUBJECT_PHOTOS = [
   { file: 'cessna.jpg', commons: 'N66168 Cessna 172.jpg', licence: 'CC0', kind: 'aircraft', living: false, sub: 'light aircraft' },
   { file: 'f15j.jpg', commons: '20181208 Mitsubishi F-15J landing Naha Air Show 2018-67.jpg', licence: 'CC0', kind: 'aircraft', living: false, sub: 'jet' },
   { file: 'helicopter.jpg', commons: '2018, DHFS, Fairford, Juno HT1, RAF, ZM530 - 8000 (54063502118).jpg', licence: 'CC0', kind: 'aircraft', living: false, sub: 'helicopter' },
+  { file: 'glider.jpg', commons: 'Glider (sailplane).jpg', licence: 'CC0', kind: 'aircraft', living: false, sub: 'glider' },
+  // The owner's own subjects (ROADMAP P0.4), each with the species it shows, written by hand from the Commons page.
+  { file: 'dipper.jpg', commons: 'Cinclus cinclus Oulu Finland 2021-02-12.jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Cinclus cinclus' },
+  { file: 'kingfisher.jpg', commons: 'Alcedo Atthis 881594.jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Alcedo atthis' },
+  { file: 'redkite.jpg', commons: 'Rotmilan (Milvus milvus) (53662507778).jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Milvus milvus' },
+  { file: 'nuthatch.jpg', commons: 'Sitta europaea891.jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Sitta europaea' },
+  { file: 'osprey.jpg', commons: 'Pandion haliaetus Liminka Finland 2020-05-22.jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Pandion haliaetus' },
+  { file: 'puffin.jpg', commons: 'Puffin and Green (Unsplash).jpg', licence: 'CC0', kind: 'bird', living: true, species: 'Fratercula arctica' },
+  { file: 'lizard.jpg', commons: 'Zootoca vivipara IMG 9280 01.jpg', licence: 'CC0', kind: 'reptile', living: true, species: 'Zootoca vivipara' },
 ];
 
 export const pageOf = (entry) => `https://commons.wikimedia.org/wiki/File:${encodeURIComponent(entry.commons.replaceAll(' ', '_'))}`;
