@@ -142,6 +142,7 @@ export const sv: AreaTranslation<typeof source> = {
   msgEditing: "Letar efter motivet och redigerar…",
   msgLeftAsShot: "Lämnad som den togs, eftersom kontrollerna inte klarades.",
   msgEditingPreviewNotRaw: "Den här bilden kommer inte från RAW-sensordata, så redigeringen visas på en förhandsvisning.",
+  msgDevelopedPortable: "Framkallad med appens portabla avkodare",
   msgRawDevelopFailed: "RAW-filen kunde inte framkallas.",
   msgDevelopTimedOut: "Det tog för lång tid att framkalla RAW-filen.",
   msgEditFailed: "Redigeringen kunde inte göras.",

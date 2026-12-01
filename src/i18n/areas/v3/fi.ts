@@ -142,6 +142,7 @@ export const fi: AreaTranslation<typeof source> = {
   msgEditing: "Etsitään kohdetta ja muokataan…",
   msgLeftAsShot: "Jätetty ennalleen, koska tarkistukset eivät menneet läpi.",
   msgEditingPreviewNotRaw: "Tämä kuva ei ole kennon RAW-tiedoista, joten muokkaus näytetään esikatselussa.",
+  msgDevelopedPortable: "Kehitetty sovelluksen siirrettävällä dekooderilla",
   msgRawDevelopFailed: "RAW-tiedostoa ei voitu kehittää.",
   msgDevelopTimedOut: "RAW-tiedoston kehittäminen kesti liian kauan.",
   msgEditFailed: "Muokkausta ei voitu tehdä.",

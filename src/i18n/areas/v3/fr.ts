@@ -142,6 +142,7 @@ export const fr: AreaTranslation<typeof source> = {
   msgEditing: "Recherche du sujet et retouche…",
   msgLeftAsShot: "Laissée telle quelle, car les contrôles n'ont pas réussi.",
   msgEditingPreviewNotRaw: "Cette image ne vient pas des données RAW du capteur, donc la retouche est montrée sur un aperçu.",
+  msgDevelopedPortable: "Développé avec le décodeur portable de l'app",
   msgRawDevelopFailed: "Le fichier RAW n'a pas pu être développé.",
   msgDevelopTimedOut: "Le développement du fichier RAW a pris trop de temps.",
   msgEditFailed: "La retouche n'a pas pu être faite.",

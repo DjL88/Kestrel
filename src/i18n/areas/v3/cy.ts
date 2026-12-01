@@ -142,6 +142,7 @@ export const cy: AreaTranslation<typeof source> = {
   msgEditing: "Yn chwilio am y gwrthrych ac yn golygu…",
   msgLeftAsShot: "Wedi'i adael fel y'i tynnwyd, am na phasiodd y gwiriadau.",
   msgEditingPreviewNotRaw: "Nid yw'r llun hwn o ddata RAW y synhwyrydd, felly mae'r golygiad yn cael ei ddangos ar ragolwg.",
+  msgDevelopedPortable: "Wedi'i ddatblygu yn naddatgodiwr cludadwy'r ap",
   msgRawDevelopFailed: "Methwyd datblygu'r ffeil RAW.",
   msgDevelopTimedOut: "Cymerodd datblygu'r ffeil RAW ormod o amser.",
   msgEditFailed: "Methwyd gwneud y golygiad.",

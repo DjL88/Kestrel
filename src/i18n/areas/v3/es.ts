@@ -142,6 +142,7 @@ export const es: AreaTranslation<typeof source> = {
   msgEditing: "Buscando el sujeto y editando…",
   msgLeftAsShot: "Dejada tal cual, porque no superó las comprobaciones.",
   msgEditingPreviewNotRaw: "Esta imagen no viene de los datos RAW del sensor, así que la edición se muestra sobre una vista previa.",
+  msgDevelopedPortable: "Revelado con el decodificador portátil de la app",
   msgRawDevelopFailed: "No se pudo revelar el archivo RAW.",
   msgDevelopTimedOut: "Revelar el archivo RAW tardó demasiado.",
   msgEditFailed: "No se pudo hacer la edición.",

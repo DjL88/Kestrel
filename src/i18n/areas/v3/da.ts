@@ -142,6 +142,7 @@ export const da: AreaTranslation<typeof source> = {
   msgEditing: "Finder motivet og redigerer…",
   msgLeftAsShot: "Ladet være som taget, fordi kontrollerne ikke bestod.",
   msgEditingPreviewNotRaw: "Dette billede kommer ikke fra RAW-sensordata, så redigeringen vises på en forhåndsvisning.",
+  msgDevelopedPortable: "Fremkaldt med appens bærbare dekoder",
   msgRawDevelopFailed: "RAW-filen kunne ikke fremkaldes.",
   msgDevelopTimedOut: "Det tog for lang tid at fremkalde RAW-filen.",
   msgEditFailed: "Redigeringen kunne ikke laves.",

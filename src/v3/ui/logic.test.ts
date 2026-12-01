@@ -236,7 +236,7 @@ test('words: every reason, step and message key the engine and core send has V3 
     'reasonClipped', 'reasonNoisy', 'reasonStandsOut', 'reasonWouldClip', 'reasonWouldLoseDetail', 'reasonColourShift', 'reasonNoSafeEdit',
     'didLift', 'didDarken', 'didShadows', 'didHighlights', 'didContrast', 'didWarmth', 'didTint', 'didBlacks', 'didVibrance', 'didSubjectLift', 'didSubjectDetail',
     'didDenoise', 'didBackgroundDenoise', 'didGuardHighlights', 'didNothing',
-    'msgEditingPreviewNotRaw', 'msgRawDevelopFailed', 'msgExportFailed',
+    'msgEditingPreviewNotRaw', 'msgDevelopedPortable', 'msgRawDevelopFailed', 'msgExportFailed',
     'problemCouldNotRead', 'problemUnsupportedFormat', 'problemHeicNotSupported', 'problemCouldNotDecode', 'problemNoPreview', 'problemMeasureTimedOut',
     'msgDevelopTimedOut', 'msgEditFailed', 'msgEditTimedOut', 'msgEditNotSupported', 'msgCouldNotDecode', 'msgCouldNotEncode',
     'msgExportRawFailed', 'msgExportNeedsRawDecoder', 'msgExportEditNotSupported', 'msgExportTimedOut', 'msgExportCancelled', 'msgPhotoNotFound',

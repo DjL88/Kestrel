@@ -187,6 +187,7 @@ export const source = {
   msgEditing: "Finding the subject and editing…",
   msgLeftAsShot: "Left as shot, because the checks did not pass.",
   msgEditingPreviewNotRaw: "This picture is not from the RAW sensor data, so the edit is shown on a preview.",
+  msgDevelopedPortable: "Developed in the app's portable decoder",
   msgRawDevelopFailed: "The RAW file could not be developed.",
   msgDevelopTimedOut: "Developing the RAW file took too long.",
   msgEditFailed: "The edit could not be made.",
