@@ -175,18 +175,20 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   await page.getByTestId('v3-mask-add-oval').click();
   const exposure = page.getByTestId('v3-mask-detail').getByRole('slider', { name: /^Exposure/ });
   await exposure.focus();
-  for (let i = 0; i < 20; i += 1) await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('End'); // the most it lifts, so the change stands well above JPEG noise
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+  log(`mask: Oval exposure set to ${await exposure.inputValue()}`);
   await expect.poll(async () => page.getByTestId('v3-edit-image').getAttribute('src'), { timeout: 120_000 }).not.toBe(shownBefore);
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 300_000 });
   await keepShown(page, '__shown');
   await toShare(page);
   const masked = await save(page, 'JPEG');
-  const parity = await page.evaluate(async ({ data }) => {
-    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+  // What the mask changed on screen against what it changed in the export (the export before the mask is the first
+  // JPEG): the preview's own small difference from the full-size file cancels out, so only the mask's placing counts.
+  const parity = await page.evaluate(async ({ after, before }) => {
     const W = 640;
-    const pixels = async (blob: Blob) => {
-      const bitmap = await createImageBitmap(blob);
+    const pixels = async (b64: string) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: 'image/jpeg' }));
       const H = Math.round((W * bitmap.height) / bitmap.width);
       const canvas = new OffscreenCanvas(W, H);
       const g = canvas.getContext('2d')!;
@@ -194,33 +196,32 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
       g.drawImage(bitmap, 0, 0, W, H);
       return { H, data: g.getImageData(0, 0, W, H).data };
     };
-    const exported = await pixels(new Blob([bytes], { type: 'image/jpeg' }));
     type Kept = { H: number; data: Uint8ClampedArray };
-    const onScreen = (window as unknown as Record<string, Kept>).__shown;
-    const unmasked = (window as unknown as Record<string, Kept>).__unmasked;
-    const H = Math.min(exported.H, onScreen.H);
-    const mean = (a: Uint8ClampedArray, b: Uint8ClampedArray, box: [number, number, number, number]) => {
-      let sum = 0, n = 0;
-      for (let y = box[1]; y < box[3]; y += 1) for (let x = box[0]; x < box[2]; x += 1) for (let c = 0; c < 3; c += 1) { const i = (y * W + x) * 4 + c; sum += Math.abs(a[i] - b[i]); n += 1; }
-      return sum / n;
-    };
-    const all: [number, number, number, number] = [0, 0, W, H];
-    // The mask's box: where the mask raised the picture most against the unmasked one.
-    const lift = new Float32Array(W * H);
-    for (let i = 0; i < W * H; i += 1) lift[i] = (onScreen.data[i * 4] + onScreen.data[i * 4 + 1] + onScreen.data[i * 4 + 2] - unmasked.data[i * 4] - unmasked.data[i * 4 + 1] - unmasked.data[i * 4 + 2]) / 3;
-    let x0 = W, y0 = H, x1 = 0, y1 = 0, lifted = 0;
-    for (let y = 0; y < H; y += 1) for (let x = 0; x < W; x += 1) if (lift[y * W + x] > 8) { lifted += 1; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + 1); y1 = Math.max(y1, y + 1); }
-    const box: [number, number, number, number] = lifted ? [x0, y0, x1, y1] : all;
+    const kept = window as unknown as Record<string, Kept>;
+    const screenAfter = kept.__shown, screenBefore = kept.__unmasked;
+    const exportAfter = await pixels(after), exportBefore = await pixels(before);
+    const H = Math.min(screenAfter.H, exportAfter.H);
+    const luma = (d: Uint8ClampedArray, i: number) => (d[i * 4] + d[i * 4 + 1] + d[i * 4 + 2]) / 3;
+    let inside = 0, sumScreen = 0, sumExport = 0, sumGap = 0, outsideGap = 0, outside = 0, agree = 0;
+    for (let i = 0; i < W * H; i += 1) {
+      const onScreen = luma(screenAfter.data, i) - luma(screenBefore.data, i);
+      const inExport = luma(exportAfter.data, i) - luma(exportBefore.data, i);
+      if (onScreen > 8) {
+        inside += 1; sumScreen += onScreen; sumExport += inExport; sumGap += Math.abs(onScreen - inExport);
+        if (inExport > 4) agree += 1;
+      } else { outside += 1; outsideGap += Math.abs(inExport - onScreen); }
+    }
     return {
-      size: [W, H], lifted: lifted / (W * H), box,
-      overall: mean(exported.data, onScreen.data, all), inMask: mean(exported.data, onScreen.data, box),
-      maskEffect: mean(onScreen.data, unmasked.data, box),
+      size: [W, H], share: inside / (W * H), screenLift: inside ? sumScreen / inside : 0, exportLift: inside ? sumExport / inside : 0,
+      gapInside: inside ? sumGap / inside : 0, gapOutside: outside ? outsideGap / outside : 0, agree: inside ? agree / inside : 0,
     };
-  }, { data: masked.bytes.toString('base64') });
-  log(`mask parity at ${parity.size.join('×')}: export vs screen mean ${parity.overall.toFixed(2)} levels overall, ${parity.inMask.toFixed(2)} in the mask's box ${parity.box.join(',')}; the mask changed ${Math.round(parity.lifted * 100)}% of the picture by ${parity.maskEffect.toFixed(1)} levels there`);
-  expect(parity.maskEffect, 'the mask did change the picture').toBeGreaterThan(4);
-  expect(parity.overall).toBeLessThan(4);
-  expect(parity.inMask).toBeLessThan(6);
+  }, { after: masked.bytes.toString('base64'), before: jpeg.bytes.toString('base64') });
+  log(`mask parity at ${parity.size.join('×')}: the Oval lifted ${Math.round(parity.share * 100)}% of the picture by ${parity.screenLift.toFixed(1)} levels on screen and ${parity.exportLift.toFixed(1)} in the export; ${Math.round(parity.agree * 100)}% of those pixels lifted in the export too; mean gap ${parity.gapInside.toFixed(2)} inside, ${parity.gapOutside.toFixed(2)} outside`);
+  expect(parity.share, 'the mask changed a real part of the picture').toBeGreaterThan(0.02);
+  expect(parity.screenLift).toBeGreaterThan(15);
+  expect(parity.agree, 'where the screen lifted, the export lifted').toBeGreaterThan(0.95);
+  expect(Math.abs(parity.exportLift - parity.screenLift) / parity.screenLift, 'the same strength').toBeLessThan(0.15);
+  expect(parity.gapOutside, 'nothing changed outside the mask in the export').toBeLessThan(2);
 
   // (a) crop: a 4:5 frame exports at exactly the size the Frame tool showed.
   await toEdit(page);
