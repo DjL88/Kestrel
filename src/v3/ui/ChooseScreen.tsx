@@ -49,7 +49,7 @@ import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
 import { useSubjectLooks } from './useSubjectLooks';
 import { kindCounts, type SubjectKind } from '../../core/subjectKinds';
-import { groupWords, kindWord, pluralSpecies } from './subjectWords';
+import { groupWords, hasSpeciesGuess, kindWord, pluralSpecies, useSpeciesNames } from './subjectWords';
 import { PackConsentLine } from './PacksSection';
 import { subjectOf } from './chooseGroups';
 import './choose.css';
@@ -149,12 +149,14 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   const sections = useMemo(() => chooseSections(shown, grouping, sort, orderOf), [shown, grouping, sort, orderOf]);
   const flat = useMemo(() => sections.flatMap((section) => section.photos), [sections]);
   const words = useMemo(groupWords, []);
+  // V2's translated species names, loaded once a species is named; group names re-render when they arrive.
+  const speciesNames = useSpeciesNames(useMemo(() => snapshot.photos.some(hasSpeciesGuess), [snapshot.photos]));
   const gridSections = useMemo<GridSection[]>(() => sections.map(({ group, photos }) => {
     const label = groupName(group, words, pluralSpecies);
     const stats = groupStats(group, byId);
     const meta = [timeRange(group), say('chGroupMeta', { count: stats.count, best: stats.best })].filter(Boolean).join(' · ');
     return { id: group.id, label, meta, approximate: group.approximate, photos, ariaLabel: say('chGroupLabel', { name: label, count: stats.count }) };
-  }), [sections, words, byId]);
+  }), [sections, words, byId, speciesNames]);
 
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
   const selectedIndex = selected ? flat.findIndex((photo) => photo.id === selected.id) : -1;
