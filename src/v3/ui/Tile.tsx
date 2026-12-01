@@ -14,7 +14,9 @@ import { copyNumberOf } from './canvasTools';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 import { readinessBadge } from './editStatus';
-import { kindWord } from './subjectWords';
+import { hasSpeciesGuess, kindWord, speciesWord, useSpeciesNames } from './subjectWords';
+import type { SpeciesNameIndex } from '../../core/speciesNames';
+import { speciesNameIndex } from '../../providers/speciesNames';
 
 export const tileDomId = (id: string) => `v3-tile-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`;
 
@@ -32,10 +34,11 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
 }
 
 /** What the photo shows, for its label: the species (or "May be …"), else the kind; null when nothing is known. */
-export function subjectLine(photo: Pick<V3Photo, 'found'>): string | null {
+export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
   const species = speciesShown(photo.found?.species ?? null, kind);
-  if (species) return species.sure ? species.name : say('foundMayBe', { name: species.name });
+  // The species in the reader's language (V2's translated names), else the scientific name; never a guessed translation.
+  if (species) { const name = speciesWord(species.name, names, photo.found?.species?.scientific); return species.sure ? name : say('foundMayBe', { name }); }
   return kind ? kindWord(kind) : null;
 }
 
@@ -79,6 +82,8 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   onMenu?: (id: string, at: { x: number; y: number }) => void;
 }) {
   const tier = tierWord(photo);
+  // V2's translated species names: loaded once a species is named, and the label re-renders when they arrive.
+  useSpeciesNames(hasSpeciesGuess(photo));
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
   const camera = cameraStars(photo);
   const yours = isYourChoice(photo);
