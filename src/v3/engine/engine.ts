@@ -812,18 +812,21 @@ export function createV3Engine(): V3Engine {
     if (head === null) { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); return; }
     if (kind === 'unsupported') { setPhoto(rec, { kind, stage: 'unreadable', problem: 'problemUnsupportedFormat' }); scheduleRegroup(); return; }
     if (kind !== rec.photo.kind) setPhoto(rec, { kind });
-    rec.fingerprint = fingerprintOf(head, rec.file.size);
-    // Measured in an earlier session, this very file and the same way: shown at once, not measured again.
-    const kept = await measureCache.read(rec.key);
-    if (!live(rec)) return;
-    if (entryFits(kept, { fingerprint: rec.fingerprint, kind }) && rec.photo.stage === 'arriving') {
-      if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
-      keptMeasures += 1;
-      applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
-      return;
-    }
-    measureQueue.push(rec);
-    pumpMeasure();
+    const fingerprint = fingerprintOf(head, rec.file.size);
+    rec.fingerprint = fingerprint;
+    // Measured in an earlier session, this very file and the same way: shown at once, not measured again. Looked up off
+    // the intake chain, so a new import (nothing kept) is never held up by it.
+    void measureCache.read(rec.key).then((kept) => {
+      if (!live(rec) || rec.photo.stage !== 'arriving') return;
+      if (entryFits(kept, { fingerprint, kind })) {
+        if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
+        keptMeasures += 1;
+        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
+        return;
+      }
+      measureQueue.push(rec);
+      pumpMeasure();
+    }, () => { if (live(rec) && rec.photo.stage === 'arriving') { measureQueue.push(rec); pumpMeasure(); } });
   };
 
   /**
