@@ -29,6 +29,15 @@ test('jobs: only develop, exact, analyse and detail marks inside the window coun
   assert.deepEqual(jobsBetween(marks, 10, 30), { develop: 1, exact: 0, analyse: 2, detail: 1 });
 });
 
+test('jobs: one started while held and finished after letting go counts; one finished before the drag does not', () => {
+  const marks = [
+    { name: 'v3:exact', at: 2400, detail: { ms: 600 } }, // asked at 1800, during the drag
+    { name: 'v3:exact', at: 2400, detail: { ms: 300 } }, // asked at 2100, after letting go
+    { name: 'v3:tiles', at: 5, detail: { ms: 50 } }, // finished before the drag
+  ];
+  assert.deepEqual(jobsBetween(marks, 10, 2000), { develop: 0, exact: 1, analyse: 0, detail: 0 });
+});
+
 test('slider drag: handling, frames, drafts, exact after release and whether a job ran', () => {
   const s = summariseDrag({
     events: [{ handling: 2 }, { handling: 4.04 }, { handling: 9 }],

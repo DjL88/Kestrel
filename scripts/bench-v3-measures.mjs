@@ -35,12 +35,21 @@ export const JOB_MARKS = {
   'v3:detail-ready': 'detail', 'v3:detail-failed': 'detail', 'v3:tiles': 'detail',
 };
 
-/** Jobs whose mark falls in [from, to] (page clock, ms), counted by kind: `{ develop: 0, exact: 0, analyse: 0, detail: 0 }`. */
+/**
+ * Jobs that ran during [from, to] (page clock, ms), counted by kind: `{ develop: 0, exact: 0, analyse: 0, detail: 0 }`.
+ * Most of these marks land when the job ends and carry its duration as `detail.ms`: such a job counts when its span
+ * [at - ms, at] overlaps the window, so one started while the slider was held and finished after letting go still
+ * counts. A mark without a duration (v3:develop marks its start) counts when it falls inside the window.
+ * Not seen: a render the engine dropped as superseded, which leaves no mark.
+ */
 export function jobsBetween(marks, from, to) {
   const out = { develop: 0, exact: 0, analyse: 0, detail: 0 };
   for (const m of marks) {
     const kind = JOB_MARKS[m.name];
-    if (kind && m.at >= from && m.at <= to) out[kind] += 1;
+    if (!kind) continue;
+    const ms = m.detail && typeof m.detail === 'object' ? Number(m.detail.ms) : NaN;
+    const start = Number.isFinite(ms) && ms > 0 ? m.at - ms : m.at;
+    if (m.at >= from && start <= to) out[kind] += 1;
   }
   return out;
 }
