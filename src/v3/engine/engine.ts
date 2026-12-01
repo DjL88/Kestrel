@@ -1484,6 +1484,9 @@ export function createV3Engine(): V3Engine {
     setEdit(rec, patch);
     persist(rec);
     if (recipeChanged) scheduleRender(rec);
+    // A person's own step (a slider let go, Undo, Redo) is heard at once, not folded into the next frame: a step and an
+    // Undo within one frame left the slider showing the undone value, its value prop never having changed.
+    fire();
   };
 
   /** The present step with some fields replaced (the others carried over). */
