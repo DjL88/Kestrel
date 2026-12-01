@@ -11,7 +11,7 @@
  */
 import { capturePointer } from './input/capture';
 import { useCallback, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
-import { AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_SUBJECT_MASK } from '../../core/autoParts';
+import { AUTO_MASK_IDS } from '../../core/autoParts';
 import type { V3Photo } from '../contract';
 import { AutoTab, type AutoTabProps } from './AutoTab';
 import { handChanges, offParts } from './autoLines';
@@ -26,7 +26,9 @@ export type SheetHeight = 'peek' | 'half' | 'full';
 export const SHEET_HEIGHTS: readonly SheetHeight[] = ['peek', 'half', 'full'];
 
 const TAB_WORDS: Record<EditTab, TextKey> = { auto: 'tabAuto', adjust: 'tabAdjust', masks: 'tabMasks', frame: 'tabFrame', more: 'tabMore' };
-const AUTO_MASKS = new Set([AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK, AUTO_SUBJECT_MASK]);
+const AUTO_MASKS = new Set(AUTO_MASK_IDS);
+/** Recipe fields set from More's tools (Tone curve, Colour mixer, Colour grading, Effects, Spot heal), not Adjust. */
+const MORE_FIELDS = new Set(['curve', 'mixer', 'heal', 'grade', 'dehaze', 'vignette', 'grain']);
 
 /** Which tabs hold changes on this photo (shown as a dot and the word "Changed"). */
 export function changedTabs(photo: V3Photo): Set<EditTab> {
@@ -38,8 +40,8 @@ export function changedTabs(photo: V3Photo): Set<EditTab> {
   if (auto && (off.length > 0 || Math.abs(strength - 1) > 0.004)) out.add('auto');
   if (auto) {
     const hand = handChanges(edit.recipe, auto.recipe, strength, off) as Record<string, unknown>;
-    if (Object.keys(hand).some((key) => key !== 'masks' && key !== 'heal' && key !== 'framing' && key !== 'curve' && key !== 'mixer')) out.add('adjust');
-    if (Object.keys(hand).some((key) => key === 'curve' || key === 'mixer' || key === 'heal')) out.add('more');
+    if (Object.keys(hand).some((key) => key !== 'masks' && key !== 'framing' && !MORE_FIELDS.has(key))) out.add('adjust');
+    if (Object.keys(hand).some((key) => MORE_FIELDS.has(key))) out.add('more');
   }
   if ((edit.recipe?.masks ?? []).some((mask) => !AUTO_MASKS.has(mask.id))) out.add('masks');
   if (edit.framing) out.add('frame');

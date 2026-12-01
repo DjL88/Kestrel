@@ -9,7 +9,7 @@
  * (re-encoded as JPEG, at most 1024 px); never the original. Any failure runs that photo on the device (runHybrid), the
  * connectivity provider is told, and Jobs › "Where work ran" counts it.
  */
-import { routeStage, type FallbackReason, type RouteContext, type RouteItem } from '../core/processingTarget';
+import { routeStage, serviceLanes, type FallbackReason, type RouteContext, type RouteItem } from '../core/processingTarget';
 import { ANALYSE_PATH, DEFAULT_DEVICE_MS, DEFAULT_SERVICE_MS, encodeAnalyseRequest, type AnalyseAnswer, type AnalyseRequestHeader, type AnalyseTask } from '../core/analyseWire';
 import { sharedConnectivity, type Connectivity } from './connectivity';
 import { createAboutCache, createLedger, hybridLedger, runHybrid, StageError, type AboutCache, type HybridLedger } from './hybridPipeline';
@@ -81,6 +81,8 @@ export interface CloudAnalyser {
   photoDone(source: CanvasImageSource): void;
   /** This device's own time for a model (ms) on a preview of `megapixels`, so the router's estimate follows this device. */
   recordDevice(task: AnalyseTask, ms: number, megapixels: number): void;
+  /** Photos the service takes at once across its instances, as it last said (0 while it has not answered). */
+  lanes(): number;
 }
 
 /** Bytes a preview is expected to take as JPEG (for the estimate, before it is encoded). */
@@ -154,6 +156,10 @@ export function createCloudAnalyser(deps: CloudAnalyseDeps = {}): CloudAnalyser 
   const itemOf = (id: string, width: number, height: number): RouteItem => ({ id, bytes: expectedBytes(width, height), megapixels: (width * height) / 1e6, isRaw: false });
 
   return {
+    lanes() {
+      const service = about.get();
+      return service ? serviceLanes(service) : 0;
+    },
     recordDevice(task, ms, megapixels) {
       if (megapixels > 0) learn(deviceRate, task, ms / megapixels);
     },

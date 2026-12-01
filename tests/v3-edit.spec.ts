@@ -166,7 +166,7 @@ test('phone: the sheet holds the tabs in its header, the photo keeps its share, 
     expect(box.y + box.height).toBeLessThanOrEqual((await top.boundingBox())!.height + 1);
     expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
   }
-  await expect(top.getByTestId('v3-share-photo')).toHaveAccessibleName('Share this photo');
+  await expect(top.getByTestId('v3-share-photo')).toHaveAccessibleName('Export this photo');
   expect(atPeek).toBeGreaterThanOrEqual(0.66);
   // Half: the photo's area keeps at least 45% of the screen's height (spec section 3).
   await page.getByTestId('v3-sheet-grip').click();

@@ -18,6 +18,7 @@ import type {
   V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
+import type { V3Place } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
@@ -28,7 +29,7 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
 import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
 import { rangedMeasureInputs } from './rangedMeasure';
-import { closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
+import { asShotWhiteInBrowser, closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { regionFor, regionSafe } from './regionDetail';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
@@ -38,6 +39,7 @@ import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
+import { serviceLanes } from '../../core/processingTarget';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
 import { failureReason, sharedConnectivity } from '../../providers/connectivity';
 import { readProcessingSettings } from '../../providers/processingSettings';
@@ -50,6 +52,8 @@ import {
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
+import { placeFor } from './placeNames';
+import { withPlaceXmp } from './placeXmp';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { withCameraDetails } from './cameraDetails';
@@ -89,6 +93,23 @@ export const RENDER_DELAY_MS = 30;
 /** How long a background pick must stay on screen before its JPEG is upgraded: photos passed through get no render. */
 export const UPGRADE_SETTLE_MS = 400;
 const MEASURE_TIMEOUT_MS = 60_000;
+/** A bridge read can stall before the worker gets a message. Bound that wait too. */
+async function withinMeasureTime<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let abort: (() => void) | undefined;
+  try {
+    return await Promise.race([work, new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('problemMeasureTimedOut')), MEASURE_TIMEOUT_MS);
+      abort = () => reject(new Error('Import stopped'));
+      if (signal?.aborted) abort();
+      else signal?.addEventListener('abort', abort, { once: true });
+    })]);
+  } finally {
+    clearTimeout(timer);
+    if (abort) signal?.removeEventListener('abort', abort);
+  }
+}
+
 /** Staging the full-size picture for 100% detail (editStageRgb16: lens, heal, own denoise) after its develop. */
 const STAGE_TIMEOUT_MS = 240_000;
 const ANALYSE_TIMEOUT_MS = 180_000;
@@ -114,6 +135,8 @@ function folderOf(source: Source): string {
 }
 
 interface Rec {
+  importId?: string;
+  importStop?: AbortController;
   id: string;
   file: Source;
   key: string;
@@ -173,6 +196,8 @@ interface Rec {
   subjects?: { classical: V3AutoResult; outline: V3AutoResult; classicalMask: string | null; outlineMask: string | null; offered: boolean };
   /** The late outline has been asked for (once per analysis). */
   outlineAsked?: boolean;
+  /** The RAW's as-shot white (`asShotWhite`), asked for once per file. */
+  asShot?: Promise<{ kelvin: number; duv: number } | null>;
 }
 
 const emptyEdit = (): V3EditState => ({
@@ -292,12 +317,12 @@ export function createV3Engine(): V3Engine {
       let next: V3Job;
       if (job.kind === 'import') {
         next = importReceipt({ ...job, total: follow.admitted ? follow.ids.length : job.total }, photos, at);
-        if (!follow.admitted) next = { ...next, status: 'running', endedAt: null };
+        if (!follow.admitted) next = { ...next, status: job.status, endedAt: null };
       } else {
         // A photo taken out of the picks before it was edited is no longer part of the job (it would never finish).
         const kept = photos.filter((p) => p.picked || SETTLED_EDIT.has(p.edit.status));
         if (kept.length !== photos.length) follow.ids = kept.map((p) => p.id);
-        next = editReceipt({ ...job, total: follow.ids.length }, kept, at);
+        next = editReceipt({ ...job, status: 'running', total: follow.ids.length }, kept, at);
         if (next.status === 'running' && editPaused) next = { ...next, status: 'paused' };
         // Said, not hidden: editing your best waits while the person looks closely at a photo, or behind an export.
         if (next.status === 'running') {
@@ -702,9 +727,13 @@ export function createV3Engine(): V3Engine {
   };
 
   const restore = async (rec: Rec) => {
-    const saved = await store.read(rec.key);
-    if (!saved || !live(rec)) return;
-    const patch: Partial<V3Photo> = {};
+    // `restored` turns true only once the kept choices are back (or there are none, or the store could not be read), so
+    // anything that fills in choices from elsewhere (XMP sidecars) waits for it and never overrides the person's own.
+    let saved: Awaited<ReturnType<typeof store.read>> = null;
+    try { saved = await store.read(rec.key); } catch { saved = null; }
+    if (!live(rec)) return;
+    if (!saved) { setPhoto(rec, { restored: true }); return; }
+    const patch: Partial<V3Photo> = { restored: true };
     if (!rec.touched.decision) patch.decision = saved.decision;
     if (!rec.touched.rating) patch.rating = saved.rating;
     if (!rec.touched.picked) patch.picked = saved.picked && saved.decision !== 'reject';
@@ -755,7 +784,7 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- measure pool
 
   interface Slot { worker: Worker; job: number | null }
-  interface Running { rec: Rec; slot: Slot; timer: ReturnType<typeof setTimeout> }
+  interface Running { rec: Rec; slot: Slot; timer?: ReturnType<typeof setTimeout> }
   const slots: Slot[] = [];
   const measureQueue: Rec[] = [];
   const running = new Map<number, Running>();
@@ -776,8 +805,9 @@ export function createV3Engine(): V3Engine {
   const failSlot = (slot: Slot, problem: string) => {
     const job = slot.job;
     const index = slots.indexOf(slot);
+    slot.job = null;
     slot.worker.terminate();
-    if (index >= 0 && !disposed) slots[index] = startSlot();
+    if (index >= 0) slots.splice(index, 1);
     if (job !== null) {
       const run = running.get(job);
       running.delete(job);
@@ -810,17 +840,31 @@ export function createV3Engine(): V3Engine {
     pumpMeasure();
   };
 
-  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false) => {
+  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false, keptPlace?: V3Place) => {
     if (reply.type === 'measured') {
       if (rec.kind === 'heic') canDecodeHeic = true;
       // Kept for the next session (only the original's own record; copies share it). A failure is never kept: tried again.
-      if (!fromCache && !rec.copyOf && rec.fingerprint && rec.kind !== 'unsupported') {
+      const keeps = !rec.copyOf && !!rec.fingerprint && rec.kind !== 'unsupported';
+      const keep = (place?: V3Place) => {
+        if (!keeps || !rec.fingerprint || rec.kind === 'unsupported') return;
         measureCache.write(rec.key, {
           version: MEASURE_VERSION, fingerprint: rec.fingerprint, kind: rec.kind, exif: reply.exif, measures: reply.measures,
-          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(),
+          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(), ...(place ? { place } : {}),
+        });
+      };
+      const gps = reply.exif.gps;
+      // A photo with GPS is kept once its place is named (below), so the kept entry carries it.
+      if (!fromCache && !gps) keep();
+      setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null, ...(keptPlace ? { place: keptPlace } : {}) });
+      // Its place names, worked out once on this device (the table is read only now, when a photo has GPS).
+      if (gps && !keptPlace) {
+        void placeFor(gps).catch(() => null).then((place) => {
+          if (!live(rec)) return;
+          // null: the table could not be read this session, so the place stays unknown (never a guess).
+          for (const one of [rec, ...copiesOf(rec)]) setPhoto(one, { place: place ?? null });
+          if (place || !fromCache) keep(place ?? undefined);
         });
       }
-      setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
     } else {
       if (rec.kind === 'heic' && reply.problem === 'problemHeicNotSupported' && canDecodeHeic === null) canDecodeHeic = false;
       setPhoto(rec, { stage: 'unreadable', exif: reply.exif, problem: reply.problem });
@@ -886,8 +930,8 @@ export function createV3Engine(): V3Engine {
     const limit = Math.max(2, slots.length);
     for (const rec of measureQueue) {
       if (measureAhead.size >= limit) break;
-      if (measureAhead.has(rec) || !live(rec) || !isLinked(rec.file) || rec.photo.stage !== 'arriving') continue;
-      const inputs = loadMeasureInputs(rec);
+      if (measureAhead.has(rec) || importPaused(rec) || !live(rec) || !isLinked(rec.file) || rec.photo.stage !== 'arriving') continue;
+      const inputs = withinMeasureTime(loadMeasureInputs(rec), rec.importStop?.signal);
       inputs.catch(() => undefined); // handled when the photo's turn comes
       measureAhead.set(rec, inputs);
     }
@@ -895,41 +939,46 @@ export function createV3Engine(): V3Engine {
   const measureInputsFor = (rec: Rec) => {
     const ahead = measureAhead.get(rec);
     measureAhead.delete(rec);
-    return ahead ?? loadMeasureInputs(rec);
+    return ahead ?? withinMeasureTime(loadMeasureInputs(rec), rec.importStop?.signal);
   };
 
   const dispatch = async (slot: Slot, rec: Rec) => {
     const job = (nextJob += 1);
     slot.job = job;
+    const run: Running = { rec, slot };
+    running.set(job, run);
     let picture: Blob | undefined;
     let prefetched: MeasureJob['prefetched'];
     let file: File;
     try {
       ({ file, prefetched } = await measureInputsFor(rec));
       readAhead();
-    } catch {
+    } catch (error) {
+      if (slot.job !== job) return;
       // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
       slot.job = null;
-      if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemCouldNotRead' }); scheduleRegroup(); }
+      running.delete(job);
+      if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: error instanceof Error && error.message === 'problemMeasureTimedOut' ? error.message : 'problemCouldNotRead' }); scheduleRegroup(); }
       pumpMeasure();
       return;
     }
     if (rec.kind === 'heic') {
       try {
-        picture = await decodeHeifForDisplay(file);
+        picture = await withinMeasureTime(decodeHeifForDisplay(file), rec.importStop?.signal);
       } catch {
+        if (slot.job !== job) return;
         slot.job = null;
+        running.delete(job);
         if (canDecodeHeic === null) canDecodeHeic = false;
         if (live(rec)) { setPhoto(rec, { stage: 'unreadable', problem: 'problemHeicNotSupported' }); scheduleRegroup(); }
         pumpMeasure();
         return;
       }
     }
-    if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; pumpMeasure(); return; }
-    const timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
-    running.set(job, { rec, slot, timer });
+    if (!live(rec) || slot.job !== job) { if (slot.job === job) slot.job = null; running.delete(job); pumpMeasure(); return; }
+    run.timer = setTimeout(() => { if (slot.job === job) failSlot(slot, 'problemMeasureTimedOut'); }, MEASURE_TIMEOUT_MS);
     const message: MeasureJob = { type: 'measure', job, file, name: rec.file.name, kind: rec.kind, ...(picture ? { picture } : {}), ...(prefetched ? { prefetched } : {}) };
-    slot.worker.postMessage(message);
+    try { slot.worker.postMessage(message); } catch { failSlot(slot, 'problemCouldNotRead'); }
   };
 
   /** Measure workers busy now: measuring a photo, or holding one while its HEIC is decoded. */
@@ -948,15 +997,19 @@ export function createV3Engine(): V3Engine {
     }
   };
 
+  const importPaused = (rec: Rec) => !!rec.importId && jobs.get(rec.importId)?.status === 'paused';
+
   const pumpMeasure = () => {
     if (disposed) return;
     syncLanes();
     trimMeasure();
     while (measureQueue.length) {
+      const next = measureQueue.findIndex((rec) => !importPaused(rec));
+      if (next < 0) break;
       if (slots.length < measureWorkers(budget)) slots.push(startSlot());
       const slot = slots.find((candidate) => candidate.job === null);
       if (!slot) { readAhead(); return; }
-      const rec = measureQueue.shift() as Rec;
+      const [rec] = measureQueue.splice(next, 1);
       if (!live(rec) || rec.photo.stage !== 'arriving') continue;
       void dispatch(slot, rec);
     }
@@ -967,6 +1020,7 @@ export function createV3Engine(): V3Engine {
   // ---------------------------------------------------------------- intake
 
   let intakeChain: Promise<void> = Promise.resolve();
+  const pausedIntake = new Set<Rec>();
 
   /**
    * A linked original's first bytes (the format check and its fingerprint) are asked for when it is admitted, up to HEAD_AHEAD at once, and
@@ -977,11 +1031,11 @@ export function createV3Engine(): V3Engine {
   let headsReading = 0;
   const headWaiting: (() => void)[] = [];
   const readHead = async (rec: Rec): Promise<Uint8Array | null> => {
-    if (!isLinked(rec.file)) return new Uint8Array(await rec.file.slice(0, FINGERPRINT_BYTES).arrayBuffer());
+    if (!isLinked(rec.file)) return new Uint8Array(await withinMeasureTime(rec.file.slice(0, FINGERPRINT_BYTES).arrayBuffer(), rec.importStop?.signal));
     if (headsReading >= HEAD_AHEAD) await new Promise<void>((go) => headWaiting.push(go));
     headsReading += 1;
     try {
-      return live(rec) ? await rec.file.head(FINGERPRINT_BYTES) : null;
+      return live(rec) ? await withinMeasureTime(rec.file.head(FINGERPRINT_BYTES), rec.importStop?.signal) : null;
     } finally {
       headsReading -= 1;
       headWaiting.shift()?.();
@@ -995,11 +1049,17 @@ export function createV3Engine(): V3Engine {
 
   const intake = async (rec: Rec) => {
     if (!live(rec)) return;
+    if (importPaused(rec)) { pausedIntake.add(rec); return; }
     let head: Uint8Array | null = null;
     try {
       // The format check needs HEAD_BYTES; the first FINGERPRINT_BYTES also tell this file from any other (measureCache.ts).
       head = await headFor(rec);
-    } catch {
+    } catch (error) {
+      if (live(rec) && error instanceof Error && error.message === 'problemMeasureTimedOut') {
+        setPhoto(rec, { stage: 'unreadable', problem: error.message });
+        scheduleRegroup();
+        return;
+      }
       head = null;
     }
     if (!live(rec)) return;
@@ -1012,12 +1072,12 @@ export function createV3Engine(): V3Engine {
     rec.fingerprint = fingerprint;
     // Measured in an earlier session, this very file and the same way: shown at once, not measured again. Looked up off
     // the intake chain, so a new import (nothing kept) is never held up by it.
-    void measureCache.read(rec.key).then((kept) => {
+    void withinMeasureTime(measureCache.read(rec.key), rec.importStop?.signal).then((kept) => {
       if (!live(rec) || rec.photo.stage !== 'arriving') return;
       if (entryFits(kept, { fingerprint, kind })) {
         if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
         keptMeasures += 1;
-        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
+        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true, kept.place);
         return;
       }
       measureQueue.push(rec);
@@ -1058,7 +1118,7 @@ export function createV3Engine(): V3Engine {
     let admitted = 0;
     while (admitHead < admitQueue.length && (hidden || admitted < ADMIT_MIN_FILES || performance.now() - started < ADMIT_SLICE_MS)) {
       const jobId = admitJob[admitHead];
-      const id = admitOne(admitQueue[admitHead]);
+      const id = !jobs.has(jobId) || jobs.get(jobId)?.status === 'stopped' ? null : admitOne(admitQueue[admitHead], jobId);
       const follow = jobPhotos.get(jobId);
       if (follow && id) follow.ids.push(id);
       admitHead += 1;
@@ -1072,17 +1132,17 @@ export function createV3Engine(): V3Engine {
   };
 
   /** Admit one file; returns its photo id, or null when it is already here (the same file twice is one photo). */
-  const admitOne = (file: Source): string | null => {
+  const admitOne = (file: Source, importId: string): string | null => {
     const key = photoKey(file);
     if (keys.has(key)) return null;
     const id = `p${(nextId += 1)}`;
     const photo: V3Photo = {
       id, name: file.name, size: file.size, kind: kindFromName(file.name), stage: 'arriving', exif: {},
       thumbUrl: null, measures: null, groupId: id, groupRank: 0, groupSize: 1, scene: 0, tier: null,
-      decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null,
+      decision: null, rating: 0, picked: false, edit: emptyEdit(), problem: null, restored: false,
     };
     const rec: Rec = {
-      id, file, key, order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
+      id, file, key, importId, importStop: new AbortController(), order: (nextOrder += 1), kind: photo.kind, photo, history: null, strength: 1, restoredRecipe: null,
       restoredManual: undefined, restoredOff: undefined, restoredFraming: null, editRestored: false, sensorMeasureTried: false, fullPixels: null,
       touched: { decision: false, rating: false, picked: false, edit: false }, renderTimer: null, renderSeq: 0,
       exact: null, exactSeq: 0, stepAt: 0, urgent: false, autoAsked: false, byHand: null, copyOf: null, copyNumber: 0, pendingCopies: [],
@@ -1092,7 +1152,7 @@ export function createV3Engine(): V3Engine {
     byId.set(id, rec);
     keys.set(key, rec);
     void restore(rec);
-    if (isLinked(file)) {
+    if (isLinked(file) && !importPaused(rec)) {
       const head = readHead(rec);
       head.catch(() => undefined); // a failed read is reported by intake, as before
       headAhead.set(rec, head);
@@ -1411,6 +1471,17 @@ export function createV3Engine(): V3Engine {
   // New background work waits while a slider is held and for 1 s after the last one (startWait, by the edit pump).
   let drag = idleDrag();
 
+  /**
+   * This screen in device pixels (screen size × devicePixelRatio), or null where there is none (tests, a worker). The
+   * edit's working copy and the choice of half develop follow it, so the photo at Fit is never enlarged (rawSource.ts).
+   */
+  const screenDevicePixels = (): PixelSize | null => {
+    if (typeof window === 'undefined' || typeof screen === 'undefined') return null;
+    const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const width = Math.round(screen.width * dpr), height = Math.round(screen.height * dpr);
+    return width > 0 && height > 0 ? { width, height } : null;
+  };
+
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
   const openSource = async (rec: Rec, forExport: boolean) => {
     const startedAt = now();
@@ -1453,7 +1524,7 @@ export function createV3Engine(): V3Engine {
               : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
-          }, rec.fullPixels);
+          }, rec.fullPixels, forExport ? null : screenDevicePixels());
           if (opened.pixels) rec.fullPixels = opened.pixels;
           if (opened.settings) rec.frameSettings = opened.settings;
           const { buffer } = opened;
@@ -1547,6 +1618,7 @@ export function createV3Engine(): V3Engine {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
+        ...(screenDevicePixels() ? { screen: screenDevicePixels()! } : {}),
         outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
@@ -1908,7 +1980,7 @@ export function createV3Engine(): V3Engine {
    * `ifResident`: the lossless upgrade of a background pick's JPEG (upgradeToExact). It says Preview until the exact
    * picture lands, and if the working copy has gone, or the render fails, the JPEG simply stays: nothing is developed again.
    */
-  const renderNow = async (rec: Rec, ifResident = false) => {
+  const renderNow = async (rec: Rec, ifResident = false, quick = !ifResident) => {
     if (!live(rec) || !rec.history) return;
     const seq = (rec.renderSeq += 1);
     const recipe = rec.history.present.recipe;
@@ -1916,7 +1988,7 @@ export function createV3Engine(): V3Engine {
     if (!ifResident && rec.photo.edit.renderState !== 'refining') setEdit(rec, { renderState: 'refining' });
     let reply: EditReply;
     try {
-      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}) }, [], RENDER_TIMEOUT_MS);
+      reply = await askEdit('foreground', { type: 'render', job: (nextJob += 1), id: rec.id, recipe, ...(ifResident ? { ifResident } : {}), ...(quick ? { quick } : {}) }, [], RENDER_TIMEOUT_MS);
     } catch (error) {
       if (!ifResident && live(rec) && seq === rec.renderSeq) setEdit(rec, { message: keyOf(error, 'msgEditFailed'), renderState: 'preview' });
       return;
@@ -1925,6 +1997,17 @@ export function createV3Engine(): V3Engine {
     if (!live(rec) || seq !== rec.renderSeq) { if (reply.type === 'rendered') closeBitmap(reply.bitmap); return; }
     // An upgrade that lands after focus moved on is not kept: the JPEG already shows that recipe.
     if (ifResident && reply.type === 'rendered' && rec.id !== focusId) { closeBitmap(reply.bitmap); return; }
+    if (reply.type === 'rendered' && reply.stale) {
+      // The recipe finished on the kept stage of other stage settings (a Noise change, or Exposure across a half stop):
+      // on screen at once, said as Refining (never Exact), and the exact render on the new stage is asked for now.
+      closeBitmap(rec.exact);
+      rec.exact = reply.bitmap;
+      rec.exactSeq += 1;
+      mark('v3:quick', { id: rec.id, ms: Math.round(now() - askedAt), renderMs: Math.round(reply.ms) });
+      setEdit(rec, { renderState: 'refining', exactSeq: rec.exactSeq });
+      void renderNow(rec, false, false);
+      return;
+    }
     if (reply.type === 'rendered') {
       // The exact picture lands as a bitmap at once; the JPEG for object URLs follows later, at low priority.
       closeBitmap(rec.exact);
@@ -2382,6 +2465,14 @@ export function createV3Engine(): V3Engine {
     return { id, bitmap: reply.bitmap, width: reply.width, height: reply.height, edge: reply.edge, maskAlphas: reply.maskAlphas, stageKey: reply.stageKey };
   };
 
+  const asShotWhite = (id: string): Promise<{ kelvin: number; duv: number } | null> => {
+    const rec = byId.get(id);
+    const root = rec ? rec.copyOf ?? rec : null;
+    if (!root || root.kind !== 'raw' || root.photo.stage === 'unreadable') return Promise.resolve(null);
+    root.asShot ??= bytesOf(root).then((file) => asShotWhiteInBrowser(file)).catch(() => null);
+    return root.asShot;
+  };
+
   const focusCrop = async (id: string, size = FOCUS_CROP_SIZE, centre: V3Point | null = null): Promise<V3FocusCrop | null> => {
     const rec = byId.get(id);
     if (!rec || rec.photo.stage === 'unreadable' || typeof createImageBitmap !== 'function') return null;
@@ -2596,7 +2687,7 @@ export function createV3Engine(): V3Engine {
     return session;
   };
 
-  const detailTiles = async (id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]> => {
+  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
@@ -2604,8 +2695,10 @@ export function createV3Engine(): V3Engine {
     // Looked at closely: editing your best waits (said in the Jobs bar) until the person zooms out.
     if (detailActive !== id) { detailActive = id; changed(); }
     let restage = false;
-    // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen.
-    const regional = rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
+    // A RAW in the browser whose edit is the same on part of the picture: develop only the region on screen. Only for
+    // full-size tiles (100%); step tiles between Fit and 100% are shrunk from the whole picture (a region session says
+    // 'outside' for them, and the whole picture is developed).
+    const regional = step <= 1 && rec.kind === 'raw' && !rec.regionRefused && !!rec.frameSettings && develop.route() === 'wasm' && regionSafe(recipe);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       let d = detail && detail.id === id ? detail : null;
       // Failed: said under the photo, and not tried again on every pan (zoom out and in, or Try again).
@@ -2616,12 +2709,12 @@ export function createV3Engine(): V3Engine {
       const started = now();
       let reply: EditReply;
       try {
-        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })) }, [], RENDER_TIMEOUT_MS);
+        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}) }, [], RENDER_TIMEOUT_MS);
       } catch {
         return [];
       }
       if (reply.type === 'tiles') {
-        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length });
+        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length, step });
         if (seq !== detailSeq) { for (const tile of reply.tiles) closeBitmap(tile.bitmap); return []; }
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }
@@ -2761,6 +2854,26 @@ export function createV3Engine(): V3Engine {
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
     if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style') { exportStops.get(jobId)?.abort(); return; }
+    if (job.kind === 'import') {
+      putJob(endJob(job, Date.now(), true));
+      const stopped = new Set((jobPhotos.get(jobId)?.ids ?? []).map((id) => byId.get(id))
+        .filter((rec): rec is Rec => !!rec && rec.photo.stage === 'arriving'));
+      for (const rec of stopped) {
+        byId.delete(rec.id);
+        rec.importStop?.abort();
+        keys.delete(rec.key);
+        pausedIntake.delete(rec);
+        headAhead.delete(rec);
+        measureAhead.delete(rec);
+      }
+      arrivingCount = Math.max(0, arrivingCount - stopped.size);
+      for (let i = recs.length - 1; i >= 0; i -= 1) if (stopped.has(recs[i])) recs.splice(i, 1);
+      for (let i = measureQueue.length - 1; i >= 0; i -= 1) if (stopped.has(measureQueue[i])) measureQueue.splice(i, 1);
+      for (const run of [...running.values()]) if (stopped.has(run.rec)) failSlot(run.slot, 'problemCouldNotRead');
+      scheduleRegroup();
+      pumpMeasure();
+      return;
+    }
     if (job.kind === 'edit-best') {
       // Stop after the photo being edited: the rest leave the queue (their decisions and picks are untouched).
       const follow = jobPhotos.get(jobId);
@@ -2772,9 +2885,23 @@ export function createV3Engine(): V3Engine {
   };
 
   const pauseJob = (jobId: string, paused: boolean) => {
+    const job = jobs.get(jobId);
+    if (!job || isFinished(job)) return;
+    if (job.kind === 'import') {
+      putJob({ ...job, status: paused ? 'paused' : 'running' });
+      if (!paused) {
+        for (const rec of pausedIntake) if (rec.importId === jobId) {
+          pausedIntake.delete(rec);
+          intakeChain = intakeChain.then(() => intake(rec)).catch(() => undefined);
+        }
+        pumpMeasure();
+      }
+      return;
+    }
     if (jobId !== editJobId) return;
     editPaused = paused === true;
     changed();
+    if (!editPaused) void pumpEdits();
   };
 
   const markJobsSeen = () => {
@@ -2916,7 +3043,10 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            await saving.save(request.cameraDetails ? await withCameraDetails(out.file, rec.photo.exif) : out.file, name);
+            // The place goes in only when the person turned it on (Settings › Place names; off by default). Camera details
+            // are added after it, so the Exif block sits ahead of the XMP one, where Exif readers look for it.
+            const placed = await withPlaceXmp(out.file, rec.photo);
+            await saving.save(request.cameraDetails ? await withCameraDetails(placed, rec.photo.exif) : placed, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -2990,7 +3120,7 @@ export function createV3Engine(): V3Engine {
         if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
-        const made = new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' });
+        const made = await withPlaceXmp(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), rec.photo);
         await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name);
         files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
         tally!.returned += 1;
@@ -3009,7 +3139,7 @@ export function createV3Engine(): V3Engine {
 
     report();
     const cloudDone = route && cloudIds.length
-      ? inLanes(cloudIds, Math.max(1, route.service.concurrency), cloudOne, stopped)
+      ? inLanes(cloudIds, serviceLanes(route.service), cloudOne, stopped)
       : Promise.resolve();
     // This device works through its own photos while the service works on the rest, then on anything that came back.
     for (;;) {
@@ -3050,7 +3180,7 @@ export function createV3Engine(): V3Engine {
     pipeline.clear();
     inPipeline.clear();
     if (pipelineResume) { clearTimeout(pipelineResume); pipelineResume = null; }
-    for (const rec of recs) { if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
+    for (const rec of recs) { rec.importStop?.abort(); if (rec.renderTimer) clearTimeout(rec.renderTimer); closeBitmap(rec.exact); rec.exact = null; }
     leaveUpgrade();
     // Exports stop after the current file; running jobs end as stopped; receipts of finished ones go with the session.
     for (const stop of exportStops.values()) stop.abort();
@@ -3066,6 +3196,7 @@ export function createV3Engine(): V3Engine {
     measureQueue.length = 0;
     measureAhead.clear();
     headAhead.clear();
+    pausedIntake.clear();
     editQueue.length = 0;
     // A measure worker still busy on a forgotten photo is stopped and replaced, so a new photo never shares it with an
     // orphaned (perhaps stalled) job. The edit worker drops its working copies.
@@ -3158,6 +3289,7 @@ export function createV3Engine(): V3Engine {
     makeCopy,
     proxy,
     screenPreview,
+    asShotWhite,
     focusCrop,
     detailTiles,
     cancelDetail,

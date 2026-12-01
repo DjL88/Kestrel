@@ -30,7 +30,7 @@ export const FIELD_PART: Readonly<Record<keyof PhotoEdit, EditPart>> = {
 
 /** The part each of Auto's switches changes (contract.ts V3AutoPart). */
 export const AUTO_PART_GROUP: Readonly<Record<V3AutoPart, EditPart>> = {
-  lift: 'light', highlights: 'light', points: 'light', finish: 'light', cast: 'colour', noise: 'detail', background: 'detail', subject: 'masks',
+  lift: 'light', highlights: 'light', points: 'light', finish: 'light', cast: 'colour', noise: 'detail', background: 'detail', subject: 'masks', separation: 'masks',
 };
 
 /** A field the table does not know is treated as part of the look's light, so it is never silently dropped or forced. */

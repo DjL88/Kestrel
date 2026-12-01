@@ -82,3 +82,9 @@
 .v3-style-on { font-size: 12px; font-weight: 600; white-space: nowrap; }
 .v3-style-strength, .v3-style-save { display: flex; flex-direction: column; gap: 6px; }
 .v3-style-more summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-size: 13px; }
+
+/* Edit › More › Colour grading and Effects; Masks' three slider groups (owner, 1 Dec 2026). */
+.v3-grade-ranges { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.v3-grade-hue-track { height: 6px; border-radius: 3px; margin: -4px 0 4px; }
+.v3-effects-group, .v3-mask-slider-group { display: flex; flex-direction: column; gap: 4px; padding-top: 4px; }
+.v3-effects-group + .v3-effects-group, .v3-mask-slider-group + .v3-mask-slider-group { border-top: 1px solid var(--border-subtle); padding-top: 8px; }

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { frameAndEditRgb16, type Rgb16Image } from '../../core/master16';
+import { applyToneRgb16, frameAndEditRgb16, type Rgb16Image } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
-import { KEEP_STAGED, renderWorking, type StageCache } from './stagedRender';
+import { KEEP_STAGED, finishOnStage, renderWorking, renderWorkingSplit, staleStage, type StageCache } from './stagedRender';
 
 /** A small noisy 16-bit picture: a gradient with a textured square and pseudo-random noise. */
 function picture(): Rgb16Image {
@@ -27,8 +27,13 @@ test('a staged render equals the full export maths value for value, first time a
   const second: PhotoEdit = { ...first, shadows: 0.9, warmth: -0.3, highlights: -0.5 };
   assert.deepEqual(renderWorking(cache, 'a', p, second).data, expected(p, second));
   assert.equal(cache.get('a')!.picture, kept, 'the denoised stage was kept, not made again');
-  // An exposure move changes the own denoise's strength (it rises with the lift), so the stage is made again: still exact.
-  const third: PhotoEdit = { ...second, exposure: 2.05 };
+  // A small exposure move stays inside the same half stop of lift (noiseReduction.ts denoiseLiftEv): the stage is
+  // reused, so Exposure costs only the tone finish, and the result is still exact.
+  const small: PhotoEdit = { ...second, exposure: 2.05 };
+  assert.deepEqual(renderWorking(cache, 'a', p, small).data, expected(p, small));
+  assert.equal(cache.get('a')!.picture, kept, 'a small Exposure change keeps the denoised stage');
+  // Across a half stop of lift the own denoise's strength rises, so the stage is made again: still exact.
+  const third: PhotoEdit = { ...second, exposure: 3.2 };
   assert.deepEqual(renderWorking(cache, 'a', p, third).data, expected(p, third));
   assert.notEqual(cache.get('a')!.picture, kept);
   const keptThird = cache.get('a')!.picture;
@@ -51,4 +56,36 @@ test('the stage cache keeps only the most recent photos, and a null id keeps not
   assert.deepEqual([...cache.keys()], ['b', 'c']);
   renderWorking(cache, null, p, recipe);
   assert.deepEqual([...cache.keys()], ['b', 'c']);
+});
+
+test('the release render stages with the denoise threads (none here: on this thread), value for value the same', async () => {
+  const p = picture();
+  const recipe: PhotoEdit = { exposure: 3.2, warmth: 0.1, colour: 0, shadows: 0.4, rolloff: 0.5, denoiseOwn: 0.8, denoise: 0.8 };
+  const cache: StageCache = new Map();
+  let asked = 0;
+  const split = await renderWorkingSplit(cache, 'a', p, recipe, async (data, r) => { applyToneRgb16(data, r); }, async () => { asked += 1; return null; });
+  assert.deepEqual(split.data, expected(p, recipe));
+  assert.equal(asked, 1, 'the own denoise asked for the helper threads');
+  // A tone change after it reuses the threaded stage: the threads are not asked again.
+  const next: PhotoEdit = { ...recipe, contrast: 0.3 };
+  const again = await renderWorkingSplit(cache, 'a', p, next, async (data, r) => { applyToneRgb16(data, r); }, async () => { asked += 1; return null; });
+  assert.deepEqual(again.data, expected(p, next));
+  assert.equal(asked, 1);
+});
+
+test('a slider let go across stage settings: the kept stage is offered for a quick finish, never when it already matches', async () => {
+  const p = picture();
+  const cache: StageCache = new Map();
+  const first: PhotoEdit = { exposure: 0.5, warmth: 0, colour: 0, denoiseOwn: 0.8, denoise: 0.8 };
+  renderWorking(cache, 'a', p, first);
+  assert.equal(staleStage(cache, 'a', { ...first, contrast: 0.4 }), null, 'same stage settings: the exact render reuses it');
+  assert.equal(staleStage(cache, 'b', first), null, 'no kept stage: nothing to offer');
+  const lifted: PhotoEdit = { ...first, exposure: 3.2 };
+  const stale = staleStage(cache, 'a', lifted);
+  assert.ok(stale, 'Exposure across a half stop: the old stage is offered');
+  const before = stale.data.slice();
+  const quick = await finishOnStage(stale, lifted, async (data, r) => { applyToneRgb16(data, r); });
+  assert.equal(quick.width, p.width);
+  assert.deepEqual(stale.data, before, 'the kept stage is not changed by a quick finish');
+  assert.notDeepEqual(quick.data, expected(p, lifted), 'and the quick finish is not the exact picture (said as Refining)');
 });

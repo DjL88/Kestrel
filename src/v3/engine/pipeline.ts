@@ -123,6 +123,12 @@ export interface PipelineRunners {
   /** The outline for the fused subject (its box, and the whole fusion so an AF-point-only box is not taken for the subject's extent). */
   mask?: (picture: PipelinePicture, box: UnitBox | null, signal: AbortSignal, hints?: { subject: FusedSubject | null; focusBox: UnitBox | null }) => Promise<Placed<MaskAlpha>>;
   /** A half-size develop of a RAW (kept in memory for the edit; never cached on disk). */
+  /**
+   * How many photos of this model the processing service may take at once right now (0: none go to the cloud). Above 0,
+   * the model's tasks run in the scheduler's cloud lane, as wide as this, instead of one at a time behind this device's
+   * one session (pipelineScheduler.ts). Absent: every model task is a device task.
+   */
+  cloudLanes?: Partial<Record<'labels' | 'boxes' | 'species' | 'mask', () => Promise<number>>>;
   /** Every model stage of a photo has settled (its picture is let go next): e.g. counted once per photo in Jobs. */
   modelsDone?: (picture: PipelinePicture) => void;
   develop?: (photoId: string, signal: AbortSignal) => Promise<unknown | null>;
@@ -269,10 +275,10 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
     void held.then((picture) => { if (picture) { try { runners.modelsDone?.(picture); } catch { /* the runner's own error */ } } picture?.release?.(); });
   };
 
-  const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>, modelMB?: number) => {
+  const enqueue = (entry: Entry, stage: Stage, memoryMB: number, modelKey: string | null, work: (signal: AbortSignal) => Promise<unknown>, modelMB?: number, lane: 'device' | 'cloud' = 'device') => {
     const task: WorkTask = {
       photo: entry.photo.id, stage: SCHEDULER_STAGE[stage], resource: stage === 'develop' ? 'develop' : 'light', memoryMB, modelKey, work,
-      ...(modelMB ? { modelMB } : {}),
+      ...(modelMB ? { modelMB } : {}), ...(lane === 'cloud' ? { lane } : {}),
     };
     return scheduler.enqueue(task);
   };
@@ -306,17 +312,22 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       done(cached as T, true, where === 'cloud' ? 'cloud' : 'device');
       return;
     }
+    // Routed to the cloud: its own lane, as wide as the service takes, holding none of this device's model session.
+    const lanes = await (runners.cloudLanes?.[runnerKey]?.() ?? Promise.resolve(0)).catch(() => 0);
+    if (entry.generation !== gen) return;
+    const viaCloud = lanes > 0;
+    if (viaCloud) scheduler.setCloudSlots(lanes);
     set(entry, stage, 'running');
     try {
       // The model's session is counted while it stays loaded (modelMB); the task itself holds only a light working set.
-      const answer = await enqueue(entry, stage, LIGHT_MB, model.id, async (signal) => {
+      const answer = await enqueue(entry, stage, LIGHT_MB, viaCloud ? null : model.id, async (signal) => {
         const picture = await pictureOf(entry);
         if (!picture) return null;
         signal.throwIfAborted?.();
         // The runner learns which photo this is (the cloud's per-batch consent names photos); the picture itself is shared.
         picture.photoId ??= entry.photo.id;
         return run(picture, signal);
-      }, model.memoryMB) as Placed<T> | undefined;
+      }, viaCloud ? undefined : model.memoryMB, viaCloud ? 'cloud' : 'device') as Placed<T> | undefined;
       const where: RanIn = answer instanceof RanInCloud ? 'cloud' : 'device';
       const value = answer instanceof RanInCloud ? answer.value as T | null : answer;
       if (value === null || value === undefined) { done(classical(), false); return; }

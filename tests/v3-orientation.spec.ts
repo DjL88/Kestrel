@@ -44,7 +44,7 @@ async function addFlagless(page: Page) {
 
 /** Share › This photo › JPEG, saved: the saved file's width and height. */
 async function savedJpegSize(page: Page) {
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => place(page)).toBe('share');
   await expect(page.getByRole('radio', { name: 'All 1 ready' })).toBeVisible({ timeout: 180_000 });
   await page.getByRole('radio', { name: 'This photo' }).click({ timeout: 60_000 });

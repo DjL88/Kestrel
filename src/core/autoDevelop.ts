@@ -25,7 +25,9 @@ import type { SubjectFound } from './classicalSubject';
  *  3. a frame that is already well exposed is left alone ("looks good"), rather than nudged;
  *  4. colour is nudged only by a little vibrance on a muted frame; saturation (`colour`) is never touched;
  *  5. a trustworthy (high or medium) subject can get a small subject-only lift or detail through a subject mask;
- *  6. the finished recipe is rendered and checked; an unsafe one falls back to a gentler one, then to the photo as shot.
+ *  6. the finished recipe is rendered and checked; an unsafe one falls back to a gentler one, then to the photo as shot;
+ *  7. "Subject stands out" (owner, 1 Dec 2026): on a trusted subject in a frame that needed more than a finishing edit,
+ *     the background is made a little darker (about -0.12 EV), kept only when its own render check passes.
  *
  * Everything works on a small analysis copy (at most 640 px long edge), so it is fast in a worker and every check runs
  * at a size the checks accept. The recipe is resolution-independent and exports at 16 bits (`master16Blocker`).
@@ -51,6 +53,13 @@ const MIN_EDGE = 16;
 /** Denoise and the region pair follow the V2 naming in `denoiseRegions.ts`: `<id>-background` then `<id>`. */
 const DENOISE_ID = 'auto-denoise';
 const SUBJECT_ID = 'auto-subject';
+/** The background made gently darker so a trusted subject stands out (autoParts.ts AUTO_SEPARATION_MASK). */
+const SEPARATION_ID = 'auto-separation';
+/** About -0.12 EV on the background: a separation, never a vignette or a cut-out look. */
+const SEPARATION_EXPOSURE = -0.3;
+/** A subject smaller than this is too uncertain to separate; one larger than this leaves too little background to matter. */
+const SEPARATION_MIN_COVERAGE = 0.02;
+const SEPARATION_MAX_COVERAGE = 0.6;
 /** Where a decisive lift aims (perceptual 0..1). Mid-grey is about 0.46; a low-key subject stays a little under it. */
 const LIFT_TARGET = 0.44;
 const LOW_KEY_LIFT_TARGET = 0.4;
@@ -414,6 +423,26 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
 
   interface Built { outcome: 'full' | 'gentler'; result: AutoDevelopResult }
 
+  /**
+   * The separation mask on a recipe that already passed: the trusted subject inverted (the background), a little
+   * darker. Kept only when the subject is a sensible share of the frame, there is room for one more mask, and the
+   * render check (no new clipping, no halo band, subject unharmed) passes against `passed` rendered as `passedRender`.
+   */
+  const separate = (passed: PhotoEdit, passedRender: Uint8ClampedArray): Pick<PhotoEdit, 'masks'> | null => {
+    // A well-exposed frame gets only its minimal finishing edit (principle 3): no separation either.
+    if (!found || wellExposed || found.coverage < SEPARATION_MIN_COVERAGE || found.coverage > SEPARATION_MAX_COVERAGE) return null;
+    const masks = passed.masks ?? [];
+    if (masks.length >= MAX_MASKS) return null;
+    const background: Mask = { ...createSubjectMask(SEPARATION_ID, found.grid, key, found.confidence), invert: true, edit: { exposure: SEPARATION_EXPOSURE } };
+    const next = [...masks, background];
+    if (!validMasks(next)) return null;
+    const withIt: PhotoEdit = { ...passed, masks: next };
+    const rendered = renderRecipePreview(pixels, w, h, withIt);
+    if (whiteShare(rendered) - whiteShare(passedRender) > 0) return null;
+    const review = superviseAutoRender({ data: passedRender, width: w, height: h }, { data: rendered, width: w, height: h }, weights ? [weights] : [], { haloBand: true });
+    return review.safe ? { masks: next } : null;
+  };
+
   /** One step of the lift ladder: denoise for its lift, the subject mask, the staged plan, then the final render check. */
   const build = (levelled: PhotoEdit): Built | null => {
     const liftUnits = Math.max(0, num(levelled.exposure));
@@ -491,6 +520,11 @@ export function autoDevelop(input: AutoDevelopInput): AutoDevelopResult {
       const review = superviseAutoRender({ data: baseRender, width: w, height: h }, { data: after, width: w, height: h }, weights ? [weights] : [], { haloBand: true });
       if (!review.safe) { lastReason = review.reason; continue; }
       if (sameRecipe(DEFAULT_EDIT, tidy)) { lastReason ||= LOOKS_GOOD; return null; }
+      // 6. Subject stands out (owner, 1 Dec 2026): on a trusted subject, the background is made gently darker. It is a
+      // separate check against the edit that has just passed, so a separation that fails is simply left out and never
+      // costs the lift or the colour anything.
+      const separated = separate(tidy, after);
+      if (separated) Object.assign(tidy, separated);
       // Denoise joins once the tone has passed: with the final lift from ISO 800, and from ISO 1600 in any case.
       const dn = denoiseFor(iso, num(tidy.exposure) > 0);
       if (dn) Object.assign(tidy, dn);
