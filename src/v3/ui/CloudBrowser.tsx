@@ -98,8 +98,10 @@ export function CloudBrowser({ kind, name, open, onClose, onAdd, onSignedOut }: 
           {!listing && !error && <p className="v3-muted" data-testid="v3-cloud-loading">{T.browseLoading}</p>}
           {error && (
             <p role="alert" data-testid="v3-cloud-error">
-              <Icon name="warning" /> <span>{say(ERROR_TEXT[error], { name })}</span>{' '}
-              {error === 'signIn'
+              <Icon name="warning" /> <span>{error === 'signIn' && kind === 'nas' ? T.nasErrLogin : say(ERROR_TEXT[error], { name })}</span>{' '}
+              {error === 'signIn' && kind === 'nas'
+                ? null
+                : error === 'signIn'
                 ? <button type="button" className="v3-button v3-small" disabled={signingIn} onClick={() => { void signInAgain(); }} data-testid="v3-cloud-sign-in-again">{T.srcSignIn}</button>
                 : <button type="button" className="v3-button v3-small" onClick={() => setAttempt((n) => n + 1)}>{T.browseRetry}</button>}
             </p>

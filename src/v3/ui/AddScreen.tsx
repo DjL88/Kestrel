@@ -1,11 +1,14 @@
 /**
- * Add: a calm front door in one centred column. The full InFlight logo and the promise first ("Your originals stay where
- * they are"), the shoots (Projects home), then "Add your photos": every way in, in the person's own order (owner's
- * wireframe, "Add: one place to start"). Add photos, Open folder (only where the device can pick folders), and one button
- * per drive connected in Settings › Bring your own; the way used last comes first and is the main button, and on a phone
- * it sits in the thumb row in the bottom third. "Connect a drive" opens Settings › Bring your own. Then Carry on (or
- * Forget, after asking) when photos are already open in this window, how it works in four lines (no tour), what it
- * opens, and the privacy promise. Drives are read only: nothing there is written, moved or deleted (addSources.ts).
+ * Add, the home screen (owner-approved board "Add (home)", 1 Dec 2026). A two-column frame: on the left (340 px) the
+ * InFlight logo and one plain line ("Pick up where you left off, or add new photos."), then the "Add your photos" card:
+ * every way in, in the person's own order. Add photos, Open folder (only where the device can pick folders) and one
+ * button per drive connected in Settings › Bring your own; the way used last comes first and is the main button (on a
+ * phone it sits in the thumb row). Add photos is the only pill; the other buttons have 8 px corners. Under the card, "or
+ * drop photos anywhere" and "Connect a drive". On the right, the open shoot's Carry on card and Projects; both are slots
+ * filled by App (ProjectsHome.tsx, CarryOnCard.tsx), with today's Carry on card until a slot is passed. Under 900 px the
+ * frame is one column: logo, then Projects, then the Add card at the bottom. No "How it works" and no repeated privacy
+ * card (owner: "it should just be intuitive"); what InFlight opens folds into a small "Photos it can open". Drives are
+ * read only: nothing there is written, moved or deleted (addSources.ts).
  */
 import { useState, type ReactNode } from 'react';
 import { NewProjectForm, ProjectName } from './ProjectName';
@@ -14,22 +17,15 @@ import type { V3LinkedFile } from '../contract';
 import { CloudBrowser } from './CloudBrowser';
 import logoOnDark from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-dark.svg';
 import logoOnLight from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-light.svg';
-import { addWays, DRIVES, readLastWay, saveLastWay, SOURCE_NAME, type AddWay, type DriveKind } from './addSources';
+import { addWays, driveIcon, DRIVES, readLastWay, saveLastWay, SOURCE_NAME, type AddWay, type DriveKind } from './addSources';
 import { useDriveStates } from './DrivesSection';
 import { pickFromGoogleDrive } from '../../providers/cloudPhotoSources';
 import { chordLabel } from '../../v2/ui/commands/keymap';
 import type { V3Snapshot } from '../contract';
-import { Icon, type IconName } from './Icons';
+import { Icon } from './Icons';
 import { isMacPlatform } from './input/commands';
 import { PlacePrimary, useShellLayout } from './shellContext';
 import { T, photoCount as photoCountWords, say } from './text';
-
-const HOW: readonly { icon: IconName; step: 'placeAdd' | 'placeChoose' | 'placeEdit' | 'placeShare'; text: 'howAdd' | 'howChoose' | 'howEdit' | 'howShare' }[] = [
-  { icon: 'add', step: 'placeAdd', text: 'howAdd' },
-  { icon: 'choose', step: 'placeChoose', text: 'howChoose' },
-  { icon: 'edit', step: 'placeEdit', text: 'howEdit' },
-  { icon: 'export', step: 'placeShare', text: 'howShare' },
-];
 
 /** Folder picking needs `webkitdirectory`; phones and tablets (iOS, iPadOS) do not offer it even where the property exists. */
 export function canPickFolders(): boolean {
@@ -52,7 +48,7 @@ export function HomeLogo() {
   );
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onConnectDrive, onCarryOn, onForget, carryOn, projects, project, newProjectName, onNewProject }: {
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onConnectDrive, onCarryOn, onForget, carryOn, projects, carryOnSlot, insightsSlot, projectCount = 0, project, newProjectName, onNewProject }: {
   snapshot: V3Snapshot;
   /** The open project (photos open): Add says it adds to it, and its name is renamable on the Carry on card. */
   project?: { name: string; onRename: (name: string) => void } | null;
@@ -68,8 +64,14 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   onCarryOn?: () => void;
   onForget?: () => void;
   carryOn?: CarryOnInfo | null;
-  /** Projects home, shown under the logo. */
+  /** How many shoots this device knows: none shows "Add photos to start your first shoot." */
+  projectCount?: number;
+  /** Projects home (ProjectsHome.tsx), on the right. */
   projects?: ReactNode;
+  /** The open shoot's Carry on card (CarryOnCard.tsx), on the right above Projects; today's card when not given. */
+  carryOnSlot?: ReactNode;
+  /** Short lists under the Add card on the left ("Your subjects", "Places"); nothing when not given. */
+  insightsSlot?: ReactNode;
 }) {
   const layout = useShellLayout();
   const [confirming, setConfirming] = useState(false);
@@ -102,7 +104,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
     else setBrowsing(way);
   };
   const wayButton = (way: AddWay, main: boolean) => {
-    const className = main ? 'v3-primary v3-big' : 'v3-button v3-tall';
+    // The way used last is the main (filled) button; only Add photos is a pill, the rest have 8 px corners.
+    const className = `${main ? 'v3-primary v3-big' : 'v3-button v3-tall'} v3-add-way${way === 'photos' ? ' is-pill' : ''}`;
     const size = main ? 22 : 20;
     if (way === 'photos') {
       return (
@@ -125,7 +128,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
     return (
       <button key={way} type="button" className={className} onClick={() => use(way)} title={say('addWayTipDrive', { name })} data-testid="v3-add-drive" data-way={way}
         disabled={picking?.kind === way && picking.text === 'addWayPicking'}>
-        <ProviderIcon kind={way} className="v3-add-way-mark" />
+        <ProviderIcon kind={driveIcon(way)} className="v3-add-way-mark" />
         <span>{say('addWayDrive', { name })}</span>
         {main && <span className="v3-add-way-last">{T.addWayLastUsed}</span>}
       </button>
@@ -134,46 +137,12 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   const [main, ...others] = ways;
   const mainButton = wayButton(main, true);
   const newProjectButton = onNewProject && (
-    <button type="button" className="v3-button v3-tall" onClick={() => setNaming(true)} title={count > 0 ? T.newProjectTip : T.projectsNewHint} aria-expanded={naming} data-testid="v3-new-project">
+    <button type="button" className="v3-button v3-tall v3-add-way" onClick={() => setNaming(true)} title={count > 0 ? T.newProjectTip : T.projectsNewHint} aria-expanded={naming} data-testid="v3-new-project">
       <Icon name="add" size={20} />
       <span>{T.newProjectMore}</span>
     </button>
   );
-  return (
-    <section className="v3-add" aria-labelledby="v3-add-title">
-      <header className="v3-add-head">
-        <HomeLogo />
-        <h2 id="v3-add-title" className="v3-add-title">{T.addPromise}</h2>
-        <p className="v3-muted">{T.tagline}</p>
-      </header>
-      {projects}
-
-      <div className="v3-dropzone" role="group" aria-labelledby="v3-add-ways-title" data-testid="v3-add-ways" data-first={main}>
-        <span className="v3-dropzone-icon" aria-hidden="true"><Icon name="drop" size={28} /></span>
-        <h3 id="v3-add-ways-title" className="v3-section-heading">{T.addYourPhotos}</h3>
-        <div className="v3-add-actions">
-          {layout === 'phone' ? <PlacePrimary>{mainButton}</PlacePrimary> : mainButton}
-          {others.map((way) => wayButton(way, false))}
-          {newProjectButton}
-        </div>
-        {naming && onNewProject && (
-          <NewProjectForm defaultName={newProjectName ?? ''} onCancel={() => setNaming(false)}
-            onCreate={(name) => { setNaming(false); onNewProject(name); }} />
-        )}
-        {!folders && <p className="v3-muted">{T.folderUnsupported}</p>}
-        <p className="v3-muted">{T.addOrDrop} · {say('openKeyHint', { keys: chordLabel('Mod+KeyO', isMacPlatform()) })}</p>
-        {onConnectDrive && onAddLinked && (
-          <button type="button" className="v3-link-button" onClick={onConnectDrive} title={T.addWayConnectTip} data-testid="v3-add-connect">
-            <Icon name="add" /> <span>{connected.length > 0 ? T.addWayConnectAnother : T.addWayConnect}</span>
-          </button>
-        )}
-        {picking && <p className="v3-muted" role="status" data-testid="v3-add-picking">{say(picking.text, { name: SOURCE_NAME[picking.kind] })}</p>}
-        {browsing && onAddLinked && (
-          <CloudBrowser kind={browsing} name={SOURCE_NAME[browsing]} open onClose={() => setBrowsing(null)} onAdd={onAddLinked} />
-        )}
-      </div>
-
-      {count > 0 && onCarryOn && (
+  const legacyCarryOn = count > 0 && onCarryOn && (
         <div className="v3-card v3-carry-on" data-testid="v3-carry-on">
           {carryOn ? (
             <p className="v3-carry-on-text">
@@ -198,37 +167,54 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
             </div>
           )}
         </div>
-      )}
+      );
+  return (
+    <section className="v3-add v3-add-frame" aria-labelledby="v3-add-title" data-testid="v3-add-frame">
+      <header className="v3-add-head">
+        <HomeLogo />
+        <h2 id="v3-add-title" className="v3-add-title" data-testid="v3-add-strapline">{projectCount > 0 || count > 0 ? T.addStrapline : T.addStraplineFirst}</h2>
+      </header>
 
-      <section className="v3-how" aria-labelledby="v3-how-title">
-        <h3 id="v3-how-title" className="v3-section-heading">{T.howHeading}</h3>
-        <ol className="v3-how-list">
-          {HOW.map((item) => (
-            <li key={item.step}>
-              <span className="v3-how-icon" aria-hidden="true"><Icon name={item.icon} size={20} /></span>
-              <span className="v3-how-text">
-                <strong>{T[item.step]}</strong>
-                <span className="v3-muted">{T[item.text]}</span>
-              </span>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <div className="v3-add-facts">
-        <div className="v3-card">
-          <h3 className="v3-section-heading">{T.acceptedHeading}</h3>
+      <div className="v3-add-left">
+        <div className="v3-card v3-dropzone" role="group" aria-labelledby="v3-add-ways-title" data-testid="v3-add-ways" data-first={main}>
+          <h3 id="v3-add-ways-title" className="v3-section-heading">{T.addYourPhotos}</h3>
+          <div className="v3-add-actions">
+            {layout === 'phone' ? <PlacePrimary>{mainButton}</PlacePrimary> : mainButton}
+            {others.map((way) => wayButton(way, false))}
+            {newProjectButton}
+          </div>
+          {naming && onNewProject && (
+            <NewProjectForm defaultName={newProjectName ?? ''} onCancel={() => setNaming(false)}
+              onCreate={(name) => { setNaming(false); onNewProject(name); }} />
+          )}
+          {!folders && <p className="v3-muted">{T.folderUnsupported}</p>}
+          {picking && <p className="v3-muted" role="status" data-testid="v3-add-picking">{say(picking.text, { name: SOURCE_NAME[picking.kind] })}</p>}
+          {browsing && onAddLinked && (
+            <CloudBrowser kind={browsing} name={SOURCE_NAME[browsing]} open onClose={() => setBrowsing(null)} onAdd={onAddLinked} />
+          )}
+        </div>
+        <p className="v3-muted v3-add-drop">{T.addOrDrop} · {say('openKeyHint', { keys: chordLabel('Mod+KeyO', isMacPlatform()) })}</p>
+        {onConnectDrive && onAddLinked && (
+          <button type="button" className="v3-link-button v3-add-connect" onClick={onConnectDrive} title={T.addWayConnectTip} data-testid="v3-add-connect">
+            <Icon name="add" /> <span>{connected.length > 0 ? T.addWayConnectAnother : T.addWayConnect}</span>
+          </button>
+        )}
+        {insightsSlot}
+        <details className="v3-add-opens" data-testid="v3-add-opens">
+          <summary>{T.acceptedHeading}</summary>
           <ul className="v3-plain-list">
             <li>{T.acceptedRaw}</li>
             <li>{T.acceptedJpeg}</li>
             <li>{snapshot.canDecodeHeic === false ? T.acceptedHeicNo : T.acceptedHeic}</li>
             <li>{T.acceptedOther}</li>
           </ul>
-          {!snapshot.canDevelopRaw && (
-            <p className="v3-note"><Icon name="warning" /> <span>{T.rawUnavailable}</span></p>
-          )}
-        </div>
-        <p className="v3-card v3-privacy"><Icon name="shield" size={22} /> <span>{T.privacy}</span></p>
+        </details>
+        {!snapshot.canDevelopRaw && <p className="v3-note"><Icon name="warning" /> <span>{T.rawUnavailable}</span></p>}
+      </div>
+
+      <div className="v3-add-right">
+        {carryOnSlot ?? legacyCarryOn}
+        {projects}
       </div>
     </section>
   );

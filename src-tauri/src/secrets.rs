@@ -1,4 +1,4 @@
-//! The person's own secrets (their AI provider's key) in the operating system's credential store: Windows Credential
+//! The person's own secrets (their AI provider's key, their NAS password) in the operating system's credential store: Windows Credential
 //! Manager, the macOS Keychain or the Linux Secret Service, through the `keyring` crate (MIT OR Apache-2.0; owner
 //! approved 1 Dec 2026). PRODUCT-SPEC §5: "Keys live in the OS credential store, never in a project backup."
 //!
@@ -12,7 +12,7 @@
 pub const SERVICE: &str = "app.kestrel.desktop";
 
 /// The only names the page may use. Add a name here, and in `SecretName` in `src/providers/secretStore.ts`, together.
-pub const ALLOWED: &[&str] = &["ai.byo.key"];
+pub const ALLOWED: &[&str] = &["ai.byo.key", "nas.webdav.password"];
 
 /// A provider key is a few hundred characters at most; anything far larger is a mistake, not a key.
 pub const MAX_VALUE_BYTES: usize = 8 * 1024;
@@ -173,6 +173,17 @@ mod tests {
         assert_eq!(get(&store, "ai.byo.key"), Ok(None));
         // Removing again is fine.
         delete(&store, "ai.byo.key").unwrap();
+    }
+
+    #[test]
+    fn keeps_the_nas_password_apart_from_the_ai_key() {
+        let store = Memory::default();
+        set(&store, "ai.byo.key", "sk-test").unwrap();
+        set(&store, "nas.webdav.password", "nas-secret").unwrap();
+        assert_eq!(get(&store, "nas.webdav.password"), Ok(Some("nas-secret".into())));
+        delete(&store, "nas.webdav.password").unwrap();
+        assert_eq!(get(&store, "ai.byo.key"), Ok(Some("sk-test".into())));
+        assert_eq!(get(&store, "nas.webdav.password"), Ok(None));
     }
 
     #[test]
