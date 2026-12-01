@@ -6,7 +6,8 @@
  */
 import type { PhotoEdit } from '../../core/photoEdits';
 import {
-  editStageKey, editStageRgb16, finishAfterToneRgb16, finishBeforeToneRgb16, finishStageRgb16, type Rgb16Image,
+  editStageKey, editStageRgb16, editStageRgb16Threaded, finishAfterToneRgb16, finishBeforeToneRgb16, finishStageRgb16,
+  type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
 import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 
@@ -30,9 +31,28 @@ export function renderWorking(cache: StageCache, id: string | null, picture: Rgb
  */
 export async function renderWorkingSplit(
   cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit,
-  tone: (data: Uint16Array, recipe: PhotoEdit) => Promise<void>,
+  tone: (data: Uint16Array, recipe: PhotoEdit) => Promise<void>, threads?: DenoiseThreads,
 ): Promise<Rgb16Image> {
-  const out = copyOf(stageOf(cache, id, picture, recipe).picture);
+  const stage = threads ? await stageOfThreaded(cache, id, picture, recipe, threads) : stageOf(cache, id, picture, recipe);
+  const out = copyOf(stage.picture);
+  finishBeforeToneRgb16(out, recipe);
+  await tone(out.data, recipe);
+  finishAfterToneRgb16(out, recipe);
+  return out;
+}
+
+/**
+ * The kept stage of photo `id` when it was made for other stage settings than `recipe`'s, else null: a slider let go can
+ * be finished on it at once (`finishOnStage`) while the new stage is made. Never the exact picture: its denoise differs.
+ */
+export function staleStage(cache: StageCache, id: string, recipe: PhotoEdit): Rgb16Image | null {
+  const stage = cache.get(id);
+  return stage && stage.key !== editStageKey(recipe) ? stage.picture : null;
+}
+
+/** `recipe` finished on a given stage, the whole-photo tone handed to `tone` (as renderWorkingSplit). */
+export async function finishOnStage(stage: Rgb16Image, recipe: PhotoEdit, tone: (data: Uint16Array, recipe: PhotoEdit) => Promise<void>): Promise<Rgb16Image> {
+  const out = copyOf(stage);
   finishBeforeToneRgb16(out, recipe);
   await tone(out.data, recipe);
   finishAfterToneRgb16(out, recipe);
@@ -49,6 +69,25 @@ export function stageOf(cache: StageCache, id: string | null, picture: Rgb16Imag
   if (!stage || stage.key !== key) {
     const copy = copyOf(picture);
     editStageRgb16(copy, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0));
+    stage = { key, picture: copy };
+  }
+  if (id) keepStage(cache, id, stage);
+  return stage;
+}
+
+/**
+ * `stageOf` with the own denoise's tiles spread over `threads` (master16.ts `editStageRgb16Threaded`, the same samples
+ * value for value): a Noise change, or an Exposure change across a half stop of lift, stages again on every spare core
+ * instead of one.
+ */
+export async function stageOfThreaded(
+  cache: StageCache, id: string | null, picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads,
+): Promise<{ key: string; picture: Rgb16Image }> {
+  const key = editStageKey(recipe);
+  let stage = id ? cache.get(id) : undefined;
+  if (!stage || stage.key !== key) {
+    const copy = copyOf(picture);
+    await editStageRgb16Threaded(copy, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0), threads);
     stage = { key, picture: copy };
   }
   if (id) keepStage(cache, id, stage);
