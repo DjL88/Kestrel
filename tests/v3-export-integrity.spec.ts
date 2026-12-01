@@ -87,8 +87,15 @@ async function toEdit(page: Page) {
 async function save(page: Page, file: 'JPEG' | 'TIFF'): Promise<{ bytes: Buffer; name: string }> {
   await page.getByRole('radio', { name: 'This photo' }).click();
   await page.getByRole('radio', { name: new RegExp(`^${file}`) }).click();
+  const button = page.getByTestId('v3-share-save');
+  const enabled = await button.isEnabled({ timeout: 1_000 }).catch(() => false)
+    || await expect(button).toBeEnabled({ timeout: 300_000 }).then(() => true, () => false);
+  if (!enabled) {
+    await page.screenshot({ path: test.info().outputPath('save-disabled.png') });
+    throw new Error(`Save stayed off: "${(await page.locator('.v3-share-save').textContent())?.replace(/\s+/g, ' ').slice(0, 300)}"`);
+  }
   const download = page.waitForEvent('download', { timeout: 900_000 });
-  await page.getByTestId('v3-share-save').click();
+  await button.click();
   const got: Download = await download;
   return { bytes: readFileSync(await got.path()), name: got.suggestedFilename() };
 }
