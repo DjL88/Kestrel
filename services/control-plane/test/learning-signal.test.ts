@@ -157,3 +157,18 @@ test('auto-edit records: an unconfigured server answers LEARNING_NOT_CONFIGURED'
     assert.equal(r.body.error.code, 'LEARNING_NOT_CONFIGURED');
   } finally { await h.close(); }
 });
+
+test('learning status: available only when storage is wired and the switch is on; no account needed', async () => {
+  const off = await startHarness();
+  try {
+    const r = await off.call('GET', '/v1/learning/status');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.available, false);
+  } finally { await off.close(); }
+  const { h } = await harness();
+  try {
+    const r = await h.call('GET', '/v1/learning/status');
+    assert.equal(r.status, 200);
+    assert.equal(r.body.available, true);
+  } finally { await h.close(); }
+});

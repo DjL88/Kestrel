@@ -23,6 +23,7 @@ import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { BurstCompare } from './BurstCompare';
+import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
 import { ChooseMenu, type ChooseMenuAction } from './ChooseMenu';
@@ -245,6 +246,27 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
     setFocusOpen(false);
     setCompare(burstView(photosNow.current, selected.groupId));
   }, [selected, stackBursts, compare, focusGrid]);
+  /** Every frame of a burst shown in place (the bar above the grid lists them with rank and decision); fold goes back. */
+  const expandBurst = useCallback((groupId: string) => {
+    if (!stackBursts) setStackBursts(true);
+    setOpenBurst(groupId);
+  }, [stackBursts]);
+  const foldBurst = useCallback(() => { setOpenBurst(null); focusGrid(); }, [focusGrid]);
+  // A burst's id can change while its ranking settles (the shoot is regrouped after each measurement). An open burst
+  // whose id no longer names a burst follows the selected photo to its burst's new id, so it never closes by itself
+  // (CI saw the bar vanish after "Show all"); with no burst to follow, it folds.
+  const openMembers = useMemo(() => (openBurst ? snapshot.photos.filter((p) => p.groupId === openBurst).length : 0), [openBurst, snapshot.photos]);
+  useEffect(() => {
+    if (!openBurst || openMembers > 1) return;
+    setOpenBurst(selected && selected.groupSize > 1 ? selected.groupId : null);
+  }, [openBurst, openMembers, selected]);
+  const onExpand = useCallback((id: string) => {
+    const photo = byId.get(id);
+    if (!photo || photo.groupSize <= 1) return;
+    setSelectedId(id);
+    anchor.current = id;
+    expandBurst(photo.groupId);
+  }, [byId, expandBurst]);
   const closeCompare = useCallback((currentId: string | null) => {
     setCompare(null);
     if (currentId) { setSelectedId(currentId); anchor.current = currentId; }
@@ -305,6 +327,7 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
         else if (large) closeLarge();
         else if (moreOpen) setMoreOpen(false);
         else if (checked.size || selecting) clearSelection();
+        else if (openBurst) foldBurst();
         break;
       case 'focusCheck': if (focusOpen) closeFocus(); else if (selected) setFocusOpen(true); break;
       case 'openEdit': openInEdit(); break;
@@ -343,12 +366,15 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   const measuringDone = total > 0 && arriving === 0 && !snapshot.importing;
   const summaryItems = useMemo(() => (measuringDone ? shootLine(snapshot.photos) : []), [measuringDone, snapshot.photos]);
   const summaryText = summaryItems.map(summaryWord).filter(Boolean).join(' · ');
+  // The burst the bar above the grid is about: the one opened in place, else the selected photo's folded burst.
+  const burstGroup = !stackBursts ? null : openBurst ?? (selected && selected.groupSize > 1 ? selected.groupId : null);
   const groupLabel = currentGroup ? groupName(currentGroup, words, pluralSpecies) : '';
 
   const grid = (
     <div className="v3-choose-grid">
       <ChooseGrid sections={gridSections} flat={flat} selectedId={selectedId} checked={checked} selecting={selecting || checked.size > 0}
         compact={phone} showHeaders={groupBy !== 'none'} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu}
+        openBurst={stackBursts ? openBurst : null} onExpand={stackBursts ? onExpand : undefined}
         focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex} />
       {large && selected && (
         <LargeView engine={engine} photo={selected} index={selectedIndex} total={flat.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
@@ -515,6 +541,12 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>
         </div>
+      )}
+
+      {burstGroup && (
+        <BurstBar engine={engine} photos={snapshot.photos} groupId={burstGroup} open={burstGroup === openBurst} selectedId={selectedId}
+          onShow={() => expandBurst(burstGroup)} onFold={foldBurst}
+          onSelect={(id) => { setSelectedId(id); anchor.current = id; if (phone) setLarge(true); }} />
       )}
 
       {phone ? grid : <DockLayout panelId="choose" title={T.chPanelTitle} panel={panel} className="v3-choose-dock" empty={!selected}>{grid}</DockLayout>}

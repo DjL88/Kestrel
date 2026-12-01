@@ -32,10 +32,11 @@ import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
-import { eyeInSubject } from './eyePoint';
+import { eyeInSubject, type EyeSearchHints } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
+import { encodeJpeg, jpegQualityPercent } from '../../core/jpegEncode';
 import { decodeFullToRgb16, encodeRgba } from './decode';
-import { tagSrgb } from '../../core/iccEmbed';
+import { tagSrgbJpegBytes } from '../../core/iccEmbed';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
@@ -123,10 +124,13 @@ async function maskOverlay(rgba: Uint8ClampedArray, width: number, height: numbe
   return encodeRgba(out, width, height, 'image/jpeg', 0.85);
 }
 
-/** The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye). */
-function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number): V3SubjectResult | null {
+/**
+ * The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye), looked for only in a
+ * region known to be the animal: the outline, the detector's box, round the AF point, or a compact classical subject.
+ */
+function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number, hints: EyeSearchHints): V3SubjectResult | null {
   if (!found) return null;
-  const eye = eyeInSubject(rgba, width, height, found);
+  const eye = eyeInSubject(rgba, width, height, found, hints);
   return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage, eye };
 }
 
@@ -167,7 +171,7 @@ async function analyse(job: AnalyseJob) {
   const result = autoDevelop({ rgba, width: small.width, height: small.height, iso: job.iso, subject: found });
   const auto: V3AutoResult = {
     recipe: result.recipe, steps: result.steps, verdict: result.verdict, reason: result.reason,
-    subject: subjectSummary(found, rgba, small.width, small.height), denoise: result.denoise,
+    subject: subjectSummary(found, rgba, small.width, small.height, { detectorBox: job.detectorBox ?? null, focusBox: job.focusBox }), denoise: result.denoise,
   };
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 
@@ -299,9 +303,12 @@ async function exportOne(job: ExportJob) {
   // The own denoise's tiles go to the tone helpers too (tonePool.ts `denoiseTiles`): the same pixels, on every spare core.
   picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, denoiseThreads);
   const quality = Math.min(1, Math.max(0.5, job.quality));
+  // Saved JPEGs use InFlight's own encoder (src/core/jpegEncode.ts), not the browser's: the same file from Chrome,
+  // Safari, the desktop apps and the processing service. Previews on screen keep the browser's faster encoder.
   const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
-    // The browser's JPEG encoder writes no colour tag; the pixels are sRGB, so say so (P0.6), as the TIFF already does.
-    ? encodeTiff16(out) : tagSrgb(await encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality), 'jpeg'));
+    ? encodeTiff16(out)
+    // The encoder writes no colour tag; the pixels are sRGB, so the file says so (P0.6), as the TIFF already does.
+    : new Blob([tagSrgbJpegBytes(encodeJpeg({ width: out.width, height: out.height, data: rgb16ToRgba(out) }, jpegQualityPercent(quality))) as BlobPart], { type: 'image/jpeg' }));
   const files = await renderFormats(picture, job.formats, job.hold, encodeOut, (done, total) => {
     post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
   });
@@ -351,7 +358,7 @@ async function outline(job: Extract<EditJob, { type: 'outline' }>) {
   }
   const found: AutoSubject = { grid: outlined.grid, weights: outlined.weights, box: outlined.box, confidence: outlined.confidence, coverage: outlined.coverage, method: 'subject-outline' };
   const mask = await maskOverlay(rgba, small.width, small.height, outlined.weights);
-  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height), mask });
+  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height, { detectorBox: job.detectorBox ?? null, focusBox: job.focusBox }), mask });
 }
 
 const queue = new LaneQueue<Queueable>();

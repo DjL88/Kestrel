@@ -43,4 +43,9 @@ export const canvas = {
   versionOpen: "Open {name}",
   brightTitle: "Bright parts",
   brightHint: "Too bright? Pull Highlights, then Whites, to the left.",
+  // A row of photo buttons wider than the screen
+  rowMore: "More",
+  rowMoreTip: "More photo buttons: show the ones out of view",
+  rowBack: "Back",
+  rowBackTip: "Back to the first photo buttons",
 };

@@ -265,3 +265,30 @@ test('a small subject\'s species crop comes from the larger picture when there i
   assert.equal(speciesSource({ width: 512, height: 384 }, { x: 0.41, y: 0.54, w: 0.02, h: 0.07 }), false);
   assert.equal(SMALL_SPECIES_PX, 64);
 });
+
+test('pre-warm: a likely pick is half-developed and analysed but never edited; picking it hands the develop to Edit', async () => {
+  const log: string[] = [];
+  const p = createPhotoPipeline({ plan, runners: stubRunners(log) });
+  p.add(photo('a', { role: 'likely' }));
+  await settle();
+  const r = p.readiness('a');
+  assert.equal(r.develop, 'done');
+  assert.equal(r.mask, 'done');
+  assert.equal(r.edit, 'skipped', 'not edited before the person chooses');
+  assert.ok(!log.includes('edit'));
+  p.setRole('a', 'pick');
+  await settle();
+  assert.equal(p.readiness('a').edit, 'done', 'once picked, its edit runs on the develop already made');
+  assert.equal(log.filter((s) => s === 'develop').length, 1, 'developed once, not again');
+});
+
+test('pre-warm: a likely pick that stops being likely lets its develop go', async () => {
+  const p = createPhotoPipeline({ plan, runners: stubRunners() });
+  p.add(photo('a', { role: 'likely' }));
+  await settle();
+  assert.equal(p.readiness('a').develop, 'done');
+  p.setRole('a', 'rest');
+  await settle();
+  assert.equal(p.takeDevelop('a'), null, 'nothing held for a photo no longer wanted');
+  assert.equal(p.readiness('a').develop, 'skipped');
+});
