@@ -42,7 +42,7 @@ test('Add: the full logo, other places said plainly (read-only, what is not in t
   await expect(sources).toHaveCount(4);
   await expect(page.getByTestId('v3-sources')).toContainText('Read only');
   for (const name of ['NAS', 'Dropbox', 'OneDrive', 'Google Drive']) await expect(page.getByTestId('v3-sources')).toContainText(name);
-  await expect(page.locator('[data-source="dropbox"]')).toContainText('not in this build yet');
+  await expect(page.locator('[data-source="googledrive"]')).toContainText('not in this build yet');
   for (const button of await sources.getByRole('button').all()) expect(await button.getAttribute('title')).toBeTruthy();
 
   await addDrawn(page, 3);
