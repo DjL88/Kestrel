@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DEFAULT_DOCK, V2_FLOAT, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shellLayoutFor, shownDock,
+  DEFAULT_DOCK, V2_FLOAT, clampFloat, dockStorageKey, firstFloatPosition, nextDockPlace, nudgeFloat, parseDockState, shellLayoutFor, shownDock, usesSheet,
 } from './dock/dockRules';
 import {
   EMPTY_MESSAGES, MIN_MESSAGE_MS, addMessage, dismissMessage, expireMessages, messageDuration, nextExpiry, setPaused,
@@ -20,7 +20,8 @@ import type { V3Photo, V3Snapshot } from '../contract';
 
 test('layout: phones and upright touch tablets get the phone layout; sideways tablets the desktop one with big targets', () => {
   assert.equal(shellLayoutFor({ width: 390, height: 844, coarse: true }), 'phone');
-  assert.equal(shellLayoutFor({ width: 820, height: 1180, coarse: true }), 'phone', 'iPad Air upright');
+  assert.equal(shellLayoutFor({ width: 820, height: 1180, coarse: true }), 'tablet', 'iPad Air upright: the rail, and Edit keeps the sheet');
+  assert.equal(shellLayoutFor({ width: 744, height: 1133, coarse: true }), 'phone', 'iPad mini upright is narrower than 768 px');
   assert.equal(shellLayoutFor({ width: 1180, height: 820, coarse: true }), 'tablet', 'iPad Air sideways');
   assert.equal(shellLayoutFor({ width: 1440, height: 900, coarse: false }), 'desktop');
   assert.equal(shellLayoutFor({ width: 900, height: 1000, coarse: false }), 'desktop', 'a tall desktop window is not a phone');
@@ -34,6 +35,11 @@ test('docking: Mod+Shift+D walks right, left, float, collapsed and round again; 
   assert.equal(nextDockPlace('collapsed'), 'right');
   assert.equal(shownDock({ ...DEFAULT_DOCK, place: 'float' }, 'phone'), 'sheet');
   assert.equal(shownDock({ ...DEFAULT_DOCK, place: 'float' }, 'tablet'), 'float');
+  assert.equal(shownDock({ ...DEFAULT_DOCK, place: 'right' }, 'tablet', true), 'sheet', 'Edit on a tablet held upright');
+  assert.equal(usesSheet('tablet', { width: 820, height: 1180 }), true, 'iPad Air upright');
+  assert.equal(usesSheet('tablet', { width: 1180, height: 820 }), false, 'iPad Air sideways docks');
+  assert.equal(usesSheet('phone', { width: 844, height: 390 }), true, 'a phone always has the sheet');
+  assert.equal(usesSheet('desktop', { width: 900, height: 1200 }), false, 'a tall computer window docks');
 });
 
 test('docking: remembered per panel and per screen size; anything unreadable is the default', () => {
