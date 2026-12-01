@@ -13,8 +13,10 @@ import { T, say } from './text';
 
 const SHOWN = 12;
 
-export function RelinkCard({ view, onRelink, onAllow, onAnswer, onHide }: {
+export function RelinkCard({ view, onRelink, onAllow, onAnswer, onHide, canFind = true }: {
   view: RelinkView;
+  /** False where Find moved photos cannot look in a folder (a browser without folder access): the card does not offer it. */
+  canFind?: boolean;
   onRelink: () => void;
   onAllow: () => void;
   onAnswer: (question: RelinkQuestion, file: V3FileLocation | null) => void;
@@ -61,9 +63,11 @@ export function RelinkCard({ view, onRelink, onAllow, onAnswer, onHide }: {
         </div>
       ))}
       <div className="v3-row">
-        <button type="button" className="v3-button" onClick={onRelink} disabled={view.busy} data-testid="v3-relink-button">
-          <Icon name="folder" /><span>{T.relinkButton}</span>
-        </button>
+        {canFind && (
+          <button type="button" className="v3-button" onClick={onRelink} disabled={view.busy} data-testid="v3-relink-button">
+            <Icon name="folder" /><span>{T.relinkButton}</span>
+          </button>
+        )}
         <button type="button" className="v3-button v3-quiet" onClick={onHide}>{T.relinkHide}</button>
       </div>
     </section>

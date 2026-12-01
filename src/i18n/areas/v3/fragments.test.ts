@@ -51,6 +51,8 @@ import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
 import { chooseParity } from './chooseParity';
 import { chooseParityDrafts } from './chooseParityDrafts';
+import { reopenWords } from './reopenWords';
+import { reopenWordsDrafts } from './reopenWordsDrafts';
 import { v3TextFor } from './index';
 import { projectsMore } from './projectsMore';
 import { projectsMoreDrafts } from './projectsMoreDrafts';
@@ -60,7 +62,7 @@ import { commandSearch } from './commandSearch';
 import { commandSearchDrafts } from './commandSearchDrafts';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -219,4 +221,8 @@ test('Command search words: every language drafts every key with the same {place
   }
   assert.equal((v3TextFor('fr') as unknown as Record<string, string>).cmdSearch, commandSearchDrafts.fr.cmdSearch);
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).cmdSearch, 'Search commands');
+});
+
+test('Reopen in a browser without file handles: every language drafts the line with its {count}', () => {
+  for (const [code, words] of Object.entries(reopenWordsDrafts)) assert.equal(holes(words.msgReopenNotKept), holes(reopenWords.msgReopenNotKept), code);
 });

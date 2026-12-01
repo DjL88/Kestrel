@@ -48,6 +48,7 @@ import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
+import { reopenWords } from './reopenWords';
 import { accountMenu } from './accountMenu';
 import { whiteBalance } from './whiteBalance';
 import { commandSearch } from './commandSearch';
@@ -454,4 +455,6 @@ export const source = {
   ...whiteBalance,
   ...commandSearch,
   ...styleAreas,
+  // Reopening in a browser that keeps no file handles: photos from the device said plainly.
+  ...reopenWords,
 };
