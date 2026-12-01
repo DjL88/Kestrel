@@ -284,3 +284,33 @@ export async function sessionFor(origin: string, idToken: string, fetcher: typeo
   if (!response.ok || typeof body?.accessToken !== 'string' || !body.accessToken || body.accessToken.length > 8192) throw new AiReviewError('signIn');
   return body.accessToken;
 }
+
+/**
+ * A quick check that the chosen provider answers with this key and address. It lists the provider's models and sends
+ * **no photo**, so it needs no preview agreement. Throws an AiReviewError in plain categories when it can't.
+ */
+export async function testAiConnection(settings: AiProviderSettings, signal?: AbortSignal, given?: typeof fetch): Promise<void> {
+  if (settings.kind === 'inflight') throw new AiReviewError('setup');
+  if (settings.kind !== 'openai' && !settings.key.trim()) throw new AiReviewError('setup');
+  const fetcher = given ?? await defaultFetch();
+  if (settings.kind === 'gemini') {
+    const [{ checkKey }, { HelperError }] = await Promise.all([import('./onlineHelper'), import('../core/onlineHelper')]);
+    try { await checkKey(settings.key.trim(), fetcher, signal); return; } catch (error) {
+      if (signal?.aborted) throw error;
+      if (error instanceof HelperError) {
+        if (error.failure === 'auth') throw new AiReviewError('key');
+        if (error.failure === 'offline' || error.failure === 'timeout') throw new AiReviewError(error.failure);
+      }
+      throw new AiReviewError('other');
+    }
+  }
+  const request = settings.kind === 'anthropic'
+    ? { url: 'https://api.anthropic.com/v1/models?limit=1', headers: {
+      'x-api-key': settings.key.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true',
+    } as Record<string, string> }
+    : { url: `${normalisedOpenAiBaseUrl(settings.baseUrl ?? '')}/models`,
+      headers: (settings.key.trim() ? { authorization: `Bearer ${settings.key.trim()}` } : {}) as Record<string, string> };
+  const { status } = await send(request.url, { method: 'GET', headers: request.headers }, signal, fetcher);
+  if (status === 401 || status === 403) throw new AiReviewError('key');
+  if (status < 200 || status >= 300) throw new AiReviewError('other', `The provider answered with status ${status}.`);
+}

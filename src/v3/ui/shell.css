@@ -469,3 +469,8 @@
   scroll-padding-bottom: calc(var(--v3-messages-h, 0px) + 16px);
   padding-bottom: calc(16px + var(--v3-messages-h, 0px));
 }
+
+/* Settings › Your own AI (AiSection.tsx). */
+.v3-own-ai-form { display: grid; gap: 8px; }
+.v3-own-ai-actions, .v3-own-ai-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.v3-own-ai-presets .v3-shell-button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; font-weight: 600; }

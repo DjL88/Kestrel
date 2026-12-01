@@ -30,6 +30,7 @@ import { relink } from './relink';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
+import { ownAi } from './ownAi';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { subjects } from './subjects';
@@ -394,6 +395,7 @@ export const source = {
   // Pre-warm: getting the likely picks ready before Edit.
   ...prewarm,
   ...cloudAnalyse,
+  ...ownAi,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,

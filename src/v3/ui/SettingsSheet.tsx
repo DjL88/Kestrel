@@ -19,6 +19,7 @@ import { BuildInfoSection } from './BuildInfoSection';
 import { AboutSection, type AboutPart } from './AboutSection';
 import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
+import { AiSection } from './AiSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
@@ -198,6 +199,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       {learningSection}
 
       <CloudSection />
+
+      <AiSection />
 
       <StyleLearnSection engine={engine} />
 
