@@ -1247,6 +1247,17 @@ export function createV3Engine(): V3Engine {
   // New background work waits while a slider is held and for 1 s after the last one (startWait, by the edit pump).
   let drag = idleDrag();
 
+  /**
+   * This screen in device pixels (screen size × devicePixelRatio), or null where there is none (tests, a worker). The
+   * edit's working copy and the choice of half develop follow it, so the photo at Fit is never enlarged (rawSource.ts).
+   */
+  const screenDevicePixels = (): PixelSize | null => {
+    if (typeof window === 'undefined' || typeof screen === 'undefined') return null;
+    const dpr = Number.isFinite(window.devicePixelRatio) && window.devicePixelRatio > 0 ? window.devicePixelRatio : 1;
+    const width = Math.round(screen.width * dpr), height = Math.round(screen.height * dpr);
+    return width > 0 && height > 0 ? { width, height } : null;
+  };
+
   /** The full-size picture for an edit or an export, and whether it came from the sensor; timed as 'v3:develop'. */
   const openSource = async (rec: Rec, forExport: boolean) => {
     const startedAt = now();
@@ -1281,7 +1292,7 @@ export function createV3Engine(): V3Engine {
             full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
-          }, rec.fullPixels);
+          }, rec.fullPixels, forExport ? null : screenDevicePixels());
           if (opened.pixels) rec.fullPixels = opened.pixels;
           const { buffer } = opened;
           return { source: { buffer }, transfer: [buffer], fromSensor: true, message: portable ? 'msgDevelopedPortable' : null, ...(opened.develop === 'half' && opened.pixels ? { pixels: opened.pixels } : {}) };
@@ -1359,6 +1370,7 @@ export function createV3Engine(): V3Engine {
         type: 'analyse', job, id: rec.id, source: opened.source, iso: rec.photo.exif.iso, focusBox: rec.photo.exif.focusBox ?? null,
         recipe: base?.recipe ?? null, strength: startStrength, ...(lane === 'background' ? { handOver: true } : {}),
         ...(opened.pixels !== undefined ? { pixels: opened.pixels } : {}),
+        ...(screenDevicePixels() ? { screen: screenDevicePixels()! } : {}),
         outline: outlineFor(rec.id), detectorBox: detectorBoxOf(rec),
       }, opened.transfer, ANALYSE_TIMEOUT_MS, (progress) => { if (live(rec)) setEdit(rec, { progress: 0.2 + 0.8 * progress }); });
     } catch (error) {
@@ -2350,7 +2362,7 @@ export function createV3Engine(): V3Engine {
     return session;
   };
 
-  const detailTiles = async (id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]> => {
+  const detailTiles = async (id: string, rects: readonly V3PixelRect[], step = 1): Promise<V3DetailTile[]> => {
     const rec = byId.get(id);
     const recipe = rec ? currentRecipe(rec) : null;
     if (!rec || !recipe || !Array.isArray(rects) || !rects.length || !editable(rec)) return [];
@@ -2368,12 +2380,12 @@ export function createV3Engine(): V3Engine {
       const started = now();
       let reply: EditReply;
       try {
-        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })) }, [], RENDER_TIMEOUT_MS);
+        reply = await askEdit('foreground', { type: 'tile', job: (nextJob += 1), id, recipe, rects: rects.map((r) => ({ ...r })), ...(step > 1 ? { step } : {}) }, [], RENDER_TIMEOUT_MS);
       } catch {
         return [];
       }
       if (reply.type === 'tiles') {
-        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length });
+        mark('v3:tiles', { id, ms: Math.round(now() - started), count: reply.tiles.length, step });
         if (seq !== detailSeq) { for (const tile of reply.tiles) closeBitmap(tile.bitmap); return []; }
         return reply.tiles.map((tile) => ({ id, rect: tile.rect, bitmap: tile.bitmap }));
       }

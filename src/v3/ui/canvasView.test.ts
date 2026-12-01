@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MOST_PERCENT, TILE, clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
+  MOST_PERCENT, MOST_TILES, TILE, clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
   panForNavigator, scaleForPercent, tileRects, truePercent, visibleRect,
 } from './canvasView';
 
@@ -86,6 +86,40 @@ test('canvas: detail tiles count device pixels (DPR 1, 2, 3), and "100%" is unch
   // What "100%" means is the owner's call: it stays one original pixel per CSS pixel.
   assert.equal(truePercent(10, 0.1), 100);
   assert.equal(scaleForPercent(1, 0.1), 10);
+});
+
+test('canvas: any enlargement of the review picture on device pixels asks for detail (the owner\'s 2880 × 1620 screen at 150%)', () => {
+  // A 45 MP frame (8256 px) at Fit in Edit on a 1,920 × 1,080 CSS window at DPR 1.5 (measured: "Zoom 17%"): the review
+  // picture (2560 px) is drawn at 0.84 device px per pixel there, so no detail.
+  const ratio = 0.17;
+  assert.equal(needsDetail(1, ratio, 2560, 8256, 1.5), false, 'Fit: shown smaller than it is');
+  // One step in (33%): 0.5 device px per original px, the review picture holds 0.31: enlarged 1.6 times, so detail.
+  assert.equal(needsDetail(0.33 / ratio, ratio, 2560, 8256, 1.5), true, '33% at DPR 1.5');
+  // Just past what the review picture holds (2% enlargement) is enlargement; 1.05 used to let it through.
+  assert.equal(needsDetail((2560 / 8256) * 1.02 / (ratio * 1.5), ratio, 2560, 8256, 1.5), true, '2% enlarged needs detail');
+  assert.equal(needsDetail((2560 / 8256) * 0.999 / (ratio * 1.5), ratio, 2560, 8256, 1.5), false, 'not enlarged: the review picture');
+});
+
+test('canvas: the detail step keeps at least one tile pixel per device pixel, a power of two', () => {
+  assert.equal(detailStep(1.5), 1, '100% at DPR 1.5: full size');
+  assert.equal(detailStep(1), 1, '1:1 on device pixels: full size');
+  assert.equal(detailStep(0.99), 1, 'a hair under 1:1 still needs full size (step 2 would be enlarged 1.98 times)');
+  assert.equal(detailStep(0.75), 1, '50% at DPR 1.5');
+  assert.equal(detailStep(0.5), 2, '33% at DPR 1.5 (0.5 device px per original px): every other pixel');
+  assert.equal(detailStep(0.375), 2, '25% at DPR 1.5');
+  assert.equal(detailStep(0.25), 4);
+  assert.equal(detailStep(0.2), 4, 'never coarser than the screen: 0.2 × 8 = 1.6 > 1');
+  for (const m of [0.07, 0.13, 0.3, 0.49, 0.51, 0.74, 0.9]) {
+    const s = detailStep(m);
+    assert.ok(m * s <= 1 + 1e-9, `step ${s} at ${m}: at most one device px per tile px (never enlarged)`);
+    assert.ok(m * s * 2 > 1, `step ${s} at ${m}: the coarsest such step`);
+  }
+  for (const bad of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(detailStep(bad), 1, `bad input ${bad}: full size`);
+  // Between Fit and 100% the tile count stays near 100%'s: a 2250 × 1350 device-px frame at 33% (0.5) with step 2.
+  const visible = { x: 0, y: 0, width: 2250 / 0.5, height: 1350 / 0.5 };
+  const big = { width: 8256, height: 5504 };
+  assert.ok(tileRects(visible, big, TILE * detailStep(0.5), Number.POSITIVE_INFINITY).length <= 24, 'about as many tiles as 100%');
+  assert.ok(tileRects(visible, big, TILE, Number.POSITIVE_INFINITY).length > MOST_TILES, 'full-size tiles there would be more than are asked for');
 });
 
 test('canvas: the navigator box and moving the view from it stay inside the limits', () => {

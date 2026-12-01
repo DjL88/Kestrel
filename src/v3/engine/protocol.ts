@@ -72,6 +72,11 @@ export interface AnalyseJob {
    * size, which the decoder gives with it). Absent: the source is the original's size (read from it).
    */
   pixels?: { width: number; height: number };
+  /**
+   * The screen in device pixels (screen size × devicePixelRatio), when known: the working copy is made long enough that
+   * the photo at Fit, even full screen, is never enlarged (rawSource.ts workingEdgeFor). Absent: WORKING_EDGE.
+   */
+  screen?: { width: number; height: number };
 }
 
 /** A working copy analysed in the other lane, handed over (transferred): this lane keeps it, nothing is developed again. */
@@ -115,7 +120,8 @@ export interface DetailOpenJob {
 }
 
 /** Exact 100% tiles of the open detail session. */
-export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[] }
+/** `step` (canvasView.ts detailStep): tiles at 1/step of the original pixels per side, for a view between Fit and 100%; absent is 1. */
+export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[]; step?: number }
 
 export interface ExportJob {
   type: 'export';

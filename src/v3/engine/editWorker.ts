@@ -43,11 +43,13 @@ import { DetailSession, stageFull } from './detailTile';
 import type {
   AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
-import { WORKING_EDGE } from './rawSource';
+import { workingEdgeFor } from './rawSource';
 
 const ANALYSIS_EDGE = 1024;
 /** Working copies kept (each about 26 MB at 2560 x 1707): the photos the person is most likely reviewing. */
 const KEEP_WORKING = 6;
+/** And at most this many bytes of them (the six at 2560 px), so a larger copy for a 4K or 5K screen keeps fewer; never fewer than two. */
+const KEEP_WORKING_BYTES = 6 * 2560 * 1707 * 6;
 /** Last rendered pictures kept for a later JPEG encode. */
 const KEEP_RENDERED = 2;
 /** Proxies' mask alphas kept for reuse. */
@@ -91,7 +93,16 @@ function keepIn<T>(map: Map<string, T>, id: string, value: T, limit: number) {
   while (map.size > limit) map.delete(map.keys().next().value as string);
 }
 
-const keep = (id: string, picture: Rgb16Image) => keepIn(working, id, picture, KEEP_WORKING);
+const keep = (id: string, picture: Rgb16Image) => {
+  keepIn(working, id, picture, KEEP_WORKING);
+  let bytes = 0;
+  for (const kept of working.values()) bytes += kept.data.byteLength;
+  while (working.size > 2 && bytes > KEEP_WORKING_BYTES) {
+    const oldest = working.keys().next().value as string;
+    bytes -= working.get(oldest)!.data.byteLength;
+    working.delete(oldest);
+  }
+};
 
 async function openFull(source: EditSource): Promise<Rgb16Image> {
   if ('buffer' in source) return parseRgb16(source.buffer, true);
@@ -138,7 +149,8 @@ async function analyse(job: AnalyseJob) {
   let full: Rgb16Image | null = await openFull(job.source);
   // The original's size: a RAW's half-size develop is not it (the engine sends the full develop's size with it).
   const pixels = job.pixels ?? { width: full.width, height: full.height };
-  const work = shrinkRgb16(full, WORKING_EDGE);
+  // Long enough that the photo at Fit on this screen, even full screen, is never enlarged (2560 px or more).
+  const work = shrinkRgb16(full, workingEdgeFor(pixels, job.screen));
   full = null; // the full-size picture goes now; only the working copy is kept
   staged.delete(job.id);
   rendered.delete(job.id);
@@ -295,7 +307,7 @@ async function tiles(job: DetailTilesJob) {
   if (!detail || detail.id !== job.id) { post({ type: 'missing', job: job.job, id: job.id }); return; }
   if (master16Blocker(job.recipe, undefined)) throw new Error('msgEditNotSupported');
   const started = performance.now();
-  const made = detail.tiles(job.recipe, job.rects);
+  const made = detail.tiles(job.recipe, job.rects, job.step ?? 1);
   if (!made) { detail = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
   const out: { rect: (typeof made)[number]['rect']; bitmap: ImageBitmap }[] = [];
   for (const tile of made) out.push({ rect: tile.rect, bitmap: await toBitmap(rgb16ToRgba(tile.picture), tile.picture.width, tile.picture.height) });

@@ -17,7 +17,7 @@ import type { PhotoCheck } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
-  clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
+  clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, TILE, tileRects, truePercent, visibleRect,
   type Size,
 } from './canvasView';
 import { gridLines, type GridMode } from './canvasTools';
@@ -130,6 +130,8 @@ export function EditPicture({
   // What the screen shows, and how much each pixel is enlarged on this screen (device pixels count): the review picture
   // (or a RAW's camera preview) enlarged, or full detail from the sensor at 100% × the screen's own scaling.
   const pixelTimes = zoom.scale * ratio * dpr;
+  // Between Fit and 100% the tiles are made at the coarsest step that still fills every device pixel (canvasView.ts).
+  const step = detailStep(pixelTimes);
   const screenSaid = screenWords({
     zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0,
     source: photo.kind === 'raw' ? (edit.fromSensor ? 'sensor' : 'preview') : 'file',
@@ -184,7 +186,7 @@ export function EditPicture({
               stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive}
               onProxy={(proxy) => { setProxySize(proxy ? { width: proxy.width, height: proxy.height } : null); onProxy?.(proxy); }} />
             {!before && detail && pixels && visible && (
-              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount} />
+              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount} />
             )}
             {!before && compare !== null && beforeUrl && (
               <>
@@ -385,20 +387,25 @@ function readDevicePixelRatio(): number {
  * (onCovered) whether every visible tile has landed, so the words under the photo never claim detail that is not there.
  * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
  */
-function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCount }: {
-  engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number; retry: number; onCovered: (covered: boolean) => void;
+function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onCovered, onCount }: {
+  engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect;
+  /** Original pixels per tile pixel (canvasView.ts detailStep): 1 at 100% and closer, 2, 4… between Fit and 100%. */
+  step: number;
+  seq: number; retry: number; onCovered: (covered: boolean) => void;
   onCount?: (count: number) => void;
 }) {
   const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
-  const rects = useMemo(() => tileRects(visible, pixels), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const edge = TILE * step;
+  const rects = useMemo(() => tileRects(visible, pixels, edge), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
-  useEffect(() => setTiles(new Map()), [id, seq]);
+  // Another photo, a new render or another step: the tiles drawn so far no longer fit (a coarser step's would be enlarged).
+  useEffect(() => setTiles(new Map()), [id, seq, step]);
   useEffect(() => {
     let live = true;
     const wanted = rects.filter((r) => !tiles.has(`${r.x},${r.y}`));
     if (!wanted.length) return undefined;
     const timer = window.setTimeout(() => {
-      void engine.detailTiles(id, wanted).then((got) => {
+      void engine.detailTiles(id, wanted, step).then((got) => {
         if (!live || !got.length) return;
         setTiles((now) => {
           const next = new Map(now);
@@ -408,9 +415,9 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCou
       });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, key, seq, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [engine, id, key, seq, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps
   // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
-  const visibleCount = useMemo(() => tileRects(visible, pixels, undefined, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visibleCount = useMemo(() => tileRects(visible, pixels, edge, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const covered = rects.length > 0 && rects.length >= visibleCount && rects.every((r) => tiles.has(`${r.x},${r.y}`));
   useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -419,7 +426,7 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCou
   useEffect(() => { tellCount.current?.(tiles.size); }, [tiles.size]);
   useEffect(() => () => tellCount.current?.(0), []);
   return (
-    <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size}>
+    <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size} data-step={step}>
       {[...tiles.values()].map(({ rect, bitmap }) => (
         <TileCanvas key={`${rect.x},${rect.y}`} bitmap={bitmap} style={{
           left: `${(rect.x / pixels.width) * 100}%`, top: `${(rect.y / pixels.height) * 100}%`,

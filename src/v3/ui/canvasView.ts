@@ -22,8 +22,12 @@ export const PERCENT_STOPS: readonly number[] = [0.125, 0.25, 1 / 3, 0.5, 2 / 3,
 export const MOST_PERCENT = 4;
 /** Detail tiles are this many original pixels square (the engine's tile size). */
 export const TILE = 512;
-/** At most this many tiles are asked for at once (a 4K screen at 100% needs about 12). */
-export const MOST_TILES = 20;
+/**
+ * At most this many tiles are asked for at once. A 4K screen at 100% needs about 12; between Fit and 100% each tile is
+ * made at its detail step (detailStep), so it covers 256 to 512 device pixels a side and a 2880 × 1620 screen needs at
+ * most about 40.
+ */
+export const MOST_TILES = 48;
 
 const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
@@ -96,7 +100,22 @@ export function visibleRect(frame: Size, pixels: Size, scale: number, pan: Pan):
 export function needsDetail(scale: number, ratio: number, shownWidth: number, pixelsWidth: number, dpr = 1): boolean {
   if (!ok(scale) || scale <= 1.001) return false;
   if (!ok(shownWidth) || !ok(pixelsWidth) || shownWidth >= pixelsWidth) return false;
-  return scale * (ok(ratio) ? ratio : 1) * (ok(dpr) ? dpr : 1) > (shownWidth / pixelsWidth) * 1.05;
+  // Any enlargement of the review picture on device pixels (beyond rounding) asks for tiles.
+  return scale * (ok(ratio) ? ratio : 1) * (ok(dpr) ? dpr : 1) > (shownWidth / pixelsWidth) * 1.001;
+}
+
+/**
+ * The detail step for a view: how many original pixels (per side) one tile pixel stands for, a power of two. Between
+ * Fit and 100% tiles are made at the coarsest step that still gives at least one tile pixel per device pixel, so the
+ * screen never enlarges them and a 33% or 50% view needs about as many tiles as 100% does (the worker shrinks the
+ * full-size stage by the step, as the working copy is shrunk, then finishes it at that size). `devicePerOriginal` is
+ * device pixels per original pixel: zoom × fit ratio × devicePixelRatio. 1 at 1:1 on device pixels and closer.
+ */
+export function detailStep(devicePerOriginal: number): number {
+  if (!ok(devicePerOriginal) || devicePerOriginal >= 1) return 1;
+  let step = 1;
+  while (step * 2 * devicePerOriginal <= 1 + 1e-9 && step < 64) step *= 2;
+  return step;
 }
 
 /** 512² tiles (original pixels, on a fixed grid so a small pan reuses them) covering the visible part. */
