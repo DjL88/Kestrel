@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { TIME_SLACK_MS } from '../src/v3/engine/locations';
 
 // A project reopens with its photos where they were, without asking for the folder again (owner, 1 Dec 2026: "Opening
 // the project should remember the file locations from before, not open the folder again"). In a browser that keeps
@@ -134,18 +135,22 @@ test('a project reopens its photos from where they were: no folder asked for aga
 
   // 3. A photo moved to another folder: the others open, it is listed by name and folder (never an internal id), and
   // Find moved photos looks in the folder chosen. Its date differs, so it is asked before it is used.
-  await page.evaluate(async () => {
+  await page.evaluate(async (timeSlack) => {
     sessionStorage.removeItem('test-permission');
     const root = await navigator.storage.getDirectory();
     const from = await root.getDirectoryHandle('Kingfishers');
-    const bytes = await (await (await from.getFileHandle('k-2.jpg')).getFile()).arrayBuffer();
+    const original = await (await from.getFileHandle('k-2.jpg')).getFile();
+    const bytes = await original.arrayBuffer();
+    // The copied file must land outside the app's timestamp tolerance to exercise the confirmation.
+    const wait = original.lastModified + timeSlack + 100 - Date.now();
+    if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
     const to = await root.getDirectoryHandle('Moved', { create: true });
     const writable = await (await to.getFileHandle('k-2.jpg', { create: true })).createWritable();
     await writable.write(bytes);
     await writable.close();
     await from.removeEntry('k-2.jpg');
     sessionStorage.setItem('test-folder', 'Moved');
-  });
+  }, TIME_SLACK_MS);
   await page.reload();
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   await projectCard(page).click();
