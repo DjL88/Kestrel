@@ -189,3 +189,48 @@ test('NAS over WebDAV: folders made, PUT with If-None-Match: *, read back and ch
   const again = await writeNew(dest, 'Skomer/a.NEF', reader(bytes), { sha256: hex(bytes) }, { fetch });
   assert.deepEqual(again, { refused: 'exists', path: '/Copies/Skomer/a.NEF', existing: null });
 });
+
+test('a file on this device goes to the app\'s own upload: path, names and a fresh token only, progress for this job, Stop reaches the app', async () => {
+  const calls: { command: string; args: Record<string, unknown> | undefined }[] = [];
+  let handler: ((event: { payload: { jobId: string; sent: number; total: number } }) => void) | null = null;
+  let unlistened = false;
+  const stop = new AbortController();
+  const native = {
+    desktop: true,
+    listen: async <T,>(event: string, h: (event: { payload: T }) => void) => { assert.equal(event, 'drive-upload-progress'); handler = h as never; return () => { unlistened = true; }; },
+    invoke: async <T,>(command: string, args?: Record<string, unknown>) => {
+      calls.push({ command, args });
+      if (command === 'drive_upload_stop') return true as T;
+      const jobId = (args!.request as { jobId: string }).jobId;
+      handler!({ payload: { jobId: 'someone-else', sent: 1, total: 9 } });
+      handler!({ payload: { jobId, sent: 4, total: 9 } });
+      stop.abort();
+      return { path: '/Backups/Skomer/b.nef', verified: true, hash: { kind: 'dropbox', value: 'f'.repeat(64) } } as T;
+    },
+  };
+  const progress: [number, number][] = [];
+  const result = await writeNew({ kind: 'dropbox', label: 'Dropbox', root: '/Backups', template: '' }, '../Skomer/./b.nef', { path: '/Volumes/CARD/DCIM/a.nef', size: 9 },
+    { sha256: 'A'.repeat(64), onProgress: (s, t) => progress.push([s, t]), signal: stop.signal }, { token, native });
+  assert.equal('verified' in result && result.verified, true);
+  assert.deepEqual(progress, [[4, 9]]);
+  const request = calls[0].args!.request as Record<string, unknown>;
+  assert.equal(calls[0].command, 'drive_upload');
+  assert.deepEqual({ ...request, jobId: 'x' }, { path: '/Volumes/CARD/DCIM/a.nef', kind: 'dropbox', root: '/Backups', folders: ['Skomer'], name: 'b.nef', sha256: 'a'.repeat(64), accessToken: 'test-token', jobId: 'x' });
+  assert.deepEqual(calls[1], { command: 'drive_upload_stop', args: { jobId: request.jobId } });
+  assert.equal(unlistened, true);
+});
+
+test('a file by its place on this device: refused in a browser, for a NAS, when stopped first, and said as sign-in when no token', async () => {
+  const never = { desktop: true, listen: async () => () => undefined, invoke: async () => { throw new Error('must not be called'); } };
+  const file = { path: '/Volumes/CARD/a.nef', size: 3 };
+  const web = await writeNew({ kind: 'onedrive', label: 'OneDrive', root: '', template: '' }, 'a.nef', file, { sha256: '0'.repeat(64) }, { token, native: { ...never, desktop: false } });
+  assert.equal('refused' in web && web.refused, 'failed');
+  const nas = await writeNew({ kind: 'nas', label: 'NAS', root: '/photos', template: '', via: 'webdav' }, 'a.nef', file, { sha256: '0'.repeat(64) }, { token, native: never });
+  assert.equal('refused' in nas && nas.refused, 'failed');
+  const stopped = new AbortController(); stopped.abort();
+  const early = await writeNew({ kind: 'googledrive', label: 'Drive', root: 'root', template: '' }, 'a.nef', file, { sha256: '0'.repeat(64), signal: stopped.signal }, { token, native: never });
+  assert.equal('refused' in early && early.refused, 'stopped');
+  const { SourceError } = await import('./photoSourceShared.ts');
+  const signedOut = await writeNew({ kind: 'dropbox', label: 'Dropbox', root: '', template: '' }, 'a.nef', file, { sha256: '0'.repeat(64) }, { token: async () => { throw new SourceError('signIn'); }, native: never });
+  assert.equal('refused' in signedOut && signedOut.refused, 'signIn');
+});

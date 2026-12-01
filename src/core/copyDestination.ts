@@ -28,6 +28,13 @@ export interface CopyDestination {
 
 /** The bytes to copy, read a piece at a time so a 100 MB file is never held whole. A Blob (File) also fits. */
 export interface CopySource { size: number; slice(start: number, end: number): Promise<Uint8Array> }
+/**
+ * A file on this device, read by the desktop app itself (src-tauri/src/drive_upload.rs): only its path, where it goes and
+ * the result cross into the page, never its bytes. Only Google Drive, Dropbox and OneDrive take one.
+ */
+export interface CopyFile { path: string; size: number }
+export const isCopyFile = (source: unknown): source is CopyFile =>
+  !!source && typeof (source as CopyFile).path === 'string' && typeof (source as { slice?: unknown }).slice !== 'function';
 
 export type CopyHash = { kind: 'sha256' | 'dropbox' | 'sha1'; value: string };
 export type CopyResult =
