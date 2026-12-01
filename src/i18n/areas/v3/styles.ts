@@ -33,6 +33,8 @@ export const styles = {
   stylesImported: "{added} added, {replaced} updated, {skipped} skipped.",
   stylesImportBad: "That file is not a Kestrel styles file.",
   stylesImportNewer: "That file is from a newer Kestrel.",
+  stylesImportTooBig: "That file is too large for a styles file (over 1 MB).",
+  stylesPackReplaced: "It replaced revision {revision}.",
   stylesPackLoaded: "Community styles, revision {revision}: {count} styles.",
   stylesPreviewNote: "Previews are small and approximate.",
   stylesNotReady: "Styles can be used once this photo is prepared.",
