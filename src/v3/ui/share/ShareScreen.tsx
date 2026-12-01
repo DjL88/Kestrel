@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { drawnRows } from '../../../core/overlayRows';
 import { nameWordOptions, useNameRulesVersion } from '../../../v2/ui/utils/nameRules';
+import { alignPlace, changeShapeFinish, copyOverlay, overtypeRows, pasteOverlay, safeAreaFor, type HAlign, type OverlayClip, type VAlign } from '../../../core/overlayPlace';
 import {
   addShape, applyFinish, finishOf, photoShare, removeShape, scopeCount, setOverride, setSelected, setSharePlace, setVersion,
   type ApplyScope, type ShareFinish,
@@ -36,7 +37,7 @@ import { T, known, num, percent, say, type TextKey } from '../text';
 import { CarouselPanelControls, CarouselView, DEFAULT_CAROUSEL, carouselPanels, usableMark, type CarouselSettings } from './CarouselView';
 import { CollagePanelControls, CollageView, pageName, startCollage, type CollageState } from './CollageView';
 import { FinishPanel, type FinishTab } from './FinishPanel';
-import { FormatsCanvas, shapeName } from './FormatsCanvas';
+import { FormatsCanvas, shapeName, type PartWhere } from './FormatsCanvas';
 import { PlatformMark } from './PlatformLogo';
 import { colourOf, loadImage, type DrawSource } from './shareDraw';
 import { countFiles, saveCollage, saveCollagePdf, startCarouselSave, startShareSave, type SaveProgress } from './shareSave';
@@ -129,6 +130,12 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
   const [tab, setTab] = useState<FinishTab>('overlay');
   const [scope, setScope] = useState<ApplyScope>('selected');
   const [focus, setFocus] = useState<string | null>('frame');
+  /** Copy on a shape: its text and watermark, kept while Share is open, to paste on other shapes and photos. */
+  const [clip, setClip] = useState<OverlayClip | null>(null);
+  /** The panel's Type on photo: which shape opens its typing box (n changes each press). */
+  const [typing, setTyping] = useState<{ shapeId: string; n: number } | null>(null);
+  /** Where each shape's text and mark were last drawn (fractions of the photo), for Line up. Not state: drawing never re-renders. */
+  const wheres = useRef(new Map<string, { text: PartWhere | null; mark: PartWhere | null }>());
   const [adding, setAdding] = useState(false);
   const [which, setWhich] = useState<'this' | 'all'>('all');
   const [carousel, setCarousel] = useState<CarouselSettings>(DEFAULT_CAROUSEL);
@@ -363,6 +370,37 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
     </section>
   );
 
+  const copyFrom = (shapeId: string) => { setClip(copyOverlay(finishOf(share, shapeId))); tell('info', T.overlayCopied); };
+  /** Paste onto one shape (Ctrl/Cmd+V on it) or onto Apply to (the panel's Paste): one Undo step, shown With overlay. */
+  const pasteTo = (shapeId: string | null) => {
+    if (!clip) { tell('info', T.pasteNothing); return; }
+    const target = shapeId ?? focusId;
+    change((d) => setVersion(shapeId ? changeShapeFinish(d, current.id, shapeId, (f) => pasteOverlay(f, clip)) : applyFinish(d, current.id, focusId, scope, (f) => pasteOverlay(f, clip), allIds), current.id, target, 'overlay'));
+    setFocus(target);
+    tell('info', T.overlayPasted);
+  };
+  /** Words typed over the text: this photo only (typed words are this photo's), in Apply to's shapes. One Undo step. */
+  const overtype = (shapeId: string, typed: string) => {
+    const facts1 = facts;
+    change((d) => applyFinish(d, current.id, shapeId, scope === 'all-photos' ? 'all-shapes' : scope, (f) => ({ ...f, overlay: overtypeRows(f.overlay, facts1, typed) }), allIds));
+  };
+  const typeOnPhoto = () => {
+    change((d) => setVersion(changeShapeFinish(d, current.id, focusId, (f) => ({ ...f, overlay: { ...f.overlay, on: true } })), current.id, focusId, 'overlay'));
+    setTyping((t) => ({ shapeId: focusId, n: (t?.n ?? 0) + 1 }));
+  };
+  /** Line up the picked part (or the text) on the focused shape: one axis moves, the other stays. Follows Apply to. */
+  const lineUp = (what: 'text' | 'mark', align: HAlign | VAlign) => {
+    const shape = share.shapes.find((s) => s.id === focusId) ?? null;
+    const where = wheres.current.get(focusId)?.[what] ?? null;
+    const half = where?.half ?? { w: 0.15, h: 0.05 };
+    const centre = where?.centre ?? { x: 0.5, y: 0.5 };
+    change((d) => applyFinish(d, current.id, focusId, scope, (f) => {
+      const now = what === 'text' ? { at: f.overlay.at, free: f.overlay.free ?? null } : { at: f.watermark.at, free: f.watermark.free ?? null };
+      const next = alignPlace(now, align, centre, half, safeAreaFor(shape));
+      return what === 'text' ? { ...f, overlay: { ...f.overlay, ...next } } : { ...f, watermark: { ...f.watermark, ...next } };
+    }, allIds));
+  };
+
   const finishPanel = (
     <FinishPanel
       tab={tab} onTab={setTab} finish={finish} facts={facts} scope={scope} onScope={setScope}
@@ -375,6 +413,10 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         own: share.place ?? '', auto: placeLine(current),
         onChange: (text) => change((d) => setSharePlace(d, current.id, text)),
       }}
+      snap={prefs.snap} onSnap={(snap) => setPrefs({ snap })}
+      canPaste={!!clip} onCopy={() => copyFrom(focusId)} onPaste={() => pasteTo(null)}
+      onTypeOnPhoto={typeOnPhoto}
+      onLineUp={lineUp}
     />
   );
 
@@ -414,6 +456,12 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
         onPlace={(shapeId, what, place) => { setFocus(shapeId); change((d) => applyFinish(d, current.id, shapeId, scope, (f) => (what === 'text'
           ? { ...f, overlay: { ...f.overlay, at: place.at, free: place.free } }
           : { ...f, watermark: { ...f.watermark, at: place.at, free: place.free } }), allIds)); }}
+        snap={prefs.snap}
+        onCopy={copyFrom}
+        onPaste={(shapeId) => pasteTo(shapeId)}
+        onOvertype={overtype}
+        typing={typing}
+        onWhere={(shapeId, where) => { wheres.current.set(shapeId, where); }}
         extra={video.onFormats ? <VideoCard settings={video} onOpen={() => setMode('video')} compact={phone} /> : null}
       />
     );

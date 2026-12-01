@@ -7,6 +7,7 @@
 import { borderFill, colourFromPhoto } from '../../../core/borderLayout';
 import { drawnRows, ninePointCentre, OVERLAY_FONT_FACES, rowLook, type NinePoint, type OverlayAlign, type OverlayFacts, type OverlayFontId, type OverlayRowsBlock } from '../../../core/overlayRows';
 import type { ShareFinish, ShareWatermark } from '../../../core/shareDoc';
+import { watermarkSpots } from '../../../core/watermark';
 import type { FrameRect } from '../../../core/v3Framing';
 import { pieceBox } from '../../../core/gridSplit';
 import { sourceCut, type PhotoBase, type ShapeLayout } from '../sharePlan';
@@ -40,6 +41,7 @@ export async function fontsReady(finishes: readonly ShareFinish[]): Promise<void
   for (const f of finishes) {
     if (f.overlay.on !== false) for (const row of f.overlay.rows) { const look = rowLook(row); wanted.add(`${look.weight} 20px ${fontCss(look.font)}`); }
     if (f.watermark.kind === 'signature') wanted.add(`italic 600 20px ${fontCss(f.watermark.font ?? 'playfair')}`);
+    if (f.watermark.kind === 'signature' && f.watermark.text2) wanted.add(`500 20px ${fontCss(f.watermark.font ?? 'playfair')}`);
   }
   await Promise.all([...wanted].map((font) => document.fonts.load(font).catch(() => [])));
 }
@@ -159,7 +161,7 @@ export function markArea(mark: ShareWatermark, box: Box, unit: number, own: HTML
   let markHeight: number;
   if (mark.kind === 'kite') markHeight = markWidth * (92 / 144);
   else if (mark.kind === 'image') { if (!own || !own.naturalWidth) return null; markHeight = markWidth * (own.naturalHeight / own.naturalWidth); }
-  else { if (!mark.text.trim()) return null; markHeight = markWidth * 0.3; }
+  else { if (!mark.text.trim()) return null; markHeight = markWidth * (mark.text2?.trim() ? 0.46 : 0.3); }
   const { x, y } = placeBlock(box, markWidth, markHeight, mark.at, mark.free, unit * (0.035 / MARGIN));
   return { x, y, width: markWidth, height: markHeight };
 }
@@ -222,27 +224,54 @@ export function drawMark(ctx: CanvasRenderingContext2D, mark: ShareWatermark, bo
   const area = markArea(mark, box, unit, own);
   if (!area) return null;
   const { x, y, width: markWidth, height: markHeight } = area;
+  const paint = (x: number, y: number, ink: string) => {
+    if (mark.kind === 'kite') {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(markWidth / 144, markHeight / 92);
+      ctx.fillStyle = ink;
+      ctx.fill(new Path2D(KITE));
+      ctx.restore();
+    } else if (mark.kind === 'image' && own) {
+      ctx.drawImage(own, x, y, markWidth, markHeight);
+    } else {
+      // A signature, and its smaller second line (a website or a handle) under it.
+      ctx.fillStyle = ink;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      const face = fontCss(mark.font ?? 'playfair');
+      const second = mark.text2?.trim() ?? '';
+      const firstH = second ? markHeight * (0.3 / 0.46) : markHeight;
+      let size = firstH * 0.9;
+      ctx.font = `italic 600 ${size}px ${face}`;
+      const width = ctx.measureText(mark.text).width;
+      if (width > markWidth) { size *= markWidth / width; ctx.font = `italic 600 ${size}px ${face}`; }
+      ctx.fillText(mark.text, x, y + firstH / 2);
+      if (second) {
+        let small = (markHeight - firstH) * 0.85;
+        ctx.font = `500 ${small}px ${face}`;
+        const w2 = ctx.measureText(second).width;
+        if (w2 > markWidth) { small *= markWidth / w2; ctx.font = `500 ${small}px ${face}`; }
+        ctx.fillText(second, x, y + firstH + (markHeight - firstH) / 2);
+      }
+    }
+  };
+  if (mark.tile) {
+    // Repeated across the photo in staggered rows (V2's tiled watermark, src/core/watermark.ts). Not draggable.
+    const ink = mark.kind === 'image' ? '' : markInk(ctx, mark.tone ?? 'light', box);
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(box.x, box.y, box.width, box.height);
+    ctx.clip();
+    ctx.globalAlpha = mark.opacity;
+    for (const spot of watermarkSpots(box.width, box.height, markWidth, markHeight, 'tiled')) paint(box.x + spot.x, box.y + spot.y, ink);
+    ctx.restore();
+    return null;
+  }
   ink = mark.kind === 'image' ? '' : ink ?? markInk(ctx, mark.tone ?? 'light', area);
   ctx.save();
   ctx.globalAlpha = mark.opacity;
-  if (mark.kind === 'kite') {
-    ctx.translate(x, y);
-    ctx.scale(markWidth / 144, markHeight / 92);
-    ctx.fillStyle = ink;
-    ctx.fill(new Path2D(KITE));
-  } else if (mark.kind === 'image' && own) {
-    ctx.drawImage(own, x, y, markWidth, markHeight);
-  } else {
-    ctx.fillStyle = ink;
-    ctx.textBaseline = 'middle';
-    ctx.textAlign = 'left';
-    const face = fontCss(mark.font ?? 'playfair');
-    let size = markHeight * 0.9;
-    ctx.font = `italic 600 ${size}px ${face}`;
-    const width = ctx.measureText(mark.text).width;
-    if (width > markWidth) { size *= markWidth / width; ctx.font = `italic 600 ${size}px ${face}`; }
-    ctx.fillText(mark.text, x, y + markHeight / 2);
-  }
+  paint(x, y, ink);
   ctx.restore();
   return area;
 }

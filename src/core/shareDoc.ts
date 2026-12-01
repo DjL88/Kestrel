@@ -37,6 +37,10 @@ export interface ShareWatermark {
   libraryId?: string;
   /** The signature line, for 'signature'. */
   text: string;
+  /** A smaller second line under the signature (a website, a handle), for 'signature'. */
+  text2?: string;
+  /** Repeated across the whole photo in staggered rows (V2's tiled watermark), instead of one mark at its place. */
+  tile?: boolean;
   /** The person's own PNG or SVG as a data URL, kept in memory only (never uploaded). */
   imageData?: string;
   /** Width of the mark as a share of the shape's long side, 0.02..0.3. */
@@ -92,6 +96,8 @@ export function cleanWatermark(value: Partial<ShareWatermark> | null | undefined
   return {
     kind: kind === 'image' && !imageData ? 'none' : kind,
     text: typeof value?.text === 'string' ? value.text.slice(0, 80) : '',
+    ...(typeof value?.text2 === 'string' && value.text2.trim() ? { text2: value.text2.slice(0, 80) } : {}),
+    ...(value?.tile === true ? { tile: true } : {}),
     ...(imageData ? { imageData } : {}),
     size: finite(value?.size) ? clamp(value.size, 0.02, 0.3) : DEFAULT_WATERMARK.size,
     opacity: finite(value?.opacity) ? clamp(value.opacity, 0.1, 1) : DEFAULT_WATERMARK.opacity,

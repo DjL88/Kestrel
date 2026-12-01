@@ -18,4 +18,8 @@ export const enUS: AreaTranslation<typeof source> = {
   licenceWeights: "Model license",
   licenceShowText: "Show license text",
   cmdAbout: "About, credits and licenses",
+  // Share overlay placing (shareOverlay.ts)
+  snapTip: "Snap to the center, thirds, safe edges and the other overlay. Hold Alt while dragging to place freely.",
+  guideCentre: "Center",
+  lineCentre: "Center",
 };
