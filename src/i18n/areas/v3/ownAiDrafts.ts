@@ -14,6 +14,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Atebodd eich AI. Ni anfonwyd llun.",
     ownAiSendSwitch: "Caniatáu anfon rhagolwg i {host}",
     ownAiSendOff: "I ffwrdd: does dim llun yn cael ei anfon nes i chi droi hwn ymlaen.",
+    ownAiNotReady: "Arhoswch nes bod llun manwl y ffotograff yn barod, yna gofynnwch eto.",
+    ownAiStale: "Newidiodd y llun ar ôl i’ch AI edrych arno. Gofynnwch eto i gael awgrymiadau ar gyfer y llun fel y mae nawr.",
+    ownAiStep: "Ail farn",
   },
   gd: {
     ownAiHeading: "An AI agad fhèin",
@@ -23,6 +26,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Fhreagair an AI agad. Cha deach dealbh a chur.",
     ownAiSendSwitch: "Ceadaich ro-shealladh a chur gu {host}",
     ownAiSendOff: "Dheth: cha tèid dealbh a chur gus an cuir thu seo air.",
+    ownAiNotReady: "Fuirich gus am bi an dealbh mionaideach deiseil, agus an uair sin faighnich a-rithist.",
+    ownAiStale: "Dh’atharraich an dealbh às dèidh dhan AI agad coimhead air. Faighnich a-rithist airson molaidhean mar a tha e an-dràsta.",
+    ownAiStep: "Dàrna beachd",
   },
   ga: {
     ownAiHeading: "Do AI féin",
@@ -32,6 +38,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "D’fhreagair do AI. Níor seoladh grianghraf.",
     ownAiSendSwitch: "Ceadaigh réamhamharc a sheoladh chuig {host}",
     ownAiSendOff: "Múchta: ní sheoltar grianghraf go dtí go gcasann tú é seo air.",
+    ownAiNotReady: "Fan go mbeidh an pictiúr beacht réidh, ansin fiafraigh arís.",
+    ownAiStale: "Athraíodh an grianghraf tar éis do do AI breathnú air. Fiafraigh arís chun moltaí a fháil dó mar atá sé anois.",
+    ownAiStep: "Dara tuairim",
   },
   fr: {
     ownAiHeading: "Votre propre IA",
@@ -41,6 +50,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Votre IA a répondu. Aucune photo n’a été envoyée.",
     ownAiSendSwitch: "Autoriser l’envoi d’un aperçu à {host}",
     ownAiSendOff: "Désactivé : aucune photo n’est envoyée tant que vous ne l’activez pas.",
+    ownAiNotReady: "Attendez que l’image exacte de la photo soit prête, puis demandez de nouveau.",
+    ownAiStale: "La photo a changé après que votre IA l’a regardée. Demandez de nouveau pour obtenir des suggestions sur la photo telle qu’elle est maintenant.",
+    ownAiStep: "Second avis",
   },
   de: {
     ownAiHeading: "Ihre eigene KI",
@@ -50,6 +62,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Ihre KI hat geantwortet. Es wurde kein Foto gesendet.",
     ownAiSendSwitch: "Senden einer Vorschau an {host} erlauben",
     ownAiSendOff: "Aus: Es wird kein Foto gesendet, bis Sie dies einschalten.",
+    ownAiNotReady: "Warten Sie, bis das genaue Bild des Fotos fertig ist, und fragen Sie dann erneut.",
+    ownAiStale: "Das Foto hat sich geändert, nachdem Ihre KI es angesehen hat. Fragen Sie erneut, um Vorschläge für den jetzigen Stand zu erhalten.",
+    ownAiStep: "Zweite Meinung",
   },
   es: {
     ownAiHeading: "Tu propia IA",
@@ -59,6 +74,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Tu IA ha respondido. No se ha enviado ninguna foto.",
     ownAiSendSwitch: "Permitir enviar una vista previa a {host}",
     ownAiSendOff: "Desactivado: no se envía ninguna foto hasta que lo actives.",
+    ownAiNotReady: "Espera a que la imagen exacta de la foto esté lista y vuelve a preguntar.",
+    ownAiStale: "La foto cambió después de que tu IA la mirara. Vuelve a preguntar para obtener sugerencias sobre cómo está ahora.",
+    ownAiStep: "Segunda opinión",
   },
   nl: {
     ownAiHeading: "Uw eigen AI",
@@ -68,6 +86,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Uw AI heeft geantwoord. Er is geen foto verstuurd.",
     ownAiSendSwitch: "Versturen van een voorbeeld naar {host} toestaan",
     ownAiSendOff: "Uit: er wordt geen foto verstuurd totdat u dit inschakelt.",
+    ownAiNotReady: "Wacht tot het exacte beeld van de foto klaar is en vraag het dan opnieuw.",
+    ownAiStale: "De foto is veranderd nadat uw AI ernaar keek. Vraag het opnieuw voor suggesties bij de foto zoals hij nu is.",
+    ownAiStep: "Tweede mening",
   },
   it: {
     ownAiHeading: "La tua IA",
@@ -77,6 +98,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "La tua IA ha risposto. Nessuna foto è stata inviata.",
     ownAiSendSwitch: "Consenti l’invio di un’anteprima a {host}",
     ownAiSendOff: "Spento: nessuna foto viene inviata finché non lo attivi.",
+    ownAiNotReady: "Aspetta che l’immagine esatta della foto sia pronta, poi chiedi di nuovo.",
+    ownAiStale: "La foto è cambiata dopo che la tua IA l’ha guardata. Chiedi di nuovo per avere suggerimenti sulla foto com’è ora.",
+    ownAiStep: "Secondo parere",
   },
   pt: {
     ownAiHeading: "A sua própria IA",
@@ -86,6 +110,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "A sua IA respondeu. Nenhuma fotografia foi enviada.",
     ownAiSendSwitch: "Permitir enviar uma pré-visualização para {host}",
     ownAiSendOff: "Desligado: nenhuma fotografia é enviada até ligar isto.",
+    ownAiNotReady: "Aguarde até a imagem exata da fotografia estar pronta e pergunte outra vez.",
+    ownAiStale: "A fotografia mudou depois de a sua IA a ver. Pergunte outra vez para obter sugestões para a fotografia como está agora.",
+    ownAiStep: "Segunda opinião",
   },
   da: {
     ownAiHeading: "Din egen AI",
@@ -95,6 +122,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Din AI svarede. Der blev ikke sendt noget foto.",
     ownAiSendSwitch: "Tillad at sende et eksempel til {host}",
     ownAiSendOff: "Fra: intet foto sendes, før du slår dette til.",
+    ownAiNotReady: "Vent, til fotoets nøjagtige billede er klar, og spørg så igen.",
+    ownAiStale: "Fotoet blev ændret, efter din AI så på det. Spørg igen for at få forslag til fotoet, som det er nu.",
+    ownAiStep: "Ekstra vurdering",
   },
   sv: {
     ownAiHeading: "Din egen AI",
@@ -104,6 +134,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Din AI svarade. Inget foto skickades.",
     ownAiSendSwitch: "Tillåt att en förhandsvisning skickas till {host}",
     ownAiSendOff: "Av: inget foto skickas förrän du slår på detta.",
+    ownAiNotReady: "Vänta tills fotots exakta bild är klar och fråga sedan igen.",
+    ownAiStale: "Fotot ändrades efter att din AI tittade på det. Fråga igen för att få förslag för fotot som det är nu.",
+    ownAiStep: "Andra åsikt",
   },
   nb: {
     ownAiHeading: "Din egen KI",
@@ -113,6 +146,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "KI-en din svarte. Ingen bilder ble sendt.",
     ownAiSendSwitch: "Tillat å sende en forhåndsvisning til {host}",
     ownAiSendOff: "Av: ingen bilder sendes før du slår dette på.",
+    ownAiNotReady: "Vent til bildets nøyaktige visning er klar, og spør så igjen.",
+    ownAiStale: "Bildet ble endret etter at KI-en din så på det. Spør igjen for å få forslag til bildet slik det er nå.",
+    ownAiStep: "Ekstra vurdering",
   },
   fi: {
     ownAiHeading: "Oma tekoälysi",
@@ -122,6 +158,9 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Tekoälysi vastasi. Kuvaa ei lähetetty.",
     ownAiSendSwitch: "Salli esikatselukuvan lähettäminen osoitteeseen {host}",
     ownAiSendOff: "Pois: kuvaa ei lähetetä, ennen kuin otat tämän käyttöön.",
+    ownAiNotReady: "Odota, kunnes kuvan tarkka versio on valmis, ja kysy sitten uudelleen.",
+    ownAiStale: "Kuva muuttui sen jälkeen, kun tekoälysi katsoi sitä. Kysy uudelleen saadaksesi ehdotuksia kuvalle sellaisena kuin se on nyt.",
+    ownAiStep: "Toinen mielipide",
   },
   is: {
     ownAiHeading: "Þín eigin gervigreind",
@@ -131,5 +170,8 @@ export const ownAiDrafts: FragmentDrafts<typeof ownAi> = {
     ownAiTestOk: "Gervigreindin þín svaraði. Engin mynd var send.",
     ownAiSendSwitch: "Leyfa að senda forskoðun til {host}",
     ownAiSendOff: "Slökkt: engin mynd er send fyrr en þú kveikir á þessu.",
+    ownAiNotReady: "Bíddu þar til nákvæma myndin er tilbúin og spurðu svo aftur.",
+    ownAiStale: "Myndin breyttist eftir að gervigreindin þín skoðaði hana. Spurðu aftur til að fá tillögur fyrir myndina eins og hún er núna.",
+    ownAiStep: "Annað álit",
   },
 };

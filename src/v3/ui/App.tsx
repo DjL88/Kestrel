@@ -29,7 +29,7 @@ import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
-import { carryOnName, editedWhen, openAction } from './projects';
+import { carryOnName, editedWhen, openAction, shortDate } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
 import { RelinkCard } from './RelinkCard';
@@ -204,7 +204,7 @@ export default function App({ engine }: { engine: V3Engine }) {
     }, readd);
   }, [engine, projects, go, tell, relink]);
 
-  const newProject = useCallback(() => {
+  const newProject = useCallback((name?: string) => {
     const now = engine.snapshot();
     const open = projects.state.projects.find((p) => p.id === projects.state.activeId);
     relink.cancel(); // an unfinished reopen of another project must not land in this new one
@@ -212,9 +212,11 @@ export default function App({ engine }: { engine: V3Engine }) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
     }
-    projects.create();
+    projects.create(name);
     setPlace('add');
   }, [engine, projects, tell, relink]);
+  // The open project's name, renamable where it is shown (header, Add's Carry on card).
+  const openProjectName = content.photos > 0 && openRecord ? { name: openRecord.title, onRename: (title: string) => projects.rename(openRecord.id, title) } : null;
 
   const carryOnAfterSignIn = useCallback(() => {
     if (engine.snapshot().photos.length > 0) go('choose'); else setPlace('add');
@@ -323,6 +325,7 @@ export default function App({ engine }: { engine: V3Engine }) {
             layout={layout}
             place={place}
             counts={content.photos > 0 ? say('shootCounts', { count: content.photos, picks: content.picks }) : null}
+            project={openProjectName}
             onBack={phone && backPlace(place) ? back : null}
             backLabel={T.back}
             saveState={saveStateOf(snapshot)}
@@ -346,6 +349,9 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
+                      project={openProjectName}
+                      newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
+                      onNewProject={content.photos > 0 ? (name) => { newProject(name); pickers.current?.openFiles(); } : undefined}
                       projects={<ProjectsHome
                       state={projects.state}
                       photosOpen={content.photos}

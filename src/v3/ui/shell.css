@@ -484,6 +484,16 @@
   font-size: 0.82em; border: 1px solid var(--border-subtle); border-radius: 8px;
 }
 
+/* The open project's name, renamable where it is shown (header, Carry on card), and Add's New project… form. */
+.v3-project-name { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v3-project-name-edit { gap: 8px; flex-wrap: wrap; }
+.v3-project-name-edit .v3-input { max-width: 28ch; }
+.v3-new-project { display: grid; gap: 12px; margin-top: 12px; text-align: start; }
+.v3-new-project .v3-field { display: grid; gap: 6px; }
+/* In the top bar the name sits on the title's line: no taller than the bar (at least 24 px to press, WCAG 2.2 AA). */
+.v3-topbar .v3-project-name { min-height: 24px; padding: 0 4px; line-height: 24px; font-weight: 500; }
+.v3-topbar .v3-project-name-edit { flex-wrap: nowrap; }
+.v3-topbar .v3-project-name-edit .v3-input, .v3-topbar .v3-project-name-edit .v3-button { min-height: 28px; padding-block: 2px; }
 /* Edit with the panel docked: the messages lie over the panel's foot, so the panel keeps that much room at its end and
    a control reached by Tab scrolls clear of them (WCAG 2.4.11 focus not obscured). --v3-messages-h is set by Messages. */
 .v3-shell[data-place="edit"] .v3-dock:is([data-dock="right"], [data-dock="left"]) .v3-dock-body {
@@ -495,3 +505,8 @@
 .v3-own-ai-form { display: grid; gap: 8px; }
 .v3-own-ai-actions, .v3-own-ai-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .v3-own-ai-presets .v3-shell-button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: 1px; font-weight: 600; }
+/* Edit › Auto › Second opinion (SecondOpinion.tsx). */
+.v3-second-opinion { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--v3-line, currentColor); display: grid; gap: 6px; }
+.v3-second-opinion p, .v3-second-opinion ul { margin: 0; }
+.v3-second-opinion ul { padding-left: 18px; }
+.v3-second-opinion-result { display: grid; gap: 6px; }
