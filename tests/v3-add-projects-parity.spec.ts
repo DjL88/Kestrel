@@ -35,7 +35,7 @@ async function drawn(page: Page, count: number): Promise<string[]> {
   }), count);
 }
 
-test('XMP sidecars added with the photos bring in stars and picks, never a reject; Save XMP writes them back', async ({ page }) => {
+test('XMP sidecars added with the photos bring in stars and picks, never a reject; Save XMP writes them back', async ({ page }, testInfo) => {
   const errors = await open(page);
   const pictures = await drawn(page, 3);
   await page.getByTestId('v3-add-input').setInputFiles([
@@ -49,7 +49,9 @@ test('XMP sidecars added with the photos bring in stars and picks, never a rejec
   await expect(page.getByTestId('v3-tile')).toHaveCount(3, { timeout: 60_000 });
   await expect(page.getByText('All 3 measured', { exact: true }).first()).toBeAttached({ timeout: 60_000 });
   // One message says what the sidecars did (one message shows at a time, so it is read in Jobs › Recent messages).
-  await page.getByTestId('v3-jobs-button').click();
+  // No Jobs tab: the Jobs line opens the list on a phone, the Jobs list button in the Jobs bar on a computer.
+  const jobs = page.getByTestId(testInfo.project.name === 'phone' ? 'v3-jobs-line' : 'v3-jobs-toggle');
+  await jobs.click();
   const recent = page.locator('.v3-recent-list');
   await expect(recent).toContainText(
     'XMP files read: 2. Stars and picks came in where you had not chosen yet. Rejected in another app: 1. Left for you to decide. '
@@ -57,7 +59,7 @@ test('XMP sidecars added with the photos bring in stars and picks, never a rejec
   await expect(recent).not.toContainText('could not be opened');
   await page.keyboard.press('Escape');
   // Recent messages sit in the folded Done list, so the list's presence says whether Jobs is open.
-  if (await recent.count()) await page.getByTestId('v3-jobs-button').click();
+  if (await recent.count()) await jobs.click();
   await expect(recent).toHaveCount(0);
 
   // Save XMP on the open shoot: only heron-1 has stars or a decision (heron-2's reject was not applied).
@@ -69,7 +71,7 @@ test('XMP sidecars added with the photos bring in stars and picks, never a rejec
   const text = await readFile((await download.path())!, 'utf8');
   expect(text).toContain('xmp:Rating="4"');
   expect(text).toContain('xmpDM:pick="1"');
-  await page.getByTestId('v3-jobs-button').click();
+  await jobs.click();
   await expect(recent).toContainText('XMP saved: 1, as heron-1.xmp. Put them beside your photos.');
   expect(errors).toEqual([]);
 });
