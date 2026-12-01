@@ -14,6 +14,7 @@ import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
 import { PixelDebug, containedSize, pixelAttrs, upscaleOf, type PixelSize, type PixelSource } from './PixelDebug';
 import { T, say } from './text';
 import { tierWord } from './Tile';
+import { useV3Settings } from './settings';
 
 export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst, onEdit }: {
   engine: V3Engine;
@@ -39,6 +40,7 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
 
   // Up and down flicks on the photo (touch and pen only, never while zoomed, never with two fingers).
   const flick = useRef<{ x: number; y: number; t: number; pointers: number; many: boolean } | null>(null);
+  const { gestures } = useV3Settings(); // Settings › Gestures: swipe off leaves the ▲ ▼ buttons and the arrow keys.
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse') return;
     if (flick.current) { flick.current.pointers += 1; flick.current.many = true; return; }
@@ -50,7 +52,7 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
     start.pointers -= 1;
     if (start.pointers > 0) return;
     flick.current = null;
-    if (start.many || zoom.scale > 1.01) return;
+    if (start.many || zoom.scale > 1.01 || !gestures.swipe) return;
     const swipe = classifyUpDown(event.clientX - start.x, event.clientY - start.y, event.timeStamp - start.t);
     if (swipe === 'next' && index < total - 1) onNext();
     if (swipe === 'previous' && index > 0) onPrevious();
