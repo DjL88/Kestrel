@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Download, type Page } from '@playwright/test';
 import { readColourTag } from '../src/core/iccEmbed';
@@ -245,11 +245,32 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
         if (inExport > 4) agree += 1;
       } else { outside += 1; outsideGap += Math.abs(inExport - onScreen); outsideScreen += Math.abs(onScreen); outsideExport += Math.abs(inExport); }
     }
+    // The four pictures and the two differences, as PNGs, for a person to look at when parity fails.
+    const png = async (data: Uint8ClampedArray) => {
+      const canvas = new OffscreenCanvas(W, H);
+      canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data.subarray(0, W * H * 4)), W, H), 0, 0);
+      const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+      let text = ''; for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+      return btoa(text);
+    };
+    const difference = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
+      const out = new Uint8ClampedArray(W * H * 4);
+      for (let i = 0; i < W * H; i += 1) { const d = 128 + 4 * (luma(a, i) - luma(b, i)); out[i * 4] = out[i * 4 + 1] = out[i * 4 + 2] = d; out[i * 4 + 3] = 255; }
+      return out;
+    };
+    const pictures: Record<string, string> = {
+      'screen-before': await png(screenBefore.data), 'screen-after': await png(screenAfter.data),
+      'export-before': await png(exportBefore.data), 'export-after': await png(exportAfter.data),
+      'screen-change': await png(difference(screenAfter.data, screenBefore.data)), 'export-change': await png(difference(exportAfter.data, exportBefore.data)),
+    };
     return {
+      pictures,
       size: [W, H], share: inside / (W * H), screenLift: inside ? sumScreen / inside : 0, exportLift: inside ? sumExport / inside : 0,
       gapInside: inside ? sumGap / inside : 0, gapOutside: outside ? outsideGap / outside : 0, screenOutside: outside ? outsideScreen / outside : 0, exportOutside: outside ? outsideExport / outside : 0, agree: inside ? agree / inside : 0,
     };
   }, { after: masked.bytes.toString('base64'), before: unmaskedExport.bytes.toString('base64') });
+  for (const [name, b64] of Object.entries(parity.pictures)) writeFileSync(test.info().outputPath(`mask-${name}.png`), Buffer.from(b64, 'base64'));
+  log(`mask pictures in ${test.info().outputDir}`);
   log(`mask parity at ${parity.size.join('×')}: the Oval lifted ${Math.round(parity.share * 100)}% of the picture by ${parity.screenLift.toFixed(1)} levels on screen and ${parity.exportLift.toFixed(1)} in the export; ${Math.round(parity.agree * 100)}% of those pixels lifted in the export too; mean gap ${parity.gapInside.toFixed(2)} inside, ${parity.gapOutside.toFixed(2)} outside (outside, the screen moved ${parity.screenOutside.toFixed(2)} and the export ${parity.exportOutside.toFixed(2)})`);
   expect(parity.share, 'the mask changed a real part of the picture').toBeGreaterThan(0.02);
   expect(parity.screenLift).toBeGreaterThan(15);
