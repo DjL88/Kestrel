@@ -404,3 +404,63 @@ test('cloud lanes: with the cloud not routed (0 lanes) the model stays one photo
   for (let i = 0; i < 20 && most < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
   assert.equal(most, 1);
 });
+
+/** Wait for a real asynchronous stage transition without relying on a fixed number of event-loop ticks. */
+async function waitForPipeline(predicate: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !predicate(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(predicate(), 'pipeline did not settle');
+}
+
+test('a hung model status, cache or cloud-lane check cannot strand the pick before its edit', async () => {
+  const runners = stubRunners();
+  const never = <T>(): Promise<T> => new Promise(() => {});
+  runners.usable = { boxes: () => never<boolean>() };
+  runners.cloudLanes = { labels: () => never<number>() };
+  const p = createPhotoPipeline({
+    plan, runners, preflightTimeoutMs: 5,
+    cache: { get: () => never<unknown>(), put: () => {} },
+  });
+  try {
+    p.add(photo('blocked', { role: 'pick' }));
+    await waitForPipeline(() => p.readiness('blocked').edit === 'done');
+    assert.equal(p.readiness('blocked').subject, 'classical');
+    assert.equal(p.readiness('blocked').labels, 'done');
+    assert.equal(p.readiness('blocked').readyToEdit, true);
+  } finally { p.dispose(); }
+});
+
+test('a hung preview falls back and a late bitmap is released exactly once', async () => {
+  const runners = stubRunners();
+  let finish!: (value: typeof picture & { release: () => void }) => void;
+  let released = 0;
+  const pending = new Promise<typeof picture & { release: () => void }>((resolve) => { finish = resolve; });
+  const p = createPhotoPipeline({ plan, runners, pictureTimeoutMs: 5 });
+  try {
+    p.add(photo('blocked-preview', { role: 'pick', picture: () => pending }));
+    await waitForPipeline(() => p.readiness('blocked-preview').edit === 'done');
+    assert.equal(p.readiness('blocked-preview').subject, 'classical');
+    assert.equal(p.readiness('blocked-preview').mask, 'classical');
+    finish({ ...picture, release: () => { released += 1; } });
+    await waitForPipeline(() => released === 1);
+    await settle();
+    assert.equal(released, 1);
+  } finally { p.dispose(); }
+});
+
+test('replacing the same id invalidates an outstanding answer for its old file', async () => {
+  const runners = stubRunners();
+  let oldAnswer!: (value: Awaited<ReturnType<NonNullable<PipelineRunners['boxes']>>>) => void;
+  const pending = new Promise<Awaited<ReturnType<NonNullable<PipelineRunners['boxes']>>>>((resolve) => { oldAnswer = resolve; });
+  let reads = 0;
+  runners.boxes = async () => ++reads === 1 ? pending : [];
+  const p = createPhotoPipeline({ plan, runners });
+  try {
+    p.add(photo('replaced'));
+    await waitForPipeline(() => reads === 1);
+    p.add(photo('replaced', { key: 'new-file' }));
+    oldAnswer([{ label: 'bird', score: 0.99, box: { x: 0.35, y: 0.35, w: 0.2, h: 0.2 } }]);
+    await waitForPipeline(() => p.readiness('replaced').labels === 'done');
+    assert.equal(p.results('replaced')?.subject?.source, 'focus-point');
+    assert.equal(reads, 2);
+  } finally { p.dispose(); }
+});
