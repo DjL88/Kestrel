@@ -220,3 +220,4 @@
 /* Longer shape names ("Instagram Portrait 4:5", "Print A2 · 420 × 594 mm") stay inside their card. */
 .v3-share-card-head .v3-check { min-width: 0; flex: 1 1 auto; }
 .v3-share-card-head .v3-share-card-name { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.v3-share-tablist { display: contents; }

@@ -252,6 +252,14 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
     setOpenBurst(groupId);
   }, [stackBursts]);
   const foldBurst = useCallback(() => { setOpenBurst(null); focusGrid(); }, [focusGrid]);
+  // A burst's id can change while its ranking settles (the shoot is regrouped after each measurement). An open burst
+  // whose id no longer names a burst follows the selected photo to its burst's new id, so it never closes by itself
+  // (CI saw the bar vanish after "Show all"); with no burst to follow, it folds.
+  const openMembers = useMemo(() => (openBurst ? snapshot.photos.filter((p) => p.groupId === openBurst).length : 0), [openBurst, snapshot.photos]);
+  useEffect(() => {
+    if (!openBurst || openMembers > 1) return;
+    setOpenBurst(selected && selected.groupSize > 1 ? selected.groupId : null);
+  }, [openBurst, openMembers, selected]);
   const onExpand = useCallback((id: string) => {
     const photo = byId.get(id);
     if (!photo || photo.groupSize <= 1) return;
