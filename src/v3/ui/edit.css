@@ -62,7 +62,7 @@
 .v3-edit-canvas.is-zoomed { cursor: grab; }
 .v3-edit-canvas.is-pan-held { cursor: grab; }
 .v3-canvas-content { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
-.v3-canvas-content > img, .v3-canvas-content > canvas, .v3-canvas-content > svg, .v3-detail-tiles {
+.v3-canvas-content > img, .v3-canvas-content > canvas, .v3-canvas-content > svg {
   position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; -webkit-touch-callout: none;
 }
 .v3-canvas-content > img { object-fit: fill; }
@@ -70,7 +70,7 @@
 .v3-live-preview, .v3-exact-layer { opacity: 0; }
 .v3-exact-layer.is-showing { opacity: 1; }
 .v3-live-preview.is-showing { opacity: 1; }
-.v3-detail-tiles canvas { position: absolute; image-rendering: auto; }
+.v3-detail-screen { position: absolute; left: 0; top: 0; pointer-events: none; image-rendering: pixelated; }
 .v3-compare-rule { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6); pointer-events: none; }
 .v3-check-overlay { overflow: visible; }
 .v3-mark-line { stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1px rgba(0, 0, 0, 0.9)); }
@@ -284,16 +284,17 @@
    line in two columns, so the words (which change: Preview, Refining detail, the legend) can never push a button: the
    buttons' column keeps its place and the words' column is cut at its end if it ever runs long (the source words come
    first and always show). On a narrow stage (a tablet, a small window) the words take a line and the buttons wrap
-   under them, in the same order. One line needs about 960 px (the buttons take about 650): between 820 and 960 px (a
-   1920 x 1080 laptop at 150% Windows scaling) the words' column was cut to under 200 px and the source words with it
-   ("From the file · 1,2"), so the two lines start below 960 px. */
+   under them, in the same order. One line needs about 900 px (the buttons take about 650): between 820 and 900 px (a
+   1920 x 1080 laptop at 150-156% Windows scaling, an 857 px stage) the words' column was cut to under 200 px and the
+   source words with it ("From the file · 1,2"), so the two lines start below 900 px. A 1280 x 800 window with the panel
+   docked (a 908 px stage) keeps its one line, so the photo keeps 60% of the window (tests/v3-layout.spec.ts). */
 .v3-edit-picture { container: v3-edit-picture / inline-size; }
-@container v3-edit-picture (min-width: 960px) {
+@container v3-edit-picture (min-width: 900px) {
   .v3-edit-place:not([data-sheet]) .v3-photo-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-status { min-width: 0; overflow: hidden; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { flex-wrap: nowrap; }
 }
-@container v3-edit-picture (max-width: 959px) {
+@container v3-edit-picture (max-width: 899px) {
   /* Line one: the words, Before and Compare; line two: the toolbar, whole. */
   .v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools { display: contents; }
   .v3-edit-place:not([data-sheet]) .v3-photo-row [data-testid="v3-before"] { margin-left: auto; }
@@ -388,3 +389,12 @@
   }
   .v3-shell[data-layout="tablet"] .v3-edit-place:not([data-sheet]) .v3-photo-row :is(.v3-canvas-toolbar, .v3-zoom) { flex-wrap: nowrap; flex: none; }
 }
+
+/* The histogram's key: each line's dash drawn small beside its name (never colour alone). */
+.v3-histogram-key { list-style: none; display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; padding: 0; font-size: max(11px, 0.8em); color: var(--text-secondary); }
+.v3-histogram-key li { display: inline-flex; align-items: center; gap: 4px; }
+.v3-histogram-key svg { flex: none; }
+.v3-histogram-key .v3-histogram-line { stroke-width: 2; }
+/* "More ›" at the end of a photo-button row that scrolls sideways (ToolRowMore.tsx): always on screen, in words. */
+.v3-photo-row .v3-row-more { flex: none; min-height: var(--v3-target, 44px); padding: 0 10px; gap: 4px; font-weight: 600; border-style: dashed; }
+.v3-edit-place .v3-photo-row .v3-picture-tools:has(+ .v3-row-more) { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }

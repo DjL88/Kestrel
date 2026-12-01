@@ -22,6 +22,8 @@ export const fr: AreaTranslation<typeof source> = {
   key: 'Clé API',
   keyOptional: 'Clé API (laissez vide pour un modèle sur cet ordinateur)',
   keyHint: 'Conservée uniquement sur cet appareil. Jamais incluse dans une sauvegarde de projet.',
+  keyKeychain: 'Conservée dans le trousseau de votre système sur cet appareil. Jamais incluse dans une sauvegarde de projet.',
+  keySession: 'Conservée seulement jusqu’à la fermeture de cet onglet ou de l’app ; vous la saisirez de nouveau ensuite. L’app de bureau la conserve plutôt dans le trousseau de votre système. Jamais incluse dans une sauvegarde de projet.',
   model: 'Modèle',
   modelAuto: 'Laissez vide pour choisir automatiquement un modèle adapté.',
   modelNeeded: 'Saisissez le nom du modèle, tel que votre fournisseur l’affiche.',

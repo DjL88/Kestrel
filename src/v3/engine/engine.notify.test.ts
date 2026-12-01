@@ -76,31 +76,37 @@ class FakeWorker {
   }
 }
 
-/** Just enough IndexedDB for persistence.ts: one database, one store, get and put, kept in memory across engines. */
+/** Just enough IndexedDB for persistence.ts and measureCache.ts: get and put per database, kept in memory across engines. */
 const rows = new Map<string, unknown>();
 function fakeRequest<T>(result: () => T) {
   const req: { result?: T; onsuccess?: () => void; onerror?: () => void } = {};
   setTimeout(() => { req.result = result(); req.onsuccess?.(); }, 0);
   return req;
 }
-const fakeDb = {
-  objectStoreNames: { contains: () => true },
-  createObjectStore() { /* already there */ },
-  close() { /* nothing open */ },
-  transaction() {
-    const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
-      objectStore: () => ({
-        get: (key: string) => fakeRequest(() => structuredClone(rows.get(key))),
-        put: (value: unknown, key: string) => { rows.set(key, structuredClone(value)); setTimeout(() => tx.oncomplete?.(), 0); },
-      }),
-    };
-    return tx;
-  },
+/** One table per database, as IndexedDB keeps them (the decisions and the kept measures use separate databases). */
+const tables = new Map<string, Map<string, unknown>>([['inflight-v3', rows]]);
+const fakeDbNamed = (name: string) => {
+  const table = tables.get(name) ?? new Map<string, unknown>();
+  tables.set(name, table);
+  return {
+    objectStoreNames: { contains: () => true },
+    createObjectStore() { /* already there */ },
+    close() { /* nothing open */ },
+    transaction() {
+      const tx: { oncomplete?: () => void; onerror?: () => void; onabort?: () => void; objectStore: () => unknown } = {
+        objectStore: () => ({
+          get: (key: string) => fakeRequest(() => structuredClone(table.get(key))),
+          put: (value: unknown, key: string) => { table.set(key, structuredClone(value)); setTimeout(() => tx.oncomplete?.(), 0); },
+        }),
+      };
+      return tx;
+    },
+  };
 };
 
 const g = globalThis as unknown as Record<string, unknown>;
 g.Worker = FakeWorker;
-g.indexedDB = { open: () => fakeRequest(() => fakeDb) };
+g.indexedDB = { open: (name: string) => fakeRequest(() => fakeDbNamed(name)) };
 g.document = { body: { appendChild() {} }, createElement: () => ({ click() {}, remove() {}, style: {} }), hidden: true };
 const realSetTimeout = setTimeout;
 g.setTimeout = ((fn: () => void, ms?: number, ...rest: unknown[]) => {

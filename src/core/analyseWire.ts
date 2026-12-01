@@ -9,6 +9,7 @@
  *
  * Request body:  "IFA1" | header length (u32, big-endian) | header (UTF-8 JSON) | the preview's bytes (JPEG or RGBA)
  */
+import { ukSpeciesName } from './ukSpeciesNames';
 import type { Suggestion } from './speciesMatch';
 import type { UnitBox } from './subjectFusion';
 import { isLivingKind, kindOfLabels } from './subjectKinds';
@@ -176,8 +177,10 @@ export function speciesAnswerFrom(ranked: readonly Pick<Suggestion, 'label' | 'p
   const [top, next] = ranked;
   if (!top || !(top.probability >= SPECIES_MIN_SHARE)) return 'unknown';
   if (next && top.probability < next.probability * SPECIES_MIN_LEAD) return 'unknown';
-  const common = top.label.common?.trim();
   const scientific = top.label.scientific?.trim();
+  const listed = top.label.common?.trim();
+  // The name used in Britain where the list's own differs ("Common lizard", not "Viviparous Lizard"): core/ukSpeciesNames.ts.
+  const common = scientific && listed ? ukSpeciesName(scientific, listed) : listed;
   return common && scientific ? { common, scientific, share: top.probability } : 'unknown';
 }
 

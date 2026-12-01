@@ -5,7 +5,19 @@ device: InFlight's own RAW decoder (`crates/kestrel-raw`, as the `src/assets/was
 the V3 16-bit edit maths in `src/core` (`frameAndEditRgb16`, `downscaleRgb16`, `encodeTiff16`). No learned model in a
 Job. Optionally, the V3 subject models on a small preview ("Cloud analyse" below), from pinned, SHA-256-checked files.
 
-**Not deployed.** Nothing in this folder creates cloud resources. See "Deploying" below for what the owner would approve.
+**Deployed 1 Dec 2026 (owner approved):** Cloud Run service `inflight-processing` in `kestrel-hosting`, europe-west2,
+`https://inflight-processing-yfzmbwvixq-nw.a.run.app`. 4 vCPU / 8 GiB, scales to zero (min 0), **max 1 instance** with
+session affinity, so a two-step upload and its job always reach the same instance's memory without a bucket or an
+always-on instance (option 3a below without min-instances; if the instance stops between the two, the app makes that
+photo on the device). Token: Secret Manager `inflight-processing-token`, read by the service as
+`INFLIGHT_PROCESSING_TOKEN`; the person pastes it in Settings › Cloud processing. Image built by a one-off
+`gcloud builds submit` from a minimal context (no cloudbuild file in the repository, so nothing builds by accident).
+**End-to-end HTTP/2** (`--use-http2`, `INFLIGHT_PROCESSING_HTTP2=1`, cleartext h2 in `createProcessingServer`): Cloud
+Run's 32 MiB HTTP/1 limit also applies to the two-step upload's PUT, so a 45-60 MB RAW only arrives over HTTP/2.
+First measured job (1 Dec 2026, synthetic 24 MP DNG of 48.8 MB, from the owner's Windows laptop over home broadband):
+two-step, **38 s total, of which 24 s sending**; full-size JPEG from the sensor, `x-inflight-kept-copy: false`; the
+service reports 496 ms per megapixel for one photo (4 at once).
+Nothing in this folder creates cloud resources. "Deploying" below lists the decisions as they were put to the owner.
 
 ## How the app uses it
 
@@ -79,11 +91,13 @@ Measured on this repository's cloud container (4 vCPU, 15 GB), 30 Nov 2026, synt
 | WebAssembly, one thread (what the browser does) | 24.7 s | — |
 | Native `inflight-develop16`, 4 threads | 4.0 s | identical (0 of 73,156,608 differ) |
 
-End-to-end timings from the real V3 UI are in the PR description. The CC0 Nikon Z 8 NEFs
-(`node scripts/fetch-raw-samples.mjs --raw-gate`) could not be fetched in that container (raw.pixls.us is not on its
-network allowlist), so native/WebAssembly equality on Nikon HE and lossless files is **not yet measured**; the unit
-test `the native develop gives the same 16-bit samples...` runs on the synthetic fixture, and should be re-run with
-`KESTREL_RAW_SAMPLES` on real files before the native path is relied on for them.
+End-to-end timings from the real V3 UI are in the PR description.
+
+On the CC0 Nikon Z 8 NEFs (`node scripts/fetch-raw-samples.mjs --raw-gate`), measured 1 Dec 2026, the native develop
+equals the WebAssembly byte for byte: 0 of 136,323,072 samples differ on the 14-bit lossless file (default threads and
+`RAYON_NUM_THREADS=2`) and on the High Efficiency ★ file. The raw-gate CI job now checks this on every develop change
+(`scripts/raw-gate/parity.ts`). Saved JPEGs come from InFlight's own encoder (`src/core/jpegEncode.ts`, the same bytes
+as jpeg-js 0.4.4) here and in the app, not the browser's, so a cloud save is the same file the device saves.
 
 ## Run it on this computer
 

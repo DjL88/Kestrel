@@ -64,6 +64,7 @@
     .card{background:var(--panel);border:1px solid #2c313b;border-radius:14px;padding:22px;min-height:170px}
     .card h3{margin:0 0 8px;font-size:1.15rem}
     .platform-mark{width:44px;height:44px;display:flex;align-items:center;justify-content:center;margin:0 0 12px;border:1px solid #55433e;border-radius:12px;background:#26201e;color:#e39b6b}
+    .download-pair{display:flex;flex-direction:column;align-items:flex-start;gap:8px}
     .platform-mark svg{display:block;width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
     .card.suggested{border:2px solid var(--copper-hover)}.suggest{display:inline-block;margin:0 0 8px;font-size:.85rem;font-weight:700;color:#f4efe6}.card p{color:#bfc6d2;margin:0 0 16px}
     .pill{display:inline-block;border:1px solid #5e6270;color:#d8dbe4;border-radius:100px;padding:3px 10px;font-size:.79rem}
@@ -950,6 +951,24 @@
     linux: /\.(AppImage|deb|rpm)$/i,
     android: /\.apk$/i
   };
+  // Mac: an Apple-silicon and an Intel app (two .dmg files, as the release workflow builds them) get a button each,
+  // named for the Mac each one runs on, so nobody has to know what aarch64 or x64 means. One (universal) file keeps one button.
+  const macKinds = { arm: /_(aarch64|arm64)\.dmg$/i, intel: /_(x64|x86_64)\.dmg$/i };
+  function showMacPair(arm, intel) {
+    const target = document.getElementById('mac');
+    const pair = document.createElement('span');
+    pair.id = 'mac';
+    pair.className = 'download-pair';
+    for (const [asset, key] of [[arm, 'downloadMacArm'], [intel, 'downloadMacIntel']]) {
+      const link = document.createElement('a');
+      link.className = 'download';
+      link.href = asset.url;
+      link.title = asset.name;
+      i18n.bind(link, key);
+      pair.append(link);
+    }
+    target.replaceWith(pair);
+  }
   function showAsset(id, asset) {
     const target = document.getElementById(id);
     const link = document.createElement('a');
@@ -993,10 +1012,15 @@
           if (url && showStore(platform, url)) stores += 1;
         }
         if (latest && Array.isArray(latest.files) && /^\d+\.\d+\.\d+/.test(String(latest.version))) {
+          const usable = candidate => /^https:\/\//.test(candidate.url);
+          const macArm = latest.files.find(candidate => macKinds.arm.test(candidate.name) && usable(candidate));
+          const macIntel = latest.files.find(candidate => macKinds.intel.test(candidate.name) && usable(candidate));
+          if (macArm && macIntel) showMacPair(macArm, macIntel);
           for (const [id, expression] of Object.entries(patterns)) {
             // Prefer the newest file for each platform; a file may carry its own version when platforms ship separately.
             const file = latest.files.find(candidate => expression.test(candidate.name) && /^https:\/\//.test(candidate.url));
-            if (file && document.getElementById(id)?.tagName !== 'A') showAsset(id, file);
+            // Only over the "Coming soon" pill: never over a store link or the Mac pair shown above.
+            if (file && document.getElementById(id)?.classList.contains('pill')) showAsset(id, file);
           }
           i18n.bind(status, 'releaseShowing', { version: String(latest.version) });
           return;

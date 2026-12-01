@@ -513,40 +513,5 @@ export function downloadInBrowser(blob: Blob, name: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export async function archiveExports(files: File[]) {
-  const { Zip, ZipPassThrough } = await import('fflate');
-  const chunks: BlobPart[] = [];
-  let result: Blob | undefined;
-  let failure: Error | undefined;
-  const zip = new Zip((error, chunk, done) => {
-    if (error) { failure = error; return; }
-    chunks.push(new Uint8Array(chunk));
-    if (done) result = new Blob(chunks, { type: 'application/zip' });
-  });
-  const names = new Set<string>();
-  for (const file of files) {
-    let name = file.name;
-    let number = 2;
-    const dot = name.lastIndexOf('.');
-    while (names.has(name)) name = `${file.name.slice(0, dot)}-${number++}${file.name.slice(dot)}`;
-    names.add(name);
-    const entry = new ZipPassThrough(name);
-    const date = new Date(file.lastModified);
-    entry.mtime = date.getFullYear() >= 1980 && date.getFullYear() <= 2099 ? date : undefined;
-    zip.add(entry);
-    const reader = file.stream().getReader();
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        entry.push(value);
-      }
-    } finally {
-      reader.releaseLock();
-    }
-    entry.push(new Uint8Array(), true);
-  }
-  zip.end();
-  if (failure || !result) throw failure ?? new Error('Could not create the export archive.');
-  return result;
-}
+/** V2's Save as ZIP, now shared with V3 (zipArchive.ts). */
+export { archiveExports } from './zipArchive';

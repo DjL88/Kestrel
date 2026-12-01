@@ -8,7 +8,7 @@
  * above the tab bar, with the tabs in its own header (never a second tool bar) and three heights: peek (one line),
  * half (the photo keeps at least 45% of the screen) and full. The sheet moves only from its grip or header.
  */
-import { useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useRef, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { AUTO_DENOISE_BACKGROUND_MASK, AUTO_DENOISE_MASK, AUTO_SUBJECT_MASK } from '../../core/autoParts';
 import type { V3Photo } from '../contract';
 import { AutoTab, type AutoTabProps } from './AutoTab';
@@ -57,10 +57,28 @@ export interface PhotoPanelProps extends Omit<AutoTabProps, 'photo'> {
   onSheet?: (height: SheetHeight) => void;
 }
 
+/**
+ * The sheet tells the shell how tall it is (--v3-esheet-h), so messages sit just above it and never over its tabs
+ * (seen on a phone and an upright tablet: "photos read" hid Auto, Adjust and Masks until it went).
+ */
+function useSheetHeight() {
+  const stop = useRef<(() => void) | null>(null);
+  return useCallback((el: HTMLDivElement | null) => {
+    stop.current?.();
+    stop.current = null;
+    const shell = el?.closest<HTMLElement>('.v3-shell');
+    if (!el || !shell || typeof ResizeObserver !== 'function') return;
+    const seen = new ResizeObserver(() => shell.style.setProperty('--v3-esheet-h', `${Math.ceil(el.getBoundingClientRect().height)}px`));
+    seen.observe(el);
+    stop.current = () => { seen.disconnect(); shell.style.removeProperty('--v3-esheet-h'); };
+  }, []);
+}
+
 export function PhotoPanel(props: PhotoPanelProps) {
   const { photo, tab, onTab, sheet } = props;
   const changed = changedTabs(photo);
   const tabsRef = useRef<HTMLDivElement>(null);
+  const sheetBox = useSheetHeight();
   const onTabKeys = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = EDIT_TABS.indexOf(tab);
     const next = event.key === 'ArrowRight' ? at + 1 : event.key === 'ArrowLeft' ? at - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? EDIT_TABS.length - 1 : null;
@@ -103,7 +121,7 @@ export function PhotoPanel(props: PhotoPanelProps) {
     const strength = Math.round((Number.isFinite(photo.edit.strength) ? photo.edit.strength : 1) * 100);
     const count = (photo.edit.autoParts ?? []).filter((part) => part.on).length;
     return (
-      <div className="v3-photo-panel is-sheet" data-sheet={sheet} data-testid="v3-edit-sheet">
+      <div className="v3-photo-panel is-sheet" data-sheet={sheet} data-testid="v3-edit-sheet" ref={sheetBox}>
         <div className="v3-esheet-head">{tabs}<SheetGrip height={sheet} onHeight={(height) => props.onSheet?.(height)} /></div>
         {sheet === 'peek'
           ? <p className="v3-esheet-peek" data-testid="v3-sheet-peek">{auto ? say('sheetPeek', { tab: T[TAB_WORDS[tab]], count, strength }) : T.autoNotYet}</p>
@@ -126,7 +144,9 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
   const at = SHEET_HEIGHTS.indexOf(height);
   const step = (delta: number) => onHeight(SHEET_HEIGHTS[Math.max(0, Math.min(SHEET_HEIGHTS.length - 1, at + delta))]);
   return (
-    <button type="button" className="v3-esheet-grip" aria-label={T.sheetGrip} aria-valuetext={height} data-testid="v3-sheet-grip"
+    <>
+    <span id="v3-sheet-grip-height" className="v3-sr-only">{height}</span>
+    <button type="button" className="v3-esheet-grip" aria-label={T.sheetGrip} aria-describedby="v3-sheet-grip-height" data-testid="v3-sheet-grip"
       onClick={() => { if (!start.current) onHeight(SHEET_HEIGHTS[(at + 1) % SHEET_HEIGHTS.length]); }}
       onKeyDown={(event) => {
         if (event.key === 'ArrowUp') { event.preventDefault(); step(1); } else if (event.key === 'ArrowDown') { event.preventDefault(); step(-1); }
@@ -144,6 +164,7 @@ function SheetGrip({ height, onHeight }: { height: SheetHeight; onHeight: (heigh
       onPointerCancel={() => { start.current = null; }}>
       <span className="v3-esheet-grip-bar" aria-hidden="true" />
     </button>
+    </>
   );
 }
 

@@ -14,16 +14,21 @@
  *    photo", one line per format). (Before, its receipt said "1 of 1" for one photo however many formats were saved.)
  *    Files too large for this browser's canvas are refused with a reason (msgShareTooLarge), never shrunk; a collage
  *    with a photo that would be enlarged is not saved (msgShareEnlarged).
+ *
+ * Two choices the person makes on the panel (V2's, simpler): "Save as: Files | ZIP" puts every file of the save in one
+ * ZIP (in parts of at most 500 MB, shareZip.ts), and "At each platform's size" saves a social format at the size its
+ * platform shows (core shareShapes `platformFit`), only ever smaller; off, every file is full size as above.
  */
 import { collagePage, type CollageDocument } from '../../../core/collage';
 import type { CollageBackground } from '../../../core/collageBackground';
 import { writePhotobookPdf, type PhotobookFrame } from '../../../core/pdfPhotobook';
 import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../collageEdit';
 import { maxCanvasPixels } from '../../../core/exportLimits';
+import { tagSrgb } from '../../../core/iccEmbed';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
 import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
-import { shareFileName, type ShareShape } from '../../../core/shareShapes';
+import { platformFit, shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
 import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
@@ -33,6 +38,7 @@ import { captionBlock, type CarouselPanel } from './CarouselView';
 import { T, say } from '../text';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
+import { zipName, zipSaving, type ZipSaving } from '../shareZip';
 import { colourOf, drawRows, drawShape, fontsReady, loadImage, type DrawSource } from './shareDraw';
 
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
@@ -63,7 +69,8 @@ export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ so
 async function encode(canvas: HTMLCanvasElement, quality: number): Promise<Blob> {
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', Math.min(1, Math.max(0.5, quality / 100))));
   if (!blob || !blob.size) throw new Error('msgShareCouldNotDraw');
-  return blob;
+  // Canvas pixels are sRGB but the browser writes no colour tag: embed the sRGB profile (P0.6).
+  return tagSrgb(blob, 'jpeg');
 }
 
 function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] {
@@ -76,6 +83,32 @@ function canvasOf(width: number, height: number): [HTMLCanvasElement, CanvasRend
 }
 
 const release = (canvas: HTMLCanvasElement) => { canvas.width = 0; canvas.height = 0; };
+
+/**
+ * A drawn file at its platform's size: the full-size canvas scaled DOWN into a new one (high-quality smoothing). The
+ * same canvas when there is nothing to do (not a social format, or already that small): never enlarged.
+ */
+function atPlatformSize(canvas: HTMLCanvasElement, shape: ShareShape): HTMLCanvasElement {
+  const fit = platformFit(shape.preset, { width: canvas.width, height: canvas.height });
+  if (!fit) return canvas;
+  const [small, ctx] = canvasOf(fit.width, fit.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(canvas, 0, 0, fit.width, fit.height);
+  release(canvas);
+  return small;
+}
+
+/**
+ * Close a ZIP save: write what is left, count as saved only the files inside ZIPs that were written, and name any
+ * ZIP that could not be written.
+ */
+async function closeZip(zipped: ZipSaving | null, made: unknown[], failed: Failed[]): Promise<void> {
+  if (!zipped) return;
+  const got = await zipped.close();
+  if (got.written < made.length) made.length = got.written;
+  for (const name of got.failedParts) failed.push({ id: '', name, message: 'msgExportFailed' });
+}
 
 /** How many files a save makes. */
 export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCopy: boolean): number {
@@ -108,7 +141,7 @@ async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExp
  */
 export function startShareSave(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc,
-  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null },
+  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; zip?: boolean; platformSize?: boolean },
   onEnd?: (summary: string) => void,
 ): string {
   const outputs = photoOutputs(doc, photos, options.overlayCopy);
@@ -129,7 +162,9 @@ export function startShareSave(
       let where: string | null = null;
       /** With cloud processing confirmed for this save: where its clean files were made. */
       let cloud: V3CloudTally | undefined;
-      const finish = () => {
+      let zipped: ZipSaving | null = null;
+      const finish = async () => {
+        await closeZip(zipped, made, failed);
         const tally = tallyOutputs(made, shapeName);
         onEnd?.(tally.files === 0 ? T.savedNothing : say(signal.aborted ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) }));
         return { failed, notes: formatLines(tally), ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
@@ -139,7 +174,8 @@ export function startShareSave(
         for (const o of outputs) failed.push({ id: o.photoId, name: photos.find((p) => p.id === o.photoId)?.name ?? o.photoId, message: place.message });
         return finish();
       }
-      const { saving } = place;
+      zipped = options.zip ? zipSaving(place.saving, zipName('share')) : null;
+      const saving = zipped ?? place.saving;
       where = saving.where;
       // Cloud confirmed: every clean "Your frame" file goes in ONE engine export, so the service works on several at once
       // while this device does the rest (and anything the service cannot do). Other shapes are drawn here, below.
@@ -228,8 +264,9 @@ export function startShareSave(
               const own = out.overlay && finish.watermark.kind === 'image' && finish.watermark.imageData ? await loadImage(finish.watermark.imageData) : null;
               const [canvas, ctx] = canvasOf(layout.output.width, layout.output.height);
               drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
-              const blob = await encode(canvas, options.quality);
-              release(canvas);
+              const file = options.platformSize ? atPlatformSize(canvas, out.shape) : canvas;
+              const blob = await encode(file, options.quality);
+              release(file);
               await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
               made.push(out);
               await pause(DOWNLOAD_GAP_MS);
@@ -250,7 +287,7 @@ export function startShareSave(
 }
 
 /** Save a carousel as ONE Jobs item, ahead of the edit queue: one wide photo cut into panels, or several photos each framed in the panel's shape. */
-export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number): string {
+export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number, zip = false): string {
   return engine.startTask({
     kind: 'export',
     name: `${T.shareModeCarousel} · ${say('carouselPanels', { count: panels.length })}`,
@@ -264,7 +301,9 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
         for (const { photo } of panels) failed.push({ id: photo.id, name: photo.name, message: place.message });
         return { failed };
       }
-      const { saving } = place;
+      const zipped = zip ? zipSaving(place.saving, zipName('carousel')) : null;
+      const saving = zipped ?? place.saving;
+      const made: number[] = [];
       let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
       try {
         for (let index = 0; index < panels.length; index += 1) {
@@ -301,6 +340,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             used.add(name);
             await saving.save(blob, name);
             count += 1;
+            made.push(index);
             await pause(DOWNLOAD_GAP_MS);
           } catch (error) {
             failed.push({ id: photo.id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -310,6 +350,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       } finally {
         if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
       }
+      if (zipped) { await closeZip(zipped, made, failed); count = made.length; }
       return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
     },
   });

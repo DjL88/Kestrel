@@ -193,6 +193,7 @@
 .v3-badge-word.v3-ready { font-weight: 600; }
 .v3-badge-word.v3-ready:not(.is-ready) { font-style: italic; color: var(--text-secondary); }
 .v3-found-line { margin: 0; font-weight: 600; }
+.v3-found-unsure { display: inline-flex; align-items: center; gap: 0.25em; margin-left: 0.6em; font-weight: 400; }
 .v3-pack-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
 .v3-auto-all { font-size: 13px; white-space: nowrap; }
 
@@ -262,3 +263,59 @@
 .v3-search-note { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; font-size: 13px; }
 .v3-choose.is-phone .v3-search-note { margin: 0 12px; }
 .v3-more-menu .v3-check { padding: 6px 12px; border-top: 1px solid var(--border-subtle); margin-top: 4px; justify-content: flex-start; }
+
+/* The subject field: the plain name you can type over, the "Not sure — check" marker beside it (icon and words, a
+   dashed outline: never colour alone), suggestions under it, and Several photos at once under the selection bar. */
+.v3-subject { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.v3-subject-label { font-size: 0.86em; font-weight: 700; color: var(--text-secondary); }
+.v3-subject-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.v3-subject-box { position: relative; flex: 1 1 12em; min-width: 0; }
+.v3-subject-input {
+  width: 100%; min-height: 36px; padding: 4px 10px; font: inherit; font-weight: 600; color: var(--text-primary);
+  background: var(--bg-input, var(--bg-surface)); border: 1px solid var(--border-default); border-radius: var(--radius-md, 8px);
+}
+.v3-subject[data-sure="false"] .v3-subject-input { border-style: dashed; }
+.v3-subject-mark {
+  display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; font-size: 0.86em; font-weight: 600;
+  border: 1px dashed currentColor; border-radius: 999px; white-space: nowrap;
+}
+.v3-subject-list {
+  position: absolute; z-index: 25; top: calc(100% + 4px); left: 0; right: 0; max-height: 16em; overflow: auto; margin: 0; padding: 4px;
+  list-style: none; background: var(--bg-surface-raised); border: 1px solid var(--border-default); border-radius: var(--radius-md, 8px);
+  box-shadow: var(--shadow-panel);
+}
+.v3-subject-list li { padding: 6px 8px; cursor: pointer; border-radius: 6px; }
+.v3-subject-list li.is-active, .v3-subject-list li:hover { text-decoration: underline; background: var(--bg-hover, var(--border-subtle)); }
+.v3-shell:is([data-layout="phone"], [data-input="touch"], [data-input="pen"]) .v3-subject-input { min-height: 44px; }
+.v3-shell:is([data-layout="phone"], [data-input="touch"], [data-input="pen"]) .v3-subject-list li { min-height: 44px; display: flex; align-items: center; }
+.v3-bulk-form {
+  flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px 12px; padding: 8px 0 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+.v3-bulk-form > strong { flex: 1 1 100%; }
+.v3-bulk-label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 14em; min-width: 0; }
+.v3-bulk-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.v3-bulk-parts { display: flex; flex-wrap: wrap; gap: 6px 14px; border: 0; margin: 0; padding: 0; flex: 1 1 100%; }
+.v3-bulk-parts legend { font-weight: 700; margin-bottom: 4px; }
+.v3-bulk-form > .v3-muted { flex: 1 1 100%; margin: 0; }
+@media (forced-colors: active) { .v3-subject-mark { border-color: CanvasText; } }
+/* A burst opened in place: the bar above the grid, then every frame best first with its rank and decision in words. */
+.v3-bx-bar { display: flex; flex-direction: column; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--bg-surface); }
+.v3-bx-bar-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.v3-bx-bar-head > strong { display: inline-flex; align-items: center; gap: 6px; }
+.v3-bx-bar .v3-button { min-height: var(--v3-target, 36px); }
+.v3-bx-frames { list-style: none; margin: 0; padding: 0 0 4px; display: flex; gap: 10px; overflow-x: auto; scrollbar-width: thin; }
+.v3-bx-frame { flex: none; width: 168px; display: flex; flex-direction: column; gap: 4px; padding: 6px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); }
+.v3-bx-frame.is-selected { border: 2px solid var(--border-strong); padding: 5px; }
+.v3-bx-frame-picture { display: block; width: 100%; aspect-ratio: 3 / 2; padding: 0; border: 0; border-radius: var(--radius-sm, 4px); background: var(--bg-canvas); overflow: hidden; cursor: pointer; }
+.v3-bx-frame-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.v3-bx-frame.is-selected .v3-bx-frame-picture { outline: 2px solid var(--focus-ring, currentColor); outline-offset: 1px; }
+.v3-bx-frame-rank, .v3-bx-frame-decision { margin: 0; display: flex; align-items: center; gap: 4px; font-size: 0.9em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3-bx-frame[data-decision="reject"] .v3-bx-frame-decision span { text-decoration: line-through; }
+.v3-bx-frame-actions { display: flex; gap: 4px; }
+.v3-bx-frame-actions .v3-button { flex: 1 1 0; min-width: 0; padding-left: 6px; padding-right: 6px; gap: 3px; font-size: 0.85em; }
+.v3-bx-frame-actions .v3-button[aria-pressed="true"] { font-weight: 700; border-width: 2px; }
+.v3-burst-expand { border: 1px solid var(--border-default); border-radius: 999px; padding: 0 6px; background: var(--bg-surface); font: inherit; font-weight: 600; cursor: pointer; }
+.v3-burst-expand:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
+.v3-choose.is-phone .v3-bx-frame { width: 148px; }
+@media (prefers-reduced-motion: reduce) { .v3-bx-frames { scroll-behavior: auto; } }

@@ -143,6 +143,8 @@ function rows(r) {
   const rl = r.importReload;
   if (rl) {
     out.push([`Reload at ${rl.reloadedAt} of ${rl.files} measured, same files added again → all measured`, s(rl.allMeasuredAgainMs)]);
+    if (rl.keptMeasures !== undefined) out.push(['Reload: measures kept from before (not measured again)', `${rl.keptMeasures ?? '?'} of ${rl.files}`]);
+    if (rl.reopenAllMeasuredMs !== undefined) out.push([`Reopen with all ${rl.files} measured before, same files added again → all measured`, `${s(rl.reopenAllMeasuredMs)} (kept ${rl.reopenKeptMeasures ?? '?'})`]);
     out.push(['Reload: decisions / ratings / edits back', `${rl.decisionsKept}/${rl.decided} · ${rl.ratingsKept}/${rl.rated} · ${rl.editsKept}/${rl.editsAsked}; on a wrong file: ${rl.wrongFile}`]);
   }
   const b = r.batch;

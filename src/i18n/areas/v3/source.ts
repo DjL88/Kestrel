@@ -17,6 +17,7 @@ import { account } from './account';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { shareKeep } from './shareKeep';
 import { packs } from './packs';
 import { found } from './found';
 import { canvas } from './canvas';
@@ -24,14 +25,19 @@ import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
+import { cloudSources } from './cloudSources';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
+import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
+import { ownAi } from './ownAi';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { chooseParity } from './chooseParity';
+import { projectAdd } from './projectAdd';
+import { subjects } from './subjects';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -368,6 +374,8 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  // Share: Save as Files or ZIP, each platform's size, Save again (V2's saving choices, 1 Dec 2026).
+  ...shareKeep,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.
   ...packs,
   // What the background pipeline found: subject kinds, species, readiness, Masks taps, Settings › Models.
@@ -390,7 +398,10 @@ export const source = {
   ...cloudJobs,
   // The hybrid pipeline: which stages may use cloud processing, where each stage's work ran, the offline badge.
   ...hybrid,
+  // Pre-warm: getting the likely picks ready before Edit.
+  ...prewarm,
   ...cloudAnalyse,
+  ...ownAi,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
@@ -400,4 +411,10 @@ export const source = {
   ...styleLearn,
   // Choose: V2's culling refinements back, simpler (Undo, Search, Stars, Undecided, N, Move on).
   ...chooseParity,
+  // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
+  ...projectAdd,
+  // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
+  ...subjects,
+  // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
+  ...cloudSources,
 };

@@ -17,7 +17,7 @@ import type { TextKey } from '../text';
 
 export type V3CommandId =
   | 'place.add' | 'place.choose' | 'place.edit' | 'place.share'
-  | 'jobs.toggle' | 'help.keys' | 'app.settings' | 'file.open' | 'panel.dockCycle' | 'nav.back'
+  | 'jobs.toggle' | 'help.keys' | 'app.settings' | 'app.about' | 'file.open' | 'panel.dockCycle' | 'nav.back'
   | 'share.save'
   | 'edit.undo' | 'edit.redo'
   | 'photo.next' | 'photo.prev' | 'photo.keep' | 'photo.setAside' | 'photo.undecided'
@@ -55,6 +55,8 @@ export const V3_COMMANDS: readonly V3Command[] = [
   { id: 'jobs.toggle', group: 'places', label: 'cmdJobsList', owner: 'shell', chords: ['KeyJ', 'KeyT'], worksInFields: false, allowRepeat: false },
   { id: 'help.keys', group: 'places', label: 'cmdKeys', owner: 'shell', chords: ['?'], worksInFields: false, allowRepeat: false },
   { id: 'app.settings', group: 'places', label: 'cmdSettings', owner: 'shell', chords: ['Mod+Comma'], worksInFields: true, allowRepeat: false },
+  // No key: the desktop menu's Help › Build information… (src/providers/v3MenuBridge.ts) and a pad button can ask for it.
+  { id: 'app.about', group: 'places', label: 'cmdAbout', owner: 'shell', chords: [], worksInFields: true, allowRepeat: false },
   { id: 'file.open', group: 'places', label: 'cmdOpen', owner: 'shell', chords: ['Mod+KeyO'], worksInFields: true, allowRepeat: false },
   { id: 'nav.back', group: 'places', label: 'cmdBack', owner: 'place', chords: ['Escape'], worksInFields: false, allowRepeat: false,
     fallback: { key: 'Escape', code: 'Escape' } },

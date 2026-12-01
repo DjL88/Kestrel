@@ -4,7 +4,7 @@
  * processing is on or something has run; with it off (the default) nothing here appears.
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import type { FallbackReason, PipelineStage, StageTally } from '../../core/processingTarget';
+import { endpointHost, type FallbackReason, type PipelineStage, type StageTally } from '../../core/processingTarget';
 import { sharedConnectivity, type ConnectivitySnapshot } from '../../providers/connectivity';
 import { hybridLedger } from '../../providers/hybridPipeline';
 import { readProcessingSettings } from '../../providers/processingSettings';
@@ -56,7 +56,7 @@ const pendingConsents = () => stageConsents.pending();
 
 /**
  * The confirmation a background stage needs before it sends anything: the exact photos, their size and the service's
- * address, with Send or Keep on this device. Not a dialog: work carries on here meanwhile, and nothing is sent until
+ * address, with Send this batch, Always for this stage at this address, or Keep on this device. Not a dialog: work carries on here meanwhile, and nothing is sent until
  * Send. A new batch or a changed address asks again.
  */
 export function StageConsentCard() {
@@ -70,6 +70,9 @@ export function StageConsentCard() {
           <p data-testid="v3-stage-consent-text">{request.text}</p>
           <div className="v3-row-buttons">
             <button type="button" className="v3-shell-button v3-primary" data-testid="v3-stage-consent-send" onClick={() => stageConsents.confirm(request.stage, Date.now())}>{T.stageConsentSend}</button>
+            <button type="button" className="v3-shell-button" data-testid="v3-stage-consent-always" onClick={() => stageConsents.confirmAlways(request.stage, request.endpoint, Date.now())}>
+              {say('stageConsentAlways', { stage: T[STAGE_WORD[request.stage]], host: endpointHost(request.endpoint) })}
+            </button>
             <button type="button" className="v3-shell-button" data-testid="v3-stage-consent-here" onClick={() => stageConsents.decline(request.stage)}>{T.stageConsentHere}</button>
           </div>
         </section>

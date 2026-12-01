@@ -4,7 +4,8 @@
  * export uses (`frameAndEditRgb16`), size it, and encode it. Nothing is written to disk and nothing about the photo is
  * logged.
  */
-import jpeg from 'jpeg-js';
+import { encodeJpeg, jpegQualityPercent } from '../../../src/core/jpegEncode';
+import { tagSrgbJpegBytes } from '../../../src/core/iccEmbed';
 import { decodeProcessingRequest, type ProcessingRequestHeader, type ProcessingResultFacts } from '../../../src/core/processingWire';
 import { encodeTiff16, frameAndEditRgb16, master16Blocker, rgb16ToRgba, type Rgb16Image } from '../../../src/core/master16';
 import { downscaleRgb16 } from '../../../src/core/rgb16Output';
@@ -42,8 +43,10 @@ export async function processOriginal(header: ProcessingRequestHeader, original:
   }
   const rgba = rgb16ToRgba(picture);
   picture = null;
-  const encoded = jpeg.encode({ data: rgba, width, height }, Math.round(header.output.quality * 100));
-  return { bytes: new Uint8Array(encoded.data.buffer, encoded.data.byteOffset, encoded.data.byteLength), contentType: 'image/jpeg', facts };
+  // The app's own encoder (src/core/jpegEncode.ts), so a cloud save is byte for byte the file the device would save,
+  // sRGB tag included (editWorker.ts tags it the same way).
+  const bytes = tagSrgbJpegBytes(encodeJpeg({ data: rgba, width, height }, jpegQualityPercent(header.output.quality)));
+  return { bytes, contentType: 'image/jpeg', facts };
 }
 
 /** Kept for callers of the one-request form. */
