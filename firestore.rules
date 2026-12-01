@@ -5,11 +5,20 @@ rules_version = '2';
 // SDK reads Firestore directly, so nothing is readable or writable from one. That includes shared-project comments:
 // a client member reaches only the comments they wrote, through the control plane (collaboration.ts), never here.
 //
+// The one exception is public by design: the shared camera and lens name list (Settings › Auto Correct,
+// src/core/nameLibrary.ts). Anyone may read that single document, `nameLists/shared`; nobody may list the collection
+// or write anything from a client. InFlight publishes it with the Admin SDK. It holds no personal data, and the app
+// only downloads it: nothing about a person's cameras is ever written back.
+//
 // Tested on the Firestore emulator: services/control-plane/test/firestore-rules.emulator.test.ts.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
       allow read, write: if false;
+    }
+    match /nameLists/shared {
+      allow get: if true;
+      allow list, create, update, delete: if false;
     }
   }
 }

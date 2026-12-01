@@ -11,6 +11,7 @@
  */
 import { planBorder, type BorderPlan } from '../../core/borderLayout';
 import { drawnRows, type OverlayFacts } from '../../core/overlayRows';
+import { nameWordOptions } from '../../v2/ui/utils/nameRules';
 import { finishOf, hasOverlay, photoShare, shareOutputs, type PhotoShare, type ShareDoc, type ShareFinish, type ShareOutput } from '../../core/shareDoc';
 import { planShape, type ShapePlan, type ShareShape } from '../../core/shareShapes';
 import { basePixels, baseRect, cleanBaseFrame, subjectInBase, type FrameBox, type FrameRect, type ShapeOverride } from '../../core/v3Framing';
@@ -128,7 +129,7 @@ export function overlayDrawn(finish: ShareFinish, facts: OverlayFacts): boolean 
   if (!hasOverlay(finish)) return false;
   const mark = finish.watermark;
   const markOn = mark.kind === 'kite' || (mark.kind === 'signature' && mark.text.trim() !== '') || (mark.kind === 'image' && !!mark.imageData);
-  return markOn || drawnRows(finish.overlay, facts).length > 0;
+  return markOn || drawnRows(finish.overlay, facts, nameWordOptions()).length > 0;
 }
 
 /**

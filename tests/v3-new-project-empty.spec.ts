@@ -7,6 +7,11 @@ import { addEditPhotos } from './v3-edit-helpers';
 // shoot rather than making a second one. Drawn photos.
 
 test('Add, empty: New project… names the shoot before its photos; a second name renames it, never duplicates', async ({ page }, testInfo) => {
+  // This spec answers the plain file chooser. Chromium's own pickers (which keep handles, tests/v3-projects-remember-
+  // files.spec.ts) cannot be driven by Playwright, so they are hidden here and Add falls back to the file input.
+  await page.addInitScript(() => {
+    for (const name of ['showOpenFilePicker', 'showDirectoryPicker']) Object.defineProperty(window, name, { value: undefined, configurable: true });
+  });
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading').first()).toBeVisible({ timeout: 30_000 });
   const start = page.getByTestId('v3-new-project');

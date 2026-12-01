@@ -110,8 +110,13 @@ export interface ProcessingServiceAbout {
   maxInputBytes: number;
   /** The service's own statement that it keeps no copy after answering. Shown as its statement, never as proof. */
   keepsCopies: boolean;
-  /** Files it works on at the same time (bounded by its CPUs and memory). 1 when it does not say. */
+  /** Files it works on at the same time (bounded by its CPUs and memory), per instance. 1 when it does not say. */
   concurrency: number;
+  /**
+   * How many instances of it the platform may run (Cloud Run scales out per request), so the app may have
+   * `concurrency` x `instances` photos in flight in all (`serviceLanes`). Absent: 1.
+   */
+  instances?: number;
   /**
    * The largest single request body it takes in one POST. Larger originals go in two steps (`uploads`): a signed upload
    * address first, then the job. Cloud Run's HTTP/1 limit is 32 MiB, so a deployed service says about that.
@@ -150,8 +155,14 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
     ...(v.stageMsPerMegapixel && typeof v.stageMsPerMegapixel === 'object' ? { stageMsPerMegapixel: Object.fromEntries(PIPELINE_STAGES
       .map((stage) => [stage, (v.stageMsPerMegapixel as Record<string, unknown>)[stage]] as const)
       .filter((e): e is readonly [PipelineStage, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0 && e[1] < 600_000)) } : {}),
+    ...(whole(v.instances, 2, 100) !== null ? { instances: whole(v.instances, 2, 100)! } : {}),
     ...(Array.isArray(v.models) ? { models: (v.models as unknown[]).filter((m): m is string => typeof m === 'string' && /^[\w.:-]{1,80}$/.test(m)).slice(0, 32) } : {}),
   };
+}
+
+/** Photos the service can work on at once across all its instances (at most 256). */
+export function serviceLanes(service: Pick<ProcessingServiceAbout, 'concurrency' | 'instances'>): number {
+  return Math.max(1, Math.min(256, service.concurrency * Math.max(1, service.instances ?? 1)));
 }
 
 // ---------------------------------------------------------------- break-even: is the cloud actually faster?
@@ -160,8 +171,12 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
 export const DEFAULT_DEVICE_MS_PER_MEGAPIXEL = 1300;
 /** Cautious service speed when it does not say. */
 export const DEFAULT_SERVICE_MS_PER_MEGAPIXEL = 600;
-/** The cloud must be estimated at least this much faster (fraction of the device time) before a job is sent. */
-export const CLOUD_MARGIN = 0.8;
+/**
+ * The 25% rule (owner, 30 Nov 2026): a job is sent only when the cloud's estimated time, sending and receiving included,
+ * is at most this share of the device's, so the cloud must save at least a quarter of the time. Estimates are rough and
+ * the cloud adds a dependency on the connection, so a small win is not worth sending photos away for.
+ */
+export const CLOUD_MARGIN = 0.75;
 /** Megapixels assumed for a RAW whose size is not known yet (a 24 MP camera). */
 const DEFAULT_MEGAPIXELS = 24;
 
@@ -180,7 +195,7 @@ export interface BreakEvenInput {
   stage?: ProcessingStage;
   files: readonly ProcessingFile[];
   output: ProcessingOutput;
-  service: Pick<ProcessingServiceAbout, 'concurrency' | 'msPerMegapixel'>;
+  service: Pick<ProcessingServiceAbout, 'concurrency' | 'msPerMegapixel' | 'instances'>;
   /** Bytes per second up and down; unknown speeds use the cautious 10 Mbit/s up and 4x that down. */
   uplinkBytesPerSecond?: number;
   downlinkBytesPerSecond?: number;
@@ -215,7 +230,7 @@ export function breakEven(input: BreakEvenInput): BreakEven {
   }
   const deviceRate = Number.isFinite(measuredDevice) ? measuredDevice : defaults!.deviceMsPerMegapixel;
   const serviceRate = Number.isFinite(measuredService) ? measuredService : defaults!.serviceMsPerMegapixel;
-  const lanes = Math.max(1, Math.min(input.service.concurrency, input.files.length));
+  const lanes = Math.max(1, Math.min(serviceLanes(input.service), input.files.length));
   let deviceMs = 0, serviceMs = 0, sendBytes = 0, backBytes = 0;
   for (const file of input.files) {
     const mp = megapixels(file);
@@ -225,7 +240,7 @@ export function breakEven(input: BreakEvenInput): BreakEven {
     backBytes += returnBytes(file, input.output) ?? mp * 1e6 * bytesPerPixel(input.output);
   }
   const cloudMs = (sendBytes / up) * 1000 + serviceMs / lanes + (backBytes / down) * 1000;
-  const cloudFaster = input.files.length > 0 && cloudMs < deviceMs * CLOUD_MARGIN;
+  const cloudFaster = input.files.length > 0 && cloudMs <= deviceMs * CLOUD_MARGIN;
   return {
     deviceMs: Math.round(deviceMs), cloudMs: Math.round(cloudMs), cloudFaster,
     words: `On this device ${durationInWords(deviceMs)}; in the cloud ${durationInWords(cloudMs)}, including sending and receiving (estimates).`,
@@ -370,7 +385,7 @@ export function cloudConsentPoints(kind: ProcessingJobKind, files: number, bytes
     `Send ${plural(files, 'original RAW file')} (${sizeInWords(bytes)}) to the InFlight processing service to ${job} them?`,
     'Only the photos you chose are sent, with their edit settings. File names and your other photos stay on this device.',
     'Your originals are never changed. The results come back as new files.',
-    'Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends (at the latest after 15 minutes), never listed, browsed or kept as a library. That is the service\'s statement; InFlight cannot check it for itself.',
+    'Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends (anything left over is removed within a day at the latest), never listed, browsed or kept as a library. That is the service\'s statement; InFlight cannot check it for itself.',
   ];
   if (stayingBehind) parts.push(`${plural(stayingBehind, 'chosen photo')} cannot go to the cloud and will not be sent.`);
   return parts;
@@ -598,13 +613,13 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
     : service.stageMsPerMegapixel?.[stage] !== undefined || (KIND_FOR_STAGE[stage] !== undefined && service.msPerMegapixel !== null);
   const back = STAGE_RETURN_BYTES_PER_MEGAPIXEL[stage];
   // One item, or as many copies as the service would work on at once, so the estimate is per item either way.
-  const lanes = item.onScreen ? 1 : Math.max(1, Math.min(service.concurrency, Math.floor(context.batch ?? 1)));
+  const lanes = item.onScreen ? 1 : Math.max(1, Math.min(serviceLanes(service), Math.floor(context.batch ?? 1)));
   const file: ProcessingFile = { id: item.id, name: '', size: item.bytes, isRaw: item.isRaw, pixels: { width: side, height: side } };
   const estimate = breakEven({
     files: Array.from({ length: lanes }, () => file),
     // The return size comes from the stage (a half-size picture, a few numbers), passed as bytes per pixel of a TIFF.
     output: back === null ? { format: 'jpeg', longEdge: null, quality: 0.92 } : { format: 'tiff16', longEdge: null, quality: 1 },
-    service: { concurrency: service.concurrency, msPerMegapixel: serviceRate },
+    service: { concurrency: serviceLanes(service), msPerMegapixel: serviceRate },
     uplinkBytesPerSecond: local ? LOOPBACK_BYTES_PER_SECOND : context.uplinkBytesPerSecond ?? undefined,
     downlinkBytesPerSecond: local ? LOOPBACK_BYTES_PER_SECOND : context.downlinkBytesPerSecond ?? undefined,
     deviceMsPerMegapixel: context.deviceMsPerMegapixel ?? STAGE_DEVICE_MS_PER_MEGAPIXEL[stage],
@@ -617,13 +632,13 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const cloudMs = Math.max(0, Math.round((estimate.cloudMs - (back === null ? 0 : tiffBack) + (back === null ? 0 : realBack)) / lanes));
   const deviceMs = Math.round(estimate.deviceMs / lanes);
   if (item.onScreen && connection.service !== 'reachable') return here('on-screen', deviceMs, cloudMs);
-  if (!(cloudMs < deviceMs * CLOUD_MARGIN)) return here(item.onScreen ? 'on-screen' : 'slower', deviceMs, cloudMs);
+  if (!(cloudMs <= deviceMs * CLOUD_MARGIN)) return here(item.onScreen ? 'on-screen' : 'slower', deviceMs, cloudMs);
   // The photo on screen gives the cloud only as long as this device would take. Anything else gets three times what ONE
   // photo takes there (sending, the service's own time and the answer, not the per-photo share of a batch), times the
   // photos ahead of it in the service's queue; and, while the service has not measured this stage yet, never less than
   // twice what this device would take, so a cautious estimate cannot make every attempt give up.
   const oneMs = (item.bytes / up) * 1000 + mp * serviceRate + (back === null ? (mp * 1e6 * 0.4 / down) * 1000 : (mp * back / down) * 1000);
-  const queued = Math.min(4, Math.max(1, Math.ceil((context.batch ?? 1) / Math.max(1, service.concurrency))));
+  const queued = Math.min(4, Math.max(1, Math.ceil((context.batch ?? 1) / serviceLanes(service))));
   const timeoutMs = item.onScreen
     ? Math.max(1_000, deviceMs)
     : Math.round(Math.max(MIN_CLOUD_TIMEOUT_MS, oneMs * 3 * queued, rateMeasured ? 0 : deviceMs * 2));

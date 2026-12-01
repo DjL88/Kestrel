@@ -371,3 +371,36 @@ test('a likely pick set aside before its develop starts never develops', async (
   assert.ok(!log.includes('develop:a'), 'its waiting develop was dropped, not run once the slot came free');
   assert.equal(p.readiness('a').develop, 'skipped');
 });
+
+test('cloud lanes: a shoot routed to the cloud is analysed as wide as the service takes, not one photo per model', async () => {
+  let inFlight = 0;
+  let most = 0;
+  const gates: (() => void)[] = [];
+  const held = () => new Promise<void>((resolve) => { inFlight += 1; most = Math.max(most, inFlight); gates.push(() => { inFlight -= 1; resolve(); }); });
+  const runners: PipelineRunners = {
+    ...stubRunners(),
+    boxes: async () => { await held(); return []; },
+    cloudLanes: { boxes: async () => 6 },
+  };
+  const p = createPhotoPipeline({ plan: { workers: 2, developSlots: 1, memoryBudgetMB: 600 }, runners });
+  for (let i = 0; i < 10; i += 1) p.add(photo(`p${i}`));
+  await settle();
+  assert.equal(most, 6, 'six boxes requests at once (the service\'s lanes), though this device has two workers and one RF-DETR session');
+  while (gates.length) { gates.shift()!(); await settle(); }
+  for (let i = 0; i < 10; i += 1) assert.equal(p.readiness(`p${i}`).subject, 'done');
+  p.dispose();
+});
+
+test('cloud lanes: with the cloud not routed (0 lanes) the model stays one photo at a time on this device', async () => {
+  let inFlight = 0;
+  let most = 0;
+  const runners: PipelineRunners = {
+    ...stubRunners(),
+    boxes: async () => { inFlight += 1; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 5)); inFlight -= 1; return []; },
+    cloudLanes: { boxes: async () => 0 },
+  };
+  const p = createPhotoPipeline({ plan, runners });
+  for (let i = 0; i < 5; i += 1) p.add(photo(`q${i}`));
+  for (let i = 0; i < 20 && most < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(most, 1);
+});

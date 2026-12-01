@@ -22,13 +22,19 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { shareSplit } from './shareSplit';
 import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { graphics } from './graphics';
+import { autoCorrect } from './autoCorrect';
+import { autoCorrectDrafts } from './autoCorrectDrafts';
 import { learning } from './learning';
 import { styleLearn } from './styleLearn';
 import { zoomSave } from './zoomSave';
+import { finishTools } from './finishTools';
+import { finishToolsDrafts } from './finishToolsDrafts';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { eyeModel } from './eyeModel';
@@ -43,10 +49,12 @@ import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
 import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
+import { chooseParity } from './chooseParity';
+import { chooseParityDrafts } from './chooseParityDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, placeNames };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, placeNames, finishTools, graphics, chooseParity, shareSplit, autoCorrect };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -107,6 +115,18 @@ test('Share saving words (ZIP, platform size, Save again): every language drafts
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).saveAsZip, 'ZIP');
 });
 
+test('Auto Correct words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(autoCorrectDrafts)) {
+    for (const [key, source] of Object.entries(autoCorrect)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('de') as unknown as Record<string, string>).acHeading, autoCorrectDrafts.de.acHeading);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).acHeading, 'Auto Correct');
+});
+
 test('Account menu words: every language drafts every key with the same {placeholders}', () => {
   for (const [code, words] of Object.entries(accountMenuDrafts)) {
     for (const [key, source] of Object.entries(accountMenu)) {
@@ -137,6 +157,9 @@ test('Offline words: every language drafts every key with the same {placeholders
 test('Place-name words: every language drafts every key with the same {placeholders}, and the session reads them', () => {
   for (const [code, words] of Object.entries(placeNamesDrafts)) {
     for (const [key, source] of Object.entries(placeNames)) {
+test('Colour grading and Effects words: every language has every key with the same {placeholders}; US English says color', () => {
+  for (const [code, words] of Object.entries(finishToolsDrafts)) {
+    for (const [key, source] of Object.entries(finishTools)) {
       const draft = (words as Record<string, string>)[key];
       assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
       assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
@@ -145,4 +168,7 @@ test('Place-name words: every language drafts every key with the same {placehold
   assert.equal((v3TextFor('cy') as unknown as Record<string, string>).placeNear, 'Ger {where}');
   assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).placeNear, 'Near {where}');
   assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).placeNear, 'Near {where}');
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).fxDehaze, finishToolsDrafts.fr.fxDehaze);
+  assert.equal((v3TextFor('en-US') as unknown as Record<string, string>).toolGrade, 'Color grading');
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).toolGrade, 'Colour grading');
 });

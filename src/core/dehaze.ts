@@ -11,12 +11,12 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 export const validDehaze = (value: unknown): value is number => finite(value) && value >= -1 && value <= 1;
 
 /** Softening of the dark channel, as a share of the photo's long edge. */
-const DARK_RADIUS = 0.008;
+export const DARK_RADIUS = 0.008;
 /** The lowest transmission allowed, so dense haze is thinned rather than torn into noise. */
-const MIN_TRANSMISSION = 0.25;
+export const MIN_TRANSMISSION = 0.25;
 /** Haze removed at full strength (1 would remove all of it, which looks false). */
-const STRENGTH = 0.9;
-const ADD_STRENGTH = 0.6;
+export const STRENGTH = 0.9;
+export const ADD_STRENGTH = 0.6;
 /** The airlight is never taken as darker than this, so a photo with no bright haze is not pushed hard. */
 const MIN_AIRLIGHT = 0.6;
 
@@ -55,9 +55,7 @@ export const AIRLIGHT_EDGE = 256;
  * given, which keeps preview and export in step.
  */
 export function airlight(pixels: Uint8ClampedArray | Uint16Array, width: number, height: number, stride: 3 | 4, max: number): [number, number, number] {
-  const scale = Math.max(width, height) / AIRLIGHT_EDGE;
-  const bw = Math.max(1, Math.round(width / Math.max(1, scale)));
-  const bh = Math.max(1, Math.round(height / Math.max(1, scale)));
+  const { bw, bh } = airlightGrid(width, height);
   const sums = new Float64Array(bw * bh * 3);
   const counts = new Uint32Array(bw * bh);
   for (let y = 0; y < height; y += 1) {
@@ -69,6 +67,21 @@ export function airlight(pixels: Uint8ClampedArray | Uint16Array, width: number,
       counts[b] += 1;
     }
   }
+  return airlightFromBlocks(sums, counts, bw, bh, max);
+}
+
+/** The airlight's block grid for a picture: `bw` by `bh` blocks, AIRLIGHT_EDGE across the long edge (see `airlight`). */
+export function airlightGrid(width: number, height: number): { bw: number; bh: number } {
+  const scale = Math.max(width, height) / AIRLIGHT_EDGE;
+  return { bw: Math.max(1, Math.round(width / Math.max(1, scale))), bh: Math.max(1, Math.round(height / Math.max(1, scale))) };
+}
+
+/**
+ * The airlight from per-block channel sums (R, G, B per block, in sample units) and pixel counts: the choosing half of
+ * `airlight`. The graphics processor's block sums (src/providers/gpu/gpuFinish.ts) add whole 16-bit samples exactly,
+ * so both find the same blocks and the same haze colour.
+ */
+export function airlightFromBlocks(sums: ArrayLike<number>, counts: ArrayLike<number>, bw: number, bh: number, max: number): [number, number, number] {
   const blocks = bw * bh;
   const dark = new Float32Array(blocks);
   for (let b = 0; b < blocks; b += 1) {
