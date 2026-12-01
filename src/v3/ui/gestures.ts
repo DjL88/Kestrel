@@ -118,3 +118,70 @@ export function wheelScale(scale: number, deltaY: number, max = ZOOM_MAX): numbe
   if (!Number.isFinite(deltaY) || deltaY === 0) return clampZoom(scale, max);
   return clampZoom(scale * Math.exp(-Math.max(-50, Math.min(50, deltaY)) / 100), max);
 }
+
+/**
+ * Pinch that feels like the photo is in the fingers (owner, 1 Dec): it zooms about the fingers' midpoint and follows
+ * them 1:1 inside the limits; past fit or the largest zoom it still follows, with resistance (a rubber band), instead
+ * of stopping dead; on release it settles back inside, about the same point. These are the sums; `PictureFrame`
+ * animates the settle (or jumps, with calm motion or reduced motion).
+ */
+export const RUBBER = 0.35;
+
+/** A scale past fit or `max` follows the fingers with resistance; inside the limits it is the fingers' own scale. */
+export function rubberScale(raw: number, max = ZOOM_MAX): number {
+  if (!(raw > 0) || !Number.isFinite(raw)) return ZOOM_MIN;
+  if (raw < ZOOM_MIN) return ZOOM_MIN * (raw / ZOOM_MIN) ** RUBBER;
+  if (raw > max) return max * (raw / max) ** RUBBER;
+  return raw;
+}
+
+/** Zoom about a point with no limits (a pinch in progress keeps the point under the fingers even past fit). */
+export function zoomAboutFree(pan: Pan, fromScale: number, toScale: number, point: Pan): Pan {
+  const ratio = fromScale > 0 ? toScale / fromScale : 1;
+  return { x: point.x - (point.x - pan.x) * ratio, y: point.y - (point.y - pan.y) * ratio };
+}
+
+/** How far the picture may move each way at `scale` (never negative). `content` as in `clampPanTo`. */
+export function panLimits(scale: number, frame: { width: number; height: number }, content: { width: number; height: number } | null, max = ZOOM_MAX): Pan {
+  const s = clampZoom(scale, max);
+  const w = content ? s * content.width - frame.width : (s - 1) * frame.width;
+  const h = content ? s * content.height - frame.height : (s - 1) * frame.height;
+  return { x: Math.max(0, w / 2), y: Math.max(0, h / 2) };
+}
+
+/** Past its limit the picture still moves, less and less (the further it goes, the harder it pulls back). */
+export function rubberPan(pan: Pan, limit: Pan, frame: { width: number; height: number }): Pan {
+  const axis = (value: number, most: number, size: number) => {
+    if (!Number.isFinite(value)) return 0;
+    const over = Math.abs(value) - most;
+    if (over <= 0 || !(size > 0)) return over <= 0 ? value : Math.sign(value) * most;
+    return Math.sign(value) * (most + size * (1 - 1 / ((over * RUBBER) / size + 1)));
+  };
+  return { x: axis(pan.x, limit.x, frame.width), y: axis(pan.y, limit.y, frame.height) };
+}
+
+/** Within this of fit a release settles at fit; within this share of `snap` (Edit: 100% of the pixels) at `snap`. */
+export const SETTLE_FIT = 1.04;
+export const SETTLE_SNAP = 0.08;
+
+/**
+ * Where a pinch or a drag comes to rest: the scale back inside fit and `max` (a touch from fit or from `snap` lands on
+ * it), zoomed about `point` (the fingers' last midpoint, from the frame's centre) so what was under them stays there,
+ * then the picture kept covering the frame.
+ */
+export function settleZoom(
+  scale: number, pan: Pan, point: Pan, frame: { width: number; height: number }, content: { width: number; height: number } | null,
+  max = ZOOM_MAX, snap?: number,
+): { scale: number; pan: Pan } {
+  let s = clampZoom(scale, max);
+  if (snap && snap > ZOOM_MIN && snap <= max && Math.abs(s / snap - 1) < SETTLE_SNAP) s = snap;
+  if (s < SETTLE_FIT) return { scale: ZOOM_MIN, pan: { x: 0, y: 0 } };
+  const about = zoomAboutFree(pan, scale, s, point);
+  const limit = panLimits(s, frame, content, max);
+  const keep = (value: number, most: number) => (Number.isFinite(value) ? Math.min(most, Math.max(-most, value)) : 0);
+  return { scale: s, pan: { x: keep(about.x, limit.x), y: keep(about.y, limit.y) } };
+}
+
+/** The settle's easing: fast at first, landing softly (no overshoot past the limit it settles at). */
+export const easeOutCubic = (t: number) => 1 - (1 - Math.min(1, Math.max(0, t))) ** 3;
+export const SETTLE_MS = 260;
