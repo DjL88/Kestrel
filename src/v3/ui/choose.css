@@ -193,6 +193,7 @@
 .v3-badge-word.v3-ready { font-weight: 600; }
 .v3-badge-word.v3-ready:not(.is-ready) { font-style: italic; color: var(--text-secondary); }
 .v3-found-line { margin: 0; font-weight: 600; }
+.v3-found-unsure { display: inline-flex; align-items: center; gap: 0.25em; margin-left: 0.6em; font-weight: 400; }
 .v3-pack-consent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0; }
 .v3-auto-all { font-size: 13px; white-space: nowrap; }
 
