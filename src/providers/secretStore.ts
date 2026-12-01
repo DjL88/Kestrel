@@ -13,7 +13,7 @@
 import { isDesktopApp, isMobileShell } from './desktopShell';
 
 /** The only names kept. Must match `ALLOWED` in `src-tauri/src/secrets.rs`. */
-export type SecretName = 'ai.byo.key';
+export type SecretName = 'ai.byo.key' | 'nas.webdav.password';
 
 /** Where a secret is kept: the system keychain, or only until this tab or app closes. */
 export type SecretPlace = 'keychain' | 'session';

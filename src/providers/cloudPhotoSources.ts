@@ -8,12 +8,14 @@ import { isConfigured } from '../core/cloudDrive';
 import {
   cloudLink, driveFileId, dropboxArg, GOOGLE_DRIVE_WEB_CLIENT_ENV, isDriveFileId, normalisePath, oneDriveItemUrl, parseCloudLink,
   parseDriveStat, parseDropboxListing, parseDropboxStat, parseOneDriveListing, parseOneDriveStat, photoSourceConnectionId, PHOTO_SOURCES,
-  type CloudListing, type CloudPhoto, type CloudStat, type PhotoSourceKind,
+  type CloudListing, type CloudPhoto, type CloudStat, type OAuthSourceKind, type PhotoSourceKind,
 } from '../core/cloudPhotoSource';
 import type { V3LinkedFile } from '../v3/contract';
 import { sameFileNow, type V3FileLocation } from '../v3/engine/locations';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import { desktopGooglePick, DESKTOP_SECRET_ENV, googleDriveConfigured, PickerClosed, webGooglePick, webGoogleToken } from './googleDrivePicker';
+import { forgetNas, nasList, nasRead, nasReady, nasStat } from './nasSource';
+import { photoSourcesChanged, photoSourcesVersion, SourceError, subscribePhotoSources } from './photoSourceShared';
 import { accessTokenWith, buildSetting, forgetTokens, hasTokens, rememberTokens, signInWith } from './oauthSession';
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
@@ -22,37 +24,33 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 export type SourceBlock = 'unregistered' | 'phoneApp';
 
 /** Google Drive's web build uses a Web client (no secret, no refresh); the desktop app its Desktop client and secret. */
-const clientId = (kind: PhotoSourceKind) =>
+const clientId = (kind: OAuthSourceKind) =>
   buildSetting(kind === 'googledrive' && !isDesktopApp() ? GOOGLE_DRIVE_WEB_CLIENT_ENV : PHOTO_SOURCES[kind].clientIdEnv);
 /** Google documents a Desktop client's secret as not confidential; it ships in the desktop app only. */
-const clientSecret = (kind: PhotoSourceKind) => (kind === 'googledrive' && isDesktopApp() ? buildSetting(DESKTOP_SECRET_ENV) : undefined);
+const clientSecret = (kind: OAuthSourceKind) => (kind === 'googledrive' && isDesktopApp() ? buildSetting(DESKTOP_SECRET_ENV) : undefined);
 
 export function photoSourceBlock(kind: PhotoSourceKind): SourceBlock | null {
+  // A NAS needs no registration with anyone: only its address, user and password (Settings › Drives).
+  if (kind === 'nas') return null;
   if (kind === 'googledrive' ? !googleDriveConfigured() : !isConfigured(clientId(kind))) return 'unregistered';
   // The phone shells have no loopback listener or pop-up yet (as V2): their Files app lists these services instead.
   if (isMobileShell()) return 'phoneApp';
   return null;
 }
 
-export const isSignedIn = (kind: PhotoSourceKind) => hasTokens(photoSourceConnectionId(kind));
+export const isSignedIn = (kind: PhotoSourceKind) => (kind === 'nas' ? nasReady() : hasTokens(photoSourceConnectionId(kind)));
 
 /** Where a source stands on this device: blocked here, or signed in or out. */
 export type PhotoSourceState = SourceBlock | 'signedOut' | 'signedIn';
 export const photoSourceState = (kind: PhotoSourceKind): PhotoSourceState => photoSourceBlock(kind) ?? (isSignedIn(kind) ? 'signedIn' : 'signedOut');
 
-/** Told whenever a source is signed in or out here, so Settings › Bring your own and Add always agree. */
-const listeners = new Set<() => void>();
-let version = 0;
-export function subscribePhotoSources(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => { listeners.delete(listener); };
-}
-/** Changes whenever a source is signed in or out (for useSyncExternalStore). */
-export const photoSourcesVersion = () => version;
-function changed() { version += 1; for (const listener of [...listeners]) listener(); }
+export { photoSourcesVersion, subscribePhotoSources, SourceError };
+const changed = photoSourcesChanged;
 
 /** Opens the service's own sign-in (the system browser on the desktop app, a pop-up on the web). Call from a click. */
 export async function signInToPhotoSource(kind: PhotoSourceKind): Promise<void> {
+  // A NAS is connected with its form in Settings › Drives (nasSource.ts connectNas), not a sign-in window.
+  if (kind === 'nas') throw new SourceError('signIn', 'Connect the NAS in Settings › Drives.');
   // Google Drive on the web: InFlight's picker page signs in and hands back a token for reading (about an hour).
   const tokens = kind === 'googledrive' && !isDesktopApp()
     ? await webGoogleToken()
@@ -63,6 +61,7 @@ export async function signInToPhotoSource(kind: PhotoSourceKind): Promise<void> 
 
 /** Forgets the sign-in on this device. Photos already added stay; reading their originals then asks to sign in again. */
 export function signOutOfPhotoSource(kind: PhotoSourceKind): void {
+  if (kind === 'nas') { void forgetNas(); return; }
   forgetTokens(photoSourceConnectionId(kind));
   changed();
 }
@@ -70,12 +69,8 @@ export function signOutOfPhotoSource(kind: PhotoSourceKind): void {
 /** The desktop app's own HTTP client has no cross-origin limits; the browser's fetch is used on the web. */
 const plainFetch: FetchLike = async (input, init) => (isDesktopApp() ? ((await import('@tauri-apps/plugin-http')).fetch as FetchLike)(input, init) : fetch(input, init));
 
-/** What went wrong, in words the UI turns into a message. */
-export class SourceError extends Error {
-  constructor(readonly reason: 'signIn' | 'offline' | 'notFound' | 'changed' | 'busy' | 'failed', message: string = reason) { super(message); }
-}
 
-function sender(kind: PhotoSourceKind, fetchImpl: FetchLike) {
+function sender(kind: OAuthSourceKind, fetchImpl: FetchLike) {
   return async (url: string, init: RequestInit = {}): Promise<Response> => {
     let token: string;
     try { token = await accessTokenWith(photoSourceConnectionId(kind), PHOTO_SOURCES[kind], clientId(kind) ?? '', clientSecret(kind)); } catch (error) {
@@ -99,6 +94,7 @@ const MAX_LISTED = 5_000;
 
 /** One folder's folders and photos (not the folders inside it). "/" is the top of the account. */
 export async function listCloudFolder(kind: PhotoSourceKind, path: string, fetchImpl: FetchLike = plainFetch): Promise<CloudListing> {
+  if (kind === 'nas') return nasList(path, fetchImpl);
   if (kind === 'googledrive') throw new SourceError('failed', 'Google Drive photos are picked in Google\'s Picker, not listed.');
   const send = sender(kind, fetchImpl);
   const at = normalisePath(path);
@@ -128,6 +124,7 @@ export async function listCloudFolder(kind: PhotoSourceKind, path: string, fetch
 
 /** What is at this path in the service now, or null when nothing (or not a file) is there. */
 export async function statCloud(kind: PhotoSourceKind, path: string, fetchImpl: FetchLike = plainFetch): Promise<CloudStat | null> {
+  if (kind === 'nas') return nasStat(path, fetchImpl);
   const send = sender(kind, fetchImpl);
   if (kind === 'googledrive' && !isDriveFileId(driveFileId(path))) return null;
   const response = kind === 'dropbox'
@@ -143,6 +140,8 @@ export async function statCloud(kind: PhotoSourceKind, path: string, fetchImpl: 
 
 /** The bytes of exactly this version (Dropbox rev, OneDrive item), all of it or the first `bytes`. */
 async function download(kind: PhotoSourceKind, version: CloudStat['version'], bytes: number | null, fetchImpl: FetchLike): Promise<Uint8Array> {
+  // A NAS file's version is its path; the size and time were checked just before (cloudLinkedFile).
+  if (kind === 'nas') return nasRead(version, bytes, fetchImpl);
   const send = sender(kind, fetchImpl);
   const range: Record<string, string> = bytes === null ? {} : { Range: `bytes=0-${Math.max(0, bytes - 1)}` };
   const response = kind === 'dropbox'

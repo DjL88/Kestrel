@@ -14,7 +14,7 @@ import type { V3LinkedFile } from '../contract';
 import { CloudBrowser } from './CloudBrowser';
 import logoOnDark from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-dark.svg';
 import logoOnLight from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-light.svg';
-import { addWays, DRIVES, readLastWay, saveLastWay, SOURCE_NAME, type AddWay, type DriveKind } from './addSources';
+import { addWays, driveIcon, DRIVES, readLastWay, saveLastWay, SOURCE_NAME, type AddWay, type DriveKind } from './addSources';
 import { useDriveStates } from './DrivesSection';
 import { pickFromGoogleDrive } from '../../providers/cloudPhotoSources';
 import { chordLabel } from '../../v2/ui/commands/keymap';
@@ -125,7 +125,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
     return (
       <button key={way} type="button" className={className} onClick={() => use(way)} title={say('addWayTipDrive', { name })} data-testid="v3-add-drive" data-way={way}
         disabled={picking?.kind === way && picking.text === 'addWayPicking'}>
-        <ProviderIcon kind={way} className="v3-add-way-mark" />
+        <ProviderIcon kind={driveIcon(way)} className="v3-add-way-mark" />
         <span>{say('addWayDrive', { name })}</span>
         {main && <span className="v3-add-way-last">{T.addWayLastUsed}</span>}
       </button>

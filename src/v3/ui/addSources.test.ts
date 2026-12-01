@@ -10,7 +10,7 @@ test('with no drive connected: Add photos and Open folder; a phone that cannot p
 });
 
 test('each connected drive gets a button, in the Settings order', () => {
-  assert.deepEqual(addWays({ canPickFolders: true, connected: ['onedrive', 'dropbox', 'googledrive'], lastUsed: null }), ['photos', 'folder', 'googledrive', 'dropbox', 'onedrive']);
+  assert.deepEqual(addWays({ canPickFolders: true, connected: ['onedrive', 'dropbox', 'nas', 'googledrive'], lastUsed: null }), ['photos', 'folder', 'googledrive', 'nas', 'dropbox', 'onedrive']);
 });
 
 test('the way used last comes first and is the main button; one no longer offered is skipped', () => {
@@ -36,10 +36,10 @@ test('the last-used way is kept on this device, and blocked storage never breaks
 });
 
 test('Drives in Settings: Connect when signed out, Disconnect when connected, and plain words (no button) where it cannot work here', () => {
-  assert.deepEqual(DRIVES, ['googledrive', 'dropbox', 'onedrive']);
-  const rows = driveRows({ googledrive: 'signedOut', dropbox: 'signedIn', onedrive: 'signedOut' }).slice(1);
+  assert.deepEqual(DRIVES, ['googledrive', 'nas', 'dropbox', 'onedrive']);
+  const rows = driveRows({ googledrive: 'signedOut', nas: 'signedOut', dropbox: 'signedIn', onedrive: 'signedOut' }).slice(2);
   assert.deepEqual(rows.map((row) => [row.kind, row.action, row.note]), [['dropbox', 'disconnect', 'driveConnected'], ['onedrive', 'connect', 'driveNotConnected']]);
-  const blocked = driveRows({ googledrive: 'unregistered', dropbox: 'unregistered', onedrive: 'phoneApp' }).slice(1);
+  const blocked = driveRows({ googledrive: 'unregistered', nas: 'signedOut', dropbox: 'unregistered', onedrive: 'phoneApp' }).slice(2);
   assert.deepEqual(blocked.map((row) => row.action), [null, null]);
   assert.match(source[blocked[0].note], /not set up in this copy/);
   assert.match(source[blocked[1].note], /phone app/);
