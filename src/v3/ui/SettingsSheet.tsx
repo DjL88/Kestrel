@@ -27,6 +27,8 @@ import { PacksSection } from './PacksSection';
 import { CloudSection } from './CloudSection';
 import { AiSection } from './AiSection';
 import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmSettings';
+import { readPlaceInFiles, savePlaceInFiles } from '../../providers/placeInFiles';
+import { gpuFinishFlagOn, type GraphicsChoice } from '../../providers/gpu/gpuFlag';
 import { StyleLearnSection } from './StyleLearnSection';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
@@ -145,6 +147,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
   const settings = useV3Settings();
   const [learning, setLearning] = useState<PadSlot | null>(null);
   const [prewarm, setPrewarm] = useState(() => readPrewarmEnabled());
+  const [placeInFiles, setPlaceInFiles] = useState(() => readPlaceInFiles());
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
   const tabList = useRef<HTMLDivElement>(null);
   const phone = layout === 'phone';
@@ -263,6 +266,23 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
               options={OVERLAY_STYLES.map((style) => ({ value: style, label: T[STYLE_WORDS[style]] }))}
               onChange={(style) => updateSettings((now) => ({ ...now, overlay: { ...now.overlay, style } }))} />
           </section>
+          <section className="v3-settings-section" aria-labelledby="v3-set-place-names">
+            <h3 id="v3-set-place-names">{T.placeNamesHeading}</h3>
+            <p className="v3-muted">{T.placeNamesNote}</p>
+            <Switch label={T.placeInFilesSwitch} hint={T.placeInFilesNote} checked={placeInFiles} testId="v3-place-in-files"
+              onChange={(on) => setPlaceInFiles(savePlaceInFiles(on))} />
+          </section>
+          {/* Only behind the 'gpu-finish' flag (off by default): until the engine wiring lands, the choice reaches nothing
+              the edit picture uses, so showing it to everyone would promise behaviour that does not exist yet. */}
+          {gpuFinishFlagOn() && (
+            <section className="v3-settings-section" aria-labelledby="v3-set-graphics" data-testid="v3-graphics">
+              <h3 id="v3-set-graphics">{T.graphicsHeading}</h3>
+              <Choice<GraphicsChoice> legend={T.graphicsWhen} name="v3-graphics" value={settings.graphics}
+                options={[{ value: 'auto', label: T.graphicsAuto }, { value: 'off', label: T.graphicsOff }]}
+                onChange={(graphics) => updateSettings((now) => ({ ...now, graphics }))} />
+              <p className="v3-muted">{T.graphicsNote}</p>
+            </section>
+          )}
         </>
       );
       case 'autoCorrect': return autoCorrect;

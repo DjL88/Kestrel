@@ -59,7 +59,7 @@ async function importAndEdit(page: Page, n: number, beforeAdd?: () => Promise<vo
 }
 
 async function toShare(page: Page, n: number) {
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect(page.getByRole('radio', { name: `All ${n} ready` })).toBeVisible({ timeout: 240_000 });
 }
 
@@ -135,7 +135,7 @@ test.describe('hybrid pipeline', () => {
     expect(service.seen.halves).toBe(0);
     await card.getByTestId('v3-stage-consent-send').click();
     await expect(card).toBeHidden();
-    await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+    await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
     await expect(page.getByRole('radio', { name: /^All \d+ ready$/ })).toBeVisible({ timeout: 240_000 });
     // Photos already developed here before Send stay done; any still waiting went to the service, every answer a 200.
     expect(halves.every((status) => status === 200)).toBe(true);

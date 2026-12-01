@@ -36,10 +36,12 @@ export interface VideoSettings {
   /** Zoom styles: the person's own start and end boxes; null = as planned. */
   start: Box | null;
   end: Box | null;
+  /** "Add my watermark": the Formats watermark on every frame. */
+  mark?: boolean;
 }
 
 export const VIDEO_CHOICES: readonly VideoChoice[] = ['zoomIn', 'zoomOut', 'beforeAfter', 'rawVsEdit', 'picksSlideshow'];
-export const VIDEO_SHAPES: readonly VideoShape[] = ['9:16', '4:5', '1:1'];
+export const VIDEO_SHAPES: readonly VideoShape[] = ['9:16', '4:5', '1:1', '16:9'];
 /** The slideshow uses at most this many picks, best first, so a phone never holds dozens of pictures at once. */
 export const SLIDESHOW_MAX = 12;
 

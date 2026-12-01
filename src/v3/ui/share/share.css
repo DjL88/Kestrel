@@ -90,6 +90,9 @@
 .v3-share-strip { display: flex; gap: 0; position: relative; }
 .v3-share-strip-panel { position: relative; border-right: 2px dashed var(--text-primary); }
 .v3-share-strip-panel:last-child { border-right: 0; }
+/* A grid's cut lines are a thin gap between tiles (rows and columns alike), so nothing is drawn over the picture. */
+.v3-share-strip.is-grid { background: var(--text-primary); width: max-content; margin: 0 auto; }
+.v3-share-strip.is-grid .v3-share-strip-panel { border-right: 0; }
 .v3-share-panel-img { display: block; }
 .v3-share-panel-number { position: absolute; top: 6px; left: 6px; min-width: 24px; padding: 0 6px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-weight: 700; font-size: 13px; text-align: center; }
 .v3-share-joins li { display: flex; align-items: center; gap: 6px; }

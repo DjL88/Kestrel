@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react';
 import { DEFAULT_CONTROLS, sanitiseControls, type ControlsProfile } from './input/controls';
 import { setKeyOverrides, type KeyOverrides } from './input/commands';
 import { sanitiseKeyOverrides } from './input/ownKeys';
+import type { GraphicsChoice } from '../../providers/gpu/gpuFlag';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 /** The look (skin): only colour, type, shape, depth and motion change (skins.css); 'classic' is V3 as designed. */
@@ -43,6 +44,8 @@ export interface V3Settings {
   keys: KeyOverrides;
   /** Settings › Shortcuts: show each button's key beside its name ("Picks G"). Off by default, so buttons stay short. */
   keyHints: boolean;
+  /** Settings › Graphics processor: Auto (the graphics processor may draw the edit picture once its self-test passes) or Off. */
+  graphics: GraphicsChoice;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
@@ -58,6 +61,7 @@ export const DEFAULT_SETTINGS: V3Settings = {
   autoEditAll: true,
   keys: {},
   keyHints: false,
+  graphics: 'auto',
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -86,6 +90,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     autoEditAll: bool(value.autoEditAll, d.autoEditAll),
     keys: sanitiseKeyOverrides(value.keys),
     keyHints: bool(value.keyHints, d.keyHints),
+    graphics: oneOf<GraphicsChoice>(['auto', 'off'], value.graphics, d.graphics),
   };
 }
 
