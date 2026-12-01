@@ -60,6 +60,7 @@ export const editDrafts: FragmentDrafts<typeof edit> = {
     skyFixDarkenNoRoom: "Déjà six zones : l'assombrissement du ciel n'a pas été ajouté.", skyFixApply: "Appliquer · une annulation", skyFixShow: "Montrer les {share}",
     skyFixNothing: "Rien ici ne peut être récupéré par une retouche.", skyFixClose: "Fermer", msgEditCopied: "Retouche copiée.",
     msgEditPasted: "Retouche collée sur cette photo. Une annulation.", msgNothingCopied: "Copiez d'abord une retouche ({keys}).",
+    histogramKey: "Légende de l'histogramme", histogramLuma: "Luminosité", histogramRed: "Rouge", histogramGreen: "Vert", histogramBlue: "Bleu",
   },
   de: {
     editPosition: "{index} von {total}", editPrevious: "Vorheriges Foto", editNext: "Nächstes Foto", picksGrid: "Auswahl", picksGridTitle: "Ihre Auswahl",
@@ -112,6 +113,7 @@ export const editDrafts: FragmentDrafts<typeof edit> = {
     skyFixDarkenNoRoom: "Schon sechs Bereiche: Die Himmelsabdunklung wurde nicht hinzugefügt.", skyFixApply: "Anwenden · ein Rückgängig-Schritt", skyFixShow: "Die {share} zeigen",
     skyFixNothing: "Hier lässt sich durch Bearbeiten nichts zurückholen.", skyFixClose: "Schließen", msgEditCopied: "Bearbeitung kopiert.",
     msgEditPasted: "Bearbeitung auf dieses Foto übertragen. Ein Rückgängig-Schritt.", msgNothingCopied: "Kopieren Sie zuerst eine Bearbeitung ({keys}).",
+    histogramKey: "Legende zum Histogramm", histogramLuma: "Helligkeit", histogramRed: "Rot", histogramGreen: "Grün", histogramBlue: "Blau",
   },
   es: {
     editPosition: "{index} de {total}", editPrevious: "Foto anterior", editNext: "Foto siguiente", picksGrid: "Elegidas", picksGridTitle: "Tus elegidas",
@@ -164,6 +166,7 @@ export const editDrafts: FragmentDrafts<typeof edit> = {
     skyFixDarkenNoRoom: "Ya hay seis zonas: no se añadió el oscurecimiento del cielo.", skyFixApply: "Aplicar · un paso de deshacer", skyFixShow: "Mostrar el {share}",
     skyFixNothing: "Aquí nada se puede recuperar con una edición.", skyFixClose: "Cerrar", msgEditCopied: "Edición copiada.",
     msgEditPasted: "Edición pegada en esta foto. Un paso de deshacer.", msgNothingCopied: "Copia primero una edición ({keys}).",
+    histogramKey: "Leyenda del histograma", histogramLuma: "Luminosidad", histogramRed: "Rojo", histogramGreen: "Verde", histogramBlue: "Azul",
   },
   nl: {
     editPosition: "{index} van {total}", editPrevious: "Vorige foto", editNext: "Volgende foto", picksGrid: "Keuzes", picksGridTitle: "Je keuzes",
@@ -216,6 +219,7 @@ export const editDrafts: FragmentDrafts<typeof edit> = {
     skyFixDarkenNoRoom: "Al zes gebieden: het donkerder maken van de lucht is niet toegevoegd.", skyFixApply: "Toepassen · één keer ongedaan maken", skyFixShow: "De {share} tonen",
     skyFixNothing: "Hier valt met bewerken niets terug te halen.", skyFixClose: "Sluiten", msgEditCopied: "Bewerking gekopieerd.",
     msgEditPasted: "Bewerking op deze foto geplakt. Eén keer ongedaan maken.", msgNothingCopied: "Kopieer eerst een bewerking ({keys}).",
+    histogramKey: "Legenda van het histogram", histogramLuma: "Helderheid", histogramRed: "Rood", histogramGreen: "Groen", histogramBlue: "Blauw",
   },
   it: {
     editPosition: "{index} di {total}", editPrevious: "Foto precedente", editNext: "Foto successiva", picksGrid: "Scelte", picksGridTitle: "Le tue scelte",
@@ -268,6 +272,7 @@ export const editDrafts: FragmentDrafts<typeof edit> = {
     skyFixDarkenNoRoom: "Già sei zone: lo scurimento del cielo non è stato aggiunto.", skyFixApply: "Applica · un annullamento", skyFixShow: "Mostra il {share}",
     skyFixNothing: "Qui niente si può recuperare con una modifica.", skyFixClose: "Chiudi", msgEditCopied: "Modifica copiata.",
     msgEditPasted: "Modifica incollata su questa foto. Un annullamento.", msgNothingCopied: "Prima copia una modifica ({keys}).",
+    histogramKey: "Legenda dell'istogramma", histogramLuma: "Luminosità", histogramRed: "Rosso", histogramGreen: "Verde", histogramBlue: "Blu",
   },
   pt: {
     editPosition: "{index} de {total}", editPrevious: "Foto anterior", editNext: "Foto seguinte", picksGrid: "Escolhas", picksGridTitle: "As suas escolhas",
@@ -320,6 +325,7 @@ export const editDrafts: FragmentDrafts<typeof edit> = {
     skyFixDarkenNoRoom: "Já há seis zonas: o escurecimento do céu não foi acrescentado.", skyFixApply: "Aplicar · um passo de anular", skyFixShow: "Mostrar os {share}",
     skyFixNothing: "Aqui nada se pode recuperar com uma edição.", skyFixClose: "Fechar", msgEditCopied: "Edição copiada.",
     msgEditPasted: "Edição colada nesta foto. Um passo de anular.", msgNothingCopied: "Copie primeiro uma edição ({keys}).",
+    histogramKey: "Legenda do histograma", histogramLuma: "Luminosidade", histogramRed: "Vermelho", histogramGreen: "Verde", histogramBlue: "Azul",
   },
   ...editDraftsNorth,
 };

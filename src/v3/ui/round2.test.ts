@@ -16,14 +16,27 @@ test('the photo menu opens at the pointer and is kept inside the window', () => 
 test('sources: NAS, Dropbox, OneDrive, Google Drive; a folder where folders can be picked, Files otherwise; never a sign-in that leads nowhere', () => {
   assert.deepEqual(SOURCES, ['nas', 'dropbox', 'onedrive', 'googledrive']);
   const computer = sourceCards({ canPickFolders: true });
-  assert.ok(computer.every((card) => card.action === 'folder' && card.signIn === false));
+  assert.ok(computer.every((card) => card.action === 'folder'));
   const phone = sourceCards({ canPickFolders: false });
   assert.ok(phone.every((card) => card.action === 'files'));
-  // Every word a card uses exists, and what is not in this build yet is always said.
+  // Every word a card uses exists; with no registration nothing offers a sign-in, and each card says what is not here yet.
   for (const card of [...computer, ...phone]) {
     for (const key of [card.button, card.tip, card.how, card.notYet]) assert.ok(key in source, key);
-    assert.match(source[card.notYet], /not in this build yet/);
+    assert.match(source[card.notYet], /not in this build yet|not set up in this copy/);
+    assert.ok(card.cloud === null || card.cloud.state === 'unregistered');
   }
+  assert.deepEqual(computer.filter((card) => card.cloud).map((card) => card.kind), ['dropbox', 'onedrive']);
+});
+
+test('sources: Dropbox and OneDrive say where their sign-in stands; Google Drive and a NAS stay "not in this build yet"', () => {
+  const cards = sourceCards({ canPickFolders: true, cloud: { dropbox: 'signedIn', onedrive: 'signedOut' } });
+  const by = Object.fromEntries(cards.map((card) => [card.kind, card]));
+  assert.deepEqual(by.dropbox.cloud, { kind: 'dropbox', state: 'signedIn' });
+  assert.equal(by.dropbox.notYet, 'srcSignedIn');
+  assert.equal(by.onedrive.notYet, 'srcTipSignIn');
+  assert.equal(by.googledrive.cloud, null);
+  assert.match(source[by.googledrive.notYet], /not in this build yet/);
+  assert.equal(sourceCards({ canPickFolders: false, cloud: { dropbox: 'phoneApp' } })[1].notYet, 'srcPhoneApp');
 });
 
 test('Carry on names the shoot: its project, else the first photo', () => {
