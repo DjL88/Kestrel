@@ -14,6 +14,7 @@ import { share } from './share';
 import { adjust } from './adjust';
 import { tools } from './tools';
 import { account } from './account';
+import { accountScreen } from './accountScreen';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
@@ -411,4 +412,6 @@ export const source = {
   ...subjects,
   // Add: sign in to Dropbox or OneDrive, look through folders and choose photos (read only, opened where they are).
   ...cloudSources,
+  // Settings › Account once signed in: the email and whether it is verified, the plan, offline lines (V2's panels keep theirs).
+  ...accountScreen,
 };
