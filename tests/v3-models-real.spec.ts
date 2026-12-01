@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -121,7 +121,7 @@ async function run(page: Page, context: import('@playwright/test').BrowserContex
   const rssStart = chromiumRssMB();
 
   // Install: the consent line's Download, the app's own fetch with its SHA-256 and size check, kept on this device.
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'own'); // Settings › Bring your own › Models
   await expect(page.getByTestId('v3-packs')).toBeVisible();
   const installMs: Record<string, number> = {};
   for (const role of [...CORE_PACKS, ...(present('speciesBestPicks') ? ['speciesBestPicks'] : [])]) {

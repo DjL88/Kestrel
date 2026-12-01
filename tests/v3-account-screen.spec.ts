@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 // V3 Settings › Account once signed in (V2's Account settings brought across): who is signed in, the plan on this
 // device, and Download my data / Delete my account, which say plainly when this build has no account service.
@@ -23,7 +23,8 @@ async function open(page: Page, signedIn: boolean) {
 }
 
 /** Settings is in the account menu on every layout (AccountMenu.tsx). */
-const openSettings = openV3Settings;
+// Settings › Account (a phone opens Settings on the list of tabs; a computer on Account).
+const openSettings = (page: Page) => openV3SettingsTab(page, 'account');
 
 test('signed in: name, plan on this device, data and deletion say when they are not in this build; sign out keeps everything', async ({ page }, testInfo) => {
   const { errors, payments } = await open(page, true);

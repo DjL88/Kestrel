@@ -5,6 +5,9 @@
  */
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_CONTROLS, sanitiseControls, type ControlsProfile } from './input/controls';
+import { setKeyOverrides, type KeyOverrides } from './input/commands';
+import { sanitiseKeyOverrides } from './input/ownKeys';
+import type { GraphicsChoice } from '../../providers/gpu/gpuFlag';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 /** The look (skin): only colour, type, shape, depth and motion change (skins.css); 'classic' is V3 as designed. */
@@ -37,6 +40,12 @@ export interface V3Settings {
   controls: ControlsProfile;
   /** Edit my best: Auto edits every pick in the background (on), or edit by hand with Auto per photo (off). Remembered. */
   autoEditAll: boolean;
+  /** Settings › Shortcuts: your own keys (input/ownKeys.ts); empty means the usual keys. */
+  keys: KeyOverrides;
+  /** Settings › Shortcuts: show each button's key beside its name ("Picks G"). Off by default, so buttons stay short. */
+  keyHints: boolean;
+  /** Settings › Graphics processor: Auto (the graphics processor may draw the edit picture once its self-test passes) or Off. */
+  graphics: GraphicsChoice;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
@@ -50,6 +59,9 @@ export const DEFAULT_SETTINGS: V3Settings = {
   gestures: { swipe: true, pinch: true, doubleTap: true, hold: true, twoFingerTap: true },
   controls: DEFAULT_CONTROLS,
   autoEditAll: true,
+  keys: {},
+  keyHints: false,
+  graphics: 'auto',
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -76,15 +88,35 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     },
     controls: value.controls === undefined ? d.controls : sanitiseControls(value.controls),
     autoEditAll: bool(value.autoEditAll, d.autoEditAll),
+    keys: sanitiseKeyOverrides(value.keys),
+    keyHints: bool(value.keyHints, d.keyHints),
+    graphics: oneOf<GraphicsChoice>(['auto', 'off'], value.graphics, d.graphics),
   };
 }
 
 export const SETTINGS_KEY = 'inflight.v3.settings';
+/** V2's display settings (src/providers/browserTheme.ts). Read once, only while V3 has none of its own. */
+export const V2_DISPLAY_KEY = 'kestrel-display-v1';
+
+/**
+ * A V2 user's first V3 settings: the text size and calm display they chose in V2, where V3 has the same setting.
+ * Everything else is V3's default. V2's colour theme is not carried: V2's Night is its default, so it says nothing
+ * about a choice, and V3 follows the system unless asked. Never throws; unknown values are the default.
+ */
+export function settingsFromV2Display(raw: unknown): V3Settings {
+  const v2 = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const textScale = v2.textSize === '125' ? 1.25 : v2.textSize === '150' ? 1.5 : DEFAULT_SETTINGS.textScale;
+  const calm = v2.calm === true;
+  return sanitiseSettings({ ...DEFAULT_SETTINGS, textScale, calmMotion: calm || DEFAULT_SETTINGS.calmMotion, calmReadouts: calm || DEFAULT_SETTINGS.calmReadouts });
+}
 
 function read(): V3Settings {
   try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SETTINGS_KEY);
-    return raw ? sanitiseSettings(JSON.parse(raw)) : DEFAULT_SETTINGS;
+    if (typeof localStorage === 'undefined') return DEFAULT_SETTINGS;
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (raw) return sanitiseSettings(JSON.parse(raw));
+    const v2 = localStorage.getItem(V2_DISPLAY_KEY);
+    return v2 ? settingsFromV2Display(JSON.parse(v2)) : DEFAULT_SETTINGS;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -94,13 +126,14 @@ let current: V3Settings | null = null;
 const listeners = new Set<() => void>();
 
 export function getSettings(): V3Settings {
-  if (!current) current = read();
+  if (!current) { current = read(); setKeyOverrides(current.keys); }
   return current;
 }
 
 /** Changes settings now (every place follows) and saves them when storage allows. */
 export function updateSettings(change: (now: V3Settings) => V3Settings): void {
   current = sanitiseSettings(change(getSettings()));
+  setKeyOverrides(current.keys);
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(current)); } catch { /* kept for this window only */ }
   for (const listener of listeners) listener();
 }

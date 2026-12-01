@@ -262,4 +262,3 @@ export function cameraControls(transport: PtpTransport, info: Pick<PtpDeviceInfo
     },
   };
 }
-

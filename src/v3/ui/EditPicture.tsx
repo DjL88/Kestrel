@@ -18,7 +18,8 @@ import type { PhotoCheck } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
-  clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, tileScreenRects, truePercent, visibleRect,
+  clampCanvasPan, detailStep, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, TILE, tileGeneration, tileRects,
+  tileScreenRects, tilesToAsk, truePercent, visibleRect,
   type Size,
 } from './canvasView';
 import { gridLines, type GridMode } from './canvasTools';
@@ -143,6 +144,8 @@ export function EditPicture({
   // What the screen shows, and how much each pixel is enlarged on this screen (device pixels count): the review picture
   // (or a RAW's camera preview) enlarged, or full detail from the sensor at 100% × the screen's own scaling.
   const pixelTimes = zoom.scale * percentRatio;
+  // Between Fit and 100% the tiles are made at the coarsest step that still fills every device pixel (canvasView.ts).
+  const step = detailStep(pixelTimes);
   const screenSaid = screenWords({
     zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0,
     source: photo.kind === 'raw' ? (edit.fromSensor ? 'sensor' : 'preview') : 'file',
@@ -184,7 +187,7 @@ export function EditPicture({
           doubleTapScale={pixels ? Math.max(1.001, 1 / percentRatio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
           ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}
           screen={!before && detail && pixels && visible && frameEl ? (
-            <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount}
+            <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} step={step} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount}
               frameEl={frameEl} frame={frame} zoom={zoom} ratio={ratio} dpr={dpr} />
           ) : null}
           over={(
@@ -268,18 +271,26 @@ export function EditPicture({
       </p>
 
       <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel} ref={toolRow}>
-        <button type="button" className="v3-button" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
+        {/* After | Before as one segmented pair (owner's vision board): the shown one is raised and bold. Before is held,
+            as before (pointer, Space, Enter or \); After puts the edit back at once. */}
+        <span className="v3-segmented v3-after-before" role="group" aria-label={T.photoShows}>
+        <button type="button" className="v3-segment" aria-pressed={!before} disabled={!after} onClick={() => onBefore(false)} data-testid="v3-after">
+          <span>{T.after}</span>
+        </button>
+        <button type="button" className="v3-segment" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
           data-testid="v3-before"
           onPointerDown={(event) => { capturePointer(event.currentTarget, event.pointerId); onBefore(true); }}
           onPointerUp={() => onBefore(false)} onPointerCancel={() => onBefore(false)} onLostPointerCapture={() => onBefore(false)}
           onKeyDown={holdKeys(true)} onKeyUp={holdKeys(false)} onBlur={() => onBefore(false)}
           onContextMenu={(event) => event.preventDefault()} aria-label={T.holdBefore}>
-          <Icon name="eye" /><span>{T.before}</span><kbd>\</kbd>
+          <span>{T.before}</span>
         </button>
-        <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
+        </span>
+        <button type="button" className="v3-canvas-tool" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
-          <Icon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
+          <Icon name="compare" /><span>{T.compare}</span>
         </button>
+        <span className="v3-canvas-rule" aria-hidden="true" />
         {tools}
       </div>
       <ToolRowMore row={toolRow} />
@@ -403,34 +414,44 @@ function readDevicePixelRatio(): number {
  * (onCovered) whether every visible tile has landed, so the words under the photo never claim detail that is not there.
  * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
  */
-function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCount, frameEl, frame, zoom, ratio, dpr }: {
-  engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number; retry: number; onCovered: (covered: boolean) => void;
+function DetailTiles({ engine, id, pixels, visible, step, seq, retry, onCovered, onCount, frameEl, frame, zoom, ratio, dpr }: {
+  engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect;
+  /** Original pixels per tile pixel (canvasView.ts detailStep): 1 at 100% and closer, 2, 4… between Fit and 100%. */
+  step: number;
+  seq: number; retry: number; onCovered: (covered: boolean) => void;
   onCount?: (count: number) => void;
   /** The frame, its CSS size, the zoom, the CSS fit ratio and the device pixel ratio: where each tile lands on screen. */
   frameEl: HTMLElement; frame: Size; zoom: Zoom; ratio: number; dpr: number;
 }) {
-  const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
-  const rects = useMemo(() => tileRects(visible, pixels), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The tiles drawn so far belong to one generation: this photo, this render and this step. Another photo, a new render
+  // or another step makes them unfit (a coarser step's would be enlarged), so they are read as none at once, in the same
+  // render, and the request below never skips a new tile because an old one sat at the same origin.
+  const generation = tileGeneration(id, seq, step);
+  const [held, setHeld] = useState<{ generation: string; map: Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }> }>(
+    () => ({ generation, map: new Map() }),
+  );
+  const tiles = useMemo(() => (held.generation === generation ? held.map : new Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>()), [held, generation]);
+  const edge = TILE * step;
+  const rects = useMemo(() => tileRects(visible, pixels, edge), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
-  useEffect(() => setTiles(new Map()), [id, seq]);
   useEffect(() => {
     let live = true;
-    const wanted = rects.filter((r) => !tiles.has(`${r.x},${r.y}`));
+    const wanted = tilesToAsk(rects, { generation: held.generation, origins: held.map }, generation);
     if (!wanted.length) return undefined;
     const timer = window.setTimeout(() => {
-      void engine.detailTiles(id, wanted).then((got) => {
+      void engine.detailTiles(id, wanted, step).then((got) => {
         if (!live || !got.length) return;
-        setTiles((now) => {
-          const next = new Map(now);
+        setHeld((now) => {
+          const next = new Map(now.generation === generation ? now.map : undefined);
           for (const tile of got) next.set(`${tile.rect.x},${tile.rect.y}`, { rect: tile.rect, bitmap: tile.bitmap });
-          return next;
+          return { generation, map: next };
         });
       });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, key, seq, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [engine, id, key, seq, retry, step]); // eslint-disable-line react-hooks/exhaustive-deps
   // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
-  const visibleCount = useMemo(() => tileRects(visible, pixels, undefined, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const visibleCount = useMemo(() => tileRects(visible, pixels, edge, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, edge]); // eslint-disable-line react-hooks/exhaustive-deps
   const covered = rects.length > 0 && rects.length >= visibleCount && rects.every((r) => tiles.has(`${r.x},${r.y}`));
   useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -441,6 +462,7 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCou
   const canvas = useRef<HTMLCanvasElement>(null);
   // Drawn in screen space onto whole device pixels (tileScreenRects): at 100% each original pixel is one device pixel,
   // copied, never resampled. The canvas is moved by the frame's own fraction of a device pixel so its grid is the screen's.
+  // A step tile (between Fit and 100%) holds 1/step of the original's pixels per side and lands on the same screen rectangle.
   useEffect(() => {
     const element = canvas.current;
     if (!element) return;
@@ -460,7 +482,7 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCou
     [...tiles.values()].forEach((tile, i) => { const r = placed[i]; g.drawImage(tile.bitmap, r.x, r.y, r.width, r.height); });
   }, [tiles, frameEl, frame.width, frame.height, zoom.scale, zoom.pan.x, zoom.pan.y, ratio, dpr, pixels.width, pixels.height]);
   return (
-    <canvas ref={canvas} className="v3-detail-screen" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size} />
+    <canvas ref={canvas} className="v3-detail-screen" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size} data-step={step} />
   );
 }
 

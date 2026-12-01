@@ -108,6 +108,8 @@ export const SWITCHABLE_FEATURES: readonly SwitchableFeature[] = [
     offEffect: 'New cloud jobs are refused with “not available right now”. Jobs already finished stay downloadable. Local work is unchanged.', features: ['cloudAssist'] },
   { id: 'cloud-recipe', name: 'Cloud edit settings (preview)', description: 'A small preview goes up and undoable edit settings come back.', owner: OWNER, licence: green('No shipped model.'), scopes: ['device', 'cloud'],
     offEffect: 'New cloud edit-settings jobs are refused. Nothing is uploaded.', previews: ['cloudRecipe'], features: ['cloudRecipe'] },
+  { id: 'linked-photos', name: 'Projects remember their photos (desktop app)', description: 'In the desktop app on a computer, photos are linked by where they are, so a project reopens them and Relink finds the ones that moved. Each photo is read whole from its folder.', owner: OWNER, licence: green('No model.'), scopes: ['device'],
+    offEffect: 'New photos are added as copies, as in a browser, and Relink is hidden. Originals and every decision already kept are unchanged.', previews: ['v3LinkedProjects'] },
   { id: 'cloud-storage', name: 'Cloud storage chooser and copies', description: 'Choosing cloud storage and keeping a safe copy or full originals in the cloud.', owner: OWNER, licence: green('No model.'), scopes: ['device', 'cloud'],
     offEffect: 'New uploads stop and the chooser is hidden. Existing copies stay readable and can always be deleted.', previews: ['cloudOriginals'] },
 ];

@@ -69,3 +69,50 @@ test('a linked original is checked from its head and read only to be measured; a
   assert.equal(b.problem, 'problemCouldNotRead');
   engine.dispose();
 });
+
+test('pausing and resuming import defers new work, and stop frees a stalled linked read', async () => {
+  const { createV3Engine } = await import('./engine');
+  const engine = createV3Engine();
+  try {
+    const calls = { head: 0, read: 0 };
+    const stalled = linked('/card/stalled.jpg', true, calls);
+    stalled.head = () => new Promise(() => {});
+    const later = linked('/card/after-pause.jpg', true, calls);
+    engine.addFiles([stalled, later]);
+    const job = engine.snapshot().jobs.find((entry) => entry.kind === 'import')!;
+    engine.pauseJob(job.id, true);
+    assert.equal(engine.snapshot().jobs.find((entry) => entry.id === job.id)?.status, 'paused');
+    assert.equal(calls.read, 0);
+    engine.pauseJob(job.id, false);
+    assert.equal(engine.snapshot().jobs.find((entry) => entry.id === job.id)?.status, 'running');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    engine.stopJob(job.id);
+    assert.equal(engine.snapshot().jobs.find((entry) => entry.id === job.id)?.status, 'stopped');
+    assert.equal(engine.snapshot().counts.arriving, 0);
+    engine.addFiles([later]);
+    await settle(() => engine.snapshot().photos.some((photo) => photo.name === later.name && photo.stage === 'measured'));
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('a linked read that stalls before any worker message times out and the next photo is measured', async () => {
+  const { createV3Engine } = await import('./engine');
+  const engine = createV3Engine();
+  const setTimer = globalThis.setTimeout;
+  globalThis.setTimeout = ((callback: () => void, ms: number) => setTimer(callback, ms === 60_000 ? 50 : ms)) as typeof setTimeout;
+  try {
+    const calls = { head: 0, read: 0 };
+    const stalled = linked('/card/stalled-input.jpg', true, calls);
+    stalled.read = () => new Promise(() => {});
+    const healthy = linked('/card/healthy.jpg', true, calls);
+    engine.addFiles([stalled, healthy]);
+    await settle(() => engine.snapshot().photos.length === 2 && engine.snapshot().counts.arriving === 0);
+    const [stuck, ok] = engine.snapshot().photos;
+    assert.equal(stuck.problem, 'problemMeasureTimedOut');
+    assert.equal(ok.stage, 'measured');
+  } finally {
+    globalThis.setTimeout = setTimer;
+    engine.dispose();
+  }
+});

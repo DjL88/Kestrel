@@ -152,7 +152,7 @@ export function AiSection() {
           <span className="v3-switch-word" aria-hidden="true">{agreed ? '✓' : ''}</span>
         </label>
         <div className="v3-own-ai-actions">
-          <button type="button" className="v3-shell-button" onClick={() => void test()} disabled={testing} data-testid="v3-own-ai-test">{T.ownAiTest}</button>
+          <button type="button" className="v3-shell-button" onClick={() => void test()} disabled={testing} aria-busy={testing || undefined} data-testid="v3-own-ai-test">{T.ownAiTest}</button>
           <button type="button" className="v3-shell-button" onClick={startEditing}>{A.change}</button>
           <button type="button" className="v3-shell-button" data-testid="v3-own-ai-forget"
             onClick={() => { forgetAiSettings(); setStatus(A.forgotten); }}>{A.forget}</button>

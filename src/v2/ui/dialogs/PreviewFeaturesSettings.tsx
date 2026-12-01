@@ -3,7 +3,6 @@ import { FEATURES } from '../../../core/features';
 import { PREVIEW_FEATURES, previewOn, previewsVersion, setPreview, subscribePreviews, type PreviewFeature } from '../../../core/previewFeatures';
 import { previewText as t } from '../../../i18n/areas/preview';
 import { useAccess } from '../../../providers/useAccess';
-import { openV3Preview } from '../../engineClient/workflowPreview';
 
 const words = t as Record<string, string>;
 
@@ -32,8 +31,6 @@ export default function PreviewFeaturesSettings() {
     const saved = setPreview(item.id as never, !wasOn);
     setFailed(!saved);
     if (saved && item.needsRestart) setChanged((previous) => new Set(previous).add(item.id));
-    // Open InFlight V3: switching it on opens V3 in this window.
-    if (saved && !wasOn && item.id === 'v3Desktop') openV3Preview();
   };
 
   return (

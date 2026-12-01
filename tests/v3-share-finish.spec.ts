@@ -47,7 +47,7 @@ async function toShare(page: Page, count: number) {
   await expect(page.getByTestId('v3-tile')).toHaveCount(count, { timeout: 60_000 });
   await page.getByRole('button', { name: new RegExp(`^Edit ${count} picks?\\b`) }).click({ timeout: 120_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
   await expect(page.getByRole('radio', { name: `All ${count} ready` })).toBeVisible({ timeout: 180_000 });
   await expect(page.locator('.v3-share-canvas-img').first()).toBeVisible({ timeout: 60_000 });

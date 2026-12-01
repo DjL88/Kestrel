@@ -1,0 +1,143 @@
+/* InFlight V3 design pass (owner, 1 Dec 2026: "modern, cool, timeless, simple; clutter free, compact; intuitive; loading
+   icons that show action even if they delay a second; slick animation between things, turned off in Settings").
+   Loaded after shell.css and skins.css, so it refines rather than replaces. Every rule here keeps the V3 rules:
+   no colour-only cues (a knob's place, a raised chip, a weight or a word carries each state), 44-48 px targets on touch,
+   and Calm motion or the system's reduced motion turns every movement off (shell.css already stops transitions and
+   animations under data-calm-motion; the busy sign below swaps to a still "…" there). */
+
+.v3-root {
+  --v3-ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --v3-ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  --v3-quick: 140ms;
+  --v3-calm: 220ms;
+}
+
+/* ------------------------------------------------------------------------------------------- switches
+   A real switch (track and knob) for every role="switch" checkbox: the knob's side says on or off, the track fills
+   with the accent as well, and the ✓ beside the row stays (shell.css .v3-switch-word). */
+.v3-root input[type="checkbox"][role="switch"] {
+  appearance: none; -webkit-appearance: none; position: relative; flex: none; width: 38px; height: 22px; margin: 0;
+  border-radius: 999px; border: 1px solid var(--border-strong); background: var(--bg-input); cursor: pointer;
+  transition: background-color var(--v3-quick) var(--v3-ease-out), border-color var(--v3-quick) var(--v3-ease-out);
+}
+.v3-root input[type="checkbox"][role="switch"]::before {
+  content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--text-secondary); box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: transform var(--v3-quick) var(--v3-ease-out), background-color var(--v3-quick);
+}
+.v3-root input[type="checkbox"][role="switch"]:checked { background: var(--brand-accent); border-color: var(--brand-accent); }
+.v3-root input[type="checkbox"][role="switch"]:checked::before { transform: translateX(16px); background: var(--text-on-accent, #fff); }
+.v3-root input[type="checkbox"][role="switch"]:disabled { opacity: 0.45; cursor: not-allowed; }
+.v3-shell:is([data-layout="tablet"], [data-layout="phone"], [data-input="touch"]) input[type="checkbox"][role="switch"] { width: 46px; height: 28px; }
+.v3-shell:is([data-layout="tablet"], [data-layout="phone"], [data-input="touch"]) input[type="checkbox"][role="switch"]::before { width: 22px; height: 22px; }
+.v3-shell:is([data-layout="tablet"], [data-layout="phone"], [data-input="touch"]) input[type="checkbox"][role="switch"]:checked::before { transform: translateX(18px); }
+@media (forced-colors: active) {
+  .v3-root input[type="checkbox"][role="switch"] { appearance: auto; -webkit-appearance: auto; width: 20px; height: 20px; }
+  .v3-root input[type="checkbox"][role="switch"]::before { content: none; }
+}
+
+/* ------------------------------------------------------------------------------------------- segmented choices
+   Settings' radio groups (theme, look, text size, area colour) as one compact segmented control: a sunken track with
+   the chosen option raised, bold and outlined. The radio stays the real control (for keys and screen readers). */
+.v3-choice-options {
+  display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border-radius: calc(var(--radius-md) + 3px);
+  background: var(--bg-input); border: 1px solid var(--border-subtle); max-width: 100%;
+}
+.v3-choice-option {
+  position: relative; min-height: 32px; padding: 4px 12px; gap: 6px; border: 1px solid transparent !important;
+  border-radius: var(--radius-md); background: transparent !important; font-weight: 600; color: var(--text-secondary);
+  transition: background-color var(--v3-quick) var(--v3-ease-out), color var(--v3-quick);
+}
+.v3-choice-option:hover { color: var(--text-primary); }
+.v3-choice-option input[type="radio"] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+.v3-choice-option:has(input:checked) {
+  background: var(--bg-surface-raised) !important; color: var(--text-primary); font-weight: 800;
+  border-color: var(--border-strong) !important; box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+.v3-choice-option:has(input:focus-visible) { outline: 2px solid var(--brand-accent); outline-offset: 1px; }
+.v3-shell:is([data-layout="tablet"], [data-layout="phone"], [data-input="touch"]) .v3-choice-option { min-height: 44px; padding: 6px 14px; }
+
+/* ------------------------------------------------------------------------------------------- buttons
+   Quieter, flatter buttons: one radius family, a press that gives a little, and the primary as the only filled one. */
+.v3-root :is(.v3-button, .v3-shell-button, .v3-primary, .v3-icon-button, .v3-shell-icon-button):active:not(:disabled) { transform: scale(0.97); }
+.v3-root :is(.v3-button, .v3-shell-button, .v3-primary, .v3-icon-button, .v3-shell-icon-button) {
+  transition: background-color var(--v3-quick) var(--v3-ease-out), border-color var(--v3-quick) var(--v3-ease-out),
+    color var(--v3-quick), transform 90ms var(--v3-ease-out), box-shadow var(--v3-quick);
+}
+.v3-root .v3-primary { box-shadow: 0 1px 2px rgb(0 0 0 / 0.18), 0 4px 12px var(--brand-accent-soft); }
+
+/* ------------------------------------------------------------------------------------------- busy
+   Anything doing work says so: aria-busy="true" on a button (or any control) shows a small turning ring after a
+   quarter of a second, so a quick action never flickers and a slow one never looks dead. Calm motion: a still "…". */
+@keyframes v3-turn { to { transform: rotate(1turn); } }
+@keyframes v3-appear { from { opacity: 0; } to { opacity: 1; } }
+.v3-root [aria-busy="true"]:is(button, .v3-button, .v3-shell-button, .v3-primary) { position: relative; cursor: progress; }
+.v3-root [aria-busy="true"]:is(button, .v3-button, .v3-shell-button, .v3-primary)::after {
+  content: "" / ""; display: inline-block; flex: none; width: 0.9em; height: 0.9em; margin-left: 6px; border-radius: 50%;
+  border: 2px solid currentColor; border-right-color: transparent; opacity: 0;
+  animation: v3-appear var(--v3-quick) 250ms forwards, v3-turn 700ms linear 250ms infinite;
+}
+.v3-shell[data-calm-motion="true"] [aria-busy="true"]:is(button, .v3-button, .v3-shell-button, .v3-primary)::after {
+  content: "…" / ""; border: 0; width: auto; height: auto; opacity: 1;
+}
+/* A standalone busy sign for places that are not buttons: <span class="v3-busy" role="status">. */
+.v3-busy { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+.v3-busy::before {
+  content: ""; width: 14px; height: 14px; flex: none; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent;
+  opacity: 0; animation: v3-appear var(--v3-quick) 250ms forwards, v3-turn 700ms linear 250ms infinite;
+}
+.v3-shell[data-calm-motion="true"] .v3-busy::before { content: none; }
+.v3-shell[data-calm-motion="true"] .v3-busy::after { content: "…"; }
+
+/* ------------------------------------------------------------------------------------------- motion between things
+   Places: the stage slides a few pixels the way you are going (Add → Choose → Edit → Share is forwards) while the
+   rail, top bar and Jobs stay still (view transitions, App.tsx). Sheets and menus arrive with a short fade and lift. */
+.v3-shell .v3-main { view-transition-name: v3-stage; }
+::view-transition-group(root) { animation: none; }
+::view-transition-old(v3-stage) { animation: v3-stage-out var(--v3-calm) var(--v3-ease-in-out) both; }
+::view-transition-new(v3-stage) { animation: v3-stage-in var(--v3-calm) var(--v3-ease-out) both; }
+html[data-v3-going="back"]::view-transition-old(v3-stage) { animation-name: v3-stage-out-back; }
+html[data-v3-going="back"]::view-transition-new(v3-stage) { animation-name: v3-stage-in-back; }
+@keyframes v3-stage-out { to { opacity: 0; transform: translateX(-16px); } }
+@keyframes v3-stage-in { from { opacity: 0; transform: translateX(16px); } }
+@keyframes v3-stage-out-back { to { opacity: 0; transform: translateX(16px); } }
+@keyframes v3-stage-in-back { from { opacity: 0; transform: translateX(-16px); } }
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(v3-stage), ::view-transition-new(v3-stage) { animation: none; }
+}
+
+@keyframes v3-lift-in { from { opacity: 0; transform: translateY(6px) scale(0.99); } }
+@keyframes v3-fade-in { from { opacity: 0; } }
+@keyframes v3-slide-in-end { from { opacity: 0; transform: translateX(24px); } }
+.v3-sheet[open] { animation: v3-slide-in-end var(--v3-calm) var(--v3-ease-out); }
+.v3-sheet.is-page[open] { animation: v3-fade-in var(--v3-quick) var(--v3-ease-out); }
+.v3-sheet[open]::backdrop { animation: v3-fade-in var(--v3-calm) var(--v3-ease-out); }
+.v3-account-menu { animation: v3-lift-in var(--v3-quick) var(--v3-ease-out); transform-origin: bottom left; }
+.v3-shell[data-layout="phone"] .v3-sheet:not(.is-page)[open] { animation: v3-lift-in var(--v3-calm) var(--v3-ease-out); }
+/* The transition's overlay never takes a press: a tap during the 220 ms slide reaches the page underneath. */
+::view-transition { pointer-events: none; }
+.v3-shell[data-calm-motion="true"] .v3-sheet::backdrop { animation: none; }
+
+/* ------------------------------------------------------------------------------------------- icons
+   Icons keep their size (Icons.tsx and ShellIcons.tsx give one size per role): a narrow window or a crowded row never
+   squeezes them, and text size changes the words, not the drawings. */
+.v3-root svg.v3-icon { flex: none; min-width: max-content; }
+
+
+/* ------------------------------------------------------------------------------------------- right-click menus */
+.v3-context-menu {
+  position: fixed; z-index: 80; min-width: 220px; max-width: 320px; display: flex; flex-direction: column; padding: 4px;
+  border: 1px solid var(--border-default); border-radius: 10px; background: var(--bg-surface-raised); color: var(--text-primary);
+  box-shadow: var(--shadow-popover); font-size: 13px; animation: v3-lift-in var(--v3-quick) var(--v3-ease-out);
+}
+.v3-context-menu [role="menuitem"] {
+  width: 100%; display: flex; align-items: center; gap: 10px; min-height: 30px; padding: 0 10px; border: 0; border-radius: 6px;
+  background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer;
+}
+.v3-context-menu [role="menuitem"]:is(:hover, :focus-visible):not(:disabled) { background: var(--bg-surface-hover); outline: none; }
+.v3-context-menu [role="menuitem"]:focus-visible { box-shadow: inset 0 0 0 2px var(--brand-accent); }
+.v3-context-menu [role="menuitem"]:disabled { opacity: 0.45; cursor: not-allowed; }
+.v3-context-menu-label { flex: 1; min-width: 0; }
+.v3-context-menu-keys { color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
+.v3-context-menu-gap { width: 16px; flex: none; }
+.v3-context-menu-line { height: 1px; margin: 4px 6px; background: var(--border-subtle); }

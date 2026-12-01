@@ -432,3 +432,81 @@
 /* A message waits in the band between the photo and the sheet, so its card is compact there (its close button keeps
    its 48 px touch target): two lines fit without lying over the photo. */
 .v3-shell[data-layout="phone"][data-place="edit"] .v3-message { padding: 0 0 0 12px; align-items: center; font-size: 0.87em; line-height: 1.25; }
+
+/* ------------------------------------------------------------------------------------------- the simplified photo bar
+   Owner's vision board (signed off 1 Dec): one calm line under the photo. The status words sit on the left, quiet and
+   cut short with "…" when there is no room (their full text is the title); the controls sit in the middle:
+   After | Before · Compare | − level + | Grid | View ▾. The View panel holds the rarer tools; Full screen is in the top bar.
+   The bar is short enough not to wrap on a computer or a tablet either way up, so the old narrow-row rules step aside. */
+.v3-edit-place:not([data-sheet]) .v3-photo-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 0 12px; min-height: 44px; padding: 2px 12px;
+}
+.v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-status {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text-secondary); font-size: 12px;
+}
+.v3-edit-place:not([data-sheet]) .v3-photo-row .v3-picture-tools {
+  display: flex !important; flex: none; flex-wrap: nowrap; justify-content: center; align-items: center; gap: 4px; margin: 0;
+}
+.v3-edit-place:not([data-sheet]) .v3-photo-row .v3-canvas-toolbar { flex: none; flex-wrap: nowrap; }
+.v3-edit-place:not([data-sheet]) .v3-photo-row .v3-canvas-rule { display: block; }
+.v3-edit-place:not([data-sheet]) .v3-photo-row [data-testid="v3-before"] { margin-left: 0; }
+.v3-edit-place:not([data-sheet]) .v3-photo-row .v3-row-more { display: none; }
+
+/* After | Before: one segmented pair; the one shown is raised, bold and outlined (never colour alone). */
+.v3-segmented { display: inline-flex; flex: none; gap: 2px; padding: 2px; border-radius: 10px; background: var(--bg-input); border: 1px solid var(--border-subtle); }
+.v3-segment {
+  min-height: 28px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: transparent;
+  color: var(--text-secondary); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.v3-segment:hover:not(:disabled) { color: var(--text-primary); }
+.v3-segment[aria-pressed="true"] { background: var(--bg-surface-raised); color: var(--text-primary); font-weight: 800; border-color: var(--border-default); }
+.v3-segment:disabled { opacity: 0.45; cursor: not-allowed; }
+.v3-shell:is([data-layout="tablet"], [data-layout="phone"], [data-input="touch"], [data-input="pen"]) .v3-segment { min-height: 40px; padding: 0 14px; }
+
+/* The level between − and +: "Fit" or "100%", and a menu of Fit, 100%, 200% and Zoom to eye. */
+.v3-edit-place .v3-canvas-zoom .v3-zoom-level { min-width: 4.2em; font-family: inherit; font-weight: 700; }
+
+/* View ▾ and its panel: opens upwards from the bar, closes on Esc or a press outside. */
+.v3-view-menu-wrap { position: relative; display: inline-flex; }
+.v3-view-panel {
+  position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 30; min-width: 240px; display: flex; flex-direction: column; gap: 2px;
+  padding: 6px; border-radius: 10px; border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: var(--shadow-popover);
+}
+.v3-view-panel[hidden] { display: none; }
+.v3-view-item {
+  display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 0 10px; border: 0; border-radius: 8px;
+  background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; text-align: start; cursor: pointer;
+}
+.v3-view-item:hover:not(:disabled) { background: var(--bg-surface-hover); }
+.v3-view-item:disabled { opacity: 0.45; cursor: not-allowed; }
+.v3-view-item[aria-pressed="true"] { font-weight: 800; }
+.v3-view-item::after { content: "✓" / ""; margin-left: auto; font-weight: 800; visibility: hidden; }
+.v3-view-item[aria-pressed="true"]::after { visibility: visible; }
+.v3-view-select { display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 10px; font-size: 13px; }
+.v3-view-select select {
+  flex: 1; min-height: 30px; border-radius: 8px; border: 1px solid var(--border-default); background: var(--bg-input); color: var(--text-primary); font: inherit; padding: 0 6px;
+}
+.v3-shell:is([data-layout="tablet"], [data-input="touch"], [data-input="pen"]) :is(.v3-view-item, .v3-view-select) { min-height: 44px; }
+
+/* Full screen in the top bar, left of Undo and Redo. */
+.v3-tool-slot { display: contents; }
+.v3-full-screen-top[aria-pressed="true"] { box-shadow: inset 0 0 0 2px var(--brand-accent); }
+
+/* ------------------------------------------------------------------------------------------- the Edit panel's frame
+   Owner's vision board (1 Dec): the tabs stay at the top and the histogram at the foot, always shown on a computer and
+   tablet; the tool you are using scrolls in between. Both are sticky inside the dock's own scroll (its padding is 16 px). */
+.v3-photo-panel.is-docked > .v3-edit-tabs {
+  position: sticky; top: -16px; z-index: 2; margin: -16px -16px 0; padding: 6px 8px 0; background: var(--bg-surface);
+}
+.v3-photo-panel.is-docked > .v3-histogram.is-fixed {
+  position: sticky; bottom: -16px; z-index: 2; margin: auto -16px -16px; padding: 8px 16px 10px; background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+}
+.v3-photo-panel.is-docked { min-height: 100%; }
+.v3-histogram.is-fixed .v3-histogram-head { min-height: 0; }
+.v3-histogram.is-fixed .v3-histogram-key { margin-top: 2px; }
+.v3-histogram.is-slim { padding: 4px 12px 6px; border-top: 1px solid var(--border-subtle); }
+.v3-histogram.is-slim .v3-histogram-words { margin-top: 2px; }
+.v3-histogram-switch { padding: 0 0 8px; }
+/* The After | Before pair says which is shown, so the separate "After" word beside the status is for screen readers only. */
+.v3-photo-row .v3-view-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
