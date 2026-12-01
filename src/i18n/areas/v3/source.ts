@@ -42,6 +42,7 @@ import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 import { accountMenu } from './accountMenu';
+import { combine } from './combine';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
 export type DraftLanguage = 'cy' | 'gd' | 'ga' | 'fr' | 'de' | 'es' | 'nl' | 'it' | 'pt' | 'da' | 'sv' | 'nb' | 'fi' | 'is';
@@ -428,4 +429,6 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
+  // Choose › Combine…: a panorama or a focus stack made into a new photo (owner, 1 Dec 2026: V2's good features in V3).
+  ...combine,
 };

@@ -37,6 +37,8 @@ export interface V3Settings {
   controls: ControlsProfile;
   /** Edit my best: Auto edits every pick in the background (on), or edit by hand with Auto per photo (off). Remembered. */
   autoEditAll: boolean;
+  /** Choose › Combine… (panorama and focus stack): a preview, off until the person turns it on in Settings. */
+  combinePhotos: boolean;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: V3Settings = {
   gestures: { swipe: true, pinch: true, doubleTap: true, hold: true, twoFingerTap: true },
   controls: DEFAULT_CONTROLS,
   autoEditAll: true,
+  combinePhotos: false,
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -76,6 +79,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     },
     controls: value.controls === undefined ? d.controls : sanitiseControls(value.controls),
     autoEditAll: bool(value.autoEditAll, d.autoEditAll),
+    combinePhotos: bool(value.combinePhotos, d.combinePhotos),
   };
 }
 

@@ -130,7 +130,7 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
 
 const KIND_TITLE: Record<V3JobKind, () => string> = {
   import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo, share: () => T.jobShare,
-  'learn-style': () => T.styleJobName, batch: () => T.chSelectionLabel,
+  'learn-style': () => T.styleJobName, batch: () => T.chSelectionLabel, merge: () => T.combineJob,
 };
 
 /** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
@@ -164,6 +164,8 @@ function engineSummary(job: V3Job): string {
   if (job.kind === 'learn-style') return job.status === 'stopped' ? say('styleStoppedAt', { done: job.done, total: job.total }) : T.styleJobDone;
   // Several photos changed at once (Set subject…, Apply edits to selected…): how many; its notes say what.
   if (job.kind === 'batch') return say('bulkReceipt', { count: job.total });
+  // A photo made from several (a panorama, a focus stack): one new photo, or nothing; its notes and item say the rest.
+  if (job.kind === 'merge') return job.status === 'stopped' ? T.combineStopped : failed > 0 ? T.combineNotAdded : T.combineAdded;
   return say('jobOf', { done: job.done, total: job.total });
 }
 
@@ -202,7 +204,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
       const part = Number.isFinite(raw.part) && raw.part! > 0 && done < total ? Math.min(0.99, raw.part!) : 0;
       jobs.push({
         id: raw.id, title, state, done: done + part, total, status,
-        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style', canPause: raw.kind === 'edit-best',
+        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style' || raw.kind === 'merge', canPause: raw.kind === 'edit-best',
       });
       continue;
     }
@@ -231,7 +233,8 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
         ...(cloud ? [cloudSummary(cloud)] : []),
       ],
       items: [
-        ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
+        // A photo made from several gives its reason in words already (why nothing was made, and about which photo).
+        ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? (raw.kind === 'merge' && item.message ? item.message : failedReason) })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
         // Made on this device after the service could not: named with the service's own reason, never dropped.
         ...(cloud?.fellBack ?? []).map((item) => ({ photoId: item.id, name: item.name, reason: say('jobCloudFellBack', { reason: item.reason }) })),

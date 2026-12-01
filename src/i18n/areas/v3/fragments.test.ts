@@ -41,10 +41,12 @@ import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
 import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
+import { combine } from './combine';
+import { combineDrafts } from './combineDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, combine };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -130,4 +132,21 @@ test('Offline words: every language drafts every key with the same {placeholders
   for (const text of Object.values(offline)) assert.doesNotMatch(text, /error|failed|\bV[23]\b/i);
   assert.match(offline.offlineOwnAi, /still work/);
   assert.match(offline.offlineSource, /this device work/);
+});
+
+test('Combine words (panorama, focus stack): every language drafts every key with the same {placeholders}; nothing overstates', () => {
+  for (const [code, words] of Object.entries(combineDrafts)) {
+    for (const [key, source] of Object.entries(combine)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).combineButton, combineDrafts.fr.combineButton);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).combinePanorama, 'Panorama');
+  // Every line that ends a run says the originals are untouched; nothing claims made-up or improved detail.
+  for (const key of ['combineAdded', 'combineNotAdded', 'combineStopped', 'combineDonePanorama', 'combineDoneStack', 'combineUndone'] as const) {
+    assert.match(combine[key], /original photos are untouched/);
+  }
+  for (const text of Object.values(combine)) assert.doesNotMatch(text, /enhanc|perfect|\bAI\b|\bV[23]\b/i);
 });

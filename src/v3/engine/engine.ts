@@ -16,7 +16,7 @@
  */
 import type {
   V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
-  V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
+  V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Made, V3MergeSource, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
@@ -685,6 +685,82 @@ export function createV3Engine(): V3Engine {
     rec.urgent = true;
     queueEdit(rec, true);
     return rec.id;
+  };
+
+  // ---------------------------------------------------------------- photos made from several (panorama, focus stack)
+
+  /**
+   * A full-size picture for combining photos: an original's own file, or a RAW's full-size develop from its sensor data
+   * (the export's develop, in turn with the other full-size work). Never a review preview or a RAW's embedded JPEG: a RAW
+   * that cannot be developed here is refused, with the export's own reason.
+   */
+  const mergeSource = async (id: string, signal?: AbortSignal): Promise<V3MergeSource> => {
+    const rec = byId.get(id);
+    if (!rec || disposed || rec.photo.stage !== 'measured') throw new Error('msgMergeCannotRead');
+    // A copy is the same original file: its own edits are not carried into the new photo.
+    const root = rec.copyOf ?? rec;
+    signal?.throwIfAborted();
+    if (root.kind === 'heic' || root.kind === 'unsupported') throw new Error('msgMergeCannotRead');
+    if (root.kind !== 'raw') return { kind: 'picture', blob: await bytesOf(root) };
+    if (!canDevelopRaw) throw new Error('msgExportNeedsRawDecoder');
+    return runHeavy(HEAVY.exportFile, async () => {
+      signal?.throwIfAborted();
+      const opened = await developSource(root, true);
+      if (!('buffer' in opened.source) || !opened.fromSensor) throw new Error('msgExportRawFailed');
+      return { kind: 'rgb16', buffer: opened.source.buffer };
+    });
+  };
+
+  /** A photo made from several joins the session like an added file, placed right after the last of its sources. */
+  const addMade = (file: File, made: V3Made): string | null => {
+    if (disposed) return null;
+    const id = admitOne(file);
+    const rec = id ? byId.get(id) : undefined;
+    if (!rec) return null;
+    rec.photo = { ...rec.photo, made: { ...made, fromIds: [...made.fromIds], from: [...made.from] } };
+    const sources = made.fromIds.map((sid) => byId.get(sid)).filter((source): source is Rec => !!source && source !== rec);
+    const last = sources.reduce<Rec | null>((at, source) => (!at || recs.indexOf(source) > recs.indexOf(at) ? source : at), null);
+    if (last) {
+      const lastCopy = copiesOf(last.copyOf ?? last).pop();
+      const after = lastCopy && recs.indexOf(lastCopy) > recs.indexOf(last) ? lastCopy : last;
+      recs.splice(recs.indexOf(rec), 1);
+      recs.splice(recs.indexOf(after) + 1, 0, rec);
+      rec.order = after.order + 0.5;
+    }
+    changed();
+    return rec.id;
+  };
+
+  /** Let go of one record and everything held for it (removeMade only: a made photo and its copies). */
+  const dropRec = (rec: Rec) => {
+    if (rec.renderTimer) { clearTimeout(rec.renderTimer); rec.renderTimer = null; }
+    closeBitmap(rec.exact);
+    rec.exact = null;
+    const queued = editQueue.indexOf(rec.id);
+    if (queued >= 0) editQueue.splice(queued, 1);
+    const measuring = measureQueue.indexOf(rec);
+    if (measuring >= 0) measureQueue.splice(measuring, 1);
+    if (inPipeline.delete(rec.id)) pipeline.remove(rec.id);
+    screens.delete(rec.id);
+    noScreen.delete(rec.id);
+    if (focusId === rec.id) focusId = null;
+    for (const value of [rec.photo.thumbUrl, rec.photo.screenUrl, ...Object.values(rec.photo.edit)]) {
+      if (typeof value === 'string' && value.startsWith('blob:')) revoke(value);
+    }
+    const at = recs.indexOf(rec);
+    if (at >= 0) recs.splice(at, 1);
+    byId.delete(rec.id);
+    keys.delete(rec.key);
+  };
+
+  const removeMade = (id: string): boolean => {
+    const rec = byId.get(id);
+    if (!rec || disposed || !rec.photo.made || rec.copyOf) return false;
+    if (rec.photo.stage === 'arriving') return false;
+    for (const one of [...copiesOf(rec), rec]) dropRec(one);
+    scheduleRegroup();
+    changed();
+    return true;
   };
 
   /** Remembered copies of an original come back once it has been measured (they share its measures). */
@@ -2786,7 +2862,7 @@ export function createV3Engine(): V3Engine {
   const stopJob = (jobId: string) => {
     const job = jobs.get(jobId);
     if (!job || isFinished(job)) return;
-    if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style') { exportStops.get(jobId)?.abort(); return; }
+    if (job.kind === 'export' || job.kind === 'video' || job.kind === 'share' || job.kind === 'learn-style' || job.kind === 'merge') { exportStops.get(jobId)?.abort(); return; }
     if (job.kind === 'edit-best') {
       // Stop after the photo being edited: the rest leave the queue (their decisions and picks are untouched).
       const follow = jobPhotos.get(jobId);
@@ -3182,6 +3258,9 @@ export function createV3Engine(): V3Engine {
     copyEditTo,
     setSubjectNames,
     makeCopy,
+    mergeSource,
+    addMade,
+    removeMade,
     proxy,
     screenPreview,
     focusCrop,

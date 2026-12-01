@@ -194,6 +194,12 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
           onChange={(on) => setPrewarm(savePrewarmEnabled(on))} />
       </section>
 
+      <section className="v3-settings-section" aria-labelledby="v3-set-combine">
+        <h3 id="v3-set-combine">{T.combineJob}</h3>
+        <Switch label={T.combineSettingsSwitch} hint={T.combineSettingsNote} checked={settings.combinePhotos} testId="v3-combine-switch"
+          onChange={(combinePhotos) => updateSettings((now) => ({ ...now, combinePhotos }))} />
+      </section>
+
       <PacksSection open={open} />
 
       {learningSection}
