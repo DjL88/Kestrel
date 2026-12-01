@@ -52,6 +52,7 @@ test('release CI stops on a missing pack file; the PR desktop build does not', (
 // about 67 MB of lists the app never read from it, and the size in the build log left them out.
 const sha = (n) => String(n).repeat(64).slice(0, 64);
 const reviewList = {
+  notices: { keep: ['docs/notices/rfdetr.txt', 'docs/notices/licences/Apache-2.0.txt'], held: ['docs/notices/bioclip2.txt'] },
   files: [
     { pack: 'keep', file: 'keep.onnx', sha256: sha(1), bytes: 100 },
     { pack: 'held', file: 'held.onnx', sha256: sha(2), bytes: 1000, pending: true },
@@ -115,9 +116,9 @@ test('the build removes files of packs it does not carry from public/models and 
     assert.equal(env.VITE_PACKS_IN_RESOURCES, '1');
     assert.equal(existsSync(join(folder, 'held-list.json')), false);
     assert.equal(existsSync(join(folder, 'keep.onnx')), true);
-    // The carried pack is staged as an installer resource; nothing of the held-back pack is.
+    // The carried pack is staged as an installer resource with its licence and notices; nothing of the held-back pack is.
     const { readdirSync } = await import('node:fs');
-    assert.deepEqual(readdirSync(resourceFolder).sort(), ['README.md', 'keep.onnx']);
+    assert.deepEqual(readdirSync(resourceFolder).sort(), ['Apache-2.0.txt', 'README.md', 'THIRD-PARTY-MODELS.md', 'keep.onnx', 'rfdetr.txt']);
     assert.ok(lines.some((m) => m.includes('keep (0.0 MB of pack files, as installer resources)')), lines.join('\n'));
   } finally {
     rmSync(folder, { recursive: true, force: true });
@@ -150,7 +151,7 @@ test('the embed limit holds back BioCLIP 2 only when packs are embedded; as inst
   const folder = mkdtempSync(join(tmpdir(), 'desktop-packs-embed-'));
   const resourceFolder = mkdtempSync(join(tmpdir(), 'desktop-pack-resources-embed-'));
   try {
-    const list2 = { files: [{ ...reviewList.files[0] }, { pack: 'big', file: 'big.onnx', sha256: sha(4), bytes: 200 }] };
+    const list2 = { notices: { ...reviewList.notices, big: ['docs/notices/sam2.txt'] }, files: [{ ...reviewList.files[0] }, { pack: 'big', file: 'big.onnx', sha256: sha(4), bytes: 200 }] };
     for (const entry of list2.files) writeFileSync(join(folder, entry.file), Buffer.alloc(entry.bytes));
     const asked = [];
     const fetchFiles = async (entries) => { asked.push(...entries.map((e) => e.file)); return { present: new Set(entries.map((e) => e.file)), problems: [] }; };

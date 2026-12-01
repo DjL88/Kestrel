@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { desktopPackUpstream } from './build-desktop-guard.mjs';
 import { DEFAULT_HOST, completePacks, fetchList, readList } from './fetch-bundled-models.mjs';
-import { PACK_RESOURCE_DIR, stagePackResources } from './pack-resources.mjs';
+import { PACK_RESOURCE_DIR, readPackNotices, stagePackResources } from './pack-resources.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -108,7 +108,8 @@ export function carriedBytes(entries, bundledPacks) {
  * asked to ship inside it (1 Dec 2026). A pending file only leaves its pack a download, and the build says so.
  */
 export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1', folder = join(root, 'public', 'models'), resourceFolder = PACK_RESOURCE_DIR, fetchFiles = fetchList, listText, embedLimit = null } = {}) {
-  const packList = readList(listText ?? readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8'));
+  const text = listText ?? readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8');
+  const packList = readList(text);
   // The carried packs are installer resources here (stagePackResources below), so no limit applies by default; a caller
   // that embeds packs in the web files passes EMBED_LIMIT_BYTES, and a pack with a larger file is held back (a download).
   const tooLarge = packsTooLargeToEmbed(packList, embedLimit);
@@ -129,7 +130,8 @@ export async function prepareDesktopPacks(env = process.env, log = console, { st
   }
   // The carried packs become installer resources (one copy per installer, read from disk); the web build strips them
   // from the app's embedded files (scripts/pack-resources.mjs).
-  const staged = stagePackResources(packList, bundledPacks, folder, resourceFolder);
+  // Each carried pack's licence and notice files go beside it (models/desktop-packs.json "notices").
+  const staged = stagePackResources(packList, bundledPacks, folder, resourceFolder, readPackNotices(text));
   for (const file of staged.removed) log.log(`Removed ${file} from the installer resources: it is not a pack file this installer carries.`);
   log.log(`Optional packs in this installer: ${bundledPacks.length ? bundledPacks.join(', ') : 'none'} (${megabytes(carriedBytes(packList, bundledPacks))} MB of pack files, as installer resources). Any others stay downloads.`);
   return desktopPackEnv(bundledPacks, env);
