@@ -23,6 +23,9 @@ ARG VITE_ONEDRIVE_CLIENT_ID=
 # Model packs and updates: the models bucket and the public manifest key (scripts/build-desktop-guard.mjs RELEASE_MODEL_SOURCE).
 ARG VITE_KESTREL_MODEL_BASE_URL=https://storage.googleapis.com/kestrel-hosting-kestrel-models
 ARG VITE_KESTREL_MODEL_KEYS=kestrel-2026-11=fRgITdAJPfCXpyEJ7DZml8316QBUgNlPsc3TPw07ZUw=
+# Cloud processing (services/processing, deployed 1 Dec 2026 with the owner's approval): only suggests the address in
+# Settings › Cloud processing. Cloud stays off until the person switches it on, and every save still asks first.
+ARG VITE_INFLIGHT_PROCESSING_URL=https://inflight-processing-yfzmbwvixq-nw.a.run.app
 # G10: the image has no .git (.dockerignore), so the commit comes in as a build argument. With KESTREL_RELEASE=1 the build
 # fails closed if it is missing or malformed (scripts/build-provenance.mjs); Cloud Build passes both (.cloudbuild/v2proto.yaml).
 ARG KESTREL_BUILD_REVISION
