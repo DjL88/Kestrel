@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   confirmCloudJob, consentCoversPlan, DEFAULT_PROCESSING_SETTINGS, normaliseOutput, parseProcessingEndpoint,
   parseProcessingSettings, parseServiceAbout, planProcessingJob, receiptText, type ProcessingFile, type ProcessingServiceAbout,
-  breakEven, CLOUD_MARGIN, cloudConsentText, isLoopbackEndpoint, PROCESSING_PROTOCOL,
+  breakEven, CLOUD_MARGIN, cloudConsentPoints, cloudConsentText, isLoopbackEndpoint, PROCESSING_PROTOCOL,
 } from './processingTarget';
 
 const ON = { cloudEnabled: true, endpoint: 'https://process.example.test' };
@@ -165,4 +165,11 @@ test('the service answer carries its concurrency and limits, with safe defaults'
 test('a receipt says how many were made on this device after the cloud could not', () => {
   assert.equal(receiptText({ place: 'cloud', kind: 'export', sent: 3, returned: 3, failed: [], copiesDeletedConfirmed: 3, notSent: 0, cancelled: false, fellBack: 1 }),
     'Ran in the cloud: 3 files sent, 2 returned, 1 made on this device instead, originals untouched, copies deleted from the service.');
+});
+
+test('the consent words come as short points, the question first, and join into the same text', () => {
+  const points = cloudConsentPoints('export', 2, 96_000_000, 1);
+  assert.match(points[0], /^Send 2 original RAW files \(96 MB\).*\?$/);
+  assert.equal(points.at(-1), '1 chosen photo cannot go to the cloud and will not be sent.');
+  assert.equal(cloudConsentText('export', 2, 96_000_000, 1), points.join(' '));
 });

@@ -347,8 +347,8 @@ function estimateCloudJob(files: ProcessingFile[], output: ProcessingOutput, byt
 
 export const PROCESSING_CONSENT_VERSION = 1;
 
-/** The words shown before a cloud job. Plain, specific, and nothing promised that the app cannot check. */
-export function cloudConsentText(kind: ProcessingJobKind, files: number, bytes: number, stayingBehind = 0): string {
+/** The words shown before a cloud job, one short point each (the confirmation shows them as a list). */
+export function cloudConsentPoints(kind: ProcessingJobKind, files: number, bytes: number, stayingBehind = 0): string[] {
   const job = kind === 'develop' ? 'develop full-size 16-bit copies of' : 'export';
   const parts = [
     `Send ${plural(files, 'original RAW file')} (${sizeInWords(bytes)}) to the InFlight processing service to ${job} them?`,
@@ -357,7 +357,12 @@ export function cloudConsentText(kind: ProcessingJobKind, files: number, bytes: 
     'Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends (at the latest after 15 minutes), never listed, browsed or kept as a library. That is the service\'s statement; InFlight cannot check it for itself.',
   ];
   if (stayingBehind) parts.push(`${plural(stayingBehind, 'chosen photo')} cannot go to the cloud and will not be sent.`);
-  return parts.join(' ');
+  return parts;
+}
+
+/** The words shown before a cloud job. Plain, specific, and nothing promised that the app cannot check. */
+export function cloudConsentText(kind: ProcessingJobKind, files: number, bytes: number, stayingBehind = 0): string {
+  return cloudConsentPoints(kind, files, bytes, stayingBehind).join(' ');
 }
 
 // ---------------------------------------------------------------- per-job consent

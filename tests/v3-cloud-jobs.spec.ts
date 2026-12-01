@@ -82,18 +82,41 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
   // Off by default, with no address: the switch cannot even be turned on yet.
   await openSettings(page);
   const section = page.getByTestId('v3-cloud-settings');
+  // The address comes first; until there is one, the switch says what it needs.
+  const address = page.getByTestId('v3-cloud-address');
+  const cloudSwitch = page.getByTestId('v3-cloud-switch');
+  expect(await address.evaluate((a, s) => !!(a.compareDocumentPosition(s) & Node.DOCUMENT_POSITION_FOLLOWING), await cloudSwitch.elementHandle())).toBe(true);
+  await expect(cloudSwitch).not.toBeChecked();
+  await expect(cloudSwitch).toBeDisabled();
+  await expect(section).toContainText('Enter the service address to switch this on.');
+  await address.fill(endpoint);
+  await address.blur();
   await expect(section).toContainText('Off: everything runs on this device.');
-  await expect(page.getByTestId('v3-cloud-switch')).not.toBeChecked();
-  await expect(page.getByTestId('v3-cloud-switch')).toBeDisabled();
-  await page.getByTestId('v3-cloud-address').fill(endpoint);
   await page.getByTestId('v3-cloud-token').fill(TOKEN);
   await page.getByTestId('v3-cloud-check').click();
   await expect(page.getByTestId('v3-cloud-status')).toHaveText('Service ready: 2 photos at once');
-  await page.getByTestId('v3-cloud-switch').check();
+  await cloudSwitch.check();
+  // Typing a briefly invalid address does not switch cloud off; leaving the field with one does, and says why.
+  await address.fill('http://exa');
+  await expect(cloudSwitch).toBeChecked();
+  await address.blur();
+  await expect(cloudSwitch).not.toBeChecked();
+  await expect(page.getByTestId('v3-cloud-switched-off')).toHaveText('Cloud processing is off: that address is not one InFlight can use (https, or http on this computer).');
+  await address.fill(endpoint);
+  await address.blur();
+  await expect(page.getByTestId('v3-cloud-switched-off')).toHaveCount(0);
+  await cloudSwitch.check();
   await page.keyboard.press('Escape');
   expect(sent.filter((s) => !s.startsWith('GET /v1/about')), 'nothing but the service\'s own description so far').toEqual([]);
 
   await toShareWithRaws(page);
+  // Closing the confirmation without choosing starts nothing, and says so.
+  await page.getByTestId('v3-share-save').click();
+  await expect(page.getByTestId('v3-cloud-confirm')).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-cloud-confirm')).toBeHidden();
+  await expect(page.getByText('Nothing was saved, nothing was sent.')).toBeVisible();
+  expect(downloads).toHaveLength(0);
   // The first RAW sent fails on the service: it must be made on this device instead.
   seen.failNext = 1;
   await page.getByTestId('v3-share-save').click();
@@ -122,7 +145,7 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
   await receipts.getByTestId('v3-jobs-done').locator(':scope > summary').click();
   await expect(receipts.getByTestId('v3-receipt').first()).toContainText('1 in the cloud, 2 on this device');
   await receipts.getByText(/^\d+ photos?$/).first().click();
-  await expect(receipts).toContainText('Made on this device: the cloud could not (The service could not process this photo.)');
+  await expect(receipts).toContainText('Made on this device instead. The cloud service said: The service could not process this photo.');
   expect(errors).toEqual([]);
 });
 

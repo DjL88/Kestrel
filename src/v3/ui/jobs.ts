@@ -190,7 +190,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
         // Made on this device after the service could not: named with the service's own reason, never dropped.
-        ...(cloud?.fellBack ?? []).map((item) => ({ photoId: item.id, name: item.name, reason: `${T.jobCloudFellBack} (${item.reason})` })),
+        ...(cloud?.fellBack ?? []).map((item) => ({ photoId: item.id, name: item.name, reason: say('jobCloudFellBack', { reason: item.reason }) })),
       ],
       failed: raw.status === 'failed' || failed.length > 0 || savedNothing,
       ...(saved?.where ? { reveal: saved.where } : {}),

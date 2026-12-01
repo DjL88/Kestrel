@@ -57,6 +57,6 @@ test('the Jobs receipt says where photos ran and names each one made here after 
   };
   const { receipts } = contractJobs({ jobs: [job] } as unknown as V3Snapshot);
   assert.ok(receipts[0].notes.includes('1 in the cloud, 2 on this device'));
-  assert.deepEqual(receipts[0].items, [{ photoId: 'b', name: 'b.NEF', reason: `${T.jobCloudFellBack} (The service is busy. Try again later.)` }]);
+  assert.deepEqual(receipts[0].items, [{ photoId: 'b', name: 'b.NEF', reason: 'Made on this device instead. The cloud service said: The service is busy. Try again later.' }]);
   assert.equal(receipts[0].failed, false, 'made on this device is not a failure');
 });
