@@ -39,7 +39,8 @@ test('the canvas: dark with a dot grid, the frame label, the photo with a shadow
   // Every state change keeps every button where it was, at the same width.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
   const start = await toolPositions(page);
-  expect(start.length).toBeGreaterThan(8);
+  // The simplified bar (vision board, 1 Dec): After | Before, Compare, − level +, Grid, View.
+  expect(start.length).toBeGreaterThanOrEqual(7);
   const same = async (why: string) => expect(await toolPositions(page), why).toEqual(start);
   await page.getByTestId('v3-grid-toggle').click();
   await same('grid on');
@@ -48,15 +49,21 @@ test('the canvas: dark with a dot grid, the frame label, the photo with a shadow
   await same('zoomed to 100%');
   await page.getByTestId('v3-zoom-in').click();
   await same('zoomed in');
+  await page.getByTestId('v3-zoom-percent').click();
   await page.getByTestId('v3-zoom-fit').click();
   await page.getByTestId('v3-compare').click();
   await expect(page.getByTestId('v3-compare-range')).toBeVisible();
   await same('compare line on');
   await page.getByTestId('v3-compare').click();
+  await page.getByTestId('v3-view-menu').click();
   await page.getByTestId('v3-shapes').click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('v3-view-panel')).toBeHidden();
   await same('shapes shown (Marks off now enabled)');
   await page.keyboard.press('m');
+  await page.getByTestId('v3-view-menu').click();
   await page.getByTestId('v3-focus-mode').click();
+  await page.keyboard.press('Escape');
   await expect(page.getByTestId('v3-dock-panel')).toBeHidden();
   const focused = await toolPositions(page);
   expect(focused.map((t) => t.id)).toEqual(start.map((t) => t.id));
@@ -101,8 +108,6 @@ test('full screen: the photo fills the screen, and the same button or Esc leaves
   const canvas = (await page.getByTestId('v3-edit-canvas').boundingBox())!;
   const view = page.viewportSize()!;
   expect(canvas.width).toBeGreaterThanOrEqual(view.width - 2);
-  // Its word changes to Exit inside the room it always keeps (both words are laid out, one hidden).
-  await expect(button.locator('.v3-steady > span')).toHaveCount(2);
   await button.click();
   await expect.poll(() => page.evaluate(() => document.fullscreenElement === null)).toBe(true);
   // F enters, Esc (Back) leaves.
@@ -187,4 +192,23 @@ test('Bright parts on the Auto tab: Highlights and Whites, each one Undo step', 
   await expect(highlights).toHaveValue('-2');
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
   await expect(page.getByTestId('v3-tab-changed-adjust')).toHaveAttribute('data-on', 'true');
+});
+
+test('right-click on the photo: a menu at the pointer with its keys; Esc closes it; Zoom to 100% works from it', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name === 'phone', 'right-click is a mouse action; a long press keeps its own meaning (hold for Before)');
+  await openEdit(page, 2);
+  const canvas = page.getByTestId('v3-edit-canvas');
+  await canvas.click({ button: 'right' });
+  const menu = page.getByTestId('v3-photo-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitem')).toHaveCount(8);
+  await expect(page.getByTestId('v3-ctx-before')).toBeFocused(); // the first item takes focus, so the keys work at once
+  await expect(page.getByTestId('v3-ctx-copyEdit')).toContainText(/Ctrl\+Shift\+C|Cmd\+Shift\+C/);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(page.getByTestId('v3-edit')).toBeVisible(); // Esc closed only the menu
+  await canvas.click({ button: 'right' });
+  await page.getByTestId('v3-ctx-zoom100').click();
+  await expect(page.getByTestId('v3-zoom-level')).toHaveText('Zoom 100%');
+  await expect(menu).toHaveCount(0);
 });

@@ -135,7 +135,7 @@ export function SavedLine({ state, onRetry }: { state: SaveState | null; onRetry
   return <span className="v3-saved" role="status"><ShellIcon name="saved" size={16} />{state === 'saving' ? T.savedSaving : T.savedAll}</span>;
 }
 
-export function TopBar({ layout, place, counts, project, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, menu }: {
+export function TopBar({ layout, place, counts, project, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, menu, toolSlot }: {
   layout: ShellLayout;
   place: Place;
   counts: string | null;
@@ -147,6 +147,8 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
   onRetrySave?: () => void;
   undo: ReactNode;
   titleSlot: Ref<HTMLDivElement>;
+  /** Computer and tablet: the place's icon buttons left of Undo (Edit's Full screen). */
+  toolSlot?: Ref<HTMLDivElement>;
   primarySlot: Ref<HTMLDivElement> | null;
   /** The phone's ⋯ menu: the same account menu as the rail's foot. */
   menu: AccountMenuActions;
@@ -181,6 +183,7 @@ export function TopBar({ layout, place, counts, project, onBack, backLabel, save
       <div className="v3-topbar-slot" ref={titleSlot} />
       <div className="v3-topbar-end">
         <SavedLine state={saveState} onRetry={onRetrySave} />
+        {toolSlot && <div className="v3-tool-slot" ref={toolSlot} />}
         {undo}
         <div className="v3-primary-slot" ref={primarySlot} data-testid="v3-primary-slot" />
       </div>

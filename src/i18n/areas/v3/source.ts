@@ -7,6 +7,7 @@
  * `choose.ts`, `edit.ts`, `adjust.ts`, `tools.ts`, `export.ts`), spread in at the end, so packages never edit the same
  * lines. A fragment exports its British English words and `<name>Drafts` for every full language (see `FragmentDrafts`).
  */
+import { photoBar } from './photoBar';
 import { edit } from './edit';
 import { places } from './places';
 import { choose } from './choose';
@@ -462,4 +463,5 @@ export const source = {
   ...reopenWords,
   // Export › Send to a client for picks (Pro).
   ...clientPicksWords,
+  ...photoBar,
 };

@@ -64,9 +64,11 @@ import { commandSearch } from './commandSearch';
 import { commandSearchDrafts } from './commandSearchDrafts';
 import { clientPicksWords } from './clientPicksWords';
 import { clientPicksWordsDrafts } from './clientPicksWordsDrafts';
+import { photoBar } from './photoBar';
+import { photoBarDrafts } from './photoBarDrafts';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords, settingsTabs, clientPicksWords };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch, reopenWords, settingsTabs, clientPicksWords, photoBar };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -253,4 +255,15 @@ test('Send to a client for picks: every language drafts every key with the same 
   }
   assert.match(clientPicksWords.clientConsent, /originals never leave this device/);
   assert.match(clientPicksWords.clientConsent, /no camera details or location/);
+});
+
+test('Photo bar words: every language drafts every key', () => {
+  for (const [code, words] of Object.entries(photoBarDrafts)) {
+    for (const [key, source] of Object.entries(photoBar)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).viewMenu, 'View');
 });
