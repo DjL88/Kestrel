@@ -47,6 +47,22 @@ export function subjectLine(photo: Pick<V3Photo, 'found' | 'subjectName'>, names
   return kind ? kindWord(kind) : null;
 }
 
+/**
+ * The name a tile shows in words, or null when no name is known (never the bare kind, so a shoot of birds is not "Birds" on
+ * every tile). A person's own name is plain. A model's name is a suggestion even at a high share (owner's rule: a guessed
+ * species is shown as a suggestion to confirm, never as fact): marked "?" (said as "Suggested"), and "Not sure" below the
+ * sure share. The title carries the whole name, since the tile cuts a long one short.
+ */
+export function tileSubject(photo: Pick<V3Photo, 'found' | 'subjectName'>, names: SpeciesNameIndex | undefined = speciesNameIndex()):
+  { name: string; mark: 'suggested' | 'not-sure' | null; title: string } | null {
+  const name = shownSubjectName(subjectNameOf(photo), names);
+  if (!name) return null;
+  if (name.source !== 'model') return { name: name.name, mark: null, title: name.name };
+  return name.sure
+    ? { name: name.name, mark: 'suggested', title: `${name.name}: ${T.tipSpeciesSure}` }
+    : { name: name.name, mark: 'not-sure', title: `${name.name}: ${T.tipSpeciesMayBe}` };
+}
+
 /** The name shown is a model's suggestion below the sure share (core/subjectKinds.ts SPECIES_SURE_SHARE): mark it "Not sure". A person's name is always sure; unknown stays unknown. */
 export function subjectUnsure(photo: Pick<V3Photo, 'found' | 'subjectName'>): boolean {
   const name = subjectNameOf(photo);
@@ -86,6 +102,7 @@ export function tileLabel(photo: V3Photo, selected = false, compact = false, bur
   const what = subjectLine(photo);
   if (what) parts.push(what);
   if (subjectUnsure(photo)) parts.push(T.foundNotSure);
+  else if (tileSubject(photo)?.mark === 'suggested') parts.push(T.foundSuggested);
   if (selected) parts.push(T.chSelectedMark);
   return parts.join(', ');
 }
@@ -119,6 +136,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const camera = cameraStars(photo);
   const yours = isYourChoice(photo);
   const ready = readinessBadge(photo);
+  const subject = tileSubject(photo);
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.pointerType === 'mouse' || !onMenu) return;
@@ -194,7 +212,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           ))}
           {!compact && <Stars rating={photo.rating} />}
         </span>
-        {(photo.decision || photo.picked || yours || ready || photo.noSubject || (!compact && photo.kind === 'raw')) && (
+        {(photo.decision || photo.picked || yours || ready || photo.noSubject || subject || (!compact && photo.kind === 'raw')) && (
           <span className="v3-tile-line v3-tile-badges">
             {photo.noSubject && <span className="v3-badge-word is-no-subject" data-testid="v3-no-subject"><Icon name="review" size={13} /><span>{T.chNoSubject}</span></span>}
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
@@ -208,6 +226,14 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             {ready && (
               <span className={`v3-badge-word v3-ready is-${ready.kind}`} title={T.tipReadiness} data-testid="v3-ready-badge" data-ready={ready.kind}>
                 <Icon name={ready.icon} size={13} /><span>{ready.word}</span>
+              </span>
+            )}
+            {/* The name gives way first when the row is short (cut with "…", whole in its title); the words after it stay whole. */}
+            {subject && (
+              <span className="v3-tile-subject" title={subject.title} data-testid="v3-tile-subject" data-mark={subject.mark ?? 'none'}>
+                <span className="v3-tile-subject-name">{subject.name}</span>
+                {subject.mark === 'suggested' && <span className="v3-tile-subject-mark" aria-hidden="true">?</span>}
+                {subject.mark === 'not-sure' && <span className="v3-tile-subject-mark">{T.foundNotSure}</span>}
               </span>
             )}
             {!compact && photo.kind === 'raw' && <span className="v3-source-mark">{T.chCameraPreview}</span>}
