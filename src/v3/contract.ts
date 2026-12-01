@@ -211,12 +211,14 @@ export interface V3SubjectResult {
   /** Share of the frame the subject covers, 0..1. */
   coverage: number;
   /**
-   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye:
-   * 'likely' when distinct, 'possible' when a rival or weak contrast leaves doubt (said as "check it"). Only where to
-   * look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not looked
-   * for (a subject too unsure for local edits, damaged input, or a result from before eyes were looked for).
+   * An eye inside the subject (core/eyeFinder.ts, model-free), as fractions 0..1 of the upright picture, for Zoom to eye.
+   * Only a distinct ('likely') eye is kept, and only one found inside a region known to be the animal (`within`: the SAM
+   * 2.1 outline, a model detector's box, the area round the AF point, or a compact classical subject; eyePoint.ts). Only
+   * where to look: never a claim that the eye is sharp or in focus. null = looked, none found; absent or undefined = not
+   * looked for (no such region, damaged input, or a result from before eyes were looked for). 'possible' and a missing
+   * `within` come only from results saved before 1 Dec 2026 and are not used.
    */
-  eye?: (V3Point & { confidence: 'likely' | 'possible' }) | null;
+  eye?: (V3Point & { confidence: 'likely' | 'possible'; within?: 'outline' | 'detector' | 'focus' | 'subject' }) | null;
 }
 
 export interface V3AutoResult {
