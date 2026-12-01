@@ -429,7 +429,7 @@ test('Settings: left-handed puts the places on the right; theme and text size ap
 test.describe('tablets', () => {
   test.use({ hasTouch: true, isMobile: true });
 
-  test('held sideways: the computer layout with 48 px targets; held upright: the phone layout', async ({ page }, testInfo) => {
+  test('held sideways: the computer layout with 48 px targets; held upright: the rail stays (Edit uses the sheet)', async ({ page }, testInfo) => {
     test.skip(testInfo.project.name === 'phone', 'tablet sizes are set here');
     await page.setViewportSize({ width: 1180, height: 820 });
     await open(page);
@@ -439,8 +439,9 @@ test.describe('tablets', () => {
     for (const button of await page.locator('.v3-rail-button').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-landscape-add.png` });
     await page.setViewportSize({ width: 820, height: 1180 });
-    await expect(shell).toHaveAttribute('data-layout', 'phone');
-    await expect(page.getByTestId('v3-tabbar')).toBeVisible();
+    await expect(shell).toHaveAttribute('data-layout', 'tablet');
+    await expect(page.locator('.v3-rail')).toBeVisible();
+    await expect(page.getByTestId('v3-tabbar')).toHaveCount(0);
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/tablet-portrait-add.png` });
   });
 });
