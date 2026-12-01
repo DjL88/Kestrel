@@ -49,6 +49,8 @@ import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 import { accountMenu } from './accountMenu';
+import { whiteBalance } from './whiteBalance';
+import { commandSearch } from './commandSearch';
 import { styleAreas } from './styleAreas';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
@@ -449,5 +451,7 @@ export const source = {
   ...accountMenu,
   // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
   ...shareSplit,
+  ...whiteBalance,
+  ...commandSearch,
   ...styleAreas,
 };

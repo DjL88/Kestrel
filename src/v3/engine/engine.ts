@@ -29,7 +29,7 @@ import { pairCaptures } from '../../core/capturePairs';
 import { extractMidRawPreview, extractRawPreview, extractSmallRawPreview, extractThumbRawPreview } from '../../core/nefPreview';
 import { EXIF_HEAD_BYTES } from '../../providers/rangeBlob';
 import { rangedMeasureInputs } from './rangedMeasure';
-import { closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
+import { asShotWhiteInBrowser, closeRegionDevelop, developRegionInBrowser, openRegionDevelop, RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { regionFor, regionSafe } from './regionDetail';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
@@ -177,6 +177,8 @@ interface Rec {
   subjects?: { classical: V3AutoResult; outline: V3AutoResult; classicalMask: string | null; outlineMask: string | null; offered: boolean };
   /** The late outline has been asked for (once per analysis). */
   outlineAsked?: boolean;
+  /** The RAW's as-shot white (`asShotWhite`), asked for once per file. */
+  asShot?: Promise<{ kelvin: number; duv: number } | null>;
 }
 
 const emptyEdit = (): V3EditState => ({
@@ -2427,6 +2429,14 @@ export function createV3Engine(): V3Engine {
     return { id, bitmap: reply.bitmap, width: reply.width, height: reply.height, edge: reply.edge, maskAlphas: reply.maskAlphas, stageKey: reply.stageKey };
   };
 
+  const asShotWhite = (id: string): Promise<{ kelvin: number; duv: number } | null> => {
+    const rec = byId.get(id);
+    const root = rec ? rec.copyOf ?? rec : null;
+    if (!root || root.kind !== 'raw' || root.photo.stage === 'unreadable') return Promise.resolve(null);
+    root.asShot ??= bytesOf(root).then((file) => asShotWhiteInBrowser(file)).catch(() => null);
+    return root.asShot;
+  };
+
   const focusCrop = async (id: string, size = FOCUS_CROP_SIZE, centre: V3Point | null = null): Promise<V3FocusCrop | null> => {
     const rec = byId.get(id);
     if (!rec || rec.photo.stage === 'unreadable' || typeof createImageBitmap !== 'function') return null;
@@ -3208,6 +3218,7 @@ export function createV3Engine(): V3Engine {
     makeCopy,
     proxy,
     screenPreview,
+    asShotWhite,
     focusCrop,
     detailTiles,
     cancelDetail,

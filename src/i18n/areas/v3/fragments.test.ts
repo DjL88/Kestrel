@@ -54,9 +54,13 @@ import { chooseParityDrafts } from './chooseParityDrafts';
 import { v3TextFor } from './index';
 import { projectsMore } from './projectsMore';
 import { projectsMoreDrafts } from './projectsMoreDrafts';
+import { whiteBalance } from './whiteBalance';
+import { whiteBalanceDrafts } from './whiteBalanceDrafts';
+import { commandSearch } from './commandSearch';
+import { commandSearchDrafts } from './commandSearchDrafts';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, finishTools, graphics, chooseParity, shareSplit, autoCorrect, placeNames, projectsMore, whiteBalance, commandSearch };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -191,4 +195,28 @@ test('Sort, Recently deleted and XMP words: every language drafts every key with
     }
   }
   assert.equal((v3TextFor('fr') as unknown as Record<string, string>).projectsDeletedRestore, 'Restaurer');
+});
+
+test('White balance words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(whiteBalanceDrafts)) {
+    for (const [key, source] of Object.entries(whiteBalance)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('de') as unknown as Record<string, string>).wbAsShot, whiteBalanceDrafts.de.wbAsShot);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).wbHeading, 'White balance');
+});
+
+test('Command search words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(commandSearchDrafts)) {
+    for (const [key, source] of Object.entries(commandSearch)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).cmdSearch, commandSearchDrafts.fr.cmdSearch);
+  assert.equal((v3TextFor('en-GB') as unknown as Record<string, string>).cmdSearch, 'Search commands');
 });
