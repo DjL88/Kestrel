@@ -32,6 +32,7 @@
     "journey:local": "tsx scripts/journey-local.ts",
     "golden-path": "node scripts/golden-path.mjs",
     "raw:wasm": "node scripts/build-raw-wasm.mjs",
+    "edit:wasm": "node scripts/build-edit-wasm.mjs",
     "release:dry-run": "tsx scripts/release/publish-dry-run.ts",
     "verify:site-editor": "node scripts/site/verify-deployment.mjs",
     "check:syntax": "node scripts/check-source-parse.mjs"
