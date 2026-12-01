@@ -40,7 +40,7 @@ import {
   type ChooseFilter, type ChooseSort,
 } from './filters';
 import {
-  applyStep, cullStateOf, historyFor, recordStep, recordingEngine, saveHistoryFor, takeRedo, takeUndo, type CullStep,
+  applyStep, cullStateOf, historyFor, keepLive, recordStep, recordingEngine, saveHistoryFor, takeRedo, takeUndo, type CullStep,
 } from './cullHistory';
 import { FocusCheck } from './FocusCheck';
 import { zoomStep } from './gestures';
@@ -331,10 +331,12 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
     stepUndecided(1, change.id);
   };
   const undoCull = (forward: boolean) => {
-    const taken = forward ? takeRedo(historyFor(engine)) : takeUndo(historyFor(engine));
-    if (!taken) { tell('info', forward ? T.chMsgNothingToRedo : T.chMsgNothingToUndo); return; }
-    saveHistoryFor(engine, taken.history);
     const now = new Map(engine.snapshot().photos.map((photo) => [photo.id, cullStateOf(photo)]));
+    // Steps for photos no longer here (another project opened) are dropped, never reported as undone.
+    const live = keepLive(historyFor(engine), new Set(now.keys()));
+    const taken = forward ? takeRedo(live) : takeUndo(live);
+    saveHistoryFor(engine, taken ? taken.history : live);
+    if (!taken) { tell('info', forward ? T.chMsgNothingToRedo : T.chMsgNothingToUndo); return; }
     applyStep(engine, taken.step, forward, (id) => now.get(id) ?? null);
     const count = taken.step.changes.length;
     if (count === 1) {

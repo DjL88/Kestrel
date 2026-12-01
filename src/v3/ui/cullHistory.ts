@@ -52,6 +52,24 @@ export function takeRedo(history: CullHistory): { step: CullStep; history: CullH
   return { step, history: { undo: [...history.undo, step], redo: history.redo.slice(0, -1) } };
 }
 
+/**
+ * Only the steps that still touch a photo here. Photo ids are never reused, so after the photos are cleared (another
+ * project opened, a new one started) the old steps name no photo at all: they are dropped rather than "undone", and a
+ * step that lost some of its photos keeps the rest. Undo then says "Nothing to undo" instead of claiming a change.
+ */
+export function keepLive(history: CullHistory, live: ReadonlySet<string>): CullHistory {
+  let changed = false;
+  const prune = (steps: readonly CullStep[]) => steps.flatMap((step) => {
+    const changes = step.changes.filter((change) => live.has(change.id));
+    if (changes.length === step.changes.length) return [step];
+    changed = true;
+    return changes.length ? [{ changes }] : [];
+  });
+  const undo = prune(history.undo);
+  const redo = prune(history.redo);
+  return changed ? { undo, redo } : history;
+}
+
 type CullEngine = Pick<V3Engine, 'setDecision' | 'setRating' | 'setPicked'>;
 
 /** Put one photo back to `target`, from `now`: the decision first (Set aside unpicks), then stars, then the pick. */

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { V3Decision, V3Engine, V3Photo } from '../contract';
 import {
-  CULL_HISTORY_LIMIT, EMPTY_CULL_HISTORY, applyStep, cullStateOf, historyFor, recordStep, recordingEngine, saveHistoryFor, takeRedo, takeUndo,
+  CULL_HISTORY_LIMIT, EMPTY_CULL_HISTORY, applyStep, cullStateOf, historyFor, keepLive, recordStep, recordingEngine, saveHistoryFor, takeRedo, takeUndo,
   type CullStep,
 } from './cullHistory';
 import { CHOOSE_FILTERS, MORE_FILTERS, STAR_FILTERS, filterCounts, matchesFilter, nextUndecided, photoStars, searchPhotos, sortPhotos } from './filters';
@@ -110,6 +110,26 @@ test('cull undo: 200 steps kept, as V2; the history lasts for the session per en
   assert.equal(historyFor(engine), EMPTY_CULL_HISTORY);
   saveHistoryFor(engine, history);
   assert.equal(historyFor(engine), history);
+});
+
+test('cull undo: after the photos are cleared (another project), old steps are dropped, never "undone"', () => {
+  const photos = [photo('a'), photo('b')];
+  const { engine } = fakeEngine(photos);
+  let history = EMPTY_CULL_HISTORY;
+  const cull = recordingEngine(engine, (step) => { history = recordStep(history, step); });
+  cull.setDecision('a', 'keep');
+  cull.group(() => { cull.setDecision('a', 'reject'); cull.setDecision('b', 'keep'); });
+  const redone = takeUndo(history)!.history; // one step on Redo too
+  // A new project: ids are never reused, so no old step names a photo here.
+  assert.deepEqual(keepLive(history, new Set(['p9'])), EMPTY_CULL_HISTORY);
+  assert.equal(takeUndo(keepLive(history, new Set(['p9']))), null);
+  assert.equal(takeRedo(keepLive(redone, new Set(['p9']))), null);
+  // A step that lost some photos keeps the rest, so the count said is the count changed.
+  const onlyB = keepLive(history, new Set(['b']));
+  assert.equal(onlyB.undo.length, 1);
+  assert.deepEqual(onlyB.undo[0].changes.map((c) => c.id), ['b']);
+  // Nothing gone: the same history back, unchanged.
+  assert.equal(keepLive(history, new Set(['a', 'b'])), history);
 });
 
 test('cull undo: the recording engine passes everything else straight through', () => {
