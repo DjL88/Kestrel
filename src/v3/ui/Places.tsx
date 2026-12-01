@@ -34,6 +34,8 @@ export interface PlaceNavProps {
   onJobs: () => void;
   running: number;
   marker: 'done' | 'failed' | null;
+  /** Phone Edit, where the Jobs line steps aside: how far the first running job is, shown on Jobs. */
+  percent?: number | null;
 }
 
 function PlaceButton({ place, props, className }: { place: Place; props: PlaceNavProps; className: string }) {
@@ -83,7 +85,9 @@ function JobsButton({ props, className }: { props: PlaceNavProps; className: str
       >
         <ShellIcon name="jobs" size={22} />
         <span className="v3-place-word">{T.placeJobs}</span>
-        {running && <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>}
+        {running && (typeof props.percent === 'number'
+          ? <span className="v3-place-badge v3-jobs-percent" aria-hidden="true" data-testid="v3-jobs-percent">{say('jobPercent', { value: props.percent })}</span>
+          : <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>)}
         {!running && props.marker && (
           <span className="v3-place-badge v3-marker" data-marker={props.marker}>{props.marker === 'failed' ? T.markerFailed : T.markerDone}</span>
         )}

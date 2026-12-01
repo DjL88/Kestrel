@@ -22,7 +22,7 @@ import { lastPointerKind, subscribePointerKind, trackPointerKind } from './input
 import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sliderDial';
 import { useShellInput } from './input/useShellInput';
 import { JobsBar, JobsList } from './JobsBar';
-import { jobsFromSnapshot, jobsMarker, receiptSignature } from './jobs';
+import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
 import { KeySheet } from './KeySheet';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
@@ -284,6 +284,9 @@ export default function App({ engine }: { engine: V3Engine }) {
     onJobs: () => runShell('jobs.toggle'),
     running: jobs.running.length,
     marker,
+    // Phone Edit: the Jobs line steps aside for the photo, so the tab bar's Jobs says how far the first job is.
+    percent: layout === 'phone' && place === 'edit' && jobs.running[0] && jobs.running[0].state === 'running'
+      ? percentOf(jobs.running[0].done, jobs.running[0].total) : null,
   };
 
   const shell: ShellApi = useMemo(() => ({
