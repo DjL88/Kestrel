@@ -19,7 +19,7 @@
 import type { V3Readiness, V3StageState } from '../contract';
 import { livingSubjectFrom } from '../../core/analyseWire';
 import { fuseSubject, type BoxCandidate, type FusedSubject, type UnitBox } from '../../core/subjectFusion';
-import { kindOfLabels } from '../../core/subjectKinds';
+import { kindOfLabels, labelsTheSubjectAllows } from '../../core/subjectKinds';
 import {
   DEVELOP_MB, PipelineScheduler, type PipelineStage, type PipelineTask, type PoolPlan, type Urgency,
 } from './pipelineScheduler';
@@ -398,7 +398,10 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
       {
         const hints = { subject: entry.results.subject };
         const run = runners.labels ? (picture: PipelinePicture, signal: AbortSignal) => runners.labels!(picture, signal, hints) : null;
-        return modelStage<Label[]>(entry, 'labels', 'labels', run, () => [], (labels) => { entry.results.labels = labels; });
+        // A whole-frame label the subject finder contradicts (the river behind a boxed bird, a car nobody boxed) is unknown.
+        return modelStage<Label[]>(entry, 'labels', 'labels', run, () => [], (labels) => {
+          entry.results.labels = labelsTheSubjectAllows(labels, entry.results.subject, entry.state.subject === 'done');
+        });
       }
       case 'species': {
         const box = entry.results.subject?.box ?? null;

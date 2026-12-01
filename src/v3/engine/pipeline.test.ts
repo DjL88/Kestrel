@@ -464,3 +464,33 @@ test('replacing the same id invalidates an outstanding answer for its old file',
     assert.equal(reads, 2);
   } finally { p.dispose(); }
 });
+
+test('a bird the finder boxed is still named when the whole frame reads as the river or the sky', async () => {
+  // The owner's dipper on river rocks (1 Dec): "Bird" and never a species. The frame's label ("the sea", "a landscape")
+  // made the photo non-living, so BioCLIP 2 was never asked, although the finder had boxed a bird.
+  for (const frame of ['seascape', 'landscape', 'sky']) {
+    const log: string[] = [];
+    const runners = stubRunners(log);
+    runners.labels = async () => [{ label: frame, score: 0.07 }];
+    runners.boxes = async () => [{ label: 'bird', score: 0.8, box: { x: 0.35, y: 0.35, w: 0.2, h: 0.2 } }];
+    const p = createPhotoPipeline({ plan, runners });
+    p.add(photo('a', { role: 'pick' }));
+    await settle();
+    assert.deepEqual(p.results('a')!.labels, [], `${frame}: the background is not the photo's kind`);
+    assert.equal(p.readiness('a').species, 'done', `${frame}: the species model runs on the bird`);
+    assert.deepEqual(p.results('a')!.species, { common: 'Dipper', scientific: 'Cinclus cinclus', share: 0.9 });
+    p.dispose();
+  }
+});
+
+test('a camera on a table is not called a vehicle when the finder saw no car', async () => {
+  const runners = stubRunners();
+  runners.labels = async () => [{ label: 'vehicle', score: 0.07 }];
+  runners.boxes = async () => [];
+  const p = createPhotoPipeline({ plan, runners });
+  p.add(photo('a'));
+  await settle();
+  assert.equal(p.readiness('a').labels, 'done');
+  assert.deepEqual(p.results('a')!.labels, [], 'unknown, not "Vehicle"');
+  p.dispose();
+});
