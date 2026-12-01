@@ -247,6 +247,44 @@ The lowest IoU, 0.98, is for the box prompt in both variants. It comes from the 
 
 **On three owner frames, by eye (local only, nothing kept in Git):** an osprey taking a fish (both wings, the dark underside of one, tail, feet and fish), an osprey landing in bare branches (both wings and feet, a little perch under the feet), and a wagtail with an insect (whole bird, beak and insect, tail). The classical subject found only parts or the sky on all three. Two lessons are now rules in src/core/subjectMaskFusion.ts: a classical box that is most of the frame, or that misses the camera's AF area, is not used as a prompt (the AF area becomes a tap instead), and a box the mask runs along is grown on that side and asked again (it had cut a wing).
 
+### V3 packs in a real browser (onnxruntime-web, 30 Nov 2026)
+
+**What ran.** The InFlight V3 page (`/v3.html`, Vite dev server) in headless Chromium 1243 on a 4-core, 15 GB Linux container. The packs were installed through **Settings › Models › Download** (the app's own consent download, which checks each file's size and SHA-256 as it arrives and again on every read), from a local host holding the pinned files (`VITE_OPTIONAL_MODEL_HOST=/models/`). SigLIP 2 and SAM 2.1 were fetched from their pinned Hugging Face revisions, and RF-DETR Nano from the models bucket by checksum (`scripts/v3/fetch-v3-packs.ts`). All of them matched the pins byte for byte. `VITE_V3_DESKTOP_PACKS_IN_BROWSER=1`, a development and test switch only, let this desktop browser take the desktop-only SAM 2.1 pack. It runs the same onnxruntime-web path as the desktop app's web view, single-threaded WASM as the web plan does (`src/providers/ortRuntime.ts`). Seven CC0 photos from Wikimedia Commons were used as 1920 px renditions, downloaded at run time and never committed (`scripts/v3/subject-photos.mjs`). All photos were picked, so the outline and species stages could run on every one. Reproduce with `node scripts/v3/measure-packs.mjs`, which runs `tests/v3-models-real.spec.ts`. That spec is skipped without the files, so CI never needs weights. **Result: PASS (1 test, 3.1 min).**
+
+| Model (pack id) | File SHA-256 | First call, incl. load | Median after | Calls answered online | Offline, after install |
+| --- | --- | --- | --- | --- | --- |
+| SigLIP 2 ViT-B/16 int8 (`siglip2-base-p16-224-int8`) | `0dd31785a271…` | 3.0 s | 0.97 s | 7/7 | 7/7 |
+| RF-DETR Nano fp16 (`rfdetr-nano-fp16`) | `e83b810bff55…` | 3.7 s | 1.67 s | 7/7 | 7/7 |
+| SAM 2.1 hiera-tiny, int8 encoder (`sam21-hiera-tiny`) | `4359d45f8aaf…` (encoder data) | 16.7 s | 14.1 s | 5/6 (heron: no confident outline, kept classical) | 5/6 |
+| BioCLIP 2 fp16 (`bioclip2-image-fp16`) | **NOT RUN** | | | | |
+
+The timings come from `v3:model` performance marks, one per model call (`src/v3/engine/pipelineRunners.ts`). They are wall time and include queueing behind other photos on 4 cores. Installing from the local host took 1.6 s (labels, 95 MB), 0.8 s (boxes, 55 MB) and 1.2 s (outline, 74 MB). Memory: Chromium's processes together used 928 MB RSS before install and 2,685 MB after the online pass with all three models loaded. The main-thread JS heap was 140 MB; the models run in workers. **Offline:** after install, the browser was set offline and every `/models/` request was refused. Seven re-named copies of the photos (so no cached answer could be used) gave the same kinds, and every model answered from this device's own copy.
+
+| Photo (Commons, CC0) | Labels | Kind shown | Subject | Species | Outline |
+| --- | --- | --- | --- | --- | --- |
+| [Robin](https://commons.wikimedia.org/wiki/File:Rotkehlchen_(M%C3%A4rz_2025).jpg) | bird | Bird | outline, medium | not run (no pack) | done |
+| [Grey heron, far off](https://commons.wikimedia.org/wiki/File:Heron_at_Yoyogi_Park.jpg) | unknown (whole frame and the subject crop both unsure) | unknown | finder box, correct but tiny (2% × 7%) | not run | classical |
+| [Red fox](https://commons.wikimedia.org/wiki/File:Red_fox_in_yard%2C_Charlton_MA_2025-12-26.jpg) | animal | Animal | outline, medium | not run | done |
+| [Airliner](https://commons.wikimedia.org/wiki/File:Saudia.jpg) | aircraft, helicopter | Aircraft | outline, high | **skipped** (not living) | done |
+| [Cessna 172](https://commons.wikimedia.org/wiki/File:N66168_Cessna_172.jpg) | aircraft, helicopter | Aircraft | outline, medium | **skipped** | done |
+| [F-15J landing](https://commons.wikimedia.org/wiki/File:20181208_Mitsubishi_F-15J_landing_Naha_Air_Show_2018-67.jpg) | aircraft | Aircraft | outline, high | **skipped** | done |
+| [EC135 helicopter](https://commons.wikimedia.org/wiki/File:2018%2C_DHFS%2C_Fairford%2C_Juno_HT1%2C_RAF%2C_ZM530_-_8000_(54063502118).jpg) | helicopter, aircraft, boat | Helicopter | none: RF-DETR (COCO classes) has no helicopter class and the photo has no AF point | not run | classical (no prompt) |
+
+The spec checks that the species model never ran on an aircraft photo (no call, and the stage is never `done`), and that Edit › Masks says "Subject outlined by the subject outline pack" for an outlined photo. Framing and formats use the outline's extent (`src/v3/engine/formats.ts`).
+
+**What these runs show.**
+- Every model loads and runs in Chromium's onnxruntime-web, and again with no network.
+- On these seven photos, SigLIP 2 gets the kind right (bird, animal, aircraft, helicopter) or honestly says unknown.
+- The fixed-wing photos also carry "helicopter" as a second label: same group, inside the margin. Only the first label decides the kind shown.
+- SAM 2.1 wraps all three fixed-wing aircraft, wings included. The airliner and the F-15J got high confidence.
+- SAM 2.1 is the slow step: about 14 s per photo, single-threaded in the browser. It runs only on picks and the best, ahead of the editor.
+
+**Not shown, or not run.**
+- **BioCLIP 2:** its own ONNX export and name lists are not published at any address this build can reach (the models bucket returns 404 for every file), so species never ran. An unpublished pack cannot be measured.
+- **Aircraft sub-types** (airliner, light aircraft, jet, helicopter, glider): not added. SigLIP 2's existing "helicopter" label does separate the one helicopter photo. A test set of four aircraft, with no glider (Commons rate-limited the search), cannot honestly support more "May be" sub-labels.
+- **AF-point fusion on aircraft:** not run on real files. Commons renditions carry no AF metadata, and the CC0 Nikon Z 8 NEF (`fetch-raw-samples.mjs --raw-gate`) was not run through this check. Fusion stays covered by its unit tests (`src/core/subjectFusion.test.ts`).
+- **Not run at all:** the desktop app itself (its multi-threaded plan), a phone, and WebGPU.
+
 ### NAFNet-SIDD-width32 (learned denoise, developed RGB)
 
 > **Off by default (owner decision, 29 Nov 2026).** On the TrueDetail benchmark NAFNet-SIDD kept 36% of fine contrast against 94% for the conventional path and failed the full-resolution detail check on every subject crop. It is not in the installer, the `learned-denoise` switch is off on devices by default, and Auto, Finish best and the editor use the conventional denoise. The code stays; only the owner can switch it on.
