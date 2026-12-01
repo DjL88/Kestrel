@@ -58,14 +58,14 @@ test('White balance: a JPEG says it has no recorded light; one click on a neutra
   await expect.poll(async () => Number(await warmth(page).inputValue())).toBe(0);
   await expect(page.getByTestId('v3-wb-as-shot')).toBeDisabled();
 
-  // Esc stops picking without changing anything; the clipped white sky cannot be read and says so.
+  // Esc stops picking without changing anything (a clipped or black spot being refused is unit-tested:
+  // src/core/whiteBalanceControl.test.ts).
   await page.getByTestId('v3-wb-pick').click();
+  await expect(page.getByTestId('v3-wb-picking')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('v3-wb-pick')).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByTestId('v3-wb-picking')).toHaveCount(0);
   await expect(page.getByTestId('v3-edit')).toBeVisible();
-  await page.getByTestId('v3-wb-pick').click();
-  await page.mouse.click(box.x + box.width * 0.5, box.y + box.height * 0.08);
-  await expect(page.getByTestId('v3-wb-note')).toContainText('too bright, too dark or outside the photo');
   expect(await warmth(page).inputValue()).toBe('0');
   expect(errors).toEqual([]);
 });
