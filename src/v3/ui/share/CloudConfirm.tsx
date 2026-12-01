@@ -5,7 +5,7 @@
  * choices: Send and save, or Save on this device. Nothing leaves the device before Send.
  */
 import { useCallback, useRef, useState, type ReactNode } from 'react';
-import type { ProcessingServiceAbout } from '../../../core/processingTarget';
+import { cloudConsentPoints, type ProcessingServiceAbout } from '../../../core/processingTarget';
 import { fetchServiceAbout } from '../../../providers/processingRunner';
 import { readMeasuredUplink, readProcessingSettings, readProcessingToken, recordUplink } from '../../../providers/processingSettings';
 import type { V3CloudRoute, V3ExportFormat, V3Photo } from '../../contract';
@@ -53,7 +53,8 @@ export function useCloudSave(tell: (tone: 'info' | 'error' | 'done', text: strin
     });
   }, [tell]);
 
-  const close = () => setAsking(null);
+  /** Closed without choosing (Esc or ✕): nothing starts, and the person is told so. */
+  const close = () => { setAsking(null); tell('info', T.cloudNothingSent); };
   const send = () => {
     if (!asking) return;
     const consent = confirmCloudJob(asking.plan, Date.now());
@@ -70,7 +71,15 @@ export function useCloudSave(tell: (tone: 'info' | 'error' | 'done', text: strin
     <Sheet open={!!asking} title={T.cloudConfirmHeading} onClose={close} testId="v3-cloud-confirm">
       {asking && (
         <div className="v3-cloud-confirm">
-          <p data-testid="v3-cloud-consent">{asking.plan.consentText}</p>
+          {(() => {
+            const [question, ...points] = cloudConsentPoints(asking.plan.kind, asking.plan.run.length, asking.plan.bytesToSend, asking.plan.staysOnDevice.length);
+            return (
+              <div data-testid="v3-cloud-consent">
+                <p>{question}</p>
+                <ul className="v3-plain-list">{points.map((point) => <li key={point}>{point}</li>)}</ul>
+              </div>
+            );
+          })()}
           {asking.plan.estimate && (
             <ul className="v3-plain-list v3-muted">
               <li>{asking.plan.estimate.send}</li>

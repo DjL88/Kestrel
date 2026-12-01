@@ -166,12 +166,13 @@ const EARLY_STAGES: readonly EarlyStage[] = [
 
 /**
  * Run the early stages, starting from the deepest one a previous render already left in the stage cache, and keep the
- * picture after each stage that ran. Without a cache every stage runs, exactly as before.
+ * picture after each stage that ran. Without a cache every stage runs, exactly as before. Yields after each stage, so a
+ * caller can let the page answer input between them (applyCanvasPhotoEditInSteps); the pixels are the same either way.
  */
-function applyEarlyStages(canvas: HTMLCanvasElement, edit: PhotoEdit, imageEdge: number, mask: MaskContext, use?: StageCacheUse): void {
+function* earlyStageSteps(canvas: HTMLCanvasElement, edit: PhotoEdit, imageEdge: number, mask: MaskContext, use?: StageCacheUse): Generator<void> {
   const active = EARLY_STAGES.map((stage) => ({ stage, inputs: stage.inputs(edit, imageEdge) })).filter(({ inputs }) => inputs !== null);
   if (!use || !active.length) {
-    for (const { stage } of active) stage.run(canvas, edit, mask, imageEdge);
+    for (const { stage } of active) { stage.run(canvas, edit, mask, imageEdge); yield; }
     return;
   }
   const keys: string[] = [];
@@ -194,6 +195,7 @@ function applyEarlyStages(canvas: HTMLCanvasElement, edit: PhotoEdit, imageEdge:
   for (let i = start; i < active.length; i++) {
     active[i].stage.run(canvas, edit, mask, imageEdge);
     use.cache.set(keys[i], context.getImageData(0, 0, canvas.width, canvas.height));
+    yield;
   }
 }
 
@@ -205,6 +207,17 @@ export function setGpuRenderer(renderer: GpuRenderer | null): void {
 }
 
 /**
+ * The same GPU renderer without holding the page while the graphics card works (src/providers/webglEdit.ts,
+ * renderEditOnGpuWhenReady): true or false as the GpuRenderer, 'cancelled', or null when it cannot run here (the
+ * GpuRenderer then draws, so the pixels never depend on which one ran).
+ */
+type GpuRendererWhenReady = (canvas: HTMLCanvasElement, edit: PhotoEdit, imageEdge: number, cancelled: () => boolean) => Promise<boolean | 'cancelled' | null>;
+let gpuRendererWhenReady: GpuRendererWhenReady | null = null;
+export function setGpuRendererWhenReady(renderer: GpuRendererWhenReady | null): void {
+  gpuRendererWhenReady = renderer;
+}
+
+/**
  * imageEdge is the whole image's long edge in this canvas's pixels. maskContext says which part of the framed
  * photo the canvas shows, and both default to a canvas that holds the whole framed photo.
  */
@@ -213,16 +226,75 @@ export function applyCanvasPhotoEdit(
   maskContext: MaskContext = fullContext(canvas.width, canvas.height),
   stageCache?: StageCacheUse,
 ): void {
-  if (isNeutralEdit(edit)) return;
-  applyEarlyStages(canvas, edit, imageEdge, maskContext, stageCache);
-  if (!isNeutralGlobal(edit) && !gpuRenderer?.(canvas, edit, imageEdge)) {
-    for (const _ of editCanvasStrips(canvas, edit)) {
-      // The fit preview has a bounded raster, so render it in one pass.
-    }
-    applyCanvasDetail(canvas, edit, imageEdge);
+  for (const _ of photoEditSteps(canvas, edit, imageEdge, maskContext, stageCache)) {
+    // The fit preview has a bounded raster, so render it in one pass.
   }
-  applyCanvasMasks(canvas, edit, maskContext, imageEdge);
+}
+
+/**
+ * The preview edit, step by step: each early stage, each tone strip, the detail pass, each mask band and the finishing.
+ * The same functions in the same order as one pass, so the pixels are identical however the steps are spaced out.
+ */
+function* photoEditSteps(canvas: HTMLCanvasElement, edit: PhotoEdit, imageEdge: number, maskContext: MaskContext, stageCache?: StageCacheUse): Generator<void> {
+  if (isNeutralEdit(edit)) return;
+  yield* earlyStageSteps(canvas, edit, imageEdge, maskContext, stageCache);
+  if (!isNeutralGlobal(edit) && !gpuRenderer?.(canvas, edit, imageEdge)) {
+    yield* editCanvasStrips(canvas, edit);
+    applyCanvasDetail(canvas, edit, imageEdge);
+    yield;
+  }
+  yield* canvasMaskBands(canvas, edit, maskContext, imageEdge);
   applyCanvasFinishing(canvas, edit, maskContext, imageEdge);
+}
+
+/**
+ * Let the page handle whatever is waiting (clicks, keys, timers, worker replies) in a new task. Not scheduler.yield,
+ * whose continuation goes ahead of ordinary tasks; not setTimeout, which browsers stretch to 4 ms after a few.
+ */
+function yieldToPage(): Promise<void> {
+  if (typeof MessageChannel === 'undefined') return new Promise<void>((resolve) => setTimeout(resolve, 0));
+  return new Promise<void>((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => { channel.port1.close(); resolve(); };
+    channel.port2.postMessage(null);
+  });
+}
+
+/**
+ * The full-quality preview on the page without holding it: exactly applyCanvasPhotoEdit's pixels, but the page answers
+ * clicks and keys between steps once a step has run for 16 ms (a full-quality draw took one 1.5 s task on the CI
+ * runner, and a click that landed on it waited all of it, 30 Nov 2026). The canvas must be the caller's own, not on
+ * screen. Returns false, with the canvas half drawn, when `cancelled` turns true between steps. The graphics-card
+ * step is awaited rather than waited on (setGpuRendererWhenReady), with the same commands, so the same pixels.
+ */
+export async function applyCanvasPhotoEditInSteps(
+  canvas: HTMLCanvasElement, edit: PhotoEdit, imageEdge = Math.max(canvas.width, canvas.height),
+  maskContext: MaskContext = fullContext(canvas.width, canvas.height),
+  stageCache?: StageCacheUse, cancelled: () => boolean = () => false,
+): Promise<boolean> {
+  if (isNeutralEdit(edit)) return true;
+  let lastYield = performance.now();
+  const pause = async (): Promise<boolean> => {
+    if (performance.now() - lastYield < 16) return true;
+    await yieldToPage();
+    lastYield = performance.now();
+    return !cancelled();
+  };
+  for (const _ of earlyStageSteps(canvas, edit, imageEdge, maskContext, stageCache)) if (!await pause()) return false;
+  if (!isNeutralGlobal(edit)) {
+    // The graphics card first, as in one pass; waited for between tasks where it can be.
+    let usedGpu: boolean | 'cancelled' | null = gpuRendererWhenReady ? await gpuRendererWhenReady(canvas, edit, imageEdge, cancelled) : null;
+    if (usedGpu === 'cancelled' || cancelled()) return false;
+    if (usedGpu === null) usedGpu = gpuRenderer?.(canvas, edit, imageEdge) ?? false;
+    if (!usedGpu) {
+      for (const _ of editCanvasStrips(canvas, edit)) if (!await pause()) return false;
+      applyCanvasDetail(canvas, edit, imageEdge);
+    }
+    lastYield = performance.now();
+  }
+  for (const _ of canvasMaskBands(canvas, edit, maskContext, imageEdge)) if (!await pause()) return false;
+  applyCanvasFinishing(canvas, edit, maskContext, imageEdge);
+  return true;
 }
 
 /**

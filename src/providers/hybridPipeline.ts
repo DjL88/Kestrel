@@ -187,7 +187,8 @@ export async function developHalfOnService(
 
 /** What the V3 engine knows about a photo for routing its half-size develop. */
 export interface HalfDevelopHost {
-  fileOf(id: string): Blob | null;
+  /** The original (a desktop project's linked file is read now). */
+  fileOf(id: string): Blob | null | Promise<Blob | null>;
   /** Megapixels of the sensor, when known (the photo's EXIF or developed size). */
   megapixelsOf(id: string): number | null;
   /** The photo on screen. */
@@ -233,9 +234,10 @@ export function withHybridHalfDevelop(device: HalfRunner | undefined, host: Half
   const connectivityOf = deps.connectivity ?? (() => sharedConnectivity(() => settingsOf().endpoint));
   const consents = deps.consents ?? stageConsents;
   return async (id, signal) => {
-    const file = host.fileOf(id);
     const settings = settingsOf();
-    if (!file || !settings.cloudEnabled || !settings.endpoint) return device(id, signal);
+    if (!settings.cloudEnabled || !settings.endpoint) return device(id, signal);
+    const file = await host.fileOf(id);
+    if (!file) return device(id, signal);
     const endpoint = settings.endpoint;
     const connectivity = connectivityOf();
     // Not even the service's description is asked for while there is no connection.

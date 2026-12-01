@@ -12,7 +12,7 @@ import { clampCount } from './format';
 import { Icon } from './Icons';
 import { PlacePrimary } from './shellContext';
 import { updateSettings, useV3Settings } from './settings';
-import { T, num, say } from './text';
+import { T, editPicksLabel, num, say } from './text';
 
 export const PICK_MIN = 5;
 export const PICK_MAX = 50;
@@ -61,7 +61,7 @@ export function PickBar({ engine, snapshot, onEdit, phone }: { engine: V3Engine;
   );
   const primary = (
     <button type="button" className="v3-primary v3-edit-best" disabled={count <= 0} onClick={start} title={T.chTipEditBest} data-testid="v3-edit-best">
-      <span>{say('editPicksCount', { count })}</span><Icon name="right" size={18} />
+      <span>{editPicksLabel(count)}</span><Icon name="right" size={18} />
     </button>
   );
 
