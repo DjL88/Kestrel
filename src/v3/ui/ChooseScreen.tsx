@@ -23,6 +23,7 @@ import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { BurstCompare } from './BurstCompare';
+import { ChoiceUndo } from './choiceUndo';
 import { BulkActions } from './BulkActions';
 import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
@@ -45,7 +46,8 @@ import { LargeView } from './LargeView';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
-import { useSay, useShellLayout } from './shellContext';
+import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
@@ -94,7 +96,7 @@ function summaryWord(item: ShootLineItem): string {
   }
 }
 
-export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurrent }: {
+export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
   onEdit: (id?: string) => void;
@@ -102,6 +104,14 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   startId?: string | null;
   onCurrent?: (id: string) => void;
 }) {
+  // Choose's decisions, stars and picks can be undone (choiceUndo.ts): every child gets the recording engine.
+  const choiceUndo = useMemo(() => new ChoiceUndo(rawEngine), [rawEngine]);
+  const engine = useMemo(() => choiceUndo.wrap(rawEngine), [choiceUndo, rawEngine]);
+  // Ctrl/Cmd+Z and Shift+Ctrl/Cmd+Z, and the top bar's Undo and Redo (shown in Choose once these are registered).
+  useRegisterCommands({
+    'edit.undo': (phase) => { if (phase !== 'press') return; const n = choiceUndo.undo(); if (n > 1) tell('done', say('bulkUndone', { count: n })); },
+    'edit.redo': (phase) => { if (phase !== 'press') return; choiceUndo.redo(); },
+  });
   const tell = useSay();
   const shellPhone = useShellLayout() === 'phone';
   const narrow = useMedia('(max-width: 760px)');
@@ -305,6 +315,24 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
 
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);
+
+  // The desktop menu bar's Photo, Edit and View items (src/providers/v3MenuBridge.ts), and P, X and U when the grid does
+  // not have the focus: the same decisions and stars as the grid's keys, on the ticked photos or else the selected one.
+  // Not while a menu, a rename or the burst compare is open (each has its own keys).
+  const idle = !menu && !renaming && !compare;
+  // Only from the person's key or menu choice, as the grid's own keys (choose.test.ts checks every setDecision caller).
+  const decide = (action: { value: 'keep' | 'reject' | null }) => (phase: 'press' | 'release') => {
+    if (phase === 'press' && idle) for (const id of targets()) engine.setDecision(id, action.value);
+  };
+  useRegisterCommands({
+    'photo.keep': decide({ value: 'keep' }),
+    'photo.setAside': decide({ value: 'reject' }),
+    'photo.undecided': decide({ value: null }),
+    ...rateCommands((stars) => { if (idle) for (const id of targets()) engine.setRating(id, stars); }),
+    'photos.selectAll': (phase) => { if (phase === 'press' && idle) { setChecked(new Set(flat.map((p) => p.id))); setSelecting(true); } },
+    'photos.selectNone': (phase) => { if (phase === 'press' && idle) clearSelection(); },
+    'view.loupe': (phase) => { if (phase === 'press' && idle && selected) setLarge(true); },
+  }, flat.length > 0);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (renaming || menu) return;

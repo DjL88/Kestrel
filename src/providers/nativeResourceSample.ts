@@ -1,6 +1,6 @@
 import { engineScheduler } from '../core/engineScheduler';
 import type { ResourceSample } from '../core/resourcePolicy';
-import { hasNativeRaw } from './desktopShell';
+import { hasNativeRaw, isDesktopApp } from './desktopShell';
 
 /**
  * Feed the task scheduler a real measurement of the machine, from the desktop app (src-tauri/src/resource_sample.rs):
@@ -49,7 +49,7 @@ export function startNativeResourceSampling(
  */
 export async function nativeMachine(
   read: () => Promise<{ availableMemoryBytes: number; cores?: number | null }> = async () => (await import('@tauri-apps/api/core')).invoke('resource_sample'),
-  available: () => boolean = hasNativeRaw,
+  available: () => boolean = isDesktopApp,
 ): Promise<{ freeMemoryBytes: number | null; cores: number | null } | null> {
   if (!available()) return null;
   try {

@@ -69,6 +69,25 @@ pub fn fingerprint(path: &Path, expected_size: Option<u64>) -> Result<Fingerprin
     Ok(Fingerprint { sha256, size: read_total, modified_ms: modified_ms(&after) })
 }
 
+/// `read_exact_size` for a path the person granted (`allowed`, the app's file-system scope): anything else is refused
+/// before it is opened. Read-only: the original is never written, moved or replaced.
+pub fn read_granted(path: &Path, size: u64, allowed: &dyn Fn(&Path) -> bool) -> Result<Vec<u8>, String> {
+    if !allowed(path) { return Err("InFlight has not been given this file.".into()); }
+    read_exact_size(path, size)
+}
+
+/// The whole original at `path`, refused unless it is exactly `size` bytes (the size recorded when it was added). The
+/// page checks the file's time on disk before and after, as it does for its own reads (v3LinkedFiles.ts).
+pub fn read_exact_size(path: &Path, size: u64) -> Result<Vec<u8>, String> {
+    let changed = || "Linked original changed while it was read.".to_string();
+    let info = fs::metadata(path).map_err(|_| "The original could not be read.".to_string())?;
+    if !info.is_file() || info.len() != size { return Err(changed()); }
+    let mut bytes = Vec::with_capacity(size as usize);
+    fs::File::open(path).and_then(|mut file| file.read_to_end(&mut bytes)).map_err(|_| "The original could not be read.".to_string())?;
+    if bytes.len() as u64 != size { return Err(changed()); }
+    Ok(bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,5 +126,25 @@ mod tests {
         assert!(all[0].as_ref().unwrap().modified_ms > 0.0);
         let only_b = stats(&paths, &|path| path.ends_with("b.nef"));
         assert_eq!(only_b.iter().filter(|s| s.is_some()).count(), 1, "paths outside the granted scope are not read");
+    }
+
+    #[test]
+    fn read_exact_size_refuses_a_file_of_another_size() {
+        let path = temp_file("exact.nef", b"0123456789");
+        assert_eq!(read_exact_size(&path, 10).unwrap(), b"0123456789");
+        assert!(read_exact_size(&path, 9).is_err());
+        assert!(read_exact_size(&path.with_extension("missing"), 10).is_err());
+    }
+
+    #[test]
+    fn read_granted_refuses_a_path_outside_the_scope_and_leaves_the_original_as_it_was() {
+        let path = temp_file("granted.nef", b"raw bytes");
+        let before = fs::metadata(&path).unwrap().modified().unwrap();
+        let err = read_granted(&path, 9, &|_| false).unwrap_err();
+        assert!(err.contains("not been given"), "{err}");
+        let inside = path.parent().unwrap().to_path_buf();
+        assert_eq!(read_granted(&path, 9, &|p| p.starts_with(&inside)).unwrap(), b"raw bytes");
+        assert_eq!(fs::read(&path).unwrap(), b"raw bytes");
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), before);
     }
 }
