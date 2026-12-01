@@ -19,6 +19,8 @@ export interface AccountMenuActions {
   /** Who is signed in: their name (may be empty) when signed in, null when nobody is. */
   signedInName: string | null;
   isMac: boolean;
+  /** A keyboard is here (a computer, or one seen on a tablet or phone): only then is Keyboard shortcuts offered. */
+  keyboard?: boolean;
   onSettings: () => void;
   onKeys: () => void;
   onLanguage: () => void;
@@ -148,7 +150,7 @@ export function AccountMenu({ variant, actions, side = 'right' }: {
           </div>
           <div role="separator" className="v3-account-menu-line" />
           <Item icon="settings" label={T.settingsButton} chord="app.settings" isMac={isMac} onPick={pick(actions.onSettings)} testId="v3-settings-button" />
-          <Item icon="help" label={T.menuShortcuts} chord="help.keys" isMac={isMac} onPick={pick(actions.onKeys)} testId="v3-keys-button" />
+          {actions.keyboard !== false && <Item icon="keyboard" label={T.menuShortcuts} chord="help.keys" isMac={isMac} onPick={pick(actions.onKeys)} testId="v3-keys-button" />}
           <Item icon={null} label={T.languageHeading} isMac={isMac} onPick={pick(actions.onLanguage)} testId="v3-menu-language" />
           <Item icon={null} label={T.aboutHeading} isMac={isMac} onPick={pick(actions.onAbout)} testId="v3-menu-about" />
           <div role="separator" className="v3-account-menu-line" />
