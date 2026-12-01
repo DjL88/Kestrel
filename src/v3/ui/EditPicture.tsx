@@ -268,18 +268,26 @@ export function EditPicture({
       </p>
 
       <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel} ref={toolRow}>
-        <button type="button" className="v3-button" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
+        {/* After | Before as one segmented pair (owner's vision board): the shown one is raised and bold. Before is held,
+            as before (pointer, Space, Enter or \); After puts the edit back at once. */}
+        <span className="v3-segmented v3-after-before" role="group" aria-label={T.photoShows}>
+        <button type="button" className="v3-segment" aria-pressed={!before} disabled={!after} onClick={() => onBefore(false)} data-testid="v3-after">
+          <span>{T.after}</span>
+        </button>
+        <button type="button" className="v3-segment" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
           data-testid="v3-before"
           onPointerDown={(event) => { capturePointer(event.currentTarget, event.pointerId); onBefore(true); }}
           onPointerUp={() => onBefore(false)} onPointerCancel={() => onBefore(false)} onLostPointerCapture={() => onBefore(false)}
           onKeyDown={holdKeys(true)} onKeyUp={holdKeys(false)} onBlur={() => onBefore(false)}
           onContextMenu={(event) => event.preventDefault()} aria-label={T.holdBefore}>
-          <Icon name="eye" /><span>{T.before}</span><kbd>\</kbd>
+          <span>{T.before}</span>
         </button>
-        <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
+        </span>
+        <button type="button" className="v3-canvas-tool" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
-          <Icon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
+          <Icon name="compare" /><span>{T.compare}</span>
         </button>
+        <span className="v3-canvas-rule" aria-hidden="true" />
         {tools}
       </div>
       <ToolRowMore row={toolRow} />

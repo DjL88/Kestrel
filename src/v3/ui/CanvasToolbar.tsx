@@ -1,13 +1,14 @@
 /**
- * The Edit canvas's toolbar, V2's bottom-right cluster brought into V3 (owner, 30 Nov): Out · % · In · Fit, then Grid
- * (off → thirds → 3×3 → 4×4), then what is drawn on the photo, then the filmstrip, Focus (hide the panels) and Full
- * screen. Every button keeps its place and its width whatever state it is in: a label that changes ("Grid" / "Thirds",
- * "Full screen" / "Exit") reserves the room of its longest word, and a button that only sometimes applies is disabled,
- * never removed (owner: "clicking buttons often moves position of buttons, e.g. zoom"). Icons are V2's own
- * (V3's own line icons, Icons.tsx); every control has a one-line tooltip with its key.
+ * The bar under the photo, simplified (owner's vision board, signed off 1 Dec 2026): zoom (− level +, the level opens
+ * Fit, 100%, 200% and Zoom to eye), Grid, then one View menu for everything else (what is drawn on the photo, the picks
+ * strip, Focus, Zoom to eye). After | Before and Compare sit before it (EditPicture.tsx); Full screen is in the top bar
+ * (EditScreen.tsx) on a computer and tablet, and stays in this bar on a phone. Every button keeps its place and width
+ * whatever state it is in (owner: "clicking buttons often moves position of buttons"): a label that changes reserves the
+ * room of its longest word, and a button that only sometimes applies is disabled, never removed.
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Icon, type IconName } from './Icons';
+import { ShellIcon } from './ShellIcons';
 import { GRID_MODES, GRID_WORDS, type GridMode } from './canvasTools';
 import { T, say, type TextKey } from './text';
 
@@ -71,25 +72,71 @@ export function CanvasToolbar(props: CanvasToolbarProps) {
     <div className="v3-canvas-toolbar" role="group" aria-label={T.canvasToolbar} data-testid="v3-canvas-toolbar">
       {!phone && (
         <div className="v3-canvas-zoom" role="group" aria-label={say('zoomLevel', { value: percent })}>
-          <ToolButton icon="minus" word={T.zoomOutShort} tip={T.zoomOutTip} label={T.zoomOut} keys="-" disabled={fitted} onClick={() => props.onStep(-1)} testId="v3-zoom-out" />
+          <button type="button" className="v3-canvas-tool is-icon" title={T.zoomOutTip} aria-label={T.zoomOut} aria-keyshortcuts="-" disabled={fitted}
+            onClick={() => props.onStep(-1)} data-testid="v3-zoom-out"><Icon name="minus" /></button>
           <ZoomMenu percent={percent} fitted={fitted} onFit={props.onFit} onPercent={props.onPercent} onZoomEye={props.onZoomEye} />
-          <ToolButton icon="add" word={T.zoomInShort} tip={T.zoomInTip} label={T.zoomIn} keys="+" onClick={() => props.onStep(1)} testId="v3-zoom-in" />
-          <ToolButton icon="fit" word={T.zoomFitShort} tip={T.zoomFitTip} label={T.zoomFit} keys="0" pressed={fitted} onClick={props.onFit} testId="v3-zoom-fit" />
+          <button type="button" className="v3-canvas-tool is-icon" title={T.zoomInTip} aria-label={T.zoomIn} aria-keyshortcuts="+"
+            onClick={() => props.onStep(1)} data-testid="v3-zoom-in"><Icon name="add" /></button>
         </div>
       )}
       {!phone && <span className="v3-canvas-rule" aria-hidden="true" />}
       <ToolButton icon="grid" words={gridWords} word={gridWord} tip={T.gridTip} label={say('gridNow', { name: gridName })} keys="O"
         pressed={grid !== 'off'} onClick={props.onGrid} testId="v3-grid-toggle" />
-      {props.marks}
-      {!phone && <span className="v3-canvas-rule" aria-hidden="true" />}
       {!phone && (
-        <ToolButton icon="focusMode" words={[T.focusMode, T.focusModeExit]} word={focusMode ? T.focusModeExit : T.focusMode}
-          tip={focusMode ? T.focusModeExitTip : T.focusModeTip} keys="Shift+F" pressed={focusMode} onClick={props.onFocusMode} testId="v3-focus-mode" />
+        <ViewMenu>
+          {props.marks}
+          <button type="button" className="v3-view-item" aria-pressed={focusMode} aria-keyshortcuts="Shift+F" onClick={props.onFocusMode}
+            title={focusMode ? T.focusModeExitTip : T.focusModeTip} data-testid="v3-focus-mode">
+            <Icon name="focusMode" /><span>{focusMode ? T.focusModeExit : T.focusMode}</span>
+          </button>
+        </ViewMenu>
       )}
-      <ToolButton icon={fullScreen ? 'collapse' : 'expand'} words={[T.fullScreen, T.fullScreenExit]} word={fullScreen ? T.fullScreenExit : T.fullScreen}
-        tip={fullScreen ? T.fullScreenExitTip : T.fullScreenTip} label={fullScreen ? T.fullScreenExitTip : T.fullScreen} keys="F" pressed={fullScreen}
-        onClick={props.onFullScreen} testId="v3-full-screen" />
+      {phone && (
+        <ToolButton icon={fullScreen ? 'collapse' : 'expand'} words={[T.fullScreen, T.fullScreenExit]} word={fullScreen ? T.fullScreenExit : T.fullScreen}
+          tip={fullScreen ? T.fullScreenExitTip : T.fullScreenTip} label={fullScreen ? T.fullScreenExitTip : T.fullScreen} keys="F" pressed={fullScreen}
+          onClick={props.onFullScreen} testId="v3-full-screen" />
+      )}
     </div>
+  );
+}
+
+/** Full screen as an icon button for the top bar (computer and tablet), left of Undo and Redo. */
+export function FullScreenButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button type="button" className="v3-shell-icon-button v3-full-screen-top" aria-pressed={on} aria-keyshortcuts="F"
+      aria-label={on ? T.fullScreenExitTip : T.fullScreen} title={on ? T.fullScreenExitTip : T.fullScreenTip} onClick={onToggle} data-testid="v3-full-screen">
+      <Icon name={on ? 'collapse' : 'expand'} size={20} />
+    </button>
+  );
+}
+
+/**
+ * One "View ▾" button for the rarer ways of seeing the photo. A small panel under it (a disclosure, not a menu, since it
+ * holds a list box and switches): Esc or a press outside closes it and gives focus back.
+ */
+function ViewMenu({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (event: PointerEvent) => {
+      if (!panel.current?.contains(event.target as Node) && !button.current?.contains(event.target as Node)) setOpen(false);
+    };
+    window.addEventListener('pointerdown', away);
+    return () => window.removeEventListener('pointerdown', away);
+  }, [open]);
+  return (
+    <span className="v3-view-menu-wrap">
+      <button ref={button} type="button" className="v3-canvas-tool" aria-expanded={open} aria-controls="v3-view-panel" title={T.viewMenuTip}
+        onClick={() => setOpen((now) => !now)} data-testid="v3-view-menu">
+        <span>{T.viewMenu}</span><ShellIcon name={open ? 'down' : 'up'} size={16} />
+      </button>
+      <div ref={panel} id="v3-view-panel" role="group" aria-label={T.viewMenuLabel} className="v3-view-panel" hidden={!open} data-testid="v3-view-panel"
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setOpen(false); button.current?.focus(); } }}>
+        {children}
+      </div>
+    </span>
   );
 }
 
@@ -120,7 +167,7 @@ function ZoomMenu({ percent, fitted, onFit, onPercent, onZoomEye }: {
       <button ref={button} type="button" className="v3-canvas-tool v3-zoom-level" title={say('zoomMenuTip', { value: percent })}
         aria-label={say('zoomMenuTip', { value: percent })} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((now) => !now)}
         data-testid="v3-zoom-percent">
-        {say('shareValue', { value: percent })}
+        {fitted ? T.zoomFitShort : say('shareValue', { value: percent })}
       </button>
       {open && (
         <div ref={menu} role="menu" className="v3-zoom-menu" aria-label={T.canvasToolbar} data-testid="v3-zoom-menu"

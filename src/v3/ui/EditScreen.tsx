@@ -18,7 +18,7 @@ import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
 import { cropMiddle, eyeModelAsk, eyeZoomAim, type EyeZoomPlace, type EyeZoomWhy } from '../engine/eyeZoomChain';
 import { modelEye } from './eyeModel';
-import { CanvasToolbar, SteadyLabel, useFullScreen } from './CanvasToolbar';
+import { CanvasToolbar, FullScreenButton, SteadyLabel, useFullScreen } from './CanvasToolbar';
 import { nextGrid, photoTitle, type GridMode } from './canvasTools';
 import { DockLayout } from './dock/DockLayout';
 import { EditMenu } from './EditMenu';
@@ -37,7 +37,7 @@ import { EditSummary } from './EditSummary';
 import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
-import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { PlacePrimary, PlaceTools, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
 import { useMedia } from './useMedia';
 import { PORTRAIT_TABLET_MAX_WIDTH } from './dock/dockRules';
 import { T, say } from './text';
@@ -307,8 +307,8 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const versions = { photos: snapshot.photos, currentId: current.id, open: setCurrentId, makeCopy };
   const marks = phone ? null : (
     <>
-      <label className="v3-select" title={T.showOnPhoto}>
-        <span className="v3-sr-only">{T.showOnPhoto}</span>
+      <label className="v3-view-select" title={T.showOnPhoto}>
+        <span>{T.photoShows}</span>
         <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
           <option value="">{overlay ? T.overlayNone : T.showOnPhoto}</option>
           {checks.filter((check) => check.evidence).map((check) => (
@@ -318,19 +318,19 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <option value="thirds">{T.overlayThirds}</option>
         </select>
       </label>
-      <button type="button" className="v3-canvas-tool is-icon" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip}
-        aria-label={T.shareShapes} data-testid="v3-shapes">
-        <Icon name="formats" size={15} />
+      <button type="button" className="v3-view-item" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip}
+        data-testid="v3-shapes">
+        <Icon name="formats" /><span>{T.shareShapes}</span>
       </button>
       {/* Always here (disabled when nothing is drawn), so its coming and going never moves another button. */}
-      <button type="button" className="v3-canvas-tool is-icon" aria-keyshortcuts="M" title={T.marksOffTip} aria-label={T.marksOff}
+      <button type="button" className="v3-view-item" aria-keyshortcuts="M" title={T.marksOffTip}
         disabled={!marksOn} onClick={() => { setOverlay(null); setShapes(false); }} data-testid="v3-marks-off">
-        <Icon name="eyeOff" size={15} />
+        <Icon name="eyeOff" /><span>{T.marksOff}</span>
       </button>
-      <button type="button" className="v3-canvas-tool is-icon v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
-        aria-label={filmstrip ? T.filmstripHide : T.filmstripShow} title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
+      <button type="button" className="v3-view-item v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
+        title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
         onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
-        <Icon name="selectPhotos" size={15} />
+        <Icon name="selectPhotos" /><span>{filmstrip ? T.filmstripHide : T.filmstripShow}</span>
       </button>
     </>
   );
@@ -356,6 +356,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <EditMenu onMakeCopy={makeCopy} canCopy={current.stage === 'measured'} />
         </div>
       </PlaceTitle>
+      {!phone && <PlaceTools><FullScreenButton on={fullScreen} onToggle={toggleFullScreen} /></PlaceTools>}
       <PlacePrimary>
         <button type="button" className="v3-primary" onClick={onExport} data-testid="v3-share-photo"><Icon name="export" /><span>{T.shareThisPhoto}</span></button>
       </PlacePrimary>
@@ -384,11 +385,6 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
                     onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
                     grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
                     fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
-                  {/* Zoom to eye (E): 100% on a likely eye, model-free; it says what it centred on, never that it is sharp. A narrow row
-                      on a computer or tablet has no room for it (edit.css): there it is in the zoom menu. */}
-                  <button type="button" className="v3-canvas-tool" aria-label={T.zoomEye} aria-keyshortcuts="E" title={`${T.zoomEye} (E)`} onClick={zoomEye} data-testid="v3-zoom-eye">
-                    <Icon name="eye" size={15} /><SteadyLabel words={[T.zoomEye]} shown={T.zoomEye} />
-                  </button>
                 </>
               )} />
           </div>

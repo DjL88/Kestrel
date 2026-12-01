@@ -106,6 +106,7 @@ export default function App({ engine }: { engine: V3Engine }) {
   const [gamepadName, setGamepadName] = useState<string | null>(null);
   const [primarySlot, setPrimarySlot] = useState<HTMLDivElement | null>(null);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const pickers = useRef<FilePickersHandle>(null);
   const main = useRef<HTMLElement>(null);
   const messages = useMessageQueue();
@@ -335,8 +336,8 @@ export default function App({ engine }: { engine: V3Engine }) {
   };
 
   const shell: ShellApi = useMemo(() => ({
-    layout, commands, docks, say: tell, primarySlot, titleSlot,
-  }), [layout, commands, docks, tell, primarySlot, titleSlot]);
+    layout, commands, docks, say: tell, primarySlot, titleSlot, toolSlot,
+  }), [layout, commands, docks, tell, primarySlot, titleSlot, toolSlot]);
 
   const phone = layout === 'phone';
   const phoneEditTop = phone && place === 'edit';
@@ -371,6 +372,7 @@ export default function App({ engine }: { engine: V3Engine }) {
             // Phone Edit (owner, 1 Dec): Undo, Redo and Share move up into the top bar, so the photo gets the thumb row's room.
             undo={phone && !phoneEditTop ? null : undo}
             titleSlot={setTitleSlot}
+            toolSlot={phone ? undefined : setToolSlot}
             primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
             menu={menu}
           />
