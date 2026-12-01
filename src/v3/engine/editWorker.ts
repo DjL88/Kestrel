@@ -36,6 +36,7 @@ import { eyeInSubject, type EyeSearchHints } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { encodeJpeg, jpegQualityPercent } from '../../core/jpegEncode';
 import { decodeFullToRgb16, encodeRgba } from './decode';
+import { tagSrgbJpegBytes } from '../../core/iccEmbed';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
@@ -306,7 +307,8 @@ async function exportOne(job: ExportJob) {
   // Safari, the desktop apps and the processing service. Previews on screen keep the browser's faster encoder.
   const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
     ? encodeTiff16(out)
-    : new Blob([encodeJpeg({ width: out.width, height: out.height, data: rgb16ToRgba(out) }, jpegQualityPercent(quality)) as BlobPart], { type: 'image/jpeg' }));
+    // The encoder writes no colour tag; the pixels are sRGB, so the file says so (P0.6), as the TIFF already does.
+    : new Blob([tagSrgbJpegBytes(encodeJpeg({ width: out.width, height: out.height, data: rgb16ToRgba(out) }, jpegQualityPercent(quality))) as BlobPart], { type: 'image/jpeg' }));
   const files = await renderFormats(picture, job.formats, job.hold, encodeOut, (done, total) => {
     post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
   });

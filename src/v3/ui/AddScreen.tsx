@@ -8,6 +8,7 @@
  * row in the bottom third, and Add a folder is hidden where the browser cannot pick folders, with a line that says so.
  */
 import { useState, type ReactNode } from 'react';
+import { NewProjectForm, ProjectName } from './ProjectName';
 import { ProviderIcon } from '../../components/ProviderIcon';
 import logoOnDark from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-dark.svg';
 import logoOnLight from '../../assets/brand/inflight/svg/logo/inflight-logo-horizontal-light.svg';
@@ -47,8 +48,13 @@ export function HomeLogo() {
   );
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onForget, carryOn, projects }: {
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onForget, carryOn, projects, project, newProjectName, onNewProject }: {
   snapshot: V3Snapshot;
+  /** The open project (photos open): Add says it adds to it, and its name is renamable on the Carry on card. */
+  project?: { name: string; onRename: (name: string) => void } | null;
+  /** New project…: the default name, and what creating one does (keeps this one, opens the picker for the new one). */
+  newProjectName?: string;
+  onNewProject?: (name: string) => void;
   onAddPhotos: () => void;
   onAddFolder: () => void;
   onCarryOn?: () => void;
@@ -59,13 +65,20 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
 }) {
   const layout = useShellLayout();
   const [confirming, setConfirming] = useState(false);
+  const [naming, setNaming] = useState(false);
   const count = snapshot.photos.length;
   const folders = canPickFolders();
   const sources = sourceCards({ canPickFolders: folders });
   const addPhotos = (
     <button type="button" className="v3-primary v3-big" onClick={onAddPhotos} data-testid="v3-add-photos">
       <Icon name="add" size={22} />
-      <span>{count > 0 ? T.addMore : T.addPhotos}</span>
+      <span>{count > 0 && project ? say('addToProject', { name: project.name }) : count > 0 ? T.addMore : T.addPhotos}</span>
+    </button>
+  );
+  const newProjectButton = onNewProject && (
+    <button type="button" className="v3-button v3-tall" onClick={() => setNaming(true)} title={T.newProjectTip} aria-expanded={naming} data-testid="v3-new-project">
+      <Icon name="add" size={20} />
+      <span>{T.newProjectMore}</span>
     </button>
   );
   return (
@@ -87,7 +100,12 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
               <span>{T.addFolder}</span>
             </button>
           )}
+          {newProjectButton}
         </div>
+        {naming && onNewProject && (
+          <NewProjectForm defaultName={newProjectName ?? ''} onCancel={() => setNaming(false)}
+            onCreate={(name) => { setNaming(false); onNewProject(name); }} />
+        )}
         {!folders && <p className="v3-muted">{T.folderUnsupported}</p>}
         <p className="v3-muted">{T.addOrDrop} · {say('openKeyHint', { keys: chordLabel('Mod+KeyO', isMacPlatform()) })}</p>
       </div>
@@ -97,6 +115,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
           {carryOn ? (
             <p className="v3-carry-on-text">
               <strong data-testid="v3-carry-on-name">{say('carryOnNamed', { name: carryOn.name })}</strong>
+              {project && <ProjectName name={project.name} onRename={project.onRename} testId="v3-carry-on-rename" label={T.projectRename} />}
               <span className="v3-muted">
                 {[photoCountWords(carryOn.count), carryOn.edited > 0 ? say('carryOnEditedCount', { count: carryOn.edited }) : '',
                   carryOn.when ? say('projectEdited', { when: carryOn.when }) : ''].filter(Boolean).join(' · ')}

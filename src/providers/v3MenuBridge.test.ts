@@ -79,6 +79,8 @@ test('in a browser tab (no desktop bridge) nothing is installed', async () => {
 test('a menu choice is a V3 command, whatever has the focus (not a key a focused slider or field could swallow)', () => {
   assert.deepEqual(v3CommandsForMenu('photo-redo'), ['edit.redo']);
   assert.deepEqual(v3CommandsForMenu('photo-unreview'), ['photo.undecided']);
+  // Help › Build information… opens Settings › About (Credits, Licences, the build).
+  assert.deepEqual(v3CommandsForMenu('help-build'), ['app.about']);
   assert.equal(v3CommandsForMenu('backup-now'), null);
   assert.equal(v3CommandsForMenu('add'), null);
   assert.equal(v3CommandsForMenu('toString'), null);

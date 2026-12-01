@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { BIOCLIP2, CLIP_TEXT, OPTIONAL_MODELS, RFDETR_NANO, type OptionalModel } from './optionalModels';
+import { BIOCLIP2, OPTIONAL_MODELS, RFDETR_NANO, type OptionalModel } from './optionalModels';
 import { packFileUrlFromManifest } from './optionalModels';
 import { checkBuildSettings, checkHosting, installerPlatform, planDownloads, planModelPacks, planPublish, type PublishInput } from './publishPlan';
 
@@ -91,7 +91,8 @@ test('every pinned pack gets the exact models-bucket address the signing script 
 
 test('packs with no pinned size are held, and files over the legacy limit need --allow-large', () => {
   const { rows } = planModelPacks('kestrel-hosting', '2026.11.26');
-  for (const r of rows.filter((r) => r.pack === CLIP_TEXT.id)) assert.equal(r.status, CLIP_TEXT.files.model.bytes > 0 ? 'ready' : 'held');
+  const unpinned: OptionalModel = { ...RFDETR_NANO, id: 'unpinned-test', files: { model: { ...RFDETR_NANO.files.model, bytes: 0 } } };
+  assert.deepEqual(planModelPacks('kestrel-hosting', '2026.11.26', [unpinned]).rows.map((r) => r.status), ['held']);
   assert.equal(rows.find((r) => r.pack === BIOCLIP2.id && r.role === 'model')!.status, 'needs-allow-large');
   assert.equal(rows.find((r) => r.pack === BIOCLIP2.id && r.role === 'labels')!.status, 'ready');
 });
