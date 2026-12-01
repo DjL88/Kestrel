@@ -95,3 +95,17 @@ test('a job for an upload that never arrived is refused in plain words', { skip 
   assert.equal(ran.status, 404);
   assert.match((await ran.json() as { error: { message: string } }).error.message, /upload was not found/);
 });
+
+test('GET /v1/about counts every instance only when uploads go through the bucket', { skip }, async () => {
+  const wasm = new WebAssembly.Module(readFileSync(WASM));
+  const aboutOf = async (withBucket: boolean) => {
+    const one = createProcessingServer({ wasm, token: TOKEN, maxInputBytes: 5_000_000, instances: 10, ...(withBucket ? { bucket: new GcsBucketStore(bucket.bucket) } : {}) });
+    await new Promise<void>((resolve) => one.listen(0, '127.0.0.1', resolve));
+    try { return await (await fetch(`http://127.0.0.1:${(one.address() as AddressInfo).port}/v1/about`)).json() as { instances?: number }; } finally {
+      await new Promise<void>((resolve) => one.close(() => resolve()));
+    }
+  };
+  assert.equal((await aboutOf(true)).instances, 10);
+  // In memory, an upload and its job must meet on one instance, so the app is never told it may spread wider.
+  assert.equal((await aboutOf(false)).instances, undefined);
+});

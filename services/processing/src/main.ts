@@ -9,6 +9,8 @@
  *   INFLIGHT_PROCESSING_PUBLIC_URL     the address the app uses for this service (for signed upload addresses)
  *   INFLIGHT_PROCESSING_BUCKET         private Cloud Storage bucket for two-step uploads (bucketStore.ts); required on
  *                                      Cloud Run, where the RAW must not go through a request body; unset: in memory
+ *   INFLIGHT_PROCESSING_INSTANCES      the platform's max instances, so /v1/about says how many photos the app may send at
+ *                                      once in all (concurrency x instances); counted only with INFLIGHT_PROCESSING_BUCKET
  *   INFLIGHT_PROCESSING_WORKERS        photos at once; default min(CPUs, memory / INFLIGHT_PROCESSING_JOB_MB)
  *   INFLIGHT_PROCESSING_JOB_MB         memory one job may need at its peak, default 1500
  *   INFLIGHT_DEVELOP16                 path to the native inflight-develop16 program; default: next to this service in
@@ -112,6 +114,8 @@ async function main() {
   }
   const server = createProcessingServer({
     analyser, bucket,
+    // Cloud Run's max instances (set beside --max-instances when deploying); counted only with the bucket.
+    instances: Math.floor(mb('INFLIGHT_PROCESSING_INSTANCES', 1)),
     processor, token, maxInputBytes, directMaxBytes,
     allowedOrigins: (process.env.INFLIGHT_PROCESSING_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     publicUrl: process.env.INFLIGHT_PROCESSING_PUBLIC_URL?.trim() || null,

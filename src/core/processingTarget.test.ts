@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   confirmCloudJob, consentCoversPlan, DEFAULT_PROCESSING_SETTINGS, normaliseOutput, parseProcessingEndpoint,
   parseProcessingSettings, parseServiceAbout, planProcessingJob, receiptText, type ProcessingFile, type ProcessingServiceAbout,
-  breakEven, CLOUD_MARGIN, cloudConsentPoints, cloudConsentText, isLoopbackEndpoint, PROCESSING_PROTOCOL,
+  breakEven, CLOUD_MARGIN, cloudConsentPoints, cloudConsentText, isLoopbackEndpoint, PROCESSING_PROTOCOL, serviceLanes,
 } from './processingTarget';
 
 const ON = { cloudEnabled: true, endpoint: 'https://process.example.test' };
@@ -112,6 +112,24 @@ test('the service answer is checked before it is believed', () => {
   assert.equal(parseServiceAbout({ ...SERVICE, maxInputBytes: -1 }), null);
   assert.equal(parseServiceAbout({ ...SERVICE, keepsCopies: 'no' }), null);
   assert.equal(parseServiceAbout(null), null);
+});
+
+test('a service on several instances: the app may send concurrency x instances photos at once, within sane bounds', () => {
+  assert.equal(parseServiceAbout({ ...SERVICE, instances: 10 })?.instances, 10);
+  assert.equal(serviceLanes(parseServiceAbout({ ...SERVICE, concurrency: 4, instances: 10 })!), 40);
+  // Absent, one, nonsense or absurd: treated as one instance (unknown stays unknown, never more than it said).
+  for (const instances of [undefined, 1, 0, -3, 2.5, '10', 101, Number.MAX_SAFE_INTEGER]) {
+    const about = parseServiceAbout({ ...SERVICE, concurrency: 4, instances });
+    assert.equal(about?.instances, undefined, String(instances));
+    assert.equal(serviceLanes(about!), 4, String(instances));
+  }
+  assert.equal(serviceLanes({ concurrency: 64, instances: 100 }), 256, 'never more than 256 in flight');
+  // The break-even counts every lane: 40 photos on 40 lanes take one photo's service time, not ten.
+  const files: ProcessingFile[] = Array.from({ length: 40 }, (_, i) => ({ id: `f${i}`, name: '', size: 50_000_000, isRaw: true, pixels: { width: 6000, height: 4000 } }));
+  const output = normaliseOutput('export', { format: 'jpeg', longEdge: null, quality: 0.92 });
+  const one = breakEven({ files, output, service: { concurrency: 4, msPerMegapixel: 500 }, uplinkBytesPerSecond: 1e12, downlinkBytesPerSecond: 1e12 });
+  const ten = breakEven({ files, output, service: { concurrency: 4, instances: 10, msPerMegapixel: 500 }, uplinkBytesPerSecond: 1e12, downlinkBytesPerSecond: 1e12 });
+  assert.ok(ten.cloudMs < one.cloudMs / 5, `${ten.cloudMs} vs ${one.cloudMs}`);
 });
 
 test('the receipt says what happened and never more', () => {

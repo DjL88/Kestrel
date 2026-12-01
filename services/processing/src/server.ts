@@ -90,6 +90,12 @@ export interface ProcessingServerOptions {
   bucketResultMs?: number;
   /** The subject models for GET/POST /v1/analyse (analyse.ts). Absent: the service does not analyse. */
   analyser?: Analyser | null;
+  /**
+   * How many instances the platform may run of this service (Cloud Run's max instances), reported in GET /v1/about so
+   * the app may send `concurrency` x `instances` photos at once. Only meaningful with a bucket (any instance can then
+   * run any job); without one it is reported as 1.
+   */
+  instances?: number;
   now?: () => number;
 }
 
@@ -141,6 +147,9 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
   const maxActive = processor.concurrency + (options.maxWaiting ?? processor.concurrency * 2);
   const store = new MemoryBlobStore(options.blobBudgetBytes ?? options.maxInputBytes * 3 * processor.concurrency, now);
   const signer = new AddressSigner();
+  // Several instances help a two-step upload only when its job can run on any of them, which needs the bucket. A single
+  // POST (an analyse preview, a small original) reaches any instance either way.
+  const instances = options.bucket ? Math.max(1, Math.min(100, Math.floor(options.instances ?? 1))) : 1;
   const about = (): ProcessingServiceAbout => ({
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: [...PROCESSING_JOB_KINDS], maxInputBytes: options.maxInputBytes, keepsCopies: false,
     concurrency: processor.concurrency, directMaxBytes: directMax, uploads: true,
@@ -148,6 +157,7 @@ export function createProcessingHandler(options: ProcessingServerOptions) {
     ...(processor.halfMsPerMegapixel ? { stageMsPerMegapixel: { 'develop-half': Math.round(processor.halfMsPerMegapixel) } } : {}),
     stages: [...(processor.developHalf ? ['develop-half' as const] : []), ...(options.analyser ? ['analyse' as const] : [])],
     ...(options.analyser ? { models: options.analyser.presentModels() } : {}),
+    ...(instances > 1 ? { instances } : {}),
   });
   let active = 0;
   const resultTypes = new Map<string, string>();

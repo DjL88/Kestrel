@@ -110,8 +110,13 @@ export interface ProcessingServiceAbout {
   maxInputBytes: number;
   /** The service's own statement that it keeps no copy after answering. Shown as its statement, never as proof. */
   keepsCopies: boolean;
-  /** Files it works on at the same time (bounded by its CPUs and memory). 1 when it does not say. */
+  /** Files it works on at the same time (bounded by its CPUs and memory), per instance. 1 when it does not say. */
   concurrency: number;
+  /**
+   * How many instances of it the platform may run (Cloud Run scales out per request), so the app may have
+   * `concurrency` x `instances` photos in flight in all (`serviceLanes`). Absent: 1.
+   */
+  instances?: number;
   /**
    * The largest single request body it takes in one POST. Larger originals go in two steps (`uploads`): a signed upload
    * address first, then the job. Cloud Run's HTTP/1 limit is 32 MiB, so a deployed service says about that.
@@ -150,8 +155,14 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
     ...(v.stageMsPerMegapixel && typeof v.stageMsPerMegapixel === 'object' ? { stageMsPerMegapixel: Object.fromEntries(PIPELINE_STAGES
       .map((stage) => [stage, (v.stageMsPerMegapixel as Record<string, unknown>)[stage]] as const)
       .filter((e): e is readonly [PipelineStage, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0 && e[1] < 600_000)) } : {}),
+    ...(whole(v.instances, 2, 100) !== null ? { instances: whole(v.instances, 2, 100)! } : {}),
     ...(Array.isArray(v.models) ? { models: (v.models as unknown[]).filter((m): m is string => typeof m === 'string' && /^[\w.:-]{1,80}$/.test(m)).slice(0, 32) } : {}),
   };
+}
+
+/** Photos the service can work on at once across all its instances (at most 256). */
+export function serviceLanes(service: Pick<ProcessingServiceAbout, 'concurrency' | 'instances'>): number {
+  return Math.max(1, Math.min(256, service.concurrency * Math.max(1, service.instances ?? 1)));
 }
 
 // ---------------------------------------------------------------- break-even: is the cloud actually faster?
@@ -184,7 +195,7 @@ export interface BreakEvenInput {
   stage?: ProcessingStage;
   files: readonly ProcessingFile[];
   output: ProcessingOutput;
-  service: Pick<ProcessingServiceAbout, 'concurrency' | 'msPerMegapixel'>;
+  service: Pick<ProcessingServiceAbout, 'concurrency' | 'msPerMegapixel' | 'instances'>;
   /** Bytes per second up and down; unknown speeds use the cautious 10 Mbit/s up and 4x that down. */
   uplinkBytesPerSecond?: number;
   downlinkBytesPerSecond?: number;
@@ -219,7 +230,7 @@ export function breakEven(input: BreakEvenInput): BreakEven {
   }
   const deviceRate = Number.isFinite(measuredDevice) ? measuredDevice : defaults!.deviceMsPerMegapixel;
   const serviceRate = Number.isFinite(measuredService) ? measuredService : defaults!.serviceMsPerMegapixel;
-  const lanes = Math.max(1, Math.min(input.service.concurrency, input.files.length));
+  const lanes = Math.max(1, Math.min(serviceLanes(input.service), input.files.length));
   let deviceMs = 0, serviceMs = 0, sendBytes = 0, backBytes = 0;
   for (const file of input.files) {
     const mp = megapixels(file);
@@ -602,13 +613,13 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
     : service.stageMsPerMegapixel?.[stage] !== undefined || (KIND_FOR_STAGE[stage] !== undefined && service.msPerMegapixel !== null);
   const back = STAGE_RETURN_BYTES_PER_MEGAPIXEL[stage];
   // One item, or as many copies as the service would work on at once, so the estimate is per item either way.
-  const lanes = item.onScreen ? 1 : Math.max(1, Math.min(service.concurrency, Math.floor(context.batch ?? 1)));
+  const lanes = item.onScreen ? 1 : Math.max(1, Math.min(serviceLanes(service), Math.floor(context.batch ?? 1)));
   const file: ProcessingFile = { id: item.id, name: '', size: item.bytes, isRaw: item.isRaw, pixels: { width: side, height: side } };
   const estimate = breakEven({
     files: Array.from({ length: lanes }, () => file),
     // The return size comes from the stage (a half-size picture, a few numbers), passed as bytes per pixel of a TIFF.
     output: back === null ? { format: 'jpeg', longEdge: null, quality: 0.92 } : { format: 'tiff16', longEdge: null, quality: 1 },
-    service: { concurrency: service.concurrency, msPerMegapixel: serviceRate },
+    service: { concurrency: serviceLanes(service), msPerMegapixel: serviceRate },
     uplinkBytesPerSecond: local ? LOOPBACK_BYTES_PER_SECOND : context.uplinkBytesPerSecond ?? undefined,
     downlinkBytesPerSecond: local ? LOOPBACK_BYTES_PER_SECOND : context.downlinkBytesPerSecond ?? undefined,
     deviceMsPerMegapixel: context.deviceMsPerMegapixel ?? STAGE_DEVICE_MS_PER_MEGAPIXEL[stage],
@@ -627,7 +638,7 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   // photos ahead of it in the service's queue; and, while the service has not measured this stage yet, never less than
   // twice what this device would take, so a cautious estimate cannot make every attempt give up.
   const oneMs = (item.bytes / up) * 1000 + mp * serviceRate + (back === null ? (mp * 1e6 * 0.4 / down) * 1000 : (mp * back / down) * 1000);
-  const queued = Math.min(4, Math.max(1, Math.ceil((context.batch ?? 1) / Math.max(1, service.concurrency))));
+  const queued = Math.min(4, Math.max(1, Math.ceil((context.batch ?? 1) / serviceLanes(service))));
   const timeoutMs = item.onScreen
     ? Math.max(1_000, deviceMs)
     : Math.round(Math.max(MIN_CLOUD_TIMEOUT_MS, oneMs * 3 * queued, rateMeasured ? 0 : deviceMs * 2));
