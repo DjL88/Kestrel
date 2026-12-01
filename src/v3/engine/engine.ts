@@ -68,6 +68,8 @@ import {
 } from '../../core/v3LaneBudget';
 
 const HEAD_BYTES = 64;
+/** Linked originals whose first bytes are read at once, ahead of the intake (desktop app; see headAhead). */
+const HEAD_AHEAD = 8;
 /** How often the desktop app measures available memory again while work runs (the develop pool follows it). */
 const MEMORY_RESAMPLE_MS = 3_000;
 /** Admitting chosen files: at least this many per slice, then until the slice has taken this long (see addFiles). */
@@ -738,6 +740,43 @@ export function createV3Engine(): V3Engine {
     worker.postMessage(job, transfer);
   });
 
+  /**
+   * What the measure worker needs from a photo: the file (for a linked RAW only its EXIF head, with the camera's
+   * embedded previews read by ranges, rangedMeasure.ts), never the whole original across the bridge when that is not
+   * needed. Anything else, or if ranged reading fails: the whole file. Throws when the original is gone or changed.
+   */
+  const loadMeasureInputs = async (rec: Rec): Promise<{ file: File; prefetched?: MeasureJob['prefetched'] }> => {
+    const ranged = isLinked(rec.file) && rec.kind === 'raw' && rec.file.openRanges
+      ? await rangedMeasureInputs(rec.file.openRanges.bind(rec.file) as never, rec.file.name, rec.file.lastModified,
+        { mid: extractMidRawPreview, chain: [extractThumbRawPreview, extractRawPreview, extractSmallRawPreview] }, EXIF_HEAD_BYTES).catch(() => null)
+      : null;
+    return ranged ? { file: ranged.head, prefetched: ranged.prefetched } : { file: await bytesOf(rec) };
+  };
+
+  /**
+   * Linked originals (desktop app): their inputs are read a few photos ahead of the measure workers, so a worker that
+   * frees up finds the next photo's previews already read instead of waiting on the bridge (about 0.3 s a NEF, measured
+   * 1 Dec 2026). The same reads, the same bytes and the same identity checks, only sooner; at most one batch per worker.
+   * Files from the browser's picker are read by the worker itself, as before.
+   */
+  const measureAhead = new Map<Rec, Promise<{ file: File; prefetched?: MeasureJob['prefetched'] }>>();
+  const readAhead = () => {
+    for (const rec of measureAhead.keys()) if (!live(rec)) measureAhead.delete(rec);
+    const limit = Math.max(2, slots.length);
+    for (const rec of measureQueue) {
+      if (measureAhead.size >= limit) break;
+      if (measureAhead.has(rec) || !live(rec) || !isLinked(rec.file) || rec.photo.stage !== 'arriving') continue;
+      const inputs = loadMeasureInputs(rec);
+      inputs.catch(() => undefined); // handled when the photo's turn comes
+      measureAhead.set(rec, inputs);
+    }
+  };
+  const measureInputsFor = (rec: Rec) => {
+    const ahead = measureAhead.get(rec);
+    measureAhead.delete(rec);
+    return ahead ?? loadMeasureInputs(rec);
+  };
+
   const dispatch = async (slot: Slot, rec: Rec) => {
     const job = (nextJob += 1);
     slot.job = job;
@@ -745,13 +784,8 @@ export function createV3Engine(): V3Engine {
     let prefetched: MeasureJob['prefetched'];
     let file: File;
     try {
-      // A linked RAW (desktop app): only its EXIF head and the camera's embedded previews, read by ranges, never the
-      // whole original across the bridge (rangedMeasure.ts). Anything else, or if ranged reading fails: the whole file.
-      const ranged = isLinked(rec.file) && rec.kind === 'raw' && rec.file.openRanges
-        ? await rangedMeasureInputs(rec.file.openRanges.bind(rec.file) as never, rec.file.name, rec.file.lastModified,
-          { mid: extractMidRawPreview, chain: [extractThumbRawPreview, extractRawPreview, extractSmallRawPreview] }, EXIF_HEAD_BYTES).catch(() => null)
-        : null;
-      if (ranged) { file = ranged.head; prefetched = ranged.prefetched; } else file = await bytesOf(rec);
+      ({ file, prefetched } = await measureInputsFor(rec));
+      readAhead();
     } catch {
       // A linked original that is gone or changed since it was added: said plainly, never another file's pixels.
       slot.job = null;
@@ -800,11 +834,12 @@ export function createV3Engine(): V3Engine {
     while (measureQueue.length) {
       if (slots.length < measureWorkers(budget)) slots.push(startSlot());
       const slot = slots.find((candidate) => candidate.job === null);
-      if (!slot) return;
+      if (!slot) { readAhead(); return; }
       const rec = measureQueue.shift() as Rec;
       if (!live(rec) || rec.photo.stage !== 'arriving') continue;
       void dispatch(slot, rec);
     }
+    readAhead();
     syncLanes();
   };
 
@@ -812,11 +847,36 @@ export function createV3Engine(): V3Engine {
 
   let intakeChain: Promise<void> = Promise.resolve();
 
+  /**
+   * A linked original's first bytes (the format check) are asked for when it is admitted, up to HEAD_AHEAD at once, and
+   * taken by `intake` in the order chosen. Each is a few calls across the desktop bridge (about 70 ms, measured 1 Dec
+   * 2026); one after another they were about half of a 500-photo desktop import. Same reads, same order of photos.
+   */
+  const headAhead = new Map<Rec, Promise<Uint8Array | null>>();
+  let headsReading = 0;
+  const headWaiting: (() => void)[] = [];
+  const readHead = async (rec: Rec): Promise<Uint8Array | null> => {
+    if (!isLinked(rec.file)) return new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+    if (headsReading >= HEAD_AHEAD) await new Promise<void>((go) => headWaiting.push(go));
+    headsReading += 1;
+    try {
+      return live(rec) ? await rec.file.head(HEAD_BYTES) : null;
+    } finally {
+      headsReading -= 1;
+      headWaiting.shift()?.();
+    }
+  };
+  const headFor = (rec: Rec) => {
+    const ahead = headAhead.get(rec);
+    headAhead.delete(rec);
+    return ahead ?? readHead(rec);
+  };
+
   const intake = async (rec: Rec) => {
     if (!live(rec)) return;
     let head: Uint8Array | null = null;
     try {
-      head = isLinked(rec.file) ? await rec.file.head(HEAD_BYTES) : new Uint8Array(await rec.file.slice(0, HEAD_BYTES).arrayBuffer());
+      head = await headFor(rec);
     } catch {
       head = null;
     }
@@ -897,6 +957,11 @@ export function createV3Engine(): V3Engine {
     byId.set(id, rec);
     keys.set(key, rec);
     void restore(rec);
+    if (isLinked(file)) {
+      const head = readHead(rec);
+      head.catch(() => undefined); // a failed read is reported by intake, as before
+      headAhead.set(rec, head);
+    }
     intakeChain = intakeChain.then(() => intake(rec)).catch(() => undefined);
     return id;
   };
@@ -2704,6 +2769,8 @@ export function createV3Engine(): V3Engine {
     for (const run of running.values()) clearTimeout(run.timer);
     running.clear();
     measureQueue.length = 0;
+    measureAhead.clear();
+    headAhead.clear();
     editQueue.length = 0;
     // A measure worker still busy on a forgotten photo is stopped and replaced, so a new photo never shares it with an
     // orphaned (perhaps stalled) job. The edit worker drops its working copies.
