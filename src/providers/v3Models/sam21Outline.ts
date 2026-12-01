@@ -8,6 +8,7 @@
  * the classical subject.
  */
 import { v3PackState } from './gate';
+import { findSubjectClassical } from '../../core/classicalSubject';
 import { outlineGridFrom, type FracBox, type OutlineGrid } from '../../core/subjectMaskFusion';
 
 /** May V3 run the outline pack now for this photo? Never downloads. */
@@ -25,17 +26,37 @@ function rgbaOf(picture: CanvasImageSource & { width: number; height: number }):
 }
 
 /**
- * SAM 2.1's refined outline of the subject in `box` (fractions of the upright picture), kept on a coarse grid with the
+ * SAM 2.1's refined outline of the subject in `box` (fractions of the upright picture; null: the classical subject's
+ * rough box is the prompt, as the masking engine finds it), kept on a coarse grid with the
  * confidence the masking engine gave it; null when the model did not draw it (the classical subject stands).
  */
-export async function outlineFromBox(picture: CanvasImageSource & { width: number; height: number }, box: FracBox, options: { afBox?: FracBox | null; score?: number; signal?: AbortSignal } = {}): Promise<OutlineGrid | null> {
+export async function outlineFromBox(picture: CanvasImageSource & { width: number; height: number }, box: FracBox | null, options: { afBox?: FracBox | null; score?: number; signal?: AbortSignal } = {}): Promise<OutlineGrid | null> {
   if (!(await outlineUsable())) return null;
   options.signal?.throwIfAborted?.();
   const { autoSubjectMask } = await import('../sam2Mask');
   const { rgba, width, height } = rgbaOf(picture);
-  const result = await autoSubjectMask({ rgba, width, height, afBox: options.afBox ?? null, detections: [{ box, score: options.score ?? 0.9 }] });
+  // No finder box (an aircraft the detector has no class for): the classical subject's rough box is often most of the
+  // frame (a helicopter's rotor spans it) and is rightly refused as a prompt, so SAM 2.1 is given a point at its centre
+  // instead, as it would be an AF point. Measured 1 Dec 2026 on CC0 photos: helicopter, sailplane and jet all outlined.
+  const afBox = options.afBox ?? (box ? null : classicalCentre(rgba, width, height));
+  const result = await autoSubjectMask({ rgba, width, height, afBox, detections: box ? [{ box, score: options.score ?? 0.9 }] : [] });
   if (!result || result.method !== 'sam2.1' || result.confidence === 'low') return null;
   return outlineGridFrom(result, width, height);
+}
+
+/** A small box at the weighted centre of the classical subject (fractions of the frame), or null when it found none. */
+export function classicalCentre(rgba: Uint8ClampedArray, width: number, height: number): FracBox | null {
+  const found = findSubjectClassical({ rgba, width, height });
+  if (!found) return null;
+  let sx = 0, sy = 0, sw = 0;
+  for (let i = 0; i < found.weights.length; i += 1) {
+    const w = found.weights[i];
+    if (w <= 0.5) continue;
+    sx += (i % width) * w; sy += Math.floor(i / width) * w; sw += w;
+  }
+  if (!(sw > 0)) return null;
+  const cx = sx / sw / width, cy = sy / sw / height;
+  return { x: Math.max(0, cx - 0.02), y: Math.max(0, cy - 0.02), w: 0.04, h: 0.04 };
 }
 
 // ---- Tap an area (Edit › Masks): SAM 2.1 points, add and remove ------------------------------------------------------

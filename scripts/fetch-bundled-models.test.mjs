@@ -1,14 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { readList, sourceOf, uploadCommands, DEFAULT_HOST } from './fetch-bundled-models.mjs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { readList, removeRetired, sourceOf, uploadCommands, DEFAULT_HOST, RETIRED } from './fetch-bundled-models.mjs';
 
 const entry = { file: 'dinov2-small-fp16.onnx', sha256: 'a'.repeat(64), bytes: 10 };
 
-test('the committed list is valid and names every large file once', () => {
+test('the committed list is valid, names every large file once, and ships nothing retired', () => {
   const entries = readList(readFileSync(new URL('../models/bundled-models.json', import.meta.url), 'utf8'));
-  assert.ok(entries.length >= 2);
   assert.equal(new Set(entries.map((e) => e.file)).size, entries.length);
+  for (const file of RETIRED) assert.ok(!entries.some((e) => e.file === file), `${file} is retired (V3 never runs it) and must not be bundled`);
+  const packs = readList(readFileSync(new URL('../models/desktop-packs.json', import.meta.url), 'utf8'));
+  for (const file of RETIRED) assert.ok(!packs.some((e) => e.file === file), `${file} is retired and must not be a desktop pack`);
+});
+
+test('retired files left in public/models from an earlier build are removed, so a local build cannot ship them', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'kestrel-retired-'));
+  try {
+    for (const file of [...RETIRED, 'keep.onnx']) writeFileSync(join(folder, file), 'x');
+    assert.deepEqual(removeRetired(folder), RETIRED);
+    assert.deepEqual(readdirSync(folder), ['keep.onnx']);
+    assert.deepEqual(removeRetired(folder), []);
+  } finally { rmSync(folder, { recursive: true, force: true }); }
 });
 
 test('a file is fetched by its checksum, so a host can never serve a different version under the same address', () => {

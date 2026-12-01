@@ -4,7 +4,8 @@
  * they have chosen a provider, entered its details and agreed to send a small preview there
  * (`AI_REVIEW_CONSENT_VERSION`); the preview carries no location, camera details or file name.
  *
- * Keys are kept on this device only, in InFlight's own storage. They are never put in a project backup.
+ * Keys are kept on this device only: in the system keychain in the desktop app, otherwise for this session only
+ * (`secretStore.ts`). They are never put in a project backup.
  *
  * Google Vertex AI was removed (21 Nov 2026): its standard endpoint (`aiplatform.googleapis.com`) rejects a
  * plain API key outright and needs a Google Cloud OAuth2 access token instead, which this hand-built request

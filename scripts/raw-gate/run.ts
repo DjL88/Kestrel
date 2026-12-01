@@ -72,6 +72,7 @@ const cropCount = Number(arg('crops') ?? 8);
 
 mkdirSync(OUT, { recursive: true });
 const r3 = (v: number) => Math.round(v * 1000) / 1000;
+const r4 = (v: number) => Math.round(v * 10000) / 10000;
 const mb = () => Math.round(process.memoryUsage().rss / 1e6);
 
 let wasmModule: WebAssembly.Module | null = null;
@@ -196,6 +197,7 @@ async function measure(path: string): Promise<FileReport> {
     detailRatio: r3(result.detail.ratio), gradientRatio: r3(result.detail.gradientRatio), noiseRatio: r3(result.noise.ratio),
     dE: r3(result.colour.dE), dL: r3(result.colour.dL), da: r3(result.colour.da), db: r3(result.colour.db),
     chromaRatio: r3(result.colour.chromaRatio), toneMaxDiff: r3(result.tone.maxDiff), contrastRatio: r3(result.tone.contrastRatio),
+    flatInTexture: r4(result.detail.flatKestrel), cameraFlatInTexture: r4(result.detail.flatCamera),
   };
   const facts = {
     engine,
@@ -223,7 +225,7 @@ for (const path of files) {
     const report = await measure(path);
     reports.push(report);
     const m = report.metrics;
-    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}`);
+    console.log(`  detail ${m.detailRatio}  edges ${m.gradientRatio}  noise ${m.noiseRatio}  dE ${m.dE}  dL ${m.dL}  da ${m.da}  db ${m.db}  chroma ${m.chromaRatio}  tone gap ${m.toneMaxDiff}  contrast ${m.contrastRatio}  flat-in-texture ${m.flatInTexture} (camera ${m.cameraFlatInTexture})`);
     console.log(`  ${JSON.stringify(report.facts)}`);
   } catch (error) {
     failures.push(`${label}: ${(error as Error).message}`);
@@ -234,8 +236,8 @@ for (const path of files) {
 const metrics = reports.map(r => r.metrics);
 const lines: string[] = ['# RAW quality gate: Kestrel develop against the camera\'s embedded JPEG', ''];
 lines.push(`Engine: ${engine}. Targets: detail ratio ≥ ${TARGET.detailRatio}, edge ratio ≥ ${TARGET.gradientRatio}, noise ratio ≤ ${TARGET.noiseRatio}, colour difference (OKLab ΔE ×100) ≤ ${TARGET.dE}, |ΔL| ≤ ${TARGET.dL}, tone curve gap ≤ ${TARGET.toneMaxDiff}.`, '');
-lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast |', '|---|---|---|---|---|---|---|---|---|---|---|');
-for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} |`);
+lines.push('| File | Detail | Edges | Noise | ΔE | ΔL | Δa | Δb | Chroma | Tone gap | Contrast | Flat in texture (camera) |', '|---|---|---|---|---|---|---|---|---|---|---|---|');
+for (const m of metrics) lines.push(`| ${m.file} | ${m.detailRatio} | ${m.gradientRatio} | ${m.noiseRatio} | ${m.dE} | ${m.dL} | ${m.da} | ${m.db} | ${m.chromaRatio} | ${m.toneMaxDiff} | ${m.contrastRatio} | ${m.flatInTexture} (${m.cameraFlatInTexture}) |`);
 lines.push('');
 
 let exitCode = 0;
