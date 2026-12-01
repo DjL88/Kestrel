@@ -2546,8 +2546,12 @@ export function createV3Engine(): V3Engine {
           // Taken off the map only once it has settled, so the start-ahead hook never starts this file a second time.
           const reply = await ahead.get(id)!;
           ahead.delete(id);
+          // Stopped while the file was being made (the worker finishes what it began): nothing is saved, so a stopped
+          // save never leaves a file behind (P0.6).
+          if (stopped()) throw new Error('msgExportCancelled');
           onStep('saving', 0.95);
           for (const out of reply.files) {
+            if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
             await saving.save(out.file, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
