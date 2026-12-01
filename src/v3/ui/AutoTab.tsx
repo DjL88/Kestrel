@@ -220,13 +220,16 @@ function BrightParts({ engine, photo, onDraft, onCommit }: Pick<AutoTabProps, 'e
 function TunedLine({ engine, photo, onCommit }: Pick<AutoTabProps, 'engine' | 'photo' | 'onCommit'>) {
   useSyncExternalStore(subscribeTuning, tuningVersion, tuningVersion);
   useEditHistory();
+  const tipId = useId();
   const tuning = tuningFor(photo);
   if (!tuning) return null;
   return (
     <p className="v3-auto-tuned" data-testid="v3-auto-tuned">
       <span>{tuning.samples > 0 ? say('learnTuned', { count: tuning.samples, camera: tuning.camera }) : T.learnTunedStep}</span>{' '}
-      <button type="button" className="v3-link-button" title={T.learnTunedResetTip} data-testid="v3-auto-tuned-reset"
+      {/* "Reset" alone does not say what it resets: the tip is its description too, for keyboard and screen readers, not only a mouse hover. */}
+      <button type="button" className="v3-link-button" title={T.learnTunedResetTip} aria-describedby={tipId} data-testid="v3-auto-tuned-reset"
         onClick={() => { resetTuning(engine, photo); onCommit?.(); }}>{T.learnTunedReset}</button>
+      <span id={tipId} className="v3-sr-only">{T.learnTunedResetTip}</span>
     </p>
   );
 }
