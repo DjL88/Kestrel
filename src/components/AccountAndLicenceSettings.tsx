@@ -4,6 +4,7 @@ import type { Session, SignInProvider } from '../core/cloudInterfaces';
 import { deviceFamily, suggestedSignIn, type SignInOption } from '../core/signInOptions';
 import { currentSignInOptions, firebaseAuth, isSignInConfigured, resendAccountVerification } from '../providers/firebaseAuth';
 import { LinkingError } from '../core/accountLinking';
+import { PreviewGateSignOut } from './PreviewGateSignOut';
 import { continueWithEmail, createWithEmail, linkLicenceOutcome, signInWithProvider, signOutEverywhere, type LicenceLink } from '../providers/accountSignIn';
 import { SignInMethodsPanel, linkingProblemText, methodName } from './SignInMethodsPanel';
 import { AccountMergePanel } from './AccountMergePanel';
@@ -306,6 +307,7 @@ export function AccountAndLicenceSettings() {
               <button type="button" className={action} disabled={offline || accountBusy} onClick={() => void runAccountAction(linkLicence)}>Check Pro online</button>
               {(account.provider === 'password' || account.emailVerified === false) && <button type="button" className={action} disabled={offline || accountBusy} onClick={() => void resendVerification()}>Resend verification email</button>}
               <button type="button" className={action} disabled={accountBusy} onClick={() => void chooseSignOut()}>Sign out</button>
+              <PreviewGateSignOut className={action} />
             </div>
             {licenceOnlineConfigured() && !((licence.status === 'valid' || licence.status === 'account') && licence.access.pro) && !isMobileShell() && (
               <BuyProPanel offline={offline} onPaid={buyProPaid} />
