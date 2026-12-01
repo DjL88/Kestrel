@@ -370,6 +370,16 @@ export function meRoutes(ctx: AppContext): Route[] {
     },
   },
   {
+    // Whether the app may offer "Help improve automatic edits" at all: storage approved and wired (KCP_LEARNING_ENABLED)
+    // and the admin switch on. No account, nothing personal: the same answer for everyone.
+    method: 'GET', path: '/v1/learning/status', summary: 'Whether sharing automatic-edit corrections is available on this server (no account needed)', auth: 'none',
+    handler: async () => ({
+      status: 200,
+      body: { available: !!options.learning && (await switchOn('learning-signal')) },
+      headers: { 'cache-control': 'public, max-age=300' },
+    }),
+  },
+  {
     // Auto-edit learning (V3, owner 30 Nov 2026): the person's own records of Auto's proposal vs their final edit, with
     // the camera, sent only after they turned on "Help improve automatic edits" (this account's learning consent).
     // Numbers and fixed words only: the schema allowlists every field and word and refuses anything else. No photo,
