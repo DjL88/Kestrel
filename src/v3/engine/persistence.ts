@@ -103,14 +103,17 @@ export interface KeyValueBackend {
 const FILES_DB = 'inflight-v3-files';
 const FILES_STORE = 'projects';
 
-/** IndexedDB `inflight-v3-files`, or null where the page has no IndexedDB. Each call fails soft. */
-export function indexedDbBackend(): KeyValueBackend | null {
+/**
+ * IndexedDB `inflight-v3-files` (or another database with one store of the same shape: the browser's kept file handles
+ * use `inflight-v3-handles`), or null where the page has no IndexedDB. Each call fails soft.
+ */
+export function indexedDbBackend(dbName = FILES_DB, storeName = FILES_STORE): KeyValueBackend | null {
   if (typeof indexedDB === 'undefined') return null;
   let db: Promise<IDBDatabase | null> | null = null;
   const open = () => db ??= new Promise<IDBDatabase | null>((resolve) => {
     try {
-      const req = indexedDB.open(FILES_DB, 1);
-      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(FILES_STORE)) req.result.createObjectStore(FILES_STORE); };
+      const req = indexedDB.open(dbName, 1);
+      req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(storeName)) req.result.createObjectStore(storeName); };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => resolve(null);
       req.onblocked = () => resolve(null);
@@ -121,7 +124,7 @@ export function indexedDbBackend(): KeyValueBackend | null {
   const run = async <T>(mode: IDBTransactionMode, act: (store: IDBObjectStore) => IDBRequest<T>): Promise<T | undefined> => {
     const database = await open();
     if (!database) return undefined;
-    try { return await request(act(database.transaction(FILES_STORE, mode).objectStore(FILES_STORE))); } catch { return undefined; }
+    try { return await request(act(database.transaction(storeName, mode).objectStore(storeName))); } catch { return undefined; }
   };
   return {
     get: (key) => run('readonly', (store) => store.get(key)),
