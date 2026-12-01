@@ -9,7 +9,7 @@ import { T, say } from './text';
 
 /** What the shoot is named by: the camera (USB), camera Wi-Fi, or the watched folder. */
 export function liveShootName(state: LiveShootState): string {
-  if (state.source === 'usb' && state.camera) return state.camera;
+  if ((state.source === 'usb' || state.source === 'wifi') && state.camera) return state.camera;
   if (state.source === 'ftp') return T.tetherFtpName;
   return state.folder;
 }
@@ -22,7 +22,7 @@ export function liveShootConnection(state: LiveShootState): string {
     case 'receiving':
       if (state.fetching) return say('tetherFetching', { name: state.fetching.name });
       return say('tetherArriving', { count: state.arriving });
-    default: return state.source === 'usb' ? T.tetherWaiting : T.tetherWaitingFolder;
+    default: return state.source === 'usb' || state.source === 'wifi' ? T.tetherWaiting : T.tetherWaitingFolder;
   }
 }
 

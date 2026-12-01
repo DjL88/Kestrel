@@ -15,6 +15,7 @@ import { ftpCredentials, readLiveShootChoice, renewFtpPassword, saveLiveShootCho
 import { previewOn, previewsVersion, setPreview, subscribePreviews } from '../../core/previewFeatures';
 import type { FtpInbox } from '../../providers/ftpInbox';
 import { liveShootSources, startLiveShoot, type LiveShootHandle } from '../../providers/v3LiveShoot';
+import { cleanCameraAddress, lastCameraAddress } from '../../providers/wifiTether';
 import type { V3LinkedFile } from '../contract';
 import { Icon } from './Icons';
 import type { Receipt, ShellJob } from './jobs';
@@ -33,7 +34,8 @@ export interface LiveShoot {
   ended: readonly Receipt[];
   job: ShellJob | null;
   canReconnect: boolean;
-  start(source: LiveShootSource): Promise<'started' | 'cancelled' | 'noCamera' | { error: string }>;
+  /** `address`: the camera's address on the network, for the Wi-Fi link. */
+  start(source: LiveShootSource, address?: string): Promise<'started' | 'cancelled' | 'noCamera' | { error: string }>;
   reconnect(): Promise<'noCamera' | boolean>;
   stop(): void;
 }
@@ -63,7 +65,7 @@ export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[])
     if (last) setEnded((prev) => [liveShootReceipt(last), ...prev]);
   }, []);
 
-  const start = useCallback(async (source: LiveShootSource) => {
+  const start = useCallback(async (source: LiveShootSource, address?: string) => {
     if (handle.current) stop();
     const mine = ++token.current;
     setNames([]);
@@ -76,7 +78,7 @@ export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[])
           return true;
         },
         onState: (next) => { if (token.current === mine) { stateRef.current = next; setState(next); } },
-      });
+      }, { address });
       if (started === null) return 'cancelled';
       if (started === 'noCamera') return 'noCamera';
       if (token.current !== mine) { started.stop(); return 'cancelled'; }
@@ -94,7 +96,7 @@ export function useLiveShoot(addFiles: (files: readonly (File | V3LinkedFile)[])
   useEffect(() => () => { handle.current?.stop(); handle.current = null; }, []);
 
   const job = useMemo(() => (state ? liveShootJob(state, stop) : null), [state, stop]);
-  return { state, ftp, names, ended, job, canReconnect: state?.source === 'usb' && state.connection === 'lost', start, reconnect, stop };
+  return { state, ftp, names, ended, job, canReconnect: (state?.source === 'usb' || state?.source === 'wifi') && state.connection === 'lost', start, reconnect, stop };
 }
 
 function FtpDetails({ credentials, inbox, onNewPassword }: { credentials: FtpCredentials; inbox: FtpInbox | null; onNewPassword?: () => void }) {
@@ -119,8 +121,9 @@ function FtpDetails({ credentials, inbox, onNewPassword }: { credentials: FtpCre
   );
 }
 
-const SOURCE_WORDS: Record<LiveShootSource, { label: 'tetherUsb' | 'tetherFtp' | 'tetherFolder'; hint: 'tetherUsbHint' | 'tetherFtpHint' | 'tetherFolderHint' }> = {
+const SOURCE_WORDS: Record<LiveShootSource, { label: 'tetherUsb' | 'tetherWifi' | 'tetherFtp' | 'tetherFolder'; hint: 'tetherUsbHint' | 'tetherWifiHint' | 'tetherFtpHint' | 'tetherFolderHint' }> = {
   usb: { label: 'tetherUsb', hint: 'tetherUsbHint' },
+  wifi: { label: 'tetherWifi', hint: 'tetherWifiHint' },
   ftp: { label: 'tetherFtp', hint: 'tetherFtpHint' },
   folder: { label: 'tetherFolder', hint: 'tetherFolderHint' },
 };
@@ -153,12 +156,13 @@ export function LiveShootSetting() {
 export function LiveShootCard({ live, onShowChoose }: { live: LiveShoot; onShowChoose: () => void }) {
   const on = useShootTetheredOn();
   const available = useMemo(liveShootSources, []);
-  const offered = (['usb', 'ftp', 'folder'] as const).filter((source) => available[source]);
+  const offered = (['usb', 'wifi', 'ftp', 'folder'] as const).filter((source) => available[source]);
   const [source, setSource] = useState<LiveShootSource>(() => {
     const saved = readLiveShootChoice(deviceStorage()).source;
     return available[saved] ? saved : offered[0] ?? 'folder';
   });
   const [credentials, setCredentials] = useState<FtpCredentials>(() => ftpCredentials(deviceStorage()));
+  const [address, setAddress] = useState(lastCameraAddress);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   if (offered.length === 0) return null;
@@ -167,11 +171,12 @@ export function LiveShootCard({ live, onShowChoose }: { live: LiveShoot; onShowC
   if (!on && !running) return null;
 
   const begin = async () => {
+    if (source === 'wifi' && !cleanCameraAddress(address)) { setProblem(T.tetherAddressInvalid); return; }
     setBusy(true);
     setProblem(null);
     saveLiveShootChoice(deviceStorage(), { ...readLiveShootChoice(deviceStorage()), source });
     try {
-      const result = await live.start(source);
+      const result = await live.start(source, source === 'wifi' ? address : undefined);
       if (result === 'noCamera') setProblem(T.tetherNoCamera);
       else if (typeof result === 'object') setProblem(say('tetherCouldNotStart', { reason: result.error }));
     } finally {
@@ -229,6 +234,14 @@ export function LiveShootCard({ live, onShowChoose }: { live: LiveShoot; onShowC
               </label>
             ))}
           </fieldset>
+          {source === 'wifi' && (
+            <label className="v3-tether-address">
+              <span>{T.tetherAddress}</span>
+              <input type="text" inputMode="decimal" autoComplete="off" spellCheck={false} value={address} placeholder="192.168.1.1"
+                aria-describedby="v3-tether-address-hint" onChange={(event) => setAddress(event.currentTarget.value)} data-testid="v3-tether-address-input" />
+              <span id="v3-tether-address-hint" className="v3-muted">{T.tetherAddressHint}</span>
+            </label>
+          )}
           {source === 'ftp' && (
             <FtpDetails credentials={credentials} inbox={null} onNewPassword={() => setCredentials(renewFtpPassword(deviceStorage()))} />
           )}

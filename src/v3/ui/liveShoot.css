@@ -8,3 +8,5 @@
 .v3-tether-settings dd { margin: 0; overflow-wrap: anywhere; }
 .v3-tether-value { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: all; }
 .v3-tether-state { overflow-wrap: anywhere; }
+.v3-tether-address { display: flex; flex-direction: column; gap: 4px; }
+.v3-tether-address input { max-width: 16rem; font: inherit; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border-default); background: var(--bg-surface, transparent); color: inherit; }

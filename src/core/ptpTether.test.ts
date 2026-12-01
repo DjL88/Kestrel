@@ -6,10 +6,12 @@ import { usbTransport, type UsbPipe } from './ptpUsb';
 
 /** A pretend camera on the far end of a USB pipe: answers in 512-byte packets with zero-length packets, as real ones do. */
 interface FakeObject { name: string; bytes: Uint8Array; format?: number }
-function fakeCamera(options: { nikon?: boolean; interrupt?: boolean; model?: string; busyOnce?: boolean; objects?: Map<number, FakeObject> }) {
+function fakeCamera(options: { nikon?: boolean; canon?: boolean; interrupt?: boolean; model?: string; busyOnce?: boolean; objects?: Map<number, FakeObject> }) {
   const objects = options.objects ?? new Map<number, FakeObject>();
   const outgoing: Uint8Array[] = [];
   const nikonEvents: Array<[number, number]> = [];
+  const canonEvents: number[] = [];
+  let canonEventMode = false;
   const interruptQueue: Uint8Array[] = [];
   const seen: number[] = [];
   let busy = options.busyOnce ?? false;
@@ -20,7 +22,7 @@ function fakeCamera(options: { nikon?: boolean; interrupt?: boolean; model?: str
   function u16(v: number) { const b = new Uint8Array(2); new DataView(b.buffer).setUint16(0, v, true); return b; }
   function u32(v: number) { return uint32Params([v]); }
   function deviceInfo() {
-    const ops = [PTP_OP.GetDeviceInfo, PTP_OP.OpenSession, PTP_OP.CloseSession, PTP_OP.GetObjectHandles, PTP_OP.GetObjectInfo, PTP_OP.GetObject, ...(options.nikon ? [PTP_OP.NikonGetEvent] : [])];
+    const ops = [PTP_OP.GetDeviceInfo, PTP_OP.OpenSession, PTP_OP.CloseSession, PTP_OP.GetObjectHandles, PTP_OP.GetObjectInfo, PTP_OP.GetObject, ...(options.nikon ? [PTP_OP.NikonGetEvent] : []), ...(options.canon ? [PTP_OP.CanonEosSetRemoteMode, PTP_OP.CanonEosSetEventMode, PTP_OP.CanonEosGetEvent] : [])];
     return join(u16(100), u32(options.nikon ? 0x0a : 6), u16(100), encodePtpString('microsoft.com: 1.0'), u16(0), u16Array(ops), u16Array([PTP_EVENT.ObjectAdded]), u16Array([]), u16Array([]), u16Array([0x3801]),
       encodePtpString(options.nikon ? 'Nikon Corporation' : 'Example Cameras'), encodePtpString(options.model ?? 'Z 8'), encodePtpString('1.00'), encodePtpString('0001'));
   }
@@ -47,6 +49,14 @@ function fakeCamera(options: { nikon?: boolean; interrupt?: boolean; model?: str
       if (!sessionOpen) return respond(PTP_RESPONSE.SessionNotOpen, id, code);
       if (code === PTP_OP.CloseSession) { sessionOpen = false; return respond(PTP_RESPONSE.OK, id, code); }
       if (code === PTP_OP.GetObjectHandles) { const handles = [...objects.keys()]; return respond(PTP_RESPONSE.OK, id, code, join(u32(handles.length), ...handles.map(u32))); }
+      if (code === PTP_OP.CanonEosSetRemoteMode) return respond(PTP_RESPONSE.OK, id, code);
+      if (code === PTP_OP.CanonEosSetEventMode) { canonEventMode = params[0] === 1; return respond(PTP_RESPONSE.OK, id, code); }
+      if (code === PTP_OP.CanonEosGetEvent) {
+        // Only once event mode is on does an EOS body report anything. A setting-change record comes first, to be passed over.
+        const handles = canonEventMode ? canonEvents.splice(0) : [];
+        const record = (type: number, ...fields: number[]) => join(u32(8 + fields.length * 4), u32(type), ...fields.map(u32));
+        return respond(PTP_RESPONSE.OK, id, code, join(record(0xc189, 0xd101, 5), ...handles.map((h) => record(PTP_EVENT.CanonEosObjectAddedEx, h, 0x10001, 0x3000, 0, 0, 0, 0, 0)), record(0)));
+      }
       if (code === PTP_OP.NikonGetEvent) {
         const events = nikonEvents.splice(0);
         return respond(PTP_RESPONSE.OK, id, code, join(u16(events.length), ...events.map(([c, p]) => join(u16(c), u32(p)))));
@@ -79,6 +89,7 @@ function fakeCamera(options: { nikon?: boolean; interrupt?: boolean; model?: str
     shoot(handle: number, object: FakeObject) {
       objects.set(handle, object);
       if (options.nikon) nikonEvents.push([PTP_EVENT.ObjectAdded, handle]);
+      else if (options.canon) canonEvents.push(handle);
       else if (options.interrupt) interruptQueue.push(encodeContainer({ type: CONTAINER.Event, code: PTP_EVENT.ObjectAdded, transactionId: 0, payload: uint32Params([handle]) }));
     },
   };
@@ -124,6 +135,16 @@ test('a camera with an event pipe is followed by its ObjectAdded events; busy is
   await tetherUntil(camera, saved, 1, () => { camera.shoot(9, { name: 'C0001.MP4', bytes: photo(100) }); camera.shoot(10, { name: 'DSC00010.ARW', bytes: photo(3000, 4) }); });
   assert.deepEqual(saved.map((s) => s.name), ['DSC00010.ARW']);
   assert.ok(!camera.seen.includes(PTP_OP.NikonGetEvent));
+});
+
+test('a Canon EOS body is put in event mode, then followed by its GetEvent records; setting-change records are passed over', async () => {
+  const camera = fakeCamera({ canon: true, model: 'Canon EOS R6m2', objects: new Map([[1, { name: 'IMG_0001.CR3', bytes: photo(10) }]]) });
+  const saved: Array<{ name: string; bytes: Uint8Array }> = [];
+  await tetherUntil(camera, saved, 1, () => { camera.shoot(2, { name: 'IMG_0002.CR3', bytes: photo(2500, 6) }); });
+  assert.deepEqual(saved.map((s) => s.name), ['IMG_0002.CR3']);
+  assert.deepEqual(saved[0]!.bytes, photo(2500, 6));
+  assert.ok(camera.seen.indexOf(PTP_OP.CanonEosSetEventMode) < camera.seen.indexOf(PTP_OP.CanonEosGetEvent), 'event mode before the first look');
+  assert.ok(!camera.seen.includes(PTP_OP.GetObjectHandles), 'no listing needed once events come');
 });
 
 test('a camera with neither is polled by listing, against what was already on the card', async () => {

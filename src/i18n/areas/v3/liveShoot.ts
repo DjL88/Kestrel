@@ -50,4 +50,10 @@ export const liveShoot = {
   tetherLost: "Connection lost: {reason}",
   tetherFolderLost: "The folder cannot be reached. Still looking, so the shoot carries on when it is back.",
   tetherEnded: "Shoot tethered ended",
+  // The camera's own Wi-Fi link (PTP/IP).
+  tetherWifi: "Wi-Fi link to the camera",
+  tetherWifiHint: "The camera connects to this computer over Wi-Fi with its own \"connect to computer\" setting (Nikon, Canon). InFlight fetches each new frame whole and never deletes, formats or changes anything on the camera.",
+  tetherAddress: "Camera's address",
+  tetherAddressHint: "Shown in the camera's network settings, such as 192.168.1.1. When the camera makes its own network, join it from this computer first.",
+  tetherAddressInvalid: "Type the camera's address as numbers, such as 192.168.1.1.",
 };
