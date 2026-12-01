@@ -89,6 +89,28 @@ pub fn store_file(dir: &Path, name: &str, sha256: &str, bytes: &[u8]) -> Result<
     Ok(target)
 }
 
+/// Keep one checked file in `dir` under `name`, copied from a file already on this disk (the installer's own models
+/// folder), so a carried pack never crosses into the web view and back. The source is streamed (never held in memory);
+/// refused unless its digest is pinned and the copy's size and bytes match the pin. Written beside the target and
+/// renamed into place, so a half-written file is never read.
+pub fn adopt_file(dir: &Path, name: &str, sha256: &str, source: &Path) -> Result<PathBuf> {
+    let name = safe_name(name)?;
+    let pin = pinned(sha256).ok_or_else(|| anyhow!("not a pinned model file"))?;
+    let size = fs::metadata(source).with_context(|| format!("{name}: the installer's copy is missing"))?.len();
+    if size != pin.bytes { bail!("{name}: {size} bytes, the pin says {}", pin.bytes) }
+    fs::create_dir_all(dir)?;
+    let target = dir.join(name);
+    let part = dir.join(format!("{name}.part"));
+    fs::copy(source, &part)?;
+    // The copy is what will be loaded, so the copy is what is checked.
+    if sha256_file(&part)? != pin.sha256 {
+        let _ = fs::remove_file(&part);
+        bail!("{name}: the installer's copy does not match its pin")
+    }
+    fs::rename(&part, &target)?;
+    Ok(target)
+}
+
 /// Is `dir/name` present with exactly the pinned bytes? Read and hashed again each time (a changed file is never used).
 pub fn file_ok(dir: &Path, name: &str, sha256: &str) -> bool {
     let (Ok(name), Some(pin)) = (safe_name(name), pinned(sha256)) else { return false };
@@ -194,9 +216,9 @@ pub struct RunRequest {
 pub fn decode_request(body: &[u8]) -> Result<RunRequest> {
     if body.len() < 4 { bail!("empty request") }
     let header_len = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
-    if body.len() < 4 + header_len { bail!("short request") }
-    let header: serde_json::Value = serde_json::from_slice(&body[4..4 + header_len])?;
-    let mut at = 4 + header_len;
+    let header_end = 4usize.checked_add(header_len).filter(|&end| end <= body.len()).ok_or_else(|| anyhow!("short request"))?;
+    let header: serde_json::Value = serde_json::from_slice(&body[4..header_end])?;
+    let mut at = header_end;
     let mut inputs = Vec::new();
     for spec in header["inputs"].as_array().ok_or_else(|| anyhow!("no inputs"))? {
         let name = spec["name"].as_str().ok_or_else(|| anyhow!("input without a name"))?.to_string();
@@ -206,17 +228,19 @@ pub fn decode_request(body: &[u8]) -> Result<RunRequest> {
             continue;
         }
         let dims: Vec<usize> = spec["dims"].as_array().ok_or_else(|| anyhow!("{name}: no dims"))?
-            .iter().map(|d| d.as_u64().map(|v| v as usize).ok_or_else(|| anyhow!("{name}: bad dim"))).collect::<Result<_>>()?;
+            .iter().map(|d| d.as_u64().and_then(|v| usize::try_from(v).ok()).ok_or_else(|| anyhow!("{name}: bad dim"))).collect::<Result<_>>()?;
         let count = dims.iter().try_fold(1usize, |acc, &d| acc.checked_mul(d)).ok_or_else(|| anyhow!("{name}: too large"))?;
         match spec["type"].as_str() {
             Some("f32") => {
-                let end = at.checked_add(count * 4).filter(|&e| e <= body.len()).ok_or_else(|| anyhow!("{name}: short data"))?;
+                let bytes = count.checked_mul(4).ok_or_else(|| anyhow!("{name}: too large"))?;
+                let end = at.checked_add(bytes).filter(|&e| e <= body.len()).ok_or_else(|| anyhow!("{name}: short data"))?;
                 let data = body[at..end].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
                 inputs.push(InSpec::Tensor(InTensor::F32 { name, dims, data }));
                 at = end;
             }
             Some("i64") => {
-                let end = at.checked_add(count * 8).filter(|&e| e <= body.len()).ok_or_else(|| anyhow!("{name}: short data"))?;
+                let bytes = count.checked_mul(8).ok_or_else(|| anyhow!("{name}: too large"))?;
+                let end = at.checked_add(bytes).filter(|&e| e <= body.len()).ok_or_else(|| anyhow!("{name}: short data"))?;
                 let data = body[at..end].chunks_exact(8).map(|c| i64::from_le_bytes(c.try_into().unwrap())).collect();
                 inputs.push(InSpec::Tensor(InTensor::I64 { name, dims, data }));
                 at = end;
@@ -322,6 +346,24 @@ mod tests {
     }
 
     #[test]
+    fn adopting_an_installer_copy_refuses_anything_but_the_pinned_file() {
+        let dir = std::env::temp_dir().join(format!("kestrel-adopt-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.onnx");
+        fs::write(&source, b"not the encoder").unwrap();
+        let cache = dir.join("cache");
+        let sam = "d848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f";
+        // Not pinned, wrong size, missing source and a path for a name are all refused, and nothing is left behind.
+        assert!(adopt_file(&cache, "x.onnx", &sha256_hex(b"not the encoder"), &source).is_err());
+        assert!(adopt_file(&cache, "sam.onnx", sam, &source).is_err());
+        assert!(adopt_file(&cache, "sam.onnx", sam, &dir.join("absent.onnx")).is_err());
+        assert!(adopt_file(&cache, "../sam.onnx", sam, &source).is_err());
+        assert!(!file_ok(&cache, "sam.onnx", sam));
+        assert!(!cache.join("sam.onnx.part").exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn only_pinned_files_with_their_exact_bytes_are_stored() {
         let dir = std::env::temp_dir().join(format!("kestrel-native-{}", std::process::id()));
         // A digest that is not pinned is refused before anything is written.
@@ -376,6 +418,23 @@ mod tests {
         assert_eq!(header["outputs"][0]["dims"], serde_json::json!([2]));
         let data: Vec<f32> = out[4 + len..].chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
         assert_eq!(data, vec![0.5, 4.0]);
+    }
+
+    #[test]
+    fn oversized_requests_return_errors_instead_of_panicking_or_wrapping() {
+        for (kind, bytes) in [("f32", 4usize), ("i64", 8usize)] {
+            // The element count fits in usize but converting it to a byte count does not.
+            let count = usize::MAX / bytes + 1;
+            let body = request(serde_json::json!({ "inputs": [
+                { "name": "pixel_values", "type": kind, "dims": [count] }
+            ] }), &[]);
+            assert!(decode_request(&body).unwrap_err().to_string().contains("too large"));
+        }
+        let overflowing_shape = request(serde_json::json!({ "inputs": [
+            { "name": "pixel_values", "type": "f32", "dims": [usize::MAX, 2] }
+        ] }), &[]);
+        assert!(decode_request(&overflowing_shape).unwrap_err().to_string().contains("too large"));
+        assert!(decode_request(&u32::MAX.to_le_bytes()).is_err());
     }
 
     #[test]

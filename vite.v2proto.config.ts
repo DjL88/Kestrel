@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig, loadEnv } from 'vite';
 import { buildInfoDefines, buildInfoPlugin, readGit, resolveProvenance } from './scripts/build-provenance.mjs';
+import { excludeRedModels } from './scripts/red-model-files.mjs';
 import { parseControlPlaneUrl, parsePinnedKeys } from './src/core/licenceOnline.ts';
 
 const onlineSettings = [
@@ -37,7 +38,9 @@ export default defineConfig(({ mode }) => {
   const provenance = resolveProvenance({ env: process.env, git: readGit(import.meta.dirname), target: 'v2proto' });
   return {
     base: '/V2Proto/',
-    plugins: [react(), tailwindcss(), buildInfoPlugin(provenance)],
+    // The image build runs models:fetch, which also puts the test-only RED species lists in public/models; strip them
+    // (and any other RED file) from the image as the main build does.
+    plugins: [react(), tailwindcss(), buildInfoPlugin(provenance), excludeRedModels('out/v2proto')],
     define: buildInfoDefines(provenance),
     // Workers are ES modules (all started with { type: 'module' }), as in vite.config.ts. V3's measure and edit workers
     // share core modules with the page, which the default single-file (iife) worker format cannot code-split.
@@ -45,10 +48,10 @@ export default defineConfig(({ mode }) => {
     build: {
       outDir: 'out/v2proto',
       emptyOutDir: true,
-      // V2 at /V2Proto/ (v2-proto.html) and V3 at /V2Proto/v3 (v3.html), behind the same owner-only gateway.
+      // InFlight V3 (v3.html) at /V2Proto/ and /V2Proto/v3, behind the owner-only gateway. InFlight is V3 only, so V2's
+      // page (v2-proto.html) is no longer built (src/core/appEntry.ts).
       rollupOptions: {
         input: {
-          index: path.resolve(import.meta.dirname, 'v2-proto.html'),
           v3: path.resolve(import.meta.dirname, 'v3.html'),
         },
       },

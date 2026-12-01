@@ -371,3 +371,96 @@ test('a likely pick set aside before its develop starts never develops', async (
   assert.ok(!log.includes('develop:a'), 'its waiting develop was dropped, not run once the slot came free');
   assert.equal(p.readiness('a').develop, 'skipped');
 });
+
+test('cloud lanes: a shoot routed to the cloud is analysed as wide as the service takes, not one photo per model', async () => {
+  let inFlight = 0;
+  let most = 0;
+  const gates: (() => void)[] = [];
+  const held = () => new Promise<void>((resolve) => { inFlight += 1; most = Math.max(most, inFlight); gates.push(() => { inFlight -= 1; resolve(); }); });
+  const runners: PipelineRunners = {
+    ...stubRunners(),
+    boxes: async () => { await held(); return []; },
+    cloudLanes: { boxes: async () => 6 },
+  };
+  const p = createPhotoPipeline({ plan: { workers: 2, developSlots: 1, memoryBudgetMB: 600 }, runners });
+  for (let i = 0; i < 10; i += 1) p.add(photo(`p${i}`));
+  await settle();
+  assert.equal(most, 6, 'six boxes requests at once (the service\'s lanes), though this device has two workers and one RF-DETR session');
+  while (gates.length) { gates.shift()!(); await settle(); }
+  for (let i = 0; i < 10; i += 1) assert.equal(p.readiness(`p${i}`).subject, 'done');
+  p.dispose();
+});
+
+test('cloud lanes: with the cloud not routed (0 lanes) the model stays one photo at a time on this device', async () => {
+  let inFlight = 0;
+  let most = 0;
+  const runners: PipelineRunners = {
+    ...stubRunners(),
+    boxes: async () => { inFlight += 1; most = Math.max(most, inFlight); await new Promise((r) => setTimeout(r, 5)); inFlight -= 1; return []; },
+    cloudLanes: { boxes: async () => 0 },
+  };
+  const p = createPhotoPipeline({ plan, runners });
+  for (let i = 0; i < 5; i += 1) p.add(photo(`q${i}`));
+  for (let i = 0; i < 20 && most < 2; i += 1) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(most, 1);
+});
+
+/** Wait for a real asynchronous stage transition without relying on a fixed number of event-loop ticks. */
+async function waitForPipeline(predicate: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !predicate(); i += 1) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(predicate(), 'pipeline did not settle');
+}
+
+test('a hung model status, cache or cloud-lane check cannot strand the pick before its edit', async () => {
+  const runners = stubRunners();
+  const never = <T>(): Promise<T> => new Promise(() => {});
+  runners.usable = { boxes: () => never<boolean>() };
+  runners.cloudLanes = { labels: () => never<number>() };
+  const p = createPhotoPipeline({
+    plan, runners, preflightTimeoutMs: 5,
+    cache: { get: () => never<unknown>(), put: () => {} },
+  });
+  try {
+    p.add(photo('blocked', { role: 'pick' }));
+    await waitForPipeline(() => p.readiness('blocked').edit === 'done');
+    assert.equal(p.readiness('blocked').subject, 'classical');
+    assert.equal(p.readiness('blocked').labels, 'done');
+    assert.equal(p.readiness('blocked').readyToEdit, true);
+  } finally { p.dispose(); }
+});
+
+test('a hung preview falls back and a late bitmap is released exactly once', async () => {
+  const runners = stubRunners();
+  let finish!: (value: typeof picture & { release: () => void }) => void;
+  let released = 0;
+  const pending = new Promise<typeof picture & { release: () => void }>((resolve) => { finish = resolve; });
+  const p = createPhotoPipeline({ plan, runners, pictureTimeoutMs: 5 });
+  try {
+    p.add(photo('blocked-preview', { role: 'pick', picture: () => pending }));
+    await waitForPipeline(() => p.readiness('blocked-preview').edit === 'done');
+    assert.equal(p.readiness('blocked-preview').subject, 'classical');
+    assert.equal(p.readiness('blocked-preview').mask, 'classical');
+    finish({ ...picture, release: () => { released += 1; } });
+    await waitForPipeline(() => released === 1);
+    await settle();
+    assert.equal(released, 1);
+  } finally { p.dispose(); }
+});
+
+test('replacing the same id invalidates an outstanding answer for its old file', async () => {
+  const runners = stubRunners();
+  let oldAnswer!: (value: Awaited<ReturnType<NonNullable<PipelineRunners['boxes']>>>) => void;
+  const pending = new Promise<Awaited<ReturnType<NonNullable<PipelineRunners['boxes']>>>>((resolve) => { oldAnswer = resolve; });
+  let reads = 0;
+  runners.boxes = async () => ++reads === 1 ? pending : [];
+  const p = createPhotoPipeline({ plan, runners });
+  try {
+    p.add(photo('replaced'));
+    await waitForPipeline(() => reads === 1);
+    p.add(photo('replaced', { key: 'new-file' }));
+    oldAnswer([{ label: 'bird', score: 0.99, box: { x: 0.35, y: 0.35, w: 0.2, h: 0.2 } }]);
+    await waitForPipeline(() => p.readiness('replaced').labels === 'done');
+    assert.equal(p.results('replaced')?.subject?.source, 'focus-point');
+    assert.equal(reads, 2);
+  } finally { p.dispose(); }
+});

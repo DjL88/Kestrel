@@ -16,6 +16,10 @@
  *   with its −/+ stepper.
  * - On a phone: a three-column grid, a tap opens the photo full screen with the decisions under it, up/down or ▲ ▼ change
  *   photo, Select (or a long press) chooses several, and the primary sits in the thumb row above the tab bar.
+ * - V2's culling refinements, simpler (1 Dec 2026): Undo and Redo for every decision here (Ctrl/Cmd+Z and the top bar;
+ *   a decision on several ticked photos is one step, choiceUndo.ts), Search by file name, camera or lens (Ctrl/Cmd+F),
+ *   Stars ★1+ … ★5 (yours, else the camera's) and Undecided in the ⋯ menu, N / Shift+N for the next or previous
+ *   undecided photo, and "Move on after a decision" (off unless turned on).
  * Nothing here decides on its own: only the person's buttons and keys keep or set aside a photo.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
@@ -35,18 +39,23 @@ import {
 import { moveInSections, sectionOf, type SectionLayout } from './chooseLayout';
 import { DockLayout } from './dock/DockLayout';
 import {
-  CAMERA_FILTERS, CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, filterCounts, visiblePhotos, type ChooseFilter, type ChooseSort,
+  CAMERA_FILTERS, CHOOSE_CHIPS, CHOOSE_SORTS, MORE_FILTERS, STAR_FILTERS, filterCounts, nextUndecided, searchPhotos, visiblePhotos,
+  type ChooseFilter, type ChooseSort,
 } from './filters';
+import { recordingEngine, type CullStep } from './cullHistory';
 import { FocusCheck } from './FocusCheck';
 import { zoomStep } from './gestures';
 import { Icon } from './Icons';
 import { chooseKeyAction } from './keys';
+import { cullStarted } from './cullPaint';
 import { keyContext } from './keyContext';
 import { LargeView } from './LargeView';
+import { shouldFollow } from '../../core/liveShoot';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
 import { useRegisterCommands, useSay, useShellLayout } from './shellContext';
+import { rateCommands } from './input/commands';
 import { tileDomId } from './Tile';
 import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
@@ -59,20 +68,34 @@ import './choose.css';
 
 const CHIP_WORD: Record<ChooseFilter, TextKey> = {
   best: 'chFilterBestBursts', good: 'chFilterGood', review: 'chFilterLook', yours: 'chFilterYours', all: 'chFilterAll',
-  kept: 'chFilterKept', setAside: 'chFilterSetAside', picks: 'chFilterPicked',
-  camera1: 'chCam1', camera2: 'chCam2', camera3: 'chCam3', camera4: 'chCam4', camera5: 'chCam5', cameraRejected: 'chCamRejected',
+  kept: 'chFilterKept', setAside: 'chFilterSetAside', undecided: 'chFilterUndecided', picks: 'chFilterPicked',
+  stars1: 'chCam1', stars2: 'chCam2', stars3: 'chCam3', stars4: 'chCam4', stars5: 'chCam5',
+  camera1:'chCam1', camera2: 'chCam2', camera3: 'chCam3', camera4: 'chCam4', camera5: 'chCam5', cameraRejected: 'chCamRejected',
 };
 const CHIP_TIP: Partial<Record<ChooseFilter, TextKey>> = {
   best: 'chTipBestBursts', good: 'chTipGood', review: 'chTipLook', yours: 'chTipYours', picks: 'chTipPicked', all: 'chTipAll',
+  undecided: 'chTipUndecidedFilter',
 };
 /** Filters that live in the ⋯ menu: a chip for the one in use shows beside the others, and a press clears it. */
-const MENU_FILTERS: readonly ChooseFilter[] = [...MORE_FILTERS, ...CAMERA_FILTERS];
+const MENU_FILTERS: readonly ChooseFilter[] = [...MORE_FILTERS, ...STAR_FILTERS, ...CAMERA_FILTERS];
+
+/** Move on after Keep or Set aside: off unless the person turns it on; kept in this browser. */
+const MOVE_ON_KEY = 'inflight.v3.choose.moveOn';
+function loadMoveOn(): boolean {
+  try { return globalThis.localStorage?.getItem(MOVE_ON_KEY) === '1'; } catch { return false; }
+}
+function saveMoveOn(on: boolean) {
+  try { globalThis.localStorage?.setItem(MOVE_ON_KEY, on ? '1' : '0'); } catch { /* kept for this window only */ }
+}
 const SORT_WORD: Record<ChooseSort, TextKey> = { shoot: 'chSortShoot', time: 'chSortTime', rating: 'chSortRating', best: 'chSortBest' };
 const GROUP_BY: readonly { by: GroupBy; word: TextKey }[] = [
   { by: 'parts', word: 'chByParts' }, { by: 'subjects', word: 'chBySubjects' }, { by: 'none', word: 'chByNone' },
 ];
-/** Group by the file's own camera or lens: in the ⋯ menu (owner: "if kept tidy"); shown in the bar while in use. */
-const GROUP_BY_MORE: readonly { by: GroupBy; word: TextKey }[] = [{ by: 'camera', word: 'chByCamera' }, { by: 'lens', word: 'chByLens' }];
+/** Group by the file's own camera, lens or GPS place: in the ⋯ menu (owner: "if kept tidy"); shown in the bar while in use. */
+const GROUP_BY_MORE: readonly { by: GroupBy; word: TextKey; tip: TextKey }[] = [
+  { by: 'camera', word: 'chByCamera', tip: 'chTipGroupByFile' }, { by: 'lens', word: 'chByLens', tip: 'chTipGroupByFile' },
+  { by: 'place', word: 'chByPlace', tip: 'chTipGroupByPlace' },
+];
 
 export { groupWords } from './subjectWords';
 const clock = (() => {
@@ -95,13 +118,15 @@ function summaryWord(item: ShootLineItem): string {
   }
 }
 
-export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent }: {
+export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent, follow = null }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
   onEdit: (id?: string) => void;
   /** The photo you were on in Edit or Share: Choose opens with it selected. */
   startId?: string | null;
   onCurrent?: (id: string) => void;
+  /** Shoot tethered: the newest frame. Choose moves on to it while the person is on the newest one (or on none). */
+  follow?: string | null;
 }) {
   // Choose's decisions, stars and picks can be undone (choiceUndo.ts): every child gets the recording engine.
   const choiceUndo = useMemo(() => new ChoiceUndo(rawEngine), [rawEngine]);
@@ -142,7 +167,27 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const moreRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<{ layout: SectionLayout | null; pageRows: number }>({ layout: null, pageRows: 3 });
   const anchor = useRef<string | null>(null);
+  // Shoot tethered: the newest frame is selected as it lands, and the first one opens large; someone looking back at
+  // an earlier frame is left where they are (core/liveShoot.ts shouldFollow).
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!follow || follow === followed.current) return;
+    const previous = followed.current;
+    followed.current = follow;
+    if (!shouldFollow(selectedId, previous)) return;
+    setSelectedId(follow);
+    anchor.current = follow;
+    if (previous === null) setLarge(true);
+  }, [follow]); // eslint-disable-line react-hooks/exhaustive-deps
   const [zoom, setZoom] = useZoom(large ? selectedId : null);
+  const [query, setQuery] = useState('');
+  const searchRef = useRef<HTMLInputElement>(null);
+  const [moveOn, setMoveOnState] = useState(loadMoveOn);
+  const setMoveOn = (on: boolean) => { setMoveOnState(on); saveMoveOn(on); };
+  // Every decision made in Choose (keys, menu, the selection bar, the large view, the burst compare) goes through the
+  // undo-recording engine above (choiceUndo.ts, one Undo for Choose); this wrapper only tells "move on" what changed.
+  const afterStep = useRef<(step: CullStep) => void>(() => {});
+  const cull = useMemo(() => recordingEngine(engine, (step) => { afterStep.current(step); }), [engine]);
 
   const order = useMemo(() => new Map(snapshot.photos.map((photo, index) => [photo.id, index])), [snapshot.photos]);
   const orderOf = useCallback((photo: V3Photo) => order.get(photo.id) ?? 0, [order]);
@@ -150,11 +195,14 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const counts = useMemo(() => filterCounts(snapshot.photos), [snapshot.photos]);
   const kinds = useMemo(() => kindCounts(snapshot.photos.map((photo) => subjectOf(photo).kind)), [snapshot.photos]);
   const kindShown = subjectKind && kinds.some((k) => k.kind === subjectKind) ? subjectKind : null;
+  // Search by file name, camera and lens: before bursts fold, so a matching frame is never hidden behind its stack.
+  const search = useMemo(() => searchPhotos(snapshot.photos, query), [snapshot.photos, query]);
   const shown = useMemo(() => {
+    const searched = search ? snapshot.photos.filter((photo) => search.ids.has(photo.id)) : snapshot.photos;
     // The selected photo stays its folded burst's visible tile, so a settling ranking never folds it away (filters.ts).
-    const visible = visiblePhotos(snapshot.photos, filter, stackBursts, openBurst, selectedId);
+    const visible = visiblePhotos(searched, filter, stackBursts, openBurst, selectedId);
     return kindShown ? visible.filter((photo) => subjectOf(photo).kind === kindShown) : visible;
-  }, [snapshot.photos, filter, stackBursts, openBurst, kindShown, selectedId]);
+  }, [snapshot.photos, search, filter, stackBursts, openBurst, kindShown, selectedId]);
   const subjects = useSubjectLooks(snapshot.photos, groupBy === 'subjects');
   const grouping = useMemo(() => chooseGrouping(snapshot.photos, groupBy, edits, subjects.looks), [snapshot.photos, groupBy, edits, subjects.looks]);
   const sections = useMemo(() => chooseSections(shown, grouping, sort, orderOf), [shown, grouping, sort, orderOf]);
@@ -240,9 +288,12 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     else gridRef.current?.focus({ preventScroll: true });
   }, [flat, selecting, toggleCheck, phone]);
 
-  const stepPhoto = useCallback((by: 1 | -1) => {
+  /** One photo on or back; the id it moved to (null when there is none). */
+  const stepPhoto = useCallback((by: 1 | -1): string | null => {
     const next = Math.max(0, Math.min(flat.length - 1, (selectedIndex < 0 ? 0 : selectedIndex + by)));
-    if (flat[next]) setSelectedId(flat[next].id);
+    if (!flat[next]) return null;
+    setSelectedId(flat[next].id);
+    return flat[next].id;
   }, [flat, selectedIndex]);
   const closeLarge = useCallback(() => { setLarge(false); focusGrid(); }, [focusGrid]);
   const closeFocus = useCallback(() => { setFocusOpen(false); focusGrid(); }, [focusGrid]);
@@ -305,15 +356,54 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       case 'edit': openInEdit(id); return;
       case 'large': setSelectedId(id); setLarge(true); return;
       // Only from the person's click on Keep or Set aside in the menu.
-      case 'decision': engine.setDecision(id, action.value); break;
+      case 'decision': cull.setDecision(id, action.value); break;
       case 'select': setSelecting(true); toggleCheck(id); break;
       default: break;
     }
     focusGrid();
-  }, [menu, openInEdit, engine, toggleCheck, focusGrid]);
+  }, [menu, openInEdit, cull, toggleCheck, focusGrid]);
 
   /** A decision for the ticked photos when there are any, else the selected one. */
   const targets = useCallback(() => (checked.size > 0 ? [...checked] : selected ? [selected.id] : []), [checked, selected]);
+
+  // ---------------------------------------------------------------- Undo, Redo, next undecided, move on
+  /** Go to the next (or previous) undecided photo in the order shown; at the end, say so and stay. */
+  const stepUndecided = useCallback((delta: 1 | -1, from: string | null) => {
+    const next = nextUndecided(flat, from, delta);
+    if (next) { setSelectedId(next.id); anchor.current = next.id; return true; }
+    tell('info', T.chNoneUndecided);
+    return false;
+  }, [flat, tell]);
+  /** After one Keep or Set aside on the selected photo, with Move on turned on: the next undecided photo. */
+  afterStep.current = (step) => {
+    if (!moveOn || compare || focusOpen || step.changes.length !== 1) return;
+    const [change] = step.changes;
+    if (change.id !== selectedId || change.after.decision === null || change.after.decision === change.before.decision) return;
+    stepUndecided(1, change.id);
+  };
+  useRegisterCommands({
+    'photo.nextToReview': (phase) => { if (phase === 'press') stepUndecided(1, selectedId); },
+    'photo.prevToReview': (phase) => { if (phase === 'press') stepUndecided(-1, selectedId); },
+  }, !renaming && !menu);
+
+  // The desktop menu bar's Photo, Edit and View items (src/providers/v3MenuBridge.ts), and P, X and U when the grid does
+  // not have the focus: the same decisions and stars as the grid's keys, on the ticked photos or else the selected one.
+  // Not while a menu, a rename or the burst compare is open (each has its own keys).
+  const idle = !menu && !renaming && !compare;
+  // Only from the person's key or menu choice, as the grid's own keys (choose.test.ts checks every setDecision caller).
+  const decide = (action: { value: 'keep' | 'reject' | null }) => (phase: 'press' | 'release') => {
+    // Through the recorder (choiceUndo.ts): several ticked photos are one Undo step, and Move on hears of it.
+    if (phase === 'press' && idle) cull.group(() => { for (const id of targets()) cull.setDecision(id, action.value); });
+  };
+  useRegisterCommands({
+    'photo.keep': decide({ value: 'keep' }),
+    'photo.setAside': decide({ value: 'reject' }),
+    'photo.undecided': decide({ value: null }),
+    ...rateCommands((stars) => { if (idle) cull.group(() => { for (const id of targets()) cull.setRating(id, stars); }); }),
+    'photos.selectAll': (phase) => { if (phase === 'press' && idle) { setChecked(new Set(flat.map((p) => p.id))); setSelecting(true); } },
+    'photos.selectNone': (phase) => { if (phase === 'press' && idle) clearSelection(); },
+    'view.loupe': (phase) => { if (phase === 'press' && idle && selected) setLarge(true); },
+  }, flat.length > 0);
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (renaming || menu) return;
@@ -329,8 +419,9 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
     if (focusOpen && action.type !== 'closeLarge' && action.type !== 'focusCheck' && action.type !== 'decision' && action.type !== 'rating') return;
     event.preventDefault();
     switch (action.type) {
-      case 'decision': for (const id of targets()) engine.setDecision(id, action.value); break;
-      case 'rating': for (const id of targets()) engine.setRating(id, action.value); break;
+      case 'decision': cull.group(() => { for (const id of targets()) cull.setDecision(id, action.value); }); break;
+      case 'rating': cull.group(() => { for (const id of targets()) cull.setRating(id, action.value); }); break;
+      case 'search': searchRef.current?.focus(); searchRef.current?.select(); break;
       case 'toggleLarge': if (large) closeLarge(); else if (selected) setLarge(true); break;
       case 'closeLarge':
         if (focusOpen) closeFocus();
@@ -349,13 +440,20 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       default: {
         // In the large view, every arrow steps one photo; in the grid, the arrows walk the grid on screen.
         if (large) {
-          if (action.type === 'move') stepPhoto((action.dx || action.dy) > 0 ? 1 : -1);
+          if (action.type === 'move') {
+            const to = stepPhoto((action.dx || action.dy) > 0 ? 1 : -1);
+            if (to && to !== selectedId) cullStarted(to, event.key, event.timeStamp);
+          }
           break;
         }
         const current = layoutRef.current;
         if (!current.layout) break;
         const next = moveInSections(current.layout, selectedIndex, action, current.pageRows);
-        if (next >= 0 && flat[next]) { setSelectedId(flat[next].id); anchor.current = flat[next].id; }
+        if (next >= 0 && flat[next]) {
+          // The benchmark's "next photo painted" clock (cullPaint.ts): from this key to the picture on screen.
+          if (flat[next].id !== selectedId) cullStarted(flat[next].id, event.key, event.timeStamp);
+          setSelectedId(flat[next].id); anchor.current = flat[next].id;
+        }
       }
     }
   };
@@ -387,18 +485,18 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
         openBurst={stackBursts ? openBurst : null} onExpand={stackBursts ? onExpand : undefined}
         focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex} />
       {large && selected && (
-        <LargeView engine={engine} photo={selected} index={selectedIndex} total={flat.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
+        <LargeView engine={cull} photo={selected} index={selectedIndex} total={flat.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
           onPrevious={() => stepPhoto(-1)} onNext={() => stepPhoto(1)} phone={phone} onBurst={toggleBurst} onEdit={() => openInEdit(selected.id)} />
       )}
-      {focusOpen && selected && <FocusCheck engine={engine} photo={selected} onClose={closeFocus} />}
-      {compare && <BurstCompare engine={engine} photos={byId} view={compare} phone={phone} onClose={closeCompare} />}
+      {focusOpen && selected && <FocusCheck engine={cull} photo={selected} onClose={closeFocus} />}
+      {compare && <BurstCompare engine={cull} photos={byId} view={compare} phone={phone} onClose={closeCompare} />}
       {menu && byId.get(menu.id) && (
         <ChooseMenu photo={byId.get(menu.id)!} at={menu.at} showKeys={!phone} onAction={onMenuAction} onClose={closeMenu} />
       )}
     </div>
   );
   const panel = (
-    <Loupe engine={engine} photo={selected} onOpenLarge={() => setLarge(true)} onFocusCheck={() => setFocusOpen(true)}
+    <Loupe engine={cull} photo={selected} onOpenLarge={() => setLarge(true)} onFocusCheck={() => setFocusOpen(true)}
       onToggleBurst={toggleBurst} burstOpen={compare !== null} />
   );
 
@@ -442,11 +540,21 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           {moreOpen && (
             <div className="v3-more-menu" role="group" aria-label={T.chMoreLabel} data-testid="v3-choose-more-menu">
               {MORE_FILTERS.map((name) => (
-                <button key={name} type="button" className="v3-menu-item" aria-pressed={filter === name}
-                  onClick={() => { setFilter(name); setMoreOpen(false); }}>
+                <button key={name} type="button" className="v3-menu-item" aria-pressed={filter === name} data-filter={name}
+                  title={CHIP_TIP[name] ? T[CHIP_TIP[name]!] : undefined} onClick={() => { setFilter(name); setMoreOpen(false); }}>
                   <span>{T[CHIP_WORD[name]]}</span><span className="v3-filter-count">{num(counts[name])}</span>
                 </button>
               ))}
+              <p className="v3-menu-heading">{T.chStarsHeading}</p>
+              <div className="v3-menu-row" role="group" aria-label={T.chStarsHeading} title={T.chTipStars}>
+                {STAR_FILTERS.map((name) => (
+                  <button key={name} type="button" className="v3-menu-chip" aria-pressed={filter === name} data-filter={name}
+                    aria-label={`${T.chStarsHeading} ${T[CHIP_WORD[name]]}, ${num(counts[name])}`} title={T.chTipStars}
+                    onClick={() => { setFilter(name); setMoreOpen(false); }}>
+                    <span>{T[CHIP_WORD[name]]}</span> <span className="v3-filter-count">{num(counts[name])}</span>
+                  </button>
+                ))}
+              </div>
               <p className="v3-menu-heading">{T.chCameraHeading}</p>
               <div className="v3-menu-row" role="group" aria-label={T.chCameraHeading} title={T.chTipCameraRating}>
                 {CAMERA_FILTERS.map((name) => (
@@ -458,9 +566,9 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
                 ))}
               </div>
               <p className="v3-menu-heading">{T.chGroupBy}</p>
-              {GROUP_BY_MORE.map(({ by, word }) => (
+              {GROUP_BY_MORE.map(({ by, word, tip }) => (
                 <button key={by} type="button" className="v3-menu-item" aria-pressed={groupBy === by} data-group-by={by}
-                  title={T.chTipGroupByFile} onClick={() => { setGroupBy(groupBy === by ? 'parts' : by); setMoreOpen(false); }}>
+                  title={T[tip]} onClick={() => { setGroupBy(groupBy === by ? 'parts' : by); setMoreOpen(false); }}>
                   <span>{T[word]}</span>{groupBy === by && <Icon name="tick" size={14} />}
                 </button>
               ))}
@@ -471,9 +579,20 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
                   <span>{T[SORT_WORD[name]]}</span>{sort === name && <Icon name="tick" size={14} />}
                 </button>
               ))}
+              <label className="v3-check v3-menu-item" title={T.chTipMoveOn}>
+                <input type="checkbox" checked={moveOn} onChange={(event) => setMoveOn(event.currentTarget.checked)} data-testid="v3-move-on" />
+                <span>{T.chMoveOn}</span>
+              </label>
             </div>
           )}
         </div>
+        <input ref={searchRef} type="search" className="v3-choose-search" value={query} placeholder={T.chSearchPlaceholder}
+          aria-label={T.chSearchLabel} title={T.chTipSearch} aria-keyshortcuts="Control+F Meta+F" maxLength={200} data-testid="v3-choose-search"
+          onChange={(event) => setQuery(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setQuery(''); focusGrid(); }
+            else if (event.key === 'Enter') { event.preventDefault(); focusGrid(); }
+          }} />
         {phone && (
           <button type="button" className="v3-button v3-select-button" aria-pressed={selecting} title={T.chTipSelect}
             onClick={() => (selecting ? clearSelection() : setSelecting(true))}>
@@ -481,6 +600,17 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
           </button>
         )}
       </div>
+
+      {search && (
+        <p className="v3-search-note" role="status" data-testid="v3-search-note">
+          <span>
+            {search.ids.size === 0 ? T.chSearchNone
+              : search.partial ? say('chSearchPartial', { words: search.partialTerms.join(', ') })
+                : say('chSearchFound', { count: search.ids.size })}
+          </span>
+          <button type="button" className="v3-button v3-small v3-quiet" onClick={() => { setQuery(''); focusGrid(); }}>{T.chSearchClear}</button>
+        </p>
+      )}
 
       {kinds.length > 0 && (
         <div className="v3-filters v3-subject-chips" role="group" aria-label={T.subjectChipsLabel} data-testid="v3-subject-chips">
@@ -545,9 +675,9 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
       {checked.size > 0 && (
         <div className="v3-selection-bar" role="group" aria-label={T.chSelectionLabel} data-testid="v3-selection-bar">
           <strong aria-live="polite">{say('chSelected', { count: checked.size })}</strong>
-          <button type="button" className="v3-button" title={T.chTipKeep} onClick={() => { for (const id of checked) engine.setDecision(id, 'keep'); }}><Icon name="keep" /><span>{T.chKeep}</span></button>
-          <button type="button" className="v3-button" title={T.chTipSetAside} onClick={() => { for (const id of checked) engine.setDecision(id, 'reject'); }}><Icon name="reject" /><span>{T.chSetAside}</span></button>
-          <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => { for (const id of checked) engine.setDecision(id, null); }}><span>{T.chUndecided}</span></button>
+          <button type="button" className="v3-button" title={T.chTipKeep} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, 'keep'); })}><Icon name="keep" /><span>{T.chKeep}</span></button>
+          <button type="button" className="v3-button" title={T.chTipSetAside} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, 'reject'); })}><Icon name="reject" /><span>{T.chSetAside}</span></button>
+          <button type="button" className="v3-button v3-quiet" title={T.chTipUndecided} onClick={() => cull.group(() => { for (const id of checked) cull.setDecision(id, null); })}><span>{T.chUndecided}</span></button>
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
           <BulkActions engine={engine} ids={[...checked]} shown={selected} byId={byId} />
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>

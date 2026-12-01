@@ -9,8 +9,10 @@
  *   and the edges, and on release settles back (on fit or 100% when near them), eased, or a jump with calm motion;
  * - drag to move round a zoomed photo (and with Space held, as in V2);
  * - double-tap (double-click with a mouse) to zoom in and back to fit (Edit: 100% of the pixels; Choose: 200%);
- * - press and hold to see the before picture, where the screen offers one (release to go back).
- * Each touch gesture follows its switch in Settings › Gestures (swipe, pinch, double-tap, hold); the buttons, keys,
+ * - press and hold to see the before picture, where the screen offers one (release to go back);
+ * - a two-finger tap (both fingers down together, still, and lifted quickly) for full screen, where the screen offers it
+ *   (owner, 1 Dec: in place of the three-finger tap V2 planned, which iOS and Android keep for themselves).
+ * Each touch gesture follows its switch in Settings › Gestures (swipe, pinch, double-tap, hold, two-finger tap); the buttons, keys,
  * the wheel and a mouse double-click always work.
  * Nothing is drawn over the picture: zoom level, Before/After and hints are shown by the caller beside it.
  * The maths is in `gestures.ts` (and `canvasView.ts` for Edit); this file only turns pointer events into it.
@@ -62,6 +64,8 @@ interface Track {
   /** The drag along the swipe's axis, for the release speed; and where the photo was when this touch caught it. */
   samples: { t: number; at: number }[];
   slideBase: number;
+  /** A two-finger tap in the making: when the second finger landed, and where each finger started. */
+  twoTap: { t: number; ok: boolean; from: Map<number, { x: number; y: number }> } | null;
   panStart: Pan;
   lastTap: { t: number; x: number; y: number } | null;
 }
@@ -71,7 +75,7 @@ const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => M
 
 export function PictureFrame({
   zoom, onZoom, onSwipe, onHold, className = '', busy, aspect, children, swipeAxis = 'x', maxScale = ZOOM_MAX, content = null,
-  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes, screen, over, canSwipe = BOTH_WAYS,
+  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes, screen, over, canSwipe = BOTH_WAYS, onTwoFingerTap,
 }: {
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
@@ -93,6 +97,8 @@ export function PictureFrame({
   swipeAxis?: SwipeAxis;
   /** Whether there is a photo each way: toward an end the photo gives with resistance and springs back. */
   canSwipe?: { next: boolean; previous: boolean };
+  /** A two-finger tap on the photo (Edit: full screen on and off). */
+  onTwoFingerTap?: () => void;
   /** The largest scale (fit = 1). Edit passes its own: up to 400% of the original's pixels. */
   maxScale?: number;
   /** The picture's fitted size in px when it may be smaller than the frame (Edit never enlarges a small picture to fit). */
@@ -111,15 +117,15 @@ export function PictureFrame({
   const frame = useRef<HTMLDivElement | null>(null);
   const track = useRef<Track>({
     pointers: new Map(), start: null, multi: false, moved: false, holding: false, holdTimer: 0, pinch: null,
-    loose: false, pinched: false, lastMid: null, view: null, samples: [], slideBase: 0, panStart: { x: 0, y: 0 }, lastTap: null,
+    loose: false, pinched: false, lastMid: null, view: null, samples: [], slideBase: 0, twoTap: null, panStart: { x: 0, y: 0 }, lastTap: null,
   });
   // How far the picture follows a finger before it lets go (a hint that a swipe is coming), px.
   const [slide, setSlide] = useState(0);
   const { gestures, calmMotion } = useV3Settings();
   const reducedMotion = useReducedMotion();
   const calm = calmMotion || reducedMotion;
-  const latest = useRef({ zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm, canSwipe });
-  latest.current = { zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm, canSwipe };
+  const latest = useRef({ zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm, canSwipe, onTwoFingerTap });
+  latest.current = { zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures, calm, canSwipe, onTwoFingerTap };
 
   // The swipe's slide: where the photo is along the axis, moved by the finger, a spring home, or carrying on.
   const slideNow = useRef(0);
@@ -257,6 +263,7 @@ export function PictureFrame({
       t.moved = false;
       t.panStart = latest.current.zoom.pan;
       t.samples = [{ t: event.timeStamp, at: 0 }];
+      t.twoTap = null;
       t.slideBase = slideNow.current;
       window.clearTimeout(t.holdTimer);
       if (latest.current.onHold && !latest.current.panHeld && latest.current.gestures.hold) {
@@ -264,10 +271,15 @@ export function PictureFrame({
           if (t.pointers.size === 1 && !t.moved && !t.multi) { t.holding = true; latest.current.onHold?.(true); }
         }, HOLD_MS);
       }
+    } else if (t.pointers.size > 2 && t.twoTap) {
+      t.twoTap.ok = false;
     } else if (t.pointers.size === 2) {
       t.multi = true;
       endHold();
       springHome(0);
+      // Both fingers down together (within 250 ms) may be a two-finger tap.
+      t.twoTap = t.start && event.timeStamp - t.start.t < 250 && !t.moved
+        ? { t: event.timeStamp, ok: true, from: new Map(t.pointers) } : null;
       const [a, b] = [...t.pointers.values()];
       const current = t.view ?? latest.current.zoom;
       t.pinch = { distance: distance(a, b), scale: current.scale, mid: fromCentre((a.x + b.x) / 2, (a.y + b.y) / 2), pan: current.pan };
@@ -279,6 +291,8 @@ export function PictureFrame({
     const t = track.current;
     if (!t.pointers.has(event.pointerId)) return;
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    const from = t.twoTap?.from.get(event.pointerId);
+    if (t.twoTap && from && !withinSlop(event.clientX - from.x, event.clientY - from.y)) t.twoTap.ok = false;
     if (t.pointers.size >= 2 && t.pinch) {
       if (!latest.current.gestures.pinch) return; // Pinch is off: two fingers do nothing (the zoom buttons still work).
       // The photo is in the fingers: the scale is theirs (1:1) about their midpoint, and the picture moves with that
@@ -349,6 +363,14 @@ export function PictureFrame({
     endHold();
     t.pinch = null;
     settleLoose();
+    const twoTap = t.twoTap;
+    t.twoTap = null;
+    if (!cancelled && twoTap?.ok && event.timeStamp - twoTap.t < 350 && latest.current.gestures.twoFingerTap && latest.current.onTwoFingerTap) {
+      // A two-finger tap: whatever the two fingers nudged settles back first (above), then full screen.
+      springHome(0);
+      latest.current.onTwoFingerTap();
+      return;
+    }
     if (cancelled || !start || t.multi || wasHolding) { springHome(0); return; }
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;

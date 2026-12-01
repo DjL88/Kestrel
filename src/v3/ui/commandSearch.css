@@ -1,0 +1,12 @@
+/* Ctrl/Cmd+K command search (CommandSearch.tsx). The highlighted row has a tick, an outline and bold text, not colour alone. */
+.v3-search-label { display: block; font-weight: 600; margin-bottom: 6px; }
+.v3-search-box { width: 100%; min-height: var(--v3-target, 44px); padding: 8px 12px; font: inherit; color: var(--text-primary);
+  background: transparent; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); box-sizing: border-box; }
+.v3-search-hint { margin: 6px 0 10px; font-size: 0.93em; }
+.v3-search-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.v3-search-row { display: flex; align-items: center; gap: 8px; min-height: var(--v3-target, 44px); padding: 4px 8px;
+  border: 1px solid transparent; border-radius: var(--radius-md); cursor: pointer; }
+.v3-search-row.is-on { border-color: var(--brand-accent); font-weight: 600; }
+.v3-search-tick { width: 1em; flex: none; text-align: center; }
+.v3-search-name { flex: 1; }
+.v3-search-keys { display: flex; gap: 4px; }

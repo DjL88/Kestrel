@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fingerprintInTurn, nativeFingerprint, oneWholeFileReadAtATime, timedWholeFileRead, type WholeFileReadTiming } from './nativeImportIo';
+import { createWholeFileReadQueue, fingerprintInTurn, nativeFingerprint, oneWholeFileReadAtATime, timedWholeFileRead, type WholeFileReadTiming } from './nativeImportIo';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -56,4 +56,35 @@ test("the app's fingerprint is timed only when it answered with a usable fingerp
   assert.equal(heard.length, 1);
   // A timing listener that throws never changes the answer.
   assert.equal(await fingerprintInTurn(async () => ({ sha256, size: 9 }), 9, () => { throw new Error('listener'); }, now), sha256);
+});
+
+test('an unanswered read fails its callers without starting concurrent native reads and the queue recovers', async () => {
+  const inTurn = createWholeFileReadQueue(5);
+  let release!: (value: string) => void;
+  const native = new Promise<string>((resolve) => { release = resolve; });
+  let started = 0;
+  const first = inTurn(() => { started += 1; return native; });
+  const second = inTurn(async () => { started += 1; return 'second'; });
+  await Promise.all([assert.rejects(first, /timed out/), assert.rejects(second, /waiting for the drive/)]);
+  assert.equal(started, 1, 'never overlap an unresolved native read');
+  await assert.rejects(inTurn(async () => { started += 1; return 'third'; }), /waiting for the drive/);
+  assert.equal(started, 1);
+  release('late');
+  await native;
+  assert.equal(await inTurn(async () => { started += 1; return 'retry'; }), 'retry');
+  assert.equal(started, 2);
+});
+
+test('a late native rejection also allows the next read', async () => {
+  const inTurn = createWholeFileReadQueue(5);
+  let fail!: (reason: Error) => void;
+  const native = new Promise<string>((_, reject) => { fail = reject; });
+  await assert.rejects(inTurn(() => native), /timed out/);
+  fail(new Error('drive disconnected'));
+  await native.catch(() => undefined);
+  assert.equal(await inTurn(async () => 'retry'), 'retry');
+});
+
+test('an unavailable native fingerprint allows the caller to use its existing fallback', async () => {
+  assert.equal(await fingerprintInTurn(async () => { throw new Error('drive unavailable'); }, 9), null);
 });

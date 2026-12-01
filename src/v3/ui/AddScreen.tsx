@@ -2,9 +2,9 @@
  * Add: a calm front door in one centred column. The full InFlight logo and the promise first ("Your originals stay where
  * they are"), the shoots (Projects home), then a drop
  * area with Add photos and Add a folder, Carry on (or Forget, after asking) when photos are already open in this window,
- * named with the shoot, its photo count and when it was last edited; where else photos can come from (a NAS, Dropbox,
- * OneDrive, Google Drive: read-only; Dropbox and OneDrive sign in and open photos where they are, and each card is plain
- * about what is not in this build yet); how it works in four lines (no
+ * named with the shoot, its photo count and when it was last edited, with Save XMP for other apps; where else photos can
+ * come from (a NAS, Dropbox, OneDrive, Google Drive: read-only; Dropbox and OneDrive sign in and open photos where they
+ * are, and each card is plain about what is not in this build yet); how it works in four lines (no
  * tour), what it opens, and the privacy promise. On a phone Add photos sits in the thumb
  * row in the bottom third, and Add a folder is hidden where the browser cannot pick folders, with a line that says so.
  */
@@ -25,6 +25,7 @@ import { Icon, type IconName } from './Icons';
 import { isMacPlatform } from './input/commands';
 import { PlacePrimary, useShellLayout } from './shellContext';
 import { T, photoCount as photoCountWords, say } from './text';
+import { useOnline } from './useAccount';
 
 const HOW: readonly { icon: IconName; step: 'placeAdd' | 'placeChoose' | 'placeEdit' | 'placeShare'; text: 'howAdd' | 'howChoose' | 'howEdit' | 'howShare' }[] = [
   { icon: 'add', step: 'placeAdd', text: 'howAdd' },
@@ -85,7 +86,7 @@ function useCloudSources() {
   return { states, browsing, status, open, refresh, close: useCallback(() => setBrowsing(null), []) };
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onCarryOn, onForget, carryOn, projects, project, newProjectName, onNewProject }: {
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onCarryOn, onForget, onSaveXmp, carryOn, projects, project, newProjectName, onNewProject, shoot }: {
   snapshot: V3Snapshot;
   /** The open project (photos open): Add says it adds to it, and its name is renamable on the Carry on card. */
   project?: { name: string; onRename: (name: string) => void } | null;
@@ -98,9 +99,13 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   onAddLinked?: (files: V3LinkedFile[]) => void;
   onCarryOn?: () => void;
   onForget?: () => void;
+  /** Save the open shoot's stars and picks as XMP sidecars (from V2's File › XMP). */
+  onSaveXmp?: () => void;
   carryOn?: CarryOnInfo | null;
   /** Projects home, shown under the logo. */
   projects?: ReactNode;
+  /** Shoot tethered (LiveShoot.tsx), under the drop area. */
+  shoot?: ReactNode;
 }) {
   const layout = useShellLayout();
   const [confirming, setConfirming] = useState(false);
@@ -108,6 +113,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   const count = snapshot.photos.length;
   const folders = canPickFolders();
   const cloud = useCloudSources();
+  // Offline, signing in to Dropbox or OneDrive waits (it needs their own window online); this device's photos still add.
+  const online = useOnline();
   const sources = sourceCards({ canPickFolders: folders, cloud: onAddLinked ? cloud.states : undefined });
   const addPhotos = (
     <button type="button" className="v3-primary v3-big" onClick={onAddPhotos} data-testid="v3-add-photos">
@@ -150,6 +157,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
         <p className="v3-muted">{T.addOrDrop} · {say('openKeyHint', { keys: chordLabel('Mod+KeyO', isMacPlatform()) })}</p>
       </div>
 
+      {shoot}
+
       {count > 0 && onCarryOn && (
         <div className="v3-card v3-carry-on" data-testid="v3-carry-on">
           {carryOn ? (
@@ -171,6 +180,11 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
           ) : (
             <div className="v3-row">
               <button type="button" className="v3-button" onClick={onCarryOn} title={T.carryOnTip}><span>{T.carryOn}</span><Icon name="right" /></button>
+              {onSaveXmp && (
+                <button type="button" className="v3-button v3-quiet" onClick={onSaveXmp} title={T.xmpSaveHint} data-testid="v3-save-xmp">
+                  <Icon name="export" /><span>{T.xmpSave}</span>
+                </button>
+              )}
               {onForget && <button type="button" className="v3-button v3-quiet" onClick={() => setConfirming(true)} title={T.forgetTip}><Icon name="restart" /><span>{T.forget}</span></button>}
             </div>
           )}
@@ -190,7 +204,9 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
                   <strong>{name}</strong>
                   <span className="v3-muted">{say(card.how, { name })}</span>
                   <span className="v3-muted v3-source-not-yet" aria-live="polite">
-                    {cloud.status && card.cloud && cloud.status.kind === card.cloud.kind ? say(cloud.status.text, { name }) : say(card.notYet, { name })}
+                    {!online && card.cloud?.state === 'signedOut'
+                      ? <span data-testid="v3-source-offline">{say('offlineSource', { name })}</span>
+                      : cloud.status && card.cloud && cloud.status.kind === card.cloud.kind ? say(cloud.status.text, { name }) : say(card.notYet, { name })}
                   </span>
                 </span>
                 <span className="v3-source-buttons">
@@ -198,7 +214,7 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
                     <button type="button" className="v3-button v3-small" data-testid="v3-source-cloud"
                       title={say(card.cloud.state === 'signedIn' ? 'srcTipChooseThere' : 'srcTipSignIn', { name })}
                       aria-label={`${card.cloud.state === 'signedIn' ? T.srcChooseThere : T.srcSignIn}: ${name}`}
-                      disabled={cloud.status?.kind === card.cloud.kind && cloud.status.text === 'srcSigningIn'}
+                      disabled={(!online && card.cloud.state === 'signedOut') || (cloud.status?.kind === card.cloud.kind && cloud.status.text === 'srcSigningIn')}
                       onClick={() => { void cloud.open(card.cloud.kind); }}>
                       <Icon name={card.cloud.state === 'signedIn' ? 'choose' : 'shield'} /><span>{card.cloud.state === 'signedIn' ? T.srcChooseThere : T.srcSignIn}</span>
                     </button>

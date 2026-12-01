@@ -24,6 +24,7 @@ test('Edit screenshots', async ({ page }, testInfo) => {
     await shot('04-compare');
     return;
   }
+  await page.getByTestId('v3-view-menu').click();
   await page.getByTestId('v3-overlay-select').selectOption('thirds');
   await page.getByTestId('v3-shapes').click();
   await shot('02-marks-shapes');

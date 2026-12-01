@@ -18,6 +18,10 @@ mod shoot_room;
 #[cfg(desktop)]
 mod ptp_usb;
 #[cfg(desktop)]
+mod ptp_ip;
+#[cfg(desktop)]
+mod copy_verified;
+#[cfg(desktop)]
 mod local_vision;
 mod native_models;
 #[cfg(desktop)]
@@ -35,6 +39,8 @@ mod sent_file;
 mod sftp;
 // The person's own keys in the OS credential store (BYO AI). The pure checks build everywhere; the commands are desktop only.
 mod secrets;
+#[cfg(desktop)]
+mod edit_stage;
 #[cfg(desktop)]
 pub use kestrel_raw::scene_develop;
 #[cfg(desktop)]
@@ -252,6 +258,56 @@ async fn ptp_usb_event(state: tauri::State<'_, PtpUsbState>, timeout_ms: u64) ->
 #[tauri::command]
 fn ptp_usb_close(state: tauri::State<'_, PtpUsbState>) {
     if let Ok(mut slot) = state.0.lock() { slot.take(); }
+}
+
+/// Cameras tethered over Wi-Fi (PTP/IP): their command and event connections, by number (src/core/ptpIp.ts).
+#[cfg(desktop)]
+#[derive(Default)]
+struct PtpIpState(std::sync::Arc<ptp_ip::Links>);
+
+/// Connect one TCP stream to a camera on the local network (port 15740 unless given). Returns its number.
+#[cfg(desktop)]
+#[tauri::command]
+async fn ptp_ip_connect(state: tauri::State<'_, PtpIpState>, host: String, port: Option<u16>) -> Result<u32, String> {
+    let links = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || links.connect(&host, port.unwrap_or(ptp_ip::PTPIP_PORT), std::time::Duration::from_secs(5)))
+        .await.map_err(|error| error.to_string())?
+}
+
+/// Send bytes on one stream (header x-link: its number; body: the bytes).
+#[cfg(desktop)]
+#[tauri::command]
+async fn ptp_ip_write(state: tauri::State<'_, PtpIpState>, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    let id: u32 = header_text(&request, "x-link")?.parse().map_err(|_| "Unknown link.".to_string())?;
+    let bytes = raw_body(&request)?;
+    let links = state.0.clone();
+    tauri::async_runtime::spawn_blocking(move || links.write(id, &bytes, std::time::Duration::from_secs(10)))
+        .await.map_err(|error| error.to_string())?
+}
+
+/// What has arrived on one stream (empty when nothing came within the time).
+#[cfg(desktop)]
+#[tauri::command]
+async fn ptp_ip_read(state: tauri::State<'_, PtpIpState>, link: u32, max: usize, timeout_ms: u64) -> Result<tauri::ipc::Response, String> {
+    let links = state.0.clone();
+    let max = max.clamp(512, 8 * 1024 * 1024);
+    let bytes = tauri::async_runtime::spawn_blocking(move || links.read(link, max, std::time::Duration::from_millis(timeout_ms.clamp(1, 60_000))))
+        .await.map_err(|error| error.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn ptp_ip_close(state: tauri::State<'_, PtpIpState>, link: u32) {
+    state.0.close(link);
+}
+
+/// Copy to: copy one original into a copy folder, verified by SHA-256 read-back, never overwriting (copy_verified.rs).
+#[cfg(desktop)]
+#[tauri::command]
+async fn copy_original_verified(source: String, folder: String, name: String) -> Result<copy_verified::VerifiedCopy, String> {
+    tauri::async_runtime::spawn_blocking(move || copy_verified::copy_verified(std::path::Path::new(&source), std::path::Path::new(&folder), &name))
+        .await.map_err(|error| error.to_string())?
 }
 
 /// Save one tethered frame into the live-shoot folder (headers x-folder and x-name, percent-encoded; body: the file).
@@ -522,6 +578,19 @@ async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ip
     Ok(tauri::ipc::Response::new(picture))
 }
 
+/// The Rust edit stage on a 16-bit picture, on every core (`edit_stage.rs`; framed body, staged picture back). Behind the
+/// 'rust-stage' flag, off by default; the engine still uses the TypeScript stage.
+#[cfg(desktop)]
+#[tauri::command]
+async fn edit_stage_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No picture was sent.".into()) };
+    let bytes = bytes.to_vec();
+    let staged = tauri::async_runtime::spawn_blocking(move || edit_stage::run(&bytes))
+        .await
+        .map_err(|_| "The edit could not be made.".to_string())??;
+    Ok(tauri::ipc::Response::new(staged))
+}
+
 /// `develop_raw_rgb16` for an original this app reads itself (a linked desktop original, inside the file-system scope the
 /// person granted), so the RAW never crosses the bridge on its way in: an export's full develop sent the whole file (60
 /// MB for a Z 8 photo) from the page first. The file must still be `size` bytes. The picture (the same bytes as
@@ -737,10 +806,11 @@ pub fn run() {
         .manage(FtpInboxState::default())
         .manage(ShootRoomState::default())
         .manage(PtpUsbState::default())
+        .manage(PtpIpState::default())
         .manage(local_vision::VisionState::default())
         .manage(native_models::NativeModels::default())
         .manage(resource_sample::Sampler::new())
-        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_at, developed_take, developed_drop, develop_raw_rgb16_half, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove, secrets::secret_get, secrets::secret_set, secrets::secret_delete])
+        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_at, developed_take, developed_drop, develop_raw_rgb16_half, edit_stage_rgb16, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove, secrets::secret_get, secrets::secret_set, secrets::secret_delete, ptp_ip_connect, ptp_ip_write, ptp_ip_read, ptp_ip_close, copy_original_verified])
         .menu(|app| app_menu::build(app))
         .on_menu_event(|app, event| {
             let id = event.id().0.clone();

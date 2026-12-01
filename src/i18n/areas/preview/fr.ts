@@ -77,9 +77,6 @@ export const fr: AreaTranslation<typeof source> = {
   importTimingsDesc: "Ajoute à Informations sur la version un bouton qui copie la durée de chaque étape de la dernière importation. Aucune photo ni aucun nom de fichier n'est inclus.",
   selectSimilarName: "Sélectionner une zone similaire",
   selectSimilarDesc: "Ajoute Sélectionner une zone similaire aux Masques. Un toucher sélectionne les pixels voisins de couleur et de luminosité proches. Ne trouve pas le sujet.",
-  v3DesktopName: "Ouvrir InFlight V3",
-  v3DesktopDesc: "Activez ceci pour ouvrir InFlight V3, le nouvel espace de travail encore en construction, dans cette fenêtre. Son bouton Retour à InFlight V2 vous ramène ici et désactive ceci.",
-  v3DesktopBack: "Retour à InFlight V2",
   v3LinkedProjectsName: "Les projets InFlight V3 se souviennent de leurs photos",
   v3LinkedProjectsDesc: "Application de bureau uniquement. Les photos ajoutées dans InFlight V3 sont reliées à leur emplacement : un projet les rouvre, et Relier retrouve celles qui ont été déplacées. Chaque photo est lue en entier depuis son dossier, ce qui peut être plus lent.",
 };

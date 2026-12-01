@@ -67,4 +67,11 @@ test('camera-aware denoise: absent means exactly the old behaviour, present remo
   assert.ok(error(own) < error(plain), 'and lower than the shipped colour and grain filters at this setting');
   assert.ok(ownDenoiseStrength({ ...DEFAULT_EDIT, denoiseOwn: 0.6, exposure: 4 }) > ownDenoiseStrength({ ...DEFAULT_EDIT, denoiseOwn: 0.6 }), 'a lifted frame gets more denoise');
   assert.ok(ownDenoiseStrength({ ...DEFAULT_EDIT, denoiseOwn: 2, exposure: 4 }) <= 1);
+  // The lift counts to the nearest half stop (1.25 exposure units each), so a small Exposure change keeps the denoised stage.
+  const at = (exposure: number) => ownDenoiseStrength({ ...DEFAULT_EDIT, denoiseOwn: 0.6, exposure });
+  assert.equal(at(0.6), at(0));
+  assert.equal(at(1), at(1.8));
+  assert.equal(at(4.8), at(5), 'Exposure at its limit is not on a step');
+  assert.ok(at(2) > at(1.8), 'past the next half stop of lift it rises');
+  assert.equal(at(-3), at(0), 'darkening never changes it');
 });

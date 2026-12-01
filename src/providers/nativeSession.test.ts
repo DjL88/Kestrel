@@ -61,6 +61,24 @@ test('first use: the missing checked files go over once under the names the grap
   await assert.rejects(session.run({ pixel_values: { data: new Float32Array(4), dims: [1, 4] } }), /let go/);
 });
 
+test('a pack the installer carries: the native side is told each file\'s installer name and nothing is read into the page', async () => {
+  const calls: { command: string; args: unknown }[] = [];
+  const invoke = async <T>(command: string, args?: unknown): Promise<T> => {
+    calls.push({ command, args });
+    if (command === 'native_model_open') return { id: 7, inputs: ['pixel_values'], outputs: ['image_embeddings.0'], loadMs: 80, threads: 4 } as T;
+    return undefined as T;
+  };
+  const read: string[] = [];
+  const session = await createNativeSession('sam21-hiera-tiny.encoder', PACK, async (role) => { read.push(role); return new Uint8Array(0); },
+    { invoke, threads: 4, inInstaller: true });
+  const open = calls[0].args as { graph: unknown; files: unknown };
+  assert.deepEqual(open.graph, { name: 'enc.onnx', sha256: 'e'.repeat(64), resource: 'enc.onnx' });
+  assert.deepEqual(open.files, [{ name: 'vision_encoder_int8.onnx_data', sha256: 'd'.repeat(64), resource: 'enc.onnx_data' }]);
+  assert.deepEqual(read, [], 'no file is read into the page');
+  assert.equal(calls.filter((c) => c.command === 'native_model_put').length, 0);
+  session.release();
+});
+
 test('an output the caller reads that does not come back is an error, never an empty result', async () => {
   const invoke = async <T>(command: string): Promise<T> => (command === 'native_model_open'
     ? { id: 1, inputs: ['x'], outputs: ['y'], loadMs: 1, threads: 1 } : answer([{ name: 'other', dims: [1], data: [1] }])) as T;

@@ -1,17 +1,19 @@
 import { centreSquare } from '../core/speciesModel';
-import { curatedTags, placeTags, readPlaceTable, type CuratedSpot, type PlaceTable } from '../core/places';
+import { curatedTags, placeTags } from '../core/places';
 import { sceneModel, sceneTags, type SceneModel } from '../core/sceneTags';
 import type { PhotoTag } from '../core/photoTags';
 import type { PhotoFrame } from '../core/types';
 import { embedSquare, gateAvailable } from './categoryGate';
 import { pixelStyleTagsOffThread } from './pixelAnalysis';
+import { loadPlaces } from './placeTable';
 
 /**
  * Works out a photo's scene and place tags on this device. No network: the place table is one of the app's own files,
  * and the image model is the category gate's CLIP (in the browser, only once the person has downloaded it). Without
  * the image model, the calculated and measured tags (golden hour, black and white…) are still given.
  */
-export const PLACE_TABLE_URL = '/places/geonames-cities1000.bin';
+/** V2's reader of the place table now lives in placeTable.ts, shared with V3's place names. */
+export { loadPlaces, PLACE_TABLE_URL } from './placeTable';
 
 let model: Promise<SceneModel> | null = null;
 function loadSceneModel(): Promise<SceneModel> {
@@ -19,22 +21,6 @@ function loadSceneModel(): Promise<SceneModel> {
     import('../assets/scene/labels.json'), import('../assets/scene/vectors.json'), import('../assets/scene/thresholds.json'),
   ]).then(([labels, vectors, thresholds]) => sceneModel(labels.default, vectors.default, thresholds.default));
   return model;
-}
-
-let table: Promise<{ places: PlaceTable; spots: CuratedSpot[] } | null> | null = null;
-/** The place table, read once. A missing or damaged file means no place tags this session, never a wrong one. */
-export function loadPlaces(): Promise<{ places: PlaceTable; spots: CuratedSpot[] } | null> {
-  table ??= (async () => {
-    try {
-      const [response, curated] = await Promise.all([fetch(PLACE_TABLE_URL), import('../assets/places/curated.json')]);
-      if (!response.ok) return null;
-      return { places: readPlaceTable(await response.arrayBuffer()), spots: curated.default.spots };
-    } catch (error) {
-      console.warn('Place names are not available', error);
-      return null;
-    }
-  })();
-  return table;
 }
 
 /** Place and photo-spot tags for a photo with GPS, or null when the table could not be read. */

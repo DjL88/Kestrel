@@ -7,7 +7,7 @@
  * ("Darker … Brighter"); "All sliders" shows the whole group.
  */
 import { useState } from 'react';
-import { autoBase, backToAutoPatch, groupChanged, sliderAt } from './adjustLogic';
+import { autoBase, backToAutoPatch, groupChanged, sliderAt, whiteBalanceChanged } from './adjustLogic';
 import type { EditTabSlotProps } from './editTabSlots';
 import { namedStep } from './historyStore';
 import { useV3Settings } from './settings';
@@ -15,6 +15,7 @@ import { useShellLayout } from './shellContext';
 import { AdjustSlider, calmWords, SliderGroup, type SliderActions } from './SliderGroup';
 import { ADJUST_GROUPS, sliderPatch, type AdjustGroupId, type SliderSpec } from './sliders';
 import { T, say, signedValue, type TextKey } from './text';
+import { WhiteBalanceSection } from './WhiteBalanceSection';
 import './studio.css';
 
 const GROUP_WORDS: Record<AdjustGroupId, TextKey> = { light: 'adjGroupLight', colour: 'adjGroupColour', detail: 'adjGroupDetail' };
@@ -23,7 +24,7 @@ const GROUP_WORDS: Record<AdjustGroupId, TextKey> = { light: 'adjGroupLight', co
 let openGroup: AdjustGroupId = 'light';
 let phoneField: SliderSpec['field'] | null = null;
 
-export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: EditTabSlotProps) {
+export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit, setPen }: EditTabSlotProps) {
   const phone = useShellLayout() === 'phone';
   const { calmReadouts } = useV3Settings();
   const [group, setGroupState] = useState<AdjustGroupId>(openGroup);
@@ -35,6 +36,10 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
   const ready = (photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot') && Boolean(recipe);
   const base = autoBase(photo.edit);
   const current = ADJUST_GROUPS.find((g) => g.id === group) ?? ADJUST_GROUPS[0];
+  const colourSliders = ADJUST_GROUPS.find((g) => g.id === 'colour')?.sliders;
+  /** A group differs from Auto; Colour also when the temperature in kelvin does. */
+  const changedOf = (sliders: readonly SliderSpec[]) => groupChanged(recipe, base, sliders)
+    || (sliders === colourSliders && whiteBalanceChanged(recipe, base));
 
   const actions: SliderActions = {
     onStart: () => engine.setInteracting(true),
@@ -49,6 +54,8 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
   };
   const backToAuto = (sliders: readonly SliderSpec[], title: string) => {
     const patch = backToAutoPatch(base, sliders);
+    // Colour's Back to Auto also takes the temperature in kelvin back (Auto never sets one, so as shot).
+    if (sliders === colourSliders) (patch as Record<string, unknown>).whiteBalance = base?.whiteBalance;
     if (recipe) {
       const draft = { ...recipe } as unknown as Record<string, unknown>;
       for (const [key, value] of Object.entries(patch)) { if (value === undefined) delete draft[key]; else draft[key] = value; }
@@ -63,7 +70,7 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
   const pills = (
     <div className="v3-studio-pills" role="group" aria-label={T.adjGroups}>
       {ADJUST_GROUPS.map((g) => {
-        const changed = groupChanged(recipe, base, g.sliders);
+        const changed = changedOf(g.sliders);
         return (
           <button key={g.id} type="button" className="v3-chip" aria-pressed={group === g.id} onClick={() => setGroup(g.id)} data-testid={`v3-adj-group-${g.id}`}>
             <span>{T[GROUP_WORDS[g.id]]}</span>
@@ -74,6 +81,9 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
     </div>
   );
   const title = T[GROUP_WORDS[current.id]];
+  const whiteBalance = current.id === 'colour' && (
+    <WhiteBalanceSection engine={engine} id={id} photo={photo} recipe={recipe} onDraft={onDraft} onCommit={onCommit} setPen={setPen} />
+  );
 
   if (phone && !all) {
     const spec = current.sliders.find((s) => s.field === field) ?? current.sliders[0];
@@ -97,7 +107,7 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
         <AdjustSlider spec={spec} recipe={recipe} base={base} disabled={!ready} calm={calmReadouts} actions={actions} wide />
         <div className="v3-row v3-studio-row">
           <button type="button" className="v3-button v3-quiet" onClick={() => setAll(true)} data-testid="v3-adj-all">{T.adjAllSliders}</button>
-          <button type="button" className="v3-button v3-quiet" disabled={!groupChanged(recipe, base, current.sliders)}
+          <button type="button" className="v3-button v3-quiet" disabled={!changedOf(current.sliders)}
             onClick={() => backToAuto(current.sliders, title)} aria-label={say('adjBackToAutoOf', { group: title })}>{T.adjBackToAuto}</button>
         </div>
       </div>
@@ -107,8 +117,10 @@ export function AdjustTab({ engine, id, photo, recipe, onDraft, onCommit }: Edit
   return (
     <div className="v3-adjust" data-testid="v3-adjust">
       {pills}
+      {whiteBalance}
       <SliderGroup title={title} sliders={current.sliders} recipe={recipe} base={base} disabled={!ready} calm={calmReadouts}
-        actions={actions} onBackToAuto={() => backToAuto(current.sliders, title)} testId={`v3-adj-body-${current.id}`} />
+        actions={actions} onBackToAuto={() => backToAuto(current.sliders, title)} testId={`v3-adj-body-${current.id}`}
+        changed={changedOf(current.sliders)} />
       {phone && <button type="button" className="v3-button v3-quiet" onClick={() => setAll(false)}>{T.adjOneSlider}</button>}
     </div>
   );

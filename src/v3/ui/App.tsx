@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
 import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
+import type { AccountMenuActions } from './AccountMenu';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { AddScreen } from './AddScreen';
@@ -17,42 +18,56 @@ import { shellLayoutFor, type ShellLayout } from './dock/dockRules';
 import { EditScreen } from './EditScreen';
 import { ExportScreen } from './ExportScreen';
 import { FilePickers, type FilePickersHandle } from './FilePickers';
-import { isMacPlatform, type V3CommandId } from './input/commands';
+import { commandById, isMacPlatform, type V3CommandId } from './input/commands';
+import { setV3MenuState, v3MenuEnabled } from '../../providers/v3MenuBridge';
 import { lastPointerKind, subscribePointerKind, trackPointerKind } from './input/pen';
 import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sliderDial';
 import { useShellInput } from './input/useShellInput';
 import { JobsBar, JobsList } from './JobsBar';
 import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
-import { KeySheet } from './KeySheet';
+import { CommandSearch } from './CommandSearch';
+import { LiveShootCard, useLiveShoot } from './LiveShoot';
+import { useCopyOriginals } from './CopyTo';
+import { withLiveShoot } from './liveShootJob';
+import { latestFrame } from '../../core/liveShoot';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
+import { movePlace } from './placeMotion';
 import { carryOnName, editedWhen, openAction, shortDate } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
 import { RelinkCard } from './RelinkCard';
-import { SettingsSheet } from './SettingsSheet';
+import { SECTION_TAB, SettingsSheet, type SettingsTab } from './SettingsSheet';
+import { UsageSection } from './UsageSection';
+import { keyboardSeen, subscribeKeyboardSeen, trackKeyboard } from './input/keyboardSeen';
 import { EditLearningSection, useEditLearningSharing } from './EditLearningSection';
 import { startEditLearning } from './editLearning';
 import { useEditHistory } from './editHistory';
 import { useV3Settings } from './settings';
 import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
 import { Sheet } from './Sheet';
-import { dragHasFiles, filesFromDrop } from './drop';
+import { dragHasFiles, dropReader } from './drop';
+import { handlesFromDrop } from '../../providers/v3WebFiles';
 import { coarseProgress } from './format';
 import { isEditing, isSettled } from './filters';
 import { T, num, say } from './text';
 import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
-import { useRelink } from './useRelink';
+import { useRelink, type ReopenResult } from './useRelink';
+import { namesInPhotos } from '../../core/nameLibrary';
+import { checkSharedNames, rememberSeenNames } from '../../providers/sharedNameList';
+import { useSidecars } from './useSidecars';
+import { splitSidecars } from './sidecars';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
+import './design.css';
 
-type SheetName = 'keys' | 'settings' | 'jobs' | 'account' | 'pro' | null;
+type SheetName = 'search' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
 /** The shell layout for this window, following resizes and the pointer (touch tablets get big targets). */
 function useLayout(): ShellLayout {
@@ -93,12 +108,17 @@ export default function App({ engine }: { engine: V3Engine }) {
   // Settings opened at About (the desktop menu's Help › Build information…): which part is unfolded; cleared on any other open.
   const [aboutPart, setAboutPart] = useState<'credits' | 'licences' | null>(null);
   const setSheet = useCallback((next: SheetName) => { setAboutPart(null); setSheetState(next); }, []);
+  // Settings' open tab (null: Account on a computer, the list of tabs on a phone).
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | null>(null);
+  const keyboard = useSyncExternalStore(subscribeKeyboardSeen, keyboardSeen, () => false);
+  useEffect(() => trackKeyboard(), []);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
   const [dragging, setDragging] = useState(false);
   const [gamepadName, setGamepadName] = useState<string | null>(null);
   const [primarySlot, setPrimarySlot] = useState<HTMLDivElement | null>(null);
   const [titleSlot, setTitleSlot] = useState<HTMLDivElement | null>(null);
+  const [toolSlot, setToolSlot] = useState<HTMLDivElement | null>(null);
   const pickers = useRef<FilePickersHandle>(null);
   const main = useRef<HTMLElement>(null);
   const messages = useMessageQueue();
@@ -110,15 +130,28 @@ export default function App({ engine }: { engine: V3Engine }) {
   const tell = messages.say;
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
-  // Desktop app: where each project's photos are, reopening from there, and Relink. Not used in a browser.
+  // Where each project's photos are (desktop paths, or a browser's kept file handles), reopening from there, and Find
+  // moved photos. Not used where neither is offered (Firefox, Safari, phones).
   const relink = useRelink({ engine, tell });
   const { available: canLink, remember } = relink;
   const { ensureActive } = projects;
+  // XMP sidecars added with the photos bring in their stars and picks; Save XMP writes them for other apps (from V2).
+  const { take: takeSidecars, save: saveSidecars } = useSidecars({ engine, snapshot, tell });
+  // Recently deleted shoots past 30 days go for good once a session starts, with their kept photo locations.
+  useEffect(() => { for (const id of projects.purgeExpired()) relink.forget(id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const account = useAccount();
   // Edit learning: the on-device record of Auto vs final (editLearning.ts), and opt-in sharing only while it is on.
   useEffect(() => startEditLearning(engine), [engine]);
   useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
+  // Settings › Auto Correct: the shared name list is downloaded at most once a day when online (never anything sent),
+  // and the camera and lens names in these photos are remembered on this device, so the tab lists only your own.
+  useEffect(() => { if (online) void checkSharedNames(); }, [online]);
+  const namesKey = `${snapshot.photos.length}:${snapshot.counts.measured}`;
+  useEffect(() => {
+    const timer = window.setTimeout(() => rememberSeenNames(namesInPhotos(engine.snapshot().photos)), 1_500);
+    return () => window.clearTimeout(timer);
+  }, [engine, namesKey]);
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
   const [hintOn, setHintOn] = useState(true);
@@ -127,7 +160,16 @@ export default function App({ engine }: { engine: V3Engine }) {
   const photoCount = snapshot.photos.length;
   const pickCount = snapshot.counts.picks;
   const content = useMemo(() => ({ photos: photoCount, picks: pickCount }), [photoCount, pickCount]);
-  const jobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
+  // Shoot tethered: frames go through the same add as the pickers (addFiles, below), so each lands in Choose and the project.
+  const liveAdd = useRef<(files: readonly (File | V3LinkedFile)[]) => void>(() => undefined);
+  const liveProject = useRef<() => string>(() => '');
+  const projectTitle = useRef<(id: string | null | undefined) => string>(() => '');
+  const live = useLiveShoot(useCallback((files: readonly (File | V3LinkedFile)[]) => liveAdd.current(files), []), useCallback(() => liveProject.current(), []));
+  // Copy to (preview, off by default): photos from a card are copied, checked and read from the copy (CopyTo.tsx).
+  const copies = useCopyOriginals();
+  const engineJobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
+  const jobs = useMemo(() => withLiveShoot(withLiveShoot(engineJobs, live.job, live.ended), copies.job, copies.receipts), [engineJobs, live.job, live.ended, copies.job, copies.receipts]);
+  const liveLatest = useMemo(() => latestFrame(snapshot.photos, live.names), [snapshot.photos, live.names]);
   const marker = jobsMarker(jobs, seen);
   const theme = resolveTheme(settings.theme, systemTheme === 'dark');
   // The Carry on card names the open shoot: its project, else the first photo's folder or file name.
@@ -147,12 +189,17 @@ export default function App({ engine }: { engine: V3Engine }) {
   useEffect(() => trackSliderInUse(), []);
   useEffect(() => trackPointerKind(), []);
 
+  // The place now and whether movement is wanted, for the slide between places (placeMotion.ts, design.css).
+  const placeNow = useRef(place);
+  placeNow.current = place;
+  const calmNow = useRef(false);
+  calmNow.current = settings.calmMotion || reducedMotion;
   // Read the engine now, not the last render: "Edit my best" picks and opens Edit in one press.
   const go = useCallback((next: Place) => {
     const now = engine.snapshot();
     const reason = disabledReason(next, { photos: now.photos.length, picks: now.counts.picks });
     if (reason) { tell('info', T[reason]); return; }
-    setPlace(next);
+    movePlace(placeNow.current, next, () => setPlace(next), calmNow.current);
   }, [engine, tell]);
 
   const openReceipts = useCallback((open: boolean) => {
@@ -160,22 +207,57 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
   }, [engine, jobs, layout]);
 
-  const addFiles = useCallback((files: readonly (File | V3LinkedFile)[]) => {
+  const addFiles = useCallback((chosen: readonly (File | V3LinkedFile)[]) => {
+    // XMP sidecars are read for their photos' stars and picks, never added as photos (or counted as unreadable).
+    const { photos: files, sidecars: xmp } = splitSidecars(chosen);
+    takeSidecars(xmp.filter((file): file is File => file instanceof File), files.map((file) => file.name));
     if (files.length === 0) return;
-    engine.addFiles(files);
-    const projectId = canLink ? ensureActive() : null;
-    if (projectId) remember(projectId, files);
+    if (copies.wants(files)) {
+      // Copy to (preview): photos from a card are copied and checked first, then added from the copy.
+      const projectId = canLink ? ensureActive() : null;
+      copies.addWithCopies(files, projectTitle.current(projectId), (some) => {
+        if (!some.length) return;
+        engine.addFiles(some);
+        if (projectId) remember(projectId, some);
+      });
+    } else {
+      engine.addFiles(files);
+      const projectId = canLink ? ensureActive() : null;
+      if (projectId) remember(projectId, files);
+    }
     setPlace((current) => {
       if (current !== 'add') return current;
       tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
       return 'choose';
     });
-  }, [engine, tell, canLink, ensureActive, remember]);
+  }, [engine, tell, canLink, ensureActive, remember, takeSidecars, copies.wants, copies.addWithCopies]);
+  liveAdd.current = addFiles;
+  // Read when used (not when drawn), so addFiles keeps one identity while projects change.
+  projectTitle.current = (id) => projects.state.projects.find((p) => p.id === id)?.title ?? '';
+  liveProject.current = () => projectTitle.current(projects.state.activeId);
   const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
-  useDropAnywhere(addFiles, setDragging);
+  useDropAnywhere(addFiles, setDragging, canLink);
 
-  // The open shoot goes to Choose; any other needs its photos again (a browser cannot reopen files), and its choices come back.
+  // What a reopen found, said in words; with every photo there, the project goes to Choose.
+  const afterReopen = useCallback((name: string, opened: Exclude<ReopenResult, null | 'stale'>) => {
+    // The browser must be allowed again first: the card on Add says so and offers Allow.
+    if (opened === 'access') { tell('info', say('msgReopenAllow', { name })); return; }
+    // Photos dropped in had no location to remember: said, so none goes missing without a word.
+    if (opened.dropped) tell('info', say(relink.canFind ? 'msgReopenDropped' : 'msgReopenNotKept', { count: opened.dropped }));
+    if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
+    else {
+      // Only from Add: someone who has gone back to Projects meanwhile stays there.
+      setPlace((current) => {
+        if (current !== 'add') return current;
+        tell('info', T.msgOpenedChoose);
+        return 'choose';
+      });
+    }
+  }, [tell, relink.canFind]);
+
+  // The open shoot goes to Choose; any other reopens its photos from where they were (where this app keeps that) or
+  // asks for them again, and its choices come back.
   const openProject = useCallback((id: string) => {
     const now = engine.snapshot();
     if (openAction(projects.state, id, now.photos.length) === 'choose') { go('choose'); return; }
@@ -186,23 +268,21 @@ export default function App({ engine }: { engine: V3Engine }) {
     setPlace('add');
     const readd = () => { tell('info', say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
     if (!relink.available) { readd(); return; }
-    // Desktop app: the photos are read again from where they were; any not there are listed on Add with Relink.
+    // The photos are read again from where they were (this press may let the browser ask to allow that once); any not
+    // there are listed on Add with Find moved photos.
     void relink.reopen(id).then((opened) => {
       if (opened === 'stale') return; // the person opened another project or started a new one meanwhile
       if (!opened) { readd(); return; }
-      // Photos dropped in had no path to remember: said, so none goes missing without a word.
-      if (opened.dropped) tell('info', say('msgReopenDropped', { count: opened.dropped }));
-      if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
-      else {
-        // Only from Add: someone who has gone back to Projects meanwhile stays there.
-        setPlace((current) => {
-          if (current !== 'add') return current;
-          tell('info', T.msgOpenedChoose);
-          return 'choose';
-        });
-      }
+      afterReopen(name, opened);
     }, readd);
-  }, [engine, projects, go, tell, relink]);
+  }, [engine, projects, go, tell, relink, afterReopen]);
+
+  // Allow on Add's card: the browser asks (from this press), then the project opens.
+  const allowAccess = useCallback(() => {
+    const id = relink.view?.projectId;
+    const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
+    void relink.allow().then((opened) => { if (opened && opened !== 'stale') afterReopen(name, opened); }, () => tell('error', T.msgAddFailed));
+  }, [relink, projects, afterReopen, tell]);
 
   const newProject = useCallback((name?: string) => {
     const now = engine.snapshot();
@@ -232,6 +312,25 @@ export default function App({ engine }: { engine: V3Engine }) {
     void account.signOut().then((ok) => tell(ok ? 'done' : 'error', ok ? T.accountSignedOutDone : T.accountSignOutFailed));
   }, [account, tell]);
 
+  // The account menu at the rail's foot (and the phone's ⋯): Settings, Keyboard shortcuts, Language, About, Sign in.
+  // Settings opens on a tab: the menu's Language opens Appearance, About opens Account, Keyboard shortcuts opens Shortcuts.
+  const openSettings = useCallback((tab: SettingsTab | null = null) => { setSheet('settings'); setSettingsTab(tab); }, [setSheet]);
+  const openSettingsAt = useCallback((id: string) => {
+    openSettings(SECTION_TAB[id] ?? null);
+    setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
+  }, [openSettings]);
+  const menu: AccountMenuActions = {
+    signedInName: account.profile ? (nameOf ?? '') : null,
+    isMac,
+    keyboard: layout === 'desktop' || layout === 'wide' || keyboard,
+    onSettings: () => openSettings(),
+    onKeys: () => openSettings('shortcuts'),
+    onLanguage: () => openSettingsAt('v3-set-language'),
+    onAbout: () => openSettingsAt('v3-set-about'),
+    onSignIn: () => setSheet('account'),
+    onSignOut: signOut,
+  };
+
   // Messages when reading finishes: how many were read, and (until dismissed) how many could not be opened.
   const wasReading = useRef(false);
   useEffect(() => {
@@ -248,10 +347,17 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (target) { go(target); return; }
     switch (id) {
       case 'jobs.toggle': openReceipts(layout === 'phone' ? sheet !== 'jobs' : !receiptsOpen); break;
-      case 'help.keys': setSheet('keys'); break;
-      case 'app.settings': setSheet('settings'); break;
-      case 'app.about': setSheet('settings'); setAboutPart('licences'); break;
+      case 'help.keys': openSettings('shortcuts'); break;
+      case 'app.search': setSheet('search'); break;
+      case 'app.settings': openSettings(); break;
+      case 'app.about': openSettings('account'); setAboutPart('licences'); break;
       case 'file.open': pickers.current?.openFiles(); break;
+      case 'file.openFolder': pickers.current?.openFolder(); break;
+      // The desktop menu's Settings › Your own AI… and Macro pad and shortcuts…: Settings, at that part.
+      case 'app.ownAi': openSettingsAt('v3-set-own-ai'); break;
+      case 'app.controls': openSettingsAt('v3-set-controls'); break;
+      // Settings › Cloud drives and storage…: where they are added, Add's sources (Dropbox, OneDrive, a NAS).
+      case 'app.storage': setSheet(null); setPlace('add'); scrollToSoon('v3-sources-title'); break;
       case 'panel.dockCycle': docks.cycle(); break;
       case 'slider.up': case 'slider.down': case 'slider.upMore': case 'slider.downMore': {
         const steps = { 'slider.up': 1, 'slider.down': -1, 'slider.upMore': 10, 'slider.downMore': -10 }[id];
@@ -261,9 +367,15 @@ export default function App({ engine }: { engine: V3Engine }) {
       case 'slider.reset': if (!resetSliderInUse()) tell('info', T.msgNothingToStep); break;
       default: break;
     }
-  }, [go, openReceipts, layout, sheet, receiptsOpen, docks, tell]);
+  }, [go, openReceipts, layout, sheet, receiptsOpen, docks, tell, openSettings, openSettingsAt]);
 
   const run = useShellInput({ isMac, controls: settings.controls, commands, runShell, onGamepad: setGamepadName });
+
+  // The desktop menu bar greys out what the place on screen cannot do (src/providers/v3MenuBridge.ts); a browser has none.
+  useEffect(() => {
+    const now = commands.registered();
+    setV3MenuState(v3MenuEnabled((id) => now.has(id) || commandById(id).owner === 'shell'));
+  }, [commands, registeredVersion, place]);
 
   const back = useCallback(() => {
     const handler = commands.handler('nav.back');
@@ -304,8 +416,8 @@ export default function App({ engine }: { engine: V3Engine }) {
   };
 
   const shell: ShellApi = useMemo(() => ({
-    layout, commands, docks, say: tell, primarySlot, titleSlot,
-  }), [layout, commands, docks, tell, primarySlot, titleSlot]);
+    layout, commands, docks, say: tell, primarySlot, titleSlot, toolSlot,
+  }), [layout, commands, docks, tell, primarySlot, titleSlot, toolSlot]);
 
   const phone = layout === 'phone';
   const phoneEditTop = phone && place === 'edit';
@@ -323,10 +435,11 @@ export default function App({ engine }: { engine: V3Engine }) {
         data-calm-motion={settings.calmMotion || reducedMotion ? 'true' : undefined}
         data-calm-readouts={settings.calmReadouts ? 'true' : undefined}
         data-input={pointer ?? undefined}
+        data-key-hints={settings.keyHints ? 'on' : undefined}
         style={style}
       >
         <a className="v3-skip" href="#v3-main">{T.skipToMain}</a>
-        {!phone && <Rail props={navProps} onKeys={() => setSheet('keys')} onSettings={() => setSheet('settings')} />}
+        {!phone && <Rail props={navProps} menu={menu} side={settings.leftHanded ? 'left' : 'right'} />}
         <div className="v3-shell-column">
           <TopBar
             layout={layout}
@@ -339,14 +452,14 @@ export default function App({ engine }: { engine: V3Engine }) {
             // Phone Edit (owner, 1 Dec): Undo, Redo and Share move up into the top bar, so the photo gets the thumb row's room.
             undo={phone && !phoneEditTop ? null : undo}
             titleSlot={setTitleSlot}
+            toolSlot={phone ? undefined : setToolSlot}
             primarySlot={phone && !phoneEditTop ? null : setPrimarySlot}
-            onKeys={() => setSheet('keys')}
-            onSettings={() => setSheet('settings')}
+            menu={menu}
           />
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
                   {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
-                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAnswer={relink.answer} onHide={relink.hide} />
+                    <RelinkCard view={relink.view} canFind={relink.canFind} onRelink={() => { void relink.relink(); }} onAllow={allowAccess} onAnswer={relink.answer} onHide={relink.hide} />
                   )}
                   {place === 'add' && (
                     <AddScreen
@@ -354,9 +467,11 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onAddLinked={addFiles}
+                      shoot={<LiveShootCard live={live} onShowChoose={() => go('choose')} />}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
+                      onSaveXmp={content.photos > 0 ? () => { void saveSidecars(carryOn?.name ?? ''); } : undefined}
                       project={openProjectName}
                       newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
                       // From an empty Add too (release walkthrough, 1 Dec): name the shoot first, then pick its photos.
@@ -369,13 +484,25 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onNew={newProject}
                       onOpen={openProject}
                       onRename={projects.rename}
-                      onRemove={(id) => { projects.remove(id); relink.forget(id); }}
+                      onRemove={(id) => {
+                        const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
+                        projects.remove(id);
+                        relink.forget(id, true);
+                        tell('info', say('msgProjectRemoved', { name }));
+                      }}
+                      onRestore={(id) => {
+                        const name = projects.state.deleted?.find((p) => p.id === id)?.title ?? '';
+                        projects.restore(id);
+                        tell('done', say('msgProjectRestored', { name }));
+                      }}
+                      onPurge={(id) => { projects.purge(id); relink.forget(id); }}
+                      onSort={projects.sort}
                       onSignIn={() => setSheet('account')}
                       onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
                     />}
                     />
                   )}
-                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto}
+                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} />}
@@ -383,26 +510,25 @@ export default function App({ engine }: { engine: V3Engine }) {
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
           {phone && !phoneEditTop && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
-          <CloudOfferCard snapshot={snapshot} onSettings={() => {
-            setSheet('settings');
-            setTimeout(() => document.getElementById('v3-set-cloud')?.scrollIntoView({ block: 'start' }), 50);
-          }} />
+          <CloudOfferCard snapshot={snapshot} onSettings={() => openSettingsAt('v3-set-cloud')} />
           <JobsBar view={jobs} messages={messages.state} engine={engine} open={receiptsOpen} compact={phone} marker={marker}
             onToggle={() => runShell('jobs.toggle')} />
           {phone && <TabBar props={navProps} />}
         </div>
-        <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
+        <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
+          layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
+          usage={proOn ? <UsageSection signedIn={account.profile !== null} onTopUp={() => setSheet('pro')} /> : null}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
-          account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}
+          account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} online={online} onSignIn={() => setSheet('account')} onSignOut={signOut}
             proOn={proOn} onPlans={() => setSheet('pro')} />} />
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
           onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
         {proOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => setSheet(null)} onSignIn={() => setSheet('account')} />}
         <Sheet open={sheet === 'jobs'} title={T.jobsLabel} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
           <JobsList view={jobs} messages={messages.state} engine={engine} />
-          <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>
+          <p><button type="button" className="v3-shell-button" onClick={() => openSettings()}>{T.settingsButton}</button></p>
         </Sheet>
         <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
@@ -412,8 +538,17 @@ export default function App({ engine }: { engine: V3Engine }) {
   );
 }
 
-/** Photos or a folder dropped anywhere on the page are added. Only drags that carry files show the drop sign. */
-function useDropAnywhere(addFiles: (files: readonly File[]) => void, setDragging: (on: boolean) => void) {
+/** Brings a heading into view once the sheet or place that holds it has drawn. */
+function scrollToSoon(id: string) {
+  window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: 'start' }), 50);
+}
+
+/**
+ * Photos or a folder dropped anywhere on the page are added. Only drags that carry files show the drop sign. Where this
+ * app keeps where photos are (`remember`) and the browser hands a drop's handles over (Chromium), they are kept, so the
+ * project reopens dropped photos too; otherwise the plain files are added, as before.
+ */
+function useDropAnywhere(addFiles: (files: readonly (File | V3LinkedFile)[]) => void, setDragging: (on: boolean) => void, remember: boolean) {
   useEffect(() => {
     let depth = 0;
     const enter = (event: DragEvent) => { if (!dragHasFiles(event)) return; event.preventDefault(); depth += 1; setDragging(true); };
@@ -424,7 +559,13 @@ function useDropAnywhere(addFiles: (files: readonly File[]) => void, setDragging
       event.preventDefault();
       depth = 0;
       setDragging(false);
-      void filesFromDrop(event.dataTransfer).then(addFiles);
+      // Both are started now: the browser empties the drop once this handler returns.
+      const handles = remember ? handlesFromDrop(event.dataTransfer) : null;
+      const plain = dropReader(event.dataTransfer);
+      void (async () => {
+        const kept = handles ? await handles : null;
+        addFiles(kept ?? await plain());
+      })();
     };
     window.addEventListener('dragenter', enter);
     window.addEventListener('dragover', over);
@@ -436,5 +577,5 @@ function useDropAnywhere(addFiles: (files: readonly File[]) => void, setDragging
       window.removeEventListener('dragleave', leave);
       window.removeEventListener('drop', drop);
     };
-  }, [addFiles, setDragging]);
+  }, [addFiles, setDragging, remember]);
 }

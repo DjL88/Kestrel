@@ -31,7 +31,7 @@ function JobsEdge({ view }: { view: JobsView }) {
   );
 }
 
-const statusWord = (job: ShellJob) => (job.state === 'waiting' ? T.jobWaiting : job.state === 'paused' ? T.jobPausedWord : say('jobPercent', { value: percentOf(job.done, job.total) }));
+const statusWord = (job: ShellJob) => job.word ?? (job.state === 'waiting' ? T.jobWaiting : job.state === 'paused' ? T.jobPausedWord : say('jobPercent', { value: percentOf(job.done, job.total) }));
 
 /** One running job in the list: name, progress, %, where it is, and Pause / Stop when the engine runs it. */
 function RunningJob({ job, engine }: { job: ShellJob; engine: Pick<V3Engine, 'stopJob' | 'pauseJob'> }) {
@@ -44,6 +44,13 @@ function RunningJob({ job, engine }: { job: ShellJob; engine: Pick<V3Engine, 'st
         <span className="v3-muted">{job.status}</span>
       </p>
       <progress max={100} value={value} aria-label={say('jobProgressLabel', { name: job.title, value })} />
+      {job.onStop && (
+        <span className="v3-row v3-job-actions">
+          <button type="button" className="v3-shell-button" title={job.stopLabel ? T.jobTipStop : T.tetherStopTip} onClick={job.onStop} data-testid="v3-job-stop">
+            <span>{job.stopLabel ?? T.tetherStop}</span>
+          </button>
+        </span>
+      )}
       {(job.canPause || job.canStop) && job.engineId && (
         <span className="v3-row v3-job-actions">
           {job.canPause && (

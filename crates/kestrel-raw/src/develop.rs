@@ -53,6 +53,25 @@ where P::Subpixel: Send + Sync {
     ImageBuffer::from_raw(ow as u32, oh as u32, out).expect("same number of samples")
 }
 
+/// `FrameSettings` bytes for "the camera JPEG's turn is not known".
+const NO_TURN: u8 = 0xFF;
+
+/// The EXIF orientation (1 to 8) the develop is turned by. The file's own when it says how the camera was held (2 to 8).
+/// When it says nothing (0) or "normal" (1), and the camera's own JPEG is clearly a turned copy of the develop
+/// (`preview_turn`, from `camera_look::fit_turned`), the develop is turned to match the JPEG: some cameras store an
+/// upright-portrait photo's JPEG already turned and leave the flag at "normal", so the grid (which shows that JPEG) and
+/// the editor would otherwise disagree. The RAW side of the app's older preview match (`src/core/orientMatch.ts`).
+pub fn upright_orientation(file: u16, preview_turn: Option<u8>) -> u16 {
+    if (2..=8).contains(&file) { return file; }
+    match preview_turn {
+        // The JPEG is our picture turned a quarter anticlockwise: EXIF 8 turns it that way. Clockwise: EXIF 6.
+        Some(1) => 8,
+        Some(2) => 3,
+        Some(3) => 6,
+        _ => file.max(1),
+    }
+}
+
 /// A plain-English reason for a decoder error, so the person sees what is going on rather than a library message.
 /// Shared by every adapter (desktop develop, the 16-bit master, WebAssembly) so each gives the same plain wording.
 pub fn explain(error: &str) -> String {
@@ -94,16 +113,15 @@ fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<(ImageBuffer<Rgb<u16>
     let (mut raw, _decoder) = crate::stage_timing::time("decode", || crate::nikon_he::decode_sensor(bytes))?;
     let lens = crate::stage_timing::time("sensor corrections", || correct_sensor(bytes, &mut raw));
     // Start from the camera's own look (its embedded JPEG), as the editor's picture does.
-    let rgb16 = match develop_as_shot(bytes, &raw, &lens, half)? {
-        Some((display, _look)) => display,
-        None => RawDevelop::default()
+    let (rgb16, orientation) = match develop_as_shot_settled(bytes, &raw, &lens, half)? {
+        Some((display, settings)) => (display, settings.orientation(&raw)),
+        None => (RawDevelop::default()
             .develop_intermediate(&raw)
             .map_err(|error| format!("This RAW file could not be developed: {error}"))?
             .to_dynamic_image()
             .ok_or_else(|| "This RAW file produced no picture.".to_string())?
-            .to_rgb16(),
+            .to_rgb16(), raw.orientation.to_u16()),
     };
-    let orientation = raw.orientation.to_u16();
     // The full develop is the picture's frame on the sensor (`scene_develop::picture_frame`, the same crop the strip and
     // half-size paths use). The half-size path gives exactly half of it, rounded down; anything else is the full size.
     let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
@@ -142,11 +160,10 @@ pub fn develop_rgb16_recovery(bytes: &[u8], ev: f32, half: bool) -> Result<(Imag
     }
     // The default develop, with only its near-white band refilled from the darker one (highlight_fill.rs): midtones
     // and colours stay exactly the default's.
-    let rgb16 = match develop_as_shot(bytes, &raw, &lens, half)? {
-        Some((mut default, _)) => { crate::highlight_fill::fill_highlights(&mut default, &rgb16); default }
-        None => rgb16,
+    let (rgb16, orientation) = match develop_as_shot_settled(bytes, &raw, &lens, half)? {
+        Some((mut default, settings)) => { crate::highlight_fill::fill_highlights(&mut default, &rgb16); (default, settings.orientation(&raw)) }
+        None => (rgb16, raw.orientation.to_u16()),
     };
-    let orientation = raw.orientation.to_u16();
     let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
     let (w, h) = rgb16.dimensions();
     let full = if half && (w as usize, h as usize) == (frame_w / 2, frame_h / 2) && (w as usize) < frame_w { (frame_w as u32, frame_h as u32) } else { (w, h) };
@@ -191,11 +208,13 @@ fn develop_jpeg_sized(bytes: &[u8], half: bool) -> Result<Vec<u8>, String> {
     // Kestrel's own develop (highlight reconstruction, no clipping, filmic shoulder), shared with the 16-bit master.
     // Sensors it doesn't handle yet (monochrome, four-colour) keep rawler's default develop.
     // Every RAW starts out looking like the camera's own JPEG (see `camera_look`).
-    let display = develop_as_shot(bytes, &raw, &lens, half)?;
+    let display = develop_as_shot_settled(bytes, &raw, &lens, half)?;
     let mut look = None;
+    let mut orientation = raw.orientation.to_u16();
     let rgb8 = match display {
-        Some((display, as_shot)) => {
-            look = as_shot;
+        Some((display, settings)) => {
+            orientation = settings.orientation(&raw);
+            look = settings.camera_look;
             crate::scene_develop::to_rgb8_dithered(&display)
         }
         None => RawDevelop::default()
@@ -205,7 +224,7 @@ fn develop_jpeg_sized(bytes: &[u8], half: bool) -> Result<Vec<u8>, String> {
             .ok_or_else(|| "This RAW file produced no picture.".to_string())?
             .to_rgb8(),
     };
-    let rgb = apply_orientation(rgb8, raw.orientation.to_u16());
+    let rgb = apply_orientation(rgb8, orientation);
     let mut out = Vec::with_capacity((rgb.width() * rgb.height()) as usize / 4);
     JpegEncoder::new_with_quality(&mut out, 95)
         .encode_image(&rgb)
@@ -267,17 +286,27 @@ pub struct FrameSettings {
     pub camera_look: Option<crate::camera_look::CameraLook>,
     /// The full-size picture's noise as refine reads it (`scene_develop::RefineNoise`); None: each region reads its own.
     pub noise: Option<crate::scene_develop::RefineNoise>,
+    /// How the camera's own JPEG is turned against the develop before orientation, when the look fit could tell
+    /// clearly (`camera_look::fit_turned`: 0 to 3 quarter turns); None when it could not or there is no JPEG.
+    pub preview_turn: Option<u8>,
 }
 
 impl FrameSettings {
+    /// The orientation the develop is turned by (`upright_orientation`): the file's own, or the camera JPEG's turn when
+    /// the file says nothing or "normal".
+    pub fn orientation(&self, raw: &rawler::RawImage) -> u16 {
+        upright_orientation(raw.orientation.to_u16(), self.preview_turn)
+    }
+
     fn look(&self) -> crate::scene_develop::Look {
         if self.for_camera_look { crate::scene_develop::Look::for_camera_look() } else { crate::scene_develop::Look::default() }
     }
 
     /// As bytes for the page to keep with the photo and hand back (`from_bytes`).
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = b"KFS2".to_vec();
+        let mut out = b"KFS3".to_vec();
         out.push(self.for_camera_look as u8);
+        out.push(self.preview_turn.filter(|t| *t <= 3).unwrap_or(NO_TURN));
         let noise = self.noise.as_ref().map(|n| n.to_bytes()).unwrap_or_default();
         out.extend_from_slice(&(noise.len() as u32).to_le_bytes());
         out.extend(noise);
@@ -286,8 +315,15 @@ impl FrameSettings {
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<FrameSettings> {
-        let body = bytes.strip_prefix(b"KFS2")?;
-        let (&base, rest) = body.split_first()?;
+        // KFS2 (before the camera JPEG's turn was kept): the file's own orientation, as those develops were turned.
+        let (base, rest, preview_turn) = if let Some(body) = bytes.strip_prefix(b"KFS3") {
+            let (&base, rest) = body.split_first()?;
+            let (&turn, rest) = rest.split_first()?;
+            (base, rest, match turn { 0..=3 => Some(turn), NO_TURN => None, _ => return None })
+        } else {
+            let (&base, rest) = bytes.strip_prefix(b"KFS2")?.split_first()?;
+            (base, rest, None)
+        };
         if rest.len() < 4 { return None; }
         let n = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
         let rest = &rest[4..];
@@ -296,7 +332,7 @@ impl FrameSettings {
         let rest = &rest[n..];
         let (&has, rest) = rest.split_first()?;
         let camera_look = match has { 0 if rest.is_empty() => None, 1 => Some(crate::camera_look::CameraLook::from_bytes(rest)?), _ => return None };
-        Some(FrameSettings { for_camera_look: base == 1, camera_look, noise })
+        Some(FrameSettings { for_camera_look: base == 1, camera_look, noise, preview_turn })
     }
 }
 
@@ -306,17 +342,20 @@ fn develop_as_shot_settled(bytes: &[u8], raw: &rawler::RawImage, lens: &crate::l
     let preview = crate::stage_timing::time("embedded preview", || crate::camera_look::embedded_preview(bytes));
     if let Some(preview) = &preview {
         let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::for_camera_look(), half)? else { return Ok(None) };
-        if let Some(look) = crate::stage_timing::time("camera-look fit", || crate::camera_look::fit(&display, preview)) {
+        if let Some((look, preview_turn)) = crate::stage_timing::time("camera-look fit", || crate::camera_look::fit_turned(&display, preview)) {
             crate::stage_timing::time("camera-look apply", || look.apply(&mut display));
-            return Ok(Some((display, FrameSettings { for_camera_look: true, camera_look: Some(look), noise: None })));
+            return Ok(Some((display, FrameSettings { for_camera_look: true, camera_look: Some(look), noise: None, preview_turn })));
         }
     }
     let Some(mut display) = develop_corrected(raw, lens, &crate::scene_develop::Look::default(), half)? else { return Ok(None) };
-    let look = preview.and_then(|preview| crate::camera_look::fit(&display, &preview));
+    let (look, preview_turn) = match preview.and_then(|preview| crate::camera_look::fit_turned(&display, &preview)) {
+        Some((look, turn)) => (Some(look), turn),
+        None => (None, None),
+    };
     if let Some(look) = &look {
         look.apply(&mut display);
     }
-    Ok(Some((display, FrameSettings { for_camera_look: false, camera_look: look, noise: None })))
+    Ok(Some((display, FrameSettings { for_camera_look: false, camera_look: look, noise: None, preview_turn })))
 }
 
 /// Patches of the full-size picture the frame's noise is read on: a grid of this many across and down, this size each.
@@ -385,7 +424,7 @@ pub fn develop_rgb16_half_settled(bytes: &[u8]) -> Result<(ImageBuffer<Rgb<u16>,
         Some((display, settings)) => (display, Some(settings)),
         None => return develop_rgb16_sized(bytes, true).map(|(picture, full)| (picture, full, None)),
     };
-    let orientation = raw.orientation.to_u16();
+    let orientation = settings.as_ref().map_or_else(|| raw.orientation.to_u16(), |s| s.orientation(&raw));
     let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
     let (w, h) = rgb16.dimensions();
     let full = if (w as usize, h as usize) == (frame_w / 2, frame_h / 2) && (w as usize) < frame_w { (frame_w as u32, frame_h as u32) } else { (w, h) };
@@ -485,7 +524,7 @@ impl RegionDevelop {
     /// The upright full-size picture's width and height.
     pub fn size(&self) -> (u32, u32) {
         let (_, _, (fw, fh)) = crate::scene_develop::picture_frame(&self.raw);
-        let o = self.raw.orientation.to_u16();
+        let o = self.settings.orientation(&self.raw);
         if (5..=8).contains(&o) { (fh as u32, fw as u32) } else { (fw as u32, fh as u32) }
     }
 
@@ -494,7 +533,7 @@ impl RegionDevelop {
         let raw = &self.raw;
         let lens = &self.lens;
         let settings = &self.settings;
-        let orientation = raw.orientation.to_u16();
+        let orientation = settings.orientation(raw);
         let ((ox, oy), (aw, ah), frame) = crate::scene_develop::picture_frame(raw);
         let (fw, fh) = frame;
         let (uw, uh) = if (5..=8).contains(&orientation) { (fh, fw) } else { (fw, fh) };
@@ -547,6 +586,31 @@ pub fn with_as_shot_comment(jpeg: Vec<u8>, kelvin: f32, duv: f32) -> Vec<u8> {
     with_comment(jpeg, &format!("{AS_SHOT_PREFIX}K={:.0} Duv={:.4}", kelvin, duv))
 }
 
+/// The camera's as-shot white (kelvin, Duv) of a RAW file, for the editor's Kelvin control, without developing it:
+/// rawler reads the white-balance coefficients and colour matrix from the metadata only (no sensor data is decoded).
+/// Nikon High Efficiency NEFs, which rawler cannot open, go through the sensor decode instead (slower, same answer as
+/// the develop). The same estimate as `scene_develop::as_shot_white`, so it matches the comment `develop_jpeg` writes;
+/// None when the file gives none (see there), which keeps the relative Temperature control.
+pub fn as_shot_white_of(bytes: &[u8]) -> Option<(f32, f32)> {
+    use rawler::decoders::RawDecodeParams;
+    use rawler::rawsource::RawSource;
+    let source = RawSource::new_from_slice(bytes);
+    let params = RawDecodeParams { image_index: 0 };
+    let quick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rawler::get_decoder(&source).ok()?.raw_image(&source, &params, true).ok()
+    }))
+    .ok()
+    .flatten();
+    if let Some(raw) = quick {
+        return crate::scene_develop::as_shot_white(&raw);
+    }
+    if crate::nikon_he::high_efficiency_mode(bytes).is_some() {
+        let (raw, _) = crate::nikon_he::decode_sensor(bytes).ok()?;
+        return crate::scene_develop::as_shot_white(&raw);
+    }
+    None
+}
+
 /// A JPEG comment right after the start-of-image marker. Comments never change the pixels.
 pub fn with_comment(jpeg: Vec<u8>, text: &str) -> Vec<u8> {
     if jpeg.len() < 2 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 || text.len() > 65000 {
@@ -592,6 +656,30 @@ mod tests {
         assert_eq!(super::with_as_shot_comment(vec![1, 2, 3], 5000.0, 0.0), vec![1, 2, 3], "not a JPEG: untouched");
     }
 
+    #[test]
+    fn the_as_shot_white_read_from_metadata_matches_the_develops_own() {
+        // Not a RAW: nothing, never a made-up number.
+        assert_eq!(super::as_shot_white_of(&[0u8; 4096]), None);
+        assert_eq!(super::as_shot_white_of(&[]), None);
+        // The synthetic Z 8 DNG's white is far off the Planckian locus: no temperature from either route.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/synthetic-z8.dng");
+        let bytes = std::fs::read(path).unwrap();
+        let (raw, _) = crate::nikon_he::decode_sensor(&bytes).unwrap();
+        assert_eq!(super::as_shot_white_of(&bytes), crate::scene_develop::as_shot_white(&raw));
+        // Real files (raw-samples/ or KESTREL_RAW_SAMPLES): the quick read gives exactly the full decode's estimate.
+        let folder = std::env::var_os("KESTREL_RAW_SAMPLES").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../raw-samples"));
+        let Ok(entries) = std::fs::read_dir(&folder) else { eprintln!("skipped real files: no RAW samples"); return };
+        let mut checked = 0;
+        for path in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let Ok((raw, _)) = crate::nikon_he::decode_sensor(&bytes) else { continue };
+            assert_eq!(super::as_shot_white_of(&bytes), crate::scene_develop::as_shot_white(&raw), "{}", path.display());
+            checked += 1;
+        }
+        eprintln!("{checked} real files: the quick as-shot white matches the full decode");
+    }
+
     /// Real camera files are not kept in the repository. Point KESTREL_RAW_SAMPLES at a folder holding some to run these.
     fn samples() -> Option<std::path::PathBuf> {
         std::env::var_os("KESTREL_RAW_SAMPLES").map(Into::into).filter(|path: &std::path::PathBuf| path.is_dir())
@@ -600,9 +688,10 @@ mod tests {
     #[test]
     fn real_files_develop_at_full_size_with_real_picture_content() {
         let Some(dir) = samples() else { eprintln!("skipped: KESTREL_RAW_SAMPLES not set"); return };
-        let expected = [("nikon-d7200.nef", 6000, 4000), ("canon-5d2-sraw.cr2", 3861, 2574), ("sony-a7rv.arw", 6240, 4160), // This Nikon D3 portrait shot says "normal" orientation in its own flags, so the decoder returns it landscape (4256 x 2832).
-            // The app turns it to match the camera's preview (see matchPreviewOrientation).
-            ("portrait-d3.nef", 4256, 2832)];
+        let expected = [("nikon-d7200.nef", 6000, 4000), ("canon-5d2-sraw.cr2", 3861, 2574), ("sony-a7rv.arw", 6240, 4160),
+            // This Nikon D3 portrait shot says "normal" orientation in its own flags, but its camera JPEG is upright, so the
+            // develop turns to match the JPEG (`upright_orientation`) and comes out portrait.
+            ("portrait-d3.nef", 2832, 4256)];
         for (name, width, height) in expected {
             let path = dir.join(name);
             if !path.exists() { eprintln!("skipped {name}: not found"); continue; }
@@ -633,6 +722,85 @@ mod tests {
         assert_eq!(bytes16.len(), 8 + 64 * 96 * 6);
         assert_eq!(&bytes16[..8], &[64, 0, 0, 0, 96, 0, 0, 0]);
         assert_eq!(u16::from_le_bytes([bytes16[8], bytes16[9]]), rgb16.as_raw()[0]);
+    }
+
+    #[test]
+    fn the_files_own_orientation_wins_and_the_camera_jpeg_only_fills_a_missing_one() {
+        // The file says how the camera was held: always that, whatever the JPEG looks like.
+        for file in 2u16..=8 { for turn in [None, Some(0), Some(1), Some(2), Some(3)] { assert_eq!(super::upright_orientation(file, turn), file); } }
+        // "Normal" or nothing: the camera JPEG's clear turn, else unturned.
+        for file in [0u16, 1] {
+            assert_eq!(super::upright_orientation(file, None), 1);
+            assert_eq!(super::upright_orientation(file, Some(0)), 1);
+            assert_eq!(super::upright_orientation(file, Some(1)), 8, "JPEG is the develop turned a quarter anticlockwise");
+            assert_eq!(super::upright_orientation(file, Some(2)), 3);
+            assert_eq!(super::upright_orientation(file, Some(3)), 6, "JPEG is the develop turned a quarter clockwise");
+        }
+        assert_eq!(super::upright_orientation(9, Some(3)), 6, "an invalid flag counts as none");
+    }
+
+    /// The synthetic flagless portrait (`examples/make_flagless_portrait.rs`): Orientation says "normal", the sensor
+    /// data is landscape and the camera's JPEG is upright portrait. Every develop the app uses must come out portrait,
+    /// the same way up as the JPEG, so the grid, Edit, the detail view and the export agree.
+    #[test]
+    fn a_flagless_portrait_develops_the_way_up_its_camera_jpeg_shows() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/synthetic-portrait-flagless.dng");
+        let bytes = std::fs::read(path).unwrap();
+        let (raw, _) = crate::nikon_he::decode_sensor(&bytes).unwrap();
+        assert_eq!(raw.orientation.to_u16(), 1, "the file's own flag says normal");
+        let preview = crate::camera_look::embedded_preview(&bytes).expect("the fixture carries a camera JPEG");
+        assert_eq!(preview.dimensions(), (320, 480), "the camera JPEG is upright portrait");
+
+        let full = super::develop_rgb16(&bytes).unwrap();
+        assert_eq!(full.dimensions(), (320, 480), "the full develop is portrait");
+        let (half, size) = super::develop_rgb16_half_sized(&bytes).unwrap();
+        assert_eq!(size, (320, 480), "the half develop says the full develop's (portrait) size");
+        assert_eq!(half.dimensions(), (160, 240));
+        let jpeg = image::load_from_memory(&develop(&bytes).unwrap()).unwrap().to_rgb8();
+        assert_eq!(jpeg.dimensions(), (320, 480), "the JPEG develop (desktop preview) is portrait");
+        let screen = image::load_from_memory(&super::develop_jpeg_screen(&bytes).unwrap()).unwrap().to_rgb8();
+        assert_eq!(screen.dimensions(), (160, 240), "the screen develop is portrait");
+        let (recovered, _) = super::develop_rgb16_recovery(&bytes, -1.0, false).unwrap();
+        assert_eq!(recovered.dimensions(), (320, 480), "the recovery develop is portrait");
+
+        // The right way up, not upside down: the dark bird is high on the left, the green ground along the bottom.
+        let luma = |x: u32, y: u32| { let p = full.get_pixel(x, y).0; (p[0] as f32 * 0.3 + p[1] as f32 * 0.59 + p[2] as f32 * 0.11) / 257.0 };
+        let (bird, sky_right) = (luma(96, 106), luma(224, 106));
+        assert!(bird < sky_right * 0.5, "the bird is high on the left (bird {bird:.0}, sky {sky_right:.0})");
+        let ground = full.get_pixel(160, 460).0;
+        assert!(ground[1] > ground[2], "green ground along the bottom: {ground:?}");
+
+        // The detail view's region develop and its settings carry the same turn.
+        let (_, _, settings) = super::develop_rgb16_half_settled(&bytes).unwrap();
+        let settings = settings.expect("a Bayer sensor has settings");
+        assert_eq!(settings.preview_turn, Some(3), "the JPEG is the develop turned a quarter clockwise");
+        let kept = super::FrameSettings::from_bytes(&settings.to_bytes()).expect("settings round trip");
+        assert_eq!(kept.preview_turn, Some(3));
+        let region = super::RegionDevelop::open(&bytes, kept).unwrap();
+        assert_eq!(region.size(), (320, 480), "the detail view's upright size");
+        let (piece, got) = region.region((0, 0, 160, 240)).unwrap();
+        assert_eq!(got, (0, 0, 160, 240));
+        assert_eq!(piece.dimensions(), (160, 240));
+    }
+
+    #[test]
+    fn settings_saved_before_the_turn_was_kept_still_read() {
+        let settings = super::FrameSettings { for_camera_look: true, camera_look: None, noise: None, preview_turn: Some(1) };
+        let bytes = settings.to_bytes();
+        assert_eq!(&bytes[..4], b"KFS3");
+        assert_eq!(super::FrameSettings::from_bytes(&bytes).unwrap().preview_turn, Some(1));
+        // The same settings as an older build wrote them (no turn byte): read, with the file's own orientation.
+        let mut old = b"KFS2".to_vec();
+        old.extend_from_slice(&bytes[4..5]);
+        old.extend_from_slice(&bytes[6..]);
+        let read = super::FrameSettings::from_bytes(&old).expect("KFS2 still reads");
+        assert!(read.for_camera_look);
+        assert_eq!(read.preview_turn, None);
+        let none = super::FrameSettings { preview_turn: None, ..settings };
+        assert_eq!(super::FrameSettings::from_bytes(&none.to_bytes()).unwrap().preview_turn, None);
+        let mut bad = bytes.clone();
+        bad[5] = 7;
+        assert!(super::FrameSettings::from_bytes(&bad).is_none(), "an unknown turn is refused, not guessed");
     }
 
     #[test]
