@@ -395,3 +395,6 @@
 .v3-histogram-key li { display: inline-flex; align-items: center; gap: 4px; }
 .v3-histogram-key svg { flex: none; }
 .v3-histogram-key .v3-histogram-line { stroke-width: 2; }
+/* "More ›" at the end of a photo-button row that scrolls sideways (ToolRowMore.tsx): always on screen, in words. */
+.v3-photo-row .v3-row-more { flex: none; min-height: var(--v3-target, 44px); padding: 0 10px; gap: 4px; font-weight: 600; border-style: dashed; }
+.v3-edit-place .v3-photo-row .v3-picture-tools:has(+ .v3-row-more) { flex: 1 1 0; min-width: 0; max-width: none; width: auto; }

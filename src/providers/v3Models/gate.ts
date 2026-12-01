@@ -17,7 +17,7 @@ import {
 import type { LicenceVerdict } from '../../core/featureSwitches';
 import { decideV3Pack, v3Pack, v3PackById, v3PackPermitted, type V3ModelChoices, type V3ModelRole, type V3PackDecision } from '../../core/v3ModelPacks';
 import { packDeviceTier } from '../desktopShell';
-import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
+import { downloadOptionalModel, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
 const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2].map((model) => [model.id, model]));
@@ -103,6 +103,12 @@ export async function downloadV3Pack(packId: string, onProgress: (fraction: numb
   const model = permitted(packId);
   setV3PackConsent(packId, true);
   await downloadOptionalModel(model, onProgress, signal, deps);
+}
+
+/** The optional extras of a pack (BioCLIP 2's extra name lists) not on this device yet; a later download fetches them. */
+export async function v3PackMissingExtras(packId: string, deps?: PackDeps): Promise<string[]> {
+  const model = v3PackModel(packId);
+  return model ? missingOptionalFiles(model, deps).catch(() => []) : [];
 }
 
 /** Remove a downloaded pack and forget the consent, so it is asked again before any new download. */

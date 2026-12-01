@@ -28,6 +28,7 @@ import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { hybrid } from './hybrid';
+import { prewarm } from './prewarm';
 import { cloudAnalyse } from './cloudAnalyse';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
@@ -389,6 +390,8 @@ export const source = {
   ...cloudJobs,
   // The hybrid pipeline: which stages may use cloud processing, where each stage's work ran, the offline badge.
   ...hybrid,
+  // Pre-warm: getting the likely picks ready before Edit.
+  ...prewarm,
   ...cloudAnalyse,
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
