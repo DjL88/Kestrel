@@ -28,7 +28,7 @@
 
 /* Shared shell buttons: at least the target size, a word beside every icon. */
 .v3-shell-button {
-  display: inline-flex; align-items: center; gap: 6px; min-height: var(--v3-target); padding: 6px 14px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 6px; min-height: var(--v3-target); padding: 6px 14px; border-radius: var(--radius-sm, 8px);
   border: 1px solid var(--border-default); background: var(--bg-surface); color: var(--text-primary); font: inherit; font-size: 0.93em;
   font-weight: 600; cursor: pointer; white-space: nowrap;
 }
@@ -93,7 +93,7 @@
 .v3-topbar-end { display: flex; align-items: center; gap: 8px; flex: none; }
 .v3-primary-slot { display: flex; align-items: center; gap: 8px; }
 .v3-primary-slot:empty { display: none; }
-.v3-undo-redo { display: inline-flex; gap: 6px; }
+.v3-undo-redo { display: inline-flex; gap: 2px; }
 .v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: max(11px, 0.87em); color: var(--text-secondary); background: none; border: 0; font: inherit; }
 .v3-saved.is-failed { color: var(--text-primary); font-weight: 700; text-decoration: underline; cursor: pointer; min-height: var(--v3-target); }
 .v3-topbar.is-phone { min-height: 52px; padding: max(4px, env(safe-area-inset-top, 0px)) 8px 4px; gap: 8px; }
