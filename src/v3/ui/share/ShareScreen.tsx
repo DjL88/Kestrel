@@ -132,6 +132,16 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
   /** A Formats save's closing words, counted in files and photos, once its job ends. */
   const [endWords, setEndWords] = useState<{ jobId: string; words: string } | null>(null);
   const jobRunning = !!job && (job.status === 'running' || job.status === 'paused');
+  // A save that starts brings its progress line into view (release walkthrough, 1 Dec: on a phone it was below the
+  // fold, so a 13 s save showed nothing where the person was looking). No smooth scroll under calm or reduced motion.
+  useEffect(() => {
+    if (!jobId && !running) return;
+    requestAnimationFrame(() => {
+      const line = document.querySelector('[data-testid="v3-share-progress"]');
+      const calm = document.querySelector('[data-calm-motion="true"]') !== null;
+      line?.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+    });
+  }, [jobId, running]);
   const stop = useRef<AbortController | null>(null);
   const saveNow = useRef<() => void>(() => {});
   // A collage save belongs to this screen: leaving Share stops it (the message says how many files were saved), so no

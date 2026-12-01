@@ -425,3 +425,8 @@
 }
 
 /* Edit best: judging the automatic edits on a phone with Swipe (inside the summary, never over the picture) */
+
+/* A tile's second line ends in "…" when it is too long ("Developing · Camera preview" was cut to "Cam"); every word is
+   in the tile's name for screen readers. */
+.v3-tile-badges > * { flex-shrink: 0; }
+.v3-tile-badges > :last-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }

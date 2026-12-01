@@ -11,6 +11,7 @@
  * A tab that paints (P6's brush) hands a `PhotoPen`: the pen (and the mouse, when it asks) then paints with pressure,
  * a hovering pen shows the brush outline, a resting palm is ignored and a finger still moves and zooms the photo.
  */
+import { capturePointer } from './input/capture';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { SkyClipReport } from '../../core/clippedSky';
 import type { PhotoCheck } from '../../core/photoChecks';
@@ -252,7 +253,7 @@ export function EditPicture({
       <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel} ref={toolRow}>
         <button type="button" className="v3-button" aria-pressed={before} aria-keyshortcuts="\" disabled={!after} title={T.beforeTip}
           data-testid="v3-before"
-          onPointerDown={(event) => { event.currentTarget.setPointerCapture?.(event.pointerId); onBefore(true); }}
+          onPointerDown={(event) => { capturePointer(event.currentTarget, event.pointerId); onBefore(true); }}
           onPointerUp={() => onBefore(false)} onPointerCancel={() => onBefore(false)} onLostPointerCapture={() => onBefore(false)}
           onKeyDown={holdKeys(true)} onKeyUp={holdKeys(false)} onBlur={() => onBefore(false)}
           onContextMenu={(event) => event.preventDefault()} aria-label={T.holdBefore}>
@@ -461,7 +462,7 @@ function Navigator({ picture, box, aspect, onMove, onNudge }: {
   return (
     <div className="v3-navigator" ref={ref} style={{ width, height: Math.round(width / Math.max(0.2, aspect)) }} data-testid="v3-navigator"
       role="group" aria-label={T.navigator} title={T.navigatorTip}
-      onPointerDown={(event) => { event.stopPropagation(); dragging.current = true; event.currentTarget.setPointerCapture?.(event.pointerId); at(event); }}
+      onPointerDown={(event) => { event.stopPropagation(); dragging.current = true; capturePointer(event.currentTarget, event.pointerId); at(event); }}
       onPointerMove={(event) => { if (dragging.current) at(event); }}
       onPointerUp={() => { dragging.current = false; }} onPointerCancel={() => { dragging.current = false; }}>
       {picture && <img src={picture} alt="" draggable={false} />}
