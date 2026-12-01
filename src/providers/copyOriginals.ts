@@ -19,6 +19,14 @@ import { linkedFile } from './v3LinkedFiles';
 
 export const canCopyOriginals = () => isDesktopApp() && !isMobileShell();
 
+/**
+ * Can the backup copy go to a drive here? Not in the desktop app yet: the writer uploads through Tauri's HTTP plugin, so
+ * every ~8 MiB piece crosses the web view bridge, the large data the desktop memory budget rules out for now (lead and
+ * integrations lane, 1 Dec). The fix is a native upload in Rust that streams from the verified local copy, like
+ * copy_verified. Copy to itself runs only in the desktop app, so drive backups are off everywhere until then.
+ */
+export const canBackUpToDrive = () => !isDesktopApp();
+
 const deviceStorage = (): Storage | null => { try { return window.localStorage; } catch { return null; } };
 
 export const copyToSettings = (): CopyToSettings => readCopyTo(deviceStorage());
@@ -65,8 +73,9 @@ export async function copyOriginals(files: readonly V3LinkedFile[], values: Omit
   const settings = options.settings ?? copyToSettings();
   const { invoke } = await import('@tauri-apps/api/core');
   // A drive backup replaces a backup folder (Settings offers one or the other).
-  const destinations = [{ id: 'main', root: settings.root }, ...(settings.backupRoot && !settings.backupDrive ? [{ id: 'backup', root: settings.backupRoot }] : [])];
-  const everywhere = [...destinations.map((d) => d.id), ...(settings.backupDrive ? ['drive'] : [])];
+  const destinations = [{ id: 'main', root: settings.root }, ...(settings.backupRoot && !(canBackUpToDrive() && settings.backupDrive) ? [{ id: 'backup', root: settings.backupRoot }] : [])];
+  const drive = canBackUpToDrive() ? settings.backupDrive : null;
+  const everywhere = [...destinations.map((d) => d.id), ...(drive ? ['drive'] : [])];
   const records: CopyRecord[] = [];
   const failed: CopyResult['failed'] = [];
   const out: V3LinkedFile[] = [];
@@ -92,10 +101,10 @@ export async function copyOriginals(files: readonly V3LinkedFile[], values: Omit
           readFromCopy = linkedFile({ path: copy.path, name: file.name, size: stat.size, lastModified: stat.lastModified });
         }
       }
-      if (settings.backupDrive && mainCopy) {
-        const outcome = await backupToDrive(settings.backupDrive, mainCopy, driveCopyFolder(settings.template, { ...values, taken }), file.name, options.signal);
+      if (drive && mainCopy) {
+        const outcome = await backupToDrive(drive, mainCopy, driveCopyFolder(settings.template, { ...values, taken }), file.name, options.signal);
         if (outcome.ok) records.push({ source: file.path, sourceSha256: mainCopy.sha256, size: mainCopy.size, destination: 'drive', copyPath: outcome.path, verified: true });
-        else failed.push({ name: file.name, reason: outcome.reason ?? '', drive: { kind: settings.backupDrive, code: outcome.code } });
+        else failed.push({ name: file.name, reason: outcome.reason ?? '', drive: { kind: drive, code: outcome.code } });
       }
     } catch (error) {
       failed.push({ name: file.name, reason: typeof error === 'string' ? error : error instanceof Error ? error.message : 'The copy could not be made.' });

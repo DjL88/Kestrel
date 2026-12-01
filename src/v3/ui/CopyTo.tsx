@@ -12,7 +12,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { BACKUP_DRIVES, DEFAULT_COPY_TO, TemplateError, copyFolderFor, readCopyTo, saveCopyTo, sourceKindOfPath, type BackupDrive, type CopyToSettings } from '../../core/copyTemplate';
 import { photoSourceBlock } from '../../providers/cloudPhotoSources';
 import { canWriteTo } from '../../providers/driveWriter';
-import { canCopyOriginals, copyOriginals, filesToCopy, type CopyProgress, type DriveRefusal } from '../../providers/copyOriginals';
+import { canBackUpToDrive, canCopyOriginals, copyOriginals, filesToCopy, type CopyProgress, type DriveRefusal } from '../../providers/copyOriginals';
 import { SOURCE_NAME } from './addSources';
 import type { V3LinkedFile } from '../contract';
 import type { Receipt, ShellJob } from './jobs';
@@ -129,7 +129,8 @@ export function CopyToSection() {
   // A drive for the backup copy: write access is asked for here, from the click, and only for the drive picked.
   // OneDrive is not offered yet: a personal OneDrive gives only SHA-1, so its copy is checked by reading every byte back
   // through the desktop bridge, which the desktop memory budget does not allow for now (integrations lane, 1 Dec).
-  const offeredDrives = BACKUP_DRIVES.filter((kind) => kind !== 'onedrive' && photoSourceBlock(kind) === null);
+  // No drive in the desktop app until uploads go natively, not through the web view (canBackUpToDrive).
+  const offeredDrives = canBackUpToDrive() ? BACKUP_DRIVES.filter((kind) => kind !== 'onedrive' && photoSourceBlock(kind) === null) : [];
   const pickDrive = async (kind: BackupDrive) => {
     setDriveProblem(null);
     try {
@@ -144,7 +145,7 @@ export function CopyToSection() {
       redraw((n) => n + 1);
     }
   };
-  const drive = settings.backupDrive;
+  const drive = canBackUpToDrive() ? settings.backupDrive : null;
   const driveReady = drive ? canWriteTo(driveDestination(drive)) : false;
   let example: string;
   try {
@@ -204,7 +205,7 @@ export function CopyToSection() {
               </p>
             ))}
           {driveProblem && <p className="v3-note" role="alert">{driveProblem}</p>}
-          <p className="v3-muted">{T.copyDrivesNote}</p>
+          {offeredDrives.length > 0 && <p className="v3-muted">{T.copyDrivesNote}</p>}
         </>
       )}
     </section>
