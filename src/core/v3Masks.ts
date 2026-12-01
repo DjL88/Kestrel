@@ -23,8 +23,27 @@ import {
 
 /** Layers the V3 Local areas list holds. */
 export const V3_MAX_LAYERS = 6;
-/** The sliders each V3 layer offers, in order (spec: Exposure, Contrast, Warmth, Texture, Noise). */
-export const V3_LAYER_KEYS = ['exposure', 'contrast', 'warmth', 'texture', 'denoise'] as const;
+/**
+ * The 12 sliders each V3 layer offers, in three groups as on Adjust (owner, 1 Dec 2026: V2's full per-mask set back).
+ * Light: Exposure, Contrast, Highlights, Shadows, Whites, Blacks. Colour: Warmth, Saturation. Detail: Texture, Clarity,
+ * Sharpen, Noise. The first five keep the order V3 shipped with in its group.
+ */
+export const V3_LAYER_GROUPS = [
+  { id: 'light', keys: ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks'] },
+  { id: 'colour', keys: ['warmth', 'colour'] },
+  { id: 'detail', keys: ['texture', 'clarity', 'sharpen', 'denoise'] },
+] as const;
+export const V3_LAYER_KEYS = V3_LAYER_GROUPS.flatMap((group) => group.keys);
+export type V3LayerKey = (typeof V3_LAYER_GROUPS)[number]['keys'][number];
+/**
+ * Each layer slider's range. Sharpen and Noise only add (0..2). Saturation stops short of -2, which is black and white
+ * in the renderer, so a slider never turns an area monochrome by surprise (the same limit as Adjust).
+ */
+export function layerRange(key: V3LayerKey): readonly [number, number] {
+  if (key === 'denoise' || key === 'sharpen') return [0, 2];
+  if (key === 'colour') return [-1.5, 1.5];
+  return [-2, 2];
+}
 /** Helper masks (a layer's brightness limit) carry this suffix. */
 export const RANGE_HELPER_SUFFIX = '~range';
 
@@ -214,11 +233,12 @@ export const invertLayer = (masks: readonly Mask[], id: string) => updateLayer(m
 export const featherLayer = (masks: readonly Mask[], id: string, feather: number) =>
   updateLayer(masks, id, (m) => ({ ...m, feather: finite(feather) ? round4(clamp(feather, 0, 1)) : m.feather }));
 
-/** Set one of a layer's sliders (-2..2; noise 0..2). 0 removes the key. */
-export function setLayerValue(masks: readonly Mask[], id: string, key: (typeof V3_LAYER_KEYS)[number], value: number): Mask[] {
+/** Set one of a layer's sliders, inside its range (`layerRange`). 0 removes the key. */
+export function setLayerValue(masks: readonly Mask[], id: string, key: V3LayerKey, value: number): Mask[] {
   return updateLayer(masks, id, (m) => {
     const edit: LocalEdit = { ...m.edit };
-    const v = finite(value) ? clamp(value, key === 'denoise' ? 0 : -2, 2) : 0;
+    const [min, max] = layerRange(key);
+    const v = finite(value) ? clamp(value, min, max) : 0;
     if (v === 0) delete edit[key]; else edit[key] = Math.round(v * 100) / 100;
     return { ...m, edit };
   });

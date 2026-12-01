@@ -150,7 +150,8 @@ test('More lists the tools; the curve point moves with the keyboard, one Undo st
   test.setTimeout(240_000);
   await openTools(page);
   await openMore(page);
-  await expect(page.getByTestId('v3-more-tools').getByRole('button')).toHaveCount(7);
+  // Styles, Tone curve, Colour mixer, Colour grading, Effects, Spot heal, Detail at 100%, History, Copy to similar.
+  await expect(page.getByTestId('v3-more-tools').getByRole('button')).toHaveCount(9);
   await shot(page, 'more-list');
 
   await page.getByTestId('v3-more-curve').click();

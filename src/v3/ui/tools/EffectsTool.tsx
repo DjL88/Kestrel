@@ -1,0 +1,78 @@
+/**
+ * Effects (owner, 1 Dec 2026: V2's Dehaze, Vignette and Grain back, simpler). Seven sliders in three short groups, with
+ * V2's scale, defaults and mapping (effectsLogic.ts). A vignette's size and feather, and grain's size and roughness, are
+ * switched off until there is a vignette or grain to shape. Sliders draft to the GPU preview while they move and make one
+ * named Undo step on release. V2's coloured vignette, edge blur and roundness are left for a later PR.
+ */
+import { useEffect } from 'react';
+import {
+  DEFAULT_GRAIN_SIZE, DEFAULT_VIGNETTE_FEATHER, DEFAULT_VIGNETTE_SIZE, effectPatch, effectValues, grainOn, noVignettePatch, vignetteOn, withPatch,
+  type EffectKey,
+} from '../effectsLogic';
+import type { EditTabSlotProps } from '../editTabSlots';
+import { namedStep } from '../historyStore';
+import { T, type TextKey } from '../text';
+import { DraftSlider, ToolFrame } from './toolKit';
+
+const signed = (value: number) => (value > 0 ? `+${Math.round(value)}` : value < 0 ? `−${Math.abs(Math.round(value))}` : '0');
+const plain = (value: number) => String(Math.round(value));
+
+interface Row { key: EffectKey; label: TextKey; tip: TextKey; min: number; max: number; home: number; format: (v: number) => string }
+const GROUPS: readonly { heading: TextKey; rows: readonly Row[] }[] = [
+  { heading: 'fxDehaze', rows: [{ key: 'dehaze', label: 'fxDehaze', tip: 'fxDehazeTip', min: -100, max: 100, home: 0, format: signed }] },
+  {
+    heading: 'fxVignette',
+    rows: [
+      { key: 'vignette', label: 'fxVignette', tip: 'fxVignetteTip', min: -100, max: 100, home: 0, format: signed },
+      { key: 'vignetteSize', label: 'fxSize', tip: 'fxSizeTip', min: 0, max: 100, home: DEFAULT_VIGNETTE_SIZE, format: plain },
+      { key: 'vignetteFeather', label: 'fxFeather', tip: 'fxFeatherTip', min: 0, max: 100, home: DEFAULT_VIGNETTE_FEATHER, format: plain },
+    ],
+  },
+  {
+    heading: 'fxGrain',
+    rows: [
+      { key: 'grain', label: 'fxGrain', tip: 'fxGrainTip', min: 0, max: 100, home: 0, format: plain },
+      { key: 'grainSize', label: 'fxGrainSize', tip: 'fxGrainSizeTip', min: 0, max: 100, home: DEFAULT_GRAIN_SIZE, format: plain },
+      { key: 'grainRoughness', label: 'fxRoughness', tip: 'fxRoughnessTip', min: 0, max: 100, home: 0, format: plain },
+    ],
+  },
+];
+/** Shape sliders that need something to shape first. */
+const NEEDS: Partial<Record<EffectKey, 'vignette' | 'grain'>> = { vignetteSize: 'vignette', vignetteFeather: 'vignette', grainSize: 'grain', grainRoughness: 'grain' };
+
+export function EffectsTool({ engine, id, photo, recipe, onDraft, onCommit, onBack }: EditTabSlotProps & { onBack: () => void }) {
+  const ready = Boolean(recipe) && (photo.edit.status === 'ready' || photo.edit.status === 'left-as-shot');
+  const values = effectValues(recipe);
+  useEffect(() => () => onDraft(null), [id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const commit = (label: string, patch: () => Parameters<typeof engine.updateRecipe>[1]) => {
+    if (!ready || !recipe) return;
+    namedStep(engine, id, label, () => engine.updateRecipe(id, patch()));
+    onCommit();
+  };
+  const off = (row: Row) => (NEEDS[row.key] === 'vignette' && !vignetteOn(recipe)) || (NEEDS[row.key] === 'grain' && !grainOn(recipe));
+
+  return (
+    <ToolFrame title={T.toolEffects} tip={T.toolEffectsTip} onBack={onBack} testId="v3-tool-effects">
+      {GROUPS.map((group) => (
+        <div key={group.heading} className="v3-effects-group" role="group" aria-label={T[group.heading]} data-testid={`v3-effects-${group.rows[0].key}`}>
+          {group.rows.length > 1 && <h4 className="v3-small-heading">{T[group.heading]}</h4>}
+          {group.rows.map((row) => (
+            <DraftSlider key={row.key} label={T[row.label]} tip={T[row.tip]} min={row.min} max={row.max} step={1} home={row.home}
+              value={values[row.key]} format={row.format} disabled={!ready || off(row)} testId={`v3-fx-${row.key}`}
+              onDraft={(v) => { if (recipe) onDraft(withPatch(recipe, effectPatch(recipe, row.key, v))); }}
+              onCommit={(v) => commit(`${T[row.label]} ${row.format(v)}`, () => effectPatch(recipe!, row.key, v))} />
+          ))}
+          {group.heading === 'fxVignette' && (
+            <div className="v3-tool-row">
+              <button type="button" className="v3-button v3-small" disabled={!ready || !vignetteOn(recipe)} data-testid="v3-fx-vignette-reset"
+                onClick={() => commit(T.fxResetVignette, noVignettePatch)}>
+                {T.fxResetVignette}
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+    </ToolFrame>
+  );
+}

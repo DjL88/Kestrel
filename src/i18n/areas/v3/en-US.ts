@@ -7,4 +7,6 @@ export const enUS: AreaTranslation<typeof source> = {
   didWarmth: "Corrected the color temperature",
   didVibrance: "Added a little color",
   didTint: "Took out a color cast",
+  toolGrade: "Color grading",
+  gradeHueTip: "The color of the tint, also said in words.",
 };

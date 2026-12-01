@@ -2,7 +2,7 @@
  * Edit's Masks tab (local areas, spec section 4): at most six areas of your own, each added as Subject, Background,
  * Tap an area (similar colour and brightness, approximate), Gradient, Oval, Brush (with erase) or Brights/darks.
  * Each area has show/hide, invert, feather, "Limit to brightness" (a gradient limited to the brights is a sky with no
- * model), its own five sliders, number fields for every handle, and Remove after a confirm line.
+ * model), its own 12 sliders (Light, Colour, Detail, as on Adjust), number fields for every handle, and Remove after a confirm line.
  * Adding, removing and every released change is one named Undo step (`engine.setMasks`). Auto's own masks belong to the
  * Auto tab and are not listed here. The mask view is on while this tab is open (O turns it off): the selected area, or
  * with none selected the subject found automatically, as a striped colour, an outline or grey (Settings).
@@ -18,8 +18,8 @@ import { prepareSimilarImage, selectSimilar, SIMILAR_EDGE } from '../../../core/
 import {
   addStrokes, backgroundLayer, brightnessLimitOf, brushLayer, featherLayer, gradientFields, gradientLayer, invertLayer,
   layerKind, limitToBrightness, nextMaskId, ovalFields, ovalLayer, rangeLayer, removeLayer, setLayerValue, showLayer, similarLayer,
-  strokesFromPoints, subjectLayer, updateLayer, V3_LAYER_KEYS, V3_MAX_LAYERS, withGradientFields, withOvalFields, type MaskBuild,
-  type MaskRefusal, type V3LayerKind,
+  layerRange, strokesFromPoints, subjectLayer, updateLayer, V3_LAYER_GROUPS, V3_MAX_LAYERS, withGradientFields, withOvalFields, type MaskBuild,
+  type MaskRefusal, type V3LayerKey, type V3LayerKind,
 } from '../../../core/v3Masks';
 import { addUserLayer, selectionToGrid, userLayers } from '../adjustLogic';
 import { CommitSlider } from '../CommitSlider';
@@ -46,9 +46,12 @@ const BAND_WORDS: Record<TonalBand, TextKey> = {
   highlights: 'maskBandHighlights', shadows: 'maskBandShadows', whites: 'maskBandWhites', blacks: 'maskBandBlacks', range: 'maskBandRange',
 };
 const STYLE_WORDS: Record<OverlayStyle, TextKey> = { tint: 'maskStyleTint', outline: 'maskStyleOutline', grey: 'maskStyleGrey' };
-const LAYER_SLIDERS: Record<(typeof V3_LAYER_KEYS)[number], TextKey> = {
-  exposure: 'sliderExposure', contrast: 'sliderContrast', warmth: 'sliderWarmth', texture: 'adjTexture', denoise: 'sliderNoise',
+const LAYER_SLIDERS: Record<V3LayerKey, TextKey> = {
+  exposure: 'sliderExposure', contrast: 'sliderContrast', highlights: 'sliderHighlights', shadows: 'sliderShadows', whites: 'sliderWhites',
+  blacks: 'sliderBlacks', warmth: 'sliderWarmth', colour: 'adjSaturation', texture: 'adjTexture', clarity: 'adjClarity', sharpen: 'adjSharpen',
+  denoise: 'sliderNoise',
 };
+const LAYER_GROUP_WORDS: Record<(typeof V3_LAYER_GROUPS)[number]['id'], TextKey> = { light: 'adjGroupLight', colour: 'adjGroupColour', detail: 'adjGroupDetail' };
 type AddKind = 'subject' | 'background' | 'tap' | 'gradient' | 'oval' | 'brush' | 'range';
 const ADD_KINDS: readonly { kind: AddKind; word: TextKey; tip: TextKey }[] = [
   { kind: 'subject', word: 'maskKindSubject', tip: 'tipMaskSubject' },
@@ -429,13 +432,22 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
             </label>
           )}
 
-          {V3_LAYER_KEYS.map((key) => (
-            <CommitSlider key={key} label={T[LAYER_SLIDERS[key]]} min={key === 'denoise' ? 0 : -2} max={2} step={0.05}
-              value={selected.edit[key] ?? 0} format={signedValue} typeable testId={`v3-mask-${key}`}
-              onStart={() => engine.setInteracting(true)}
-              onDraft={(v) => { if (recipe) onDraft({ ...recipe, masks: setLayerValue(masks, selected.id, key, v) }); }}
-              onEnd={() => { engine.setInteracting(false); onDraft(null); }}
-              onCommit={(v) => { engine.setInteracting(false); change(setLayerValue(masks, selected.id, key, v), `${T[LAYER_SLIDERS[key]]} ${signedValue(v)}`); }} />
+          {/* All 12 of V2's area sliders, in Adjust's three groups so the list reads the same way (owner, 1 Dec 2026). */}
+          {V3_LAYER_GROUPS.map((group) => (
+            <div key={group.id} className="v3-mask-slider-group" role="group" aria-label={T[LAYER_GROUP_WORDS[group.id]]} data-testid={`v3-mask-group-${group.id}`}>
+              <h4 className="v3-small-heading">{T[LAYER_GROUP_WORDS[group.id]]}</h4>
+              {group.keys.map((key) => {
+                const [min, max] = layerRange(key);
+                return (
+                  <CommitSlider key={key} label={T[LAYER_SLIDERS[key]]} min={min} max={max} step={0.05}
+                    value={selected.edit[key] ?? 0} format={signedValue} typeable testId={`v3-mask-${key}`}
+                    onStart={() => engine.setInteracting(true)}
+                    onDraft={(v) => { if (recipe) onDraft({ ...recipe, masks: setLayerValue(masks, selected.id, key, v) }); }}
+                    onEnd={() => { engine.setInteracting(false); onDraft(null); }}
+                    onCommit={(v) => { engine.setInteracting(false); change(setLayerValue(masks, selected.id, key, v), `${T[LAYER_SLIDERS[key]]} ${signedValue(v)}`); }} />
+                );
+              })}
+            </div>
           ))}
 
           {oval && (
