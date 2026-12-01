@@ -157,6 +157,7 @@
 .v3-auto-tab { display: flex; flex-direction: column; gap: 12px; }
 .v3-auto-verdict { margin: 0; font-size: 1.05em; }
 .v3-auto-subject { margin: 0; font-size: max(11px, 0.87em); color: var(--text-secondary); }
+.v3-auto-tuned { margin: 0; font-size: max(11px, 0.87em); color: var(--text-secondary); }
 .v3-auto-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .v3-auto-switch {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--v3-target, 44px); padding: 6px 8px; border-radius: var(--radius-md);
@@ -339,6 +340,11 @@
   .v3-canvas-tool:is([data-testid="v3-zoom-out"], [data-testid="v3-zoom-in"], [data-testid="v3-zoom-fit"], [data-testid="v3-focus-mode"], [data-testid="v3-full-screen"]) {
     width: var(--v3-target, 44px); padding: 0;
   }
+}
+/* Zoom to eye's own button only where the row has room; a narrow row keeps the photo its space and offers it in the zoom
+   menu (and on E). The phone's short row keeps the button: it has no zoom menu. */
+@container v3-photo-row (max-width: 1099px) {
+  .v3-edit-place:not([data-sheet]) [data-testid="v3-zoom-eye"] { display: none; }
 }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-photo-row [data-testid="v3-before"] { padding: 0 10px; }
 

@@ -29,6 +29,7 @@ import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
 import { LivePreview } from './live/LivePreview';
 import type { OverlayId } from './overlays';
+import { PixelDebug, editSource, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
 import { PictureFrame, type Zoom } from './PictureFrame';
 import { T, say } from './text';
 
@@ -78,6 +79,11 @@ export function EditPicture({
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const [live, setLive] = useState<boolean | null>(null);
   const dpr = useDevicePixelRatio();
+  // What each layer holds, for the pixel readout (data-source on the picture, PixelDebug with ?debug=pixels).
+  const [loaded, setLoaded] = useState<PixelSize & { src: string } | null>(null);
+  const [exactDrawn, setExactDrawn] = useState<PixelSize & { id: string } | null>(null);
+  const [proxySize, setProxySize] = useState<PixelSize | null>(null);
+  const [tileCount, setTileCount] = useState(0);
 
   useEffect(() => setNatural(null), [photo.id]);
   useEffect(() => {
@@ -112,6 +118,18 @@ export function EditPicture({
   };
   const contentStyle: CSSProperties = { width: content.width, height: content.height };
 
+  const shownSrc = picture ? (before ? (beforeUrl ?? picture) : picture) : null;
+  const source = editSource({
+    picture: Boolean(picture), after: Boolean(after), before, screen: Boolean(photo.screenUrl),
+    exact: exactDrawn?.id === photo.id, draft: Boolean(draft) && live === true && proxySize !== null, tiles: detail && tileCount > 0,
+  });
+  const sourceSize: PixelSize | null = source === 'exactBitmap' ? exactDrawn
+    : source === 'draft' ? proxySize
+      : source === 'tiles' ? pixels
+        : loaded && loaded.src === shownSrc ? loaded : null;
+  const sourcePx = sourceSize ? { width: sourceSize.width, height: sourceSize.height } : null;
+  const upscale = upscaleOf(content, sourcePx, dpr, zoom.scale);
+
   // V2's frame label above the photo: what is shown and its size in the original's pixels ("Original · 3119×2012").
   const labelTop = Math.floor((frame.height - content.height) / 2) - 20;
   const frameLabel = pixels
@@ -126,19 +144,21 @@ export function EditPicture({
           swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
           doubleTapScale={pixels ? Math.max(1.001, 1 / ratio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
           ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}>
-          <div className="v3-canvas-content" style={contentStyle} aria-label={T.canvasLabel} role="img">
-            {picture
-              ? <img src={before ? (beforeUrl ?? picture) : picture} alt={photo.name} draggable={false} data-testid="v3-edit-image"
+          <div className="v3-canvas-content" style={contentStyle} aria-label={T.canvasLabel} role="img" {...pixelAttrs(source, sourcePx, upscale)}>
+            {shownSrc
+              ? <img src={shownSrc} alt={photo.name} draggable={false} data-testid="v3-edit-image"
                 onLoad={(event) => {
-                  const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+                  const { naturalWidth: width, naturalHeight: height, src } = event.currentTarget;
+                  if (width > 0 && height > 0) setLoaded({ src, width, height });
                   if (width > 0 && height > 0 && !before) setNatural((now) => (now && now.width === width && now.height === height ? now : { width, height }));
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
-            <ExactLayer engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} />
+            <ExactLayer engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} onDrawn={setExactDrawn} />
             <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={before ? null : draft}
-              stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive} onProxy={onProxy} />
+              stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive}
+              onProxy={(proxy) => { setProxySize(proxy ? { width: proxy.width, height: proxy.height } : null); onProxy?.(proxy); }} />
             {!before && detail && pixels && visible && (
-              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} />
+              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} onCount={setTileCount} />
             )}
             {!before && compare !== null && beforeUrl && (
               <>
@@ -150,6 +170,7 @@ export function EditPicture({
             {grid !== 'off' && <CompositionGrid mode={grid} scale={zoom.scale} />}
           </div>
         </PictureFrame>
+        <PixelDebug source={source} size={sourcePx} upscale={upscale} status={edit.status} timing={edit.timing} />
         {/* V2's frame label, just above the photo's top edge in the canvas's margin; never over the picture (it is left
             out when the photo meets the top, and while zoomed). */}
         {frameLabel && (
@@ -278,7 +299,9 @@ function overlayLegend(overlay: OverlayId | null, checks: readonly PhotoCheck[])
  * The exact picture as the engine's bitmap, drawn the moment it lands (the JPEG for the img follows later at low
  * priority), so "Exact" in the status is always the exact picture on screen.
  */
-function ExactLayer({ engine, id, seq, hidden }: { engine: V3Engine; id: string; seq: number; hidden: boolean }) {
+function ExactLayer({ engine, id, seq, hidden, onDrawn }: {
+  engine: V3Engine; id: string; seq: number; hidden: boolean; onDrawn?: (drawn: { id: string; width: number; height: number }) => void;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [drawn, setDrawn] = useState<{ id: string; seq: number } | null>(null);
   useEffect(() => {
@@ -290,6 +313,7 @@ function ExactLayer({ engine, id, seq, hidden }: { engine: V3Engine; id: string;
       canvas.height = bitmap.height;
       canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
       setDrawn({ id, seq });
+      onDrawn?.({ id, width: bitmap.width, height: bitmap.height });
     } catch { /* a bitmap already let go: the img shows the same picture */ }
   }, [engine, id, seq]);
   const showing = !hidden && drawn !== null && drawn.id === id;
@@ -318,7 +342,9 @@ function readDevicePixelRatio(): number {
 }
 
 /** Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. */
-function DetailTiles({ engine, id, pixels, visible, seq }: { engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number }) {
+function DetailTiles({ engine, id, pixels, visible, seq, onCount }: {
+  engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number; onCount?: (count: number) => void;
+}) {
   const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
   const rects = useMemo(() => tileRects(visible, pixels), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
@@ -340,6 +366,10 @@ function DetailTiles({ engine, id, pixels, visible, seq }: { engine: V3Engine; i
     return () => { live = false; window.clearTimeout(timer); };
   }, [engine, id, key, seq]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => engine.cancelDetail(id), [engine, id]);
+  const tellCount = useRef(onCount);
+  tellCount.current = onCount;
+  useEffect(() => { tellCount.current?.(tiles.size); }, [tiles.size]);
+  useEffect(() => () => tellCount.current?.(0), []);
   return (
     <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size}>
       {[...tiles.values()].map(({ rect, bitmap }) => (
