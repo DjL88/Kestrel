@@ -121,6 +121,9 @@
 /* A tablet held sideways keeps its 48 px targets with no padding to spare round them. */
 .v3-shell[data-layout="tablet"] .v3-topbar { min-height: 52px; padding: 2px 12px; }
 .v3-shell[data-layout="tablet"] .v3-jobs-row { min-height: 52px; padding: 2px 12px; }
+/* Choose on a computer or tablet: messages wait above the pick bar, never over its stepper and switches (the bar
+   says its height, PickBar.tsx). */
+.v3-shell:not([data-layout="phone"])[data-place="choose"] .v3-messages { bottom: calc(var(--v3-pickbar-height, 0px) + 12px); }
 /* Messages are never drawn on the photo (spec section 2). In Edit with the panel docked they wait at the foot of the
    panel; on a phone they wait over the sheet's header, under the photo. */
 .v3-shell[data-place="edit"]:has(.v3-dock[data-dock="right"]) .v3-messages { left: auto; right: 12px; bottom: 12px; width: 276px; }
