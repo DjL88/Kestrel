@@ -104,7 +104,8 @@ export async function runSelfTest(finisher: GpuFinisher): Promise<SelfTestResult
   const started = performance.now();
   try {
     const stage = fixturePicture();
-    finisher.setStage(stage);
+    const staged = await finisher.setStage(stage);
+    if (!staged.ok) return { passed: false, difference: null, ms: performance.now() - started, reason: staged.reason };
     const gpu = await finisher.readBack(SELF_TEST_EDIT);
     if (!gpu.ok) return { passed: false, difference: null, ms: performance.now() - started, reason: gpu.reason };
     const difference = compareRgb16(gpu.image, cpuFinish(stage, SELF_TEST_EDIT));

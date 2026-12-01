@@ -35,7 +35,8 @@ test('graphics processor finish matches the exact CPU finish within the screen t
     const rows: { name: string; size: string; max: number; mean: number; max8: number; over: number; over2: number }[] = [];
     for (const [w, h, seed] of [[96, 64, 1], [640, 427, 7]] as const) {
       const stage = st.fixturePicture(w, h, seed);
-      finisher.setStage(stage);
+      const staged = await finisher.setStage(stage);
+      if (!staged.ok) return { failed: `stage ${w}x${h}: ${staged.reason}` };
       for (const { name, edit } of st.PARITY_EDITS) {
         phase(`parity ${w}x${h} ${name}`);
         const gpu = await finisher.readBack(edit);
@@ -47,12 +48,25 @@ test('graphics processor finish matches the exact CPU finish within the screen t
     // Tiles: the same picture through 100-pixel tiles must equal the untiled result exactly.
     const stage = st.fixturePicture(640, 427, 7);
     const tiled = await fin.GpuFinisher.create(request.handle, 100);
-    tiled.setStage(stage);
-    finisher.setStage(stage);
+    await tiled.setStage(stage);
+    await finisher.setStage(stage);
     const a = await tiled.readBack(st.SELF_TEST_EDIT), b = await finisher.readBack(st.SELF_TEST_EDIT);
     const tiling = a.ok && b.ok ? st.compareRgb16(a.image, b.image, 0) : null;
     // Masks are not ported: the plan refuses and the caller keeps the CPU finish.
     const masked = await finisher.render({ ...st.SELF_TEST_EDIT, masks: [{ id: 'm1', kind: 'gradient', edit: { exposure: 0.5 } }] as never }, null);
+    phase('one at a time');
+    // Renders run one at a time and the latest wins: of three asked for at once, only the last is drawn.
+    const burst = await Promise.all([finisher.render(st.SELF_TEST_EDIT, null), finisher.render(st.PARITY_EDITS[1].edit, null), finisher.render(st.PARITY_EDITS[7].edit, null)]);
+    // A new stage asked for while a render is in flight waits for it, and the next read-back finishes the new stage.
+    const other = st.fixturePicture(96, 64, 5);
+    const inFlight = finisher.render(st.SELF_TEST_EDIT, null);
+    const swapped = finisher.setStage(other);
+    const afterSwap = await finisher.readBack(st.SELF_TEST_EDIT);
+    const swap = { inFlight: (await inFlight).ok, swapped: await swapped, difference: afterSwap.ok ? st.compareRgb16(afterSwap.image, st.cpuFinish(other, st.SELF_TEST_EDIT)) : afterSwap.reason };
+    // A stage over GPU_MAX_PIXELS is refused before anything is allocated, and renders say why until the next stage.
+    const huge = { width: 4000, height: 2200, data: new Uint16Array(4000 * 2200 * 3) };
+    const tooLarge = { stage: await finisher.setStage(huge), render: await finisher.render(st.SELF_TEST_EDIT, null), faulted: finisher.faulted };
+    await finisher.setStage(stage);
     // Speed on a 2560 x 1707 screen picture (synthetic), drawn on the canvas with no read-back. Only on a real graphics
     // processor: a software adapter's times mean nothing, and headless Chromium cannot draw its canvas.
     const timing: Record<string, number | string> = {};
@@ -62,7 +76,7 @@ test('graphics processor finish matches the exact CPU finish within the screen t
     } else {
       phase('screen size');
       const big = st.fixturePicture(2560, 1707, 3);
-      finisher.setStage(big);
+      await finisher.setStage(big);
       for (const [name, edit] of [['everything', st.SELF_TEST_EDIT], ['tone only', st.PARITY_EDITS[1].edit]] as const) {
         phase(`timing ${name}`);
         const times: number[] = [];
@@ -83,7 +97,7 @@ test('graphics processor finish matches the exact CPU finish within the screen t
     tiled.destroy();
     request.handle.device.destroy();
     phase('done');
-    return { adapter: request.handle.adapter, rows, tiling, masked, timing, canvasPixel, tolerance: st.SCREEN_TOLERANCE_16 };
+    return { adapter: request.handle.adapter, rows, tiling, masked, burst: burst.map((b) => (b.ok ? 'ok' : b.reason)), swap, tooLarge, timing, canvasPixel, tolerance: st.SCREEN_TOLERANCE_16 };
   }).catch(async (error: Error) => ({ failed: `${await page.evaluate(() => (window as unknown as { gpuPhase?: string }).gpuPhase).catch(() => '?')}: ${error.message}` }));
   if ('notRun' in result) test.skip(true, `NOT RUN: no WebGPU (${result.notRun})`);
   if ('failed' in result) console.log(`failed at ${result.failed}`);
@@ -98,6 +112,11 @@ test('graphics processor finish matches the exact CPU finish within the screen t
   }
   expect(r.tiling?.max).toBe(0);
   expect(r.masked).toEqual({ ok: false, reason: 'masks' });
+  expect(r.burst).toEqual(['superseded', 'superseded', 'ok']);
+  expect(r.swap.inFlight).toBe(true);
+  expect(r.swap.swapped).toEqual({ ok: true });
+  expect((r.swap.difference as { over: number }).over).toBe(0);
+  expect(r.tooLarge).toEqual({ stage: { ok: false, reason: 'too-large' }, render: { ok: false, reason: 'too-large' }, faulted: false });
   if (r.canvasPixel) expect(r.canvasPixel).toEqual([2560, 1707]);
 });
 
@@ -130,6 +149,14 @@ test('start-up self-test, device loss and the fallback ladder', async ({ page },
       await new Promise((resolve) => setTimeout(resolve, 0));
       steps.afterSecondLoss = await engine.finishEngineNow('auto');
     }
+    // A render that fails on the graphics processor (out of memory, validation) leaves WebGPU off for this session.
+    await engine.resetGpuFinishSession();
+    const fresh = await engine.finishEngineNow('auto');
+    if (fresh.session) {
+      fresh.session.finisher.faulted = true;
+      const demoted = await engine.finishEngineNow('auto');
+      steps.afterRenderFailure = { engine: demoted.engine, reason: demoted.reason };
+    }
     // As the app runs it: a software adapter is refused, a real graphics processor is used.
     await engine.resetGpuFinishSession();
     engine.allowSoftwareAdapterForTests(false);
@@ -153,6 +180,7 @@ test('start-up self-test, device loss and the fallback ladder', async ({ page },
   expect(on.selfTest?.passed).toBe(true);
   expect(result.afterFirstLoss).toEqual({ engine: 'webgpu', reason: 'self-test-passed' });
   expect(result.afterSecondLoss).toEqual({ engine: webgl2 ? 'webgl2' : 'cpu', reason: 'lost' });
+  expect(result.afterRenderFailure).toEqual({ engine: webgl2 ? 'webgl2' : 'cpu', reason: 'render-failed' });
 });
 
 test('without WebGPU the ladder falls back to WebGL2, then the CPU', async ({ page }, info) => {

@@ -83,6 +83,19 @@ const needsMasks = (edit: PhotoEdit) => {
   return masks.some(maskIsActive) || masks.some((mask, i) => i + 1 < masks.length && isDenoisePair(mask, masks[i + 1]));
 };
 
+/**
+ * Whether a `width` by `height` stage may be uploaded at all, checked before anything is allocated on the graphics
+ * processor: within GPU_MAX_PIXELS, within the device's texture edge, and with its packed 16-bit samples (6 bytes a
+ * pixel) within one storage-buffer binding.
+ */
+export function stageFits(width: number, height: number, limits: { maxTextureDimension2D: number; maxStorageBufferBindingSize: number }): { ok: true } | { ok: false; reason: 'empty' | 'too-large' } {
+  if (!(width > 0 && height > 0) || !Number.isInteger(width) || !Number.isInteger(height)) return { ok: false, reason: 'empty' };
+  if (width * height > GPU_MAX_PIXELS) return { ok: false, reason: 'too-large' };
+  if (width > limits.maxTextureDimension2D || height > limits.maxTextureDimension2D) return { ok: false, reason: 'too-large' };
+  if (Math.ceil((width * height * 6) / 4) * 4 > limits.maxStorageBufferBindingSize) return { ok: false, reason: 'too-large' };
+  return { ok: true };
+}
+
 /** The plan for `finishStageRgb16(image, edit, imageEdge)` on a `width` by `height` stage. */
 export function planGpuFinish(edit: PhotoEdit, width: number, height: number, imageEdge = Math.max(width, height)): PlanResult {
   if (!(width > 0 && height > 0)) return { ok: false, reason: 'empty' };

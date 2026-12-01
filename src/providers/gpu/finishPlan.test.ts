@@ -4,12 +4,27 @@ import { airlight, airlightFromBlocks, airlightGrid } from '../../core/dehaze';
 import { CURVE_LUT_SIZE } from '../../core/curveMixer';
 import { finishingPlan, grainNoise } from '../../core/finishing';
 import { detailParams, editParams, encodeLinear, DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
-import { FINISH, GPU_MAX_PIXELS, planGpuFinish, staticTables, tilesFor, TABLE, TONE } from './finishPlan';
+import { FINISH, GPU_MAX_PIXELS, planGpuFinish, stageFits, staticTables, tilesFor, TABLE, TONE } from './finishPlan';
 import { chooseFinishEngine, gpuFinishFlagOn, GPU_FINISH_FLAG_KEY } from './finishEngine';
 import { compareRgb16, cpuFinish, fixturePicture, PARITY_EDITS, SELF_TEST_EDIT } from './selfTest';
 import * as shaders from './finishShaders';
 
 const edit = (fields: Partial<PhotoEdit>): PhotoEdit => ({ ...DEFAULT_EDIT, ...fields });
+
+test('GPU stage size check: pixels, texture edge and storage binding, before anything is allocated', () => {
+  const roomy = { maxTextureDimension2D: 16384, maxStorageBufferBindingSize: 1 << 30 };
+  assert.deepEqual(stageFits(3840, 2160, roomy), { ok: true });
+  assert.deepEqual(stageFits(8256, 5504, roomy), { ok: false, reason: 'too-large' });
+  assert.deepEqual(stageFits(0, 10, roomy), { ok: false, reason: 'empty' });
+  assert.deepEqual(stageFits(9000, 100, { ...roomy, maxTextureDimension2D: 8192 }), { ok: false, reason: 'too-large' });
+  assert.deepEqual(stageFits(2560, 1707, { ...roomy, maxStorageBufferBindingSize: 32 << 20 }), { ok: true });
+  assert.deepEqual(stageFits(3840, 2160, { ...roomy, maxStorageBufferBindingSize: 32 << 20 }), { ok: false, reason: 'too-large' });
+});
+
+test('GPU finish ladder: a failed render moves the edit picture off WebGPU', () => {
+  assert.deepEqual(chooseFinishEngine({ graphics: 'auto', flagOn: true, webgpu: { status: 'failed', reason: 'render-failed' }, webgl2: true }), { engine: 'webgl2', reason: 'render-failed' });
+  assert.deepEqual(chooseFinishEngine({ graphics: 'auto', flagOn: true, webgpu: { status: 'failed', reason: 'render-failed' }, webgl2: false }), { engine: 'cpu', reason: 'render-failed' });
+});
 
 test('GPU finish plan: masks and pictures over the size limit stay on the main processor', () => {
   assert.deepEqual(planGpuFinish(edit({ masks: [{ id: 'm', kind: 'gradient', edit: { exposure: 0.4 } }] as never }), 100, 100), { ok: false, reason: 'masks' });

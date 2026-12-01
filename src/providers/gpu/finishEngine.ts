@@ -3,7 +3,7 @@
  * existing WebGL2 draft (src/providers/webglEdit.ts), or the exact CPU finish. The ladder is the same on every platform:
  *
  *   WebGPU, when the 'gpu-finish' flag is on, Settings → Graphics processor is Auto, and the start-up self-test passed
- *   → WebGL2, when the graphics processor is allowed but WebGPU is missing, failed its self-test or was lost
+ *   → WebGL2, when the graphics processor is allowed but WebGPU is missing, failed its self-test, failed a render or was lost
  *   → the main processor (CPU), always available.
  *
  * Exports never come here: they stay on the exact CPU path (issue #890, option (a)).
@@ -13,23 +13,13 @@ import { requestGpu, type GpuAdapterSummary } from './gpuDevice';
 import { GpuFinisher } from './gpuFinish';
 import { runSelfTest, type SelfTestResult } from './selfTest';
 
-/** The flag's key in this device's storage: '1' turns the WebGPU finish on. Off by default. */
-export const GPU_FINISH_FLAG_KEY = 'kestrel.flag.gpu-finish';
-export const GPU_FINISH_FLAG = 'gpu-finish';
+import { gpuFinishFlagOn, type FlagStore as Store, type GraphicsChoice } from './gpuFlag';
 
-type Store = Pick<Storage, 'getItem'> | null | undefined;
-const defaultStore = (): Store => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } };
-
-export function gpuFinishFlagOn(storage: Store = defaultStore()): boolean {
-  try { return storage?.getItem(GPU_FINISH_FLAG_KEY) === '1'; } catch { return false; }
-}
-
-/** Settings → Graphics processor. */
-export type GraphicsChoice = 'auto' | 'off';
+export { GPU_FINISH_FLAG, GPU_FINISH_FLAG_KEY, gpuFinishFlagOn, type GraphicsChoice } from './gpuFlag';
 export type FinishEngine = 'webgpu' | 'webgl2' | 'cpu';
 export type EngineReason =
   | 'graphics-off' | 'flag-off' | 'self-test-passed' | 'self-test-failed' | 'no-webgpu' | 'no-adapter' | 'no-device' | 'lost'
-  | 'software-adapter' | 'no-webgl2';
+  | 'software-adapter' | 'no-webgl2' | 'render-failed';
 
 export interface WebGpuState { status: 'unknown' | 'passed' | 'failed' | 'unavailable' | 'lost'; reason?: EngineReason }
 
@@ -115,11 +105,25 @@ export function gpuFinishSession() {
   return session;
 }
 
+/**
+ * A render or stage upload that failed on the graphics processor (out of memory, a validation error, a device loss
+ * mid-render) leaves the WebGPU rung off for this session: the finisher and its device are dropped, and the ladder moves
+ * on to WebGL2 or the main processor. No retry loop.
+ */
+async function demoteAfterRenderFailure(failed: GpuFinishSession) {
+  generation += 1;
+  const state = { ok: false as const, state: { status: 'failed' as const, reason: 'render-failed' as const }, adapter: failed.adapter, selfTest: failed.selfTest };
+  session = Promise.resolve(state);
+  try { failed.finisher.destroy(); failed.finisher.gpu.device.destroy(); } catch { /* already gone */ }
+  return state;
+}
+
 /** Where the edit picture's finish runs now, starting the WebGPU session (and its self-test) only when it could be used. */
 export async function finishEngineNow(graphics: GraphicsChoice, storage?: Store): Promise<{ engine: FinishEngine; reason: EngineReason; session?: GpuFinishSession }> {
   const flagOn = gpuFinishFlagOn(storage);
   if (graphics === 'off' || !flagOn) return chooseFinishEngine({ graphics, flagOn, webgpu: { status: 'unknown' }, webgl2: graphics !== 'off' && webgl2Available() });
-  const made = await gpuFinishSession();
+  let made = await gpuFinishSession();
+  if (made.ok && made.session.finisher.faulted) made = await demoteAfterRenderFailure(made.session);
   const webgpu: WebGpuState = made.ok ? { status: 'passed' } : made.state;
   const choice = chooseFinishEngine({ graphics, flagOn, webgpu, webgl2: webgl2Available() });
   return made.ok && choice.engine === 'webgpu' ? { ...choice, session: made.session } : choice;

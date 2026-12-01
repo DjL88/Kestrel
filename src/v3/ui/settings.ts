@@ -5,7 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_CONTROLS, sanitiseControls, type ControlsProfile } from './input/controls';
-import type { GraphicsChoice } from '../../providers/gpu/finishEngine';
+import type { GraphicsChoice } from '../../providers/gpu/gpuFlag';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 export type OverlayColour = 'copper' | 'blue' | 'yellow' | 'magenta' | 'white';

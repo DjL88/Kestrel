@@ -14,7 +14,7 @@
 import { airlightFromBlocks } from '../../core/dehaze';
 import { finishBeforeToneRgb16, type Rgb16Image } from '../../core/master16';
 import type { PhotoEdit } from '../../core/photoEdits';
-import { airlightBlocks, planGpuFinish, staticTables, tilesFor, DEHAZE_MIN_TRANSMISSION, GPU_TILE_EDGE, type GpuFinishPlan, type GpuFinishUnsupported } from './finishPlan';
+import { airlightBlocks, planGpuFinish, stageFits, staticTables, tilesFor, DEHAZE_MIN_TRANSMISSION, GPU_TILE_EDGE, type GpuFinishPlan, type GpuFinishUnsupported } from './finishPlan';
 import { BLOCK_SUMS, BOX, DARK, DEHAZE, DETAIL, FINISH_SHADER, LUMA, PRESENT, TONE_SHADER, UNPACK } from './finishShaders';
 import type { GpuHandle } from './gpuDevice';
 
@@ -63,8 +63,18 @@ interface Step {
   grid?: [number, number];
 }
 
-export type GpuFinishResult = { ok: true; plan: GpuFinishPlan; ms: number } | { ok: false; reason: GpuFinishUnsupported | 'lost' | 'no-stage' | 'failed'; message?: string };
+/**
+ * `superseded`: a newer render was asked for before this one started, so this one was skipped (latest wins).
+ * `failed` also marks the finisher `faulted`, and finishEngine then leaves the WebGPU rung for this session.
+ */
+export type GpuFinishResult = { ok: true; plan: GpuFinishPlan; ms: number } | { ok: false; reason: GpuFinishUnsupported | 'lost' | 'no-stage' | 'failed' | 'superseded'; message?: string };
+export type GpuStageResult = { ok: true } | { ok: false; reason: 'empty' | 'too-large' | 'lost' | 'failed'; message?: string };
 
+/**
+ * One finisher, one device. Every call that touches the working pictures (setStage, render, readBack) runs in turn on
+ * one queue, so a render owns the four working pictures and its result from its first pass until it has been drawn or
+ * read back, and a new stage never destroys buffers a render in flight is using.
+ */
 export class GpuFinisher {
   private kernels!: Record<'unpack' | 'blocks' | 'box' | 'dark' | 'dehaze' | 'tone' | 'luma' | 'detail' | 'finish', Kernel>;
   private presentLayout!: GPUBindGroupLayout;
@@ -78,6 +88,13 @@ export class GpuFinisher {
   private pictures: GPUTexture[] = [];
   private size: [number, number] = [0, 0];
   private air: Promise<[number, number, number]> | null = null;
+  /** Why the last stage was refused before anything was allocated ('too-large', 'empty'), so renders say so. */
+  private refused: 'empty' | 'too-large' | null = null;
+  private queue: Promise<unknown> = Promise.resolve();
+  private latest = 0;
+  private destroyed = false;
+  /** A stage upload or render failed on the graphics processor (out of memory, validation): finishEngine demotes. */
+  faulted = false;
   private constructor(readonly gpu: GpuHandle, readonly tileEdge: number) {}
 
   static async create(gpu: GpuHandle, tileEdge = GPU_TILE_EDGE): Promise<GpuFinisher> {
@@ -102,23 +119,70 @@ export class GpuFinisher {
     return f;
   }
 
-  /** The stage this finisher works from. Kept by reference: the caller must not change its samples afterwards. */
-  setStage(stage: Rgb16Image): void {
-    const { device } = this.gpu;
-    this.stage = stage;
+  /** Run `job` after every call queued before it, whether those succeeded or not. */
+  private serial<T>(job: () => Promise<T>): Promise<T> {
+    const next = this.queue.then(job, job);
+    this.queue = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Drop the stage and everything made from it. */
+  private dropStage(): void {
+    this.stage = null;
     this.air = null;
     this.before?.buffer.destroy();
     this.before = null;
     this.packed?.destroy();
-    this.packed = this.upload(stage.data, 'kestrel-stage');
-    if (this.size[0] !== stage.width || this.size[1] !== stage.height) {
-      for (const t of this.pictures) t.destroy();
-      this.pictures = [0, 1, 2, 3].map((i) => device.createTexture({
-        label: `kestrel-picture-${i}`, size: [stage.width, stage.height], format: 'rgba32float',
-        usage: TEXTURE.TEXTURE_BINDING | TEXTURE.STORAGE_BINDING | TEXTURE.COPY_SRC,
-      }));
-      this.size = [stage.width, stage.height];
-    }
+    this.packed = null;
+    for (const t of this.pictures) t.destroy();
+    this.pictures = [];
+    this.size = [0, 0];
+  }
+
+  /**
+   * The stage this finisher works from. Kept by reference: the caller must not change its samples afterwards. Its size
+   * is checked against GPU_MAX_PIXELS and the device's limits before anything is allocated; a stage that does not fit
+   * is refused ('too-large') and renders say so until the next stage. An allocation the graphics processor cannot make
+   * (out of memory) is caught, drops the stage and marks the finisher faulted.
+   */
+  setStage(stage: Rgb16Image): Promise<GpuStageResult> {
+    return this.serial(async (): Promise<GpuStageResult> => {
+      if (this.destroyed || this.gpu.isLost()) return { ok: false, reason: 'lost' };
+      const fits = stageFits(stage.width, stage.height, this.gpu);
+      if (!fits.ok) {
+        this.dropStage();
+        this.refused = fits.reason;
+        return fits;
+      }
+      this.refused = null;
+      const { device } = this.gpu;
+      device.pushErrorScope('out-of-memory');
+      device.pushErrorScope('validation');
+      this.stage = stage;
+      this.air = null;
+      this.before?.buffer.destroy();
+      this.before = null;
+      this.packed?.destroy();
+      this.packed = this.upload(stage.data, 'kestrel-stage');
+      if (this.size[0] !== stage.width || this.size[1] !== stage.height) {
+        for (const t of this.pictures) t.destroy();
+        this.pictures = [0, 1, 2, 3].map((i) => device.createTexture({
+          label: `kestrel-picture-${i}`, size: [stage.width, stage.height], format: 'rgba32float',
+          usage: TEXTURE.TEXTURE_BINDING | TEXTURE.STORAGE_BINDING | TEXTURE.COPY_SRC,
+        }));
+        this.size = [stage.width, stage.height];
+      }
+      const validation = await device.popErrorScope();
+      const memory = await device.popErrorScope();
+      const error = memory ?? validation;
+      if (error || this.gpu.isLost()) {
+        this.dropStage();
+        if (this.gpu.isLost()) return { ok: false, reason: 'lost' };
+        this.faulted = true;
+        return { ok: false, reason: 'failed', message: error?.message };
+      }
+      return { ok: true };
+    });
   }
 
   private upload(data: Uint16Array, label: string): GPUBuffer {
@@ -129,23 +193,37 @@ export class GpuFinisher {
     return buffer;
   }
 
-  /** Finish `edit` and draw it on `canvas` (sized to the stage). Resolves once the work is submitted and done. */
-  async render(edit: PhotoEdit, canvas: HTMLCanvasElement | OffscreenCanvas | null, imageEdge?: number): Promise<GpuFinishResult> {
-    const started = performance.now();
-    try {
-      const run = await this.run(edit, imageEdge);
-      if (!run.ok) return run;
-      if (canvas) this.present(run.picture, canvas);
-      await this.gpu.device.queue.onSubmittedWorkDone();
-      if (this.gpu.isLost()) return { ok: false, reason: 'lost' };
-      return { ok: true, plan: run.plan, ms: performance.now() - started };
-    } catch (error) {
-      return { ok: false, reason: this.gpu.isLost() ? 'lost' : 'failed', message: error instanceof Error ? error.message : String(error) };
-    }
+  /**
+   * Finish `edit` and draw it on `canvas` (sized to the stage). Resolves once the work is submitted and done. Renders run
+   * one at a time; one still waiting when a newer one is asked for is skipped ('superseded'), so a slider drag draws only
+   * the latest value and never a picture another render has half overwritten.
+   */
+  render(edit: PhotoEdit, canvas: HTMLCanvasElement | OffscreenCanvas | null, imageEdge?: number): Promise<GpuFinishResult> {
+    const ticket = ++this.latest;
+    return this.serial(async (): Promise<GpuFinishResult> => {
+      if (ticket !== this.latest) return { ok: false, reason: 'superseded' };
+      const started = performance.now();
+      try {
+        const run = await this.run(edit, imageEdge);
+        if (!run.ok) return run;
+        if (canvas) this.present(run.picture, canvas);
+        await this.gpu.device.queue.onSubmittedWorkDone();
+        if (this.gpu.isLost() || this.destroyed) return { ok: false, reason: 'lost' };
+        return { ok: true, plan: run.plan, ms: performance.now() - started };
+      } catch (error) {
+        const lost = this.gpu.isLost() || this.destroyed;
+        if (!lost) this.faulted = true;
+        return { ok: false, reason: lost ? 'lost' : 'failed', message: error instanceof Error ? error.message : String(error) };
+      }
+    });
   }
 
   /** The finished picture as 16-bit RGB (for the self-test and parity tests only; the screen path never reads back). */
-  async readBack(edit: PhotoEdit, imageEdge?: number): Promise<{ ok: true; image: Rgb16Image; plan: GpuFinishPlan } | { ok: false; reason: string }> {
+  readBack(edit: PhotoEdit, imageEdge?: number): Promise<{ ok: true; image: Rgb16Image; plan: GpuFinishPlan } | { ok: false; reason: string }> {
+    return this.serial(() => this.readBackNow(edit, imageEdge));
+  }
+
+  private async readBackNow(edit: PhotoEdit, imageEdge?: number): Promise<{ ok: true; image: Rgb16Image; plan: GpuFinishPlan } | { ok: false; reason: string }> {
     const run = await this.run(edit, imageEdge);
     if (!run.ok) return run;
     const { device } = this.gpu;
@@ -175,18 +253,18 @@ export class GpuFinisher {
     return { ok: true, image: { width, height, data }, plan: run.plan };
   }
 
+  /** Release everything. Calls still queued then answer 'lost'. */
   destroy(): void {
-    for (const t of this.pictures) t.destroy();
-    this.pictures = [];
-    this.packed?.destroy();
-    this.before?.buffer.destroy();
+    this.destroyed = true;
+    this.dropStage();
     this.uniforms?.destroy();
+    this.uniforms = null;
     this.tables?.destroy();
-    this.size = [0, 0];
   }
 
   private async run(edit: PhotoEdit, imageEdge?: number): Promise<{ ok: true; picture: GPUTexture; plan: GpuFinishPlan } | { ok: false; reason: GpuFinishUnsupported | 'lost' | 'no-stage' }> {
-    if (this.gpu.isLost()) return { ok: false, reason: 'lost' };
+    if (this.destroyed || this.gpu.isLost()) return { ok: false, reason: 'lost' };
+    if (this.refused) return { ok: false, reason: this.refused };
     const stage = this.stage;
     if (!stage || !this.packed) return { ok: false, reason: 'no-stage' };
     const planned = planGpuFinish(edit, stage.width, stage.height, imageEdge);
@@ -252,10 +330,15 @@ export class GpuFinisher {
         { buffer: storage(fin.params, 'kestrel-finishing') }, { buffer: storage(fin.columns, 'kestrel-columns') }, { buffer: storage(fin.rows, 'kestrel-rows') }] });
       swap();
     }
+    device.pushErrorScope('out-of-memory');
     device.pushErrorScope('validation');
-    this.dispatch(steps);
-    const error = await device.popErrorScope();
+    let thrown: unknown = null;
+    try { this.dispatch(steps); } catch (e) { thrown = e; }
+    const validation = await device.popErrorScope();
+    const memory = await device.popErrorScope();
+    const error = memory ?? validation;
     for (const buffer of transient) buffer.destroy();
+    if (thrown) throw thrown;
     if (error) throw new Error(`graphics processor finish: ${error.message}`);
     if (this.gpu.isLost()) return { ok: false, reason: 'lost' };
     return { ok: true, picture: current, plan };
