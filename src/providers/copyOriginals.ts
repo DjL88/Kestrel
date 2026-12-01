@@ -6,11 +6,14 @@
  * against the source before it counts. A photo that could not be copied is still added, read from where it is, and the
  * receipt says why: nothing is quietly dropped.
  *
- * Folders on this computer and mounted NAS shares only. Google Drive, Dropbox, OneDrive and WebDAV destinations are the
- * integrations lane's `driveWriter.ts` (agreed on #890) and are not in this build yet.
+ * The main copy goes to a folder on this computer or a mounted NAS share, so the project can read it with the card
+ * unplugged. The backup copy can go to another folder, or to Dropbox, OneDrive or Google Drive through the integrations
+ * lane's `driveWriter.ts` (agreed on #890): a new file in the drive's "InFlight copies" folder, never an overwrite, and
+ * counted only once the drive's own hash matches.
  */
 import type { V3LinkedFile } from '../v3/contract';
-import { copyFolderFor, readCopyTo, shouldCopy, sourceKindOfPath, type CopyRecord, type CopyToSettings, type TemplateValues } from '../core/copyTemplate';
+import { copyFolderFor, driveCopyFolder, freeCopyName, readCopyTo, shouldCopy, sourceKindOfPath, type BackupDrive, type CopyRecord, type CopyToSettings, type TemplateValues } from '../core/copyTemplate';
+import { DropboxContentHash, type CopyDestination, type CopyHash, type CopySource } from '../core/copyDestination';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import { linkedFile } from './v3LinkedFiles';
 
@@ -28,8 +31,11 @@ export interface CopyResult {
   /** What to add: each photo read from its verified copy, or from where it is when it could not be copied. */
   files: V3LinkedFile[];
   records: CopyRecord[];
-  /** Photos that could not be copied (added from where they are), with the reason. */
-  failed: { name: string; reason: string }[];
+  /**
+   * Photos that could not be copied (added from where they are), with the reason. With `drive`, the main copy was made
+   * (the photo is read from it) but the drive backup was not, for that reason.
+   */
+  failed: { name: string; reason: string; drive?: { kind: BackupDrive; code: DriveRefusal } }[];
   copied: number;
   /** Already in the copy folder with the very same bytes, so not written again. */
   alreadyThere: number;
@@ -58,7 +64,9 @@ export async function copyOriginals(files: readonly V3LinkedFile[], values: Omit
 } = {}): Promise<CopyResult> {
   const settings = options.settings ?? copyToSettings();
   const { invoke } = await import('@tauri-apps/api/core');
-  const destinations = [{ id: 'main', root: settings.root }, ...(settings.backupRoot ? [{ id: 'backup', root: settings.backupRoot }] : [])];
+  // A drive backup replaces a backup folder (Settings offers one or the other).
+  const destinations = [{ id: 'main', root: settings.root }, ...(settings.backupRoot && !settings.backupDrive ? [{ id: 'backup', root: settings.backupRoot }] : [])];
+  const everywhere = [...destinations.map((d) => d.id), ...(settings.backupDrive ? ['drive'] : [])];
   const records: CopyRecord[] = [];
   const failed: CopyResult['failed'] = [];
   const out: V3LinkedFile[] = [];
@@ -69,17 +77,25 @@ export async function copyOriginals(files: readonly V3LinkedFile[], values: Omit
     if (options.signal?.aborted) { out.push(...files.slice(index)); break; }
     options.onProgress?.({ done: index, total: files.length, current: file.name });
     let readFromCopy: V3LinkedFile | null = null;
+    let mainCopy: VerifiedCopy | null = null;
+    const taken = new Date(file.lastModified || Date.now());
     try {
       for (const destination of destinations) {
-        const folder = copyFolderFor(settings, destination.root, file.path, { ...values, taken: new Date(file.lastModified || Date.now()) });
+        const folder = copyFolderFor(settings, destination.root, file.path, { ...values, taken });
         if (destination.id === 'main') mainFolder = folder;
         const copy = await invoke<VerifiedCopy>('copy_original_verified', { source: file.path, folder, name: file.name });
         records.push({ source: file.path, sourceSha256: copy.sha256, size: copy.size, destination: destination.id, copyPath: copy.path, verified: true });
         if (destination.id === 'main') {
+          mainCopy = copy;
           if (copy.alreadyThere) alreadyThere++; else copied++;
           const stat = await statOf(copy.path);
           readFromCopy = linkedFile({ path: copy.path, name: file.name, size: stat.size, lastModified: stat.lastModified });
         }
+      }
+      if (settings.backupDrive && mainCopy) {
+        const outcome = await backupToDrive(settings.backupDrive, mainCopy, driveCopyFolder(settings.template, { ...values, taken }), file.name, options.signal);
+        if (outcome.ok) records.push({ source: file.path, sourceSha256: mainCopy.sha256, size: mainCopy.size, destination: 'drive', copyPath: outcome.path, verified: true });
+        else failed.push({ name: file.name, reason: outcome.reason ?? '', drive: { kind: settings.backupDrive, code: outcome.code } });
       }
     } catch (error) {
       failed.push({ name: file.name, reason: typeof error === 'string' ? error : error instanceof Error ? error.message : 'The copy could not be made.' });
@@ -89,7 +105,7 @@ export async function copyOriginals(files: readonly V3LinkedFile[], values: Omit
   }
   options.onProgress?.({ done: files.length, total: files.length, current: null });
   const sources = files.map((file) => file.path);
-  const verifiedEverywhere = sources.every((source) => destinations.every((d) => records.some((r) => r.source === source && r.destination === d.id && r.verified)));
+  const verifiedEverywhere = sources.every((source) => everywhere.every((id) => records.some((r) => r.source === source && r.destination === id && r.verified)));
   return { files: out, records, failed, copied, alreadyThere, safeToFormat: sources.length > 0 && verifiedEverywhere && !options.signal?.aborted, folder: mainFolder };
 }
 
@@ -101,4 +117,57 @@ export function tetherFolder(values: Omit<TemplateValues, 'taken'>, settings: Co
     const template = settings.template.trim().startsWith('..') ? '{yyyy}/{date} {projectName}' : settings.template;
     return copyFolderFor({ root: settings.root, template }, settings.root, settings.root, { ...values, taken: new Date() });
   } catch { return null; }
+}
+
+export type DriveRefusal = 'signIn' | 'offline' | 'quota' | 'stopped' | 'failed';
+export type DriveOutcome = { ok: true; path: string; alreadyThere: boolean } | { ok: false; code: DriveRefusal; reason?: string };
+
+const PIECE = 8 * 1024 * 1024;
+
+/** Does a file already on the drive hold these very bytes? Compared by the hash the drive gave; unknown counts as no. */
+export async function sameOnDrive(existing: CopyHash | null, source: CopySource, sha256: string): Promise<boolean> {
+  if (!existing) return false;
+  if (existing.kind === 'sha256') return existing.value.toLowerCase() === sha256.toLowerCase();
+  if (existing.kind === 'dropbox') {
+    const hash = new DropboxContentHash();
+    for (let start = 0; start < source.size; start += PIECE) hash.update(await source.slice(start, Math.min(source.size, start + PIECE)));
+    return hash.digest() === existing.value.toLowerCase();
+  }
+  return false; // SHA-1 (OneDrive personal) is not worked out here: the copy gets a free name instead, never an overwrite.
+}
+
+/**
+ * Send the verified main copy to the drive as the backup: a new file in `folder`, under the photo's name or the next free
+ * one ("name (2).ext"); a file already there with the same bytes counts as the copy. Read from the local copy a piece at a
+ * time, so the card can already be gone. `write` is driveWriter's writeNew (tests pass their own).
+ */
+export async function backupToDrive(kind: BackupDrive, copy: { path: string; size: number; sha256: string }, folder: string, name: string, signal?: AbortSignal,
+  deps: { write?: typeof import('./driveWriter').writeNew; source?: CopySource } = {}): Promise<DriveOutcome> {
+  const write = deps.write ?? (await import('./driveWriter')).writeNew;
+  let close: (() => Promise<void>) | null = null;
+  let source = deps.source ?? null;
+  if (!source) {
+    const { openLinkedRange } = await import('./rangeBlob');
+    const range = await openLinkedRange(copy.path, copy.size);
+    close = range.close;
+    source = { size: copy.size, slice: async (start, end) => new Uint8Array(await range.blob.slice(start, end).arrayBuffer()) };
+  }
+  const dest: CopyDestination = { kind, label: kind, root: kind === 'googledrive' ? 'root' : '', template: '' };
+  const tried = new Set<string>();
+  try {
+    for (let attempt = 0; attempt < 50; attempt++) {
+      const candidate = freeCopyName(name, tried);
+      const result = await write(dest, `${folder}/${candidate}`, source, { sha256: copy.sha256, signal });
+      if ('verified' in result) return { ok: true, path: result.path, alreadyThere: false };
+      if (result.refused === 'exists') {
+        if (await sameOnDrive(result.existing, source, copy.sha256)) return { ok: true, path: result.path, alreadyThere: true };
+        tried.add(candidate);
+        continue;
+      }
+      return { ok: false, code: result.refused, ...(result.reason ? { reason: result.reason } : {}) };
+    }
+    return { ok: false, code: 'failed', reason: 'Too many files with this name in the drive folder.' };
+  } finally {
+    await close?.().catch(() => undefined);
+  }
 }
