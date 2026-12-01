@@ -41,10 +41,12 @@ import { accountMenu } from './accountMenu';
 import { accountMenuDrafts } from './accountMenuDrafts';
 import { offline } from './offline';
 import { offlineDrafts } from './offlineDrafts';
+import { liveShoot } from './liveShoot';
+import { liveShootDrafts } from './liveShootDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, liveShoot };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -130,4 +132,15 @@ test('Offline words: every language drafts every key with the same {placeholders
   for (const text of Object.values(offline)) assert.doesNotMatch(text, /error|failed|\bV[23]\b/i);
   assert.match(offline.offlineOwnAi, /still work/);
   assert.match(offline.offlineSource, /this device work/);
+});
+
+test('Shoot tethered words: every language drafts every key with the same {placeholders}, and the drafts are used', () => {
+  for (const [code, words] of Object.entries(liveShootDrafts)) {
+    for (const [key, source] of Object.entries(liveShoot)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('de') as unknown as Record<string, string>).tetherHeading, liveShootDrafts.de.tetherHeading);
 });

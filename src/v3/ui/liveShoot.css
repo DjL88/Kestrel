@@ -1,0 +1,10 @@
+/* Add › Shoot tethered (LiveShoot.tsx). Calm: no motion, no colour-only cues (every state is in words). */
+.v3-tether { display: flex; flex-direction: column; gap: 10px; }
+.v3-tether-source { display: flex; align-items: flex-start; gap: 8px; padding: 4px 0; }
+.v3-tether-source input { margin-top: 4px; }
+.v3-tether-source > span { display: flex; flex-direction: column; gap: 2px; }
+.v3-tether-ftp { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border-subtle, var(--border-default)); border-radius: 8px; padding: 10px; }
+.v3-tether-settings { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
+.v3-tether-settings dd { margin: 0; overflow-wrap: anywhere; }
+.v3-tether-value { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; user-select: all; }
+.v3-tether-state { overflow-wrap: anywhere; }

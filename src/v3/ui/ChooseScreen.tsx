@@ -43,6 +43,7 @@ import { Icon } from './Icons';
 import { chooseKeyAction } from './keys';
 import { keyContext } from './keyContext';
 import { LargeView } from './LargeView';
+import { shouldFollow } from '../../core/liveShoot';
 import { Loupe } from './Loupe';
 import { PickBar } from './PickBar';
 import { FIT, useZoom } from './PictureFrame';
@@ -96,13 +97,15 @@ function summaryWord(item: ShootLineItem): string {
   }
 }
 
-export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent }: {
+export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = null, onCurrent, follow = null }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
   onEdit: (id?: string) => void;
   /** The photo you were on in Edit or Share: Choose opens with it selected. */
   startId?: string | null;
   onCurrent?: (id: string) => void;
+  /** Shoot tethered: the newest frame. Choose moves on to it while the person is on the newest one (or on none). */
+  follow?: string | null;
 }) {
   // Choose's decisions, stars and picks can be undone (choiceUndo.ts): every child gets the recording engine.
   const choiceUndo = useMemo(() => new ChoiceUndo(rawEngine), [rawEngine]);
@@ -143,6 +146,18 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
   const moreRef = useRef<HTMLDivElement>(null);
   const layoutRef = useRef<{ layout: SectionLayout | null; pageRows: number }>({ layout: null, pageRows: 3 });
   const anchor = useRef<string | null>(null);
+  // Shoot tethered: the newest frame is selected as it lands, and the first one opens large; someone looking back at
+  // an earlier frame is left where they are (core/liveShoot.ts shouldFollow).
+  const followed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!follow || follow === followed.current) return;
+    const previous = followed.current;
+    followed.current = follow;
+    if (!shouldFollow(selectedId, previous)) return;
+    setSelectedId(follow);
+    anchor.current = follow;
+    if (previous === null) setLarge(true);
+  }, [follow]); // eslint-disable-line react-hooks/exhaustive-deps
   const [zoom, setZoom] = useZoom(large ? selectedId : null);
 
   const order = useMemo(() => new Map(snapshot.photos.map((photo, index) => [photo.id, index])), [snapshot.photos]);

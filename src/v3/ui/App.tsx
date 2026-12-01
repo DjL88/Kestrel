@@ -26,6 +26,9 @@ import { useShellInput } from './input/useShellInput';
 import { JobsBar, JobsList } from './JobsBar';
 import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
+import { LiveShootCard, useLiveShoot } from './LiveShoot';
+import { withLiveShoot } from './liveShootJob';
+import { latestFrame } from '../../core/liveShoot';
 import { KeySheet } from './KeySheet';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
@@ -129,7 +132,12 @@ export default function App({ engine }: { engine: V3Engine }) {
   const photoCount = snapshot.photos.length;
   const pickCount = snapshot.counts.picks;
   const content = useMemo(() => ({ photos: photoCount, picks: pickCount }), [photoCount, pickCount]);
-  const jobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
+  // Shoot tethered: frames go through the same add as the pickers (addFiles, below), so each lands in Choose and the project.
+  const liveAdd = useRef<(files: readonly (File | V3LinkedFile)[]) => void>(() => undefined);
+  const live = useLiveShoot(useCallback((files: readonly (File | V3LinkedFile)[]) => liveAdd.current(files), []));
+  const engineJobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
+  const jobs = useMemo(() => withLiveShoot(engineJobs, live.job, live.ended), [engineJobs, live.job, live.ended]);
+  const liveLatest = useMemo(() => latestFrame(snapshot.photos, live.names), [snapshot.photos, live.names]);
   const marker = jobsMarker(jobs, seen);
   const theme = resolveTheme(settings.theme, systemTheme === 'dark');
   // The Carry on card names the open shoot: its project, else the first photo's folder or file name.
@@ -173,6 +181,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       return 'choose';
     });
   }, [engine, tell, canLink, ensureActive, remember]);
+  liveAdd.current = addFiles;
   const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
   useDropAnywhere(addFiles, setDragging);
@@ -383,6 +392,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onAddLinked={addFiles}
+                      shoot={<LiveShootCard live={live} onShowChoose={() => go('choose')} />}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
@@ -404,7 +414,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                     />}
                     />
                   )}
-                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto}
+                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} follow={liveLatest}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
                   {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} />}

@@ -86,7 +86,7 @@ function useCloudSources() {
   return { states, browsing, status, open, refresh, close: useCallback(() => setBrowsing(null), []) };
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onCarryOn, onForget, carryOn, projects, project, newProjectName, onNewProject }: {
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onCarryOn, onForget, carryOn, projects, project, newProjectName, onNewProject, shoot }: {
   snapshot: V3Snapshot;
   /** The open project (photos open): Add says it adds to it, and its name is renamable on the Carry on card. */
   project?: { name: string; onRename: (name: string) => void } | null;
@@ -102,6 +102,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
   carryOn?: CarryOnInfo | null;
   /** Projects home, shown under the logo. */
   projects?: ReactNode;
+  /** Shoot tethered (LiveShoot.tsx), under the drop area. */
+  shoot?: ReactNode;
 }) {
   const layout = useShellLayout();
   const [confirming, setConfirming] = useState(false);
@@ -152,6 +154,8 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onAddLinked, onC
         {!folders && <p className="v3-muted">{T.folderUnsupported}</p>}
         <p className="v3-muted">{T.addOrDrop} · {say('openKeyHint', { keys: chordLabel('Mod+KeyO', isMacPlatform()) })}</p>
       </div>
+
+      {shoot}
 
       {count > 0 && onCarryOn && (
         <div className="v3-card v3-carry-on" data-testid="v3-carry-on">
