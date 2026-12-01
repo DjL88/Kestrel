@@ -1036,6 +1036,8 @@ export function createV3Engine(): V3Engine {
         // changes the measured tier, and a camera reject mark is never a decision.
         id: rec.id, order: rec.order, score: rec.photo.measures!.score, decision: rec.photo.decision, rating: choiceRating(rec.photo),
         groupId: rec.photo.groupId, groupRank: rec.photo.groupRank, scene: rec.photo.scene,
+        // An empty frame (the subject elsewhere in its scene) is never a burst's Pick while a frame with the subject is there.
+        ...(rec.photo.noSubject ? { subjectElsewhere: true } : {}),
         ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
       }));
     const count = Number.isFinite(request.count) ? Math.max(0, Math.round(request.count)) : 0;

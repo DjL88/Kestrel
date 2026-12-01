@@ -79,10 +79,15 @@ test('every subject kind has a plural name in the British English words', () => 
   for (const kind of SUBJECT_KINDS) assert.ok(words[kindWordKey(kind)], `${kind} → ${kindWordKey(kind)}`);
 });
 
-test('subject seen: only a detector box counts; the camera focus box alone is "no"; a model that did not run is unknown', () => {
+test('subject seen: only a detector box at the focus box counts; the camera focus box alone is "no"; a model that did not run is unknown', () => {
   const done = { subject: 'done' as const };
   assert.equal(subjectSeenFrom(done, { ...none, subject: fused('detector-at-focus') }), 'yes');
-  assert.equal(subjectSeenFrom(done, { ...none, subject: fused('detector') }), 'yes');
+  // A box only away from the focus box (a bench, a boat, a person in the background of a dragonfly or landscape scene),
+  // or with no focus box to compare, is not known to be the subject: unknown, so it neither makes the scene count as
+  // having its subject nor pushes this frame down (review of #2164).
+  assert.equal(subjectSeenFrom(done, { ...none, subject: { ...fused('detector'), agreesWithFocus: false, label: 'bench', score: 0.55 } }), 'unknown');
+  assert.equal(subjectSeenFrom(done, { ...none, subject: { ...fused('detector'), agreesWithFocus: null } }), 'unknown');
+  assert.equal(subjectSeenFrom(done, { ...none, subject: { ...fused('detector-at-focus'), score: 0.4 } }), 'unknown', 'below the bar');
   // The boxes model ran and found nothing: the fusion falls back to the AF box. That is where the camera aimed (the
   // branch), not a bird, so it is never "subject found".
   assert.equal(subjectSeenFrom(done, { ...none, subject: { ...fused('focus-point'), score: 0 } }), 'no');

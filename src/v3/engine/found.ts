@@ -55,17 +55,20 @@ export function foundFrom(results: PipelineResults | null | undefined): V3Found 
 
 /**
  * Did the subject models find a subject in this photo, for the burst ranking (cullGrouping.ts `subjectSeen`)?
- *  - 'yes': the boxes model ran and a detection at MIN_SUBJECT_SCORE or above is the subject (subjectFusion.ts
- *    'detector-at-focus' or 'detector').
+ *  - 'yes': the boxes model ran and a detection at MIN_SUBJECT_SCORE or above holds or overlaps the camera's focus box
+ *    (subjectFusion.ts 'detector-at-focus'): where the photographer aimed, something is there.
  *  - 'no': the boxes model ran (on this device or in the cloud, or its cached answer) and found nothing: the fused subject
  *    is only the camera's focus box ('focus-point') or none. The focus box is where the camera aimed, not a subject:
  *    once the bird has flown it sits on the bare branch.
- *  - 'unknown': the model is off, not installed, refused, failed (classical) or has not finished. Never a guess.
+ *  - 'unknown': the model is off, not installed, refused, failed (classical) or has not finished; or it found something
+ *    only away from the focus box, or with no focus box to compare ('detector'). A box elsewhere may be a bench, a boat or
+ *    a person in the background, not the subject: it must not make a scene count as having its subject (which would mark
+ *    every empty frame of a dragonfly or landscape scene "No subject found"), nor push this frame down. Never a guess.
  */
 export function subjectSeenFrom(readiness: Pick<V3Readiness, 'subject'> | null | undefined, results: PipelineResults | null | undefined): SubjectSeen {
   if (!readiness || readiness.subject !== 'done' || !results?.subject) return 'unknown';
   const fused = results.subject;
-  if ((fused.source === 'detector-at-focus' || fused.source === 'detector') && usable(fused.box) && fused.score >= MIN_SUBJECT_SCORE) return 'yes';
+  if (fused.source === 'detector-at-focus' && fused.agreesWithFocus === true && usable(fused.box) && fused.score >= MIN_SUBJECT_SCORE) return 'yes';
   if (fused.source === 'focus-point' || fused.source === 'none') return 'no';
   return 'unknown';
 }

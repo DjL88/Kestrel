@@ -47,7 +47,8 @@ export interface GroupInput {
   subjectAt?: [number, number];
   /**
    * Optional: did the subject models find a subject in this frame (v3/engine/found.ts subjectSeenFrom)? 'yes' a detector
-   * box, 'no' the boxes model ran and found nothing (the camera's focus box alone is not a subject), 'unknown' otherwise.
+   * box at the camera's focus box, 'no' the boxes model ran and found nothing (the focus box alone is not a subject),
+   * 'unknown' otherwise (a box only away from the focus box may be the background, so it is never 'yes').
    */
   subjectSeen?: SubjectSeen;
 }

@@ -180,3 +180,25 @@ test('a frame with no subject while the subject is elsewhere in its scene is nev
   assert.equal(tierFor(60, 1, BEST_SCORE, true), 'review');
   assert.equal(tierFor(99, 0, BEST_SCORE, false), 'best', 'unchanged without the mark');
 });
+
+// Review of #2164: the Pick followed the score alone, so the bare branch (95) was its burst's Pick over the bird (90, 85).
+test('an empty frame (the subject elsewhere in its scene) is never a burst Pick while a frame with the subject is there', () => {
+  const frame = (id: string, order: number, score: number, groupId: string, groupRank: number, subjectElsewhere?: boolean): PickItem =>
+    ({ id, order, score, decision: null, rating: 0, groupId, groupRank, scene: 0, ...(subjectElsewhere ? { subjectElsewhere } : {}) });
+  const items = [
+    frame('k1', 0, 90, 'k1', 1), frame('k2', 1, 95, 'k1', 2, true), frame('k3', 2, 85, 'k1', 0),
+    frame('o1', 3, 80, 'o1', 0), frame('o2', 4, 70, 'o1', 1),
+  ];
+  const spread = choosePicks(items, { count: 2, ...ALL });
+  assert.deepEqual(spread.ids, ['k1', 'o1'], 'one per burst: the bird, not the higher-scoring bare branch');
+  const all = choosePicks(items, { count: 5, ...ALL });
+  assert.equal(all.ids.length, 5, 'never dropped: still picked when there is room');
+  assert.ok(all.ids.indexOf('k2') > all.ids.indexOf('k3'), 'after every frame with the subject in its burst');
+  const noSpread = choosePicks(items, { count: 1, spreadBursts: false, spreadScenes: false });
+  assert.deepEqual(noSpread.ids, ['k1']);
+  // The person's own choice still comes first: keeping the empty frame makes it a Pick.
+  const kept = choosePicks(items.map((i) => (i.id === 'k2' ? { ...i, decision: 'keep' as const } : i)), { count: 1, ...ALL });
+  assert.deepEqual(kept.ids, ['k2']);
+  // Without the mark: exactly as before (the score decides).
+  assert.deepEqual(choosePicks(items.map(({ subjectElsewhere: _s, ...i }) => i), { count: 2, ...ALL }).ids, ['k2', 'o1']);
+});
