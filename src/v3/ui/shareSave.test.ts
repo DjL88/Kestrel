@@ -95,3 +95,30 @@ test('with two shapes the drawn one and the frame share the one folder question'
   assert.equal(app.commands.filter((c) => c === 'plugin:dialog|open').length, 1);
   assert.equal(stub.requests.length, 1);
 });
+
+test('photos whose files are all Your frame go to the engine as one run, in order, so it can develop them side by side', async (t) => {
+  desktopApp(t, '/Out');
+  const requests: V3ExportRequest[] = [];
+  let finished: Promise<{ failed: { message: string }[]; saved?: V3SavedFiles }> = Promise.resolve({ failed: [] });
+  const three = ['a', 'b', 'c'].map((id) => ({ ...photo, id, name: `${id.toUpperCase()}.jpg` }) as V3Photo);
+  const engine = {
+    startTask(request: V3TaskRequest) { finished = request.run(() => {}, new AbortController().signal); return 'j1'; },
+    prepareForExport: async (id: string) => three.find((p) => p.id === id) ?? null,
+    async exportNow(request: V3ExportRequest): Promise<V3ExportProgress> {
+      requests.push(request);
+      const files: NonNullable<V3ExportProgress['files']> = [];
+      for (const id of request.photoIds) {
+        await request.saveTo!.save(new Blob([id]), `${id}-frame.jpg`);
+        files.push({ id, format: 'full', name: `${id}-frame.jpg`, width: 1, height: 1, fit: 'whole' } as never);
+      }
+      return { done: files.length, total: files.length, current: null, failed: [], files, savedTo: request.saveTo!.where };
+    },
+    detailTiles: async () => [],
+    cancelDetail() {},
+  } as unknown as V3Engine;
+  startShareSave(engine, three, newShareDoc(), { file: 'jpeg', quality: 92, overlayCopy: false });
+  const result = await finished;
+  assert.deepEqual(requests.map((r) => r.photoIds), [['a', 'b', 'c']]);
+  assert.deepEqual(result.failed, []);
+  assert.equal(result.saved?.count, 3);
+});

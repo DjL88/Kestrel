@@ -9,6 +9,8 @@
  * A worker that dies (out of memory) fails only its own file and is replaced on the next request. A develop that runs
  * past its time limit stops only its own worker, so the files on the other workers carry on.
  *
+ * Background requests (`AskOptions.background`, V3's pipeline running ahead) start only when nothing else is developing.
+ *
  * Every worker runs the same WebAssembly module on its own file, so a picture is the same whichever worker made it.
  */
 
@@ -24,6 +26,12 @@ export interface PoolReply { id: number; type: string; message?: string }
 export interface AskOptions {
   /** Time allowed once a worker starts this request; time spent waiting for a free worker does not count. */
   timeoutMs?: number;
+  /**
+   * Work that runs ahead of the person (V3's pipeline): it starts only when no other develop is running, and every other
+   * request goes before it. So it never shares the cores with the develops the extra workers are for (exports, edits,
+   * the photo on screen), exactly as when the decoder developed one file at a time.
+   */
+  background?: boolean;
 }
 
 export interface PoolErrors {
@@ -39,7 +47,7 @@ interface Slot {
   busy: { id: number; resolve: (reply: PoolReply) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> | null } | null;
 }
 
-interface Waiter { run: (slot: Slot) => void }
+interface Waiter { run: (slot: Slot) => void; background: boolean }
 
 export class RawDevelopPool {
   private slots: Slot[] = [];
@@ -73,6 +81,7 @@ export class RawDevelopPool {
   ask(message: Record<string, unknown>, transfer: Transferable[], options: AskOptions = {}): Promise<PoolReply> {
     return new Promise<PoolReply>((resolve, reject) => {
       this.waiters.push({
+        background: options.background === true,
         run: (slot) => {
           const id = (this.nextId += 1);
           const limit = options.timeoutMs;
@@ -146,7 +155,13 @@ export class RawDevelopPool {
       let slot = this.slots.find((candidate) => !candidate.busy && candidate.worker) ?? this.slots.find((candidate) => !candidate.busy);
       if (!slot && this.slots.length < this.size) { slot = { worker: null, busy: null }; this.slots.push(slot); }
       if (!slot) return;
-      const waiter = this.waiters.shift() as Waiter;
+      // Others first, in arrival order; background work only when nothing else runs.
+      let at = this.waiters.findIndex((waiter) => !waiter.background);
+      if (at < 0) {
+        if (this.running() > 0) return;
+        at = 0;
+      }
+      const [waiter] = this.waiters.splice(at, 1);
       waiter.run(slot);
     }
   }

@@ -134,3 +134,29 @@ test('an error reply rejects with its message and frees the worker', async () =>
   FakeWorker.made[0].answer();
   assert.equal(await b, 'b');
 });
+
+test('background work starts only when nothing else develops, and everything else goes before it', async () => {
+  const pool = fresh(2);
+  const bg = names(pool.ask({ name: 'bg' }, [], { background: true }));
+  await tick();
+  assert.equal(pool.running(), 1, 'an idle pool takes background work at once');
+  const a = names(pool.ask({ name: 'a' }, []));
+  const bg2 = names(pool.ask({ name: 'bg2' }, [], { background: true }));
+  await tick();
+  assert.equal(pool.running(), 2, 'a foreground develop takes the free worker');
+  const b = names(pool.ask({ name: 'b' }, []));
+  FakeWorker.made[0].answer();
+  assert.equal(await bg, 'bg');
+  await tick();
+  assert.deepEqual(FakeWorker.made[0].sent.map((m) => m.name), ['bg', 'b'], 'b goes before the waiting background work');
+  FakeWorker.made[1].answer();
+  assert.equal(await a, 'a');
+  await tick();
+  assert.equal(pool.running(), 1, 'background work waits while b still runs');
+  FakeWorker.made[0].answer();
+  assert.equal(await b, 'b');
+  await tick();
+  const worker = FakeWorker.made.find((w) => w.sent.some((m) => m.name === 'bg2'))!;
+  worker.answer();
+  assert.equal(await bg2, 'bg2');
+});

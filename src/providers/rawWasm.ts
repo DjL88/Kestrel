@@ -54,6 +54,8 @@ export class RawDevelopTimedOut extends Error {
 export interface RawAskOptions {
   /** Time allowed once the decoder starts this file; time spent waiting behind other files does not count. */
   timeoutMs?: number;
+  /** Work running ahead of the person: starts only when no other develop runs (rawDevelopPool.ts). */
+  background?: boolean;
 }
 
 async function ask(message: Record<string, unknown>, transfer: Transferable[], options: RawAskOptions = {}): Promise<Reply> {
@@ -96,6 +98,16 @@ export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptio
   const reply = await ask({ type: 'develop16half', bytes }, [bytes], options);
   if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
   return { picture: reply.picture, fullSize: reply.fullSize ?? null };
+}
+
+/**
+ * The half-size develop for V3's pipeline, which runs ahead of the person (src/v3/engine/pipelineRunners.ts finds it by
+ * this name): the same picture as `developRaw16HalfInBrowser`, but it waits until no other develop is running, so an
+ * edit, an export or the photo on screen never shares the cores with it.
+ */
+export async function developRawHalfInBrowser(file: Blob, options: { signal?: AbortSignal } = {}): Promise<HalfDevelopInBrowser> {
+  void options;
+  return developRaw16HalfInBrowser(file, { background: true });
 }
 
 /** A half-size develop for the page: the picture (`parseRgb16` layout) and the full develop's size. */

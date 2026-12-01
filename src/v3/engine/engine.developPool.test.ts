@@ -119,7 +119,7 @@ test('two export files develop side by side on 4 cores and 8 GB; files are saved
 
   const progress: string[][] = [];
   const done = engine.exportPhotos({ photoIds: [a, b, c], format: 'jpeg', longEdge: null, quality: 0.9, held: [] },
-    (p) => { progress.push(p.files.map((f) => f.id)); });
+    (p) => { progress.push((p.files ?? []).map((f) => f.id)); });
   await settle(() => heavy.filter((h) => h.type === 'export').length === 2);
   await afterDownloadGap();
   assert.equal(heavy.filter((h) => h.type === 'export').length, 2, 'two files at once, not three: the pool is two');
@@ -139,7 +139,7 @@ test('two export files develop side by side on 4 cores and 8 GB; files are saved
   await settle(() => heavy.filter((h) => h.type === 'export').length === 3);
   exportsWaiting.shift()!();
   const result = await done;
-  assert.deepEqual(result.files.map((f) => f.id), [a, b, c], 'saved and reported in the order asked for');
+  assert.deepEqual((result.files ?? []).map((f) => f.id), [a, b, c], 'saved and reported in the order asked for');
   assert.deepEqual(result.failed, []);
   engine.dispose();
 });

@@ -2093,6 +2093,8 @@ export function createV3Engine(): V3Engine {
     };
     const exportable = (rec: Rec | undefined): rec is Rec => !!rec && !!saving && rec.photo.stage !== 'unreadable' && rec.kind !== 'unsupported';
     const ahead = new Map<number, Promise<Extract<EditReply, { type: 'exported' }>>>();
+    /** The file being saved now: files are started from here on. */
+    let cursor = 0;
     const startAhead = (from: number) => {
       for (let at = from; at < ids.length && at < from + Math.max(1, heavy.slots()); at += 1) {
         if (ahead.has(at) || signal?.aborted || disposed) continue;
@@ -2100,6 +2102,8 @@ export function createV3Engine(): V3Engine {
         if (!exportable(rec)) continue;
         const made = make(rec, ids[at]);
         made.catch(() => undefined); // its error is reported when its turn to be saved comes
+        // When a file settles, a slot is free: start the next files (the pool may also have grown meanwhile).
+        void made.finally(() => startAhead(cursor)).catch(() => undefined);
         ahead.set(at, made);
       }
     };
@@ -2120,6 +2124,7 @@ export function createV3Engine(): V3Engine {
         progress.failed.push({ id, message: rec.photo.problem ?? 'problemCouldNotRead' });
       } else {
         try {
+          cursor = index;
           startAhead(index);
           const reply = await (ahead.get(index) ?? make(rec, id));
           ahead.delete(index);
