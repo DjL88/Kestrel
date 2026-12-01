@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openV3Settings } from './v3-menu-helpers';
+import { openV3Settings, openV3SettingsTab } from './v3-menu-helpers';
 import { mockDesktopBridge } from './desktopBridgeMock';
 import { openEdit } from './v3-edit-helpers';
 
@@ -134,7 +134,7 @@ test('with Open InFlight V3 on, the desktop app starts in V3 after a restart; a 
 test('V3 Settings shows Build information: commit, build time and kind of build', async ({ page }) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await openV3Settings(page);
+  await openV3SettingsTab(page, 'account'); // Build information is at the foot of Settings › Account
   const build = page.getByTestId('v3-build-information');
   await expect(build.getByRole('heading', { name: 'Build information' })).toBeVisible();
   await expect(build.getByTestId('v3-build-revision')).toHaveText(/^([0-9a-f]{7,12}|Unavailable)$/);
