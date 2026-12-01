@@ -1,6 +1,6 @@
 /**
  * Ctrl/Cmd+K: search every command (input/commands.ts `V3_COMMANDS`) by its name or its key, as pure rules. No DOM;
- * unit-tested in commandSearch.test.ts. The search screen is CommandSearch.tsx.
+ * unit-tested in commandRanking.test.ts. The search screen is CommandSearch.tsx.
  *
  * - Names are matched without case or accents ("reglages" finds "Réglages"), each word of the query on its own, so
  *   "zoom in" and "in zoom" both find "Zoom in".

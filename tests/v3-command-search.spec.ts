@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-// Ctrl/Cmd+K: search every command by name or key and run it (CommandSearch.tsx, rules in src/v3/ui/commandSearch.ts).
+// Ctrl/Cmd+K: search every command by name or key and run it (CommandSearch.tsx, rules in src/v3/ui/commandRanking.ts).
 
 test('Ctrl+K opens the command search; typing finds a command by name or key; Enter runs it; Esc closes', async ({ page }) => {
   const errors: string[] = [];

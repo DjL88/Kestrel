@@ -1,12 +1,12 @@
 /**
- * Ctrl/Cmd+K: search every command by name or key and run it (V2's command search, simpler). Rules in commandSearch.ts.
+ * Ctrl/Cmd+K: search every command by name or key and run it (V2's command search, simpler). Rules in commandRanking.ts.
  * A modal sheet like the key sheet: focus starts in the search box, Up and Down (Home, End, Page Up, Page Down) move
  * the highlight, Enter or a click runs it and closes, Esc closes. The highlight is shown with a tick and an outline as
  * well as a colour; the number of matches is announced politely. Each row shows the command's key, so it teaches it.
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { chordLabel } from '../../v2/ui/commands/keymap';
-import { listable, moveHighlight, searchCommands, type SearchEntry } from './commandSearch';
+import { listable, moveHighlight, searchCommands, type SearchEntry } from './commandRanking';
 import { V3_COMMANDS, chordsFor, type V3CommandId } from './input/commands';
 import { Sheet } from './Sheet';
 import { T, say } from './text';

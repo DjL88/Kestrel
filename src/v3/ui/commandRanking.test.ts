@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fold, listable, moveHighlight, searchCommands, type SearchEntry } from './commandSearch';
+import { fold, listable, moveHighlight, searchCommands, type SearchEntry } from './commandRanking';
 import { V3_COMMANDS, commandById } from './input/commands';
 
 const entries: SearchEntry[] = [
