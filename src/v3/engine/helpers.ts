@@ -11,6 +11,7 @@ import {
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
 import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
 import { master16Blocker } from '../../core/master16';
+import { coreBudget, measureWorkers } from '../../core/v3LaneBudget';
 import { validCurve, validMixer } from '../../core/curveMixer';
 import { validHeal } from '../../core/heal';
 import { validMasks, type Mask, type SubjectGrid } from '../../core/maskTypes';
@@ -86,10 +87,12 @@ export function photoKey(file: { name: string; size: number; lastModified: numbe
 
 export const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-/** Measure workers: one fewer than the cores, between 2 and 6. */
+/**
+ * Measure workers while an import runs alone: the core budget's import lane (src/core/v3LaneBudget.ts). The engine sizes
+ * its pool from the live budget; this is for tools that measure as the app would (scripts/calibrate).
+ */
 export function poolSize(hardwareConcurrency: number | undefined): number {
-  const cores = Number.isFinite(hardwareConcurrency) && (hardwareConcurrency as number) > 0 ? (hardwareConcurrency as number) : 3;
-  return clamp(Math.floor(cores) - 1, 2, 6);
+  return measureWorkers(coreBudget({ cores: hardwareConcurrency, activity: { importing: true, editing: false, exporting: false } }));
 }
 
 /** A size with its long edge at most `maxEdge`, keeping the shape; never enlarged. */

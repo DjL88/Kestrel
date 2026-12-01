@@ -122,6 +122,12 @@ export interface ExportedOutput { format: V3FormatId; file: Blob; width: number;
 export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
 
 /**
+ * Not a job: the tone helpers this edit lane may use from its next render on, from the core budget
+ * (src/core/v3LaneBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
+ */
+export interface ThreadsJob { type: 'threads'; toneHelpers: number }
+
+/**
  * Sent to each edit worker before any job, never queued: whether a worker it starts itself (its tone helpers) can load
  * on this host (desktopShell.ts `canNestWorkers`). When it cannot, the own denoise runs on the edit worker's thread.
  */

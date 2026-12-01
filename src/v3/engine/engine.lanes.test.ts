@@ -6,13 +6,19 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { EditHostMessage, EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, MeasureJob, MeasureReply, ThreadsJob } from './protocol';
 import type { V3Engine, V3Measures } from '../contract';
+import { coreBudget, toneHelpersFor } from '../../core/v3LaneBudget';
 
-type Sent = { lane: string; job: EditJob };
+type Sent = { lane: string; job: EditJob | ThreadsJob };
+/** Measure workers alive at once, at most. */
+let measureAlive = 0;
+let measureMost = 0;
 const sent: Sent[] = [];
 /** What each edit worker was told about its host before any job (EditHostMessage), by lane. */
 const hosts: { lane: string; message: EditHostMessage; before: number }[] = [];
+/** The tone helpers each edit lane was told to use (ThreadsJob, not a job), with how many jobs that lane had been sent. */
+const threads: { lane: string; toneHelpers: number; before: number }[] = [];
 /** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
 const evicted = new Set<string>();
 /** While set, the stand-in foreground lane holds render replies here (a render still in flight) until they are let go. */
@@ -30,15 +36,16 @@ class FakeWorker {
   constructor(url: URL | string, options?: { name?: string }) {
     this.kind = String(url).includes('measureWorker') ? 'measure' : 'edit';
     this.lane = options?.name?.replace('inflight-v3-', '') ?? 'measure';
+    if (this.kind === 'measure') measureMost = Math.max(measureMost, (measureAlive += 1));
   }
 
-  terminate() { /* nothing running */ }
+  terminate() { if (this.kind === 'measure') measureAlive -= 1; }
 
   private reply(data: EditReply | MeasureReply) {
     setTimeout(() => this.onmessage?.({ data }), 0);
   }
 
-  postMessage(message: EditJob | MeasureJob | EditHostMessage) {
+  postMessage(message: EditJob | ThreadsJob | MeasureJob | EditHostMessage) {
     if (message.type === 'host') { hosts.push({ lane: this.lane, message, before: sent.filter((s) => s.lane === this.lane).length }); return; }
     if (this.kind === 'measure') {
       const job = message as MeasureJob;
@@ -49,6 +56,7 @@ class FakeWorker {
       this.reply({ type: 'measured', job: job.job, exif: job.name === 'b.jpg' ? { cameraRating: 4 } : {}, measures, thumb: new Blob(['t']), width: 64, height: 48 });
       return;
     }
+    if (message.type === 'threads') { threads.push({ lane: this.lane, toneHelpers: message.toneHelpers, before: sent.filter((s) => s.lane === this.lane).length }); return; }
     const job = message as EditJob;
     sent.push({ lane: this.lane, job });
     if (job.type === 'forget') return;
@@ -107,6 +115,8 @@ let engine: V3Engine;
 
 test('the engine lanes, end to end with stand-in workers', async (t) => {
   const { createV3Engine } = await import('./engine');
+  // The speed flag: the lanes' marks and readout (window.__inflightV3.lanes) are on only with it.
+  g.location = { search: '?v3speed=1' };
   engine = createV3Engine();
   engine.addFiles([jpeg('a.jpg'), jpeg('b.jpg')]);
   await settle(() => engine.snapshot().counts.measured === 2);
@@ -229,6 +239,39 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     engine.setFocus(null);
     assert.equal(engine.exactBitmap(a), null);
     assert.deepEqual(saidExactTooSoon, []);
+  });
+
+  await t.test('the lanes follow the core budget: tone helpers sent to each edit lane before its jobs, changes marked', async () => {
+    const cores = (globalThis as unknown as { navigator?: Navigator }).navigator?.hardwareConcurrency;
+    const lanesUsed = [...new Set(sent.map((s) => s.lane))];
+    for (const lane of lanesUsed) {
+      const first = threads.find((s) => s.lane === lane);
+      assert.equal(first?.before, 0, `${lane}: told its helpers before any job`);
+    }
+    // Every number sent is one the budget gives for some mix of work on this machine.
+    const possible = new Set([false, true].flatMap((importing) => [false, true].flatMap((editing) => [false, true].flatMap((exporting) =>
+      [false, true].flatMap((rendering) => (['foreground', 'background'] as const).map((lane) =>
+        toneHelpersFor(coreBudget({ cores, activity: { importing, editing, exporting } }), lane, exporting, rendering)))))));
+    for (const s of threads) assert.ok(possible.has(s.toneHelpers), `${s.toneHelpers} helpers`);
+    type LaneMark = { reserve: number; cores: number; import: number };
+    const lastMark = () => ((globalThis as unknown as { performance: Performance }).performance.getEntriesByName('v3:lanes') as PerformanceMark[])
+      .at(-1)?.detail as LaneMark | undefined;
+    const last = lastMark();
+    assert.ok(last, 'a budget change is marked');
+    assert.equal(last.reserve, last.cores >= 8 ? 2 : 1);
+    // Two photos: never more measure workers than photos or than the budget's import lane allows.
+    assert.ok(measureMost >= 1 && measureMost <= 2);
+    // Once the import lane shrinks below them (the import done, the picks being edited), idle measure workers are let
+    // go, down to one; none is stopped while it measures.
+    await settle(() => measureAlive === 1);
+    // The readout for a real machine: the budget's own numbers, the live pool sizes and what is running.
+    const readout = (g.__inflightV3 as { lanes: () => Record<string, unknown> }).lanes();
+    for (const key of ['cores', 'reserve', 'foreground', 'import', 'measure', 'measureWorkers', 'measuring', 'pipeline', 'pipelineRunning', 'toneHelpers', 'activity']) {
+      assert.ok(key in readout, key);
+    }
+    const budgetNow = readout as unknown as Parameters<typeof toneHelpersFor>[0];
+    const exporting = (readout.activity as { exporting: boolean }).exporting;
+    assert.deepEqual(readout.toneHelpers, { foreground: toneHelpersFor(budgetNow, 'foreground', exporting), background: toneHelpersFor(budgetNow, 'background', exporting) });
   });
 
   await t.test('a change renders in the foreground lane from the adopted copy: an exact bitmap, no second develop', async () => {

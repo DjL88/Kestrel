@@ -35,11 +35,11 @@ import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from 
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
 import { failureReason, sharedConnectivity } from '../../providers/connectivity';
 import { readProcessingSettings } from '../../providers/processingSettings';
-import { freeMemoryBytes } from '../../providers/nativeResourceSample';
+import { nativeMachine } from '../../providers/nativeResourceSample';
 import { canNestWorkers } from '../../providers/desktopShell';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
-  patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
+  patchRecipe, photoKey, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
   autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
 import { openPhotoStore } from './persistence';
@@ -49,7 +49,7 @@ import { createHeavyLock, HEAVY, type HeavyClass, type HeavyRank } from './heavy
 import { formatFileName, holdFor, refinedSubject } from './formats';
 import { foundFrom, sameFound } from './found';
 import { stubRunners } from './modelStubs';
-import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, EditSource, MeasureJob, MeasureReply, ScreenJob, ScreenReply, ThreadsJob } from './protocol';
 import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, prefetchOrder, yieldToFocus, type JobClass, type Lane } from './scheduler';
 import { editReceipt, endJob, importReceipt, isFinished, newJob, trimJobs } from './jobs';
 import { proxyEdge } from './proxy';
@@ -60,6 +60,9 @@ import { openPipelineCache } from './pipelineCache';
 import { createPipelineRunners } from './pipelineRunners';
 import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { planPool } from './pipelineScheduler';
+import {
+  coreBudget, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget,
+} from '../../core/v3LaneBudget';
 
 const HEAD_BYTES = 64;
 /** Admitting chosen files: at least this many per slice, then until the slice has taken this long (see addFiles). */
@@ -299,10 +302,19 @@ export function createV3Engine(): V3Engine {
    * with every model off it gives the classical answers. Readiness is in each photo's `ready`.
    */
   const pipelineCache = openPipelineCache();
-  const poolInput = {
+  const device = {
     cores: typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined,
     deviceMemoryGB: typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined,
+    mobile: typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent ?? ''),
   };
+  /**
+   * How the cores are shared now (src/core/v3LaneBudget.ts): the one source of the measure workers, the pipeline's tasks at
+   * once and each edit lane's tone helpers. Worked out again at job boundaries by `syncLanes`.
+   */
+  let budget: CoreBudget = coreBudget({ ...device, activity: { importing: false, editing: false, exporting: false } });
+  let pipelineSize = pipelineWorkers(budget, 0);
+  let freeMemoryMB: number | undefined;
+  const poolPlan = () => planPool({ cores: device.cores, deviceMemoryGB: device.deviceMemoryGB, freeMemoryMB, workers: pipelineSize });
   // Opt-in hybrid pipeline: the half-size develop of picks may run on the processing service when Settings › Cloud
   // processing › Edit previews is on and it is estimated faster; on any failure it runs here (providers/hybridPipeline.ts).
   const serviceAbout = createAboutCache(() => readProcessingSettings().endpoint, (at) => fetchServiceAbout(at));
@@ -316,7 +328,7 @@ export function createV3Engine(): V3Engine {
     }, serviceAbout),
   });
   const pipeline = createPhotoPipeline({
-    plan: planPool(poolInput),
+    plan: poolPlan(),
     // Opt-in cloud analysis goes through the one router (routeStage('analyse'), runHybrid): see cloudAnalyse.ts.
     runners: stubRunners() ?? routedRunners(createPipelineRunners({
       fileOf: (id) => { const rec = byId.get(id); return rec ? bytesOf(rec) : null; },
@@ -336,13 +348,18 @@ export function createV3Engine(): V3Engine {
       changed();
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
       if (!rec.outlineAsked && outlineFor(id)) void lateOutline(rec);
+      syncLanes();
     },
   });
-  // The desktop app measures the machine's free memory (src-tauri resource_sample): the budget then follows that, not the
-  // browser's rounded deviceMemory guess (capped at 8 GB). A browser or phone keeps the cautious guess.
-  void freeMemoryBytes().then((bytes) => {
-    if (disposed || bytes === null) return;
-    pipeline.scheduler.replan(planPool({ ...poolInput, freeMemoryMB: bytes / (1024 * 1024) }));
+  // The desktop app measures the machine's free memory and counts its cores (src-tauri resource_sample): the budget then
+  // follows those, not the browser's rounded deviceMemory guess (capped at 8 GB) or a web view's capped core count
+  // (WebKit, the macOS app's web view, says at most 8). A browser or phone keeps what the page reports.
+  void nativeMachine().then((machine) => {
+    if (disposed || !machine) return;
+    if (machine.cores !== null) device.cores = machine.cores;
+    if (machine.freeMemoryBytes !== null) freeMemoryMB = machine.freeMemoryBytes / (1024 * 1024);
+    pipeline.scheduler.replan(poolPlan());
+    syncLanes();
   }).catch(() => undefined);
   /** Edits waiting a moment for a photo's subject outline (see waitForOutline). */
   const outlineWaiters = new Map<string, (() => void)[]>();
@@ -700,16 +717,35 @@ export function createV3Engine(): V3Engine {
     slot.worker.postMessage(message);
   };
 
+  /** Measure workers busy now: measuring a photo, or holding one while its HEIC is decoded. */
+  const measuringNow = () => slots.reduce((busy, slot) => busy + (slot.job !== null ? 1 : 0), 0);
+
+  /**
+   * The import lane shrank (an edit or export began, or the import ended): idle measure workers beyond it are let go
+   * now, a worker measuring a photo only once it has finished (the next pump).
+   */
+  const trimMeasure = () => {
+    const limit = measureWorkers(budget);
+    for (let at = slots.length - 1; at >= 0 && slots.length > limit; at -= 1) {
+      if (slots[at].job !== null) continue;
+      slots[at].worker.terminate();
+      slots.splice(at, 1);
+    }
+  };
+
   const pumpMeasure = () => {
     if (disposed) return;
+    syncLanes();
+    trimMeasure();
     while (measureQueue.length) {
-      if (slots.length < poolSize(typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined)) slots.push(startSlot());
+      if (slots.length < measureWorkers(budget)) slots.push(startSlot());
       const slot = slots.find((candidate) => candidate.job === null);
       if (!slot) return;
       const rec = measureQueue.shift() as Rec;
       if (!live(rec) || rec.photo.stage !== 'arriving') continue;
       void dispatch(slot, rec);
     }
+    syncLanes();
   };
 
   // ---------------------------------------------------------------- intake
@@ -974,6 +1010,19 @@ export function createV3Engine(): V3Engine {
   }
   interface LaneState { worker: Worker | null; waiting: Map<number, Waiting> }
   const lanes: Record<Lane, LaneState> = { foreground: { worker: null, waiting: new Map() }, background: { worker: null, waiting: new Map() } };
+  /** The tone helpers each lane was last told to use (a 'threads' message), so a lane is told again only when it changes. */
+  const sentHelpers: Partial<Record<Lane, number>> = {};
+  /** Each lane's tone helpers from the core budget: the rendering lane's, and the background lane's only while exporting. */
+  /** Something on screen is being rendered (a photo in Edit, edits queued, or a render in the foreground lane). */
+  const rendering = () => focusId !== null || editQueue.length > 0 || lanes.foreground.waiting.size > 0;
+  const helpersFor = (lane: Lane) => toneHelpersFor(budget, lane, exportStops.size > 0, rendering());
+  const sendHelpers = (lane: Lane) => {
+    const worker = lanes[lane].worker;
+    const toneHelpers = helpersFor(lane);
+    if (!worker || sentHelpers[lane] === toneHelpers) return;
+    sentHelpers[lane] = toneHelpers;
+    worker.postMessage({ type: 'threads', toneHelpers } satisfies ThreadsJob);
+  };
   /** Full develops started (RAW sensor decodes or picture decodes for an edit), for the speed spec's double-develop check. */
   let developCount = 0;
 
@@ -1000,6 +1049,7 @@ export function createV3Engine(): V3Engine {
       if (reply.type === 'started') { wait.onStarted(reply.waitedMs); return; }
       if (reply.type === 'progress') { wait.onProgress?.(reply.progress); return; }
       state.waiting.delete(reply.job);
+      syncLanes();
       if (reply.type === 'error') wait.reject(new Error(reply.message));
       else wait.resolve(reply);
     };
@@ -1008,6 +1058,8 @@ export function createV3Engine(): V3Engine {
       if (state.worker === worker) failLane(lane, 'msgEditFailed');
     };
     state.worker = worker;
+    sentHelpers[lane] = undefined;
+    sendHelpers(lane);
     return worker;
   };
 
@@ -1036,6 +1088,7 @@ export function createV3Engine(): V3Engine {
         },
         onProgress,
       });
+      syncLanes();
       worker.postMessage(job, transfer);
     });
   };
@@ -1389,6 +1442,7 @@ export function createV3Engine(): V3Engine {
     if (at >= 0) editQueue.splice(at, 1);
     if (front) editQueue.unshift(rec.id); else editQueue.push(rec.id);
     if (rec.photo.edit.status !== 'queued') setEdit(rec, { status: 'queued', progress: 0, message: null, timing: { queuedAt: now() } });
+    syncLanes();
     void pumpEdits();
   };
 
@@ -1747,6 +1801,7 @@ export function createV3Engine(): V3Engine {
     if (onScreen !== focusId) leaveUpgrade();
     focusId = onScreen;
     pipeline.focus(focusId);
+    syncLanes();
     if (!focusId) return;
     const rec = byId.get(focusId)!;
     // The photo on screen: analysed now, in the foreground lane, when it is a pick still waiting.
@@ -1878,6 +1933,49 @@ export function createV3Engine(): V3Engine {
     pumpScreen();
     return wanted[0]?.id === id ? asked[0] : Promise.resolve(null);
   };
+
+  // ---------------------------------------------------------------- the core budget (src/core/v3LaneBudget.ts)
+
+  /** A `v3:lanes` mark at each budget change, only with `?v3speed=1` (marks are kept by the page until it closes). */
+  const laneMarks = speedSpecOn();
+
+  /** What is running now, for the core budget. */
+  const laneActivity = (): CoreActivity => ({
+    importing: arrivingCount > 0 || admitting() > 0 || measureQueue.length > 0 || measuringNow() > 0 || pipeline.scheduler.pending() > 0,
+    editing: focusId !== null || editQueue.length > 0 || lanes.foreground.waiting.size > 0 || lanes.background.waiting.size > 0,
+    exporting: exportStops.size > 0,
+  });
+
+  /**
+   * Re-size the lanes at a job boundary (a measure, an edit job, an export or a pipeline step began or ended, or the
+   * photo on screen changed). Nothing running is stopped: the measure pool lets idle workers go (pumpMeasure), the
+   * pipeline starts fewer tasks, and an edit lane takes its new tone helpers at its next render (TonePool.resize).
+   * Live drafts are drawn on the GPU by the page (src/v3/ui/live/gpuPreview.ts) and take no lane.
+   */
+  function syncLanes(): void {
+    if (disposed) return;
+    const next = coreBudget({ ...device, activity: laneActivity() });
+    // The measure workers busy now (a HEIC still being decoded counts: its slot is taken), and while photos wait to be
+    // measured, the workers they will take: a measure that has just finished never lends its core to the pipeline.
+    const pipe = pipelineWorkers(next, measuringNow(), measureQueue.length);
+    if (pipe !== pipelineSize) { pipelineSize = pipe; pipeline.scheduler.replan(poolPlan()); }
+    const resized = !sameBudget(budget, next);
+    if (resized) budget = next;
+    // Sent on an export starting or ending too: that moves helpers between the lanes without changing the budget.
+    for (const lane of Object.keys(lanes) as Lane[]) sendHelpers(lane);
+    if (!resized) return;
+    trimMeasure();
+    if (laneMarks) {
+      mark('v3:lanes', { ...next, measure: measureWorkers(next), pipeline: pipe, toneHelpers: { foreground: helpersFor('foreground'), background: helpersFor('background') } });
+    }
+  }
+
+  /** The lanes as they are now, for the speed spec and a person checking a real machine (`?v3speed=1` only). */
+  const laneReadout = () => ({
+    ...budget, measure: measureWorkers(budget), measureWorkers: slots.length, measuring: measuringNow(),
+    pipeline: pipeline.scheduler.pool.workers, pipelineRunning: pipeline.scheduler.running().length,
+    toneHelpers: { foreground: helpersFor('foreground'), background: helpersFor('background') }, activity: laneActivity(),
+  });
 
   // ---------------------------------------------------------------- proxy, focus crop, 100% detail
 
@@ -2017,6 +2115,7 @@ export function createV3Engine(): V3Engine {
     const jobId = `j${(nextJobId += 1)}`;
     const stop = new AbortController();
     exportStops.set(jobId, stop);
+    syncLanes();
     if (signal) { if (signal.aborted) stop.abort(); else signal.addEventListener('abort', () => stop.abort(), { once: true }); }
     const nameOf = (id: string) => byId.get(id)?.photo.name ?? id;
     const held = [...new Set(request.held ?? [])].filter((id) => !ids.includes(id)).map((id) => ({ id, name: nameOf(id) }));
@@ -2034,6 +2133,7 @@ export function createV3Engine(): V3Engine {
       if (onProgress) { try { onProgress(p); } catch { /* the caller's own error */ } }
     }, stop.signal, () => stop.abort()).finally(() => { exportsActive -= 1; void pumpEdits(); }).then((result) => {
       exportStops.delete(jobId);
+      syncLanes();
       const job = jobs.get(jobId);
       const files = result.files?.length ?? 0;
       // The receipt says "saved" only for files really written (or handed to the browser), and where.
@@ -2057,6 +2157,7 @@ export function createV3Engine(): V3Engine {
     const jobId = `j${(nextJobId += 1)}`;
     const stop = new AbortController();
     exportStops.set(jobId, stop);
+    syncLanes();
     const name = typeof request.name === 'string' && request.name.trim() ? request.name.trim() : null;
     putJob(newJob(jobId, request.kind, name, Number.isFinite(request.total) ? request.total : 0, Date.now()));
     // A Share save (a Formats save, kind 'share', or a carousel save, kind 'export') goes ahead of the edit queue, as an export does.
@@ -2084,6 +2185,7 @@ export function createV3Engine(): V3Engine {
       .then(({ failed, saved }) => {
         exportStops.delete(jobId);
         if (exporting) { exportsActive -= 1; void pumpEdits(); }
+        syncLanes();
         const job = jobs.get(jobId);
         if (!job || isFinished(job)) return;
         // A stopped job is "stopped", not failed: the cancellation itself is not listed as a failure.
@@ -2437,17 +2539,23 @@ export function createV3Engine(): V3Engine {
     dismissJob,
     dispose,
   };
-  exposeForSpeedSpec(api, () => developCount);
+  exposeForSpeedSpec(api, () => developCount, laneReadout);
   return api;
 }
 
 /**
  * tests/v3-speed.spec.ts drives the engine directly to time it. Only with `?v3speed=1` in the address: the engine is
- * then reachable as `window.__inflightV3`. Nothing else reads it and an ordinary visit never has it.
+ * then reachable as `window.__inflightV3`. Nothing else reads it and an ordinary visit never has it. `lanes()` there
+ * reads the core budget live (reserve, foreground, import, measure workers, pipeline tasks, tone helpers, activity).
  */
-function exposeForSpeedSpec(api: V3Engine, develops: () => number): void {
+function exposeForSpeedSpec(api: V3Engine, develops: () => number, lanes: () => unknown): void {
+  if (!speedSpecOn()) return;
+  (globalThis as unknown as { __inflightV3?: unknown }).__inflightV3 = { engine: api, develops, lanes };
+}
+
+/** `?v3speed=1` is in the address (never on an ordinary visit). */
+function speedSpecOn(): boolean {
   try {
-    if (typeof location === 'undefined' || !/[?&]v3speed=1(&|$)/.test(location.search)) return;
-    (globalThis as unknown as { __inflightV3?: unknown }).__inflightV3 = { engine: api, develops };
-  } catch { /* no location: not a page */ }
+    return typeof location !== 'undefined' && /[?&]v3speed=1(&|$)/.test(location.search);
+  } catch { return false; /* no location: not a page */ }
 }
