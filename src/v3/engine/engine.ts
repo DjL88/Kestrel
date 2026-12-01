@@ -36,6 +36,7 @@ import { canNestWorkers } from '../../providers/desktopShell';
 import {
   autoPartsIn, boxInFrame, choiceRating, clamp, countsOf, detectKind, editOrder, isWholeFrame, kindFromName, mergeManual, originalLook, patchKey,
   patchRecipe, photoKey, poolSize, recipeWithParts, sanitiseFraming, switchParts, UndoHistory, type EditStep, type PersistedPhoto,
+  autoSubjectGridOf, usesAutoSubject, withAutoSubjectGrid,
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
@@ -128,6 +129,13 @@ interface Rec {
   /** Copies remembered from an earlier session, made once this original has been measured. */
   /** Saved copies of an original still to come back. Their numbers are reserved from the start; `loading` until read. */
   pendingCopies: { n: number; saved: PersistedPhoto | null; loading?: boolean }[];
+  /**
+   * A SAM 2.1 subject that arrived after this photo was analysed with the classical one (see lateOutline): both automatic
+   * results, so Undo and Redo show the subject each step uses, and whether "Use it" is on offer.
+   */
+  subjects?: { classical: V3AutoResult; outline: V3AutoResult; classicalMask: string | null; outlineMask: string | null; offered: boolean };
+  /** The late outline has been asked for (once per analysis). */
+  outlineAsked?: boolean;
 }
 
 const emptyEdit = (): V3EditState => ({
@@ -301,6 +309,7 @@ export function createV3Engine(): V3Engine {
       rec.photo = { ...rec.photo, ready: pipeline.readiness(id), ...(sameFound(found, rec.photo.found) ? {} : { found: found ?? undefined }) };
       changed();
       if (outlineSettled(id)) { for (const wake of outlineWaiters.get(id) ?? []) wake(); outlineWaiters.delete(id); }
+      if (!rec.outlineAsked && outlineFor(id)) void lateOutline(rec);
     },
   });
   // The desktop app measures the machine's free memory (src-tauri resource_sample): the budget then follows that, not the
@@ -1166,6 +1175,68 @@ export function createV3Engine(): V3Engine {
     else if (rec.id === focusId) upgradeToExact(rec); // opened while the background lane had it
     // Auto asked for while it was being prepared as shot (the Auto button, or "Auto edit all"): applied now, one Undo step.
     if (rec.autoAsked) { rec.autoAsked = false; if (startStrength < 1) autoEdit(rec.id); }
+    // A fresh analysis: any earlier late outline belongs to the old one. One that is in now but was not in time is used.
+    rec.subjects = undefined;
+    rec.outlineAsked = false;
+    void lateOutline(rec);
+  };
+
+  /**
+   * The pipeline's SAM 2.1 outline arrived after this photo was analysed with the classical subject (Edit waits only
+   * OUTLINE_WAIT_MS for it; the browser encoder takes longer). The subject is found again from the kept working copy.
+   * When the picture does not use the automatic subject, it simply becomes the subject Masks and Share use (nothing on
+   * screen changes). When it does, the picture the person is judging is never changed unasked: Masks offers "Use it",
+   * one Undo step (useBetterSubject). Masks painted by hand, and the person's own areas, are never replaced.
+   */
+  const lateOutline = async (rec: Rec) => {
+    const auto = rec.photo.edit.auto;
+    const status = rec.photo.edit.status;
+    const outline = outlineFor(rec.id);
+    if (!outline || !auto || rec.outlineAsked || auto.subject?.method === 'subject-outline' || (status !== 'ready' && status !== 'left-as-shot')) return;
+    rec.outlineAsked = true;
+    let reply: EditReply;
+    try {
+      reply = await askEdit('foreground', { type: 'outline', job: (nextJob += 1), id: rec.id, outline, focusBox: rec.photo.exif.focusBox ?? null }, [], RENDER_TIMEOUT_MS);
+    } catch {
+      return;
+    }
+    if (reply.type !== 'outlined' || !reply.subject || !live(rec) || rec.photo.edit.auto !== auto) return;
+    const subject = reply.subject;
+    const better: V3AutoResult = { ...auto, subject, recipe: withAutoSubjectGrid(auto.recipe, subject.grid, subject.confidence) };
+    const outlineMask = reply.mask ? urlFor(reply.mask) : null;
+    const offered = usesAutoSubject(presentOf(rec).recipe);
+    rec.subjects = { classical: auto, outline: better, classicalMask: rec.photo.edit.maskUrl, outlineMask, offered };
+    if (offered) setEdit(rec, { betterSubject: true });
+    else setEdit(rec, { auto: better, maskUrl: outlineMask ?? rec.photo.edit.maskUrl, betterSubject: false });
+  };
+
+  /** Masks' "Use it": the late SAM 2.1 subject replaces the classical one in Auto's subject masks, one Undo step. */
+  const useBetterSubject = (id: string) => {
+    const rec = byId.get(id);
+    const pair = rec?.subjects;
+    const subject = pair?.outline.subject;
+    if (!rec || !pair?.offered || !subject) return;
+    pair.offered = false;
+    setEdit(rec, { auto: pair.outline, maskUrl: pair.outlineMask ?? rec.photo.edit.maskUrl, betterSubject: false });
+    const present = presentOf(rec);
+    applyStep(rec, {
+      ...present, recipe: withAutoSubjectGrid(present.recipe, subject.grid, subject.confidence),
+      ...(present.manual ? { manual: withAutoSubjectGrid(present.manual, subject.grid, subject.confidence) } : {}),
+    });
+  };
+
+  /** After Undo or Redo: the automatic subject (and the offer) that matches the step now shown. */
+  const syncSubject = (rec: Rec, step: EditStep) => {
+    const pair = rec.subjects;
+    const grid = pair ? autoSubjectGridOf(step.recipe) : null;
+    if (!pair || !grid) return;
+    if (grid === pair.outline.subject?.grid.data && rec.photo.edit.auto !== pair.outline) {
+      pair.offered = false;
+      setEdit(rec, { auto: pair.outline, maskUrl: pair.outlineMask ?? rec.photo.edit.maskUrl, betterSubject: false });
+    } else if (grid === autoSubjectGridOf(pair.classical.recipe) && rec.photo.edit.auto !== pair.classical) {
+      pair.offered = true;
+      setEdit(rec, { auto: pair.classical, maskUrl: pair.classicalMask, betterSubject: true });
+    }
   };
 
   const partsState = (auto: PhotoEdit, off: readonly V3AutoPart[] | undefined) => autoPartsIn(auto).map((part) => ({ part, on: !(off ?? []).includes(part) }));
@@ -1516,6 +1587,7 @@ export function createV3Engine(): V3Engine {
   };
 
   const showStep = (rec: Rec, step: EditStep, before?: PhotoEdit) => {
+    syncSubject(rec, step);
     rec.strength = step.strength;
     const recipeChanged = !before || JSON.stringify(before) !== JSON.stringify(step.recipe);
     const auto = rec.photo.edit.auto;
@@ -2196,6 +2268,7 @@ export function createV3Engine(): V3Engine {
     resetEdit,
     exportPhotos,
     setAutoPart,
+    useBetterSubject,
     setAutoParts,
     setFraming,
     setMasks,
