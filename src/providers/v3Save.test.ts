@@ -35,7 +35,7 @@ function browserPage(t: After) {
 }
 
 /** The desktop app: a fake Tauri bridge with a file system in memory. */
-function desktopApp(t: After, answers: { savePath?: string | null; folder?: string | null }) {
+function desktopApp(t: After, answers: { savePath?: string | null; folder?: string | null; existsSaysNo?: boolean }) {
   const files = new Map<string, Uint8Array>();
   const commands: string[] = [];
   const handles = new Map<number, string>();
@@ -53,7 +53,8 @@ function desktopApp(t: After, answers: { savePath?: string | null; folder?: stri
         files.set(path, new Uint8Array(args as Uint8Array));
         return;
       }
-      case 'plugin:fs|exists': return files.has(String(a.path));
+      case 'plugin:fs|exists': return answers.existsSaysNo ? false : files.has(String(a.path));
+      case 'plugin:fs|remove': files.delete(String(a.path)); return;
       case 'plugin:dialog|save': return answers.savePath ?? null;
       case 'plugin:dialog|open': return answers.folder ?? null;
       case 'plugin:path|join': return (a.paths as string[]).join('/');
@@ -160,4 +161,20 @@ test('in the desktop app a cancelled folder question starts no save', async (t) 
   const app = desktopApp(t, { folder: null });
   assert.equal(await startSavingFiles(), null);
   assert.equal(app.files.size, 0);
+});
+
+test('in the desktop app an export never overwrites or removes a file already there, even one that appears after the check', async (t) => {
+  // The exists check says no (the file appeared between the check and the write): createNew refuses it at the write.
+  const app = desktopApp(t, { folder: '/Volumes/Card/Out', existsSaysNo: true });
+  const run = await startSavingFiles();
+  assert.ok(run);
+  await run.save(new Blob(['first']), 'DSC_0001.jpg');
+  const [path] = [...app.files.keys()];
+  const folder = path.slice(0, path.lastIndexOf('/'));
+  // Someone else's file at the very path the next save will use.
+  app.files.set(`${folder}/DSC_0002.jpg`, new TextEncoder().encode('not ours'));
+  await assert.rejects(run.save(new Blob(['second']), 'DSC_0002.jpg'), /exists/);
+  assert.equal(text(app.files.get(`${folder}/DSC_0002.jpg`)), 'not ours', 'the file that was there is unchanged');
+  assert.equal(app.commands.includes('plugin:fs|remove'), false, 'and never removed');
+  assert.equal(text(app.files.get(path)), 'first');
 });

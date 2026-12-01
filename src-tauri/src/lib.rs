@@ -530,9 +530,10 @@ async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ip
 #[tauri::command]
 async fn develop_raw_rgb16_at(app: tauri::AppHandle, path: String, size: u64) -> Result<(u64, u64), String> {
     let path = std::path::PathBuf::from(path);
-    if !app.fs_scope().is_allowed(&path) { return Err("InFlight has not been given this file.".into()); }
+    let scope = app.fs_scope();
     let picture = tauri::async_runtime::spawn_blocking(move || {
-        let bytes = import_io::read_exact_size(&path, size)?;
+        // Only a path inside the scope the person granted (import_io::read_granted), read-only.
+        let bytes = import_io::read_granted(&path, size, &|path| scope.is_allowed(path))?;
         kestrel_raw::develop_rgb16(&bytes).map(|image| kestrel_raw::rgb16_bytes(&image))
     })
         .await
