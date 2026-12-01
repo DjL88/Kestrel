@@ -47,6 +47,16 @@ export function todaySummary(d, nowMs = Date.now()) {
       'money', { meter: percent, warn });
   }
 
+  // The owner's spend alert: the cloud cost reaching the higher of 80% of net takings or £20. Never a stop.
+  const a = o?.spendAlert;
+  if (a) {
+    add('spend-alert', 'Cloud cost vs takings', pounds(a.costPence) + ' of cloud cost this month against ' + pounds(a.netTakingsPence) + ' net takings. '
+      + (a.reached ? 'The alert level of ' + pounds(a.thresholdPence) + ' is reached: check Money. Nothing has been switched off.'
+        : 'Alert at ' + pounds(a.thresholdPence) + ' (the higher of 80% of net takings or £20).')
+      + (a.costBasis === 'cost-model' ? ' Cost is the cost model\u2019s estimate.' : ''),
+      'money', { warn: a.reached });
+  }
+
   if (d.needs === undefined) add('needs', 'Needs you', 'Checking…', 'today');
   else add('needs', 'Needs you', d.needs === 0 ? (d.unknown ? 'Some things could not be checked: see below.' : 'Nothing needs you.')
     : plural(d.needs, 'thing needs', 'things need') + ' you: see below.', 'today', { warn: d.needs > 0 });

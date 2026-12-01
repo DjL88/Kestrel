@@ -77,3 +77,13 @@ test('every feature the app knows has a plain name, and the always-on list match
   assert.equal(flagName('notKnown'), 'notKnown');
   assert.deepEqual(KNOWN_FLAGS, Object.keys(FLAG_INFO));
 });
+
+test('Today: the spend alert line says cost against net takings, the alert level, and that nothing is switched off', () => {
+  const quiet = todaySummary({ overview: { ...overview, spendAlert: { netTakingsPence: 10_000, costPence: 1_234, costBasis: 'cost-model', thresholdPence: 8_000, reached: false } }, payments, needs: 0 }, NOW);
+  assert.match(text(quiet, 'spend-alert'), /^£12\.34 of cloud cost this month against £100\.00 net takings\. Alert at £80\.00/);
+  assert.equal(quiet.find(l => l.id === 'spend-alert').warn, false);
+  const loud = todaySummary({ overview: { ...overview, spendAlert: { netTakingsPence: 1_000, costPence: 2_100, costBasis: 'billing', thresholdPence: 2_000, reached: true } }, payments, needs: 0 }, NOW);
+  assert.match(text(loud, 'spend-alert'), /reached: check Money\. Nothing has been switched off\./);
+  assert.equal(loud.find(l => l.id === 'spend-alert').warn, true);
+  assert.equal(todaySummary({ overview, payments, needs: 0 }, NOW).some(l => l.id === 'spend-alert'), false, 'no alert data: no line');
+});
