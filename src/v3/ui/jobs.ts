@@ -8,7 +8,7 @@
  * A receipt names every photo that needs a person: files that could not be opened (with the reason), photos held for
  * you to look at, photos left as shot and photos that could not be edited. Nothing is ever quietly dropped.
  */
-import type { V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
+import type { V3CloudTally, V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
 import { isEditing } from './filters';
 import { T, known, say } from './text';
 
@@ -47,6 +47,16 @@ export interface Receipt {
 export interface JobsView {
   running: ShellJob[];
   receipts: Receipt[];
+}
+
+const WHY: Record<NonNullable<V3CloudTally['lastFallback']>, keyof typeof T> = {
+  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff',
+};
+
+/** "12 in the cloud, 4 on this device — connection lost": the counts, and why some came back, never more. */
+export function cloudSummary(cloud: V3CloudTally): string {
+  const line = say('jobCloudSummary', { cloud: cloud.returned, device: cloud.onDevice + cloud.fellBack.length });
+  return cloud.fellBack.length && cloud.lastFallback ? say('hybridWithReason', { line, why: T[WHY[cloud.lastFallback]] }) : line;
 }
 
 export const percentOf = (done: number, total: number) => (total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0);
@@ -184,7 +194,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
         // A Share save lists what it saved, one line per format.
         ...(Array.isArray(raw.notes) ? raw.notes.filter((line) => typeof line === 'string') : []),
         // Where its photos ran: never more than the counts show.
-        ...(cloud ? [say('jobCloudSummary', { cloud: cloud.returned, device: cloud.onDevice + cloud.fellBack.length })] : []),
+        ...(cloud ? [cloudSummary(cloud)] : []),
       ],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),

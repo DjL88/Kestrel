@@ -107,7 +107,8 @@ test('cloud processing: off by default, asks per save, sends only RAWs, falls ba
   await expect(page.getByTestId('v3-cloud-switched-off')).toHaveCount(0);
   await cloudSwitch.check();
   await page.keyboard.press('Escape');
-  expect(sent.filter((s) => !s.startsWith('GET /v1/about')), 'nothing but the service\'s own description so far').toEqual([]);
+  // Only the service's own description and its bare health check (hybrid pipeline connectivity), nothing about anyone.
+  expect(sent.filter((s) => !s.startsWith('GET /v1/about') && s !== 'GET /healthz'), 'nothing but the service\'s own description so far').toEqual([]);
 
   await toShareWithRaws(page);
   // Closing the confirmation without choosing starts nothing, and says so.

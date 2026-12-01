@@ -38,7 +38,7 @@ const recipe: PhotoEdit = { ...DEFAULT_EDIT, exposure: 0.6, contrast: 0.3, denoi
 test('says what it can do, and nothing about anyone', { skip }, async () => {
   const response = await fetch(`${base}/v1/about`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 5_000_000, keepsCopies: false, concurrency: 1, directMaxBytes: 5_000_000, uploads: true, msPerMegapixel: null });
+  assert.deepEqual(await response.json(), { service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 5_000_000, keepsCopies: false, concurrency: 1, directMaxBytes: 5_000_000, uploads: true, msPerMegapixel: null, stages: ['develop-half'] });
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(await (await fetch(`${base}/healthz`)).text(), 'ok');
 });

@@ -48,11 +48,11 @@ async function main() {
   const directMaxBytes = process.env.INFLIGHT_PROCESSING_DIRECT_MB ? Math.round(mb('INFLIGHT_PROCESSING_DIRECT_MB', 32) * 1_048_576) - 64 * 1024 : maxInputBytes;
   const wasmPath = process.env.INFLIGHT_RAW_WASM || fileURLToPath(new URL('../../../src/assets/wasm/kestrel_raw.wasm', import.meta.url));
   const native = nativeProgram();
-  if (!native) {
-    try { new WebAssembly.Module(readFileSync(wasmPath)); } catch {
-      console.error('No RAW develop found: build crates/kestrel-raw (cargo build --release --bin inflight-develop16) or the WebAssembly (npm run raw:wasm).');
-      process.exit(2);
-    }
+  let wasmReady = false;
+  try { new WebAssembly.Module(readFileSync(wasmPath)); wasmReady = true; } catch { wasmReady = false; }
+  if (!native && !wasmReady) {
+    console.error('No RAW develop found: build crates/kestrel-raw (cargo build --release --bin inflight-develop16) or the WebAssembly (npm run raw:wasm).');
+    process.exit(2);
   }
   const workers = process.env.INFLIGHT_PROCESSING_WORKERS
     ? Math.max(1, Math.floor(mb('INFLIGHT_PROCESSING_WORKERS', 1)))
@@ -60,11 +60,13 @@ async function main() {
   // The native develop spreads one photo over every CPU, so one photo alone is as fast as it can be; when several run,
   // they share the CPUs (INFLIGHT_DEVELOP_THREADS bounds each one if that ever measures better).
   const threads = Math.max(0, Math.floor(mb('INFLIGHT_DEVELOP_THREADS', 0) || 0)) || availableParallelism();
-  const pool = new ProcessingPool(workers, { native, threads, wasmPath: native ? null : wasmPath });
+  // The WebAssembly is also given to native workers when present: it makes the half-size edit previews.
+  const pool = new ProcessingPool(workers, { native, threads, wasmPath: wasmReady ? wasmPath : null });
   const processor: Processor = {
     concurrency: workers, developer: native ? 'native' : 'wasm',
     get msPerMegapixel() { return pool.msPerMegapixel; },
     run: (header, original) => pool.run(header, original),
+    ...(wasmReady ? { developHalf: (original: Uint8Array) => pool.developHalf(original) } : {}),
   };
   const server = createProcessingServer({
     processor, token, maxInputBytes, directMaxBytes,
@@ -72,7 +74,7 @@ async function main() {
     publicUrl: process.env.INFLIGHT_PROCESSING_PUBLIC_URL?.trim() || null,
   });
   server.listen(port, host, () => console.log(
-    `InFlight processing service listening on ${host}:${port}${token ? ' (token required)' : ''}: ${workers} at once, ${native ? `native develop (${threads} threads each)` : 'WebAssembly develop'}`,
+    `InFlight processing service listening on ${host}:${port}${token ? ' (token required)' : ''}: ${workers} at once, ${native ? `native develop (${threads} threads each)` : 'WebAssembly develop'}${wasmReady ? ', edit previews' : ''}`,
   ));
   const stop = () => server.close(() => { void pool.close().then(() => process.exit(0)); });
   process.on('SIGTERM', stop);
