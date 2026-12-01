@@ -3,31 +3,16 @@
  * The InFlight V3 speed benchmark in the REAL desktop app (Tauri), not a browser: import scale, the screen kept usable,
  * memory, quit and reopen (projects relink their files by path), and a save of 8 with the native develop.
  *
- * Run it (Windows laptop, or Linux; macOS has no WebDriver for its web view, so this does not run on the Mac):
- *   1. Once: cargo install tauri-driver --locked
- *      Windows: also msedgedriver matching the installed WebView2 (https://developer.microsoft.com/microsoft-edge/tools/webdriver/), on PATH.
- *      Linux: sudo apt-get install webkit2gtk-driver xdotool (and Xvfb for a machine without a screen: Xvfb :99 &, DISPLAY=:99).
- *   2. Once: node scripts/fetch-raw-samples.mjs --raw-gate   (the CC0 Z 8 NEF)
- *            npm run bench:v3 -- --import 40               (draws the 24 JPEGs the import mixes in)
- *   3. npm run desktop:build                               (an optimised build of this checkout; or pass --app <binary>)
- *   4. npm run bench:desktop -- --import 500,2000 --save 8
- *   Options: --import <sizes> (default 500,2000), --save <n> (default 8; 0 skips), --no-reopen, --app <path>,
- *            --raw <file>, --dump <file with {n}> (every photo's measures, to compare two builds), --manual-dialogs.
+ *   npm run desktop:build                      (an optimised build of this checkout; or pass --app <path to the binary>)
+ *   npm run bench:desktop -- --import 500,2000 --save 8
  *
- * What it measures, in the app itself:
- *   - import N files (half NEF hard links, half drawn JPEGs) through "Choose folder": first tile, all tiles, all measured;
- *   - while importing, a person using the screen (arrow keys, a click on a tile now and then): input delay of every event;
- *   - memory: resident memory of the app and its web view processes, sampled each second (peak);
- *   - quit and reopen: 12 decisions and 4 ratings are made, the app is closed and started again, Carry on: every photo
- *     relinked by its path (#2072), each decision back on its own file, none on another;
- *   - Edit N NEFs and save them all at full size into a folder (the native develop and its pool on desktop).
- *
- * How it drives the app: `tauri-driver` starts the app under WebDriver. Adding a folder and choosing where to save open
- * the system's own dialogs, which WebDriver cannot reach:
- *   - Linux (X11 or Xvfb, with xdotool): the dialog is answered as a person would (a click in it, Ctrl+L, the folder, Enter).
- *   - Windows: the script prints which folder to choose and waits while you do (--manual-dialogs is then the default).
- * Photos are hard-linked under bench-v3/desktop (gitignored). Nothing is uploaded, nothing is committed, originals are
- * only read.
+ * How it drives the app: `tauri-driver` (cargo install tauri-driver --locked) starts the app under WebDriver
+ * (WebKitWebDriver on Linux, msedgedriver on Windows; macOS has no WebDriver for its web view, so this does not run
+ * there). Adding a folder and choosing where to save open the system's own dialogs, which WebDriver cannot reach:
+ *   - Linux (X11 or Xvfb, with xdotool): the dialog is answered as a person would (Ctrl+L, the folder, Enter).
+ *   - Windows: the script says which folder to choose and waits for you (--manual-dialogs is then the default).
+ * The photos are the CC0 Nikon Z 8 NEF (node scripts/fetch-raw-samples.mjs --raw-gate) and drawn JPEGs, hard-linked
+ * under bench-v3/desktop (gitignored). Nothing is uploaded, nothing is committed, originals are only read.
  *
  * Every number is wall-clock from the action to the state in the app (read through V3's `?v3speed=1` engine handle,
  * which only reads). Reported, never enforced.
@@ -69,8 +54,27 @@ const run = (script, args = []) => wd('POST', s('/execute/sync'), { script, args
 const runAsync = (script, args = []) => wd('POST', s('/execute/async'), { script, args });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function startDriver() {
-  const driver = spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', ['--port', String(port)], { stdio: 'ignore' });
+/**
+ * Each scenario runs with its own app data (a fresh profile), kept across its own quit and reopen, so nothing one run
+ * decided or added carries into the next. Linux: XDG_DATA_HOME / XDG_CONFIG_HOME / XDG_CACHE_HOME; Windows: APPDATA
+ * and LOCALAPPDATA (the app's data and its WebView2 profile live under them). Never the person's own profile.
+ */
+function profileEnv(name) {
+  const dir = join(outDir, 'desktop', 'profiles', `${name}-${Date.now()}`);
+  mkdirSync(dir, { recursive: true });
+  return platform() === 'win32'
+    ? { APPDATA: join(dir, 'Roaming'), LOCALAPPDATA: join(dir, 'Local') }
+    : { XDG_DATA_HOME: join(dir, 'data'), XDG_CONFIG_HOME: join(dir, 'config'), XDG_CACHE_HOME: join(dir, 'cache') };
+}
+let driver = null;
+async function useProfile(name) {
+  if (driver) { await closeApp(); driver.kill(); await sleep(500); }
+  driver = await startDriver(profileEnv(name));
+}
+
+async function startDriver(env = {}) {
+  for (const value of Object.values(env)) mkdirSync(value, { recursive: true });
+  const driver = spawn(process.env.TAURI_DRIVER ?? 'tauri-driver', ['--port', String(port)], { stdio: 'ignore', env: { ...process.env, ...env } });
   for (let i = 0; i < 60; i += 1) { try { await fetch(`${base}/status`); return driver; } catch { await sleep(250); } }
   driver.kill();
   throw new Error('tauri-driver did not start (cargo install tauri-driver --locked; on Linux also the webkit2gtk driver package).');
@@ -218,7 +222,7 @@ async function importScale(n) {
 
 /** Decide and rate some photos, quit the app, open it again, carry on with the project: every decision back on its file? */
 async function quitAndReopen(n) {
-  const snapshot = `return window.__inflightV3.engine.snapshot().photos.map((p) => ({ id: p.id, name: p.name, decision: p.decision, rating: p.rating }))`;
+  const snapshot = `return window.__inflightV3.engine.snapshot().photos.map((p) => ({ id: p.id, name: p.name, decision: p.decision, rating: p.rating, path: p.path ?? null, copyOf: p.copyOf ?? null }))`;
   const before = await run(snapshot);
   const chosen = before.filter((_, i) => i % Math.max(1, Math.floor(before.length / 12)) === 0).slice(0, 12);
   await run(`const e = window.__inflightV3.engine; arguments[0].forEach((p, i) => { e.setDecision(p.id, i % 2 ? 'reject' : 'keep'); if (i % 3 === 0) e.setRating(p.id, 1 + (i % 5)); });`, [chosen]);
@@ -235,6 +239,9 @@ async function quitAndReopen(n) {
     await sleep(500);
   }
   const after = await run(snapshot);
+  // The lists behind the verdict, for a person to check (bench-v3/desktop/reopen-*.json).
+  writeFileSync(join(outDir, 'desktop', 'reopen-before.json'), JSON.stringify({ chosen, expected: [...expected] }, null, 1));
+  writeFileSync(join(outDir, 'desktop', 'reopen-after.json'), JSON.stringify(after.filter((p) => p.decision !== null || p.rating), null, 1));
   let kept = 0, ratingsKept = 0, wrong = 0;
   for (const p of after) {
     const want = expected.get(p.name);
@@ -296,10 +303,10 @@ mkdirSync(outDir, { recursive: true });
 const jsonPath = join(outDir, `desktop-${commit}.json`);
 const save = () => writeFileSync(jsonPath, JSON.stringify(result, null, 2));
 
-const driver = await startDriver();
 try {
   result.imports = [];
   for (const n of imports) {
+    await useProfile(`import-${n}`);
     const r = await importScale(n);
     console.log(`[desktop] import ${n}: ${JSON.stringify(r)}`);
     result.imports.push(r); save();
@@ -309,10 +316,10 @@ try {
     }
     await closeApp();
   }
-  if (saveCount > 0) { result.save = await saveBatch(saveCount); console.log(`[desktop] save: ${JSON.stringify(result.save)}`); save(); }
+  if (saveCount > 0) { await useProfile(`save-${saveCount}`); result.save = await saveBatch(saveCount); console.log(`[desktop] save: ${JSON.stringify(result.save)}`); save(); }
 } finally {
   await closeApp();
-  driver.kill();
+  driver?.kill();
 }
 
 const rows = [];
