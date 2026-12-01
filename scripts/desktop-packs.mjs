@@ -8,7 +8,8 @@
  * files cannot all be had is left out and stays a download), then returns the build settings: VITE_BUNDLED_PACKS, the
  * checksum host for packs it does not carry, and the pinned upstream addresses for packs the bucket does not hold yet.
  *
- *   node scripts/desktop-packs.mjs --github-env   # CI: fetch, then add the settings to $GITHUB_ENV for later steps
+ *   node scripts/desktop-packs.mjs --github-env            # CI: fetch, then add the settings to $GITHUB_ENV for later steps
+ *   node scripts/desktop-packs.mjs --github-env --strict   # release CI: also stop when a listed, non-pending file is missing
  */
 import { appendFileSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -29,12 +30,30 @@ export function desktopPackEnv(bundledPacks, env = {}) {
   };
 }
 
-/** Fetch the packs this installer carries and work out the build settings. */
-export async function prepareDesktopPacks(env = process.env, log = console) {
+/**
+ * The listed files that are not in place, split into those still waiting for their bucket upload (`pending`) and those
+ * that should have been there (`required`).
+ */
+export function missingPackFiles(entries, present) {
+  const missing = entries.filter((entry) => !present.has(entry.file));
+  return { pending: missing.filter((entry) => entry.pending === true), required: missing.filter((entry) => entry.pending !== true) };
+}
+
+/**
+ * Fetch the packs this installer carries and work out the build settings. With `strict` (release installers), a listed
+ * file that is not pending and cannot be fetched stops the build, so an installer never quietly drops a pack the owner
+ * asked to ship inside it (1 Dec 2026). A pending file only leaves its pack a download, and the build says so.
+ */
+export async function prepareDesktopPacks(env = process.env, log = console, { strict = env.KESTREL_RELEASE === '1' } = {}) {
   const packList = readList(readFileSync(join(root, 'models', 'desktop-packs.json'), 'utf8'));
   const packFetch = await fetchList(packList, join(root, 'public', 'models'));
   const bundledPacks = completePacks(packList, packFetch.present);
   for (const problem of packFetch.problems) log.warn('Note: ' + problem);
+  const missing = missingPackFiles(packList, packFetch.present);
+  if (missing.pending.length) log.warn(`Pending upload, so left out of this installer and still a download: ${[...new Set(missing.pending.map((e) => e.pack))].join(', ')} (${missing.pending.map((e) => e.file).join(', ')}).`);
+  if (strict && missing.required.length) {
+    throw new Error(`These pack files are listed in models/desktop-packs.json but could not be fetched and checked: ${missing.required.map((e) => e.file).join(', ')}. A release installer must carry them. Check the models bucket (node scripts/fetch-bundled-models.mjs --upload-commands), or mark a file "pending": true until it is uploaded.`);
+  }
   log.log(`Optional packs in this installer: ${bundledPacks.length ? bundledPacks.join(', ') : 'none'}. Any others stay downloads.`);
   return desktopPackEnv(bundledPacks, env);
 }
@@ -49,7 +68,7 @@ export function githubEnvLines(settings) {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   try {
-    const settings = await prepareDesktopPacks();
+    const settings = await prepareDesktopPacks(process.env, console, { strict: process.argv.includes('--strict') || process.env.KESTREL_RELEASE === '1' });
     if (process.argv.includes('--github-env')) {
       if (!process.env.GITHUB_ENV) throw new Error('--github-env needs GITHUB_ENV (run it in GitHub Actions).');
       appendFileSync(process.env.GITHUB_ENV, githubEnvLines(settings));

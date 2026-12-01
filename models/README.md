@@ -1,7 +1,8 @@
 # Models
 
 Every model Kestrel uses lives in git, so a fresh clone on Windows, macOS or AI Studio already has them. All run on the device;
-nothing is downloaded at run time except the opt-in species model in a browser tab.
+nothing is downloaded at run time except the opt-in species model in a browser tab, and the V3 packs on the web and phones or any pack this
+installer does not carry yet (owner, 1 Dec 2026: models go inside the app package wherever they fit; see `models/desktop-packs.json`).
 
 | Model | File | Size | SHA-256 | Licence | Where it is used |
 | --- | --- | --- | --- | --- | --- |
@@ -11,8 +12,10 @@ nothing is downloaded at run time except the opt-in species model in a browser t
 | CLIP ViT-B/32 image encoder (category gate) | `public/models/clip-vit-b32-vision-uint8.onnx` | 88.6 MB | `b95448754a6ae56964ec80c570c80bb9863787ee85f51b664abed8c0e5f22a7a` (also in `src/core/categoryGate.ts`) | MIT, see `docs/notices/clip.txt` | The category gate before species suggestions (desktop app; off in browsers until it joins the opt-in download) |
 | DINOv2 ViT-S/14 image embeddings (burst grouping) | `public/models/dinov2-small-fp16.onnx` | 44.9 MB | `31194260449c7916c6e08b87bb44b7a36950d7eab0dffc41ae1bdff33c950bc8` (also in `src/core/visualSimilarity.ts`) | Apache-2.0, see `docs/notices/dinov2.txt` | Splits bursts at scene changes and groups look-alike frames without capture times, on every platform |
 | PP-OCRv5 mobile text finder and English recogniser (aircraft markings) | not in git: opt-in download, pinned in `src/providers/markingReader.ts` | 4.8 + 7.8 MB | `a4319856…` / `b5f833df…` | Apache-2.0, see `docs/notices/paddleocr.txt` | Reads registrations and military serials on aircraft only (Settings → Assistance) |
-| SigLIP 2 ViT-B/16 image encoder, 8-bit (V3 subject labels) | not in git: opt-in download, pinned in `src/core/optionalModels.ts` (`SIGLIP2_BASE`) | 94.6 MB | `0dd31785…` | Apache-2.0, see `docs/notices/siglip2.txt` | V3: what kind of subject (24 fixed labels; text vectors committed in `src/assets/siglip2/vectors.json`, made by `scripts/models/make-siglip2-label-vectors.ts`) |
-| SAM 2.1 hiera-tiny, 8-bit encoder + decoder (V3 subject outline) | not in git: opt-in desktop download, pinned in `src/core/optionalModels.ts` (`SAM21_TINY`, 4 files incl. ONNX external data) | 74.2 MB | `d848e08b…` / `874414704…` | Apache-2.0, see `docs/notices/sam2.txt` | V3: one-tap and box subject masks; edges refined classically |
+| SigLIP 2 ViT-B/16 image encoder, 8-bit (V3 subject labels) | not in git: carried by the desktop installer (`models/desktop-packs.json`, no download); a download on the web and phones. Pinned in `src/core/optionalModels.ts` (`SIGLIP2_BASE`) | 94.6 MB | `0dd31785…` | Apache-2.0, see `docs/notices/siglip2.txt` | V3: what kind of subject (24 fixed labels; text vectors committed in `src/assets/siglip2/vectors.json`, made by `scripts/models/make-siglip2-label-vectors.ts`) |
+| SAM 2.1 hiera-tiny, 8-bit encoder + decoder (V3 subject outline) | not in git: carried by the desktop installer (`models/desktop-packs.json`, no download; desktop only). Pinned in `src/core/optionalModels.ts` (`SAM21_TINY`, 4 files incl. ONNX external data) | 74.2 MB | `d848e08b…` / `874414704…` | Apache-2.0, see `docs/notices/sam2.txt` | V3: one-tap and box subject masks; edges refined classically |
+| RF-DETR Nano, fp16 (second subject finder) | not in git: carried by the desktop installer (`models/desktop-packs.json`, no download); a download on the web and phones. Pinned in `src/core/optionalModels.ts` (`RFDETR_NANO`) | 54.6 MB | `e83b810b…` | Apache-2.0 | V3: second subject finder beside YOLOX-tiny |
+| BioCLIP 2 image encoder, fp16, plus six species lists `bioclip2-*.json` (V3 species names) | not in git: listed for the desktop installer (`models/desktop-packs.json`). The six lists are in the models bucket; the 608 MB image encoder is **pending upload** (marked `pending`), so until it is there the whole pack stays an opt-in desktop download. Pinned in `src/core/optionalModels.ts` (`BIOCLIP2`) | 608.2 + 67.4 MB | `6f4fede0…` | MIT, see `docs/notices/bioclip2.txt` | V3: species name suggestions for best photos and picks (desktop only) |
 | CLIP tokenizer | `models/clip-tokenizer.json` | 2.2 MB | `f7f3b7af117d467b58374797691a6438d3e6b9e9cef800dfd5dced7f697a90cd` | MIT | Used by `tools/subject-router/make_category_vectors.py` |
 
 Why the folders differ: anything in `public/` or `src/assets/models/` is packed into every installer. The category-gate model

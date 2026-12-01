@@ -1,11 +1,84 @@
 {
-  "note": "Optional model packs the desktop installer carries, so they work with no download. scripts/build-desktop.mjs fetches each file into public/models/ from <host>/<sha256>/<file>, checked against this size and SHA-256 (the same pins as src/core/optionalModels.ts). A pack whose files cannot all be fetched is left out of that installer and stays a download. RED packs (EfficientSAM-Ti tap to select, BiRefNet_lite fine edges) are out of the default installer under the model licence policy of 28 Nov 2026, and NAFNet learned denoise is out by owner decision of 29 Nov 2026 (36% of fine contrast kept against 94% for the conventional path); they are not listed here.",
+  "note": "Optional model packs the desktop installer carries, so they work with no download (owner, 1 Dec 2026: \"I want all the models to be in the app package where possible. Not an additional download.\"). scripts/build-desktop.mjs and CI (scripts/desktop-packs.mjs) fetch each file into public/models/ from <host>/<sha256>/<file>, checked against this size and SHA-256 (the same pins as src/core/optionalModels.ts). A release build stops when a listed file cannot be fetched, except a file marked \"pending\": true, whose bucket copy is not uploaded yet; a pack with a pending file missing is left out of that installer, stays a download, and the build says so. Take \"pending\" off once the bucket holds the file. RED packs (EfficientSAM-Ti tap to select, BiRefNet_lite fine edges) are out of the default installer under the model licence policy of 28 Nov 2026, and NAFNet learned denoise is out by owner decision of 29 Nov 2026 (36% of fine contrast kept against 94% for the conventional path); they are not listed here. The BioCLIP 1 species lists (species-*.json) are RED and never listed; the bioclip2-*.json lists belong to the BioCLIP 2 entry in models/licences.json.",
   "files": [
     {
       "pack": "rfdetr-nano-fp16",
       "file": "rfdetr-nano-fp16.onnx",
       "sha256": "e83b810bff55423a019564fcc3cd0bc188fd15d88f2f39dea287abb61f707002",
       "bytes": 54560489
+    },
+    {
+      "pack": "siglip2-base-p16-224-int8",
+      "file": "siglip2-base-p16-224-vision-int8.onnx",
+      "sha256": "0dd31785a2713f1113ef2272472165c69d580473dae38d7b47568ac587795e70",
+      "bytes": 94553333
+    },
+    {
+      "pack": "sam21-hiera-tiny",
+      "file": "sam21-hiera-tiny-encoder-int8.onnx",
+      "sha256": "d848e08b747ba44ee59b31246988528d5ecc67d1e1c0a2f5c08395c86d92176f",
+      "bytes": 440423
+    },
+    {
+      "pack": "sam21-hiera-tiny",
+      "file": "sam21-hiera-tiny-encoder-int8.onnx_data",
+      "sha256": "4359d45f8aafcbc69f945e714af7fb06b74b24c753b5af86b6a230ecd0e737bc",
+      "bytes": 52573088
+    },
+    {
+      "pack": "sam21-hiera-tiny",
+      "file": "sam21-hiera-tiny-decoder.onnx",
+      "sha256": "874414704c5d686db7d206a35f6e15d26563d50c8c4468fccc6739bd7e491dcf",
+      "bytes": 213114
+    },
+    {
+      "pack": "sam21-hiera-tiny",
+      "file": "sam21-hiera-tiny-decoder.onnx_data",
+      "sha256": "e9874d900dd4134ed60eab1e97910327c2419e0b2954485d8fd6e7f1a1470f47",
+      "bytes": 20958208
+    },
+    {
+      "pack": "bioclip2-image-fp16",
+      "file": "bioclip2-image-fp16.onnx",
+      "sha256": "6f4fede093651f33a83ea0a0061833e0e8245fe0e218e558230ee56ac77360de",
+      "bytes": 608152397,
+      "pending": true
+    },
+    {
+      "pack": "bioclip2-image-fp16",
+      "file": "bioclip2-species.json",
+      "sha256": "d06aa6d9c60e7242251d5771af902792d235dcdc6ec9419fa5230bd8617f6d59",
+      "bytes": 13250338
+    },
+    {
+      "pack": "bioclip2-image-fp16",
+      "file": "bioclip2-mammals.json",
+      "sha256": "ad90459b5c891637c568fab7f1f51083817f9b20d33b5fddb44dcdd2a4478455",
+      "bytes": 8139587
+    },
+    {
+      "pack": "bioclip2-image-fp16",
+      "file": "bioclip2-reptiles.json",
+      "sha256": "655d97013a12d744ed9528792ad7682a07db6fdc9096e64bbafdc12b42339abf",
+      "bytes": 14988825
+    },
+    {
+      "pack": "bioclip2-image-fp16",
+      "file": "bioclip2-amphibians.json",
+      "sha256": "f98eed06801bf87a76083c1cf347fa3c6128924c586b4ae840e366bf15527601",
+      "bytes": 11648131
+    },
+    {
+      "pack": "bioclip2-image-fp16",
+      "file": "bioclip2-odonata.json",
+      "sha256": "29fe86dbc6a9580d9f0c00b04ba81c5a803b4683e42600c16db54e1c03894676",
+      "bytes": 7698570
+    },
+    {
+      "pack": "bioclip2-image-fp16",
+      "file": "bioclip2-lepidoptera.json",
+      "sha256": "c16e729c2fbb0ff33f6cfb729c6f5cbf227d3bc856e7d36c20f48574658e7632",
+      "bytes": 11651891
     }
   ]
 }

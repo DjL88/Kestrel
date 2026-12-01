@@ -14,6 +14,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Lawrlwytho enwau rhywogaethau ({size}) ar gyfer eich lluniau gorau? Awgrymiadau yw’r enwau: gwiriwch nhw cyn rhannu.",
     packConsentYes: "Lawrlwytho", packConsentNo: "Nid nawr", packOff: "Yn defnyddio’r dull adeiledig yn lle hynny.", subjectOutlined: "Gwrthrych wedi’i amlinellu gan becyn amlinell y gwrthrych",
     packsHeading: "Modelau", packsIntro: "Mae pob pecyn yn rhedeg ar y ddyfais hon yn unig. Os yw pecyn i ffwrdd neu ar goll, y dull adeiledig sy’n gwneud y gwaith.", packReady: "Wedi’i lawrlwytho. Yn rhedeg ar y ddyfais hon.", packDownloading: "Yn lawrlwytho… {value}%", packRemove: "Tynnu", packFailed: "Ni orffennodd y lawrlwytho. Ni newidiwyd dim.",
+    packBuiltIn: "Wedi’i gynnwys yn InFlight. Yn rhedeg ar y ddyfais hon heb lawrlwytho.", packNotBuiltIn: "Nid yw wedi’i gynnwys yn y copi hwn o InFlight, felly mae’n lawrlwythiad ar wahân.",
   },
   gd: {
     packLabelsName: "Bileagan a’ chuspair", packBoxesName: "Dàrna lorgair cuspair", packOutlineName: "Oir a’ chuspair", packSpeciesName: "Ainmean ghnèithean",
@@ -23,6 +24,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "A bheil thu airson ainmean ghnèithean ({size}) a luchdadh a-nuas airson nan dealbhan as fheàrr agad? ’S e molaidhean a th’ anns na h-ainmean: dearbh iad mus co-roinn thu.",
     packConsentYes: "Luchdaich a-nuas", packConsentNo: "Chan ann an-dràsta", packOff: "A’ cleachdadh an dòigh thogte na àite.", subjectOutlined: "Chaidh oir a’ chuspair a dhèanamh leis a’ phacaid oir",
     packsHeading: "Modailean", packsIntro: "Ruithidh gach pacaid air an uidheam seo a-mhàin. Ma tha pacaid dheth no a dhìth, nì an dòigh thogte an obair.", packReady: "Air a luchdadh a-nuas. Ruithidh e air an uidheam seo.", packDownloading: "A’ luchdadh a-nuas… {value}%", packRemove: "Thoir air falbh", packFailed: "Cha deach an luchdadh a-nuas a chrìochnachadh. Cha deach dad atharrachadh.",
+    packBuiltIn: "Na phàirt de InFlight. Ruithidh e air an uidheam seo gun luchdadh a-nuas.", packNotBuiltIn: "Chan eil e na phàirt dhen lethbhreac seo de InFlight, mar sin ’s e luchdadh a-nuas fa leth a th’ ann.",
   },
   ga: {
     packLabelsName: "Lipéid an ábhair", packBoxesName: "Dara aimsitheoir ábhair", packOutlineName: "Imlíne an ábhair", packSpeciesName: "Ainmneacha speiceas",
@@ -32,6 +34,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Ainmneacha speiceas ({size}) a íoslódáil do do ghrianghraif is fearr? Moltaí atá sna hainmneacha: seiceáil iad sula roinneann tú.",
     packConsentYes: "Íoslódáil", packConsentNo: "Ní anois", packOff: "Ag úsáid an mhodha ionsuite ina ionad.", subjectOutlined: "Imlíníodh an t-ábhar le pacáiste imlíne an ábhair",
     packsHeading: "Samhlacha", packsIntro: "Ritheann gach pacáiste ar an ngléas seo amháin. Má tá pacáiste múchta nó in easnamh, déanann an modh ionsuite an obair.", packReady: "Íoslódáilte. Ritheann sé ar an ngléas seo.", packDownloading: "Á íoslódáil… {value}%", packRemove: "Bain", packFailed: "Níor críochnaíodh an íoslódáil. Níor athraíodh aon rud.",
+    packBuiltIn: "Ionsuite in InFlight. Ritheann sé ar an ngléas seo gan íoslódáil.", packNotBuiltIn: "Níl sé ionsuite sa chóip seo de InFlight, mar sin is íoslódáil ar leith é.",
   },
   fr: {
     packLabelsName: "Type de sujet", packBoxesName: "Second détecteur de sujet", packOutlineName: "Contour du sujet", packSpeciesName: "Noms d’espèces",
@@ -41,6 +44,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Télécharger les noms d’espèces ({size}) pour vos meilleures photos ? Les noms sont des suggestions : vérifiez-les avant de partager.",
     packConsentYes: "Télécharger", packConsentNo: "Pas maintenant", packOff: "La méthode intégrée est utilisée à la place.", subjectOutlined: "Sujet détouré par le module de contour du sujet",
     packsHeading: "Modèles", packsIntro: "Chaque module fonctionne uniquement sur cet appareil. Si un module est désactivé ou absent, la méthode intégrée fait le travail.", packReady: "Téléchargé. Fonctionne sur cet appareil.", packDownloading: "Téléchargement… {value} %", packRemove: "Supprimer", packFailed: "Le téléchargement n’a pas abouti. Rien n’a été modifié.",
+    packBuiltIn: "Intégré à InFlight. Fonctionne sur cet appareil, sans téléchargement.", packNotBuiltIn: "Non intégré à cette copie d’InFlight : c’est un téléchargement à part.",
   },
   de: {
     packLabelsName: "Motivart", packBoxesName: "Zweiter Motivfinder", packOutlineName: "Motivumriss", packSpeciesName: "Artnamen",
@@ -50,6 +54,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Artnamen herunterladen ({size}) für Ihre besten Fotos? Die Namen sind Vorschläge: vor dem Teilen prüfen.",
     packConsentYes: "Herunterladen", packConsentNo: "Nicht jetzt", packOff: "Stattdessen wird die eingebaute Methode verwendet.", subjectOutlined: "Motiv mit dem Paket für Motivumrisse umrissen",
     packsHeading: "Modelle", packsIntro: "Jedes Paket läuft nur auf diesem Gerät. Ist ein Paket aus oder fehlt es, übernimmt die eingebaute Methode.", packReady: "Heruntergeladen. Läuft auf diesem Gerät.", packDownloading: "Wird heruntergeladen … {value} %", packRemove: "Entfernen", packFailed: "Der Download wurde nicht abgeschlossen. Nichts wurde geändert.",
+    packBuiltIn: "In InFlight enthalten. Läuft auf diesem Gerät, ohne Download.", packNotBuiltIn: "In dieser InFlight-Kopie nicht enthalten, daher ein separater Download.",
   },
   es: {
     packLabelsName: "Tipo de sujeto", packBoxesName: "Segundo buscador de sujetos", packOutlineName: "Contorno del sujeto", packSpeciesName: "Nombres de especies",
@@ -59,6 +64,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "¿Descargar nombres de especies ({size}) para sus mejores fotos? Los nombres son sugerencias: compruébelos antes de compartir.",
     packConsentYes: "Descargar", packConsentNo: "Ahora no", packOff: "Se usa el método integrado en su lugar.", subjectOutlined: "Sujeto perfilado con el paquete de contorno del sujeto",
     packsHeading: "Modelos", packsIntro: "Cada paquete se ejecuta solo en este dispositivo. Si un paquete está desactivado o falta, el método integrado hace el trabajo.", packReady: "Descargado. Se ejecuta en este dispositivo.", packDownloading: "Descargando… {value} %", packRemove: "Quitar", packFailed: "La descarga no terminó. No se ha cambiado nada.",
+    packBuiltIn: "Incluido en InFlight. Se ejecuta en este dispositivo, sin descargas.", packNotBuiltIn: "No viene incluido en esta copia de InFlight, así que es una descarga aparte.",
   },
   nl: {
     packLabelsName: "Soort onderwerp", packBoxesName: "Tweede onderwerpzoeker", packOutlineName: "Omtrek van onderwerp", packSpeciesName: "Soortnamen",
@@ -68,6 +74,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Soortnamen downloaden ({size}) voor je beste foto's? De namen zijn suggesties: controleer ze voor het delen.",
     packConsentYes: "Downloaden", packConsentNo: "Niet nu", packOff: "In plaats daarvan wordt de ingebouwde methode gebruikt.", subjectOutlined: "Onderwerp omlijnd met het pakket voor onderwerpomtrek",
     packsHeading: "Modellen", packsIntro: "Elk pakket draait alleen op dit apparaat. Staat een pakket uit of ontbreekt het, dan doet de ingebouwde methode het werk.", packReady: "Gedownload. Draait op dit apparaat.", packDownloading: "Downloaden… {value}%", packRemove: "Verwijderen", packFailed: "De download is niet voltooid. Er is niets gewijzigd.",
+    packBuiltIn: "Ingebouwd in InFlight. Draait op dit apparaat, zonder download.", packNotBuiltIn: "Niet ingebouwd in deze kopie van InFlight, dus een aparte download.",
   },
   it: {
     packLabelsName: "Tipo di soggetto", packBoxesName: "Secondo rilevatore di soggetti", packOutlineName: "Contorno del soggetto", packSpeciesName: "Nomi delle specie",
@@ -77,6 +84,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Scaricare i nomi delle specie ({size}) per le tue foto migliori? I nomi sono suggerimenti: controllali prima di condividere.",
     packConsentYes: "Scarica", packConsentNo: "Non ora", packOff: "Si usa invece il metodo integrato.", subjectOutlined: "Soggetto scontornato con il pacchetto di contorno del soggetto",
     packsHeading: "Modelli", packsIntro: "Ogni pacchetto funziona solo su questo dispositivo. Se un pacchetto è disattivato o manca, lavora il metodo integrato.", packReady: "Scaricato. Funziona su questo dispositivo.", packDownloading: "Download in corso… {value}%", packRemove: "Rimuovi", packFailed: "Il download non è terminato. Non è stato modificato nulla.",
+    packBuiltIn: "Incluso in InFlight. Funziona su questo dispositivo, senza download.", packNotBuiltIn: "Non incluso in questa copia di InFlight, quindi è un download a parte.",
   },
   pt: {
     packLabelsName: "Tipo de motivo", packBoxesName: "Segundo localizador de motivos", packOutlineName: "Contorno do motivo", packSpeciesName: "Nomes de espécies",
@@ -86,6 +94,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Transferir nomes de espécies ({size}) para as suas melhores fotos? Os nomes são sugestões: verifique-os antes de partilhar.",
     packConsentYes: "Transferir", packConsentNo: "Agora não", packOff: "Em vez disso, é usado o método integrado.", subjectOutlined: "Motivo contornado com o pacote de contorno do motivo",
     packsHeading: "Modelos", packsIntro: "Cada pacote funciona apenas neste dispositivo. Com um pacote desligado ou em falta, o método integrado faz o trabalho.", packReady: "Transferido. Funciona neste dispositivo.", packDownloading: "A transferir… {value}%", packRemove: "Remover", packFailed: "A transferência não terminou. Nada foi alterado.",
+    packBuiltIn: "Incluído no InFlight. Funciona neste dispositivo, sem transferência.", packNotBuiltIn: "Não está incluído nesta cópia do InFlight, por isso é uma transferência à parte.",
   },
   da: {
     packLabelsName: "Motivtype", packBoxesName: "Anden motivfinder", packOutlineName: "Motivets omrids", packSpeciesName: "Artsnavne",
@@ -95,6 +104,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Hent artsnavne ({size}) til dine bedste fotos? Navnene er forslag: tjek dem, før du deler.",
     packConsentYes: "Hent", packConsentNo: "Ikke nu", packOff: "Den indbyggede metode bruges i stedet.", subjectOutlined: "Motivet omridset med pakken til motivomrids",
     packsHeading: "Modeller", packsIntro: "Hver pakke kører kun på denne enhed. Er en pakke slået fra eller mangler den, klarer den indbyggede metode opgaven.", packReady: "Hentet. Kører på denne enhed.", packDownloading: "Henter … {value} %", packRemove: "Fjern", packFailed: "Overførslen blev ikke færdig. Intet blev ændret.",
+    packBuiltIn: "Indbygget i InFlight. Kører på denne enhed uden at hente noget.", packNotBuiltIn: "Ikke indbygget i denne kopi af InFlight, så den hentes separat.",
   },
   sv: {
     packLabelsName: "Motivtyp", packBoxesName: "Andra motivsökaren", packOutlineName: "Motivets kontur", packSpeciesName: "Artnamn",
@@ -104,6 +114,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Ladda ned artnamn ({size}) för dina bästa foton? Namnen är förslag: kontrollera dem innan du delar.",
     packConsentYes: "Ladda ned", packConsentNo: "Inte nu", packOff: "Den inbyggda metoden används i stället.", subjectOutlined: "Motivet konturerat med paketet för motivkontur",
     packsHeading: "Modeller", packsIntro: "Varje paket körs bara på den här enheten. Är ett paket avstängt eller saknas gör den inbyggda metoden jobbet.", packReady: "Nedladdat. Körs på den här enheten.", packDownloading: "Laddar ned … {value} %", packRemove: "Ta bort", packFailed: "Nedladdningen blev inte klar. Inget har ändrats.",
+    packBuiltIn: "Inbyggt i InFlight. Körs på den här enheten utan nedladdning.", packNotBuiltIn: "Inte inbyggt i den här kopian av InFlight, så det är en separat nedladdning.",
   },
   nb: {
     packLabelsName: "Motivtype", packBoxesName: "Andre motivfinner", packOutlineName: "Motivets omriss", packSpeciesName: "Artsnavn",
@@ -113,6 +124,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Last ned artsnavn ({size}) for de beste bildene dine? Navnene er forslag: sjekk dem før du deler.",
     packConsentYes: "Last ned", packConsentNo: "Ikke nå", packOff: "Den innebygde metoden brukes i stedet.", subjectOutlined: "Motivet omrisset med pakken for motivomriss",
     packsHeading: "Modeller", packsIntro: "Hver pakke kjører bare på denne enheten. Er en pakke av eller mangler, gjør den innebygde metoden jobben.", packReady: "Lastet ned. Kjører på denne enheten.", packDownloading: "Laster ned … {value} %", packRemove: "Fjern", packFailed: "Nedlastingen ble ikke fullført. Ingenting ble endret.",
+    packBuiltIn: "Innebygd i InFlight. Kjører på denne enheten uten nedlasting.", packNotBuiltIn: "Ikke innebygd i denne kopien av InFlight, så den lastes ned separat.",
   },
   fi: {
     packLabelsName: "Kohteen tyyppi", packBoxesName: "Toinen kohteen etsijä", packOutlineName: "Kohteen ääriviiva", packSpeciesName: "Lajinimet",
@@ -122,6 +134,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Ladataanko lajinimet ({size}) parhaille kuvillesi? Nimet ovat ehdotuksia: tarkista ne ennen jakamista.",
     packConsentYes: "Lataa", packConsentNo: "Ei nyt", packOff: "Sen sijaan käytetään sisäänrakennettua tapaa.", subjectOutlined: "Kohde rajattu kohteen ääriviivapaketilla",
     packsHeading: "Mallit", packsIntro: "Jokainen paketti toimii vain tällä laitteella. Jos paketti on pois päältä tai puuttuu, sisäänrakennettu menetelmä hoitaa työn.", packReady: "Ladattu. Toimii tällä laitteella.", packDownloading: "Ladataan… {value} %", packRemove: "Poista", packFailed: "Lataus ei valmistunut. Mitään ei muutettu.",
+    packBuiltIn: "Sisältyy InFlightiin. Toimii tällä laitteella ilman latausta.", packNotBuiltIn: "Ei sisälly tähän InFlight-kopioon, joten se ladataan erikseen.",
   },
   is: {
     packLabelsName: "Tegund myndefnis", packBoxesName: "Annar myndefnisleitari", packOutlineName: "Útlína myndefnis", packSpeciesName: "Tegundaheiti",
@@ -131,5 +144,6 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packSpeciesConsent: "Sækja tegundaheiti ({size}) fyrir bestu myndirnar þínar? Heitin eru tillögur: athugaðu þau áður en þú deilir.",
     packConsentYes: "Sækja", packConsentNo: "Ekki núna", packOff: "Innbyggða aðferðin er notuð í staðinn.", subjectOutlined: "Myndefnið afmarkað með útlínupakka myndefnis",
     packsHeading: "Líkön", packsIntro: "Hver pakki keyrir aðeins á þessu tæki. Ef pakki er óvirkur eða vantar sér innbyggða aðferðin um verkið.", packReady: "Sótt. Keyrir á þessu tæki.", packDownloading: "Sæki… {value}%", packRemove: "Fjarlægja", packFailed: "Niðurhalinu lauk ekki. Engu var breytt.",
+    packBuiltIn: "Innbyggt í InFlight. Keyrir á þessu tæki án niðurhals.", packNotBuiltIn: "Ekki innbyggt í þetta eintak af InFlight, svo það er sérstakt niðurhal.",
   },
 };

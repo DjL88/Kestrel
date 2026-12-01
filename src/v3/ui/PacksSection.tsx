@@ -1,6 +1,8 @@
 /**
  * Settings › Models (owner decisions of 30 Nov 2026). One row per V3 pack (src/core/v3ModelPacks.ts): a "Use" switch
- * (off: the built-in method does that job), then downloaded and running, the one-line consent with its size and
+ * (off: the built-in method does that job), then built into this copy (the desktop installer carries every licence-cleared
+ * pack it could fetch, owner 1 Dec 2026: no download, nothing to remove), downloaded and running, the one-line consent
+ * (said plainly to be a separate download because this copy does not carry the pack) with its size and
  * Download / Not now, or "using the built-in method" (switched off, refused by its licence, not offered on this device or
  * in this build). Also `PackConsentLine`, the same one-line consent shown where a pack is first useful (Choose's
  * subject groups). Everything goes through the licence-gated door (src/providers/v3Models/gate.ts), loaded only when
@@ -62,7 +64,10 @@ function PackRow({ role, open }: { role: V3ModelRole; open: boolean }) {
   let body;
   if (row.progress !== null) body = <span role="status">{say('packDownloading', { value: Math.round(row.progress * 100) })}</span>;
   else if (!decision) body = null;
-  else if (decision.use === 'model') {
+  else if (decision.use === 'model' && row.state?.bundled) {
+    // Carried by this installer (owner 1 Dec 2026): nothing was downloaded and there is no separate copy to remove.
+    body = <span data-testid={`v3-pack-builtin-${pack.role}`}>{T.packBuiltIn}</span>;
+  } else if (decision.use === 'model') {
     body = (
       <>
         <span>{T.packReady}</span>
@@ -72,6 +77,7 @@ function PackRow({ role, open }: { role: V3ModelRole; open: boolean }) {
   } else if (asks(row)) {
     body = (
       <>
+        <span className="v3-muted">{T.packNotBuiltIn}</span>{' '}
         <span>{say(pack.consentKey, { size: sizeText(row.state?.bytes ?? 0) })}</span>
         <button type="button" className="v3-shell-button" onClick={() => void download()} data-testid={`v3-pack-download-${pack.role}`}>{T.packConsentYes}</button>
         <button type="button" className="v3-shell-button" onClick={notNow}>{T.packConsentNo}</button>
