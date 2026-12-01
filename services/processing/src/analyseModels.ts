@@ -123,3 +123,31 @@ export async function fetchCatalogue(dir: string, models: readonly ServiceModel[
   }
   return out;
 }
+
+/**
+ * The models baked into the image by default: every task whose files a pinned source can give today. BioCLIP 2
+ * (`species`) is left out only because its ONNX export is not in the models bucket yet; once the owner uploads it, add it
+ * here and the image carries all four. A build that cannot bake a required model fails rather than ship without it.
+ */
+export const BAKED_TASKS_REQUIRED: readonly AnalyseTask[] = ['labels', 'boxes', 'outline'];
+
+/** Parses INFLIGHT_BAKE_REQUIRE ("labels boxes outline", commas or spaces); unset or blank gives the default list. */
+export function requiredTasks(value: string | undefined): AnalyseTask[] {
+  const words = (value ?? '').split(/[\s,]+/).filter(Boolean);
+  if (!words.length) return [...BAKED_TASKS_REQUIRED];
+  if (words.length === 1 && words[0] === 'none') return [];
+  return words as AnalyseTask[];
+}
+
+/**
+ * The required tasks whose model is not present after a bake (by task, in the catalogue's order). A task the catalogue
+ * does not know is reported too, so a misspelt requirement fails the build instead of passing silently.
+ */
+export function missingRequired(present: Record<string, boolean>, models: readonly ServiceModel[], required: readonly string[]): string[] {
+  const missing: string[] = [];
+  for (const task of required) {
+    const model = models.find((m) => m.task === task);
+    if (!model || present[model.id] !== true) missing.push(task);
+  }
+  return missing;
+}

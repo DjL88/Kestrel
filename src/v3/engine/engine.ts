@@ -64,10 +64,12 @@ import { createPipelineRunners } from './pipelineRunners';
 import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { planPool } from './pipelineScheduler';
 import {
-  coreBudget, developPoolSize, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget, type DevelopPool,
+  coreBudget, developPoolSize, measureWorkers, PAGE_PEAK_PER_EXTRA_DEVELOP, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget, type DevelopPool,
 } from '../../core/v3LaneBudget';
 
 const HEAD_BYTES = 64;
+/** How often the desktop app measures available memory again while work runs (the develop pool follows it). */
+const MEMORY_RESAMPLE_MS = 3_000;
 /** Admitting chosen files: at least this many per slice, then until the slice has taken this long (see addFiles). */
 const ADMIT_MIN_FILES = 16;
 const ADMIT_SLICE_MS = 8;
@@ -378,7 +380,24 @@ export function createV3Engine(): V3Engine {
     if (machine.freeMemoryBytes !== null) freeMemoryMB = machine.freeMemoryBytes / (1024 * 1024);
     pipeline.scheduler.replan(poolPlan());
     syncLanes();
+    // Available memory changes as other apps open and close: while photos are being developed or saved, it is measured
+    // again every MEMORY_RESAMPLE_MS and the develop pool follows it (fewer at once when it is short: slower, never out of
+    // memory). Desktop app only; a browser cannot measure it.
+    if (machine.freeMemoryBytes !== null) {
+      memoryTimer = setInterval(() => {
+        if (disposed || (heavy.taken() === 0 && editQueue.length === 0 && exportStops.size === 0)) return;
+        void nativeMachine().then((again) => {
+          if (disposed || !again || again.freeMemoryBytes === null) return;
+          freeMemoryMB = again.freeMemoryBytes / (1024 * 1024);
+          sizeDevelops();
+        }).catch(() => undefined);
+      }, MEMORY_RESAMPLE_MS);
+      // Never what keeps a process alive (Node runs the engine in tests): a no-op in a browser.
+      (memoryTimer as unknown as { unref?: () => void }).unref?.();
+    }
   }).catch(() => undefined);
+  /** The re-measuring of available memory (desktop app), stopped by dispose. */
+  let memoryTimer: ReturnType<typeof setInterval> | null = null;
   /** Edits waiting for the pipeline's half develop of a photo (developedAhead): woken at each change to that photo. */
   const developWaiters = new Map<string, Set<() => void>>();
   /**
@@ -2072,6 +2091,7 @@ export function createV3Engine(): V3Engine {
   let developPool: DevelopPool | null = null;
   function sizeDevelops(): void {
     const pool = developPoolSize({
+      ownExtraBytes: Math.max(0, heavy.taken() - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP,
       route: develop.route() === 'native' ? 'native' : 'wasm', mobile: device.mobile, cores: device.cores, deviceMemoryGB: device.deviceMemoryGB,
       freeMemoryBytes: freeMemoryMB === undefined ? null : freeMemoryMB * 1024 * 1024, budget,
     });
@@ -2761,6 +2781,7 @@ export function createV3Engine(): V3Engine {
     slots.length = 0;
     forgetAll();
     disposed = true;
+    if (memoryTimer) { clearInterval(memoryTimer); memoryTimer = null; }
     stopScreenWorker();
     failLane('foreground', 'msgEditFailed');
     failLane('background', 'msgEditFailed');
@@ -2790,6 +2811,7 @@ export function createV3Engine(): V3Engine {
     editNow,
     autoEdit,
     setEditRoute,
+    developPool: () => (developPool ? { size: developPool.size, memoryFrom: developPool.memoryFrom, running: heavy.taken() } : null),
     updateRecipe,
     setStrength,
     undo,
