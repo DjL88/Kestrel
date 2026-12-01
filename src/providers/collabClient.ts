@@ -161,6 +161,8 @@ export interface CollabClient {
   /** Takes a photo's cloud copy (every variant) out of the cloud. The photo on this device is untouched. */
   cloudRemove(projectId: string, photoKey: string): Promise<void>;
   usage(): Promise<CloudUsage>;
+  /** Cloud credits (/v1/me/credits): the plan, this month's, last month's in the grace days and top-up credits. Unchecked JSON: read it with creditsFromServer. */
+  credits(): Promise<unknown>;
   presenceToken(projectId: string): Promise<{ customToken: string; databaseUrl: string; uid: string; expiresAtMs: number }>;
 }
 
@@ -281,6 +283,7 @@ export function collabClient(baseUrl: string | undefined | null, idToken: () => 
     },
     cloudRemove: async (id, key) => { await call('POST', `${P(id)}/photos/${encodeURIComponent(key)}/cloud/remove`, {}); },
     usage: async () => (await call('GET', '/v1/me/usage')) as unknown as CloudUsage,
+    credits: async () => (await call('GET', '/v1/me/credits')) as unknown,
     galleries: async (id) => ((await call('GET', P(id) + '/galleries')).galleries ?? []) as GalleryListItem[],
     notices: async () => { const r = await call('GET', '/v1/collab/notices'); return { notices: (r.notices ?? []) as Notice[], unread: Number(r.unread ?? 0) }; },
     readNotices: async (ids) => { await call('POST', '/v1/collab/notices/read', { ids }); },

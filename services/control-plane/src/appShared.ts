@@ -85,6 +85,8 @@ export interface AppOptions {
   /** Manage or cancel Pro: the account's subscription and Paddle's own pages to cancel it or change the card. */
   /** Pro Plus (£9.99): true while this account's Pro Plus subscription is in force, so cloud gets 5,000 photos a month. */
   hasPlusSubscription?: (accountId: string) => Promise<boolean>;
+  /** How the account's Pro is billed ('annual' sets the larger cloud-run rollover). Absent: 'monthly'. */
+  subscriptionBilling?: (accountId: string) => Promise<'monthly' | 'annual'>;
   managePaddleSubscription?: (accountId: string) => Promise<import('./commerce/proSettlement.ts').SubscriptionManagement | null>;
   /** A full refund or chargeback of a Paddle Pro order removes Pro (commerce/paddleRefunds.ts). Absent: adjustments are acknowledged only. */
   revokePaddle?: (eventId: string, adjustmentId: string) => Promise<import('./commerce/paddleRefunds.ts').RefundOutcome>;
@@ -148,6 +150,11 @@ export interface AppOptions {
   cloudPhotos?: { store: CloudPhotoStore; meter: UsageMeter; allowance: AllowancePolicy; maxProjectBytes: number };
   /** Prepaid cloud balance (top-ups; pays beyond the free allowances). Absent: allowances are hard limits. */
   cloudBalance?: import('./cloudBalance.ts').CloudBalance;
+  /**
+   * Monthly cloud credits for Basic and Pro (creditAllowance.ts; owner model of 1 Dec 2026). `rules` are the owner's
+   * values (src/core/credits.ts readCreditRules; defaults when absent). Absent: `/v1/me/credits` answers 503.
+   */
+  credits?: { months: import('./creditAllowance.ts').CreditMonths; rules?: unknown };
   /** The person's data download and account deletion (accountErasure.ts). Absent: those routes answer 503. */
   accountErasure?: import('./accountErasure.ts').AccountErasure;
   /** Merging two accounts the person owns (accountMerge.ts). Absent: the merge routes answer 503. */

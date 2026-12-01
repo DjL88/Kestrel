@@ -19,6 +19,7 @@ import { FcmSender, PushService, noticeDelivery, type PushSender } from './push.
 import { CloudPhotoStore } from './cloudPhotos.ts';
 import { BalanceBackedMeter, FirestoreUsageMeter, FlatAllowance, RolloverAllowance } from './usageMeter.ts';
 import { FirestoreCloudBalance } from './cloudBalance.ts';
+import { FirestoreCreditMonths } from './creditAllowance.ts';
 import { randomUUID } from 'node:crypto';
 import { FirestoreSpendGuard } from './spendGuard.ts';
 import type { FirestoreLike } from './firestoreStore.ts';
@@ -47,7 +48,7 @@ export interface WiringDeps {
   githubFetch?: typeof fetch;
   cloudBuildFetch?: typeof fetch;
 }
-export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish'> & { enabled: string[] };
+export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish'> & { enabled: string[] };
 
 function whole(env: NodeJS.ProcessEnv, name: string, dflt: number, max: number): number {
   const raw = env[name];
@@ -74,6 +75,14 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
   // Prepaid cloud balance: pays for cloud photos and downloads beyond the free monthly allowances (src/core/cloudPlan.ts).
   const balance = new FirestoreCloudBalance(db);
   out.cloudBalance = balance;
+  // Monthly cloud credits (owner model of 1 Dec 2026, src/core/credits.ts). Off until KCP_CREDITS=on; KCP_CREDIT_RULES may
+  // hold the owner's values as JSON (allowances, rates, top-ups), checked and clamped by readCreditRules.
+  if (env.KCP_CREDITS === 'on') {
+    let rules: unknown;
+    try { rules = env.KCP_CREDIT_RULES ? JSON.parse(env.KCP_CREDIT_RULES) : undefined; } catch { console.warn('KCP_CREDIT_RULES is not JSON: the default credit rules are used'); }
+    out.credits = { months: new FirestoreCreditMonths(db), rules };
+    out.enabled.push('credits');
+  }
 
   // App email. Only when Terraform sets KCP_MAIL_ENABLED (smtp_mail_enabled); the `email` admin switch must also be on
   // before anything is sent. The app password is read from Secret Manager on first send, never from the environment.

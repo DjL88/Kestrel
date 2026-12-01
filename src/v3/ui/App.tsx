@@ -39,6 +39,9 @@ import { movePlace } from './placeMotion';
 import { carryOnName, editedWhen, openAction, shortDate } from './projects';
 import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
+import { PlanSection } from './PlanSection';
+import { usePlanState } from './plans';
+import { usePlanSync } from './usePlan';
 import { RelinkCard } from './RelinkCard';
 import { SECTION_TAB, SettingsSheet, type SettingsTab } from './SettingsSheet';
 import { UsageSection } from './UsageSection';
@@ -154,6 +157,10 @@ export default function App({ engine }: { engine: V3Engine }) {
   }, [engine, namesKey]);
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
+  // Basic and Pro, credits and the Basic watermark (owner, 1 Dec 2026): behind the plans switch, off by default (plans.ts).
+  const planSync = usePlanSync(account.known ? account.profile !== null : null, online);
+  const plan = usePlanState();
+  const proSheetOn = proOn || plan.on;
   const [hintOn, setHintOn] = useState(true);
   const nameOf = greetingName(account.profile);
   const greeting = account.profile ? (nameOf ? say('welcomeBackNamed', { name: nameOf }) : T.welcomeBack) : null;
@@ -522,10 +529,11 @@ export default function App({ engine }: { engine: V3Engine }) {
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} online={online} onSignIn={() => setSheet('account')} onSignOut={signOut}
-            proOn={proOn} onPlans={() => setSheet('pro')} />} />
+            proOn={proOn} onPlans={() => setSheet('pro')}
+            plans={<PlanSection state={plan} onSignIn={() => setSheet('account')} onUpgrade={() => setSheet('pro')} onTopUp={() => setSheet('pro')} />} />} />
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
           onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
-        {proOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => setSheet(null)} onSignIn={() => setSheet('account')} />}
+        {proSheetOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => { setSheet(null); planSync.refresh(); }} onSignIn={() => setSheet('account')} />}
         <Sheet open={sheet === 'jobs'} title={T.jobsLabel} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
           <JobsList view={jobs} messages={messages.state} engine={engine} />
           <p><button type="button" className="v3-shell-button" onClick={() => openSettings()}>{T.settingsButton}</button></p>
