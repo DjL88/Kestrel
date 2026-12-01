@@ -53,6 +53,6 @@ export function useSpeciesNames(needed: boolean): SpeciesNameIndex | undefined {
 export const groupWords = (): Record<string, string> => ({
   groupPart: T.chGroupPart, groupSubject: T.chGroupSubject, groupNoSubject: T.chGroupNoSubject, groupAll: T.chGroupAll,
   groupNoCamera: T.chGroupNoCamera, groupNoLens: T.chGroupNoLens, groupPlace: T.placeNear, groupNoPlace: T.chGroupNoPlace,
-  chGroupKinds: T.chGroupKinds,
+  chGroupKinds: T.chGroupKinds, chGroupNamedOf: T.chGroupNamedOf,
   ...Object.fromEntries(SUBJECT_KINDS.map((kind) => [kindWordKey(kind), kindWord(kind)])),
 });
