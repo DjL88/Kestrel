@@ -18,12 +18,15 @@ import { fileURLToPath } from 'node:url';
 export const PARITY_JPEG_QUALITY = 92;
 
 /** `jpegColourTag`: the saved JPEG's colour tag (src/core/iccEmbed.ts readColourTag); every engine's must be 'icc'. */
-export interface ParityRow { file: string; developSha256?: string; jpegSha256?: string; jpegColourTag?: string }
+export interface ParityRow { file: string; developSha256?: string; jpegSha256?: string; jpegColourTag?: string; recoveryEv?: number; recoverySha256?: string }
 
-interface Report { engine?: string; files?: { metrics: { file: string }; facts: { developSha256?: string; jpegSha256?: string; jpegColourTag?: string } }[] }
+interface Report { engine?: string; files?: { metrics: { file: string }; facts: { developSha256?: string; jpegSha256?: string; jpegColourTag?: string; recoveryEv?: number; recoverySha256?: string } }[] }
 
 export function rowsOf(report: Report): ParityRow[] {
-  return (report.files ?? []).map((f) => ({ file: f.metrics.file, developSha256: f.facts.developSha256, jpegSha256: f.facts.jpegSha256, jpegColourTag: f.facts.jpegColourTag }));
+  return (report.files ?? []).map((f) => ({
+    file: f.metrics.file, developSha256: f.facts.developSha256, jpegSha256: f.facts.jpegSha256, jpegColourTag: f.facts.jpegColourTag,
+    recoveryEv: f.facts.recoveryEv, recoverySha256: f.facts.recoverySha256,
+  }));
 }
 
 /** Plain lines for each difference; empty when every file is the same in both. */
@@ -39,6 +42,8 @@ export function compareParity(a: ParityRow[], b: ParityRow[]): string[] {
     if (row.jpegColourTag !== 'icc' || other.jpegColourTag !== 'icc') {
       problems.push(`${row.file}: the saved JPEG must say sRGB (ICC) in both engines (WebAssembly ${row.jpegColourTag ?? 'not recorded'}, native ${other.jpegColourTag ?? 'not recorded'})`);
     }
+    if (row.recoveryEv !== other.recoveryEv) problems.push(`${row.file}: the recovery offset differs (WebAssembly ${row.recoveryEv}, native ${other.recoveryEv})`);
+    else if (row.recoverySha256 !== other.recoverySha256) problems.push(`${row.file}: the recovery develop differs`);
     byFile.delete(row.file);
   }
   for (const file of byFile.keys()) problems.push(`${file}: missing from the WebAssembly report`);
@@ -51,12 +56,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (!wasmPath || !nativePath) { console.error('usage: parity.ts <wasm report.json> <native report.json>'); process.exit(2); }
   const wasm = rowsOf(JSON.parse(readFileSync(wasmPath, 'utf8')) as Report);
   const native = rowsOf(JSON.parse(readFileSync(nativePath, 'utf8')) as Report);
-  console.log('| File | 16-bit develop (SHA-256) | Saved JPEG q' + PARITY_JPEG_QUALITY + ' (SHA-256) |\n|---|---|---|');
-  for (const row of wasm) console.log(`| ${row.file} | ${row.developSha256?.slice(0, 16)} | ${row.jpegSha256?.slice(0, 16)} |`);
+  console.log('| File | 16-bit develop (SHA-256) | Saved JPEG q' + PARITY_JPEG_QUALITY + ' (SHA-256) | Recovery develop (EV, SHA-256) |\n|---|---|---|---|');
+  for (const row of wasm) console.log(`| ${row.file} | ${row.developSha256?.slice(0, 16)} | ${row.jpegSha256?.slice(0, 16)} | ${row.recoveryEv} ${row.recoverySha256?.slice(0, 16)} |`);
   const problems = compareParity(wasm, native);
   if (problems.length) {
     console.log(`\nFAIL: native and WebAssembly differ.\n${problems.map((p) => `- ${p}`).join('\n')}\nRebuild the WebAssembly in the same change (node scripts/build-raw-wasm.mjs).`);
     process.exit(1);
   }
-  console.log(`\nPASS: native and WebAssembly give the same develop and the same saved JPEG for all ${wasm.length} files.`);
+  console.log(`\nPASS: native and WebAssembly give the same develop, the same saved JPEG and the same recovery develop for all ${wasm.length} files.`);
 }
