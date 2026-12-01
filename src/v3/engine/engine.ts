@@ -262,6 +262,9 @@ export function createV3Engine(): V3Engine {
 
   // ---------------------------------------------------------------- jobs (jobs.ts)
 
+  /** Edit states a photo ends in: it counts as done for "Editing your best". */
+  const SETTLED_EDIT = new Set<V3Photo['edit']['status']>(['ready', 'left-as-shot', 'failed']);
+
   const jobs = new Map<string, V3Job>();
   /** What each derived job follows: an import's photos, or the photos "editing your best" was asked to edit. */
   const jobPhotos = new Map<string, { ids: string[]; admitted: boolean }>();
@@ -285,7 +288,10 @@ export function createV3Engine(): V3Engine {
         next = importReceipt({ ...job, total: follow.admitted ? follow.ids.length : job.total }, photos, at);
         if (!follow.admitted) next = { ...next, status: 'running', endedAt: null };
       } else {
-        next = editReceipt({ ...job, total: follow.ids.length }, photos, at);
+        // A photo taken out of the picks before it was edited is no longer part of the job (it would never finish).
+        const kept = photos.filter((p) => p.picked || SETTLED_EDIT.has(p.edit.status));
+        if (kept.length !== photos.length) follow.ids = kept.map((p) => p.id);
+        next = editReceipt({ ...job, total: follow.ids.length }, kept, at);
         if (next.status === 'running' && editPaused) next = { ...next, status: 'paused' };
         // Said, not hidden: editing your best waits while the person looks closely at a photo, or behind an export.
         if (next.status === 'running') {
@@ -1732,6 +1738,19 @@ export function createV3Engine(): V3Engine {
 
   const preparing = (rec: Rec) => rec.photo.edit.status === 'developing' || rec.photo.edit.status === 'editing';
 
+  /**
+   * End a running "Editing your best" job with only the photos it finished (its receipt counts those); a job that
+   * finished none is let go without a receipt. Its waiting photos are the next job's.
+   */
+  const endEditJobAsItStands = (job: V3Job) => {
+    const follow = jobPhotos.get(job.id);
+    const settled = (follow?.ids ?? []).map((pid) => byId.get(pid)?.photo).filter((p): p is V3Photo => !!p && SETTLED_EDIT.has(p.edit.status));
+    if (editJobId === job.id) editJobId = null;
+    if (!settled.length) { jobs.delete(job.id); jobPhotos.delete(job.id); changed(); return; }
+    jobPhotos.set(job.id, { ids: settled.map((p) => p.id), admitted: true });
+    putJob(editReceipt({ ...job, total: settled.length }, settled, Date.now()));
+  };
+
   const editPicks = (options?: { auto?: boolean }) => {
     const auto = options?.auto !== false;
     autoByDefault = auto;
@@ -1763,18 +1782,16 @@ export function createV3Engine(): V3Engine {
     const order = (id: string) => byId.get(id)?.order ?? 0;
     const ids = editOrder(picks.map((rec) => rec.photo), order);
     if (ids.length) {
-      // One "Editing your best" job: a new call while one runs adds to it.
+      // Each call is its own "Editing your best" job, counting exactly what it asked for (owner, 1 Dec: one photo chosen
+      // said "1 of 2", and new work piled into a job that had finished). One still running ends here with what it really
+      // edited; its photos still waiting move to the new job.
       const running = editJobId ? jobs.get(editJobId) : undefined;
-      if (running && !isFinished(running)) {
-        const follow = jobPhotos.get(running.id)!;
-        for (const id of ids) if (!follow.ids.includes(id)) follow.ids.push(id);
-      } else {
-        const jobId = `j${(nextJobId += 1)}`;
-        editJobId = jobId;
-        editPaused = false;
-        jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
-        jobPhotos.set(jobId, { ids: [...ids], admitted: true });
-      }
+      if (running && !isFinished(running)) endEditJobAsItStands(running);
+      const jobId = `j${(nextJobId += 1)}`;
+      editJobId = jobId;
+      editPaused = false;
+      jobs.set(jobId, newJob(jobId, 'edit-best', null, ids.length, Date.now()));
+      jobPhotos.set(jobId, { ids: [...ids], admitted: true });
     }
     for (const id of ids) queueEdit(byId.get(id) as Rec, false);
   };
