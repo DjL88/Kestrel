@@ -200,20 +200,35 @@ export interface HalfDevelopHost {
 type HalfRunner = (id: string, signal: AbortSignal) => Promise<unknown>;
 
 /** The service's `/v1/about`, asked once a minute at most while cloud processing is on. */
-export interface AboutCache { get(): ProcessingServiceAbout | null; refresh(): void }
+export interface AboutCache {
+  get(): ProcessingServiceAbout | null;
+  refresh(): void;
+  /** Resolves once the service has answered for the current address, or after `timeoutMs` (never waits longer). */
+  ready(timeoutMs: number): Promise<ProcessingServiceAbout | null>;
+}
 
 export function createAboutCache(endpoint: () => string | null, ask: (endpoint: string) => Promise<ProcessingServiceAbout | null>, now: () => number = Date.now, everyMs = 60_000): AboutCache {
   let value: ProcessingServiceAbout | null = null;
   let askedAt = -Infinity;
   let askedFor: string | null = null;
-  let asking = false;
+  let asking: Promise<void> | null = null;
+  const get = () => (askedFor === endpoint() ? value : null);
+  const refresh = () => {
+    const at = endpoint();
+    if (!at || asking || (askedFor === at && now() - askedAt < everyMs)) return;
+    askedAt = now();
+    asking = ask(at).then((about) => { askedFor = at; value = about; }, () => { askedFor = at; value = null; }).finally(() => { asking = null; });
+  };
   return {
-    get: () => (askedFor === endpoint() ? value : null),
-    refresh() {
-      const at = endpoint();
-      if (!at || asking || (askedFor === at && now() - askedAt < everyMs)) return;
-      asking = true; askedAt = now();
-      void ask(at).then((about) => { askedFor = at; value = about; }, () => { askedFor = at; value = null; }).finally(() => { asking = false; });
+    get, refresh,
+    async ready(timeoutMs) {
+      if (askedFor === endpoint()) return get();
+      refresh();
+      if (!asking) return get();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([asking, new Promise<void>((resolve) => { timer = setTimeout(resolve, timeoutMs); })]);
+      clearTimeout(timer);
+      return get();
     },
   };
 }
@@ -225,6 +240,9 @@ export function createAboutCache(endpoint: () => string | null, ask: (endpoint: 
  * for and this photo runs here now (a background stage never waits for, or sends without, a confirmation). Any failure
  * also runs here. The answer is the same shape either way, so the pipeline cannot tell where it ran.
  */
+/** The longest a photo waits for the service's first `/v1/about` answer before it is routed. */
+export const ABOUT_WAIT_MS = 3_000;
+
 export function withHybridHalfDevelop(device: HalfRunner | undefined, host: HalfDevelopHost, about: AboutCache, deps: {
   connectivity?: () => Connectivity; ledger?: HybridLedger; settings?: typeof readProcessingSettings; token?: () => string | null;
   consents?: StageConsents; fetch?: typeof fetch;
@@ -242,7 +260,12 @@ export function withHybridHalfDevelop(device: HalfRunner | undefined, host: Half
     const connectivity = connectivityOf();
     // Not even the service's description is asked for while there is no connection.
     const link = connectivity.snapshot();
-    if (link.online && link.service !== 'unreachable') about.refresh();
+    // The first background photos wait briefly (never more than ABOUT_WAIT_MS) for the service's first answer, so a slow answer does
+    // not route them as if there were no service. Later ones only refresh in the background.
+    if (link.online && link.service !== 'unreachable') {
+      // The photo on screen never waits on the network.
+      if (about.get() || host.onScreen(id)) about.refresh(); else await about.ready(ABOUT_WAIT_MS);
+    }
     const item = { id, bytes: file.size, megapixels: host.megapixelsOf(id), isRaw: true, onScreen: host.onScreen(id) };
     const context = (consent: boolean): RouteContext => {
       const switches = cloudStageSwitches(settingsOf());
