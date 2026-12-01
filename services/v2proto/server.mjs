@@ -172,9 +172,9 @@ const server = createServer(async (req, res) => {
   let decoded;
   try { decoded = decodeURIComponent(pathname.slice(rootPath.length)); } catch { send(res, 400, 'Bad path'); return; }
   if (decoded.includes('\\') || decoded.includes('\0')) { send(res, 400, 'Bad path'); return; }
-  // /V2Proto/ is V2; /V2Proto/v3 and /V2Proto/v3/ are InFlight V3 (v3.html, from the same build). Any other folder path
-  // (for example /V2Proto/swipe/) opens that folder's index.html.
-  const pages = { '': 'v2-proto.html', '/': 'v2-proto.html', '/v3': 'v3.html', '/v3/': 'v3.html' };
+  // InFlight is V3 only (src/core/appEntry.ts): /V2Proto/ and the older /V2Proto/v3 links are both InFlight V3 (v3.html).
+  // Any other folder path (for example /V2Proto/swipe/) opens that folder's index.html.
+  const pages = { '': 'v3.html', '/': 'v3.html', '/v3': 'v3.html', '/v3/': 'v3.html' };
   const requested = Object.hasOwn(pages, decoded) ? pages[decoded] : decoded.endsWith('/') ? decoded.replace(/^\//, '') + 'index.html' : decoded.replace(/^\//, '');
   const file = resolve(root, requested);
   if (!file.startsWith(root + sep)) { send(res, 403, 'Forbidden'); return; }
