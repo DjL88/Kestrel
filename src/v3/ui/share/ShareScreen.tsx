@@ -66,6 +66,7 @@ import '@fontsource/lora/latin-700.css';
 import '@fontsource/oswald/latin-400.css';
 import '@fontsource/oswald/latin-700.css';
 import '@fontsource/caveat/latin-400.css';
+import { ClientPicks } from './ClientPicks';
 import '@fontsource/caveat/latin-700.css';
 
 type Mode = 'formats' | 'carousel' | 'collage' | 'video';
@@ -329,6 +330,8 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent, proje
           <Icon name="export" size={16} /> {T.saveAgain}
         </button>
       )}
+      {/* Export › Send to a client for picks (Pro): shown only when the server offers it. */}
+      {mode === 'formats' && <ClientPicks engine={engine} photos={picks} defaultName={T.clientDefaultName} />}
       {job && (mode === 'formats' || mode === 'carousel') && (
         <div className="v3-share-progress" role="status" data-testid="v3-share-progress">
           <progress className="v3-progress" max={Math.max(1, job.total)} value={job.done} aria-label={say('saveProgress', { done: job.done, total: job.total })} />

@@ -45,6 +45,7 @@ import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
 import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
+import { clientPicksWords } from './clientPicksWords';
 import { accountMenu } from './accountMenu';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
@@ -440,4 +441,6 @@ export const source = {
   ...accountMenu,
   // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
   ...shareSplit,
+  // Export › Send to a client for picks (Pro).
+  ...clientPicksWords,
 };
