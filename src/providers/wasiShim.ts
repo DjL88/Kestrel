@@ -91,6 +91,17 @@ interface RawExports {
   kr_encode_jpeg16?(pointer: number, length: number, quality: number): number;
   kr_result_pointer(): number;
   kr_result_len(): number;
+  /** The half develop with the frame settings the detail view's region develop needs; binaries before it don't have these. */
+  kr_develop16_half_settled?(pointer: number, length: number): number;
+  kr_settings_pointer?(): number;
+  kr_settings_len?(): number;
+  kr_region_open?(pointer: number, length: number, settings: number, settingsLength: number): number;
+  kr_region?(x: number, y: number, width: number, height: number): number;
+  kr_region_x?(): number;
+  kr_region_y?(): number;
+  kr_region_close?(): void;
+  kr_region_width?(): number;
+  kr_region_height?(): number;
 }
 
 export type WasmSensorMode = 'nikon-he' | 'nikon-he-star' | 'other' | 'need-more';
@@ -101,6 +112,18 @@ export interface HalfDevelop {
   picture: Uint8Array;
   /** The full develop's width and height; null only from a binary too old to say. */
   fullSize: { width: number; height: number } | null;
+  /**
+   * What the develop settled for the whole frame (its look), for the detail view's region develop (`regionOpen`); null
+   * for sensors the region develop doesn't cover, and from binaries before it.
+   */
+  settings: Uint8Array | null;
+}
+
+/** One region of the full-size develop: the picture (`develop16`'s layout) and where its top-left sits on the full picture. */
+export interface RegionPicture {
+  picture: Uint8Array;
+  x: number;
+  y: number;
 }
 
 /** Width and height from the head of a 16-bit picture (u32 each, little-endian). */
@@ -123,6 +146,19 @@ export interface RawWasm {
    * develop doesn't cover (and binaries built before it) give the full size. Also says the full develop's size.
    */
   develop16Half(file: Uint8Array): HalfDevelop;
+  /** This binary develops regions for the detail view (`regionOpen`, `region`). */
+  canRegion(): boolean;
+  /**
+   * Open a photo for the detail view: decode it once, with the settings from `develop16Half`. Returns the settings to
+   * keep (with the frame's noise, read now). Rejects in plain words where the region develop doesn't apply.
+   */
+  regionOpen(file: Uint8Array, settings: Uint8Array): Uint8Array;
+  /** The region (x, y, width, height) of the open photo's upright full-size develop, clipped to the picture. */
+  region(x: number, y: number, width: number, height: number): RegionPicture;
+  /** The open photo's upright full-size width and height (0 x 0 when none is open). */
+  regionSize(): { width: number; height: number };
+  /** Let the open photo go. */
+  regionClose(): void;
   sensorMode(prefix: Uint8Array, fileLength: number): WasmSensorMode;
   /**
    * InFlight's JPEG of a 16-bit picture (`develop16`'s layout) at quality 1..100: the same bytes as
@@ -214,13 +250,30 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
       // A binary built before the half develop gives the full one, whose own size is the full size.
       if (!raw.kr_develop16_half) {
         const picture = run(file, (pointer, length) => raw.kr_develop16(pointer, length));
-        return { picture, fullSize: pictureSize(picture) };
+        return { picture, fullSize: pictureSize(picture), settings: null };
       }
-      const picture = run(file, (pointer, length) => raw.kr_develop16_half!(pointer, length));
+      const settled = raw.kr_develop16_half_settled;
+      const picture = run(file, (pointer, length) => (settled ? settled(pointer, length) : raw.kr_develop16_half!(pointer, length)));
       const width = raw.kr_full_width?.() ?? 0;
       const height = raw.kr_full_height?.() ?? 0;
-      return { picture, fullSize: width > 0 && height > 0 ? { width, height } : null };
+      const settingsLength = settled ? raw.kr_settings_len?.() ?? 0 : 0;
+      const settings = settingsLength > 0 ? new Uint8Array(raw.memory.buffer, raw.kr_settings_pointer!(), settingsLength).slice() : null;
+      return { picture, fullSize: width > 0 && height > 0 ? { width, height } : null, settings };
     },
+    canRegion: () => typeof raw.kr_region_open === 'function' && typeof raw.kr_region === 'function',
+    regionOpen(file, settings) {
+      if (!raw.kr_region_open) throw new Error('This build develops the whole picture for the detail view.');
+      return run(file, (pointer, length) => withInput(settings, (settingsPointer) => raw.kr_region_open!(pointer, length, settingsPointer, settings.length)));
+    },
+    region(x, y, width, height) {
+      if (!raw.kr_region) throw new Error('This build develops the whole picture for the detail view.');
+      const status = raw.kr_region(x >>> 0, y >>> 0, width >>> 0, height >>> 0);
+      const output = result();
+      if (status !== 0) throw new Error(new TextDecoder().decode(output) || 'This part of the photo could not be developed.');
+      return { picture: output, x: raw.kr_region_x?.() ?? x, y: raw.kr_region_y?.() ?? y };
+    },
+    regionSize: () => ({ width: raw.kr_region_width?.() ?? 0, height: raw.kr_region_height?.() ?? 0 }),
+    regionClose: () => raw.kr_region_close?.(),
     memoryBytes: () => raw.memory.buffer.byteLength,
     encodeJpeg16(picture, quality) {
       return encodeInto(picture.length, quality, (pointer) => new Uint8Array(raw.memory.buffer, pointer, picture.length).set(picture));

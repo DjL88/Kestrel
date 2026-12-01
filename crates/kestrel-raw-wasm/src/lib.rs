@@ -94,20 +94,115 @@ pub unsafe extern "C" fn kr_develop16_half(pointer: *const u8, len: usize) -> u3
     }
 }
 
-/// Encode a 16-bit picture (`kestrel_raw::rgb16_bytes` layout) as InFlight's JPEG at `quality` 1..100: the same bytes
-/// on every platform (`kestrel_raw::jpeg_encode`, natively `inflight-jpeg`, and src/core/jpegEncode.ts). Returns 0 with
-/// the JPEG as the result, or 1 with a plain-English message as the result.
+/// The frame settings the last `kr_develop16_half_settled` measured (`kestrel_raw::FrameSettings::to_bytes`), empty when it
+/// had none (a sensor the region develop doesn't cover) or failed.
+static SETTINGS: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+/// The detail view's open photo (`kr_region_open`): the decoded file, kept between regions.
+static REGION: Mutex<Option<kestrel_raw::RegionDevelop>> = Mutex::new(None);
+/// Where the last `kr_region` picture sits on the upright full-size picture: x, y.
+static REGION_AT: Mutex<(u32, u32)> = Mutex::new((0, 0));
+
+/// `kr_develop16_half`, also keeping the frame settings the detail view's region develop needs (`kr_settings_*`).
 ///
 /// # Safety
 /// `pointer` must point to `len` initialised bytes from `kr_alloc`.
 #[no_mangle]
-pub unsafe extern "C" fn kr_encode_jpeg16(pointer: *const u8, len: usize, quality: u32) -> u32 {
+pub unsafe extern "C" fn kr_develop16_half_settled(pointer: *const u8, len: usize) -> u32 {
     let bytes = std::slice::from_raw_parts(pointer, len);
     keep(Vec::new());
-    match kestrel_raw::jpeg_encode::encode_rgb16_bytes(bytes, quality) {
-        Ok(jpeg) => { keep(jpeg); 0 }
+    keep_full_size((0, 0));
+    if let Ok(mut slot) = SETTINGS.lock() { slot.clear(); }
+    match kestrel_raw::develop_rgb16_half_settled(bytes) {
+        Ok((picture, full, settings)) => {
+            let out = kestrel_raw::rgb16_bytes(&picture);
+            drop(picture);
+            keep(out);
+            keep_full_size(full);
+            if let (Some(settings), Ok(mut slot)) = (settings, SETTINGS.lock()) { *slot = settings.to_bytes(); }
+            0
+        }
         Err(message) => { keep(message.into_bytes()); 1 }
     }
+}
+
+/// Where the last frame settings start (`kr_develop16_half_settled`).
+#[no_mangle]
+pub extern "C" fn kr_settings_pointer() -> *const u8 {
+    SETTINGS.lock().map(|slot| slot.as_ptr()).unwrap_or(std::ptr::null())
+}
+
+/// How long the last frame settings are (0: none).
+#[no_mangle]
+pub extern "C" fn kr_settings_len() -> usize {
+    SETTINGS.lock().map(|slot| slot.len()).unwrap_or(0)
+}
+
+/// Open a photo for the detail view: decode the file at `pointer..pointer+len` once, with the frame settings at
+/// `settings..settings+settings_len` (from `kr_develop16_half_settled`, or this call's own result last time). Returns 0
+/// with the settings to keep (now with the frame's noise) as the result, or 1 with a plain-English message (then
+/// develop the whole picture instead). Replaces any photo opened before.
+///
+/// # Safety
+/// `pointer` and `settings` must point to `len` and `settings_len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_region_open(pointer: *const u8, len: usize, settings: *const u8, settings_len: usize) -> u32 {
+    if let Ok(mut slot) = REGION.lock() { *slot = None; }
+    keep(Vec::new());
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    let Some(settings) = kestrel_raw::FrameSettings::from_bytes(std::slice::from_raw_parts(settings, settings_len)) else {
+        keep(b"The detail view's settings for this photo could not be read.".to_vec());
+        return 1;
+    };
+    match kestrel_raw::RegionDevelop::open(bytes, settings) {
+        Ok(session) => {
+            keep(session.settings().to_bytes());
+            if let Ok(mut slot) = REGION.lock() { *slot = Some(session); }
+            0
+        }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
+}
+
+/// Develop the region (x, y, w, h) of the open photo's upright full-size picture (`kr_region_open`). Returns 0 with the
+/// picture as the result (`kr_develop16`'s layout; it covers `kr_region_x`, `kr_region_y` and its own size, clipped to
+/// the picture), or 1 with a plain-English message.
+#[no_mangle]
+pub extern "C" fn kr_region(x: u32, y: u32, w: u32, h: u32) -> u32 {
+    keep(Vec::new());
+    let Ok(slot) = REGION.lock() else { keep(b"The detail view is busy.".to_vec()); return 1 };
+    let Some(session) = slot.as_ref() else { keep(b"No photo is open for the detail view.".to_vec()); return 1 };
+    match session.region((x, y, w, h)) {
+        Ok((picture, got)) => {
+            let out = kestrel_raw::rgb16_bytes(&picture);
+            drop(picture);
+            if let Ok(mut at) = REGION_AT.lock() { *at = (got.0, got.1); }
+            keep(out);
+            0
+        }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
+}
+
+/// Where the last `kr_region` picture's left edge sits on the full-size picture.
+#[no_mangle]
+pub extern "C" fn kr_region_x() -> u32 { REGION_AT.lock().map(|at| at.0).unwrap_or(0) }
+
+/// Where the last `kr_region` picture's top edge sits on the full-size picture.
+#[no_mangle]
+pub extern "C" fn kr_region_y() -> u32 { REGION_AT.lock().map(|at| at.1).unwrap_or(0) }
+
+/// The open photo's upright full-size width (`kr_region_open`); 0 when none is open.
+#[no_mangle]
+pub extern "C" fn kr_region_width() -> u32 { REGION.lock().ok().and_then(|s| s.as_ref().map(|r| r.size().0)).unwrap_or(0) }
+
+/// The open photo's upright full-size height; 0 when none is open.
+#[no_mangle]
+pub extern "C" fn kr_region_height() -> u32 { REGION.lock().ok().and_then(|s| s.as_ref().map(|r| r.size().1)).unwrap_or(0) }
+
+/// Let the open photo go (its decoded sensor data is the largest thing the detail view keeps).
+#[no_mangle]
+pub extern "C" fn kr_region_close() {
+    if let Ok(mut slot) = REGION.lock() { *slot = None; }
 }
 
 /// The full develop's width for the last `kr_develop16_half`; 0 when it failed or none has run.
@@ -158,4 +253,20 @@ pub extern "C" fn kr_result_len() -> usize {
 #[no_mangle]
 pub extern "C" fn kr_look_version() -> u32 {
     kestrel_raw::scene_develop::LOOK_VERSION
+}
+
+/// Encode a 16-bit picture (`kestrel_raw::rgb16_bytes` layout) as InFlight's JPEG at `quality` 1..100: the same bytes
+/// on every platform (`kestrel_raw::jpeg_encode`, natively `inflight-jpeg`, and src/core/jpegEncode.ts). Returns 0 with
+/// the JPEG as the result, or 1 with a plain-English message as the result.
+///
+/// # Safety
+/// `pointer` must point to `len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_encode_jpeg16(pointer: *const u8, len: usize, quality: u32) -> u32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    keep(Vec::new());
+    match kestrel_raw::jpeg_encode::encode_rgb16_bytes(bytes, quality) {
+        Ok(jpeg) => { keep(jpeg); 0 }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
 }

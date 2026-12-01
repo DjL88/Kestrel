@@ -1,5 +1,5 @@
 import { createOffThreadSession, type ModelInput, type ModelTensor, type OffThreadSession } from './offThreadSession';
-import { createModelSession } from './nativeSession';
+import { createModelSession, isNativeSession } from './nativeSession';
 import { ortPlanForHeavyWorker } from './ortRuntime';
 import { SAM21_EXTERNAL_DATA, SAM21_TINY } from '../core/optionalModels';
 import { samMaskSize, type SamBox, type SamMask, type SamPrompt } from '../core/efficientSam';
@@ -36,22 +36,23 @@ export async function removeSam2(): Promise<void> {
 function load(): Promise<Loaded> {
   loading ??= (async () => {
     const read = (role: string) => readOptionalModelFile(SAM21_TINY, role);
-    const [decoder, decoderData] = await Promise.all([read('decoder'), read('decoderdata')]);
     // A worker that stops after loading drops both sessions, so the next reading or tap starts fresh ones.
     const onLost = () => { loading = null; encodings.clear(); };
     const [enc, dec] = await Promise.all([
       // The encoder (the slow step, about 11 s a photo on one WebAssembly thread) runs natively in the desktop app, about
       // ten times faster (src/providers/nativeSession.ts); elsewhere, or if that cannot open, in its own worker on threads
       // from the core budget where the page is cross-origin isolated (one thread if they cannot start).
-      // The decoder stays in its worker: each tap would otherwise send the 16 MB reading across, and it takes 0.3 s.
       createModelSession(`${SAM21_TINY.id}.encoder`, { model: SAM21_TINY, graph: 'encoder', external: [{ role: 'encoderdata', path: SAM21_EXTERNAL_DATA.encoder.path }] }, read,
         async () => createOffThreadSession(`${SAM21_TINY.id}.encoder`, await read('encoder'), {
           onLost, onThisThreadFallback: false, externalData: [{ path: SAM21_EXTERNAL_DATA.encoder.path, data: await read('encoderdata') }],
           plan: ortPlanForHeavyWorker(),
         })),
-      createOffThreadSession(`${SAM21_TINY.id}.decoder`, decoder, {
-        onLost, outputs: ['iou_scores', 'pred_masks', 'object_score_logits'], externalData: [{ path: SAM21_EXTERNAL_DATA.decoder.path, data: decoderData }],
-      }),
+      // The decoder too, natively in the desktop app: the encoder's reading stays on the native side, so each tap sends
+      // only its points (measured: about 30 ms a tap on 4 threads, against 0.25-0.3 s in the worker).
+      createModelSession(`${SAM21_TINY.id}.decoder`, { model: SAM21_TINY, graph: 'decoder', external: [{ role: 'decoderdata', path: SAM21_EXTERNAL_DATA.decoder.path }] }, read,
+        async () => createOffThreadSession(`${SAM21_TINY.id}.decoder`, await read('decoder'), {
+          onLost, outputs: DECODER_OUTPUTS, externalData: [{ path: SAM21_EXTERNAL_DATA.decoder.path, data: await read('decoderdata') }],
+        }), { outputs: DECODER_OUTPUTS }),
     ]);
     return { encoder: enc, decoder: dec };
   })().catch((error) => {
@@ -68,7 +69,11 @@ function load(): Promise<Loaded> {
  */
 export const KEPT_ENCODINGS = 3;
 type Embeddings = Record<'image_embeddings.0' | 'image_embeddings.1' | 'image_embeddings.2', ModelTensor>;
-interface Encoding { embeddings: Embeddings; mask: { w: number; h: number } }
+/** `nativeKey`: the reading is also kept on the native side under this key (both sessions native), so taps refer to it. */
+interface Encoding { embeddings: Embeddings; mask: { w: number; h: number }; nativeKey?: string }
+const DECODER_OUTPUTS = ['iou_scores', 'pred_masks', 'object_score_logits'];
+const EMBEDDINGS = ['image_embeddings.0', 'image_embeddings.1', 'image_embeddings.2'] as const;
+let nativeReadings = 0;
 const encodings = new Map<string, Encoding>();
 const pending = new Map<string, Promise<Encoding>>();
 
@@ -80,11 +85,16 @@ async function encodeInput(key: string, mask: { w: number; h: number }, input: (
   const running = pending.get(key);
   if (running) return running;
   const job = (async () => {
-    const { encoder } = await load();
-    const out = await encoder.run({ pixel_values: { data: input(), dims: [1, 3, SAM2_INPUT, SAM2_INPUT] } });
+    const { encoder, decoder } = await load();
+    const feeds = { pixel_values: { data: input(), dims: [1, 3, SAM2_INPUT, SAM2_INPUT] } };
+    // Both native: the reading is kept there too (a new key per reading), and still comes back once for any fallback.
+    const nativeKey = isNativeSession(encoder) && isNativeSession(decoder) ? `sam21-reading-${(nativeReadings += 1)}` : undefined;
+    const out = nativeKey && isNativeSession(encoder)
+      ? await encoder.runNative(feeds, { keep: { key: nativeKey, outputs: EMBEDDINGS } })
+      : await encoder.run(feeds);
     const e0 = out['image_embeddings.0'], e1 = out['image_embeddings.1'], e2 = out['image_embeddings.2'];
     if (!e0 || !e1 || !e2) throw new Error('The subject outline model returned an unexpected result.');
-    const encoding = { embeddings: { 'image_embeddings.0': e0, 'image_embeddings.1': e1, 'image_embeddings.2': e2 }, mask };
+    const encoding: Encoding = { embeddings: { 'image_embeddings.0': e0, 'image_embeddings.1': e1, 'image_embeddings.2': e2 }, mask, ...(nativeKey ? { nativeKey } : {}) };
     encodings.set(key, encoding);
     while (encodings.size > KEPT_ENCODINGS) encodings.delete(encodings.keys().next().value as string);
     return encoding;
@@ -97,14 +107,23 @@ async function decode(encoding: Encoding, prompt: SamPrompt, size: { w: number; 
   const feeds = sam2Points(prompt, size);
   if (!feeds) return null;
   const { decoder } = await load();
-  const inputs: Record<string, ModelInput> = {
-    ...encoding.embeddings,
+  const points: Record<string, ModelInput> = {
     input_points: { data: feeds.points, dims: [1, 1, feeds.count, 2] },
     input_labels: { data: feeds.labels, dims: [1, 1, feeds.count] },
     // A box is sent as its two corner points (labels 2 and 3): the same answer as the box input, measured.
     input_boxes: { data: new Float32Array(0), dims: [1, 0, 4] },
   };
-  return readSam2Answer(await decoder.run(inputs));
+  if (encoding.nativeKey && isNativeSession(decoder)) {
+    const key = encoding.nativeKey;
+    try {
+      // Only the points cross: the reading is the one kept on the native side.
+      return readSam2Answer(await decoder.runNative({ ...Object.fromEntries(EMBEDDINGS.map((name) => [name, { kept: key, output: name }])), ...points }));
+    } catch (problem) {
+      if (!/not kept/.test(String((problem as Error)?.message ?? problem))) throw problem;
+      // Let go there (an older photo pushed it out): sent with this tap instead, as before.
+    }
+  }
+  return readSam2Answer(await decoder.run({ ...encoding.embeddings, ...points }));
 }
 
 type Source = HTMLImageElement | HTMLCanvasElement | ImageBitmap;

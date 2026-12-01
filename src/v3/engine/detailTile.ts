@@ -12,7 +12,7 @@
  */
 import type { PhotoEdit } from '../../core/photoEdits';
 import {
-  editStageKey, editStageRgb16Threaded, finishStageRgb16, finishTileMargin, finishTileSafe, type DenoiseThreads, type Rgb16Image,
+  editStageKey, editStageRgb16Threaded, finishStageRgb16, finishTileMargin, finishTileSafe, type DenoiseThreads, type Rgb16Image, type StagePlace,
 } from '../../core/master16';
 import { DEFAULT_FRAMING, lensCentre } from '../../core/photoFraming';
 import type { V3PixelRect } from '../contract';
@@ -51,8 +51,8 @@ export function cropRgb16(image: Rgb16Image, rect: V3PixelRect): Rgb16Image {
 }
 
 /** One tile of a staged picture, finished alone with enough context to equal the whole render (finishTileSafe only). */
-export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect): Rgb16Image {
-  const edge = Math.max(stage.width, stage.height);
+export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRect, imageEdge = Math.max(stage.width, stage.height)): Rgb16Image {
+  const edge = imageEdge;
   const margin = finishTileMargin(recipe, edge);
   const outer = clipRect(stage.width, stage.height, { x: rect.x - margin, y: rect.y - margin, width: rect.width + 2 * margin, height: rect.height + 2 * margin })!;
   const piece = cropRgb16(stage, outer);
@@ -61,9 +61,23 @@ export function finishTile(stage: Rgb16Image, recipe: PhotoEdit, rect: V3PixelRe
 }
 
 /** Stage a full-size picture in place for detail tiles, the own denoise on `threads` when there are any; returns its stage key. */
-export async function stageFull(picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads = async () => null): Promise<string> {
-  await editStageRgb16Threaded(picture, recipe, lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0), threads);
+export async function stageFull(picture: Rgb16Image, recipe: PhotoEdit, threads: DenoiseThreads = async () => null, region?: DetailRegion): Promise<string> {
+  const lens = region ? lensCentre(region.fullWidth, region.fullHeight, DEFAULT_FRAMING, 0) : lensCentre(picture.width, picture.height, DEFAULT_FRAMING, 0);
+  await editStageRgb16Threaded(picture, recipe, lens, threads, region ? placeOf(region, picture) : undefined);
   return editStageKey(recipe);
+}
+
+/**
+ * Where a detail session's picture sits when it is a region of the full-size develop (regionDetail.ts), not all of it:
+ * its top-left on the full picture, and the full picture's size.
+ */
+export interface DetailRegion { x: number; y: number; fullWidth: number; fullHeight: number }
+
+function placeOf(region: DetailRegion, picture: Rgb16Image): StagePlace {
+  return {
+    view: { x: region.x / region.fullWidth, y: region.y / region.fullHeight, w: picture.width / region.fullWidth, h: picture.height / region.fullHeight },
+    aspect: region.fullHeight / region.fullWidth,
+  };
 }
 
 const recipeKey = (recipe: PhotoEdit) => JSON.stringify(recipe);
@@ -78,22 +92,38 @@ export class DetailSession {
   /** Finishes run (tile or whole), for tests and the speed marks. */
   finishes = 0;
 
-  constructor(readonly id: string, private readonly stage: Rgb16Image, readonly stageKey: string) {}
+  /**
+   * `region`: the stage is that region of the full-size develop (regionDetail.ts); tiles are asked for and returned in the
+   * full picture's pixels, and only tile-safe recipes are finished (the region path is used for no others).
+   */
+  constructor(readonly id: string, private readonly stage: Rgb16Image, readonly stageKey: string, readonly region: DetailRegion | null = null) {}
 
-  get width(): number { return this.stage.width; }
-  get height(): number { return this.stage.height; }
+  get width(): number { return this.region?.fullWidth ?? this.stage.width; }
+  get height(): number { return this.region?.fullHeight ?? this.stage.height; }
 
-  tiles(recipe: PhotoEdit, rects: readonly V3PixelRect[]): { rect: V3PixelRect; picture: Rgb16Image }[] | null {
+  /** The full picture's rectangle this session's stage holds. */
+  get holds(): V3PixelRect { return { x: this.region?.x ?? 0, y: this.region?.y ?? 0, width: this.stage.width, height: this.stage.height }; }
+
+  /**
+   * Tiles of the picture, or null when the stage no longer matches the recipe (develop again), or 'outside' when a region
+   * session doesn't hold one of them (develop the region around them).
+   */
+  tiles(recipe: PhotoEdit, rects: readonly V3PixelRect[], covers: (rects: readonly V3PixelRect[]) => boolean = () => true): { rect: V3PixelRect; picture: Rgb16Image }[] | null | 'outside' {
     if (editStageKey(recipe) !== this.stageKey) return null;
+    if (this.region && (!finishTileSafe(recipe) || !covers(rects))) return 'outside';
     const key = recipeKey(recipe);
+    const ox = this.region?.x ?? 0, oy = this.region?.y ?? 0;
     const out: { rect: V3PixelRect; picture: Rgb16Image }[] = [];
     for (const asked of rects) {
-      const rect = clipRect(this.stage.width, this.stage.height, asked);
+      const rect = clipRect(this.width, this.height, asked);
       if (!rect) continue;
       const cacheKey = `${key}|${rect.x},${rect.y},${rect.width},${rect.height}`;
       let picture = this.cache.get(cacheKey);
       if (picture) {
         this.cache.delete(cacheKey);
+      } else if (this.region) {
+        picture = finishTile(this.stage, recipe, { ...rect, x: rect.x - ox, y: rect.y - oy }, Math.max(this.width, this.height));
+        this.finishes += 1;
       } else if (finishTileSafe(recipe)) {
         picture = finishTile(this.stage, recipe, rect);
         this.finishes += 1;
