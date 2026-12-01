@@ -1,8 +1,11 @@
 /**
  * The V3 engine's one-at-a-time lock for full-size pictures, served by priority (heavyLock.test.ts).
  *
- * One slot: a full-size develop, export or 100% stage runs alone. Waiters are served by class (lowest first), then by
- * arrival. A running job is never pre-empted. The slot is released when the job settles, whether it resolved or threw
+ * One slot by default: a full-size develop, export or 100% stage runs alone. With more slots (`resize`, sized by the V3
+ * develop pool from the one budget, src/core/v3LaneBudget.ts `developPoolSize`), that many run side by side, each on its
+ * own decoder worker. Waiters are served by class (lowest first), then by arrival, whenever a slot comes free, so the
+ * photo on screen and the 100% stage never wait longer than the first running job to finish, however many slots there
+ * are (with one slot, that was the one running job). A running job is never pre-empted. The slot is released when the job settles, whether it resolved or threw
  * (a job's own time limit ends it with a throw). A hold keeps the slot until its release is called: the 100% detail
  * stage lives that long. A waiter may give its class as a getter, read each time the slot is handed on: the edit pump asks
  * for whichever photo is at the head of its queue when the slot comes free, so a photo put on screen while it waits is
@@ -36,8 +39,14 @@ export interface HeavyLock {
   hold(cls: HeavyRank): Promise<() => void>;
   /** How many are waiting for the slot. */
   waiting(): number;
-  /** Whether the slot is taken. */
+  /** Whether any slot is taken. */
   busy(): boolean;
+  /** Slots taken now. */
+  taken(): number;
+  /** Slots from now on (at least 1). A running job is never stopped; a smaller size takes effect as jobs finish. */
+  resize(slots: number): void;
+  /** Slots now. */
+  slots(): number;
 }
 
 interface Waiter {
@@ -46,20 +55,26 @@ interface Waiter {
   grant: () => void;
 }
 
-export function createHeavyLock(): HeavyLock {
+const slotCount = (slots: number) => (Number.isFinite(slots) && slots >= 1 ? Math.floor(slots) : 1);
+
+export function createHeavyLock(initialSlots = 1): HeavyLock {
   const waiters: Waiter[] = [];
-  let taken = false;
+  let taken = 0;
+  let size = slotCount(initialSlots);
   let arrivals = 0;
 
   const next = () => {
-    if (taken || !waiters.length) return;
+    while (taken < size && waiters.length) grantBest();
+  };
+
+  const grantBest = () => {
     const ranks = waiters.map((w) => (typeof w.cls === 'function' ? w.cls() : w.cls));
     let best = 0;
     for (let i = 1; i < waiters.length; i += 1) {
       if (ranks[i] < ranks[best] || (ranks[i] === ranks[best] && waiters[i].seq < waiters[best].seq)) best = i;
     }
     const [chosen] = waiters.splice(best, 1);
-    taken = true;
+    taken += 1;
     chosen.grant();
   };
 
@@ -71,7 +86,7 @@ export function createHeavyLock(): HeavyLock {
         granted(() => {
           if (released) return;
           released = true;
-          taken = false;
+          taken -= 1;
           next();
         });
       },
@@ -88,5 +103,9 @@ export function createHeavyLock(): HeavyLock {
     }
   };
 
-  return { run, hold, waiting: () => waiters.length, busy: () => taken };
+  return {
+    run, hold, waiting: () => waiters.length, busy: () => taken > 0, taken: () => taken,
+    resize: (slots: number) => { size = slotCount(slots); next(); },
+    slots: () => size,
+  };
 }
