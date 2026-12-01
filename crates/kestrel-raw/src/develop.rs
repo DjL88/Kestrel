@@ -114,6 +114,53 @@ fn develop_rgb16_sized(bytes: &[u8], half: bool) -> Result<(ImageBuffer<Rgb<u16>
     Ok((crate::stage_timing::time("orientation", || apply_orientation(rgb16, orientation)), full))
 }
 
+/// The recovery develop: the default As shot develop with the band it rounds to pure white refilled from a second
+/// develop of the same RAW at a lower baseline exposure (`ev`, 0 to -3 EV, from `scene_develop::recovery_offset`), so
+/// highlights the sensor recorded keep their texture (`highlight_fill`). Below that band the result is exactly the
+/// default develop. The darker develop carries the camera's look fitted on the default half-size develop. `ev` of 0 is
+/// exactly `develop_rgb16_sized`. Same layout and size rules as `develop_rgb16_sized`.
+pub fn develop_rgb16_recovery(bytes: &[u8], ev: f32, half: bool) -> Result<(ImageBuffer<Rgb<u16>, Vec<u16>>, (u32, u32)), String> {
+    if !(ev < 0.0) || !ev.is_finite() {
+        return develop_rgb16_sized(bytes, half);
+    }
+    let ev = ev.max(-crate::scene_develop::RECOVERY_MAX_EV);
+    let (mut raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
+    let lens = correct_sensor(bytes, &mut raw);
+    let base = crate::scene_develop::Look::for_camera_look();
+    let darker = crate::scene_develop::Look { baseline_ev: base.baseline_ev + ev, ..base };
+    let look = crate::camera_look::embedded_preview(bytes).and_then(|preview| {
+        let fitted_on = develop_corrected(&raw, &lens, &base, true).ok().flatten()?;
+        crate::camera_look::fit(&fitted_on, &preview)
+    });
+    // Without a camera look to apply (no embedded JPEG, or not the same picture), Kestrel's own look, lowered alike.
+    let own = crate::scene_develop::Look { baseline_ev: crate::scene_develop::Look::default().baseline_ev + ev, ..Default::default() };
+    let Some(mut rgb16) = develop_corrected(&raw, &lens, if look.is_some() { &darker } else { &own }, half)? else {
+        return develop_rgb16_sized(bytes, half);
+    };
+    if let Some(look) = &look {
+        look.apply(&mut rgb16);
+    }
+    // The default develop, with only its near-white band refilled from the darker one (highlight_fill.rs): midtones
+    // and colours stay exactly the default's.
+    let rgb16 = match develop_as_shot(bytes, &raw, &lens, half)? {
+        Some((mut default, _)) => { crate::highlight_fill::fill_highlights(&mut default, &rgb16); default }
+        None => rgb16,
+    };
+    let orientation = raw.orientation.to_u16();
+    let (_, _, (frame_w, frame_h)) = crate::scene_develop::picture_frame(&raw);
+    let (w, h) = rgb16.dimensions();
+    let full = if half && (w as usize, h as usize) == (frame_w / 2, frame_h / 2) && (w as usize) < frame_w { (frame_w as u32, frame_h as u32) } else { (w, h) };
+    let full = if (5..=8).contains(&orientation) { (full.1, full.0) } else { full };
+    drop(raw);
+    Ok((apply_orientation(rgb16, orientation), full))
+}
+
+/// How far a recovery develop would lower this RAW's exposure (EV, 0 to -3; 0 = nothing recorded above white).
+pub fn recovery_offset_of(bytes: &[u8]) -> Result<f32, String> {
+    let (raw, _decoder) = crate::nikon_he::decode_sensor(bytes)?;
+    Ok(crate::scene_develop::recovery_offset(&raw, &crate::scene_develop::Look::for_camera_look()))
+}
+
 /// A 16-bit picture as bytes for the page: width and height (u32, little-endian), then R, G, B samples (u16,
 /// little-endian), row by row.
 pub fn rgb16_bytes(image: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> Vec<u8> {

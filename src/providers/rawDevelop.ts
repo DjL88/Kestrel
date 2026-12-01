@@ -84,6 +84,91 @@ export async function developRawRgb16(file: Blob): Promise<ArrayBuffer> {
 }
 
 /**
+ * `developRawRgb16` for a linked desktop original the app reads itself (`develop_raw_rgb16_at`): the RAW never crosses
+ * the bridge on its way in. `ranges` gives the compression check its few header bytes without reading the whole file.
+ * The caller checks the file's time on disk before and after (v3LinkedFiles.ts); the command refuses another size.
+ */
+export async function developRawRgb16At(path: string, size: number, ranges: Blob): Promise<ArrayBuffer> {
+  const { parseRgb16 } = await import('../core/master16');
+  await assertReadableCompression(ranges);
+  const { invoke } = await import('@tauri-apps/api/core');
+  let picture: ArrayBuffer;
+  try {
+    const [ticket, length] = await invoke<[number, number]>('develop_raw_rgb16_at', { path, size });
+    picture = await readHeldPicture(ticket, length, (offset, piece) => invoke<ArrayBuffer>('developed_take', { ticket, offset, length: piece }),
+      () => invoke('developed_drop', { ticket }));
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : error instanceof Error ? error.message : 'This RAW file could not be developed.');
+  }
+  parseRgb16(picture, true);
+  return picture;
+}
+
+/** Bytes per `developed_take`: one 272 MB response took the Linux bridge about 10 s (1 Dec 2026). */
+export const HELD_PIECE_BYTES = 32 * 1024 * 1024;
+/** Pieces read at once. */
+const HELD_READERS = 3;
+
+/**
+ * A picture the desktop app holds (`develop_raw_rgb16_at`), read in pieces into one buffer: the same bytes in the same
+ * order. A short or missing piece fails the read and lets the rest go (`drop`), never a picture with a hole in it.
+ */
+export async function readHeldPicture(
+  ticket: number, length: number,
+  take: (offset: number, length: number) => Promise<ArrayBuffer>, drop: () => Promise<unknown>,
+): Promise<ArrayBuffer> {
+  if (!Number.isSafeInteger(ticket) || !Number.isSafeInteger(length) || length <= 0) throw new Error('The developed picture is empty.');
+  const out = new Uint8Array(length);
+  const offsets: number[] = [];
+  for (let at = 0; at < length; at += HELD_PIECE_BYTES) offsets.push(at);
+  let next = 0;
+  // A few pieces in flight at once, each put at its own offset: the same bytes in the same order.
+  const reader = async () => {
+    while (next < offsets.length) {
+      const at = offsets[next++];
+      const want = Math.min(HELD_PIECE_BYTES, length - at);
+      const piece = new Uint8Array(await take(at, want));
+      if (piece.byteLength !== want) throw new Error('The developed picture came back incomplete.');
+      out.set(piece, at);
+    }
+  };
+  try {
+    await Promise.all(Array.from({ length: Math.min(HELD_READERS, offsets.length) }, reader));
+  } catch (error) {
+    await drop().catch(() => undefined);
+    throw error;
+  }
+  return out.buffer;
+}
+
+/**
+ * The desktop app's half-size 16-bit develop for edits (`develop_raw_rgb16_half`: the same develop as the web build's
+ * `developRaw16HalfInBrowser`, a quarter of the full develop's pixels), with the full develop's size. Desktop only.
+ */
+export async function developRawRgb16Half(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
+  const { parseRgb16 } = await import('../core/master16');
+  await assertReadableCompression(file);
+  const { invoke } = await import('@tauri-apps/api/core');
+  let sized: ArrayBuffer;
+  try {
+    sized = await invoke<ArrayBuffer>('develop_raw_rgb16_half', new Uint8Array(await file.arrayBuffer()));
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
+  }
+  const { picture, fullSize } = splitSizedRgb16(sized);
+  parseRgb16(picture, true);
+  return { picture, fullSize };
+}
+
+/** `develop_raw_rgb16_half`'s reply: the full develop's width and height (u32 LE each), then the picture. */
+export function splitSizedRgb16(sized: ArrayBuffer): { picture: ArrayBuffer; fullSize: { width: number; height: number } | null } {
+  if (sized.byteLength < 16) throw new Error('This RAW file could not be developed.');
+  const view = new DataView(sized);
+  const width = view.getUint32(0, true), height = view.getUint32(4, true);
+  return { picture: sized.slice(8), fullSize: width > 0 && height > 0 ? { width, height } : null };
+}
+
+/**
  * Experimental: decode a RAW file straight to a 16-bit TIFF, with none of the 8-bit JPEG intermediate `developRaw` uses.
  * No colour profile is embedded yet and Nikon High Efficiency files are not covered (no system-decoder fallback here), so
  * this is offered as an extra, clearly-labelled download next to the normal editor path, not a replacement for it.

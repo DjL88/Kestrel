@@ -7,6 +7,7 @@ import type { packs } from './packs';
  */
 export const packsDrafts: FragmentDrafts<typeof packs> = {
   cy: {
+    packEyesName: "Llygaid anifeiliaid", packEyesConsent: "Lawrlwytho llygaid anifeiliaid ({size}) fel bod ‘Chwyddo at y llygad’ yn glanio ar lygad mamal? Mae’n aros ar y ddyfais hon.",
     packLabelsName: "Labeli’r gwrthrych", packBoxesName: "Ail ddarganfyddwr gwrthrych", packOutlineName: "Amlinell y gwrthrych", packSpeciesName: "Enwau rhywogaethau",
     packLabelsConsent: "Lawrlwytho labeli’r gwrthrych ({size}) fel bod golygiadau’n gweddu i adar, awyrennau a golygfeydd? Mae’n aros ar y ddyfais hon.",
     packBoxesConsent: "Lawrlwytho ail ddarganfyddwr gwrthrych ({size}) i wirio beth sydd ym mhob llun? Mae’n aros ar y ddyfais hon.",
@@ -16,6 +17,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modelau", packsIntro: "Mae pob pecyn yn rhedeg ar y ddyfais hon yn unig. Os yw pecyn i ffwrdd neu ar goll, y dull adeiledig sy’n gwneud y gwaith.", packReady: "Wedi’i lawrlwytho. Yn rhedeg ar y ddyfais hon.", packDownloading: "Yn lawrlwytho… {value}%", packRemove: "Tynnu", packFailed: "Ni orffennodd y lawrlwytho. Ni newidiwyd dim.", packExtrasLater: "Nid yw rhai rhestrau rhywogaethau ar gael eto, felly nid yw’r anifeiliaid hynny’n cael eu henwi. Gwiriwch eto’n nes ymlaen.", packCheckAgain: "Gwirio eto",
   },
   gd: {
+    packEyesName: "Sùilean bheathaichean", packEyesConsent: "A bheil thu airson sùilean bheathaichean ({size}) a luchdadh a-nuas gus an tèid ‘Sùm chun na sùla’ gu sùil mamail? Fanaidh e air an uidheam seo.",
     packLabelsName: "Bileagan a’ chuspair", packBoxesName: "Dàrna lorgair cuspair", packOutlineName: "Oir a’ chuspair", packSpeciesName: "Ainmean ghnèithean",
     packLabelsConsent: "A bheil thu airson bileagan a’ chuspair ({size}) a luchdadh a-nuas gus am freagair deasachaidhean do dh’eòin, itealain is seallaidhean? Fanaidh e air an uidheam seo.",
     packBoxesConsent: "A bheil thu airson dàrna lorgair cuspair ({size}) a luchdadh a-nuas gus dearbhadh dè a tha anns gach dealbh? Fanaidh e air an uidheam seo.",
@@ -25,6 +27,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modailean", packsIntro: "Ruithidh gach pacaid air an uidheam seo a-mhàin. Ma tha pacaid dheth no a dhìth, nì an dòigh thogte an obair.", packReady: "Air a luchdadh a-nuas. Ruithidh e air an uidheam seo.", packDownloading: "A’ luchdadh a-nuas… {value}%", packRemove: "Thoir air falbh", packFailed: "Cha deach an luchdadh a-nuas a chrìochnachadh. Cha deach dad atharrachadh.", packExtrasLater: "Chan eil cuid de liostaichean ghnèithean ri fhaighinn fhathast, mar sin chan eil na beathaichean sin air an ainmeachadh. Thoir sùil a-rithist an ceann tamaill.", packCheckAgain: "Thoir sùil a-rithist",
   },
   ga: {
+    packEyesName: "Súile ainmhithe", packEyesConsent: "Súile ainmhithe ({size}) a íoslódáil ionas go dtiocfaidh ‘Zúmáil chuig an tsúil’ ar shúil mhamaigh? Fanann sé ar an ngléas seo.",
     packLabelsName: "Lipéid an ábhair", packBoxesName: "Dara aimsitheoir ábhair", packOutlineName: "Imlíne an ábhair", packSpeciesName: "Ainmneacha speiceas",
     packLabelsConsent: "Lipéid an ábhair ({size}) a íoslódáil ionas go n-oirfidh eagarthóireacht d’éin, d’aerárthaí agus do radhairc? Fanann sé ar an ngléas seo.",
     packBoxesConsent: "Dara aimsitheoir ábhair ({size}) a íoslódáil chun seiceáil cad atá i ngach grianghraf? Fanann sé ar an ngléas seo.",
@@ -34,6 +37,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Samhlacha", packsIntro: "Ritheann gach pacáiste ar an ngléas seo amháin. Má tá pacáiste múchta nó in easnamh, déanann an modh ionsuite an obair.", packReady: "Íoslódáilte. Ritheann sé ar an ngléas seo.", packDownloading: "Á íoslódáil… {value}%", packRemove: "Bain", packFailed: "Níor críochnaíodh an íoslódáil. Níor athraíodh aon rud.", packExtrasLater: "Níl roinnt liostaí speiceas ar fáil fós, mar sin níl na hainmhithe sin ainmnithe. Seiceáil arís ar ball.", packCheckAgain: "Seiceáil arís",
   },
   fr: {
+    packEyesName: "Yeux d’animaux", packEyesConsent: "Télécharger Yeux d’animaux ({size}) pour que « Zoom sur l'œil » arrive sur l’œil d’un mammifère ? Il reste sur cet appareil.",
     packLabelsName: "Type de sujet", packBoxesName: "Second détecteur de sujet", packOutlineName: "Contour du sujet", packSpeciesName: "Noms d’espèces",
     packLabelsConsent: "Télécharger le type de sujet ({size}) pour adapter les retouches aux oiseaux, avions et paysages ? Il reste sur cet appareil.",
     packBoxesConsent: "Télécharger un second détecteur de sujet ({size}) pour vérifier le contenu de chaque photo ? Il reste sur cet appareil.",
@@ -43,6 +47,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modèles", packsIntro: "Chaque module fonctionne uniquement sur cet appareil. Si un module est désactivé ou absent, la méthode intégrée fait le travail.", packReady: "Téléchargé. Fonctionne sur cet appareil.", packDownloading: "Téléchargement… {value} %", packRemove: "Supprimer", packFailed: "Le téléchargement n’a pas abouti. Rien n’a été modifié.", packExtrasLater: "Certaines listes d’espèces ne sont pas encore disponibles : ces animaux ne sont donc pas nommés. Vérifiez plus tard.", packCheckAgain: "Vérifier à nouveau",
   },
   de: {
+    packEyesName: "Tieraugen", packEyesConsent: "Tieraugen herunterladen ({size}), damit „Auf das Auge zoomen“ das Auge eines Säugetiers trifft? Es bleibt auf diesem Gerät.",
     packLabelsName: "Motivart", packBoxesName: "Zweiter Motivfinder", packOutlineName: "Motivumriss", packSpeciesName: "Artnamen",
     packLabelsConsent: "Motivart herunterladen ({size}), damit Bearbeitungen zu Vögeln, Flugzeugen und Landschaften passen? Sie bleibt auf diesem Gerät.",
     packBoxesConsent: "Einen zweiten Motivfinder herunterladen ({size}), um zu prüfen, was jedes Foto zeigt? Er bleibt auf diesem Gerät.",
@@ -52,6 +57,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modelle", packsIntro: "Jedes Paket läuft nur auf diesem Gerät. Ist ein Paket aus oder fehlt es, übernimmt die eingebaute Methode.", packReady: "Heruntergeladen. Läuft auf diesem Gerät.", packDownloading: "Wird heruntergeladen … {value} %", packRemove: "Entfernen", packFailed: "Der Download wurde nicht abgeschlossen. Nichts wurde geändert.", packExtrasLater: "Einige Artenlisten sind noch nicht verfügbar, daher werden diese Tiere nicht benannt. Später erneut prüfen.", packCheckAgain: "Erneut prüfen",
   },
   es: {
+    packEyesName: "Ojos de animales", packEyesConsent: "¿Descargar Ojos de animales ({size}) para que «Acercar al ojo» llegue al ojo de un mamífero? Se queda en este dispositivo.",
     packLabelsName: "Tipo de sujeto", packBoxesName: "Segundo buscador de sujetos", packOutlineName: "Contorno del sujeto", packSpeciesName: "Nombres de especies",
     packLabelsConsent: "¿Descargar el tipo de sujeto ({size}) para que las ediciones se ajusten a aves, aviones y paisajes? Se queda en este dispositivo.",
     packBoxesConsent: "¿Descargar un segundo buscador de sujetos ({size}) para comprobar qué hay en cada foto? Se queda en este dispositivo.",
@@ -61,6 +67,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modelos", packsIntro: "Cada paquete se ejecuta solo en este dispositivo. Si un paquete está desactivado o falta, el método integrado hace el trabajo.", packReady: "Descargado. Se ejecuta en este dispositivo.", packDownloading: "Descargando… {value} %", packRemove: "Quitar", packFailed: "La descarga no terminó. No se ha cambiado nada.", packExtrasLater: "Algunas listas de especies aún no están disponibles, así que esos animales no se nombran. Vuelve a comprobarlo más tarde.", packCheckAgain: "Comprobar de nuevo",
   },
   nl: {
+    packEyesName: "Dierenogen", packEyesConsent: "Dierenogen downloaden ({size}) zodat ‘Inzoomen op het oog’ op het oog van een zoogdier uitkomt? Het blijft op dit apparaat.",
     packLabelsName: "Soort onderwerp", packBoxesName: "Tweede onderwerpzoeker", packOutlineName: "Omtrek van onderwerp", packSpeciesName: "Soortnamen",
     packLabelsConsent: "Soort onderwerp downloaden ({size}) zodat bewerkingen passen bij vogels, vliegtuigen en landschappen? Het blijft op dit apparaat.",
     packBoxesConsent: "Een tweede onderwerpzoeker downloaden ({size}) om te controleren wat er op elke foto staat? Hij blijft op dit apparaat.",
@@ -70,6 +77,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modellen", packsIntro: "Elk pakket draait alleen op dit apparaat. Staat een pakket uit of ontbreekt het, dan doet de ingebouwde methode het werk.", packReady: "Gedownload. Draait op dit apparaat.", packDownloading: "Downloaden… {value}%", packRemove: "Verwijderen", packFailed: "De download is niet voltooid. Er is niets gewijzigd.", packExtrasLater: "Sommige soortenlijsten zijn nog niet beschikbaar, dus die dieren krijgen geen naam. Controleer het later opnieuw.", packCheckAgain: "Opnieuw controleren",
   },
   it: {
+    packEyesName: "Occhi di animali", packEyesConsent: "Scaricare Occhi di animali ({size}) perché «Zoom sull'occhio» arrivi sull’occhio di un mammifero? Resta su questo dispositivo.",
     packLabelsName: "Tipo di soggetto", packBoxesName: "Secondo rilevatore di soggetti", packOutlineName: "Contorno del soggetto", packSpeciesName: "Nomi delle specie",
     packLabelsConsent: "Scaricare il tipo di soggetto ({size}) perché le modifiche si adattino a uccelli, aerei e paesaggi? Resta su questo dispositivo.",
     packBoxesConsent: "Scaricare un secondo rilevatore di soggetti ({size}) per controllare cosa c'è in ogni foto? Resta su questo dispositivo.",
@@ -79,6 +87,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modelli", packsIntro: "Ogni pacchetto funziona solo su questo dispositivo. Se un pacchetto è disattivato o manca, lavora il metodo integrato.", packReady: "Scaricato. Funziona su questo dispositivo.", packDownloading: "Download in corso… {value}%", packRemove: "Rimuovi", packFailed: "Il download non è terminato. Non è stato modificato nulla.", packExtrasLater: "Alcuni elenchi di specie non sono ancora disponibili, quindi quegli animali non vengono nominati. Ricontrolla più tardi.", packCheckAgain: "Ricontrolla",
   },
   pt: {
+    packEyesName: "Olhos de animais", packEyesConsent: "Transferir Olhos de animais ({size}) para que «Ampliar no olho» chegue ao olho de um mamífero? Fica neste dispositivo.",
     packLabelsName: "Tipo de motivo", packBoxesName: "Segundo localizador de motivos", packOutlineName: "Contorno do motivo", packSpeciesName: "Nomes de espécies",
     packLabelsConsent: "Transferir o tipo de motivo ({size}) para que as edições se adaptem a aves, aviões e paisagens? Fica neste dispositivo.",
     packBoxesConsent: "Transferir um segundo localizador de motivos ({size}) para verificar o que há em cada foto? Fica neste dispositivo.",
@@ -88,6 +97,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modelos", packsIntro: "Cada pacote funciona apenas neste dispositivo. Com um pacote desligado ou em falta, o método integrado faz o trabalho.", packReady: "Transferido. Funciona neste dispositivo.", packDownloading: "A transferir… {value}%", packRemove: "Remover", packFailed: "A transferência não terminou. Nada foi alterado.", packExtrasLater: "Algumas listas de espécies ainda não estão disponíveis, por isso esses animais não são nomeados. Verifique mais tarde.", packCheckAgain: "Verificar de novo",
   },
   da: {
+    packEyesName: "Dyreøjne", packEyesConsent: "Hent Dyreøjne ({size}), så ‘Zoom ind på øjet’ rammer et pattedyrs øje? Den bliver på denne enhed.",
     packLabelsName: "Motivtype", packBoxesName: "Anden motivfinder", packOutlineName: "Motivets omrids", packSpeciesName: "Artsnavne",
     packLabelsConsent: "Hent motivtype ({size}), så redigeringer passer til fugle, fly og landskaber? Den bliver på denne enhed.",
     packBoxesConsent: "Hent en anden motivfinder ({size}) for at tjekke, hvad hvert foto viser? Den bliver på denne enhed.",
@@ -97,6 +107,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modeller", packsIntro: "Hver pakke kører kun på denne enhed. Er en pakke slået fra eller mangler den, klarer den indbyggede metode opgaven.", packReady: "Hentet. Kører på denne enhed.", packDownloading: "Henter … {value} %", packRemove: "Fjern", packFailed: "Overførslen blev ikke færdig. Intet blev ændret.", packExtrasLater: "Nogle artslister er ikke tilgængelige endnu, så de dyr navngives ikke. Tjek igen senere.", packCheckAgain: "Tjek igen",
   },
   sv: {
+    packEyesName: "Djurögon", packEyesConsent: "Hämta Djurögon ({size}) så att ”Zooma in på ögat” hamnar på ett däggdjurs öga? Det stannar på den här enheten.",
     packLabelsName: "Motivtyp", packBoxesName: "Andra motivsökaren", packOutlineName: "Motivets kontur", packSpeciesName: "Artnamn",
     packLabelsConsent: "Ladda ned motivtyp ({size}) så att redigeringar passar fåglar, flygplan och landskap? Den stannar på den här enheten.",
     packBoxesConsent: "Ladda ned en andra motivsökare ({size}) för att kontrollera vad varje foto visar? Den stannar på den här enheten.",
@@ -106,6 +117,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modeller", packsIntro: "Varje paket körs bara på den här enheten. Är ett paket avstängt eller saknas gör den inbyggda metoden jobbet.", packReady: "Nedladdat. Körs på den här enheten.", packDownloading: "Laddar ned … {value} %", packRemove: "Ta bort", packFailed: "Nedladdningen blev inte klar. Inget har ändrats.", packExtrasLater: "Vissa artlistor är inte tillgängliga ännu, så de djuren namnges inte. Kontrollera igen senare.", packCheckAgain: "Kontrollera igen",
   },
   nb: {
+    packEyesName: "Dyreøyne", packEyesConsent: "Laste ned Dyreøyne ({size}) slik at «Zoom inn på øyet» treffer øyet til et pattedyr? Den blir på denne enheten.",
     packLabelsName: "Motivtype", packBoxesName: "Andre motivfinner", packOutlineName: "Motivets omriss", packSpeciesName: "Artsnavn",
     packLabelsConsent: "Last ned motivtype ({size}) så redigeringer passer til fugler, fly og landskap? Den blir på denne enheten.",
     packBoxesConsent: "Last ned en andre motivfinner ({size}) for å sjekke hva hvert bilde viser? Den blir på denne enheten.",
@@ -115,6 +127,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Modeller", packsIntro: "Hver pakke kjører bare på denne enheten. Er en pakke av eller mangler, gjør den innebygde metoden jobben.", packReady: "Lastet ned. Kjører på denne enheten.", packDownloading: "Laster ned … {value} %", packRemove: "Fjern", packFailed: "Nedlastingen ble ikke fullført. Ingenting ble endret.", packExtrasLater: "Noen artslister er ikke tilgjengelige ennå, så de dyrene navngis ikke. Sjekk igjen senere.", packCheckAgain: "Sjekk igjen",
   },
   fi: {
+    packEyesName: "Eläinten silmät", packEyesConsent: "Ladataanko Eläinten silmät ({size}), jotta ”Zoomaa silmään” osuu nisäkkään silmään? Se pysyy tällä laitteella.",
     packLabelsName: "Kohteen tyyppi", packBoxesName: "Toinen kohteen etsijä", packOutlineName: "Kohteen ääriviiva", packSpeciesName: "Lajinimet",
     packLabelsConsent: "Ladataanko kohteen tyyppi ({size}), jotta muokkaukset sopivat linnuille, lentokoneille ja maisemille? Se pysyy tällä laitteella.",
     packBoxesConsent: "Ladataanko toinen kohteen etsijä ({size}) tarkistamaan, mitä kussakin kuvassa on? Se pysyy tällä laitteella.",
@@ -124,6 +137,7 @@ export const packsDrafts: FragmentDrafts<typeof packs> = {
     packsHeading: "Mallit", packsIntro: "Jokainen paketti toimii vain tällä laitteella. Jos paketti on pois päältä tai puuttuu, sisäänrakennettu menetelmä hoitaa työn.", packReady: "Ladattu. Toimii tällä laitteella.", packDownloading: "Ladataan… {value} %", packRemove: "Poista", packFailed: "Lataus ei valmistunut. Mitään ei muutettu.", packExtrasLater: "Osa lajilistoista ei ole vielä saatavilla, joten niitä eläimiä ei nimetä. Tarkista myöhemmin uudelleen.", packCheckAgain: "Tarkista uudelleen",
   },
   is: {
+    packEyesName: "Dýraaugu", packEyesConsent: "Sækja Dýraaugu ({size}) svo „Þysja að auga“ lendi á auga spendýrs? Það helst á þessu tæki.",
     packLabelsName: "Tegund myndefnis", packBoxesName: "Annar myndefnisleitari", packOutlineName: "Útlína myndefnis", packSpeciesName: "Tegundaheiti",
     packLabelsConsent: "Sækja tegund myndefnis ({size}) svo breytingar henti fuglum, flugvélum og landslagi? Það verður áfram á þessu tæki.",
     packBoxesConsent: "Sækja annan myndefnisleitara ({size}) til að athuga hvað er á hverri mynd? Hann verður áfram á þessu tæki.",

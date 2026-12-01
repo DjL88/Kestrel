@@ -99,7 +99,7 @@ async function exportStartFolder(): Promise<string | undefined> {
  */
 export async function chooseDesktopExportFolder(clickedAt?: number) {
   if (!isDesktopApp() || isMobileShell()) throw new Error('Folder-based background export needs the desktop app.');
-  const [{ open: choose }, { open: openFile, mkdir, remove }, { join }, { createDesktopFolderDestination }, { exportRunFolder }] = await Promise.all([
+  const [{ open: choose }, { open: openFile, mkdir, remove, writeFile, exists }, { join }, { createDesktopFolderDestination }, { exportRunFolder }] = await Promise.all([
     import('@tauri-apps/plugin-dialog'),
     import('@tauri-apps/plugin-fs'),
     import('@tauri-apps/api/path'),
@@ -135,5 +135,8 @@ export async function chooseDesktopExportFolder(clickedAt?: number) {
     mkdir: async path => { await mkdir(path, { recursive: true }); },
     openExclusive: path => openFile(path, { write: true, createNew: true }),
     removeIncomplete: async path => { await remove(path); },
+    // The bytes as they are (writeFile sends a raw body), never replacing a file: createNew.
+    writeNew: (path, bytes) => writeFile(path, bytes, { createNew: true }),
+    exists: path => exists(path),
   });
 }

@@ -6,15 +6,19 @@
  * - drag to move round a zoomed photo (and with Space held, as in V2);
  * - double-tap (double-click with a mouse) to zoom in and back to fit (Edit: 100% of the pixels; Choose: 200%);
  * - press and hold to see the before picture, where the screen offers one (release to go back).
+ * Each touch gesture follows its switch in Settings › Gestures (swipe, pinch, double-tap, hold); the buttons, keys,
+ * the wheel and a mouse double-click always work.
  * Nothing is drawn over the picture: zoom level, Before/After and hints are shown by the caller beside it.
  * The maths is in `gestures.ts` (and `canvasView.ts` for Edit); this file only turns pointer events into it.
  */
+import { capturePointer } from './input/capture';
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import {
   DOUBLE_TAP_MS, HOLD_MS, ZOOM_DOUBLE_TAP, ZOOM_MAX, ZOOM_MIN, clampPan, clampPanTo, clampZoom, classifySwipeOn, pinchScale, wheelScale,
   withinSlop, zoomAbout, zoomStep, type Pan, type SwipeAxis,
 } from './gestures';
 import { Icon } from './Icons';
+import { useV3Settings } from './settings';
 
 export interface Zoom { scale: number; pan: Pan }
 /** How long after the last pan or zoom step the picture counts as settled (and is redrawn sharp). */
@@ -50,7 +54,7 @@ const distance = (a: { x: number; y: number }, b: { x: number; y: number }) => M
 
 export function PictureFrame({
   zoom, onZoom, onSwipe, onHold, className = '', busy, aspect, children, swipeAxis = 'x', maxScale = ZOOM_MAX, content = null,
-  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes,
+  wheelZooms = false, doubleTapScale, panHeld = false, frameRef, testId, ignorePointerTypes, screen, over,
 }: {
   zoom: Zoom;
   onZoom: (next: Zoom) => void;
@@ -61,6 +65,13 @@ export function PictureFrame({
   /** The picture's width / height, so a phone can size the frame to the photo instead of leaving empty bands. */
   aspect?: number;
   children: ReactNode;
+  /**
+   * Drawn in screen space above the zoomed picture, not scaled with it: Edit's 100% detail, copied pixel for pixel onto
+   * whole device pixels (a scaled layer is resampled at fractional device positions, which blurs single-pixel detail).
+   */
+  screen?: ReactNode;
+  /** Zoomed with the picture like `children`, but above `screen`: marks, the grid and the compare line stay on top. */
+  over?: ReactNode;
   /** 'y': swipe up for the next photo, down for the previous (Edit). 'x': sideways. */
   swipeAxis?: SwipeAxis;
   /** The largest scale (fit = 1). Edit passes its own: up to 400% of the original's pixels. */
@@ -85,8 +96,9 @@ export function PictureFrame({
   });
   // How far the picture follows a finger before it lets go (a hint that a swipe is coming), px.
   const [slide, setSlide] = useState(0);
-  const latest = useRef({ zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld });
-  latest.current = { zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld };
+  const { gestures } = useV3Settings();
+  const latest = useRef({ zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures });
+  latest.current = { zoom, onZoom, onSwipe, onHold, swipeAxis, maxScale, content, wheelZooms, doubleTapScale, panHeld, gestures };
 
   const size = () => {
     const rect = frame.current?.getBoundingClientRect();
@@ -133,7 +145,7 @@ export function PictureFrame({
     if (event.button !== 0 && event.pointerType === 'mouse') return;
     if (ignored(event)) return;
     const t = track.current;
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (t.pointers.size === 1) {
       t.start = { x: event.clientX, y: event.clientY, t: event.timeStamp, type: event.pointerType };
@@ -141,7 +153,7 @@ export function PictureFrame({
       t.moved = false;
       t.panStart = latest.current.zoom.pan;
       window.clearTimeout(t.holdTimer);
-      if (latest.current.onHold && !latest.current.panHeld) {
+      if (latest.current.onHold && !latest.current.panHeld && latest.current.gestures.hold) {
         t.holdTimer = window.setTimeout(() => {
           if (t.pointers.size === 1 && !t.moved && !t.multi) { t.holding = true; latest.current.onHold?.(true); }
         }, HOLD_MS);
@@ -161,6 +173,7 @@ export function PictureFrame({
     if (!t.pointers.has(event.pointerId)) return;
     t.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     if (t.pointers.size >= 2 && t.pinch) {
+      if (!latest.current.gestures.pinch) return; // Pinch is off: two fingers do nothing (the zoom buttons still work).
       const [a, b] = [...t.pointers.values()];
       const most = latest.current.maxScale;
       const next = pinchScale(t.pinch.scale, t.pinch.distance, distance(a, b), most);
@@ -180,7 +193,7 @@ export function PictureFrame({
     const { zoom: current } = latest.current;
     if (current.scale > ZOOM_MIN) {
       if (t.moved) apply(current.scale, { x: t.panStart.x + dx, y: t.panStart.y + dy });
-    } else if (latest.current.onSwipe && t.start.type !== 'mouse' && t.moved) {
+    } else if (latest.current.onSwipe && latest.current.gestures.swipe && t.start.type !== 'mouse' && t.moved) {
       const along = latest.current.swipeAxis === 'y' ? dy : dx;
       const across = latest.current.swipeAxis === 'y' ? dx : dy;
       if (Math.abs(along) > Math.abs(across)) setSlide(Math.max(-48, Math.min(48, along * 0.35)));
@@ -210,12 +223,12 @@ export function PictureFrame({
     const dy = event.clientY - start.y;
     const ms = event.timeStamp - start.t;
     const { zoom: current, onSwipe } = latest.current;
-    if (start.type !== 'mouse' && current.scale <= ZOOM_MIN && onSwipe) {
+    if (start.type !== 'mouse' && current.scale <= ZOOM_MIN && onSwipe && latest.current.gestures.swipe) {
       const swipe = classifySwipeOn(latest.current.swipeAxis, dx, dy, ms);
       if (swipe) { onSwipe(swipe); t.lastTap = null; return; }
     }
     // A double-tap (touch and pen) zooms in about the finger, or back to fit. Mice use double-click below.
-    if (start.type !== 'mouse' && withinSlop(dx, dy) && ms < 300) {
+    if (start.type !== 'mouse' && latest.current.gestures.doubleTap && withinSlop(dx, dy) && ms < 300) {
       const last = t.lastTap;
       if (last && event.timeStamp - last.t < DOUBLE_TAP_MS && withinSlop(event.clientX - last.x, event.clientY - last.y)) {
         t.lastTap = null;
@@ -263,13 +276,17 @@ export function PictureFrame({
       onPointerUp={(event) => onPointerEnd(event, false)}
       onPointerCancel={(event) => onPointerEnd(event, true)}
       onLostPointerCapture={(event) => onPointerEnd(event, true)}
-      onDoubleClick={(event) => toggleZoom(event.clientX, event.clientY)}
+      // A mouse double-click only: a touch or pen double-tap is handled above (and follows its switch), and the browser's
+      // own dblclick after one would toggle the zoom a second time, back to fit.
+      onDoubleClick={(event) => { if ((track.current.start?.type ?? 'mouse') === 'mouse') toggleZoom(event.clientX, event.clientY); }}
       onContextMenu={(event) => { if (onHold) event.preventDefault(); }}
       onDragStart={(event) => event.preventDefault()}
     >
       <div ref={layer} className="v3-zoom-layer" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom.scale})` }}>
         {children}
       </div>
+      {screen}
+      {over && <div className="v3-zoom-layer v3-zoom-over" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom.scale})` }}>{over}</div>}
     </div>
   );
 }

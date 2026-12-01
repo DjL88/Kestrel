@@ -376,6 +376,34 @@
       "noticeFile": "docs/notices/sam2.txt"
     },
     {
+      "id": "rtmpose-m-ap10k",
+      "name": "RTMPose-m AP-10K (animal eyes for Zoom to eye)",
+      "ids": [
+        "rtmpose-m-ap10k"
+      ],
+      "files": [
+        "rtmpose-m-ap10k-256.onnx"
+      ],
+      "feature": "Zoom to eye: a mammal's eye inside its subject box (V3). Birds are not covered and use the camera's focus area.",
+      "where": "download",
+      "shipDefault": true,
+      "codeLicence": "Apache-2.0 (open-mmlab/mmpose)",
+      "weightsLicence": "Apache-2.0 (MMPose model zoo checkpoints; OpenMMLab's ONNX SDK export of the same checkpoint)",
+      "trainingData": "AP-10K (annotations CC BY 4.0; images gathered from the web), pretrained on AI Challenger and COCO keypoints (COCO annotations CC BY 4.0, images under Flickr terms; AI Challenger research terms)",
+      "verdict": "amber",
+      "reason": "Apache-2.0 code and checkpoints; AP-10K annotations CC BY 4.0 (attribution in docs/notices/rtmpose.txt); the pretraining sets' image terms are research-oriented. Owner decision 1 Dec 2026 (11:10 UTC): licence accepted, opt-in download, default on, kill switch eye-points; never trained by us.",
+      "sources": [
+        "https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose",
+        "https://github.com/open-mmlab/mmpose/blob/main/LICENSE",
+        "https://github.com/AlexTheBad/AP-10K",
+        "https://huggingface.co/Tau-J/RTMPose",
+        "owner decision 1 Dec 2026"
+      ],
+      "reviewed": "2026-12-01",
+      "notice": "Apache-2.0 text and the AP-10K CC BY 4.0 attribution; docs/notices/rtmpose.txt",
+      "noticeFile": "docs/notices/rtmpose.txt"
+    },
+    {
       "id": "smolvlm2",
       "name": "SmolVLM2 256M / 500M (photo check, vision critic)",
       "ids": [
