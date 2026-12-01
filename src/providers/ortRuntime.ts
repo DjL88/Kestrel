@@ -1,5 +1,5 @@
 import { previewOn } from '../core/previewFeatures';
-import { ortPlanFor, ortWorkerPlanFor, readOrtPlan, type OrtPlan } from '../core/ortThreads';
+import { heavyWorkerThreads, ortPlanFor, ortWorkerPlanFor, readOrtPlan, type OrtPlan } from '../core/ortThreads';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 
 /**
@@ -35,6 +35,20 @@ export function ortPlanHere(): OrtPlan { return (mainPlan ??= planHere(1)); }
 /** One thread each in the desktop app: a worker there cannot start onnxruntime's own thread workers (ortWorkerPlanFor). */
 export function ortPlanForWorkers(workers = 1): OrtPlan { return planHere(workers, true); }
 
+/**
+ * The plan for one heavy model in its own worker (the SAM 2.1 encoder): CPU threads from the core budget
+ * (src/core/ortThreads.ts heavyWorkerThreads), never WebGPU. The page works it out and sends it with the worker's init.
+ */
+export function ortPlanForHeavyWorker(): OrtPlan {
+  const scope = globalThis as { crossOriginIsolated?: boolean; navigator?: Navigator & { deviceMemory?: number } };
+  const threads = heavyWorkerThreads({
+    isolated: scope.crossOriginIsolated === true, cores: scope.navigator?.hardwareConcurrency ?? Number.NaN,
+    mobile: isMobileShell() || (typeof navigator !== 'undefined' && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent)),
+    deviceMemoryGB: scope.navigator?.deviceMemory,
+  });
+  return { threads, executionProviders: ['wasm'] };
+}
+
 /** onnxruntime for this plan, set up before its first session (WebGPU build only when the plan asks for it). */
 export async function loadOrt(plan: OrtPlan = ortPlanHere(), retry = false): Promise<Ort> {
   const load = () => import('onnxruntime-web/wasm');
@@ -48,7 +62,33 @@ export async function loadOrt(plan: OrtPlan = ortPlanHere(), retry = false): Pro
   });
   ort.env.wasm.numThreads = plan.threads;
   ort.env.wasm.proxy = false;
+  if (plan.threads > 1 && inAWorker()) ort.env.wasm.wasmPaths = await threadScriptFromBlob();
   return ort;
+}
+
+const inAWorker = () => typeof (globalThis as { WorkerGlobalScope?: unknown }).WorkerGlobalScope !== 'undefined' && typeof (globalThis as { window?: unknown }).window === 'undefined';
+
+let blobPaths: Promise<{ mjs: string; wasm: string }> | null = null;
+/**
+ * onnxruntime starts its thread helpers as workers from its own script's address. Inside a model worker those are
+ * workers started by a worker, and in the desktop app such a worker cannot load the app's files (src/core/ortThreads.ts):
+ * the helpers never start and the model never loads. So a worker that wants threads reads onnxruntime's threaded script
+ * itself, once, and hands it over as a blob: address; the helpers start from that blob and load nothing from the app.
+ * (The desktop app's CSP is sent with its HTML pages only, tauri 2.12 manager/mod.rs, and allows blob: workers.) The
+ * WebAssembly is fetched here and handed to the helpers by onnxruntime, as before. Same runtime, same answers.
+ */
+function threadScriptFromBlob(): Promise<{ mjs: string; wasm: string }> {
+  blobPaths ??= (async () => {
+    const [{ default: mjs }, { default: wasm }] = await Promise.all([
+      import('onnxruntime-web/ort-wasm-simd-threaded.mjs?url'), import('onnxruntime-web/ort-wasm-simd-threaded.wasm?url'),
+    ]);
+    const base = (globalThis as { location?: { href: string } }).location?.href;
+    const response = await fetch(new URL(mjs, base));
+    if (!response.ok) throw new Error(`onnxruntime's threaded script could not be read (${response.status}).`);
+    const text = await response.text();
+    return { mjs: URL.createObjectURL(new Blob([text], { type: 'text/javascript' })), wasm: new URL(wasm, base).href };
+  })().catch((problem) => { blobPaths = null; throw problem; });
+  return blobPaths;
 }
 
 /** Session options for this plan: the caller's options with the plan's execution providers. */
