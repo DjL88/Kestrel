@@ -39,7 +39,7 @@ import { PlatformMark } from './PlatformLogo';
 import { colourOf, loadImage, type DrawSource } from './shareDraw';
 import { countFiles, saveCollage, saveCollagePdf, startCarouselSave, startShareSave, type SaveProgress } from './shareSave';
 import { pdfCheck } from '../collageEdit';
-import { rememberSave, useKeptShares, useLastSave, useShareHistory, useSharePrefs } from './shareState';
+import { cameraDetailsFor, cameraDetailsPatch, rememberSave, useKeptShares, useLastSave, useShareHistory, useSharePrefs } from './shareState';
 import { useReducedMotion } from '../useMedia';
 import { DEFAULT_VIDEO, picturesFor, type VideoSettings } from '../videoPlan';
 import { VideoCard, VideoPanelControls, VideoView, useVideoPreview, type VideoSupport } from './VideoView';
@@ -96,9 +96,11 @@ function useMarks(datas: readonly string[]): ReadonlyMap<string, HTMLImageElemen
   return marks;
 }
 
-export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
+export function ShareScreen({ engine, snapshot, startId = null, onCurrent, projectId = null }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
+  /** The open project: choices kept per project (Include camera details) are read and written for it. */
+  projectId?: string | null;
   /** The photo you were on in Choose or Edit: Share opens on it while it is a pick. */
   startId?: string | null;
   onCurrent?: (id: string) => void;
@@ -237,7 +239,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
       // The closing words count files and the photos they come from ("Saved 3 files from 1 photo. Originals untouched.").
       let id = '';
       id = startShareSave(engine, photos, doc, {
-        file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud, zip: prefs.into === 'zip', platformSize: prefs.platformSize,
+        file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud, zip: prefs.into === 'zip', platformSize: prefs.platformSize, cameraDetails: cameraDetailsFor(prefs, projectId),
       }, (words) => setEndWords({ jobId: id, words }));
       setJobId(id);
       const count = countFiles(doc, photos, prefs.overlayCopy);
@@ -301,6 +303,11 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
             <input type="checkbox" checked={prefs.platformSize} onChange={(event) => setPrefs({ platformSize: event.currentTarget.checked })} data-testid="v3-share-platform-size" />
             <span>{T.platformSize}</span>
           </label>
+          <label className="v3-check">
+            <input type="checkbox" checked={cameraDetailsFor(prefs, projectId)} onChange={(event) => setPrefs(cameraDetailsPatch(prefs, projectId, event.currentTarget.checked))} data-testid="v3-share-camera-details" aria-describedby="v3-share-camera-details-note" />
+            <span>{T.shareCameraDetails}</span>
+          </label>
+          <p className="v3-muted v3-small" id="v3-share-camera-details-note">{T.shareCameraDetailsNote}</p>
         </>
       )}
       {(mode === 'formats' || mode === 'carousel') && (

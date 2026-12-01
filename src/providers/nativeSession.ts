@@ -43,8 +43,9 @@ export const nativeModelsHere = (): boolean => isDesktopApp() && !isMobileShell(
  * Threads for one native model: the import lane's share of the core budget while a photo is also on screen, so the
  * reserve kept for the screen and the foreground lane are left alone (src/core/v3LaneBudget.ts). At most 4.
  */
-export function nativeModelThreads(cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined): number {
-  const budget = coreBudget({ cores, activity: { importing: true, editing: true, exporting: false } });
+export function nativeModelThreads(cores: number | null = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency ?? null : null): number {
+  // null = the core count is unknown (an explicit `undefined` would take the default, i.e. this machine's cores).
+  const budget = coreBudget({ cores: cores ?? undefined, activity: { importing: true, editing: true, exporting: false } });
   return Math.max(1, Math.min(4, budget.import));
 }
 

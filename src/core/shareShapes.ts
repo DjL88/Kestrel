@@ -244,15 +244,33 @@ export function platformPixels(preset: SharePresetId): { width: number; height: 
   return own ? { width: own[0], height: own[1] } : null;
 }
 
+/** How far a shape's ratio may differ from its platform's own pixel ratio and still be trimmed to it (1.91 against 1080 × 566). */
+const PLATFORM_TRIM = 0.01;
+
 /**
- * The size a file is saved at when "At each platform's size" is on: the shape's full-size pixels scaled DOWN to fit
- * the platform's size (its shape kept). Null when the shape has no platform size or is already that small or smaller:
- * nothing is ever enlarged.
+ * The size a file is saved at when "At each platform's size" is on: the shape's full-size pixels scaled DOWN to the
+ * platform's size. Null when the shape has no platform size or is already that small or smaller: nothing is ever enlarged.
+ *
+ * `source` is the part of the full-size picture that is scaled. A shape's ratio is rounded (1.91:1) while each platform
+ * asks for exact pixels (Instagram 1080 × 566, Facebook 1200 × 630, LinkedIn 1200 × 627), so scaling the whole shape
+ * landed a pixel or three short. When the two ratios are within 1%, the few extra rows or columns are trimmed evenly
+ * from both edges first, and the file is then exactly the platform's size: no stretch and no padding.
  */
-export function platformFit(preset: SharePresetId, output: { width: number; height: number }): { width: number; height: number } | null {
+export function platformFit(preset: SharePresetId, output: { width: number; height: number }): { width: number; height: number; source: { x: number; y: number; width: number; height: number } } | null {
   const target = platformPixels(preset);
   if (!target || !(output.width >= 1 && output.height >= 1)) return null;
+  const want = target.width / target.height, have = output.width / output.height;
+  if (Math.abs(have / want - 1) <= PLATFORM_TRIM) {
+    // Trim to the platform's ratio (the longer side loses a few pixels), centred.
+    const sw = have > want ? Math.max(1, Math.round(output.height * want)) : output.width;
+    const sh = have > want ? output.height : Math.max(1, Math.round(output.width / want));
+    if (!(target.width < sw && target.height <= sh) && !(target.width <= sw && target.height < sh)) return null;
+    return { width: target.width, height: target.height, source: { x: Math.floor((output.width - sw) / 2), y: Math.floor((output.height - sh) / 2), width: sw, height: sh } };
+  }
   const scale = Math.min(target.width / output.width, target.height / output.height);
   if (!(scale < 1)) return null;
-  return { width: Math.max(1, Math.round(output.width * scale)), height: Math.max(1, Math.round(output.height * scale)) };
+  return {
+    width: Math.max(1, Math.round(output.width * scale)), height: Math.max(1, Math.round(output.height * scale)),
+    source: { x: 0, y: 0, width: output.width, height: output.height },
+  };
 }

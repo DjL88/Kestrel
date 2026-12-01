@@ -211,6 +211,12 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (now.photos.length > 0) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
+    } else if (open && open.photoCount === 0 && name) {
+      // Named before any photos and then named again (the file picker was closed): the empty shoot takes the new name,
+      // never a second empty one.
+      projects.rename(open.id, name);
+      setPlace('add');
+      return;
     }
     projects.create(name);
     setPlace('add');
@@ -351,7 +357,8 @@ export default function App({ engine }: { engine: V3Engine }) {
                       carryOn={carryOn}
                       project={openProjectName}
                       newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
-                      onNewProject={content.photos > 0 ? (name) => { newProject(name); pickers.current?.openFiles(); } : undefined}
+                      // From an empty Add too (release walkthrough, 1 Dec): name the shoot first, then pick its photos.
+                      onNewProject={(name) => { newProject(name); pickers.current?.openFiles(); }}
                       projects={<ProjectsHome
                       state={projects.state}
                       photosOpen={content.photos}
@@ -369,7 +376,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                   {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto}
                     onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
                   {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
-                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} />}
+                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} projectId={projects.state.activeId} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
