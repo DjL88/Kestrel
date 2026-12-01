@@ -38,6 +38,7 @@ import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
 import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
+import { serviceLanes } from '../../core/processingTarget';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
 import { failureReason, sharedConnectivity } from '../../providers/connectivity';
 import { readProcessingSettings } from '../../providers/processingSettings';
@@ -3034,7 +3035,7 @@ export function createV3Engine(): V3Engine {
 
     report();
     const cloudDone = route && cloudIds.length
-      ? inLanes(cloudIds, Math.max(1, route.service.concurrency), cloudOne, stopped)
+      ? inLanes(cloudIds, serviceLanes(route.service), cloudOne, stopped)
       : Promise.resolve();
     // This device works through its own photos while the service works on the rest, then on anything that came back.
     for (;;) {
