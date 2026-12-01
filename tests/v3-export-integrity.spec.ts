@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test, type Download, type Page } from '@playwright/test';
+import exifr from 'exifr';
 import { readColourTag } from '../src/core/iccEmbed';
 
 /**
@@ -10,7 +11,8 @@ import { readColourTag } from '../src/core/iccEmbed';
  *   (a) the exported JPEG and 16-bit TIFF are the full size (8256 × 5504), and a 4:5 frame exports at exactly the size the
  *       Frame tool showed;
  *   (b) an Oval mask's change is in the export where it is on screen (the export, shrunk, against the editor's picture);
- *   (c) the colour tag: an embedded sRGB ICC profile, and no camera EXIF (V3 has no metadata option, so none is copied);
+ *   (c) the colour tag: an embedded sRGB ICC profile; no camera EXIF unless "Include camera details" is on, and then the
+ *       original's own (camera, exposure, capture time as written, Orientation 1, never GPS);
  *   (d) a save stopped as it starts leaves no half-written file and an honest receipt;
  *   (e) the original's SHA-256 is the same afterwards.
  * Every number is printed ([export-integrity]) for the report.
@@ -170,6 +172,24 @@ test('V3 full-resolution export integrity on a real Z 8 NEF (P0.6)', async ({ pa
   expect(jtag.kind, 'the JPEG says it is sRGB').toBe('icc');
   expect(jtag.kind === 'icc' && /sRGB/i.test(jtag.description ?? '')).toBe(true);
   expect(jpegHasExif(jpeg.bytes), 'no camera EXIF without an opt-in').toBe(false);
+
+  // (c) camera details only when opted in: the same save with "Include camera details" carries the original's own EXIF.
+  const details = page.getByTestId('v3-share-camera-details');
+  await expect(details, 'off unless the person turns it on').not.toBeChecked();
+  await details.check();
+  const withDetails = await save(page, 'JPEG');
+  await details.uncheck();
+  const nef = await exifr.parse(NEF, { tiff: true, exif: true, translateValues: false, reviveValues: false });
+  const got = await exifr.parse(withDetails.bytes, { tiff: true, exif: true, gps: true, translateValues: false, reviveValues: false });
+  log(`JPEG with camera details: Model "${got?.Model}", lens "${got?.LensModel}", ${got?.ExposureTime} s f/${got?.FNumber} ISO ${got?.ISO} ${got?.FocalLength} mm, taken ${got?.DateTimeOriginal}${got?.OffsetTimeOriginal ? ` ${got.OffsetTimeOriginal}` : ''} (NEF says ${nef?.DateTimeOriginal}), Orientation ${got?.Orientation}, GPS ${got?.GPSLatitude === undefined ? 'none' : 'PRESENT'}, ICC ${readColourTag(new Uint8Array(withDetails.bytes)).kind}`);
+  expect(jpegSize(withDetails.bytes)).toEqual(FULL);
+  expect(got?.Model).toContain('Z 8');
+  expect(got?.DateTimeOriginal, 'the capture time exactly as the camera wrote it').toBe(nef?.DateTimeOriginal);
+  expect(got?.ISO).toBe(nef?.ISO);
+  expect(got?.ExposureTime).toBeCloseTo(nef?.ExposureTime, 6);
+  expect(got?.Orientation).toBe(1);
+  expect(got?.GPSLatitude, 'never where it was taken').toBeUndefined();
+  expect(readColourTag(new Uint8Array(withDetails.bytes)).kind).toBe('icc');
 
   // (a) + (c): 16-bit TIFF, full size, ICC embedded.
   const tiff = await save(page, 'TIFF');

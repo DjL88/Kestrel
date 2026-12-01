@@ -110,7 +110,7 @@ async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExp
  */
 export function startShareSave(
   engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc,
-  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null },
+  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; cameraDetails?: boolean },
   onEnd?: (summary: string) => void,
 ): string {
   const outputs = photoOutputs(doc, photos, options.overlayCopy);
@@ -151,7 +151,7 @@ export function startShareSave(
         const engineIds = order.filter((id) => engineOutputs.some((o) => o.photoId === id));
         const names = new Map(photos.map((p) => [p.id, p.name]));
         const got = await engine.exportNow({
-          photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cloud: options.cloud,
+          photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true, cloud: options.cloud,
         }, (p) => report(done + engineFilesSettled(engineOutputs, p).done, outputs.length), signal);
         const settled = engineFilesSettled(engineOutputs, got);
         for (const out of engineOutputs) if (settled.saved.has(out.photoId)) made.push(out);
@@ -180,7 +180,7 @@ export function startShareSave(
           const runOutputs = outputs.filter((o) => run.includes(o.photoId));
           const before = done;
           const got = await engine.exportNow(
-            { photoIds: run, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving },
+            { photoIds: run, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true },
             (p) => { done = before + engineFilesSettled(runOutputs, p).done; step(); }, signal,
           );
           const settled = engineFilesSettled(runOutputs, got);
@@ -202,7 +202,7 @@ export function startShareSave(
         // Route 1: the engine's own export for a clean Your frame, counted in this job (not a second job of its own).
         const engineFiles = batched.has(id) ? [] : list.filter((o) => isEngineFile(o.shape, share, o.overlay));
         if (engineFiles.length) {
-          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving }, () => undefined, signal);
+          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cameraDetails: options.cameraDetails === true }, () => undefined, signal);
           // Only files really saved or really failed are done: a file a Stop kept the engine from making is neither.
           const settled = engineFilesSettled(engineFiles, got);
           for (const out of engineFiles) if (settled.saved.has(out.photoId)) made.push(out);

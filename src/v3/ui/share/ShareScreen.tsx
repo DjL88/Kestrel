@@ -217,7 +217,7 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
         setProgress(null);
         // The closing words count files and the photos they come from ("Saved 3 files from 1 photo. Originals untouched.").
         let id = '';
-        id = startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud }, (words) => setEndWords({ jobId: id, words }));
+        id = startShareSave(engine, photos, doc, { file: prefs.file, quality: prefs.quality, overlayCopy: prefs.overlayCopy, cloud, cameraDetails: prefs.cameraDetails }, (words) => setEndWords({ jobId: id, words }));
         setJobId(id);
         tell('info', `${say('shareSavingJob', { count: fileCount })} ${photos.some((p) => !['ready', 'left-as-shot'].includes(p.edit.status)) ? T.shareSaveFirst : ''}`.trim());
       });
@@ -269,6 +269,11 @@ export function ShareScreen({ engine, snapshot, startId = null, onCurrent }: {
             <input type="checkbox" checked={prefs.overlayCopy} onChange={(event) => setPrefs({ overlayCopy: event.currentTarget.checked })} data-testid="v3-share-overlay-copy" />
             <span>{T.alsoOverlayCopy}</span>
           </label>
+          <label className="v3-check">
+            <input type="checkbox" checked={prefs.cameraDetails} onChange={(event) => setPrefs({ cameraDetails: event.currentTarget.checked })} data-testid="v3-share-camera-details" aria-describedby="v3-share-camera-details-note" />
+            <span>{T.shareCameraDetails}</span>
+          </label>
+          <p className="v3-muted v3-small" id="v3-share-camera-details-note">{T.shareCameraDetailsNote}</p>
         </>
       )}
       <CommitSlider label={T.quality} min={50} max={100} step={1} value={prefs.quality} format={percent} onCommit={(quality) => setPrefs({ quality })} disabled={running} />

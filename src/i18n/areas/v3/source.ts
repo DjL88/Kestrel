@@ -34,6 +34,7 @@ import { ownAi } from './ownAi';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
 import { projectAdd } from './projectAdd';
+import { cameraDetails } from './cameraDetails';
 import { subjects } from './subjects';
 
 /** The languages every fragment must draft (the full languages; regional ones fall back to these). */
@@ -406,6 +407,8 @@ export const source = {
   ...styleLearn,
   // Add: this project or a new one, and renaming the open project where its name is shown (owner, 1 Dec 2026).
   ...projectAdd,
+  // Share › Include camera details in saved JPEGs (P0.6).
+  ...cameraDetails,
   // Subject names with a "Not sure" marker you can type over, changing several photos at once, Settings › About.
   ...subjects,
 };

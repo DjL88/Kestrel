@@ -65,12 +65,14 @@ export interface SharePrefs {
   file: V3ExportFormat;
   quality: number;
   overlayCopy: boolean;
+  /** "Include camera details" in saved JPEGs: off unless the person turns it on (P0.6). */
+  cameraDetails: boolean;
   presets: OverlayPreset[];
   marks: LibraryMark[];
 }
 
 const KEY = 'inflight.v3.share';
-const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, presets: [], marks: [] };
+const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, cameraDetails: false, presets: [], marks: [] };
 
 function readPrefs(): SharePrefs {
   try {
@@ -80,6 +82,7 @@ function readPrefs(): SharePrefs {
       file: raw.file === 'tiff16' ? 'tiff16' : 'jpeg',
       quality: Number.isFinite(raw.quality) ? Math.min(100, Math.max(50, Math.round(raw.quality!))) : 92,
       overlayCopy: raw.overlayCopy !== false,
+      cameraDetails: raw.cameraDetails === true,
       presets: Array.isArray(raw.presets)
         ? raw.presets.slice(0, 30).filter((p) => p && typeof p.name === 'string').map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 60), block: readRowsBlock(p.block) }))
         : [],
