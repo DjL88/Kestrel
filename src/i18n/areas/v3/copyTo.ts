@@ -29,7 +29,7 @@ export const copyTo = {
   copyFailedReason: "Added from where it is: {reason}",
   copyNeedsFolder: "Copy to is on but has no copy folder yet, so these photos were added from where they are. Choose one in Settings.",
   // Backup copies to Dropbox, OneDrive or Google Drive (integrations lane's driveWriter).
-  copyDrivesNote: "The main copy goes to a folder on this computer or a NAS, so InFlight can still read it when the card is out. Dropbox, OneDrive and Google Drive can take the backup copy.",
+  copyDrivesNote: "The main copy goes to a folder on this computer or a NAS, so InFlight can still read it when the card is out. Dropbox and Google Drive can take the backup copy.",
   copyBackupToDrive: "Back up to {name}",
   copyBackupDriveOn: "Backup copies go to {name}, in “InFlight copies”.",
   copyConnect: "Connect {name}",
