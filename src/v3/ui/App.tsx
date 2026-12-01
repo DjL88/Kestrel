@@ -22,6 +22,7 @@ import { lastPointerKind, subscribePointerKind, trackPointerKind } from './input
 import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sliderDial';
 import { useShellInput } from './input/useShellInput';
 import { JobsBar, JobsList } from './JobsBar';
+import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature } from './jobs';
 import { KeySheet } from './KeySheet';
 import { MessageStack, useMessageQueue } from './Messages';
@@ -359,6 +360,10 @@ export default function App({ engine }: { engine: V3Engine }) {
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
           {phone && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
+          <CloudOfferCard snapshot={snapshot} onSettings={() => {
+            setSheet('settings');
+            setTimeout(() => document.getElementById('v3-set-cloud')?.scrollIntoView({ block: 'start' }), 50);
+          }} />
           <JobsBar view={jobs} messages={messages.state} engine={engine} open={receiptsOpen} compact={phone} marker={marker}
             onToggle={() => runShell('jobs.toggle')} />
           {phone && <TabBar props={navProps} />}

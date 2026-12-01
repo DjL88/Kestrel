@@ -241,13 +241,20 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
   return { jobs, receipts, kinds };
 }
 
+/** Pre-warm: "Getting your best ready · 3 of 6" while the likely picks are got ready before the person chooses. */
+function prewarmJob(snapshot: V3Snapshot): ShellJob | null {
+  const p = snapshot.prewarm;
+  if (!p || p.total <= 0 || p.done >= p.total) return null;
+  return { id: 'prewarm', title: T.jobPrewarm, state: 'running', done: p.done, total: p.total, status: say('jobOf', { done: p.done, total: p.total }) };
+}
+
 export function jobsFromSnapshot(snapshot: V3Snapshot): JobsView {
   const engine = contractJobs(snapshot);
   // The engine's own import and "editing your best" jobs replace the ones worked out from the photos, never both.
   const reading = engine.kinds.has('import') ? { job: null, receipt: null } : importJob(snapshot);
   const editing = engine.kinds.has('edit-best') ? { job: null, receipt: null } : editJob(snapshot.photos);
   return {
-    running: [reading.job, editing.job, ...engine.jobs].filter((job): job is ShellJob => job !== null),
+    running: [reading.job, editing.job, prewarmJob(snapshot), ...engine.jobs].filter((job): job is ShellJob => job !== null),
     // Engine jobs arrive newest first; then editing, then reading.
     receipts: [...engine.receipts, editing.receipt, reading.receipt].filter((receipt): receipt is Receipt => receipt !== null),
   };

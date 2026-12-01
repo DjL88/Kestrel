@@ -243,9 +243,10 @@ jobs:
           fi
           # A PR is checked out as a merge commit and main is squash-merged, so HEAD^1..HEAD is the whole change.
           changed="$(git diff --name-only HEAD^1 HEAD)"
-          echo "$changed" | grep -Eq '^(crates/kestrel-raw|crates/kestrel-raw-wasm|src/assets/wasm|scripts/raw-gate)/|^(src/core/nefPreview\.ts|src/providers/wasiShim\.ts|scripts/fetch-raw-samples\.mjs|\.github/workflows/ci\.yml)$' \
+          echo "$changed" | grep -Eq '^(crates/kestrel-raw|crates/kestrel-raw-wasm|src/assets/wasm|scripts/raw-gate)/|^(src/core/nefPreview\.ts|src/core/jpegEncode\.ts|src/providers/wasiShim\.ts|scripts/fetch-raw-samples\.mjs|\.github/workflows/ci\.yml)$' \
             && echo "run=true" >> "$GITHUB_OUTPUT" || echo "run=false" >> "$GITHUB_OUTPUT"
-          echo "$changed" | grep -Eq '^crates/kestrel-raw/' \
+          # Native too whenever the develop, the shipped WebAssembly or the gate changes, so parity.ts can check the two match.
+          echo "$changed" | grep -Eq '^(crates/kestrel-raw|crates/kestrel-raw-wasm|src/assets/wasm|scripts/raw-gate)/|^src/core/jpegEncode\.ts$' \
             && echo "native=true" >> "$GITHUB_OUTPUT" || echo "native=false" >> "$GITHUB_OUTPUT"
       - if: steps.scope.outputs.run == 'true'
         uses: actions/setup-node@v4
@@ -278,6 +279,12 @@ jobs:
         # Also when the WebAssembly step failed, so both sets of numbers are reported.
         if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.native == 'true' }}
         run: npm run raw-gate -- --engine cargo --out "$RUNNER_TEMP/raw-gate/cargo"
+      - name: Native and WebAssembly give the same develop and the same saved JPEG
+        # One behaviour on every platform: the desktop app and the service develop natively, the web app and phones run
+        # the WebAssembly. A develop change must rebuild the WebAssembly in the same PR (node scripts/build-raw-wasm.mjs).
+        if: ${{ !cancelled() && steps.scope.outputs.run == 'true' && steps.scope.outputs.native == 'true' }}
+        shell: bash # -o pipefail: a parity failure fails the step through tee
+        run: node --import tsx scripts/raw-gate/parity.ts "$RUNNER_TEMP/raw-gate/wasm/report.json" "$RUNNER_TEMP/raw-gate/cargo/report.json" | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always() && steps.scope.outputs.run == 'true'
         with:
