@@ -33,13 +33,23 @@ export function tierWord(photo: Pick<V3Photo, 'tier' | 'stage'>): { icon: IconNa
   }
 }
 
-/** What the photo shows, for its label: the species (or "May be …"), else the kind; null when nothing is known. */
+/**
+ * What the photo shows, for its label: the species name, else the kind; null when nothing is known. Always just the name
+ * (owner, 1 Dec 2026): how sure it is is said apart from it (subjectUnsure), never written into the name.
+ */
 export function subjectLine(photo: Pick<V3Photo, 'found'>, names: SpeciesNameIndex | undefined = speciesNameIndex()): string | null {
   const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
   const species = speciesShown(photo.found?.species ?? null, kind);
   // The species in the reader's language (V2's translated names), else the scientific name; never a guessed translation.
-  if (species) { const name = speciesWord(species.name, names, photo.found?.species?.scientific); return species.sure ? name : say('foundMayBe', { name }); }
+  if (species) { const name = speciesWord(species.name, names, photo.found?.species?.scientific); return name; }
   return kind ? kindWord(kind) : null;
+}
+
+/** The species shown is a suggestion below the sure share (core/subjectKinds.ts SPECIES_SURE_SHARE): mark it "Not sure". */
+export function subjectUnsure(photo: Pick<V3Photo, 'found'>): boolean {
+  const kind = isSubjectKind(photo.found?.kind) ? photo.found!.kind as SubjectKind : null;
+  const species = speciesShown(photo.found?.species ?? null, kind);
+  return !!species && !species.sure;
 }
 
 /**
@@ -73,6 +83,7 @@ export function tileLabel(photo: V3Photo, selected = false, compact = false, bur
   if (compact && photo.kind === 'raw') parts.push(T.chCameraPreview);
   const what = subjectLine(photo);
   if (what) parts.push(what);
+  if (subjectUnsure(photo)) parts.push(T.foundNotSure);
   if (selected) parts.push(T.chSelectedMark);
   return parts.join(', ');
 }
