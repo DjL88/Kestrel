@@ -98,6 +98,7 @@ test('desktop: a native timeout never starts WASM or a second native decode unti
   assert.equal(told, 0);
   finish(new ArrayBuffer(16));
   await pending;
+  await new Promise((resolve) => setTimeout(resolve, 0));
   const next = await develop.developHalf(raw, { timeoutMs: 1000 });
   assert.equal(next.picture.byteLength, 12);
   assert.deepEqual(calls, ['native', 'native-half']);
@@ -111,6 +112,7 @@ test('desktop: a late native rejection lifts the quarantine without starting a f
   await assert.rejects(develop.developFull(raw, { timeoutMs: 5 }), RawDevelopTimedOut);
   fail(new Error('late native failure'));
   await pending.catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 0));
   assert.equal((await develop.developHalf(raw)).picture.byteLength, 12);
   assert.deepEqual(calls, ['native', 'native-half']);
 });
