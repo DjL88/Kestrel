@@ -2221,6 +2221,7 @@ export const ga: AreaTranslation<typeof source> = {
     role: {
       detector: 'Aimsíonn ábhair',
       detectorTandem: 'Dara aimsitheoir ábhar',
+      eyes: "Súile ainmhithe",
       mask: 'Masc ábhair',
       fineEdges: "Imill mhíne an ábhair",
       speciesCheck: "Dara tuairim ar an speiceas",
