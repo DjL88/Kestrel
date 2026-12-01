@@ -92,7 +92,10 @@
 /* ------------------------------------------------------------------------------------------- motion between things
    Places: the stage slides a few pixels the way you are going (Add → Choose → Edit → Share is forwards) while the
    rail, top bar and Jobs stay still (view transitions, App.tsx). Sheets and menus arrive with a short fade and lift. */
-.v3-shell .v3-main { view-transition-name: v3-stage; }
+/* Named only while a move is running (placeMotion.ts sets data-v3-going first): a view-transition-name makes .v3-main
+   its own stacking context, which would keep the overlays inside it (the phone's large view at z-index 40) under the tab
+   bar and Jobs line the rest of the time. */
+html[data-v3-going] .v3-shell .v3-main { view-transition-name: v3-stage; }
 ::view-transition-group(root) { animation: none; }
 ::view-transition-old(v3-stage) { animation: v3-stage-out var(--v3-calm) var(--v3-ease-in-out) both; }
 ::view-transition-new(v3-stage) { animation: v3-stage-in var(--v3-calm) var(--v3-ease-out) both; }

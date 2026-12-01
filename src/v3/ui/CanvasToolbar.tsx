@@ -173,7 +173,7 @@ function ZoomMenu({ percent, fitted, onFit, onPercent, onZoomEye }: {
       {open && (
         <div ref={menu} role="menu" className="v3-zoom-menu" aria-label={T.canvasToolbar} data-testid="v3-zoom-menu"
           onKeyDown={(event) => {
-            const all = [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [])];
+            const all = [...(menu.current?.querySelectorAll<HTMLButtonElement>('[role^="menuitem"]') ?? [])];
             const at = all.indexOf(document.activeElement as HTMLButtonElement);
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
             else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
