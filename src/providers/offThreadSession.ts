@@ -62,6 +62,9 @@ export interface OffThreadOptions {
   plan?: OrtPlan;
   /** For tests: the threaded load limit (default THREADED_LOAD_LIMIT_MS). */
   threadedLoadLimitMs?: number;
+  /** Deadline for a single-thread worker to load, and for each worker run. Tests may shorten these. */
+  workerLoadLimitMs?: number;
+  workerRunLimitMs?: number;
 }
 
 /**
@@ -70,6 +73,8 @@ export interface OffThreadOptions {
  * helpers would otherwise wait for ever at 0% CPU.
  */
 export const THREADED_LOAD_LIMIT_MS = 15_000;
+export const WORKER_LOAD_LIMIT_MS = 120_000;
+export const WORKER_RUN_LIMIT_MS = 180_000;
 
 export interface ExternalWeights { path: string; data: Uint8Array }
 
@@ -99,13 +104,13 @@ export async function createOffThreadSession(id: string, bytes: Uint8Array, opti
       const plan = options.plan ?? ortPlanForWorkers(2);
       if (plan.threads > 1) {
         try {
-          return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan, options.threadedLoadLimitMs ?? THREADED_LOAD_LIMIT_MS);
+          return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan, options.threadedLoadLimitMs ?? THREADED_LOAD_LIMIT_MS, options.workerRunLimitMs ?? WORKER_RUN_LIMIT_MS);
         } catch (problem) {
           console.warn(`The ${id} model could not start on ${plan.threads} threads; starting it on one.`, problem);
           weights = await again(problem);
         }
       }
-      return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan.threads > 1 ? ORT_SINGLE_THREAD : plan);
+      return await inWorker(id, weights.bytes, startWorker, options.onLost, options.outputs, weights.externalData, handOver, plan.threads > 1 ? ORT_SINGLE_THREAD : plan, options.workerLoadLimitMs ?? WORKER_LOAD_LIMIT_MS, options.workerRunLimitMs ?? WORKER_RUN_LIMIT_MS);
     } catch (problem) {
       if (options.onThisThreadFallback === false) throw problem;
       // Bytes already handed to the worker are gone from this thread: read them again, or give up.
@@ -122,9 +127,9 @@ export async function createOffThreadSession(id: string, bytes: Uint8Array, opti
 }
 
 async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker, onLost?: () => void, wanted?: readonly string[],
-  externalData?: readonly ExternalWeights[], handOver = false, plan: OrtPlan = ortPlanForWorkers(2), loadLimitMs?: number): Promise<OffThreadSession> {
+  externalData?: readonly ExternalWeights[], handOver = false, plan: OrtPlan = ortPlanForWorkers(2), loadLimitMs = WORKER_LOAD_LIMIT_MS, runLimitMs = WORKER_RUN_LIMIT_MS): Promise<OffThreadSession> {
   const worker = startWorker();
-  const pending = new Map<number, { resolve: (outputs: Record<string, ModelTensor>) => void; reject: (error: Error) => void }>();
+  const pending = new Map<number, { resolve: (outputs: Record<string, ModelTensor>) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
   let nextId = 1;
   let outputNames: readonly string[] = [];
   let lost: Error | null = null;
@@ -132,7 +137,7 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
   const lose = (error: Error) => {
     if (lost) return;
     lost = error;
-    for (const waiting of pending.values()) waiting.reject(error);
+    for (const waiting of pending.values()) { clearTimeout(waiting.timer); waiting.reject(error); }
     pending.clear();
     worker.terminate();
     if (loaded) onLost?.();
@@ -152,6 +157,7 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
       const waiting = typeof message?.id === 'number' ? pending.get(message.id) : undefined;
       if (!waiting) return;
       pending.delete(message.id as number);
+      clearTimeout(waiting.timer);
       try {
         const { outputs, runMs } = readModelResult(message, outputNames);
         if (runMs !== null) recordModelRun(id, runMs);
@@ -165,17 +171,22 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
       if (!loaded) reject(error);
       lose(error);
     };
+    worker.onmessageerror = () => {
+      const error = new Error(`The ${id} model sent an unreadable message.`);
+      if (!loaded) reject(error);
+      lose(error);
+    };
   });
   // A copy goes to the worker, so the caller's bytes stay usable; a caller that hands its bytes over has them moved
   // instead, so a large model is not held twice on this thread.
   const model = handOver ? movable(bytes) : bytes.slice().buffer as ArrayBuffer;
   // By default two of these workers can run at once (subject outline and photo similarity), so each gets half the spare cores.
   const external = (externalData ?? []).map(({ path, data }) => ({ path, data: handOver ? movable(data) : data.slice().buffer as ArrayBuffer }));
-  worker.postMessage({ type: 'init', model, ort: plan, ...(external.length ? { externalData: external } : {}) },
-    [model, ...external.map((file) => file.data)]);
   let names: { inputNames: string[]; outputNames: string[] };
   let limit: ReturnType<typeof setTimeout> | null = null;
   try {
+    worker.postMessage({ type: 'init', model, ort: plan, ...(external.length ? { externalData: external } : {}) },
+      [model, ...external.map((file) => file.data)]);
     names = await (loadLimitMs ? Promise.race([ready, new Promise<never>((_, reject) => {
       limit = setTimeout(() => reject(new Error(`The ${id} model did not load in ${Math.round(loadLimitMs / 1000)} s.`)), loadLimitMs);
     })]) : ready);
@@ -198,16 +209,21 @@ async function inWorker(id: string, bytes: Uint8Array, startWorker: () => Worker
     run: (feeds) => new Promise((resolve, reject) => {
       if (lost) { reject(lost); return; }
       const runId = nextId++;
-      pending.set(runId, { resolve, reject });
+      const timer = setTimeout(() => lose(new Error(`The ${id} model did not answer in ${Math.round(runLimitMs / 1000)} s.`)), runLimitMs);
+      pending.set(runId, { resolve, reject, timer });
       // Copies, so the caller's arrays stay usable; the copies move to the worker without another copy.
       const sent: Record<string, { data: Float32Array | BigInt64Array; dims: number[] }> = {};
       const transfer: ArrayBuffer[] = [];
-      for (const [name, tensor] of Object.entries(feeds)) {
-        const data = copyOf(tensor.data);
-        sent[name] = { data, dims: [...tensor.dims] };
-        transfer.push(data.buffer);
+      try {
+        for (const [name, tensor] of Object.entries(feeds)) {
+          const data = copyOf(tensor.data);
+          sent[name] = { data, dims: [...tensor.dims] };
+          transfer.push(data.buffer);
+        }
+        worker.postMessage({ type: 'run', id: runId, feeds: sent }, transfer);
+      } catch (problem) {
+        lose(problem instanceof Error ? problem : new Error(String(problem)));
       }
-      worker.postMessage({ type: 'run', id: runId, feeds: sent }, transfer);
     }),
   };
 }
