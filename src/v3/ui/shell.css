@@ -599,7 +599,7 @@ svg.v3-source-mark, .v3-source-icon .v3-source-mark { width: 22px; height: 22px;
 }
 
 /* The open project's name, renamable where it is shown (header, Carry on card), and Add's New project… form. */
-.v3-project-name { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+button.v3-project-name { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; max-width: 28ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .v3-project-name-edit { gap: 8px; flex-wrap: wrap; }
 .v3-project-name-edit .v3-input { max-width: 28ch; }
 .v3-new-project { display: grid; gap: 12px; margin-top: 12px; text-align: start; }
