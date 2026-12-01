@@ -1,7 +1,7 @@
 /**
  * RAW quality gate: does Kestrel's develop, with no edits, match or beat the camera's own JPEG of the same shot?
  *
- *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 samples (CI), against baseline.json
+ *   npm run raw-gate -- --out <folder outside the repo>                 the CC0 Nikon Z8 and Z5 II samples (CI), against baseline.json
  *   npm run raw-gate -- --files D:/DCIM/a.NEF D:/DCIM/b.NEF --out <folder outside the repo>       your own photos
  *
  * Options:
@@ -36,7 +36,10 @@ import { rgb16ToRgba } from '../../src/core/master16';
 import { PARITY_JPEG_QUALITY } from './parity';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const DEFAULT_SAMPLES = ['Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF'];
+const DEFAULT_SAMPLES = [
+  'Nikon_Z8_high_efficiency_low.NEF', 'Nikon_Z8_raw_high_efficiency_hight.NEF', 'Nikon_Z8_raw_14_bit_lossless_compression.NEF',
+  'Nikon_Z5II_high_efficiency_star.NEF', 'Nikon_Z5II_high_efficiency_dx.NEF',
+];
 const DEFAULT_BASELINE = join(ROOT, 'scripts/raw-gate/baseline.json');
 
 const argv = process.argv.slice(2);
@@ -240,7 +243,7 @@ if (!ownPhotos) {
   const baselinePath = resolve(arg('baseline') ?? DEFAULT_BASELINE);
   if (flag('write-baseline')) {
     if (failures.length) fail(`Not writing a baseline while a sample failed:\n${failures.join('\n')}`);
-    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
+    const baseline: Baseline = { note: 'Kestrel develop vs the camera\'s embedded JPEG on the CC0 raw.pixls.us Nikon Z8 and Z5 II samples. Regenerate with npm run raw-gate -- --out <folder> --write-baseline after a deliberate improvement.', engine, files: metrics };
     writeFileSync(baselinePath, `${JSON.stringify(baseline, null, 2)}\n`);
     console.log(`baseline written: ${baselinePath}`);
   } else {
