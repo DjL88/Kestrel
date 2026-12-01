@@ -47,4 +47,6 @@ export const drives = {
   nasErrFolder: "That folder is not on the NAS. Check the folder name at the end of the address.",
   nasErrNotDav: "That address does not answer WebDAV. Turn WebDAV on in the NAS, and use its WebDAV address.",
   nasErrOther: "The NAS answered with an error. Try again, or check its WebDAV settings.",
+  addStrapline: "Pick up where you left off, or add new photos.",
+  addStraplineFirst: "Add photos to start your first shoot.",
 };

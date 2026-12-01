@@ -44,6 +44,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Dydy'r ffolder honno ddim ar y NAS. Gwiriwch enw'r ffolder ar ddiwedd y cyfeiriad.",
     nasErrNotDav: "Dydy'r cyfeiriad hwnnw ddim yn ateb WebDAV. Trowch WebDAV ymlaen yn y NAS, a defnyddio ei gyfeiriad WebDAV.",
     nasErrOther: "Atebodd y NAS gyda gwall. Rhowch gynnig arall, neu gwiriwch ei osodiadau WebDAV.",
+    addStrapline: "Ewch ymlaen o'r lle y gadawoch chi, neu ychwanegu lluniau newydd.",
+    addStraplineFirst: "Ychwanegwch luniau i ddechrau eich saethiad cyntaf.",
   },
   gd: {
     addYourPhotos: "Cuir ris na dealbhan agad", addWayFolder: "Fosgail pasgan", addWayDrive: "Fosgail {name}", addWayLastUsed: "air a chleachdadh mu dheireadh",
@@ -83,6 +85,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Chan eil am pasgan sin air an NAS. Sgrùd ainm a' phasgain aig deireadh an t-seòlaidh.",
     nasErrNotDav: "Chan eil an seòladh sin a' freagairt WebDAV. Cuir WebDAV air san NAS, is cleachd an seòladh WebDAV aige.",
     nasErrOther: "Fhreagair an NAS le mearachd. Feuch a-rithist, no sgrùd na roghainnean WebDAV aige.",
+    addStrapline: "Lean air adhart far an do stad thu, no cuir ris dealbhan ùra.",
+    addStraplineFirst: "Cuir ris dealbhan gus a' chiad seisean agad a thòiseachadh.",
   },
   ga: {
     addYourPhotos: "Cuir do ghrianghraif leis", addWayFolder: "Oscail fillteán", addWayDrive: "Oscail {name}", addWayLastUsed: "úsáidte go deireanach",
@@ -122,6 +126,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Níl an fillteán sin ar an NAS. Seiceáil ainm an fhillteáin ag deireadh an tseolta.",
     nasErrNotDav: "Ní fhreagraíonn an seoladh sin WebDAV. Cuir WebDAV ar siúl sa NAS, agus úsáid a sheoladh WebDAV.",
     nasErrOther: "D'fhreagair an NAS le hearráid. Bain triail eile as, nó seiceáil a shocruithe WebDAV.",
+    addStrapline: "Lean ar aghaidh ón áit ar stop tú, nó cuir grianghraif nua leis.",
+    addStraplineFirst: "Cuir grianghraif leis chun do chéad seisiún a thosú.",
   },
   fr: {
     addYourPhotos: "Ajouter vos photos", addWayFolder: "Ouvrir un dossier", addWayDrive: "Ouvrir {name}", addWayLastUsed: "dernier utilisé",
@@ -161,6 +167,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Ce dossier n'est pas sur le NAS. Vérifiez le nom du dossier à la fin de l'adresse.",
     nasErrNotDav: "Cette adresse ne répond pas en WebDAV. Activez WebDAV sur le NAS et utilisez son adresse WebDAV.",
     nasErrOther: "Le NAS a répondu par une erreur. Réessayez ou vérifiez ses réglages WebDAV.",
+    addStrapline: "Reprenez là où vous en étiez, ou ajoutez de nouvelles photos.",
+    addStraplineFirst: "Ajoutez des photos pour commencer votre première séance.",
   },
   de: {
     addYourPhotos: "Fotos hinzufügen", addWayFolder: "Ordner öffnen", addWayDrive: "{name} öffnen", addWayLastUsed: "zuletzt genutzt",
@@ -200,6 +208,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Dieser Ordner ist nicht auf dem NAS. Prüfen Sie den Ordnernamen am Ende der Adresse.",
     nasErrNotDav: "Diese Adresse antwortet nicht per WebDAV. Schalten Sie WebDAV im NAS ein und nutzen Sie seine WebDAV-Adresse.",
     nasErrOther: "Das NAS hat mit einem Fehler geantwortet. Versuchen Sie es erneut oder prüfen Sie die WebDAV-Einstellungen.",
+    addStrapline: "Machen Sie dort weiter, wo Sie aufgehört haben, oder fügen Sie neue Fotos hinzu.",
+    addStraplineFirst: "Fügen Sie Fotos hinzu, um Ihr erstes Shooting zu beginnen.",
   },
   es: {
     addYourPhotos: "Añadir tus fotos", addWayFolder: "Abrir carpeta", addWayDrive: "Abrir {name}", addWayLastUsed: "usado por última vez",
@@ -239,6 +249,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Esa carpeta no está en el NAS. Comprueba el nombre de la carpeta al final de la dirección.",
     nasErrNotDav: "Esa dirección no responde a WebDAV. Activa WebDAV en el NAS y usa su dirección WebDAV.",
     nasErrOther: "El NAS ha respondido con un error. Inténtalo de nuevo o revisa sus ajustes de WebDAV.",
+    addStrapline: "Sigue donde lo dejaste o añade fotos nuevas.",
+    addStraplineFirst: "Añade fotos para empezar tu primera sesión.",
   },
   nl: {
     addYourPhotos: "Je foto's toevoegen", addWayFolder: "Map openen", addWayDrive: "{name} openen", addWayLastUsed: "laatst gebruikt",
@@ -278,6 +290,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Die map staat niet op de NAS. Controleer de mapnaam aan het eind van het adres.",
     nasErrNotDav: "Dat adres antwoordt niet met WebDAV. Zet WebDAV aan op de NAS en gebruik het WebDAV-adres.",
     nasErrOther: "De NAS gaf een fout. Probeer het opnieuw of controleer de WebDAV-instellingen.",
+    addStrapline: "Ga verder waar je gebleven was, of voeg nieuwe foto's toe.",
+    addStraplineFirst: "Voeg foto's toe om je eerste shoot te beginnen.",
   },
   it: {
     addYourPhotos: "Aggiungi le tue foto", addWayFolder: "Apri cartella", addWayDrive: "Apri {name}", addWayLastUsed: "usato per ultimo",
@@ -317,6 +331,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Quella cartella non è sul NAS. Controlla il nome della cartella alla fine dell'indirizzo.",
     nasErrNotDav: "Quell'indirizzo non risponde in WebDAV. Attiva WebDAV sul NAS e usa il suo indirizzo WebDAV.",
     nasErrOther: "Il NAS ha risposto con un errore. Riprova o controlla le sue impostazioni WebDAV.",
+    addStrapline: "Riprendi da dove avevi lasciato o aggiungi nuove foto.",
+    addStraplineFirst: "Aggiungi foto per iniziare il tuo primo servizio.",
   },
   pt: {
     addYourPhotos: "Adicionar as suas fotos", addWayFolder: "Abrir pasta", addWayDrive: "Abrir {name}", addWayLastUsed: "usado por último",
@@ -356,6 +372,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Essa pasta não está no NAS. Verifique o nome da pasta no fim do endereço.",
     nasErrNotDav: "Esse endereço não responde em WebDAV. Ative o WebDAV no NAS e use o endereço WebDAV.",
     nasErrOther: "O NAS respondeu com um erro. Tente de novo ou verifique as definições de WebDAV.",
+    addStrapline: "Continue onde parou ou adicione fotos novas.",
+    addStraplineFirst: "Adicione fotos para começar a sua primeira sessão.",
   },
   da: {
     addYourPhotos: "Tilføj dine fotos", addWayFolder: "Åbn mappe", addWayDrive: "Åbn {name}", addWayLastUsed: "senest brugt",
@@ -395,6 +413,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Den mappe er ikke på NAS'en. Tjek mappenavnet sidst i adressen.",
     nasErrNotDav: "Den adresse svarer ikke med WebDAV. Slå WebDAV til på NAS'en, og brug dens WebDAV-adresse.",
     nasErrOther: "NAS'en svarede med en fejl. Prøv igen, eller tjek dens WebDAV-indstillinger.",
+    addStrapline: "Fortsæt, hvor du slap, eller tilføj nye fotos.",
+    addStraplineFirst: "Tilføj fotos for at starte din første fotosession.",
   },
   sv: {
     addYourPhotos: "Lägg till dina foton", addWayFolder: "Öppna mapp", addWayDrive: "Öppna {name}", addWayLastUsed: "senast använd",
@@ -434,6 +454,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Den mappen finns inte på NAS:en. Kontrollera mappnamnet i slutet av adressen.",
     nasErrNotDav: "Den adressen svarar inte med WebDAV. Slå på WebDAV i NAS:en och använd dess WebDAV-adress.",
     nasErrOther: "NAS:en svarade med ett fel. Försök igen, eller kontrollera dess WebDAV-inställningar.",
+    addStrapline: "Fortsätt där du slutade, eller lägg till nya foton.",
+    addStraplineFirst: "Lägg till foton för att börja din första fotografering.",
   },
   nb: {
     addYourPhotos: "Legg til bildene dine", addWayFolder: "Åpne mappe", addWayDrive: "Åpne {name}", addWayLastUsed: "sist brukt",
@@ -473,6 +495,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Den mappen finnes ikke på NAS-en. Sjekk mappenavnet på slutten av adressen.",
     nasErrNotDav: "Den adressen svarer ikke med WebDAV. Slå på WebDAV i NAS-en, og bruk WebDAV-adressen.",
     nasErrOther: "NAS-en svarte med en feil. Prøv igjen, eller sjekk WebDAV-innstillingene.",
+    addStrapline: "Fortsett der du slapp, eller legg til nye bilder.",
+    addStraplineFirst: "Legg til bilder for å starte din første fotoøkt.",
   },
   fi: {
     addYourPhotos: "Lisää kuvasi", addWayFolder: "Avaa kansio", addWayDrive: "Avaa {name}", addWayLastUsed: "viimeksi käytetty",
@@ -512,6 +536,8 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Kansiota ei ole NAS:ssa. Tarkista kansion nimi osoitteen lopussa.",
     nasErrNotDav: "Osoite ei vastaa WebDAVilla. Ota WebDAV käyttöön NAS:ssa ja käytä sen WebDAV-osoitetta.",
     nasErrOther: "NAS vastasi virheellä. Yritä uudelleen tai tarkista sen WebDAV-asetukset.",
+    addStrapline: "Jatka siitä, mihin jäit, tai lisää uusia kuvia.",
+    addStraplineFirst: "Lisää kuvia aloittaaksesi ensimmäisen kuvauksesi.",
   },
   is: {
     addYourPhotos: "Bættu við myndunum þínum", addWayFolder: "Opna möppu", addWayDrive: "Opna {name}", addWayLastUsed: "síðast notað",
@@ -551,5 +577,7 @@ export const drivesDrafts: FragmentDrafts<typeof drives> = {
     nasErrFolder: "Sú mappa er ekki á NAS. Athugaðu nafn möppunnar í lok vistfangsins.",
     nasErrNotDav: "Þetta vistfang svarar ekki WebDAV. Kveiktu á WebDAV í NAS og notaðu WebDAV-vistfang þess.",
     nasErrOther: "NAS svaraði með villu. Reyndu aftur eða athugaðu WebDAV-stillingar þess.",
+    addStrapline: "Haltu áfram þar sem frá var horfið, eða bættu við nýjum myndum.",
+    addStraplineFirst: "Bættu við myndum til að hefja fyrstu myndatökuna þína.",
   },
 };
