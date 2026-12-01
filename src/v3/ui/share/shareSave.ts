@@ -1,7 +1,8 @@
 /**
  * Share (P7): saving. A Formats or Carousel save is ONE Jobs item (`engine.startTask`, kind 'share' or 'export') for every photo
  * and file in it, with one progress bar, and it goes AHEAD of the edit queue (owner, 30 Nov 2026): while it runs,
- * editing waits, and a photo not edited yet is edited first at the save's priority (`engine.prepareForExport`). It
+ * background (pick-queue) edits wait, the photo on screen or one asked for now still goes first (heavyLock), and a photo
+ * not edited yet is edited first at the save's priority (`engine.prepareForExport`). It
  * keeps going when the person leaves Share and ends with a receipt. Every file is full size, never enlarged; originals
  * are only ever read. Inside the job, two routes:
  *

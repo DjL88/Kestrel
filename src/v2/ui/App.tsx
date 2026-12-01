@@ -629,7 +629,9 @@ export default function App({ useStore = useWorkspace, accountPanel, serviceBase
   const noticeSticky = store.lastActionNotice ? noticeNeedsDismiss(store.lastActionNotice) : false;
   useEffect(() => {
     if (!store.lastActionNotice || noticeSticky || noticePaused) return;
-    const t = window.setTimeout(() => actions.clearNotice(), noticeDurationMs(store.lastActionNotice));
+    // Clears only this notice: a newer one set as the timer fires is not wiped before it is drawn (noticeAfterClear).
+    const shown = store.lastActionNotice;
+    const t = window.setTimeout(() => actions.clearNotice(shown), noticeDurationMs(shown));
     return () => clearTimeout(t);
   }, [store.lastActionNotice, noticeSticky, noticePaused, actions]);
   useEffect(() => { setNoticePaused(false); }, [store.lastActionNotice]);

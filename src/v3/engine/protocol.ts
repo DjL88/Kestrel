@@ -123,6 +123,12 @@ export interface ExportedOutput { format: V3FormatId; file: Blob; width: number;
 /** Let go: everything of a photo (or all), only its detail session, or (`sourceOnly`) only the kept unstaged copy. */
 export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean; sourceOnly?: boolean }
 
+/**
+ * Sent to each edit worker before any job, never queued: whether a worker it starts itself (its tone helpers) can load
+ * on this host (desktopShell.ts `canNestWorkers`). When it cannot, the own denoise runs on the edit worker's thread.
+ */
+export interface EditHostMessage { type: 'host'; nestedWorkers: boolean }
+
 export type EditJob = AnalyseJob | AdoptJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 
 export type EditReply =
