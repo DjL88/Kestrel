@@ -35,6 +35,8 @@ import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
 import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselView';
+import { sharePlace } from '../placeWords';
+import { withPlaceXmp } from '../../engine/placeXmp';
 import { T, say } from '../text';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
@@ -113,7 +115,7 @@ async function closeZip(zipped: ZipSaving | null, made: unknown[], failed: Faile
 
 /** How many files a save makes. */
 export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCopy: boolean): number {
-  return photoOutputs(doc, photos, overlayCopy).length;
+  return photoOutputs(doc, photos, overlayCopy, sharePlace).length;
 }
 
 type Failed = { id: string; name: string; message: string };
@@ -145,7 +147,7 @@ export function startShareSave(
   options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null; zip?: boolean; platformSize?: boolean; cameraDetails?: boolean },
   onEnd?: (summary: string) => void,
 ): string {
-  const outputs = photoOutputs(doc, photos, options.overlayCopy);
+  const outputs = photoOutputs(doc, photos, options.overlayCopy, sharePlace);
   const planned = tallyOutputs(outputs, shapeName);
   const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
   return engine.startTask({
@@ -256,7 +258,7 @@ export function startShareSave(
         if (signal.aborted) { if (!('reason' in got)) { got.source.image.close(); engine.cancelDetail(id); } break; }
         if ('reason' in got) { fail(photo.name, got.reason, rest.length); continue; }
         const { source, base } = got;
-        const facts = photoFacts(photo);
+        const facts = photoFacts(photo, sharePlace(photo, share.place));
         const colour = colourOf(source.image, source.width, source.height);
         try {
           await fontsReady(rest.map((o) => finishOf(share, o.shape.id)));
@@ -272,7 +274,7 @@ export function startShareSave(
               const file = options.platformSize ? atPlatformSize(canvas, out.shape) : canvas;
               const blob = await encode(file, options.quality);
               release(file);
-              await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              await saving.save(await withPlaceXmp(blob, photo), shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
               made.push(out);
               await pause(DOWNLOAD_GAP_MS);
             } catch (error) {
@@ -334,7 +336,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             if (text.trim()) {
               const block = captionBlock(text, caption);
               await fontsReady([{ overlay: block, watermark: { kind: 'none', text: '', size: 0.06, opacity: 1, at: 'centre' }, border: { kind: 'none', width: 0 } }]);
-              drawRows(ctx, block, photoFacts(photo), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
+              drawRows(ctx, block, photoFacts(photo, sharePlace(photo)), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
             }
             // The watermark is placed on the whole picture (the strip or the grid) and each panel draws its share, so a
             // mark across a join meets exactly; the same code draws the preview (CarouselView PanelCanvas).
@@ -351,7 +353,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
             let name = `${stem}-inflight-${fileTag}.jpg`;
             for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-${fileTag}-${n}.jpg`;
             used.add(name);
-            await saving.save(blob, name);
+            await saving.save(await withPlaceXmp(blob, photo), name);
             count += 1;
             made.push(index);
             await pause(DOWNLOAD_GAP_MS);

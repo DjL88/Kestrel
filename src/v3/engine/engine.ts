@@ -18,6 +18,7 @@ import type {
   V3AutoPart, V3AutoResult, V3Box, V3CloudTally, V3Decision, V3DetailProgress, V3DetailTile, V3JobStep, V3WaitingFor, V3EditState, V3Engine, V3Exif, V3ExportedFile, V3ExportProgress, V3ExportRequest, V3TaskRequest,
   V3FocusCrop, V3Job, V3Kind, V3LinkedFile, V3Photo, V3PickRequest, V3PickSummary, V3PixelRect, V3Point, V3Proxy, V3Snapshot,
 } from '../contract';
+import type { V3Place } from '../contract';
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import type { Mask } from '../../core/maskTypes';
 import type { HealSpot } from '../../core/heal';
@@ -51,6 +52,8 @@ import {
 } from './helpers';
 import { openPhotoStore } from './persistence';
 import { entryFits, fingerprintOf, FINGERPRINT_BYTES, MEASURE_VERSION, openMeasureCache } from './measureCache';
+import { placeFor } from './placeNames';
+import { withPlaceXmp } from './placeXmp';
 import { startSavingFiles, type SavingFiles } from '../../providers/v3Save';
 import { DOWNLOAD_GAP_MS, exportFormatsOf, pause } from './export';
 import { withCameraDetails } from './cameraDetails';
@@ -811,17 +814,31 @@ export function createV3Engine(): V3Engine {
     pumpMeasure();
   };
 
-  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false) => {
+  const applyMeasure = (rec: Rec, reply: MeasureReply, fromCache = false, keptPlace?: V3Place) => {
     if (reply.type === 'measured') {
       if (rec.kind === 'heic') canDecodeHeic = true;
       // Kept for the next session (only the original's own record; copies share it). A failure is never kept: tried again.
-      if (!fromCache && !rec.copyOf && rec.fingerprint && rec.kind !== 'unsupported') {
+      const keeps = !rec.copyOf && !!rec.fingerprint && rec.kind !== 'unsupported';
+      const keep = (place?: V3Place) => {
+        if (!keeps || !rec.fingerprint || rec.kind === 'unsupported') return;
         measureCache.write(rec.key, {
           version: MEASURE_VERSION, fingerprint: rec.fingerprint, kind: rec.kind, exif: reply.exif, measures: reply.measures,
-          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(),
+          thumb: reply.thumb, width: reply.width, height: reply.height, fullPixels: rec.fullPixels, usedAt: Date.now(), ...(place ? { place } : {}),
+        });
+      };
+      const gps = reply.exif.gps;
+      // A photo with GPS is kept once its place is named (below), so the kept entry carries it.
+      if (!fromCache && !gps) keep();
+      setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null, ...(keptPlace ? { place: keptPlace } : {}) });
+      // Its place names, worked out once on this device (the table is read only now, when a photo has GPS).
+      if (gps && !keptPlace) {
+        void placeFor(gps).catch(() => null).then((place) => {
+          if (!live(rec)) return;
+          // null: the table could not be read this session, so the place stays unknown (never a guess).
+          for (const one of [rec, ...copiesOf(rec)]) setPhoto(one, { place: place ?? null });
+          if (place || !fromCache) keep(place ?? undefined);
         });
       }
-      setPhoto(rec, { stage: 'measured', exif: reply.exif, measures: reply.measures, thumbUrl: urlFor(reply.thumb), problem: null });
     } else {
       if (rec.kind === 'heic' && reply.problem === 'problemHeicNotSupported' && canDecodeHeic === null) canDecodeHeic = false;
       setPhoto(rec, { stage: 'unreadable', exif: reply.exif, problem: reply.problem });
@@ -1018,7 +1035,7 @@ export function createV3Engine(): V3Engine {
       if (entryFits(kept, { fingerprint, kind })) {
         if (kept.fullPixels) rec.fullPixels = kept.fullPixels;
         keptMeasures += 1;
-        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true);
+        applyMeasure(rec, { type: 'measured', job: 0, exif: kept.exif, measures: kept.measures, thumb: kept.thumb, width: kept.width, height: kept.height }, true, kept.place);
         return;
       }
       measureQueue.push(rec);
@@ -2942,7 +2959,10 @@ export function createV3Engine(): V3Engine {
           for (const out of reply.files) {
             if (stopped()) throw new Error('msgExportCancelled');
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
-            await saving.save(request.cameraDetails ? await withCameraDetails(out.file, rec.photo.exif) : out.file, name);
+            // The place goes in only when the person turned it on (Settings › Place names; off by default). Camera details
+            // are added after it, so the Exif block sits ahead of the XMP one, where Exif readers look for it.
+            const placed = await withPlaceXmp(out.file, rec.photo);
+            await saving.save(request.cameraDetails ? await withCameraDetails(placed, rec.photo.exif) : placed, name);
             files.push({ id, format: out.format, name, width: out.width, height: out.height, fit: out.fit, ...(route ? { place: 'device' as const } : {}) });
             report();
             await pause(DOWNLOAD_GAP_MS);
@@ -3016,7 +3036,7 @@ export function createV3Engine(): V3Engine {
         if (answer.keptNoCopy) tally!.copiesDeletedConfirmed += 1;
         const { width, height } = answer.facts;
         const name = formatFileName(rec.file.name, 'full', format, used, width, height);
-        const made = new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' });
+        const made = await withPlaceXmp(new Blob([answer.bytes as BlobPart], { type: format === 'tiff16' ? 'image/tiff' : 'image/jpeg' }), rec.photo);
         await saving!.save(request.cameraDetails ? await withCameraDetails(made, rec.photo.exif) : made, name);
         files.push({ id, format: 'full', name, width, height, fit: 'whole', place: 'cloud' });
         tally!.returned += 1;

@@ -41,6 +41,7 @@ import { eyeModel } from './eyeModel';
 import { offline } from './offline';
 import { styles } from './styles';
 import { styleLearn } from './styleLearn';
+import { placeNames } from './placeNames';
 import { finishTools } from './finishTools';
 import { chooseParity } from './chooseParity';
 import { projectAdd } from './projectAdd';
@@ -421,6 +422,8 @@ export const source = {
 
   // Styles: looks on top of Auto, your own styles, and community styles from an owner-approved pack (30 Nov 2026).
   ...styles,
+  // Place names from GPS, worked out on this device: This photo, Edit, Share's {Place}, Group by Place, Settings.
+  ...placeNames,
   // Opt-in cloud processing for Share saves: Settings, the per-save confirmation, where each photo ran.
   ...cloudJobs,
   // Settings › Learn my style from my library.
