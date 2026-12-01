@@ -505,10 +505,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--revision', type=int, default=1)
     parser.add_argument('--version', default='2026.11.30')
     parser.add_argument('--k-min', type=int, default=25)
-    parser.add_argument('--n-min', type=int, default=500)
+    parser.add_argument('--n-min', type=int, default=500, help='thresholded mode only')
+    parser.add_argument('--mode', choices=('dp', 'thresholded'), default='dp',
+                        help='dp (default): the clustering is private too, one end-to-end epsilon per pack (dp_clustering.py). '
+                             'thresholded: the earlier pipeline, where only the released numbers are noised.')
+    parser.add_argument('--epsilon', type=float, default=8.0, help='dp mode: the whole pack\'s epsilon (delta 1e-6); the owner approves it')
     args = parser.parse_args(argv)
-    settings = Settings(k_min=args.k_min, n_min=args.n_min)
-    pack, report, _ = build_pack(load(args.records), settings, args.revision)
+    if args.mode == 'dp':
+        from dp_clustering import DPSettings, build_pack_dp
+        pack, report, _ = build_pack_dp(load(args.records), DPSettings(epsilon=args.epsilon, k_min=args.k_min), args.revision)
+    else:
+        pack, report, _ = build_pack(load(args.records), Settings(k_min=args.k_min, n_min=args.n_min), args.revision)
     args.out.mkdir(parents=True, exist_ok=True)
     pack_bytes = json.dumps(pack, indent=2, ensure_ascii=False).encode('utf-8')
     (args.out / 'styles-pack.json').write_bytes(pack_bytes)
