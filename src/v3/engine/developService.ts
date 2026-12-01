@@ -1,23 +1,24 @@
 /**
  * Where V3 develops a RAW's sensor data to its full-size 16-bit picture (the decoder's rgb16 layout, see `parseRgb16`).
  *
- * - Desktop app: the native decoder, through the provider V2 used (`developRawRgb16` in src/providers/rawDevelop.ts,
- *   the Tauri command `develop_raw_rgb16`): the same kestrel_raw code, on every core, Nikon HE decoded in parallel.
- * - Browser, phone and tablet: the same Rust decoder compiled to WebAssembly, one core, in its own worker.
+ * - Desktop, phone and tablet apps: the native decoder (`develop_raw_rgb16`, src/providers/rawDevelop.ts
+ *   `developRawRgb16Native`): the same kestrel_raw code, on every core, Nikon HE decoded in parallel. The phone and tablet
+ *   apps carry kestrel-raw since 1 Dec 2026 (src-tauri/Cargo.toml); an older phone build without the command falls back.
+ * - Browser: the same Rust decoder compiled to WebAssembly, one core, in its own worker.
  *
  * Either way the picture comes back as a fresh ArrayBuffer that the caller hands on (transfers) to a worker: it is never
  * copied here. The original file is only read.
  *
- * Half size: in the browser `developHalf` is the WebAssembly half-size develop (#2055, #2059: each 2 x 2 sensor block
- * becomes one pixel, and it says the full develop's size). There is no native half-size 16-bit command yet (only a JPEG
- * one), so on desktop `developHalf` gives the full-size picture and its own size; the engine opens the full develop there.
+ * Half size (edit previews): each 2 x 2 sensor block becomes one pixel, and the full develop's size is given (#2055,
+ * #2059). In the browser it is the WebAssembly half develop; in the apps the native one (`develop_raw_rgb16_half`), the
+ * same picture byte for byte. Exports always develop full size.
  *
- * Fallback (desktop): when the native develop fails (a camera the native build cannot read, its time limit, the app's
+ * Fallback (the apps): when the native develop fails (a camera the native build cannot read, its time limit, the app's
  * bridge, memory), the same file is developed once more with the WebAssembly decoder, the same output contract, and
  * `onFallback` is told so the photo can say which decoder made it. Only when both fail does the develop fail. There is one
  * fallback per develop, never a loop back to native.
  */
-import { hasNativeRaw } from '../../providers/desktopShell';
+import { hasNativeDevelop16 } from '../../providers/desktopShell';
 import { developRaw16HalfInBrowser, developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable, type RawAskOptions } from '../../providers/rawWasm';
 import { rgb16Size, type HalfDeveloped } from './rawSource';
 
@@ -29,7 +30,7 @@ export interface DevelopDeps {
   /** The WebAssembly decoder can run here. */
   web: () => boolean;
   developNative: (file: Blob) => Promise<ArrayBuffer>;
-  /** The desktop app's native half-size develop (a quarter of the pixels), with the full develop's size. */
+  /** The apps' native half-size develop (desktop, phone, tablet) (a quarter of the pixels), with the full develop's size. */
   developNativeHalf: (file: Blob) => Promise<HalfDeveloped>;
   developWasm: (file: Blob, options: RawAskOptions) => Promise<ArrayBuffer>;
   developWasmHalf: (file: Blob, options: RawAskOptions) => Promise<HalfDeveloped>;
@@ -52,14 +53,14 @@ export interface DevelopService {
    * RAW is not sent across the bridge. The fallback reads it (`original`) for WebAssembly, as `developFull` does.
    */
   developFullFrom(native: () => Promise<ArrayBuffer>, original: () => Promise<Blob>, options?: DevelopOptions): Promise<ArrayBuffer>;
-  /** Browser: the half-size picture and the full develop's size. Desktop: the full-size picture (see the note at the top). */
+  /** The half-size picture and the full develop's size (natively in the apps, WebAssembly in the browser). */
   developHalf(file: Blob, options?: DevelopOptions): Promise<HalfDeveloped>;
 }
 
 export const defaultDevelopDeps: DevelopDeps = {
-  native: hasNativeRaw,
+  native: hasNativeDevelop16,
   web: webRawAvailable,
-  developNative: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16(file),
+  developNative: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16Native(file),
   developNativeHalf: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16Half(file),
   developWasm: developRaw16InBrowser,
   developWasmHalf: developRaw16HalfInBrowser,
@@ -74,6 +75,14 @@ function withLimit<T>(work: Promise<T>, timeoutMs: number | undefined): Promise<
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => reject(new RawDevelopTimedOut()), timeoutMs);
     work.then((buffer) => { clearTimeout(timer); resolve(buffer); }, (error: unknown) => { clearTimeout(timer); reject(error); });
+  });
+}
+
+function withLimitHalf(work: Promise<HalfDeveloped>, timeoutMs: number | undefined): Promise<HalfDeveloped> {
+  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return work;
+  return new Promise<HalfDeveloped>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new RawDevelopTimedOut()), timeoutMs);
+    work.then((value) => { clearTimeout(timer); resolve(value); }, (error: unknown) => { clearTimeout(timer); reject(error); });
   });
 }
 
@@ -126,7 +135,7 @@ export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): De
 
 /**
  * Whether the photo pipeline should run its own background half-size develop of RAW picks. Not where edits and exports
- * develop natively (the desktop app): there the pipeline's WebAssembly develop would never be used, and it would only
+ * develop natively (the desktop, phone and tablet apps): there the pipeline's WebAssembly develop would never be used, and it would only
  * take cores and memory from the native develop. The browser keeps it (its edits can use it).
  */
 export function pipelineDevelops(route: DevelopRoute): boolean {

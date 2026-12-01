@@ -2,7 +2,7 @@ import { isDevelopRawExtension } from '../core/rawFormats';
 import { THUMB, bestTurn } from '../core/orientMatch';
 import { proveTiff16 } from '../core/tiff16Proof';
 import type { NativeRawMasterRecipe, NativeRawMasterFraming } from '../core/nativeRawMaster';
-import { hasNativeRaw } from './desktopShell';
+import { hasNativeRaw, isAndroidShell } from './desktopShell';
 import { developRawInBrowser, inspectSensorModeInBrowser, sensorModeInBrowser, webRawAvailable } from './rawWasm';
 import { unsupportedRawCompression } from '../core/rawCompression';
 import { engineText } from '../i18n/areas/engine';
@@ -10,6 +10,66 @@ import { engineText } from '../i18n/areas/engine';
 /** Refuse, in plain words, a RAW whose compression the decoder can't read yet (a JPEG XL DNG), before reading it all. */
 async function assertReadableCompression(file: Blob): Promise<void> {
   if (await unsupportedRawCompression(file)) throw new Error(engineText.workspace.rawJpegXl);
+}
+
+/** Base64 of a file: the web view's own encoder (FileReader) where there is one, else in slices. Pure enough to test. */
+export async function fileBase64(file: Blob): Promise<string> {
+  if (typeof FileReader !== 'undefined') {
+    const url = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error ?? new Error('This RAW file could not be read.'));
+      reader.readAsDataURL(file);
+    });
+    return url.slice(url.indexOf(',') + 1);
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let text = '';
+  // Slices of a multiple of 3 bytes, so each slice's base64 joins the next without padding in between.
+  for (let start = 0; start < bytes.length; start += 0x8000 * 3) {
+    text += btoa(String.fromCharCode(...bytes.subarray(start, start + 0x8000 * 3)));
+  }
+  return text;
+}
+
+/**
+ * What a native develop command is sent: the file's bytes, or on Android `{ base64 }`. Android's web view cannot send a
+ * request body, so Tauri turns a Uint8Array into a JSON array of numbers there, which the command cannot take and which
+ * costs over a gigabyte for a large NEF (src-tauri/src/sent_file.rs). The answer comes back as bytes on every platform.
+ */
+export async function nativeFileArgument(file: Blob, android = isAndroidShell()): Promise<Uint8Array | { base64: string }> {
+  return android ? { base64: await fileBase64(file) } : new Uint8Array(await file.arrayBuffer());
+}
+
+/**
+ * The largest file Android sends to a native develop. Base64 holds about 2.3 times the file in passing strings (the page's
+ * text, the message, the app's copy); above this the develop goes straight to WebAssembly, before anything is read or
+ * encoded. Every CC0 sample (up to 61 MB) is well under it.
+ */
+export const ANDROID_NATIVE_FILE_LIMIT = 160 * 1024 * 1024;
+
+type Invoke = <T>(command: string, argument: Uint8Array | { base64: string }) => Promise<T>;
+
+/**
+ * Send a RAW to a native develop command and return its answer. Rejects (so V3's develop service falls back to
+ * WebAssembly) on Android when the file is over `ANDROID_NATIVE_FILE_LIMIT`, without reading it. Testable: rawDevelop.test.ts.
+ */
+export async function invokeNativeDevelop(
+  command: 'develop_raw_rgb16' | 'develop_raw_rgb16_half',
+  file: Blob,
+  options: { android?: boolean; invoke?: Invoke } = {},
+): Promise<ArrayBuffer> {
+  const android = options.android ?? isAndroidShell();
+  if (android && file.size > ANDROID_NATIVE_FILE_LIMIT) {
+    throw new Error('This RAW file is too large to hand to the phone\'s native develop; it is developed in the page instead.');
+  }
+  const invoke: Invoke = options.invoke ?? (await import('@tauri-apps/api/core')).invoke;
+  const argument = await nativeFileArgument(file, android);
+  try {
+    return await invoke<ArrayBuffer>(command, argument);
+  } catch (error) {
+    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
+  }
 }
 
 /** Fail closed before allocating/copying a potentially huge RAW file for native decoding. */
@@ -84,6 +144,18 @@ export async function developRawRgb16(file: Blob): Promise<ArrayBuffer> {
 }
 
 /**
+ * The app's native 16-bit develop (`develop_raw_rgb16`): desktop, phone and tablet apps (desktopShell.ts
+ * `hasNativeDevelop16`). For V3's develop service, which falls back to WebAssembly when this rejects (an older phone build
+ * without the command, or a file the native decoder refuses). The same picture as `developRaw16InBrowser`, byte for byte.
+ */
+export async function developRawRgb16Native(file: Blob): Promise<ArrayBuffer> {
+  const { parseRgb16 } = await import('../core/master16');
+  const picture = await invokeNativeDevelop('develop_raw_rgb16', file);
+  parseRgb16(picture, true);
+  return picture;
+}
+
+/**
  * `developRawRgb16` for a linked desktop original the app reads itself (`develop_raw_rgb16_at`): the RAW never crosses
  * the bridge on its way in. `ranges` gives the compression check its few header bytes without reading the whole file.
  * The caller checks the file's time on disk before and after (v3LinkedFiles.ts); the command refuses another size.
@@ -142,19 +214,14 @@ export async function readHeldPicture(
 }
 
 /**
- * The desktop app's half-size 16-bit develop for edits (`develop_raw_rgb16_half`: the same develop as the web build's
- * `developRaw16HalfInBrowser`, a quarter of the full develop's pixels), with the full develop's size. Desktop only.
+ * The apps' half-size 16-bit develop for edits (`develop_raw_rgb16_half`: the same develop as the web build's
+ * `developRaw16HalfInBrowser`, a quarter of the full develop's pixels), with the full develop's size. Desktop, phone
+ * and tablet apps: sent as raw bytes, or as base64 on Android (`invokeNativeDevelop`).
  */
 export async function developRawRgb16Half(file: Blob): Promise<{ picture: ArrayBuffer; fullSize: { width: number; height: number } | null }> {
   const { parseRgb16 } = await import('../core/master16');
   await assertReadableCompression(file);
-  const { invoke } = await import('@tauri-apps/api/core');
-  let sized: ArrayBuffer;
-  try {
-    sized = await invoke<ArrayBuffer>('develop_raw_rgb16_half', new Uint8Array(await file.arrayBuffer()));
-  } catch (error) {
-    throw new Error(typeof error === 'string' ? error : 'This RAW file could not be developed.');
-  }
+  const sized = await invokeNativeDevelop('develop_raw_rgb16_half', file);
   const { picture, fullSize } = splitSizedRgb16(sized);
   parseRgb16(picture, true);
   return { picture, fullSize };
