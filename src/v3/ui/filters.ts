@@ -64,15 +64,23 @@ export function matchesFilter(photo: FilterPhoto, filter: ChooseFilter): boolean
  * The photos to show. With `stackBursts`, a burst shows only its best frame (rank 0) unless it is the burst the person
  * opened (`openGroup`). A burst whose best frame is filtered out still shows its best remaining frame, so a filter
  * never hides a matching photo just because of grouping.
+ *
+ * `keep` is the selected photo: when it is a frame of a folded burst, it stays that stack's visible tile, whatever the
+ * ranking says. Otherwise the stack's cover could change under it (the ranking settles after "All measured") and fold
+ * the selected photo away: no tile would show as selected, and Space or the large view would act on a photo nobody can
+ * see. The tile still says "Burst of N", and the side panel says which frame of the burst it is.
  */
-export function visiblePhotos<P extends FilterPhoto>(photos: readonly P[], filter: ChooseFilter, stackBursts: boolean, openGroup: string | null): P[] {
+export function visiblePhotos<P extends FilterPhoto>(
+  photos: readonly P[], filter: ChooseFilter, stackBursts: boolean, openGroup: string | null, keep: string | null = null,
+): P[] {
   const matching = photos.filter((photo) => matchesFilter(photo, filter));
   if (!stackBursts) return matching;
   const shown = new Map<string, P>();
   for (const photo of matching) {
     if (photo.groupSize <= 1 || photo.groupId === openGroup) continue;
     const current = shown.get(photo.groupId);
-    if (!current || photo.groupRank < current.groupRank) shown.set(photo.groupId, photo);
+    if (current && current.id === keep) continue;
+    if (!current || photo.id === keep || photo.groupRank < current.groupRank) shown.set(photo.groupId, photo);
   }
   return matching.filter((photo) => photo.groupSize <= 1 || photo.groupId === openGroup || shown.get(photo.groupId) === photo);
 }

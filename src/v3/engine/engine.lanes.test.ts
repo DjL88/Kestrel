@@ -6,11 +6,13 @@
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
+import type { EditHostMessage, EditJob, EditReply, MeasureJob, MeasureReply } from './protocol';
 import type { V3Engine, V3Measures } from '../contract';
 
 type Sent = { lane: string; job: EditJob };
 const sent: Sent[] = [];
+/** What each edit worker was told about its host before any job (EditHostMessage), by lane. */
+const hosts: { lane: string; message: EditHostMessage; before: number }[] = [];
 /** Photos whose working copy the stand-in foreground lane has let go (as the real one does past KEEP_WORKING). */
 const evicted = new Set<string>();
 /** While set, the stand-in foreground lane holds render replies here (a render still in flight) until they are let go. */
@@ -36,7 +38,8 @@ class FakeWorker {
     setTimeout(() => this.onmessage?.({ data }), 0);
   }
 
-  postMessage(message: EditJob | MeasureJob) {
+  postMessage(message: EditJob | MeasureJob | EditHostMessage) {
+    if (message.type === 'host') { hosts.push({ lane: this.lane, message, before: sent.filter((s) => s.lane === this.lane).length }); return; }
     if (this.kind === 'measure') {
       const job = message as MeasureJob;
       const measures: V3Measures = {
@@ -144,6 +147,8 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     await settle(() => sent.filter((s) => s.job.type === 'adopt').length === 2);
     assert.ok(sent.filter((s) => s.job.type === 'adopt').every((s) => s.lane === 'foreground'));
     await settle(() => engine.snapshot().jobs.some((job) => job.kind === 'edit-best' && job.status === 'done'));
+    // In a browser a worker can start its own helpers, and each edit worker is told so before its first job.
+    assert.deepEqual(hosts.map((h) => [h.lane, h.message.nestedWorkers, h.before]).sort(), [['background', true, 0], ['foreground', true, 0]]);
   });
 
   await t.test('a background pick (a JPEG, no bitmap) reads Preview, never Exact', () => {
