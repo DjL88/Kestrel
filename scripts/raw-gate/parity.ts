@@ -5,8 +5,10 @@
  *
  *   node --import tsx scripts/raw-gate/parity.ts <wasm report.json> <native report.json>
  *
- * Reads the two raw-gate reports (run.ts records each develop's SHA-256 and the SHA-256 of the JPEG InFlight's encoder
- * makes from it, at PARITY_JPEG_QUALITY) and fails when any sample differs or is missing from either. When it fails
+ * Reads the two raw-gate reports (run.ts records each develop's SHA-256 and the SHA-256 of the JPEG that engine's own
+ * encoder makes from it at PARITY_JPEG_QUALITY: the WebAssembly kr_encode_jpeg16, or the native inflight-jpeg; run.ts
+ * also fails a file whose engine JPEG differs from src/core/jpegEncode.ts) and fails when any sample differs or is
+ * missing from either. When it fails
  * after a develop change, rebuild the WebAssembly in the same change: node scripts/build-raw-wasm.mjs.
  */
 import { readFileSync } from 'node:fs';

@@ -94,6 +94,22 @@ pub unsafe extern "C" fn kr_develop16_half(pointer: *const u8, len: usize) -> u3
     }
 }
 
+/// Encode a 16-bit picture (`kestrel_raw::rgb16_bytes` layout) as InFlight's JPEG at `quality` 1..100: the same bytes
+/// on every platform (`kestrel_raw::jpeg_encode`, natively `inflight-jpeg`, and src/core/jpegEncode.ts). Returns 0 with
+/// the JPEG as the result, or 1 with a plain-English message as the result.
+///
+/// # Safety
+/// `pointer` must point to `len` initialised bytes from `kr_alloc`.
+#[no_mangle]
+pub unsafe extern "C" fn kr_encode_jpeg16(pointer: *const u8, len: usize, quality: u32) -> u32 {
+    let bytes = std::slice::from_raw_parts(pointer, len);
+    keep(Vec::new());
+    match kestrel_raw::jpeg_encode::encode_rgb16_bytes(bytes, quality) {
+        Ok(jpeg) => { keep(jpeg); 0 }
+        Err(message) => { keep(message.into_bytes()); 1 }
+    }
+}
+
 /// The full develop's width for the last `kr_develop16_half`; 0 when it failed or none has run.
 #[no_mangle]
 pub extern "C" fn kr_full_width() -> u32 {

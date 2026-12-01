@@ -87,6 +87,8 @@ interface RawExports {
   kr_full_width?(): number;
   kr_full_height?(): number;
   kr_sensor_mode(pointer: number, length: number, fileLength: number): number;
+  /** InFlight's JPEG encoder (kestrel_raw::jpeg_encode); binaries built before it don't have it. */
+  kr_encode_jpeg16?(pointer: number, length: number, quality: number): number;
   kr_result_pointer(): number;
   kr_result_len(): number;
 }
@@ -122,6 +124,13 @@ export interface RawWasm {
    */
   develop16Half(file: Uint8Array): HalfDevelop;
   sensorMode(prefix: Uint8Array, fileLength: number): WasmSensorMode;
+  /**
+   * InFlight's JPEG of a 16-bit picture (`develop16`'s layout) at quality 1..100: the same bytes as
+   * src/core/jpegEncode.ts and the native `inflight-jpeg`. Null from a binary built before the encoder.
+   */
+  encodeJpeg16(picture: Uint8Array, quality: number): Uint8Array | null;
+  /** The same from a picture already in memory (one copy into the module, no layout copy first). */
+  encodeJpegRgb16(picture: { width: number; height: number; data: Uint16Array }, quality: number): Uint8Array | null;
   /** The module's memory now. WebAssembly memory only ever grows, so this is the high-water mark so far. */
   memoryBytes(): number;
 }
@@ -161,6 +170,26 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
     }
   };
   const result = () => new Uint8Array(raw.memory.buffer, raw.kr_result_pointer(), raw.kr_result_len()).slice();
+  /** The encoder, with the caller writing `length` input bytes at the given address. Null for a binary without it. */
+  const encodeInto = (length: number, quality: number, fill: (pointer: number) => void): Uint8Array | null => {
+    if (!raw.kr_encode_jpeg16) return null;
+    const q = Math.min(100, Math.max(1, Math.round(quality)));
+    let status: number;
+    try {
+      const pointer = raw.kr_alloc(length);
+      try {
+        fill(pointer);
+        status = raw.kr_encode_jpeg16(pointer, length, q);
+      } finally {
+        raw.kr_free(pointer, length);
+      }
+    } catch (error) {
+      throw new Error(error instanceof RangeError || /memory allocation/.test(shim.stderr()) ? 'This device ran out of room to save this photo.' : 'The photo could not be saved as a JPEG.', { cause: error });
+    }
+    const output = result();
+    if (status !== 0) throw new Error(new TextDecoder().decode(output) || 'The photo could not be saved as a JPEG.');
+    return output;
+  };
   const run = (file: Uint8Array, call: (pointer: number, length: number) => number) => {
     let status: number;
     try {
@@ -193,6 +222,20 @@ export async function instantiateRawWasm(module: WebAssembly.Module): Promise<Ra
       return { picture, fullSize: width > 0 && height > 0 ? { width, height } : null };
     },
     memoryBytes: () => raw.memory.buffer.byteLength,
+    encodeJpeg16(picture, quality) {
+      return encodeInto(picture.length, quality, (pointer) => new Uint8Array(raw.memory.buffer, pointer, picture.length).set(picture));
+    },
+    encodeJpegRgb16({ width, height, data }, quality) {
+      const length = 8 + data.length * 2;
+      return encodeInto(length, quality, (pointer) => {
+        const view = new DataView(raw.memory.buffer, pointer, 8);
+        view.setUint32(0, width, true);
+        view.setUint32(4, height, true);
+        // WebAssembly memory is little-endian, as the layout is; every platform InFlight runs on is too.
+        if ((pointer + 8) % 2 === 0) new Uint16Array(raw.memory.buffer, pointer + 8, data.length).set(data);
+        else new Uint8Array(raw.memory.buffer, pointer + 8, data.length * 2).set(new Uint8Array(data.buffer, data.byteOffset, data.length * 2));
+      });
+    },
     sensorMode(prefix, fileLength) {
       const code = withInput(prefix, (pointer) => raw.kr_sensor_mode(pointer, prefix.length, Math.max(fileLength, prefix.length)));
       return code === 1 ? 'nikon-he' : code === 2 ? 'nikon-he-star' : code === 3 ? 'need-more' : 'other';

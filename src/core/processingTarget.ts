@@ -36,6 +36,11 @@ export interface ProcessingOutput {
   longEdge: number | null;
   /** JPEG quality 0.5..1 (ignored for TIFF). */
   quality: number;
+  /**
+   * Sharpen for a screen after making it smaller, as the device does for its screen formats (src/v3/engine/formats.ts
+   * `sharpen`, src/core/outputSharpen.ts). Only with a longEdge smaller than the picture. Absent = no.
+   */
+  sharpen?: boolean;
 }
 
 /** A `develop` job always makes a full-size 16-bit TIFF. */
@@ -49,7 +54,7 @@ export function normaliseOutput(kind: ProcessingJobKind, output: Partial<Process
   const longEdge = typeof edge === 'number' && Number.isFinite(edge) && edge >= 16 ? Math.min(65_535, Math.round(edge)) : null;
   const q = output?.quality;
   const quality = typeof q === 'number' && Number.isFinite(q) ? Math.min(1, Math.max(0.5, q)) : 0.92;
-  return { format, longEdge, quality };
+  return { format, longEdge, quality, ...(output?.sharpen === true && longEdge !== null ? { sharpen: true } : {}) };
 }
 
 // ---------------------------------------------------------------- settings
