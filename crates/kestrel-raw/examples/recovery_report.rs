@@ -43,6 +43,37 @@ fn main() {
             }
         }
         println!("  texture where the default is pure white ({} samples): default {:.3}  recovery {:.3} (x1000)", n, 1000.0 * td / n.max(1) as f64, 1000.0 * tr / n.max(1) as f64);
+        // Seam: across the band's edge where it is crossed smoothly (neighbouring pixels on either side of FILL_FROM), the step in the
+        // result must be the step in the default (|Δout - Δdefault| in levels of 255). Halo: no pixel below the band
+        // changes, and none within 8 px of a blown area.
+        let from = kestrel_raw::highlight_fill::FILL_FROM;
+        let (mut seam, mut seam_max, mut seam_n, mut below_changed, mut ring_changed) = (0f64, 0f64, 0u64, 0u64, 0u64);
+        let blown: Vec<bool> = default.pixels().map(|q| q.0.iter().all(|v| *v >= WHITE)).collect();
+        for y in 0..h {
+            for x in 0..w {
+                let l = luma(&default, x, y);
+                if l < from {
+                    if default.get_pixel(x, y) != recovery.get_pixel(x, y) {
+                        below_changed += 1;
+                        let near = (y.saturating_sub(8)..(y + 9).min(h)).any(|yy| (x.saturating_sub(8)..(x + 9).min(w)).any(|xx| blown[(yy * w + xx) as usize]));
+                        if near { ring_changed += 1; }
+                    }
+                }
+                if x + 1 < w {
+                    let l2 = luma(&default, x + 1, y);
+                    // A smooth crossing of the band's edge (both within 0.02 of it): a real edge into a blown area is not a seam.
+                    if (l < from) != (l2 < from) && (l - from).abs() < 0.02 && (l2 - from).abs() < 0.02 {
+                        let step_out = (luma(&recovery, x + 1, y) - luma(&recovery, x, y)) * 255.0;
+                        let step_def = (l2 - l) * 255.0;
+                        let d = (step_out - step_def).abs();
+                        seam += d;
+                        seam_max = seam_max.max(d);
+                        seam_n += 1;
+                    }
+                }
+            }
+        }
+        println!("  seam across the band edge ({seam_n} pairs): |step change| mean {:.3}, max {:.2} levels of 255; halo: pixels below the band changed {below_changed}, within 8 px of a blown area {ring_changed}", seam / seam_n.max(1) as f64, seam_max);
         // Colour against the camera's JPEG where it is bright: hue and chroma only (the camera's own lightness used for
         // both, so a darker recovery isn't counted as a colour error).
         if let Some(preview) = kestrel_raw::camera_look::embedded_preview(&bytes) {
