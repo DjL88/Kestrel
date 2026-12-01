@@ -130,7 +130,7 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
 
 const KIND_TITLE: Record<V3JobKind, () => string> = {
   import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo, share: () => T.jobShare,
-  'learn-style': () => T.styleJobName,
+  'learn-style': () => T.styleJobName, batch: () => T.chSelectionLabel,
 };
 
 /** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
@@ -162,6 +162,8 @@ function engineSummary(job: V3Job): string {
   }
   // Learning reads files and saves nothing: its receipt says how far it got; the summary is in Settings.
   if (job.kind === 'learn-style') return job.status === 'stopped' ? say('styleStoppedAt', { done: job.done, total: job.total }) : T.styleJobDone;
+  // Several photos changed at once (Set subject…, Apply edits to selected…): how many; its notes say what.
+  if (job.kind === 'batch') return say('bulkReceipt', { count: job.total });
   return say('jobOf', { done: job.done, total: job.total });
 }
 

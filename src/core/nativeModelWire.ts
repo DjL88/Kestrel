@@ -21,11 +21,26 @@ function withHeader(header: unknown, parts: readonly Uint8Array[]): Uint8Array {
 
 const bytesOf = (data: Float32Array | BigInt64Array): Uint8Array => new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
 
-/** One run of session `session`: its inputs in order, and (optionally) the outputs the caller reads. */
-export function encodeRunRequest(session: number, feeds: Record<string, ModelInput>, outputs?: readonly string[]): Uint8Array {
+/**
+ * An input the native side already holds: output `output` of an earlier run kept under `kept` (a photo's SAM 2.1
+ * reading), so it does not cross again with every tap.
+ */
+export interface KeptRef { kept: string; output: string }
+export type NativeInput = ModelInput | KeptRef;
+export const isKeptRef = (input: NativeInput): input is KeptRef => typeof (input as KeptRef).kept === 'string';
+
+/**
+ * One run of session `session`: its inputs in order (bytes, or a reference to a kept output), the outputs the caller
+ * reads (all when absent), and the outputs to keep on the native side under a key for later runs.
+ */
+export function encodeRunRequest(session: number, feeds: Record<string, NativeInput>, outputs?: readonly string[],
+  keep?: { key: string; outputs: readonly string[] }): Uint8Array {
   const entries = Object.entries(feeds);
-  const inputs = entries.map(([name, tensor]) => ({ name, type: tensor.data instanceof BigInt64Array ? 'i64' : 'f32', dims: [...tensor.dims] }));
-  return withHeader({ session, inputs, ...(outputs?.length ? { outputs: [...outputs] } : {}) }, entries.map(([, tensor]) => bytesOf(tensor.data)));
+  const inputs = entries.map(([name, input]) => (isKeptRef(input)
+    ? { name, kept: input.kept, output: input.output }
+    : { name, type: input.data instanceof BigInt64Array ? 'i64' : 'f32', dims: [...input.dims] }));
+  const parts = entries.flatMap(([, input]) => (isKeptRef(input) ? [] : [bytesOf(input.data)]));
+  return withHeader({ session, inputs, ...(outputs ? { outputs: [...outputs] } : {}), ...(keep ? { keep: { key: keep.key, outputs: [...keep.outputs] } } : {}) }, parts);
 }
 
 /** One checked model file for a graph's folder (the native side checks it against its pin again). */

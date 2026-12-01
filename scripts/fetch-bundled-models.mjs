@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Puts the large files the app ships with (the subject checker, the photo similarity model and the species lists) in
- * public/models/, so git does not have to hold them. Each one is listed in models/bundled-models.json with its size and
+ * Puts the large files the app ships with in public/models/, so git does not have to hold them (none since 1 Dec 2026:
+ * the list is empty, and RETIRED below is removed from public/models; the test-only species lists are still fetched). Each one is listed in models/bundled-models.json with its size and
  * SHA-256, downloaded from the models bucket at <host>/<sha256>/<file>, and checked before it is kept. A file already
  * in place that matches is left alone, so this costs nothing after the first run and works offline from then on.
  *
@@ -19,6 +19,20 @@ import { fileURLToPath } from 'node:url';
 
 export const DEFAULT_HOST = 'https://storage.googleapis.com/kestrel-hosting-kestrel-models/bundled';
 export const BUCKET = 'gs://kestrel-hosting-kestrel-models/bundled';
+
+/**
+ * Files earlier builds fetched into public/models/ that no build ships any more (owner, 1 Dec 2026: "drop anything
+ * unused"). Vite copies everything in public/ into every build, so a stale local copy would still ship: each run removes
+ * them. The CLIP ViT-B/32 image encoder and DINOv2 ViT-S/14 were run only by V2; InFlight V3 never loads either.
+ */
+export const RETIRED = ['clip-vit-b32-vision-uint8.onnx', 'dinov2-small-fp16.onnx'];
+
+/** Removes the RETIRED files from folder. Returns the names removed. */
+export function removeRetired(folder) {
+  const removed = RETIRED.filter((file) => existsSync(join(folder, file)));
+  for (const file of removed) rmSync(join(folder, file), { force: true });
+  return removed;
+}
 
 export function readList(text) {
   const parsed = JSON.parse(text);
@@ -109,6 +123,8 @@ async function main() {
   const testOnly = readList(readFileSync(join(root, 'models', 'test-only-models.json'), 'utf8'));
   const entries = [...shipped, ...testOnly];
   if (args.has('--upload-commands')) { console.log(uploadCommands(entries).join('\n')); return; }
+  const retired = removeRetired(join(root, 'public', 'models'));
+  if (retired.length) console.log(`Removed files no build ships any more: ${retired.join(', ')}`);
   const { problems } = await fetchList(entries, join(root, 'public', 'models'));
   if (!problems.length) { console.log(`Bundled models: all ${entries.length} in place and matching their checksums.`); return; }
   for (const problem of problems) console.error(problem);

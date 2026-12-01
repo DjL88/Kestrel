@@ -13,6 +13,8 @@ const PINNED: Record<number, string> = {
   1: '4e5ef7d255de6fb9f0627637c0851666f08bd1d31cbb381983f7b166c330a340',
   // 2: #2151 measures a linked RAW from ranged reads (the worker takes prefetched previews).
   2: 'aabc76daaf9c2cea27e568f399ab52585648e72753a6e8d43137f365460894ef',
+  // 3: #2192 keeps the file's own capture dates (CaptureStamp) for Share › Include camera details.
+  3: '4240ad5c48676db9e9009bdf300846b69b58aa5895469698c9e02c1d6c395660',
 };
 
 test('kept measures are invalidated when the measuring code changes (bump MEASURE_VERSION and update the hash here)', () => {

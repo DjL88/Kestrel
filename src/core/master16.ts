@@ -497,8 +497,8 @@ export function editStageRgb16(image: Rgb16Image, edit: PhotoEdit, lens?: { x: n
 export type DenoiseThreads = () => Promise<ParallelOption | null>;
 
 /** `editStageRgb16` with the own denoise's tiles spread over `threads`: the same samples, value for value. */
-export async function editStageRgb16Threaded(image: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined, threads: DenoiseThreads): Promise<void> {
-  stageBeforeOwnDenoise(image, edit, lens);
+export async function editStageRgb16Threaded(image: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined, threads: DenoiseThreads, place?: StagePlace): Promise<void> {
+  stageBeforeOwnDenoise(image, edit, lens, place);
   const own = ownDenoiseStrength(edit);
   if (own > 0) {
     const pool = await threads();
@@ -508,9 +508,16 @@ export async function editStageRgb16Threaded(image: Rgb16Image, edit: PhotoEdit,
   stageAfterOwnDenoise(image, edit);
 }
 
-function stageBeforeOwnDenoise(image: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined): void {
+/**
+ * Where a picture being staged sits in its whole frame, when it is only part of it (the V3 100% view's region develop,
+ * src/v3/engine/regionDetail.ts): its rectangle as fractions of the frame, and the frame's own aspect (height / width).
+ * Lens geometry, fringe and heal then work in the whole frame's coordinates.
+ */
+export interface StagePlace { view: { x: number; y: number; w: number; h: number }; aspect: number }
+
+function stageBeforeOwnDenoise(image: Rgb16Image, edit: PhotoEdit, lens: { x: number; y: number; r?: number } | undefined, place?: StagePlace): void {
   const { data } = image;
-  const context = { aspect: image.height / image.width, view: { x: 0, y: 0, w: 1, h: 1 }, lensCentre: lens };
+  const context = { aspect: place?.aspect ?? image.height / image.width, view: place?.view ?? { x: 0, y: 0, w: 1, h: 1 }, lensCentre: lens };
   applyLensCorrection(data, image.width, image.height, 3, edit.lens, context);
   applyFringe(data, image.width, image.height, 3, edit, context);
   applyHeal(data, image.width, image.height, 3, 65535, edit.heal, context, Math.max(image.width, image.height));

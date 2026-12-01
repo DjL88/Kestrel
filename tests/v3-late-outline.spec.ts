@@ -56,7 +56,7 @@ test('a subject outline that lands after Edit opened becomes the subject, never 
   await expect(offer.or(legend.filter({ hasText: 'Subject outlined by the subject outline pack' }))).toBeVisible({ timeout: 30_000 });
   if (await offer.isVisible()) {
     await expect(legend).toContainText('Subject found automatically'); // nothing changed unasked
-    await expect(offer).toContainText('A better subject outline is ready (SAM 2.1');
+    await expect(offer).toContainText('A better subject outline is ready (on this device)');
     await page.getByTestId('v3-better-subject-use').click();
     await expect(offer).toHaveCount(0);
     await expect(legend).toContainText('Subject outlined by the subject outline pack');

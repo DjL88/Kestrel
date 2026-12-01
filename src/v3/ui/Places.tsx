@@ -10,6 +10,7 @@
  * marked by a filled block behind its icon and bold words as well as colour.
  */
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
+import { ProjectName } from './ProjectName';
 import type { ShellLayout } from './dock/dockRules';
 import { disabledReason, type Place, type PlaceContent } from './placeKeys';
 import { Kite, ShellIcon, type ShellIconName } from './ShellIcons';
@@ -35,6 +36,8 @@ export interface PlaceNavProps {
   onJobs: () => void;
   running: number;
   marker: 'done' | 'failed' | null;
+  /** Phone Edit, where the Jobs line steps aside: how far the first running job is, shown on Jobs. */
+  percent?: number | null;
 }
 
 function PlaceButton({ place, props, className }: { place: Place; props: PlaceNavProps; className: string }) {
@@ -80,7 +83,9 @@ function RailJobsButton({ props }: { props: PlaceNavProps }) {
         aria-describedby={running ? 'v3-rail-jobs-about' : undefined} onClick={props.onJobs} data-testid="v3-jobs-button">
         <ShellIcon name="jobs" size={22} />
         <span className="v3-place-word">{T.placeJobs}</span>
-        {running && <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>}
+        {running && (typeof props.percent === 'number'
+          ? <span className="v3-place-badge v3-jobs-percent" aria-hidden="true" data-testid="v3-jobs-percent">{say('jobPercent', { value: props.percent })}</span>
+          : <span className="v3-place-badge" aria-hidden="true">{num(props.running)}</span>)}
         {!running && props.marker && (
           <span className="v3-place-badge v3-marker" data-marker={props.marker}>{props.marker === 'failed' ? T.markerFailed : T.markerDone}</span>
         )}
@@ -132,17 +137,19 @@ export function SavedLine({ state, onRetry }: { state: SaveState | null; onRetry
   return <span className="v3-saved" role="status"><ShellIcon name="saved" size={16} />{state === 'saving' ? T.savedSaving : T.savedAll}</span>;
 }
 
-export function TopBar({ layout, place, counts, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, onKeys, onSettings }: {
+export function TopBar({ layout, place, counts, project, onBack, backLabel, saveState, onRetrySave, undo, titleSlot, primarySlot, onKeys, onSettings }: {
   layout: ShellLayout;
   place: Place;
   counts: string | null;
+  /** The open project's name, renamable here (desktop header). */
+  project?: { name: string; onRename: (name: string) => void } | null;
   onBack: (() => void) | null;
   backLabel: string;
   saveState: SaveState | null;
   onRetrySave?: () => void;
   undo: ReactNode;
   titleSlot: Ref<HTMLDivElement>;
-  primarySlot: Ref<HTMLDivElement>;
+  primarySlot: Ref<HTMLDivElement> | null;
   onKeys: () => void;
   onSettings: () => void;
 }) {
@@ -159,6 +166,8 @@ export function TopBar({ layout, place, counts, onBack, backLabel, saveState, on
         </h1>
         <div className="v3-topbar-slot" ref={titleSlot} />
         <div className="v3-topbar-end">
+          {undo}
+          {primarySlot && <div className="v3-primary-slot" ref={primarySlot} data-testid="v3-primary-slot" />}
           <PhoneMoreMenu onKeys={onKeys} onSettings={onSettings} />
         </div>
       </header>
@@ -168,6 +177,7 @@ export function TopBar({ layout, place, counts, onBack, backLabel, saveState, on
     <header className="v3-topbar">
       <div className="v3-topbar-title">
         <h2>{placeName(place)}</h2>
+        {project && <ProjectName name={project.name} onRename={project.onRename} testId="v3-header-project" />}
         {counts && <span className="v3-muted">{counts}</span>}
       </div>
       <div className="v3-topbar-slot" ref={titleSlot} />
