@@ -11,7 +11,8 @@ test('V3 opens, offers Add photos, and shows a tile for an added JPEG', async ({
   await page.goto('/v3.html');
 
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await expect(page).toHaveTitle(/InFlight V3/);
+  // InFlight is V3 only, so the page is simply InFlight.
+  await expect(page).toHaveTitle(/^InFlight — /);
   const add = page.getByRole('button', { name: /add photos/i }).or(page.getByLabel(/add photos/i)).first();
   await expect(add).toBeVisible();
 
@@ -105,10 +106,14 @@ async function touch(page: import('@playwright/test').Page, selector: string, ki
   await cdp.detach();
 }
 
-test('V3 Add says how it works; the places are a rail on a computer and one tab bar at the bottom of a phone', async ({ page }, testInfo) => {
+test('V3 Add is plain (no "How it works", no privacy card); the places are a rail on a computer and one tab bar at the bottom of a phone', async ({ page }, testInfo) => {
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByRole('heading', { name: 'How it works' })).toBeVisible();
+  // Owner, 1 Dec: "it should just be intuitive". One line under the logo and the Add your photos card.
+  await expect(page.getByRole('heading', { name: 'How it works' })).toHaveCount(0);
+  await expect(page.getByTestId('v3-add-strapline')).toHaveText('Add photos to start your first shoot.');
+  await expect(page.getByTestId('v3-add-ways')).toContainText('Add your photos');
+  await expect(page.getByTestId('v3-add-opens')).not.toHaveAttribute('open', '');
   const placesNav = page.getByRole('navigation', { name: 'Places' });
   await expect(placesNav).toHaveCount(1);
   await expect(placesNav.getByRole('button', { name: /^Add/ })).toHaveAttribute('aria-current', 'page');

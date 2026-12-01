@@ -100,6 +100,10 @@ jobs:
       - name: SFTP client unit tests
         if: matrix.os == 'ubuntu-24.04'
         run: cargo test --manifest-path crates/kestrel-sftp/Cargo.toml
+      # The Rust edit stage against today's TypeScript stage (fixtures from scripts/edit-stage-parity.ts): within 1 LSB.
+      - name: Rust edit stage parity (crates/kestrel-edit)
+        if: matrix.os == 'ubuntu-24.04'
+        run: cargo test --release --manifest-path crates/kestrel-edit/Cargo.toml
       # The species lists the unit tests read are not in git (models/test-only-models.json; models/bundled-models.json is
       # empty since 1 Dec 2026). npm run models:fetch gets them by checksum from the models bucket, cached by the lists.
       - uses: actions/cache@v4
@@ -119,7 +123,12 @@ jobs:
       # this a CI installer offered no V3 packs.
       - uses: actions/cache@v4
         with:
-          path: public/models/rfdetr-nano-fp16.onnx
+          # Every file models/desktop-packs.json lists (pack models, external data and the BioCLIP 2 lists).
+          path: |
+            public/models/rfdetr-nano-fp16.onnx
+            public/models/siglip2-*.onnx
+            public/models/sam21-hiera-tiny-*
+            public/models/bioclip2-*
           key: desktop-packs-${{ hashFiles('models/desktop-packs.json') }}
       - name: Optional model packs (same as a local desktop build)
         shell: bash

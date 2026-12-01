@@ -130,6 +130,19 @@ export async function readPng16(bytes: ArrayBuffer | Uint8Array): Promise<Rgb16I
 
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
+/** Bytes `isPng16RgbHead` needs from the start of a file. */
+export const PNG_HEAD_BYTES = 29;
+
+/**
+ * True when a file's first bytes say it is a 16-bit truecolour (RGB), non-interlaced PNG: the kind `readPng16` reads
+ * value by value (a panorama or focus stack made here). Only the header is looked at; `readPng16` still checks it all.
+ */
+export function isPng16RgbHead(head: Uint8Array): boolean {
+  if (head.length < PNG_HEAD_BYTES || PNG_SIGNATURE.some((value, i) => head[i] !== value)) return false;
+  const type = String.fromCharCode(head[12], head[13], head[14], head[15]);
+  return type === 'IHDR' && head[24] === 16 && head[25] === 2 && head[28] === 0;
+}
+
 function chunk(type: string, body: Uint8Array): Uint8Array {
   const out = new Uint8Array(12 + body.length);
   const view = new DataView(out.buffer);

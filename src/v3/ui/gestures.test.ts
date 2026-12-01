@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   ZOOM_MAX, ZOOM_MIN, clampPan, clampZoom, classifySwipe, pinchScale, wheelScale, withinSlop, zoomAbout, zoomStep,
-  easeOutCubic, panLimits, rubberPan, rubberScale, settleZoom, zoomAboutFree,
+  dragFollow, easeOutCubic, panLimits, releaseVelocity, rubberPan, rubberScale, settleZoom, springStep, swipeRelease, zoomAboutFree,
 } from './gestures';
 import { chooseKeyAction, editKeyAction } from './keys';
 
@@ -120,4 +120,30 @@ test('a release settles inside the limits: at fit when near or under it, at 100%
   assert.equal(easeOutCubic(0), 0);
   assert.equal(easeOutCubic(1), 1);
   assert.ok(easeOutCubic(0.5) > 0.5);
+});
+
+test('organic swipe: follows 1:1 toward a photo, gives toward an end; far or quick goes on, short or slow springs back', () => {
+  const both = { next: true, previous: true }, first = { next: true, previous: false };
+  assert.equal(dragFollow(-120, both, 600), -120);
+  const end = dragFollow(120, first, 600);
+  assert.ok(end > 0 && end < 120, 'toward the first photo\'s nothing it gives with resistance');
+  assert.equal(swipeRelease(-260, 10, -0.1, 600, both), 'next', 'past 35% of the frame, even slowly');
+  assert.equal(swipeRelease(80, 5, 0.9, 600, both), 'previous', 'a quick flick');
+  assert.equal(swipeRelease(-80, 5, -0.1, 600, both), null, 'short and slow springs back');
+  assert.equal(swipeRelease(-80, 5, 0.9, 600, both), null, 'a flick back the other way springs back');
+  assert.equal(swipeRelease(260, 0, 1, 600, first), null, 'no photo before the first');
+  assert.equal(swipeRelease(-100, 160, -1, 600, both), null, 'across the axis is not a swipe');
+  assert.equal(releaseVelocity([{ t: 0, at: 0 }, { t: 100, at: -50 }, { t: 140, at: -90 }, { t: 160, at: -120 }]), -70 / 60);
+  assert.equal(releaseVelocity([{ t: 0, at: 0 }]), 0);
+  // A busy page delivered the moves and the lift together: still a flick, from the touch-down.
+  assert.equal(releaseVelocity([{ t: 0, at: 0 }, { t: 40, at: -80 }, { t: 40, at: -80 }]), -2);
+});
+
+test('the spring brings a photo home with a little bounce and comes to rest', () => {
+  let s = { x: 120, v: 0, done: false };
+  let min = Infinity, steps = 0;
+  while (!s.done && steps < 600) { s = springStep(s.x, s.v, 1 / 60); min = Math.min(min, s.x); steps += 1; }
+  assert.ok(s.done && s.x === 0, 'at rest at home');
+  assert.ok(steps > 6 && steps < 120, `settles in a fraction of a second (${steps} frames)`);
+  assert.ok(min < 0 && min > -20, 'a small overshoot, not a wobble');
 });

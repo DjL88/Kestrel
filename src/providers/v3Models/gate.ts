@@ -17,7 +17,7 @@ import {
 import type { LicenceVerdict } from '../../core/featureSwitches';
 import { decideV3Pack, v3Pack, v3PackById, v3PackPermitted, type V3ModelChoices, type V3ModelRole, type V3PackDecision } from '../../core/v3ModelPacks';
 import { packDeviceTier } from '../desktopShell';
-import { downloadOptionalModel, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
+import { downloadOptionalModel, isBundledPack, missingOptionalFiles, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
 const PACK_MODELS: Readonly<Record<string, OptionalModel>> = Object.fromEntries([SIGLIP2_BASE, RFDETR_NANO, SAM21_TINY, BIOCLIP2, RTMPOSE_AP10K].map((model) => [model.id, model]));
@@ -78,6 +78,11 @@ export interface V3PackState {
   decision: V3PackDecision;
   /** Download size in bytes, for the consent line ({size}). */
   bytes: number;
+  /**
+   * This copy of InFlight carries the pack in its own files (the desktop installer, owner 1 Dec 2026): ready with no
+   * download and no consent line, and nothing to remove. False means it can only be had as a download here.
+   */
+  bundled: boolean;
 }
 
 /** Model or fallback for one role on one photo, with everything this device knows. Never touches the network. */
@@ -95,7 +100,7 @@ export async function v3PackState(role: V3ModelRole, options: { choices?: V3Mode
     offered: status !== 'unavailable',
     ready: status === 'ready', consented: v3PackConsented(pack.packId), bestOrPick: options.bestOrPick ?? false,
   });
-  return { decision, bytes: model ? optionalModelBytes(model) : 0 };
+  return { decision, bytes: model ? optionalModelBytes(model) : 0, bundled: allowed && isBundledPack(model, options.deps) };
 }
 
 /** Download a pack after the person agreed (consent line or Settings). Records the consent; checks every file's SHA-256. */

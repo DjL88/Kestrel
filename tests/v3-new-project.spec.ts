@@ -6,6 +6,11 @@ import { expect, test, type Page } from '@playwright/test';
 async function open(page: Page) {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  // This spec answers the plain file chooser. Chromium's own pickers (which keep handles, tests/v3-projects-remember-
+  // files.spec.ts) cannot be driven by Playwright, so they are hidden here and Add falls back to the file input.
+  await page.addInitScript(() => {
+    for (const name of ['showOpenFilePicker', 'showDirectoryPicker']) Object.defineProperty(window, name, { value: undefined, configurable: true });
+  });
   await page.goto('/v3.html');
   await expect(page.getByTestId('v3-heading')).toBeVisible({ timeout: 30_000 });
   return errors;

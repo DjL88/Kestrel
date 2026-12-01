@@ -1,4 +1,5 @@
 import { readFileSync, existsSync, writeFileSync } from 'node:fs';
+import { openV3Settings } from './v3-menu-helpers';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 
@@ -66,7 +67,7 @@ const PACK_FILES: Record<string, string> = {
   subjectLabels: 'siglip2-base-p16-224-vision-int8.onnx',
 };
 async function downloadPacks(page: Page) {
-  await page.getByTestId('v3-settings-button').first().click();
+  await openV3Settings(page);
   const installed: Record<string, number> = {};
   for (const [role, file] of Object.entries(PACK_FILES)) {
     if (!existsSync(join(MODELS, file))) continue;

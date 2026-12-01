@@ -16,7 +16,7 @@
 import type { PhotoEdit } from '../core/photoEdits';
 import { readProcessingSettings } from './processingSettings';
 import {
-  consentCoversPlan, parseProcessingEndpoint, parseServiceAbout, receiptText, type CloudJobConsent, type ProcessingFile,
+  consentCoversPlan, parseProcessingEndpoint, parseServiceAbout, receiptText, serviceLanes, type CloudJobConsent, type ProcessingFile,
   type ProcessingPlace, type ProcessingPlan, type ProcessingReceipt, type ProcessingServiceAbout,
 } from '../core/processingTarget';
 import {
@@ -328,7 +328,7 @@ export function createCloudRunner(config: CloudRunnerConfig): ProcessingRunner {
         else receipt.failed.push({ id, reason: `${reason} ${device}`.slice(0, MAX_REASON) });
       };
 
-      await inLanes(plan.run, about.concurrency, async (file) => {
+      await inLanes(plan.run, serviceLanes(about), async (file) => {
         if (stopNow()) return;
         report(file.id);
         const source = sources(file.id);

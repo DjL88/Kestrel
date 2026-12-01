@@ -8,11 +8,12 @@ const bucket: GcsBucketLike = { file: () => ({ getSignedUrl: async () => ['https
 const deps = (env: Record<string, string>, withDb = true) => ({ firestore: withDb ? new MemoryFirestore() : undefined, env, openBucket: async () => bucket, token: async () => 't' });
 const JOB = 'projects/proj/locations/europe-west2/jobs/kestrel-cloud-runner';
 
-test('nothing optional is on unless its environment variable is set; the spend guard is on with Firestore', async () => {
+test('Firestore wires the spend guard and account-sync deletion without enabling optional cloud services', async () => {
   const s = await buildOptionalServices(deps({}));
   assert.equal(s.cloud, undefined); assert.equal(s.safeCopy, undefined); assert.equal(s.learning, undefined);
   assert.equal(s.spend?.ceilingPence, 1500, 'default metered ceiling is £15, under the approved £20');
-  assert.deepEqual(s.enabled, ['spend-guard']);
+  assert.ok(s.accountSync, 'deleting synced data works even with new syncing switched off');
+  assert.deepEqual(s.enabled.sort(), ['account-sync', 'spend-guard']);
 });
 
 test('without Firestore (SQLite, development) nothing is wired, even if the environment asks', async () => {
@@ -29,7 +30,7 @@ test('cloud processing needs both the bucket and the runner job; safe copy and l
   assert.equal(all.cloud!.recipe?.enabled, false, 'cloud edit settings stay off unless switched on');
   const recipe = await buildOptionalServices(deps({ KCP_CLOUD_PROCESSING_BUCKET: 'b', KCP_CLOUD_RUNNER_JOB: JOB, KCP_CLOUD_RECIPE_ENABLED: '1' }));
   assert.deepEqual(recipe.cloud!.recipe, { enabled: true, maxPreviewBytes: 10_000_000 });
-  assert.deepEqual(all.enabled.sort(), ['cloud-processing', 'collaboration', 'learning-signal', 'notices', 'safe-copy', 'spend-guard']);
+  assert.deepEqual(all.enabled.sort(), ['account-sync', 'cloud-processing', 'collaboration', 'learning-signal', 'notices', 'safe-copy', 'spend-guard']);
 });
 
 test('bad numbers or a bad job name stop start-up instead of being ignored', async () => {

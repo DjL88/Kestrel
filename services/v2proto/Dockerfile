@@ -20,6 +20,10 @@ ARG VITE_KESTREL_GRANT_KEYS
 ARG VITE_DROPBOX_APP_KEY=
 ARG VITE_DROPBOX_PHOTOS_APP_KEY=
 ARG VITE_ONEDRIVE_CLIENT_ID=
+# V3 Add › Open Google Drive (public/drive-picker.html): Web client, Picker key, project number. Empty: not set up.
+ARG VITE_GOOGLE_DRIVE_WEB_CLIENT_ID=
+ARG VITE_GOOGLE_PICKER_API_KEY=
+ARG VITE_GOOGLE_CLOUD_PROJECT_NUMBER=
 # Model packs and updates: the models bucket and the public manifest key (scripts/build-desktop-guard.mjs RELEASE_MODEL_SOURCE).
 ARG VITE_KESTREL_MODEL_BASE_URL=https://storage.googleapis.com/kestrel-hosting-kestrel-models
 ARG VITE_KESTREL_MODEL_KEYS=kestrel-2026-11=fRgITdAJPfCXpyEJ7DZml8316QBUgNlPsc3TPw07ZUw=

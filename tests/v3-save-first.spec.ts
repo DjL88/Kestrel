@@ -38,7 +38,7 @@ test('a save goes ahead of the background batch edit', async ({ page }, testInfo
   await page.getByRole('button', { name: new RegExp(`^Edit ${COUNT} picks?\\b`) }).click({ timeout: 180_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 120_000 });
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
   await expect(page.locator('.v3-share-canvas-img').first()).toBeVisible({ timeout: 60_000 });
 

@@ -1,54 +1,58 @@
 /**
- * Where photos can come from on Add (owner, 30 Nov: "Add from NAS/Dropbox/OneDrive/GoogleDrive etc."). Pure, tested.
+ * Add › "Add your photos": every way in, in the person's own order (owner's wireframe, "Add: one place to start"). Pure,
+ * tested (addSources.test.ts).
  *
- * Dropbox and OneDrive: sign in (read only), look through folders and choose photos, opened where they are
- * (src/providers/cloudPhotoSources.ts). That needs this build to be registered with the service; where it is not, or in
- * the phone app, the card says so plainly instead of offering a sign-in that leads nowhere. Google Drive and a NAS over
- * the network are not in this build yet. What works everywhere, read only: the service's synced folder on a computer
- * (Add a folder), a NAS mounted as a drive, or the device's Files app on a phone or tablet. Originals are never changed
- * or moved.
+ * The ways are Add photos, Open folder (only where the device can pick folders), and one button for each drive connected
+ * in Settings › Bring your own. The way used last comes first and is the main button. With no drive connected, Add shows
+ * Add photos and Open folder, and a line to connect one. A drive is read only: InFlight lists, reads and keeps a link,
+ * and never writes, moves or deletes anything there (src/providers/cloudPhotoSources.ts).
  */
 import type { PhotoSourceKind } from '../../core/cloudPhotoSource';
+import type { PhotoSourceState } from '../../providers/cloudPhotoSources';
 import type { TextKey } from './text';
 
-/** Where a Dropbox or OneDrive sign-in stands on this device. */
-export type CloudSourceState = 'unregistered' | 'phoneApp' | 'signedOut' | 'signedIn';
+/** The drives Settings › Bring your own lists, in that order. */
+export type DriveKind = PhotoSourceKind;
+export const DRIVES: readonly DriveKind[] = ['googledrive', 'nas', 'dropbox', 'onedrive'];
 
-export type SourceKind = 'nas' | 'dropbox' | 'onedrive' | 'googledrive';
-export const SOURCES: readonly SourceKind[] = ['nas', 'dropbox', 'onedrive', 'googledrive'];
+/** The mark shown beside a drive (a NAS shows the network-drive mark). */
+export const driveIcon = (kind: DriveKind) => (kind === 'nas' ? 'webdav' as const : kind);
 
 /** Product names are never translated. */
-export const SOURCE_NAME: Record<SourceKind, string> = { nas: 'NAS', dropbox: 'Dropbox', onedrive: 'OneDrive', googledrive: 'Google Drive' };
+export const SOURCE_NAME: Record<DriveKind, string> = { nas: 'NAS', dropbox: 'Dropbox', onedrive: 'OneDrive', googledrive: 'Google Drive' };
 
-export interface SourceCard {
-  kind: SourceKind;
-  /** What its button opens: the folder picker, or the file picker (which lists these services on phones and tablets). */
-  action: 'folder' | 'files';
-  /** Its button's word and tooltip. */
-  button: TextKey;
-  tip: TextKey;
-  /** How to reach it today, in a few words ({name} is the service). */
-  how: TextKey;
-  /** What is not in this build yet, or where the sign-in stands, said plainly. */
-  notYet: TextKey;
-  /** Dropbox and OneDrive: the service to sign in to and look through, when this build can. */
-  cloud: { kind: PhotoSourceKind; state: CloudSourceState } | null;
+/** One way to add photos: this device's photos, a folder, or a connected drive. */
+export type AddWay = 'photos' | 'folder' | DriveKind;
+
+const isWay = (value: unknown, ways: readonly AddWay[]): value is AddWay => typeof value === 'string' && (ways as readonly string[]).includes(value);
+
+/** The ways to show, the one used last first. A way that is no longer offered (a drive disconnected) is skipped. */
+export function addWays(env: { canPickFolders: boolean; connected: readonly DriveKind[]; lastUsed: string | null }): AddWay[] {
+  const ways: AddWay[] = ['photos', ...(env.canPickFolders ? ['folder' as const] : []), ...DRIVES.filter((kind) => env.connected.includes(kind))];
+  if (!isWay(env.lastUsed, ways)) return ways;
+  return [env.lastUsed, ...ways.filter((way) => way !== env.lastUsed)];
 }
 
-const CLOUD_NOTE: Record<CloudSourceState, TextKey> = { unregistered: 'srcNotRegistered', phoneApp: 'srcPhoneApp', signedOut: 'srcTipSignIn', signedIn: 'srcSignedIn' };
+/** Where the last-used way is kept on this device (a convenience: if storage is blocked, Add photos comes first). */
+export const LAST_WAY_KEY = 'inflight.v3.addWay';
+type Store = Pick<Storage, 'getItem' | 'setItem'>;
+const local = (): Store | null => { try { return typeof localStorage === 'undefined' ? null : localStorage; } catch { return null; } };
 
-export function sourceCards(env: { canPickFolders: boolean; cloud?: Partial<Record<PhotoSourceKind, CloudSourceState>> }): SourceCard[] {
-  return SOURCES.map((kind) => {
-    const nas = kind === 'nas';
-    const folder = env.canPickFolders;
-    return {
-      kind,
-      action: folder ? 'folder' : 'files',
-      button: folder ? 'srcChooseFolder' : 'srcPickPhotos',
-      tip: folder ? (nas ? 'srcTipNasFolder' : 'srcTipCloudFolder') : 'srcTipFiles',
-      how: folder ? (nas ? 'srcHowNasFolder' : 'srcHowCloudFolder') : (nas ? 'srcHowNasFiles' : 'srcHowCloudFiles'),
-      notYet: nas ? 'srcNotYetNas' : (kind === 'dropbox' || kind === 'onedrive') ? CLOUD_NOTE[env.cloud?.[kind] ?? 'unregistered'] : 'srcNotYetCloud',
-      cloud: (kind === 'dropbox' || kind === 'onedrive') ? { kind, state: env.cloud?.[kind] ?? 'unregistered' } : null,
-    };
+export function readLastWay(store: Store | null = local()): string | null {
+  try { return store?.getItem(LAST_WAY_KEY) ?? null; } catch { return null; }
+}
+export function saveLastWay(way: AddWay, store: Store | null = local()): void {
+  try { store?.setItem(LAST_WAY_KEY, way); } catch { /* storage blocked: the order simply is not remembered */ }
+}
+
+/** A drive's row in Settings › Bring your own: what it says, and whether Connect or Disconnect is offered. */
+export interface DriveRow { kind: DriveKind; state: PhotoSourceState; note: TextKey; action: 'connect' | 'disconnect' | null }
+
+const DRIVE_NOTE: Record<PhotoSourceState, TextKey> = { unregistered: 'srcNotRegistered', phoneApp: 'srcPhoneApp', signedOut: 'driveNotConnected', signedIn: 'driveConnected' };
+
+export function driveRows(states: Record<DriveKind, PhotoSourceState>): DriveRow[] {
+  return DRIVES.map((kind) => {
+    const state = states[kind];
+    return { kind, state, note: DRIVE_NOTE[state], action: state === 'signedIn' ? 'disconnect' : state === 'signedOut' ? 'connect' : null };
   });
 }

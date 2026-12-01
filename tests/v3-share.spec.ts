@@ -50,7 +50,7 @@ async function toShare(page: Page, count: number) {
   // says how many). Pressed early on a slow run it picks 2 of 3, so wait until it offers all of them (as v3-tools does).
   await page.getByRole('button', { name: new RegExp(`^Edit ${count} picks?\\b`) }).click({ timeout: 120_000 });
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('edit');
-  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
+  await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Export/ }).click();
   await expect.poll(() => page.locator('.v3-shell').getAttribute('data-place')).toBe('share');
   // Every pick finished editing (the save panel counts the ready ones).
   await expect(page.getByRole('radio', { name: `All ${count} ready` })).toBeVisible({ timeout: 180_000 });
@@ -166,7 +166,7 @@ test('Share › Formats: shapes framed for you, add a shape, finish all photos i
     const done = list.getByTestId('v3-jobs-done');
     if (await done.count() && !(await done.evaluate((el: HTMLDetailsElement) => el.open))) await done.locator(':scope > summary').click();
     const receipt = list.getByTestId('v3-receipt').first();
-    await expect(receipt).toContainText('Share · 6 files from 1 photo');
+    await expect(receipt).toContainText('Export · 6 files from 1 photo');
     await expect(receipt).toContainText('6 of 6 files saved');
     await expect(receipt).toContainText('Instagram Portrait 4:5: 1 file');
     await expect(receipt).toContainText('Instagram Square 1:1, with overlay: 1 file');
@@ -187,7 +187,7 @@ test('Share › Carousel splits one wide photo into touching panels at their own
   await expect(carousel).toBeVisible();
   await expect(page.getByTestId('v3-share-panel-count')).toHaveText('3 panels');
   await expect(page.getByTestId('v3-share-joins')).toBeVisible();
-  await expect(carousel).toContainText('500 × 625 each');
+  await expect(page.getByTestId('v3-share-will-save')).toHaveText('Saves 3 JPEGs, each 500 × 625 px, full size');
   await shot(page, 'share-carousel', testInfo.project.name);
   await page.getByRole('button', { name: 'More panels' }).click();
   await expect(page.getByTestId('v3-share-panel-count')).toHaveText('4 panels');

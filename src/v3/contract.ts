@@ -21,6 +21,7 @@ import type { PhotoEdit } from '../core/photoEdits';
 import type { Mask, SubjectGrid } from '../core/maskTypes';
 import type { PhotoFraming } from '../core/photoFraming';
 import type { HealSpot } from '../core/heal';
+import type { PlaceName } from '../core/placeName';
 import type { SubjectName } from '../core/subjectName';
 import type { EditPart } from './engine/editParts';
 import type { CaptureStamp } from '../core/types';
@@ -67,11 +68,22 @@ export interface V3Exif {
    */
   cameraFlag?: 'protected' | 'rejected';
   /**
+   * The GPS position the file records (decimal degrees), when it has a valid one. Kept on this device only: it is used to
+   * name the place (V3Photo.place) and is never written into a saved file.
+   */
+  gps?: { latitude: number; longitude: number };
+  /**
    * The capture dates exactly as the file wrote them (camera clock, and its time-zone offset when the file has one), for
    * Share › "Include camera details". Absent when the file has none: an export never claims a date it was not given.
    */
   capture?: CaptureStamp;
 }
+
+/**
+ * Where a photo was taken NEAR, in words, from its GPS position and V2's offline place table (src/core/placeName.ts).
+ * Worked out once when the photo is measured and kept with its measures.
+ */
+export type V3Place = PlaceName;
 
 /** A box as fractions 0..1 of the upright picture. */
 export interface V3Box { x: number; y: number; w: number; h: number }
@@ -128,6 +140,11 @@ export interface V3Photo {
   /** Scene index (scenes split on a pause or a clear change of colour). */
   scene: number;
   tier: V3Tier | null;
+  /**
+   * True when the subject models found nothing in this photo but found a subject in another photo of its scene (the bird
+   * flew off the branch): never Best, its tile says "No subject found". Kept, never set aside. Absent otherwise.
+   */
+  noSubject?: boolean;
   decision: V3Decision;
   /** Star rating 0..5 set by the person. */
   rating: number;
@@ -137,10 +154,20 @@ export interface V3Photo {
   edit: V3EditState;
   /** Plain message when unreadable (i18n key in the `v3` area). */
   problem: string | null;
+  /**
+   * The place names for its GPS position: absent while not worked out (or the file has no GPS, see exif.gps), an empty
+   * object when no named place is close enough, else the nearest town, region and country. Never a guess.
+   */
+  place?: V3Place | null;
   /** A second version of a photo ("Copy 2"): the original's id. Absent or null for an original. */
   copyOf?: string | null;
   /** The copy's number (2, 3, …), shown as "Copy 2". Absent for an original. */
   copyNumber?: number;
+  /**
+   * False while the choices kept from an earlier session (decision, stars, pick, edit) are still being read back; true
+   * once they are back or there were none. Absent where an engine has nothing to read back.
+   */
+  restored?: boolean;
   /**
    * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
    * Absent until the photo is measured and the pipeline has taken it.
@@ -156,7 +183,33 @@ export interface V3Photo {
    * else the species pack's suggestion with `sure` false below the sure share. Absent or null: not known.
    */
   subjectName?: V3SubjectName | null;
+  /**
+   * A NEW photo made in this session from several (a panorama or a focus stack): how, from which photos, and its recipe.
+   * Absent for every photo that was added from a file.
+   */
+  made?: V3Made;
 }
+
+/**
+ * How a photo made from several was made. Its picture is a new 16-bit PNG: the originals were only read, and nothing in
+ * it was generated (every pixel is a weighted average of real pixels of the sources).
+ */
+export interface V3Made {
+  how: 'panorama' | 'focus-stack';
+  /** The source photos' ids and names, in the order they were combined. */
+  fromIds: string[];
+  from: string[];
+  /** 'raw-develop' when a RAW source was developed at full size from its sensor data (never its embedded preview). */
+  picture: 'original' | 'raw-develop';
+  /** The stitcher's or the stacker's record (src/core/panoramaRecipe.ts, focusStackRecipe.ts). */
+  recipe: import('../core/panoramaRecipe').PanoramaRecipe | import('../core/focusStackRecipe').FocusStackRecipe;
+}
+
+/**
+ * A full-size picture of a photo for combining (`mergeSource`): an original's own file, or a RAW's full-size 16-bit develop
+ * from its sensor data in the decoder's layout (u32 width, u32 height, RGB u16). Never a preview or an embedded JPEG.
+ */
+export type V3MergeSource = { kind: 'picture'; blob: Blob } | { kind: 'rgb16'; buffer: ArrayBuffer };
 
 /**
  * What the background pipeline found for one photo (engine/pipeline.ts), for Choose's subject groups and chips, the
@@ -260,9 +313,10 @@ export interface V3AutoResult {
  * The eight named parts of the automatic edit, each switchable on its own (see `setAutoPart`):
  * lift (exposure, shadows), highlights (highlights, rolloff), cast (warmth, tint), points (blacks, whites),
  * finish (contrast, vibrance), noise (the whole-photo own denoise), background (the background-denoise mask pair),
- * subject (the subject-lift mask, only at high confidence).
+ * subject (the subject-lift mask, only at high confidence), separation (the background gently darker on a trusted
+ * subject, so the subject stands out; kept only when Auto's render check passes).
  */
-export type V3AutoPart = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject';
+export type V3AutoPart = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject' | 'separation';
 
 /**
  * What the picture on screen is: 'preview' while only a fast draft exists (or a change has not been rendered yet),
@@ -461,7 +515,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style' | 'batch';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style' | 'batch' | 'merge';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 export type V3JobStep = 'waiting' | 'developing' | 'editing' | 'saving';
 /** What a job or the 100% detail waits for: the photo being looked at closely, an export, a photo being edited. */
@@ -524,8 +578,9 @@ export interface V3TaskRequest {
    * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
    * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
    * 'batch': a change to several photos at once (Set subject…, Apply edits to selected…): its receipt says what changed.
+   * 'merge': several photos combined into a new one (a panorama or a focus stack); it can be stopped.
    */
-  kind: 'video' | 'export' | 'share' | 'learn-style' | 'batch';
+  kind: 'video' | 'export' | 'share' | 'learn-style' | 'batch' | 'merge';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;
@@ -720,6 +775,19 @@ export interface V3Engine {
    * photo's current edit, is a pick, and sits right after the original. Returns the new photo's id, or null.
    */
   makeCopy(id: string): string | null;
+  /**
+   * The full-size picture of a photo for combining several into one: an original's own file, or (a RAW) its full-size
+   * develop from the sensor data, made in turn with the other full-size work. Refuses with an i18n key (a HEIC, an
+   * unreadable photo, a RAW this browser cannot develop); never falls back to a preview. A copy gives its original's.
+   */
+  mergeSource(id: string, signal?: AbortSignal): Promise<V3MergeSource>;
+  /** Add a photo made from several (a new file, never an original), placed right after the last of its sources. Its id, or null. */
+  addMade(file: File, made: V3Made): string | null;
+  /**
+   * Take a photo made from several back out of the session (Undo); true when it went. Only a made photo, never one added
+   * from a file; false while it is still being read (asked again a moment later).
+   */
+  removeMade(id: string): boolean;
 
   /** The GPU draft's proxy for a photo, or null when it has no working copy yet (edit it first). */
   proxy(id: string, edge?: number): Promise<V3Proxy | null>;
@@ -729,13 +797,22 @@ export interface V3Engine {
    * no mid preview inside, an unreadable file): the thumbnail stays.
    */
   screenPreview(id: string, neighbours?: readonly string[]): Promise<string | null>;
+  /**
+   * The camera's as-shot white balance of a RAW (kelvin and Duv), for Edit's Temperature in kelvin: an estimate from the
+   * file's own white-balance coefficients and colour matrix (crates/kestrel-raw `as_shot_white_of`), read once per file
+   * without developing. Null for a JPEG, HEIC or PNG, a RAW that gives none, or a build without the RAW decoder: the
+   * editor then keeps relative Warmth. A version shares its original's answer.
+   */
+  asShotWhite(id: string): Promise<{ kelvin: number; duv: number } | null>;
   /** A 1:1 crop of the camera's own full-size preview round the focus point or subject; null when there is none. */
   focusCrop(id: string, size?: number, centre?: V3Point | null): Promise<V3FocusCrop | null>;
   /**
    * Exact 100% tiles of the full-size develop for these rectangles (full-size pixels). The first call develops the
    * whole picture once (slow, progress in `snapshot().detailProgress`); later tiles are fast. Superseded calls resolve empty.
+   * `step` > 1 (a power of two, canvasView.ts `detailStep`) makes each tile at 1/step of the original's pixels per side,
+   * for a zoom between Fit and 100%: the rect stays in full-size pixels and the bitmap is that much smaller.
    */
-  detailTiles(id: string, rects: readonly V3PixelRect[]): Promise<V3DetailTile[]>;
+  detailTiles(id: string, rects: readonly V3PixelRect[], step?: number): Promise<V3DetailTile[]>;
   /**
    * The person stopped looking at 100% (zoomed out, held Before, changed photo): requests still waiting resolve empty
    * and the one-at-a-time lock is let go. Where the device says it has room (8 GB or more), the full-size stage of the

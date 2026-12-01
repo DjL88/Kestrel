@@ -114,7 +114,8 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   const allowed = (stage: ModelStage): PipelineModel | null => PIPELINE_MODELS[stage].find((m) => gate(m.id).ok) ?? null;
   const models: PipelineRunners['models'] = {};
   const usable: NonNullable<PipelineRunners['usable']> = {};
-  const runners: PipelineRunners = { models, usable };
+  const cloudLanes: NonNullable<PipelineRunners['cloudLanes']> = {};
+  const runners: PipelineRunners = { models, usable, ...(options.cloud ? { cloudLanes } : {}) };
   const cloud = options.cloud ?? null;
   const roleOn = options.personOn ?? personOnOrDefault;
 
@@ -122,6 +123,23 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   const cloudMay = async (task: AnalyseTask, modelId: string): Promise<boolean> => !!cloud && gate(modelId).ok && (await roleOn(STAGE_ROLE[task]));
   /** Would this stage run through the cloud right now (so a stage with no model on this device still runs)? */
   const cloudUsable = (task: AnalyseTask, modelId: string) => async () => (await cloudMay(task, modelId)) && (await cloud!.mayUse(task, modelId));
+
+  /**
+   * This device runs each model one photo at a time (one session per model). The scheduler keeps to that for device
+   * tasks; a photo in the cloud lane that comes back to this device (the cloud failed, or the router kept it here) waits
+   * its turn here, so many cloud photos falling back at once never run one model side by side.
+   */
+  const turns = new Map<AnalyseTask, Promise<unknown>>();
+  const oneAtATime = <T>(task: AnalyseTask, work: () => Promise<T>): Promise<T> => {
+    const before = turns.get(task) ?? Promise.resolve();
+    const mine = before.catch(() => undefined).then(work);
+    const settled = mine.catch(() => undefined);
+    turns.set(task, settled);
+    void settled.then(() => { if (turns.get(task) === settled) turns.delete(task); });
+    return mine;
+  };
+  /** How wide this model may go in the cloud now: the service's lanes when the router would send it there, else 0. */
+  const lanesFor = (task: AnalyseTask, modelId: string) => async () => ((await cloudMay(task, modelId)) && (await cloud!.mayUse(task, modelId)) ? cloud!.lanes() : 0);
 
   type Extra = Parameters<CloudAnalyser['run']>[3];
   /**
@@ -132,7 +150,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   async function placed<T>(task: AnalyseTask, modelId: string, picture: PipelinePicture, signal: AbortSignal,
     extra: () => Promise<Extra> | Extra, read: (answer: AnalyseAnswer) => T | null | undefined, onDevice: () => Promise<T | null>): Promise<Placed<T>> {
     const megapixels = (picture.width * picture.height) / 1e6;
-    const here = async () => {
+    const here = () => oneAtATime(task, async () => {
       signal.throwIfAborted?.();
       const t0 = performance.now();
       const value = await onDevice();
@@ -140,7 +158,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
       if (value !== null) cloud?.recordDevice(task, ms, megapixels);
       markStage(task, 'device', ms, value !== null);
       return value;
-    };
+    });
     if (!(await cloudMay(task, modelId))) return here();
     const t0 = performance.now();
     const out = await cloud!.run(task, modelId, { width: picture.width, height: picture.height, source: picture.source, ...(picture.photoId ? { photoId: picture.photoId } : {}) }, await extra(), read, here, signal);
@@ -156,6 +174,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     models.boxes = { id: boxes.id, memoryMB: boxes.memoryMB };
     const deviceUsable = memo(async () => gate(boxes.id).ok && (await personOn('subjectBoxes')) && (await (await import('../../providers/rfDetrDetector')).rfDetrStatus()) === 'ready');
     const viaCloud = cloudUsable('boxes', boxes.id);
+    if (cloud) cloudLanes.boxes = lanesFor('boxes', boxes.id);
     usable.boxes = async () => (await deviceUsable()) || (await viaCloud());
     const onDevice = async (picture: PipelinePicture, signal: AbortSignal): Promise<BoxCandidate[] | null> => {
       if (!gate(boxes.id).ok) return null;
@@ -179,6 +198,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     models.species = { id: species.id, memoryMB: species.memoryMB };
     const deviceUsable = memo(async () => gate(species.id).ok && (await personOn('speciesBestPicks')) && (await (await import('../../providers/speciesValidator')).validatorStatus()) === 'ready');
     const viaCloud = cloudUsable('species', species.id);
+    if (cloud) cloudLanes.species = lanesFor('species', species.id);
     usable.species = async () => (await deviceUsable()) || (await viaCloud());
     const onDevice = async (picture: PipelinePicture, box: UnitBox, signal: AbortSignal): Promise<SpeciesAnswer | 'unknown' | null> => {
       if (!gate(species.id).ok || !(await deviceUsable())) return null;
@@ -212,6 +232,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     models.labels = { id: labels.id, memoryMB: labels.memoryMB };
     const deviceUsable = memo(async () => gate(labels.id).ok && (await labelsLoader()).labelsUsable());
     const viaCloud = cloudUsable('labels', labels.id);
+    if (cloud) cloudLanes.labels = lanesFor('labels', labels.id);
     usable.labels = async () => (await deviceUsable()) || (await viaCloud());
     runners.labels = (picture, signal, hints) => {
       if (!gate(labels.id).ok) return Promise.resolve(null);
@@ -229,6 +250,7 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     models.mask = { id: mask.id, memoryMB: mask.memoryMB };
     const deviceUsable = memo(async () => gate(mask.id).ok && (await maskLoader()).outlineUsable());
     const viaCloud = cloudUsable('outline', mask.id);
+    if (cloud) cloudLanes.mask = lanesFor('outline', mask.id);
     usable.mask = async () => (await deviceUsable()) || (await viaCloud());
     runners.mask = async (picture, box, signal, hints) => {
       if (!gate(mask.id).ok) return null;
@@ -236,10 +258,12 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
         // No finder box: the masking engine prompts SAM 2.1 with the classical subject's rough box. On this device only
         // (the cloud request needs a box).
         if (!(await deviceUsable())) return null;
-        const t0 = performance.now();
-        const outline = await (await maskLoader()).outlineFromBox(sized(picture), null, { afBox: hints?.focusBox ?? null, signal });
-        markStage('outline', 'device', performance.now() - t0, outline !== null);
-        return outline ? { ...outline, data: Array.from(outline.data) } : null;
+        return oneAtATime('outline', async () => {
+          const t0 = performance.now();
+          const outline = await (await maskLoader()).outlineFromBox(sized(picture), null, { afBox: hints?.focusBox ?? null, signal });
+          markStage('outline', 'device', performance.now() - t0, outline !== null);
+          return outline ? { ...outline, data: Array.from(outline.data) } : null;
+        });
       }
       // A box from the AF point alone covers only what was focused on (an eye, a head): it is the AF area, not the
       // subject's extent, so it is given as the AF area and the masking engine prompts with a point there.

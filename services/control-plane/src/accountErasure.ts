@@ -32,6 +32,7 @@ import type { GalleryStore } from './gallery.ts';
 import type { PushService } from './push.ts';
 import type { NoticeContacts } from './noticeContacts.ts';
 import type { NoticeStore } from './notices.ts';
+import type { AccountSyncStore } from './accountSync.ts';
 import type { SafeCopyCatalog } from './safeCopy.ts';
 
 export const DELETION_GRACE_MS = 30 * 86_400_000;
@@ -86,6 +87,8 @@ export interface ErasureDependencies {
   safeCopy?: Pick<SafeCopyCatalog, 'usage'>;
   /** Learning records shared under the pseudonym for this account (deleted with it). */
   learning?: { forget(accountId: string): Promise<number> };
+  /** Drives and projects kept for the person's other devices (Pro): exported, and deleted with the account. */
+  sync?: Pick<AccountSyncStore, 'export' | 'forget'>;
   now: () => number;
 }
 
@@ -186,12 +189,14 @@ export function accountErasure(d: ErasureDependencies) {
       devices: devices.map((a) => ({ licenceId: a.licenceId, platform: a.platform, appVersion: a.appVersion, deviceHash: a.deviceHash, lastSeen: iso(a.lastSeenMs) })),
       sharedProjects: projects.map((p) => ({ projectId: p.projectId, name: p.name, role: p.role })),
       cloudPhotos,
+      clientLinks: d.gallery ? (await d.gallery.list(`own:${accountId}`)).map((g) => ({ name: g.name, photos: g.photos, expiresAt: iso(g.expiresAtMs) })) : [],
       comments,
       purchases,
       alertDevices: d.push ? (await d.push.devices(accountId)).map((x) => ({ platform: x.platform, registeredAt: iso(x.createdAtMs), lastSeen: iso(x.lastSeenAtMs) })) : [],
       alertPreferences: d.push ? await d.push.preferences(accountId) : null,
       emailPreferences: d.contacts ? await d.contacts.preferences(accountId) : null,
       cloudBalanceMillicredits: d.balance ? await d.balance.millicredits(accountId) : 0,
+      syncedDrivesAndProjects: d.sync ? await d.sync.export(accountId) : null,
       deletion: deletion ? { requestedAt: iso(deletion.requestedAtMs), deleteAfter: iso(deletion.deleteAfterMs) } : null,
     };
   }
@@ -216,10 +221,13 @@ export function accountErasure(d: ErasureDependencies) {
       const result = await d.collab.eraseAccount(accountId, account?.emailHash);
       counts.projectsDeleted = result.deleted.length; counts.projectsLeft = result.left.length;
     }
+    // The account's own client-picks links: closed and their previews deleted.
+    if (d.gallery) for (const g of await d.gallery.list(`own:${accountId}`)) { await d.gallery.revoke(g.galleryId); counts.galleries += 1; }
     if (d.push) counts.alertDevices = await d.push.forget(accountId);
     if (d.notices) counts.notices = await d.notices.forget(accountId);
     if (d.contacts) await d.contacts.forget(accountId);
     if (d.learning) counts.learningRecords = await d.learning.forget(accountId);
+    if (d.sync) counts.syncRecords = await d.sync.forget(accountId);
     counts.licences = (await d.store.eraseAccount(accountId, d.now())).licences;
     working = { accountId, status: 'deleted', requestedAtMs: record.requestedAtMs, deleteAfterMs: record.deleteAfterMs, deletedAtMs: d.now(), counts };
     await ref(accountId).set(clean(working));

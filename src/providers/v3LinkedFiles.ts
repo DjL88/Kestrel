@@ -6,7 +6,7 @@
  */
 import type { V3LinkedFile } from '../v3/contract';
 import { nameOfPath, sameFileNow, type V3FileLocation, type V3FileStat } from '../v3/engine/locations';
-import { previewOn } from '../core/previewFeatures';
+import { ownerSwitchOffForPreview } from '../core/featureSwitches';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import { pickFolderNatively, pickPhotosNatively, type PickedPhoto } from './linkedOriginals';
 import { discoverPhotoPaths } from './nativeFolderDiscovery';
@@ -14,11 +14,14 @@ import { nativePhotoStats, oneWholeFileReadAtATime } from './nativeImportIo';
 import { PHOTO_EXTENSIONS } from '../core/rawFormats';
 
 /**
- * Linking needs the desktop app on a computer (phone shells hand over copies, not paths). It is a preview, off unless
- * switched on in Settings → Preview features, until it has been run and measured in the desktop app: each read is a
- * whole-file read across the bridge. Off, the desktop app adds photos exactly as before.
+ * Linking needs the desktop app on a computer (phone shells hand over copies, not paths). It is on there by default since
+ * InFlight became V3 only (1 Dec 2026): the preview switch that held it back lived in V2's Settings, which the app no
+ * longer has, and a project that reopens its photos without adding them again is what a V2 user already had. The
+ * owner's switch 'linked-photos' (src/core/featureSwitches.ts, loaded at start by src/v3/main.tsx) turns it off; off,
+ * the desktop app adds copies as a browser does.
  */
-export const canLinkFiles = () => isDesktopApp() && !isMobileShell() && previewOn('v3LinkedProjects');
+export const canLinkFiles = (desktop = isDesktopApp(), mobile = isMobileShell(), switchedOff = ownerSwitchOffForPreview('v3LinkedProjects')) =>
+  desktop && !mobile && !switchedOff;
 
 /** Where a linked photo is, as a project keeps it (a reopened or relinked one keeps its recorded location as it was). */
 export const locationOf = (file: Pick<V3LinkedFile, 'path' | 'name' | 'size' | 'lastModified'>): V3FileLocation =>

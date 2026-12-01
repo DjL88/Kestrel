@@ -9,8 +9,10 @@ import { GcsCloudRunner, GcsComplianceStorage, GcsSafeCopyStorage, CloudRunJobTr
 import { ComplianceDocuments } from './complianceDocs.ts';
 import { FirestoreCloudLedger } from './cloudLedgerFirestore.ts';
 import { FirestoreLearningSink } from './learningSignalFirestore.ts';
+import { FirestoreStyleLibrary } from './styleLibraryFirestore.ts';
 import { FirestoreSafeCopyCatalog } from './safeCopyFirestore.ts';
 import { CollabStore } from './collaboration.ts';
+import { AccountSyncStore } from './accountSync.ts';
 import { IamPresenceSigner } from './presenceToken.ts';
 import { GalleryStore } from './gallery.ts';
 import { NoticeStore } from './notices.ts';
@@ -18,6 +20,7 @@ import { FcmSender, PushService, noticeDelivery, type PushSender } from './push.
 import { CloudPhotoStore } from './cloudPhotos.ts';
 import { BalanceBackedMeter, FirestoreUsageMeter, FlatAllowance, RolloverAllowance } from './usageMeter.ts';
 import { FirestoreCloudBalance } from './cloudBalance.ts';
+import { FirestoreCreditMonths } from './creditAllowance.ts';
 import { randomUUID } from 'node:crypto';
 import { FirestoreSpendGuard } from './spendGuard.ts';
 import type { FirestoreLike } from './firestoreStore.ts';
@@ -46,7 +49,7 @@ export interface WiringDeps {
   githubFetch?: typeof fetch;
   cloudBuildFetch?: typeof fetch;
 }
-export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish'> & { enabled: string[] };
+export type OptionalServices = Pick<AppOptions, 'cloud' | 'safeCopy' | 'collab' | 'presence' | 'gallery' | 'notices' | 'push' | 'contacts' | 'news' | 'cloudPhotos' | 'learning' | 'learningWithdrawal' | 'styleLibrary' | 'spend' | 'mailer' | 'contactNotify' | 'cloudBalance' | 'credits' | 'vertexLearning' | 'safety' | 'compliance' | 'v2protoPublish' | 'accountSync'> & { enabled: string[] };
 
 function whole(env: NodeJS.ProcessEnv, name: string, dflt: number, max: number): number {
   const raw = env[name];
@@ -73,6 +76,14 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
   // Prepaid cloud balance: pays for cloud photos and downloads beyond the free monthly allowances (src/core/cloudPlan.ts).
   const balance = new FirestoreCloudBalance(db);
   out.cloudBalance = balance;
+  // Monthly cloud credits (owner model of 1 Dec 2026, src/core/credits.ts). Off until KCP_CREDITS=on; KCP_CREDIT_RULES may
+  // hold the owner's values as JSON (allowances, rates, top-ups), checked and clamped by readCreditRules.
+  if (env.KCP_CREDITS === 'on') {
+    let rules: unknown;
+    try { rules = env.KCP_CREDIT_RULES ? JSON.parse(env.KCP_CREDIT_RULES) : undefined; } catch { console.warn('KCP_CREDIT_RULES is not JSON: the default credit rules are used'); }
+    out.credits = { months: new FirestoreCreditMonths(db), rules };
+    out.enabled.push('credits');
+  }
 
   // App email. Only when Terraform sets KCP_MAIL_ENABLED (smtp_mail_enabled); the `email` admin switch must also be on
   // before anything is sent. The app password is read from Secret Manager on first send, never from the environment.
@@ -157,6 +168,9 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
     };
     out.enabled.push('safe-copy');
   }
+  // Drives and projects on other devices (Pro) need only Firestore. Always wired, so "Stop syncing and delete" and
+  // account deletion work; nothing is kept until an admin switches `account-sync` on (off in production until plans go live).
+  out.accountSync = new AccountSyncStore(db); out.enabled.push('account-sync');
   // Shared projects need only Firestore. Off unless KCP_COLLABORATION_ENABLED=1, and then still off until an admin switches them on.
   if (env.KCP_COLLABORATION_ENABLED === '1') {
     out.collab = new CollabStore(db); out.enabled.push('collaboration');
@@ -208,6 +222,8 @@ export async function buildOptionalServices(deps: WiringDeps): Promise<OptionalS
   // dependency is attached to the collection routes.
   out.learningWithdrawal = new FirestoreLearningSink(db);
   if (env.KCP_LEARNING_ENABLED === '1') { out.learning = out.learningWithdrawal as FirestoreLearningSink; out.enabled.push('learning-signal'); }
+  // The Styles Library (styleLibrary.ts): shared styles, listed only after review. Off until the owner approves it.
+  if (env.KCP_STYLE_LIBRARY_ENABLED === '1') { out.styleLibrary = new FirestoreStyleLibrary(db); out.enabled.push('style-library'); }
   return out;
 }
 

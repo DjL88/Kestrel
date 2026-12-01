@@ -114,8 +114,9 @@ export function findLeftInEnglish(areas, languages, exempt = () => false) {
       const translated = flattenWords(area.translations[code] ?? {});
       for (const [key, text] of translated) {
         if (exempt(area.name, key) || source.get(key) !== text) continue;
-        const words = text.split(/\s+/).filter((word) => /\p{L}{2}/u.test(word) && !SHARED_TERMS.test(word.replace(/[^\p{L}\d-]/gu, '')));
-        if (words.length >= 2 && ENGLISH_WORDS.test(text)) found.push({ area: area.name, code, key, text });
+        const prose = text.replace(/(?<!\$)\{[a-z][a-z0-9_]*\}/gi, '');
+        const words = prose.split(/\s+/).filter((word) => /\p{L}{2}/u.test(word) && !SHARED_TERMS.test(word.replace(/[^\p{L}\d-]/gu, '')));
+        if (words.length >= 2 && ENGLISH_WORDS.test(prose)) found.push({ area: area.name, code, key, text });
       }
     }
   }
@@ -167,7 +168,7 @@ export function plainProblems(text, code) {
     const name = code !== 'de' && /^\p{Lu}/u.test(word);
     if (word.length > bar.wordLetters && !name) problems.push({ kind: 'word', word, letters: word.length, limit: bar.wordLetters });
   }
-  const unnamed = text.replace(ALLOWED_CODE_LIKE, '');
+  const unnamed = text.replace(ALLOWED_CODE_LIKE, '').replace(/(?<!\$)\{[a-z][a-z0-9_]*\}/gi, '');
   for (const { pattern, why } of DEVELOPER_TEXT) {
     const hit = pattern.exec(unnamed);
     if (hit) problems.push({ kind: 'developer', token: hit[0], why });

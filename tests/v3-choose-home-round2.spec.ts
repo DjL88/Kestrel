@@ -31,19 +31,18 @@ async function addDrawn(page: Page, count: number) {
   await expect(page.getByTestId('v3-tile')).toHaveCount(count, { timeout: 60_000 });
 }
 
-test('Add: the full logo, other places said plainly (read-only, what is not in this build), and Carry on names the shoot', async ({ page }) => {
+test('Add: the full logo, one "Add your photos" list (Add photos first until another way is used), and Carry on names the shoot', async ({ page }) => {
   const errors = await open(page);
   const logo = page.getByTestId('v3-home-logo');
   await expect(logo).toBeVisible();
   await expect(logo).toHaveAttribute('aria-label', 'InFlight');
   const width = await logo.locator('img:visible').evaluate((img) => (img as HTMLImageElement).naturalWidth);
   expect(width).toBeGreaterThan(200); // the horizontal logo, not the small mark
-  const sources = page.getByTestId('v3-source');
-  await expect(sources).toHaveCount(4);
-  await expect(page.getByTestId('v3-sources')).toContainText('Read only');
-  for (const name of ['NAS', 'Dropbox', 'OneDrive', 'Google Drive']) await expect(page.getByTestId('v3-sources')).toContainText(name);
-  await expect(page.locator('[data-source="googledrive"]')).toContainText('not in this build yet');
-  for (const button of await sources.getByRole('button').all()) expect(await button.getAttribute('title')).toBeTruthy();
+  const ways = page.getByTestId('v3-add-ways');
+  await expect(ways).toContainText('Add your photos');
+  await expect(ways).toHaveAttribute('data-first', 'photos');
+  await expect(page.getByTestId('v3-add-connect')).toContainText('Connect a drive');
+  for (const button of await ways.locator('.v3-add-actions').getByRole('button').all()) expect(await button.getAttribute('title')).toBeTruthy();
 
   await addDrawn(page, 3);
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Add/ }).click();

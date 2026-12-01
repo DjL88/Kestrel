@@ -1,11 +1,12 @@
-import { PTP_EVENT, PTP_FORMAT_ASSOCIATION, PTP_OP, PTP_RESPONSE, PtpError, parseDeviceInfo, parseNikonEvents, parseObjectInfo, responseName, type PtpDeviceInfo, type PtpEvent } from './ptp';
+import { PTP_EVENT, PTP_FORMAT_ASSOCIATION, PTP_OP, PTP_RESPONSE, PtpError, parseCanonEosEvents, parseDeviceInfo, parseNikonEvents, parseObjectInfo, responseName, type PtpDeviceInfo, type PtpEvent } from './ptp';
 import type { PtpRequest, PtpResponse, PtpTransport } from './ptpUsb';
 
 /**
  * Tethered shooting over PTP: open a session, wait for the camera to say a new photo exists, fetch it whole and hand it
  * to `save`, which writes it into the live-shoot folder the hot-folder watch imports from. Shared by every transport.
  *
- * Read-only towards the camera: it never deletes, formats, changes a setting or fires the shutter. Photos already on the
+ * Read-only towards the camera: it never deletes, formats, changes a setting or fires the shutter. (A Canon EOS body is
+ * asked for its remote and event modes first, which is how it starts reporting new photos; no setting changes.) Photos already on the
  * card before tethering started are left alone; only frames taken while tethered are fetched.
  */
 export interface TetherSink {
@@ -20,7 +21,7 @@ export interface TetherStatus {
   /** The file being fetched now and how far along, or null when waiting for the next shot. */
   fetching: { name: string; received: number; total: number } | null;
   /** How the camera tells InFlight about new shots, for the support log. */
-  events: 'interrupt' | 'nikon' | 'poll';
+  events: 'interrupt' | 'nikon' | 'canon' | 'poll';
 }
 
 export interface TetherOptions {
@@ -70,7 +71,13 @@ export async function runTether(transport: PtpTransport, sink: TetherSink, optio
   options.onConnected?.(info);
 
   const camera = cameraName(info);
-  const events: TetherStatus['events'] = info.operations.has(PTP_OP.NikonGetEvent) ? 'nikon' : transport.nextEvent ? 'interrupt' : 'poll';
+  const canonEos = info.operations.has(PTP_OP.CanonEosGetEvent) && info.operations.has(PTP_OP.CanonEosSetEventMode);
+  const events: TetherStatus['events'] = info.operations.has(PTP_OP.NikonGetEvent) ? 'nikon' : canonEos ? 'canon' : transport.nextEvent ? 'interrupt' : 'poll';
+  if (events === 'canon') {
+    // Without these an EOS body stays silent about new photos. Refused on an older body: listing still finds them.
+    await call({ code: PTP_OP.CanonEosSetRemoteMode, params: [1] }).catch(() => undefined);
+    await call({ code: PTP_OP.CanonEosSetEventMode, params: [1] }).catch(() => undefined);
+  }
   let saved = 0;
   const report = (fetching: TetherStatus['fetching']) => options.onStatus?.({ camera, saved, fetching, events });
   report(null);
@@ -102,6 +109,7 @@ export async function runTether(transport: PtpTransport, sink: TetherSink, optio
   async function handle(event: PtpEvent) {
     if (event.code === PTP_EVENT.ObjectAdded && event.params[0] !== undefined) await fetch(event.params[0]);
     else if (event.code === PTP_EVENT.NikonObjectAddedInSdram) await fetch(event.params[0] || NIKON_SDRAM_HANDLE);
+    else if (event.code === PTP_EVENT.CanonEosObjectAddedEx && event.params[0] !== undefined) await fetch(event.params[0]);
   }
 
   try {
@@ -110,6 +118,12 @@ export async function runTether(transport: PtpTransport, sink: TetherSink, optio
         const response = await call({ code: PTP_OP.NikonGetEvent });
         if (response.code === PTP_RESPONSE.OK && response.data.length) {
           for (const event of parseNikonEvents(response.data)) { if (signal.aborted) break; await handle(event); }
+        }
+        await sleep(pollMs);
+      } else if (events === 'canon') {
+        const response = await call({ code: PTP_OP.CanonEosGetEvent });
+        if (response.code === PTP_RESPONSE.OK && response.data.length) {
+          for (const event of parseCanonEosEvents(response.data)) { if (signal.aborted) break; await handle(event); }
         }
         await sleep(pollMs);
       } else if (events === 'interrupt') {

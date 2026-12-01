@@ -18,7 +18,10 @@ import {
   savePreset, updateRow, type NinePoint, type OverlayAlign, type OverlayFacts, type OverlayFontId, type OverlayPreset, type OverlayRow,
   type OverlayRowStyle, type OverlayWeight,
 } from '../../../core/overlayRows';
+import { clearPlainBackground } from '../../../core/markBackground';
+import type { HAlign, VAlign } from '../../../core/overlayPlace';
 import type { ApplyScope, MarkTone, ShareFinish, ShareWatermark } from '../../../core/shareDoc';
+import { MAX_PLACE_CHARS } from '../../../core/shareDoc';
 import { T, say, type TextKey } from '../text';
 import { MAX_LIBRARY, MAX_LOGO_BYTES, type LibraryMark } from './shareState';
 
@@ -48,6 +51,33 @@ function NineGrid({ value, onPick, label, free = false }: { value: NinePoint; on
       </div>
       <p className="v3-muted v3-small">{free ? `✎ ${T.placeFree} · ` : ''}{T.placeDragHint}</p>
     </>
+  );
+}
+
+const LINE_WORDS: Record<HAlign | VAlign, TextKey> = { left: 'lineLeft', centre: 'lineCentre', right: 'lineRight', top: 'lineTop', middle: 'lineMiddle', bottom: 'lineBottom' };
+const LINE_ICON: Record<HAlign | VAlign, string> = { left: '⇤', centre: '↔', right: '⇥', top: '⤒', middle: '↕', bottom: '⤓' };
+
+/** Line up left / centre / right and top / middle / bottom: one axis moves, the other stays. Words and an arrow, never colour. */
+function LineUp({ onLineUp, testId }: { onLineUp: (align: HAlign | VAlign) => void; testId: string }) {
+  return (
+    <div className="v3-share-lineup" role="group" aria-label={T.lineUp} data-testid={testId}>
+      {(['left', 'centre', 'right', 'top', 'middle', 'bottom'] as const).map((a) => (
+        <button key={a} type="button" className="v3-button v3-small" aria-label={say('lineUpTip', { where: T[LINE_WORDS[a]] })} title={say('lineUpTip', { where: T[LINE_WORDS[a]] })}
+          data-align={a} onClick={() => onLineUp(a)}>
+          <span aria-hidden="true">{LINE_ICON[a]}</span> {T[LINE_WORDS[a]]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Snap while dragging: a switch with its words, and Alt to drag freely. */
+function SnapSwitch({ snap, onSnap }: { snap: boolean; onSnap: (on: boolean) => void }) {
+  return (
+    <label className="v3-check v3-share-switch" title={T.snapTip}>
+      <input type="checkbox" role="switch" checked={snap} data-testid="v3-share-snap" onChange={(event) => onSnap(event.currentTarget.checked)} />
+      <span>{T.snapOn}</span>
+    </label>
   );
 }
 
@@ -116,7 +146,32 @@ function Slider({ label, value, min, max, step, show, onCommit }: { label: strin
   );
 }
 
-export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, footer }: {
+/** This photo's {Place}: the person's own words (empty = none), the place from its GPS position, and how to change them. */
+export interface SharePlaceField { own: string; auto: string | null; onChange: (text: string | null) => void }
+
+/**
+ * The {Place} words for this photo: what its GPS position is near ("Near Rhayader, Powys", worked out on this device),
+ * shown as the hint, and the person's own words, which win. Empty clears them; "Use the GPS place" goes back.
+ */
+function PlaceField({ place }: { place: SharePlaceField }) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const done = () => { if (draft !== null && draft !== place.own) place.onChange(draft.trim() ? draft : null); setDraft(null); };
+  return (
+    <div className="v3-share-place" data-testid="v3-share-place">
+      <label htmlFor={id} className="v3-small-heading">{T.sharePlaceLabel}</label>
+      <input id={id} className="v3-share-input" value={draft ?? place.own} placeholder={place.auto ?? T.sharePlaceNone}
+        maxLength={MAX_PLACE_CHARS} data-testid="v3-share-place-input"
+        onChange={(event) => setDraft(event.currentTarget.value)} onBlur={done} onKeyDown={(event) => { if (event.key === 'Enter') done(); }} />
+      <span className="v3-muted v3-small">{place.own ? T.sharePlaceYours : place.auto ? T.sharePlaceFromGps : T.sharePlaceNoneHint}</span>
+      {place.own && place.auto && (
+        <button type="button" className="v3-button v3-small" onClick={() => { setDraft(null); place.onChange(null); }} data-testid="v3-share-place-reset">{T.sharePlaceReset}</button>
+      )}
+    </div>
+  );
+}
+
+export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts, onChange, presets, onPresets, library, onLibrary, markLocked = false, footer, place, snap = true, onSnap, canPaste = false, onCopy, onPaste, onTypeOnPhoto, onLineUp }: {
   tab: FinishTab;
   onTab: (tab: FinishTab) => void;
   finish: ShareFinish;
@@ -129,7 +184,18 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
   onPresets: (presets: OverlayPreset[]) => void;
   library: LibraryMark[];
   onLibrary: (marks: LibraryMark[]) => void;
+  /** Basic (plans switch on): the InFlight kite stays; the other marks show as Pro only. */
+  markLocked?: boolean;
   footer: ReactNode;
+  /** This photo's {Place} words (absent: no field, e.g. in a test of the panel alone). */
+  place?: SharePlaceField;
+  snap?: boolean;
+  onSnap?: (on: boolean) => void;
+  canPaste?: boolean;
+  onCopy?: () => void;
+  onPaste?: () => void;
+  onTypeOnPhoto?: () => void;
+  onLineUp?: (what: 'text' | 'mark', align: HAlign | VAlign) => void;
 }) {
   const tabs: { id: FinishTab; key: TextKey }[] = [{ id: 'overlay', key: 'tabOverlay' }, { id: 'watermark', key: 'tabWatermark' }, { id: 'border', key: 'tabBorder' }];
   return (
@@ -148,9 +214,22 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
           { value: 'all-photos', text: say('applyAllPhotos', { count: counts.photos }) },
         ]} />
       </fieldset>
+      <div className="v3-share-clip">
+        <button type="button" className="v3-button v3-small" onClick={onCopy} title={T.copyTip} aria-label={T.copyTip} data-testid="v3-share-copy">{T.copyOverlay}</button>
+        <button type="button" className="v3-button v3-small" onClick={onPaste} disabled={!canPaste} title={canPaste ? T.pasteTip : T.pasteNothing} aria-label={T.pasteTip} data-testid="v3-share-paste">{T.pasteOverlay}</button>
+      </div>
       <div id="v3-share-tabpanel" role="tabpanel" aria-labelledby={`v3-share-tab-${tab}`} className="v3-share-tabpanel">
-        {tab === 'overlay' && <OverlayTab finish={finish} facts={facts} onChange={onChange} presets={presets} onPresets={onPresets} />}
-        {tab === 'watermark' && <WatermarkTab finish={finish} onChange={onChange} library={library} onLibrary={onLibrary} />}
+        {tab === 'overlay' && <OverlayTab finish={finish} facts={facts} onChange={onChange} presets={presets} onPresets={onPresets}
+          place={place} positionTools={<>
+            {onLineUp && <LineUp testId="v3-share-lineup-text" onLineUp={(a) => onLineUp('text', a)} />}
+            {onSnap && <SnapSwitch snap={snap} onSnap={onSnap} />}
+          </>}
+          onTypeOnPhoto={onTypeOnPhoto} />}
+        {tab === 'watermark' && <WatermarkTab locked={markLocked} finish={finish} onChange={onChange} library={library} onLibrary={onLibrary}
+          place={<>
+            {onLineUp && <LineUp testId="v3-share-lineup-mark" onLineUp={(a) => onLineUp('mark', a)} />}
+            {onSnap && <SnapSwitch snap={snap} onSnap={onSnap} />}
+          </>} />}
         {tab === 'border' && <BorderTab finish={finish} onChange={onChange} />}
       </div>
       {footer}
@@ -158,8 +237,9 @@ export function FinishPanel({ tab, onTab, finish, facts, scope, onScope, counts,
   );
 }
 
-function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
+function OverlayTab({ finish, facts, onChange, presets, onPresets, place, positionTools, onTypeOnPhoto }: {
   finish: ShareFinish; facts: OverlayFacts; onChange: (change: (f: ShareFinish) => ShareFinish) => void; presets: OverlayPreset[]; onPresets: (p: OverlayPreset[]) => void;
+  place?: SharePlaceField; positionTools?: ReactNode; onTypeOnPhoto?: () => void;
 }) {
   const block = finish.overlay;
   const setBlock = (next: (b: typeof block) => typeof block) => onChange((f) => ({ ...f, overlay: next(f.overlay) }));
@@ -177,6 +257,9 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
         <span>{T.textOn}</span>
       </label>
       {!on && <p className="v3-muted v3-small">{T.textOffHint}</p>}
+      {onTypeOnPhoto && (
+        <button type="button" className="v3-button v3-small" onClick={onTypeOnPhoto} title={T.typeOnPhotoTip} data-testid="v3-share-type-on-photo">✎ {T.typeOnPhoto}</button>
+      )}
       {on && (<>
       <ol className="v3-share-row-list">
         {block.rows.map((row, i) => {
@@ -223,6 +306,7 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
           {OVERLAY_FIELD_NAMES.map((f) => <option key={f} value={f}>{`{${f}}`}</option>)}
         </select>
       </div>
+      {place && <PlaceField place={place} />}
       <h3 className="v3-small-heading">{T.alignLabel}</h3>
       <Segmented label={T.alignLabel} value={block.align ?? 'left'} testId="v3-share-align" onPick={(align) => setBlock((b) => ({ ...b, align }))}
         options={(['left', 'centre', 'right'] as const).map((a) => ({ value: a, text: T[ALIGN_WORDS[a]] }))} />
@@ -240,6 +324,7 @@ function OverlayTab({ finish, facts, onChange, presets, onPresets }: {
       )}
       <h3 className="v3-small-heading">{T.placeOn}</h3>
       <NineGrid value={block.at} free={!!block.free} label={T.placeOn} onPick={(at) => setBlock((b) => ({ ...b, at, free: null }))} />
+      {positionTools}
       </>)}
       <h3 className="v3-small-heading">{T.presetsLabel}</h3>
       {presets.length === 0 ? <p className="v3-muted v3-small">{T.presetNone}</p> : (
@@ -289,12 +374,14 @@ function RowLook({ row, n, onPatch }: { row: OverlayRow; n: number; onPatch: (pa
 }
 
 /** A library entry as a button: what it is, drawn small, with its name. */
-function MarkTile({ label, chosen, onPick, onRemove, children, testId }: { label: string; chosen: boolean; onPick: () => void; onRemove?: () => void; children: ReactNode; testId?: string }) {
+function MarkTile({ label, chosen, onPick, onRemove, children, testId, proOnly = false }: { label: string; chosen: boolean; onPick: () => void; onRemove?: () => void; children: ReactNode; testId?: string; proOnly?: boolean }) {
+  // Pro only on Basic: still listed, said in words (never by colour or greying alone), and it cannot be chosen.
+  const name = proOnly ? say('markProOnly', { name: label }) : label;
   return (
     <div className={`v3-share-mark-tile${chosen ? ' is-chosen' : ''}`}>
-      <button type="button" role="radio" aria-checked={chosen} onClick={onPick} title={label} data-testid={testId}>
+      <button type="button" role="radio" aria-checked={chosen} disabled={proOnly} onClick={onPick} title={name} data-testid={testId}>
         <span className="v3-share-mark-art" aria-hidden="true">{children}</span>
-        <span className="v3-share-mark-name">{chosen ? '✓ ' : ''}{label}</span>
+        <span className="v3-share-mark-name">{chosen ? '✓ ' : ''}{name}</span>
       </button>
       {onRemove && <button type="button" className="v3-icon-button v3-share-mark-remove" aria-label={say('markRemove', { name: label })} title={say('markRemove', { name: label })} onClick={onRemove}>✕</button>}
     </div>
@@ -303,10 +390,43 @@ function MarkTile({ label, chosen, onPick, onRemove, children, testId }: { label
 
 const KITE_PATH = 'M71.8,2.1 C75.8,2.1 79.6,4 82.1,7.2 C102.6,34.8 123.1,62.4 143.6,90 C121,76.2 91.5,62.5 71.8,52.6 C52.1,62.5 22.6,76.2 0,90 C20.5,62.4 41,34.8 61.5,7.2 C63.9,4 67.8,2.1 71.8,2.1Z';
 
-function WatermarkTab({ finish, onChange, library, onLibrary }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void; library: LibraryMark[]; onLibrary: (marks: LibraryMark[]) => void }) {
+/** A picture file as a PNG data URL at its own full size (a JPEG logo becomes a PNG so its ground can be cleared). */
+function asPng(dataUrl: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) { reject(new Error('no canvas')); return; }
+      ctx.drawImage(img, 0, 0);
+      resolve(canvas.toDataURL('image/png'));
+    };
+    img.onerror = () => reject(new Error('unreadable'));
+    img.src = dataUrl;
+  });
+}
+
+/** Clear a logo's plain ground (markBackground.ts) at its full size; null when no plain ground was found. */
+async function withoutGround(dataUrl: string): Promise<string | null> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => { const i = new Image(); i.onload = () => resolve(i); i.onerror = reject; i.src = dataUrl; });
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx || !canvas.width || !canvas.height) return null;
+  ctx.drawImage(img, 0, 0);
+  const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const result = clearPlainBackground(pixels.data, canvas.width, canvas.height);
+  if (result.cleared <= 0) return null;
+  ctx.putImageData(pixels, 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+function WatermarkTab({ finish, onChange, library, onLibrary, place, locked = false }: { finish: ShareFinish; onChange: (change: (f: ShareFinish) => ShareFinish) => void; library: LibraryMark[]; onLibrary: (marks: LibraryMark[]) => void; place?: ReactNode; locked?: boolean }) {
   const mark = finish.watermark;
   const file = useRef<HTMLInputElement>(null);
   const [problem, setProblem] = useState<TextKey | null>(null);
+  const [groundNote, setGroundNote] = useState<TextKey | null>(null);
   const [signing, setSigning] = useState<{ text: string; font: OverlayFontId } | null>(null);
   const set = (patch: Partial<ShareWatermark>) => onChange((f) => ({ ...f, watermark: { ...f.watermark, ...patch } }));
   const use = (m: LibraryMark) => set(m.kind === 'image'
@@ -322,33 +442,37 @@ function WatermarkTab({ finish, onChange, library, onLibrary }: { finish: ShareF
     <div className="v3-share-mark">
       <h3 className="v3-small-heading">{T.markLibrary}</h3>
       <div className="v3-share-mark-grid" role="radiogroup" aria-label={T.markLibrary} data-testid="v3-share-mark-library">
-        <MarkTile label={T.markNone} chosen={mark.kind === 'none'} onPick={() => set({ kind: 'none', libraryId: undefined })}><span>—</span></MarkTile>
+        <MarkTile label={T.markNone} chosen={mark.kind === 'none'} proOnly={locked} testId="v3-share-mark-none" onPick={() => set({ kind: 'none', libraryId: undefined })}><span>—</span></MarkTile>
         <MarkTile label={T.markKite} chosen={mark.kind === 'kite'} onPick={() => set({ kind: 'kite', libraryId: undefined })} testId="v3-share-mark-kite">
           <svg viewBox="0 0 144 92" width="36" height="23"><path d={KITE_PATH} fill="currentColor" /></svg>
         </MarkTile>
         {library.map((m) => (
-          <MarkTile key={m.id} label={m.name || (m.kind === 'image' ? T.markOwn : T.markSignature)} chosen={mark.libraryId === m.id && mark.kind === m.kind}
+          <MarkTile key={m.id} label={m.name || (m.kind === 'image' ? T.markOwn : T.markSignature)} chosen={mark.libraryId === m.id && mark.kind === m.kind} proOnly={locked}
             onPick={() => use(m)} onRemove={() => { onLibrary(library.filter((x) => x.id !== m.id)); if (mark.libraryId === m.id) set({ kind: 'none', libraryId: undefined }); }}>
             {m.kind === 'image' ? <img src={m.imageData} alt="" /> : <span style={{ fontFamily: OVERLAY_FONT_FACES[m.font ?? 'playfair'].css, fontStyle: 'italic' }}>{m.text}</span>}
           </MarkTile>
         ))}
       </div>
+      {locked && <p className="v3-muted" role="note" data-testid="v3-share-mark-locked">{T.markLockedNote}</p>}
       <div className="v3-row">
         <button type="button" className="v3-button v3-small" disabled={full} onClick={() => file.current?.click()} data-testid="v3-share-mark-add-image">+ {T.markAddImage}</button>
         <button type="button" className="v3-button v3-small" disabled={full} onClick={() => setSigning({ text: '', font: 'playfair' })} data-testid="v3-share-mark-add-signature">+ {T.markAddSignature}</button>
       </div>
       <p className="v3-muted v3-small">{full ? T.markFull : T.markLocal}</p>
-      <input ref={file} type="file" accept="image/png,image/svg+xml" hidden data-testid="v3-share-mark-file" onChange={(event) => {
+      <input ref={file} type="file" accept="image/png,image/svg+xml,image/jpeg" hidden data-testid="v3-share-mark-file" onChange={(event) => {
         const picked = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (!picked) return;
-        if (!/^image\/(png|svg\+xml)$/.test(picked.type)) { setProblem('markOwnBad'); return; }
+        if (!/^image\/(png|svg\+xml|jpeg)$/.test(picked.type)) { setProblem('markOwnBadAny'); return; }
         const reader = new FileReader();
-        reader.onload = () => {
+        reader.onload = async () => {
           if (typeof reader.result !== 'string') return;
-          if (reader.result.length > MAX_LOGO_BYTES) { setProblem('msgShareTooLarge'); return; }
+          // A JPEG becomes a PNG (same pixels), so the library keeps one kind of picture and its ground can be cleared.
+          let data = reader.result;
+          if (picked.type === 'image/jpeg') { try { data = await asPng(data); } catch { setProblem('markOwnBadAny'); return; } }
+          if (data.length > MAX_LOGO_BYTES) { setProblem('msgShareTooLarge'); return; }
           setProblem(null);
-          add({ kind: 'image', name: picked.name.replace(/\.[a-z]+$/i, '').slice(0, 60), imageData: reader.result });
+          add({ kind: 'image', name: picked.name.replace(/\.[a-z]+$/i, '').slice(0, 60), imageData: data });
         };
         reader.readAsDataURL(picked);
       }} />
@@ -381,7 +505,24 @@ function WatermarkTab({ finish, onChange, library, onLibrary }: { finish: ShareF
             <TextField value={mark.text} label={T.markSignatureText} onCommit={(text) => set({ text })} />
           </label>
           <FontSelect label={T.markFont} value={mark.font ?? 'playfair'} onPick={(font) => set({ font })} />
+          <label className="v3-share-field">
+            <span>{T.markSecondLine}</span>
+            <TextField value={mark.text2 ?? ''} label={T.markSecondLine} onCommit={(text2) => set({ text2 })} />
+          </label>
         </>
+      )}
+      {mark.kind === 'image' && mark.imageData && /^data:image\/png;/.test(mark.imageData) && (
+        <div className="v3-row">
+          <button type="button" className="v3-button v3-small" data-testid="v3-share-mark-clear-ground" title={T.markClearGround} onClick={async () => {
+            const cleared = await withoutGround(mark.imageData!).catch(() => null);
+            if (!cleared) { setGroundNote('markNoGround'); return; }
+            if (cleared.length > MAX_LOGO_BYTES) { setGroundNote('msgShareTooLarge'); return; }
+            setGroundNote('markGroundCleared');
+            onLibrary(library.map((m) => (m.id === mark.libraryId ? { ...m, imageData: cleared } : m)));
+            set({ imageData: cleared });
+          }}>{T.markClearGround}</button>
+          {groundNote && <span className="v3-muted v3-small" role="status" data-testid="v3-share-mark-ground-note">{T[groundNote]}</span>}
+        </div>
       )}
       {mark.kind !== 'none' && (
         <>
@@ -394,8 +535,17 @@ function WatermarkTab({ finish, onChange, library, onLibrary }: { finish: ShareF
                 options={(['light', 'dark', 'auto'] as const).map((t) => ({ value: t, text: T[INK_WORDS[t]] }))} />
             </>
           )}
-          <h3 className="v3-small-heading">{T.placeOn}</h3>
-          <NineGrid value={mark.at} free={!!mark.free} label={T.placeOn} onPick={(at) => set({ at, free: null })} />
+          <label className="v3-check" title={T.markTileHint}>
+            <input type="checkbox" checked={!!mark.tile} data-testid="v3-share-mark-tile" onChange={(event) => set({ tile: event.currentTarget.checked })} />
+            <span>{T.markTile}</span>
+          </label>
+          {mark.tile ? <p className="v3-muted v3-small">{T.markTileHint}</p> : (
+            <>
+              <h3 className="v3-small-heading">{T.placeOn}</h3>
+              <NineGrid value={mark.at} free={!!mark.free} label={T.placeOn} onPick={(at) => set({ at, free: null })} />
+              {place}
+            </>
+          )}
         </>
       )}
     </div>

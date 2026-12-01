@@ -28,6 +28,7 @@ type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer }
   | { type: 'region-opened'; id: number; settings: ArrayBuffer; size: { width: number; height: number } }
   | { type: 'region'; id: number; picture: ArrayBuffer; x: number; y: number }
   | { type: 'region-closed'; id: number }
+  | { type: 'as-shot'; id: number; white: { kelvin: number; duv: number } | null }
   | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'offset'; id: number; ev: number | null } | { type: 'error'; id: number; message: string };
 
 /**
@@ -205,6 +206,23 @@ export async function developRegionInBrowser(key: string, rect: { x: number; y: 
 export async function closeRegionDevelop(): Promise<void> {
   if (!wasmUrl) return;
   await askDetail({ type: 'region-close' }, []).catch(() => undefined);
+}
+
+/**
+ * The camera's as-shot white balance of a RAW file, in kelvin and Duv (crates/kestrel-raw `as_shot_white_of`): an
+ * estimate from the file's own white-balance coefficients and colour matrix, read from the metadata without developing
+ * (a Nikon High Efficiency NEF is decoded, which takes longer). Null when the file gives none, the build has no decoder
+ * or the read failed: the editor then keeps the relative Temperature control. Runs on the background worker.
+ */
+export async function asShotWhiteInBrowser(file: Blob): Promise<{ kelvin: number; duv: number } | null> {
+  if (!webRawAvailable()) return null;
+  try {
+    const bytes = await file.arrayBuffer();
+    const reply = await ask({ type: 'as-shot', bytes }, [bytes], { background: true, timeoutMs: 60_000 });
+    return reply.type === 'as-shot' ? reply.white : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Inspect the file header and propagate unavailable or failed inspections. */

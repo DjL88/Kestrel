@@ -7,10 +7,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { language } from '../../i18n/messages';
 import type { V3Snapshot } from '../contract';
 import {
-  COVER_EDGE, createProject, newProjectId, readProjects, recordSession, removeProject, renameProject, setActive, setCover, shortDate,
-  writeProjects, type V3ProjectsState,
+  COVER_EDGE, createProject, newProjectId, purgeExpired, purgeProject, readProjects, recordSession, removeProject, renameProject, restoreProject,
+  setActive, setCover, setSort, shortDate, writeProjects, type V3ProjectSort, type V3ProjectsState,
 } from './projects';
 import { say } from './text';
+import type { SyncProject } from '../../core/accountSync';
+import { joinRemoteProjects } from './accountSyncRules';
 
 /** A small JPEG of a preview the engine already made, for the card. Never the original; fails soft to null. */
 async function coverFrom(url: string): Promise<string | null> {
@@ -87,6 +89,22 @@ export function useProjects(snapshot: V3Snapshot) {
     ensureActive: useCallback(() => latest.current.activeId ?? create(), [create]),
     activate: useCallback((id: string | null) => update((s) => setActive(s, id)), [update]),
     rename: useCallback((id: string, title: string) => update((s) => renameProject(s, id, title, Date.now())), [update]),
-    remove: useCallback((id: string) => update((s) => removeProject(s, id)), [update]),
+    /** To Recently deleted (restorable for 30 days). */
+    remove: useCallback((id: string) => update((s) => removeProject(s, id, Date.now())), [update]),
+    restore: useCallback((id: string) => update((s) => restoreProject(s, id)), [update]),
+    purge: useCallback((id: string) => update((s) => purgeProject(s, id)), [update]),
+    /** Recently deleted shoots past 30 days, gone; returns their ids. */
+    purgeExpired: useCallback(() => {
+      let gone: string[] = [];
+      update((s) => { const result = purgeExpired(s, Date.now()); gone = result.gone; return result.state; });
+      return gone;
+    }, [update]),
+    sort: useCallback((order: V3ProjectSort) => update((s) => setSort(s, order)), [update]),
+    /** Projects kept with the account (drives and projects on other devices) joined in; returns those that arrived or changed. */
+    join: useCallback((remote: readonly SyncProject[]) => {
+      let arrived: SyncProject[] = [];
+      update((s) => { const joined = joinRemoteProjects(s, remote); arrived = joined.arrived; return joined.state; });
+      return arrived;
+    }, [update]),
   };
 }

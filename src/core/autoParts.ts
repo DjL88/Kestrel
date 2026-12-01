@@ -1,5 +1,5 @@
 /**
- * InFlight V3 "Places": Auto's recipe as eight named parts, each with its own switch (spec section 4, "Auto parts").
+ * InFlight V3 "Places": Auto's recipe as nine named parts, each with its own switch (spec section 4, "Auto parts").
  *
  * `autoDevelop` (src/core/autoDevelop.ts) returns one recipe. The Edit screen's Auto tab shows it line by line, one
  * switch per line, so the person can turn off exactly the part they do not want. This module only SPLITS and
@@ -18,12 +18,12 @@ import { recipeAtStrength } from './autoDevelop';
 import { DEFAULT_EDIT, type PhotoEdit } from './photoEdits';
 import type { Mask } from './maskTypes';
 
-export type AutoPartId = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject';
+export type AutoPartId = 'lift' | 'highlights' | 'cast' | 'points' | 'finish' | 'noise' | 'background' | 'subject' | 'separation';
 
 /** In the order the Auto tab lists them. */
-export const AUTO_PARTS: readonly AutoPartId[] = ['lift', 'highlights', 'cast', 'points', 'finish', 'noise', 'background', 'subject'];
+export const AUTO_PARTS: readonly AutoPartId[] = ['lift', 'highlights', 'cast', 'points', 'finish', 'noise', 'background', 'subject', 'separation'];
 
-/** The global recipe fields each part owns. `background` and `subject` own masks, not fields. */
+/** The global recipe fields each part owns. `background`, `subject` and `separation` own masks, not fields. */
 export const AUTO_PART_FIELDS: Readonly<Record<AutoPartId, readonly (keyof PhotoEdit)[]>> = {
   lift: ['exposure', 'shadows'],
   // recoveryEv: the develop that brings blown highlights back (highlightRecovery.ts) belongs with Auto's highlights.
@@ -34,12 +34,20 @@ export const AUTO_PART_FIELDS: Readonly<Record<AutoPartId, readonly (keyof Photo
   noise: ['denoiseOwn', 'denoise', 'denoiseLuminance'],
   background: [],
   subject: [],
+  separation: [],
 };
 
 /** Auto's mask ids (autoDevelop.ts). The background pair is written background first. */
 export const AUTO_DENOISE_MASK = 'auto-denoise';
 export const AUTO_DENOISE_BACKGROUND_MASK = 'auto-denoise-background';
 export const AUTO_SUBJECT_MASK = 'auto-subject';
+/**
+ * "Subject stands out" (owner, 1 Dec 2026): the background (the trusted subject inverted) made gently darker, so the
+ * subject separates from it. autoDevelop adds it only on a trusted subject, and only when its own render check passes.
+ */
+export const AUTO_SEPARATION_MASK = 'auto-separation';
+/** Every mask id Auto writes (the Masks tab and the "Changed" marks leave these to the Auto tab). */
+export const AUTO_MASK_IDS: readonly string[] = [AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK, AUTO_SUBJECT_MASK, AUTO_SEPARATION_MASK];
 
 /** The i18n key (V3 area) of each part's line on the Auto tab, e.g. "Exposure +1.7 EV: the subject was dark". */
 export const AUTO_PART_REASON_KEYS: Readonly<Record<AutoPartId, string>> = {
@@ -51,6 +59,7 @@ export const AUTO_PART_REASON_KEYS: Readonly<Record<AutoPartId, string>> = {
   noise: 'autoPartNoise',
   background: 'autoPartBackground',
   subject: 'autoPartSubject',
+  separation: 'autoPartSeparation',
 };
 
 /** British English drafts for the keys above, for the integrator to add to src/i18n/areas/v3 (edit.ts). */
@@ -63,6 +72,7 @@ export const AUTO_PART_WORDS_EN: Readonly<Record<string, string>> = {
   autoPartNoise: 'Noise reduced for the ISO',
   autoPartBackground: 'Extra noise reduction on the background',
   autoPartSubject: 'Subject lifted on its own',
+  autoPartSeparation: 'Background a little darker, so the subject stands out',
 };
 
 const PART_OF_FIELD = new Map<keyof PhotoEdit, AutoPartId>(
@@ -78,6 +88,7 @@ export function autoPartOfField(field: keyof PhotoEdit): AutoPartId | null {
 export function autoPartOfMask(mask: Pick<Mask, 'id'>): AutoPartId | null {
   if (mask.id === AUTO_DENOISE_MASK || mask.id === AUTO_DENOISE_BACKGROUND_MASK) return 'background';
   if (mask.id === AUTO_SUBJECT_MASK) return 'subject';
+  if (mask.id === AUTO_SEPARATION_MASK) return 'separation';
   return null;
 }
 

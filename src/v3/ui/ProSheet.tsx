@@ -3,7 +3,8 @@
  * which needs the existing Pro flag turned on by a verified admin flag; V3 loads none, so today it is never mounted and
  * its code is never fetched. When it is on it shows V2's own screens unchanged: "Choose a plan" and "Check and pay"
  * (`BuyProPanel`, Paddle checkout on the website, prices from the pricing matrix) and "Cloud credit" (`CloudUsagePanel`
- * with V2's top-up). No price, key or payment setting lives here.
+ * with V2's top-up). No price, key or payment setting lives here. The plans switch (plans.ts, off by default) also mounts
+ * it, for Settings › Plan and credits' Upgrade to Pro and Top up.
  */
 import { Suspense, lazy } from 'react';
 import { Sheet } from './Sheet';

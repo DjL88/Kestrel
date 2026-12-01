@@ -44,16 +44,22 @@ function load(): Promise<Loaded> {
     // species names still work with the model and the main list; one that fails its check still stops the load.
     const missing = new Set(await missingOptionalFiles(BIOCLIP2));
     const groupNames = groupFileNames(BIOCLIP2.files).filter((name) => !missing.has(name));
-    const [model, labelBytes, ...groupBytes] = await Promise.all([
-      readOptionalModelFile(BIOCLIP2, 'model'), readOptionalModelFile(BIOCLIP2, 'labels'),
+    const [labelBytes, ...groupBytes] = await Promise.all([
+      readOptionalModelFile(BIOCLIP2, 'labels'),
       ...groupNames.map((name) => readOptionalModelFile(BIOCLIP2, name)),
     ]);
     const text = new TextDecoder();
     const labels = checkValidatorLabels(JSON.parse(text.decode(labelBytes)));
     const groups = groupBytes.map((bytes) => checkGroupLabels(JSON.parse(text.decode(bytes))));
-    // Native in the desktop app (src/providers/nativeSession.ts), else (or if that cannot open) its own worker.
-    const session = await createModelSession(BIOCLIP2.id, { model: BIOCLIP2, graph: 'model' }, async () => model,
-      () => createOffThreadSession(BIOCLIP2.id, model, { onLost: () => { loading = null; }, outputs: ['embedding'] }), { outputs: ['embedding'] });
+    // Native in the desktop app (src/providers/nativeSession.ts), else (or if that cannot open) its own worker. The 608 MB
+    // encoder is handed to that worker, not copied, so this thread never holds it twice.
+    const readModel = () => readOptionalModelFile(BIOCLIP2, 'model');
+    const session = await createModelSession(BIOCLIP2.id, { model: BIOCLIP2, graph: 'model' }, readModel,
+      async () => createOffThreadSession(BIOCLIP2.id, await readModel(), {
+        onLost: () => { loading = null; }, outputs: ['embedding'],
+        handOver: true, onThisThreadFallback: false,
+        reread: async () => ({ bytes: await readModel() }),
+      }), { outputs: ['embedding'] });
     return { session, labels, groups };
   })().catch((error) => {
     loading = null;

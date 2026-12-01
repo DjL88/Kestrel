@@ -22,11 +22,12 @@ export function removeRedModels(distDir) {
   return removed;
 }
 
-export const excludeRedModels = () => ({
+/** Vite plugin; `outDir` is the build's output folder (the /V2Proto image builds into out/v2proto). */
+export const excludeRedModels = (outDir = 'dist') => ({
   name: 'kestrel-exclude-red-models',
   apply: 'build',
   closeBundle() {
-    const removed = removeRedModels('dist');
+    const removed = removeRedModels(outDir);
     if (removed.length) console.log(`Left out RED model files: ${removed.join(', ')}`);
   },
 });

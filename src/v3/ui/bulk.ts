@@ -18,7 +18,8 @@ import { T, say, type TextKey } from './text';
 
 type BulkEngine = Pick<V3Engine, 'snapshot' | 'setSubjectNames' | 'copyEditTo' | 'undo' | 'startTask'>;
 
-interface UndoStep { undo: () => number; done: boolean }
+/** `undo` returns how many photos went back, or null when it cannot be done just now (the step stays on offer). */
+interface UndoStep { undo: () => number | null; done: boolean; undoneWords?: string }
 const steps = new Map<string, UndoStep>();
 const listeners = new Set<() => void>();
 let version = 0;
@@ -33,14 +34,30 @@ export function subscribeBulk(listener: () => void): () => void {
 export const canUndoBatch = (jobId: string): boolean => steps.get(jobId)?.done === false;
 export const batchUndone = (jobId: string): boolean => steps.get(jobId)?.done === true;
 
-/** Undo a whole batch in one step; returns how many photos went back (0 when it was already undone). */
-export function undoBatch(jobId: string): number {
+/**
+ * Undo a whole batch in one step; returns how many photos went back (0 when it was already undone), or null when it
+ * cannot be undone just now (it stays on offer).
+ */
+export function undoBatch(jobId: string): number | null {
   const step = steps.get(jobId);
   if (!step || step.done) return 0;
-  step.done = true;
   const count = step.undo();
+  if (count === null) return null;
+  step.done = true;
   told();
   return count;
+}
+
+/** What an undone receipt says instead of the batch words, when its job gave its own ("The panorama was taken out…"). */
+export const undoneWordsOf = (jobId: string): string | null => steps.get(jobId)?.undoneWords ?? null;
+
+/**
+ * Offer one Undo on a job's receipt for work that was not a batch of changes (a photo made from several): the same
+ * button, the same one step. `undoneWords` is what the receipt says once it is undone.
+ */
+export function offerUndo(jobId: string, undo: () => number | null, undoneWords?: string): void {
+  steps.set(jobId, { undo, done: false, ...(undoneWords ? { undoneWords } : {}) });
+  told();
 }
 
 /** For tests: forget every batch. */

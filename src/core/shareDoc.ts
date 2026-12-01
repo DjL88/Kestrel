@@ -37,6 +37,10 @@ export interface ShareWatermark {
   libraryId?: string;
   /** The signature line, for 'signature'. */
   text: string;
+  /** A smaller second line under the signature (a website, a handle), for 'signature'. */
+  text2?: string;
+  /** Repeated across the whole photo in staggered rows (V2's tiled watermark), instead of one mark at its place. */
+  tile?: boolean;
   /** The person's own PNG or SVG as a data URL, kept in memory only (never uploaded). */
   imageData?: string;
   /** Width of the mark as a share of the shape's long side, 0.02..0.3. */
@@ -62,12 +66,23 @@ export interface PhotoShare {
   finish: Record<string, ShareFinish>;
   /** Which version each shape shows on the canvas. */
   version: Record<string, ShareVersion>;
+  /**
+   * The person's own words for this photo's {Place} overlay field. Absent: the place worked out from its GPS position
+   * ("Near Rhayader, Powys") is used. The person's words always win.
+   */
+  place?: string;
 }
 
 export interface ShareDoc {
   /** Photos not opened yet in Share look like this. */
   template: PhotoShare;
   photos: Record<string, PhotoShare>;
+  /**
+   * Basic plan (credits.ts `markLockedFor`): every shape's watermark is the InFlight kite and cannot be removed or
+   * replaced; its size, opacity, ink and place still change, and text overlays are untouched. Set by the screen on the
+   * document it reads, never kept in the Undo history, so moving to Pro unlocks at once.
+   */
+  markLocked?: boolean;
 }
 
 export const DEFAULT_WATERMARK: ShareWatermark = { kind: 'none', text: '', size: 0.06, opacity: 0.8, at: 'bottom-right' };
@@ -87,6 +102,8 @@ export function cleanWatermark(value: Partial<ShareWatermark> | null | undefined
   return {
     kind: kind === 'image' && !imageData ? 'none' : kind,
     text: typeof value?.text === 'string' ? value.text.slice(0, 80) : '',
+    ...(typeof value?.text2 === 'string' && value.text2.trim() ? { text2: value.text2.slice(0, 80) } : {}),
+    ...(value?.tile === true ? { tile: true } : {}),
     ...(imageData ? { imageData } : {}),
     size: finite(value?.size) ? clamp(value.size, 0.02, 0.3) : DEFAULT_WATERMARK.size,
     opacity: finite(value?.opacity) ? clamp(value.opacity, 0.1, 1) : DEFAULT_WATERMARK.opacity,
@@ -119,6 +136,7 @@ const copyPhoto = (p: PhotoShare): PhotoShare => ({
   overrides: Object.fromEntries(Object.entries(p.overrides).map(([k, v]) => [k, { ...v }])),
   finish: Object.fromEntries(Object.entries(p.finish).map(([k, v]) => [k, cleanFinish(v)])),
   version: { ...p.version },
+  ...(typeof p.place === 'string' ? { place: p.place } : {}),
 });
 
 export function newShareDoc(): ShareDoc {
@@ -126,9 +144,32 @@ export function newShareDoc(): ShareDoc {
   return { template: { shapes, selected: shapes.map((s) => s.id), overrides: {}, finish: {}, version: {} }, photos: {} };
 }
 
-/** One photo's Share set-up (the template until it is changed). */
+/** The kite in place of whatever mark was chosen, keeping its size, opacity, ink and place. */
+export function lockedWatermark(mark: ShareWatermark): ShareWatermark {
+  const m = cleanWatermark(mark);
+  return {
+    kind: 'kite', text: '', size: m.size, opacity: m.opacity, at: m.at,
+    ...(m.tone ? { tone: m.tone } : {}),
+    ...(m.free ? { free: m.free } : {}),
+  };
+}
+
+/** One photo's Share set-up (the template until it is changed). With `markLocked`, every shape carries the kite. */
 export function photoShare(doc: ShareDoc, photoId: string): PhotoShare {
-  return copyPhoto(doc.photos[photoId] ?? doc.template);
+  const p = copyPhoto(doc.photos[photoId] ?? doc.template);
+  if (!doc.markLocked) return p;
+  for (const shape of p.shapes) {
+    const f = cleanFinish(p.finish[shape.id] ?? DEFAULT_FINISH);
+    p.finish[shape.id] = { ...f, watermark: lockedWatermark(f.watermark) };
+  }
+  return p;
+}
+
+/** The document as a plan sees it: Basic's is locked to the kite (see `markLocked`). The same object when nothing changes. */
+export function withMarkLock(doc: ShareDoc, locked: boolean): ShareDoc {
+  if (!!doc.markLocked === locked) return doc;
+  if (locked) return { ...doc, markLocked: true };
+  return { template: doc.template, photos: doc.photos };
 }
 
 /** A shape's finish on a photo (the default until one is set). */
@@ -232,6 +273,22 @@ export function setOverride(doc: ShareDoc, photoId: string, shapeId: string, ove
 
 export function setVersion(doc: ShareDoc, photoId: string, shapeId: string, version: ShareVersion): ShareDoc {
   return withPhoto(doc, photoId, (p) => ({ ...copyPhoto(p), version: { ...p.version, [shapeId]: version } }));
+}
+
+/** The longest a person's own place words can be (one overlay line). */
+export const MAX_PLACE_CHARS = 120;
+
+/**
+ * Set this photo's own words for the {Place} overlay field; empty words clear them, so the place from its GPS position
+ * is used again. Never reaches another photo or the template.
+ */
+export function setSharePlace(doc: ShareDoc, photoId: string, text: string | null): ShareDoc {
+  return withPhoto(doc, photoId, (p) => {
+    const next = copyPhoto(p);
+    const clean = typeof text === 'string' ? Array.from(text.replace(/[\u0000-\u001f\u007f]+/g, ' ')).slice(0, MAX_PLACE_CHARS).join('') : '';
+    if (clean.trim()) next.place = clean; else delete next.place;
+    return next;
+  });
 }
 
 /** One file to make. */

@@ -266,7 +266,7 @@ fn reconstruct_highlights(c: [f32; 3], clip: [f32; 3]) -> [f32; 3] {
 }
 
 /// Hue-preserving filmic shoulder on scene-linear sRGB. Works on the largest channel so ratios (hue) are kept.
-fn tone(rgb: [f32; 3], look: &Look) -> [f32; 3] {
+fn tone(rgb: [f32; 3], look: &Look, tables: &SrgbTables) -> [f32; 3] {
     let rgb = rgb.map(|v| v.max(0.0));
     let peak = rgb[0].max(rgb[1]).max(rgb[2]);
     if peak <= 0.0 {
@@ -274,9 +274,9 @@ fn tone(rgb: [f32; 3], look: &Look) -> [f32; 3] {
     }
     // Work on the display-encoded peak so the shoulder sits where the eye expects it.
     let k = look.shoulder_start;
-    let x = linear_to_srgb(peak);
+    let x = encode_srgb(&tables.encode, peak);
     let mapped = if x <= k { x } else { k + (1.0 - k) * (1.0 - (-(x - k) / (1.0 - k)).exp()) };
-    let new_peak = srgb_to_linear(mapped);
+    let new_peak = decode_srgb(&tables.decode, mapped);
     let scale = new_peak / peak;
     let mut out = rgb.map(|v| v * scale);
     // Path to white: inside the shoulder, move saturated colours towards neutral at the same brightness.
@@ -318,7 +318,8 @@ fn compress_gamut(rgb: [f32; 3], y: f32) -> [f32; 3] {
     let d = (s - GAMUT_FROM) / span;
     let limit = (GAMUT_LIMIT - GAMUT_FROM) / span;
     // f(d) = d / (1 + (d / scale)^p)^(1/p), with f(limit) = 1.
-    let scale = limit / (limit.powf(GAMUT_POWER) - 1.0).powf(1.0 / GAMUT_POWER);
+    static SCALE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
+    let scale = *SCALE.get_or_init(|| limit / (limit.powf(GAMUT_POWER) - 1.0).powf(1.0 / GAMUT_POWER));
     let compressed = (d / (1.0 + (d / scale).powf(GAMUT_POWER)).powf(1.0 / GAMUT_POWER)).min(1.0);
     let s_new = GAMUT_FROM + span * compressed;
     let k = s_new / s;
@@ -333,6 +334,50 @@ fn srgb_to_linear(v: f32) -> f32 {
 fn linear_to_srgb(v: f32) -> f32 {
     let v = v.max(0.0);
     if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+}
+
+// ---- The sRGB curve from tables ---------------------------------------------------------------------------------
+//
+// The per-pixel colour (`PixelTransform`) and capture sharpening ran the sRGB curve through `powf` five times per pixel:
+// about a fifth of a 45 MP develop. Both directions are read instead from tables of 65,537 steps over 0..1, linear
+// between steps (outside 0..1 the curve is worked out as before). The largest difference from `powf` is under 1e-7 (just
+// above the curve's linear toe, where it bends most), a tenth of a 16-bit level: a value lands on its neighbouring level
+// only when it sat within that of a rounding boundary.
+
+const SRGB_TABLE_STEPS: usize = 1 << 16;
+
+/// `linear_to_srgb` and `srgb_to_linear` at every step of 0..1 (both ends included), built once.
+struct SrgbTables { encode: Vec<f32>, decode: Vec<f32> }
+
+fn srgb_tables() -> &'static SrgbTables {
+    static TABLES: std::sync::OnceLock<SrgbTables> = std::sync::OnceLock::new();
+    TABLES.get_or_init(|| SrgbTables {
+        encode: (0..=SRGB_TABLE_STEPS).map(|i| linear_to_srgb(i as f32 / SRGB_TABLE_STEPS as f32)).collect(),
+        decode: (0..=SRGB_TABLE_STEPS).map(|i| srgb_to_linear(i as f32 / SRGB_TABLE_STEPS as f32)).collect(),
+    })
+}
+
+/// A table over 0..1 read at `v` (in 0..1), linear between steps.
+#[inline]
+fn read_table(table: &[f32], v: f32) -> f32 {
+    let t = v * SRGB_TABLE_STEPS as f32;
+    let i = (t as usize).min(SRGB_TABLE_STEPS - 1);
+    let f = t - i as f32;
+    let (a, b) = (table[i], table[i + 1]);
+    a + (b - a) * f
+}
+
+/// `linear_to_srgb` from the table (see above).
+#[inline]
+fn encode_srgb(table: &[f32], v: f32) -> f32 {
+    let v = v.max(0.0);
+    if v < 1.0 { read_table(table, v) } else { linear_to_srgb(v) }
+}
+
+/// `srgb_to_linear` from the table (see above).
+#[inline]
+fn decode_srgb(table: &[f32], v: f32) -> f32 {
+    if (0.0..1.0).contains(&v) { read_table(table, v) } else { srgb_to_linear(v) }
 }
 
 /// Gentle display-space S-curve around mid-grey that leaves 0 and 1 where they are.
@@ -357,10 +402,10 @@ pub fn develop_display_rgb16(raw: &RawImage, look: &Look) -> Result<Option<Image
 /// whole frame however it was developed, so the strip and whole-frame paths still give identical results.
 pub fn develop_display_rgb16_with(raw: &RawImage, look: &Look, half: bool, before_refine: impl FnOnce(&mut ImageBuffer<Rgb<u16>, Vec<u16>>, bool))
     -> Result<Option<ImageBuffer<Rgb<u16>, Vec<u16>>>, String> {
-    let Some((mut picture, half_used)) = develop_unrefined(raw, look, half, false)? else { return Ok(None) };
+    let Some((mut picture, half_used)) = crate::stage_timing::time("demosaic + colour", || develop_unrefined(raw, look, half, false))? else { return Ok(None) };
     before_refine(&mut picture, half_used);
     let (w, h) = (picture.width() as usize, picture.height() as usize);
-    refine(&mut picture, w, h, look, capture_for(raw, look, half_used));
+    crate::stage_timing::time("refine", || refine(&mut picture, w, h, look, capture_for(raw, look, half_used)));
     Ok(Some(picture))
 }
 
@@ -406,11 +451,11 @@ fn develop_whole_unrefined(raw: &RawImage, look: &Look) -> Result<Option<ImageBu
 }
 
 /// White balance, highlight rebuild, camera matrix, exposure, saturation, tone and the display curve, one pixel at a time.
-struct PixelTransform { wb: [f32; 3], cam2rgb: [[f32; 3]; 3], gain: f32, look: Look }
+struct PixelTransform { wb: [f32; 3], cam2rgb: [[f32; 3]; 3], gain: f32, look: Look, tables: &'static SrgbTables }
 
 impl PixelTransform {
     fn new(raw: &RawImage, look: &Look) -> Self {
-        Self { wb: wb_normalised(raw), cam2rgb: camera_to_srgb(raw), gain: 2f32.powf(look.baseline_ev), look: *look }
+        Self { wb: wb_normalised(raw), cam2rgb: camera_to_srgb(raw), gain: 2f32.powf(look.baseline_ev), look: *look, tables: srgb_tables() }
     }
 
     fn row(&self, row_in: &[[f32; 3]], row_out: &mut [u16]) {
@@ -427,9 +472,9 @@ impl PixelTransform {
             ].map(|v| v * gain);
             let y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
             let lin = compress_gamut(lin.map(|v| y + (v - y) * look.saturation), y);
-            let toned = tone(lin, look);
+            let toned = tone(lin, look, self.tables);
             for (slot, v) in dst.iter_mut().zip(toned) {
-                let display = contrast(linear_to_srgb(v).clamp(0.0, 1.0), look.contrast);
+                let display = contrast(encode_srgb(&self.tables.encode, v).clamp(0.0, 1.0), look.contrast);
                 *slot = (display * 65535.0 + 0.5) as u16;
             }
         }
@@ -603,12 +648,12 @@ fn develop_in_strips(raw: &RawImage, look: &Look, plan: &StripPlan) -> ImageBuff
         let roi_top = top.max(active_top);
         let roi_bottom = bottom.min(active_bottom);
         let roi = Rect::new(Point::new(plan.active.p.x, roi_top - top), Dim2::new(plan.active.d.w, roi_bottom - roi_top));
-        let rgb = ppg.demosaic(&pixels, &plan.cfa, &colours, roi);
-        for row in 0..rows {
+        let rgb = crate::stage_timing::time(" ·ppg", || ppg.demosaic(&pixels, &plan.cfa, &colours, roi));
+        crate::stage_timing::time(" ·pixel transform", || for row in 0..rows {
             let in_roi = wanted_top + row - roi_top;
             let line = &rgb.pixels()[in_roi * plan.active.d.w + plan.crop.p.x..][..width];
             transform.row(line, &mut band[row * width * 3..(row + 1) * width * 3]);
-        }
+        });
     });
     ImageBuffer::from_raw(width as u32, height as u32, out).expect("buffer sized to the picture")
 }
@@ -772,24 +817,38 @@ const B709: f32 = 0.0722;
 /// Mean over a (2r+1)^2 window, edges clamped. Separable running sums, rows in parallel then columns.
 fn box_mean(src: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let mut tmp = vec![0f32; src.len()];
-    tmp.par_chunks_mut(w).zip(src.par_chunks(w)).for_each(|(dst, row)| {
-        for x in 0..w {
-            let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
-            // Small radius: a direct sum is simple and fast enough at half resolution.
-            dst[x] = row[a..=b].iter().sum::<f32>() / (b - a + 1) as f32;
-        }
-    });
+    tmp.par_chunks_mut(w).zip(src.par_chunks(w)).for_each(|(dst, row)| window_mean_row(row, dst, r));
     let mut out = vec![0f32; src.len()];
+    // Whole rows added in turn (vectorised), each pixel's sum still in the same order from zero.
     out.par_chunks_mut(w).enumerate().for_each(|(y, dst)| {
         let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
         let n = (b - a + 1) as f32;
-        for x in 0..w {
-            let mut s = 0f32;
-            for yy in a..=b { s += tmp[yy * w + x]; }
-            dst[x] = s / n;
+        for yy in a..=b {
+            for (d, s) in dst.iter_mut().zip(&tmp[yy * w..(yy + 1) * w]) { *d += s; }
         }
+        dst.iter_mut().for_each(|d| *d /= n);
     });
     out
+}
+
+/// Each value of `row` averaged with its neighbours up to `r` away (fewer at the ends), into `dst`. The interior is
+/// summed one offset at a time over the whole row, which vectorises; each pixel's sum still runs left to right from zero,
+/// so the same numbers to the last bit as summing each window on its own.
+fn window_mean_row(row: &[f32], dst: &mut [f32], r: usize) {
+    let w = row.len();
+    let edge = |x: usize| { let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1)); row[a..=b].iter().sum::<f32>() / (b - a + 1) as f32 };
+    if w > 2 * r {
+        let inner = &mut dst[r..w - r];
+        inner.fill(0.0);
+        for i in 0..=2 * r {
+            for (d, s) in inner.iter_mut().zip(&row[i..i + w - 2 * r]) { *d += s; }
+        }
+        let n = (2 * r + 1) as f32;
+        inner.iter_mut().for_each(|d| *d /= n);
+        for x in (0..r).chain(w - r..w) { dst[x] = edge(x); }
+    } else {
+        for x in 0..w { dst[x] = edge(x); }
+    }
 }
 
 /// Guided filter coefficients (a, b) so that `a * guide + b` is `p` smoothed wherever `guide` is flat. `eps` gives the
@@ -1001,18 +1060,6 @@ fn median9(mut p: [f32; 9]) -> f32 {
     p[4]
 }
 
-/// A half-size plane read at full-size pixel (x, y), bilinear between half-size pixel centres.
-fn bilinear_half(plane: &[f32], hw: usize, hh: usize, x: usize, y: usize) -> f32 {
-    let fx = ((x as f32 - 0.5) / 2.0).clamp(0.0, (hw - 1) as f32);
-    let fy = ((y as f32 - 0.5) / 2.0).clamp(0.0, (hh - 1) as f32);
-    let (x0, y0) = (fx as usize, fy as usize);
-    let (x1, y1) = ((x0 + 1).min(hw - 1), (y0 + 1).min(hh - 1));
-    let (tx, ty) = (fx - x0 as f32, fy - y0 as f32);
-    let top = plane[y0 * hw + x0] * (1.0 - tx) + plane[y0 * hw + x1] * tx;
-    let bottom = plane[y1 * hw + x0] * (1.0 - tx) + plane[y1 * hw + x1] * tx;
-    top * (1.0 - ty) + bottom * ty
-}
-
 /// The profile's reading at brightness `l` (linear between bin centres).
 fn profile_at(profile: &[f32; PROFILE_BINS], l: f32) -> f32 {
     let t = (l.clamp(0.0, 1.0) * PROFILE_BINS as f32 - 0.5).clamp(0.0, (PROFILE_BINS - 1) as f32);
@@ -1107,7 +1154,7 @@ fn refine_inner(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Captu
         return;
     }
     let px = |i: usize| [rgb[i * 3] as f32 / 65535.0, rgb[i * 3 + 1] as f32 / 65535.0, rgb[i * 3 + 2] as f32 / 65535.0];
-    let luma: Vec<f32> = (0..w * h).into_par_iter().map(|i| { let p = px(i); R709 * p[0] + G709 * p[1] + B709 * p[2] }).collect();
+    let luma: Vec<f32> = crate::stage_timing::time(" ·luma", || (0..w * h).into_par_iter().map(|i| { let p = px(i); R709 * p[0] + G709 * p[1] + B709 * p[2] }).collect());
 
     // Half-resolution planes for the guided filter.
     let step = capture.colour_step.clamp(1, 2);
@@ -1139,11 +1186,11 @@ fn refine_inner(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Captu
     let sigma = profile_typical(&profile);
     let eps = |mean: f32| (look.chroma_denoise * MIN_CHROMA_EPS.max(NOISE_TO_EPS * profile_at(&profile, mean))).powi(2);
     let radius = if sigma > WIDE_CHROMA_NOISE { 8 } else if sigma > FINE_CHROMA_NOISE { 4 } else { 2 };
-    let coeffs = denoise.then(|| (guided_coefficients(&yh, &cbh, hw, hh, radius, eps), guided_coefficients(&yh, &crh, hw, hh, radius, eps)));
+    let coeffs = crate::stage_timing::time(" ·guided filter", || denoise.then(|| (guided_coefficients(&yh, &cbh, hw, hh, radius, eps), guided_coefficients(&yh, &crh, hw, hh, radius, eps))));
     // How much of the colour the guided filter took away to keep, per half-size pixel (0 = all of it was noise), from
     // the colour noise read the same way on the colour planes' flat blocks.
     let mut colour_read = [0.0; PROFILE_BINS];
-    let keep = coeffs.as_ref().map(|((ab, bb), (ar, br))| {
+    let keep = crate::stage_timing::time(" ·colour kept", || coeffs.as_ref().map(|((ab, bb), (ar, br))| {
         let (cbm, crm) = (median3(&cbh, hw, hh), median3(&crh, hw, hh));
         let taken = colour_taken(&yh, &cbm, &crm, (ab, bb), (ar, br));
         let colour_noise: [f32; PROFILE_BINS] = match noise {
@@ -1156,11 +1203,24 @@ fn refine_inner(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Captu
         };
         colour_read = colour_noise;
         colour_kept(&yh, &taken, hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
-    });
+    }));
 
-    let at = |plane: &[f32], x: usize, y: usize| plane[(y / step).min(hh - 1) * hw + (x / step).min(hw - 1)];
-    let between = |plane: &[f32], x: usize, y: usize| if step == 1 { at(plane, x, y) } else { bilinear_half(plane, hw, hh, x, y) };
-    let sharpening = (look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, capture, noise.map(|n| n.capture)));
+    // Where each full-size column and row reads the half-size planes, worked out once (the same numbers as reading them
+    // pixel by pixel: `(x / step).min(hw - 1)`, and `bilinear_half`'s taps).
+    let nearest_x: Vec<usize> = (0..w).map(|x| (x / step).min(hw - 1)).collect();
+    let nearest_y: Vec<usize> = (0..h).map(|y| (y / step).min(hh - 1)).collect();
+    let half_taps = |x: usize, n: usize| { let f = ((x as f32 - 0.5) / 2.0).clamp(0.0, (n - 1) as f32); let x0 = f as usize; (x0, (x0 + 1).min(n - 1), f - x0 as f32) };
+    let taps_x: Vec<(usize, usize, f32)> = (0..w).map(|x| half_taps(x, hw)).collect();
+    let taps_y: Vec<(usize, usize, f32)> = (0..h).map(|y| half_taps(y, hh)).collect();
+    let at = |plane: &[f32], x: usize, y: usize| plane[nearest_y[y] * hw + nearest_x[x]];
+    let between = |plane: &[f32], x: usize, y: usize| if step == 1 { at(plane, x, y) } else {
+        // Bilinear between half-size pixel centres.
+        let ((x0, x1, tx), (y0, y1, ty)) = (taps_x[x], taps_y[y]);
+        let top = plane[y0 * hw + x0] * (1.0 - tx) + plane[y0 * hw + x1] * tx;
+        let bottom = plane[y1 * hw + x0] * (1.0 - tx) + plane[y1 * hw + x1] * tx;
+        top * (1.0 - ty) + bottom * ty
+    };
+    let sharpening = crate::stage_timing::time(" ·capture setup", || (look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, capture, noise.map(|n| n.capture))));
     if let Some(read) = read {
         let capture_noise = sharpening.as_ref().map_or([[1e-5; NOISE_BINS]; 3], |c| [c.noise, c.noise1, c.noise2]);
         *read = Some(RefineNoise { luma: profile, colour: colour_read, capture: capture_noise });
@@ -1171,7 +1231,7 @@ fn refine_inner(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Captu
     rgb.par_chunks_mut(CAPTURE_TILE * w * 3).enumerate().for_each(|(band, rows)| {
         let top = band * CAPTURE_TILE;
         let band_rows = rows.len() / (w * 3);
-        let delta = sharpening.as_ref().map(|c| c.band(&luma, top, band_rows));
+        let delta = sharpening.as_ref().map(|c| crate::stage_timing::time(" ·capture tiles", || c.band(&luma, top, band_rows)));
         for (dy, row) in rows.chunks_exact_mut(w * 3).enumerate() {
             let y = top + dy;
             for x in 0..w {
@@ -1351,6 +1411,7 @@ struct CaptureSharpening {
     /// Luminance noise reduction strength (`Look::luma_denoise`).
     denoise: f32,
     to_linear: Vec<f32>,
+    tables: &'static SrgbTables,
 }
 
 fn gaussian_kernel(sigma: f32) -> Vec<f32> {
@@ -1395,6 +1456,74 @@ fn blur_plane(src: &[f32], w: usize, h: usize, k: &[f32], tmp: &mut Vec<f32>, ou
     }
 }
 
+/// One row of `blur_plane`'s pass across: the same sums in the same order.
+#[inline]
+fn blur_row(row: &[f32], k: &[f32], dst: &mut [f32]) {
+    let (w, r) = (row.len(), k.len() / 2);
+    dst.fill(0.0);
+    let edge = |x: usize| -> f32 {
+        k.iter().enumerate().map(|(i, kv)| row[(x as isize + i as isize - r as isize).clamp(0, w as isize - 1) as usize] * kv).sum()
+    };
+    if w > 2 * r {
+        for (i, &kv) in k.iter().enumerate() {
+            for (d, s) in dst[r..w - r].iter_mut().zip(&row[i..i + w - 2 * r]) { *d += kv * s; }
+        }
+        for x in (0..r).chain(w - r..w) { dst[x] = edge(x); }
+    } else {
+        for x in 0..w { dst[x] = edge(x); }
+    }
+}
+
+/// Damped Richardson-Lucy deconvolution of `obs` (w x h) by the Gaussian `k`, edges held: per iteration
+/// `est *= clamp(blur(obs / max(blur(est), 1e-6)))` with `blur_plane`.
+///
+/// Worked row by row: each iteration streams down the picture once, keeping only the last 2r + 1 rows blurred across
+/// (of the estimate, then of the ratio) in two small ring buffers, and writes the new estimate beside the old one. The
+/// sums are `blur_plane`'s, in the same order, so the result is the same to the last bit (tested against the plane-by-plane
+/// version); it only stops the eight passes over whole scratch planes per iteration that made it memory-bound (about a
+/// quarter of a 45 MP Z 8 develop, 1 Dec 2026).
+fn richardson_lucy(obs: &[f32], w: usize, h: usize, k: &[f32], iterations: usize) -> Vec<f32> {
+    let r = k.len() / 2;
+    let span = 2 * r + 1;
+    let mut est = obs.to_vec();
+    let mut next = vec![0f32; obs.len()];
+    let (mut across_est, mut across_ratio) = (vec![0f32; span * w], vec![0f32; span * w]);
+    let (mut column, mut ratio) = (vec![0f32; w], vec![0f32; w]);
+    // Down: `column` = the kernel over rows `y - r ..= y + r` (held at the edges) of a ring of rows blurred across.
+    let down = |ring: &[f32], y: usize, column: &mut [f32]| {
+        column.fill(0.0);
+        for (i, &kv) in k.iter().enumerate() {
+            let yy = (y as isize + i as isize - r as isize).clamp(0, h as isize - 1) as usize;
+            for (d, s) in column.iter_mut().zip(&ring[(yy % span) * w..(yy % span + 1) * w]) { *d += kv * s; }
+        }
+    };
+    for _ in 0..iterations {
+        let (mut done_est, mut done_ratio) = (0usize, 0usize);
+        for y in 0..h {
+            // The ratio rows this row's second blur reads, each from the estimate's rows its first blur reads.
+            while done_ratio <= (y + r).min(h - 1) {
+                let j = done_ratio;
+                while done_est <= (j + r).min(h - 1) {
+                    let slot = done_est % span;
+                    blur_row(&est[done_est * w..(done_est + 1) * w], k, &mut across_est[slot * w..(slot + 1) * w]);
+                    done_est += 1;
+                }
+                down(&across_est, j, &mut column);
+                for ((q, o), b) in ratio.iter_mut().zip(&obs[j * w..(j + 1) * w]).zip(&column) { *q = o / b.max(1e-6); }
+                let slot = j % span;
+                blur_row(&ratio, k, &mut across_ratio[slot * w..(slot + 1) * w]);
+                done_ratio += 1;
+            }
+            down(&across_ratio, y, &mut column);
+            for ((n, e), b) in next[y * w..(y + 1) * w].iter_mut().zip(&est[y * w..(y + 1) * w]).zip(&column) {
+                *n = e * b.clamp(1.0 / RL_MAX_STEP, RL_MAX_STEP);
+            }
+        }
+        std::mem::swap(&mut est, &mut next);
+    }
+    est
+}
+
 /// Local detail: root mean square of (luminance - its sigma-1 blur) over a 5 x 5 window, for each pixel of a region.
 fn local_detail(l: &[f32], smooth: &[f32], w: usize, h: usize) -> Vec<f32> {
     local_rms(l, smooth, w, h, 2)
@@ -1404,12 +1533,7 @@ fn local_detail(l: &[f32], smooth: &[f32], w: usize, h: usize) -> Vec<f32> {
 fn local_rms(a: &[f32], b: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     let sq: Vec<f32> = a.iter().zip(b).map(|(a, b)| (a - b) * (a - b)).collect();
     let mut tmp = vec![0f32; sq.len()];
-    for y in 0..h {
-        for x in 0..w {
-            let (a, b) = (x.saturating_sub(r), (x + r).min(w - 1));
-            tmp[y * w + x] = sq[y * w + a..=y * w + b].iter().sum::<f32>() / (b - a + 1) as f32;
-        }
-    }
+    for (row, dst) in sq.chunks_exact(w).zip(tmp.chunks_exact_mut(w)) { window_mean_row(row, dst, r); }
     let mut out = vec![0f32; sq.len()];
     for y in 0..h {
         let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
@@ -1423,79 +1547,58 @@ fn local_rms(a: &[f32], b: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
     out
 }
 
-/// The least and greatest value of each pixel's (2r + 1) x (2r + 1) neighbourhood, edges clamped. Separable.
-///
-/// Van Herk / Gil-Werman: about three comparisons per pixel per pass whatever the radius, instead of 2r + 1, and the
-/// vertical pass works on whole rows so it vectorises. Min and max are exact, so the result is identical, value for
-/// value, to scanning every neighbour (`local_min_max_scan` in the tests). It was the single largest cost of the
-/// full-size develop in the browser (about 17 % of a 45 MP Z 8 develop, measured 30 Nov 2026).
-fn local_min_max(l: &[f32], w: usize, h: usize, r: usize) -> (Vec<f32>, Vec<f32>) {
-    if w == 0 || h == 0 { return (Vec::new(), Vec::new()); }
-    let k = 2 * r + 1;
-    // Horizontal: each row padded by r on both sides (+inf for the min, -inf for the max), block prefix g and suffix
-    // h of length k; the window [x, x + 2r] of the padded row is min(h[x], g[x + 2r]).
-    let (mut lo, mut hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
-    let n = w + 2 * r;
-    let (mut gl, mut hl, mut gh, mut hh) = (vec![0f32; n], vec![0f32; n], vec![0f32; n], vec![0f32; n]);
-    let at = |row: &[f32], i: usize, pad: f32| if i < r || i >= r + w { pad } else { row[i - r] };
-    for y in 0..h {
-        let row = &l[y * w..(y + 1) * w];
-        for i in 0..n {
-            let (vl, vh) = (at(row, i, f32::MAX), at(row, i, f32::MIN));
-            if i % k == 0 { gl[i] = vl; gh[i] = vh; } else { gl[i] = gl[i - 1].min(vl); gh[i] = gh[i - 1].max(vh); }
-        }
-        for i in (0..n).rev() {
-            let (vl, vh) = (at(row, i, f32::MAX), at(row, i, f32::MIN));
-            if i % k == k - 1 || i == n - 1 { hl[i] = vl; hh[i] = vh; } else { hl[i] = hl[i + 1].min(vl); hh[i] = hh[i + 1].max(vh); }
-        }
-        for x in 0..w {
-            lo[y * w + x] = hl[x].min(gl[x + 2 * r]);
-            hi[y * w + x] = hh[x].max(gh[x + 2 * r]);
-        }
-    }
-    // Vertical: the same on whole rows (padded rows of +inf / -inf are never stored: a missing row is skipped).
-    let m = h + 2 * r;
-    let (mut gl, mut hl, mut gh, mut hh) = (vec![0f32; m * w], vec![0f32; m * w], vec![0f32; m * w], vec![0f32; m * w]);
-    let real = |i: usize| i >= r && i < r + h;
-    for i in 0..m {
-        let (dst_l, dst_h) = (i * w, i * w);
-        if i % k == 0 {
-            if real(i) { gl[dst_l..dst_l + w].copy_from_slice(&lo[(i - r) * w..(i - r + 1) * w]); gh[dst_h..dst_h + w].copy_from_slice(&hi[(i - r) * w..(i - r + 1) * w]); }
-            else { gl[dst_l..dst_l + w].fill(f32::MAX); gh[dst_h..dst_h + w].fill(f32::MIN); }
+/// The least and greatest value of each pixel's 3 x 3, 5 x 5 and 9 x 9 neighbourhoods (edges clamped), as capture
+/// sharpening reads them: `[(lo, hi); 3]` for radius 1, 2 and 4. Exactly a scan of every neighbour at each radius
+/// (tested), built up from each other: a window of radius 2r is the two of radius r centred r either side of it, and with
+/// the ends clamped those two still cover exactly the clamped window. Two comparisons per pixel per step, on whole rows (they
+/// vectorise), instead of a Van Herk / Gil-Werman pass with four scratch planes for each radius (that took about 5% of
+/// a 45 MP Z 8 develop, 1 Dec 2026). Min and max are exact, so this is value for value a scan of every neighbour.
+fn local_ranges(l: &[f32], w: usize, h: usize) -> [(Vec<f32>, Vec<f32>); 3] {
+    // `pair(src, o)`: each value the min (or max) of the values `o` either side of it, ends clamped. Across rows when
+    // `step` is 1, down columns when it is the row length.
+    fn pair(src: &[f32], w: usize, h: usize, o: usize, across: bool, pick: impl Fn(f32, f32) -> f32 + Copy) -> Vec<f32> {
+        let mut out = vec![0f32; src.len()];
+        if across {
+            for (row, dst) in src.chunks_exact(w).zip(out.chunks_exact_mut(w)) {
+                let edge = |x: usize| pick(row[x.saturating_sub(o)], row[(x + o).min(w - 1)]);
+                if w > 2 * o {
+                    for ((d, &p), &q) in dst[o..w - o].iter_mut().zip(&row[..w - 2 * o]).zip(&row[2 * o..]) { *d = pick(p, q); }
+                    for x in (0..o).chain(w - o..w) { dst[x] = edge(x); }
+                } else {
+                    for (x, d) in dst.iter_mut().enumerate() { *d = edge(x); }
+                }
+            }
         } else {
-            let (prev_l, cur_l) = gl.split_at_mut(dst_l);
-            let (prev_h, cur_h) = gh.split_at_mut(dst_h);
-            let (pl, ph) = (&prev_l[dst_l - w..], &prev_h[dst_h - w..]);
-            if real(i) {
-                let (sl, sh) = (&lo[(i - r) * w..(i - r + 1) * w], &hi[(i - r) * w..(i - r + 1) * w]);
-                for ((d, p), s) in cur_l[..w].iter_mut().zip(pl).zip(sl) { *d = p.min(*s); }
-                for ((d, p), s) in cur_h[..w].iter_mut().zip(ph).zip(sh) { *d = p.max(*s); }
-            } else { cur_l[..w].copy_from_slice(pl); cur_h[..w].copy_from_slice(ph); }
+            for y in 0..h {
+                let (a, b) = (&src[y.saturating_sub(o) * w..][..w], &src[(y + o).min(h - 1) * w..][..w]);
+                for ((d, &p), &q) in out[y * w..(y + 1) * w].iter_mut().zip(a).zip(b) { *d = pick(p, q); }
+            }
         }
+        out
     }
-    for i in (0..m).rev() {
-        let d = i * w;
-        if i % k == k - 1 || i == m - 1 {
-            if real(i) { hl[d..d + w].copy_from_slice(&lo[(i - r) * w..(i - r + 1) * w]); hh[d..d + w].copy_from_slice(&hi[(i - r) * w..(i - r + 1) * w]); }
-            else { hl[d..d + w].fill(f32::MAX); hh[d..d + w].fill(f32::MIN); }
-        } else {
-            let (cur_l, next_l) = hl.split_at_mut(d + w);
-            let (cur_h, next_h) = hh.split_at_mut(d + w);
-            let (nl, nh) = (&next_l[..w], &next_h[..w]);
-            if real(i) {
-                let (sl, sh) = (&lo[(i - r) * w..(i - r + 1) * w], &hi[(i - r) * w..(i - r + 1) * w]);
-                for ((d, p), s) in cur_l[d..].iter_mut().zip(nl).zip(sl) { *d = p.min(*s); }
-                for ((d, p), s) in cur_h[d..].iter_mut().zip(nh).zip(sh) { *d = p.max(*s); }
-            } else { cur_l[d..].copy_from_slice(nl); cur_h[d..].copy_from_slice(nh); }
-        }
+    fn with(mut a: Vec<f32>, b: &[f32], pick: impl Fn(f32, f32) -> f32) -> Vec<f32> {
+        for (x, &y) in a.iter_mut().zip(b) { *x = pick(*x, y); }
+        a
     }
-    let (mut out_lo, mut out_hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
-    for y in 0..h {
-        let (a, b) = (y * w, (y + 2 * r) * w);
-        for ((o, x), z) in out_lo[y * w..(y + 1) * w].iter_mut().zip(&hl[a..a + w]).zip(&gl[b..b + w]) { *o = x.min(*z); }
-        for ((o, x), z) in out_hi[y * w..(y + 1) * w].iter_mut().zip(&hh[a..a + w]).zip(&gh[b..b + w]) { *o = x.max(*z); }
+    // Generic, not a function pointer, so `pick` is inlined and the loops vectorise.
+    fn one(l: &[f32], w: usize, h: usize, pick: impl Fn(f32, f32) -> f32 + Copy) -> [Vec<f32>; 3] {
+        // Across: radius 1, 2 and 4.
+        let h1 = with(pair(l, w, h, 1, true, pick), l, pick);
+        let h2 = pair(&h1, w, h, 1, true, pick);
+        let h4 = pair(&h2, w, h, 2, true, pick);
+        // Down, each to its own radius.
+        let v1 = with(pair(&h1, w, h, 1, false, pick), &h1, pick);
+        let a2 = with(pair(&h2, w, h, 1, false, pick), &h2, pick);
+        let v2 = pair(&a2, w, h, 1, false, pick);
+        let a4 = with(pair(&h4, w, h, 1, false, pick), &h4, pick);
+        let b4 = pair(&a4, w, h, 1, false, pick);
+        let v4 = pair(&b4, w, h, 2, false, pick);
+        [v1, v2, v4]
     }
-    (out_lo, out_hi)
+    if w == 0 || h == 0 { return std::array::from_fn(|_| (Vec::new(), Vec::new())); }
+    let [lo1, lo2, lo4] = one(l, w, h, f32::min);
+    let [hi1, hi2, hi4] = one(l, w, h, f32::max);
+    [(lo1, hi1), (lo2, hi2), (lo4, hi4)]
 }
 
 /// 0 at or below `from`, 1 at or above `to`, smooth in between.
@@ -1511,7 +1614,7 @@ impl CaptureSharpening {
         let to_linear: Vec<f32> = (0..65536).map(|v| srgb_to_linear(v as f32 / 65535.0)).collect();
         let mut this = Self { w, h, tile_size: CAPTURE_TILE, kernel: gaussian_kernel(capture.sigma.max(0.3)), smooth_kernel: gaussian_kernel(1.0), noise: [0.0; NOISE_BINS],
             noise1: [0.0; NOISE_BINS], noise2: [0.0; NOISE_BINS], band2_kernel: gaussian_kernel(3f32.sqrt()),
-            amount: look.sharpen.max(0.0), texture_boost: capture.texture_boost.max(0.0), flat: look.flat_smoothing.clamp(0.0, 1.0), denoise: look.luma_denoise.clamp(0.0, 1.0), to_linear };
+            amount: look.sharpen.max(0.0), texture_boost: capture.texture_boost.max(0.0), flat: look.flat_smoothing.clamp(0.0, 1.0), denoise: look.luma_denoise.clamp(0.0, 1.0), to_linear, tables: srgb_tables() };
         [this.noise, this.noise1, this.noise2] = match noise { Some(n) => n, None => this.noise_profile(luma) };
         this
     }
@@ -1596,30 +1699,23 @@ impl CaptureSharpening {
         let detail = local_detail(&l, &smooth, rw, rh);
         // Luminance noise reduction first, so sharpening starts from the cleaner picture (as a camera does).
         let original = l;
-        let l = if self.denoise > 0.0 { self.denoise_region(&original, &smooth, rw, rh) } else { original.clone() };
+        let l = if self.denoise > 0.0 { crate::stage_timing::time(" ·luma denoise", || self.denoise_region(&original, &smooth, rw, rh)) } else { original.clone() };
         // Damped Richardson-Lucy on scene-linear luminance (display luminance through the inverse sRGB curve).
         // Skipped where nothing in the tile stands above the noise (skies, out-of-focus backgrounds): the result is the same.
         let any_detail = (0..th).any(|y| (0..tw).any(|x| { let i = (y + y0 - ry0) * rw + x + x0 - rx0; detail[i] / self.noise[bin_of(original[i])] > GATE_FROM }));
         // How near a strong edge each pixel is: the range of its 9 x 9 neighbourhood. Read wider than the clamp, so the
         // foot of a strong edge, where deconvolution rings, counts as part of the edge and is not pushed as texture.
         // The clamp's ranges: 5 x 5, and 3 x 3 for strong edges.
-        let ranges = (self.amount > 0.0 && any_detail).then(|| {
-            let (lo9, hi9) = local_min_max(&l, rw, rh, STRONG_EDGE_RADIUS);
+        let ranges = (self.amount > 0.0 && any_detail).then(|| crate::stage_timing::time(" ·minmax", || {
+            const _: () = assert!(STRONG_EDGE_RADIUS == 4 && CLAMP_RADIUS == 2, "local_ranges reads radius 1, 2 and 4");
+            let [r1, r2, (lo9, hi9)] = local_ranges(&l, rw, rh);
             let span: Vec<f32> = hi9.iter().zip(&lo9).map(|(h, l)| h - l).collect();
-            (span, local_min_max(&l, rw, rh, CLAMP_RADIUS), local_min_max(&l, rw, rh, 1))
-        });
-        let est = if self.amount > 0.0 && any_detail {
+            (span, r2, r1)
+        }));
+        let est = if self.amount > 0.0 && any_detail { crate::stage_timing::time(" ·rl", || {
             let obs: Vec<f32> = l.iter().map(|&v| self.to_linear[(v.clamp(0.0, 1.0) * 65535.0 + 0.5) as usize]+ RL_OFFSET).collect();
-            let mut est = obs.clone();
-            let (mut blurred, mut ratio, mut back) = (Vec::new(), vec![0f32; obs.len()], Vec::new());
-            for _ in 0..RL_ITERATIONS {
-                blur_plane(&est, rw, rh, &self.kernel, &mut tmp, &mut blurred);
-                for i in 0..obs.len() { ratio[i] = obs[i] / blurred[i].max(1e-6); }
-                blur_plane(&ratio, rw, rh, &self.kernel, &mut tmp, &mut back);
-                for i in 0..obs.len() { est[i] *= back[i].clamp(1.0 / RL_MAX_STEP, RL_MAX_STEP); }
-            }
-            Some(est)
-        } else { None };
+            Some(richardson_lucy(&obs, rw, rh, &self.kernel, RL_ITERATIONS))
+        }) } else { None };
         let mut out = vec![0f32; tw * th];
         for y in 0..th {
             for x in 0..tw {
@@ -1631,7 +1727,7 @@ impl CaptureSharpening {
                 let gate = smoothstep(GATE_FROM, GATE_TO, ratio);
                 let mut target = v;
                 if let Some(est) = &est {
-                    let sharp = linear_to_srgb((est[i] - RL_OFFSET).max(0.0));
+                    let sharp = encode_srgb(&self.tables.encode, est[i] - RL_OFFSET);
                     // No halos: never beyond the range the 5 x 5 neighbourhood already had before sharpening, narrowing
                     // to the 3 x 3 range at strong edges.
                     let (span, (lo5, hi5), (lo3, hi3)) = ranges.as_ref().expect("computed with the estimate");
@@ -1700,7 +1796,9 @@ fn grain_floor(noise: f32) -> f32 {
 
 /// The share of a band to keep, from its local RMS `energy` and its noise level `noise` (both RMS, display units).
 fn band_keep(energy: f32, noise: f32, floor: f32) -> f32 {
-    let kept = (1.0 - DENOISE_THRESHOLD * noise * noise / (energy * energy).max(1e-12)).max(0.0).powf(DENOISE_SHAPE);
+    let kept = (1.0 - DENOISE_THRESHOLD * noise * noise / (energy * energy).max(1e-12)).max(0.0);
+    // The square root itself where the shape is one half (no `powf` per pixel).
+    let kept = if DENOISE_SHAPE == 0.5 { kept.sqrt() } else { kept.powf(DENOISE_SHAPE) };
     floor + (1.0 - floor) * kept
 }
 
@@ -1729,7 +1827,7 @@ pub fn develop_display(raw: &RawImage) -> Result<Option<DynamicImage>, String> {
 mod tests {
     use super::*;
 
-    /// The previous implementation: scan every neighbour. `local_min_max` must match it exactly.
+    /// Scan every neighbour: `local_ranges` must match it exactly.
     fn local_min_max_scan(l: &[f32], w: usize, h: usize, r: usize) -> (Vec<f32>, Vec<f32>) {
         let (mut lo, mut hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
         for y in 0..h {
@@ -1745,12 +1843,32 @@ mod tests {
     }
 
     #[test]
-    fn local_min_max_matches_a_full_scan_at_every_size_and_radius() {
+    fn streamed_richardson_lucy_is_the_plane_by_plane_one_exactly() {
+        let mut seed = 99u32;
+        for &(w, h, sigma) in &[(320usize, 320usize, 0.9f32), (37, 5, 1.1), (5, 37, 1.2), (3, 3, 0.9), (64, 300, 0.6), (1, 9, 0.9)] {
+            let obs: Vec<f32> = (0..w * h).map(|i| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); 0.002 + ((i % 13) as f32 / 13.0) * 0.5 + (seed >> 8) as f32 / 16_777_216.0 * 0.1 }).collect();
+            let k = gaussian_kernel(sigma);
+            // The previous version, plane by plane.
+            let mut est = obs.clone();
+            let (mut tmp, mut blurred, mut ratio, mut back) = (Vec::new(), Vec::new(), vec![0f32; obs.len()], Vec::new());
+            for _ in 0..RL_ITERATIONS {
+                blur_plane(&est, w, h, &k, &mut tmp, &mut blurred);
+                for i in 0..obs.len() { ratio[i] = obs[i] / blurred[i].max(1e-6); }
+                blur_plane(&ratio, w, h, &k, &mut tmp, &mut back);
+                for i in 0..obs.len() { est[i] *= back[i].clamp(1.0 / RL_MAX_STEP, RL_MAX_STEP); }
+            }
+            assert!(richardson_lucy(&obs, w, h, &k, RL_ITERATIONS) == est, "{w} x {h}, sigma {sigma}");
+        }
+    }
+
+    #[test]
+    fn local_ranges_match_a_full_scan_at_every_size() {
         let mut seed = 12345u32;
-        for &(w, h) in &[(1, 1), (1, 7), (7, 1), (2, 3), (5, 5), (9, 4), (17, 13), (64, 33), (3, 40)] {
+        for &(w, h) in &[(1, 1), (1, 7), (7, 1), (2, 3), (5, 5), (9, 4), (17, 13), (64, 33), (3, 40), (320, 288)] {
             let l: Vec<f32> = (0..w * h).map(|_| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 8) as f32 / 16_777_216.0 }).collect();
-            for r in 0..=6 {
-                assert_eq!(local_min_max(&l, w, h, r), local_min_max_scan(&l, w, h, r), "{w} x {h}, radius {r}");
+            let ranges = local_ranges(&l, w, h);
+            for (k, r) in [1, 2, 4].into_iter().enumerate() {
+                assert!(ranges[k] == local_min_max_scan(&l, w, h, r), "{w} x {h}, radius {r}");
             }
         }
     }
@@ -1974,13 +2092,13 @@ mod tests {
         let mut last = 0.0;
         for i in 1..=4000 {
             let v = i as f32 / 500.0; // scene light up to 8x diffuse white
-            let out = tone([v, v, v], &look)[0];
+            let out = tone([v, v, v], &look, srgb_tables())[0];
             assert!(out >= last - 1e-6, "monotonic at {v}");
             assert!(out < 1.0, "a bright value is compressed, not clipped, at {v}");
             last = out;
         }
         // Midtones are untouched by the shoulder.
-        let mid = tone([0.18, 0.18, 0.18], &look)[0];
+        let mid = tone([0.18, 0.18, 0.18], &look, srgb_tables())[0];
         assert!((mid - 0.18).abs() < 1e-4);
     }
 
@@ -1988,9 +2106,9 @@ mod tests {
     fn tone_keeps_hue_below_the_shoulder_and_moves_bright_colour_towards_white() {
         let look = Look::default();
         let orange = [0.30, 0.12, 0.03];
-        let out = tone(orange, &look);
+        let out = tone(orange, &look, srgb_tables());
         assert!((out[1] / out[0] - orange[1] / orange[0]).abs() < 1e-4, "ratios kept below the shoulder");
-        let hot = tone([3.0, 1.2, 0.3], &look);
+        let hot = tone([3.0, 1.2, 0.3], &look, srgb_tables());
         assert!(hot[2] / hot[0] > 0.1, "a very bright orange gains some white instead of a flat channel clip");
         assert!(hot[0] < 1.0);
     }
@@ -2844,5 +2962,64 @@ mod region_unrefined_tests {
             let bad = region.as_raw().iter().zip(cut.as_raw()).filter(|(a, b)| a != b).count();
             assert_eq!(bad, 0, "region {r:?}: {bad} samples differ");
         }
+    }
+}
+
+/// Per-pixel cost of the develop's hot loops on synthetic data, fastest of several short runs (so a busy machine
+/// disturbs it less than a whole develop): `cargo test --release micro_bench -- --ignored --nocapture`.
+#[cfg(test)]
+mod micro_bench {
+    use super::*;
+
+    fn fastest(runs: usize, mut f: impl FnMut()) -> f64 {
+        (0..runs).map(|_| { let t = std::time::Instant::now(); f(); t.elapsed().as_secs_f64() }).fold(f64::MAX, f64::min)
+    }
+
+    fn noise_plane(n: usize, seed: u32) -> Vec<f32> {
+        let mut s = seed;
+        (0..n).map(|i| { s = s.wrapping_mul(1_103_515_245).wrapping_add(12_345); 0.4 + 0.3 * ((i % 97) as f32 / 97.0) + (s >> 8) as f32 / 16_777_216.0 * 0.05 }).collect()
+    }
+
+
+    #[test]
+    #[ignore]
+    fn micro_bench() {
+        let (w, rows) = (8256usize, 256usize);
+        let px = (w * rows) as f64;
+        let ns = |s: f64| s * 1e9 / px;
+        // Per-pixel colour.
+        let look = Look::for_camera_look();
+        let transform = PixelTransform { wb: [2.0, 1.0, 1.5], cam2rgb: [[1.6, -0.5, -0.1], [-0.2, 1.4, -0.2], [0.0, -0.4, 1.4]], gain: 2f32.powf(look.baseline_ev), look, tables: srgb_tables() };
+        let input: Vec<[f32; 3]> = noise_plane(w * rows * 3, 1).chunks_exact(3).map(|c| [c[0] * 0.12, c[1] * 0.12, c[2] * 0.12]).collect();
+        let mut out = vec![0u16; w * rows * 3];
+        let t = fastest(5, || for (i, o) in input.chunks_exact(w).zip(out.chunks_exact_mut(w * 3)) { transform.row(i, o) });
+        println!("pixel transform      {:6.1} ns/px", ns(t));
+        // Capture sharpening tiles (full-size Z 8 setting), on one band of tiles.
+        let luma = noise_plane(w * (rows + 64), 2);
+        let capture = Capture { sigma: 0.9, texture_boost: 2.0, colour_step: 2 };
+        let sharpening = CaptureSharpening::new(&luma, w, rows + 64, &look, capture, Some([[0.002; NOISE_BINS]; 3]));
+        let t = fastest(3, || { let tiles: Vec<_> = (0..w).step_by(CAPTURE_TILE).map(|x0| sharpening.tile(&luma, x0, 32, CAPTURE_TILE.min(w - x0), rows)).collect(); assert!(!tiles.is_empty()) });
+        println!("capture tiles        {:6.1} ns/px", ns(t));
+        let (rw, rh) = (CAPTURE_TILE + 2 * CAPTURE_MARGIN, CAPTURE_TILE + 2 * CAPTURE_MARGIN);
+        let tile = noise_plane(rw * rh, 3);
+        let tile_px = (rw * rh) as f64;
+        let (mut tmp, mut o) = (Vec::new(), Vec::new());
+        let k = gaussian_kernel(0.9);
+        let t = fastest(20, || blur_plane(&tile, rw, rh, &k, &mut tmp, &mut o));
+        println!("  blur_plane (x20 per px in RL) {:6.2} ns/tile px", t * 1e9 / tile_px);
+        let t = fastest(20, || { local_ranges(&tile, rw, rh); });
+        println!("  local_ranges       {:6.2} ns/tile px", t * 1e9 / tile_px);
+        let t = fastest(20, || { local_rms(&tile, &o, rw, rh, 3); });
+        println!("  local_rms r3       {:6.2} ns/tile px", t * 1e9 / tile_px);
+        let t = fastest(20, || { sharpening.denoise_region(&tile, &o, rw, rh); });
+        println!("  denoise_region     {:6.2} ns/tile px", t * 1e9 / tile_px);
+        // Guided filter at half resolution.
+        let (hw, hh) = (w / 2, rows);
+        let g = noise_plane(hw * hh, 4);
+        let p = noise_plane(hw * hh, 5);
+        let t = fastest(5, || { guided_coefficients(&g, &p, hw, hh, 4, |m| 0.0001 + m * 0.0001); });
+        println!("guided coefficients  {:6.1} ns/half px", t * 1e9 / (hw * hh) as f64);
+        let t = fastest(5, || { median3(&g, hw, hh); });
+        println!("median3              {:6.1} ns/half px", t * 1e9 / (hw * hh) as f64);
     }
 }

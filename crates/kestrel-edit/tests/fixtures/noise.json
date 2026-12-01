@@ -1,0 +1,29 @@
+{
+ "width": 200,
+ "height": 150,
+ "seed": 23,
+ "rows": [
+  0,
+  1,
+  2,
+  3,
+  37,
+  74,
+  75,
+  111,
+  146,
+  147,
+  148,
+  149
+ ],
+ "recipe": {
+  "own": 0.6,
+  "chroma": 0.7,
+  "chromaRadius": 2,
+  "luma": 0.6,
+  "zones": {
+   "shadows": 1.2,
+   "highlights": 0.4
+  }
+ }
+}

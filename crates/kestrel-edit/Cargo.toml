@@ -1,0 +1,24 @@
+[package]
+name = "kestrel-edit"
+version = "26.12.0"
+description = "Kestrel's edit stage (lens, fringe, heal, own denoise, colour and luminance noise) in Rust: native with threads, and WebAssembly"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+
+[features]
+default = ["parallel"]
+# Threads (rayon) on platforms that have them: the desktop app. The WebAssembly build leaves it out and gives the same
+# samples on one thread.
+parallel = ["dep:rayon"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# fdlibm-derived maths (pow, exp, sin, cos, atan2, log2), the same on every platform, so Windows, macOS, phones and the
+# browser build give the same samples.
+libm = "0.2"
+rayon = { version = "1", optional = true }
+
+[profile.release]
+opt-level = 3

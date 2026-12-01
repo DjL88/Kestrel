@@ -4,6 +4,10 @@
    for. Everything is scoped to .v3-root so nothing here reaches V2. No colour-only cues: every state also has a word,
    an icon, an outline or a weight. Motion only where the person did not ask for less. */
 
+/* The page under V3 (index.html and v3.html): no margin and the night surface before V3 draws. In this file, not a
+   style="…" attribute in the page, which the desktop app's content security policy would refuse. */
+html, body { margin: 0; background: #0e1116; }
+
 .v3-root {
   --v3-top: 60px;
   --v3-gap: 16px;
@@ -431,3 +435,27 @@
    in the tile's name for screen readers. */
 .v3-tile-badges > * { flex-shrink: 0; }
 .v3-tile-badges > :last-child { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+/* Add, the home screen (owner-approved board, 1 Dec): a 340 px column (logo, line, Add your photos) beside the open
+   shoot and Projects. Under 900 px one column: logo, then Projects, then the Add card at the bottom (thumb reach). */
+.v3-add.v3-add-frame {
+  max-width: 1240px; display: grid; gap: 20px 32px; align-items: start;
+  grid-template-columns: 340px minmax(0, 1fr); grid-template-areas: "head right" "left right";
+}
+.v3-add-frame .v3-add-head { grid-area: head; display: flex; flex-direction: column; gap: 10px; }
+.v3-add-frame .v3-add-title { font-size: 20px; font-weight: 600; letter-spacing: 0; }
+.v3-add-frame .v3-add-left { grid-area: left; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.v3-add-frame .v3-add-right { grid-area: right; display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+.v3-add-frame .v3-dropzone { align-items: stretch; text-align: start; padding: 18px; gap: 12px; border-style: solid; border-width: 1px; border-color: var(--border-subtle); }
+.v3-add-frame .v3-add-actions { flex-direction: column; align-items: stretch; gap: 8px; }
+/* Above the skins' shared button corners (skins.css), which would otherwise round every way the same. */
+.v3-root.v3-shell .v3-add.v3-add-frame button.v3-add-way { justify-content: flex-start; border-radius: 8px; }
+.v3-root.v3-shell .v3-add.v3-add-frame button.v3-add-way.is-pill { border-radius: 999px; }
+.v3-add-frame .v3-add-drop { font-size: 13px; }
+.v3-add-frame .v3-add-connect { align-self: flex-start; }
+.v3-add-opens summary { cursor: pointer; font-size: 13px; color: var(--text-secondary); }
+.v3-add-opens ul { margin-top: 6px; font-size: 13px; }
+@media (max-width: 899px) {
+  .v3-add.v3-add-frame { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "right" "left"; }
+}
+.v3-shell[data-layout="phone"] .v3-add.v3-add-frame { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "right" "left"; }

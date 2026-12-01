@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- Google checks the Picker key against this page's address, so this page (only) sends its origin as the referrer. -->
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Choose photos in Google Drive · InFlight</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111; color: #eee; display: grid; place-items: center; min-height: 100vh; margin: 0; }
+  main { max-width: 32em; padding: 24px; text-align: center; line-height: 1.5; }
+  button { font: inherit; padding: 10px 18px; border-radius: 10px; border: 1px solid #888; background: #222; color: #eee; cursor: pointer; }
+  button:focus-visible { outline: 3px solid #9cf; outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <h1 style="font-size:20px">InFlight and Google Drive</h1>
+  <p id="m" role="status" aria-live="polite">Opening Google Drive…</p>
+  <p>Read only: InFlight sees only the photos you choose here, and never changes, moves or deletes anything in your Drive.</p>
+  <p><button type="button" id="again" hidden>Try again</button></p>
+</main>
+<script>
+  // InFlight's own page for Google's Picker (src/providers/googleDrivePicker.ts). The app opens it with its request in the
+  // address fragment (never sent to a server): mode (web, token or desktop), state, and the public client id, Picker key
+  // and project number. It signs in with Google (drive.file only), shows the Picker and hands back only what was picked.
+  (function () {
+    var KEY = 'kestrel-drive-picker';
+    var say = function (text) { document.getElementById('m').textContent = text; };
+    var hash = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, '', location.pathname);
+    var request = null;
+    if (hash.get('mode')) {
+      request = { mode: hash.get('mode'), state: hash.get('state'), client: hash.get('client'), key: hash.get('key'), app: hash.get('app'), back: hash.get('back') || '' };
+      try { sessionStorage.setItem(KEY, JSON.stringify(request)); } catch (e) {}
+    } else {
+      try { request = JSON.parse(sessionStorage.getItem(KEY) || 'null'); } catch (e) { request = null; }
+    }
+    if (!request || !/^(web|token|desktop)$/.test(request.mode) || !request.state || !request.client) {
+      say('Open this from InFlight: Add › Open Google Drive.');
+      return;
+    }
+    // The desktop app listens only on this computer, on one port and path: nothing else may receive the answer.
+    if (request.mode === 'desktop' && !/^http:\/\/(localhost|127\.0\.0\.1):53682\/oauth-callback$/.test(request.back)) {
+      say('This request did not come from InFlight on this computer.');
+      return;
+    }
+
+    function answer(message) {
+      try { sessionStorage.removeItem(KEY); } catch (e) {}
+      if (request.mode === 'desktop') {
+        var q = new URLSearchParams({ state: request.state });
+        if (message.cancelled) q.set('error', 'access_denied');
+        else { q.set('code', 'picker'); q.set('ids', (message.docs || []).map(function (d) { return d.id; }).join(',')); }
+        location.replace(request.back + '?' + q.toString());
+        return;
+      }
+      var m = Object.assign({ kestrelDrivePicker: true, state: request.state }, message);
+      try { var c = new BroadcastChannel('kestrel-drive-picker'); c.postMessage(m); c.close(); } catch (e) {}
+      try { if (window.opener) window.opener.postMessage(m, location.origin); } catch (e) {}
+      say('You can close this window and go back to InFlight.');
+      setTimeout(function () { window.close(); }, 400);
+    }
+
+    // Google's answer to the sign-in comes back in the fragment (a token for about an hour; no refresh token, no secret).
+    var token = hash.get('access_token');
+    if (!token) {
+      if (hash.get('error')) { answer({ cancelled: true }); return; }
+      var auth = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      auth.searchParams.set('client_id', request.client);
+      auth.searchParams.set('redirect_uri', location.origin + location.pathname);
+      auth.searchParams.set('response_type', 'token');
+      auth.searchParams.set('scope', 'https://www.googleapis.com/auth/drive.file');
+      auth.searchParams.set('include_granted_scopes', 'true');
+      auth.searchParams.set('state', request.state);
+      location.replace(auth.toString());
+      return;
+    }
+    if (hash.get('state') !== request.state) { say('This sign-in did not match the request from InFlight. Nothing was shared.'); return; }
+    var expiresIn = Number(hash.get('expires_in')) || 3600;
+    if (request.mode === 'token') { answer({ accessToken: token, expiresIn: expiresIn }); return; }
+
+    function show() {
+      var p = google.picker;
+      var view = new p.DocsView(p.ViewId.DOCS).setIncludeFolders(true).setMode(p.DocsViewMode.LIST);
+      new p.PickerBuilder()
+        .addView(view)
+        .enableFeature(p.Feature.MULTISELECT_ENABLED)
+        .setMaxItems(200)
+        .setOAuthToken(token)
+        .setDeveloperKey(request.key)
+        .setAppId(request.app)
+        .setOrigin(location.origin)
+        .setTitle('Choose photos for InFlight')
+        .setCallback(function (data) {
+          var action = data[p.Response.ACTION];
+          if (action === p.Action.PICKED) {
+            var docs = (data[p.Response.DOCUMENTS] || []).map(function (d) {
+              return { id: d[p.Document.ID], name: d[p.Document.NAME], sizeBytes: d.sizeBytes, lastEditedUtc: d[p.Document.LAST_EDITED_UTC] };
+            });
+            answer(request.mode === 'web' ? { docs: docs, accessToken: token, expiresIn: expiresIn } : { docs: docs });
+          } else if (action === p.Action.CANCEL) {
+            answer({ cancelled: true });
+          }
+        })
+        .build()
+        .setVisible(true);
+      say('Choose photos in the Google Drive window.');
+    }
+    var script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/api.js';
+    script.onload = function () { gapi.load('picker', { callback: show }); };
+    script.onerror = function () {
+      say('Could not reach Google Drive. Check your connection.');
+      var again = document.getElementById('again');
+      again.hidden = false;
+      again.onclick = function () { location.reload(); };
+    };
+    document.head.appendChild(script);
+  })();
+</script>
+</body>
+</html>

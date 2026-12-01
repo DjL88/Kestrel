@@ -1,12 +1,12 @@
 /**
  * The selected photo large (Space opens and closes it, Escape closes it): over the grid on a computer, the whole screen
- * on a phone (tap a photo). On a phone a quick flick up shows the next photo and down the previous one, or the ▲ ▼
- * buttons; sideways does nothing, and no swipe ever decides. The decisions sit in a fixed bar under the photo, in thumb
+ * on a phone (tap a photo). A swipe up shows the next photo and down the previous one (the photo follows the finger and
+ * springs, as in Edit: `PictureFrame`), or the ▲ ▼ buttons; sideways does nothing, and no swipe ever decides. The decisions sit in a fixed bar under the photo, in thumb
  * reach. Pinch or + and - zoom; while zoomed a drag moves round the photo and never changes photo. Nothing sits on the photo.
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { V3Engine, V3Photo } from '../contract';
-import { classifyUpDown } from './chooseLayout';
+import { cullPictureLoaded } from './cullPaint';
 import { Decide } from './Decide';
 import { Icon } from './Icons';
 import { verdictLine } from './Loupe';
@@ -14,7 +14,6 @@ import { PictureFrame, ZoomControls, type Zoom } from './PictureFrame';
 import { PixelDebug, containedSize, pixelAttrs, upscaleOf, type PixelSize, type PixelSource } from './PixelDebug';
 import { T, say } from './text';
 import { tierWord } from './Tile';
-import { useV3Settings } from './settings';
 import { SubjectField } from './SubjectField';
 
 export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, onPrevious, onNext, phone, onBurst, onEdit }: {
@@ -39,26 +38,8 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
   // The camera's mid preview (or the picture at 2,048 px) once made; the grid thumbnail until then.
   const picture = photo.screenUrl ?? photo.thumbUrl;
 
-  // Up and down flicks on the photo (touch and pen only, never while zoomed, never with two fingers).
-  const flick = useRef<{ x: number; y: number; t: number; pointers: number; many: boolean } | null>(null);
-  const { gestures } = useV3Settings(); // Settings › Gestures: swipe off leaves the ▲ ▼ buttons and the arrow keys.
-  const down = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse') return;
-    if (flick.current) { flick.current.pointers += 1; flick.current.many = true; return; }
-    flick.current = { x: event.clientX, y: event.clientY, t: event.timeStamp, pointers: 1, many: false };
-  };
-  const up = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = flick.current;
-    if (!start) return;
-    start.pointers -= 1;
-    if (start.pointers > 0) return;
-    flick.current = null;
-    if (start.many || zoom.scale > 1.01 || !gestures.swipe) return;
-    const swipe = classifyUpDown(event.clientX - start.x, event.clientY - start.y, event.timeStamp - start.t);
-    if (swipe === 'next' && index < total - 1) onNext();
-    if (swipe === 'previous' && index > 0) onPrevious();
-  };
-  const cancel = () => { flick.current = null; };
+  // Up and down swipes on the photo (touch and pen only, never while zoomed, never with two fingers; Settings › Gestures
+  // › Swipe off leaves the ▲ ▼ buttons and the arrow keys): `PictureFrame` moves the photo with the finger.
 
   // The pixel readout: the large view shows the camera's mid preview once made, else the 512 px thumbnail, contained in
   // the img's box (object-fit: contain, so enlarged to fill it).
@@ -91,13 +72,15 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
           <button type="button" className="v3-step-photo" onClick={onPrevious} aria-label={T.previousPhoto} title={T.chTipPrevious}
             disabled={index <= 0}><Icon name="left" size={26} /></button>
         )}
-        <div className="v3-large-flick" onPointerDown={down} onPointerUp={up} onPointerCancel={cancel} data-testid="v3-large-flick" style={{ position: 'relative' }}>
-          <PictureFrame zoom={zoom} onZoom={onZoom} className="v3-large-picture">
+        <div className="v3-large-flick" data-testid="v3-large-flick" style={{ position: 'relative' }}>
+          <PictureFrame zoom={zoom} onZoom={onZoom} className="v3-large-picture" swipeAxis="y"
+            onSwipe={(direction) => (direction === 'next' ? onNext() : onPrevious())} canSwipe={{ next: index < total - 1, previous: index > 0 }}>
             {picture
               ? <img ref={setImage} src={picture} alt={photo.name} draggable={false} data-testid="v3-large-image" {...pixelAttrs(source, shownPx, upscale)}
                 onLoad={(event) => {
                   const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
                   if (width > 0 && height > 0) setNatural({ src: picture, width, height });
+                  cullPictureLoaded(photo.id, 'large', photo.screenUrl ? 'screen' : 'thumb', event.currentTarget);
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
           </PictureFrame>

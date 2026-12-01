@@ -92,13 +92,39 @@ test('desktop: a failed native develop is developed once with WebAssembly, and t
   assert.match(String(told[0]), /unsupported camera/);
 });
 
-test('desktop: a native develop past its limit falls back too', async () => {
-  const { deps, calls } = fakes(true, true, new Promise<ArrayBuffer>(() => { /* never answers */ }));
+test('desktop: a native timeout never starts WASM or a second native decode until the real call settles', async () => {
+  let finish!: (buffer: ArrayBuffer) => void;
+  const pending = new Promise<ArrayBuffer>((resolve) => { finish = resolve; });
+  const { deps, calls } = fakes(true, true, pending);
+  const develop = createDevelopService(deps);
   let told = 0;
-  const buffer = await createDevelopService(deps).developFull(raw, { timeoutMs: 5, onFallback: () => { told += 1; } });
-  assert.equal(buffer.byteLength, 32);
-  assert.deepEqual(calls, ['native', 'wasm:5']);
-  assert.equal(told, 1);
+  const options = { timeoutMs: 5, onFallback: () => { told += 1; } };
+  await assert.rejects(develop.developFull(raw, options), RawDevelopTimedOut);
+  await assert.rejects(develop.developHalf(raw, options), RawDevelopTimedOut);
+  let linkedStarted = false;
+  await assert.rejects(develop.developFullFrom(async () => { linkedStarted = true; return new ArrayBuffer(24); }, async () => raw, options), RawDevelopTimedOut);
+  assert.equal(linkedStarted, false);
+  assert.deepEqual(calls, ['native']);
+  assert.equal(told, 0);
+  finish(new ArrayBuffer(16));
+  await pending;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const next = await develop.developHalf(raw, { timeoutMs: 1000 });
+  assert.equal(next.picture.byteLength, 12);
+  assert.deepEqual(calls, ['native', 'native-half']);
+});
+
+test('desktop: a late native rejection lifts the quarantine without starting a fallback for the timed-out request', async () => {
+  let fail!: (reason: Error) => void;
+  const pending = new Promise<ArrayBuffer>((_, reject) => { fail = reject; });
+  const { deps, calls } = fakes(true, true, pending);
+  const develop = createDevelopService(deps);
+  await assert.rejects(develop.developFull(raw, { timeoutMs: 5 }), RawDevelopTimedOut);
+  fail(new Error('late native failure'));
+  await pending.catch(() => undefined);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal((await develop.developHalf(raw)).picture.byteLength, 12);
+  assert.deepEqual(calls, ['native', 'native-half']);
 });
 
 test('desktop half: a failed native develop falls back to WebAssembly\'s quick half develop', async () => {

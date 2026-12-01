@@ -1,0 +1,46 @@
+/**
+ * Keeps V3's one plan state (plans.ts) up to date: asks the control plane for the account's credits when signed in and
+ * online, keeps the answer for offline use, and forgets it on sign-out. Only App calls this. With the plans switch off
+ * it does nothing at all: no import, no call, no storage.
+ */
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { creditsFromServer } from '../../core/credits';
+import { forgetCachedCredits, planState, plansOn, readCachedCredits, setPlanState, writeCachedCredits, type KnownCredits } from './plans';
+
+/** `signedIn` is null until the account has been read, so a kept answer is never thrown away on the first paint. */
+export function usePlanSync(signedIn: boolean | null, online: boolean): { refresh: () => void } {
+  const on = useMemo(() => plansOn(), []);
+  const [known, setKnown] = useState<KnownCredits | null>(() => (on ? readCachedCredits(Date.now()) : null));
+  const [fresh, setFresh] = useState(false);
+  const [paidHere, setPaidHere] = useState(false);
+
+  const refresh = useCallback(() => {
+    if (!on || signedIn !== true || !online) return;
+    void Promise.all([import('../../providers/collabClient'), import('../../providers/firebaseAuth')]).then(async ([collab, auth]) => {
+      const client = collab.collabClient(import.meta.env.VITE_KESTREL_CONTROL_PLANE_URL, () => auth.firebaseAuth.idToken());
+      const body = await client.credits();
+      const answer = creditsFromServer(body);
+      if (!answer) return;
+      const checkedAtMs = Date.now();
+      writeCachedCredits(body, checkedAtMs);
+      setKnown({ answer, checkedAtMs });
+      setFresh(true);
+    }).catch(() => undefined); // Not set up, offline or refused: the last answer (if any) stays, and the screens say when it was checked.
+  }, [on, signedIn, online]);
+
+  useEffect(() => { refresh(); }, [refresh]);
+
+  useEffect(() => {
+    if (!on) return;
+    if (signedIn === null) return;
+    if (signedIn === false) { forgetCachedCredits(); setKnown(null); setFresh(false); }
+    // A Pro key or account grant on this device (signed and checked by licenceStore) counts as Pro, offline and signed out too.
+    void import('../../providers/licenceStore').then((licence) => setPaidHere(licence.hasPaidPlan())).catch(() => undefined);
+  }, [on, signedIn]);
+
+  useEffect(() => {
+    setPlanState(planState(on, signedIn === true, online, paidHere, known, fresh));
+  }, [on, signedIn, online, paidHere, known, fresh]);
+
+  return { refresh };
+}
