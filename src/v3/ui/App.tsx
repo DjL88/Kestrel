@@ -345,6 +345,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       snapshot={snapshot}
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
+                      onAddLinked={addFiles}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}

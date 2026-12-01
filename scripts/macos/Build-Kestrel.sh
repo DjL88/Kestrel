@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Build Kestrel's actual macOS app from the same Git source as Windows.
-# Produces a DMG for this Mac's chip (--universal for Apple silicon + Intel). It is signed when a Developer ID Application certificate is in this Mac's keychain, and
+# Produces a DMG for this Mac's chip (--universal for Apple silicon + Intel). On Apple silicon (M1–M4) that is the same
+# app the release builds: ONNX Runtime 1.31 linked into the app, so V3's int8 subject models (SigLIP 2, SAM 2.1) run
+# natively. --universal and Intel builds use Microsoft's 1.23.2, whose missing int8 kernel sends those two to WebAssembly. It is signed when a Developer ID Application certificate is in this Mac's keychain, and
 # notarised when KESTREL_NOTARY_PROFILE names a saved notarytool profile, or APPLE_ID, APPLE_PASSWORD (an app-specific
 # password) and APPLE_TEAM_ID are set in this Terminal.
 # Otherwise it is unsigned, and the file name says so. Credentials stay in the keychain and this Terminal: the script
@@ -26,6 +28,12 @@ elif [ "$(uname -m)" = 'arm64' ]; then
   BUILD_TARGET='aarch64-apple-darwin'; PLATFORM='macos-arm64'; NEEDED_TARGETS='aarch64-apple-darwin'
 else
   BUILD_TARGET='x86_64-apple-darwin'; PLATFORM='macos-x64'; NEEDED_TARGETS='x86_64-apple-darwin'
+fi
+# The Apple-silicon app links ort's own ONNX Runtime 1.31 build into itself, as the release does (.github/workflows/
+# release.yml). A library named by ORT_LIB_LOCATION (for example 1.23.2 from fetch-onnxruntime.sh) would replace it.
+if [ "$BUILD_TARGET" = 'aarch64-apple-darwin' ] && [ -n "${ORT_LIB_LOCATION:-}${ORT_PREFER_DYNAMIC_LINK:-}" ]; then
+  echo "Ignoring ORT_LIB_LOCATION/ORT_PREFER_DYNAMIC_LINK for this Apple-silicon build: it links ONNX Runtime 1.31 itself."
+  unset ORT_LIB_LOCATION ORT_PREFER_DYNAMIC_LINK
 fi
 step() { printf '\n== %s\n' "$1"; }
 need() {
@@ -151,6 +159,17 @@ while IFS= read -r dir; do
   MODIFIED="$(stat -f '%m' "$dir")"
   if [ "$MODIFIED" -ge "$((START_EPOCH - 3))" ] && [ "$MODIFIED" -gt "$APP_TIME" ]; then APP="$dir"; APP_TIME="$MODIFIED"; fi
 done < <(find "$TARGET" -type d -path '*/release/bundle/macos/*.app' -prune -print)
+if [ "$BUILD_TARGET" = 'aarch64-apple-darwin' ]; then
+  # The same check the release runs: an arm64 app with ONNX Runtime inside it, not a separate (older) library.
+  if [ -z "$APP" ]; then echo 'No newly built .app was found.' >&2; exit 1; fi
+  EXE="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+  lipo -info "$EXE" | grep -q arm64 || { echo 'The app is not an Apple-silicon (arm64) app.' >&2; exit 1; }
+  if otool -L "$EXE" | grep -q libonnxruntime; then
+    echo 'The app links a separate ONNX Runtime library, so int8 subject models may fall back to WebAssembly. Unset ORT_LIB_LOCATION and build again.' >&2
+    exit 1
+  fi
+  echo 'Apple-silicon app with ONNX Runtime 1.31 inside it: V3 int8 subject models run natively.'
+fi
 PACKAGE='unsigned'
 PACKAGE_TEXT='unsigned local DMG, not notarised'
 if [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then

@@ -62,3 +62,17 @@ test('a short, padded or malformed answer is refused, never passed off as a resu
   assert.throws(() => decodeRunAnswer(new Uint8Array(2)), /nothing/);
   assert.equal(decodeRunAnswer(answer('soon', [])).runMs, null);
 });
+
+test('a kept input is named with no bytes; outputs to keep go in the header', () => {
+  const request = encodeRunRequest(3, {
+    'image_embeddings.0': { kept: 'photo-1', output: 'image_embeddings.0' },
+    input_points: { data: new Float32Array([4, 5]), dims: [1, 1, 1, 2] },
+  }, ['pred_masks'], { key: 'photo-2', outputs: ['image_embeddings.0'] });
+  const { json, rest } = header(request);
+  assert.deepEqual(json.inputs, [
+    { name: 'image_embeddings.0', kept: 'photo-1', output: 'image_embeddings.0' },
+    { name: 'input_points', type: 'f32', dims: [1, 1, 1, 2] },
+  ]);
+  assert.deepEqual(json.keep, { key: 'photo-2', outputs: ['image_embeddings.0'] });
+  assert.equal(rest.byteLength, 8, 'only the points cross');
+});
