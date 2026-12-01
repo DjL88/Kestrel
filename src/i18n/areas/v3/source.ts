@@ -18,6 +18,7 @@ import { accountScreen } from './accountScreen';
 import { bursts } from './bursts';
 import { shareVideo } from './shareVideo';
 import { zoomSave } from './zoomSave';
+import { projectsMore } from './projectsMore';
 import { shareKeep } from './shareKeep';
 import { packs } from './packs';
 import { found } from './found';
@@ -384,6 +385,7 @@ export const source = {
   // Share › Video and the custom Collage (owner-approved wireframes, 30 Nov 2026).
   ...shareVideo,
   ...zoomSave,
+  ...projectsMore,
   // Share: Save as Files or ZIP, each platform's size, Save again (V2's saving choices, 1 Dec 2026).
   ...shareKeep,
   // Optional model packs: names, the one-line consent on first use, and the built-in fallback line.

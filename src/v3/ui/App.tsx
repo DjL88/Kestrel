@@ -53,6 +53,8 @@ import { useProjects } from './useProjects';
 import { useRelink, type ReopenResult } from './useRelink';
 import { namesInPhotos } from '../../core/nameLibrary';
 import { checkSharedNames, rememberSeenNames } from '../../providers/sharedNameList';
+import { useSidecars } from './useSidecars';
+import { splitSidecars } from './sidecars';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
@@ -120,6 +122,10 @@ export default function App({ engine }: { engine: V3Engine }) {
   const relink = useRelink({ engine, tell });
   const { available: canLink, remember } = relink;
   const { ensureActive } = projects;
+  // XMP sidecars added with the photos bring in their stars and picks; Save XMP writes them for other apps (from V2).
+  const { take: takeSidecars, save: saveSidecars } = useSidecars({ engine, snapshot, tell });
+  // Recently deleted shoots past 30 days go for good once a session starts, with their kept photo locations.
+  useEffect(() => { for (const id of projects.purgeExpired()) relink.forget(id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const account = useAccount();
   // Edit learning: the on-device record of Auto vs final (editLearning.ts), and opt-in sharing only while it is on.
   useEffect(() => startEditLearning(engine), [engine]);
@@ -174,7 +180,10 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
   }, [engine, jobs, layout]);
 
-  const addFiles = useCallback((files: readonly (File | V3LinkedFile)[]) => {
+  const addFiles = useCallback((chosen: readonly (File | V3LinkedFile)[]) => {
+    // XMP sidecars are read for their photos' stars and picks, never added as photos (or counted as unreadable).
+    const { photos: files, sidecars: xmp } = splitSidecars(chosen);
+    takeSidecars(xmp.filter((file): file is File => file instanceof File), files.map((file) => file.name));
     if (files.length === 0) return;
     engine.addFiles(files);
     const projectId = canLink ? ensureActive() : null;
@@ -184,7 +193,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
       return 'choose';
     });
-  }, [engine, tell, canLink, ensureActive, remember]);
+  }, [engine, tell, canLink, ensureActive, remember, takeSidecars]);
   const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
   useDropAnywhere(addFiles, setDragging, canLink);
@@ -414,6 +423,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
+                      onSaveXmp={content.photos > 0 ? () => { void saveSidecars(carryOn?.name ?? ''); } : undefined}
                       project={openProjectName}
                       newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
                       // From an empty Add too (release walkthrough, 1 Dec): name the shoot first, then pick its photos.
@@ -426,7 +436,19 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onNew={newProject}
                       onOpen={openProject}
                       onRename={projects.rename}
-                      onRemove={(id) => { projects.remove(id); relink.forget(id); }}
+                      onRemove={(id) => {
+                        const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
+                        projects.remove(id);
+                        relink.forget(id, true);
+                        tell('info', say('msgProjectRemoved', { name }));
+                      }}
+                      onRestore={(id) => {
+                        const name = projects.state.deleted?.find((p) => p.id === id)?.title ?? '';
+                        projects.restore(id);
+                        tell('done', say('msgProjectRestored', { name }));
+                      }}
+                      onPurge={(id) => { projects.purge(id); relink.forget(id); }}
+                      onSort={projects.sort}
                       onSignIn={() => setSheet('account')}
                       onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
                     />}

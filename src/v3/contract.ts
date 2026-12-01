@@ -164,6 +164,11 @@ export interface V3Photo {
   /** The copy's number (2, 3, …), shown as "Copy 2". Absent for an original. */
   copyNumber?: number;
   /**
+   * False while the choices kept from an earlier session (decision, stars, pick, edit) are still being read back; true
+   * once they are back or there were none. Absent where an engine has nothing to read back.
+   */
+  restored?: boolean;
+  /**
    * What the background pipeline (engine/pipeline.ts) has ready for this photo, so the interface can say "ready to edit".
    * Absent until the photo is measured and the pipeline has taken it.
    */
