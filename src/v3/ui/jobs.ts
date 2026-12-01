@@ -8,7 +8,7 @@
  * A receipt names every photo that needs a person: files that could not be opened (with the reason), photos held for
  * you to look at, photos left as shot and photos that could not be edited. Nothing is ever quietly dropped.
  */
-import type { V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
+import type { V3CloudTally, V3Job, V3JobKind, V3Photo, V3Snapshot } from '../contract';
 import { isEditing } from './filters';
 import { T, known, say } from './text';
 
@@ -47,6 +47,16 @@ export interface Receipt {
 export interface JobsView {
   running: ShellJob[];
   receipts: Receipt[];
+}
+
+const WHY: Record<NonNullable<V3CloudTally['lastFallback']>, keyof typeof T> = {
+  offline: 'hybridWhyOffline', timeout: 'hybridWhyTimeout', refused: 'hybridWhyRefused', error: 'hybridWhyError', 'switched-off': 'hybridWhySwitchedOff',
+};
+
+/** "12 in the cloud, 4 on this device — connection lost": the counts, and why some came back, never more. */
+export function cloudSummary(cloud: V3CloudTally): string {
+  const line = say('jobCloudSummary', { cloud: cloud.returned, device: cloud.onDevice + cloud.fellBack.length });
+  return cloud.fellBack.length && cloud.lastFallback ? say('hybridWithReason', { line, why: T[WHY[cloud.lastFallback]] }) : line;
 }
 
 export const percentOf = (done: number, total: number) => (total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0);
@@ -110,7 +120,10 @@ function editJob(photos: readonly V3Photo[]): { job: ShellJob | null; receipt: R
   };
 }
 
-const KIND_TITLE: Record<V3JobKind, () => string> = { import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo, share: () => T.jobShare };
+const KIND_TITLE: Record<V3JobKind, () => string> = {
+  import: () => T.jobImport, 'edit-best': () => T.jobEdit, export: () => T.jobExport, video: () => T.jobVideo, share: () => T.jobShare,
+  'learn-style': () => T.styleJobName,
+};
 
 /** A finished job's receipt title, worded like the shell's own ("Import done · 2 read"); a named job keeps its name. */
 function engineReceiptTitle(job: V3Job): string {
@@ -139,6 +152,8 @@ function engineSummary(job: V3Job): string {
     if (job.status === 'stopped') return T.videoErrCancelled;
     return failed > 0 ? known(job.failed[0].message) ?? T.videoErrFailed : T.videoSaved;
   }
+  // Learning reads files and saves nothing: its receipt says how far it got; the summary is in Settings.
+  if (job.kind === 'learn-style') return job.status === 'stopped' ? say('styleStoppedAt', { done: job.done, total: job.total }) : T.styleJobDone;
   return say('jobOf', { done: job.done, total: job.total });
 }
 
@@ -177,7 +192,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
       const part = Number.isFinite(raw.part) && raw.part! > 0 && done < total ? Math.min(0.99, raw.part!) : 0;
       jobs.push({
         id: raw.id, title, state, done: done + part, total, status,
-        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best', canPause: raw.kind === 'edit-best',
+        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style', canPause: raw.kind === 'edit-best',
       });
       continue;
     }
@@ -185,7 +200,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const held = raw.held ?? [];
     const heldReason = raw.kind === 'edit-best' ? T.receiptLeftAsShot : T.receiptHeldPhoto;
     const failedReason = raw.kind === 'import' ? T.receiptCouldNotOpen : raw.kind === 'video' ? T.videoErrFailed
-      : raw.kind === 'share' ? T.msgShareCouldNotDraw : T.receiptCouldNotEdit;
+      : raw.kind === 'share' ? T.msgShareCouldNotDraw : raw.kind === 'learn-style' ? T.styleErrFailed : T.receiptCouldNotEdit;
     // A save says "saved" only for files really written (desktop) or handed to the browser (web), and where. A save
     // job that ended without saving anything says so plainly, and is not a tick (D1: the desktop app once said
     // "✓ Share · 1 photos" with no file written).
@@ -193,6 +208,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
     const saved = saves && raw.saved && raw.saved.count > 0 ? raw.saved : null;
     const savedNothing = saves && !saved && raw.status !== 'stopped';
     const where = saved ? (saved.where ? say('savedIn', { place: saved.where }) : T.savedToDownloads) : null;
+    const cloud = raw.cloud;
     receipts.push({
       id: raw.id, title: engineReceiptTitle(raw), summary: savedNothing && (raw.kind !== 'video' || failed.length === 0) ? T.savedNothing : engineSummary(raw),
       notes: [
@@ -201,10 +217,14 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
         ...(held.length && raw.kind !== 'edit-best' ? [say('receiptHeld', { count: held.length })] : []),
         // A Share save lists what it saved, one line per format.
         ...(Array.isArray(raw.notes) ? raw.notes.filter((line) => typeof line === 'string') : []),
+        // Where its photos ran: never more than the counts show.
+        ...(cloud ? [cloudSummary(cloud)] : []),
       ],
       items: [
         ...failed.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: known(item.message) ?? failedReason })),
         ...held.map((item) => ({ photoId: item.id, name: item.name ?? '', reason: heldReason })),
+        // Made on this device after the service could not: named with the service's own reason, never dropped.
+        ...(cloud?.fellBack ?? []).map((item) => ({ photoId: item.id, name: item.name, reason: say('jobCloudFellBack', { reason: item.reason }) })),
       ],
       failed: raw.status === 'failed' || failed.length > 0 || savedNothing,
       ...(saved?.where ? { reveal: saved.where } : {}),

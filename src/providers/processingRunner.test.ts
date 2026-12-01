@@ -15,7 +15,7 @@ import { createProcessingServer } from '../../services/processing/src/server';
 const WASM = new URL('../assets/wasm/kestrel_raw.wasm', import.meta.url);
 const DNG = new URL('../../tests/fixtures/synthetic-z8.dng', import.meta.url);
 const noWasm = !existsSync(WASM) && 'the RAW WebAssembly is not built in this checkout (npm run raw:wasm)';
-const SERVICE: ProcessingServiceAbout = { service: 'inflight-processing', protocol: 1, kinds: ['develop', 'export'], maxInputBytes: 10_000_000, keepsCopies: false };
+const SERVICE: ProcessingServiceAbout = { service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 10_000_000, keepsCopies: false, concurrency: 1, directMaxBytes: 10_000_000, uploads: true, msPerMegapixel: null, stages: ['develop-half'] };
 const dngBytes = existsSync(DNG) ? new Uint8Array(readFileSync(DNG)) : new Uint8Array(0);
 const rawFile = (id: string): ProcessingFile => ({ id, name: `${id}.dng`, size: dngBytes.byteLength, isRaw: true, pixels: { width: 64, height: 96 } });
 const sourceOf = (file: ProcessingFile, bytes = dngBytes): ProcessingSource => ({ file, recipe: { ...DEFAULT_EDIT, exposure: 0.4 }, read: async () => new Blob([bytes as BlobPart]) });
@@ -101,7 +101,7 @@ test('cloud switched off in Settings after confirming: nothing is sent, and part
 
 test('an answer that cannot be checked is not saved', async () => {
   const fake = (async () => new Response(new Uint8Array([1, 2, 3]), {
-    status: 200, headers: { 'x-inflight-result': JSON.stringify({ protocol: 1, format: 'jpeg', width: 1, height: 1, fromSensor: true, keptCopy: false }), 'x-inflight-kept-copy': 'false' },
+    status: 200, headers: { 'x-inflight-result': JSON.stringify({ protocol: 2, format: 'jpeg', width: 1, height: 1, fromSensor: true, keptCopy: false }), 'x-inflight-kept-copy': 'false' },
   })) as unknown as typeof fetch;
   const saved: string[] = [];
   const plan = planProcessingJob({ kind: 'export', files: [rawFile('a')], place: 'cloud', settings: ON, service: SERVICE });
@@ -152,4 +152,42 @@ test('end to end: without the service\'s token nothing is processed, and the rec
     .run(plan, (id) => sourceOf(rawFile(id)), { consent: confirmCloudJob(plan, 1) });
   assert.deepEqual(result.receipt.failed, [{ id: 'one', reason: 'This app is not allowed to use this service.' }]);
   assert.equal(result.text, 'Ran in the cloud: 1 file sent, 0 returned, 1 failed, originals untouched, the service did not confirm deleting 1 copy.');
+});
+
+test('a file the service cannot do is made on this device instead, never silently failed', async () => {
+  let calls = 0;
+  const down = (async () => { calls += 1; throw new TypeError('network down'); }) as unknown as typeof fetch;
+  const plan = planProcessingJob({ kind: 'export', files: [rawFile('a'), rawFile('b')], place: 'cloud', settings: ON, service: SERVICE });
+  const madeHere: string[] = [];
+  const result = await createCloudRunner({
+    cloudStillOn: () => true, endpoint: ON.endpoint!, save: () => assert.fail('nothing comes back from the service'), fetch: down, service: SERVICE,
+    fallback: async (id) => { madeHere.push(id); return id === 'b' ? 'It could not be made on this device either.' : null; },
+  }).run(plan, (id) => sourceOf(rawFile(id)), { consent: confirmCloudJob(plan, 1) });
+  assert.equal(calls, 2);
+  assert.deepEqual(madeHere, ['a', 'b']);
+  assert.equal(result.receipt.fellBack, 1);
+  assert.deepEqual(result.receipt.failed, [{ id: 'b', reason: 'Could not reach the service. It could not be made on this device either.' }]);
+  assert.equal(result.text, 'Ran in the cloud: 2 files sent, 0 returned, 1 made on this device instead, 1 failed, originals untouched, the service did not confirm deleting 2 copies.');
+});
+
+test('end to end: a file larger than one request goes in two steps through signed addresses', { skip: noWasm }, async () => {
+  const small = createProcessingServer({ wasm: new WebAssembly.Module(readFileSync(WASM)), token: TOKEN, maxInputBytes: SERVICE.maxInputBytes, directMaxBytes: 1_000 });
+  await new Promise<void>((resolve) => small.listen(0, '127.0.0.1', resolve));
+  const at = `http://127.0.0.1:${(small.address() as AddressInfo).port}`;
+  try {
+    const about = await fetchServiceAbout(at);
+    assert.equal(about?.directMaxBytes, 1_000);
+    const seen: string[] = [];
+    const spy = ((url: string, init: RequestInit) => { seen.push(`${init.method} ${new URL(url).pathname}`); return fetch(url, init); }) as unknown as typeof fetch;
+    const plan = planProcessingJob({ kind: 'develop', files: [rawFile('big')], place: 'cloud', settings: { cloudEnabled: true, endpoint: at }, service: about });
+    const saved: { name: string; size: number }[] = [];
+    const result = await createCloudRunner({
+      endpoint: at, authorise: async () => TOKEN, cloudStillOn: () => true, service: about, fetch: spy,
+      save: (blob, name) => { saved.push({ name, size: blob.size }); },
+    }).run(plan, (id) => sourceOf(rawFile(id)), { consent: confirmCloudJob(plan, 1) });
+    assert.deepEqual(seen.map((s) => s.replace(/\/v1\/blobs\/.*/, '/v1/blobs/…')), ['POST /v1/uploads', 'PUT /v1/blobs/…', 'POST /v1/jobs', 'GET /v1/blobs/…']);
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].name, 'big-inflight.tif');
+    assert.equal(result.text, 'Ran in the cloud: 1 file sent, 1 returned, originals untouched, copies deleted from the service.');
+  } finally { await new Promise<void>((resolve) => small.close(() => resolve())); }
 });

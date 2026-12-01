@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import {
   confirmCloudJob, consentCoversPlan, DEFAULT_PROCESSING_SETTINGS, normaliseOutput, parseProcessingEndpoint,
   parseProcessingSettings, parseServiceAbout, planProcessingJob, receiptText, type ProcessingFile, type ProcessingServiceAbout,
+  breakEven, CLOUD_MARGIN, cloudConsentPoints, cloudConsentText, isLoopbackEndpoint, PROCESSING_PROTOCOL,
 } from './processingTarget';
 
 const ON = { cloudEnabled: true, endpoint: 'https://process.example.test' };
-const SERVICE: ProcessingServiceAbout = { service: 'inflight-processing', protocol: 1, kinds: ['develop', 'export'], maxInputBytes: 200_000_000, keepsCopies: false };
+const SERVICE: ProcessingServiceAbout = { service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 200_000_000, keepsCopies: false, concurrency: 1, directMaxBytes: 200_000_000, uploads: false, msPerMegapixel: null };
 const raw = (id: string, size = 50_000_000, pixels: ProcessingFile['pixels'] = { width: 8256, height: 5504 }): ProcessingFile =>
   ({ id, name: `${id}.NEF`, size, isRaw: true, pixels });
 const jpeg = (id: string): ProcessingFile => ({ id, name: `${id}.JPG`, size: 9_000_000, isRaw: false });
@@ -63,7 +64,7 @@ test('a cloud plan sends only the chosen RAW files and says why the rest stay', 
   assert.match(plan.consentText ?? '', /^Send 1 original RAW file \(40 MB\) to the InFlight processing service to export them\?/);
   assert.match(plan.consentText ?? '', /Only the photos you chose are sent/);
   assert.match(plan.consentText ?? '', /originals are never changed/i);
-  assert.match(plan.consentText ?? '', /InFlight cannot check that/);
+  assert.match(plan.consentText ?? '', /InFlight cannot check it/);
   assert.match(plan.consentText ?? '', /3 chosen photos cannot go to the cloud/);
   const none = planProcessingJob({ kind: 'export', files: [jpeg('b')], place: 'cloud', settings: ON, service: SERVICE });
   assert.match(none.blocked ?? '', /None of the chosen photos/);
@@ -107,7 +108,7 @@ test('a consent covers exactly the files and kind it was given for', () => {
 
 test('the service answer is checked before it is believed', () => {
   assert.deepEqual(parseServiceAbout({ ...SERVICE, kinds: ['export', 'mine-bitcoin'] }), { ...SERVICE, kinds: ['export'] });
-  assert.equal(parseServiceAbout({ ...SERVICE, protocol: 2 }), null);
+  assert.equal(parseServiceAbout({ ...SERVICE, protocol: 1 }), null);
   assert.equal(parseServiceAbout({ ...SERVICE, maxInputBytes: -1 }), null);
   assert.equal(parseServiceAbout({ ...SERVICE, keepsCopies: 'no' }), null);
   assert.equal(parseServiceAbout(null), null);
@@ -123,4 +124,52 @@ test('the receipt says what happened and never more', () => {
     'Ran in the cloud: 0 files sent, 0 returned, originals untouched, nothing was uploaded. Stopped before the end.');
   assert.equal(receiptText({ ...base, kind: 'develop', place: 'device', sent: 3, returned: 3, copiesDeletedConfirmed: 0 }),
     'Ran on this device: 3 files developed, nothing sent, originals untouched.');
+});
+
+test('break-even: the cloud is used only when it is estimated clearly faster, sending and receiving included', () => {
+  const output = normaliseOutput('export', { format: 'jpeg', longEdge: null, quality: 0.9 });
+  const files = Array.from({ length: 8 }, (_, i) => raw(`f${i}`, 50_000_000, { width: 6048, height: 4032 }));
+  const service = { concurrency: 4, msPerMegapixel: 300 };
+  // A home connection at the cautious 10 Mbit/s: sending 400 MB takes longer than doing them here.
+  const slow = breakEven({ files, output, service });
+  assert.equal(slow.cloudFaster, false);
+  assert.match(slow.words, /^On this device about \d+ minutes?; in the cloud about \d+ minutes?, including sending and receiving \(estimates\)\.$/);
+  // Fast fibre (1 Gbit/s) or this computer: four at once on the service wins.
+  const fast = breakEven({ files, output, service, uplinkBytesPerSecond: 125_000_000 });
+  assert.equal(fast.cloudFaster, true);
+  assert.ok(fast.cloudMs < fast.deviceMs * CLOUD_MARGIN);
+  // A device measured as fast as the service, one file: not worth sending.
+  assert.equal(breakEven({ files: files.slice(0, 1), output, service, uplinkBytesPerSecond: 125_000_000, deviceMsPerMegapixel: 300 }).cloudFaster, false);
+  assert.equal(breakEven({ files: [], output, service }).cloudFaster, false);
+  // A stage with no measured defaults is never sent on a guess; with measured rates it is routed like export.
+  assert.equal(breakEven({ stage: 'models', files, output, service: { concurrency: 4, msPerMegapixel: null }, uplinkBytesPerSecond: 125_000_000 }).cloudFaster, false);
+  assert.equal(breakEven({ stage: 'models', files, output, service, uplinkBytesPerSecond: 125_000_000, deviceMsPerMegapixel: 1300 }).cloudFaster, true);
+});
+
+test('the consent words say nothing is stored in the cloud: per job, deleted when it ends, never a library', () => {
+  assert.match(cloudConsentText('export', 2, 96_000_000), /Nothing is stored in the cloud: each file is held only while its job runs and deleted when the job ends \(at the latest after 15 minutes\), never listed, browsed or kept as a library\./);
+});
+
+test('the service answer carries its concurrency and limits, with safe defaults', () => {
+  const plain = parseServiceAbout({ service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: ['export'], maxInputBytes: 1000, keepsCopies: false });
+  assert.deepEqual(plain, { service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds: ['export'], maxInputBytes: 1000, keepsCopies: false, concurrency: 1, directMaxBytes: 1000, uploads: false, msPerMegapixel: null });
+  const full = parseServiceAbout({ ...plain, concurrency: 8, directMaxBytes: 5000, uploads: true, msPerMegapixel: 250 });
+  assert.equal(full?.concurrency, 8);
+  assert.equal(full?.directMaxBytes, 1000, 'never more than it accepts at all');
+  assert.equal(full?.uploads, true);
+  assert.equal(parseServiceAbout({ ...plain, concurrency: 0 })?.concurrency, 1);
+  assert.equal(isLoopbackEndpoint('http://127.0.0.1:8787'), true);
+  assert.equal(isLoopbackEndpoint('https://process.example.test'), false);
+});
+
+test('a receipt says how many were made on this device after the cloud could not', () => {
+  assert.equal(receiptText({ place: 'cloud', kind: 'export', sent: 3, returned: 3, failed: [], copiesDeletedConfirmed: 3, notSent: 0, cancelled: false, fellBack: 1 }),
+    'Ran in the cloud: 3 files sent, 2 returned, 1 made on this device instead, originals untouched, copies deleted from the service.');
+});
+
+test('the consent words come as short points, the question first, and join into the same text', () => {
+  const points = cloudConsentPoints('export', 2, 96_000_000, 1);
+  assert.match(points[0], /^Send 2 original RAW files \(96 MB\).*\?$/);
+  assert.equal(points.at(-1), '1 chosen photo cannot go to the cloud and will not be sent.');
+  assert.equal(cloudConsentText('export', 2, 96_000_000, 1), points.join(' '));
 });

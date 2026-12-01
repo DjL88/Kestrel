@@ -38,7 +38,7 @@ const recipe: PhotoEdit = { ...DEFAULT_EDIT, exposure: 0.6, contrast: 0.3, denoi
 test('says what it can do, and nothing about anyone', { skip }, async () => {
   const response = await fetch(`${base}/v1/about`);
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { service: 'inflight-processing', protocol: 1, kinds: ['develop', 'export'], maxInputBytes: 5_000_000, keepsCopies: false });
+  assert.deepEqual(await response.json(), { service: 'inflight-processing', protocol: 2, kinds: ['develop', 'export'], maxInputBytes: 5_000_000, keepsCopies: false, concurrency: 1, directMaxBytes: 5_000_000, uploads: true, msPerMegapixel: null, stages: ['develop-half'] });
   assert.equal(response.headers.get('cache-control'), 'no-store');
   assert.equal(await (await fetch(`${base}/healthz`)).text(), 'ok');
 });
@@ -48,7 +48,7 @@ test('a develop job returns the same 16-bit TIFF the device makes from the same 
   assert.equal(response.status, 200);
   assert.equal(response.headers.get(KEPT_COPY_HEADER), 'false');
   const facts = parseResultFacts(response.headers.get(RESULT_HEADER));
-  assert.deepEqual(facts, { protocol: 1, format: 'tiff16', width: 64, height: 96, fromSensor: true, keptCopy: false });
+  assert.deepEqual(facts, { protocol: 2, format: 'tiff16', width: 64, height: 96, fromSensor: true, keptCopy: false });
   const bytes = new Uint8Array(await response.arrayBuffer());
   // What the V3 edit worker does on the device for a full-size 16-bit TIFF: develop16 → frameAndEditRgb16 → encodeTiff16.
   const raw = await instantiateRawWasm(module);
@@ -62,7 +62,7 @@ test('an export job is sized and encoded as asked', { skip }, async () => {
   const response = await post(encodeProcessingRequest({ kind: 'export', recipe, output: { format: 'jpeg', longEdge: 48, quality: 0.9 } }, dng()));
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('content-type'), 'image/jpeg');
-  assert.deepEqual(parseResultFacts(response.headers.get(RESULT_HEADER)), { protocol: 1, format: 'jpeg', width: 32, height: 48, fromSensor: true, keptCopy: false });
+  assert.deepEqual(parseResultFacts(response.headers.get(RESULT_HEADER)), { protocol: 2, format: 'jpeg', width: 32, height: 48, fromSensor: true, keptCopy: false });
   const bytes = new Uint8Array(await response.arrayBuffer());
   assert.deepEqual([bytes[0], bytes[1]], [0xff, 0xd8]);
 });

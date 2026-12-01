@@ -35,6 +35,11 @@ export interface PipelinePicture {
   name?: string;
   /** Let the picture go once every model stage has read it. */
   release?(): void;
+  /**
+   * A larger upright picture of the same photo, when one is cheap to get (the screen preview: the JPEG itself, or a RAW's
+   * own mid preview; never a RAW develop), for reading a small subject's crop. Null when there is none.
+   */
+  larger?(): Promise<PipelinePicture | null>;
 }
 
 export interface PipelinePhoto {
@@ -85,7 +90,8 @@ export interface PipelineRunners {
    * Absent: assume yes and let the runner answer null.
    */
   usable?: Partial<Record<'labels' | 'boxes' | 'species' | 'mask', () => Promise<boolean>>>;
-  labels?: (picture: PipelinePicture, signal: AbortSignal) => Promise<Label[] | null>;
+  /** What the photo shows; with the fused subject, so an unsure reading of a small subject can be read again on its crop. */
+  labels?: (picture: PipelinePicture, signal: AbortSignal, hints?: { subject: FusedSubject | null }) => Promise<Label[] | null>;
   boxes?: (picture: PipelinePicture, signal: AbortSignal) => Promise<BoxCandidate[] | null>;
   species?: (picture: PipelinePicture, box: UnitBox, signal: AbortSignal) => Promise<SpeciesAnswer | 'unknown' | null>;
   /** The outline for the fused subject (its box, and the whole fusion so an AF-point-only box is not taken for the subject's extent). */
@@ -293,7 +299,9 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
 
   const ready = (entry: Entry, stage: Stage): boolean => {
     switch (stage) {
-      case 'subject': case 'labels': case 'develop': return true;
+      case 'subject': case 'develop': return true;
+      // The labels read the subject's crop when the whole frame is unsure and the subject is small, so they follow it.
+      case 'labels': return settled(entry.state.subject);
       // Species also waits for the labels: it runs only on a living subject (livingSubject), never on an aircraft.
       case 'species': return settled(entry.state.subject) && settled(entry.state.labels);
       case 'mask': return settled(entry.state.subject);
@@ -308,7 +316,11 @@ export function createPhotoPipeline(options: PipelineOptions): PhotoPipeline {
         return modelStage<BoxCandidate[]>(entry, 'subject', 'boxes', runners.boxes ?? null, () => [],
           (candidates) => { entry.results.subject = fuseSubject(candidates, entry.photo.focusBox); });
       case 'labels':
-        return modelStage<Label[]>(entry, 'labels', 'labels', runners.labels ?? null, () => [], (labels) => { entry.results.labels = labels; });
+      {
+        const hints = { subject: entry.results.subject };
+        const run = runners.labels ? (picture: PipelinePicture, signal: AbortSignal) => runners.labels!(picture, signal, hints) : null;
+        return modelStage<Label[]>(entry, 'labels', 'labels', run, () => [], (labels) => { entry.results.labels = labels; });
+      }
       case 'species': {
         const box = entry.results.subject?.box ?? null;
         if (!box) { entry.results.species = 'unknown'; set(entry, 'species', 'classical'); return Promise.resolve(); }

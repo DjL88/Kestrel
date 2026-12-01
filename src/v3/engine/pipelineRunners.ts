@@ -20,7 +20,7 @@ type Drawable = HTMLCanvasElement | ImageBitmap | HTMLImageElement;
 /** What the pack door's labels runner (SigLIP 2) and outline runner (SAM 2.1) export (src/providers/v3Models/). */
 export interface LabelsProvider {
   labelsUsable(): Promise<boolean>;
-  labelPicture(picture: Drawable & { width: number; height: number }, signal?: AbortSignal): Promise<Label[] | null>;
+  labelPicture(picture: Drawable & { width: number; height: number }, signal?: AbortSignal, options?: { subjectBox?: UnitBox | null }): Promise<Label[] | null>;
 }
 export interface MaskProvider {
   outlineUsable(): Promise<boolean>;
@@ -76,6 +76,14 @@ async function personOn(role: 'subjectBoxes' | 'speciesBestPicks'): Promise<bool
   try { return (await import('../../providers/v3Models/gate')).v3PackChoices()[role] !== false; } catch { return true; }
 }
 
+/** Below this many preview pixels on its short side, a subject's species is read from a larger picture when there is one. */
+export const SMALL_SPECIES_PX = 64;
+
+/** Should the species crop come from a larger picture (the subject is small here and a larger one may exist)? */
+export function speciesSource(picture: Pick<PipelinePicture, 'width' | 'height' | 'larger'>, box: UnitBox): boolean {
+  return typeof picture.larger === 'function' && Math.min(box.w * picture.width, box.h * picture.height) < SMALL_SPECIES_PX;
+}
+
 export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   const gate = options.gate ?? ((id: string) => gateModel(id));
   const allowed = (stage: ModelStage): PipelineModel | null => PIPELINE_MODELS[stage].find((m) => gate(m.id).ok) ?? null;
@@ -103,11 +111,20 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   if (species) {
     models.species = { id: species.id, memoryMB: species.memoryMB };
     usable.species = memo(async () => gate(species.id).ok && (await personOn('speciesBestPicks')) && (await (await import('../../providers/speciesValidator')).validatorStatus()) === 'ready');
-    runners.species = async (picture, box): Promise<SpeciesAnswer | 'unknown' | null> => {
+    runners.species = async (picture, box, signal): Promise<SpeciesAnswer | 'unknown' | null> => {
       if (!gate(species.id).ok) return null;
       const validator = await import('../../providers/speciesValidator');
-      const ranked = await validator.rankWithValidator(picture.source as Drawable, squareAround(box, picture.width, picture.height));
-      return ranked ? speciesAnswerFrom(ranked) : null;
+      // A small subject (a heron far off) is read from a larger picture of the photo when one is cheap to get, so the
+      // species model sees more than a few dozen pixels. Not sure is still "unknown".
+      const source = speciesSource(picture, box) ? await picture.larger!().catch(() => null) : null;
+      signal?.throwIfAborted?.();
+      const from = source ?? picture;
+      try {
+        const ranked = await validator.rankWithValidator(from.source as Drawable & { width: number; height: number }, squareAround(box, from.width, from.height));
+        return ranked ? speciesAnswerFrom(ranked) : null;
+      } finally {
+        source?.release?.();
+      }
     };
   }
 
@@ -116,7 +133,12 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
   if (labels && labelsLoader) {
     models.labels = { id: labels.id, memoryMB: labels.memoryMB };
     usable.labels = memo(async () => gate(labels.id).ok && (await labelsLoader()).labelsUsable());
-    runners.labels = async (picture, signal) => (gate(labels.id).ok ? (await labelsLoader()).labelPicture(sized(picture), signal) : null);
+    runners.labels = async (picture, signal, hints) => {
+      if (!gate(labels.id).ok) return null;
+      // An AF point alone is not the subject's extent, so only a detector's box is offered for the crop.
+      const subjectBox = hints?.subject && hints.subject.source !== 'focus-point' ? hints.subject.box ?? null : null;
+      return (await labelsLoader()).labelPicture(sized(picture), signal, { subjectBox });
+    };
   }
 
   const mask = allowed('mask');
@@ -146,5 +168,31 @@ export function createPipelineRunners(options: RunnerOptions): PipelineRunners {
     };
   }
   if (options.edit) runners.edit = options.edit;
+  timed(runners);
   return runners;
+}
+
+/**
+ * Each model call leaves a `v3:model` performance mark ({ stage, id, ms, answered }), so a browser check
+ * (tests/v3-models-real.spec.ts, scripts/v3/measure-packs.mjs) can report load and inference time from the real path.
+ * The first call of a stage includes loading its model. Marks only; nothing is sent anywhere.
+ */
+function timed(runners: PipelineRunners): void {
+  const stages = ['labels', 'boxes', 'species', 'mask'] as const;
+  for (const stage of stages) {
+    const run = runners[stage] as ((...args: unknown[]) => Promise<unknown>) | undefined;
+    if (!run) continue;
+    const id = runners.models[stage]?.id ?? stage;
+    (runners as unknown as Record<string, unknown>)[stage] = async (...args: unknown[]) => {
+      const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let answered = false;
+      try {
+        const answer = await run(...args);
+        answered = answer !== null && answer !== undefined;
+        return answer;
+      } finally {
+        try { performance.mark('v3:model', { detail: { stage, id, photo: (args[0] as { name?: string } | undefined)?.name ?? null, ms: Math.round(performance.now() - started), answered } }); } catch { /* no performance marks */ }
+      }
+    };
+  }
 }

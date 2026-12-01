@@ -226,6 +226,8 @@
 .v3-key-row dd { margin: 0; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .v3-settings-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
 .v3-settings-section h3 { font-size: 1.05em; }
+.v3-build-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; color: var(--text-secondary); }
+.v3-build-info dd { margin: 0; color: var(--text-primary); font-family: ui-monospace, monospace; user-select: text; overflow-wrap: anywhere; }
 .v3-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .v3-choice legend { font-weight: 700; font-size: 0.93em; margin-bottom: 4px; }
 .v3-choice-options { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -407,3 +409,12 @@
 .v3-shell[data-layout="phone"] .v3-source-list { grid-template-columns: 1fr; }
 .v3-shell[data-layout="phone"] .v3-source { grid-template-columns: auto minmax(0, 1fr); }
 .v3-shell[data-layout="phone"] .v3-source > .v3-button { grid-column: 1 / -1; justify-self: stretch; }
+
+/* Hybrid pipeline: Settings › Cloud processing stage list, the offline badge, Jobs › Where work ran. */
+.v3-cloud-stages { border: 0; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--v3-line, currentColor); display: grid; gap: 4px; }
+.v3-cloud-stages:disabled { opacity: 0.6; }
+.v3-cloud-stages legend { padding: 0; }
+.v3-badge-line { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.9em; }
+.v3-hybrid-places ul { margin: 4px 0 12px; padding-left: 18px; }
+.v3-stage-consent { margin: 8px 12px; padding: 10px 12px; border: 1px solid currentColor; border-radius: 8px; display: grid; gap: 6px; }
+.v3-stage-consent p { margin: 0; }

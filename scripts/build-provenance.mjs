@@ -68,6 +68,8 @@ export function resolveProvenance({ env = {}, git = null, now = new Date(), targ
     shortRevision: revision ? revision.slice(0, 12) : null,
     dirty,
     release,
+    // The Tauri CLI sets TAURI_ENV_DEBUG for `tauri build --debug`: a slow build with a console window, never for the owner.
+    debug: env.TAURI_ENV_DEBUG === 'true',
     builtAt: now.toISOString(),
   };
   if (release) {
@@ -104,5 +106,6 @@ export function buildInfoDefines(info) {
     'import.meta.env.VITE_KESTREL_BUILD_FULL_REVISION': JSON.stringify(info.revision ?? ''),
     'import.meta.env.VITE_KESTREL_BUILD_DIRTY': JSON.stringify(info.dirty ? 'true' : 'false'),
     'import.meta.env.VITE_KESTREL_BUILD_TIMESTAMP': JSON.stringify(info.builtAt),
+    'import.meta.env.VITE_KESTREL_BUILD_KIND': JSON.stringify(info.debug ? 'debug' : info.release ? 'release' : 'test'),
   };
 }

@@ -13,7 +13,7 @@ import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/phot
 import { master16Blocker } from '../../core/master16';
 import { validCurve, validMixer } from '../../core/curveMixer';
 import { validHeal } from '../../core/heal';
-import { validMasks } from '../../core/maskTypes';
+import { validMasks, type Mask, type SubjectGrid } from '../../core/maskTypes';
 import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
 // ------------------------------------------------------------------ file kinds
@@ -436,4 +436,41 @@ export function developTimeoutMs(bytes: number): number {
   const base = 240_000;
   if (!Number.isFinite(bytes) || bytes <= 40 * 1024 * 1024) return base;
   return Math.min(600_000, Math.round(base * (bytes / (40 * 1024 * 1024))));
+}
+
+// ------------------------------------------------------------------ a subject outline that arrived after the edit
+
+/** Auto's own masks that follow the automatic subject (the subject lift and the background-denoise pair). */
+export const AUTO_SUBJECT_MASK_IDS: readonly string[] = [AUTO_SUBJECT_MASK, AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK];
+
+const followsSubject = (mask: Mask): mask is Extract<Mask, { kind: 'subject' }> => mask.kind === 'subject' && AUTO_SUBJECT_MASK_IDS.includes(mask.id);
+/** Painted on by hand (brush strokes refine it): never replaced. */
+const handTouched = (mask: Extract<Mask, { kind: 'subject' }>) => (mask.strokes?.length ?? 0) > 0;
+
+/** Does this recipe use Auto's subject masks (so swapping the subject would change the picture)? */
+export function usesAutoSubject(recipe: Pick<PhotoEdit, 'masks'> | null | undefined): boolean {
+  return Boolean(recipe?.masks?.some(followsSubject));
+}
+
+/** The grid of Auto's subject masks in this recipe (they share one), or null. */
+export function autoSubjectGridOf(recipe: Pick<PhotoEdit, 'masks'> | null | undefined): string | null {
+  const mask = recipe?.masks?.find(followsSubject);
+  return mask && mask.kind === 'subject' ? mask.grid.data : null;
+}
+
+/**
+ * The mask list with Auto's subject masks redrawn on a new subject (`grid`, `confidence`), each keeping its own edit,
+ * invert and feather. A mask painted on by hand, and every mask of the person's own, is left exactly as it is. The same
+ * array is returned when nothing changed.
+ */
+export function withAutoSubjectGrid<T extends Pick<PhotoEdit, 'masks'>>(recipe: T, grid: SubjectGrid, confidence: 'high' | 'medium' | 'low'): T {
+  if (!recipe.masks?.length) return recipe;
+  let changed = false;
+  const masks = recipe.masks.map((mask) => {
+    if (!followsSubject(mask) || handTouched(mask)) return mask;
+    changed = true;
+    const { detail: _detail, ...rest } = mask;
+    return { ...rest, grid: { ...grid }, confidence };
+  });
+  return changed ? { ...recipe, masks } : recipe;
 }

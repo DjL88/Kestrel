@@ -327,6 +327,23 @@ test('the engine lanes, end to end with stand-in workers', async (t) => {
     engine.setFocus(null);
   });
 
+  await t.test('a cloud route takes only confirmed RAWs: a JPEG in the same export runs here and nothing is sent', async () => {
+    const realFetch = globalThis.fetch;
+    let calls = 0;
+    globalThis.fetch = (async () => { calls += 1; throw new Error('no network expected'); }) as typeof fetch;
+    try {
+      const service = { service: 'inflight-processing' as const, protocol: 2, kinds: ['export' as const], maxInputBytes: 1e9, keepsCopies: false, concurrency: 2, directMaxBytes: 1e6, uploads: true, msPerMegapixel: null };
+      const done = await engine.exportPhotos({
+        photoIds: [b], format: 'jpeg', longEdge: null, quality: 0.9, formats: ['full'],
+        cloud: { endpoint: 'http://127.0.0.1:9', service, photoIds: [b], stillOn: () => true },
+      }, () => undefined);
+      assert.equal(calls, 0);
+      assert.deepEqual(done.cloud, { sent: 0, returned: 0, fellBack: [], copiesDeletedConfirmed: 0, onDevice: 1 });
+      assert.equal(done.files!.length, 1);
+      assert.equal(done.files![0].place, 'device');
+    } finally { globalThis.fetch = realFetch; }
+  });
+
   await t.test('an export given a place already chosen saves there and asks nothing itself', async () => {
     const saved: string[] = [];
     const jobId = engine.startExport({

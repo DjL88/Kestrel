@@ -214,3 +214,43 @@ test('the pack door runners: labels and outline come from SigLIP 2 and SAM 2.1 w
     Object.assign(PACK_PROVIDERS, saved);
   }
 });
+
+test('the labels follow the subject finder: a detector box is offered for a crop read, an AF point alone is not', async () => {
+  const saved = { ...PACK_PROVIDERS };
+  const offered: unknown[] = [];
+  PACK_PROVIDERS.labels = async () => ({ labelsUsable: async () => true, labelPicture: async (_picture, _signal, options) => { offered.push(options?.subjectBox ?? null); return []; } });
+  PACK_PROVIDERS.mask = null;
+  try {
+    const labelsOnly = (id: string) => (id === 'siglip2-base-p16-224-int8' ? { ok: true as const, id, verdict: 'amber' as const } : { ok: false as const, id, why: 'switched-off' as const });
+    const p = createPhotoPipeline({ plan, runners: createPipelineRunners({ fileOf: () => null, gate: labelsOnly, halfDevelop: null }) });
+    p.add(photo('af'));
+    await settle();
+    assert.deepEqual(offered, [null], 'an AF point is not the subject\'s extent');
+
+    // With a detector, the labels wait for its box and are given it.
+    const log: string[] = [];
+    const runners = stubRunners(log);
+    const seen: unknown[] = [];
+    runners.labels = async (_picture, _signal, hints) => { log.push('labels'); seen.push(hints?.subject?.box ?? null); return []; };
+    const q = createPhotoPipeline({ plan, runners });
+    q.add(photo('det'));
+    await settle();
+    assert.ok(log.indexOf('boxes') < log.indexOf('labels'));
+    assert.deepEqual(seen, [{ x: 0.35, y: 0.35, w: 0.2, h: 0.2 }]);
+  } finally {
+    Object.assign(PACK_PROVIDERS, saved);
+  }
+});
+
+test('a small subject\'s species crop comes from the larger picture when there is one; a large subject stays on the preview', async () => {
+  const { speciesSource, SMALL_SPECIES_PX } = await import('./pipelineRunners');
+  const larger = async () => null;
+  const preview = { width: 512, height: 384, larger };
+  // A heron far off: 12 x 27 preview pixels.
+  assert.equal(speciesSource(preview, { x: 0.41, y: 0.54, w: 12 / 512, h: 27 / 384 }), true);
+  // A robin filling a third of the frame.
+  assert.equal(speciesSource(preview, { x: 0.2, y: 0.3, w: 0.25, h: 0.6 }), false);
+  // No larger picture offered: the preview it is.
+  assert.equal(speciesSource({ width: 512, height: 384 }, { x: 0.41, y: 0.54, w: 0.02, h: 0.07 }), false);
+  assert.equal(SMALL_SPECIES_PX, 64);
+});

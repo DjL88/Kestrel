@@ -6,6 +6,8 @@ export default defineConfig({
   // used here. They run against the dev server instead: `npm run test:e2e:dev` (playwright.dev.config.ts).
   testIgnore: [
     /(verified-asset-.*|v2-dev-.*)\.spec\.ts/,
+    // The real model packs are not in git; that spec has its own config (playwright.v3-packs.config.ts).
+    /v3-models-real\.spec\.ts/,
     // The golden-path scorecard (npm run golden-path) runs its own checks; they stay out of the required CI job.
     ...(process.env.KESTREL_GOLDEN_PATH ? [] : [/golden-path\.spec\.ts/]),
   ],

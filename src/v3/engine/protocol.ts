@@ -1,7 +1,7 @@
 /** Messages between the V3 engine and its workers. Types only. */
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { PhotoFraming } from '../../core/photoFraming';
-import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect } from '../contract';
+import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect, V3SubjectResult } from '../contract';
 import type { V3Hold } from './formats';
 import type { OutlineGrid } from '../../core/subjectMaskFusion';
 
@@ -116,6 +116,13 @@ export interface ExportJob {
   hold: V3Hold;
 }
 
+/**
+ * The pipeline's SAM 2.1 outline arrived after this photo's edit was analysed with the classical subject (Edit waits
+ * only a moment for it): find the subject again from the kept working copy with the outline, as `analyse` would have.
+ * Answers `outlined` (subject null when the outline was not usable here) or `missing` (no working copy kept).
+ */
+export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null }
+
 /** One file from an export job. */
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
 
@@ -129,7 +136,7 @@ export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean; 
  */
 export interface EditHostMessage { type: 'host'; nestedWorkers: boolean }
 
-export type EditJob = AnalyseJob | AdoptJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
+export type EditJob = AnalyseJob | AdoptJob | OutlineJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 
 export type EditReply =
   /** The worker has begun this job (its time limit starts now). `waitedMs`: how long it waited in the lane's queue. */
@@ -144,6 +151,8 @@ export type EditReply =
     working?: { buffer: ArrayBuffer; width: number; height: number; stage?: { buffer: ArrayBuffer; key: string } };
   }
   | { type: 'adopted'; job: number; id: string }
+  /** The subject from a late outline (`OutlineJob`) with its overlay, or null when the outline was not usable here. */
+  | { type: 'outlined'; job: number; id: string; subject: V3SubjectResult | null; mask: Blob | null }
   | { type: 'rendered'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; ms: number }
   | { type: 'encoded'; job: number; id: string; after: Blob }
   | {
