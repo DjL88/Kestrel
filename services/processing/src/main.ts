@@ -94,6 +94,7 @@ async function main() {
   const processor: Processor = {
     concurrency: workers, developer: native ? 'native' : 'wasm',
     get msPerMegapixel() { return pool.msPerMegapixel; },
+    get halfMsPerMegapixel() { return pool.halfMsPerMegapixel; },
     run: (header, original) => pool.run(header, original),
     ...(wasmReady ? { developHalf: (original: Uint8Array) => pool.developHalf(original) } : {}),
   };
@@ -103,6 +104,8 @@ async function main() {
     processor, token, maxInputBytes, directMaxBytes,
     allowedOrigins: (process.env.INFLIGHT_PROCESSING_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
     publicUrl: process.env.INFLIGHT_PROCESSING_PUBLIC_URL?.trim() || null,
+    // Cloud Run with --use-http2 (no 32 MiB request limit): cleartext HTTP/2 only.
+    http2: process.env.INFLIGHT_PROCESSING_HTTP2 === '1',
   });
   server.listen(port, host, () => console.log(
     `InFlight processing service listening on ${host}:${port}${token ? ' (token required)' : ''}: ${workers} at once, ${native ? `native develop (${threads} threads each)` : 'WebAssembly develop'}${wasmReady ? ', edit previews' : ''}${analyser ? `; analyse ${analyser.slots} at once` : ''}`,

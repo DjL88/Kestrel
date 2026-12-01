@@ -2303,6 +2303,7 @@ export const source = {
     role: {
       detector: 'Finds subjects',
       detectorTandem: 'Second subject finder',
+      eyes: "Animal eyes",
       mask: 'Subject mask',
       fineEdges: 'Fine subject edges',
       tapSelect: 'Tap to select',

@@ -47,6 +47,8 @@ export default defineConfig({
       VITE_GATE_MODEL_BYTES: '2303',
       VITE_SPECIES_MODEL_SHA256: '891885c192315b5925054678799193f1ef03bce4f5c0de520cc6c8b7a1637a7e',
       VITE_SPECIES_MODEL_BYTES: '2278',
+      // A stand-in Dropbox registration: tests/v3-cloud-sources.spec.ts answers its sign-in and API calls itself.
+      VITE_DROPBOX_PHOTOS_APP_KEY: 'test-dropbox-photos-app',
     },
     url: 'http://127.0.0.1:4173',
     // The command builds the app first. That alone takes 40-60s on the Windows laptop, so 60s (the default) is not enough.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AI_REVIEW_CONSENT_VERSION } from '../core/aiReview';
-import { askForReview, buildAiRequest, consentFor, destinationHost, normalisedOpenAiBaseUrl, readAiAnswer, staysOnThisComputer, AiReviewError, type AiProviderSettings } from './aiProviders';
+import { askForReview, testAiConnection, buildAiRequest, consentFor, destinationHost, normalisedOpenAiBaseUrl, readAiAnswer, staysOnThisComputer, AiReviewError, type AiProviderSettings } from './aiProviders';
 
 const answer = JSON.stringify({ summary: 'Natural colour.', points: [], suggestion: { warmth: -0.2 } });
 const local: AiProviderSettings = { kind: 'openai', key: '', model: 'llava', baseUrl: 'http://localhost:11434/v1', consent: null };
@@ -91,4 +91,25 @@ test('InFlight AI is offered only where this build has a control plane, and neve
   await assert.rejects(askForReview(inflight, AI_REVIEW_CONSENT_VERSION, 'Q', 'A', undefined, fetcher), AiReviewError);
   await assert.rejects(askForReview(agreed, AI_REVIEW_CONSENT_VERSION, 'Q', 'A', undefined, fetcher), AiReviewError);
   assert.equal(calls, 0);
+});
+
+test('Test connection lists models only: no photo, the key only in a header, a bad key said plainly', async () => {
+  const seen: { url: string; init?: RequestInit }[] = [];
+  const answer = (status: number) => (async (url: string | URL | Request, init?: RequestInit) => {
+    seen.push({ url: String(url), init });
+    return new Response(JSON.stringify({ data: [] }), { status });
+  }) as typeof fetch;
+  await testAiConnection({ kind: 'openai', key: 'sk-local', model: 'llava', baseUrl: 'http://localhost:11434/v1', consent: null }, undefined, answer(200));
+  assert.equal(seen[0].url, 'http://localhost:11434/v1/models');
+  assert.equal(seen[0].init?.method, 'GET');
+  assert.equal(seen[0].init?.body, undefined);
+  assert.equal((seen[0].init?.headers as Record<string, string>).authorization, 'Bearer sk-local');
+  await testAiConnection({ kind: 'anthropic', key: 'sk-ant', model: '', consent: null }, undefined, answer(200));
+  assert.equal(seen[1].url, 'https://api.anthropic.com/v1/models?limit=1');
+  assert.equal((seen[1].init?.headers as Record<string, string>)['x-api-key'], 'sk-ant');
+  assert.ok(!seen[1].url.includes('sk-ant'));
+  await assert.rejects(testAiConnection({ kind: 'anthropic', key: 'bad', model: '', consent: null }, undefined, answer(401)),
+    (error: unknown) => error instanceof AiReviewError && error.reason === 'key');
+  await assert.rejects(testAiConnection({ kind: 'gemini', key: '', model: '', consent: null }, undefined, answer(200)),
+    (error: unknown) => error instanceof AiReviewError && error.reason === 'setup');
 });

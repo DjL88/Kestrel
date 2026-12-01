@@ -36,6 +36,11 @@ export interface ProcessingOutput {
   longEdge: number | null;
   /** JPEG quality 0.5..1 (ignored for TIFF). */
   quality: number;
+  /**
+   * Sharpen for a screen after making it smaller, as the device does for its screen formats (src/v3/engine/formats.ts
+   * `sharpen`, src/core/outputSharpen.ts). Only with a longEdge smaller than the picture. Absent = no.
+   */
+  sharpen?: boolean;
 }
 
 /** A `develop` job always makes a full-size 16-bit TIFF. */
@@ -49,7 +54,7 @@ export function normaliseOutput(kind: ProcessingJobKind, output: Partial<Process
   const longEdge = typeof edge === 'number' && Number.isFinite(edge) && edge >= 16 ? Math.min(65_535, Math.round(edge)) : null;
   const q = output?.quality;
   const quality = typeof q === 'number' && Number.isFinite(q) ? Math.min(1, Math.max(0.5, q)) : 0.92;
-  return { format, longEdge, quality };
+  return { format, longEdge, quality, ...(output?.sharpen === true && longEdge !== null ? { sharpen: true } : {}) };
 }
 
 // ---------------------------------------------------------------- settings
@@ -120,6 +125,8 @@ export interface ProcessingServiceAbout {
   stages?: PipelineStage[];
   /** For `analyse`: the model ids it can run (licence-cleared on the service). */
   models?: string[];
+  /** Its own measured speed for a pipeline stage (ms per sensor megapixel), when it has done some. */
+  stageMsPerMegapixel?: Partial<Record<PipelineStage, number>>;
 }
 
 /** 2: framing in the request header, two-step uploads and results by signed address. */
@@ -140,6 +147,9 @@ export function parseServiceAbout(value: unknown): ProcessingServiceAbout | null
     service: 'inflight-processing', protocol: PROCESSING_PROTOCOL, kinds, maxInputBytes: v.maxInputBytes, keepsCopies: v.keepsCopies,
     concurrency, directMaxBytes, uploads: v.uploads === true, msPerMegapixel: ms,
     ...(Array.isArray(v.stages) ? { stages: PIPELINE_STAGES.filter((stage) => (v.stages as unknown[]).includes(stage)) } : {}),
+    ...(v.stageMsPerMegapixel && typeof v.stageMsPerMegapixel === 'object' ? { stageMsPerMegapixel: Object.fromEntries(PIPELINE_STAGES
+      .map((stage) => [stage, (v.stageMsPerMegapixel as Record<string, unknown>)[stage]] as const)
+      .filter((e): e is readonly [PipelineStage, number] => typeof e[1] === 'number' && Number.isFinite(e[1]) && e[1] > 0 && e[1] < 600_000)) } : {}),
     ...(Array.isArray(v.models) ? { models: (v.models as unknown[]).filter((m): m is string => typeof m === 'string' && /^[\w.:-]{1,80}$/.test(m)).slice(0, 32) } : {}),
   };
 }
@@ -453,6 +463,14 @@ export function receiptText(receipt: ProcessingReceipt): string {
  */
 export type PipelineStage = 'measure' | 'cull' | 'develop-half' | 'develop-full' | 'analyse' | 'export';
 export const PIPELINE_STAGES: readonly PipelineStage[] = ['measure', 'cull', 'develop-half', 'develop-full', 'analyse', 'export'];
+/**
+ * Stages that always run on this device, whatever a service lists: import and culling measure a ≤512 px preview with
+ * classical maths in tens of milliseconds, less than sending it would take. No switch in Settings can send them, so the
+ * router answers `stage-off` for them before it looks at the connection or the service.
+ */
+export const DEVICE_ONLY_STAGES: ReadonlySet<PipelineStage> = new Set<PipelineStage>(['measure', 'cull']);
+/** The stages that may run on the processing service (V3's cloud contract): every stage but `DEVICE_ONLY_STAGES`. */
+export const CLOUD_CAPABLE_STAGES: readonly PipelineStage[] = PIPELINE_STAGES.filter((stage) => !DEVICE_ONLY_STAGES.has(stage));
 
 /** What the connectivity provider (src/providers/connectivity.ts) knows right now. */
 export interface ConnectionState {
@@ -549,7 +567,7 @@ export function serviceOffers(service: ProcessingServiceAbout | null, stage: Pip
 
 /**
  * Where one item of one stage runs. Pure. The cloud is chosen only when every one of these holds, in this order:
- * cloud processing on with an address; this stage switched on; a network and a service not known to be unreachable; a
+ * cloud processing on with an address; this stage may use the cloud at all (never `measure` or `cull`) and is switched on; a network and a service not known to be unreachable; a
  * consent that covers the item; the service offers the stage (and, for `analyse`, the model); the item can go (RAW stages
  * take RAW files within the service's size limit); and it is estimated clearly faster, sending and receiving included
  * (`breakEven`'s margin, the same rule as cloud saves). The photo on screen also needs a service that answered recently,
@@ -559,7 +577,7 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const here = (reason: RouteReason, deviceMs: number | null = null, cloudMs: number | null = null): StageRoute => ({ place: 'device', reason, deviceMs, cloudMs, timeoutMs: null });
   const { settings, service, connection } = context;
   if (!settings.cloudEnabled || !settings.endpoint) return here('off');
-  if (context.stages[stage] !== true) return here('stage-off');
+  if (DEVICE_ONLY_STAGES.has(stage) || context.stages[stage] !== true) return here('stage-off');
   // The connection first: a photo that could not have gone anyway says so, rather than "not confirmed".
   if (!connection.online) return here('offline');
   if (connection.service === 'unreachable') return here('unreachable');
@@ -575,7 +593,9 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const side = Math.round(Math.sqrt(mp * 1e6));
   const serviceRate = stage === 'analyse'
     ? (context.serviceMsPerMegapixel && context.serviceMsPerMegapixel > 0 ? context.serviceMsPerMegapixel : DEFAULT_SERVICE_ANALYSE_MS_PER_MEGAPIXEL)
-    : (service.msPerMegapixel ?? DEFAULT_SERVICE_MS_PER_MEGAPIXEL) * STAGE_SERVICE_FACTOR[stage];
+    : service.stageMsPerMegapixel?.[stage] ?? (service.msPerMegapixel ?? DEFAULT_SERVICE_MS_PER_MEGAPIXEL) * STAGE_SERVICE_FACTOR[stage];
+  const rateMeasured = stage === 'analyse' ? !!(context.serviceMsPerMegapixel && context.serviceMsPerMegapixel > 0)
+    : service.stageMsPerMegapixel?.[stage] !== undefined || (KIND_FOR_STAGE[stage] !== undefined && service.msPerMegapixel !== null);
   const back = STAGE_RETURN_BYTES_PER_MEGAPIXEL[stage];
   // One item, or as many copies as the service would work on at once, so the estimate is per item either way.
   const lanes = item.onScreen ? 1 : Math.max(1, Math.min(service.concurrency, Math.floor(context.batch ?? 1)));
@@ -598,8 +618,15 @@ export function routeStage(stage: PipelineStage, item: RouteItem, context: Route
   const deviceMs = Math.round(estimate.deviceMs / lanes);
   if (item.onScreen && connection.service !== 'reachable') return here('on-screen', deviceMs, cloudMs);
   if (!(cloudMs < deviceMs * CLOUD_MARGIN)) return here(item.onScreen ? 'on-screen' : 'slower', deviceMs, cloudMs);
-  // The photo on screen gives the cloud only as long as this device would take; anything else three times the estimate.
-  const timeoutMs = item.onScreen ? Math.max(1_000, deviceMs) : Math.max(MIN_CLOUD_TIMEOUT_MS, cloudMs * 3);
+  // The photo on screen gives the cloud only as long as this device would take. Anything else gets three times what ONE
+  // photo takes there (sending, the service's own time and the answer, not the per-photo share of a batch), times the
+  // photos ahead of it in the service's queue; and, while the service has not measured this stage yet, never less than
+  // twice what this device would take, so a cautious estimate cannot make every attempt give up.
+  const oneMs = (item.bytes / up) * 1000 + mp * serviceRate + (back === null ? (mp * 1e6 * 0.4 / down) * 1000 : (mp * back / down) * 1000);
+  const queued = Math.min(4, Math.max(1, Math.ceil((context.batch ?? 1) / Math.max(1, service.concurrency))));
+  const timeoutMs = item.onScreen
+    ? Math.max(1_000, deviceMs)
+    : Math.round(Math.max(MIN_CLOUD_TIMEOUT_MS, oneMs * 3 * queued, rateMeasured ? 0 : deviceMs * 2));
   return { place: 'cloud', reason: 'faster', deviceMs, cloudMs, timeoutMs };
 }
 
@@ -651,6 +678,24 @@ export function stageConsentText(stage: 'develop-half' | 'analyse', files: numbe
     'Only these photos are sent, and only when that is estimated quicker; file names and your other photos stay on this device.',
     'Your originals are never changed.',
     'The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+  ].join(' ');
+}
+
+/** The stages a person can give a standing "always" for. */
+export type ConsentStage = 'develop-half' | 'analyse' | 'export';
+
+/**
+ * The words of a standing "always" for one stage at one address: what it sends, where, and how to take it back. It
+ * never claims more than the stage sends (originals for edit previews and saves, a small preview for subject models).
+ */
+export function standingConsentText(stage: ConsentStage, host: string): string {
+  const what = stage === 'develop-half' ? 'the original RAW files of your picks, to make their edit previews'
+    : stage === 'export' ? 'the original RAW files of your saves, to make the saved files'
+    : 'a small preview of each photo (never the RAW), for subject models';
+  return [
+    `Always send ${what}, to the InFlight processing service at ${host}, whenever that is estimated quicker, without asking each time.`,
+    'Your originals are never changed. The service is built to delete each file when the job ends; it keeps no copies. InFlight cannot check that for itself.',
+    'This lasts until you revoke it in Settings › Cloud processing. A different service address asks again.',
   ].join(' ');
 }
 

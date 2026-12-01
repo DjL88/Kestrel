@@ -7,6 +7,9 @@
  *   npm run bench:v3 -- --compare origin/main HEAD     two commits side by side (git worktrees, built separately)
  *   npm run bench:v3 -- --no-build --base-url http://127.0.0.1:4173   time an app that is already served
  *   npm run bench:v3 -- --headed --channel chrome      watch it, in installed Chrome rather than Playwright's Chromium
+ *   npm run bench:v3 -- --import 500,2000 --reload 0.5 import scale (ROADMAP P0.2): half NEF links, half drawn JPEGs; arrow keys
+ *                                                      and clicks throughout; reload when half of the largest is measured
+ *                                                      and check every decision and edit came back on the same file
  *
  * The photo is the CC0 Nikon Z 8 lossless NEF from raw.pixls.us (`node scripts/fetch-raw-samples.mjs --raw-gate`), or any
  * file passed with --raw. Batches use hard links (or copies) of that one file under bench-v3/files: nothing is
@@ -26,8 +29,11 @@ const flag = (name) => argv.includes(`--${name}`);
 const opt = (name, fallback) => { const i = argv.indexOf(`--${name}`); return i >= 0 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback; };
 
 const raw = resolve(opt('raw', join(root, 'raw-samples/Nikon_Z8_raw_14_bit_lossless_compression.NEF')));
-const counts = opt('counts', '1,8,24').split(',').map(Number).filter((n) => n > 0);
-const batch = Number(opt('batch', '8'));
+const imports = opt('import', '').split(',').map(Number).filter((n) => n > 0);
+// With --import alone, only the import-scale run (add --counts or --batch for the rest).
+const counts = opt('counts', imports.length ? '' : '1,8,24').split(',').map(Number).filter((n) => n > 0);
+const batch = Number(opt('batch', imports.length ? '0' : '8'));
+const reload = opt('reload', imports.length ? '0.5' : '');
 const outDir = resolve(opt('out', join(root, 'bench-v3')));
 const compareAt = argv.indexOf('--compare');
 const compare = compareAt >= 0 ? [argv[compareAt + 1], argv[compareAt + 2]] : null;
@@ -76,12 +82,13 @@ async function benchCheckout(cwd, label) {
   const baseUrl = opt('base-url', null);
   if (!baseUrl && !flag('no-build')) run(npm, ['run', 'build'], cwd);
   const server = baseUrl ? { url: baseUrl, stop: () => {} } : await serve(cwd);
-  const files = makeFiles(Math.max(...counts, batch, 1));
+  const files = makeFiles(Math.max(...counts, batch, 0));
   const json = join(outDir, `${label}.json`);
   rmSync(json, { force: true });
   try {
     runSoft(npx, ['playwright', 'test', '-c', join(root, 'playwright.bench.config.ts')], root, {
       BENCH_BASE_URL: server.url, BENCH_FILES: JSON.stringify(files), BENCH_COUNTS: counts.join(','), BENCH_BATCH: String(batch), BENCH_OUT: json,
+      BENCH_IMPORT: imports.join(','), BENCH_RELOAD: reload, BENCH_RAW: raw, BENCH_SCALE_DIR: join(outDir, 'scale'),
       BENCH_HEADED: flag('headed') ? '1' : '', BENCH_CHANNEL: opt('channel', ''),
     });
   } finally { server.stop(); }
@@ -123,6 +130,22 @@ function rows(r) {
     out.push(['Edit → Exact RAW', `${s(one.exactRawMs)}${one.exactSource ? ` (${one.exactSource})` : ''}`]);
     out.push(['100% → detail done', `${s(one.detailMs)}${one.detailTiles ? ` (${one.detailTiles} tiles)` : ''}`]);
     out.push(['Save this photo (full size)', `${s(one.exportMs)} · ${one.exportFiles} file(s), ${mb(one.exportBytes)}${one.exportSha256 ? `, sha ${one.exportSha256}` : ''}`]);
+  }
+  for (const sc of r.importScale ?? []) {
+    const n = `${sc.files} files (${sc.raws} NEF, ${sc.jpegs} JPEG)`;
+    out.push([`Import ${n} → first tile`, s(sc.firstTileMs)]);
+    out.push([`Import ${sc.files} → all tiles`, s(sc.allTilesMs)]);
+    out.push([`Import ${sc.files} → all measured`, s(sc.allMeasuredMs)]);
+    out.push([`Import ${sc.files}: input delay p90 / max`, sc.inputEvents ? `${sc.inputDelayP90Ms} / ${sc.inputDelayMaxMs} ms over ${sc.inputEvents} key and pointer events` : '—']);
+    out.push([`Import ${sc.files}: long tasks over 50 ms`, `${sc.longTasksOver50}, longest ${sc.longestTaskMs ?? '—'} ms`]);
+    out.push([`Import ${sc.files}: memory peak`, `browser ${sc.browserRssPeakMb ?? '—'} MB, page heap ${sc.pageHeapPeakMb ?? '—'} MB`]);
+  }
+  const rl = r.importReload;
+  if (rl) {
+    out.push([`Reload at ${rl.reloadedAt} of ${rl.files} measured, same files added again → all measured`, s(rl.allMeasuredAgainMs)]);
+    if (rl.keptMeasures !== undefined) out.push(['Reload: measures kept from before (not measured again)', `${rl.keptMeasures ?? '?'} of ${rl.files}`]);
+    if (rl.reopenAllMeasuredMs !== undefined) out.push([`Reopen with all ${rl.files} measured before, same files added again → all measured`, `${s(rl.reopenAllMeasuredMs)} (kept ${rl.reopenKeptMeasures ?? '?'})`]);
+    out.push(['Reload: decisions / ratings / edits back', `${rl.decisionsKept}/${rl.decided} · ${rl.ratingsKept}/${rl.rated} · ${rl.editsKept}/${rl.editsAsked}; on a wrong file: ${rl.wrongFile}`]);
   }
   const b = r.batch;
   if (b) {

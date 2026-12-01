@@ -22,6 +22,8 @@ export const it: AreaTranslation<typeof source> = {
   key: 'Chiave API',
   keyOptional: 'Chiave API (lascia vuoto per un modello su questo computer)',
   keyHint: 'Conservata solo su questo dispositivo. Mai inclusa in un backup del progetto.',
+  keyKeychain: 'Conservata nel portachiavi di sistema di questo dispositivo. Mai inclusa in un backup del progetto.',
+  keySession: 'Conservata solo finché non chiudi questa scheda o l’app, poi dovrai digitarla di nuovo. L’app desktop la conserva invece nel portachiavi di sistema. Mai inclusa in un backup del progetto.',
   model: 'Modello',
   modelAuto: 'Lascia vuoto per scegliere automaticamente un modello adatto.',
   modelNeeded: 'Scrivi il nome del modello come lo mostra il tuo fornitore.',

@@ -137,6 +137,49 @@ export function gradientRms(y: Float32Array, w: number, h: number): number {
   return n ? Math.sqrt(sum / n) : 0;
 }
 
+/** Local range (max − min) over a (2r+1) x (2r+1) window, edges clamped. */
+export function localRange(y: Float32Array, w: number, h: number, r: number): Float32Array {
+  const out = new Float32Array(w * h);
+  for (let row = 0; row < h; row += 1) {
+    for (let col = 0; col < w; col += 1) {
+      let lo = Infinity, hi = -Infinity;
+      for (let dy = -r; dy <= r; dy += 1) {
+        const yy = Math.min(h - 1, Math.max(0, row + dy));
+        for (let dx = -r; dx <= r; dx += 1) {
+          const v = y[yy * w + Math.min(w - 1, Math.max(0, col + dx))];
+          if (v < lo) lo = v; if (v > hi) hi = v;
+        }
+      }
+      out[row * w + col] = hi - lo;
+    }
+  }
+  return out;
+}
+
+/** Where the 9 x 9 neighbourhood counts as texture (display luminance range, 0..1), for the posterisation measure. */
+export const POSTER_TEXTURE = 0.1;
+/** A pixel whose 3 x 3 neighbourhood spans less than this (about 3 levels of 255) is flat. */
+export const POSTER_FLAT = 0.012;
+
+/**
+ * Posterisation: the share of textured pixels (9 x 9 range at least POSTER_TEXTURE) whose 3 x 3 neighbourhood is flat.
+ * Sharpening clamped hard to the neighbourhood's range pins neighbours to the same value: flat patches inside foliage
+ * with crisp outlines (the "painted" look), which the Laplacian detail ratio scores as more detail, not less.
+ */
+export function flatInTexture(y: Float32Array, w: number, h: number): number {
+  const r9 = localRange(y, w, h, 4), r3 = localRange(y, w, h, 1);
+  let textured = 0, flat = 0;
+  for (let row = 4; row < h - 4; row += 1) {
+    for (let col = 4; col < w - 4; col += 1) {
+      const i = row * w + col;
+      if (r9[i] < POSTER_TEXTURE) continue;
+      textured += 1;
+      if (r3[i] < POSTER_FLAT) flat += 1;
+    }
+  }
+  return textured ? flat / textured : 0;
+}
+
 /** A (2r+1) x (2r+1) box blur, edges clamped. */
 export function boxBlur(y: Float32Array, w: number, h: number, r: number): Float32Array {
   const tmp = new Float32Array(y.length), out = new Float32Array(y.length);
@@ -312,7 +355,7 @@ export function refineCrop(developed: Picture, camera: Picture, mapping: Mapping
   return best;
 }
 
-export interface DetailCrop { x: number; y: number; size: number; ratio: number; gradientRatio: number; ncc: number; offsetX: number; offsetY: number }
+export interface DetailCrop { x: number; y: number; size: number; ratio: number; gradientRatio: number; ncc: number; offsetX: number; offsetY: number; flatKestrel: number; flatCamera: number }
 export interface NoiseTile { x: number; y: number; size: number; kestrel: number; camera: number }
 
 const geomean = (values: number[]) => (values.length ? Math.exp(values.reduce((s, v) => s + Math.log(Math.max(v, 1e-9)), 0) / values.length) : 0);
@@ -364,7 +407,11 @@ export function pickFlatTiles(tiles: TileStat[], count: number, tile = 64, spaci
   return chosen;
 }
 
-export interface DetailResult { ratio: number; gradientRatio: number; crops: DetailCrop[] }
+export interface DetailResult {
+  ratio: number; gradientRatio: number; crops: DetailCrop[];
+  /** Posterisation: Kestrel's flat-in-texture share over the camera JPEG's, on the same crops (1 = as flat as the camera). */
+  flatRatio: number; flatKestrel: number; flatCamera: number;
+}
 export interface NoiseResult { ratio: number; kestrelSigma8: number; cameraSigma8: number; tiles: NoiseTile[] }
 
 export function measureDetail(developed: Picture, camera: Picture, mapping: Mapping, windows: { x: number; y: number; size: number }[]): DetailResult {
@@ -378,10 +425,24 @@ export function measureDetail(developed: Picture, camera: Picture, mapping: Mapp
       gradientRatio: gradientRms(ky, w.size, w.size) / Math.max(1e-9, gradientRms(cy, w.size, w.size)),
       ncc: refined.ncc,
       offsetX: refined.mapping.offsetX, offsetY: refined.mapping.offsetY,
+      flatKestrel: flatInTexture(ky, w.size, w.size), flatCamera: flatInTexture(cy, w.size, w.size),
     };
   });
-  return { ratio: geomean(crops.map(c => c.ratio)), gradientRatio: geomean(crops.map(c => c.gradientRatio)), crops };
+  const mean = (v: number[]) => (v.length ? v.reduce((a, b) => a + b, 0) / v.length : 0);
+  const flatKestrel = mean(crops.map(c => c.flatKestrel)), flatCamera = mean(crops.map(c => c.flatCamera));
+  return {
+    ratio: geomean(crops.map(c => c.ratio)), gradientRatio: geomean(crops.map(c => c.gradientRatio)), crops,
+    flatRatio: flatKestrel / Math.max(1e-4, flatCamera), flatKestrel, flatCamera,
+  };
 }
+
+/**
+ * The noise an 8-bit picture has from its rounding alone: a uniform error of up to half a level, sigma 1/sqrt(12) of a
+ * level (0.29 / 255). Neither picture is counted as quieter than this, so a camera JPEG whose sky was smoothed below its
+ * own rounding (sigma 0.09 / 255 on the CC0 Z5 II samples) does not turn an invisible difference into "3.7 times the
+ * camera's noise" (captain's decision, 1 Dec 2026).
+ */
+export const QUANTISATION_SIGMA = 1 / Math.sqrt(12) / 255;
 
 export function measureNoise(developed: Picture, camera: Picture, mapping: Mapping, flat: { x: number; y: number }[], size: number): NoiseResult {
   const tiles: NoiseTile[] = flat.map(t => ({
@@ -392,7 +453,7 @@ export function measureNoise(developed: Picture, camera: Picture, mapping: Mappi
   const k = tiles.map(t => t.kestrel), c = tiles.map(t => t.camera);
   const median = (v: number[]) => { const s = [...v].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0; };
   return {
-    ratio: geomean(tiles.map(t => t.kestrel / Math.max(1e-6, t.camera))),
+    ratio: geomean(tiles.map(t => Math.max(QUANTISATION_SIGMA, t.kestrel) / Math.max(QUANTISATION_SIGMA, t.camera))),
     kestrelSigma8: median(k) * 255,
     cameraSigma8: median(c) * 255,
     tiles,

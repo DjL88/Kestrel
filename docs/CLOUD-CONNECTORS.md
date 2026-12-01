@@ -35,6 +35,13 @@ Where the ids go (26 Nov 2026): desktop installers read them from `.env.local` o
    platform *Single-page application*, redirect URI as above. API permissions: Microsoft Graph delegated `Files.ReadWrite.AppFolder`,
    `offline_access`. Copy **Application (client) ID** → `VITE_ONEDRIVE_CLIENT_ID`.
 
+4. **V3 Add: open photos where they are (read only).** Dropbox never lets an app change its access type, so the App-folder
+   app above cannot list a person's photos. Create a **second** Dropbox app: *Scoped access* → **Full Dropbox**. Tick only
+   `files.metadata.read`, `files.content.read` and `account_info.read`; add the same redirect URIs. Copy its App key →
+   `VITE_DROPBOX_PHOTOS_APP_KEY` (GitHub variable for releases, `_DROPBOX_PHOTOS_APP_KEY` for the V2Proto image). For
+   OneDrive, add Microsoft Graph delegated **`Files.Read`** to the app in step 3 (no new id). Code:
+   `src/core/cloudPhotoSource.ts`, `src/providers/cloudPhotoSources.ts`; tokens use the same on-device store.
+
 Put the ids in the build environment (see `.env.example`). Each id switches on that provider's button; absent ids leave it listed but off.
 
 ## Registration status (21 Nov 2026, corrected 26 Nov 2026)

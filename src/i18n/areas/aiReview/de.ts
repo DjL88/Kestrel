@@ -22,6 +22,8 @@ export const de: AreaTranslation<typeof source> = {
   key: 'API-Schlüssel',
   keyOptional: 'API-Schlüssel (leer lassen für ein Modell auf diesem Computer)',
   keyHint: 'Wird nur auf diesem Gerät gespeichert. Nie Teil einer Projektsicherung.',
+  keyKeychain: 'Wird im Schlüsselbund Ihres Systems auf diesem Gerät gespeichert. Nie Teil einer Projektsicherung.',
+  keySession: 'Wird nur gespeichert, bis Sie diesen Tab oder die App schließen; danach geben Sie ihn erneut ein. Die Desktop-App speichert ihn stattdessen im Schlüsselbund Ihres Systems. Nie Teil einer Projektsicherung.',
   model: 'Modell',
   modelAuto: 'Leer lassen, um automatisch ein passendes Modell zu wählen.',
   modelNeeded: 'Geben Sie den Namen des Modells so ein, wie Ihr Anbieter ihn anzeigt.',

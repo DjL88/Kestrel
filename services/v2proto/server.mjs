@@ -33,28 +33,49 @@ const rootPath = '/V2Proto';
 const lifetime = 12 * 60 * 60 * 1000;
 const mime = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.woff2': 'font/woff2', '.wasm': 'application/wasm', '.ico': 'image/x-icon', '.onnx': 'application/octet-stream', '.webmanifest': 'application/manifest+json' };
 const keysCache = { until: 0, keys: [] };
+// Google's signing keys. A loopback override exists only so the tests can sign their own tokens; any other value is ignored.
+const certsUrl = /^http:\/\/127\.0\.0\.1:\d+\/[\w./-]*$/.test(process.env.V2PROTO_TEST_GOOGLE_CERTS_URL || '')
+  ? process.env.V2PROTO_TEST_GOOGLE_CERTS_URL : 'https://www.googleapis.com/oauth2/v3/certs';
+// Single sign-on hand-off (owner, 1 Dec 2026): the Google credential that opened the gate, kept in memory for the app to
+// sign in with once. Keyed by the gate session's nonce, taken by the first request, gone after five minutes or on sign-out.
+// Never logged, never in a URL, never in the cookie.
+const handOffLifetime = 5 * 60 * 1000;
+const handOffs = new Map();
+function keepHandOff(nonce, email, credential) {
+  const now = Date.now();
+  for (const [key, item] of handOffs) if (item.expires <= now) handOffs.delete(key);
+  if (handOffs.size >= 100) handOffs.delete(handOffs.keys().next().value);
+  handOffs.set(nonce, { email, credential, expires: now + handOffLifetime });
+}
+function takeHandOff(nonce) {
+  const item = handOffs.get(nonce);
+  handOffs.delete(nonce);
+  return item && item.expires > Date.now() ? item.credential : null;
+}
 const sign = value => createHmac('sha256', secret).update(value).digest('base64url');
-function sessionToken(email) {
-  const payload = Buffer.from(JSON.stringify({ email, expires: Date.now() + lifetime, nonce: randomBytes(12).toString('hex') })).toString('base64url');
+function sessionToken(email, nonce) {
+  const payload = Buffer.from(JSON.stringify({ email, expires: Date.now() + lifetime, nonce })).toString('base64url');
   return payload + '.' + sign(payload);
 }
+/** The signed-in owner's session ({ email, nonce }), or null. */
 function activeSession(request) {
   const match = /(?:^|;\s*)__session=([^;]+)/.exec(request.headers.cookie || '');
-  if (!match) return false;
+  if (!match) return null;
   const [data, signature, extra] = match[1].split('.');
-  if (!data || !signature || extra) return false;
+  if (!data || !signature || extra) return null;
   const expected = Buffer.from(sign(data));
   const received = Buffer.from(signature);
-  if (expected.length !== received.length || !timingSafeEqual(expected, received)) return false;
+  if (expected.length !== received.length || !timingSafeEqual(expected, received)) return null;
   try {
     const decoded = JSON.parse(Buffer.from(data, 'base64url').toString());
-    return typeof decoded.expires === 'number' && decoded.expires > Date.now() &&
+    const ok = typeof decoded.expires === 'number' && decoded.expires > Date.now() &&
       typeof decoded.email === 'string' && owners.has(decoded.email);
-  } catch { return false; }
+    return ok ? { email: decoded.email, nonce: typeof decoded.nonce === 'string' ? decoded.nonce : '' } : null;
+  } catch { return null; }
 }
 async function googleKeys() {
   if (keysCache.until > Date.now()) return keysCache.keys;
-  const response = await fetch('https://www.googleapis.com/oauth2/v3/certs', { signal: AbortSignal.timeout(5000) });
+  const response = await fetch(certsUrl, { signal: AbortSignal.timeout(5000) });
   if (!response.ok) throw new Error('Could not verify Google keys');
   const body = await response.json();
   if (!Array.isArray(body.keys)) throw new Error('Invalid Google keys');
@@ -96,7 +117,8 @@ function safeReturnPath(pathname, search) {
   try { decoded = decodeURIComponent(pathname); } catch { return defaultReturn; }
   if (/[\\\u0000-\u001f\u007f]/.test(decoded) || decoded.includes('//')) return defaultReturn;
   if (decoded.split('/').some(part => part === '.' || part === '..')) return defaultReturn;
-  if ([rootPath + '/session', rootPath + '/signout'].includes(decoded.replace(/\/+$/, ''))) return defaultReturn;
+  const bare = decoded.replace(/\/+$/, '');
+  if (bare === rootPath + '/signout' || bare === rootPath + '/session' || bare.startsWith(rootPath + '/session/')) return defaultReturn;
   const query = typeof search === 'string' && search.length <= 256 && /^\?[A-Za-z0-9._~=&%+-]+$/.test(search) ? search : '';
   return (pathname === rootPath ? defaultReturn : pathname) + query;
 }
@@ -118,17 +140,32 @@ const server = createServer(async (req, res) => {
       const { credential } = JSON.parse(Buffer.concat(chunks).toString());
       const owner = await verifiedOwnerIdToken(credential);
       if (!owner) { send(res, 403, 'Not authorised'); return; }
-      send(res, 200, 'OK', 'text/plain; charset=utf-8', { 'Set-Cookie': '__session=' + sessionToken(owner) + '; Path=/V2Proto; Max-Age=43200; Secure; HttpOnly; SameSite=Lax' });
+      const nonce = randomBytes(12).toString('hex');
+      keepHandOff(nonce, owner, credential);
+      send(res, 200, 'OK', 'text/plain; charset=utf-8', { 'Set-Cookie': '__session=' + sessionToken(owner, nonce) + '; Path=/V2Proto; Max-Age=43200; Secure; HttpOnly; SameSite=Lax' });
     } catch { send(res, 403, 'Not authorised'); }
     return;
   }
+  if (pathname === rootPath + '/session/google-credential') {
+    // The app asks once, from this site only, with the gate's cookie. It gets the owner's email (to offer "Continue as")
+    // and, the first time only, the Google credential the gate verified, to sign in to the app's own account with.
+    if (req.method !== 'POST') { send(res, 405, 'Method not allowed'); return; }
+    if (!allowedOrigins.has(req.headers.origin)) { send(res, 403, 'Forbidden'); return; }
+    const session = activeSession(req);
+    if (!session) { send(res, 401, 'Sign in required'); return; }
+    const credential = session.nonce ? takeHandOff(session.nonce) : null;
+    send(res, 200, JSON.stringify({ email: session.email, credential }), 'application/json');
+    return;
+  }
   if (req.method !== 'GET' && req.method !== 'HEAD') { send(res, 405, 'Method not allowed'); return; }
-  if (!activeSession(req)) {
+  const session = activeSession(req);
+  if (!session) {
     if (pathname.startsWith(rootPath + '/assets/') || pathname.startsWith(rootPath + '/models/')) { send(res, 401, 'Sign in required'); return; }
     send(res, 200, req.method === 'HEAD' ? '' : signInPage(safeReturnPath(pathname, url.search)), 'text/html; charset=utf-8', { 'Content-Security-Policy': "default-src 'none'; script-src 'unsafe-inline' https://accounts.google.com; frame-src https://accounts.google.com; connect-src 'self' https://accounts.google.com; style-src 'unsafe-inline'; img-src https: data:; frame-ancestors 'none'" });
     return;
   }
   if (pathname === rootPath + '/signout') {
+    if (session.nonce) handOffs.delete(session.nonce);
     send(res, 302, '', 'text/plain; charset=utf-8', { Location: '/V2Proto/', 'Set-Cookie': '__session=; Path=/V2Proto; Max-Age=0; Secure; HttpOnly; SameSite=Lax' });
     return;
   }

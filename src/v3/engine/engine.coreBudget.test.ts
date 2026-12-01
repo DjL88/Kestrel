@@ -150,3 +150,31 @@ test('the desktop app\'s own core count is used over the web view\'s capped one'
   engine.dispose();
   delete g.window;
 });
+
+test('desktop: available memory is measured again while work runs, and the develop pool follows it (80 % at most)', async () => {
+  // 16 cores, the desktop app (native develops: at most 2 at once on 12+ cores); another app later takes most of the
+  // memory: the pool drops to one develop at a time (slower, never out of memory), then grows again when it is back.
+  Object.defineProperty(globalThis, 'navigator', { value: { hardwareConcurrency: 16, userAgent: 'Macintosh' }, configurable: true });
+  let available = 20e9;
+  let samples = 0;
+  g.window = { __TAURI_INTERNALS__: { invoke: async (cmd: string) => {
+    if (cmd === 'resource_sample') { samples += 1; return { cpu: null, availableMemoryBytes: available, cores: 16 }; }
+    throw new Error(`no ${cmd} here`);
+  } } };
+  const { createV3Engine } = await import('./engine');
+  const engine = createV3Engine();
+  // A save running (nothing importing): the edit/export lane has the cores, so memory decides.
+  let finish!: () => void;
+  engine.startTask({ kind: 'video', name: 'Video', total: 1, run: () => new Promise((resolve) => { finish = () => resolve({ failed: [] }); }) });
+  await settle(() => (engine.developPool()?.size ?? 0) >= 2);
+  assert.equal(engine.developPool()?.memoryFrom, 'measured');
+  const before = samples;
+  available = 4e9; // 80 % of 4 GB is less than one more develop (about 3.54 GB)
+  await settle(() => engine.developPool()?.size === 1, 8000);
+  assert.ok(samples > before, 'measured again while the save runs');
+  available = 12e9; // memory comes back
+  await settle(() => engine.developPool()?.size === 2, 8000);
+  finish();
+  engine.dispose();
+  delete g.window;
+});

@@ -101,6 +101,18 @@ export function laneFor(cls: JobClass, forPhotoOnScreen: boolean): Lane {
   return 'foreground';
 }
 
+/**
+ * The lane for one export file, given the jobs each lane is still running or holding. Exports belong on the background
+ * lane, unless it is still busy with the pick queue's edits while the foreground lane is idle: a worker runs one job at a
+ * time, so the file the person asked for would wait for that edit after its own full-size slot was granted (a phone save
+ * took 12.9 s during "Editing your best", release-candidate walkthrough, 1 Dec 2026). Both lanes run the same worker, so
+ * the file is the same, byte for byte. Hand-overs of finished working copies ('adopt', a few milliseconds) count as idle.
+ */
+export function exportLaneFor(foreground: readonly JobClass[], background: readonly JobClass[]): Lane {
+  const foregroundIdle = foreground.every((cls) => cls === 'adopt');
+  return background.length > 0 && foregroundIdle ? 'foreground' : 'background';
+}
+
 /** Interaction state for the drag pause. */
 export interface DragState { active: boolean; endedAt: number }
 

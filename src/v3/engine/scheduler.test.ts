@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, FOCUS_YIELD_MAX_MS, idleDrag, LaneQueue, laneFor, prefetchOrder, yieldToFocus } from './scheduler';
+import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, exportLaneFor, FOCUS_YIELD_MAX_MS, idleDrag, LaneQueue, laneFor, prefetchOrder, yieldToFocus } from './scheduler';
 
 test('a render is never served behind an analyse or an export, and an export goes before the pick queue\'s analyses', () => {
   const q = new LaneQueue<string>();
@@ -95,4 +95,16 @@ test('the batch auto edit yields to the photo on screen while it is being prepar
   assert.equal(yieldToFocus({ status: 'ready', renderState: 'exact', afterUrl: 'blob:x' }, 100), false, 'drawn exactly: the batch goes on');
   assert.equal(yieldToFocus({ status: 'none', renderState: 'preview', afterUrl: null }, 100), false, 'a photo not opened yet does not hold it');
   assert.equal(yieldToFocus({ status: 'developing' }, FOCUS_YIELD_MAX_MS), false, 'bounded: a render that never lands cannot stop the batch');
+});
+
+test('an export file goes to the idle lane when the background lane is still editing picks', () => {
+  // Nothing running: exports keep to the background lane.
+  assert.equal(exportLaneFor([], []), 'background');
+  // The pick queue's edit is running in the background lane and nothing is being drawn: the idle foreground lane.
+  assert.equal(exportLaneFor([], ['analyse']), 'foreground');
+  // A finished pick's working copy being handed over is a few milliseconds: still idle.
+  assert.equal(exportLaneFor(['adopt'], ['analyse']), 'foreground');
+  // The photo on screen is being drawn: its renders are never put behind an export.
+  assert.equal(exportLaneFor(['render'], ['analyse']), 'background');
+  assert.equal(exportLaneFor(['adopt', 'tile'], ['export']), 'background');
 });

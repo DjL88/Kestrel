@@ -38,8 +38,12 @@ export const BANNED_MODULES: { why: string; pattern: RegExp }[] = [
 ];
 /** String literals that would fetch a model. */
 const BANNED_STRINGS = ['/models/', '.onnx'];
-/** The licence registry is a record, not a model: the gate reads it (src/core/licenceRegistry.ts). */
-const ALLOWED_STRINGS = /^(\.\.\/)+models\/licences\.json$/;
+/**
+ * The licence registry is a record, not a model: the gate reads it (src/core/licenceRegistry.ts). And the Gemini REST
+ * path for the person's own AI (Settings › Your own AI, BYO key): a remote provider's API, called only after the
+ * person's own agreement, never a weight file.
+ */
+const ALLOWED_STRINGS = /^((\.\.\/)+models\/licences\.json|\$\{GEMINI(_BASE)?\}\/models\/\$\{encodeURIComponent\(model\)\}:generateContent)$/;
 
 export function bannedReason(modulePath: string): string | null {
   const path = modulePath.split(sep).join('/');

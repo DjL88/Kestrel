@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  routeStage, serviceOffers, tallyText, emptyTally, parseServiceAbout, PIPELINE_STAGES,
+  routeStage, serviceOffers, tallyText, emptyTally, parseServiceAbout, PIPELINE_STAGES, CLOUD_CAPABLE_STAGES, DEVICE_ONLY_STAGES,
   type ProcessingServiceAbout, type RouteContext, type RouteItem, type PipelineStage,
 } from './processingTarget';
 
@@ -35,7 +35,8 @@ test('every reason to stay on this device, in order', () => {
     ['unreachable', 'develop-half', raw, { connection: { online: true, service: 'unreachable' } }],
     ['no-consent', 'develop-half', raw, { consent: false }],
     ['no-service', 'develop-half', raw, { service: null }],
-    ['not-offered', 'measure', raw, {}],
+    ['stage-off', 'measure', raw, {}],
+    ['stage-off', 'cull', raw, {}],
     ['not-offered', 'develop-half', raw, { service: { ...service, stages: undefined } }],
     ['model-not-offered', 'analyse', { ...raw, bytes: 300_000, megapixels: 0.7 }, { service: { ...service, stages: ['analyse'] }, model: 'bioclip2' }],
     ['not-raw', 'develop-half', { ...raw, isRaw: false }, {}],
@@ -73,13 +74,18 @@ test('the photo on screen: only a service that answered recently, timed as one p
   assert.ok(known.cloudMs! >= background.cloudMs!);
 });
 
-test('measure and cull: a small preview is measured here faster than it could be sent, even if a service offered it', () => {
+test('measure and cull never leave this device, even switched on and offered by a fast local service with a big batch', () => {
   const offering = { ...service, stages: ['measure', 'cull'] as PipelineStage[] };
   for (const stage of ['measure', 'cull'] as const) {
-    const route = routeStage(stage, { id: 'p', bytes: 150_000, megapixels: 0.17, isRaw: false }, ctx({ service: offering, settings: { cloudEnabled: true, endpoint: 'https://processing.example' } }));
-    assert.equal(route.place, 'device', stage);
-    assert.equal(route.reason, 'slower', stage);
+    for (const endpoint of ['https://processing.example', 'http://127.0.0.1:8787']) {
+      const route = routeStage(stage, { id: 'p', bytes: 150_000, megapixels: 0.17, isRaw: false },
+        ctx({ service: offering, settings: { cloudEnabled: true, endpoint }, batch: 500, deviceMsPerMegapixel: 100_000 }));
+      assert.equal(route.place, 'device', `${stage} ${endpoint}`);
+      assert.equal(route.reason, 'stage-off', `${stage} ${endpoint}`);
+    }
   }
+  assert.deepEqual([...CLOUD_CAPABLE_STAGES], ['develop-half', 'develop-full', 'analyse', 'export']);
+  assert.ok(PIPELINE_STAGES.every((stage) => DEVICE_ONLY_STAGES.has(stage) !== CLOUD_CAPABLE_STAGES.includes(stage)));
 });
 
 test('analyse needs the model on the service and goes when the device is slow at it', () => {
@@ -102,4 +108,24 @@ test('older services: Job kinds stand for develop-full and export; stages and mo
 test('the receipt line says how many ran where, and why some came back', () => {
   assert.equal(tallyText({ ...emptyTally('export'), cloud: 12, device: 4, fellBack: 4, lastFallback: 'offline' }), '12 in the cloud, 4 on this device — connection lost');
   assert.equal(tallyText({ ...emptyTally('develop-half'), cloud: 0, device: 3 }), '0 in the cloud, 3 on this device');
+});
+
+test('timeouts: one photo\'s whole time (not its share of a batch), queued, and generous until the service has measured the stage', () => {
+  const unmeasured = routeStage('develop-half', raw, ctx({ batch: 8 }));
+  assert.equal(unmeasured.place, 'cloud');
+  // Not measured: never less than twice what this device would take.
+  assert.ok(unmeasured.timeoutMs! >= unmeasured.deviceMs! * 2, `${unmeasured.timeoutMs} vs device ${unmeasured.deviceMs}`);
+  const measured = routeStage('develop-half', raw, ctx({ batch: 8, service: { ...service, stageMsPerMegapixel: { 'develop-half': 200 } } }));
+  assert.equal(measured.place, 'cloud');
+  // One 45 MP photo at 200 ms/MP is 9 s on the service; with 8 photos over 8 lanes it is not queued: at least 27 s.
+  assert.ok(measured.timeoutMs! >= 27_000, String(measured.timeoutMs));
+  // The per-item estimate is still the batch share (for the break-even), far below the timeout.
+  assert.ok(measured.cloudMs! < measured.timeoutMs! / 3);
+});
+
+test('the service\'s own stage speed is read and used', () => {
+  const about = parseServiceAbout({ service: 'inflight-processing', protocol: 2, kinds: ['export'], maxInputBytes: 10, keepsCopies: false, stages: ['develop-half'], stageMsPerMegapixel: { 'develop-half': 180, measure: -1, bogus: 3 } })!;
+  assert.deepEqual(about.stageMsPerMegapixel, { 'develop-half': 180 });
+  const slow = routeStage('develop-half', raw, ctx({ service: { ...service, stageMsPerMegapixel: { 'develop-half': 5_000 } } }));
+  assert.deepEqual([slow.place, slow.reason], ['device', 'slower']);
 });
