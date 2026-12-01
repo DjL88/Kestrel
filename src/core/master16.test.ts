@@ -2,9 +2,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyDetail, applyDetailRgb16, applyPhotoEdit, applyPhotoEditLinear, DEFAULT_EDIT, decodeEncoded, type PhotoEdit } from './photoEdits';
 import {
-  editRgb16, applyToneMasksRgb16, editStageRgb16, encodeTiff16, finishStageRgb16, finishTileMargin, finishTileSafe, frameRgb16, master16Blocker,
-  parseRgb16, shrinkRgb16, thumbRgb16, type Rgb16Image,
+  editRgb16, applyToneMasksRgb16, editStageRgb16, editStageRgb16Threaded, encodeTiff16, finishStageRgb16, finishTileMargin, finishTileSafe,
+  frameAndEditRgb16, frameAndEditRgb16Threaded, frameRgb16, master16Blocker, parseRgb16, shrinkRgb16, thumbRgb16, type Rgb16Image,
 } from './master16';
+import { runTileTask, type TileTask } from './ownDenoiseImage';
 
 test('finishTileSafe: local finishes are tile-safe; masks, vignette, grain, dehaze and capture deconvolution are not', () => {
   assert.equal(finishTileSafe({ ...DEFAULT_EDIT, exposure: 1, sharpen: 0.5, clarity: 0.4 }), true);
@@ -562,4 +563,50 @@ test('camera-aware denoise is accepted by the 16-bit export, validated, and runs
   const none = new Uint16Array(before);
   editRgb16({ width: 128, height: 128, data: none }, DEFAULT_EDIT);
   assert.deepEqual(none, before, 'a recipe without the field is untouched');
+});
+
+/** A noisy 16-bit chart, larger than one 512 px denoise tile each way, so seams and halos are exercised. */
+async function noisyChart16(width: number, height: number): Promise<Rgb16Image> {
+  const { addSensorNoise, makeChart, toRgba8 } = await import('./denoiseEvalScene');
+  const chart = makeChart(256).image, big = { width, height, data: new Float32Array(width * height * 3) };
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) for (let c = 0; c < 3; c++) big.data[(y * width + x) * 3 + c] = chart.data[((y % 256) * 256 + (x % 256)) * 3 + c];
+  const rgba = toRgba8(addSensorNoise(big, { iso: 6400, seed: 11 })), data = new Uint16Array(width * height * 3);
+  for (let p = 0; p < width * height; p++) for (let c = 0; c < 3; c++) data[p * 3 + c] = rgba[p * 4 + c] * 257 + (p % 7);
+  return { width, height, data };
+}
+
+/** A thread pool stand-in: tiles finish out of order, on later turns, as on helper threads. */
+const outOfOrder = { runner: (task: TileTask) => new Promise<Uint16Array>((resolve) => setTimeout(() => resolve(runTileTask(task)), (task.crop.x * 7 + task.crop.y) % 4)), concurrency: 4 };
+
+test('threaded own denoise in the stage and the export gives the same samples as one thread, value for value', async () => {
+  const source = await noisyChart16(1100, 600);
+  const edit: PhotoEdit = { ...DEFAULT_EDIT, exposure: 0.5, denoiseOwn: 0.8, denoise: 0.6, denoiseLuminance: 0.3, sharpen: 0.4 };
+  const one = { ...source, data: source.data.slice() }, many = { ...source, data: source.data.slice() };
+  editStageRgb16(one, edit);
+  let asked = 0;
+  await editStageRgb16Threaded(many, edit, undefined, async () => { asked += 1; return outOfOrder; });
+  assert.equal(asked, 1);
+  assert.deepEqual(many.data, one.data);
+  assert.notDeepEqual(one.data, source.data, 'the denoise did change the picture');
+
+  const framing = { ...DEFAULT_FRAMING, ratio: 1.5, size: 0.9, straighten: 1.5 };
+  const want = frameAndEditRgb16({ ...source, data: source.data.slice() }, 90, edit, framing);
+  const got = await frameAndEditRgb16Threaded({ ...source, data: source.data.slice() }, 90, edit, framing, async () => outOfOrder);
+  assert.equal(got.width, want.width); assert.equal(got.height, want.height);
+  assert.deepEqual(got.data, want.data);
+});
+
+test('threaded stage: no helpers means one thread, and no own denoise never asks for helpers', async () => {
+  const source = await noisyChart16(96, 80);
+  const edit: PhotoEdit = { ...DEFAULT_EDIT, denoiseOwn: 0.8, denoise: 0.6 };
+  const one = { ...source, data: source.data.slice() }, none = { ...source, data: source.data.slice() };
+  editStageRgb16(one, edit);
+  await editStageRgb16Threaded(none, edit, undefined, async () => null);
+  assert.deepEqual(none.data, one.data);
+  let asked = 0;
+  const plain = { ...source, data: source.data.slice() }, plainRef = { ...source, data: source.data.slice() };
+  editStageRgb16(plainRef, { ...edit, denoiseOwn: 0 });
+  await editStageRgb16Threaded(plain, { ...edit, denoiseOwn: 0 }, undefined, async () => { asked += 1; return outOfOrder; });
+  assert.equal(asked, 0, 'helpers are not started for a recipe without the own denoise');
+  assert.deepEqual(plain.data, plainRef.data);
 });
