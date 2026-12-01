@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  MOST_PERCENT, TILE, clampCanvasPan, eyeZoomView, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
-  panForNavigator, scaleForPercent, tileRects, truePercent, visibleRect,
+  MOST_COVER, MOST_PERCENT, MOST_TILES, TILE, clampCanvasPan, eyeZoomView, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nextZoomScale, nudgePan,
+  panForNavigator, scaleForPercent, tilePlan, tileRects, truePercent, visibleRect,
 } from './canvasView';
 
 const frame = { width: 800, height: 600 };
@@ -164,10 +164,16 @@ test('zoom to eye view: with no detail tiles possible it stops at the working co
   const two = eyeZoomView({ x: 0.4, y: 0.6 }, g, { dpr: 2, tilesPossible: false });
   assert.equal(two.percent, 16, 'a 2x screen runs out of the copy\'s pixels sooner');
   assert.equal(needsDetail(two.scale, 0.1, shown.width, pixels.width, 2), false);
-  // The working copy is the whole picture (a small JPEG): 100% is its real pixels, nothing to cap.
-  const whole = eyeZoomView({ x: 0.4, y: 0.6 }, { ...g, shown: pixels }, { dpr: 2, tilesPossible: false });
+  // The working copy as large as the picture the canvas knows, on a 1x screen: 100% is its real pixels, nothing to cap.
+  const whole = eyeZoomView({ x: 0.4, y: 0.6 }, { ...g, shown: pixels }, { dpr: 1, tilesPossible: false });
   assert.equal(whole.percent, 100);
   assert.equal(whole.capped, false);
+  // The same on a 2x screen stops at its 1:1 on the device (50%), as a copy 1 px narrower does: no jump to 100%.
+  const wholeTwo = eyeZoomView({ x: 0.4, y: 0.6 }, { ...g, shown: pixels }, { dpr: 2, tilesPossible: false });
+  assert.equal(wholeTwo.percent, 50);
+  assert.equal(wholeTwo.capped, true);
+  const narrower = eyeZoomView({ x: 0.4, y: 0.6 }, { ...g, shown: { width: pixels.width - 1, height: pixels.height } }, { dpr: 2, tilesPossible: false });
+  assert.equal(narrower.percent, wholeTwo.percent);
   // Nothing on screen yet: no enlargement at all.
   const none = eyeZoomView({ x: 0.4, y: 0.6 }, { ...g, shown: null }, { dpr: 1, tilesPossible: false });
   assert.equal(none.scale, 1);
@@ -179,4 +185,59 @@ test('zoom to eye view: the same press gives the same view every time', () => {
   const g = { frame, pixels, ratio: 0.1, content, shown: { width: 2560, height: 1920 } };
   const first = eyeZoomView({ x: 0.83, y: 0.21 }, g, { dpr: 2, tilesPossible: true });
   for (let i = 0; i < 5; i += 1) assert.deepEqual(eyeZoomView({ x: 0.83, y: 0.21 }, g, { dpr: 2, tilesPossible: true }), first);
+});
+
+// A failed edit has no develop size (edit.pixels null), so the canvas measures the working copy itself: shown == pixels.
+// On a 2x screen a ~1620 px camera preview of a RAW stops at its 1:1 on the device and says so, never "100%" silently.
+test('zoom to eye view: a failed edit (the copy is all the canvas knows) on a 2x screen stops at 50% and says so', () => {
+  const copy = { width: 1620, height: 1080 };
+  const fr = { width: 390, height: 500 };
+  const ratio = fitRatio(fr, copy);
+  const g = { frame: fr, pixels: copy, ratio, content: fittedSize(copy, ratio), shown: copy };
+  const view = eyeZoomView({ x: 0.3, y: 0.4 }, g, { dpr: 2, tilesPossible: false });
+  assert.equal(view.percent, 50);
+  assert.equal(view.capped, true);
+  assert.equal(view.scale * ratio * 2, 1, 'one copy pixel per device pixel');
+});
+
+// More tiles on screen than one request asks for (MOST_TILES): the rest are asked for in further batches, middle first,
+// up to MOST_COVER; the view then settles (nothing outstanding) whether or not every visible tile could be kept.
+test('tile plan: more than one batch of visible tiles is asked for in batches and settles', () => {
+  // An 8000 px original at 50% in a 1440 × 900 CSS frame: about 2880 × 1800 original pixels are visible.
+  const big = { width: 8000, height: 5333 };
+  const seen = { x: 2560, y: 1766, width: 2880, height: 1800 };
+  const all = tileRects(seen, big, TILE, Number.POSITIVE_INFINITY);
+  assert.ok(all.length > MOST_TILES && all.length <= MOST_COVER, `${all.length} tiles visible`);
+  const drawn = new Set<string>();
+  const key = (r: { x: number; y: number }) => `${r.x},${r.y}`;
+  let plan = tilePlan(seen, big, (r) => drawn.has(key(r)));
+  assert.equal(plan.rects.length, all.length, 'every visible tile is kept');
+  assert.equal(plan.next.length, MOST_TILES, 'one batch at a time');
+  assert.equal(plan.outstanding, all.length);
+  assert.equal(plan.covered, false);
+  assert.deepEqual(plan.next[0], all[0], 'the middle first');
+  let batches = 0;
+  while (plan.next.length && batches < 10) {
+    for (const r of plan.next) drawn.add(key(r));
+    batches += 1;
+    plan = tilePlan(seen, big, (r) => drawn.has(key(r)));
+  }
+  assert.equal(batches, 2);
+  assert.equal(plan.outstanding, 0, 'settled: nothing more is being made');
+  assert.equal(plan.covered, true, 'and the whole view is exact detail');
+
+  // A view wider than MOST_COVER tiles: the middle MOST_COVER are made, then it settles without claiming the rest.
+  const huge = { x: 0, y: 0, width: 8000, height: 5333 };
+  drawn.clear();
+  plan = tilePlan(huge, big, (r) => drawn.has(key(r)));
+  assert.equal(plan.rects.length, MOST_COVER);
+  batches = 0;
+  while (plan.next.length && batches < 10) {
+    for (const r of plan.next) drawn.add(key(r));
+    batches += 1;
+    plan = tilePlan(huge, big, (r) => drawn.has(key(r)));
+  }
+  assert.equal(plan.outstanding, 0, 'settled');
+  assert.equal(plan.covered, false, 'the edges are still the review picture, enlarged (said by the screen words)');
+  assert.deepEqual(tilePlan({ x: 0, y: 0, width: 0, height: 0 }, big, () => false).covered, false, 'nothing visible: not covered');
 });

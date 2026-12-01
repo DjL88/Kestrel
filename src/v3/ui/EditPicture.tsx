@@ -17,13 +17,13 @@ import type { PhotoCheck } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
-  clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
+  clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tilePlan, truePercent, visibleRect,
   type Size, type ViewGeometry,
 } from './canvasView';
 import BrandIcon from '../../v2/ui/icons/BrandIcon';
 import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
-import { detailPossible, detailWords, pictureWord, readinessBadge, renderWord, screenWords } from './editStatus';
+import { detailPossible, detailWords, isRefining, pictureWord, readinessBadge, renderWord, screenWords } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
@@ -119,8 +119,10 @@ export function EditPicture({
   const zoomedPast = Boolean(zoomed && pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width, dpr));
   const detail = zoomedPast && (edit.status === 'ready' || edit.status === 'left-as-shot');
   const [covered, setCovered] = useState(false);
+  // Every tile asked for has been drawn (nothing more is coming), even where a very wide view keeps only its middle ones.
+  const [settled, setSettled] = useState(false);
   const [retry, setRetry] = useState(0);
-  useEffect(() => setCovered(false), [photo.id]);
+  useEffect(() => { setCovered(false); setSettled(false); }, [photo.id]);
 
   // Full detail's words tick each second while it is being made, so the time shown is never frozen.
   const [clock, setClock] = useState(() => now());
@@ -133,9 +135,10 @@ export function EditPicture({
   }, [making]);
   const detailSaid = detailWords(detailProgress, clock);
   const screenSaid = screenWords({ zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0 });
-  // "Refining detail" from the moment full detail is needed until every visible tile is drawn (also while the edit it
-  // waits for is still being made); never when no tiles can be made (the screen words then say the copy is enlarged).
-  const refining = zoomedPast && !before && detailPossible(photo, detailProgress) && !(detail && covered);
+  // "Refining detail" from the moment full detail is needed until every tile asked for is drawn (also while the edit it
+  // waits for is still being made); never when no tiles can be made, nor once nothing more is coming (the screen words
+  // then say the copy is enlarged).
+  const refining = isRefining({ zoomedPast, before, possible: detailPossible(photo, detailProgress), detail, settled });
 
   const render = renderWord(edit, Boolean(draft));
   const shownWord = pictureWord({ render, detail: detailSaid, refining, before });
@@ -187,7 +190,7 @@ export function EditPicture({
               onProxy={(proxy) => { setProxySize(proxy ? { width: proxy.width, height: proxy.height } : null); onProxy?.(proxy); }} />
             {!before && detail && pixels && visible && (
               <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} retry={retry} paused={easing}
-                onCovered={setCovered} onCount={setTileCount} />
+                onCovered={setCovered} onSettled={setSettled} onCount={setTileCount} />
             )}
             {!before && compare !== null && beforeUrl && (
               <>
@@ -382,23 +385,27 @@ function readDevicePixelRatio(): number {
 }
 
 /**
- * Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. Says
- * (onCovered) whether every visible tile has landed, so the words under the photo never claim detail that is not there.
+ * Exact 100% tiles of the visible part, asked for once the view settles (in batches of MOST_TILES, middle first, up to
+ * MOST_COVER: canvasView `tilePlan`), drawn at their place in the picture. Says (onCovered) whether every visible tile
+ * has landed, so the words under the photo never claim detail that is not there, and (onSettled) whether every tile
+ * asked for has landed, so "Refining detail" never stays once nothing more is coming.
  * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
  */
-function DetailTiles({ engine, id, pixels, visible, seq, retry, paused = false, onCovered, onCount }: {
+function DetailTiles({ engine, id, pixels, visible, seq, retry, paused = false, onCovered, onSettled, onCount }: {
   engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number; retry: number; onCovered: (covered: boolean) => void;
+  onSettled: (settled: boolean) => void;
   /** A programmatic zoom is still easing to its view: ask once it settles. */
   paused?: boolean;
   onCount?: (count: number) => void;
 }) {
   const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
-  const rects = useMemo(() => tileRects(visible, pixels), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
-  const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
+  const plan = useMemo(() => tilePlan(visible, pixels, (r) => tiles.has(`${r.x},${r.y}`)), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height, tiles]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The next batch: it changes when the view moves and when a batch lands, so the rest of the view is asked for next.
+  const key = plan.next.map((r) => `${r.x},${r.y}`).join(' ');
   useEffect(() => setTiles(new Map()), [id, seq]);
   useEffect(() => {
     let live = true;
-    const wanted = rects.filter((r) => !tiles.has(`${r.x},${r.y}`));
+    const wanted = plan.next;
     if (!wanted.length || paused) return undefined;
     const timer = window.setTimeout(() => {
       void engine.detailTiles(id, wanted).then((got) => {
@@ -412,19 +419,19 @@ function DetailTiles({ engine, id, pixels, visible, seq, retry, paused = false, 
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
   }, [engine, id, key, seq, retry, paused]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
-  const visibleCount = useMemo(() => tileRects(visible, pixels, undefined, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drawn = rects.filter((r) => tiles.has(`${r.x},${r.y}`)).length;
-  const missing = Math.max(0, visibleCount - drawn);
-  const covered = rects.length > 0 && missing === 0;
+  // Covered only when every visible tile is kept (a very wide view keeps the middle ones) and has landed; settled when
+  // every kept tile has landed, so nothing more is being made.
+  const { covered, outstanding } = plan;
+  const settled = plan.rects.length > 0 && outstanding === 0;
   useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { onSettled(settled); }, [settled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onCovered(false); onSettled(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
   const tellCount = useRef(onCount);
   tellCount.current = onCount;
   useEffect(() => { tellCount.current?.(tiles.size); }, [tiles.size]);
   useEffect(() => () => tellCount.current?.(0), []);
   return (
-    <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size} data-missing={missing}>
+    <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size} data-missing={outstanding} data-kept={plan.rects.length}>
       {[...tiles.values()].map(({ rect, bitmap }) => (
         <TileCanvas key={`${rect.x},${rect.y}`} bitmap={bitmap} style={{
           left: `${(rect.x / pixels.width) * 100}%`, top: `${(rect.y / pixels.height) * 100}%`,

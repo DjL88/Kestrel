@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { V3Photo } from '../contract';
-import { detailPossible, detailWords, pickStatus, pictureWord, renderWord } from './editStatus';
+import { detailPossible, detailWords, isRefining, pickStatus, pictureWord, renderWord } from './editStatus';
 import { classifySwipeOn, classifyVerticalSwipe, clampPanTo, clampZoom, pinchScale, wheelScale } from './gestures';
 
 const photo = (status: string, confidence: 'high' | 'low' = 'high') => ({
@@ -86,4 +86,18 @@ test('detail possible: not for an unreadable or unsupported photo, a failed edit
   assert.equal(detailPossible(p(), { id: 'a', progress: 0, step: 'failed', message: 'msgDetailFailed' }), false);
   assert.equal(detailPossible(p(), { id: 'b', progress: 0, step: 'failed', message: 'msgDetailFailed' }), true, 'another photo\'s failure');
   assert.equal(detailPossible(p(), { id: 'a', progress: 0.1, step: 'developing', startedAt: 0 }), true);
+});
+
+// Review of #2174: "Refining detail" only while tiles are outstanding. With more tiles on screen than are kept, the
+// asked-for ones land and the word settles; the screen words still say the rest is the review picture, enlarged.
+test('refining: only while detail is needed and tiles are still outstanding, then the word settles', () => {
+  const base = { zoomedPast: true, before: false, possible: true, detail: true, settled: false };
+  assert.equal(isRefining(base), true, 'tiles asked for and not all drawn');
+  assert.equal(isRefining({ ...base, detail: false }), true, 'waiting for the edit the tiles need');
+  assert.equal(isRefining({ ...base, settled: true }), false, 'every asked-for tile drawn: nothing more is being made');
+  assert.equal(isRefining({ ...base, zoomedPast: false }), false);
+  assert.equal(isRefining({ ...base, before: true }), false);
+  assert.equal(isRefining({ ...base, possible: false }), false, 'no tiles can be made');
+  const exact = renderWord({ status: 'ready', renderState: 'exact' }, false);
+  assert.deepEqual(pictureWord({ render: exact, detail: null, refining: isRefining({ ...base, settled: true }), before: false }), { word: 'Exact', state: 'exact' });
 });

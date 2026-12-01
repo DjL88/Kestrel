@@ -95,6 +95,17 @@ export function pictureWord(input: {
 }
 
 /**
+ * Is detail being refined? From the moment the view is zoomed past what the review picture holds (`zoomedPast`) while
+ * tiles can be made (`possible`), through the wait for the edit they need (`detail` false), until every tile asked for
+ * has been drawn (`settled`). Never once nothing more is coming: a view too wide to keep every tile settles too, and the
+ * screen words say the rest is the review picture, enlarged. Before shows the before picture.
+ */
+export function isRefining(input: { zoomedPast: boolean; before: boolean; possible: boolean; detail: boolean; settled: boolean }): boolean {
+  const { zoomedPast, before, possible, detail, settled } = input;
+  return zoomedPast && !before && possible && !(detail && settled);
+}
+
+/**
  * Can exact detail tiles be made for this photo (engine.detailTiles)? Not for an unreadable or unsupported photo, an
  * edit that failed, or full detail that failed for it (said under the photo, with Try again). An edit still on its way
  * can: its tiles are asked for once it lands.

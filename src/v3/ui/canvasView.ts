@@ -24,6 +24,11 @@ export const MOST_PERCENT = 4;
 export const TILE = 512;
 /** At most this many tiles are asked for at once (a 4K screen at 100% needs about 12). */
 export const MOST_TILES = 20;
+/**
+ * At most this many tiles cover the view, asked for MOST_TILES at a time, middle first (a 2,560 CSS px wide canvas at
+ * 100% needs about 28). A wider view keeps its middle ones and the screen words say the rest is the review picture.
+ */
+export const MOST_COVER = 48;
 
 const ok = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n > 0;
 
@@ -118,6 +123,29 @@ export function tileRects(visible: PixelRect, pixels: Size, tile = TILE, most = 
   return out;
 }
 
+export interface TilePlan {
+  /** The tiles kept for this view (at most MOST_COVER, middle first). */
+  rects: PixelRect[];
+  /** The next batch to ask for: at most MOST_TILES of `rects` not yet drawn. */
+  next: PixelRect[];
+  /** Tiles of `rects` not yet drawn: "Refining detail" only while this is above 0. */
+  outstanding: number;
+  /** Every visible tile is kept and drawn: the whole view is exact detail. */
+  covered: boolean;
+}
+
+/**
+ * Which detail tiles a view needs and which to ask for next (`drawn` says whether a tile has landed). The view is
+ * asked for in batches until every kept tile is drawn, so the words never say "Refining" once nothing more is coming,
+ * and never claim full detail for tiles that are not kept. Pure.
+ */
+export function tilePlan(visible: PixelRect, pixels: Size, drawn: (rect: PixelRect) => boolean): TilePlan {
+  const all = tileRects(visible, pixels, TILE, Number.POSITIVE_INFINITY);
+  const rects = all.slice(0, MOST_COVER);
+  const waiting = rects.filter((r) => !drawn(r));
+  return { rects, next: waiting.slice(0, MOST_TILES), outstanding: waiting.length, covered: rects.length > 0 && waiting.length === 0 && rects.length === all.length };
+}
+
 /** The navigator's box: the visible part as fractions of the whole picture. */
 export function navigatorBox(visible: PixelRect | null, pixels: Size): { x: number; y: number; w: number; h: number } {
   if (!visible || !ok(pixels.width) || !ok(pixels.height)) return { x: 0, y: 0, w: 1, h: 1 };
@@ -152,17 +180,16 @@ export interface EyeZoomView {
  * "landed too zoomed in"), never below fit (a small picture stays at fit, which is already 100%), and panned no further
  * than the canvas allows, so an eye in a corner never leaves empty canvas beside the photo.
  * When no detail tiles can be made (`tilesPossible` false: an unreadable photo, a failed edit or failed full detail), it
- * stops where the working copy has one pixel per device pixel (`dpr`), so a copy is never stretched past its own pixels
- * silently: `capped` says so. A working copy as large as the original is its real pixels, so 100% is kept. Pure.
+ * stops where the working copy has one pixel per device pixel (`dpr`), min(1, shown / (pixels × dpr)), so a copy is
+ * never stretched past its own pixels silently: `capped` says so. That holds when the copy is all the canvas knows (a
+ * failed edit has no develop size, so `pixels` is the copy): on a 2x screen it stops at 50%, not 100%. Pure.
  */
 export function eyeZoomView(target: { x: number; y: number }, geometry: ViewGeometry, { dpr = 1, tilesPossible }: { dpr?: number; tilesPossible: boolean }): EyeZoomView {
   const { frame, pixels, ratio, content, shown } = geometry;
   let fraction = 1;
   if (!tilesPossible) {
     const density = ok(dpr) ? dpr : 1;
-    const holds = !shown || !ok(shown.width) || !ok(pixels.width) ? 0
-      : shown.width >= pixels.width ? 1
-        : shown.width / (pixels.width * density);
+    const holds = !shown || !ok(shown.width) || !ok(pixels.width) ? 0 : shown.width / (pixels.width * density);
     fraction = Math.min(1, holds);
   }
   const capped = fraction < 1 - 1e-9;
