@@ -30,6 +30,7 @@ import { readPrewarmEnabled, savePrewarmEnabled } from '../../providers/prewarmS
 import { readPlaceInFiles, savePlaceInFiles } from '../../providers/placeInFiles';
 import { gpuFinishFlagOn, type GraphicsChoice } from '../../providers/gpu/gpuFlag';
 import { StyleLearnSection } from './StyleLearnSection';
+import { LiveShootSetting } from './LiveShoot';
 import type { V3Engine } from '../contract';
 import { Sheet } from './Sheet';
 import { ShellIcon, type ShellIconName } from './ShellIcons';
@@ -343,6 +344,7 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
         <>
           <AiSection />
           <PacksSection open={open} />
+          <LiveShootSetting />
           <section className="v3-settings-section" aria-labelledby="v3-set-prewarm">
             <h3 id="v3-set-prewarm">{T.prewarmHeading}</h3>
             <Switch label={T.prewarmSwitch} hint={T.prewarmNote} checked={prewarm} testId="v3-prewarm-switch"
