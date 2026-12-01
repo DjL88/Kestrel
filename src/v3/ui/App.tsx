@@ -288,8 +288,8 @@ export default function App({ engine }: { engine: V3Engine }) {
       case 'file.open': pickers.current?.openFiles(); break;
       case 'file.openFolder': pickers.current?.openFolder(); break;
       // The desktop menu's Settings › Your own AI… and Macro pad and shortcuts…: Settings, at that part.
-      case 'app.ownAi': setSheet('settings'); scrollToSoon('v3-set-own-ai'); break;
-      case 'app.controls': setSheet('settings'); scrollToSoon('v3-set-controls'); break;
+      case 'app.ownAi': openSettingsAt('v3-set-own-ai'); break;
+      case 'app.controls': openSettingsAt('v3-set-controls'); break;
       // Settings › Cloud drives and storage…: where they are added, Add's sources (Dropbox, OneDrive, a NAS).
       case 'app.storage': setSheet(null); setPlace('add'); scrollToSoon('v3-sources-title'); break;
       case 'panel.dockCycle': docks.cycle(); break;
@@ -301,7 +301,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       case 'slider.reset': if (!resetSliderInUse()) tell('info', T.msgNothingToStep); break;
       default: break;
     }
-  }, [go, openReceipts, layout, sheet, receiptsOpen, docks, tell, openSettings]);
+  }, [go, openReceipts, layout, sheet, receiptsOpen, docks, tell, openSettings, openSettingsAt]);
 
   const run = useShellInput({ isMac, controls: settings.controls, commands, runShell, onGamepad: setGamepadName });
 
