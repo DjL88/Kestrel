@@ -1,3 +1,4 @@
+import { RawDevelopPool, type DecoderWorker } from './rawDevelopPool';
 import { WASM_SIMD_MESSAGE, wasmSimdSupported, type WasmSensorMode } from './wasiShim';
 
 /**
@@ -24,36 +25,25 @@ export const webRawAvailable = () => wasmUrl !== null && typeof Worker !== 'unde
 
 type Reply = { type: 'developed'; id: number; jpeg: ArrayBuffer } | { type: 'developed16'; id: number; picture: ArrayBuffer; fullSize?: { width: number; height: number } | null } | { type: 'mode'; id: number; mode: WasmSensorMode } | { type: 'error'; id: number; message: string };
 
-let worker: Worker | null = null;
-let nextId = 0;
-const waiting = new Map<number, { resolve: (reply: Reply) => void; reject: (error: Error) => void }>();
-// One file at a time: a 45-megapixel frame needs several hundred megabytes while it develops.
-let queue: Promise<unknown> = Promise.resolve();
+/**
+ * The decoder workers (rawDevelopPool.ts). One by default, as before: a 45-megapixel frame needs about 1.6 GB while it
+ * develops (measured, src/core/v3LaneBudget.ts LANE_COSTS). A caller that has checked the cores and memory (V3's develop
+ * pool, engine.ts) may allow more side by side with `setRawDevelopWorkers`; each file still develops on one worker.
+ */
+const pool = new RawDevelopPool(
+  () => new Worker(new URL('./rawWasmWorker.ts', import.meta.url), { type: 'module' }) as unknown as DecoderWorker,
+  {
+    died: () => new Error('The RAW decoder ran out of room for this file. InFlight keeps using the preview stored in the file.'),
+    timedOut: () => new RawDevelopTimedOut(),
+  },
+);
 
-function ensureWorker(): Worker {
-  if (worker) return worker;
-  const started = new Worker(new URL('./rawWasmWorker.ts', import.meta.url), { type: 'module' });
-  started.onmessage = (event: MessageEvent<Reply>) => {
-    const pending = waiting.get(event.data.id);
-    if (!pending) return;
-    waiting.delete(event.data.id);
-    if (event.data.type === 'error') pending.reject(new Error(event.data.message));
-    else pending.resolve(event.data);
-  };
-  started.onerror = (event) => {
-    // The worker itself died (for example, out of memory): fail what was waiting and start afresh next time.
-    event.preventDefault();
-    if (worker !== started) return; // already stopped and replaced
-    for (const pending of waiting.values()) pending.reject(new Error('The RAW decoder ran out of room for this file. InFlight keeps using the preview stored in the file.'));
-    waiting.clear();
-    started.terminate();
-    if (worker === started) worker = null;
-  };
-  worker = started;
-  return started;
-}
+/** RAW develops allowed side by side from now on (at least 1). A running develop is never stopped. */
+export const setRawDevelopWorkers = (count: number) => pool.resize(count);
+/** RAW develops allowed side by side now. */
+export const rawDevelopWorkers = () => pool.capacity();
 
-/** A develop that ran past its time limit: the decoder was stopped, so later files start on a fresh one. */
+/** A develop that ran past its time limit: its decoder was stopped, so later files start on a fresh one. */
 export class RawDevelopTimedOut extends Error {
   constructor() {
     super('The RAW decoder took too long with this file and was stopped.');
@@ -61,41 +51,17 @@ export class RawDevelopTimedOut extends Error {
   }
 }
 
-/**
- * Stop the decoder now: what it is working on is rejected with `error`, and the next request starts a fresh worker.
- * A stalled or very slow file would otherwise hold the one-at-a-time queue for every later file.
- */
-function stopWorker(error: Error) {
-  const stopped = worker;
-  worker = null;
-  stopped?.terminate();
-  const pending = [...waiting.values()];
-  waiting.clear();
-  for (const wait of pending) wait.reject(error);
-}
-
 export interface RawAskOptions {
   /** Time allowed once the decoder starts this file; time spent waiting behind other files does not count. */
   timeoutMs?: number;
+  /** Work running ahead of the person: on the decoder's one background worker (rawDevelopPool.ts). */
+  background?: boolean;
 }
 
-function ask(message: Record<string, unknown>, transfer: Transferable[], options: RawAskOptions = {}): Promise<Reply> {
-  const run = () => new Promise<Reply>((resolve, reject) => {
-    if (!wasmUrl) { reject(new Error('This build cannot develop RAW files in the browser.')); return; }
-    if (!wasmSimdSupported()) { reject(new Error(WASM_SIMD_MESSAGE)); return; }
-    const id = (nextId += 1);
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    const done = () => { if (timer) { clearTimeout(timer); timer = null; } };
-    waiting.set(id, { resolve: (reply) => { done(); resolve(reply); }, reject: (error) => { done(); reject(error); } });
-    ensureWorker().postMessage({ ...message, id, url: new URL(wasmUrl, location.href).href }, transfer);
-    const limit = options.timeoutMs;
-    if (limit !== undefined && Number.isFinite(limit) && limit > 0) {
-      timer = setTimeout(() => { timer = null; if (waiting.has(id)) stopWorker(new RawDevelopTimedOut()); }, limit);
-    }
-  });
-  const result = queue.then(run, run);
-  queue = result.catch(() => undefined);
-  return result;
+async function ask(message: Record<string, unknown>, transfer: Transferable[], options: RawAskOptions = {}): Promise<Reply> {
+  if (!wasmUrl) throw new Error('This build cannot develop RAW files in the browser.');
+  if (!wasmSimdSupported()) throw new Error(WASM_SIMD_MESSAGE);
+  return await pool.ask({ ...message, url: new URL(wasmUrl, location.href).href }, transfer, options) as unknown as Reply;
 }
 
 /** Develop a RAW file's sensor data to a full-size JPEG in the browser. Rejects with a plain message. */
@@ -132,6 +98,16 @@ export async function developRaw16HalfInBrowser(file: Blob, options: RawAskOptio
   const reply = await ask({ type: 'develop16half', bytes }, [bytes], options);
   if (reply.type !== 'developed16') throw new Error('This RAW file could not be developed.');
   return { picture: reply.picture, fullSize: reply.fullSize ?? null };
+}
+
+/**
+ * The half-size develop for V3's pipeline, which runs ahead of the person (src/v3/engine/pipelineRunners.ts finds it by
+ * this name): the same picture as `developRaw16HalfInBrowser`, on the decoder's one background worker
+ * (rawDevelopPool.ts), so an edit, an export or the photo on screen never waits behind it.
+ */
+export async function developRawHalfInBrowser(file: Blob, options: { signal?: AbortSignal } = {}): Promise<HalfDevelopInBrowser> {
+  void options;
+  return developRaw16HalfInBrowser(file, { background: true });
 }
 
 /** A half-size develop for the page: the picture (`parseRgb16` layout) and the full develop's size. */

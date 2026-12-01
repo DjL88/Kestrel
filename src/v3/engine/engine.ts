@@ -26,7 +26,7 @@ import { burstExtras, groupShoot, type GroupInput, type GroupPlace } from '../..
 import { bestScoreCut, choosePicks, suggestedPickCount, tierFor, type PickItem } from '../../core/shootPicks';
 import { pairCaptures } from '../../core/capturePairs';
 import { extractRawPreview } from '../../core/nefPreview';
-import { RawDevelopTimedOut } from '../../providers/rawWasm';
+import { RawDevelopTimedOut, setRawDevelopWorkers } from '../../providers/rawWasm';
 import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
@@ -61,7 +61,7 @@ import { createPipelineRunners } from './pipelineRunners';
 import { createCloudAnalyser } from '../../providers/cloudAnalyse';
 import { planPool } from './pipelineScheduler';
 import {
-  coreBudget, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget,
+  coreBudget, developPoolSize, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, type CoreActivity, type CoreBudget, type DevelopPool,
 } from '../../core/v3LaneBudget';
 
 const HEAD_BYTES = 64;
@@ -1430,16 +1430,18 @@ export function createV3Engine(): V3Engine {
         // export needs is not stuck behind it.
         const wait = startWait(editQueueHead()!);
         if (wait > 0) { await new Promise((resolve) => setTimeout(resolve, wait)); continue; }
-        // The head is taken only once the slot is granted, so a photo put on screen while the pump waits runs next.
-        await runHeavy(pumpClass, async () => {
-          const rec = editQueueHead();
-          if (!rec) return;
-          // The head may have changed while waiting: new background work still waits its turn (back round the loop).
-          if (startWait(rec) > 0) return;
-          editQueue.shift();
-          started(rec);
-          await editOne(rec);
-        });
+        // The head is taken only once a slot is granted, so a photo put on screen while the pump waits runs next. With
+        // more than one slot (the develop pool), the pump starts the next photo as soon as a slot is granted rather than
+        // when this one has finished: each runs on its own decoder worker and lets its slot go when it settles.
+        const release = await heavy.hold(pumpClass);
+        const rec = editQueueHead();
+        // The head may have changed while waiting: new background work still waits its turn (back round the loop).
+        if (!rec || startWait(rec) > 0) { release(); continue; }
+        editQueue.shift();
+        started(rec);
+        const run = editOne(rec).catch(() => undefined).finally(release);
+        // One slot: wait for it, exactly as before (the next head is read only once this photo is done).
+        if (heavy.slots() <= 1) await run;
       }
     } finally {
       pumping = false;
@@ -1980,6 +1982,7 @@ export function createV3Engine(): V3Engine {
     if (pipe !== pipelineSize) { pipelineSize = pipe; pipeline.scheduler.replan(poolPlan()); }
     const resized = !sameBudget(budget, next);
     if (resized) budget = next;
+    sizeDevelops();
     // Sent on an export starting or ending too: that moves helpers between the lanes without changing the budget.
     for (const lane of Object.keys(lanes) as Lane[]) sendHelpers(lane);
     if (!resized) return;
@@ -1989,9 +1992,28 @@ export function createV3Engine(): V3Engine {
     }
   }
 
+  /**
+   * The develop pool (src/core/v3LaneBudget.ts `developPoolSize`): how many full-size develops run side by side for exports
+   * and background edits, from the foreground lane's cores and the memory at the measured peak of one develop. It sizes
+   * both the RAW decoder workers and the full-size lock, so a slot always has a decoder. Running develops are never
+   * stopped; the photo on screen and the 100% stage take the first slot that comes free (heavyLock.ts).
+   */
+  let developPool: DevelopPool | null = null;
+  function sizeDevelops(): void {
+    const pool = developPoolSize({
+      route: develop.route() === 'native' ? 'native' : 'wasm', mobile: device.mobile, cores: device.cores, deviceMemoryGB: device.deviceMemoryGB,
+      freeMemoryBytes: freeMemoryMB === undefined ? null : freeMemoryMB * 1024 * 1024, budget,
+    });
+    if (developPool?.size === pool.size) { developPool = pool; return; }
+    developPool = pool;
+    heavy.resize(pool.size);
+    setRawDevelopWorkers(pool.size);
+    if (laneMarks) mark('v3:develop-pool', { ...pool });
+  }
+
   /** The lanes as they are now, for the speed spec and a person checking a real machine (`?v3speed=1` only). */
   const laneReadout = () => ({
-    ...budget, measure: measureWorkers(budget), measureWorkers: slots.length, measuring: measuringNow(),
+    ...budget, developPool, developsRunning: heavy.taken(), measure: measureWorkers(budget), measureWorkers: slots.length, measuring: measuringNow(),
     pipeline: pipeline.scheduler.pool.workers, pipelineRunning: pipeline.scheduler.running().length,
     toneHelpers: { foreground: helpersFor('foreground'), background: helpersFor('background') }, activity: laneActivity(),
   });
@@ -2398,6 +2420,68 @@ export function createV3Engine(): V3Engine {
       } catch { /* The chosen folder cannot be written: each photo is reported as not exported. */ }
     }
 
+    /**
+     * One device file, made (edited first if it has no edit yet, then developed and exported under the full-size lock)
+     * but not saved. Device files are started ahead of the one being saved, up to the develop pool's size (the lock's
+     * slots), so their develops run side by side on their own decoder workers; each is still made on its own, so it is
+     * the same file, byte for byte. Files are saved, named and reported in the order the device takes them; only the
+     * file being saved reports its steps.
+     */
+    const make = async (rec: Rec, id: string): Promise<Extract<EditReply, { type: 'exported' }>> => {
+      const onStepHere = (step: Parameters<typeof onStep>[0], at: number) => { if (current === id) onStep(step, at); };
+      // A photo not edited yet is edited first, ahead of the edit queue, so the file has its edit.
+      await developForExport(rec, signal);
+      if (signal?.aborted) throw new Error('msgExportCancelled');
+      const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
+      // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
+      const framing = currentFraming(rec);
+      onStepHere('waiting', 0);
+      const queuedAt = now();
+      const reply = await runHeavy(HEAVY.exportFile, async () => {
+        measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
+        if (signal?.aborted) throw new Error('msgExportCancelled');
+        // Room for this full-size picture: full detail kept for a photo nobody is looking at closely goes, and a
+        // stage being looked at keeps no unstaged copy beside it.
+        if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
+        trimDetailForRoom();
+        onStepHere('developing', 0.05);
+        const opened = await openSource(rec, true);
+        onStepHere('editing', 0.3);
+        const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
+        const px = rec.photo.edit.pixels;
+        // The formats are planned on the framed picture, so what they hold is moved into the frame's coordinates.
+        const hold = framing && px
+          ? { subject: boxInFrame(whole.subject, framing, px.width, px.height), focus: boxInFrame(whole.focus, framing, px.width, px.height) }
+          : framing ? { subject: null, focus: null } : whole;
+        return askEdit('background', {
+          type: 'export', job: (nextJob += 1), source: opened.source, recipe, ...(framing && !isWholeFrame(framing) ? { framing } : {}),
+          format, quality, formats, hold,
+        }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length, (p) => {
+          // The worker's own steps: decoding 0.1, framing and editing 0.3, encoding 0.4 to 1.
+          onStepHere(p >= 0.4 ? 'saving' : 'editing', 0.3 + 0.6 * clamp(p, 0, 1));
+        });
+      });
+      if (reply.type !== 'exported') throw new Error('msgExportFailed');
+      return reply;
+    };
+    const exportable = (rec: Rec | undefined): rec is Rec => !!rec && !!saving && rec.photo.stage !== 'unreadable' && rec.kind !== 'unsupported';
+    const ahead = new Map<string, Promise<Extract<EditReply, { type: 'exported' }>>>();
+    /** Start the next device files (the one about to be saved, then the queue) up to the pool's size. */
+    const startAhead = (next: readonly string[]) => {
+      for (const id of next.slice(0, Math.max(1, heavy.slots()))) {
+        if (ahead.has(id) || stopped()) continue;
+        const rec = byId.get(id);
+        if (!exportable(rec)) continue;
+        const made = make(rec, id);
+        made.catch(() => undefined); // its error is reported when its turn to be saved comes
+        // When a file settles, a slot is free: start the next files (the pool may also have grown meanwhile).
+        void made.finally(() => startAhead([...(current ? [current] : []), ...deviceQueue])).catch(() => undefined);
+        ahead.set(id, made);
+      }
+    };
+    /** The device file being saved now. */
+    let current: string | null = null;
+
     /** One photo on this device: the export as it has always been. */
     const deviceOne = async (id: string) => {
       const rec = byId.get(id);
@@ -2411,39 +2495,12 @@ export function createV3Engine(): V3Engine {
         progress.failed.push({ id, message: rec.photo.problem ?? 'problemCouldNotRead' });
       } else {
         try {
-          // A photo not edited yet is edited first, ahead of the edit queue, so the file has its edit.
-          await developForExport(rec, signal);
-          if (signal?.aborted) throw new Error('msgExportCancelled');
-          const recipe = currentRecipe(rec) ?? { ...DEFAULT_EDIT };
-          // The base frame (Edit's Frame tab) reaches the export: master16 frames, then edits, as the review does.
-          const framing = currentFraming(rec);
-          onStep('waiting', 0);
-          const queuedAt = now();
-          const reply = await runHeavy(HEAVY.exportFile, async () => {
-            measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
-            if (signal?.aborted) throw new Error('msgExportCancelled');
-            // Room for this full-size picture: full detail kept for a photo nobody is looking at closely goes, and a
-            // stage being looked at keeps no unstaged copy beside it.
-            if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
-            trimDetailForRoom();
-            onStep('developing', 0.05);
-            const opened = await openSource(rec, true);
-            onStep('editing', 0.3);
-            const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
-            const px = rec.photo.edit.pixels;
-            // The formats are planned on the framed picture, so what they hold is moved into the frame's coordinates.
-            const hold = framing && px
-              ? { subject: boxInFrame(whole.subject, framing, px.width, px.height), focus: boxInFrame(whole.focus, framing, px.width, px.height) }
-              : framing ? { subject: null, focus: null } : whole;
-            return askEdit('background', {
-              type: 'export', job: (nextJob += 1), source: opened.source, recipe, ...(framing && !isWholeFrame(framing) ? { framing } : {}),
-              format, quality, formats, hold,
-            }, opened.transfer, EXPORT_TIMEOUT_MS * formats.length, (p) => {
-              // The worker's own steps: decoding 0.1, framing and editing 0.3, encoding 0.4 to 1.
-              onStep(p >= 0.4 ? 'saving' : 'editing', 0.3 + 0.6 * clamp(p, 0, 1));
-            });
-          });
-          if (reply.type !== 'exported') throw new Error('msgExportFailed');
+          current = id;
+          startAhead([id, ...deviceQueue]);
+          if (!ahead.has(id)) ahead.set(id, make(rec, id));
+          // Taken off the map only once it has settled, so the start-ahead hook never starts this file a second time.
+          const reply = await ahead.get(id)!;
+          ahead.delete(id);
           onStep('saving', 0.95);
           for (const out of reply.files) {
             const name = formatFileName(rec.file.name, out.format, format, used, out.width, out.height);
@@ -2453,6 +2510,7 @@ export function createV3Engine(): V3Engine {
             await pause(DOWNLOAD_GAP_MS);
           }
         } catch (error) {
+          ahead.delete(id);
           const key = keyOf(error, 'msgExportFailed');
           progress.failed.push({ id, message: key === 'msgEditTimedOut' ? 'msgExportTimedOut' : key === 'msgEditFailed' ? 'msgExportFailed' : key });
         }

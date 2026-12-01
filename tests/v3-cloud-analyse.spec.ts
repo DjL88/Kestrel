@@ -157,7 +157,10 @@ test('cloud analysis: off by default, its own switch, sends small previews only,
   await page.keyboard.press('Escape');
   const before = sent.length;
   await page.getByTestId('v3-add-input').setInputFiles([{ name: 'plane-4.jpg', mimeType: 'image/jpeg', buffer: await drawnJpeg(page, '#505050') }]);
-  await expect(page.getByTestId('v3-tile')).toHaveCount(5, { timeout: 60_000 });
+  // Count photos, not tiles: these drawn frames differ only in random specks, so their difference hashes can fall within
+  // the burst distance and two of them may stack into one tile (Stack bursts is on by default). That is grouping, not loss.
+  await expect.poll(async () => (await snapshot(page)).map((p) => p.name).sort(), { timeout: 60_000 })
+    .toEqual(['plane-1.jpg', 'plane-2.jpg', 'plane-3.jpg', 'plane-4.jpg', 'plane-kept.jpg']);
   await expect(card).toHaveCount(0);
   await page.waitForTimeout(3000);
   expect(sent.slice(before).filter((s) => s.method === 'POST')).toEqual([]);

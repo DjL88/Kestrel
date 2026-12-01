@@ -159,8 +159,35 @@ export function startShareSave(
         for (const id of engineIds) batched.add(id);
         cloud = got.cloud;
       }
-      for (const id of order) {
+      /** Every file of this photo is the engine's own clean "Your frame" file (route 1 only). */
+      const engineOnly = (id: string) => {
+        const list = outputs.filter((o) => o.photoId === id);
+        const share = photoShare(doc, id);
+        // A photo whose clean files went in the cloud's batched export above is not exported again.
+        return !batched.has(id) && list.length > 0 && list.every((o) => isEngineFile(o.shape, share, o.overlay));
+      };
+      for (let at = 0; at < order.length; at += 1) {
+        const id = order[at];
         if (signal.aborted) break;
+        // Photos in a row whose files all come from the engine's export go to it as ONE run, so it can develop several
+        // side by side (the develop pool, engine.ts) while still saving them in this order. Each is edited first when it
+        // is not yet, as below (the engine's export does that per photo). The same files, byte for byte.
+        if (engineOnly(id)) {
+          const run = [id];
+          while (at + 1 < order.length && engineOnly(order[at + 1])) { at += 1; run.push(order[at]); }
+          const runOutputs = outputs.filter((o) => run.includes(o.photoId));
+          const before = done;
+          const got = await engine.exportNow(
+            { photoIds: run, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving },
+            (p) => { done = before + engineFilesSettled(runOutputs, p).done; step(); }, signal,
+          );
+          const settled = engineFilesSettled(runOutputs, got);
+          for (const out of runOutputs) if (settled.saved.has(out.photoId)) made.push(out);
+          for (const f of settled.failed) failed.push({ id: f.id, name: photos.find((photo) => photo.id === f.id)?.name ?? f.id, message: f.message });
+          done = before + settled.done;
+          step();
+          continue;
+        }
         const list = outputs.filter((o) => o.photoId === id);
         const fail = (name: string, message: string, count = 1) => { for (let i = 0; i < count; i += 1) failed.push({ id, name, message }); done += count; step(); };
         // Its clean files went in the batched export above, and it has nothing else to draw.
