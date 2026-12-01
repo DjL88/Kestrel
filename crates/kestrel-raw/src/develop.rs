@@ -586,6 +586,31 @@ pub fn with_as_shot_comment(jpeg: Vec<u8>, kelvin: f32, duv: f32) -> Vec<u8> {
     with_comment(jpeg, &format!("{AS_SHOT_PREFIX}K={:.0} Duv={:.4}", kelvin, duv))
 }
 
+/// The camera's as-shot white (kelvin, Duv) of a RAW file, for the editor's Kelvin control, without developing it:
+/// rawler reads the white-balance coefficients and colour matrix from the metadata only (no sensor data is decoded).
+/// Nikon High Efficiency NEFs, which rawler cannot open, go through the sensor decode instead (slower, same answer as
+/// the develop). The same estimate as `scene_develop::as_shot_white`, so it matches the comment `develop_jpeg` writes;
+/// None when the file gives none (see there), which keeps the relative Temperature control.
+pub fn as_shot_white_of(bytes: &[u8]) -> Option<(f32, f32)> {
+    use rawler::decoders::RawDecodeParams;
+    use rawler::rawsource::RawSource;
+    let source = RawSource::new_from_slice(bytes);
+    let params = RawDecodeParams { image_index: 0 };
+    let quick = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        rawler::get_decoder(&source).ok()?.raw_image(&source, &params, true).ok()
+    }))
+    .ok()
+    .flatten();
+    if let Some(raw) = quick {
+        return crate::scene_develop::as_shot_white(&raw);
+    }
+    if crate::nikon_he::high_efficiency_mode(bytes).is_some() {
+        let (raw, _) = crate::nikon_he::decode_sensor(bytes).ok()?;
+        return crate::scene_develop::as_shot_white(&raw);
+    }
+    None
+}
+
 /// A JPEG comment right after the start-of-image marker. Comments never change the pixels.
 pub fn with_comment(jpeg: Vec<u8>, text: &str) -> Vec<u8> {
     if jpeg.len() < 2 || jpeg[0] != 0xFF || jpeg[1] != 0xD8 || text.len() > 65000 {
@@ -629,6 +654,30 @@ mod tests {
         let b = image::load_from_memory(&tagged).unwrap().to_rgb8();
         assert_eq!(a.as_raw(), b.as_raw());
         assert_eq!(super::with_as_shot_comment(vec![1, 2, 3], 5000.0, 0.0), vec![1, 2, 3], "not a JPEG: untouched");
+    }
+
+    #[test]
+    fn the_as_shot_white_read_from_metadata_matches_the_develops_own() {
+        // Not a RAW: nothing, never a made-up number.
+        assert_eq!(super::as_shot_white_of(&[0u8; 4096]), None);
+        assert_eq!(super::as_shot_white_of(&[]), None);
+        // The synthetic Z 8 DNG's white is far off the Planckian locus: no temperature from either route.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/synthetic-z8.dng");
+        let bytes = std::fs::read(path).unwrap();
+        let (raw, _) = crate::nikon_he::decode_sensor(&bytes).unwrap();
+        assert_eq!(super::as_shot_white_of(&bytes), crate::scene_develop::as_shot_white(&raw));
+        // Real files (raw-samples/ or KESTREL_RAW_SAMPLES): the quick read gives exactly the full decode's estimate.
+        let folder = std::env::var_os("KESTREL_RAW_SAMPLES").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../raw-samples"));
+        let Ok(entries) = std::fs::read_dir(&folder) else { eprintln!("skipped real files: no RAW samples"); return };
+        let mut checked = 0;
+        for path in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+            let Ok(bytes) = std::fs::read(&path) else { continue };
+            let Ok((raw, _)) = crate::nikon_he::decode_sensor(&bytes) else { continue };
+            assert_eq!(super::as_shot_white_of(&bytes), crate::scene_develop::as_shot_white(&raw), "{}", path.display());
+            checked += 1;
+        }
+        eprintln!("{checked} real files: the quick as-shot white matches the full decode");
     }
 
     /// Real camera files are not kept in the repository. Point KESTREL_RAW_SAMPLES at a folder holding some to run these.

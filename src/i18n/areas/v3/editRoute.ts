@@ -17,7 +17,7 @@ export const editRoute = {
   fileCountOne: "1 file",
   fileCountOther: "{count} files",
   filesFromPhotos: "{files} from {photos}",
-  shareJobTitle: "Share · {what}",
+  shareJobTitle: "Export · {what}",
   jobShare: "Saving formats",
   receiptShare: "{saved} of {total} files saved · originals untouched",
   receiptShareFormat: "{format}: {files}",

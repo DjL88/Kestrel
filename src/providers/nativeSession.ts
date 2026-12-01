@@ -13,7 +13,7 @@
 import { assertModelAllowed } from '../core/featureSwitches';
 import { recordModelLoad, recordModelRun } from '../core/modelStats';
 import { decodeRunAnswer, encodePutRequest, encodeRunRequest, type NativeInput } from '../core/nativeModelWire';
-import type { OptionalModel } from '../core/optionalModels';
+import { BUNDLED_PACK_IDS, PACKS_IN_RESOURCES, type OptionalModel } from '../core/optionalModels';
 import { coreBudget } from '../core/v3LaneBudget';
 import { isDesktopApp, isMobileShell } from './desktopShell';
 import type { ModelTensor, OffThreadSession } from './offThreadSession';
@@ -34,7 +34,16 @@ export interface NativeOptions {
   invoke?: Invoke;
   /** For tests: the threads to ask for. Default: from the core budget (`nativeModelThreads`). */
   threads?: number;
+  /**
+   * Does this installer carry the pack in its models folder? Then the native side copies each file from there on disk
+   * (checked against its pin) and the app never reads it into the web view to send it over. Default: from the build.
+   */
+  inInstaller?: boolean;
 }
+
+/** The desktop installer carries this pack as files beside the app (scripts/desktop-packs.mjs). */
+export const packInInstaller = (model: OptionalModel): boolean =>
+  PACKS_IN_RESOURCES && BUNDLED_PACK_IDS.has(model.id) && Object.values(model.files).every((file) => Boolean(file.file));
 
 /** May this device run packs natively? The desktop app (not a phone shell). */
 export const nativeModelsHere = (): boolean => isDesktopApp() && !isMobileShell();
@@ -74,9 +83,15 @@ export async function createNativeSession(id: string, pack: NativeGraph, read: (
   const files = (pack.external ?? []).map(({ role, path }) => {
     const file = pack.model.files[role];
     if (!file) throw new Error(`${id}: no ${role} file.`);
-    return { role, name: path, sha256: file.sha256 };
+    return { role, name: path, sha256: file.sha256, resource: file.file };
   });
-  const request = { graph: { name: graphFile.file, sha256: graphFile.sha256 }, files: files.map(({ name, sha256 }) => ({ name, sha256 })), threads: options.threads ?? nativeModelThreads() };
+  const inInstaller = options.inInstaller ?? packInInstaller(pack.model);
+  const from = (resource: string | undefined) => (inInstaller && resource ? { resource } : {});
+  const request = {
+    graph: { name: graphFile.file, sha256: graphFile.sha256, ...from(graphFile.file) },
+    files: files.map(({ name, sha256, resource }) => ({ name, sha256, ...from(resource) })),
+    threads: options.threads ?? nativeModelThreads(),
+  };
   const roles = [{ role: pack.graph, name: graphFile.file, sha256: graphFile.sha256 }, ...files];
   let opened = await invoke<Opened | { missing: string[] }>('native_model_open', request);
   if ('missing' in opened) {

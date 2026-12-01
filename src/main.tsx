@@ -16,14 +16,9 @@ import { isDesktopApp } from './providers/desktopShell.ts';
 import { keepsNativeMenu } from './core/appChrome.ts';
 import { manageOfflineWorker } from './providers/offlineWorker.ts';
 import { installOverlayBack } from './providers/overlayBack.ts';
-import { v3StartPage } from './v2/engineClient/workflowPreview.ts';
 
-// Open InFlight V3 (Settings → Preview features) holds over a restart in the desktop app: go straight to V3, before V2
-// draws anything. Switched off, nothing changes. Storage that cannot be read counts as off.
-const startInV3 = (() => { try { return v3StartPage(window.location.pathname, isDesktopApp(), localStorage); } catch { return null; } })();
-if (startInV3) window.location.replace(startInV3);
-
-// The InFlight workspace (V2). The previous Library and Editor were retired on 26 Nov 2026.
+// InFlight V2, kept in the repository but not shipped: InFlight is V3 only (src/core/appEntry.ts). No shipped page loads
+// this file; only V2's own browser specs do, through a test build (KESTREL_V2_ROOT=1, playwright.v2.config.ts).
 const V2Root = lazy(() => import('./v2/V2Root.tsx'));
 
 // No browser right-click menu in the app (Open Image in New Window, Download Image, Inspect Element), except in text fields.
@@ -34,7 +29,7 @@ installOverlayBack();
 setGpuRenderer(renderEditOnGpu);
 setGpuRendererWhenReady(renderEditOnGpuWhenReady);
 
-if (!startInV3) createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById('root')!).render(
   <><Suspense fallback={null}><V2Root /></Suspense><Splash /></>,
 );
 

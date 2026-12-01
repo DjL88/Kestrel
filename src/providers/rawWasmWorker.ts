@@ -5,6 +5,7 @@
  *   in  { type: 'develop16', id, url, bytes }         out { type: 'developed16', id, picture } or { type: 'error', id, message }
  *   in  { type: 'develop16half', id, url, bytes }     out { type: 'developed16', id, picture, fullSize } or { type: 'error', id, message }
  *   in  { type: 'mode', id, url, prefix, fileLength } out { type: 'mode', id, mode }      or { type: 'error', id, message }
+ *   in  { type: 'as-shot', id, url, bytes }           out { type: 'as-shot', id, white } (white null when the file gives none)
  *   in  { type: 'region-open', id, url, key, bytes, settings }  out { type: 'region-opened', id, settings, size }
  *   in  { type: 'region', id, url, key, x, y, width, height }   out { type: 'region', id, picture, x, y }
  *   in  { type: 'region-close', id, url }                       out { type: 'region-closed', id }
@@ -69,6 +70,8 @@ scope.onmessage = async (event: MessageEvent) => {
       openKey = null;
       if (raw.memoryBytes() > RECYCLE_ABOVE_BYTES) instance = null;
       scope.postMessage({ type: 'region-closed', id: message.id });
+    } else if (message.type === 'as-shot') {
+      scope.postMessage({ type: 'as-shot', id: message.id, white: raw.asShotWhite(new Uint8Array(message.bytes as ArrayBuffer)) });
     } else if (message.type === 'mode') {
       scope.postMessage({ type: 'mode', id: message.id, mode: raw.sensorMode(new Uint8Array(message.prefix as ArrayBuffer), message.fileLength) });
     }

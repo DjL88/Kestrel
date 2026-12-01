@@ -38,5 +38,6 @@ test('no Auto subject masks: the picture does not use the subject, nothing chang
   assert.equal(autoSubjectGridOf({ masks: [] }), null);
   const empty = {};
   assert.equal(withAutoSubjectGrid(empty, outline, 'high'), empty);
-  assert.deepEqual([...AUTO_SUBJECT_MASK_IDS].sort(), ['auto-denoise', 'auto-denoise-background', 'auto-subject']);
+  // Auto's "Subject stands out" background mask follows a better outline too, like its other subject masks.
+  assert.deepEqual([...AUTO_SUBJECT_MASK_IDS].sort(), ['auto-denoise', 'auto-denoise-background', 'auto-separation', 'auto-subject']);
 });

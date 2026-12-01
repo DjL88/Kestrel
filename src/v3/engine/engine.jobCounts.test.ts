@@ -197,3 +197,24 @@ test('Editing your best counts exactly what was asked, and a finished job is nev
     engine.dispose();
   });
 });
+
+test('resuming an Auto edit job clears the paused state before the next photo settles', async () => {
+  rows.clear();
+  sent.length = 0;
+  const { engine, id } = await openShoot();
+  try {
+    holdBackground = true;
+    engine.setPicked(id('a.jpg'), true);
+    engine.editPicks({ auto: true });
+    const job = editJobs(engine).at(-1)!;
+    engine.pauseJob(job.id, true);
+    assert.equal(editJobs(engine).at(-1)?.status, 'paused');
+    engine.pauseJob(job.id, false);
+    assert.equal(editJobs(engine).at(-1)?.status, 'running');
+    releaseBackground();
+    await settle(() => editJobs(engine).at(-1)?.status === 'done');
+  } finally {
+    releaseBackground();
+    engine.dispose();
+  }
+});

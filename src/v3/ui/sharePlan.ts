@@ -11,6 +11,7 @@
  */
 import { planBorder, type BorderPlan } from '../../core/borderLayout';
 import { drawnRows, type OverlayFacts } from '../../core/overlayRows';
+import { nameWordOptions } from '../../v2/ui/utils/nameRules';
 import { finishOf, hasOverlay, photoShare, shareOutputs, type PhotoShare, type ShareDoc, type ShareFinish, type ShareOutput } from '../../core/shareDoc';
 import { planShape, type ShapePlan, type ShareShape } from '../../core/shareShapes';
 import { basePixels, baseRect, cleanBaseFrame, subjectInBase, type FrameBox, type FrameRect, type ShapeOverride } from '../../core/v3Framing';
@@ -96,8 +97,11 @@ export function sourceCut(sourceWidth: number, sourceHeight: number, sourceRect:
   return { x, y, width: Math.max(1, Math.min(sourceWidth - x, x1 - x0)), height: Math.max(1, Math.min(sourceHeight - y, y1 - y0)) };
 }
 
-/** The facts an overlay row may use, from the photo's own metadata. Nothing is guessed: no title or place is recorded yet. */
-export function photoFacts(photo: Pick<V3Photo, 'name' | 'exif' | 'rating'>): OverlayFacts {
+/**
+ * The facts an overlay row may use, from the photo's own metadata. Nothing is guessed: no title is recorded yet; the
+ * place is the caller's (src/v3/ui/placeWords.ts sharePlace: the person's own words, else "Near …" from its GPS).
+ */
+export function photoFacts(photo: Pick<V3Photo, 'name' | 'exif' | 'rating'>, place?: string): OverlayFacts {
   const e = photo.exif;
   const facts: OverlayFacts = { filename: photo.name };
   if (e.make) facts.make = e.make;
@@ -109,6 +113,7 @@ export function photoFacts(photo: Pick<V3Photo, 'name' | 'exif' | 'rating'>): Ov
   if (Number.isFinite(e.focalLength)) facts.focalLength = e.focalLength;
   if (Number.isFinite(e.takenAt)) facts.takenAt = e.takenAt;
   if (photo.rating > 0) facts.rating = photo.rating;
+  if (place?.trim()) facts.place = place.trim();
   return facts;
 }
 
@@ -124,15 +129,18 @@ export function overlayDrawn(finish: ShareFinish, facts: OverlayFacts): boolean 
   if (!hasOverlay(finish)) return false;
   const mark = finish.watermark;
   const markOn = mark.kind === 'kite' || (mark.kind === 'signature' && mark.text.trim() !== '') || (mark.kind === 'image' && !!mark.imageData);
-  return markOn || drawnRows(finish.overlay, facts).length > 0;
+  return markOn || drawnRows(finish.overlay, facts, nameWordOptions()).length > 0;
 }
 
 /**
  * Every file a save makes for these photos: shareOutputs, less any "With overlay" copy that would draw nothing on that
  * photo (its rows ask for facts the photo does not record and there is no mark), which would only repeat the clean file.
  */
-export function photoOutputs(doc: ShareDoc, photos: readonly Pick<V3Photo, 'id' | 'name' | 'exif' | 'rating'>[], both: boolean): ShareOutput[] {
-  const facts = new Map(photos.map((p) => [p.id, photoFacts(p)]));
+export function photoOutputs<P extends Pick<V3Photo, 'id' | 'name' | 'exif' | 'rating'>>(
+  doc: ShareDoc, photos: readonly P[], both: boolean,
+  placeOf: (photo: P, own: string | undefined) => string | undefined = (_p, own) => own,
+): ShareOutput[] {
+  const facts = new Map(photos.map((p) => [p.id, photoFacts(p, placeOf(p, photoShare(doc, p.id).place))]));
   const outputs = shareOutputs(doc, photos.map((p) => p.id), both);
   const kept: ShareOutput[] = [];
   for (const out of outputs) {

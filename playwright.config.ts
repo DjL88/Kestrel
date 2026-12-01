@@ -1,11 +1,17 @@
 import { defineConfig } from '@playwright/test';
 
+/** V2's browser specs: they open V2 at /, which only a V2 test build serves (KESTREL_V2_ROOT=1, src/core/appEntry.ts). */
+export const V2_SPECS = /(^|[\\/])(v2-(?!dev-)[^\\/]*|perf-[^\\/]*)\.spec\.ts$/;
+
 export default defineConfig({
   testDir: './tests',
   // These specs import source modules by URL (`/src/...`), which only the Vite dev server serves, not the built preview
   // used here. They run against the dev server instead: `npm run test:e2e:dev` (playwright.dev.config.ts).
   testIgnore: [
-    /(verified-asset-.*|v2-dev-.*)\.spec\.ts/,
+    /(verified-asset-.*|v2-dev-.*|v3-dev-.*)\.spec\.ts/,
+    // InFlight is V3 only, so this build opens V3 at /. V2's specs open V2 there: they run against a V2 test build with
+    // their own config (npm run test:e2e:v2, playwright.v2.config.ts), not here and not in CI.
+    V2_SPECS,
     // The real model packs are not in git; that spec has its own config (playwright.v3-packs.config.ts).
     /v3-models-real\.spec\.ts/,
     // Packs carried inside the app need their own build settings (playwright.v3-bundled.config.ts).
@@ -49,6 +55,8 @@ export default defineConfig({
       VITE_SPECIES_MODEL_BYTES: '2278',
       // A stand-in Dropbox registration: tests/v3-cloud-sources.spec.ts answers its sign-in and API calls itself.
       VITE_DROPBOX_PHOTOS_APP_KEY: 'test-dropbox-photos-app',
+      // The Styles Library's address: tests/v3-styles-areas.spec.ts answers it itself (nothing leaves the machine).
+      VITE_KESTREL_STYLE_LIBRARY_URL: process.env.VITE_KESTREL_STYLE_LIBRARY_URL ?? 'http://127.0.0.1:4173/test-style-library',
     },
     url: 'http://127.0.0.1:4173',
     // The command builds the app first. That alone takes 40-60s on the Windows laptop, so 60s (the default) is not enough.

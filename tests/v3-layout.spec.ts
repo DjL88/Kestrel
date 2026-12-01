@@ -137,8 +137,8 @@ test.describe('tablet photo size', () => {
     await expect(page.locator('.v3-photo-row .v3-zoom-level')).toBeVisible();
     const panel = (await page.getByTestId('v3-dock-panel').boundingBox())!;
     expect(m.frame.width * m.frame.height).toBeGreaterThan(panel.width * panel.height);
-    // The histogram starts folded on a smaller screen (H or its button opens it).
-    await expect(page.getByTestId('v3-histogram').getByRole('button')).toHaveAttribute('aria-expanded', 'false');
+    // The histogram is fixed at the panel's foot on a tablet too, always shown (owner's vision board, 1 Dec).
+    await expect(page.getByTestId('v3-histogram')).toBeVisible();
   });
 });
 

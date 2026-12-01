@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 // InFlight V3 subject names (owner, 1 Dec 2026): the field shows the plain name ("European Shag", never "may be …")
 // with a "Not sure — check" marker beside it when the suggestion is unsure; typing over it makes the name yours and the
@@ -151,6 +152,7 @@ test('Settings › About holds the credits and licences; model names appear ther
   if (!(await page.getByTestId('v3-settings-button').isVisible())) await page.getByTestId('v3-more-menu').click();
   await page.getByTestId('v3-settings-button').click();
   await expect(page.getByTestId('v3-settings')).toBeVisible();
+  await openV3SettingsTab(page, 'account');
   const about = page.getByTestId('v3-about');
   await expect(about.getByRole('heading', { name: 'About' })).toBeVisible();
   await about.getByTestId('v3-credits').locator(':scope > summary').click();

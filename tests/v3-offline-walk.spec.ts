@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { addEditPhotos } from './v3-edit-helpers';
+import { openV3SettingsTab } from './v3-menu-helpers';
 
 /**
  * Owner list, 1 Dec 2026: "Ensure works offline fully. No errors, fail gracefully." One walk through V3 with the
@@ -148,7 +149,7 @@ test('offline from start to finish: Add, Choose, Edit, Share and Jobs work, and 
   // Share → save this photo; the Jobs receipt says it was saved here.
   const downloads: unknown[] = [];
   page.on('download', (download) => downloads.push(download));
-  await placeButton(page, 'Share').click();
+  await placeButton(page, 'Export').click();
   await expect.poll(() => place(page)).toBe('share');
   await expect(page.getByRole('radio', { name: /^All \d+ ready$/ })).toBeVisible({ timeout: 180_000 });
   await page.getByRole('radio', { name: 'This photo' }).click();
@@ -167,6 +168,7 @@ test('offline from start to finish: Add, Choose, Edit, Share and Jobs work, and 
 
   // Settings, offline: sign-in says it needs a connection; model packs say Download waits for one.
   await openSettings(page);
+  await openV3SettingsTab(page, 'account');
   const settings = page.getByTestId('v3-settings');
   await settings.getByTestId('v3-account-sign-in').click();
   const account = page.getByTestId('v3-account-sheet');
@@ -175,7 +177,8 @@ test('offline from start to finish: Add, Choose, Edit, Share and Jobs work, and 
   await expect(account.getByTestId('welcome-offline-sign-in').or(account.getByTestId('v3-sign-in-unloaded'))).toContainText(/connect/i, { timeout: 15_000 });
   await page.keyboard.press('Escape');
   await expect(account).toBeHidden();
-  if (!(await page.getByTestId('v3-settings').isVisible())) await openSettings(page);
+  // Model downloads are under Settings › Bring your own.
+  await openV3SettingsTab(page, 'own');
   const packs = page.getByTestId('v3-packs');
   await packs.scrollIntoViewIfNeeded();
   await expect(packs.getByTestId('v3-packs-offline')).toContainText('offline');

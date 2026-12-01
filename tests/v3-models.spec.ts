@@ -99,7 +99,11 @@ test('Choose: Subjects groups and chips come from the subject labels, an unsure 
   await expect(page.getByTestId('v3-tile')).toHaveCount(1);
   await expect(chips.locator('[data-kind="aircraft"]')).toHaveAttribute('aria-pressed', 'true');
   await chips.locator('[data-kind="aircraft"]').click();
-  await expect(page.getByTestId('v3-tile')).toHaveCount(6);
+  // Everything again. The grid is windowed: on a phone, with Search in the filter row and Undo above Edit picks, the
+  // last group ("No subject found") sits below the fold, so the grid is scrolled to its end to find that photo too.
+  await expect(tile(page, 'puffin-1.jpg')).toHaveCount(1);
+  await page.getByTestId('v3-grid').evaluate((grid) => { grid.scrollTop = grid.scrollHeight; });
+  await expect(tile(page, 'mystery-1.jpg')).toHaveCount(1);
 
   await page.locator('[data-group-by="parts"]').click();
   expect(errors).toEqual([]);

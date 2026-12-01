@@ -77,9 +77,6 @@ export const gd: AreaTranslation<typeof source> = {
   importTimingsDesc: "Cuiridh e putan ri Fiosrachadh mun togail a nì lethbhreac de dè cho fada 's a thug gach ceum dhen ion-phortadh mu dheireadh. Chan eil dealbhan no ainmean fhaidhlichean na lùib.",
   selectSimilarName: "Tagh raon coltach",
   selectSimilarDesc: "Cuiridh seo Tagh raon coltach ri Masgan. Taghaidh suathadh piogsailean ri thaobh a chèile le dath is soilleireachd coltach. Cha lorg e an cuspair.",
-  v3DesktopName: "Fosgail InFlight V3",
-  v3DesktopDesc: "Ma chuireas tu seo air, fosglaidh InFlight V3, an t-àite-obrach ùr a tha fhathast ga thogail, san uinneag seo. Bheir am putan Air ais gu InFlight V2 air ais an-seo thu agus cuiridh e seo dheth.",
-  v3DesktopBack: "Air ais gu InFlight V2",
   v3LinkedProjectsName: "Cuimhnichidh pròiseactan InFlight V3 air na dealbhan aca",
   v3LinkedProjectsDesc: "An aplacaid deasga a-mhàin. Thèid dealbhan a chuirear ris ann an InFlight V3 a cheangal ris an àite far a bheil iad, gus am fosgail pròiseact a-rithist iad, agus lorgaidh Ceangail a-rithist an fheadhainn a ghluais. Thèid gach dealbh a leughadh slàn on phasgan aige, rud a dh’fhaodadh a bhith nas slaodaiche.",
 };

@@ -28,6 +28,12 @@ export interface ShellJob {
   canStop?: boolean;
   /** Pause and resume (editing your best). */
   canPause?: boolean;
+  /** Work the shell runs itself (Shoot tethered): its own Stop, with no engine job behind it. */
+  onStop?: () => void;
+  /** The words on that Stop button (Shoot tethered: "Stop shooting" when absent). */
+  stopLabel?: string;
+  /** The word beside the title in place of a percentage, for work with no end (Shoot tethered: "Live"). */
+  word?: string;
 }
 
 export interface ReceiptItem { photoId?: string; name: string; reason: string }
@@ -204,7 +210,7 @@ export function contractJobs(snapshot: V3Snapshot): { jobs: ShellJob[]; receipts
       const part = Number.isFinite(raw.part) && raw.part! > 0 && done < total ? Math.min(0.99, raw.part!) : 0;
       jobs.push({
         id: raw.id, title, state, done: done + part, total, status,
-        engineId: raw.id, canStop: raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style' || raw.kind === 'merge', canPause: raw.kind === 'edit-best',
+        engineId: raw.id, canStop: raw.kind === 'import' || raw.kind === 'export' || raw.kind === 'share' || raw.kind === 'edit-best' || raw.kind === 'learn-style' || raw.kind === 'merge', canPause: raw.kind === 'import' || raw.kind === 'edit-best',
       });
       continue;
     }

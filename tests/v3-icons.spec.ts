@@ -70,9 +70,9 @@ test('V3 has one icon set: every button shows words or a drawn icon, never an em
 
   await page.getByRole('button', { name: /^Edit \d+ picks?\b/ }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
-  // The histogram is shown from the start on a computer, even a 720 px tall one, and can still be hidden.
-  const histogram = page.getByTestId('v3-histogram').getByRole('button').first();
-  await expect(histogram).toHaveAttribute('aria-expanded', 'true');
+  // The histogram is always shown on a computer, even a 720 px tall one, fixed at the panel's foot (vision board, 1 Dec).
+  const histogram = page.getByTestId('v3-histogram');
+  await expect(histogram.locator('svg[role="img"]')).toBeVisible();
   for (const tab of ['Auto', 'Adjust', 'Masks', 'Frame', 'More']) {
     await page.getByRole('tab', { name: new RegExp(`^${tab}`) }).first().click();
     problems.push(...await emptyButtons(page, `Edit › ${tab}`));
@@ -87,8 +87,6 @@ test('V3 has one icon set: every button shows words or a drawn icon, never an em
     const back = page.getByTestId('v3-tool-back');
     if (await back.isVisible()) await back.click(); else await page.keyboard.press('Escape');
   }
-  await histogram.click();
-  await expect(histogram).toHaveAttribute('aria-expanded', 'false');
 
   await page.locator('[data-place="share"]').first().click();
   problems.push(...await emptyButtons(page, 'Share'));

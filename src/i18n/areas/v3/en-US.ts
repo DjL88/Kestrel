@@ -7,6 +7,9 @@ export const enUS: AreaTranslation<typeof source> = {
   didWarmth: "Corrected the color temperature",
   didVibrance: "Added a little color",
   didTint: "Took out a color cast",
+  toolGrade: "Color grading",
+  gradeHueTip: "The color of the tint, also said in words.",
+  maskColourNoise: "Color noise",
   bulkPartColour: "Color",
   aboutIntro: "Credits and licenses for what InFlight is built with.",
   licencesHeading: "Licenses",
@@ -15,4 +18,8 @@ export const enUS: AreaTranslation<typeof source> = {
   licenceWeights: "Model license",
   licenceShowText: "Show license text",
   cmdAbout: "About, credits and licenses",
+  // Share overlay placing (shareOverlay.ts)
+  snapTip: "Snap to the center, thirds, safe edges and the other overlay. Hold Alt while dragging to place freely.",
+  guideCentre: "Center",
+  lineCentre: "Center",
 };
