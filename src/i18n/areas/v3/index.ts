@@ -26,6 +26,7 @@ import { toolsDrafts } from './toolsDrafts';
 import { packsDrafts } from './packsDrafts';
 import { foundDrafts } from './foundDrafts';
 import { accountDrafts } from './accountDrafts';
+import { accountScreenDrafts } from './accountScreenDrafts';
 import { shareVideoDrafts } from './shareVideoDrafts';
 import { zoomSaveDrafts } from './zoomSaveDrafts';
 import { shareKeepDrafts } from './shareKeepDrafts';
@@ -55,7 +56,7 @@ import { accountMenuDrafts } from './accountMenuDrafts';
 import { shareSplitDrafts } from './shareSplitDrafts';
 
 /** Each package's fragment drafts (see `source.ts`), laid over the language's main file. Add a fragment's drafts here. */
-const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, savingDrafts, editRouteDrafts, relinkDrafts, learningDrafts, stylesDrafts, cloudJobsDrafts, hybridDrafts, styleLearnDrafts, cloudAnalyseDrafts, zoomSaveDrafts, shareKeepDrafts, subjectsDrafts, prewarmDrafts, ownAiDrafts, projectAddDrafts, cloudSourcesDrafts, cameraDetailsDrafts, eyeModelDrafts, offlineDrafts, accountMenuDrafts, shareSplitDrafts] as const;
+const FRAGMENT_DRAFTS = [placesDrafts, chooseDrafts, editDrafts, shareDrafts, adjustDrafts, toolsDrafts, accountDrafts, burstsDrafts, shareVideoDrafts, packsDrafts, foundDrafts, canvasDrafts, round2Drafts, shareFinishDrafts, savingDrafts, editRouteDrafts, relinkDrafts, learningDrafts, stylesDrafts, cloudJobsDrafts, hybridDrafts, styleLearnDrafts, cloudAnalyseDrafts, zoomSaveDrafts, shareKeepDrafts, subjectsDrafts, prewarmDrafts, ownAiDrafts, projectAddDrafts, cloudSourcesDrafts, cameraDetailsDrafts, eyeModelDrafts, offlineDrafts, accountMenuDrafts, accountScreenDrafts, shareSplitDrafts] as const;
 const withFragments = <T extends object>(code: DraftLanguage, base: T): T =>
   Object.assign({}, base, ...FRAGMENT_DRAFTS.map((drafts) => drafts[code])) as T;
 

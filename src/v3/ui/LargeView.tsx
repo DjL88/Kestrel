@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import type { V3Engine, V3Photo } from '../contract';
+import { cullPictureLoaded } from './cullPaint';
 import { Decide } from './Decide';
 import { Icon } from './Icons';
 import { verdictLine } from './Loupe';
@@ -79,6 +80,7 @@ export function LargeView({ engine, photo, index, total, zoom, onZoom, onClose, 
                 onLoad={(event) => {
                   const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
                   if (width > 0 && height > 0) setNatural({ src: picture, width, height });
+                  cullPictureLoaded(photo.id, 'large', photo.screenUrl ? 'screen' : 'thumb', event.currentTarget);
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
           </PictureFrame>
