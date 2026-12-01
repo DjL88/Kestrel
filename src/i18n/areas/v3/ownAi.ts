@@ -12,4 +12,7 @@ export const ownAi = {
   ownAiTestOk: "Your AI answered. No photo was sent.",
   ownAiSendSwitch: "Allow sending a preview to {host}",
   ownAiSendOff: "Off: no photo is sent until you switch this on.",
+  ownAiNotReady: "Wait until the photo’s exact picture is ready, then ask again.",
+  ownAiStale: "The photo changed after your AI looked at it. Ask again to get suggestions for it as it is now.",
+  ownAiStep: "Second opinion",
 };
