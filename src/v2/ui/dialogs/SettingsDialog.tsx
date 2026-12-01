@@ -31,16 +31,11 @@ import { projectsText } from '../../../i18n/areas/projects';
 import { previewText } from '../../../i18n/areas/preview';
 import PreviewFeaturesSettings from './PreviewFeaturesSettings';
 import ImportTimingsReadout from './ImportTimingsReadout';
-import { readBuildInfo } from '../../../core/buildInfo';
+import { buildKindLabel, thisBuild } from '../../../core/buildInfo';
 import { ModelsSection } from '../panels/ModelsSection';
 
-/** Settings → Build information (G10). Literal accesses, so Vite's build-time values replace them. */
-const BUILD = readBuildInfo({
-  VITE_KESTREL_BUILD_REVISION: import.meta.env.VITE_KESTREL_BUILD_REVISION,
-  VITE_KESTREL_BUILD_FULL_REVISION: import.meta.env.VITE_KESTREL_BUILD_FULL_REVISION,
-  VITE_KESTREL_BUILD_DIRTY: import.meta.env.VITE_KESTREL_BUILD_DIRTY,
-  VITE_KESTREL_BUILD_TIMESTAMP: import.meta.env.VITE_KESTREL_BUILD_TIMESTAMP,
-});
+/** Settings → Build information (G10). */
+const BUILD = thisBuild();
 import { BrandIcon as OfficialMark, WorksWith } from '../../../components/BrandIcon';
 import type { BrandIconId } from '../../../core/brandIcons';
 
@@ -754,6 +749,8 @@ export default function SettingsDialog({
                     <dd data-testid="v2-build-revision" title={BUILD.fullRevision ?? undefined} className="select-text break-all font-mono text-[var(--text-primary)]">{BUILD.revision ?? projectsText.licence.unavailable}</dd>
                     <dt>{projectsText.licence.builtAt}</dt>
                     <dd className="select-text break-all font-mono text-[var(--text-primary)]">{BUILD.builtAt ?? projectsText.licence.unavailable}</dd>
+                    <dt>{projectsText.licence.buildKind}</dt>
+                    <dd data-testid="v2-build-kind" className="text-[var(--text-primary)]">{buildKindLabel(BUILD.kind, projectsText.licence)}</dd>
                   </dl>
                   {BUILD.modified && <p role="note" className="text-xs font-medium text-[var(--text-primary)]">⚠ {STRINGS.settingsMore.buildModified}</p>}
                   <ImportTimingsReadout revision={BUILD.revision} builtAt={BUILD.builtAt} />
