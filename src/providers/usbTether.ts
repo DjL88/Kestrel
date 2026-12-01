@@ -1,4 +1,5 @@
 import { CAMERA_VENDORS } from '../core/ptp';
+import { cameraControls, type CameraControls } from '../core/ptpControl';
 import { cameraName, runTether, type TetherStatus } from '../core/ptpTether';
 import { usbTransport, type UsbPipe } from '../core/ptpUsb';
 import { isDesktopApp } from './desktopShell';
@@ -23,6 +24,8 @@ export interface UsbTether {
   /** Resolves when tethering ends: undefined when stopped, the reason when the camera went away or refused. */
   ended: Promise<string | undefined>;
   stop(): void;
+  /** Remote control of this camera (core/ptpControl.ts), once the session is open; null before. */
+  controls(): CameraControls | null;
 }
 
 function nativePipe(invoke: typeof import('@tauri-apps/api/core').invoke, hasEvents: boolean): UsbPipe {
@@ -73,7 +76,9 @@ export async function startUsbTether(onStatus: (status: TetherStatus) => void, k
 
   const controller = new AbortController();
   const label = cameraName({ manufacturer: camera.manufacturer ?? CAMERA_VENDORS[camera.vendorId] ?? '', model: camera.product ?? '' });
-  const ended = runTether(usbTransport(nativePipe(invoke, hasEvents)), {
+  const transport = usbTransport(nativePipe(invoke, hasEvents));
+  let controls: CameraControls | null = null;
+  const ended = runTether(transport, {
     async save(name, bytes) {
       await invoke('tether_save_frame', bytes, { headers: { 'x-folder': encodeURIComponent(shootFolder), 'x-name': encodeURIComponent(name) } });
     },
@@ -81,6 +86,8 @@ export async function startUsbTether(onStatus: (status: TetherStatus) => void, k
     signal: controller.signal,
     wanted: (name) => PHOTO_EXTENSION_SET.has(name.split('.').at(-1)?.toLowerCase() ?? ''),
     onStatus,
+    // The same session: control requests take turns with the tether's own (the transport runs one at a time).
+    onConnected: (info) => { controls = cameraControls(transport, info); },
   }).then(
     () => undefined,
     async (error: unknown) => {
@@ -88,5 +95,5 @@ export async function startUsbTether(onStatus: (status: TetherStatus) => void, k
       return controller.signal.aborted ? undefined : (error instanceof Error ? error.message : typeof error === 'string' ? error : 'The camera stopped answering.');
     },
   );
-  return { folder: shootFolder, camera: label, ended, stop: () => controller.abort() };
+  return { folder: shootFolder, camera: label, ended, stop: () => controller.abort(), controls: () => (controller.signal.aborted ? null : controls) };
 }

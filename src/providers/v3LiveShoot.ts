@@ -17,6 +17,7 @@ import { isDesktopApp, isMobileShell } from './desktopShell';
 import { canReceiveFromCamera, startFtpInbox, stopFtpInbox, type FtpInbox } from './ftpInbox';
 import { canWatchFolder, chooseHotFolder, desktopHotFolder, watchHotFolder, type HotFolderSource } from './hotFolderWatch';
 import type { PickedPhoto } from './linkedOriginals';
+import type { CameraControls } from '../core/ptpControl';
 import { canTetherUsb, startUsbTether, type UsbTether } from './usbTether';
 import { canTetherWifi, startWifiTether } from './wifiTether';
 import { canLinkFiles, linkedFile } from './v3LinkedFiles';
@@ -40,6 +41,8 @@ export interface LiveShootHandle {
   ftp: FtpInbox | null;
   /** USB or Wi-Fi link: open the camera again into the same shoot folder after it went away (cable knocked, out of range). */
   reconnect: (() => Promise<'noCamera' | boolean>) | null;
+  /** USB or Wi-Fi link: remote control of the connected camera, while connected; null otherwise. */
+  controls(): CameraControls | null;
   stop(): void;
 }
 
@@ -62,7 +65,7 @@ async function toImport(photo: PickedPhoto): Promise<File | V3LinkedFile> {
  * Start a live shoot. Asks for the shoot folder (USB, camera Wi-Fi) or the folder to watch. Null when the person
  * cancels; 'noCamera' when USB finds no camera. Throws with a readable reason when the camera or inbox cannot start.
  */
-export async function startLiveShoot(source: LiveShootSource, callbacks: LiveShootCallbacks, options: { address?: string } = {}): Promise<LiveShootHandle | 'noCamera' | null> {
+export async function startLiveShoot(source: LiveShootSource, callbacks: LiveShootCallbacks, options: { address?: string; folder?: string | null } = {}): Promise<LiveShootHandle | 'noCamera' | null> {
   const now = callbacks.now ?? Date.now;
   const watch = new AbortController();
   let state: LiveShootState | null = null;
@@ -85,16 +88,16 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
     if (!folder) return null;
     report(liveShootStarted('folder', folder.name, null, now()));
     watchFolder(folder);
-    return { source, ftp: null, reconnect: null, stop: () => watch.abort() };
+    return { source, ftp: null, reconnect: null, controls: () => null, stop: () => watch.abort() };
   }
 
   if (source === 'ftp') {
-    const inbox = await startFtpInbox(ftpCredentials(deviceStorage()));
+    const inbox = await startFtpInbox(ftpCredentials(deviceStorage()), options.folder ?? undefined);
     if (!inbox) return null;
     const folder = desktopHotFolder(inbox.folder);
     report(liveShootStarted('ftp', folder.name, inbox.folder, now()));
     watchFolder(folder);
-    return { source, ftp: inbox, reconnect: null, stop: () => { watch.abort(); void stopFtpInbox(); } };
+    return { source, ftp: inbox, reconnect: null, controls: () => null, stop: () => { watch.abort(); void stopFtpInbox(); } };
   }
 
   // USB or the camera's Wi-Fi link (PTP/IP): the tether saves each frame into the shoot folder; the folder watch imports it.
@@ -112,7 +115,7 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
   const onStatus = (status: { camera: string; fetching: { name: string; received: number; total: number } | null }) => {
     if (state) report(withTetherStatus(state, status));
   };
-  const first = await startCamera(onStatus);
+  const first = await startCamera(onStatus, options.folder ?? undefined);
   if (first === 'noCamera' || first === null) return first;
   const folder = desktopHotFolder(first.folder);
   report(liveShootStarted(source, folder.name, first.folder, now(), first.camera));
@@ -132,6 +135,7 @@ export async function startLiveShoot(source: LiveShootSource, callbacks: LiveSho
       if (state) report(withTetherStatus(state, { camera: again.camera, fetching: null }));
       return true;
     },
+    controls: () => (watch.signal.aborted ? null : (tether as UsbTether | null)?.controls() ?? null),
     stop: () => { watch.abort(); tether?.stop(); tether = null; },
   };
 }

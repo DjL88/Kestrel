@@ -20,6 +20,8 @@ mod ptp_usb;
 #[cfg(desktop)]
 mod ptp_ip;
 #[cfg(desktop)]
+mod copy_verified;
+#[cfg(desktop)]
 mod local_vision;
 mod native_models;
 #[cfg(desktop)]
@@ -296,6 +298,14 @@ async fn ptp_ip_read(state: tauri::State<'_, PtpIpState>, link: u32, max: usize,
 #[tauri::command]
 fn ptp_ip_close(state: tauri::State<'_, PtpIpState>, link: u32) {
     state.0.close(link);
+}
+
+/// Copy to: copy one original into a copy folder, verified by SHA-256 read-back, never overwriting (copy_verified.rs).
+#[cfg(desktop)]
+#[tauri::command]
+async fn copy_original_verified(source: String, folder: String, name: String) -> Result<copy_verified::VerifiedCopy, String> {
+    tauri::async_runtime::spawn_blocking(move || copy_verified::copy_verified(std::path::Path::new(&source), std::path::Path::new(&folder), &name))
+        .await.map_err(|error| error.to_string())?
 }
 
 /// Save one tethered frame into the live-shoot folder (headers x-folder and x-name, percent-encoded; body: the file).
@@ -785,7 +795,7 @@ pub fn run() {
         .manage(local_vision::VisionState::default())
         .manage(native_models::NativeModels::default())
         .manage(resource_sample::Sampler::new())
-        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_at, developed_take, developed_drop, develop_raw_rgb16_half, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, ptp_ip_connect, ptp_ip_write, ptp_ip_read, ptp_ip_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove, secrets::secret_get, secrets::secret_set, secrets::secret_delete])
+        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_at, developed_take, developed_drop, develop_raw_rgb16_half, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, ptp_ip_connect, ptp_ip_write, ptp_ip_read, ptp_ip_close, copy_original_verified, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove, secrets::secret_get, secrets::secret_set, secrets::secret_delete])
         .menu(|app| app_menu::build(app))
         .on_menu_event(|app, event| {
             let id = event.id().0.clone();
