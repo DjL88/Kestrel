@@ -90,8 +90,11 @@ const SORT_WORD: Record<ChooseSort, TextKey> = { shoot: 'chSortShoot', time: 'ch
 const GROUP_BY: readonly { by: GroupBy; word: TextKey }[] = [
   { by: 'parts', word: 'chByParts' }, { by: 'subjects', word: 'chBySubjects' }, { by: 'none', word: 'chByNone' },
 ];
-/** Group by the file's own camera or lens: in the ⋯ menu (owner: "if kept tidy"); shown in the bar while in use. */
-const GROUP_BY_MORE: readonly { by: GroupBy; word: TextKey }[] = [{ by: 'camera', word: 'chByCamera' }, { by: 'lens', word: 'chByLens' }];
+/** Group by the file's own camera, lens or GPS place: in the ⋯ menu (owner: "if kept tidy"); shown in the bar while in use. */
+const GROUP_BY_MORE: readonly { by: GroupBy; word: TextKey; tip: TextKey }[] = [
+  { by: 'camera', word: 'chByCamera', tip: 'chTipGroupByFile' }, { by: 'lens', word: 'chByLens', tip: 'chTipGroupByFile' },
+  { by: 'place', word: 'chByPlace', tip: 'chTipGroupByPlace' },
+];
 
 export { groupWords } from './subjectWords';
 const clock = (() => {
@@ -548,9 +551,9 @@ export function ChooseScreen({ engine: rawEngine, snapshot, onEdit, startId = nu
                 ))}
               </div>
               <p className="v3-menu-heading">{T.chGroupBy}</p>
-              {GROUP_BY_MORE.map(({ by, word }) => (
+              {GROUP_BY_MORE.map(({ by, word, tip }) => (
                 <button key={by} type="button" className="v3-menu-item" aria-pressed={groupBy === by} data-group-by={by}
-                  title={T.chTipGroupByFile} onClick={() => { setGroupBy(groupBy === by ? 'parts' : by); setMoreOpen(false); }}>
+                  title={T[tip]} onClick={() => { setGroupBy(groupBy === by ? 'parts' : by); setMoreOpen(false); }}>
                   <span>{T[word]}</span>{groupBy === by && <Icon name="tick" size={14} />}
                 </button>
               ))}

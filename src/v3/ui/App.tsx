@@ -27,6 +27,7 @@ import { JobsBar, JobsList } from './JobsBar';
 import { CloudOfferCard } from './CloudOffer';
 import { jobsFromSnapshot, jobsMarker, receiptSignature, percentOf } from './jobs';
 import { KeySheet } from './KeySheet';
+import { CommandSearch } from './CommandSearch';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
@@ -51,11 +52,15 @@ import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
 import { useRelink, type ReopenResult } from './useRelink';
+import { namesInPhotos } from '../../core/nameLibrary';
+import { checkSharedNames, rememberSeenNames } from '../../providers/sharedNameList';
+import { useSidecars } from './useSidecars';
+import { splitSidecars } from './sidecars';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
 
-type SheetName = 'keys' | 'settings' | 'jobs' | 'account' | 'pro' | null;
+type SheetName = 'keys' | 'search' | 'settings' | 'jobs' | 'account' | 'pro' | null;
 
 /** The shell layout for this window, following resizes and the pointer (touch tablets get big targets). */
 function useLayout(): ShellLayout {
@@ -118,11 +123,23 @@ export default function App({ engine }: { engine: V3Engine }) {
   const relink = useRelink({ engine, tell });
   const { available: canLink, remember } = relink;
   const { ensureActive } = projects;
+  // XMP sidecars added with the photos bring in their stars and picks; Save XMP writes them for other apps (from V2).
+  const { take: takeSidecars, save: saveSidecars } = useSidecars({ engine, snapshot, tell });
+  // Recently deleted shoots past 30 days go for good once a session starts, with their kept photo locations.
+  useEffect(() => { for (const id of projects.purgeExpired()) relink.forget(id); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const account = useAccount();
   // Edit learning: the on-device record of Auto vs final (editLearning.ts), and opt-in sharing only while it is on.
   useEffect(() => startEditLearning(engine), [engine]);
   useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
+  // Settings › Auto Correct: the shared name list is downloaded at most once a day when online (never anything sent),
+  // and the camera and lens names in these photos are remembered on this device, so the tab lists only your own.
+  useEffect(() => { if (online) void checkSharedNames(); }, [online]);
+  const namesKey = `${snapshot.photos.length}:${snapshot.counts.measured}`;
+  useEffect(() => {
+    const timer = window.setTimeout(() => rememberSeenNames(namesInPhotos(engine.snapshot().photos)), 1_500);
+    return () => window.clearTimeout(timer);
+  }, [engine, namesKey]);
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
   const [hintOn, setHintOn] = useState(true);
@@ -164,7 +181,10 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
   }, [engine, jobs, layout]);
 
-  const addFiles = useCallback((files: readonly (File | V3LinkedFile)[]) => {
+  const addFiles = useCallback((chosen: readonly (File | V3LinkedFile)[]) => {
+    // XMP sidecars are read for their photos' stars and picks, never added as photos (or counted as unreadable).
+    const { photos: files, sidecars: xmp } = splitSidecars(chosen);
+    takeSidecars(xmp.filter((file): file is File => file instanceof File), files.map((file) => file.name));
     if (files.length === 0) return;
     engine.addFiles(files);
     const projectId = canLink ? ensureActive() : null;
@@ -174,7 +194,7 @@ export default function App({ engine }: { engine: V3Engine }) {
       tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
       return 'choose';
     });
-  }, [engine, tell, canLink, ensureActive, remember]);
+  }, [engine, tell, canLink, ensureActive, remember, takeSidecars]);
   const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
   useDropAnywhere(addFiles, setDragging, canLink);
@@ -285,6 +305,7 @@ export default function App({ engine }: { engine: V3Engine }) {
     switch (id) {
       case 'jobs.toggle': openReceipts(layout === 'phone' ? sheet !== 'jobs' : !receiptsOpen); break;
       case 'help.keys': setSheet('keys'); break;
+      case 'app.search': setSheet('search'); break;
       case 'app.settings': setSheet('settings'); break;
       case 'app.about': setSheet('settings'); setAboutPart('licences'); break;
       case 'file.open': pickers.current?.openFiles(); break;
@@ -404,6 +425,7 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
                       onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
                       carryOn={carryOn}
+                      onSaveXmp={content.photos > 0 ? () => { void saveSidecars(carryOn?.name ?? ''); } : undefined}
                       project={openProjectName}
                       newProjectName={say('projectDefaultName', { date: shortDate(Date.now(), language) })}
                       // From an empty Add too (release walkthrough, 1 Dec): name the shoot first, then pick its photos.
@@ -416,7 +438,19 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onNew={newProject}
                       onOpen={openProject}
                       onRename={projects.rename}
-                      onRemove={(id) => { projects.remove(id); relink.forget(id); }}
+                      onRemove={(id) => {
+                        const name = projects.state.projects.find((p) => p.id === id)?.title ?? '';
+                        projects.remove(id);
+                        relink.forget(id, true);
+                        tell('info', say('msgProjectRemoved', { name }));
+                      }}
+                      onRestore={(id) => {
+                        const name = projects.state.deleted?.find((p) => p.id === id)?.title ?? '';
+                        projects.restore(id);
+                        tell('done', say('msgProjectRestored', { name }));
+                      }}
+                      onPurge={(id) => { projects.purge(id); relink.forget(id); }}
+                      onSort={projects.sort}
                       onSignIn={() => setSheet('account')}
                       onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
                     />}
@@ -439,6 +473,7 @@ export default function App({ engine }: { engine: V3Engine }) {
           {phone && <TabBar props={navProps} />}
         </div>
         <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
+        <CommandSearch open={sheet === 'search'} onClose={() => setSheet(null)} onRun={(id) => run(id)} isMac={isMac} registered={registered} />
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}

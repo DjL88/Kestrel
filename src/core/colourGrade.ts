@@ -34,6 +34,17 @@ export function validGrade(value: unknown): value is ColourGrade {
   return validTint(grade.shadows) && validTint(grade.midtones) && validTint(grade.highlights) && finite(grade.balance) && grade.balance >= -1 && grade.balance <= 1;
 }
 
+/** The named colour families a grade hue is described by, so a hue is always given in words as well as by a swatch. */
+export const GRADE_HUE_FAMILIES = ['red', 'orange', 'yellow', 'green', 'aqua', 'blue', 'purple', 'magenta'] as const;
+export type GradeHueFamily = (typeof GRADE_HUE_FAMILIES)[number];
+const HUE_FAMILY_AT: readonly (readonly [number, GradeHueFamily])[] = [[0, 'red'], [30, 'orange'], [60, 'yellow'], [120, 'green'], [180, 'aqua'], [240, 'blue'], [270, 'purple'], [300, 'magenta'], [360, 'red']];
+/** The nearest named colour family to a hue in degrees (V2's colour grading words, shared with V3). */
+export function gradeHueFamily(hue: number): GradeHueFamily {
+  let best = HUE_FAMILY_AT[0];
+  for (const entry of HUE_FAMILY_AT) if (Math.abs(entry[0] - hue) < Math.abs(best[0] - hue)) best = entry;
+  return best[1];
+}
+
 /** Absent, no strength in any range, or malformed. */
 export function isNeutralGrade(grade: unknown): boolean {
   return !validGrade(grade) || (grade.shadows[1] === 0 && grade.midtones[1] === 0 && grade.highlights[1] === 0);

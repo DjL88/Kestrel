@@ -187,7 +187,7 @@ test('Share › Carousel splits one wide photo into touching panels at their own
   await expect(carousel).toBeVisible();
   await expect(page.getByTestId('v3-share-panel-count')).toHaveText('3 panels');
   await expect(page.getByTestId('v3-share-joins')).toBeVisible();
-  await expect(carousel).toContainText('500 × 625 each');
+  await expect(page.getByTestId('v3-share-will-save')).toHaveText('Saves 3 JPEGs, each 500 × 625 px, full size');
   await shot(page, 'share-carousel', testInfo.project.name);
   await page.getByRole('button', { name: 'More panels' }).click();
   await expect(page.getByTestId('v3-share-panel-count')).toHaveText('4 panels');

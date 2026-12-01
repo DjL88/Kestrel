@@ -4,7 +4,9 @@
  * A style is a set of small changes ("deltas") over the global sliders: exposure, brightness, tone, warmth and tint,
  * colour and vibrance, texture, clarity, dehaze, and optionally a gentle tone curve. The deltas are measured from
  * Kestrel's own neutral/camera develop plus the automatic edit, not from any camera's absolute numbers, so a style made
- * on one camera travels to another. A style never touches the crop, the local masks, the heal spots or the original.
+ * on one camera travels to another. A style never touches the crop, the person's own masks, the heal spots or the
+ * original. A style may also carry AREA steps (subject, background, sky; styleAreas.ts), which it places as its own
+ * masks, found again on each photo, and replaces as a whole.
  *
  * Order (defined, the same everywhere): the camera develop → Auto (with the person's own leaning, if any) → the style
  * (base + strength × delta, clamped to the renderer's ranges) → hand changes made after it. Applying is one call to the
@@ -17,6 +19,7 @@
 import type { CurvePoint } from './curveMixer';
 import type { PhotoEdit } from './photoEdits';
 import { STYLE_GUIDES, STYLE_SUBJECTS, type StyleSubject } from './styleLibrary';
+import { cleanAreaSteps, type StyleAreaStep } from './styleAreas';
 
 /** The sliders a style may move. Never masks, crop, heal, lens, denoise or sharpening (those depend on the photo). */
 export const STYLE_KEYS = [
@@ -39,7 +42,8 @@ export const STYLE_RESULT_RANGES: Readonly<Record<StyleKey, readonly [number, nu
   dehaze: [-1, 1],
 };
 
-export type StyleSource = 'built-in' | 'mine' | 'community';
+/** 'library': a style someone shared to the Styles Library, reviewed before it is listed (sharedStyles.ts). */
+export type StyleSource = 'built-in' | 'mine' | 'community' | 'library';
 /**
  * 'birds' is a bird whose pose is not known (the pipeline does not say whether it is flying or perched, and Kestrel never
  * guesses): community styles for birds use it. The built-in guides keep their two bird genres.
@@ -56,6 +60,8 @@ export interface Style {
   delta: StyleDelta;
   /** An optional gentle tone curve (display values, 0..1), used only while the photo's own curve is straight. */
   curve?: CurvePoint[];
+  /** Optional area steps (subject, background, sky), placed as the style's own masks (styleAreas.ts). */
+  areas?: StyleAreaStep[];
   /** Community styles: how many people and photos stand behind it, rounded down to a coarse bucket. */
   people?: number;
   photos?: number;
@@ -110,6 +116,32 @@ export const BUILT_IN_STYLES: readonly Style[] = STYLE_GUIDES.flatMap((guide) =>
   delta: cleanDelta(style.recipe),
 })).filter((style) => Object.keys(style.delta).length > 0));
 
+/**
+ * Built-in styles with areas (owner, 1 Dec 2026), like Lightroom's masked presets. Each says what it does in words on
+ * screen (stylesAreaWords in the UI); the sky is approximate (the top of the frame, bright parts), never recognised.
+ * Their names and summaries are i18n keys: `styleArea<Name>` and `styleArea<Name>Summary` (src/i18n/areas/v3/styleAreas.ts).
+ */
+export const AREA_STYLES: readonly Style[] = [
+  {
+    id: 'built-in:areas:dramatic-sky', name: 'Dramatic sky', source: 'built-in', genres: ['landscape', 'golden-hour', 'architecture'],
+    delta: { clarity: 0.15, dehaze: 0.1 },
+    areas: [{ area: 'sky', edit: { exposure: -0.45, highlights: -0.4, contrast: 0.3, clarity: 0.3, vibrance: 0.2 } }],
+  },
+  {
+    id: 'built-in:areas:subject-pop', name: 'Subject pop', source: 'built-in', genres: ['birds', 'perched-birds', 'birds-in-flight', 'mammals', 'portrait', 'macro'],
+    delta: {},
+    areas: [
+      { area: 'subject', edit: { exposure: 0.15, texture: 0.3, clarity: 0.15 } },
+      { area: 'background', edit: { exposure: -0.35, clarity: -0.1 } },
+    ],
+  },
+  {
+    id: 'built-in:areas:soft-background', name: 'Soft background', source: 'built-in', genres: ['birds', 'perched-birds', 'mammals', 'portrait', 'macro'],
+    delta: {},
+    areas: [{ area: 'background', edit: { texture: -0.5, clarity: -0.4, contrast: -0.15 } }],
+  },
+];
+
 /** One-line summaries of the built-in styles, by id, in British English (the guide's own sentence). */
 export const BUILT_IN_SUMMARIES: Readonly<Record<string, string>> = Object.fromEntries(
   STYLE_GUIDES.flatMap((guide) => guide.styles.map((style) => [`built-in:${guide.subject}:${style.id}`, style.summary])),
@@ -143,7 +175,7 @@ export function orderStyles(styles: readonly Style[], genres: readonly StyleGenr
     const at = style.genres.map((g) => genres.indexOf(g)).filter((i) => i >= 0);
     return at.length ? Math.min(...at) : -1;
   };
-  const sourceRank: Record<StyleSource, number> = { mine: 0, community: 1, 'built-in': 2 };
+  const sourceRank: Record<StyleSource, number> = { mine: 0, community: 1, library: 2, 'built-in': 3 };
   const forPhoto = styles.filter((s) => rank(s) >= 0)
     .sort((a, b) => rank(a) - rank(b) || sourceRank[a.source] - sourceRank[b.source]);
   const others = styles.filter((s) => rank(s) < 0).sort((a, b) => sourceRank[a.source] - sourceRank[b.source]);
@@ -240,15 +272,18 @@ export const MAX_MY_STYLES = 60;
 export const STYLES_FILE_FORMAT = 'kestrel-styles';
 export const STYLES_FILE_VERSION = 1;
 
-function readStyle(item: unknown, source: StyleSource): Style | null {
+/** One style from untrusted JSON (a file, a pack, the Library): every value checked and clamped; null when unusable. */
+export function readStyle(item: unknown, source: StyleSource): Style | null {
   if (!isObj(item)) return null;
   const name = cleanStyleName(item.name);
   const id = typeof item.id === 'string' && /^[A-Za-z0-9_:-]{1,60}$/.test(item.id) ? item.id : null;
   const delta = cleanDelta(item.delta);
   const curve = cleanCurve(item.curve);
-  if (!name || !id || (!Object.keys(delta).length && !curve)) return null;
+  const areas = cleanAreaSteps(item.areas);
+  if (!name || !id || (!Object.keys(delta).length && !curve && !areas.length)) return null;
   const style: Style = { id, name, source, genres: cleanGenres(item.genres), delta };
   if (curve) style.curve = curve;
+  if (areas.length) style.areas = areas;
   return style;
 }
 
@@ -270,15 +305,18 @@ export function parseMyStyles(json: string | null): Style[] {
 }
 
 export const serialiseMyStyles = (list: readonly Style[]) =>
-  JSON.stringify(list.map(({ id, name, genres, delta, curve }) => ({ id, name, genres, delta, ...(curve ? { curve } : {}) })));
+  JSON.stringify(list.map(({ id, name, genres, delta, curve, areas }) => ({ id, name, genres, delta, ...(curve ? { curve } : {}), ...(areas?.length ? { areas } : {}) })));
 
 /** Save a style. The same name (any case) replaces that style's look and keeps its id. Null: no name, no look, or full. */
-export function saveMyStyle(list: readonly Style[], name: string, delta: unknown, genres: readonly StyleGenre[], id: string, curve?: unknown): Style[] | null {
+export function saveMyStyle(list: readonly Style[], name: string, delta: unknown, genres: readonly StyleGenre[], id: string, curve?: unknown, areas?: unknown): Style[] | null {
   const clean = cleanStyleName(name);
   const kept = cleanDelta(delta);
   const keptCurve = cleanCurve(curve);
-  if (!clean || (!Object.keys(kept).length && !keptCurve)) return null;
-  const style: Style = { id, name: clean, source: 'mine', genres: cleanGenres(genres), delta: kept, ...(keptCurve ? { curve: keptCurve } : {}) };
+  const keptAreas = cleanAreaSteps(areas);
+  if (!clean || (!Object.keys(kept).length && !keptCurve && !keptAreas.length)) return null;
+  const style: Style = {
+    id, name: clean, source: 'mine', genres: cleanGenres(genres), delta: kept, ...(keptCurve ? { curve: keptCurve } : {}), ...(keptAreas.length ? { areas: keptAreas } : {}),
+  };
   const at = list.findIndex((s) => sameName(s.name, clean));
   if (at !== -1) return list.map((s, i) => (i === at ? { ...style, id: s.id } : s));
   if (list.length >= MAX_MY_STYLES) return null;
@@ -299,7 +337,7 @@ export const removeMyStyle = (list: readonly Style[], id: string): Style[] => li
 export function exportMyStyles(list: readonly Style[]): string {
   return JSON.stringify({
     format: STYLES_FILE_FORMAT, version: STYLES_FILE_VERSION,
-    styles: list.map(({ name, genres, delta, curve }) => ({ name, genres, delta, ...(curve ? { curve } : {}) })),
+    styles: list.map(({ name, genres, delta, curve, areas }) => ({ name, genres, delta, ...(curve ? { curve } : {}), ...(areas?.length ? { areas } : {}) })),
   }, null, 2);
 }
 
@@ -317,7 +355,7 @@ export function importMyStyles(list: readonly Style[], text: string, makeId: () 
   for (const item of data.styles) {
     const name = cleanStyleName(isObj(item) ? item.name : null);
     const existed = next.some((s) => sameName(s.name, name));
-    const saved = isObj(item) ? saveMyStyle(next, name, item.delta, cleanGenres(item.genres), makeId(), item.curve) : null;
+    const saved = isObj(item) ? saveMyStyle(next, name, item.delta, cleanGenres(item.genres), makeId(), item.curve, item.areas) : null;
     if (!saved) { skipped += 1; continue; }
     next = saved;
     if (existed) replaced += 1; else added += 1;
