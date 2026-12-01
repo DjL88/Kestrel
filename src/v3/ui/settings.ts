@@ -5,6 +5,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import { DEFAULT_CONTROLS, sanitiseControls, type ControlsProfile } from './input/controls';
+import type { GraphicsChoice } from '../../providers/gpu/gpuFlag';
 
 export type ThemeChoice = 'auto' | 'dark' | 'light';
 /** The look (skin): only colour, type, shape, depth and motion change (skins.css); 'classic' is V3 as designed. */
@@ -37,6 +38,8 @@ export interface V3Settings {
   controls: ControlsProfile;
   /** Edit my best: Auto edits every pick in the background (on), or edit by hand with Auto per photo (off). Remembered. */
   autoEditAll: boolean;
+  /** Settings › Graphics processor: Auto (the graphics processor may draw the edit picture once its self-test passes) or Off. */
+  graphics: GraphicsChoice;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
@@ -50,6 +53,7 @@ export const DEFAULT_SETTINGS: V3Settings = {
   gestures: { swipe: true, pinch: true, doubleTap: true, hold: true, twoFingerTap: true },
   controls: DEFAULT_CONTROLS,
   autoEditAll: true,
+  graphics: 'auto',
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -76,6 +80,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
     },
     controls: value.controls === undefined ? d.controls : sanitiseControls(value.controls),
     autoEditAll: bool(value.autoEditAll, d.autoEditAll),
+    graphics: oneOf<GraphicsChoice>(['auto', 'off'], value.graphics, d.graphics),
   };
 }
 

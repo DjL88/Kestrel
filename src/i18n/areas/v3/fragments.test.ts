@@ -27,6 +27,7 @@ import { cloudAnalyse } from './cloudAnalyse';
 import { ownAi } from './ownAi';
 import { hybrid } from './hybrid';
 import { prewarm } from './prewarm';
+import { graphics } from './graphics';
 import { autoCorrect } from './autoCorrect';
 import { autoCorrectDrafts } from './autoCorrectDrafts';
 import { learning } from './learning';
@@ -49,7 +50,7 @@ import { chooseParityDrafts } from './chooseParityDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, chooseParity, shareSplit, autoCorrect };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, subjects, prewarm, ownAi, projectAdd, cloudSources, shareKeep, cameraDetails, eyeModel, offline, accountMenu, accountScreen, graphics, chooseParity, shareSplit, autoCorrect };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
