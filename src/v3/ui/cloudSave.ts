@@ -14,8 +14,8 @@ import {
 } from '../../core/processingTarget';
 import type { V3CloudRoute, V3ExportFormat, V3Photo } from '../contract';
 
-/** A service on this computer: nothing crosses a network (500 MB/s, a cautious figure for a local disk and loopback). */
-export const LOOPBACK_BYTES_PER_SECOND = 500_000_000;
+import { LOOPBACK_BYTES_PER_SECOND } from '../../core/processingTarget';
+export { LOOPBACK_BYTES_PER_SECOND };
 
 export interface CloudSaveInput {
   photos: readonly V3Photo[];

@@ -158,6 +158,11 @@ export interface V3Found {
    * subject finder's box fused with the AF point ('detector'), else the AF point alone ('focus-point'); null = none.
    */
   subject: { box: V3Box; source: 'outline' | 'detector' | 'focus-point'; confidence: 'high' | 'medium' | 'low' } | null;
+  /**
+   * Where the models that answered ran: 'device', 'cloud' (opt-in cloud analysis, src/providers/cloudAnalyse.ts), or
+   * 'both'. Absent when no model answered.
+   */
+  analysedIn?: 'device' | 'cloud' | 'both';
 }
 
 /**
@@ -383,6 +388,8 @@ export interface V3CloudTally {
   copiesDeletedConfirmed: number;
   /** Photos in the export that ran on this device from the start. */
   onDevice: number;
+  /** Why the most recent photo came back to this device (`connection lost`, `took too long`, ...), for the receipt. */
+  lastFallback?: 'offline' | 'timeout' | 'refused' | 'error' | 'switched-off';
 }
 
 /** One file saved by an export. */
@@ -419,7 +426,7 @@ export interface V3SavedFiles { count: number; where: string | null }
 
 // ---------------------------------------------------------------- jobs (the Jobs bar and its receipts)
 
-export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share';
+export type V3JobKind = 'import' | 'edit-best' | 'export' | 'video' | 'share' | 'learn-style';
 export type V3JobStatus = 'running' | 'paused' | 'done' | 'failed' | 'stopped';
 
 /**
@@ -468,8 +475,9 @@ export interface V3TaskRequest {
   /**
    * 'export': a Share carousel save; 'share': a Share Formats save, whose job and receipt count files ("3 files from 1
    * photo") and list each format. While either runs, the edit queue waits (photos it needs are edited first, at its priority).
+   * 'learn-style': Settings › Learn my style from my library (reads files only; saves nothing).
    */
-  kind: 'video' | 'export' | 'share';
+  kind: 'video' | 'export' | 'share' | 'learn-style';
   /** Shown in the Jobs bar ("Video · DSC_4412.NEF"). */
   name: string;
   total: number;

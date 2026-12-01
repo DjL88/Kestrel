@@ -3,7 +3,13 @@
 //! ```text
 //! inflight-camera-profile <scan|sample|fit|validate|report|status|all> --in <photos> [--in <more>] --out <folder>
 //!                         [--resume] [--key <text>] [--budget <pairs per style>] [--min-pairs <n>]
+//! inflight-camera-profile style --in <photos> [--in <more>] --out <folder> [--budget <pairs, default 2000>]
 //! ```
+//!
+//! `style` is "Learn my style from my library" (camera_profile/style.rs): it pairs RAWs with the person's own edited
+//! JPEGs (any software; crops and resizes found and recorded), and writes `<out>/style-samples.json` for Kestrel's
+//! Settings → "Learn my style from my library" to fit and summarise, plus `<out>/style-receipt.json` (numbers only;
+//! paths only under `errors`). The camera's own JPEGs are left out there, as they are not the person's edits.
 //!
 //! * The photo folders are only read. `--out` must lie outside every `--in` (any spelling), or the tool refuses.
 //! * Runs at below-normal priority, so the laptop stays usable.
@@ -23,6 +29,7 @@ use kestrel_raw::camera_profile::json::Json;
 use kestrel_raw::camera_profile::key::{fnv1a_hex, style_key, StyleKey};
 use kestrel_raw::camera_profile::pairs::{camera_original, is_jpeg, is_raw, pair_files, FileMeta, PairedBy, RefFacts};
 use kestrel_raw::camera_profile::profile::{pair_bucket, CameraProfile};
+use kestrel_raw::camera_profile::style::{find_crop, pair_json, sample_grid, style_source, Rgb8, StylePairMeta};
 use kestrel_raw::camera_profile::sample::{ev100, extract, is_clipped, scene_key, stratify, PairInfo, PairSamples, Rgb3};
 use kestrel_raw::reference_jpeg::{colour_space, linear_from_rgb8, linear_to_srgb, read_exif_tiff, read_header, srgb_to_linear, Tiff};
 use std::collections::BTreeMap;
@@ -51,7 +58,8 @@ struct Args {
 fn usage() -> ! {
     eprintln!(
         "usage: inflight-camera-profile <scan|sample|fit|validate|report|status|all> --in <photos> [--in <more>] --out <folder>\n\
-         \x20      [--resume] [--key <text>] [--budget <pairs per style, default 400>] [--min-pairs <default 5>]"
+         \x20      [--resume] [--key <text>] [--budget <pairs per style, default 400>] [--min-pairs <default 5>]\n\
+         \x20      inflight-camera-profile style --in <photos> [--in <more>] --out <folder> [--budget <pairs, default 2000>]"
     );
     std::process::exit(2)
 }
@@ -59,7 +67,7 @@ fn usage() -> ! {
 fn parse_args() -> Args {
     let mut it = std::env::args().skip(1);
     let cmd = it.next().unwrap_or_else(|| usage());
-    if !["scan", "sample", "fit", "validate", "report", "status", "all"].contains(&cmd.as_str()) {
+    if !["scan", "sample", "fit", "validate", "report", "status", "all", "style"].contains(&cmd.as_str()) {
         usage();
     }
     let mut a = Args { cmd, inputs: Vec::new(), out: PathBuf::new(), resume: false, key: None, budget: 400, min_pairs: 5 };
@@ -76,6 +84,10 @@ fn parse_args() -> Args {
     }
     if a.out.as_os_str().is_empty() {
         usage();
+    }
+    // The style calibration samples every pair it can (it is a one-off): a larger default than one camera style's.
+    if a.cmd == "style" && !std::env::args().any(|f| f == "--budget") {
+        a.budget = 2000;
     }
     a
 }
@@ -547,6 +559,173 @@ fn sample(a: &Args, run: &mut Run) -> Result<(), String> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- style ("Learn my style from my library")
+
+/// Long edge the develop is shrunk to before the crop search and sampling.
+const STYLE_DEVELOP_LONG: u32 = 1024;
+/// Long edge the final is shrunk to.
+const STYLE_FINAL_LONG: u32 = 768;
+
+fn to_rgb8(img: &RgbImage) -> Rgb8 {
+    Rgb8 { w: img.width() as usize, h: img.height() as usize, data: img.as_raw().clone() }
+}
+
+fn shrink(img: RgbImage, long: u32) -> RgbImage {
+    let (w, h) = (img.width(), img.height());
+    if w.max(h) <= long {
+        return img;
+    }
+    let f = long as f64 / w.max(h) as f64;
+    image::imageops::thumbnail(&img, ((w as f64 * f).round() as u32).max(1), ((h as f64 * f).round() as u32).max(1))
+}
+
+/// One style pair: neutral develop and the final, shrunk, aligned (crop found), sampled.
+fn style_pair(raw: &Path, jpeg: &Path, meta: StylePairMeta, adobe: bool, orientation: u16) -> Result<Json, String> {
+    let raw_bytes = fs::read(raw).map_err(|e| format!("RAW unreadable: {e}"))?;
+    let developed: ImageBuffer<Rgb<u16>, Vec<u16>> = kestrel_raw::develop_rgb16(&raw_bytes)?;
+    drop(raw_bytes);
+    // The develop is display-encoded sRGB, as the editor shows it with a neutral recipe.
+    let dev8: RgbImage = ImageBuffer::from_fn(developed.width(), developed.height(), |x, y| {
+        let p = developed.get_pixel(x, y);
+        Rgb([(p[0] as u32 * 255 / 65535) as u8, (p[1] as u32 * 255 / 65535) as u8, (p[2] as u32 * 255 / 65535) as u8])
+    });
+    drop(developed);
+    let dev8 = shrink(dev8, STYLE_DEVELOP_LONG);
+    let jpeg_bytes = fs::read(jpeg).map_err(|e| format!("JPEG unreadable: {e}"))?;
+    let fin: RgbImage = image::load_from_memory_with_format(&jpeg_bytes, image::ImageFormat::Jpeg)
+        .map_err(|e| format!("JPEG undecodable: {e}"))?
+        .to_rgb8();
+    let fin = kestrel_raw::apply_orientation(fin, orientation);
+    let fin = shrink(fin, STYLE_FINAL_LONG);
+    let fin = if adobe {
+        let lin = linear_from_rgb8(&fin, kestrel_raw::reference_jpeg::RefColourSpace::AdobeRgb);
+        let enc = |v: f32| (linear_to_srgb(v.clamp(0.0, 1.0) as f64) * 255.0).round() as u8;
+        ImageBuffer::from_fn(lin.width as u32, lin.height as u32, |x, y| {
+            let p = lin.rgb[y as usize * lin.width + x as usize];
+            Rgb([enc(p[0]), enc(p[1]), enc(p[2])])
+        })
+    } else {
+        fin
+    };
+    let (d, f) = (to_rgb8(&dev8), to_rgb8(&fin));
+    let m = find_crop(&d, &f);
+    let g = sample_grid(&d, &f, &m);
+    Ok(pair_json(&meta, &m, &g))
+}
+
+fn style(a: &Args, run: &mut Run) -> Result<(), String> {
+    let mut files = Vec::new();
+    for root in &a.inputs {
+        walk(root, &mut files);
+    }
+    let (mut raws, mut jpegs) = (Vec::new(), Vec::new());
+    let mut raw_exif = BTreeMap::new();
+    for p in files {
+        if is_raw(&p) {
+            let meta = read_prefix(&p, 1 << 20).ok().map(|b| read_exif_tiff(&b)).unwrap_or_default();
+            raws.push(FileMeta { path: p.clone(), model: meta.model.clone(), date_time_original: meta.date_time_original.clone(), sub_sec: meta.sub_sec_original.clone() });
+            raw_exif.insert(p, meta);
+        } else if is_jpeg(&p) {
+            let h = read_prefix(&p, 1 << 20).ok().and_then(|b| read_header(&b));
+            let e = h.map(|h| h.exif).unwrap_or_default();
+            jpegs.push(FileMeta { path: p, model: e.model, date_time_original: e.date_time_original, sub_sec: e.sub_sec_original });
+        }
+    }
+    let (pairs, unpaired) = pair_files(&raws, &jpegs);
+    run.journal(&format!("style scan: {} RAW, {} JPEG, {} pairs, {} RAW without a JPEG", raws.len(), jpegs.len(), pairs.len(), unpaired.len()));
+    let cache_dir = run.out.join("style-cache");
+    fs::create_dir_all(&cache_dir).map_err(|e| e.to_string())?;
+    let mut left_out: BTreeMap<String, usize> = BTreeMap::new();
+    let (mut sampled, mut cached, mut failed) = (0usize, 0usize, 0usize);
+    let mut stopped = false;
+    for p in pairs.iter().take(a.budget) {
+        if run.stop_requested() {
+            stopped = true;
+            break;
+        }
+        let Some(h) = read_prefix(&p.jpeg, 4 << 20).ok().and_then(|b| read_header(&b)) else {
+            run.error(&p.jpeg, "not a readable JPEG header".into());
+            failed += 1;
+            continue;
+        };
+        let editor = match style_source(h.exif.software.as_deref(), h.exif.maker_note.is_some()) {
+            Ok(e) => e,
+            Err(r) => {
+                *left_out.entry(r.key().into()).or_default() += 1;
+                continue;
+            }
+        };
+        let size = fs::metadata(&p.raw).map(|m| m.len()).unwrap_or(0);
+        let id = fnv1a_hex(format!("style|{}|{}|{size}", p.raw.to_string_lossy().to_lowercase(), p.jpeg.to_string_lossy().to_lowercase()).as_bytes());
+        let entry = cache_dir.join(format!("{id}.json"));
+        if fs::read_to_string(&entry).ok().and_then(|t| Json::parse(&t).ok()).is_some() {
+            cached += 1;
+            continue;
+        }
+        let rexif = raw_exif.get(&p.raw).cloned().unwrap_or_default();
+        let meta = StylePairMeta {
+            id: id.clone(),
+            make: rexif.make.clone().or(h.exif.make.clone()).unwrap_or_default(),
+            model: rexif.model.clone().or(h.exif.model.clone()).unwrap_or_default(),
+            iso: rexif.iso.or(h.exif.iso),
+            editor,
+            same_folder: p.by == PairedBy::SameFolder,
+        };
+        let (space, _) = colour_space(&h);
+        let adobe = space == kestrel_raw::reference_jpeg::RefColourSpace::AdobeRgb;
+        match style_pair(&p.raw, &p.jpeg, meta, adobe, h.exif.orientation.unwrap_or(1)) {
+            Ok(j) => {
+                if j.get("alignment").and_then(Json::as_f64).unwrap_or(0.0) < 0.5 {
+                    *left_out.entry("not-aligned".into()).or_default() += 1;
+                }
+                write_atomic(&entry, j.to_text().as_bytes()).map_err(|e| format!("cache write: {e}"))?;
+                sampled += 1;
+            }
+            Err(e) => {
+                run.error(&p.raw, e);
+                failed += 1;
+            }
+        }
+    }
+    // Everything sampled so far (this run and earlier ones), in a stable order.
+    let mut all = Vec::new();
+    if let Ok(dir) = fs::read_dir(&cache_dir) {
+        let mut names: Vec<PathBuf> = dir.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "json").unwrap_or(false)).collect();
+        names.sort();
+        for n in names {
+            if let Some(j) = fs::read_to_string(&n).ok().and_then(|t| Json::parse(&t).ok()) {
+                all.push(j);
+            }
+        }
+    }
+    let file = Json::obj(vec![("schema", Json::Str("kestrel-style-samples/1".into())), ("pairs", Json::Arr(all.clone()))]);
+    write_atomic(&run.out.join("style-samples.json"), file.to_text().as_bytes()).map_err(|e| e.to_string())?;
+    let receipt = Json::obj(vec![
+        ("schema", Json::Str("kestrel-style-receipt/1".into())),
+        ("stage", Json::Str(if stopped { "stopped" } else { "done" }.into())),
+        ("pairsFound", Json::Num(pairs.len() as f64)),
+        ("rawWithoutJpeg", Json::Num(unpaired.len() as f64)),
+        ("sampledThisRun", Json::Num(sampled as f64)),
+        ("alreadySampled", Json::Num(cached as f64)),
+        ("pairsInFile", Json::Num(all.len() as f64)),
+        ("failed", Json::Num(failed as f64)),
+        ("leftOut", Json::Obj(left_out.iter().map(|(k, v)| (k.clone(), Json::Num(*v as f64))).collect())),
+        (
+            "errors",
+            Json::Arr(run.errors.iter().map(|(p, e)| Json::obj(vec![("path", Json::Str(p.clone())), ("error", Json::Str(e.clone()))])).collect()),
+        ),
+    ]);
+    write_atomic(&run.out.join("style-receipt.json"), receipt.to_text().as_bytes()).map_err(|e| e.to_string())?;
+    run.journal(&format!("style: {sampled} sampled, {cached} already sampled, {failed} failed, {} in style-samples.json", all.len()));
+    for (r, n) in &left_out {
+        run.journal(&format!("style: left out {n} ({r})"));
+    }
+    if stopped {
+        return Err("stopped (STOP file); run again to carry on".into());
+    }
+    Ok(())
+}
+
 // ---------------------------------------------------------------- fit / validate
 
 fn cached_for(cache: &Cache, members: &[Json]) -> Vec<PairSamples> {
@@ -722,7 +901,7 @@ fn status(run: &Run) {
 fn main() {
     let a = parse_args();
     below_normal_priority();
-    if a.inputs.is_empty() && ["scan", "all"].contains(&a.cmd.as_str()) {
+    if a.inputs.is_empty() && ["scan", "all", "style"].contains(&a.cmd.as_str()) {
         eprintln!("give at least one --in folder of photos");
         std::process::exit(2);
     }
@@ -764,6 +943,7 @@ fn main() {
                 let v = validate(&a, &mut run)?;
                 write_receipt(&run, "validate", &[], &v);
             }
+            "style" => style(&a, &mut run)?,
             "report" => report(&run),
             "status" => status(&run),
             "all" => {
