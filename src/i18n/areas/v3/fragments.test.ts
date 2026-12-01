@@ -25,10 +25,12 @@ import { learning } from './learning';
 import { styleLearn } from './styleLearn';
 import { zoomSave } from './zoomSave';
 import { zoomSaveDrafts } from './zoomSaveDrafts';
+import { projectsMore } from './projectsMore';
+import { projectsMoreDrafts } from './projectsMoreDrafts';
 import { v3TextFor } from './index';
 
 test('V3 word fragments never share a key (a later fragment would silently replace an earlier one)', () => {
-  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave };
+  const fragments: Record<string, Record<string, string>> = { places, choose, edit, share, adjust, tools, account, bursts, shareVideo, packs, found, canvas, round2, shareFinish, saving, editRoute, relink, learning, styles, cloudJobs, hybrid, styleLearn, cloudAnalyse, zoomSave, projectsMore };
   const owner = new Map<string, string>();
   for (const [name, words] of Object.entries(fragments)) {
     for (const key of Object.keys(words)) {
@@ -39,6 +41,17 @@ test('V3 word fragments never share a key (a later fragment would silently repla
 });
 
 const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join(',');
+
+test('Sort, Recently deleted and XMP words: every language drafts every key with the same {placeholders}', () => {
+  for (const [code, words] of Object.entries(projectsMoreDrafts)) {
+    for (const [key, source] of Object.entries(projectsMore)) {
+      const draft = (words as Record<string, string>)[key];
+      assert.ok(typeof draft === 'string' && draft.trim().length > 0, `${code}.${key} is missing or empty`);
+      assert.equal(holes(draft), holes(source), `${code}.${key} keeps the placeholders of "${source}"`);
+    }
+  }
+  assert.equal((v3TextFor('fr') as unknown as Record<string, string>).projectsDeletedRestore, 'Restaurer');
+});
 
 test('Full detail and job-step words: every language drafts every key with the same {placeholders}, and uses them', () => {
   for (const [code, words] of Object.entries(zoomSaveDrafts)) {

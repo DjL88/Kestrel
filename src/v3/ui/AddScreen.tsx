@@ -2,7 +2,7 @@
  * Add: a calm front door in one centred column. The full InFlight logo and the promise first ("Your originals stay where
  * they are"), the shoots (Projects home), then a drop
  * area with Add photos and Add a folder, Carry on (or Forget, after asking) when photos are already open in this window,
- * named with the shoot, its photo count and when it was last edited; where else photos can come from (a NAS, Dropbox,
+ * named with the shoot, its photo count and when it was last edited, with Save XMP for other apps; where else photos can come from (a NAS, Dropbox,
  * OneDrive, Google Drive: read-only, and plain about what is not in this build yet); how it works in four lines (no
  * tour), what it opens, and the privacy promise. On a phone Add photos sits in the thumb
  * row in the bottom third, and Add a folder is hidden where the browser cannot pick folders, with a line that says so.
@@ -47,12 +47,14 @@ export function HomeLogo() {
   );
 }
 
-export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onForget, carryOn, projects }: {
+export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onForget, onSaveXmp, carryOn, projects }: {
   snapshot: V3Snapshot;
   onAddPhotos: () => void;
   onAddFolder: () => void;
   onCarryOn?: () => void;
   onForget?: () => void;
+  /** Save the open shoot's stars and picks as XMP sidecars (from V2's File › XMP). */
+  onSaveXmp?: () => void;
   carryOn?: CarryOnInfo | null;
   /** Projects home, shown under the logo. */
   projects?: ReactNode;
@@ -112,6 +114,11 @@ export function AddScreen({ snapshot, onAddPhotos, onAddFolder, onCarryOn, onFor
           ) : (
             <div className="v3-row">
               <button type="button" className="v3-button" onClick={onCarryOn} title={T.carryOnTip}><span>{T.carryOn}</span><Icon name="right" /></button>
+              {onSaveXmp && (
+                <button type="button" className="v3-button v3-quiet" onClick={onSaveXmp} title={T.xmpSaveHint} data-testid="v3-save-xmp">
+                  <Icon name="export" /><span>{T.xmpSave}</span>
+                </button>
+              )}
               {onForget && <button type="button" className="v3-button v3-quiet" onClick={() => setConfirming(true)} title={T.forgetTip}><Icon name="restart" /><span>{T.forget}</span></button>}
             </div>
           )}

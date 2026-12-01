@@ -201,7 +201,11 @@ function sources(dir: string): string[] {
 test('never auto-reject: only the person’s buttons and keys call setDecision, and the engine never sets aside by itself', () => {
   const root = join(here, '..');
   const callers = sources(root).filter((file) => /\.setDecision\(/.test(readFileSync(file, 'utf8'))).map((file) => relative(root, file).replace(/\\/g, '/')).sort();
-  assert.deepEqual(callers, ['ui/BurstCompare.tsx', 'ui/ChooseScreen.tsx', 'ui/Decide.tsx'], 'a new caller of setDecision needs a person behind it');
+  assert.deepEqual(callers, ['ui/BurstCompare.tsx', 'ui/ChooseScreen.tsx', 'ui/Decide.tsx', 'ui/useSidecars.ts'], 'a new caller of setDecision needs a person behind it');
+  // XMP sidecars the person added bring in their own pick from another app, only where nothing is decided: never a reject.
+  for (const line of readFileSync(join(here, 'useSidecars.ts'), 'utf8').split('\n').filter((l) => l.includes('.setDecision('))) {
+    assert.match(line, /setDecision\([^,]+, 'keep'\)/, `a sidecar only ever brings in a pick: ${line.trim()}`);
+  }
   const engine = readFileSync(join(root, 'engine', 'engine.ts'), 'utf8');
   assert.doesNotMatch(engine, /decision\s*[:=]\s*'reject'/, 'the engine never assigns a set-aside decision');
   for (const name of ['ChooseScreen.tsx', 'BurstCompare.tsx']) {

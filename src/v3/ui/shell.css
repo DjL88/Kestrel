@@ -334,6 +334,13 @@
   border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface-raised); box-shadow: 0 8px 24px rgb(0 0 0 / 0.3); }
 .v3-project-menu .v3-button { justify-content: flex-start; width: 100%; }
 .v3-project-rename, .v3-project-confirm { padding: 0 12px 12px; }
+/* Sort (V2's hub orders) and Recently deleted, folded away by default. */
+.v3-projects-sort { display: inline-flex; align-items: center; gap: 8px; }
+.v3-projects-sort .v3-input { flex: none; width: auto; }
+.v3-projects-deleted { margin-top: 12px; }
+.v3-projects-deleted > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--text-secondary, inherit); }
+.v3-projects-deleted-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0;
+  border-top: 1px solid var(--border-default); }
 .v3-input { min-height: 44px; flex: 1; min-width: 0; padding: 8px 12px; font: inherit; color: var(--text-primary); border-radius: var(--radius-md);
   border: 1px solid var(--border-default); background: var(--bg-input, var(--bg-surface-raised)); }
 .v3-account-panel { display: flex; flex-direction: column; gap: 12px; }

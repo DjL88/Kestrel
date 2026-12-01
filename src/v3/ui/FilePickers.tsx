@@ -8,8 +8,11 @@ import { PHOTO_ACCEPT } from '../../core/rawFormats';
 import { canLinkFiles, pickLinkedFiles } from '../../providers/v3LinkedFiles';
 import type { V3LinkedFile } from '../contract';
 
-/** Everything the picker offers: RAW (every listed camera, Nikon HE/HE* included), JPEG, HEIC/HEIF, PNG, WebP, AVIF. */
-export const V3_ACCEPT = `${PHOTO_ACCEPT},.avif,image/avif`;
+/**
+ * Everything the picker offers: RAW (every listed camera, Nikon HE/HE* included), JPEG, HEIC/HEIF, PNG, WebP, AVIF, and
+ * XMP sidecars chosen with their photos (their stars and picks are read, `useSidecars.ts`).
+ */
+export const V3_ACCEPT = `${PHOTO_ACCEPT},.avif,image/avif,.xmp`;
 
 export interface FilePickersHandle {
   openFiles(): void;
