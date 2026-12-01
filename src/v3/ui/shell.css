@@ -678,3 +678,20 @@
 .v3-settings-page :is(#v3-set-appearance, #v3-set-account) {
   position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
 }
+
+/* Settings › Account › Cloud runs: two bars with their numbers in words beside them. The rollover is its own segment,
+   hatched and named in words under the bar, so nothing depends on colour. */
+.v3-usage-row { display: flex; flex-direction: column; gap: 6px; }
+.v3-usage-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; font-size: 0.93em; }
+.v3-usage-head > span { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.v3-usage-bar { display: flex; height: 10px; border-radius: 999px; overflow: hidden; background: var(--bg-input); border: 1px solid var(--border-default); }
+.v3-usage-fill { display: block; height: 100%; background: var(--brand-accent); }
+.v3-usage-fill.is-wallet { background: var(--text-secondary); }
+.v3-usage-rollover, .v3-usage-key.is-rollover {
+  display: block; height: 100%; margin-left: auto;
+  background: repeating-linear-gradient(135deg, var(--text-secondary) 0 2px, transparent 2px 5px);
+}
+.v3-usage-key.is-rollover { display: inline-block; width: 18px; height: 10px; margin-right: 6px; vertical-align: -1px; border-radius: 3px; border: 1px solid var(--border-default); }
+.v3-usage-note, .v3-usage-order { margin: 0; font-size: 0.85em; color: var(--text-secondary); }
+.v3-usage-paused { margin: 0; font-size: 0.9em; font-weight: 700; }
+.v3-usage-topup { align-self: flex-start; }

@@ -35,6 +35,7 @@ import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
 import { RelinkCard } from './RelinkCard';
 import { SECTION_TAB, SettingsSheet, type SettingsTab } from './SettingsSheet';
+import { UsageSection } from './UsageSection';
 import { keyboardSeen, subscribeKeyboardSeen, trackKeyboard } from './input/keyboardSeen';
 import { EditLearningSection, useEditLearningSharing } from './EditLearningSection';
 import { startEditLearning } from './editLearning';
@@ -423,6 +424,7 @@ export default function App({ engine }: { engine: V3Engine }) {
         </div>
         <SettingsSheet open={sheet === 'settings'} about={aboutPart} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           layout={layout} tab={settingsTab} onTab={setSettingsTab} keyboard={keyboard}
+          usage={proOn ? <UsageSection signedIn={account.profile !== null} onTopUp={() => setSheet('pro')} /> : null}
           onLearnt={(text) => tell('done', text)}
           learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}
