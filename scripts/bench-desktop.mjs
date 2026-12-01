@@ -105,7 +105,7 @@ async function closeApp() { if (session) { await wd('DELETE', s('')).catch(() =>
 async function answerFolderDialog(folder, why) {
   if (manualDialogs) {
     console.log(`\n>>> In the app's dialog (${why}), choose this folder and confirm:\n>>>   ${folder}\n`);
-    return;
+    return null;
   }
   let win = '';
   for (let i = 0; i < 60 && !win; i += 1) {
@@ -122,10 +122,12 @@ async function answerFolderDialog(folder, why) {
   await sleep(400);
   execFileSync('xdotool', ['type', '--delay', '5', folder]);
   await sleep(500);
+  const confirmedAt = Date.now();
   execFileSync('xdotool', ['key', 'Return']);
   await sleep(1_500);
   // A folder chooser may need a second confirm once the folder is open.
   try { execFileSync('xdotool', ['search', '--onlyvisible', '--name', 'Choose a|Select|Save']); execFileSync('xdotool', ['key', 'Return']); } catch { /* closed */ }
+  return confirmedAt;
 }
 
 // ---------------------------------------------------------------- files
@@ -193,9 +195,11 @@ async function importScale(n) {
   let rssPeak = null;
   const sampler = setInterval(() => { const r = appRssMb(); if (r !== null) rssPeak = Math.max(rssPeak ?? 0, r); }, 1_000);
   await run(PROBE);
-  const start = Date.now();
   await clickFolderButton();
-  await answerFolderDialog(folder, `add ${n} photos`);
+  // Timed from the moment the folder is confirmed in the dialog (not from the click that opened it, which would count
+  // the typing into the dialog); with a person answering the dialog, from the first photo listed.
+  let start = await answerFolderDialog(folder, `add ${n} photos`);
+  if (start === null) { while ((await run(COUNTS)).total === 0) await sleep(100); start = Date.now(); }
   const stopPerson = startPerson();
   let firstTile = null, allTiles = null, allMeasured = null;
   while (Date.now() - start < 3_600_000) {
@@ -277,9 +281,9 @@ async function saveBatch(count) {
   if (allReady === null) return { files: count, allReadyMs: null, saveMs: null, saved: 0 };
   await run(`[...document.querySelectorAll('[role="radio"]')].find((x) => x.textContent.trim().startsWith('All ${count} ready')).click();`);
   await sleep(500);
-  const saveStart = Date.now();
   await run(`document.querySelector('[data-testid="v3-share-save"]').click();`);
-  await answerFolderDialog(folder, `save ${count} files`);
+  // Timed from the folder being confirmed, as the import is.
+  const saveStart = (await answerFolderDialog(folder, `save ${count} files`)) ?? Date.now();
   let saveMs = null;
   for (;;) {
     const text = await run(`return document.querySelector('[data-testid="v3-share-progress"]')?.textContent ?? ''`);
