@@ -64,10 +64,23 @@ test('three overlapping frames become one new, wider photo cropped to real pixel
   await options.nth(0).click();
   await options.nth(2).click({ modifiers: ['Shift'] });
   await options.nth(1).click({ button: 'right' });
+  // Record every message shown from here on: on a slow CI runner the "Added …" message can come and go before a
+  // visibility poll sees it, though the stitch itself succeeded. The wording is still required, just not still on screen.
+  await page.evaluate(() => {
+    const seen: string[] = ((window as unknown as { __seenText: string[] }).__seenText = []);
+    new MutationObserver((records) => {
+      for (const r of records) {
+        const node = r.type === 'characterData' ? r.target.parentElement : (r.target as Element);
+        if (node?.textContent) seen.push(node.textContent);
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await root.getByRole('menu').getByRole('menuitem', { name: 'Stitch 3 photos into a panorama' }).click();
-  await expect(root.getByText(/Added coast_1-pano3\.png, stitched from 3 photos\. Your original photos are untouched\./)).toBeVisible({ timeout: 90000 });
-  await expect(root.getByText(/Nothing was filled in\./)).toBeVisible();
-  await expect(options).toHaveCount(4);
+  await expect(options).toHaveCount(4, { timeout: 80000 });
+  for (const wording of [/Added coast_1-pano3\.png, stitched from 3 photos\. Your original photos are untouched\./, /Nothing was filled in\./]) {
+    await expect.poll(() => page.evaluate((src) => (window as unknown as { __seenText: string[] }).__seenText.some((t) =>
+      new RegExp(src).test(t)), wording.source), { timeout: 15000 }).toBe(true);
+  }
   // It ran in the background worker: no note that it had to run on the interface thread.
   await expect(root.getByText(/could not run in the background/)).toHaveCount(0);
 

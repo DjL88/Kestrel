@@ -54,7 +54,7 @@ async function tick(page: Page, phone: boolean, names: string[]) {
     await page.getByRole('button', { name: 'Select', exact: true }).click();
     for (const name of names) await tile(page, name).click();
   } else {
-    for (const name of names) await tile(page, name).click({ modifiers: ['Control'] });
+    for (const name of names) await tile(page, name).click({ modifiers: ['ControlOrMeta'] });
   }
   await expect(page.getByTestId('v3-selection-bar')).toContainText(`${names.length} selected`);
 }
