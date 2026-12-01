@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  developCostFor, developPoolSize, LANE_COSTS, laneBudget,
+  developCostFor, developPoolSize, LANE_COSTS, laneBudget, PAGE_PEAK_ONE_DEVELOP, PAGE_PEAK_PER_EXTRA_DEVELOP, PAGE_PEAK_SHARE,
   coreBudget, LOW_MEMORY_IMPORT, MAX_MEASURE_WORKERS, measureWorkers, pipelineWorkers, sameBudget, toneHelpersFor, UNKNOWN_CORES, type CoreActivity,
 } from './v3LaneBudget';
 
@@ -226,9 +226,17 @@ test('an export with nothing on screen to render takes every tone helper; with a
 
 test('the develop pool: cores from the foreground lane, capped by memory, one when memory is unknown', () => {
   const exportAlone = (cores: number) => coreBudget({ cores, activity: { importing: false, editing: false, exporting: true } });
-  // 4-core box, Chromium says 8 GB: 4.8 GB planned, (4.8 − 0.75) / (1.55 + 0.3) → 2; the cores allow 3 (4 − reserve).
+  // 4-core box, Chromium says 8 GB: it may be an 8 GB laptop, and one develop's measured page peak (4.87 GB) is already
+  // more than half of 8 GB, so one develop; the cores would allow 3 (4 − reserve).
   const box = developPoolSize({ route: 'wasm', cores: 4, deviceMemoryGB: 8, budget: exportAlone(4) });
-  assert.deepEqual([box.size, box.memoryCap, box.coreCap, box.memoryFrom], [2, 2, 3, 'device']);
+  assert.deepEqual([box.size, box.memoryCap, box.coreCap, box.memoryFrom], [1, 1, 3, 'device']);
+  // A browser that says more (not Chromium, which stops at 8): 32 GB → half is 16 GB → 4.87 + 3 × 3.54 fits, the
+  // browser's own cap (half the cores) gives 2 on 4 cores.
+  assert.equal(developPoolSize({ route: 'wasm', cores: 4, deviceMemoryGB: 32, budget: exportAlone(4) }).size, 2);
+  // Measured free memory (the desktop app): each develop beside the first must fit in half of it. 6 GB free: none
+  // (3 < 3.54); 8 GB free: one more (4 ≥ 3.54).
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 6 * GB, budget: exportAlone(8) }).size, 1);
+  assert.equal(developPoolSize({ route: 'wasm', cores: 8, freeMemoryBytes: 8e9, budget: exportAlone(8) }).size, 2);
   // Unknown memory: one at a time, as before.
   assert.equal(developPoolSize({ route: 'wasm', cores: 16, budget: exportAlone(16) }).size, 1);
   // 4 GB device: one.
@@ -268,5 +276,23 @@ test('while the import lane works, the pipeline\'s own half-size develop is set 
         assert.ok(pool.size * (LANE_COSTS.wasmFull + LANE_COSTS.edit) + LANE_COSTS.wasmHalf <= gb * GB - LANE_COSTS.uiReserve, `${gb} GB, ${cores} cores`);
       }
     }
+  }
+});
+
+test('more than one develop only while the page\'s measured peak fits in half of the memory', () => {
+  for (const gb of [1, 2, 4, 8, 12, 16, 24, 32, 64]) {
+    for (const cores of [4, 8, 10, 16]) {
+      const budget = coreBudget({ cores, activity: { importing: false, editing: false, exporting: true } });
+      const measured = developPoolSize({ route: 'wasm', cores, freeMemoryBytes: gb * GB, budget });
+      assert.ok((measured.size - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP <= PAGE_PEAK_SHARE * gb * GB, `measured ${gb} GB, ${cores} cores`);
+      const reported = developPoolSize({ route: 'wasm', cores, deviceMemoryGB: gb, budget });
+      if (reported.size > 1) {
+        assert.ok(PAGE_PEAK_ONE_DEVELOP + (reported.size - 1) * PAGE_PEAK_PER_EXTRA_DEVELOP <= PAGE_PEAK_SHARE * gb * GB, `reported ${gb} GB, ${cores} cores`);
+      }
+    }
+  }
+  // Everything Chromium can report (at most 8) keeps one develop.
+  for (const gb of [0.25, 0.5, 1, 2, 4, 8]) {
+    assert.equal(developPoolSize({ route: 'wasm', cores: 16, deviceMemoryGB: gb, budget: coreBudget({ cores: 16, activity: { importing: false, editing: false, exporting: true } }) }).size, 1);
   }
 });
