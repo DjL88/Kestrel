@@ -20,6 +20,22 @@ test('output sizes match the shapes and are even', () => {
   assert.deepEqual(outputSizeFor('1:1'), { width: 1080, height: 1080 });
 });
 
+test('16:9 is landscape at 1920 × 1080: crops keep the shape inside the photo, and a small photo lowers the size', () => {
+  assert.deepEqual(outputSizeFor('16:9'), { width: 1920, height: 1080 });
+  assert.deepEqual(outputSizeFor('16:9', 1280), { width: 1280, height: 720 });
+  const plan = planVideo({ ...base, shape: '16:9' }) as VideoPlan;
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.output, { width: 1920, height: 1080 });
+  for (const frame of plan.frames) {
+    assert.ok(Math.abs(frame.a.crop.width / frame.a.crop.height - 16 / 9) < 1e-6);
+    assert.ok(frame.a.crop.width >= 1920 - 1e-6, 'never enlarged');
+    assert.ok(inside(frame.a.crop, photo));
+  }
+  const small = planVideo({ ...base, shape: '16:9', sources: [{ width: 1200, height: 900 }] }) as VideoPlan;
+  assert.equal(small.output.width, 1200);
+  assert.ok(small.notices.includes('video.notice.outputReducedToPhotoSize'));
+});
+
 test('easing runs 0 → 1, is monotonic and never overshoots', () => {
   for (const kind of ['calm', 'lively'] as const) {
     assert.equal(ease(kind, 0), 0);

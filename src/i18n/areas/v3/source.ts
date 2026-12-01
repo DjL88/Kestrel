@@ -27,6 +27,7 @@ import { saving } from './saving';
 import { shareFinish } from './shareFinish';
 import { cloudJobs } from './cloudJobs';
 import { cloudSources } from './cloudSources';
+import { shareSplit } from './shareSplit';
 import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
@@ -434,4 +435,6 @@ export const source = {
   ...accountScreen,
   // The account menu at the foot of the rail and in the phone's ⋯ menu (owner, 1 Dec 2026).
   ...accountMenu,
+  // Share: grid split, the watermark on carousels, collages and videos, and what each save makes (1 Dec 2026).
+  ...shareSplit,
 };

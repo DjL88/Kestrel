@@ -34,12 +34,12 @@ import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } fr
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
-import { captionBlock, type CarouselPanel } from './CarouselView';
+import { captionBlock, type CarouselMark, type CarouselPanel } from './CarouselView';
 import { T, say } from '../text';
 import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
 import { shapeName } from './FormatsCanvas';
 import { zipName, zipSaving, type ZipSaving } from '../shareZip';
-import { colourOf, drawRows, drawShape, fontsReady, loadImage, type DrawSource } from './shareDraw';
+import { colourOf, drawCollageMark, drawMarkOnPiece, drawRows, drawShape, fontsReady, loadImage, splitInk, type DrawSource } from './shareDraw';
 
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
 export interface SaveProgress { done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
@@ -313,7 +313,7 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
       try {
         for (let index = 0; index < panels.length; index += 1) {
           if (signal.aborted) break;
-          const { cut, text, caption } = panels[index];
+          const { cut, text, caption, whole, mark, fileTag } = panels[index];
           if (!held || held.id !== panels[index].photo.id) {
             if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
             const fresh = (await engine.prepareForExport(panels[index].photo.id, signal)) ?? panels[index].photo;
@@ -336,12 +336,20 @@ export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPan
               await fontsReady([{ overlay: block, watermark: { kind: 'none', text: '', size: 0.06, opacity: 1, at: 'centre' }, border: { kind: 'none', width: 0 } }]);
               drawRows(ctx, block, photoFacts(photo), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
             }
+            // The watermark is placed on the whole picture (the strip or the grid) and each panel draws its share, so a
+            // mark across a join meets exactly; the same code draws the preview (CarouselView PanelCanvas).
+            const w = whole(got.base);
+            if (mark && w) {
+              if (mark.mark.kind === 'signature') await fontsReady([{ overlay: { ...captionBlock('', caption), on: false }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]);
+              const ink = splitInk(mark.mark, mark.own, w, got.source.image, (a) => ({ x: a.x * sx, y: a.y * sy, width: a.width * sx, height: a.height * sy }));
+              drawMarkOnPiece(ctx, mark.mark, mark.own, w, r, 1, ink);
+            }
             const blob = await encode(canvas, quality);
             release(canvas);
             const dot = photo.name.lastIndexOf('.');
             const stem = (dot > 0 ? photo.name.slice(0, dot) : photo.name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_');
-            let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
-            for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
+            let name = `${stem}-inflight-${fileTag}.jpg`;
+            for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-${fileTag}-${n}.jpg`;
             used.add(name);
             await saving.save(blob, name);
             count += 1;
@@ -384,6 +392,8 @@ function blurredCover(image: CanvasImageSource, sw: number, sh: number, width: n
 export async function saveCollage(
   engine: V3Engine, doc: CollageDocument, page: SharePage, photos: ReadonlyMap<string, V3Photo>, onProgress: (p: SaveProgress) => void,
   background?: CollageBackground,
+  /** The Formats watermark, drawn on the page ("Add my watermark"), as the preview shows it. */
+  mark: CarouselMark | null = null,
 ): Promise<SaveProgress> {
   const progress: SaveProgress = { done: 0, total: 1, saved: 0, inJob: 0, failed: [], jobId: null };
   const blur = background?.kind === 'blurred-photo' ? background : null;
@@ -411,6 +421,11 @@ export async function saveCollage(
     let enlarged = 0;
     const canvas = await renderCollagePage({ ...doc, format }, collagePage(doc), load, false, { output, onWindow: (drawn) => { if (drawn.low) enlarged += 1; } });
     if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
+    if (mark) {
+      await fontsReady([{ overlay: { on: false, at: 'centre', rows: [] }, watermark: mark.mark, border: { kind: 'none', width: 0 } }]);
+      const ctx = canvas.getContext('2d');
+      if (ctx) drawCollageMark(ctx, mark, canvas.width, canvas.height);
+    }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
     if (!(await saveOneFile(blob, `inflight-collage-${page}.jpg`)).saved) throw new Error('msgExportCancelled');
