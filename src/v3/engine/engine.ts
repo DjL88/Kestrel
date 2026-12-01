@@ -1272,12 +1272,13 @@ export function createV3Engine(): V3Engine {
           // The limit counts from when the decoder starts this file, longer for a larger file (developTimeoutMs); a develop
           // that runs past it is stopped, so the next file gets a fresh decoder rather than waiting behind it.
           const timedOut = (error: unknown): never => { throw error instanceof RawDevelopTimedOut ? new Error('msgDevelopTimedOut') : error; };
-          // Desktop has no native half-size 16-bit develop yet: the native full develop (every core) is used for edits too.
+          // Edits take the half-size develop on desktop too (native, every core: a quarter of the full develop's work and
+          // bridge traffic); exports and the 100% view keep the full develop.
           // Desktop: when the native develop fails, the same file is developed once with WebAssembly (developService.ts),
           // and the photo says so. Still the sensor's own data, so still fromSensor.
           let portable = false;
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
-          const opened = await developRawFor(forExport || develop.route() === 'native', {
+          const opened = await developRawFor(forExport, {
             full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),

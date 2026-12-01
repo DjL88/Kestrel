@@ -517,6 +517,33 @@ async fn develop_raw_rgb16(request: tauri::ipc::Request<'_>) -> Result<tauri::ip
     Ok(tauri::ipc::Response::new(picture))
 }
 
+/// The half-size 16-bit develop for edits (`kestrel_raw::develop_rgb16_half_sized`, the same develop the web build's
+/// WebAssembly runs): each 2 x 2 sensor block becomes one pixel, a quarter of the full develop's pixels and work. The
+/// first 8 bytes are the full develop's width and height (u32, little-endian, turned as the camera was held), then the
+/// picture as `kestrel_raw::rgb16_bytes` lays it out. Sensors the half path doesn't cover come back at full size (read
+/// the picture's own size). Exports and the 100% view keep `develop_raw_rgb16`.
+#[cfg(desktop)]
+#[tauri::command]
+async fn develop_raw_rgb16_half(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("No file was sent.".into()) };
+    let bytes = bytes.to_vec();
+    let out = tauri::async_runtime::spawn_blocking(move || {
+        kestrel_raw::develop_rgb16_half_sized(&bytes).map(|(image, (width, height))| sized_rgb16(width, height, &kestrel_raw::rgb16_bytes(&image)))
+    })
+        .await
+        .map_err(|_| "This RAW file could not be read.".to_string())??;
+    Ok(tauri::ipc::Response::new(out))
+}
+
+/// The full develop's size (u32 LE each) ahead of an `rgb16_bytes` picture: the layout `develop_raw_rgb16_half` returns.
+fn sized_rgb16(width: u32, height: u32, picture: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(8 + picture.len());
+    out.extend_from_slice(&width.to_le_bytes());
+    out.extend_from_slice(&height.to_le_bytes());
+    out.extend_from_slice(picture);
+    out
+}
+
 /// Experimental: develop a RAW file straight to a 16-bit TIFF (see `raw_precision.rs`). Nikon HE/HE* goes through the
 /// same sensor decode as the editor (`nikon_he.rs`). No colour profile yet; refuses rather than silently falling back to
 /// 8-bit. Offered as an extra download, not the default editing path, until ICC handling is in place.
@@ -672,7 +699,7 @@ pub fn run() {
         .manage(local_vision::VisionState::default())
         .manage(native_models::NativeModels::default())
         .manage(resource_sample::Sampler::new())
-        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove])
+        .invoke_handler(tauri::generate_handler![develop_raw, develop_raw_rgb16, develop_raw_rgb16_half, preview_cache_build, photo_stats, photo_fingerprint, resource_sample, preview_cache_store, preview_cache_read, preview_cache_rotate, preview_cache_usage, preview_cache_clear, develop_raw_precision, develop_raw_precision_edited, raw_dng_copy, raw_sensor_mode, take_opened_files, external_edit_send, external_edit_stamp, external_edit_bring_back, oauth_listen_start, oauth_listen_wait, oauth_listen_stop, ftp_inbox_start, ftp_inbox_status, ftp_inbox_stop, shoot_room_start, shoot_room_put, shoot_room_marks, shoot_room_take, shoot_room_stop, local_vision::local_vision_status, local_vision::local_vision_describe, local_vision::local_vision_metrics, local_vision::local_vision_measure, native_models::native_model_open, native_models::native_model_put, native_models::native_model_run, native_models::native_model_close, app_menu::menu_set_enabled, ptp_usb_list, ptp_usb_open, ptp_usb_write, ptp_usb_read, ptp_usb_event, ptp_usb_close, tether_save_frame, sftp::sftp_test, sftp::sftp_put, sftp::sftp_get, sftp::sftp_list, sftp::sftp_remove])
         .menu(|app| app_menu::build(app))
         .on_menu_event(|app, event| {
             let id = event.id().0.clone();
