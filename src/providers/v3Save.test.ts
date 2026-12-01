@@ -40,15 +40,24 @@ function desktopApp(t: After, answers: { savePath?: string | null; folder?: stri
   const commands: string[] = [];
   const handles = new Map<number, string>();
   let nextHandle = 1;
-  const invoke: Invoke = async (command, args) => {
+  const invoke: Invoke = async (command, args, options) => {
     commands.push(command);
     const a = args as Record<string, unknown>;
     switch (command) {
+      case 'plugin:fs|write_file': {
+        // The one-call write: the bytes as the body, the path and createNew in the headers.
+        const headers = (options as { headers: Record<string, string> }).headers;
+        const path = decodeURIComponent(headers.path);
+        assert.equal(JSON.parse(headers.options).createNew, true, 'never overwrite');
+        if (files.has(path)) throw 'File exists (os error 17)';
+        files.set(path, new Uint8Array(args as Uint8Array));
+        return;
+      }
+      case 'plugin:fs|exists': return files.has(String(a.path));
       case 'plugin:dialog|save': return answers.savePath ?? null;
       case 'plugin:dialog|open': return answers.folder ?? null;
       case 'plugin:path|join': return (a.paths as string[]).join('/');
       case 'plugin:path|resolve_directory': return '/Users/test/Pictures';
-      case 'plugin:fs|exists': return false;
       case 'plugin:fs|mkdir': return;
       case 'plugin:fs|open': {
         const path = String(a.path);

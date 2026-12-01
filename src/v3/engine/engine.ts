@@ -1389,7 +1389,12 @@ export function createV3Engine(): V3Engine {
   const developSource = async (rec: Rec, forExport: boolean): Promise<{ source: EditSource; transfer: Transferable[]; fromSensor: boolean; message: string | null; pixels?: PixelSize }> => {
     developCount += 1;
     mark('v3:develop', { id: rec.id, count: developCount, forExport, route: develop.route() });
-    const file = await bytesOf(rec);
+    // A RAW export on desktop: the app develops the linked original from disk itself, so the RAW is neither read into this
+    // page nor sent back across the bridge (about a second and 60 MB for a Z 8 photo). Same develop, same picture.
+    const linked = isLinked(rec.file) ? rec.file : null;
+    const atDisk = forExport && rec.kind === 'raw' && canDevelopRaw && develop.route() === 'native' && linked?.developFullNative ? linked : null;
+    // (An empty stand-in then: an export only takes the full develop, and never falls back to the embedded preview.)
+    const file = atDisk ? new File([], rec.file.name) : await bytesOf(rec);
     if (rec.kind === 'raw') {
       if (canDevelopRaw) {
         try {
@@ -1403,7 +1408,9 @@ export function createV3Engine(): V3Engine {
           let portable = false;
           const onFallback = (nativeError: unknown) => { portable = true; mark('v3:develop-fallback', { id: rec.id, why: keyOf(nativeError, 'native develop failed') }); };
           const opened = await developRawFor(forExport, {
-            full: () => develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
+            full: () => (atDisk
+              ? develop.developFullFrom(() => atDisk.developFullNative!(), () => atDisk.read(), { timeoutMs: developTimeoutMs(atDisk.size), onFallback })
+              : develop.developFull(file, { timeoutMs: developTimeoutMs(file.size), onFallback })).catch(timedOut),
             // The pipeline's half develop of this pick when it made one (or is making it); else the edit's own.
             half: async () => (await developedAhead(rec.id, file.size)) ?? develop.developHalf(file, { timeoutMs: developTimeoutMs(file.size), onFallback }).catch(timedOut),
           }, rec.fullPixels);
@@ -2772,7 +2779,11 @@ export function createV3Engine(): V3Engine {
       const framing = currentFraming(rec);
       onStepHere('waiting', 0);
       const queuedAt = now();
-      const reply = await runHeavy(HEAVY.exportFile, async () => {
+      // Where the memory holds one more full-size picture (developPool.editBeside), the slot is held for the develop only:
+      // this file's edit and encode (one core, in the edit worker) run beside the next photo's develop. Elsewhere the slot
+      // is held until the file is made, as before. Either way the file is made on its own, from the same picture.
+      const editBeside = developPool?.editBeside === true;
+      const openIt = async () => {
         measureSince('v3:lock-wait', queuedAt, { id, forExport: true, lockWaitMs: Math.round(now() - queuedAt) });
         if (signal?.aborted) throw new Error('msgExportCancelled');
         // Room for this full-size picture: full detail kept for a photo nobody is looking at closely goes, and a
@@ -2780,7 +2791,10 @@ export function createV3Engine(): V3Engine {
         if (detail && detail.state === 'ready' && detailActive !== detail.id) dropDetail();
         trimDetailForRoom();
         onStepHere('developing', 0.05);
-        const opened = await openSource(rec, true);
+        return openSource(rec, true);
+      };
+      const editIt = (opened: Awaited<ReturnType<typeof openSource>>) => {
+        if (signal?.aborted) throw new Error('msgExportCancelled');
         onStepHere('editing', 0.3);
         const whole = holdFor(refinedSubject(rec.photo), rec.photo.exif.focusBox);
         const px = rec.photo.edit.pixels;
@@ -2795,7 +2809,10 @@ export function createV3Engine(): V3Engine {
           // The worker's own steps: decoding 0.1, framing and editing 0.3, encoding 0.4 to 1.
           onStepHere(p >= 0.4 ? 'saving' : 'editing', 0.3 + 0.6 * clamp(p, 0, 1));
         });
-      });
+      };
+      const reply = editBeside
+        ? await editIt(await runHeavy(HEAVY.exportFile, openIt))
+        : await runHeavy(HEAVY.exportFile, async () => editIt(await openIt()));
       if (reply.type !== 'exported') throw new Error('msgExportFailed');
       return reply;
     };
@@ -2803,7 +2820,8 @@ export function createV3Engine(): V3Engine {
     const ahead = new Map<string, Promise<Extract<EditReply, { type: 'exported' }>>>();
     /** Start the next device files (the one about to be saved, then the queue) up to the pool's size. */
     const startAhead = (next: readonly string[]) => {
-      for (const id of next.slice(0, Math.max(1, heavy.slots()))) {
+      // One more when an edit runs beside the develops (editBeside): it waits for the slot while the last file is edited.
+      for (const id of next.slice(0, Math.max(1, heavy.slots()) + (developPool?.editBeside ? 1 : 0))) {
         if (ahead.has(id) || stopped()) continue;
         const rec = byId.get(id);
         if (!exportable(rec)) continue;
