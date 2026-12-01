@@ -31,6 +31,8 @@ import { createDevelopService, pipelineDevelops } from './developService';
 import { laneBudget } from '../../core/v3LaneBudget';
 import { developRawFor, rgb16Size, type PixelSize } from './rawSource';
 import { takeDevelopedAhead } from './developAhead';
+import { prewarmLimit, prewarmOrder } from '../../core/prewarmPlan';
+import { batteryNow, isPhoneOrTablet, onPrewarmChange, readPrewarmEnabled } from '../../providers/prewarmSettings';
 import { decodeHeifForDisplay } from '../../providers/heifDecode';
 import { fetchServiceAbout, inLanes, processOnService, type ServiceError } from '../../providers/processingRunner';
 import { createAboutCache, hybridLedger, withHybridHalfDevelop } from '../../providers/hybridPipeline';
@@ -238,6 +240,7 @@ export function createV3Engine(): V3Engine {
     current = {
       photos, counts, importing: counts.arriving > 0 || admitting() > 0, lastPick, canDevelopRaw, canDecodeHeic,
       jobs: refreshJobs(), detailProgress: detailNow(),
+      ...(prewarmProgress() ? { prewarm: prewarmProgress()! } : {}),
     };
     return current;
   };
@@ -432,7 +435,44 @@ export function createV3Engine(): V3Engine {
     return picture;
   };
 
-  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : photo.tier === 'best' ? 'best' : 'rest');
+  const roleOf = (photo: V3Photo): PhotoRole => (photo.picked ? 'pick' : likely.has(photo.id) ? 'likely' : photo.tier === 'best' ? 'best' : 'rest');
+
+  // ---------------------------------------------------------------- pre-warm (src/core/prewarmPlan.ts)
+
+  /** The likely picks being got ready before the person chooses, in order (empty once they have picked, or when off). */
+  let likely = new Set<string>();
+  let likelyOrder: string[] = [];
+  const refreshLikely = () => {
+    if (disposed) return;
+    const picked = recs.filter((rec) => rec.photo.picked).length;
+    const { limit } = prewarmLimit({
+      enabled: readPrewarmEnabled(), picked, memoryBudgetMB: poolPlan().memoryBudgetMB, phone: isPhoneOrTablet(), battery: batteryNow(),
+    });
+    let next: string[] = [];
+    if (limit > 0 && arrivingCount === 0 && admitting() === 0) {
+      const { ids } = choosePicks(pickItems(), { count: suggestedCount(), spreadBursts: true, spreadScenes: true });
+      next = prewarmOrder(ids, recs.map((rec) => ({ id: rec.id, tier: rec.photo.tier, score: rec.photo.measures?.score ?? 0 })), limit);
+    }
+    if (next.length === likelyOrder.length && next.every((id, i) => id === likelyOrder[i])) return;
+    const touched = new Set([...likely, ...next]);
+    likely = new Set(next);
+    likelyOrder = next;
+    for (const id of touched) { const rec = byId.get(id); if (rec) syncPipeline(rec); }
+    changed();
+  };
+  const stopPrewarmListening = onPrewarmChange(() => refreshLikely());
+
+  /** How far pre-warm is: a likely pick is ready once its develop (RAW) and subject analyses have settled. */
+  const prewarmProgress = (): { done: number; total: number } | null => {
+    if (!likelyOrder.length) return null;
+    const settledState = (state: string) => state !== 'waiting' && state !== 'running';
+    let done = 0;
+    for (const id of likelyOrder) {
+      const r = pipeline.readiness(id);
+      if (settledState(r.develop) && settledState(r.subject) && settledState(r.mask)) done += 1;
+    }
+    return { done, total: likelyOrder.length };
+  };
 
   /** The SAM 2.1 outline the pipeline drew for a photo, when it is in (the edit then uses it instead of the classical subject). */
   const outlineFor = (id: string) => {
@@ -936,6 +976,8 @@ export function createV3Engine(): V3Engine {
       }
     }
     if (arrivingCount === 0 && admitting() === 0) mark('v3:grouped', groupSummary());
+    // With the tiers in, the likely picks can be got ready (pre-warm).
+    refreshLikely();
   };
 
   /** What the benchmark checks once everything is measured: nothing lost, nothing rejected, unreadable files named. */
@@ -993,9 +1035,7 @@ export function createV3Engine(): V3Engine {
     scheduleRegroup();
   };
 
-  const pick = (request: V3PickRequest): V3PickSummary => {
-    const pairs = capturePairs(); // [cull-real-photos] the camera JPEG of a RAW + JPEG pair is never picked as well
-    const items: PickItem[] = recs
+  const pickItems = (pairs = capturePairs()): PickItem[] => recs
       .filter((rec) => rec.photo.stage === 'measured' && rec.photo.measures && !pairs.has(rec.id) && !rec.copyOf)
       .map((rec) => ({
         // "Your choice": the person's own stars, else the camera's rating from the file, put a photo in first. It never
@@ -1004,6 +1044,10 @@ export function createV3Engine(): V3Engine {
         groupId: rec.photo.groupId, groupRank: rec.photo.groupRank, scene: rec.photo.scene,
         ...(rec.photo.exif.takenAt !== undefined ? { takenAt: rec.photo.exif.takenAt } : {}),
       }));
+
+  const pick = (request: V3PickRequest): V3PickSummary => {
+    const pairs = capturePairs(); // [cull-real-photos] the camera JPEG of a RAW + JPEG pair is never picked as well
+    const items: PickItem[] = pickItems(pairs);
     const count = Number.isFinite(request.count) ? Math.max(0, Math.round(request.count)) : 0;
     const { ids, summary } = choosePicks(items, { count, spreadBursts: request.spreadBursts !== false, spreadScenes: request.spreadScenes !== false });
     const chosen = new Set(ids);
@@ -1018,6 +1062,7 @@ export function createV3Engine(): V3Engine {
       }
     }
     lastPick = { ...summary };
+    refreshLikely(); // the person has chosen: pre-warm stops, and what it made goes to the picks
     changed();
     return lastPick;
   };
@@ -1031,6 +1076,7 @@ export function createV3Engine(): V3Engine {
     if (!picked) unqueue(rec);
     else editRestoredPick(rec);
     persist(rec);
+    refreshLikely();
   };
 
   const suggestedCount = () => suggestedPickCount(recs.filter((rec) => rec.photo.stage !== 'unreadable' && !rec.copyOf).length);
@@ -2709,6 +2755,7 @@ export function createV3Engine(): V3Engine {
 
   const dispose = () => {
     if (disposed) return;
+    stopPrewarmListening();
     void store.flush();
     for (const slot of slots) slot.worker.terminate();
     slots.length = 0;
