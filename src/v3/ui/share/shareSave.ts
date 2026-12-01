@@ -25,7 +25,7 @@ import type { CarouselPlan } from '../../../core/carouselSplit';
 import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
-import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
+import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
 import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
 import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
@@ -103,7 +103,8 @@ async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExp
  * "Nothing was saved." when none was.
  */
 export function startShareSave(
-  engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean },
+  engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc,
+  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null },
   onEnd?: (summary: string) => void,
 ): string {
   const outputs = photoOutputs(doc, photos, options.overlayCopy);
@@ -122,10 +123,12 @@ export function startShareSave(
       const used = new Set<string>();
       // One job, one receipt: it counts only the files really written (or handed to the browser), and says where.
       let where: string | null = null;
+      /** With cloud processing confirmed for this save: where its clean files were made. */
+      let cloud: V3CloudTally | undefined;
       const finish = () => {
         const tally = tallyOutputs(made, shapeName);
         onEnd?.(tally.files === 0 ? T.savedNothing : say(signal.aborted ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) }));
-        return { failed, notes: formatLines(tally), ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}) };
+        return { failed, notes: formatLines(tally), ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
       };
       const place = await savingFor();
       if (!('saving' in place)) {
@@ -134,11 +137,30 @@ export function startShareSave(
       }
       const { saving } = place;
       where = saving.where;
+      // Cloud confirmed: every clean "Your frame" file goes in ONE engine export, so the service works on several at once
+      // while this device does the rest (and anything the service cannot do). Other shapes are drawn here, below.
+      const batched = new Set<string>();
+      if (options.cloud) {
+        const engineOutputs = outputs.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay));
+        const engineIds = order.filter((id) => engineOutputs.some((o) => o.photoId === id));
+        const names = new Map(photos.map((p) => [p.id, p.name]));
+        const got = await engine.exportNow({
+          photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cloud: options.cloud,
+        }, (p) => report(done + engineFilesSettled(engineOutputs, p).done, outputs.length), signal);
+        const settled = engineFilesSettled(engineOutputs, got);
+        for (const out of engineOutputs) if (settled.saved.has(out.photoId)) made.push(out);
+        for (const f of settled.failed) failed.push({ id: f.id, name: names.get(f.id) ?? f.id, message: f.message });
+        done += settled.done;
+        step();
+        for (const id of engineIds) batched.add(id);
+        cloud = got.cloud;
+      }
       /** Every file of this photo is the engine's own clean "Your frame" file (route 1 only). */
       const engineOnly = (id: string) => {
         const list = outputs.filter((o) => o.photoId === id);
         const share = photoShare(doc, id);
-        return list.length > 0 && list.every((o) => isEngineFile(o.shape, share, o.overlay));
+        // A photo whose clean files went in the cloud's batched export above is not exported again.
+        return !batched.has(id) && list.length > 0 && list.every((o) => isEngineFile(o.shape, share, o.overlay));
       };
       for (let at = 0; at < order.length; at += 1) {
         const id = order[at];
@@ -164,13 +186,15 @@ export function startShareSave(
         }
         const list = outputs.filter((o) => o.photoId === id);
         const fail = (name: string, message: string, count = 1) => { for (let i = 0; i < count; i += 1) failed.push({ id, name, message }); done += count; step(); };
+        // Its clean files went in the batched export above, and it has nothing else to draw.
+        if (batched.has(id) && list.every((o) => isEngineFile(o.shape, photoShare(doc, id), o.overlay))) continue;
         // Edited first when it is not yet, ahead of the edit queue: the files carry the edit.
         const photo = await engine.prepareForExport(id, signal);
         if (signal.aborted) break;
         if (!photo) { fail(id, 'msgPhotoNotFound', list.length); continue; }
         const share = photoShare(doc, id);
         // Route 1: the engine's own export for a clean Your frame, counted in this job (not a second job of its own).
-        const engineFiles = list.filter((o) => isEngineFile(o.shape, share, o.overlay));
+        const engineFiles = batched.has(id) ? [] : list.filter((o) => isEngineFile(o.shape, share, o.overlay));
         if (engineFiles.length) {
           const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving }, () => undefined, signal);
           // Only files really saved or really failed are done: a file a Stop kept the engine from making is neither.

@@ -293,6 +293,14 @@ export function LocalTool({ engine, id, photo, recipe, onDraft, onCommit, setPen
         taps={mode === 'tap' ? (tapping.current?.taps ?? []) : []} tapPoint={mode === 'tap' ? tapPoint : null}
         tapPointLabel={say('maskTapPoint', { x: Math.round(tapPoint.x * 100), y: Math.round(tapPoint.y * 100) })} />
 
+      {photo.edit.betterSubject && (
+        <p className="v3-hint v3-row v3-studio-row" role="status" data-testid="v3-better-subject">
+          <span>{T.maskBetterSubject}</span>{' '}
+          <button type="button" className="v3-button v3-small" data-testid="v3-better-subject-use"
+            onClick={() => namedStep(engine, id, T.subjectOutlined, () => engine.useBetterSubject(id))}>{T.maskBetterSubjectUse}</button>
+        </p>
+      )}
+
       <section aria-labelledby="v3-mask-list-title">
         <h3 id="v3-mask-list-title" className="v3-small-heading">{T.maskAreas}</h3>
         {layers.length === 0 ? <p className="v3-muted" data-testid="v3-mask-none">{T.maskNone}</p> : (

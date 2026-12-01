@@ -92,3 +92,11 @@ test('the parity command exits non-zero on a mismatch and zero on a match', () =
   assert.equal(absent.status, 1);
   assert.throws(() => parseArgs(['--web=a', '--web=b']), /Repeated/);
 });
+
+test('the build kind is stamped: release, debug (tauri build --debug) or test', () => {
+  const git = { revision: 'a'.repeat(40), dirty: false };
+  const kind = (env) => buildInfoDefines(resolveProvenance({ env, git, target: 'desktop' }))['import.meta.env.VITE_KESTREL_BUILD_KIND'];
+  assert.equal(kind({ KESTREL_RELEASE: '1' }), JSON.stringify('release'));
+  assert.equal(kind({ KESTREL_RELEASE: '1', TAURI_ENV_DEBUG: 'true' }), JSON.stringify('debug'));
+  assert.equal(kind({}), JSON.stringify('test'));
+});
