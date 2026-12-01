@@ -199,10 +199,14 @@ async function run(page: Page, context: import('@playwright/test').BrowserContex
   await page.screenshot({ path: join(ROOT, 'test-results', 'v3-models-real-masks.png') });
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Choose/ }).click();
 
-  // Offline: no network at all, and the model files refused if anything asked. New file names, so nothing is answered
-  // from the pipeline's cache: the models must load from this device's own copy and run again.
-  await context.setOffline(true);
-  await page.route('**/models/**', (route) => route.abort());
+  // Offline: every request that would leave this machine is refused, and so is every model file, so the models must load
+  // from this device's own copy. The local dev server still serves the app's own code (a built app has it locally and
+  // precaches it; the dev server cannot serve a worker it has not served before once the browser is fully offline).
+  // New file names, so nothing is answered from the pipeline's cache.
+  const local = new URL(page.url()).origin;
+  let leftMachine = 0;
+  await context.route((url) => url.origin !== local, (route) => { leftMachine += 1; return route.abort('internetdisconnected'); });
+  await context.route('**/models/**', (route) => route.abort('internetdisconnected'));
   const before = (await marks(page)).length;
   // Three photos (a bird, a mammal, a jet): the dev server cannot serve a worker script it has not served before once
   // the browser is offline (a built app precaches them), so a long offline batch that needs fresh workers stalls on that,
@@ -215,7 +219,7 @@ async function run(page: Page, context: import('@playwright/test').BrowserContex
   save({ offline, offlineMarks });
   for (const stage of ['labels', 'boxes', 'mask']) expect(offlineMarks.some((m) => m.stage === stage && m.answered), `offline ${stage}`).toBe(true);
   for (const photo of offline) expect.soft(photo.found?.kind ?? null, photo.name).toBe(online.find((p) => `offline-${p.name}` === photo.name)?.found?.kind ?? null);
-  await context.setOffline(false);
+  expect(leftMachine, 'nothing tried to leave the machine').toBe(0);
 
   save({ offline, offlineMarks });
   expect(errors).toEqual([]);
