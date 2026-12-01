@@ -159,6 +159,8 @@
 .v3-thumbrow .v3-primary-slot > .v3-primary { flex: 1; min-height: 48px; padding: 8px 14px; font-size: 15px; white-space: nowrap; }
 .v3-thumbrow .v3-shell-button { min-height: 48px; padding: 6px 10px; }
 .v3-thumbrow { padding: 6px 12px; min-height: 60px; }
+/* Choose's Undo and Redo beside the Edit-picks bar do not fit one phone row: they wrap above it, never off screen. */
+.v3-thumbrow { flex-wrap: wrap; row-gap: 4px; }
 .v3-tabbar {
   flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); background: var(--bg-surface);
   border-top: 1px solid var(--border-default); padding-bottom: env(safe-area-inset-bottom, 0px);
