@@ -43,13 +43,16 @@ test('pinch: zooms about the fingers\' midpoint, follows them 1:1, and the point
   const cdp = await phoneEdit(page);
   const c = await frameCentre(page);
   const before = await view(page);
-  // Off-centre, and the fingers drift as they open: 60 px apart to 120 px (2×), the midpoint moving 20 px right, 30 px down.
+  // Off-centre, and the fingers drift as they open: 60 px apart to 150 px (2.5×, so the photo is larger than the frame
+  // both ways and free to move, and clear of 100%, where a release would land), the midpoint moving 20 px right, 30 down.
+  // (At 2× a landscape photo is still shorter than phone Edit's taller frame since #2197, so it rightly stays centred
+  // up and down.)
   const mx = c.x - 50, my = c.y + 40;
-  await pinch(cdp, mx, my, 60, 120, { dx: 20, dy: 30, lift: false });
+  await pinch(cdp, mx, my, 60, 150, { dx: 20, dy: 30, lift: false });
   await page.waitForTimeout(100);
   const during = await view(page);
-  testInfo.annotations.push({ type: 'pinch 2×', description: `scale ${before.scale.toFixed(3)} → ${during.scale.toFixed(3)}` });
-  expect(during.scale / before.scale, 'the scale is the fingers\' own (1:1)').toBeCloseTo(2, 1);
+  testInfo.annotations.push({ type: 'pinch 2.5×', description: `scale ${before.scale.toFixed(3)} → ${during.scale.toFixed(3)}` });
+  expect(during.scale / before.scale, 'the scale is the fingers\' own (1:1)').toBeCloseTo(2.5, 1);
   // The picture point first under the midpoint (from the frame's centre) is under the moved midpoint now.
   const p0 = { x: (mx - c.x - before.x) / before.scale, y: (my - c.y - before.y) / before.scale };
   const p1 = { x: (mx + 20 - c.x - during.x) / during.scale, y: (my + 30 - c.y - during.y) / during.scale };
