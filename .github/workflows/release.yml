@@ -206,6 +206,16 @@ jobs:
             exit 1
           fi
           echo "Public app configuration present."
+      # The same optional model packs as a local `npm run desktop:build` (scripts/desktop-packs.mjs): the ones this installer
+      # carries (models/desktop-packs.json, fetched and checked by SHA-256), and where it downloads the others. Without
+      # this a CI installer offered no V3 packs.
+      - uses: actions/cache@v4
+        with:
+          path: public/models/rfdetr-nano-fp16.onnx
+          key: desktop-packs-${{ hashFiles('models/desktop-packs.json') }}
+      - name: Optional model packs (same as a local desktop build)
+        shell: bash
+        run: node scripts/desktop-packs.mjs --github-env
       - uses: tauri-apps/tauri-action@v0
         with:
           # The action picks bun when it sees bun.lock, and bun is not installed on the runners; build with npm like CI.

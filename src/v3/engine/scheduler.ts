@@ -4,7 +4,7 @@
  * Two edit-worker lanes:
  * - foreground: the photo on screen. Renders, proxies, 100% tiles and `editNow` analyses. A render is never queued
  *   behind an analyse or an export; the newest render for a photo replaces an older one still waiting.
- * - background: analyses for the pick queue and exports. It transfers each analysed working copy to the foreground
+ * - background: exports, then analyses for the pick queue. It transfers each analysed working copy to the foreground
  *   lane, so nothing is developed twice.
  *
  * New background work waits while a slider or handle is held, and for `DRAG_PAUSE_MS` after it is let go.
@@ -13,10 +13,11 @@
 export type Lane = 'foreground' | 'background';
 
 /** Every kind of job a lane runs, in the order a lane serves them (lowest first). */
-export type JobClass = 'adopt' | 'render' | 'tile' | 'detail-open' | 'proxy' | 'encode' | 'analyse' | 'export';
+export type JobClass = 'adopt' | 'render' | 'tile' | 'detail-open' | 'proxy' | 'encode' | 'outline' | 'export' | 'analyse';
 
+/** An export is served before the pick queue's analyses: what the person asked to save goes first (owner, 30 Nov 2026). */
 export const PRIORITY: Readonly<Record<JobClass, number>> = {
-  adopt: 0, render: 1, tile: 2, 'detail-open': 3, proxy: 4, encode: 5, analyse: 6, export: 7,
+  adopt: 0, render: 1, tile: 2, 'detail-open': 3, proxy: 4, encode: 5, outline: 6, export: 7, analyse: 8,
 };
 
 /** How long new background work waits after the last drag ends. */
@@ -110,6 +111,23 @@ export function backgroundMayStart(drag: DragState, now: number): { ok: true } |
   if (drag.active) return { ok: false, waitMs: DRAG_PAUSE_MS };
   const left = drag.endedAt + DRAG_PAUSE_MS - now;
   return left > 0 ? { ok: false, waitMs: left } : { ok: true };
+}
+
+/** The longest the photo on screen holds back the next batch photo (a render that never lands must not stop the batch). */
+export const FOCUS_YIELD_MAX_MS = 4000;
+
+/**
+ * Whether the batch auto edit should wait before starting its next photo, so it never competes with the photo on
+ * screen: wait while that photo is being prepared, or while a change to it has not yet been drawn exactly. Bounded by
+ * FOCUS_YIELD_MAX_MS from when the batch first asked.
+ */
+export function yieldToFocus(
+  focus: { status: string; renderState?: string; afterUrl?: string | null } | null, waitedMs: number,
+): boolean {
+  if (!focus || !(waitedMs < FOCUS_YIELD_MAX_MS)) return false;
+  if (focus.status === 'developing' || focus.status === 'editing') return true;
+  const shown = focus.status === 'ready' || focus.status === 'left-as-shot';
+  return shown && !!focus.afterUrl && (focus.renderState === 'preview' || focus.renderState === 'refining');
 }
 
 /** The drag state after a slider is pressed or let go. */

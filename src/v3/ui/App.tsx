@@ -2,13 +2,13 @@
  * InFlight V3 "Places": Add → Choose → Edit → Share, plus Jobs, over one `V3Engine`.
  *
  * The shell owns the way round (rail on a computer, one tab bar on a phone), the top bar with the place's primary
- * button, Undo and Redo, the Jobs bar and its receipts, messages that wait, the key sheet, Settings, every key and
+ * button, Undo and Redo, the Jobs bar and its list (running, then Done), messages that wait, the key sheet, Settings, every key and
  * device input (input/useShellInput.ts), docking panels (dock/), drop-anywhere and the file pickers. Each place is its
  * own component and talks to the shell through `shellContext.tsx`. Every word comes from the `v3` i18n area.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { resolveTheme } from '../../v2/ui/themePreference';
-import type { V3Engine, V3Snapshot } from '../contract';
+import type { V3Engine, V3LinkedFile, V3Snapshot } from '../contract';
 import { AccountSection, AccountSheet } from './AccountSheet';
 import { accountHintWanted, dismissAccountHint, greetingName, proScreensOn } from './account';
 import { AddScreen } from './AddScreen';
@@ -21,16 +21,21 @@ import { isMacPlatform, type V3CommandId } from './input/commands';
 import { lastPointerKind, subscribePointerKind, trackPointerKind } from './input/pen';
 import { resetSliderInUse, stepSliderInUse, trackSliderInUse } from './input/sliderDial';
 import { useShellInput } from './input/useShellInput';
-import { JobsBar, JobsReceipts } from './JobsBar';
+import { JobsBar, JobsList } from './JobsBar';
 import { jobsFromSnapshot, jobsMarker, receiptSignature } from './jobs';
 import { KeySheet } from './KeySheet';
 import { MessageStack, useMessageQueue } from './Messages';
 import { Rail, SavedLine, TabBar, ThumbRow, TopBar, UndoRedo, placeName, type PlaceNavProps, type SaveState } from './Places';
 import { backPlace, disabledReason, placeForCommand, settlePlace, type Place } from './placeKeys';
 import { ProjectsHome } from './ProjectsHome';
-import { openAction } from './projects';
+import { carryOnName, editedWhen, openAction } from './projects';
+import { language } from '../../i18n/messages';
 import { ProSheet } from './ProSheet';
+import { RelinkCard } from './RelinkCard';
 import { SettingsSheet } from './SettingsSheet';
+import { EditLearningSection, useEditLearningSharing } from './EditLearningSection';
+import { startEditLearning } from './editLearning';
+import { useEditHistory } from './editHistory';
 import { useV3Settings } from './settings';
 import { CommandRegistry, DockRegistry, ShellContext, type ShellApi } from './shellContext';
 import { Sheet } from './Sheet';
@@ -41,6 +46,7 @@ import { T, num, say } from './text';
 import { useAccount, useOnline } from './useAccount';
 import { useSnapshot } from './useEngine';
 import { useProjects } from './useProjects';
+import { useRelink } from './useRelink';
 import { useReducedMotion, useTheme } from './useMedia';
 import './shell.css';
 import './skins.css';
@@ -68,14 +74,20 @@ function saveStateOf(snapshot: V3Snapshot): SaveState | null {
 export default function App({ engine }: { engine: V3Engine }) {
   const snapshot = useSnapshot(engine);
   const settings = useV3Settings();
+  // The remembered "Auto edit all" reaches the engine at start (and on each change), so a pick first opened after a
+  // reload is prepared the way the person chose; a pick that already has its own route keeps it.
+  useEffect(() => { engine.setEditRoute(settings.autoEditAll); }, [engine, settings.autoEditAll]);
   const systemTheme = useTheme();
   const reducedMotion = useReducedMotion();
   const layout = useLayout();
   const isMac = useMemo(isMacPlatform, []);
   const pointer = useSyncExternalStore(subscribePointerKind, lastPointerKind, () => null);
   const [place, setPlace] = useState<Place>('add');
-  /** The pick Edit opens on when Choose sends one (Enter on a pick); null opens the first pick. */
-  const [editStart, setEditStart] = useState<string | null>(null);
+  /**
+   * The photo you are on, kept as you move between Choose, Edit and Share (owner, 30 Nov: "switching windows should
+   * maintain the current photo"). Each place opens on it while it shows it, and tells the shell when you move on.
+   */
+  const [currentPhoto, setCurrentPhoto] = useState<string | null>(null);
   const [sheet, setSheet] = useState<SheetName>(null);
   const [receiptsOpen, setReceiptsOpen] = useState(false);
   const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
@@ -94,7 +106,14 @@ export default function App({ engine }: { engine: V3Engine }) {
   const tell = messages.say;
   // Projects home and the optional account (from V2). Nothing in Add, Choose, Edit, Share or Jobs waits for either.
   const projects = useProjects(snapshot);
+  // Desktop app: where each project's photos are, reopening from there, and Relink. Not used in a browser.
+  const relink = useRelink({ engine, tell });
+  const { available: canLink, remember } = relink;
+  const { ensureActive } = projects;
   const account = useAccount();
+  // Edit learning: the on-device record of Auto vs final (editLearning.ts), and opt-in sharing only while it is on.
+  useEffect(() => startEditLearning(engine), [engine]);
+  useEditLearningSharing(useEditHistory().switches.shareEdits && account.profile !== null);
   const online = useOnline();
   // Pro is kept from V2 but off: only a verified admin flag could turn it on, and V3 loads none (Pro TBC).
   const proOn = useMemo(() => proScreensOn(), []);
@@ -107,6 +126,15 @@ export default function App({ engine }: { engine: V3Engine }) {
   const jobs = useMemo(() => jobsFromSnapshot(snapshot), [snapshot]);
   const marker = jobsMarker(jobs, seen);
   const theme = resolveTheme(settings.theme, systemTheme === 'dark');
+  // The Carry on card names the open shoot: its project, else the first photo's folder or file name.
+  const openRecord = projects.state.projects.find((p) => p.id === projects.state.activeId) ?? null;
+  const firstPhoto = snapshot.photos[0] ?? null;
+  const carryOn = useMemo(() => (photoCount > 0 ? {
+    name: carryOnName(openRecord, firstPhoto ? { name: firstPhoto.name } : null),
+    count: photoCount,
+    edited: snapshot.counts.edited,
+    when: openRecord ? editedWhen(openRecord.lastUpdatedAt, Date.now(), language) : null,
+  } : null), [photoCount, openRecord, firstPhoto, snapshot.counts.edited]);
 
   // A place with nothing left to show (Start again, Forget) settles on the nearest open place.
   useEffect(() => { setPlace((now) => settlePlace(now, content)); }, [content]);
@@ -128,15 +156,18 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (layout === 'phone') setSheet(open ? 'jobs' : null); else setReceiptsOpen(open);
   }, [engine, jobs, layout]);
 
-  const addFiles = useCallback((files: readonly File[]) => {
+  const addFiles = useCallback((files: readonly (File | V3LinkedFile)[]) => {
     if (files.length === 0) return;
     engine.addFiles(files);
+    const projectId = canLink ? ensureActive() : null;
+    if (projectId) remember(projectId, files);
     setPlace((current) => {
       if (current !== 'add') return current;
       tell('info', T.msgOpenedChoose); // the only automatic change of place, and it says so
       return 'choose';
     });
-  }, [engine, tell]);
+  }, [engine, tell, canLink, ensureActive, remember]);
+  const addFailed = useCallback(() => tell('error', T.msgAddFailed), [tell]);
 
   useDropAnywhere(addFiles, setDragging);
 
@@ -147,21 +178,39 @@ export default function App({ engine }: { engine: V3Engine }) {
     if (now.photos.length > 0) engine.clear();
     projects.activate(id);
     const record = projects.state.projects.find((p) => p.id === id);
-    tell('info', say('msgReaddShoot', { name: record?.title ?? '' }));
+    const name = record?.title ?? '';
     setPlace('add');
-    pickers.current?.openFiles();
-  }, [engine, projects, go, tell]);
+    const readd = () => { tell('info', say('msgReaddShoot', { name })); pickers.current?.openFiles(); };
+    if (!relink.available) { readd(); return; }
+    // Desktop app: the photos are read again from where they were; any not there are listed on Add with Relink.
+    void relink.reopen(id).then((opened) => {
+      if (opened === 'stale') return; // the person opened another project or started a new one meanwhile
+      if (!opened) { readd(); return; }
+      // Photos dropped in had no path to remember: said, so none goes missing without a word.
+      if (opened.dropped) tell('info', say('msgReopenDropped', { count: opened.dropped }));
+      if (opened.missing) tell('info', say('msgReopenMissing', { name, count: opened.missing }));
+      else {
+        // Only from Add: someone who has gone back to Projects meanwhile stays there.
+        setPlace((current) => {
+          if (current !== 'add') return current;
+          tell('info', T.msgOpenedChoose);
+          return 'choose';
+        });
+      }
+    }, readd);
+  }, [engine, projects, go, tell, relink]);
 
   const newProject = useCallback(() => {
     const now = engine.snapshot();
     const open = projects.state.projects.find((p) => p.id === projects.state.activeId);
+    relink.cancel(); // an unfinished reopen of another project must not land in this new one
     if (now.photos.length > 0) {
       engine.clear();
       if (open) tell('info', say('msgProjectSaved', { name: open.title }));
     }
     projects.create();
     setPlace('add');
-  }, [engine, projects, tell]);
+  }, [engine, projects, tell, relink]);
 
   const carryOnAfterSignIn = useCallback(() => {
     if (engine.snapshot().photos.length > 0) go('choose'); else setPlace('add');
@@ -177,7 +226,7 @@ export default function App({ engine }: { engine: V3Engine }) {
     const reading = snapshot.importing || snapshot.counts.arriving > 0;
     if (wasReading.current && !reading && snapshot.counts.total > 0) {
       tell('done', say('msgPhotosRead', { count: snapshot.counts.total - snapshot.counts.unreadable }));
-      if (snapshot.counts.unreadable > 0) tell('error', say('msgCouldNotOpen', { count: snapshot.counts.unreadable }));
+      if (snapshot.counts.unreadable > 0) tell('error', say('msgCouldNotOpenDone', { count: snapshot.counts.unreadable }));
     }
     wasReading.current = reading;
   }, [snapshot, tell]);
@@ -277,19 +326,8 @@ export default function App({ engine }: { engine: V3Engine }) {
           />
           <div className="v3-stage-area">
             <main ref={main} className="v3-main" id="v3-main" tabIndex={-1} aria-label={placeName(place)}>
-                  {place === 'add' && (
-                    <ProjectsHome
-                      state={projects.state}
-                      photosOpen={content.photos}
-                      greeting={greeting}
-                      showHint={hintOn && account.known && accountHintWanted(account.profile)}
-                      onNew={newProject}
-                      onOpen={openProject}
-                      onRename={projects.rename}
-                      onRemove={projects.remove}
-                      onSignIn={() => setSheet('account')}
-                      onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
-                    />
+                  {place === 'add' && relink.view && relink.view.projectId === projects.state.activeId && (
+                    <RelinkCard view={relink.view} onRelink={() => { void relink.relink(); }} onAnswer={relink.answer} onHide={relink.hide} />
                   )}
                   {place === 'add' && (
                     <AddScreen
@@ -297,33 +335,48 @@ export default function App({ engine }: { engine: V3Engine }) {
                       onAddPhotos={() => pickers.current?.openFiles()}
                       onAddFolder={() => pickers.current?.openFolder()}
                       onCarryOn={content.photos > 0 ? () => go('choose') : undefined}
-                      onForget={content.photos > 0 ? () => { engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
+                      onForget={content.photos > 0 ? () => { relink.cancel(); engine.clear(); projects.activate(null); setPlace('add'); } : undefined}
+                      carryOn={carryOn}
+                      projects={<ProjectsHome
+                      state={projects.state}
+                      photosOpen={content.photos}
+                      greeting={greeting}
+                      showHint={hintOn && account.known && accountHintWanted(account.profile)}
+                      onNew={newProject}
+                      onOpen={openProject}
+                      onRename={projects.rename}
+                      onRemove={(id) => { projects.remove(id); relink.forget(id); }}
+                      onSignIn={() => setSheet('account')}
+                      onDismissHint={() => { dismissAccountHint(); setHintOn(false); }}
+                    />}
                     />
                   )}
-                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} onEdit={(id) => { setEditStart(id ?? null); go('edit'); }} />}
-                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={editStart} onChoose={() => go('choose')} onExport={() => go('share')} />}
-                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} />}
+                  {place === 'choose' && <ChooseScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto}
+                    onEdit={(id) => { if (id) setCurrentPhoto(id); go('edit'); }} />}
+                  {place === 'edit' && <EditScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} onChoose={() => go('choose')} onExport={() => go('share')} />}
+                  {place === 'share' && <ExportScreen engine={engine} snapshot={snapshot} startId={currentPhoto} onCurrent={setCurrentPhoto} />}
             </main>
             <MessageStack state={messages.state} onDismiss={messages.dismiss} onPause={messages.pause} />
           </div>
           {phone && <ThumbRow undo={undo} primarySlot={setPrimarySlot} />}
-          <JobsBar view={jobs} messages={messages.state} open={receiptsOpen} compact={phone} marker={marker}
+          <JobsBar view={jobs} messages={messages.state} engine={engine} open={receiptsOpen} compact={phone} marker={marker}
             onToggle={() => runShell('jobs.toggle')} />
           {phone && <TabBar props={navProps} />}
         </div>
         <KeySheet open={sheet === 'keys'} onClose={() => setSheet(null)} isMac={isMac} controls={settings.controls} />
-        <SettingsSheet open={sheet === 'settings'} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName}
+        <SettingsSheet open={sheet === 'settings'} onClose={() => setSheet(null)} isMac={isMac} gamepadName={gamepadName} engine={engine}
           onLearnt={(text) => tell('done', text)}
+          learning={<EditLearningSection signedIn={account.profile !== null} onSignIn={() => setSheet('account')} onDone={(text) => tell('done', text)} />}
           account={<AccountSection greetingName={account.profile ? (nameOf ?? '') : null} onSignIn={() => setSheet('account')} onSignOut={signOut}
             proOn={proOn} onPlans={() => setSheet('pro')} />} />
         <AccountSheet open={sheet === 'account'} online={online} greeting={greeting} onClose={() => setSheet(null)}
           onSignedIn={account.reread} onCarryOn={carryOnAfterSignIn} />
         {proOn && <ProSheet open={sheet === 'pro'} online={online} signedIn={account.profile !== null} onClose={() => setSheet(null)} onSignIn={() => setSheet('account')} />}
-        <Sheet open={sheet === 'jobs'} title={T.receiptsHeading} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
-          <JobsReceipts view={jobs} messages={messages.state} />
+        <Sheet open={sheet === 'jobs'} title={T.jobsLabel} onClose={() => setSheet(null)} testId="v3-jobs-sheet">
+          <JobsList view={jobs} messages={messages.state} engine={engine} />
           <p><button type="button" className="v3-shell-button" onClick={() => setSheet('settings')}>{T.settingsButton}</button></p>
         </Sheet>
-        <FilePickers ref={pickers} onFiles={addFiles} />
+        <FilePickers ref={pickers} onFiles={addFiles} onFailed={addFailed} />
         <div className="v3-sr-only" role="status" aria-live="polite">{status}</div>
         {dragging && <div className="v3-drop" aria-hidden="true"><p>{T.dropHere}</p></div>}
       </div>

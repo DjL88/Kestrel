@@ -135,6 +135,30 @@ const photo = (id: string, extra: Partial<P> = {}): P => ({
   id, tier: 'good', decision: null, picked: false, groupId: id, groupRank: 0, groupSize: 1, rating: 0, measures: null, edit: { status: 'none' }, ...extra,
 });
 
+test('filters: the selected photo stays its folded burst\'s visible tile while the ranking settles', () => {
+  // Three frames of one burst; the ranking settles after "All measured" and the best frame moves from p1 to p2.
+  const before = [
+    photo('p1', { groupId: 'g', groupSize: 3, groupRank: 0 }),
+    photo('p2', { groupId: 'g', groupSize: 3, groupRank: 1 }),
+    photo('p3', { groupId: 'g', groupSize: 3, groupRank: 2 }),
+  ];
+  const after = [
+    photo('p1', { groupId: 'g', groupSize: 3, groupRank: 1 }),
+    photo('p2', { groupId: 'g', groupSize: 3, groupRank: 0 }),
+    photo('p3', { groupId: 'g', groupSize: 3, groupRank: 2 }),
+  ];
+  assert.deepEqual(visiblePhotos(before, 'all', true, null, 'p1').map((p) => p.id), ['p1']);
+  assert.deepEqual(visiblePhotos(after, 'all', true, null).map((p) => p.id), ['p2'], 'nothing selected: the best frame is the cover');
+  assert.deepEqual(visiblePhotos(after, 'all', true, null, 'p1').map((p) => p.id), ['p1'], 'the selected frame is never folded away');
+  assert.deepEqual(visiblePhotos(after, 'all', true, null, 'p3').map((p) => p.id), ['p3'], 'whatever its rank');
+  // Only within its own burst, only when it is shown by the filter, and an opened burst shows every frame anyway.
+  const two = [...after, photo('q', { groupId: 'h', groupSize: 2, groupRank: 0 }), photo('r', { groupId: 'h', groupSize: 2, groupRank: 1 })];
+  assert.deepEqual(visiblePhotos(two, 'all', true, null, 'p3').map((p) => p.id), ['p3', 'q']);
+  assert.deepEqual(visiblePhotos(after, 'best', true, null, 'p3').map((p) => p.id), visiblePhotos(after, 'best', true, null).map((p) => p.id));
+  assert.deepEqual(visiblePhotos(after, 'all', true, 'g', 'p3').map((p) => p.id), ['p1', 'p2', 'p3']);
+  assert.deepEqual(visiblePhotos(after, 'all', true, null, 'nobody').map((p) => p.id), ['p2']);
+});
+
 test('filters: tiers and decisions filter, bursts show their best frame until opened', () => {
   const photos = [
     photo('a', { tier: 'best', groupId: 'a', groupSize: 3, groupRank: 0 }),
@@ -212,7 +236,7 @@ test('words: every reason, step and message key the engine and core send has V3 
     'reasonClipped', 'reasonNoisy', 'reasonStandsOut', 'reasonWouldClip', 'reasonWouldLoseDetail', 'reasonColourShift', 'reasonNoSafeEdit',
     'didLift', 'didDarken', 'didShadows', 'didHighlights', 'didContrast', 'didWarmth', 'didTint', 'didBlacks', 'didVibrance', 'didSubjectLift', 'didSubjectDetail',
     'didDenoise', 'didBackgroundDenoise', 'didGuardHighlights', 'didNothing',
-    'msgEditingPreviewNotRaw', 'msgRawDevelopFailed', 'msgExportFailed',
+    'msgEditingPreviewNotRaw', 'msgDevelopedPortable', 'msgRawDevelopFailed', 'msgExportFailed',
     'problemCouldNotRead', 'problemUnsupportedFormat', 'problemHeicNotSupported', 'problemCouldNotDecode', 'problemNoPreview', 'problemMeasureTimedOut',
     'msgDevelopTimedOut', 'msgEditFailed', 'msgEditTimedOut', 'msgEditNotSupported', 'msgCouldNotDecode', 'msgCouldNotEncode',
     'msgExportRawFailed', 'msgExportNeedsRawDecoder', 'msgExportEditNotSupported', 'msgExportTimedOut', 'msgExportCancelled', 'msgPhotoNotFound',

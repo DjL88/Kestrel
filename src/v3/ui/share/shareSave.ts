@@ -1,13 +1,17 @@
 /**
- * Share (P7): saving. Two routes, both full size and never enlarged, originals only ever read:
+ * Share (P7): saving. A Formats or Carousel save is ONE Jobs item (`engine.startTask`, kind 'share' or 'export') for every photo
+ * and file in it, with one progress bar, and it goes AHEAD of the edit queue (owner, 30 Nov 2026): while it runs,
+ * background (pick-queue) edits wait, the photo on screen or one asked for now still goes first (heavyLock), and a photo
+ * not edited yet is edited first at the save's priority (`engine.prepareForExport`). It
+ * keeps going when the person leaves Share and ends with a receipt. Every file is full size, never enlarged; originals
+ * are only ever read. Inside the job, two routes:
  *
- * 1. The engine's export job (`engine.startExport`) makes each photo's clean "Your frame" file (JPEG or 16-bit TIFF,
- *    exact 16-bit develop). It shows in the Jobs bar and keeps running when the person leaves Share.
- * 2. Every other file (other shapes, borders, overlays, carousel panels, collage pages) is drawn by the SAME code as
- *    the preview (shareDraw.ts) from the engine's full-size exact develop (`engine.detailTiles` of the base frame), and
- *    saved as JPEG. LOCAL ADAPTER: the engine contract has no way to carry shapes, borders or overlays yet; when P1
- *    adds one (see the P7 report), route 2 moves into the export job and shows in the Jobs bar too. Until then route 2
- *    stops when the person leaves Share (ShareScreen aborts it), so no save runs unseen.
+ * 1. The engine's export (`engine.exportNow`) makes each photo's clean "Your frame" file (JPEG or 16-bit TIFF, exact
+ *    16-bit develop).
+ * 2. Every other file (other formats, borders, overlays, carousel panels) is drawn by the SAME code as the preview
+ *    (shareDraw.ts) from the engine's full-size exact develop (`engine.detailTiles` of the base frame), as JPEG.
+ *    A Formats save's job (kind 'share') and its receipt count every file of every chosen format ("3 files from 1
+ *    photo", one line per format). (Before, its receipt said "1 of 1" for one photo however many formats were saved.)
  *    Files too large for this browser's canvas are refused with a reason (msgShareTooLarge), never shrunk; a collage
  *    with a photo that would be enlarged is not saved (msgShareEnlarged).
  */
@@ -18,14 +22,18 @@ import { pdfCheck, pdfFrames, PDF_BLEED_MM, PDF_DPI, type PdfSize } from '../col
 import { maxCanvasPixels } from '../../../core/exportLimits';
 import { encodeCollagePage, renderCollagePage, type CollageImage } from '../../../core/collagePageRender';
 import type { CarouselPlan } from '../../../core/carouselSplit';
-import { finishOf, photoShare, type ShareDoc } from '../../../core/shareDoc';
+import { finishOf, photoShare, type ShareDoc, type ShareOutput } from '../../../core/shareDoc';
 import { shareFileName, type ShareShape } from '../../../core/shareShapes';
 import { PAGE_FORMAT, type SharePage } from '../../../core/shareCollage';
-import type { V3Engine, V3ExportFormat, V3Photo } from '../../contract';
-import { downloadBlob, pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import type { V3CloudRoute, V3CloudTally, V3Engine, V3ExportFormat, V3Photo } from '../../contract';
+import { pause, DOWNLOAD_GAP_MS } from '../../engine/export';
+import { saveOneFile, startSavingFiles, type SavingFiles } from '../../../providers/v3Save';
 import { basePixelRect, isEngineFile, layoutShape, photoBase, photoFacts, photoOutputs, type PhotoBase } from '../sharePlan';
-import { say } from '../text';
-import { colourOf, drawShape, loadImage, type DrawSource } from './shareDraw';
+import { captionBlock, type CarouselPanel } from './CarouselView';
+import { T, say } from '../text';
+import { engineFilesSettled, filesFromPhotos, formatLines, tallyOutputs } from '../shareTally';
+import { shapeName } from './FormatsCanvas';
+import { colourOf, drawRows, drawShape, fontsReady, loadImage, type DrawSource } from './shareDraw';
 
 /** `inJob`: files the engine's export job is making (its progress is in the Jobs bar). */
 export interface SaveProgress { done: number; total: number; saved: number; inJob: number; failed: { name: string; reason: string }[]; jobId: string | null }
@@ -35,7 +43,10 @@ function canvasLimit(): number {
   return maxCanvasPixels({ userAgent: navigator.userAgent, platform: navigator.platform, maxTouchPoints: navigator.maxTouchPoints });
 }
 
-/** The full-size exact picture of a photo's base frame, or the reason it cannot be had. */
+/**
+ * The full-size exact picture of a photo's base frame, or the reason it cannot be had. While the caller holds the
+ * picture the engine counts the photo as looked at closely: the caller calls `engine.cancelDetail(id)` when done.
+ */
 export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ source: DrawSource & { image: ImageBitmap }; base: PhotoBase } | { reason: string }> {
   const base = photoBase(photo);
   if (base.turned) return { reason: 'msgShareTurned' };
@@ -44,7 +55,8 @@ export async function fullSource(engine: V3Engine, photo: V3Photo): Promise<{ so
   if (rect.width * rect.height > canvasLimit()) return { reason: 'msgShareTooLarge' };
   const tiles = await engine.detailTiles(photo.id, [rect]);
   const tile = tiles[0];
-  if (!tile) return { reason: 'msgShareNeedsEdit' };
+  // Nothing came: stop looking closely now, or editing your best would keep waiting for this photo (engine.detailTiles).
+  if (!tile) { engine.cancelDetail(photo.id); return { reason: 'msgShareNeedsEdit' }; }
   return { source: { image: tile.bitmap, width: tile.bitmap.width, height: tile.bitmap.height, rect: base.rect }, base };
 }
 
@@ -70,126 +82,237 @@ export function countFiles(doc: ShareDoc, photos: readonly V3Photo[], overlayCop
   return photoOutputs(doc, photos, overlayCopy).length;
 }
 
-/** Save every ticked shape of these photos. */
-export async function saveShapes(
-  engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc, options: { file: V3ExportFormat; quality: number; overlayCopy: boolean },
-  onProgress: (p: SaveProgress) => void, signal: AbortSignal,
-): Promise<SaveProgress> {
-  const outputs = photoOutputs(doc, photos, options.overlayCopy);
-  const progress: SaveProgress = { done: 0, total: outputs.length, saved: 0, inJob: 0, failed: [], jobId: null };
-  const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
-  const used = new Set<string>();
-  const byId = new Map(photos.map((p) => [p.id, p]));
+type Failed = { id: string; name: string; message: string };
 
-  // Route 1: the engine job for each clean Your frame.
-  const engineIds = [...new Set(outputs.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay)).map((o) => o.photoId))];
-  if (engineIds.length) {
-    progress.jobId = engine.startExport({
-      photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'],
-      name: say('shareJobName', { count: engineIds.length }),
-    });
-    progress.done += engineIds.length;
-    progress.inJob = engineIds.length;
-    tell();
+/**
+ * Where a save's files go: downloads in a browser; in the desktop app, one folder question for the whole save (shared
+ * with the engine's own export, so one question). Null: the question was cancelled, nothing is made (the job ends as
+ * stopped, each file listed as cancelled). A folder that cannot be written: each file is listed as not saved.
+ */
+async function savingFor(): Promise<{ saving: SavingFiles } | { message: 'msgExportCancelled' | 'msgExportFailed' }> {
+  try {
+    const saving = await startSavingFiles();
+    return saving ? { saving } : { message: 'msgExportCancelled' };
+  } catch {
+    return { message: 'msgExportFailed' };
   }
-
-  // Route 2: everything else, drawn as the preview is, from the full-size develop.
-  const rest = outputs.filter((o) => !isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay));
-  const perPhoto = new Map<string, typeof rest>();
-  for (const o of rest) perPhoto.set(o.photoId, [...(perPhoto.get(o.photoId) ?? []), o]);
-  for (const [id, list] of perPhoto) {
-    const photo = byId.get(id);
-    if (!photo) continue;
-    if (signal.aborted) break;
-    const got = await fullSource(engine, photo);
-    if (signal.aborted) { if (!('reason' in got)) got.source.image.close(); break; }
-    if ('reason' in got) {
-      for (const _ of list) { progress.failed.push({ name: photo.name, reason: got.reason }); progress.done += 1; }
-      tell();
-      continue;
-    }
-    const { source, base } = got;
-    const share = photoShare(doc, id);
-    const facts = photoFacts(photo);
-    const colour = colourOf(source.image, source.width, source.height);
-    try {
-      for (const out of list) {
-        if (signal.aborted) break;
-        const finish = finishOf(share, out.shape.id);
-        try {
-          const layout = layoutShape(out.shape, base, share.overrides[out.shape.id], finish);
-          if (!layout) throw new Error('msgShareCouldNotDraw');
-          const own = out.overlay && finish.watermark.kind === 'image' && finish.watermark.imageData ? await loadImage(finish.watermark.imageData) : null;
-          const [canvas, ctx] = canvasOf(layout.output.width, layout.output.height);
-          drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
-          const blob = await encode(canvas, options.quality);
-          release(canvas);
-          downloadBlob(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
-          progress.saved += 1;
-          await pause(DOWNLOAD_GAP_MS);
-        } catch (error) {
-          progress.failed.push({ name: photo.name, reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
-        }
-        progress.done += 1;
-        tell();
-      }
-    } finally {
-      source.image.close();
-      engine.cancelDetail(id);
-    }
-  }
-  tell();
-  return progress;
 }
 
-/** Save a carousel: one wide photo cut into panels, or several photos each framed in the panel's shape. */
-export async function saveCarousel(
-  engine: V3Engine, panels: { photo: V3Photo; cut: (base: PhotoBase) => { x: number; y: number; width: number; height: number } | null }[], quality: number,
-  onProgress: (p: SaveProgress) => void, signal: AbortSignal,
-): Promise<SaveProgress> {
-  const progress: SaveProgress = { done: 0, total: panels.length, saved: 0, inJob: 0, failed: [], jobId: null };
-  const tell = () => onProgress({ ...progress, failed: [...progress.failed] });
-  const used = new Set<string>();
-  let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
-  try {
-    for (let index = 0; index < panels.length; index += 1) {
-      if (signal.aborted) break;
-      const { photo, cut } = panels[index];
-      if (!held || held.id !== photo.id) {
-        if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
-        held = { id: photo.id, got: await fullSource(engine, photo) };
+/**
+ * Save every ticked format of these photos as ONE Jobs item (kind 'share'), ahead of the edit queue; returns the job id.
+ * N photos with M formats each make N × M files (plus any "With overlay" copies): the job's title, progress and receipt
+ * count FILES ("Share · 3 files from 1 photo", "3 of 3 files saved"), and the receipt lists each format ("Instagram
+ * 4:5: 1 file"). `onEnd` is told the closing words ("Saved 3 files from 1 photo. Originals untouched.") when it ends.
+ * Only files really written (desktop) or handed to the browser (web) are counted as saved; the receipt says where, and
+ * "Nothing was saved." when none was.
+ */
+export function startShareSave(
+  engine: V3Engine, photos: readonly V3Photo[], doc: ShareDoc,
+  options: { file: V3ExportFormat; quality: number; overlayCopy: boolean; cloud?: V3CloudRoute | null },
+  onEnd?: (summary: string) => void,
+): string {
+  const outputs = photoOutputs(doc, photos, options.overlayCopy);
+  const planned = tallyOutputs(outputs, shapeName);
+  const order = photos.map((p) => p.id).filter((id) => outputs.some((o) => o.photoId === id));
+  return engine.startTask({
+    kind: 'share',
+    name: say('shareJobTitle', { what: filesFromPhotos(planned.files, planned.photos) }),
+    total: outputs.length,
+    run: async (report, signal) => {
+      const failed: Failed[] = [];
+      /** The files really saved, for the receipt's lines and the closing words. */
+      const made: ShareOutput[] = [];
+      let done = 0;
+      const step = () => report(done, outputs.length);
+      const used = new Set<string>();
+      // One job, one receipt: it counts only the files really written (or handed to the browser), and says where.
+      let where: string | null = null;
+      /** With cloud processing confirmed for this save: where its clean files were made. */
+      let cloud: V3CloudTally | undefined;
+      const finish = () => {
+        const tally = tallyOutputs(made, shapeName);
+        onEnd?.(tally.files === 0 ? T.savedNothing : say(signal.aborted ? 'saveStoppedFrom' : 'saveDoneFrom', { what: filesFromPhotos(tally.files, tally.photos) }));
+        return { failed, notes: formatLines(tally), ...(tally.files > 0 ? { saved: { count: tally.files, where } } : {}), ...(cloud ? { cloud } : {}) };
+      };
+      const place = await savingFor();
+      if (!('saving' in place)) {
+        for (const o of outputs) failed.push({ id: o.photoId, name: photos.find((p) => p.id === o.photoId)?.name ?? o.photoId, message: place.message });
+        return finish();
       }
-      if (signal.aborted) break;
-      const got = held.got;
-      if ('reason' in got) { progress.failed.push({ name: photo.name, reason: got.reason }); progress.done += 1; tell(); continue; }
+      const { saving } = place;
+      where = saving.where;
+      // Cloud confirmed: every clean "Your frame" file goes in ONE engine export, so the service works on several at once
+      // while this device does the rest (and anything the service cannot do). Other shapes are drawn here, below.
+      const batched = new Set<string>();
+      if (options.cloud) {
+        const engineOutputs = outputs.filter((o) => isEngineFile(o.shape, photoShare(doc, o.photoId), o.overlay));
+        const engineIds = order.filter((id) => engineOutputs.some((o) => o.photoId === id));
+        const names = new Map(photos.map((p) => [p.id, p.name]));
+        const got = await engine.exportNow({
+          photoIds: engineIds, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving, cloud: options.cloud,
+        }, (p) => report(done + engineFilesSettled(engineOutputs, p).done, outputs.length), signal);
+        const settled = engineFilesSettled(engineOutputs, got);
+        for (const out of engineOutputs) if (settled.saved.has(out.photoId)) made.push(out);
+        for (const f of settled.failed) failed.push({ id: f.id, name: names.get(f.id) ?? f.id, message: f.message });
+        done += settled.done;
+        step();
+        for (const id of engineIds) batched.add(id);
+        cloud = got.cloud;
+      }
+      /** Every file of this photo is the engine's own clean "Your frame" file (route 1 only). */
+      const engineOnly = (id: string) => {
+        const list = outputs.filter((o) => o.photoId === id);
+        const share = photoShare(doc, id);
+        // A photo whose clean files went in the cloud's batched export above is not exported again.
+        return !batched.has(id) && list.length > 0 && list.every((o) => isEngineFile(o.shape, share, o.overlay));
+      };
+      for (let at = 0; at < order.length; at += 1) {
+        const id = order[at];
+        if (signal.aborted) break;
+        // Photos in a row whose files all come from the engine's export go to it as ONE run, so it can develop several
+        // side by side (the develop pool, engine.ts) while still saving them in this order. Each is edited first when it
+        // is not yet, as below (the engine's export does that per photo). The same files, byte for byte.
+        if (engineOnly(id)) {
+          const run = [id];
+          while (at + 1 < order.length && engineOnly(order[at + 1])) { at += 1; run.push(order[at]); }
+          const runOutputs = outputs.filter((o) => run.includes(o.photoId));
+          const before = done;
+          const got = await engine.exportNow(
+            { photoIds: run, format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving },
+            (p) => { done = before + engineFilesSettled(runOutputs, p).done; step(); }, signal,
+          );
+          const settled = engineFilesSettled(runOutputs, got);
+          for (const out of runOutputs) if (settled.saved.has(out.photoId)) made.push(out);
+          for (const f of settled.failed) failed.push({ id: f.id, name: photos.find((photo) => photo.id === f.id)?.name ?? f.id, message: f.message });
+          done = before + settled.done;
+          step();
+          continue;
+        }
+        const list = outputs.filter((o) => o.photoId === id);
+        const fail = (name: string, message: string, count = 1) => { for (let i = 0; i < count; i += 1) failed.push({ id, name, message }); done += count; step(); };
+        // Its clean files went in the batched export above, and it has nothing else to draw.
+        if (batched.has(id) && list.every((o) => isEngineFile(o.shape, photoShare(doc, id), o.overlay))) continue;
+        // Edited first when it is not yet, ahead of the edit queue: the files carry the edit.
+        const photo = await engine.prepareForExport(id, signal);
+        if (signal.aborted) break;
+        if (!photo) { fail(id, 'msgPhotoNotFound', list.length); continue; }
+        const share = photoShare(doc, id);
+        // Route 1: the engine's own export for a clean Your frame, counted in this job (not a second job of its own).
+        const engineFiles = batched.has(id) ? [] : list.filter((o) => isEngineFile(o.shape, share, o.overlay));
+        if (engineFiles.length) {
+          const got = await engine.exportNow({ photoIds: [id], format: options.file, longEdge: null, quality: options.quality / 100, formats: ['full'], saveTo: saving }, () => undefined, signal);
+          // Only files really saved or really failed are done: a file a Stop kept the engine from making is neither.
+          const settled = engineFilesSettled(engineFiles, got);
+          for (const out of engineFiles) if (settled.saved.has(out.photoId)) made.push(out);
+          for (const f of settled.failed) failed.push({ id, name: photo.name, message: f.message });
+          done += settled.done;
+          step();
+        }
+        // Route 2: everything else, drawn as the preview is, from the full-size develop.
+        const rest = list.filter((o) => !isEngineFile(o.shape, share, o.overlay));
+        if (!rest.length || signal.aborted) continue;
+        const got = await fullSource(engine, photo);
+        if (signal.aborted) { if (!('reason' in got)) { got.source.image.close(); engine.cancelDetail(id); } break; }
+        if ('reason' in got) { fail(photo.name, got.reason, rest.length); continue; }
+        const { source, base } = got;
+        const facts = photoFacts(photo);
+        const colour = colourOf(source.image, source.width, source.height);
+        try {
+          await fontsReady(rest.map((o) => finishOf(share, o.shape.id)));
+          for (const out of rest) {
+            if (signal.aborted) break;
+            const finish = finishOf(share, out.shape.id);
+            try {
+              const layout = layoutShape(out.shape, base, share.overrides[out.shape.id], finish);
+              if (!layout) throw new Error('msgShareCouldNotDraw');
+              const own = out.overlay && finish.watermark.kind === 'image' && finish.watermark.imageData ? await loadImage(finish.watermark.imageData) : null;
+              const [canvas, ctx] = canvasOf(layout.output.width, layout.output.height);
+              drawShape(ctx, source, base, layout, finish, facts, out.overlay, colour, 1, own);
+              const blob = await encode(canvas, options.quality);
+              release(canvas);
+              await saving.save(blob, shareFileName(photo.name, out.shape, layout.plan.aspect, out.overlay, 'jpg', used));
+              made.push(out);
+              await pause(DOWNLOAD_GAP_MS);
+            } catch (error) {
+              failed.push({ id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
+            }
+            done += 1;
+            step();
+          }
+        } finally {
+          source.image.close();
+          engine.cancelDetail(id);
+        }
+      }
+      return finish();
+    },
+  });
+}
+
+/** Save a carousel as ONE Jobs item, ahead of the edit queue: one wide photo cut into panels, or several photos each framed in the panel's shape. */
+export function startCarouselSave(engine: V3Engine, panels: readonly CarouselPanel[], quality: number): string {
+  return engine.startTask({
+    kind: 'export',
+    name: `${T.shareModeCarousel} · ${say('carouselPanels', { count: panels.length })}`,
+    total: panels.length,
+    run: async (report, signal) => {
+      const failed: Failed[] = [];
+      const used = new Set<string>();
+      let count = 0;
+      const place = await savingFor();
+      if (!('saving' in place)) {
+        for (const { photo } of panels) failed.push({ id: photo.id, name: photo.name, message: place.message });
+        return { failed };
+      }
+      const { saving } = place;
+      let held: { id: string; got: Awaited<ReturnType<typeof fullSource>> } | null = null;
       try {
-        // The cut is in pixels of the base frame; the full-size source is exactly the base frame.
-        const r = cut(got.base);
-        if (!r) throw new Error('msgShareCouldNotDraw');
-        const sx = got.source.width / got.base.width, sy = got.source.height / got.base.height;
-        const [canvas, ctx] = canvasOf(r.width, r.height);
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(got.source.image, r.x * sx, r.y * sy, r.width * sx, r.height * sy, 0, 0, r.width, r.height);
-        const blob = await encode(canvas, quality);
-        release(canvas);
-        const dot = photo.name.lastIndexOf('.');
-        const stem = (dot > 0 ? photo.name.slice(0, dot) : photo.name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_');
-        let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
-        for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
-        used.add(name);
-        downloadBlob(blob, name);
-        progress.saved += 1;
-        await pause(DOWNLOAD_GAP_MS);
-      } catch {
-        progress.failed.push({ name: photo.name, reason: 'msgShareCouldNotDraw' });
+        for (let index = 0; index < panels.length; index += 1) {
+          if (signal.aborted) break;
+          const { cut, text, caption } = panels[index];
+          if (!held || held.id !== panels[index].photo.id) {
+            if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
+            const fresh = (await engine.prepareForExport(panels[index].photo.id, signal)) ?? panels[index].photo;
+            held = { id: fresh.id, got: await fullSource(engine, fresh) };
+          }
+          if (signal.aborted) break;
+          const photo = panels[index].photo;
+          const got = held.got;
+          if ('reason' in got) { failed.push({ id: photo.id, name: photo.name, message: got.reason }); report(index + 1, panels.length); continue; }
+          try {
+            // The cut is in pixels of the base frame; the full-size source is exactly the base frame.
+            const r = cut(got.base);
+            if (!r) throw new Error('msgShareCouldNotDraw');
+            const sx = got.source.width / got.base.width, sy = got.source.height / got.base.height;
+            const [canvas, ctx] = canvasOf(r.width, r.height);
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(got.source.image, r.x * sx, r.y * sy, r.width * sx, r.height * sy, 0, 0, r.width, r.height);
+            if (text.trim()) {
+              const block = captionBlock(text, caption);
+              await fontsReady([{ overlay: block, watermark: { kind: 'none', text: '', size: 0.06, opacity: 1, at: 'centre' }, border: { kind: 'none', width: 0 } }]);
+              drawRows(ctx, block, photoFacts(photo), { x: 0, y: 0, width: r.width, height: r.height }, Math.min(r.width, r.height), null);
+            }
+            const blob = await encode(canvas, quality);
+            release(canvas);
+            const dot = photo.name.lastIndexOf('.');
+            const stem = (dot > 0 ? photo.name.slice(0, dot) : photo.name).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '_');
+            let name = `${stem}-inflight-carousel-${index + 1}.jpg`;
+            for (let n = 2; used.has(name); n += 1) name = `${stem}-inflight-carousel-${index + 1}-${n}.jpg`;
+            used.add(name);
+            await saving.save(blob, name);
+            count += 1;
+            await pause(DOWNLOAD_GAP_MS);
+          } catch (error) {
+            failed.push({ id: photo.id, name: photo.name, message: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
+          }
+          report(index + 1, panels.length);
+        }
+      } finally {
+        if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
       }
-      progress.done += 1;
-      tell();
-    }
-  } finally {
-    if (held && !('reason' in held.got)) { held.got.source.image.close(); engine.cancelDetail(held.id); }
-  }
-  return progress;
+      return { failed, ...(count > 0 ? { saved: { count, where: saving.where } } : {}) };
+    },
+  });
 }
 
 /**
@@ -244,7 +367,7 @@ export async function saveCollage(
     if (enlarged > 0) { release(canvas); throw new Error('msgShareEnlarged'); }
     const blob = await encodeCollagePage(canvas, 'jpeg');
     release(canvas);
-    downloadBlob(blob, `inflight-collage-${page}.jpg`);
+    if (!(await saveOneFile(blob, `inflight-collage-${page}.jpg`)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name: say('collageSave', { page }), reason: error instanceof Error && /^msg/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });
@@ -325,7 +448,7 @@ export async function saveCollagePdf(
     const result = writePhotobookPdf([{ backgroundColour: page.background, backgroundImage, gap: 0, frames }], { size, bleedMm: PDF_BLEED_MM, dpi: PDF_DPI });
     // The background (frame 0) is blurred on purpose; a photo frame below 300 ppi is never printed enlarged.
     if (result.warnings.some((w) => w.frame > 0)) throw new Error('collagePdfEnlarged');
-    downloadBlob(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name);
+    if (!(await saveOneFile(new Blob([result.bytes as BlobPart], { type: 'application/pdf' }), name)).saved) throw new Error('msgExportCancelled');
     progress.saved = 1;
   } catch (error) {
     progress.failed.push({ name, reason: error instanceof Error && /^(msg|collage)/.test(error.message) ? error.message : 'msgShareCouldNotDraw' });

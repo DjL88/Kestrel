@@ -108,7 +108,7 @@ async function openTools(page: Page) {
     await page.keyboard.press('p');
   }
   // Every photo measured before starting, so all three are picks.
-  await page.getByRole('button', { name: new RegExp(`^Edit my best ${SHOOT.length}\\b`) }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: new RegExp(`^Edit ${SHOOT.length} picks?\\b`) }).click({ timeout: 60_000 });
   await expect(page.getByTestId('v3-edit')).toBeVisible();
   await expect(page.getByTestId('v3-edit-position')).toContainText(`of ${SHOOT.length}`);
   await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 90_000 });
@@ -150,7 +150,7 @@ test('More lists the tools; the curve point moves with the keyboard, one Undo st
   test.setTimeout(240_000);
   await openTools(page);
   await openMore(page);
-  await expect(page.getByTestId('v3-more-tools').getByRole('button')).toHaveCount(6);
+  await expect(page.getByTestId('v3-more-tools').getByRole('button')).toHaveCount(7);
   await shot(page, 'more-list');
 
   await page.getByTestId('v3-more-curve').click();
@@ -238,6 +238,11 @@ test('Spot heal: a spot placed by keyboard covers the dust in the exact picture;
     const px = g.getImageData(Math.round(canvas.width * dot.fx), Math.round(canvas.height * dot.fy), 1, 1).data;
     return (px[0] + px[1] + px[2]) / 3;
   }, DOT);
+  // Read the dust only once the exact picture is on the canvas. Read earlier, the canvas is still blank (0), and the
+  // check below then wanted the healed spot darker than -40: it failed every time the exact picture came late (on CI,
+  // and always on a branch that delivers it later), though the heal itself worked (67 against the dust's ~250).
+  await expect(page.getByTestId('v3-render-state')).toHaveAttribute('data-render', 'exact', { timeout: 60_000 });
+  await expect.poll(brightness, { message: 'the dust shows in the exact picture', timeout: 60_000 }).toBeGreaterThan(150);
   const before = await brightness();
 
   await page.getByTestId('v3-heal-add').click();

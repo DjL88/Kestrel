@@ -16,7 +16,7 @@ import {
 } from '../../core/optionalModels';
 import type { LicenceVerdict } from '../../core/featureSwitches';
 import { decideV3Pack, v3Pack, v3PackById, v3PackPermitted, type V3ModelChoices, type V3ModelRole, type V3PackDecision } from '../../core/v3ModelPacks';
-import { isDesktopApp, isMobileShell } from '../desktopShell';
+import { packDeviceTier } from '../desktopShell';
 import { downloadOptionalModel, optionalModelStatus, readOptionalModelFile, removeOptionalModel, type PackDeps } from '../optionalModels';
 
 const REGISTRY = licenceRegistry as LicenceRegistry;
@@ -42,7 +42,8 @@ const permitted = (packId: string, registry?: LicenceRegistry): OptionalModel =>
   return model;
 };
 
-export const thisDevice = (): ModelTier => (isDesktopApp() && !isMobileShell() ? 'desktop' : 'phone');
+/** Desktop or phone tier for the packs (src/providers/desktopShell.ts packDeviceTier: one rule for every pack). */
+export const thisDevice = (): ModelTier => packDeviceTier();
 
 // ---- Consent: one line on first use, remembered on this device ------------------------------------------------------
 

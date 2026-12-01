@@ -13,10 +13,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { skyClipFromPreview, burstSharpness, type Rgba } from './checksInput';
 import { photoChecks } from '../../core/photoChecks';
-import type { PhotoEdit } from '../../core/photoEdits';
+import { isNeutralEdit, type PhotoEdit } from '../../core/photoEdits';
 import type { V3Engine, V3Proxy, V3Snapshot } from '../contract';
 import { nextZoomScale, panForNavigator, scaleForPercent } from './canvasView';
+import { eyeZoomTarget, type EyeZoomOn } from '../engine/eyePoint';
+import { refinedSubject } from '../engine/formats';
+import BrandIcon from '../../v2/ui/icons/BrandIcon';
+import { CanvasToolbar, SteadyLabel, useFullScreen } from './CanvasToolbar';
+import { nextGrid, photoTitle, type GridMode } from './canvasTools';
 import { DockLayout } from './dock/DockLayout';
+import { EditMenu } from './EditMenu';
+import { EditVersionsContext } from './editVersions';
 import { EditPicture, type CanvasGeometry } from './EditPicture';
 import type { PhotoPen } from './editTabSlots';
 import { picksInOrder } from './filters';
@@ -28,6 +35,7 @@ import { toggleOverlay, type OverlayId } from './overlays';
 import { photoKeyAction, type EditTab } from './photoKeys';
 import { PhotoPanel, type SheetHeight } from './PhotoPanel';
 import { EditSummary } from './EditSummary';
+import { flushEditLearning, noteEditSeen } from './editLearning';
 import { PicksGrid, PicksList } from './PicksList';
 import { FIT, useZoom, type Zoom } from './PictureFrame';
 import { PlacePrimary, PlaceTitle, useRegisterCommands, useSay, useShellLayout } from './shellContext';
@@ -47,13 +55,15 @@ function remember(key: string, on: boolean) {
 
 interface Draft { id: string; recipe: PhotoEdit; since: number }
 
-export function EditScreen({ engine, snapshot, startId = null, onChoose, onExport }: {
+export function EditScreen({ engine, snapshot, startId = null, onChoose, onExport, onCurrent }: {
   engine: V3Engine;
   snapshot: V3Snapshot;
-  /** The pick to open on (Choose's Enter); null or a photo that is no longer a pick opens the first pick. */
+  /** The pick to open on (Choose's Enter, or the photo you were on in another place); null or a photo that is no longer a pick opens the first pick. */
   startId?: string | null;
   onChoose: () => void;
   onExport: () => void;
+  /** The photo on screen, told to the shell so Choose and Share open on it too (owner: "switching windows should maintain the current photo"). */
+  onCurrent?: (id: string) => void;
 }) {
   const layout = useShellLayout();
   const phone = layout === 'phone';
@@ -84,6 +94,24 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
   const [pen, setPen] = useState<PhotoPen | null>(null);
   const [proxy, setProxy] = useState<V3Proxy | null>(null);
   const copied = useRef<string | null>(null);
+  // V2's canvas craft (owner, 30 Nov): the grid cycle, Focus (panels hidden) and full screen of the photo.
+  const [lines, setLines] = useState<GridMode>('off');
+  const [focusMode, setFocusMode] = useState(false);
+  const centre = useRef<HTMLDivElement>(null);
+  const refused = useCallback(() => { setFocusMode(true); tell('info', T.fullScreenNotHere); }, [tell]);
+  const [fullScreen, toggleFullScreen, leaveFullScreen] = useFullScreen(centre, refused);
+  // When full screen last changed: an Esc that just left full screen does nothing else.
+  const fullChangedAt = useRef(-Infinity);
+  const wasFull = useRef(fullScreen);
+  useEffect(() => { if (wasFull.current !== fullScreen) { wasFull.current = fullScreen; fullChangedAt.current = performance.now(); } }, [fullScreen]);
+
+  // Told only once it is a photo you are really on (a start photo that is not a pick opens the first pick, and the photo
+  // you chose elsewhere stays the one remembered until you move).
+  useEffect(() => { if (id && id === currentId) onCurrent?.(id); }, [id, currentId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Edit learning: this photo was looked at in Edit, so its Auto vs final is recorded; leaving Edit writes it at once.
+  useEffect(() => { noteEditSeen(id ?? null); }, [id]);
+  useEffect(() => () => flushEditLearning(true), []);
 
   // The photo on screen goes to the engine's fast lane; its neighbours are prepared next.
   useEffect(() => {
@@ -134,9 +162,28 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     const fx = box ? box.x + box.w / 2 : 0.5, fy = box ? box.y + box.h / 2 : 0.5;
     setZoom({ scale, pan: panForNavigator(fx, fy, scale, g.frame, g.content, g.ratio) });
   };
+  // Zoom to eye (E): 100% on the likely eye the edit worker found inside the subject (model-free), else on the subject,
+  // and it says which in words (a possible eye as "check it"; a search not yet run is never "none found"). It only moves
+  // the view: it never says the eye is sharp.
+  const zoomEye = () => {
+    const g = geometry.current;
+    if (!g) return;
+    const target = eyeZoomTarget(current?.edit, current?.exif.focusBox, current ? refinedSubject(current)?.box ?? null : null);
+    const scale = scaleForPercent(1, g.ratio);
+    setZoom({ scale, pan: panForNavigator(target.x, target.y, scale, g.frame, g.content, g.ratio) });
+    tell('info', T[EYE_WORDS[target.on]]);
+  };
   const toggleFilmstrip = () => setFilmstrip((on) => { remember(FILMSTRIP_KEY, !on); return !on; });
   const toggleHistogram = () => setHistogramOpen((on) => { remember(HISTOGRAM_KEY, !on); return !on; });
   const copyEdit = () => { if (id) { copied.current = id; tell('info', T.msgEditCopied); } };
+  const makeCopy = () => {
+    if (!id) return;
+    const made = engine.makeCopy(id);
+    if (!made) { tell('info', T.copyNotYet); return; }
+    const number = engine.snapshot().photos.find((photo) => photo.id === made)?.copyNumber ?? 2;
+    setCurrentId(made);
+    tell('info', say('copyMade', { n: number }));
+  };
   const pasteEdit = () => {
     if (!id) return;
     if (!copied.current) { tell('info', say('msgNothingCopied', { keys: chordLabel('Mod+Shift+KeyC', isMacPlatform()) })); return; }
@@ -151,6 +198,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     'view.zoom': (phase) => { if (phase === 'press') zoomToggle(); },
     'view.zoomIn': (phase) => { if (phase === 'press') zoomBy(1); },
     'view.zoomOut': (phase) => { if (phase === 'press') zoomBy(-1); },
+    'view.zoomEye': (phase) => { if (phase === 'press') zoomEye(); },
     'view.picks': (phase) => { if (phase === 'press') setGrid((open) => !open); },
     'edit.undo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.undo(id); } },
     'edit.redo': (phase) => { if (phase === 'press' && id) { setDraftState(null); engine.redo(id); } },
@@ -158,6 +206,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       if (phase !== 'press') return;
       if (grid) setGrid(false);
       else if (compare !== null) setCompare(null);
+      else if (document.fullscreenElement || performance.now() - fullChangedAt.current < 400) leaveFullScreen(); // Esc leaves full screen first
       else if (overlay || shapes) { setOverlay(null); setShapes(false); }
       else if (zoom.scale > 1.001) setZoom(FIT);
       else setGrid(true); // at rest, Back opens the picks grid, never Choose (section 9)
@@ -189,6 +238,10 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         case 'copyEdit': copyEdit(); break;
         case 'pasteEdit': pasteEdit(); break;
         case 'panHold': setPanHeld(action.on); break;
+        case 'grid': setLines(nextGrid); break;
+        case 'fullScreen': toggleFullScreen(); break;
+        case 'focusMode': setFocusMode((on) => !on); break;
+        case 'makeCopy': makeCopy(); break;
       }
     };
     const blur = () => { setPanHeld(false); setBefore(false); };
@@ -224,7 +277,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
     );
   }
 
-  const detail = snapshot.detailProgress && snapshot.detailProgress.id === current.id ? snapshot.detailProgress.progress : null;
+  const detail = snapshot.detailProgress && snapshot.detailProgress.id === current.id ? snapshot.detailProgress : null;
   const panel = (
     <PhotoPanel engine={engine} photo={current} tab={tab} onTab={setTab} onDraft={onDraft} onCommit={onCommit}
       checks={checks} overlay={overlay} onOverlay={(next) => setOverlay((now) => toggleOverlay(now, next))} sky={sky}
@@ -232,15 +285,50 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
       sheet={phone ? sheet : null} onSheet={setSheet} />
   );
 
+  const edited = Boolean(current.edit.recipe) && !isNeutralEdit(current.edit.recipe!);
+  const marksOn = Boolean(overlay || shapes);
+  const versions = { photos: snapshot.photos, currentId: current.id, open: setCurrentId, makeCopy };
+  const marks = phone ? null : (
+    <>
+      <label className="v3-select" title={T.showOnPhoto}>
+        <span className="v3-sr-only">{T.showOnPhoto}</span>
+        <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
+          <option value="">{overlay ? T.overlayNone : T.showOnPhoto}</option>
+          {checks.filter((check) => check.evidence).map((check) => (
+            <option key={check.id} value={check.id}>{T[check.id === 'focus' ? 'checkFocus' : check.id === 'light' ? 'checkLight' : 'checkColour']}</option>
+          ))}
+          {current.edit.auto?.subject && current.edit.auto.subject.confidence !== 'low' && <option value="subject">{T.overlaySubject}</option>}
+          <option value="thirds">{T.overlayThirds}</option>
+        </select>
+      </label>
+      <button type="button" className="v3-canvas-tool is-icon" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip}
+        aria-label={T.shareShapes} data-testid="v3-shapes">
+        <BrandIcon name="ratio-4x5" size={15} />
+      </button>
+      {/* Always here (disabled when nothing is drawn), so its coming and going never moves another button. */}
+      <button type="button" className="v3-canvas-tool is-icon" aria-keyshortcuts="M" title={T.marksOffTip} aria-label={T.marksOff}
+        disabled={!marksOn} onClick={() => { setOverlay(null); setShapes(false); }} data-testid="v3-marks-off">
+        <BrandIcon name="eye-off" size={15} />
+      </button>
+      <button type="button" className="v3-canvas-tool is-icon v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
+        aria-label={filmstrip ? T.filmstripHide : T.filmstripShow} title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
+        onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
+        <BrandIcon name="select-photos" size={15} />
+      </button>
+    </>
+  );
+
   return (
-    <div className={`v3-edit-place${filmstrip && !(phone && sheet !== 'peek') ? ' has-filmstrip' : ''}`} data-testid="v3-edit" data-sheet={phone ? sheet : undefined}>
+    <EditVersionsContext.Provider value={versions}>
+    <div className={`v3-edit-place${filmstrip && !(phone && sheet !== 'peek') && !focusMode ? ' has-filmstrip' : ''}${focusMode ? ' is-focus' : ''}`}
+      data-testid="v3-edit" data-sheet={phone ? sheet : undefined} data-focus={focusMode ? 'true' : undefined}>
       <PlaceTitle>
         <div className="v3-edit-nav">
           <button type="button" className="v3-shell-icon-button" onClick={() => go(-1)} disabled={index === 0} aria-label={T.editPrevious} aria-keyshortcuts="ArrowLeft" data-testid="v3-edit-prev">
             <Icon name="left" />
           </button>
           <span className="v3-edit-position" data-testid="v3-edit-position">
-            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {current.name}</span>
+            {say('editPosition', { index: index + 1, total: picks.length })}<span className="v3-wide-only"> · {photoTitle(current, (n) => say('copyLabel', { n }))}</span>
           </span>
           <button type="button" className="v3-shell-icon-button" onClick={() => go(1)} disabled={index >= picks.length - 1} aria-label={T.editNext} aria-keyshortcuts="ArrowRight" data-testid="v3-edit-next">
             <Icon name="right" />
@@ -248,6 +336,7 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
           <button type="button" className="v3-shell-button" aria-expanded={grid} aria-keyshortcuts="G" onClick={() => setGrid((open) => !open)} data-testid="v3-picks-open">
             <span aria-hidden="true">▦</span><span>{T.picksGrid}</span><kbd className="v3-wide-only">G</kbd>
           </button>
+          <EditMenu onMakeCopy={makeCopy} canCopy={current.stage === 'measured'} />
         </div>
       </PlaceTitle>
       <PlacePrimary>
@@ -256,46 +345,30 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
 
       <DockLayout panelId="edit" title={T.placeEdit} panel={panel} className="v3-edit-dock">
         <div className="v3-edit-stage">
-          {filmstrip && !(phone && sheet !== 'peek') && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
-          <div className="v3-edit-centre">
+          {filmstrip && !(phone && sheet !== 'peek') && !focusMode && <PicksList picks={picks} currentId={current.id} onChoose={setCurrentId} />}
+          <div className={`v3-edit-centre${fullScreen ? ' is-full-screen' : ''}`} ref={centre} data-full-screen={fullScreen ? 'true' : 'false'}>
             <EditPicture engine={engine} photo={current} before={before} onBefore={setBefore}
               compare={compare} onCompare={(value) => setCompare(value < 0 ? null : value)}
               zoom={zoom} onZoom={setZoom} onSwipe={(direction) => go(direction === 'next' ? 1 : -1)}
               overlay={overlay} checks={checks} sky={sky} shapes={shapes} draft={draft && draft.id === current.id ? draft.recipe : null}
               panHeld={panHeld} pen={pen} onGeometry={(g) => { geometry.current = g; setFitRatioNow(g.ratio); }} detailProgress={detail} touchFirst={phone}
-              onProxy={setProxy}
-              tools={phone ? (
-                <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
-                  {zoom.scale > 1.001 ? T.zoomFit : T.zoom100}
-                </button>
-              ) : (
+              onProxy={setProxy} grid={lines} edited={edited}
+              tools={(
                 <>
-                  <ZoomButtons zoom={zoom} ratio={fitRatioNow} onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy} />
-                  <label className="v3-select" title={T.showOnPhoto}>
-                    <span className="v3-sr-only">{T.showOnPhoto}</span>
-                    <select value={overlay ?? ''} onChange={(event) => setOverlay((event.currentTarget.value || null) as OverlayId | null)} data-testid="v3-overlay-select">
-                      <option value="">{overlay ? T.overlayNone : T.showOnPhoto}</option>
-                      {checks.filter((check) => check.evidence).map((check) => (
-                        <option key={check.id} value={check.id}>{T[check.id === 'focus' ? 'checkFocus' : check.id === 'light' ? 'checkLight' : 'checkColour']}</option>
-                      ))}
-                      {current.edit.auto?.subject && current.edit.auto.subject.confidence !== 'low' && <option value="subject">{T.overlaySubject}</option>}
-                      <option value="thirds">{T.overlayThirds}</option>
-                    </select>
-                  </label>
-                  <button type="button" className="v3-button" aria-pressed={shapes} onClick={() => setShapes((on) => !on)} title={T.shareShapesTip} data-testid="v3-shapes">
-                    <Icon name="shapes" size={18} /><span className="v3-compact-word">{T.shareShapes}</span>
-                  </button>
-                  <button type="button" className="v3-icon-button v3-filmstrip-toggle" aria-pressed={filmstrip} aria-keyshortcuts="F6"
-                    aria-label={filmstrip ? T.filmstripHide : T.filmstripShow} title={(filmstrip ? T.filmstripHide : T.filmstripShow) + ' (F6)'}
-                    onClick={toggleFilmstrip} data-testid="v3-filmstrip-toggle">
-                    <Icon name="burst" size={18} />
-                  </button>
-                  {/* Last in the row, so its coming and going never moves another button. */}
-                  {(overlay || shapes) && (
-                    <button type="button" className="v3-button v3-quiet" aria-keyshortcuts="M" title={T.marksOff + ' (M)'} onClick={() => { setOverlay(null); setShapes(false); }}>
-                      {T.marksOff}
+                  {phone && (
+                    <button type="button" className="v3-button" aria-pressed={zoom.scale > 1.001} onClick={zoomToggle} data-testid="v3-zoom-toggle">
+                      <SteadyLabel words={[T.zoomFit, T.zoom100]} shown={zoom.scale > 1.001 ? T.zoomFit : T.zoom100} />
                     </button>
                   )}
+                  <CanvasToolbar percent={Math.round(zoom.scale * fitRatioNow * 100)} fitted={zoom.scale <= 1.001}
+                    onFit={() => setZoom(FIT)} onPercent={zoomPercent} onStep={zoomBy}
+                    grid={lines} onGrid={() => setLines(nextGrid)} focusMode={focusMode} onFocusMode={() => setFocusMode((on) => !on)}
+                    fullScreen={fullScreen} onFullScreen={toggleFullScreen} marks={marks} phone={phone} onZoomEye={zoomEye} />
+                  {/* Zoom to eye (E): 100% on a likely eye, model-free; it says what it centred on, never that it is sharp. A narrow row
+                      on a computer or tablet has no room for it (edit.css): there it is in the zoom menu. */}
+                  <button type="button" className="v3-canvas-tool" aria-label={T.zoomEye} aria-keyshortcuts="E" title={`${T.zoomEye} (E)`} onClick={zoomEye} data-testid="v3-zoom-eye">
+                    <Icon name="eye" size={15} /><SteadyLabel words={[T.zoomEye]} shown={T.zoomEye} />
+                  </button>
                 </>
               )} />
           </div>
@@ -308,32 +381,19 @@ export function EditScreen({ engine, snapshot, startId = null, onChoose, onExpor
         </PicksGrid>
       )}
     </div>
+    </EditVersionsContext.Provider>
   );
 }
+
+/** What Zoom to eye says it centred on (eyePoint.ts `eyeZoomTarget`). */
+const EYE_WORDS = {
+  eye: 'msgZoomEye', possibleEye: 'msgZoomPossibleEye', subject: 'msgZoomNoEyeSubject', subjectNotLooked: 'msgZoomNoEyeLooked',
+  focus: 'msgZoomNoEyeFocus', middle: 'msgZoomNoEyeMiddle', focusStillLooking: 'msgZoomStillFocus', middleStillLooking: 'msgZoomStillMiddle',
+  focusNotLooked: 'msgZoomNotLookedFocus', middleNotLooked: 'msgZoomNotLookedMiddle',
+} as const satisfies Record<EyeZoomOn, string>;
 
 /** A computer screen with room for the histogram open at rest (at least 900 px tall); phones and tablets start folded. */
 function roomyScreen(layout: string): boolean {
   if (layout === 'phone' || layout === 'tablet') return false;
   return typeof window === 'undefined' || window.innerHeight >= 900;
-}
-
-function ZoomButtons({ zoom, ratio, onFit, onPercent, onStep }: {
-  zoom: Zoom; ratio: number; onFit: () => void; onPercent: (fraction: number) => void; onStep: (direction: 1 | -1) => void;
-}) {
-  const fitted = zoom.scale <= 1.001;
-  const percent = Math.round(zoom.scale * ratio * 100);
-  return (
-    <div className="v3-zoom" role="group" aria-label={say('zoomLevel', { value: percent })}>
-      <button type="button" className="v3-icon-button" aria-label={T.zoomOut} title={T.zoomOut} aria-keyshortcuts="-" disabled={fitted} onClick={() => onStep(-1)}>
-        <Icon name="zoomOut" size={18} />
-      </button>
-      <span className="v3-zoom-level" aria-hidden="true">{say('shareValue', { value: percent })}</span>
-      <button type="button" className="v3-icon-button" aria-label={T.zoomIn} title={T.zoomIn} aria-keyshortcuts="+" onClick={() => onStep(1)}>
-        <Icon name="zoomIn" size={18} />
-      </button>
-      <button type="button" className="v3-button v3-small" aria-pressed={fitted} aria-keyshortcuts="0" onClick={onFit} data-testid="v3-zoom-fit">{T.zoomFit}</button>
-      <button type="button" className="v3-button v3-small" aria-pressed={percent === 100} aria-keyshortcuts="1" onClick={() => onPercent(1)} data-testid="v3-zoom-100">{T.zoom100}</button>
-      <button type="button" className="v3-button v3-small" aria-pressed={percent === 200} aria-keyshortcuts="2" onClick={() => onPercent(2)} data-testid="v3-zoom-200">{T.zoom200}</button>
-    </div>
-  );
 }

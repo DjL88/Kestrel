@@ -1,0 +1,17 @@
+{
+  "name": "@kestrel/processing",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "InFlight processing service: develops and exports RAW files with the app's own maths, in memory, for opt-in cloud Jobs. Not deployed.",
+  "scripts": {
+    "start": "node --import tsx src/main.ts"
+  },
+  "dependencies": {
+    "jpeg-js": "0.4.4",
+    "onnxruntime-node": "1.31.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.21.0"
+  }
+}

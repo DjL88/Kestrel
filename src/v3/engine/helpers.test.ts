@@ -4,9 +4,14 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  developTimeoutMs,
   countsOf, detectKind, measuredTopIds, editOrder, exportFileName, fitLongEdge, focusBoxFrom, kindFromHead, kindFromName, patchKey,
-  mergeManual, patchRecipe, photoKey, poolSize, recipeWithStrength, sanitisePersisted, UndoHistory, type EditStep,
+  mergeManual, patchRecipe, photoKey, poolSize, recipeWithParts, recipeWithStrength, sanitisePersisted, UndoHistory, type EditStep,
 } from './helpers';
+import { brushLayer, ovalLayer } from '../../core/v3Masks';
+import { NEUTRAL_MIXER, type CurvePoint } from '../../core/curveMixer';
+import type { HealSpot } from '../../core/heal';
+import type { Mask } from '../../core/maskTypes';
 import type { V3EditState, V3Photo } from '../contract';
 
 const bytes = (...values: (number | string)[]) => {
@@ -74,13 +79,14 @@ test('photo key is name, size and last-modified', () => {
   assert.notEqual(photoKey({ name: 'a.nef', size: 10, lastModified: 5 }), photoKey({ name: 'a.nef', size: 10, lastModified: 6 }));
 });
 
-test('pool size is cores minus one, between 2 and 6', () => {
-  assert.equal(poolSize(1), 2);
+test('pool size is the core budget\'s import lane while importing alone: the screen reserve kept, at most 8', () => {
+  assert.equal(poolSize(1), 1);
   assert.equal(poolSize(4), 3);
   assert.equal(poolSize(8), 6);
-  assert.equal(poolSize(32), 6);
-  assert.equal(poolSize(undefined), 2);
-  assert.equal(poolSize(Number.NaN), 2);
+  assert.equal(poolSize(16), 8);
+  assert.equal(poolSize(32), 8);
+  assert.equal(poolSize(undefined), 3);
+  assert.equal(poolSize(Number.NaN), 3);
 });
 
 test('fitLongEdge keeps the shape and never enlarges', () => {
@@ -251,6 +257,49 @@ test('stored hand changes are checked: only plain keys with finite numbers, and 
   assert.equal(sanitisePersisted({ recipe: null, manual: { exposure: 1 } })?.manual, undefined);
 });
 
+test('stored hand-made curve, mixer, masks and heal spots survive reopening and the next Strength change', () => {
+  // The shapes the V3 tools write: CurveTool (points), MixerTool (eight bands), LocalTool (v3Masks layers), HealTool (spots).
+  const curve: CurvePoint[] = [[0, 0.05], [0.5, 0.6], [1, 0.95]];
+  const mixer = NEUTRAL_MIXER();
+  mixer.saturation[5] = 0.4;
+  const oval = ovalLayer('v3-area-1');
+  const brush = brushLayer('v3-area-2');
+  assert.ok(oval.ok && brush.ok);
+  const masks: Mask[] = [
+    { ...oval.mask, edit: { exposure: 0.3 } },
+    { ...brush.mask, kind: 'brush', strokes: [{ radius: 0.02, erase: false, points: [0.1, 0.2, 0.15, 0.25] }], edit: { clarity: 0.4 } } as Mask,
+  ];
+  const heal: HealSpot[] = [{ id: 'spot-1', x: 0.4, y: 0.4, sx: 0.45, sy: 0.42, r: 0.015, mode: 'heal', feather: 0.5 }];
+  const manual = { exposure: 0.6, curve, mixer, masks, heal };
+  const auto = { exposure: 1, warmth: 0.2, colour: 0, shadows: 0.5 };
+  const recipe = recipeWithParts(auto, 0.8, manual, []);
+  // Through JSON, as storage does.
+  const stored = JSON.parse(JSON.stringify({ decision: 'keep', rating: 0, picked: false, recipe, strength: 0.8, manual }));
+  const back = sanitisePersisted(stored);
+  assert.deepEqual(back?.manual, manual, 'every hand change comes back');
+  const after = recipeWithParts(auto, 0.5, back?.manual, []);
+  assert.deepEqual(after.curve, curve);
+  assert.deepEqual(after.mixer, mixer);
+  assert.deepEqual(after.masks, masks);
+  assert.deepEqual(after.heal, heal);
+  assert.equal(after.exposure, 0.6);
+  assert.equal(after.shadows, 0.25, 'only the automatic part is scaled');
+});
+
+test('stored hand-made curve, mixer, masks and heal spots are checked: malformed ones are dropped, never trusted', () => {
+  const recipe = { exposure: 1, warmth: 0, colour: 0 };
+  const read = (manual: unknown) => sanitisePersisted({ recipe, manual })?.manual;
+  assert.deepEqual(read({ exposure: 0.2, curve: [[0.5, 0.5]] }), { exposure: 0.2 }, 'a one-point curve');
+  assert.deepEqual(read({ exposure: 0.2, curve: [[0, 0], [0.5, Number.NaN], [1, 1]] }), { exposure: 0.2 }, 'a non-finite point');
+  assert.deepEqual(read({ exposure: 0.2, mixer: { hue: [1], saturation: [], luminance: [] } }), { exposure: 0.2 }, 'a short mixer');
+  assert.deepEqual(read({ exposure: 0.2, masks: [{ id: 'm', kind: 'radial', cx: 'x' }] }), { exposure: 0.2 }, 'a broken mask');
+  assert.deepEqual(read({ exposure: 0.2, heal: [{ id: 's', x: 2, y: 0, sx: 0, sy: 0, r: 0.01, mode: 'heal' }] }), { exposure: 0.2 }, 'a spot off the picture');
+  assert.deepEqual(read({ exposure: 0.2, grade: { shadows: 1 }, nested: { a: 1 }, list: [1, 2] }), { exposure: 0.2 }, 'unknown objects');
+  assert.equal(read({ masks: 'x', heal: {} }), undefined);
+  // An empty list is a real hand change (it keeps Auto's masks away), so it is kept.
+  assert.deepEqual(read({ masks: [], heal: [] }), { masks: [], heal: [] });
+});
+
 test('measured Best: the best-measured frame of each group, whatever the person starred or set aside', () => {
   const tops = measuredTopIds([
     { id: 'a', groupId: 'g1', score: 0.9, order: 0 },
@@ -259,4 +308,19 @@ test('measured Best: the best-measured frame of each group, whatever the person 
     { id: 'd', groupId: 'g2', score: 0.5, order: 3 },
   ]);
   assert.deepEqual([...tops].sort(), ['a', 'c']);
+});
+
+test('a RAW develop is allowed longer for a larger file, from 240 s up to at most 10 min', () => {
+  assert.equal(developTimeoutMs(24 * 1024 * 1024), 240_000);
+  assert.equal(developTimeoutMs(40 * 1024 * 1024), 240_000);
+  assert.equal(developTimeoutMs(60 * 1024 * 1024), 360_000);
+  assert.equal(developTimeoutMs(500 * 1024 * 1024), 600_000);
+  assert.equal(developTimeoutMs(Number.NaN), 240_000);
+});
+
+test('a pick\'s route (by hand or with Auto) is kept with it and read back; anything else is dropped', () => {
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: true })?.byHand, true);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: false })?.byHand, false);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null, byHand: 'yes' })?.byHand, undefined);
+  assert.equal(sanitisePersisted({ picked: true, recipe: null })?.byHand, undefined);
 });

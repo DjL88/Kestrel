@@ -77,4 +77,9 @@ export const sv: AreaTranslation<typeof source> = {
   importTimingsDesc: "Lägger till en knapp under Bygginformation som kopierar hur lång tid varje steg i den senaste importen tog. Foton och filnamn ingår inte.",
   selectSimilarName: "Välj liknande område",
   selectSimilarDesc: "Lägger till Välj liknande område under Masker. Ett tryck väljer angränsande pixlar med liknande färg och ljusstyrka. Det hittar inte motivet.",
+  v3DesktopName: "Öppna InFlight V3",
+  v3DesktopDesc: "När du slår på detta öppnas InFlight V3, den nya arbetsytan som fortfarande byggs, i det här fönstret. Knappen Tillbaka till InFlight V2 tar dig tillbaka hit och slår av detta.",
+  v3DesktopBack: "Tillbaka till InFlight V2",
+  v3LinkedProjectsName: "InFlight V3-projekt kommer ihåg sina foton",
+  v3LinkedProjectsDesc: "Endast i skrivbordsappen. Foton som läggs till i InFlight V3 länkas till där de ligger, så att ett projekt öppnar dem igen och Länka om hittar de som har flyttats. Varje foto läses helt från sin mapp, vilket kan gå långsammare.",
 };

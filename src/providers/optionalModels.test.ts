@@ -133,3 +133,40 @@ test('a pack the installer carries is ready with no download, read from the app 
   const tampered = payload.slice(); tampered[3] ^= 1;
   await assert.rejects(readOptionalModelFile(model, 'model', { ...deps, fetch: serving(tampered) }), /integrity check/);
 });
+
+/** A store that streams like Cache Storage: reads the whole body, then keeps it only when the check passes. */
+function streamingStore(): PackStore & { map: Map<string, Blob>; streamed: number } {
+  const base = memoryStore();
+  const store = Object.assign(base, {
+    streamed: 0,
+    putStream: async (c: string, k: string, body: ReadableStream<Uint8Array>, accept: () => boolean) => {
+      store.streamed += 1;
+      const blob = await new Response(body).blob();
+      if (!accept()) throw new Error('not accepted');
+      base.map.set(`${c}|${k}`, blob);
+      return true;
+    },
+  });
+  return store;
+}
+
+test('a large pack is streamed into the store and kept only after its size and SHA-256 pass', async () => {
+  const store = streamingStore();
+  const deps: PackDeps = { store, fetch: serving(payload) };
+  await downloadOptionalModel(pack(), () => undefined, undefined, deps);
+  assert.equal(store.streamed, 1);
+  assert.deepEqual(await readOptionalModelFile(pack(), 'model', deps), payload);
+
+  const tampered = streamingStore();
+  const bad = payload.slice(); bad[10] ^= 1;
+  await assert.rejects(downloadOptionalModel(pack(), () => undefined, undefined, { store: tampered, fetch: serving(bad) }), /checksum/);
+  assert.equal(tampered.map.size, 0);
+
+  const longer = streamingStore();
+  await assert.rejects(downloadOptionalModel(pack(), () => undefined, undefined, { store: longer, fetch: serving(new Uint8Array(6000)) }), /larger than expected/);
+  assert.equal(longer.map.size, 0);
+
+  const shorter = streamingStore();
+  await assert.rejects(downloadOptionalModel(pack(), () => undefined, undefined, { store: shorter, fetch: serving(payload.slice(0, 100)) }), /could not be downloaded/);
+  assert.equal(shorter.map.size, 0);
+});

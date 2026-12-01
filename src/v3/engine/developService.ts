@@ -1,0 +1,124 @@
+/**
+ * Where V3 develops a RAW's sensor data to its full-size 16-bit picture (the decoder's rgb16 layout, see `parseRgb16`).
+ *
+ * - Desktop app: the native decoder, through the provider V2 used (`developRawRgb16` in src/providers/rawDevelop.ts,
+ *   the Tauri command `develop_raw_rgb16`): the same kestrel_raw code, on every core, Nikon HE decoded in parallel.
+ * - Browser, phone and tablet: the same Rust decoder compiled to WebAssembly, one core, in its own worker.
+ *
+ * Either way the picture comes back as a fresh ArrayBuffer that the caller hands on (transfers) to a worker: it is never
+ * copied here. The original file is only read.
+ *
+ * Half size: in the browser `developHalf` is the WebAssembly half-size develop (#2055, #2059: each 2 x 2 sensor block
+ * becomes one pixel, and it says the full develop's size). There is no native half-size 16-bit command yet (only a JPEG
+ * one), so on desktop `developHalf` gives the full-size picture and its own size; the engine opens the full develop there.
+ *
+ * Fallback (desktop): when the native develop fails (a camera the native build cannot read, its time limit, the app's
+ * bridge, memory), the same file is developed once more with the WebAssembly decoder, the same output contract, and
+ * `onFallback` is told so the photo can say which decoder made it. Only when both fail does the develop fail. There is one
+ * fallback per develop, never a loop back to native.
+ */
+import { hasNativeRaw } from '../../providers/desktopShell';
+import { developRaw16HalfInBrowser, developRaw16InBrowser, RawDevelopTimedOut, webRawAvailable, type RawAskOptions } from '../../providers/rawWasm';
+import { rgb16Size, type HalfDeveloped } from './rawSource';
+
+export type DevelopRoute = 'native' | 'wasm' | 'none';
+
+export interface DevelopDeps {
+  /** The desktop app's native decoder is here. */
+  native: () => boolean;
+  /** The WebAssembly decoder can run here. */
+  web: () => boolean;
+  developNative: (file: Blob) => Promise<ArrayBuffer>;
+  developWasm: (file: Blob, options: RawAskOptions) => Promise<ArrayBuffer>;
+  developWasmHalf: (file: Blob, options: RawAskOptions) => Promise<HalfDeveloped>;
+}
+
+/** A develop's options: the decoder's own, and who to tell when the native develop failed and WebAssembly was used. */
+export interface DevelopOptions extends RawAskOptions {
+  /** Called once, before the WebAssembly develop starts, when the native develop failed. */
+  onFallback?: (nativeError: unknown) => void;
+}
+
+export interface DevelopService {
+  /** Which decoder a develop uses here. */
+  route(): DevelopRoute;
+  canDevelop(): boolean;
+  /** The full-size 16-bit picture. With `timeoutMs`, a develop running that long rejects with `RawDevelopTimedOut`. */
+  developFull(file: Blob, options?: DevelopOptions): Promise<ArrayBuffer>;
+  /** Browser: the half-size picture and the full develop's size. Desktop: the full-size picture (see the note at the top). */
+  developHalf(file: Blob, options?: DevelopOptions): Promise<HalfDeveloped>;
+}
+
+export const defaultDevelopDeps: DevelopDeps = {
+  native: hasNativeRaw,
+  web: webRawAvailable,
+  developNative: async (file) => (await import('../../providers/rawDevelop')).developRawRgb16(file),
+  developWasm: developRaw16InBrowser,
+  developWasmHalf: developRaw16HalfInBrowser,
+};
+
+/**
+ * A native develop cannot be stopped once the command has started, so its time limit only stops the wait: the caller
+ * then moves on (an export says it timed out) while the native call finishes and its buffer is let go.
+ */
+function withLimit(work: Promise<ArrayBuffer>, timeoutMs: number | undefined): Promise<ArrayBuffer> {
+  if (timeoutMs === undefined || !Number.isFinite(timeoutMs) || timeoutMs <= 0) return work;
+  return new Promise<ArrayBuffer>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new RawDevelopTimedOut()), timeoutMs);
+    work.then((buffer) => { clearTimeout(timer); resolve(buffer); }, (error: unknown) => { clearTimeout(timer); reject(error); });
+  });
+}
+
+export function createDevelopService(deps: DevelopDeps = defaultDevelopDeps): DevelopService {
+  const route = (): DevelopRoute => (deps.native() ? 'native' : deps.web() ? 'wasm' : 'none');
+  /** The decoder's own options, without ours. */
+  const wasmOptions = ({ onFallback: _told, ...rest }: DevelopOptions): RawAskOptions => rest;
+  /**
+   * The native develop; when it fails and WebAssembly can run here, `fallback` once (the caller is told first). With no
+   * WebAssembly decoder the native error stands. The fallback's own failure is the develop's failure: no second try.
+   */
+  const nativeThen = async <T>(native: () => Promise<T>, options: DevelopOptions, fallback: () => Promise<T>): Promise<T> => {
+    try {
+      return await native();
+    } catch (error) {
+      if (!deps.web()) throw error;
+      options.onFallback?.(error);
+      return fallback();
+    }
+  };
+  const developFull = async (file: Blob, options: DevelopOptions = {}): Promise<ArrayBuffer> => {
+    const via = route();
+    if (via === 'native') {
+      return nativeThen(() => withLimit(deps.developNative(file), options.timeoutMs), options, () => deps.developWasm(file, wasmOptions(options)));
+    }
+    if (via === 'wasm') return deps.developWasm(file, wasmOptions(options));
+    throw new Error('This build cannot develop RAW files here.');
+  };
+  const developHalf = async (file: Blob, options: DevelopOptions = {}): Promise<HalfDeveloped> => {
+    const via = route();
+    if (via === 'wasm') return deps.developWasmHalf(file, wasmOptions(options));
+    if (via === 'native') {
+      // Native gives the full picture (no native half yet); its fallback is WebAssembly's half, the browser's quick develop.
+      return nativeThen(async () => {
+        const picture = await withLimit(deps.developNative(file), options.timeoutMs);
+        return { picture, fullSize: rgb16Size(picture) };
+      }, options, () => deps.developWasmHalf(file, wasmOptions(options)));
+    }
+    throw new Error('This build cannot develop RAW files here.');
+  };
+  return {
+    route,
+    canDevelop: () => route() !== 'none',
+    developFull,
+    developHalf,
+  };
+}
+
+/**
+ * Whether the photo pipeline should run its own background half-size develop of RAW picks. Not where edits and exports
+ * develop natively (the desktop app): there the pipeline's WebAssembly develop would never be used, and it would only
+ * take cores and memory from the native develop. The browser keeps it (its edits can use it).
+ */
+export function pipelineDevelops(route: DevelopRoute): boolean {
+  return route === 'wasm';
+}

@@ -1,7 +1,7 @@
 /** Messages between the V3 engine and its workers. Types only. */
 import type { PhotoEdit } from '../../core/photoEdits';
 import type { PhotoFraming } from '../../core/photoFraming';
-import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect } from '../contract';
+import type { V3AutoResult, V3Box, V3Exif, V3ExportFormat, V3FormatId, V3FrameFit, V3Kind, V3Measures, V3PixelRect, V3SubjectResult } from '../contract';
 import type { V3Hold } from './formats';
 import type { OutlineGrid } from '../../core/subjectMaskFusion';
 
@@ -23,6 +23,14 @@ export interface MeasureJob {
 export type MeasureReply =
   | { type: 'measured'; job: number; exif: V3Exif; measures: V3Measures; thumb: Blob; width: number; height: number }
   | { type: 'failed'; job: number; exif: V3Exif; problem: string };
+
+/**
+ * A screen-size preview for the large view, the side panel and Edit before the analyse: a RAW's embedded mid JPEG as
+ * it is, or the picture (a decoded HEIC in `picture`) at most 2,048 px. `preview` is null when there is none.
+ */
+export interface ScreenJob { type: 'screen'; job: number; file: Blob; name: string; kind: V3Kind; picture?: Blob }
+
+export interface ScreenReply { type: 'screen'; job: number; preview: Blob | null }
 
 // ------------------------------------------------------------------ edit workers (two lanes: scheduler.ts)
 
@@ -49,6 +57,11 @@ export interface AnalyseJob {
    * and render "after" as a bitmap only when asked. The background lane keeps no copy.
    */
   handOver?: boolean;
+  /**
+   * The developed original's size when the source is a smaller develop (a RAW's half-size develop: the full develop's
+   * size, which the decoder gives with it). Absent: the source is the original's size (read from it).
+   */
+  pixels?: { width: number; height: number };
 }
 
 /** A working copy analysed in the other lane, handed over (transferred): this lane keeps it, nothing is developed again. */
@@ -59,16 +72,31 @@ export interface AdoptJob {
 }
 
 /** Render the kept working copy with a recipe: an exact ImageBitmap (no JPEG round trip). */
-export interface RenderJob { type: 'render'; job: number; id: string; recipe: PhotoEdit }
+export interface RenderJob {
+  type: 'render'; job: number; id: string; recipe: PhotoEdit;
+  /**
+   * Only if the working copy is still kept: the lossless upgrade of a background pick's JPEG when it is opened. When the
+   * copy has gone the reply is 'missing' as usual, and the engine keeps the JPEG rather than developing it again.
+   */
+  ifResident?: boolean;
+}
 
-/** Encode the last rendered picture of a photo as a JPEG (for object URLs and the judge pack). Low priority. */
+/** Encode the last rendered picture of a photo as a JPEG (for object URLs). Low priority. */
 export interface EncodeJob { type: 'encode'; job: number; id: string }
 
 /** The GPU draft's proxy of a photo's denoised stage (proxy.ts). */
 export interface ProxyJob { type: 'proxy'; job: number; id: string; recipe: PhotoEdit; edge: number }
 
-/** Start a 100% detail session: the full-size picture (handed over) is staged once for this recipe (detailTile.ts). */
-export interface DetailOpenJob { type: 'detail-open'; job: number; id: string; source: EditSource; recipe: PhotoEdit }
+/**
+ * Start a 100% detail session: the full-size picture (handed over) is staged once for this recipe (detailTile.ts).
+ * Without `source`, the worker stages again from the unstaged full-size picture it kept for this photo (a Noise or
+ * Heal change), with no new develop; it answers 'missing' when it kept none.
+ */
+export interface DetailOpenJob {
+  type: 'detail-open'; job: number; id: string; source?: EditSource; recipe: PhotoEdit;
+  /** Keep the unstaged full-size picture too, so a Noise or Heal change restages with no develop (roomy devices only). */
+  keepSource?: boolean;
+}
 
 /** Exact 100% tiles of the open detail session. */
 export interface DetailTilesJob { type: 'tile'; job: number; id: string; recipe: PhotoEdit; rects: V3PixelRect[] }
@@ -88,13 +116,39 @@ export interface ExportJob {
   hold: V3Hold;
 }
 
+/**
+ * The pipeline's SAM 2.1 outline arrived after this photo's edit was analysed with the classical subject (Edit waits
+ * only a moment for it): find the subject again from the kept working copy with the outline, as `analyse` would have.
+ * Answers `outlined` (subject null when the outline was not usable here) or `missing` (no working copy kept).
+ */
+export interface OutlineJob { type: 'outline'; job: number; id: string; outline: OutlineGrid; focusBox: V3Box | null }
+
 /** One file from an export job. */
 export interface ExportedOutput { format: V3FormatId; file: Blob; width: number; height: number; fit: V3FrameFit }
 
 /** Let go of working copies (one photo or all), or the detail session. Runs at once, never queued. */
-export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean }
+/** Let go: everything of a photo (or all), only its detail session, or (`sourceOnly`) only the kept unstaged copy. */
+export interface ForgetJob { type: 'forget'; id?: string; detailOnly?: boolean; sourceOnly?: boolean }
 
-export type EditJob = AnalyseJob | AdoptJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
+/**
+ * Not a job: the tone helpers this edit lane may use from its next render on, from the core budget
+ * (src/core/v3LaneBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
+ */
+export interface ThreadsJob { type: 'threads'; toneHelpers: number }
+
+/**
+ * Not a job: the tone helpers this edit lane may use from its next render on, from the core budget
+ * (src/core/v3LaneBudget.ts). Sent when the lane starts and whenever the budget changes; never queued or answered.
+ */
+export interface ThreadsJob { type: 'threads'; toneHelpers: number }
+
+/**
+ * Sent to each edit worker before any job, never queued: whether a worker it starts itself (its tone helpers) can load
+ * on this host (desktopShell.ts `canNestWorkers`). When it cannot, the own denoise runs on the edit worker's thread.
+ */
+export interface EditHostMessage { type: 'host'; nestedWorkers: boolean }
+
+export type EditJob = AnalyseJob | AdoptJob | OutlineJob | RenderJob | EncodeJob | ProxyJob | DetailOpenJob | DetailTilesJob | ExportJob | ForgetJob;
 
 export type EditReply =
   /** The worker has begun this job (its time limit starts now). `waitedMs`: how long it waited in the lane's queue. */
@@ -109,6 +163,8 @@ export type EditReply =
     working?: { buffer: ArrayBuffer; width: number; height: number; stage?: { buffer: ArrayBuffer; key: string } };
   }
   | { type: 'adopted'; job: number; id: string }
+  /** The subject from a late outline (`OutlineJob`) with its overlay, or null when the outline was not usable here. */
+  | { type: 'outlined'; job: number; id: string; subject: V3SubjectResult | null; mask: Blob | null }
   | { type: 'rendered'; job: number; id: string; bitmap: ImageBitmap; width: number; height: number; ms: number }
   | { type: 'encoded'; job: number; id: string; after: Blob }
   | {

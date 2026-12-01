@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createHeavyLock, HEAVY } from './heavyLock';
+
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** A job the test finishes by hand, recording when it started. */
+const gate = (log: string[], name: string) => {
+  let finish!: () => void;
+  let fail!: (error: Error) => void;
+  const done = new Promise<void>((resolve, reject) => { finish = resolve; fail = reject; });
+  return { work: () => { log.push(name); return done; }, finish, fail };
+};
+
+test('waiters are served by class, not arrival: detail, then export, then background edit', async () => {
+  const lock = createHeavyLock();
+  const log: string[] = [];
+  const running = gate(log, 'running');
+  const first = lock.run(HEAVY.backgroundEdit, running.work);
+  await tick();
+  const exp = gate(log, 'export');
+  const bg = gate(log, 'background');
+  const det = gate(log, 'detail');
+  const results = [
+    lock.run(HEAVY.exportFile, exp.work),
+    lock.run(HEAVY.backgroundEdit, bg.work),
+    lock.run(HEAVY.detail, det.work),
+  ];
+  await tick();
+  assert.deepEqual(log, ['running'], 'a running job is never pre-empted');
+  assert.equal(lock.waiting(), 3);
+  running.finish(); await first; await tick();
+  assert.deepEqual(log, ['running', 'detail']);
+  det.finish(); await tick(); await tick();
+  assert.deepEqual(log, ['running', 'detail', 'export']);
+  exp.finish(); await tick(); await tick();
+  assert.deepEqual(log, ['running', 'detail', 'export', 'background']);
+  bg.finish();
+  await Promise.all(results);
+  assert.equal(lock.busy(), false);
+});
+
+test('within one class, first come first served', async () => {
+  const lock = createHeavyLock();
+  const log: string[] = [];
+  const running = gate(log, 'running');
+  void lock.run(HEAVY.sensorMeasure, running.work);
+  await tick();
+  const jobs = ['a', 'b', 'c'].map((name) => gate(log, name));
+  const done = jobs.map((job) => lock.run(HEAVY.focusedEdit, job.work));
+  running.finish();
+  for (const job of jobs) { await tick(); await tick(); job.finish(); }
+  await Promise.all(done);
+  assert.deepEqual(log, ['running', 'a', 'b', 'c']);
+});
+
+test('the full order: detail, focused edit, export file, background edit, sensor measure', async () => {
+  const lock = createHeavyLock();
+  const log: string[] = [];
+  const running = gate(log, 'running');
+  void lock.run(HEAVY.exportFile, running.work);
+  await tick();
+  const order = [
+    ['measure', HEAVY.sensorMeasure], ['background', HEAVY.backgroundEdit], ['export', HEAVY.exportFile],
+    ['focused', HEAVY.focusedEdit], ['detail', HEAVY.detail],
+  ] as const;
+  const done = order.map(([name, cls]) => lock.run(cls, () => { log.push(name); return Promise.resolve(); }));
+  running.finish();
+  await Promise.all(done);
+  assert.deepEqual(log, ['running', 'detail', 'focused', 'export', 'background', 'measure']);
+});
+
+test('a throwing job releases the slot, and its caller sees the error', async () => {
+  const lock = createHeavyLock();
+  const log: string[] = [];
+  const bad = gate(log, 'bad');
+  const failed = lock.run(HEAVY.exportFile, bad.work);
+  const next = lock.run(HEAVY.backgroundEdit, () => { log.push('next'); return Promise.resolve(7); });
+  bad.fail(new Error('msgEditTimedOut'));
+  await assert.rejects(failed, /msgEditTimedOut/);
+  assert.equal(await next, 7);
+  assert.deepEqual(log, ['bad', 'next']);
+  // A job that throws before it returns a promise releases too.
+  const sync = lock.run(HEAVY.detail, () => { throw new Error('sync'); });
+  await assert.rejects(sync, /sync/);
+  assert.equal(await lock.run(HEAVY.detail, async () => 'ok'), 'ok');
+  assert.equal(lock.busy(), false);
+});
+
+test('a hold keeps the slot until released, and a second release does nothing', async () => {
+  const lock = createHeavyLock();
+  const log: string[] = [];
+  const release = await lock.hold(HEAVY.detail);
+  assert.equal(lock.busy(), true);
+  const after = lock.run(HEAVY.focusedEdit, async () => { log.push('edit'); });
+  const later = lock.run(HEAVY.backgroundEdit, async () => { log.push('background'); });
+  await tick(); await tick();
+  assert.deepEqual(log, [], 'nothing runs while the 100% view holds the slot');
+  release();
+  release();
+  await Promise.all([after, later]);
+  assert.deepEqual(log, ['edit', 'background']);
+  assert.equal(lock.busy(), false);
+});
+
+test('a hold waits its turn by class like any job', async () => {
+  const lock = createHeavyLock();
+  const log: string[] = [];
+  const running = gate(log, 'running');
+  void lock.run(HEAVY.exportFile, running.work);
+  await tick();
+  const bg = lock.run(HEAVY.backgroundEdit, async () => { log.push('background'); });
+  const held = lock.hold(HEAVY.detail).then((release) => { log.push('detail'); return release; });
+  running.finish();
+  const release = await held;
+  await tick();
+  assert.deepEqual(log, ['running', 'detail']);
+  release();
+  await bg;
+  assert.deepEqual(log, ['running', 'detail', 'background']);
+});
+
+test('a waiter whose class is a getter is ranked by its class at grant time, not when it asked', async () => {
+  for (const urgent of [false, true]) {
+    const lock = createHeavyLock();
+    const log: string[] = [];
+    const running = gate(log, 'running');
+    void lock.run(HEAVY.exportFile, running.work);
+    await tick();
+    // The edit pump asks as a background edit, and a later export file asks too...
+    let onScreen = false;
+    const pump = lock.run(() => (onScreen ? HEAVY.focusedEdit : HEAVY.backgroundEdit), async () => { log.push('pump'); });
+    const exp = lock.run(HEAVY.exportFile, async () => { log.push('export'); });
+    // ...then, in the second round, the photo on screen joins the pump's queue while it waits.
+    onScreen = urgent;
+    running.finish();
+    await Promise.all([pump, exp]);
+    assert.deepEqual(log, urgent ? ['running', 'pump', 'export'] : ['running', 'export', 'pump']);
+  }
+});
+
+test('with three slots, three jobs run side by side; the photo on screen takes the first slot that comes free', async () => {
+  const lock = createHeavyLock(3);
+  const log: string[] = [];
+  const exports = ['e1', 'e2', 'e3', 'e4'].map((name) => gate(log, name));
+  const done = exports.map((job) => lock.run(HEAVY.exportFile, job.work));
+  await tick();
+  assert.deepEqual(log, ['e1', 'e2', 'e3']);
+  assert.equal(lock.taken(), 3);
+  const focus = gate(log, 'focus');
+  const focusDone = lock.run(HEAVY.focusedEdit, focus.work);
+  await tick();
+  assert.equal(lock.waiting(), 2, 'never pre-empts: all three still run');
+  exports[1].finish(); await tick(); await tick();
+  assert.deepEqual(log, ['e1', 'e2', 'e3', 'focus'], 'the photo on screen goes before the fourth export file');
+  focus.finish(); await focusDone; await tick();
+  assert.deepEqual(log, ['e1', 'e2', 'e3', 'focus', 'e4']);
+  for (const job of exports) job.finish();
+  await Promise.all(done);
+  assert.equal(lock.taken(), 0);
+});
+
+test('resize: growing starts waiters at once; shrinking stops nothing and takes effect as jobs finish', async () => {
+  const lock = createHeavyLock(1);
+  const log: string[] = [];
+  const jobs = ['a', 'b', 'c', 'd'].map((name) => gate(log, name));
+  const done = jobs.map((job) => lock.run(HEAVY.backgroundEdit, job.work));
+  await tick();
+  assert.deepEqual(log, ['a']);
+  lock.resize(3);
+  await tick();
+  assert.deepEqual(log, ['a', 'b', 'c']);
+  lock.resize(1);
+  assert.equal(lock.taken(), 3, 'nothing stopped');
+  jobs[0].finish(); await tick(); await tick();
+  jobs[1].finish(); await tick(); await tick();
+  assert.deepEqual(log, ['a', 'b', 'c'], 'd waits until only one runs... and then for that one');
+  jobs[2].finish(); await tick(); await tick();
+  assert.deepEqual(log, ['a', 'b', 'c', 'd']);
+  jobs[3].finish();
+  await Promise.all(done);
+  assert.equal(lock.slots(), 1);
+});
+
+test('a slot count that is not a whole number of at least 1 counts as 1', () => {
+  for (const bad of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) assert.equal(createHeavyLock(bad).slots(), 1);
+  assert.equal(createHeavyLock(2.7).slots(), 2);
+});

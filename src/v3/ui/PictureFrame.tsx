@@ -17,6 +17,8 @@ import {
 import { Icon } from './Icons';
 
 export interface Zoom { scale: number; pan: Pan }
+/** How long after the last pan or zoom step the picture counts as settled (and is redrawn sharp). */
+const MOVING_SETTLE_MS = 200;
 export const FIT: Zoom = { scale: 1, pan: { x: 0, y: 0 } };
 
 /** Zoom state that goes back to fit whenever `key` changes (a new photo always opens fitted). */
@@ -234,6 +236,18 @@ export function PictureFrame({
   const zoomed = zoom.scale > ZOOM_MIN;
   const x = zoomed ? zoom.pan.x : swipeAxis === 'x' ? slide : 0;
   const y = zoomed ? zoom.pan.y : swipeAxis === 'y' ? slide : 0;
+  // Promoted to its own layer only while it moves (v3.css): at rest the picture is redrawn at the zoom, never stretched.
+  const layer = useRef<HTMLDivElement | null>(null);
+  const settle = useRef<number | null>(null);
+  useEffect(() => {
+    const element = layer.current;
+    if (!element) return undefined;
+    element.classList.add('is-moving');
+    if (settle.current !== null) window.clearTimeout(settle.current);
+    settle.current = window.setTimeout(() => { settle.current = null; element.classList.remove('is-moving'); }, MOVING_SETTLE_MS);
+    return undefined;
+  }, [x, y, zoom.scale]);
+  useEffect(() => () => { if (settle.current !== null) window.clearTimeout(settle.current); }, []);
   return (
     <div
       ref={(element) => { frame.current = element; frameRef?.(element); }}
@@ -253,7 +267,7 @@ export function PictureFrame({
       onContextMenu={(event) => { if (onHold) event.preventDefault(); }}
       onDragStart={(event) => event.preventDefault()}
     >
-      <div className="v3-zoom-layer" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom.scale})` }}>
+      <div ref={layer} className="v3-zoom-layer" style={{ transform: `translate(${x}px, ${y}px) scale(${zoom.scale})` }}>
         {children}
       </div>
     </div>

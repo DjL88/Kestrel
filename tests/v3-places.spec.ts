@@ -62,7 +62,7 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
   await expect.poll(() => currentPlace(page)).toBe('choose');
 
   // Edit and Share open once there are picks.
-  await page.getByRole('button', { name: /^Edit my best/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit \d+ picks?\b/ }).click({ timeout: 60_000 });
   await expect.poll(() => currentPlace(page)).toBe('edit');
   await expect(placeButton(page, 'Edit')).toHaveAttribute('aria-current', 'page');
   await placeButton(page, 'Share').click();
@@ -73,7 +73,8 @@ test('every place is reachable by the rail or tab bar and by keys; a closed plac
   await expect.poll(() => currentPlace(page)).toBe('share');
   await placeButton(page, 'Add').click();
   await expect.poll(() => currentPlace(page)).toBe('add');
-  await expect(page.getByTestId('v3-carry-on')).toContainText('Carry on with 2 photos');
+  await expect(page.getByTestId('v3-carry-on-name')).toHaveText(/^Carry on with .+/);
+  await expect(page.getByTestId('v3-carry-on')).toContainText('2 photos');
 
   if (phone) {
     // Settings and Keys are in the top bar's ⋯ menu on every place (the phone has no rail foot).
@@ -189,26 +190,33 @@ test('messages wait: information stays at least 6 s, an error stays until it is 
   await expect(error).toBeHidden();
 });
 
-test('Jobs: the import leaves a receipt that names the file that could not be opened; the Done mark stays until seen', async ({ page }, testInfo) => {
+test('Jobs: the list shows Running, then Done (folded); Done names the file that could not be opened; the mark stays until seen', async ({ page }, testInfo) => {
   await open(page);
   await addDrawnPhotos(page, 2, [{ name: 'broken.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a picture') }]);
   await expect(page.getByTestId('v3-tile').first()).toBeVisible({ timeout: 60_000 });
-  // No Jobs tab: the Jobs line (phone) or the Receipts button in the Jobs bar (computer) carries the Failed mark.
+  // No Jobs tab: the Jobs line (phone) or the Jobs list button in the Jobs bar (computer) carries the Failed mark.
   const phone = testInfo.project.name === 'phone';
-  const jobsButton = page.getByTestId(phone ? 'v3-jobs-line' : 'v3-receipts-toggle');
+  const jobsButton = page.getByTestId(phone ? 'v3-jobs-line' : 'v3-jobs-toggle');
   await expect(jobsButton).toContainText('Failed', { timeout: 60_000 });
   if (phone) {
     await jobsButton.click();
     const sheet = page.getByTestId('v3-jobs-sheet');
     await expect(sheet).toBeVisible();
+    await expect(sheet.getByTestId('v3-jobs-list')).toContainText('Running');
+    await expect(sheet.getByTestId('v3-receipt').first()).toBeHidden(); // Done starts folded
+    await sheet.getByTestId('v3-jobs-done').locator(':scope > summary').click();
     await expect(sheet.getByTestId('v3-receipt').first()).toContainText('2 read · originals untouched · 1 could not be opened');
     await sheet.getByText(/^\d+ photos$/).first().click();
     await expect(sheet).toContainText('broken.jpg');
     await page.keyboard.press('Escape');
   } else {
     await expect(page.getByTestId('v3-jobs-bar')).toContainText('Import done · 2 read');
-    await page.getByTestId('v3-receipts-toggle').click();
-    const receipts = page.getByTestId('v3-receipts');
+    await page.getByTestId('v3-jobs-toggle').click();
+    const receipts = page.getByTestId('v3-jobs-list');
+    await expect(receipts).toContainText('Running');
+    await expect(receipts).not.toContainText('Receipts');
+    await expect(receipts.getByTestId('v3-receipt').first()).toBeHidden(); // Done starts folded
+    await receipts.getByTestId('v3-jobs-done').locator(':scope > summary').click();
     await expect(receipts.getByTestId('v3-receipt').first()).toContainText('could not be opened');
     await receipts.getByText(/^\d+ photos$/).first().click();
     await expect(receipts).toContainText('broken.jpg');
@@ -244,7 +252,7 @@ async function openEditPlace(page: Page) {
   const errors = await open(page);
   await addDrawnPhotos(page, 2);
   await expect(page.getByTestId('v3-tile')).toHaveCount(2, { timeout: 60_000 });
-  await page.getByRole('button', { name: /^Edit my best 2\b/ }).click({ timeout: 60_000 });
+  await page.getByRole('button', { name: /^Edit 2 picks\b/ }).click({ timeout: 60_000 });
   await expect.poll(() => currentPlace(page)).toBe('edit');
   await expect(page.getByTestId('v3-edit-canvas')).toBeVisible({ timeout: 60_000 });
   return errors;
@@ -412,7 +420,8 @@ test('Settings: left-handed puts the places on the right; theme and text size ap
   await expect(shell).toHaveAttribute('data-hand', 'left');
   await expect(shell).toHaveAttribute('data-v2-theme', 'dark');
   expect((await page.locator('.v3-rail').boundingBox())!.x).toBeGreaterThan((await page.locator('#v3-main').boundingBox())!.x);
-  expect(await shell.evaluate((el) => getComputedStyle(el).fontSize)).toBe('30px');
+  // 13 px on a computer (the 80% density, owner 30 Nov) at 200%.
+  expect(await shell.evaluate((el) => getComputedStyle(el).fontSize)).toBe('26px');
   // Kept in this browser.
   await page.reload();
   await expect(page.locator('.v3-shell')).toHaveAttribute('data-hand', 'left', { timeout: 30_000 });

@@ -6,7 +6,7 @@
  *   by default, and saved overlay presets). Storage that fails (a private window) just means the defaults.
  */
 import { useCallback, useSyncExternalStore } from 'react';
-import { readRowsBlock, type OverlayPreset } from '../../../core/overlayRows';
+import { OVERLAY_FONTS, readRowsBlock, type OverlayFontId, type OverlayPreset } from '../../../core/overlayRows';
 import { commit, newShareDoc, redo, startHistory, undo, type ShareDoc, type ShareHistory } from '../../../core/shareDoc';
 import type { V3ExportFormat } from '../../contract';
 
@@ -26,15 +26,51 @@ export function useShareHistory() {
 /** For tests and Start again: a fresh document. */
 export function resetShare() { history = startHistory(newShareDoc()); changed(); }
 
+/**
+ * The watermark library (V2's WatermarkLibrary): the person's own logos (PNG or SVG) and signatures, kept in this
+ * browser only and never uploaded. The InFlight kite is always there and is not stored.
+ */
+export interface LibraryMark {
+  id: string;
+  kind: 'image' | 'signature';
+  name: string;
+  imageData?: string;
+  text?: string;
+  font?: OverlayFontId;
+}
+export const MAX_LIBRARY = 12;
+/** A logo larger than this (as a data URL) is refused: the library lives in this browser's small storage. */
+export const MAX_LOGO_BYTES = 1_500_000;
+
+export function cleanLibrary(value: unknown): LibraryMark[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap((raw): LibraryMark[] => {
+    if (!raw || typeof raw !== 'object') return [];
+    const m = raw as Partial<LibraryMark>;
+    if (typeof m.id !== 'string' || !m.id || seen.has(m.id)) return [];
+    seen.add(m.id);
+    const name = typeof m.name === 'string' ? m.name.slice(0, 60) : '';
+    if (m.kind === 'image' && typeof m.imageData === 'string' && /^data:image\/(png|svg\+xml);/.test(m.imageData) && m.imageData.length <= MAX_LOGO_BYTES) {
+      return [{ id: m.id, kind: 'image', name, imageData: m.imageData }];
+    }
+    if (m.kind === 'signature' && typeof m.text === 'string' && m.text.trim()) {
+      return [{ id: m.id, kind: 'signature', name: name || m.text.slice(0, 60), text: m.text.slice(0, 80), ...(OVERLAY_FONTS.includes(m.font as OverlayFontId) ? { font: m.font } : {}) }];
+    }
+    return [];
+  }).slice(0, MAX_LIBRARY);
+}
+
 export interface SharePrefs {
   file: V3ExportFormat;
   quality: number;
   overlayCopy: boolean;
   presets: OverlayPreset[];
+  marks: LibraryMark[];
 }
 
 const KEY = 'inflight.v3.share';
-const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, presets: [] };
+const DEFAULT_PREFS: SharePrefs = { file: 'jpeg', quality: 92, overlayCopy: true, presets: [], marks: [] };
 
 function readPrefs(): SharePrefs {
   try {
@@ -47,6 +83,7 @@ function readPrefs(): SharePrefs {
       presets: Array.isArray(raw.presets)
         ? raw.presets.slice(0, 30).filter((p) => p && typeof p.name === 'string').map((p) => ({ id: String(p.id), name: String(p.name).slice(0, 60), block: readRowsBlock(p.block) }))
         : [],
+      marks: cleanLibrary(raw.marks),
     };
   } catch {
     return DEFAULT_PREFS;

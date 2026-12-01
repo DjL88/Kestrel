@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, idleDrag, LaneQueue, laneFor, prefetchOrder } from './scheduler';
+import { backgroundMayStart, dragAt, DRAG_PAUSE_MS, FOCUS_YIELD_MAX_MS, idleDrag, LaneQueue, laneFor, prefetchOrder, yieldToFocus } from './scheduler';
 
-test('a render is never served behind an analyse or an export, whatever the arrival order', () => {
+test('a render is never served behind an analyse or an export, and an export goes before the pick queue\'s analyses', () => {
   const q = new LaneQueue<string>();
   q.push('export-1', 'export', 'a', 0);
   q.push('analyse-b', 'analyse', 'b', 1);
@@ -10,13 +10,13 @@ test('a render is never served behind an analyse or an export, whatever the arri
   q.push('render-a', 'render', 'a', 3);
   q.push('encode-c', 'encode', 'c', 4);
   q.push('tile-a', 'tile', 'a', 5);
-  assert.deepEqual(q.order(), ['render', 'tile', 'proxy', 'encode', 'analyse', 'export']);
+  assert.deepEqual(q.order(), ['render', 'tile', 'proxy', 'encode', 'export', 'analyse']);
   assert.equal(q.next()?.job, 'render-a');
   assert.equal(q.next()?.job, 'tile-a');
   assert.equal(q.next()?.job, 'proxy-a');
   assert.equal(q.next()?.job, 'encode-c');
-  assert.equal(q.next()?.job, 'analyse-b');
   assert.equal(q.next()?.job, 'export-1');
+  assert.equal(q.next()?.job, 'analyse-b');
   assert.equal(q.next(), null);
 });
 
@@ -84,4 +84,15 @@ test('background work pauses while a slider is held and for a second after', () 
 test('prefetch takes the nearest neighbours, never the photo on screen, never twice', () => {
   assert.deepEqual(prefetchOrder('b', ['c', 'a', 'b', 'c', 'd']), ['c', 'a']);
   assert.deepEqual(prefetchOrder(null, ['x'], 3), ['x']);
+});
+
+test('the batch auto edit yields to the photo on screen while it is being prepared or redrawn, never for ever', () => {
+  assert.equal(yieldToFocus(null, 0), false, 'nothing on screen: the batch goes on');
+  assert.equal(yieldToFocus({ status: 'developing' }, 0), true);
+  assert.equal(yieldToFocus({ status: 'editing' }, 100), true);
+  assert.equal(yieldToFocus({ status: 'ready', renderState: 'refining', afterUrl: 'blob:x' }, 100), true, 'a change on its way');
+  assert.equal(yieldToFocus({ status: 'ready', renderState: 'preview', afterUrl: 'blob:x' }, 100), true);
+  assert.equal(yieldToFocus({ status: 'ready', renderState: 'exact', afterUrl: 'blob:x' }, 100), false, 'drawn exactly: the batch goes on');
+  assert.equal(yieldToFocus({ status: 'none', renderState: 'preview', afterUrl: null }, 100), false, 'a photo not opened yet does not hold it');
+  assert.equal(yieldToFocus({ status: 'developing' }, FOCUS_YIELD_MAX_MS), false, 'bounded: a render that never lands cannot stop the batch');
 });

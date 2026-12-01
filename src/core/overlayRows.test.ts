@@ -29,8 +29,9 @@ test('fields read from the photo, with tidied camera and lens names', () => {
   assert.equal(fieldText('Camera', { make: 'SONY', model: 'ILCE-7RM5' }), friendlyCamera('SONY ILCE-7RM5'));
 });
 
-test('the wireframe rows', () => {
-  assert.deepEqual(drawnRows(DEFAULT_ROWS_BLOCK, nikon).map((r) => r.text), [
+test('the wireframe rows: off until turned on, then drawn', () => {
+  assert.deepEqual(drawnRows(DEFAULT_ROWS_BLOCK, nikon), [], 'nothing is written on a photo by default');
+  assert.deepEqual(drawnRows({ ...DEFAULT_ROWS_BLOCK, on: true }, nikon).map((r) => r.text), [
     'Red kite', `${fieldText('Camera', nikon)} · ${fieldText('Lens', nikon)}`, '1/2500 s · f/6.3 · ISO 3200',
   ]);
 });
@@ -80,7 +81,7 @@ test('presets save and apply; stored blocks read back safely', () => {
   assert.equal(presets.length, 1, 'same name replaces');
   assert.equal(applyPreset(presets[0]).at, 'top');
   const read = readRowsBlock({ at: 'nowhere', rows: [{ id: 'a', text: 'x', style: 'huge' }, { id: 'a', text: 'dup' }, null, { id: 'b', text: 5 }] });
-  assert.deepEqual(read, { at: 'bottom-left', rows: [{ id: 'a', text: 'x', style: 'normal', shown: true }] });
+  assert.deepEqual(read, { at: 'bottom-left', on: true, rows: [{ id: 'a', text: 'x', style: 'normal', shown: true }] });
 });
 
 test('V2 rows carry over as token text', () => {
@@ -90,4 +91,25 @@ test('V2 rows carry over as token text', () => {
 
 test('every field has a British English name', () => {
   for (const field of OVERLAY_FIELD_NAMES) assert.ok(OVERLAY_ROW_WORDS_EN[`overlayField${field}`], field);
+});
+
+test('a row keeps V2\'s look (font, size, weight, colour, capitals) and the block its box, lining up and free place', async () => {
+  const { rowLook, cleanBox, placeDrop, ninePointCentre } = await import('./overlayRows');
+  const read = readRowsBlock({
+    at: 'top', on: true, align: 'centre', free: { x: 2, y: 0.3 },
+    box: { on: true, colour: '#FFAA00', opacity: 3, padding: 0.4, radius: -1 },
+    rows: [{ id: 'a', text: '{Title}', style: 'title', font: 'playfair', size: 0.5, weight: 600, colour: '#00FF00', upper: true }, { id: 'b', text: 'x', font: 'comic sans', colour: 'red' }],
+  });
+  assert.deepEqual(read.rows[0], { id: 'a', text: '{Title}', style: 'title', shown: true, font: 'playfair', size: 0.12, weight: 600, colour: '#00ff00', upper: true });
+  assert.deepEqual(read.rows[1], { id: 'b', text: 'x', style: 'normal', shown: true }, 'unknown fonts and colours are not kept');
+  assert.deepEqual(read.box, { on: true, colour: '#ffaa00', opacity: 1, padding: 0.4, radius: 0 });
+  assert.deepEqual(read.free, { x: 1, y: 0.3 });
+  assert.equal(read.align, 'centre');
+  assert.deepEqual(rowLook({ id: 'r', text: '', style: 'small', shown: true }), { font: 'inter', size: 0.026, weight: 500, colour: null, upper: false });
+  assert.equal(cleanBox(null).on, false);
+  // A drop near a nine point snaps to it; elsewhere it stays where it was let go.
+  const half = { w: 0.1, h: 0.05 };
+  const corner = ninePointCentre('bottom-right', half, 0.04);
+  assert.deepEqual(placeDrop(corner.x - 0.01, corner.y + 0.01, half, 0.04), { at: 'bottom-right', free: null });
+  assert.deepEqual(placeDrop(0.3, 0.62, half, 0.04), { at: 'left', free: { x: 0.3, y: 0.62 } });
 });

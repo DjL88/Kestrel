@@ -10,7 +10,8 @@
  * Jobs wait in a priority queue: a render is never served behind an analyse or an export, and the newest render for a
  * photo replaces an older one still waiting (that one is answered 'superseded', so nobody waits for ever).
  *
- * - analyse: takes the full-size 16-bit picture (handed over, or a picture file it decodes itself), keeps a 2560 px
+ * - analyse: takes the 16-bit picture (handed over: a RAW's half-size develop, or its full develop where the half one
+ *   would be shorter than the working copy; or a picture file it decodes itself), keeps a 2560 px
  *   working copy, lets the full-size picture go, finds the subject on a 1024 px 8-bit copy (classical, no model; or the
  *   outline the background pipeline drew with the optional SAM 2.1 pack, its edge tied to this copy again), runs the
  *   automatic edit on the same copy, and renders before / after (same 16-bit maths as the export) and the mask overlay.
@@ -24,13 +25,14 @@
  */
 import { DEFAULT_EDIT, type PhotoEdit } from '../../core/photoEdits';
 import {
-  encodeTiff16, finishStageRgb16, frameAndEditRgb16, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type Rgb16Image,
+  encodeTiff16, finishStageRgb16, frameAndEditRgb16Threaded, master16Blocker, parseRgb16, rgb16ToRgba, shrinkRgb16, type DenoiseThreads, type Rgb16Image,
 } from '../../core/master16';
 import { keepStage, renderWorking, renderWorkingSplit, stageOf, type StageCache } from './stagedRender';
 import { TonePool, tonePoolSize } from './tonePool';
 import { findSubjectClassical, type SubjectFound } from '../../core/classicalSubject';
 import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/autoDevelop';
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
+import { eyeInSubject } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
@@ -38,10 +40,10 @@ import { LaneQueue, type JobClass } from './scheduler';
 import { makeProxy } from './proxy';
 import { DetailSession, stageFull } from './detailTile';
 import type {
-  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob,
+  AdoptJob, AnalyseJob, DetailOpenJob, DetailTilesJob, EditHostMessage, EditJob, EditReply, EditSource, EncodeJob, ExportJob, ProxyJob, RenderJob, ThreadsJob,
 } from './protocol';
+import { WORKING_EDGE } from './rawSource';
 
-const WORKING_EDGE = 2560;
 const ANALYSIS_EDGE = 1024;
 /** Working copies kept (each about 26 MB at 2560 x 1707): the photos the person is most likely reviewing. */
 const KEEP_WORKING = 6;
@@ -57,13 +59,26 @@ const staged: StageCache = new Map();
 const rendered = new Map<string, { rgba: Uint8ClampedArray<ArrayBuffer>; width: number; height: number }>();
 const proxyAlphas = new Map<string, { id: string; alpha: Uint8Array; key: string }[]>();
 let detail: DetailSession | null = null;
+/** The unstaged full-size develop behind `detail`, when there is room for it: a stage change needs no new develop. */
+let detailSource: { id: string; picture: Rgb16Image } | null = null;
+/**
+ * The photo whose 100% develop is decoding or staging, and whether a forget has let it go meanwhile. The threaded stage
+ * waits on its helpers, so forgets are taken in while it runs: a cancelled develop then keeps nothing, because the page
+ * has already let the full-size lock go and another full-size picture may be on its way.
+ */
+let opening: { id: string; dropped: boolean } | null = null;
 /**
  * Helper threads for the release-to-exact render's whole-photo tone pass (about 1 s of one core on a 2560 px working
- * copy): each pixel is toned on its own, so it is split into bands and toned at once on every spare core, with the
- * same code, so the pixels are the same. Made on the first render; any helper that fails is done here instead.
+ * copy): each pixel is toned on its own, so it is split into bands and toned at once on the lane's share of the
+ * foreground cores, with the same code, so the pixels are the same. Made on the first render; any helper that fails is
+ * done here instead. The engine sends the share from the core budget ('threads'); until then, editing alone.
  */
 const tonePool = new TonePool(tonePoolSize(typeof navigator === 'undefined' ? 1 : navigator.hardwareConcurrency),
   () => new Worker(new URL('./toneWorker.ts', import.meta.url), { type: 'module', name: 'inflight-v3-tone' }));
+/** False where a worker started from here cannot load (the page says so first, EditHostMessage): no helpers are asked for. */
+let nestedWorkers = true;
+/** The own denoise's tiles for the export and the 100% develop go to the tone helpers (tonePool.ts `denoiseTiles`). */
+const denoiseThreads: DenoiseThreads = () => (nestedWorkers ? tonePool.denoiseTiles() : Promise.resolve(null));
 
 function post(reply: EditReply, transfer: Transferable[] = []) {
   self.postMessage(reply, transfer);
@@ -107,15 +122,18 @@ async function maskOverlay(rgba: Uint8ClampedArray, width: number, height: numbe
   return encodeRgba(out, width, height, 'image/jpeg', 0.85);
 }
 
-function subjectSummary(found: AutoSubject | null): V3SubjectResult | null {
+/** The subject for the review screen, with the likely eye inside it (model-free, for Zoom to eye). */
+function subjectSummary(found: AutoSubject | null, rgba: Uint8ClampedArray, width: number, height: number): V3SubjectResult | null {
   if (!found) return null;
-  return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage };
+  const eye = eyeInSubject(rgba, width, height, found);
+  return { grid: found.grid, box: found.box, confidence: found.confidence, method: found.method, coverage: found.coverage, eye };
 }
 
 async function analyse(job: AnalyseJob) {
   post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
   let full: Rgb16Image | null = await openFull(job.source);
-  const pixels = { width: full.width, height: full.height };
+  // The original's size: a RAW's half-size develop is not it (the engine sends the full develop's size with it).
+  const pixels = job.pixels ?? { width: full.width, height: full.height };
   const work = shrinkRgb16(full, WORKING_EDGE);
   full = null; // the full-size picture goes now; only the working copy is kept
   staged.delete(job.id);
@@ -148,7 +166,7 @@ async function analyse(job: AnalyseJob) {
   const result = autoDevelop({ rgba, width: small.width, height: small.height, iso: job.iso, subject: found });
   const auto: V3AutoResult = {
     recipe: result.recipe, steps: result.steps, verdict: result.verdict, reason: result.reason,
-    subject: subjectSummary(found), denoise: result.denoise,
+    subject: subjectSummary(found, rgba, small.width, small.height), denoise: result.denoise,
   };
   const recipe = job.recipe ?? recipeAtStrength(result.recipe, job.strength);
 
@@ -222,13 +240,40 @@ async function proxy(job: ProxyJob) {
   }, [bitmap, ...maskAlphas.map((m) => m.alpha.buffer as ArrayBuffer)]);
 }
 
+/**
+ * Whether the unstaged full-size picture can be kept beside the stage (about 270 MB more for a 45 MP frame), so a
+ * Noise or Heal change stages again without a second develop: only when the engine says the device has room (it
+ * reported 8 GB or more; unknown is not room) and the frame is at most about 70 MP.
+ */
+function roomForUnstaged(picture: Rgb16Image, asked: boolean | undefined): boolean {
+  return asked === true && picture.width * picture.height * 6 <= 420 * 1024 * 1024;
+}
+
 async function detailOpen(job: DetailOpenJob) {
-  detail = null; // one full-size picture at a time
+  const mine = (opening = { id: job.id, dropped: false });
   const started = performance.now();
-  post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
-  const full = await openFull(job.source);
+  let full: Rgb16Image;
+  if (job.source) {
+    detail = null; // one full-size picture at a time
+    detailSource = null;
+    post({ type: 'progress', job: job.job, step: 'decoding', progress: 0.1 });
+    full = await openFull(job.source);
+    if (roomForUnstaged(full, job.keepSource)) detailSource = { id: job.id, picture: { width: full.width, height: full.height, data: full.data.slice() } };
+  } else {
+    // Stage again from the kept full-size picture: no develop.
+    if (!detailSource || detailSource.id !== job.id) { opening = null; post({ type: 'missing', job: job.job, id: job.id }); return; }
+    detail = null;
+    const kept = detailSource.picture;
+    full = { width: kept.width, height: kept.height, data: kept.data.slice() };
+  }
   post({ type: 'progress', job: job.job, step: 'staging', progress: 0.4 });
-  const key = stageFull(full, job.recipe);
+  const key = await stageFull(full, job.recipe, denoiseThreads);
+  opening = null;
+  if (mine.dropped) {
+    if (detailSource?.id === job.id) detailSource = null;
+    post({ type: 'superseded', job: job.job });
+    return;
+  }
   detail = new DetailSession(job.id, full, key);
   post({ type: 'detail-ready', job: job.job, id: job.id, width: full.width, height: full.height, ms: performance.now() - started });
 }
@@ -250,7 +295,8 @@ async function exportOne(job: ExportJob) {
   let picture: Rgb16Image | null = await openFull(job.source);
   post({ type: 'progress', job: job.job, step: 'rendering', progress: 0.3 });
   // One frame and edit of the whole picture; every format is cut from it (formatsRender.ts), so all match the review.
-  picture = frameAndEditRgb16(picture, 0, job.recipe, job.framing);
+  // The own denoise's tiles go to the tone helpers too (tonePool.ts `denoiseTiles`): the same pixels, on every spare core.
+  picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, denoiseThreads);
   const quality = Math.min(1, Math.max(0.5, job.quality));
   const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
     ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));
@@ -271,6 +317,7 @@ async function run(job: Queueable, waitedMs: number) {
     post({ type: 'started', job: job.job, waitedMs });
     if (job.type === 'analyse') await analyse(job);
     else if (job.type === 'adopt') adopt(job);
+    else if (job.type === 'outline') await outline(job);
     else if (job.type === 'render') await render(job);
     else if (job.type === 'encode') await encode(job);
     else if (job.type === 'proxy') await proxy(job);
@@ -281,6 +328,28 @@ async function run(job: Queueable, waitedMs: number) {
     const message = error instanceof Error && /^(msg|problem)[A-Z]/.test(error.message) ? error.message : 'msgEditFailed';
     post({ type: 'error', job: job.job, message });
   }
+}
+
+/**
+ * A late subject outline (protocol.ts OutlineJob): the subject found again on the kept working copy, exactly as
+ * `analyse` finds it when the outline is in (classical first, then the outline checked against it). The automatic
+ * recipe is not worked out again here; the engine decides whether and how the new subject is used.
+ */
+async function outline(job: Extract<EditJob, { type: 'outline' }>) {
+  const work = working.get(job.id);
+  if (!work) { post({ type: 'missing', job: job.job, id: job.id }); return; }
+  const small = shrinkRgb16(work, ANALYSIS_EDGE);
+  const rgba = rgb16ToRgba(small);
+  let classical: SubjectFound | null = null;
+  try { classical = findSubjectClassical({ rgba, width: small.width, height: small.height, focusBox: job.focusBox }); } catch { classical = null; }
+  const outlined = subjectFromOutline(job.outline, rgba, small.width, small.height, classical);
+  if (!outlined || outlined.method !== 'sam2.1' || outlined.confidence === 'low') {
+    post({ type: 'outlined', job: job.job, id: job.id, subject: null, mask: null });
+    return;
+  }
+  const found: AutoSubject = { grid: outlined.grid, weights: outlined.weights, box: outlined.box, confidence: outlined.confidence, coverage: outlined.coverage, method: 'subject-outline' };
+  const mask = await maskOverlay(rgba, small.width, small.height, outlined.weights);
+  post({ type: 'outlined', job: job.job, id: job.id, subject: subjectSummary(found, rgba, small.width, small.height), mask });
 }
 
 const queue = new LaneQueue<Queueable>();
@@ -297,19 +366,28 @@ async function pump() {
 }
 
 function forget(job: Extract<EditJob, { type: 'forget' }>) {
-  if (job.detailOnly) { if (!job.id || detail?.id === job.id) detail = null; return; }
+  if (job.detailOnly && job.sourceOnly) { if (!job.id || detailSource?.id === job.id) detailSource = null; return; }
+  if (opening && (!job.id || opening.id === job.id)) opening.dropped = true; // a 100% develop still running keeps nothing
+  if (job.detailOnly) {
+    if (!job.id || detail?.id === job.id) detail = null;
+    if (!job.id || detailSource?.id === job.id) detailSource = null;
+    return;
+  }
   if (job.id) {
     working.delete(job.id); staged.delete(job.id); rendered.delete(job.id); proxyAlphas.delete(job.id);
     if (detail?.id === job.id) detail = null;
+    if (detailSource?.id === job.id) detailSource = null;
     for (const dropped of queue.drop(job.id)) post({ type: 'superseded', job: dropped.job });
   } else {
-    working.clear(); staged.clear(); rendered.clear(); proxyAlphas.clear(); detail = null;
+    working.clear(); staged.clear(); rendered.clear(); proxyAlphas.clear(); detail = null; detailSource = null;
     for (const dropped of queue.drop()) post({ type: 'superseded', job: dropped.job });
   }
 }
 
-self.onmessage = (event: MessageEvent<EditJob>) => {
+self.onmessage = (event: MessageEvent<EditJob | ThreadsJob | EditHostMessage>) => {
   const job = event.data;
+  if (job.type === 'threads') { tonePool.resize(job.toneHelpers); return; }
+  if (job.type === 'host') { nestedWorkers = job.nestedWorkers; return; }
   if (job.type === 'forget') { forget(job); return; }
   for (const dropped of queue.push(job, classOf(job), photoOf(job), performance.now())) post({ type: 'superseded', job: dropped.job });
   void pump();

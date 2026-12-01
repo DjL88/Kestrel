@@ -84,6 +84,11 @@ function WhatItDid({ photo }: { photo: V3Photo }) {
         <Icon name="mask" size={14} /><span>{method}</span>
         {trusted && <span className="v3-muted"> · {say('subjectSure', { level })} · {say('subjectCoverage', { percent: Math.max(1, Math.round(subject.coverage * 100)) })}</span>}
       </p>
+      {photo.found?.analysedIn && (
+        <p className="v3-muted" data-testid="v3-analysed-in" data-place={photo.found.analysedIn}>
+          {photo.found.analysedIn === 'cloud' ? T.analysedCloud : photo.found.analysedIn === 'both' ? T.analysedBoth : T.analysedDevice}
+        </p>
+      )}
     </>
   );
 }

@@ -90,11 +90,17 @@ impl Look {
 /// fine texture more (Nikon Z bodies: capture blur 0.9 px with a texture push).
 pub const LOOK_VERSION: u32 = 7;
 
-/// How capture sharpening restores this file: the blur it undoes, in pixels of the picture being refined (half for the
-/// half-size develop), and how much further it pushes fine texture (`capture_texture_boost`).
+/// The capture blur the half-size develop undoes, as a share of the full-size one (in full-size pixels it would be 0.5).
+/// Taking each 2 x 2 block as one pixel adds its own blur, about 0.3 half-size pixels, on top of the lens's. Chosen with
+/// examples/half_develop_report.rs against the full develop shrunk by half on the CC0 samples: 0.5 left the Nikon Z 8's
+/// finest detail at 0.89 of it; 0.6 gives 1.00 (Sony A7 IV 0.96 to 1.01, Canon EOS R5 1.20 to 1.22); 0.7 overshoots (1.05).
+const HALF_CAPTURE_SCALE: f32 = 0.6;
+
+/// How capture sharpening restores this file: the blur it undoes, in pixels of the picture being refined (smaller for the
+/// half-size develop, `HALF_CAPTURE_SCALE`), and how much further it pushes fine texture (`capture_texture_boost`).
 fn capture_for(raw: &RawImage, look: &Look, half: bool) -> Capture {
     let sigma = if look.capture_sigma > 0.0 { look.capture_sigma } else { capture_sigma(&raw.camera.make, &raw.camera.model) };
-    Capture { sigma: sigma * if half { 0.5 } else { 1.0 }, texture_boost: capture_texture_boost(&raw.camera.make, &raw.camera.model) }
+    Capture { sigma: sigma * if half { HALF_CAPTURE_SCALE } else { 1.0 }, texture_boost: capture_texture_boost(&raw.camera.make, &raw.camera.model), colour_step: if half { 1 } else { 2 } }
 }
 
 /// A missing as-shot white balance may be rendered neutral, but malformed supplied
@@ -528,14 +534,18 @@ fn develop_in_strips(raw: &RawImage, look: &Look, plan: &StripPlan) -> ImageBuff
     ImageBuffer::from_raw(width as u32, height as u32, out).expect("buffer sized to the picture")
 }
 
-// ---- Half size, for the screen ---------------------------------------------------------------------------------
+// ---- Half size, for the screen and for editing copies -----------------------------------------------------------
 //
-// The background develop after import only feeds a screen-size review copy (at most 2,200 px) and a thumbnail, so
-// developing all 45 megapixels and throwing them away cost a Nikon Z 8 frame about 24 s on a 16-thread laptop and over
-// 100 s on one thread (the browser). Each 2 x 2 Bayer block holds one red, two green and one blue photosite: taking
-// them as one RGB pixel (dcraw's "half size") needs no demosaic and gives a picture a quarter the size, still about
-// 4,100 px wide. Every later step is the same as the full develop (white balance, highlights, camera matrix, tone,
-// refine), so the colours match; only fine detail is less. Full-size develops (editing, export) are unchanged.
+// The background develop after import only feeds a screen-size review copy (at most 2,200 px) and a thumbnail, and the
+// editor's working copy is 2,560 px, so developing all 45 megapixels and throwing them away cost a Nikon Z 8 frame about
+// 24 s on a 16-thread laptop and over 100 s on one thread (the browser). Each 2 x 2 Bayer block holds one red, two green
+// and one blue photosite: taking them as one RGB pixel (dcraw's "half size", red and blue read at the block's centre)
+// needs no demosaic and gives a picture a quarter the size, still about 4,100 px wide. Every later step is the same as
+// the full develop (white balance, highlights, camera matrix, tone, lens geometry, refine, the camera's look), set for
+// this size where it works in pixels: colour noise reduction over the same area of the scene (`Capture::colour_step`)
+// and capture sharpening for the binned blur (`HALF_CAPTURE_SCALE`). Noise is read from this picture itself, so the
+// lower noise of binned blocks is what colour and luminance noise reduction see. Tests (`half_develop` below) hold it to
+// the full develop shrunk by half. Full-size develops (detail views, export) are unchanged.
 
 /// The developed picture at half the sensor's width and height, for the screen. Falls back to the full develop for
 /// sensors the strip path doesn't cover (X-Trans, four-colour, monochrome, Fuji rotation).
@@ -565,6 +575,22 @@ fn develop_half_unrefined(raw: &RawImage, look: &Look) -> Option<ImageBuffer<Rgb
         let v = samples[y * raw.width + x] as f32 - black[i];
         if v.is_sign_negative() { 0.0 } else { v / (white[i] - black[i]) }
     };
+    // Red and blue read at the block's centre, not at their own site. Their one site per block sits half a sensor pixel
+    // off the centre in opposite directions, so taken as they are, red and blue edges landed 0.7 px apart (full size)
+    // and every fine edge got a colour fringe the full develop doesn't have (Sony A7 IV sample, dense foliage: ΔE 3.9 per
+    // pixel against the full develop shrunk). Bilinear between the four nearest sites of that colour (weights 9, 3, 3, 1
+    // over 16) puts them where the green pair already is. Sites outside the picture's area fall back to the nearer one.
+    let (x_end, y_end) = (left + 2 * width, top + 2 * height);
+    let centred = |sx: usize, sy: usize, dx: usize, dy: usize| -> f32 {
+        // The centre is half a pixel forward of a site at offset 0 in its block and half a pixel back from one at offset
+        // 1, so the second site along each axis is the same colour's next site beyond the centre: 2 forward or 2 back.
+        let beyond = |s: usize, offset: usize, start: usize, end: usize| -> usize {
+            let o = if offset == 0 { Some(s + 2) } else { s.checked_sub(2) };
+            o.filter(|&o| o >= start && o < end).unwrap_or(s)
+        };
+        let (ox, oy) = (beyond(sx, dx, left, x_end), beyond(sy, dy, top, y_end));
+        (9.0 * site(sx, sy) + 3.0 * site(ox, sy) + 3.0 * site(sx, oy) + site(ox, oy)) / 16.0
+    };
     let transform = PixelTransform::new(raw, look);
     let mut out: Vec<u16> = vec![0; width * height * 3];
     out.par_chunks_mut(width * 3).enumerate().for_each(|(row, dst)| {
@@ -574,7 +600,8 @@ fn develop_half_unrefined(raw: &RawImage, look: &Look) -> Option<ImageBuffer<Rgb
             let x = left + col * 2;
             let mut sum = [0f32; 3];
             for (dy, dx) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
-                sum[plan.cfa.color_at(y + dy, x + dx)] += site(x + dx, y + dy);
+                let c = plan.cfa.color_at(y + dy, x + dx);
+                sum[c] += if c == 1 { site(x + dx, y + dy) } else { centred(x + dx, y + dy, dx, dy) };
             }
             *pixel = [sum[0], sum[1] * 0.5, sum[2]];
         }
@@ -810,10 +837,20 @@ fn median3(src: &[f32], w: usize, h: usize) -> Vec<f32> {
             let cols = [x.saturating_sub(1), x, (x + 1).min(w - 1)];
             let mut v = [0f32; 9];
             for (k, (yy, xx)) in rows.iter().flat_map(|&yy| cols.iter().map(move |&xx| (yy, xx))).enumerate() { v[k] = src[yy * w + xx]; }
-            *slot = *v.select_nth_unstable_by(4, f32::total_cmp).1;
+            *slot = median9(v);
         }
     });
     out
+}
+
+/// The median of nine values by a fixed sorting network (Paeth's, as in Devillard's opt_med9): the same value a sort
+/// gives, without the general-purpose selection's branches. It runs on every pixel of two planes in colour noise
+/// reduction (single-threaded, Nikon Z 8 sample at half size: the colour step went from about 5.3 s to 3.6 s).
+fn median9(mut p: [f32; 9]) -> f32 {
+    let mut s = |a: usize, b: usize| if p[a] > p[b] { p.swap(a, b) };
+    s(1, 2); s(4, 5); s(7, 8); s(0, 1); s(3, 4); s(6, 7); s(1, 2); s(4, 5); s(7, 8);
+    s(0, 3); s(5, 8); s(4, 7); s(3, 6); s(1, 4); s(2, 5); s(4, 7); s(4, 2); s(6, 4); s(4, 2);
+    p[4]
 }
 
 /// A half-size plane read at full-size pixel (x, y), bilinear between half-size pixel centres.
@@ -852,20 +889,22 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
     let luma: Vec<f32> = (0..w * h).into_par_iter().map(|i| { let p = px(i); R709 * p[0] + G709 * p[1] + B709 * p[2] }).collect();
 
     // Half-resolution planes for the guided filter.
-    let (hw, hh) = (w / 2, h / 2);
+    let step = capture.colour_step.clamp(1, 2);
+    let (hw, hh) = (w / step, h / step);
     let mut yh = vec![0f32; hw * hh];
     let mut cbh = vec![0f32; hw * hh];
     let mut crh = vec![0f32; hw * hh];
     yh.par_chunks_mut(hw).zip(cbh.par_chunks_mut(hw)).zip(crh.par_chunks_mut(hw)).enumerate().for_each(|(y, ((yr, cbr), crr))| {
         for x in 0..hw {
             let (mut sy, mut sb, mut sr) = (0f32, 0f32, 0f32);
-            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
-                let i = (2 * y + dy) * w + 2 * x + dx;
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)].into_iter().filter(|&(dx, dy)| dx < step && dy < step) {
+                let i = (step * y + dy) * w + step * x + dx;
                 let p = px(i);
                 let l = luma[i];
                 sy += l; sb += p[2] - l; sr += p[0] - l;
             }
-            yr[x] = sy / 4.0; cbr[x] = sb / 4.0; crr[x] = sr / 4.0;
+            let n = (step * step) as f32;
+            yr[x] = sy / n; cbr[x] = sb / n; crr[x] = sr / n;
         }
     });
     let denoise = look.chroma_denoise > 0.0;
@@ -891,7 +930,8 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
         colour_kept(&yh, &taken, hw, hh, |mean| CHROMA_NOISE_MARGIN * look.chroma_denoise * profile_at(&colour_noise, mean))
     });
 
-    let at = |plane: &[f32], x: usize, y: usize| plane[(y / 2).min(hh - 1) * hw + (x / 2).min(hw - 1)];
+    let at = |plane: &[f32], x: usize, y: usize| plane[(y / step).min(hh - 1) * hw + (x / step).min(hw - 1)];
+    let between = |plane: &[f32], x: usize, y: usize| if step == 1 { at(plane, x, y) } else { bilinear_half(plane, hw, hh, x, y) };
     let sharpening = (look.sharpen > 0.0 || look.flat_smoothing > 0.0 || look.luma_denoise > 0.0).then(|| CaptureSharpening::new(&luma, w, h, look, capture));
     // Bands of tile rows; inside each, the tiles across run in parallel too. Tiles read only the unchanged luminance,
     // so the result never depends on the order they run in.
@@ -907,8 +947,8 @@ fn refine(rgb: &mut [u16], w: usize, h: usize, look: &Look, capture: Capture) {
                 let o = x * 3;
                 let mut p = [row[o] as f32 / 65535.0, row[o + 1] as f32 / 65535.0, row[o + 2] as f32 / 65535.0];
                 if let (Some(((ab, bb), (ar, br))), Some((kb, kr))) = (&coeffs, &keep) {
-                    let cb = at(ab, x, y) * l + at(bb, x, y) + bilinear_half(kb, hw, hh, x, y);
-                    let cr = at(ar, x, y) * l + at(br, x, y) + bilinear_half(kr, hw, hh, x, y);
+                    let cb = at(ab, x, y) * l + at(bb, x, y) + between(kb, x, y);
+                    let cr = at(ar, x, y) * l + at(br, x, y) + between(kr, x, y);
                     let r = l + cr;
                     let b = l + cb;
                     let g = (l - R709 * r - B709 * b) / G709;
@@ -1022,7 +1062,16 @@ pub fn capture_texture_boost(make: &str, model: &str) -> f32 {
 
 /// How capture sharpening restores a picture: the blur it undoes (Gaussian sigma, px) and the texture push.
 #[derive(Clone, Copy, Debug)]
-struct Capture { sigma: f32, texture_boost: f32 }
+struct Capture {
+    sigma: f32,
+    texture_boost: f32,
+    /// The colour noise reduction's planes are this many pixels of the picture across: 2 at full size (half-resolution
+    /// planes), 1 for the half-size develop, whose pixels already are 2 x 2 sensor blocks. So both smooth colour over the
+    /// same area of the scene, read the same (binned) noise, and agree with each other. Halving again for the half-size
+    /// develop smoothed colour over twice the area: hues of neighbouring leaves ran together (ΔE 1.7 on 8 x 8 blocks
+    /// against the full develop shrunk, on the Nikon Z 8 and Sony A7 IV samples; 0.9 without colour noise reduction).
+    colour_step: usize,
+}
 
 /// The capture blur sigma for cameras not yet measured.
 const DEFAULT_CAPTURE_SIGMA: f32 = 1.1;
@@ -1124,25 +1173,76 @@ fn local_rms(a: &[f32], b: &[f32], w: usize, h: usize, r: usize) -> Vec<f32> {
 }
 
 /// The least and greatest value of each pixel's (2r + 1) x (2r + 1) neighbourhood, edges clamped. Separable.
+///
+/// Van Herk / Gil-Werman: about three comparisons per pixel per pass whatever the radius, instead of 2r + 1, and the
+/// vertical pass works on whole rows so it vectorises. Min and max are exact, so the result is identical, value for
+/// value, to scanning every neighbour (`local_min_max_scan` in the tests). It was the single largest cost of the
+/// full-size develop in the browser (about 17 % of a 45 MP Z 8 develop, measured 30 Nov 2026).
 fn local_min_max(l: &[f32], w: usize, h: usize, r: usize) -> (Vec<f32>, Vec<f32>) {
+    if w == 0 || h == 0 { return (Vec::new(), Vec::new()); }
+    let k = 2 * r + 1;
+    // Horizontal: each row padded by r on both sides (+inf for the min, -inf for the max), block prefix g and suffix
+    // h of length k; the window [x, x + 2r] of the padded row is min(h[x], g[x + 2r]).
     let (mut lo, mut hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
+    let n = w + 2 * r;
+    let (mut gl, mut hl, mut gh, mut hh) = (vec![0f32; n], vec![0f32; n], vec![0f32; n], vec![0f32; n]);
+    let at = |row: &[f32], i: usize, pad: f32| if i < r || i >= r + w { pad } else { row[i - r] };
     for y in 0..h {
         let row = &l[y * w..(y + 1) * w];
+        for i in 0..n {
+            let (vl, vh) = (at(row, i, f32::MAX), at(row, i, f32::MIN));
+            if i % k == 0 { gl[i] = vl; gh[i] = vh; } else { gl[i] = gl[i - 1].min(vl); gh[i] = gh[i - 1].max(vh); }
+        }
+        for i in (0..n).rev() {
+            let (vl, vh) = (at(row, i, f32::MAX), at(row, i, f32::MIN));
+            if i % k == k - 1 || i == n - 1 { hl[i] = vl; hh[i] = vh; } else { hl[i] = hl[i + 1].min(vl); hh[i] = hh[i + 1].max(vh); }
+        }
         for x in 0..w {
-            let part = &row[x.saturating_sub(r)..=(x + r).min(w - 1)];
-            lo[y * w + x] = part.iter().copied().fold(f32::MAX, f32::min);
-            hi[y * w + x] = part.iter().copied().fold(f32::MIN, f32::max);
+            lo[y * w + x] = hl[x].min(gl[x + 2 * r]);
+            hi[y * w + x] = hh[x].max(gh[x + 2 * r]);
+        }
+    }
+    // Vertical: the same on whole rows (padded rows of +inf / -inf are never stored: a missing row is skipped).
+    let m = h + 2 * r;
+    let (mut gl, mut hl, mut gh, mut hh) = (vec![0f32; m * w], vec![0f32; m * w], vec![0f32; m * w], vec![0f32; m * w]);
+    let real = |i: usize| i >= r && i < r + h;
+    for i in 0..m {
+        let (dst_l, dst_h) = (i * w, i * w);
+        if i % k == 0 {
+            if real(i) { gl[dst_l..dst_l + w].copy_from_slice(&lo[(i - r) * w..(i - r + 1) * w]); gh[dst_h..dst_h + w].copy_from_slice(&hi[(i - r) * w..(i - r + 1) * w]); }
+            else { gl[dst_l..dst_l + w].fill(f32::MAX); gh[dst_h..dst_h + w].fill(f32::MIN); }
+        } else {
+            let (prev_l, cur_l) = gl.split_at_mut(dst_l);
+            let (prev_h, cur_h) = gh.split_at_mut(dst_h);
+            let (pl, ph) = (&prev_l[dst_l - w..], &prev_h[dst_h - w..]);
+            if real(i) {
+                let (sl, sh) = (&lo[(i - r) * w..(i - r + 1) * w], &hi[(i - r) * w..(i - r + 1) * w]);
+                for ((d, p), s) in cur_l[..w].iter_mut().zip(pl).zip(sl) { *d = p.min(*s); }
+                for ((d, p), s) in cur_h[..w].iter_mut().zip(ph).zip(sh) { *d = p.max(*s); }
+            } else { cur_l[..w].copy_from_slice(pl); cur_h[..w].copy_from_slice(ph); }
+        }
+    }
+    for i in (0..m).rev() {
+        let d = i * w;
+        if i % k == k - 1 || i == m - 1 {
+            if real(i) { hl[d..d + w].copy_from_slice(&lo[(i - r) * w..(i - r + 1) * w]); hh[d..d + w].copy_from_slice(&hi[(i - r) * w..(i - r + 1) * w]); }
+            else { hl[d..d + w].fill(f32::MAX); hh[d..d + w].fill(f32::MIN); }
+        } else {
+            let (cur_l, next_l) = hl.split_at_mut(d + w);
+            let (cur_h, next_h) = hh.split_at_mut(d + w);
+            let (nl, nh) = (&next_l[..w], &next_h[..w]);
+            if real(i) {
+                let (sl, sh) = (&lo[(i - r) * w..(i - r + 1) * w], &hi[(i - r) * w..(i - r + 1) * w]);
+                for ((d, p), s) in cur_l[d..].iter_mut().zip(nl).zip(sl) { *d = p.min(*s); }
+                for ((d, p), s) in cur_h[d..].iter_mut().zip(nh).zip(sh) { *d = p.max(*s); }
+            } else { cur_l[d..].copy_from_slice(nl); cur_h[d..].copy_from_slice(nh); }
         }
     }
     let (mut out_lo, mut out_hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
     for y in 0..h {
-        let (a, b) = (y.saturating_sub(r), (y + r).min(h - 1));
-        out_lo[y * w..(y + 1) * w].copy_from_slice(&lo[a * w..(a + 1) * w]);
-        out_hi[y * w..(y + 1) * w].copy_from_slice(&hi[a * w..(a + 1) * w]);
-        for yy in a + 1..=b {
-            for (d, s) in out_lo[y * w..(y + 1) * w].iter_mut().zip(&lo[yy * w..(yy + 1) * w]) { *d = d.min(*s); }
-            for (d, s) in out_hi[y * w..(y + 1) * w].iter_mut().zip(&hi[yy * w..(yy + 1) * w]) { *d = d.max(*s); }
-        }
+        let (a, b) = (y * w, (y + 2 * r) * w);
+        for ((o, x), z) in out_lo[y * w..(y + 1) * w].iter_mut().zip(&hl[a..a + w]).zip(&gl[b..b + w]) { *o = x.min(*z); }
+        for ((o, x), z) in out_hi[y * w..(y + 1) * w].iter_mut().zip(&hh[a..a + w]).zip(&gh[b..b + w]) { *o = x.max(*z); }
     }
     (out_lo, out_hi)
 }
@@ -1373,8 +1473,34 @@ pub fn develop_display(raw: &RawImage) -> Result<Option<DynamicImage>, String> {
 mod tests {
     use super::*;
 
+    /// The previous implementation: scan every neighbour. `local_min_max` must match it exactly.
+    fn local_min_max_scan(l: &[f32], w: usize, h: usize, r: usize) -> (Vec<f32>, Vec<f32>) {
+        let (mut lo, mut hi) = (vec![0f32; l.len()], vec![0f32; l.len()]);
+        for y in 0..h {
+            for x in 0..w {
+                let (mut a, mut b) = (f32::MAX, f32::MIN);
+                for yy in y.saturating_sub(r)..=(y + r).min(h - 1) {
+                    for xx in x.saturating_sub(r)..=(x + r).min(w - 1) { a = a.min(l[yy * w + xx]); b = b.max(l[yy * w + xx]); }
+                }
+                lo[y * w + x] = a; hi[y * w + x] = b;
+            }
+        }
+        (lo, hi)
+    }
+
+    #[test]
+    fn local_min_max_matches_a_full_scan_at_every_size_and_radius() {
+        let mut seed = 12345u32;
+        for &(w, h) in &[(1, 1), (1, 7), (7, 1), (2, 3), (5, 5), (9, 4), (17, 13), (64, 33), (3, 40)] {
+            let l: Vec<f32> = (0..w * h).map(|_| { seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345); (seed >> 8) as f32 / 16_777_216.0 }).collect();
+            for r in 0..=6 {
+                assert_eq!(local_min_max(&l, w, h, r), local_min_max_scan(&l, w, h, r), "{w} x {h}, radius {r}");
+            }
+        }
+    }
+
     /// Capture sharpening as on a Nikon Z body, with the 1.1 px blur the test scenes are made with.
-    const TEST_CAPTURE: Capture = Capture { sigma: 1.1, texture_boost: NIKON_Z_TEXTURE_BOOST };
+    const TEST_CAPTURE: Capture = Capture { sigma: 1.1, texture_boost: NIKON_Z_TEXTURE_BOOST, colour_step: 2 };
 
         #[test]
     fn as_shot_white_reads_daylight_and_tungsten_from_xyz() {
@@ -1407,6 +1533,17 @@ mod tests {
             assert!(validated_wb(wb).is_err(), "{wb:?}");
         }
         assert_eq!(validated_wb([2.0, 1.0, 1.5, 1.0]).unwrap(), [2.0, 1.0, 1.5]);
+    }
+
+    #[test]
+    fn the_nine_value_median_is_the_sorted_middle() {
+        let mut seed = 0x1234_5678_u32;
+        for _ in 0..20000 {
+            let v: [f32; 9] = std::array::from_fn(|_| { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; (seed % 7) as f32 - 3.0 + (seed % 1000) as f32 * 1e-3 });
+            let mut sorted = v;
+            sorted.sort_by(f32::total_cmp);
+            assert_eq!(median9(v), sorted[4], "{v:?}");
+        }
     }
 
     #[test]
@@ -2248,5 +2385,182 @@ mod timing {
             let size = jpeg.as_ref().ok().and_then(|j| image::load_from_memory(j).ok()).map(|i| (i.width(), i.height()));
             println!("{:?} | {ms} ms | {:?}", entry.file_name(), size);
         }
+    }
+}
+
+/// The half-size develop against the full one shrunk by half (2 x 2 box average): same colour and tone, comparable detail
+/// and noise. The editor's working copy can be developed at half size (`develop::develop_rgb16_half`) and shrunk
+/// further, so it must look like the full develop shrunk, not like a different develop.
+#[cfg(test)]
+mod half_develop {
+    use super::*;
+
+    type Img16 = ImageBuffer<Rgb<u16>, Vec<u16>>;
+
+    /// The full develop shrunk to the half develop's size, averaging each 2 x 2 block.
+    fn shrink(full: &Img16, w: u32, h: u32) -> Img16 {
+        ImageBuffer::from_fn(w, h, |x, y| {
+            let at = |dx: u32, dy: u32| full.get_pixel((2 * x + dx).min(full.width() - 1), (2 * y + dy).min(full.height() - 1)).0;
+            let (a, b, c, d) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));
+            // Averaged in linear light, as the half-size develop's 2 x 2 blocks are (averaging display values would darken
+            // fine texture and noise and read as a tone difference).
+            Rgb([0, 1, 2].map(|i| {
+                let mean = [a[i], b[i], c[i], d[i]].iter().map(|&v| srgb_to_linear(v as f32 / 65535.0)).sum::<f32>() / 4.0;
+                (linear_to_srgb(mean).clamp(0.0, 1.0) * 65535.0 + 0.5) as u16
+            }))
+        })
+    }
+
+    fn lab(p: [f32; 3]) -> [f32; 3] {
+        let lin = p.map(srgb_to_linear);
+        let x = (0.4124 * lin[0] + 0.3576 * lin[1] + 0.1805 * lin[2]) / 0.95047;
+        let y = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+        let z = (0.0193 * lin[0] + 0.1192 * lin[1] + 0.9505 * lin[2]) / 1.08883;
+        let f = |t: f32| if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 };
+        [116.0 * f(y) - 16.0, 500.0 * (f(x) - f(y)), 200.0 * (f(y) - f(z))]
+    }
+
+    fn delta_e(a: [f32; 3], b: [f32; 3]) -> f32 {
+        let (la, lb) = (lab(a), lab(b));
+        ((la[0] - lb[0]).powi(2) + (la[1] - lb[1]).powi(2) + (la[2] - lb[2]).powi(2)).sqrt()
+    }
+
+    /// Luminance minus its sigma-1 Gaussian blur.
+    fn fine_band(l: &[f32], w: usize, h: usize) -> Vec<f32> {
+        let k = gaussian_kernel(1.0);
+        let (mut tmp, mut smooth) = (Vec::new(), Vec::new());
+        blur_plane(l, w, h, &k, &mut tmp, &mut smooth);
+        l.iter().zip(&smooth).map(|(a, b)| a - b).collect()
+    }
+
+    #[derive(Debug)]
+    #[allow(dead_code)] // read through Debug in the messages
+    pub(super) struct Agreement {
+        /// CIE ΔE76 on 8 x 8 block means (colour and tone, not detail): mean and 95th percentile.
+        pub block_de: (f32, f32),
+        /// Per-pixel ΔE76, mean.
+        pub pixel_de: f32,
+        /// Finest-band RMS, half over shrunk full, on the most detailed tenth of 32 x 32 blocks, and on the quietest fifth.
+        pub detail: f32,
+        pub noise: f32,
+    }
+
+    pub(super) fn agreement(half: &Img16, full: &Img16) -> Agreement {
+        let reference = shrink(full, half.width(), half.height());
+        let (w, h) = (half.width() as usize, half.height() as usize);
+        let px = |img: &Img16, i: usize| { let s = &img.as_raw()[i * 3..i * 3 + 3]; [s[0] as f32 / 65535.0, s[1] as f32 / 65535.0, s[2] as f32 / 65535.0] };
+        let pixel_de = (0..w * h).step_by(7).map(|i| delta_e(px(half, i), px(&reference, i))).sum::<f32>() / (w * h).div_ceil(7) as f32;
+        let block = |img: &Img16, bx: usize, by: usize| {
+            let mut s = [0f32; 3];
+            for y in by * 8..by * 8 + 8 { for x in bx * 8..bx * 8 + 8 { let p = px(img, y * w + x); for c in 0..3 { s[c] += p[c] / 64.0; } } }
+            s
+        };
+        let mut block_de: Vec<f32> = (0..h / 8).flat_map(|by| (0..w / 8).map(move |bx| (bx, by))).map(|(bx, by)| delta_e(block(half, bx, by), block(&reference, bx, by))).collect();
+        block_de.sort_by(f32::total_cmp);
+        let block_de = (block_de.iter().sum::<f32>() / block_de.len() as f32, block_de[block_de.len() * 95 / 100]);
+        let luma = |img: &Img16| -> Vec<f32> { (0..w * h).map(|i| { let p = px(img, i); R709 * p[0] + G709 * p[1] + B709 * p[2] }).collect() };
+        let (fo, fr) = (fine_band(&luma(half), w, h), fine_band(&luma(&reference), w, h));
+        let b = 32;
+        let mut blocks: Vec<(f32, f32)> = (0..h / b).flat_map(|by| (0..w / b).map(move |bx| (bx, by))).map(|(bx, by)| {
+            let (mut so, mut sr) = (0f32, 0f32);
+            for y in by * b..by * b + b { for x in bx * b..bx * b + b { let i = y * w + x; so += fo[i] * fo[i]; sr += fr[i] * fr[i]; } }
+            (so.sqrt(), sr.sqrt())
+        }).collect();
+        blocks.sort_by(|a, b| a.1.total_cmp(&b.1));
+        let n = blocks.len();
+        let ratio = |s: &[(f32, f32)]| s.iter().map(|p| p.0).sum::<f32>() / s.iter().map(|p| p.1).sum::<f32>().max(1e-9);
+        Agreement { block_de, pixel_de, detail: ratio(&blocks[n - (n / 10).max(1)..]), noise: ratio(&blocks[..(n / 5).max(1)]) }
+    }
+
+    /// A synthetic scene as a Nikon Z 8 Bayer frame (RGGB), as rawler reads it from a DNG: smooth colour gradients,
+    /// saturated discs with sharp edges, fine gratings (periods of 6 to 14 px, so they survive halving) and sensor noise
+    /// (shot noise plus read noise `noise`, in raw levels). No camera data.
+    #[cfg(feature = "nikon-he")]
+    fn scene_raw(width: usize, height: usize, noise: f32) -> RawImage {
+        let (black, white) = (1008f32, 15520f32);
+        let mut seed = 0x9e37_79b9_u32;
+        // A sum of four uniforms: close enough to Gaussian for sensor noise (variance 1/3).
+        let mut gauss = move || (0..4).map(|_| { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; seed as f32 / u32::MAX as f32 }).sum::<f32>() - 2.0;
+        let scene = |x: usize, y: usize| -> [f32; 3] {
+            let (u, v) = (x as f32 / width as f32, y as f32 / height as f32);
+            let mut c = [0.08 + 0.25 * u, 0.12 + 0.2 * v, 0.1 + 0.15 * (1.0 - u)];
+            let discs = [(0.25, 0.3, 0.12, [0.55, 0.08, 0.05]), (0.7, 0.35, 0.1, [0.05, 0.4, 0.08]), (0.45, 0.72, 0.14, [0.06, 0.1, 0.5]), (0.82, 0.75, 0.08, [0.7, 0.6, 0.1])];
+            for (cx, cy, r, colour) in discs {
+                let (dx, dy) = ((u - cx) * width as f32, (v - cy) * height as f32);
+                if (dx * dx + dy * dy).sqrt() / (height as f32) < r { c = colour; }
+            }
+            // Gratings: feathers and leaves in miniature.
+            if u > 0.05 && u < 0.4 && v > 0.55 && v < 0.95 {
+                let t = 0.5 + 0.5 * (x as f32 * std::f32::consts::TAU / (6.0 + 8.0 * v)).sin() * (y as f32 * std::f32::consts::TAU / 9.0).cos();
+                c = c.map(|k| k * (0.6 + 0.8 * t));
+            }
+            c
+        };
+        let pixels = (0..width * height).map(|i| {
+            let (x, y) = (i % width, i / width);
+            let s = scene(x, y);
+            let channel = match (y & 1, x & 1) { (0, 0) => 0, (1, 1) => 2, _ => 1 };
+            let signal = s[channel] * (white - black) * [0.5, 1.0, 0.67][channel];
+            let v = black + signal + gauss() * 1.73 * (noise * noise + signal * 0.5).sqrt();
+            v.clamp(0.0, white) as u16
+        }).collect();
+        let decoded = ticoraw::DecodedRaw {
+            make: "NIKON CORPORATION".into(), model: "NIKON Z 8".into(),
+            image: ticoraw::CfaImage { width, height, pixels },
+            color: ticoraw::ColorInfo { cfa_pattern: [0, 1, 1, 2], black_level: [1008, 1008, 1008, 1008], white_level: 15520,
+                color_matrix: Some([(9000, 10000), (-2000, 10000), (-500, 10000), (-4000, 10000), (12000, 10000), (1500, 10000), (-800, 10000), (2200, 10000), (6000, 10000)]),
+                as_shot_neutral: Some([(1, 2), (1, 1), (2, 3)]) },
+            orientation: 1,
+            crop: None,
+            baseline_exposure: None,
+        };
+        let dng = ticoraw::dng::encode_uncompressed_dng(&decoded).unwrap();
+        crate::nikon_he::decode_sensor(&dng).unwrap().0
+    }
+
+    #[cfg(feature = "nikon-he")]
+    #[test]
+    fn the_half_as_shot_develop_looks_like_the_full_one_shrunk() {
+        // The As shot develop's base (`Look::for_camera_look`: later shoulder, luminance noise reduction), clean and noisy.
+        for noise in [4.0, 60.0] {
+            let raw = scene_raw(1200, 800, noise);
+            let look = Look::for_camera_look();
+            let full = develop_display_rgb16(&raw, &look).unwrap().unwrap();
+            let half = develop_display_rgb16_half(&raw, &look).unwrap().unwrap();
+            assert_eq!(half.dimensions(), (600, 400));
+            let a = agreement(&half, &full);
+            eprintln!("synthetic, read noise {noise}: {a:?}");
+            assert!(a.block_de.0 < 1.0 && a.block_de.1 < 2.5, "read noise {noise}: colour and tone differ: {a:?}");
+            assert!(a.pixel_de < 3.0, "read noise {noise}: pixels differ: {a:?}");
+            assert!((0.8..1.25).contains(&a.detail), "read noise {noise}: detail differs: {a:?}");
+            assert!((0.6..1.4).contains(&a.noise), "read noise {noise}: noise differs: {a:?}");
+        }
+    }
+
+    /// Real files: the CC0 samples (`node scripts/fetch-raw-samples.mjs` puts them in raw-samples/ at the repository root)
+    /// or KESTREL_RAW_SAMPLES. The whole As shot develop, camera look and lens corrections included. Skipped when absent.
+    #[test]
+    fn the_half_as_shot_develop_looks_like_the_full_one_shrunk_on_real_files() {
+        let folder = std::env::var_os("KESTREL_RAW_SAMPLES").map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../raw-samples"));
+        let Ok(entries) = std::fs::read_dir(&folder) else { eprintln!("skipped: no RAW samples"); return };
+        let mut files: Vec<_> = entries.filter_map(|e| e.ok()).map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| ["nef", "cr3", "arw", "pef", "orf", "rw2", "dng"].contains(&e.to_ascii_lowercase().to_str().unwrap_or(""))))
+            .collect();
+        files.sort();
+        let mut compared = 0;
+        for path in files {
+            let bytes = std::fs::read(&path).unwrap();
+            let (Ok(full), Ok(half)) = (crate::develop_rgb16(&bytes), crate::develop_rgb16_half(&bytes)) else { continue };
+            if half.width() * 2 > full.width() + 1 { continue } // not a sensor the half-size path covers
+            let a = agreement(&half, &full);
+            let name = path.file_name().unwrap().to_string_lossy().to_string();
+            eprintln!("{name}: {a:?}");
+            assert!(a.block_de.0 < 1.5 && a.block_de.1 < 3.5, "{name}: colour and tone differ: {a:?}");
+            assert!(a.pixel_de < 3.5, "{name}: pixels differ: {a:?}");
+            assert!((0.85..1.3).contains(&a.detail), "{name}: detail differs: {a:?}");
+            compared += 1;
+        }
+        eprintln!("{compared} real files compared");
     }
 }

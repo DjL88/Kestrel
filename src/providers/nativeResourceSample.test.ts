@@ -47,3 +47,15 @@ test('with a measurement, the scheduler runs a second heavy job beside the first
   release();
   assert.equal(await first.finished, 'done');
 });
+
+test('the desktop app\'s core count and free memory for the V3 core budget; none in a browser or from an older build', async () => {
+  const { nativeMachine } = await import('./nativeResourceSample');
+  assert.deepEqual(await nativeMachine(async () => ({ availableMemoryBytes: 6e9, cores: 10 }), () => true), { freeMemoryBytes: 6e9, cores: 10 });
+  // An older build has no core count; nonsense counts are left out, never guessed.
+  assert.deepEqual(await nativeMachine(async () => ({ availableMemoryBytes: 6e9 }), () => true), { freeMemoryBytes: 6e9, cores: null });
+  for (const cores of [0, -2, 2.5, Number.NaN, null]) {
+    assert.equal((await nativeMachine(async () => ({ availableMemoryBytes: 1, cores }), () => true))?.cores, null, String(cores));
+  }
+  assert.equal(await nativeMachine(async () => ({ availableMemoryBytes: 1, cores: 8 }), () => false), null, 'a browser');
+  assert.equal(await nativeMachine(async () => { throw new Error('unknown command'); }, () => true), null);
+});

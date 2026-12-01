@@ -77,4 +77,9 @@ export const de: AreaTranslation<typeof source> = {
   importTimingsDesc: "Fügt unter Build-Informationen eine Schaltfläche hinzu, die kopiert, wie lange jeder Schritt des letzten Imports gedauert hat. Fotos und Dateinamen sind nicht enthalten.",
   selectSimilarName: "Ähnlichen Bereich auswählen",
   selectSimilarDesc: "Fügt Ähnlichen Bereich auswählen zu Masken hinzu. Ein Tippen wählt angrenzende Pixel ähnlicher Farbe und Helligkeit. Das Motiv wird nicht erkannt.",
+  v3DesktopName: "InFlight V3 öffnen",
+  v3DesktopDesc: "Wenn Sie dies einschalten, öffnet sich InFlight V3, der neue Arbeitsbereich, der noch entsteht, in diesem Fenster. Die Schaltfläche Zurück zu InFlight V2 bringt Sie hierher zurück und schaltet dies aus.",
+  v3DesktopBack: "Zurück zu InFlight V2",
+  v3LinkedProjectsName: "InFlight-V3-Projekte merken sich ihre Fotos",
+  v3LinkedProjectsDesc: "Nur in der Desktop-App. In InFlight V3 hinzugefügte Fotos werden mit ihrem Speicherort verknüpft, sodass ein Projekt sie wieder öffnet und Neu verknüpfen verschobene findet. Jedes Foto wird vollständig aus seinem Ordner gelesen, was langsamer sein kann.",
 };

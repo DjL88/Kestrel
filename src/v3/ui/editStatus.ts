@@ -1,7 +1,40 @@
 /** Words and icons for a pick's edit status and for the picture on screen (always a word with the icon, never colour alone). */
-import type { V3EditState, V3EditStatus, V3Photo } from '../contract';
+import type { V3DetailProgress, V3EditState, V3EditStatus, V3Photo } from '../contract';
 import type { IconName } from './Icons';
-import { T } from './text';
+import { T, say } from './text';
+
+export type DetailWordState = 'waiting' | 'developing' | 'staging' | 'failed';
+
+/**
+ * Full detail for 100%, in words, never a frozen 0% (owner, 30 Nov: "Refining detail · 0%" for minutes): what it waits
+ * for, or how long it has been developing or preparing, or that it failed and the review picture is shown instead.
+ */
+export function detailWords(progress: V3DetailProgress | null | undefined, nowMs: number): { word: string; state: DetailWordState } | null {
+  if (!progress) return null;
+  const seconds = Math.max(0, Math.round((nowMs - (progress.startedAt ?? nowMs)) / 1000));
+  switch (progress.step) {
+    case 'failed':
+      return { word: progress.message === 'msgDetailTimedOut' ? T.detailTimedOut : T.detailFailed, state: 'failed' };
+    case 'waiting':
+      return {
+        word: progress.waitingFor === 'edit' ? T.detailWaitingEdit : progress.waitingFor === 'export' ? T.detailWaitingExport : T.detailWaiting,
+        state: 'waiting',
+      };
+    case 'developing': return { word: say('detailDeveloping', { seconds }), state: 'developing' };
+    case 'staging': return { word: say('detailStaging', { seconds }), state: 'staging' };
+    default: return { word: say('renderDetail', { percent: Math.round((progress.progress ?? 0) * 100) }), state: 'developing' };
+  }
+}
+
+/**
+ * What is on screen when zoomed past what the review picture holds: full detail, or the review picture enlarged (said,
+ * so "From the sensor" is never read as sensor detail on screen). Null at sizes the review picture covers.
+ */
+export function screenWords(input: { zoomedPast: boolean; covered: boolean; reviewEdge: number }): string | null {
+  if (!input.zoomedPast) return null;
+  if (input.covered) return T.screenFullDetail;
+  return say('screenEnlarged', { edge: Math.round(input.reviewEdge) });
+}
 
 export function statusWord(status: V3EditStatus): { word: string; icon: IconName } {
   switch (status) {

@@ -35,6 +35,8 @@ export interface V3Settings {
   overlay: { colour: OverlayColour; style: OverlayStyle };
   gestures: GestureSwitches;
   controls: ControlsProfile;
+  /** Edit my best: Auto edits every pick in the background (on), or edit by hand with Auto per photo (off). Remembered. */
+  autoEditAll: boolean;
 }
 
 export const DEFAULT_SETTINGS: V3Settings = {
@@ -47,6 +49,7 @@ export const DEFAULT_SETTINGS: V3Settings = {
   overlay: { colour: 'copper', style: 'tint' },
   gestures: { swipe: true, pinch: true, doubleTap: true, hold: true },
   controls: DEFAULT_CONTROLS,
+  autoEditAll: true,
 };
 
 const bool = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
@@ -71,6 +74,7 @@ export function sanitiseSettings(raw: unknown): V3Settings {
       doubleTap: bool(gestures.doubleTap, d.gestures.doubleTap), hold: bool(gestures.hold, d.gestures.hold),
     },
     controls: value.controls === undefined ? d.controls : sanitiseControls(value.controls),
+    autoEditAll: bool(value.autoEditAll, d.autoEditAll),
   };
 }
 

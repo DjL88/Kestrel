@@ -1,4 +1,4 @@
-import { previewKey, previewOn, type PreviewId } from '../../core/previewFeatures';
+import { previewKey, previewOn, setPreview, type PreviewId } from '../../core/previewFeatures';
 
 /**
  * This device's own preview switches for the small workflow extras. They are turned on in Settings → Preview features
@@ -34,10 +34,41 @@ export const WORKFLOW_PREVIEW_KEYS = {
   enhanceLoop: previewKey('enhanceLoop'),
   /** Verification chain: specialist proposes, this device confirms, cloud is a quiet third opinion on previews (src/core/verificationTrail.ts). */
   verificationChain: previewKey('verificationChain'),
+  /** Open InFlight V3 (v3.html) in this window, in the desktop app too. V3's Back to InFlight V2 switches it off. */
+  v3Desktop: previewKey('v3Desktop'),
 } satisfies Partial<Record<PreviewId, string>>;
 
 export type WorkflowPreview = keyof typeof WORKFLOW_PREVIEW_KEYS;
 
 export function workflowPreviewOn(name: WorkflowPreview, storage: Pick<Storage, 'getItem'> | null | undefined = typeof localStorage === 'undefined' ? null : localStorage): boolean {
   return previewOn(name, storage);
+}
+
+/** The private preview serves V2 at /V2Proto/ and V3 at /V2Proto/v3 (services/v2proto/server.mjs); everywhere else both are at the root. */
+const underV2Proto = (pathname: string) => pathname === '/V2Proto' || pathname.startsWith('/V2Proto/');
+
+/** Where InFlight V3 is, beside the page at this path. */
+export const v3PageUrl = (pathname: string): string => (underV2Proto(pathname) ? '/V2Proto/v3' : '/v3.html');
+
+/** Where InFlight V2 is, beside the page at this path. */
+export const v2PageUrl = (pathname: string): string => (underV2Proto(pathname) ? '/V2Proto/' : '/');
+
+/** Open InFlight V3 in this window (Settings → Preview features → Open InFlight V3). */
+export function openV3Preview(): void {
+  window.location.assign(v3PageUrl(window.location.pathname));
+}
+
+/**
+ * Where the desktop app should open at start when it is showing V2 at this path: V3's page while Open InFlight V3 is on,
+ * so the choice holds over a restart; null to stay in V2 (switch off, or not the desktop app). V3's Back to InFlight V2
+ * switches it off first, so coming back never bounces to V3 again.
+ */
+export function v3StartPage(pathname: string, desktop: boolean, storage: Pick<Storage, 'getItem'> | null | undefined): string | null {
+  return desktop && workflowPreviewOn('v3Desktop', storage) ? v3PageUrl(pathname) : null;
+}
+
+/** V3's Back to InFlight V2: switch the preview off, so V2's Settings says Off, and go back to V2. */
+export function leaveV3Preview(): void {
+  setPreview('v3Desktop', false);
+  window.location.assign(v2PageUrl(window.location.pathname));
 }

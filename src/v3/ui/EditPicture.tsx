@@ -15,18 +15,21 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import type { SkyClipReport } from '../../core/clippedSky';
 import type { PhotoCheck } from '../../core/photoChecks';
 import type { PhotoEdit } from '../../core/photoEdits';
-import type { V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
+import type { V3DetailProgress, V3Engine, V3Photo, V3PixelRect, V3Proxy } from '../contract';
 import {
   clampCanvasPan, fitRatio, fittedSize, maxScale, navigatorBox, needsDetail, nudgePan, panForNavigator, tileRects, truePercent, visibleRect,
   type Size,
 } from './canvasView';
+import BrandIcon from '../../v2/ui/icons/BrandIcon';
+import { gridLines, type GridMode } from './canvasTools';
 import { CheckOverlay } from './CheckOverlay';
-import { readinessBadge, renderWord } from './editStatus';
+import { detailWords, readinessBadge, renderWord, screenWords } from './editStatus';
 import type { PhotoPen } from './editTabSlots';
 import { Icon } from './Icons';
 import { usePenSurface, type BrushFeel } from './input/pen';
 import { LivePreview } from './live/LivePreview';
 import type { OverlayId } from './overlays';
+import { PixelDebug, editSource, pixelAttrs, upscaleOf, type PixelSize } from './PixelDebug';
 import { PictureFrame, type Zoom } from './PictureFrame';
 import { T, say } from './text';
 
@@ -34,7 +37,7 @@ export interface CanvasGeometry { frame: Size; pixels: Size; ratio: number; cont
 
 export function EditPicture({
   engine, photo, before, onBefore, compare, onCompare, zoom, onZoom, onSwipe, overlay, checks, sky, shapes, draft, panHeld, pen,
-  onGeometry, detailProgress, touchFirst, onProxy, tools,
+  onGeometry, detailProgress, touchFirst, onProxy, tools, grid = 'off', edited = false,
 }: {
   engine: V3Engine;
   photo: V3Photo;
@@ -54,21 +57,34 @@ export function EditPicture({
   panHeld: boolean;
   pen: PhotoPen | null;
   onGeometry: (geometry: CanvasGeometry) => void;
-  detailProgress: number | null;
+  /** Full detail for 100% being made for this photo (or failed), from the snapshot; null when none. */
+  detailProgress: V3DetailProgress | null;
   touchFirst: boolean;
   /** The working-stage proxy, once the live preview has it (the clipped-sky measure reads it). */
   onProxy?: (proxy: V3Proxy | null) => void;
   /** More buttons for the row under the photo (the phone keeps Before, Compare and Zoom in one row). */
   tools?: ReactNode;
+  /** The composition grid over the photo (V2's cycle). */
+  grid?: GridMode;
+  /** The recipe differs from the original look: the frame label says "Edited", else "Original". */
+  edited?: boolean;
 }) {
   const { edit } = photo;
   const after = edit.afterUrl ?? null;
   const beforeUrl = edit.beforeUrl ?? after;
-  const picture = after ?? photo.thumbUrl;
+  // Before the analyse: the camera's mid preview (or the picture at 2,048 px) once made, else the grid thumbnail.
+  const waiting = photo.screenUrl ?? photo.thumbUrl;
+  const picture = after ?? waiting;
   const [natural, setNatural] = useState<Size | null>(null);
   const [frame, setFrame] = useState<Size>({ width: 0, height: 0 });
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   const [live, setLive] = useState<boolean | null>(null);
+  const dpr = useDevicePixelRatio();
+  // What each layer holds, for the pixel readout (data-source on the picture, PixelDebug with ?debug=pixels).
+  const [loaded, setLoaded] = useState<PixelSize & { src: string } | null>(null);
+  const [exactDrawn, setExactDrawn] = useState<PixelSize & { id: string } | null>(null);
+  const [proxySize, setProxySize] = useState<PixelSize | null>(null);
+  const [tileCount, setTileCount] = useState(0);
 
   useEffect(() => setNatural(null), [photo.id]);
   useEffect(() => {
@@ -93,7 +109,24 @@ export function EditPicture({
   const zoomed = zoom.scale > 1.001;
   const percent = truePercent(zoom.scale, ratio);
   const visible = pixels && frame.width > 0 ? visibleRect(frame, pixels, zoom.scale, zoom.pan) : null;
-  const detail = Boolean(pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width) && edit.status === 'ready');
+  // Past what the review picture holds on this screen (device pixels count, useDevicePixelRatio).
+  const zoomedPast = Boolean(zoomed && pixels && natural && needsDetail(zoom.scale, ratio, natural.width, pixels.width, dpr));
+  const detail = zoomedPast && (edit.status === 'ready' || edit.status === 'left-as-shot');
+  const [covered, setCovered] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => setCovered(false), [photo.id]);
+
+  // Full detail's words tick each second while it is being made, so the time shown is never frozen.
+  const [clock, setClock] = useState(() => now());
+  const making = detailProgress?.step === 'developing' || detailProgress?.step === 'staging';
+  useEffect(() => {
+    if (!making) return undefined;
+    setClock(now());
+    const timer = window.setInterval(() => setClock(now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [making]);
+  const detailSaid = detailWords(detailProgress, clock);
+  const screenSaid = screenWords({ zoomedPast: zoomedPast && !before, covered: detail && covered, reviewEdge: natural ? Math.max(natural.width, natural.height) : 0 });
 
   const render = renderWord(edit, Boolean(draft));
   const subject = edit.auto?.subject && edit.auto.subject.confidence !== 'low' ? edit.auto.subject.box : null;
@@ -103,6 +136,24 @@ export function EditPicture({
   };
   const contentStyle: CSSProperties = { width: content.width, height: content.height };
 
+  const shownSrc = picture ? (before ? (beforeUrl ?? picture) : picture) : null;
+  const source = editSource({
+    picture: Boolean(picture), after: Boolean(after), before, screen: Boolean(photo.screenUrl),
+    exact: exactDrawn?.id === photo.id, draft: Boolean(draft) && live === true && proxySize !== null, tiles: detail && tileCount > 0,
+  });
+  const sourceSize: PixelSize | null = source === 'exactBitmap' ? exactDrawn
+    : source === 'draft' ? proxySize
+      : source === 'tiles' ? pixels
+        : loaded && loaded.src === shownSrc ? loaded : null;
+  const sourcePx = sourceSize ? { width: sourceSize.width, height: sourceSize.height } : null;
+  const upscale = upscaleOf(content, sourcePx, dpr, zoom.scale);
+
+  // V2's frame label above the photo: what is shown and its size in the original's pixels ("Original · 3119×2012").
+  const labelTop = Math.floor((frame.height - content.height) / 2) - 20;
+  const frameLabel = pixels
+    ? say(before || !edited ? 'frameOriginal' : 'frameEdited', { width: String(pixels.width), height: String(pixels.height) })
+    : null;
+
   return (
     <div className="v3-edit-picture">
       <div className="v3-canvas-wrap">
@@ -111,19 +162,21 @@ export function EditPicture({
           swipeAxis="y" maxScale={most} content={content} wheelZooms panHeld={panHeld}
           doubleTapScale={pixels ? Math.max(1.001, 1 / ratio) : undefined} frameRef={setFrameEl} testId="v3-edit-canvas"
           ignorePointerTypes={pen ? (pen.mousePaints && !panHeld ? ['pen', 'mouse'] : ['pen']) : undefined}>
-          <div className="v3-canvas-content" style={contentStyle} aria-label={T.canvasLabel} role="img">
-            {picture
-              ? <img src={before ? (beforeUrl ?? picture) : picture} alt={photo.name} draggable={false} data-testid="v3-edit-image"
+          <div className="v3-canvas-content" style={contentStyle} aria-label={T.canvasLabel} role="img" {...pixelAttrs(source, sourcePx, upscale)}>
+            {shownSrc
+              ? <img src={shownSrc} alt={photo.name} draggable={false} data-testid="v3-edit-image"
                 onLoad={(event) => {
-                  const { naturalWidth: width, naturalHeight: height } = event.currentTarget;
+                  const { naturalWidth: width, naturalHeight: height, src } = event.currentTarget;
+                  if (width > 0 && height > 0) setLoaded({ src, width, height });
                   if (width > 0 && height > 0 && !before) setNatural((now) => (now && now.width === width && now.height === height ? now : { width, height }));
                 }} />
               : <span className="v3-muted">{T.noPreview}</span>}
-            <ExactLayer engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} />
+            <ExactLayer engine={engine} id={photo.id} seq={edit.exactSeq ?? 0} hidden={before} onDrawn={setExactDrawn} />
             <LivePreview engine={engine} id={photo.id} ready={edit.status === 'ready'} draft={before ? null : draft}
-              stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive} onProxy={onProxy} />
+              stageKey={stageKeyOf(edit.recipe)} onAvailable={setLive}
+              onProxy={(proxy) => { setProxySize(proxy ? { width: proxy.width, height: proxy.height } : null); onProxy?.(proxy); }} />
             {!before && detail && pixels && visible && (
-              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} />
+              <DetailTiles engine={engine} id={photo.id} pixels={pixels} visible={visible} seq={edit.exactSeq ?? 0} retry={retry} onCovered={setCovered} onCount={setTileCount} />
             )}
             {!before && compare !== null && beforeUrl && (
               <>
@@ -132,11 +185,19 @@ export function EditPicture({
               </>
             )}
             {!before && <CheckOverlay overlay={overlay} checks={checks} subject={subject} sky={sky} shapes={shapes} width={content.width} height={content.height} />}
+            {grid !== 'off' && <CompositionGrid mode={grid} scale={zoom.scale} />}
           </div>
         </PictureFrame>
+        <PixelDebug source={source} size={sourcePx} upscale={upscale} status={edit.status} timing={edit.timing} />
+        {/* V2's frame label, just above the photo's top edge in the canvas's margin; never over the picture (it is left
+            out when the photo meets the top, and while zoomed). */}
+        {frameLabel && (
+          <p className="v3-frame-label" data-testid="v3-frame-label"
+            data-room={!zoomed && labelTop >= 0 ? 'yes' : 'no'} style={{ top: Math.max(0, labelTop) }}>{frameLabel}</p>
+        )}
         {frameEl && pen && <PenSurface element={frameEl} pen={pen} zoom={zoom} frame={frame} content={content} />}
         {zoomed && pixels && (
-          <Navigator picture={edit.afterUrl ?? photo.thumbUrl} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
+          <Navigator picture={edit.afterUrl ?? waiting} box={navigatorBox(visible, pixels)} aspect={pixels.width / pixels.height}
             onMove={(fx, fy) => onZoom({ scale: zoom.scale, pan: panForNavigator(fx, fy, zoom.scale, frame, content, ratio) })}
             onNudge={(key, big) => { const pan = nudgePan(zoom.pan, key, big, frame); if (pan) onZoom({ scale: zoom.scale, pan: clampCanvasPan(pan, zoom.scale, frame, content, ratio) }); }} />
         )}
@@ -161,13 +222,23 @@ export function EditPicture({
         })()}
         {(after || draft) && (
           <span className="v3-render-word" data-render={render.state} data-testid="v3-render-state" data-draft={draft ? 'yes' : 'no'} data-engine={edit.renderState ?? ''} data-seq={edit.exactSeq ?? 0}>
-            {detailProgress !== null ? say('renderDetail', { percent: Math.round(detailProgress * 100) }) : render.word}
+            {detailSaid && !before ? detailSaid.word : render.word}
           </span>
+        )}
+        {screenSaid && <span className="v3-screen-word" title={screenSaid} data-testid="v3-screen-word" data-covered={covered ? 'yes' : 'no'}>{screenSaid}</span>}
+        {detailSaid?.state === 'failed' && !before && (
+          <button type="button" className="v3-link-button" data-testid="v3-detail-retry"
+            onClick={() => { engine.cancelDetail(photo.id); setRetry((n) => n + 1); }}>{T.detailTryAgain}</button>
         )}
         <output data-testid="v3-zoom-level">{say('zoomLevel', { value: percent })}</output>
         {legend && <span className="v3-legend" data-testid="v3-legend">{legend}</span>}
         {shapes && <span className="v3-legend">{T.legendShapes}</span>}
         {live === false && draft && <span className="v3-muted">{T.liveNoGpu}</span>}
+        {/* The compare line's slider sits with the words, so the buttons beside them never move when it comes and goes. */}
+        {compare !== null && (
+          <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
+            data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
+        )}
       </p>
 
       <div className="v3-picture-tools" role="toolbar" aria-label={T.canvasLabel}>
@@ -181,18 +252,45 @@ export function EditPicture({
         </button>
         <button type="button" className="v3-button" aria-pressed={compare !== null} aria-keyshortcuts="C" disabled={!after} title={T.compareTip}
           data-testid="v3-compare" onClick={() => onCompare(compare === null ? 50 : -1)}>
-          <span aria-hidden="true">◑</span><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
+          <BrandIcon name="compare" size={15} /><span className="v3-compact-word">{T.compare}</span><kbd>C</kbd>
         </button>
-        {compare !== null && (
-          <input type="range" min={0} max={100} step={1} value={compare} aria-label={T.compareLine} className="inflight-slider v3-compare-range"
-            data-testid="v3-compare-range" onChange={(event) => onCompare(Number(event.currentTarget.value))} />
-        )}
         {tools}
       </div>
       </div>
       {/* The canvas's gestures in words for screen readers; on screen the tooltips and the key sheet teach them. */}
       <p className="v3-hint v3-sr-only">{touchFirst ? T.canvasHintTouch : T.canvasHint}</p>
     </div>
+  );
+}
+
+/**
+ * V2's composition grid (Canvas.tsx), readable on any photo: a solid light line over a darker halo, one screen pixel
+ * at every zoom (the layer is scaled with the photo, so the widths are divided by the zoom). Thirds rings the four points
+ * where its lines cross. Never exported, never over the panel; it moves with the photo.
+ */
+function CompositionGrid({ mode, scale }: { mode: GridMode; scale: number }) {
+  const { main, fine, points } = gridLines(mode);
+  const s = Math.max(0.01, scale);
+  return (
+    <>
+    <svg className="v3-composition-grid" aria-hidden="true" data-testid="v3-composition-grid" data-grid={mode} viewBox="0 0 100 100" preserveAspectRatio="none">
+      {(['halo', 'line'] as const).map((layer) => (
+        <g key={layer} fill="none" stroke={layer === 'halo' ? 'black' : 'white'} strokeOpacity={layer === 'halo' ? 0.5 : 0.9}>
+          {fine.flatMap((at) => [
+            <line key={`fv${at}`} x1={at} y1="0" x2={at} y2="100" vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 2 : 0.6) / s} strokeOpacity={layer === 'halo' ? 0.25 : 0.45} />,
+            <line key={`fh${at}`} x1="0" y1={at} x2="100" y2={at} vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 2 : 0.6) / s} strokeOpacity={layer === 'halo' ? 0.25 : 0.45} />,
+          ])}
+          {main.flatMap((at) => [
+            <line key={`v${at}`} x1={at} y1="0" x2={at} y2="100" vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 3 : 1) / s} />,
+            <line key={`h${at}`} x1="0" y1={at} x2="100" y2={at} vectorEffect="non-scaling-stroke" strokeWidth={(layer === 'halo' ? 3 : 1) / s} />,
+          ])}
+        </g>
+      ))}
+    </svg>
+    {points.map((p) => (
+      <span key={`${p.x},${p.y}`} className="v3-grid-point" aria-hidden="true" style={{ left: `${p.x}%`, top: `${p.y}%`, transform: `translate(-50%, -50%) scale(${1 / s})` }} />
+    ))}
+    </>
   );
 }
 
@@ -203,9 +301,15 @@ function stageKeyOf(recipe: PhotoEdit | null): string {
   return JSON.stringify([r.denoise, r.denoiseLuminance, r.denoiseOwn, r.denoiseZones, r.heal]);
 }
 
+const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
 export function sourceWords(photo: V3Photo): string {
   const { edit } = photo;
-  if (edit.fromSensor && edit.pixels) return say('sourceSensor', { width: edit.pixels.width, height: edit.pixels.height });
+  if (edit.fromSensor && edit.pixels) {
+    const sensor = say('sourceSensor', { width: edit.pixels.width, height: edit.pixels.height });
+    // Desktop: the native develop failed and the app's WebAssembly decoder made this picture (developService.ts). Said, not hidden.
+    return edit.message === 'msgDevelopedPortable' ? `${sensor} · ${T.msgDevelopedPortable}` : sensor;
+  }
   if (photo.kind === 'raw') return T.sourcePreview;
   if (edit.pixels) return say('sourceFile', { width: edit.pixels.width, height: edit.pixels.height });
   return '';
@@ -224,7 +328,9 @@ function overlayLegend(overlay: OverlayId | null, checks: readonly PhotoCheck[])
  * The exact picture as the engine's bitmap, drawn the moment it lands (the JPEG for the img follows later at low
  * priority), so "Exact" in the status is always the exact picture on screen.
  */
-function ExactLayer({ engine, id, seq, hidden }: { engine: V3Engine; id: string; seq: number; hidden: boolean }) {
+function ExactLayer({ engine, id, seq, hidden, onDrawn }: {
+  engine: V3Engine; id: string; seq: number; hidden: boolean; onDrawn?: (drawn: { id: string; width: number; height: number }) => void;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [drawn, setDrawn] = useState<{ id: string; seq: number } | null>(null);
   useEffect(() => {
@@ -236,14 +342,43 @@ function ExactLayer({ engine, id, seq, hidden }: { engine: V3Engine; id: string;
       canvas.height = bitmap.height;
       canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
       setDrawn({ id, seq });
+      onDrawn?.({ id, width: bitmap.width, height: bitmap.height });
     } catch { /* a bitmap already let go: the img shows the same picture */ }
   }, [engine, id, seq]);
   const showing = !hidden && drawn !== null && drawn.id === id;
   return <canvas ref={ref} className={showing ? 'v3-exact-layer is-showing' : 'v3-exact-layer'} aria-hidden="true" data-testid="v3-exact-layer" data-seq={drawn?.seq ?? 0} />;
 }
 
-/** Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. */
-function DetailTiles({ engine, id, pixels, visible, seq }: { engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number }) {
+/**
+ * The screen's device pixels per CSS pixel, kept up to date when it changes (the window moves to another screen, or the
+ * browser zoom changes): a matchMedia query for the current resolution stops matching, and is asked again.
+ */
+function useDevicePixelRatio(): number {
+  const [dpr, setDpr] = useState(readDevicePixelRatio);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const query = window.matchMedia(`(resolution: ${dpr}dppx)`);
+    const changed = () => setDpr(readDevicePixelRatio());
+    query.addEventListener?.('change', changed);
+    return () => query.removeEventListener?.('change', changed);
+  }, [dpr]);
+  return dpr;
+}
+
+function readDevicePixelRatio(): number {
+  const dpr = typeof window === 'undefined' ? 1 : window.devicePixelRatio;
+  return Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
+}
+
+/**
+ * Exact 100% tiles of the visible part, asked for once the view settles, drawn at their place in the picture. Says
+ * (onCovered) whether every visible tile has landed, so the words under the photo never claim detail that is not there.
+ * Leaving (zooming out, Before, another photo) only stops waiting requests: the engine keeps the photo's full develop.
+ */
+function DetailTiles({ engine, id, pixels, visible, seq, retry, onCovered, onCount }: {
+  engine: V3Engine; id: string; pixels: Size; visible: V3PixelRect; seq: number; retry: number; onCovered: (covered: boolean) => void;
+  onCount?: (count: number) => void;
+}) {
   const [tiles, setTiles] = useState<Map<string, { rect: V3PixelRect; bitmap: ImageBitmap }>>(new Map());
   const rects = useMemo(() => tileRects(visible, pixels), [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
   const key = rects.map((r) => `${r.x},${r.y}`).join(' ');
@@ -263,8 +398,16 @@ function DetailTiles({ engine, id, pixels, visible, seq }: { engine: V3Engine; i
       });
     }, 160);
     return () => { live = false; window.clearTimeout(timer); };
-  }, [engine, id, key, seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => () => engine.cancelDetail(id), [engine, id]);
+  }, [engine, id, key, seq, retry]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Covered only when every visible tile is asked for (a very wide view is cut to the middle ones) and has landed.
+  const visibleCount = useMemo(() => tileRects(visible, pixels, undefined, Number.POSITIVE_INFINITY).length, [visible.x, visible.y, visible.width, visible.height, pixels.width, pixels.height]); // eslint-disable-line react-hooks/exhaustive-deps
+  const covered = rects.length > 0 && rects.length >= visibleCount && rects.every((r) => tiles.has(`${r.x},${r.y}`));
+  useEffect(() => { onCovered(covered); }, [covered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { onCovered(false); engine.cancelDetail(id); }, [engine, id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const tellCount = useRef(onCount);
+  tellCount.current = onCount;
+  useEffect(() => { tellCount.current?.(tiles.size); }, [tiles.size]);
+  useEffect(() => () => tellCount.current?.(0), []);
   return (
     <div className="v3-detail-tiles" aria-hidden="true" data-testid="v3-detail-tiles" data-count={tiles.size}>
       {[...tiles.values()].map(({ rect, bitmap }) => (

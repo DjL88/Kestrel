@@ -55,7 +55,7 @@
 .v3-rail-button {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   width: 64px; min-height: 56px; padding: 6px 2px; border-radius: var(--radius-md); border: 2px solid transparent;
-  background: transparent; color: var(--text-secondary); font: inherit; font-size: 0.75em; font-weight: 600; cursor: pointer;
+  background: transparent; color: var(--text-secondary); font: inherit; font-size: max(11px, 0.75em); font-weight: 600; cursor: pointer;
 }
 .v3-rail-button.is-small { min-height: 52px; }
 .v3-rail-button:hover { background: var(--bg-surface-hover); color: var(--text-primary); }
@@ -71,7 +71,7 @@
 .v3-rail-button[aria-disabled="true"], .v3-tab[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
 .v3-place-word { line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .v3-place-badge {
-  min-width: 20px; padding: 0 5px; border-radius: 999px; font-size: 0.85em; font-weight: 700; line-height: 18px; text-align: center;
+  min-width: 20px; padding: 0 5px; border-radius: 999px; font-size: max(11px, 0.85em); font-weight: 700; line-height: 18px; text-align: center;
   background: var(--bg-surface-raised); border: 1px solid var(--border-default); color: var(--text-primary); font-variant-numeric: tabular-nums;
   max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -85,13 +85,13 @@
 }
 .v3-topbar-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
 .v3-topbar-title h2 { font-size: 1.07em; font-weight: 800; white-space: nowrap; }
-.v3-topbar-title .v3-muted { font-size: 0.87em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3-topbar-title .v3-muted { font-size: max(11px, 0.87em); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .v3-topbar-slot { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .v3-topbar-end { display: flex; align-items: center; gap: 8px; flex: none; }
 .v3-primary-slot { display: flex; align-items: center; gap: 8px; }
 .v3-primary-slot:empty { display: none; }
 .v3-undo-redo { display: inline-flex; gap: 6px; }
-.v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: 0.87em; color: var(--text-secondary); background: none; border: 0; font: inherit; }
+.v3-saved { display: inline-flex; align-items: center; gap: 6px; font-size: max(11px, 0.87em); color: var(--text-secondary); background: none; border: 0; font: inherit; }
 .v3-saved.is-failed { color: var(--text-primary); font-weight: 700; text-decoration: underline; cursor: pointer; min-height: var(--v3-target); }
 .v3-topbar.is-phone { min-height: 52px; padding: max(4px, env(safe-area-inset-top, 0px)) 8px 4px; gap: 8px; }
 .v3-topbar.is-phone .v3-topbar-title { font-size: 1.07em; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
@@ -116,7 +116,7 @@
   min-height: var(--v3-bar-target); padding: 4px 16px; font-size: 15px; box-shadow: none;
 }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row {
-  min-height: 34px; padding: 0 12px; gap: 6px 14px; font-size: 0.85em;
+  min-height: 34px; padding: 0 12px; gap: 6px 14px; font-size: max(11px, 0.85em);
 }
 .v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-jobs-row > .v3-shell-button {
   min-height: 28px; padding: 2px 10px;
@@ -148,7 +148,7 @@
 .v3-tab {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px;
   padding: 4px 2px; border: 0; border-top: 3px solid transparent; background: transparent; color: var(--text-secondary);
-  font: inherit; font-size: 0.8em; font-weight: 600; cursor: pointer;
+  font: inherit; font-size: max(11px, 0.8em); font-weight: 600; cursor: pointer;
 }
 .v3-tab[aria-current="page"] { border-top-color: var(--brand-accent); background: var(--brand-accent-soft); color: var(--text-primary); font-weight: 800; }
 .v3-tab .v3-place-badge { position: absolute; top: 4px; right: 50%; transform: translateX(26px); font-size: 11px; line-height: 16px; max-width: 48px; }
@@ -157,7 +157,12 @@
 .v3-jobs { flex: none; background: var(--bg-surface); border-top: 1px solid var(--border-default); }
 .v3-jobs-row { display: flex; align-items: center; gap: 12px 18px; min-height: 52px; padding: 4px 16px; flex-wrap: wrap; font-size: 0.9em; }
 .v3-jobs-label { display: inline-flex; align-items: center; gap: 6px; }
-.v3-job { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.v3-job {
+  display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--v3-bar-target, var(--v3-target)); padding: 2px 8px;
+  border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.v3-job:hover { border-color: var(--border-default); background: var(--bg-surface-hover); }
+/* Slim accent progress bars (owner, 30 Nov 2026), as in V2. */
 .v3-job progress, .v3-jobs-line progress {
   width: 140px; height: 6px; -webkit-appearance: none; appearance: none; border: 0; border-radius: 999px; overflow: hidden;
   background: color-mix(in srgb, var(--brand-accent) 18%, transparent); color: var(--brand-accent);
@@ -177,10 +182,17 @@
 .v3-jobs-panel { max-height: min(50vh, 460px); overflow-y: auto; padding: 12px 16px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface-raised); }
 .v3-jobs-line {
   flex: none; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 4px 16px; border: 0;
-  border-top: 1px solid var(--border-subtle); background: var(--bg-surface-raised); color: var(--text-primary); font: inherit; font-size: 0.87em; text-align: left; cursor: pointer;
+  border-top: 1px solid var(--border-subtle); background: var(--bg-surface-raised); color: var(--text-primary); font: inherit; font-size: max(11px, 0.87em); text-align: left; cursor: pointer;
 }
 .v3-jobs-line progress { flex: 1; width: auto; }
-.v3-receipts { display: flex; flex-direction: column; gap: 10px; }
+.v3-jobs-list { display: flex; flex-direction: column; gap: 10px; }
+.v3-job-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.v3-job-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 8px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface); }
+.v3-job-item-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.v3-job-item progress { grid-column: 1; width: 100%; height: 8px; accent-color: var(--brand-accent); }
+.v3-job-actions { grid-column: 2; grid-row: 1 / span 2; }
+.v3-jobs-done-list > summary { cursor: pointer; min-height: var(--v3-target); display: flex; align-items: center; gap: 6px; }
+.v3-jobs-done-list[open] > summary { margin-bottom: 6px; }
 .v3-receipt-list, .v3-receipt-items, .v3-recent-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .v3-receipt { padding: 10px 12px; border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface); display: flex; flex-direction: column; gap: 4px; }
 .v3-receipt-title { display: flex; align-items: center; gap: 6px; }
@@ -230,6 +242,8 @@
 .v3-key-row dd { margin: 0; display: flex; gap: 4px; flex-wrap: wrap; justify-content: flex-end; }
 .v3-settings-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid var(--border-subtle); }
 .v3-settings-section h3 { font-size: 1.05em; }
+.v3-build-info { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; color: var(--text-secondary); }
+.v3-build-info dd { margin: 0; color: var(--text-primary); font-family: ui-monospace, monospace; user-select: text; overflow-wrap: anywhere; }
 .v3-choice { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .v3-choice legend { font-weight: 700; font-size: 0.93em; margin-bottom: 4px; }
 .v3-choice-options { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -265,6 +279,7 @@
 .v3-dock { --v3-dock-width: clamp(300px, calc(300px + (100vw - 1280px) / 4), 340px); }
 .v3-dock[data-dock="right"] { grid-template-columns: minmax(0, 1fr) var(--v3-dock-width); }
 .v3-dock[data-dock="left"] { grid-template-columns: var(--v3-dock-width) minmax(0, 1fr); }
+.v3-dock[data-empty="true"][data-dock="right"], .v3-dock[data-empty="true"][data-dock="left"] { grid-template-columns: minmax(0, 1fr); }
 .v3-dock[data-dock="collapsed"] { grid-template-columns: minmax(0, 1fr) auto; }
 .v3-dock[data-dock="sheet"] { display: flex; flex-direction: column; }
 .v3-dock-stage { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -295,7 +310,7 @@
 .v3-dock-show {
   align-self: start; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 56px; min-height: 120px; margin: 12px 8px;
   padding: 10px 4px; border-radius: var(--radius-md); border: 1px solid var(--border-default); background: var(--bg-surface);
-  color: var(--text-primary); font: inherit; font-size: 0.75em; font-weight: 700; cursor: pointer; text-align: center;
+  color: var(--text-primary); font: inherit; font-size: max(11px, 0.75em); font-weight: 700; cursor: pointer; text-align: center;
 }
 .v3-dock-show:hover { background: var(--bg-surface-hover); }
 
@@ -370,3 +385,52 @@
 .v3-more-wrap { position: relative; flex: none; }
 .v3-more-menu { right: 0; left: auto; }
 .v3-more-menu button[role="menuitem"] span { flex: 1; }
+
+/* ---------------------------------------------------------------- density (owner, 30 Nov: "make it amazing")
+   On a computer or a tablet held sideways everything is about 80% of its first size: type, control heights and paddings.
+   Touch and pen keep 44-48 px targets (the tablet layout and data-input), no text is ever under 11 px (the small sizes
+   are written as max(11px, …)), and the phone layout is unchanged. */
+.v3-shell:not([data-layout="phone"]) { font-size: calc(13px * var(--v3-text-scale, 1)); }
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) { --v3-target: 36px; }
+.v3-shell:not([data-layout="phone"]) .v3-button { min-height: var(--v3-target); padding: 5px 13px; font-size: 13px; gap: 6px; }
+.v3-shell:not([data-layout="phone"]) .v3-button[aria-pressed="true"] { padding: 4px 12px; }
+.v3-shell:not([data-layout="phone"]) .v3-icon-button { width: var(--v3-target); height: var(--v3-target); }
+.v3-shell:not([data-layout="phone"]) .v3-primary { min-height: var(--v3-target); padding: 6px 18px; font-size: 14px; gap: 8px; }
+.v3-shell:not([data-layout="phone"]) .v3-chip { min-height: var(--v3-target); padding: 0 10px; }
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-topbar { min-height: 42px; padding: 2px 12px; }
+.v3-shell:is([data-layout="desktop"], [data-layout="wide"]):not([data-input="touch"]):not([data-input="pen"]) .v3-rail-button { min-height: 46px; width: 58px; }
+.v3-shell:not([data-layout="phone"]) .v3-photo-panel, .v3-shell:not([data-layout="phone"]) .v3-tab-body, .v3-shell:not([data-layout="phone"]) .v3-auto-tab { gap: 10px; }
+
+/* ---------------------------------------------------------------- Add round 2: the full logo, named Carry on, sources */
+.v3-home-logo { display: inline-flex; justify-content: center; }
+.v3-home-logo img { display: block; height: 72px; width: auto; }
+.v3-home-logo .is-on-dark { display: none; }
+.v3-root[data-v2-theme="dark"] .v3-home-logo .is-on-dark { display: block; }
+.v3-root[data-v2-theme="dark"] .v3-home-logo .is-on-light { display: none; }
+.v3-shell[data-layout="phone"] .v3-home-logo img { height: 48px; }
+.v3-carry-on-text { display: flex; flex-direction: column; gap: 2px; }
+.v3-carry-on-text strong { overflow-wrap: anywhere; }
+.v3-sources { display: flex; flex-direction: column; gap: 8px; }
+.v3-sources-note { font-size: 13px; }
+.v3-source-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 8px; }
+.v3-source {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 10px 12px;
+  border-radius: var(--radius-md); border: 1px solid var(--border-subtle); background: var(--bg-surface);
+}
+.v3-source-icon { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--text-primary); }
+.v3-source-mark { width: 22px; height: 22px; }
+.v3-source-text { display: flex; flex-direction: column; gap: 1px; font-size: 13px; min-width: 0; }
+.v3-source-text strong { font-size: 14px; }
+.v3-source-not-yet { font-size: 12px; }
+.v3-shell[data-layout="phone"] .v3-source-list { grid-template-columns: 1fr; }
+.v3-shell[data-layout="phone"] .v3-source { grid-template-columns: auto minmax(0, 1fr); }
+.v3-shell[data-layout="phone"] .v3-source > .v3-button { grid-column: 1 / -1; justify-self: stretch; }
+
+/* Hybrid pipeline: Settings › Cloud processing stage list, the offline badge, Jobs › Where work ran. */
+.v3-cloud-stages { border: 0; margin: 8px 0 0; padding: 0 0 0 12px; border-left: 2px solid var(--v3-line, currentColor); display: grid; gap: 4px; }
+.v3-cloud-stages:disabled { opacity: 0.6; }
+.v3-cloud-stages legend { padding: 0; }
+.v3-badge-line { display: inline-flex; align-items: center; gap: 6px; margin: 6px 0; padding: 2px 10px; border: 1px solid currentColor; border-radius: 999px; font-size: 0.9em; }
+.v3-hybrid-places ul { margin: 4px 0 12px; padding-left: 18px; }
+.v3-stage-consent { margin: 8px 12px; padding: 10px 12px; border: 1px solid currentColor; border-radius: 8px; display: grid; gap: 6px; }
+.v3-stage-consent p { margin: 0; }

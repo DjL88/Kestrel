@@ -10,6 +10,7 @@ import { memo, useRef, type PointerEvent as ReactPointerEvent } from 'react';
 import type { V3Photo } from '../contract';
 import { cameraStars, isYourChoice } from './filters';
 import { isSubjectKind, speciesShown, type SubjectKind } from '../../core/subjectKinds';
+import { copyNumberOf } from './canvasTools';
 import { Icon, type IconName } from './Icons';
 import { T, say } from './text';
 import { readinessBadge } from './editStatus';
@@ -41,6 +42,8 @@ export function subjectLine(photo: Pick<V3Photo, 'found'>): string | null {
 /** Everything a screen reader hears for a tile, in one line. */
 export function tileLabel(photo: V3Photo, selected = false): string {
   const parts = [photo.name, tierWord(photo).word];
+  const copy = copyNumberOf(photo);
+  if (copy) parts.splice(1, 0, say('copyLabel', { n: copy }));
   if (photo.groupSize > 1) parts.push(say('burstOf', { count: photo.groupSize }));
   if (photo.decision === 'keep') parts.push(T.chKept);
   if (photo.decision === 'reject') parts.push(T.chSetAside);
@@ -57,7 +60,7 @@ export function tileLabel(photo: V3Photo, selected = false): string {
   return parts.join(', ');
 }
 
-export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onLongPress }: {
+export const Tile = memo(function Tile({ photo, top, left, width, height, selected, checked = false, selecting = false, compact = false, onSelect, onOpen, onMenu }: {
   photo: V3Photo;
   top: number;
   left: number;
@@ -72,7 +75,8 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   compact?: boolean;
   onSelect: (id: string, how: { range: boolean; toggle: boolean }) => void;
   onOpen: (id: string) => void;
-  onLongPress?: (id: string) => void;
+  /** Right-click, or a long press on touch: the photo's menu (Edit first) at that point. */
+  onMenu?: (id: string, at: { x: number; y: number }) => void;
 }) {
   const tier = tierWord(photo);
   const press = useRef<{ timer: number; x: number; y: number; fired: boolean } | null>(null);
@@ -81,10 +85,10 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
   const ready = readinessBadge(photo);
 
   const down = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.pointerType === 'mouse' || !onLongPress) return;
+    if (event.pointerType === 'mouse' || !onMenu) return;
     const start = { x: event.clientX, y: event.clientY };
     const state = { timer: 0, ...start, fired: false };
-    state.timer = window.setTimeout(() => { state.fired = true; onLongPress?.(photo.id); }, LONG_PRESS_MS);
+    state.timer = window.setTimeout(() => { state.fired = true; onMenu?.(photo.id, start); }, LONG_PRESS_MS);
     press.current = state;
   };
   const move = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -108,7 +112,12 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
       onPointerMove={move}
       onPointerUp={up}
       onPointerCancel={up}
-      onContextMenu={(event) => { if (press.current?.fired) event.preventDefault(); }}
+      onContextMenu={(event) => {
+        if (!onMenu) return;
+        event.preventDefault();
+        // A long press already opened the menu (touch browsers send contextmenu too).
+        if (!press.current?.fired) onMenu(photo.id, { x: event.clientX, y: event.clientY });
+      }}
       onClick={(event) => {
         if (press.current?.fired) { press.current = null; return; }
         onSelect(photo.id, { range: event.shiftKey, toggle: event.ctrlKey || event.metaKey });
@@ -127,7 +136,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
           )}
           <span className={`v3-tier v3-tier-${photo.tier ?? 'none'}`}><Icon name={tier.icon} size={14} /><span>{tier.word}</span></span>
           {photo.groupSize > 1 && (
-            <span className="v3-badge-word v3-burst" title={say('burstOf', { count: photo.groupSize })}>
+            <span className="v3-badge-word v3-burst-count" title={say('burstOf', { count: photo.groupSize })}>
               <span>{say('chBurstCount', { count: photo.groupSize })}</span>
             </span>
           )}
@@ -138,6 +147,7 @@ export const Tile = memo(function Tile({ photo, top, left, width, height, select
             {photo.decision === 'keep' && <span className="v3-badge-word"><Icon name="keep" size={13} /><span>{T.chKept}</span></span>}
             {photo.decision === 'reject' && <span className="v3-badge-word is-reject"><Icon name="reject" size={13} /><span>{T.chSetAside}</span></span>}
             {photo.picked && <span className="v3-badge-word is-pick"><Icon name="pick" size={13} /><span>{T.chPick}</span></span>}
+            {copyNumberOf(photo) && <span className="v3-badge-word is-copy" data-testid="v3-copy-badge"><span>{say('copyLabel', { n: copyNumberOf(photo)! })}</span></span>}
             {yours && photo.decision !== 'keep' && camera > 0 && photo.rating === 0 && (
               <span className="v3-badge-word is-yours">{say('chCameraStars', { count: camera })}</span>
             )}

@@ -11,6 +11,10 @@ import {
 import { HEIF_EXTENSIONS, RAW_FORMATS, looksLikeHeif } from '../../core/rawFormats';
 import { cropRectangle, MIN_CROP_SIZE, type PhotoFraming } from '../../core/photoFraming';
 import { master16Blocker } from '../../core/master16';
+import { coreBudget, measureWorkers } from '../../core/v3LaneBudget';
+import { validCurve, validMixer } from '../../core/curveMixer';
+import { validHeal } from '../../core/heal';
+import { validMasks, type Mask, type SubjectGrid } from '../../core/maskTypes';
 import type { V3AutoPart, V3Box, V3Decision, V3Exif, V3Kind, V3Photo, V3Snapshot } from '../contract';
 
 // ------------------------------------------------------------------ file kinds
@@ -83,10 +87,12 @@ export function photoKey(file: { name: string; size: number; lastModified: numbe
 
 export const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
 
-/** Measure workers: one fewer than the cores, between 2 and 6. */
+/**
+ * Measure workers while an import runs alone: the core budget's import lane (src/core/v3LaneBudget.ts). The engine sizes
+ * its pool from the live budget; this is for tools that measure as the app would (scripts/calibrate).
+ */
 export function poolSize(hardwareConcurrency: number | undefined): number {
-  const cores = Number.isFinite(hardwareConcurrency) && (hardwareConcurrency as number) > 0 ? (hardwareConcurrency as number) : 3;
-  return clamp(Math.floor(cores) - 1, 2, 6);
+  return measureWorkers(coreBudget({ cores: hardwareConcurrency, activity: { importing: true, editing: false, exporting: false } }));
 }
 
 /** A size with its long edge at most `maxEdge`, keeping the shape; never enlarged. */
@@ -224,14 +230,28 @@ export interface PersistedPhoto {
   off?: V3AutoPart[];
   /** The base frame (absent = the whole picture). */
   framing?: PhotoFraming;
+  /** How the pick is prepared: true = by hand (opened as shot), false = with Auto (absent until first prepared). */
+  byHand?: boolean;
+  /** An original's second versions, by number (absent when it has none); each is kept under `<key>#copy<n>`. */
+  copies?: number[];
 }
 
-/** Hand changes read back: only plain keys with finite numbers survive. */
+/** The hand changes the V3 tools write that are not plain numbers, each with the core check the renderers use. */
+const MANUAL_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
+  curve: validCurve, mixer: validMixer, masks: validMasks, heal: validHeal,
+};
+
+/**
+ * Hand changes read back: plain keys with finite numbers, plus a curve, mixer, masks or heal spots that pass their
+ * shape check (copied, so storage never shares objects with the recipe). Anything else is dropped, never trusted.
+ */
 function sanitiseManual(value: unknown): Partial<PhotoEdit> | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const out: Record<string, number> = {};
+  const out: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
-    if (/^[A-Za-z]+$/.test(key) && typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    if (!/^[A-Za-z]+$/.test(key)) continue;
+    if (typeof v === 'number' && Number.isFinite(v)) out[key] = v;
+    else if (Object.hasOwn(MANUAL_SHAPES, key) && MANUAL_SHAPES[key](v)) out[key] = structuredClone(v);
   }
   return Object.keys(out).length ? (out as Partial<PhotoEdit>) : null;
 }
@@ -249,9 +269,13 @@ export function sanitisePersisted(value: unknown): PersistedPhoto | null {
   const manual = recipe ? sanitiseManual(v.manual) : null;
   const off = recipe && Array.isArray(v.off) ? switchParts([], v.off.filter((p): p is V3AutoPart => AUTO_PARTS.includes(p as V3AutoPart)), false) : [];
   const framing = recipe ? sanitiseFraming(v.framing) : null;
+  const copies = Array.isArray(v.copies)
+    ? [...new Set(v.copies.filter((n): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 2 && n <= 99))].sort((x, y) => x - y)
+    : [];
   return {
     decision, rating, picked, recipe, strength, ...(manual ? { manual } : {}), ...(off.length ? { off } : {}),
-    ...(framing && !isWholeFrame(framing) ? { framing } : {}),
+    ...(framing && !isWholeFrame(framing) ? { framing } : {}), ...(copies.length ? { copies } : {}),
+    ...(typeof v.byHand === 'boolean' ? { byHand: v.byHand } : {}),
   };
 }
 
@@ -404,4 +428,52 @@ export function measuredTopIds(items: readonly { id: string; groupId: string; sc
     if (!now || item.score > now.score || (item.score === now.score && item.order < now.order)) top.set(item.groupId, item);
   }
   return new Set([...top.values()].map((item) => item.id));
+}
+
+/**
+ * How long a WebAssembly RAW develop may run before it is stopped: 240 s up to 40 MB, then longer for larger files, at
+ * most 10 min. A 60 MB lossless 45 MP NEF took 100 to 240 s on the lead's laptop, so a fixed 240 s left a busy machine
+ * on the camera's embedded preview (owner, 30 Nov). The limit counts from when the decoder starts the file.
+ */
+export function developTimeoutMs(bytes: number): number {
+  const base = 240_000;
+  if (!Number.isFinite(bytes) || bytes <= 40 * 1024 * 1024) return base;
+  return Math.min(600_000, Math.round(base * (bytes / (40 * 1024 * 1024))));
+}
+
+// ------------------------------------------------------------------ a subject outline that arrived after the edit
+
+/** Auto's own masks that follow the automatic subject (the subject lift and the background-denoise pair). */
+export const AUTO_SUBJECT_MASK_IDS: readonly string[] = [AUTO_SUBJECT_MASK, AUTO_DENOISE_MASK, AUTO_DENOISE_BACKGROUND_MASK];
+
+const followsSubject = (mask: Mask): mask is Extract<Mask, { kind: 'subject' }> => mask.kind === 'subject' && AUTO_SUBJECT_MASK_IDS.includes(mask.id);
+/** Painted on by hand (brush strokes refine it): never replaced. */
+const handTouched = (mask: Extract<Mask, { kind: 'subject' }>) => (mask.strokes?.length ?? 0) > 0;
+
+/** Does this recipe use Auto's subject masks (so swapping the subject would change the picture)? */
+export function usesAutoSubject(recipe: Pick<PhotoEdit, 'masks'> | null | undefined): boolean {
+  return Boolean(recipe?.masks?.some(followsSubject));
+}
+
+/** The grid of Auto's subject masks in this recipe (they share one), or null. */
+export function autoSubjectGridOf(recipe: Pick<PhotoEdit, 'masks'> | null | undefined): string | null {
+  const mask = recipe?.masks?.find(followsSubject);
+  return mask && mask.kind === 'subject' ? mask.grid.data : null;
+}
+
+/**
+ * The mask list with Auto's subject masks redrawn on a new subject (`grid`, `confidence`), each keeping its own edit,
+ * invert and feather. A mask painted on by hand, and every mask of the person's own, is left exactly as it is. The same
+ * array is returned when nothing changed.
+ */
+export function withAutoSubjectGrid<T extends Pick<PhotoEdit, 'masks'>>(recipe: T, grid: SubjectGrid, confidence: 'high' | 'medium' | 'low'): T {
+  if (!recipe.masks?.length) return recipe;
+  let changed = false;
+  const masks = recipe.masks.map((mask) => {
+    if (!followsSubject(mask) || handTouched(mask)) return mask;
+    changed = true;
+    const { detail: _detail, ...rest } = mask;
+    return { ...rest, grid: { ...grid }, confidence };
+  });
+  return changed ? { ...recipe, masks } : recipe;
 }
