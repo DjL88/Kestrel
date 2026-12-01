@@ -96,6 +96,12 @@ export interface DetailOpenJob {
   type: 'detail-open'; job: number; id: string; source?: EditSource; recipe: PhotoEdit;
   /** Keep the unstaged full-size picture too, so a Noise or Heal change restages with no develop (roomy devices only). */
   keepSource?: boolean;
+  /**
+   * The source is this region of the full-size develop, not all of it (regionDetail.ts): its top-left on the full
+   * picture and the full picture's size. Tiles are asked for in the full picture's pixels, and served only where the
+   * region holds them with context (`regionCovers`); else the reply is 'outside'.
+   */
+  region?: { x: number; y: number; fullWidth: number; fullHeight: number };
 }
 
 /** Exact 100% tiles of the open detail session. */
@@ -173,6 +179,8 @@ export type EditReply =
   }
   | { type: 'detail-ready'; job: number; id: string; width: number; height: number; ms: number }
   | { type: 'tiles'; job: number; id: string; tiles: { rect: V3PixelRect; bitmap: ImageBitmap }[]; ms: number }
+  /** A region detail session doesn't hold these tiles (with their context): develop the region around them. */
+  | { type: 'outside'; job: number; id: string }
   /** The worker no longer holds this photo's working copy (or its detail stage no longer matches): develop it again. */
   | { type: 'missing'; job: number; id: string }
   /** A newer job for the same photo replaced this one before it ran (scheduler.ts). */
