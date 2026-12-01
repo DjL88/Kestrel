@@ -34,6 +34,7 @@ import { autoDevelop, recipeAtStrength, type AutoSubject } from '../../core/auto
 import { subjectFromOutline } from '../../core/subjectMaskFusion';
 import { eyeInSubject } from './eyePoint';
 import type { V3AutoResult, V3SubjectResult } from '../contract';
+import { encodeJpeg, jpegQualityPercent } from '../../core/jpegEncode';
 import { decodeFullToRgb16, encodeRgba } from './decode';
 import { renderFormats } from './formatsRender';
 import { LaneQueue, type JobClass } from './scheduler';
@@ -298,8 +299,11 @@ async function exportOne(job: ExportJob) {
   // The own denoise's tiles go to the tone helpers too (tonePool.ts `denoiseTiles`): the same pixels, on every spare core.
   picture = await frameAndEditRgb16Threaded(picture, 0, job.recipe, job.framing, denoiseThreads);
   const quality = Math.min(1, Math.max(0.5, job.quality));
+  // Saved JPEGs use InFlight's own encoder (src/core/jpegEncode.ts), not the browser's: the same file from Chrome,
+  // Safari, the desktop apps and the processing service. Previews on screen keep the browser's faster encoder.
   const encodeOut = async (out: Rgb16Image) => (job.format === 'tiff16'
-    ? encodeTiff16(out) : encodeRgba(rgb16ToRgba(out), out.width, out.height, 'image/jpeg', quality));
+    ? encodeTiff16(out)
+    : new Blob([encodeJpeg({ width: out.width, height: out.height, data: rgb16ToRgba(out) }, jpegQualityPercent(quality)) as BlobPart], { type: 'image/jpeg' }));
   const files = await renderFormats(picture, job.formats, job.hold, encodeOut, (done, total) => {
     post({ type: 'progress', job: job.job, step: 'encoding', progress: 0.4 + 0.6 * (done / total) });
   });
