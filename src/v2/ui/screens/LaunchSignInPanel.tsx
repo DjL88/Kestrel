@@ -5,6 +5,7 @@ import { firebaseAuth, signInPlatform } from '../../../providers/firebaseAuth';
 import { linkingProblemText, methodName } from '../../../components/SignInMethodsPanel';
 import { SignInMark } from '../../../components/SignInMark';
 import { projectsText } from '../../../i18n/areas/projects';
+import { continueAsPreviewAccount, onPreviewPages, startPreviewGateSignIn } from '../../../providers/previewGateSignIn';
 
 const t = STRINGS.welcome;
 
@@ -76,6 +77,14 @@ export default function LaunchSignInPanel({ online, onClose, onSignedIn, backRef
   onSignedIn: (note: string, pro: boolean) => void;
 }) {
   const [providers] = useState(() => availableProviders());
+  // The private preview only: the Google account that opened it, offered as one tap ("Continue as …").
+  const [previewEmail, setPreviewEmail] = useState<string | null>(null);
+  useEffect(() => {
+    if (!onPreviewPages()) return;
+    let live = true;
+    void startPreviewGateSignIn().then((result) => { if (live && result.kind === 'offer') setPreviewEmail(result.email); });
+    return () => { live = false; };
+  }, []);
   const [keep, setKeep] = useState(true);
   const [step, setStep] = useState<Step>('choose');
   const [email, setEmail] = useState('');
@@ -109,6 +118,16 @@ export default function LaunchSignInPanel({ online, onClose, onSignedIn, backRef
       ?? panel?.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)');
     target?.focus();
   }, [step, attempt, busy]);
+
+  // "Continue as" arrives a moment after the panel opens. It takes focus only if focus is still where the panel put it
+  // (or nowhere), never from a control the person has already moved to.
+  useEffect(() => {
+    if (!previewEmail) return;
+    const panel = panelRef.current;
+    const active = document.activeElement;
+    const untouched = !active || active === document.body || active === panel?.querySelector('[data-focus-key="' + social[0] + '"]');
+    if (untouched) panel?.querySelector<HTMLElement>('[data-testid="preview-continue-as"]:not(:disabled)')?.focus();
+  }, [previewEmail]);
 
   const back = () => {
     if (busy) return;
@@ -149,6 +168,13 @@ export default function LaunchSignInPanel({ online, onClose, onSignedIn, backRef
     else setNote(result.kind === 'linking' ? linkingProblemText(result.problem) : errorText(result.message));
   });
 
+  const continueAsPreview = (address: string) => run('preview', async () => {
+    const result = await continueAsPreviewAccount(address, keepChoice);
+    if (result.kind === 'signed-in') onSignedIn(outcomeLine(result.licence), result.licence.outcome === 'pro');
+    else if (result.kind === 'verify-email') onSignedIn(t.confirmEmail, false);
+    else setNote(result.kind === 'linking' ? linkingProblemText(result.problem) : errorText(result.message));
+  });
+
   const submitEmail = (event: FormEvent) => {
     event.preventDefault();
     if (!email.trim() || !password) return;
@@ -177,6 +203,13 @@ export default function LaunchSignInPanel({ online, onClose, onSignedIn, backRef
               {t.keepSignedIn}
             </label>
           )}
+          {previewEmail && (
+            <button type="button" disabled={disabled} onClick={() => void continueAsPreview(previewEmail)} data-focus-key="preview"
+              data-autofocus data-testid="preview-continue-as" className={buttonClass.primary}>
+              <GoogleMark />
+              <span className="min-w-0 truncate">Continue as {previewEmail}</span>
+            </button>
+          )}
           {social.length > 0 && (
             <div className="flex w-full flex-col gap-2" data-testid="welcome-providers">
               {rows.map((row, rowIndex) => (
@@ -184,7 +217,7 @@ export default function LaunchSignInPanel({ online, onClose, onSignedIn, backRef
                   {row.map((provider, index) => (
                     <button key={provider} type="button" disabled={disabled} onClick={() => void withProvider(provider)}
                       aria-label={provider === 'apple' ? t.withApple : provider === 'microsoft' ? t.withMicrosoft : t.withGoogle}
-                      data-focus-key={provider} data-autofocus={rowIndex === 0 && index === 0 ? true : undefined}
+                      data-focus-key={provider} data-autofocus={!previewEmail && rowIndex === 0 && index === 0 ? true : undefined}
                       className={`${buttonClass[provider]} flex-1`}>
                       {provider === 'apple' ? <AppleMark /> : provider === 'microsoft' ? <SignInMark provider="microsoft" className="h-[18px] w-[18px] shrink-0" /> : <GoogleMark />}
                       {projectsText.accountLinks[provider]}
