@@ -174,7 +174,8 @@ INFLIGHT_MODELS_DIR=$HOME/.cache/inflight-models INFLIGHT_PROCESSING_ORIGINS=htt
 | Variable | Meaning |
 |---|---|
 | `INFLIGHT_MODELS_DIR` | folder of the analyse models; unset: the service does not analyse (`/v1/analyse` answers 404) |
-| `INFLIGHT_MODELS_FETCH` | `1`: fetch missing models at start, in the background, from the pinned sources |
+| `INFLIGHT_MODELS_FETCH` | `1`: fetch missing models at start, in the background, from the pinned sources (only for an image built with `INFLIGHT_BAKE_MODELS=0`) |
+| `INFLIGHT_BAKE_REQUIRE` | for `fetchModels.ts`: the tasks that must be present or the run fails (exit 1); default `labels boxes outline`, `none` for nothing |
 | `INFLIGHT_MODEL_MIRROR` | the models bucket's checksum folder; default the public models bucket's `bundled/` |
 | `INFLIGHT_ANALYSE_SLOTS` | previews at once; default `min(CPUs, (memory − 3.8 GB models − 0.5 GB) / 300 MB)` |
 
@@ -229,12 +230,13 @@ go-ahead, in this order:
 
 ### Also for cloud analyse (none of it done)
 
-9. **Image with models.** Without models the image is about 0.3 GB (Node 22 slim, the native develop, onnxruntime-node
-   CPU for Linux only, about 50 MB). Baking SigLIP 2, RF-DETR and SAM 2.1 in (`--build-arg INFLIGHT_BAKE_MODELS=1`) adds
-   about 0.22 GB (94.6 + 54.6 + 74.2 MB); BioCLIP 2 with its names would add about 0.69 GB more, so about 1.2 GB with
-   all four. The alternative is `INFLIGHT_MODELS_FETCH=1` on a mounted volume (a slower first start per instance).
-   Approve which, and that the image may carry these weights (Apache-2.0 SigLIP 2, RF-DETR and SAM 2.1; MIT BioCLIP 2
-   with CC BY 4.0 names, credited in `docs/notices/`).
+9. **Image with models.** The owner chose models in the package, not an extra download (1 Dec 2026), so the Dockerfile
+   now bakes them by default (`INFLIGHT_BAKE_MODELS=1`) and the build fails if SigLIP 2, RF-DETR or SAM 2.1 cannot be
+   baked. Without models the image is about 0.3 GB (Node 22 slim, the native develop, onnxruntime-node CPU for Linux
+   only, about 50 MB); the three baked models add about 0.22 GB (94.6 + 54.6 + 74.2 MB); BioCLIP 2 with its names would
+   add about 0.69 GB more, so about 1.2 GB with all four. Licences: Apache-2.0 SigLIP 2, RF-DETR and SAM 2.1; MIT
+   BioCLIP 2 with CC BY 4.0 names, credited in `docs/notices/`. Still to approve: uploading BioCLIP 2's export to the models
+   bucket (a GCP write), and then adding `species` to `BAKED_TASKS_REQUIRED` in `src/analyseModels.ts`.
 10. **Memory per instance.** Measured: the service process holds 2.0 GB with SigLIP 2, RF-DETR and SAM 2.1 loaded
    (onnxruntime-node 1.31.1, Linux x64); BioCLIP 2 adds about 1.5-2 GB (#2058); plus about 0.3 GB per preview in flight. With all four, 8 GiB gives
    `min(4 CPUs, (8 − 3.8 − 0.5) / 0.3)` = 4 previews at once; without BioCLIP 2, 4 GiB is enough for 2 at once.

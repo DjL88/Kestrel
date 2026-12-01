@@ -23,6 +23,7 @@ import type { V3Engine, V3Photo, V3Snapshot } from '../contract';
 import type { GroupBy, GroupEdit, ShootGroup } from '../../core/shootGroups';
 import { mergeEdit, renameEdit, splitAtEdit, splitOffEdit } from '../../core/shootGroups';
 import { BurstCompare } from './BurstCompare';
+import { BurstBar } from './BurstStrip';
 import { burstView, shootLine, type BurstView, type ShootLineItem } from './burstView';
 import { ChooseGrid, type GridSection } from './ChooseGrid';
 import { ChooseMenu, type ChooseMenuAction } from './ChooseMenu';
@@ -49,7 +50,7 @@ import { T, num, photoCount, say, type TextKey } from './text';
 import { useMedia } from './useMedia';
 import { useSubjectLooks } from './useSubjectLooks';
 import { kindCounts, type SubjectKind } from '../../core/subjectKinds';
-import { groupWords, kindWord, pluralSpecies } from './subjectWords';
+import { groupWords, hasSpeciesGuess, kindWord, pluralSpecies, useSpeciesNames } from './subjectWords';
 import { PackConsentLine } from './PacksSection';
 import { subjectOf } from './chooseGroups';
 import './choose.css';
@@ -149,12 +150,14 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   const sections = useMemo(() => chooseSections(shown, grouping, sort, orderOf), [shown, grouping, sort, orderOf]);
   const flat = useMemo(() => sections.flatMap((section) => section.photos), [sections]);
   const words = useMemo(groupWords, []);
+  // V2's translated species names, loaded once a species is named; group names re-render when they arrive.
+  const speciesNames = useSpeciesNames(useMemo(() => snapshot.photos.some(hasSpeciesGuess), [snapshot.photos]));
   const gridSections = useMemo<GridSection[]>(() => sections.map(({ group, photos }) => {
     const label = groupName(group, words, pluralSpecies);
     const stats = groupStats(group, byId);
     const meta = [timeRange(group), say('chGroupMeta', { count: stats.count, best: stats.best })].filter(Boolean).join(' · ');
     return { id: group.id, label, meta, approximate: group.approximate, photos, ariaLabel: say('chGroupLabel', { name: label, count: stats.count }) };
-  }), [sections, words, byId]);
+  }), [sections, words, byId, speciesNames]);
 
   const selected = selectedId ? byId.get(selectedId) ?? null : null;
   const selectedIndex = selected ? flat.findIndex((photo) => photo.id === selected.id) : -1;
@@ -243,6 +246,19 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
     setFocusOpen(false);
     setCompare(burstView(photosNow.current, selected.groupId));
   }, [selected, stackBursts, compare, focusGrid]);
+  /** Every frame of a burst shown in place (the bar above the grid lists them with rank and decision); fold goes back. */
+  const expandBurst = useCallback((groupId: string) => {
+    if (!stackBursts) setStackBursts(true);
+    setOpenBurst(groupId);
+  }, [stackBursts]);
+  const foldBurst = useCallback(() => { setOpenBurst(null); focusGrid(); }, [focusGrid]);
+  const onExpand = useCallback((id: string) => {
+    const photo = byId.get(id);
+    if (!photo || photo.groupSize <= 1) return;
+    setSelectedId(id);
+    anchor.current = id;
+    expandBurst(photo.groupId);
+  }, [byId, expandBurst]);
   const closeCompare = useCallback((currentId: string | null) => {
     setCompare(null);
     if (currentId) { setSelectedId(currentId); anchor.current = currentId; }
@@ -303,6 +319,7 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
         else if (large) closeLarge();
         else if (moreOpen) setMoreOpen(false);
         else if (checked.size || selecting) clearSelection();
+        else if (openBurst) foldBurst();
         break;
       case 'focusCheck': if (focusOpen) closeFocus(); else if (selected) setFocusOpen(true); break;
       case 'openEdit': openInEdit(); break;
@@ -341,12 +358,15 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
   const measuringDone = total > 0 && arriving === 0 && !snapshot.importing;
   const summaryItems = useMemo(() => (measuringDone ? shootLine(snapshot.photos) : []), [measuringDone, snapshot.photos]);
   const summaryText = summaryItems.map(summaryWord).filter(Boolean).join(' · ');
+  // The burst the bar above the grid is about: the one opened in place, else the selected photo's folded burst.
+  const burstGroup = !stackBursts ? null : openBurst ?? (selected && selected.groupSize > 1 ? selected.groupId : null);
   const groupLabel = currentGroup ? groupName(currentGroup, words, pluralSpecies) : '';
 
   const grid = (
     <div className="v3-choose-grid">
       <ChooseGrid sections={gridSections} flat={flat} selectedId={selectedId} checked={checked} selecting={selecting || checked.size > 0}
         compact={phone} showHeaders={groupBy !== 'none'} onSelect={onSelect} onOpen={onOpen} onMenu={onMenu}
+        openBurst={stackBursts ? openBurst : null} onExpand={stackBursts ? onExpand : undefined}
         focusRef={gridRef} onLayout={onLayout} onTopIndex={setTopIndex} />
       {large && selected && (
         <LargeView engine={engine} photo={selected} index={selectedIndex} total={flat.length} zoom={zoom} onZoom={setZoom} onClose={closeLarge}
@@ -513,6 +533,12 @@ export function ChooseScreen({ engine, snapshot, onEdit, startId = null, onCurre
           <button type="button" className="v3-button" title={T.chTipPick} onClick={() => { for (const id of checked) engine.setPicked(id, true); }}><Icon name="pick" /><span>{T.addToPicks}</span></button>
           <button type="button" className="v3-button v3-quiet" title={T.chTipSelectClear} onClick={clearSelection}>{T.chSelectClear}</button>
         </div>
+      )}
+
+      {burstGroup && (
+        <BurstBar engine={engine} photos={snapshot.photos} groupId={burstGroup} open={burstGroup === openBurst} selectedId={selectedId}
+          onShow={() => expandBurst(burstGroup)} onFold={foldBurst}
+          onSelect={(id) => { setSelectedId(id); anchor.current = id; if (phone) setLarge(true); }} />
       )}
 
       {phone ? grid : <DockLayout panelId="choose" title={T.chPanelTitle} panel={panel} className="v3-choose-dock" empty={!selected}>{grid}</DockLayout>}
