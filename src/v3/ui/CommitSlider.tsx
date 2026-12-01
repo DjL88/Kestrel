@@ -97,7 +97,7 @@ export function CommitSlider({
             onBlur={() => setTyping(null)} />
         ) : typeable && !disabled && !words ? (
           <button type="button" className="v3-slider-value" onClick={() => setTyping(String(draft))} title={say('adjTypeValue', { name: label })}
-            aria-label={say('adjTypeValue', { name: label })}>
+            aria-label={`${say('adjTypeValue', { name: label })}: ${shown}`}>
             <output htmlFor={id}>{shown}</output>
           </button>
         ) : (
