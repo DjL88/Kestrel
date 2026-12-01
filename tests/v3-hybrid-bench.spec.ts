@@ -52,12 +52,19 @@ async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline
   const t0 = Date.now();
   await page.getByTestId('v3-add-input').setInputFiles(copies);
   await expect(page.getByTestId('v3-tile')).toHaveCount(N, { timeout: 600_000 });
-  const edit = page.getByRole('button', { name: new RegExp(`^Edit (${N} picks?|my best ${N})\\b`) });
-  await edit.waitFor({ timeout: 1_200_000 });
+  // Choose offers its picks ("Edit N picks" / "Edit my best N"); identical copies may be grouped, so take what it offers.
+  const edit = page.getByRole('button', { name: /^Edit (\d+ picks?|my best \d+)\b/ }).first();
+  const deadline = Date.now() + 1_200_000;
+  while (!(await edit.isVisible().catch(() => false))) {
+    if (Date.now() > deadline) throw new Error(`No Edit button. Buttons: ${(await page.getByRole('button').allInnerTexts()).join(' | ').slice(0, 800)}`);
+    console.log(`[${mode}] waiting: ${(await page.getByRole('button').allInnerTexts()).filter((t) => /Edit|pick|best|Choose/i.test(t)).join(' | ').slice(0, 300)}`);
+    await page.waitForTimeout(30_000);
+  }
+  const picks = Number(/(\d+)/.exec(await edit.innerText())?.[1] ?? N);
   const tMeasured = Date.now();
   await edit.click();
   await page.getByRole('navigation', { name: 'Places' }).getByRole('button', { name: /^Share/ }).click();
-  await expect(page.getByRole('radio', { name: `All ${N} ready` })).toBeVisible({ timeout: 3_600_000 });
+  await expect(page.getByRole('radio', { name: `All ${picks} ready` })).toBeVisible({ timeout: 3_600_000 });
   const tEdited = Date.now();
   await page.getByRole('radio', { name: /JPEG/ }).first().click();
   await page.getByTestId('v3-share-save').click();
@@ -68,10 +75,10 @@ async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline
   const tSave = Date.now();
   let killedAt: number | null = null;
   if (mode === 'hybrid' && service) {
-    const third = Math.max(1, Math.floor(N / 3));
+    const third = Math.max(1, Math.floor(picks / 3));
     void expect.poll(() => downloads.length, { timeout: 3_600_000, intervals: [200] }).toBeGreaterThanOrEqual(third).then(() => { killedAt = downloads.length; service.kill('SIGKILL'); });
   }
-  await expect.poll(() => downloads.length, { timeout: 3_600_000, intervals: [250] }).toBe(N);
+  await expect.poll(() => downloads.length, { timeout: 3_600_000, intervals: [250] }).toBe(picks);
   await Promise.all(downloads.map((d) => d.path()));
   const tDone = Date.now();
   await page.getByTestId('v3-jobs-toggle').click();
@@ -79,7 +86,7 @@ async function run(context: BrowserContext, mode: 'device' | 'hybrid' | 'offline
   const bar = await page.getByTestId('v3-jobs-bar').innerText().catch(() => '');
   await page.close();
   return {
-    mode, files: N, importMeasureMs: tMeasured - t0, editMs: tEdited - tMeasured, saveMs: tDone - tSave, totalMs: tDone - t0,
+    mode, files: N, picks, importMeasureMs: tMeasured - t0, editMs: tEdited - tMeasured, saveMs: tDone - tSave, totalMs: tDone - t0,
     killedAfterDownloads: killedAt, requestsToService: sent.length,
     developHalfRequests: sent.filter((s) => s === 'POST /v1/stages/develop-half').length, places, bar,
   };
