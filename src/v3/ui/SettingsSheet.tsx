@@ -66,12 +66,14 @@ const GESTURE_WORDS: Record<keyof GestureSwitches, 'gestureSwipe' | 'gesturePinc
   swipe: 'gestureSwipe', pinch: 'gesturePinch', doubleTap: 'gestureDoubleTap', hold: 'gestureHold',
 };
 
-export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, engine }: {
+export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, account, learning: learningSection, engine }: {
   open: boolean;
   /** The engine, so "Learn my style from my library" runs as a Jobs item (optional: without it, it runs here). */
   engine?: V3Engine | null;
   /** Settings › Account (optional; from V2). */
   account?: ReactNode;
+  /** Settings › Learning from your edits (EditLearningSection.tsx). */
+  learning?: ReactNode;
   onClose: () => void;
   isMac: boolean;
   gamepadName: string | null;
@@ -168,6 +170,8 @@ export function SettingsSheet({ open, onClose, isMac, gamepadName, onLearnt, acc
       </section>
 
       <PacksSection open={open} />
+
+      {learningSection}
 
       <StyleLearnSection engine={engine} />
 

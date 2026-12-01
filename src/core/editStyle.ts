@@ -12,6 +12,18 @@
  */
 import type { PhotoEdit } from './photoEdits';
 
+/**
+ * Per camera and subject kind (V3 edit learning, 30 Nov 2026): a sample may say which camera ("nikon|z 8", from
+ * `styleCameraKey`) and which subject kind it came from. Asked with a scope, only that camera's samples count, and the
+ * subject kind's own once there are MIN_EXAMPLES of them. Asked without one, every sample counts, as before.
+ */
+export interface StyleScope { camera?: string | null; kind?: string | null }
+
+/** The camera key samples are kept under: "Nikon" + "Z 8" → "nikon|z 8" (pass names already normalised). */
+export const styleCameraKey = (make: string, model: string) => `${make}|${model}`.toLowerCase().replace(/[^a-z0-9 .+\-/()|]/g, '').slice(0, 81);
+const CAMERA_KEY = /^[a-z0-9 .+\-/()]{1,40}\|[a-z0-9 .+\-/()]{1,40}$/;
+const KIND = /^[a-z-]{1,20}$/;
+
 /** The global sliders a leaning may scale. Masks, looks, curves and detail tools are never touched. */
 export const STYLE_KEYS = [
   'exposure', 'brightness', 'contrast', 'highlights', 'shadows', 'whites', 'blacks',
@@ -39,6 +51,10 @@ export interface StyleSample {
   kept: number;
   outcome: StyleOutcome;
   at: number;
+  /** The camera it came from (`styleCameraKey`), when known. */
+  camera?: string;
+  /** The subject kind it came from (src/core/subjectKinds.ts), when known. */
+  kind?: string;
   /**
    * A starting example from "Learn my style from my library" (src/core/styleCalibration.ts), not a real edit. Priors
    * count half as much as real edits, give way to them as they arrive, and can be removed on their own.
@@ -85,21 +101,25 @@ export function parseStyle(raw: unknown): EditStyle {
     && typeof sample.kept === 'number' && Number.isFinite(sample.kept) && sample.kept >= 0 && sample.kept <= 2
     && (sample.outcome === 'kept' || sample.outcome === 'corrected' || sample.outcome === 'undone')
     && typeof sample.at === 'number' && Number.isFinite(sample.at)
+    && (sample.camera === undefined || (typeof sample.camera === 'string' && CAMERA_KEY.test(sample.camera)))
+    && (sample.kind === undefined || (typeof sample.kind === 'string' && KIND.test(sample.kind)))
     && (sample.prior === undefined || sample.prior === true));
   return { version: 1, samples: trim(samples) };
 }
 
-/** The most recent RECENT_EXAMPLES per slider, real edits first: priors only fill places real edits leave free. */
 function trim(samples: StyleSample[]): StyleSample[] {
-  const counts = new Map<StyleKey, number>();
+  // Per slider and camera, so one camera's examples never push another's out (samples without a camera share one bucket).
+  // Real edits first: library priors only fill the places real edits leave free.
+  const counts = new Map<string, number>();
   const keep = new Set<number>();
   for (const priors of [false, true]) {
     for (let index = samples.length - 1; index >= 0; index -= 1) {
       const sample = samples[index];
       if (Boolean(sample.prior) !== priors) continue;
-      const count = counts.get(sample.key) ?? 0;
+      const bucket = `${sample.key}:${sample.camera ?? ''}`;
+      const count = counts.get(bucket) ?? 0;
       if (count >= RECENT_EXAMPLES) continue;
-      counts.set(sample.key, count + 1);
+      counts.set(bucket, count + 1);
       keep.add(index);
     }
   }
@@ -121,17 +141,22 @@ function weightedMedian(values: { value: number; weight: number }[]): number {
 }
 
 /** The learnt leaning for one slider, or null until there are enough consistent examples. */
-export function leaningFor(style: EditStyle, key: StyleKey): Leaning | null {
-  const own = style.samples.filter((sample) => sample.key === key);
-  const values = own.map((sample) => sample.kept);
+export function leaningFor(style: EditStyle, key: StyleKey, scope?: StyleScope): Leaning | null {
+  let pool = style.samples.filter((sample) => sample.key === key);
+  if (scope?.camera) pool = pool.filter((sample) => sample.camera === scope.camera);
+  if (scope?.kind) {
+    const ofKind = pool.filter((sample) => sample.kind === scope.kind);
+    if (ofKind.length >= MIN_EXAMPLES) pool = ofKind;
+  }
+  const values = pool.map((sample) => sample.kept);
   // Priors (library calibration) count PRIOR_WEIGHT each; with none, this is exactly the plain count and median.
   const weight = (list: StyleSample[]) => list.reduce((sum, sample) => sum + weightOf(sample), 0);
-  if (weight(own) < MIN_EXAMPLES) return null;
+  if (weight(pool) < MIN_EXAMPLES) return null;
   // Outlier guard: drop examples far from the median, measured by the median absolute deviation (with a floor, so
   // a run of identical examples does not make every slightly different one an outlier).
   const centre = median(values);
   const spread = Math.max(median(values.map((value) => Math.abs(value - centre))), 0.1);
-  const inliers = own.filter((sample) => Math.abs(sample.kept - centre) <= 3 * spread);
+  const inliers = pool.filter((sample) => Math.abs(sample.kept - centre) <= 3 * spread);
   const effective = weight(inliers);
   if (effective < MIN_EXAMPLES) return null;
   // Pulled back towards "as suggested" while examples are few: 5 examples give half the measured leaning.
@@ -142,8 +167,8 @@ export function leaningFor(style: EditStyle, key: StyleKey): Leaning | null {
   return { key, multiplier: Math.round(multiplier * 100) / 100, examples: inliers.length, outliers: values.length - inliers.length };
 }
 
-export function learnedLeanings(style: EditStyle): Leaning[] {
-  return STYLE_KEYS.map((key) => leaningFor(style, key)).filter((leaning): leaning is Leaning => leaning !== null);
+export function learnedLeanings(style: EditStyle, scope?: StyleScope): Leaning[] {
+  return STYLE_KEYS.map((key) => leaningFor(style, key, scope)).filter((leaning): leaning is Leaning => leaning !== null);
 }
 
 /**
@@ -175,6 +200,9 @@ export interface AutoOutcome {
   /** The multipliers in force when Auto applied it, so examples are measured against Auto's own change. */
   multipliers?: Partial<Record<StyleKey, number>>;
   at: number;
+  /** Copied onto each sample (see StyleScope). */
+  camera?: string;
+  kind?: string;
 }
 
 /**
@@ -190,7 +218,10 @@ export function samplesFromOutcome(outcome: AutoOutcome): StyleSample[] {
     const multiplier = outcome.multipliers?.[key] ?? 1;
     const kept = clamp(((num(outcome.final, key) - from) / appliedChange) * multiplier, 0, 2);
     const same = Math.abs(num(outcome.final, key) - num(outcome.applied, key)) < 1e-6;
-    return { key, kept: Math.round(kept * 1000) / 1000, outcome: undone ? 'undone' : same ? 'kept' : 'corrected', at: outcome.at };
+    const sample: StyleSample = { key, kept: Math.round(kept * 1000) / 1000, outcome: undone ? 'undone' : same ? 'kept' : 'corrected', at: outcome.at };
+    if (outcome.camera && CAMERA_KEY.test(outcome.camera)) sample.camera = outcome.camera;
+    if (outcome.kind && KIND.test(outcome.kind)) sample.kind = outcome.kind;
+    return sample;
   });
 }
 

@@ -17,7 +17,8 @@
  * Pure: no files, no network. Nothing here is ever sent anywhere.
  */
 import { applyPhotoEditLinear, type PhotoEdit } from './photoEdits';
-import { STYLE_KEYS, samplesFromOutcome, type StyleKey, type StyleSample } from './editStyle';
+import { STYLE_KEYS, samplesFromOutcome, styleCameraKey, type StyleKey, type StyleSample } from './editStyle';
+import { normaliseCamera } from './editLearning';
 
 export const STYLE_SAMPLES_SCHEMA = 'kestrel-style-samples/1';
 
@@ -61,6 +62,8 @@ export type LeftOutReason =
 export interface PairFit {
   id: string;
   camera: string;
+  /** The personal style's camera key (`styleCameraKey` of `normaliseCamera`), the same one Auto's leaning asks with. */
+  cameraKey?: string;
   iso: number | null;
   editor: string;
   scene?: string;
@@ -355,10 +358,15 @@ export function fitPair(s: StylePairSamples): PairFit | { id: string; reason: Le
   if (f.regional > MAX_REGIONAL) return { id: s.id, reason: 'heavy-local-edits' };
   if (f.rmse > MAX_RMSE) return { id: s.id, reason: 'poor-fit' };
   return {
-    id: s.id, camera: cameraName(s.camera.make, s.camera.model), iso: s.iso, editor: s.editor, ...(s.scene ? { scene: s.scene } : {}),
+    id: s.id, camera: cameraName(s.camera.make, s.camera.model), ...cameraKeyOf(s), iso: s.iso, editor: s.editor, ...(s.scene ? { scene: s.scene } : {}),
     recipe: f.recipe, rmse: Math.round(f.rmse * 100) / 100, rmseNeutral: Math.round(f.rmseNeutral * 100) / 100,
     regional: Math.round(f.regional * 100) / 100, crop: s.crop,
   };
+}
+
+function cameraKeyOf(s: StylePairSamples): { cameraKey?: string } {
+  const camera = normaliseCamera(s.camera.make, s.camera.model);
+  return camera ? { cameraKey: styleCameraKey(camera.make, camera.model) } : {};
 }
 
 export const isFit = (r: PairFit | { id: string; reason: LeftOutReason }): r is PairFit => 'recipe' in r;
@@ -465,7 +473,7 @@ export function summaryNotes(camera: GroupStats, max = 2): SummaryNote[] {
 
 // ---------------------------------------------------------------- seeding the personal style
 
-/** Most prior examples kept per slider, so real edits always make up most of what is learnt. */
+/** Most prior examples kept per slider and camera, so real edits always make up most of what is learnt. */
 export const MAX_PRIORS_PER_KEY = 12;
 
 /**
@@ -476,17 +484,18 @@ export const MAX_PRIORS_PER_KEY = 12;
  */
 export function priorSamples(fits: readonly PairFit[], autoFor: (fit: PairFit) => Partial<PhotoEdit> | null, at = Date.now()): StyleSample[] {
   const out: StyleSample[] = [];
-  const perKey = new Map<StyleKey, number>();
+  const perKey = new Map<string, number>();
   fits.forEach((fit, index) => {
     const auto = autoFor(fit);
     if (!auto) return;
     const base: PhotoEdit = { exposure: 0, warmth: 0, colour: 0 };
     const applied: PhotoEdit = { ...base, ...auto };
     const final: PhotoEdit = { ...base, ...fit.recipe };
-    for (const sample of samplesFromOutcome({ base, applied, final, at: at - (fits.length - index) })) {
-      const n = perKey.get(sample.key) ?? 0;
+    for (const sample of samplesFromOutcome({ base, applied, final, at: at - (fits.length - index), ...(fit.cameraKey ? { camera: fit.cameraKey } : {}) })) {
+      const bucket = `${sample.key}:${sample.camera ?? ''}`;
+      const n = perKey.get(bucket) ?? 0;
       if (n >= MAX_PRIORS_PER_KEY) continue;
-      perKey.set(sample.key, n + 1);
+      perKey.set(bucket, n + 1);
       out.push({ ...sample, prior: true });
     }
   });

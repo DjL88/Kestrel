@@ -6,7 +6,7 @@ import {
   FIT_KEYS, aggregate, cameraName, fitPair, isFit, parsePairSamples, priorSamples, summaryNotes,
   type PairFit, type StylePairSamples,
 } from './styleCalibration';
-import { EMPTY_STYLE, MIN_EXAMPLES, leaningFor, parseStyle, priorPhotos, recordOutcome, removePriors, seedPriors } from './editStyle';
+import { EMPTY_STYLE, MIN_EXAMPLES, leaningFor, parseStyle, priorPhotos, recordOutcome, removePriors, seedPriors, styleCameraKey } from './editStyle';
 import type { PhotoEdit } from './photoEdits';
 
 const meta = { id: 'abcdef12', camera: { make: 'NIKON CORPORATION', model: 'NIKON Z 8' }, iso: 400, editor: 'lightroom', pairedBy: 'same-folder' as const };
@@ -120,6 +120,18 @@ test('library pairs seed the personal style as priors that count half, give way 
   const cleared = removePriors(style);
   assert.equal(priorPhotos(cleared), 0);
   assert.equal(cleared.samples.length, 20);
+});
+
+test('priors carry the same camera key Auto\'s leaning asks with, so they count for that camera only', () => {
+  const fit = fitPair(pairSamples(scene, rendered(scene, { exposure: 0.9, warmth: 0, colour: 0 }), meta));
+  assert.ok(isFit(fit));
+  const z8 = styleCameraKey('Nikon', 'Z 8');
+  assert.equal(fit.cameraKey, z8);
+  const priors = priorSamples(Array.from({ length: 10 }, () => fit), () => ({ exposure: 0.6 }), 1000);
+  assert.ok(priors.every((p) => p.camera === z8));
+  const style = seedPriors(EMPTY_STYLE, priors);
+  assert.ok(leaningFor(style, 'exposure', { camera: z8 }));
+  assert.equal(leaningFor(style, 'exposure', { camera: styleCameraKey('Canon', 'EOS R5') }), null);
 });
 
 test('Auto changes too small to learn from, or no Auto at all, give no priors', () => {

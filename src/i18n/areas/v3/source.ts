@@ -22,6 +22,7 @@ import { canvas } from './canvas';
 import { round2 } from './round2';
 import { saving } from './saving';
 import { shareFinish } from './shareFinish';
+import { learning } from './learning';
 import { editRoute } from './editRoute';
 import { relink } from './relink';
 import { styleLearn } from './styleLearn';
@@ -370,6 +371,8 @@ export const source = {
   ...saving,
   // Share round 2: V2's overlays, watermark library, borders, platform shapes, prints, carousel editor, export first.
   ...shareFinish,
+  // Edit learning: Tuned to your edits on the Auto tab, and Settings › Learning from your edits.
+  ...learning,
 
   // Edit my best with or without the batch Auto, Edit's Auto button, and Share saves counted in files (30 Nov 2026).
   ...editRoute,
