@@ -121,6 +121,7 @@ export const places = {
   gesturePinch: "Pinch to zoom",
   gestureDoubleTap: "Double-tap for 100%",
   gestureHold: "Press and hold for before",
+  gestureTwoFingerTap: "Two-finger tap for full screen",
   languageHeading: "Language",
   languageRestart: "Changing the language restarts InFlight. Your decisions are kept; add the same photos again to carry on.",
   controlsHeading: "Controls",
