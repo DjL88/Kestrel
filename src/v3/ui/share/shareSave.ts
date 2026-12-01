@@ -94,7 +94,8 @@ function atPlatformSize(canvas: HTMLCanvasElement, shape: ShareShape): HTMLCanva
   const [small, ctx] = canvasOf(fit.width, fit.height);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
-  ctx.drawImage(canvas, 0, 0, fit.width, fit.height);
+  // `source` trims a pixel or three when the shape's rounded ratio differs from the platform's exact pixels (1.91 vs 1080 × 566).
+  ctx.drawImage(canvas, fit.source.x, fit.source.y, fit.source.width, fit.source.height, 0, 0, fit.width, fit.height);
   release(canvas);
   return small;
 }
